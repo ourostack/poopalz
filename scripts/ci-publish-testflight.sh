@@ -135,10 +135,12 @@ for mode in dry-run apply; do
   if ! publish "$mode" "$release"; then
     problem="$(jq -r '.error.problem // .error.message // empty' "$out/testflight-publish-$mode-output.json" 2>/dev/null || true)"
     if [[ "$problem" == *"Another build is in review"* ]]; then
-      # Apple reviews one build at a time. This one still goes to both groups; external testers get it once the
-      # build in review is approved (later builds of an approved version usually need no new review).
-      echo "::warning::Another build is in beta review, so build $build is published without its own review submission."
-      jq 'del(.channels[].testflight.betaReview)' "$release" > "$out/apple-distribution.no-review.json"
+      # Apple reviews one build at a time, and the kit sends a build to external groups only with a review
+      # submission. So this build goes to internal testers now; the next build after the review ends goes external.
+      echo "::warning::Another build is in beta review, so build $build goes to internal testers only."
+      jq 'del(.channels[].testflight.betaReview) | .channels[].testflight.groups |= map(select(.type != "external"))' \
+        "$release" > "$out/apple-distribution.no-review.json"
+      group_args=("--group-id" "Poopalz Internal=$(jq -r '.result.data[]? | select(.attributes.name == "Poopalz Internal") | .id' "$out/asc-beta-groups.json" | head -1)")
       release="$out/apple-distribution.no-review.json"
       publish "$mode" "$release" && continue
     fi
