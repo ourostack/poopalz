@@ -1,0 +1,148 @@
+#!/usr/bin/env bash
+# CI half of the TestFlight release (.github/workflows/testflight.yml). Adapted from ourostack/gatefold's
+# scripts/ci-publish-testflight.sh: picks the next build number, archives and exports with the long-lived signing
+# identity the workflow installed, uploads, waits for App Store Connect to process the build, then hands it to the
+# internal and external ("Poopalz Pals") groups through apple-distribution-kit, which also submits it for beta review.
+#
+# Inputs (environment):
+#   APPLE_DISTRIBUTION_KIT_BIN, APPLE_DISTRIBUTION_KIT_CONFIG   the pinned kit and its App Store Connect key config
+#   POOPALZ_SIGNING_XCCONFIG, POOPALZ_EXPORT_OPTIONS_PLIST      written by `signing profiles`
+#   POOPALZ_WHATS_NEW_FILE                                       tester notes (at most 4000 characters)
+#   APP_REVIEW_CONTACT_PHONE, APP_REVIEW_CONTACT_EMAIL           beta review contact (secrets, never in the repo)
+#   POOPALZ_BUILD_NUMBER                                         optional override; else App Store Connect's highest + 1
+#   POOPALZ_ARTIFACT_DIR                                         where answers and logs are kept
+# No key, token, issuer ID or certificate is printed.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+MANIFEST="distribution/apple-distribution.json"
+BUNDLE_ID="com.poopalz.app"
+GROUPS_IN_MANIFEST=("Poopalz Internal" "Poopalz Pals")
+out="${POOPALZ_ARTIFACT_DIR:-$PWD/build/ci-testflight}"
+mkdir -p "$out"
+
+fail() { echo "ci-publish-testflight: $*" >&2; exit 1; }
+kit() { node "$APPLE_DISTRIBUTION_KIT_BIN" "$@"; }
+asc_get() {
+  local body
+  body="$(kit asc get "$@" --config "$APPLE_DISTRIBUTION_KIT_CONFIG" --json)" \
+    || { printf '%s\n' "$body" | jq -c '.error // .' >&2 || true; echo "App Store Connect GET failed: $*" >&2; return 1; }
+  printf '%s\n' "$body"
+}
+
+for v in APPLE_DISTRIBUTION_KIT_BIN APPLE_DISTRIBUTION_KIT_CONFIG POOPALZ_SIGNING_XCCONFIG POOPALZ_EXPORT_OPTIONS_PLIST POOPALZ_WHATS_NEW_FILE APP_REVIEW_CONTACT_PHONE APP_REVIEW_CONTACT_EMAIL; do
+  [[ -n "${!v:-}" ]] || fail "$v is not set"
+done
+[[ -s "$POOPALZ_WHATS_NEW_FILE" ]] || fail "the What's New file is empty"
+(( $(wc -m < "$POOPALZ_WHATS_NEW_FILE") <= 4000 )) || fail "What's New is over 4000 characters"
+
+key_id="$(jq -er .keyId "$APPLE_DISTRIBUTION_KIT_CONFIG")"
+issuer_id="$(jq -er .issuerId "$APPLE_DISTRIBUTION_KIT_CONFIG")"
+key_path="$(jq -er .privateKeyPath "$APPLE_DISTRIBUTION_KIT_CONFIG")"
+provider_id="$(jq -er .team.providerPublicId "$MANIFEST")"
+version="$(sed -nE 's/^ *MARKETING_VERSION: *"?([0-9.]+)"?.*/\1/p' project.yml | head -1)"
+[[ -n "$version" ]] || fail "could not read MARKETING_VERSION from project.yml"
+
+# 1. The app and the next build number.
+asc_get --path /v1/apps --query "filter[bundleId]=$BUNDLE_ID" --query limit=1 > "$out/asc-app.json"
+app_id="$(jq -r '.result.data[0].id // empty' "$out/asc-app.json")"
+[[ -n "$app_id" ]] || fail "no App Store Connect app for $BUNDLE_ID"
+asc_get --path /v1/builds --query "filter[app]=$app_id" --query 'sort=-uploadedDate' --query limit=200 > "$out/asc-builds-before.json"
+if [[ -n "${POOPALZ_BUILD_NUMBER:-}" ]]; then
+  [[ "$POOPALZ_BUILD_NUMBER" =~ ^[0-9]+$ ]] || fail "POOPALZ_BUILD_NUMBER must be a number"
+  build="$POOPALZ_BUILD_NUMBER"
+else
+  build="$(jq -r '[.result.data[]?.attributes.version | select(test("^[0-9]+$")) | tonumber] + [0] | max + 1' "$out/asc-builds-before.json")"
+fi
+echo "build=$build" >> "${GITHUB_OUTPUT:-/dev/null}"
+echo "Publishing Poopalz $version ($build) from $(git rev-parse --short HEAD)"
+
+# 2. Archive and export, signed manually with the imported identity (no Apple calls from xcodebuild).
+xcodegen generate
+xcodebuild archive -project Poopalz.xcodeproj -scheme Poopalz -configuration Release \
+  -destination 'generic/platform=iOS' -archivePath "$out/Poopalz.xcarchive" \
+  -xcconfig "$POOPALZ_SIGNING_XCCONFIG" CURRENT_PROJECT_VERSION="$build" > "$out/archive.log" 2>&1 \
+  || { tail -80 "$out/archive.log"; fail "archive failed"; }
+xcodebuild -exportArchive -archivePath "$out/Poopalz.xcarchive" -exportPath "$out/export" \
+  -exportOptionsPlist "$POOPALZ_EXPORT_OPTIONS_PLIST" > "$out/export.log" 2>&1 \
+  || { tail -80 "$out/export.log"; fail "export failed"; }
+ipa="$out/export/Poopalz.ipa"
+[[ -f "$ipa" ]] || fail "no IPA at $ipa"
+ipa_build="$(unzip -p "$ipa" 'Payload/*.app/Info.plist' | plutil -extract CFBundleVersion raw -o - - 2>/dev/null || true)"
+[[ "$ipa_build" == "$build" ]] || fail "the IPA is build ${ipa_build:-unknown}, expected $build"
+shasum -a 256 "$ipa" | tee "$out/Poopalz.ipa.sha256"
+
+# 3. Upload, without altool's own hour-long wait: step 4 judges the build by its processing state.
+upload_ok=true
+kit xcode run --kind altool-upload --mode apply --package-path "$ipa" --platform ios --no-wait \
+  --api-key "$key_id" --api-issuer "$issuer_id" --p8-file-path "$key_path" \
+  --provider-public-id "$provider_id" --json > "$out/altool-upload.raw" || upload_ok=false
+jq --arg k "$key_id" --arg i "$issuer_id" \
+  'def scrub: reduce ([$k, $i][] | select(length > 0)) as $s (.; split($s) | join("[REDACTED]"));
+   del(.command, .argv, .args) | if type == "object" then (.stdout, .stderr) |= (if type == "string" then scrub else . end) else . end' \
+  "$out/altool-upload.raw" > "$out/altool-upload.json" 2>/dev/null || : > "$out/altool-upload.json"
+: > "$out/altool-upload.raw"
+if [[ "$upload_ok" == false ]]; then
+  upload_log="$(jq -r '[.stdout, .stderr] | map(strings) | join("\n")' "$out/altool-upload.json" 2>/dev/null || true)"
+  grep -q '^UPLOAD SUCCEEDED' <<< "$upload_log" && ! grep -q 'UPLOAD FAILED' <<< "$upload_log" \
+    || { cat "$out/altool-upload.json"; fail "upload failed"; }
+  echo "::warning::altool logged UPLOAD SUCCEEDED but exited non-zero; the processing state decides."
+fi
+date -u +%FT%TZ > "$out/uploaded-at.txt"
+
+# 4. Wait for processing (up to an hour).
+build_id=""
+for attempt in $(seq 1 120); do
+  asc_get --path /v1/builds --query "filter[app]=$app_id" --query "filter[version]=$build" \
+    --query "filter[preReleaseVersion.version]=$version" --query limit=5 > "$out/asc-build-poll.json" || true
+  state="$(jq -r '[.result.data[]?.attributes.processingState] | unique | join(",")' "$out/asc-build-poll.json" 2>/dev/null || true)"
+  build_id="$(jq -r '.result.data[]? | select(.attributes.processingState == "VALID") | .id' "$out/asc-build-poll.json" 2>/dev/null | head -1)"
+  [[ -n "$build_id" ]] && break
+  [[ "$state" == *FAILED* || "$state" == *INVALID* ]] && fail "App Store Connect processing ended $state"
+  echo "build $build not processed yet (state=${state:-not listed}, check $attempt/120)"
+  sleep 30
+done
+[[ -n "$build_id" ]] || fail "build $build was not processed within an hour"
+date -u +%FT%TZ > "$out/processed-at.txt"
+echo "Build $build is processed ($build_id)"
+
+# 5. Groups, notes, beta app details, beta review details and the beta review submission, through the kit.
+asc_get --path "/v1/builds/$build_id/buildBetaDetail" > "$out/asc-build-beta-detail.json"
+detail_id="$(jq -r '.result.data.id // empty' "$out/asc-build-beta-detail.json")"
+[[ -n "$detail_id" ]] || fail "no build beta detail for $build_id"
+asc_get --path "/v1/apps/$app_id/betaAppReviewDetail" > "$out/asc-beta-review-detail.json"
+review_detail_id="$(jq -r '.result.data.id // empty' "$out/asc-beta-review-detail.json")"
+asc_get --path "/v1/apps/$app_id/betaGroups" --query limit=200 > "$out/asc-beta-groups.json"
+group_args=()
+for name in "${GROUPS_IN_MANIFEST[@]}"; do
+  id="$(jq -r --arg n "$name" '.result.data[]? | select(.attributes.name == $n) | .id' "$out/asc-beta-groups.json" | head -1)"
+  [[ -n "$id" ]] && group_args+=(--group-id "$name=$id")
+done
+notes="$(cat "$POOPALZ_WHATS_NEW_FILE")"
+jq --arg notes "$notes" --arg phone "$APP_REVIEW_CONTACT_PHONE" --arg email "$APP_REVIEW_CONTACT_EMAIL" \
+  '(.channels[] | select(.id == "ios-testflight") | .testflight) |= (.build.whatsNew = $notes
+     | .betaReview.contactPhone = $phone | .betaReview.contactEmail = $email)' \
+  "$MANIFEST" > "$out/apple-distribution.release.json"
+for mode in dry-run apply; do
+  kit testflight publish --mode "$mode" --manifest "$out/apple-distribution.release.json" --channel ios-testflight \
+    --app-id "$app_id" --build-id "$build_id" --build-beta-detail-id "$detail_id" \
+    ${review_detail_id:+--beta-app-review-detail-id "$review_detail_id"} "${group_args[@]}" \
+    --artifact "$out/testflight-publish-$mode.json" \
+    --config "$APPLE_DISTRIBUTION_KIT_CONFIG" --json > "$out/testflight-publish-$mode-output.json" \
+    || { jq -c '.error // .' "$out/testflight-publish-$mode-output.json" 2>/dev/null || cat "$out/testflight-publish-$mode-output.json"; fail "testflight publish $mode failed"; }
+done
+# Scrub the review contact from the artifacts before they are uploaded.
+for f in "$out"/testflight-publish-*.json "$out"/apple-distribution.release.json; do
+  [[ -f "$f" ]] && sed -i '' -e "s/$APP_REVIEW_CONTACT_PHONE/[REDACTED]/g" -e "s/$APP_REVIEW_CONTACT_EMAIL/[REDACTED]/g" "$f"
+done
+
+# 6. Read back.
+asc_get --path "/v1/buildBetaDetails/$detail_id" > "$out/asc-build-beta-detail-after.json"
+internal_state="$(jq -r '.result.data.attributes.internalBuildState // empty' "$out/asc-build-beta-detail-after.json")"
+external_state="$(jq -r '.result.data.attributes.externalBuildState // empty' "$out/asc-build-beta-detail-after.json")"
+jq -n --arg sourceSha "$(git rev-parse HEAD)" --arg version "$version" --arg buildNumber "$build" --arg buildId "$build_id" \
+  --arg internal "$internal_state" --arg external "$external_state" --arg uploadedAt "$(cat "$out/uploaded-at.txt")" \
+  --arg processedAt "$(cat "$out/processed-at.txt")" \
+  '{sourceSha:$sourceSha, version:$version, buildNumber:$buildNumber, buildId:$buildId, internalBuildState:$internal,
+    externalBuildState:$external, uploadedAt:$uploadedAt, processedAt:$processedAt}' | tee "$out/testflight-publish-summary.json"
+echo "Poopalz $version ($build): internal $internal_state, external $external_state."
