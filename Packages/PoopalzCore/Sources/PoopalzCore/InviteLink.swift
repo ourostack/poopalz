@@ -32,8 +32,9 @@ public enum InviteLink {
         return clean(trimmed)
     }
 
+    /// Codes are 8 lowercase characters; the API takes any case, so we send them lowercased.
     static func clean(_ code: String) -> String? {
-        let code = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        let code = code.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard (3...64).contains(code.count), code.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }),
               code.unicodeScalars.allSatisfy(\.isASCII) else { return nil }
         return code

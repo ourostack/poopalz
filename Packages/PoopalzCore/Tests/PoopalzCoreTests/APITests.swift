@@ -8,10 +8,10 @@ import Testing
     }
 
     @Test(arguments: [
-        ("https://poopalz.com/p/ABC123", "ABC123"),
-        ("https://www.poopalz.com/p/ABC123/", "ABC123"),
-        ("http://poopalz.com/p/abc-123?ref=x", "abc-123"),
-        ("poopalz://p/ABC123", "ABC123"),
+        ("https://poopalz.com/p/k3x9qa2m", "k3x9qa2m"),
+        ("https://www.poopalz.com/p/K3X9QA2M/", "k3x9qa2m"),
+        ("http://poopalz.com/p/k3x9qa2m?ref=x", "k3x9qa2m"),
+        ("poopalz://p/k3x9qa2m", "k3x9qa2m"),
     ])
     func linksParse(url: String, code: String) {
         #expect(InviteLink.code(from: URL(string: url)!) == code)
@@ -23,9 +23,9 @@ import Testing
     }
 
     @Test func typedInput() {
-        #expect(InviteLink.code(fromInput: "  ABC123 \n") == "ABC123")
-        #expect(InviteLink.code(fromInput: "poopalz.com/p/XYZ789") == "XYZ789")
-        #expect(InviteLink.code(fromInput: "https://poopalz.com/p/XYZ789") == "XYZ789")
+        #expect(InviteLink.code(fromInput: "  ABCD1234 \n") == "abcd1234")
+        #expect(InviteLink.code(fromInput: "poopalz.com/p/xyz78901") == "xyz78901")
+        #expect(InviteLink.code(fromInput: "https://poopalz.com/p/XYZ78901") == "xyz78901")
         #expect(InviteLink.code(fromInput: "no spaces please") == nil)
         #expect(InviteLink.code(fromInput: "💩💩💩") == nil)
         #expect(InviteLink.code(fromInput: "") == nil)
@@ -124,9 +124,10 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
 
     @Test func dropsCarryTheBearerAndAudience() async throws {
         let (api, _) = client()
-        StubProtocol.handler = { _ in (200, Data(#"{"drop":{"id":"d1","type":"spicy","at":"2026-12-20T17:00:00Z"}}"#.utf8)) }
+        StubProtocol.handler = { _ in (201, Data(#"{"drop":{"id":"d1","type":"spicy","at":"2026-12-20T17:00:00Z","recipientCount":3}}"#.utf8)) }
         let drop = try await api.sendDrop(type: .spicy, to: .all)
         #expect(drop.id == "d1")
+        #expect(drop.recipientCount == 3)
         let request = try #require(StubProtocol.requests.first)
         #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer t0k")
         #expect(String(decoding: request.httpBody ?? Data(), as: UTF8.self) == #"{"to":"all","type":"spicy"}"#)
@@ -138,6 +139,13 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
         await #expect(throws: PoopalzServiceError.api(status: 404, code: "not_found", message: "No pal has that code.")) {
             _ = try await api.addPal(inviteCode: "NOPE")
         }
+    }
+
+    @Test func addingAPalReadsTheWrappedPal() async throws {
+        let (api, _) = client()
+        StubProtocol.handler = { _ in (201, Data(#"{"pal":{"id":"u9","name":"Oren","handle":"oren"},"created":false}"#.utf8)) }
+        let pal = try await api.addPal(inviteCode: "oren4242")
+        #expect(pal == Pal(id: "u9", name: "Oren", handle: "oren"))
     }
 
     @Test func serverTroubleReadsAsUnreachable() async throws {
@@ -154,18 +162,22 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
 
     @Test func feedPagesWithBefore() async throws {
         let (api, _) = client()
-        StubProtocol.handler = { _ in (200, Data(#"{"items":[]}"#.utf8)) }
-        _ = try await api.feed(before: Date(timeIntervalSince1970: 0), limit: 20)
+        StubProtocol.handler = { _ in (200, Data(#"{"items":[],"nextBefore":"2026-12-20T17:00:00.000Z"}"#.utf8)) }
+        let page = try await api.feed(before: "2026-12-20T18:00:00.000Z", limit: 500)
+        #expect(page.nextBefore == "2026-12-20T17:00:00.000Z")
         let url = try #require(StubProtocol.requests.first?.url)
         #expect(url.path == "/v1/feed")
-        #expect(url.query?.contains("limit=20") == true)
-        #expect(url.query?.contains("before=1970-01-01T00:00:00.000Z") == true)
+        #expect(url.query?.contains("limit=90") == true)
+        #expect(url.query?.contains("before=2026-12-20T18:00:00.000Z") == true)
     }
 
     @Test func emptyBodiesAreFine() async throws {
         let (api, tokens) = client()
-        StubProtocol.handler = { _ in (204, Data()) }
+        StubProtocol.handler = { _ in (200, Data(#"{"ok":true}"#.utf8)) }
         try await api.react(dropID: "d1", emoji: "🙌")
+        try await api.unreact(dropID: "d1")
+        #expect(StubProtocol.requests[1].httpMethod == "DELETE")
+        #expect(StubProtocol.requests[1].url?.path == "/v1/drops/d1/reactions")
         try await api.deleteMe()
         #expect(tokens.token() == nil)
         #expect(String(decoding: StubProtocol.requests[0].httpBody ?? Data(), as: UTF8.self) == #"{"emoji":"🙌"}"#)
@@ -177,21 +189,54 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
         let fake = FakePoopalzService(seed: .crowd())
         let me = try await fake.createAccount(name: "Ari")
         #expect(me.name == "Ari")
-        let oren = try await fake.addPal(inviteCode: "oren42")
+        let oren = try await fake.addPal(inviteCode: "OREN4242")
         #expect(try await fake.pals().contains(oren))
         let drop = try await fake.sendDrop(type: .goodOl, to: .all)
-        let feed = try await fake.feed(before: nil, limit: 50)
+        let feed = try await fake.feed(before: nil, limit: 50).items
         #expect(feed.first?.id == drop.id)
         #expect(feed.first?.mine == true)
+        #expect(drop.recipientCount == 4)
         try await fake.react(dropID: "d1", emoji: "🔥")
-        #expect(try await fake.feed(before: nil, limit: 50).first { $0.id == "d1" }?.reactions.count == 3)
+        try await fake.react(dropID: "d1", emoji: "🙌")
+        let reactions = try await fake.feed(before: nil, limit: 50).items.first { $0.id == "d1" }?.reactions
+        #expect(reactions?.count == 3)
+        #expect(reactions?.last?.emoji == "🙌")
+        try await fake.unreact(dropID: "d1")
+        #expect(try await fake.feed(before: nil, limit: 50).items.first { $0.id == "d1" }?.reactions.count == 2)
         try await fake.removePal(id: oren.id)
         #expect(try await !fake.pals().contains(oren))
+    }
+
+    @Test func theFeedPages() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        _ = try await fake.createAccount(name: "Ari")
+        let first = try await fake.feed(before: nil, limit: 2)
+        #expect(first.items.map(\.id) == ["d1", "d2"])
+        let second = try await fake.feed(before: first.nextBefore, limit: 2)
+        #expect(second.items.map(\.id) == ["d3"])
+        #expect(second.nextBefore == nil)
     }
 
     @Test func offlineFailsKindly() async throws {
         let fake = FakePoopalzService()
         await fake.setOffline(true)
         await #expect(throws: PoopalzServiceError.unreachable) { _ = try await fake.createAccount(name: "Ari") }
+    }
+}
+
+@Suite struct Pushes {
+    @Test func aDropPushRoutesToItsDrop() {
+        let route = PushRoute(userInfo: ["aps": [:], "kind": "drop", "dropId": "d1", "type": "goodOl"])
+        #expect(route?.kind == .drop)
+        #expect(route?.dropID == "d1")
+    }
+
+    @Test func aReactionPushToo() {
+        #expect(PushRoute(userInfo: ["kind": "reaction", "dropId": "d2", "emoji": "🙌"])?.kind == .reaction)
+    }
+
+    @Test func anythingElseIsIgnored() {
+        #expect(PushRoute(userInfo: ["kind": "party", "dropId": "d2"]) == nil)
+        #expect(PushRoute(userInfo: ["kind": "drop"]) == nil)
     }
 }
