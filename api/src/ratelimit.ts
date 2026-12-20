@@ -1,0 +1,57 @@
+import { ApiError } from "./http";
+
+export interface Limit {
+  bucket: string;
+  max: number;
+  windowSeconds: number;
+}
+
+/** Per-hour limits. Generous for real people, tight enough to stop scripts. */
+export const LIMITS = {
+  accountsPerIp: { bucket: "acct-ip", max: 20, windowSeconds: 3600 },
+  dropsPerAccount: { bucket: "drop-acct", max: 60, windowSeconds: 3600 },
+  dropsPerIp: { bucket: "drop-ip", max: 300, windowSeconds: 3600 },
+  reactionsPerAccount: { bucket: "react-acct", max: 300, windowSeconds: 3600 },
+  reactionsPerIp: { bucket: "react-ip", max: 1000, windowSeconds: 3600 },
+  palsPerAccount: { bucket: "pal-acct", max: 60, windowSeconds: 3600 },
+  palsPerIp: { bucket: "pal-ip", max: 200, windowSeconds: 3600 },
+} satisfies Record<string, Limit>;
+
+export function clientIp(request: Request): string {
+  return request.headers.get("cf-connecting-ip") ?? "unknown";
+}
+
+/**
+ * Fixed-window counter in D1. Checks every (limit, subject) pair in one batch
+ * and throws 429 if any is over. Counts are incremented even when the request
+ * is refused, so hammering does not reset the window.
+ */
+export async function enforce(db: D1Database, checks: Array<[Limit, string]>): Promise<void> {
+  const now = Math.floor(Date.now() / 1000);
+  const stmts = checks.map(([limit, subject]) => {
+    const window = Math.floor(now / limit.windowSeconds);
+    const expires = (window + 1) * limit.windowSeconds;
+    return db
+      .prepare(
+        `INSERT INTO rate_limits (key, count, expires_at) VALUES (?1, 1, ?2)
+         ON CONFLICT(key) DO UPDATE SET count = count + 1
+         RETURNING count, expires_at`,
+      )
+      .bind(`${limit.bucket}:${subject}:${window}`, expires);
+  });
+  const results = await db.batch<{ count: number; expires_at: number }>(stmts);
+  // Opportunistic cleanup of expired windows (about 1 in 50 requests).
+  if (Math.random() < 0.02) {
+    await db.prepare("DELETE FROM rate_limits WHERE expires_at < ?1").bind(now).run();
+  }
+  results.forEach((res, i) => {
+    const row = res.results[0];
+    const limit = checks[i][0];
+    if (row && row.count > limit.max) {
+      const retryAfter = Math.max(1, row.expires_at - now);
+      throw new ApiError(429, "rate_limited", "Whoa there, slow down! Try again later.", {
+        "retry-after": String(retryAfter),
+      });
+    }
+  });
+}

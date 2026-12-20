@@ -1,0 +1,19 @@
+name = "poopalz-api"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+workers_dev = true
+# Once the poopalz.com zone is active, add:
+# routes = [{ pattern = "api.poopalz.com", custom_domain = true }]
+
+[observability]
+enabled = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "poopalz"
+database_id = "a1a6af58-3759-43ab-b1b7-7a00309d0232"
+migrations_dir = "migrations"
+
+# Secrets (wrangler secret put): APNS_KEY_P8, APNS_KEY_ID, APNS_TEAM_ID. Push is skipped when the key is absent.
+[vars]
+APNS_TOPIC = "com.poopalz.app"

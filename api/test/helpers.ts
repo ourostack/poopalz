@@ -1,0 +1,82 @@
+import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
+import { env as baseEnv } from "cloudflare:workers";
+import worker, { type Env } from "../src/index";
+
+export const env = baseEnv as unknown as Env;
+
+export interface CallOptions {
+  method?: string;
+  token?: string;
+  body?: unknown;
+  ip?: string;
+  env?: Env;
+  rawBody?: string;
+}
+
+export interface CallResult<T = any> {
+  status: number;
+  body: T;
+  headers: Headers;
+}
+
+let ipCounter = 0;
+export function freshIp(): string {
+  ipCounter++;
+  return `10.${Math.floor(Math.random() * 250)}.${Math.floor(ipCounter / 250)}.${ipCounter % 250}`;
+}
+
+/** Calls the worker and waits for its waitUntil work (push) to finish. */
+export async function call<T = any>(path: string, opts: CallOptions = {}): Promise<CallResult<T>> {
+  const headers: Record<string, string> = { "cf-connecting-ip": opts.ip ?? freshIp() };
+  if (opts.token) headers.authorization = `Bearer ${opts.token}`;
+  let body: string | undefined = opts.rawBody;
+  if (opts.body !== undefined) {
+    headers["content-type"] = "application/json";
+    body = JSON.stringify(opts.body);
+  }
+  const request = new Request(`https://api.poopalz.test${path}`, {
+    method: opts.method ?? (body !== undefined ? "POST" : "GET"),
+    headers,
+    body,
+  });
+  const ctx = createExecutionContext();
+  const res = await worker.fetch(request, opts.env ?? env, ctx);
+  await waitOnExecutionContext(ctx);
+  const text = await res.text();
+  return { status: res.status, body: text ? JSON.parse(text) : undefined, headers: res.headers };
+}
+
+export interface TestAccount {
+  id: string;
+  token: string;
+  name: string;
+  handle: string;
+  inviteCode: string;
+}
+
+export async function account(name = "Ari"): Promise<TestAccount> {
+  const res = await call<TestAccount>("/v1/accounts", { body: { name } });
+  if (res.status !== 201) throw new Error(`account create failed: ${res.status} ${JSON.stringify(res.body)}`);
+  return res.body;
+}
+
+export async function palUp(a: TestAccount, b: TestAccount): Promise<void> {
+  const res = await call("/v1/pals", { token: a.token, body: { inviteCode: b.inviteCode } });
+  if (res.status !== 201) throw new Error(`pal failed: ${res.status} ${JSON.stringify(res.body)}`);
+}
+
+export async function drop(from: TestAccount, type = "goodOl", to: string[] | "all" = "all", e?: Env) {
+  const res = await call("/v1/drops", { token: from.token, body: { type, to }, env: e });
+  if (res.status !== 201) throw new Error(`drop failed: ${res.status} ${JSON.stringify(res.body)}`);
+  return res.body.drop as { id: string; type: string; at: string };
+}
+
+/** A real P-256 key in PKCS#8 PEM, shaped like an Apple .p8. */
+export async function makeP8(): Promise<{ pem: string; publicKey: CryptoKey }> {
+  const pair = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"])) as CryptoKeyPair;
+  const der = new Uint8Array((await crypto.subtle.exportKey("pkcs8", pair.privateKey)) as ArrayBuffer);
+  let bin = "";
+  for (const b of der) bin += String.fromCharCode(b);
+  const b64 = btoa(bin).replace(/(.{64})/g, "$1\n");
+  return { pem: `-----BEGIN PRIVATE KEY-----\n${b64}\n-----END PRIVATE KEY-----\n`, publicKey: pair.publicKey };
+}
