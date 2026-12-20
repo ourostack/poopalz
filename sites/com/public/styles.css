@@ -96,7 +96,7 @@ section { padding: 4.5rem 0; }
 .wheel-box { display: grid; justify-items: center; gap: 1rem; }
 .wheel { position: relative; width: min(100%, 22rem); aspect-ratio: 1; }
 .wheel svg { width: 100%; height: 100%; }
-.wheel .disc { transform-origin: 50% 50%; transition: transform 2.6s cubic-bezier(.12, .8, .14, 1); }
+.wheel .disc { transform-box: fill-box; transform-origin: center; transition: transform 2.6s cubic-bezier(.12, .8, .14, 1); }
 .wheel .pointer { position: absolute; left: 50%; top: -6px; width: 0; height: 0; transform: translateX(-50%); border: 16px solid transparent; border-top: 26px solid var(--cocoa); border-bottom: 0; filter: drop-shadow(0 2px 0 var(--cream)); }
 .wheel .spin { position: absolute; inset: 33%; border-radius: 50%; border: 4px solid var(--cocoa); background: var(--sunny); color: var(--cocoa); font: 800 clamp(1.3rem, 5vw, 1.8rem)/1 var(--display); cursor: pointer; box-shadow: 0 5px 0 var(--cocoa); transition: transform .12s; }
 .wheel .spin:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--cocoa); }
