@@ -2,8 +2,7 @@ name = "poopalz-api"
 main = "src/index.ts"
 compatibility_date = "2026-12-01"
 workers_dev = true
-# Once the poopalz.com zone is active, add:
-# routes = [{ pattern = "api.poopalz.com", custom_domain = true }]
+routes = [{ pattern = "api.poopalz.com", custom_domain = true }]
 
 [observability]
 enabled = true
