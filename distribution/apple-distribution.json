@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "app": {
+    "name": "Poopalz",
+    "bundleId": "com.poopalz.app",
+    "sku": "poopalz-ios",
+    "primaryLocale": "en-US"
+  },
+  "team": {
+    "teamId": "743GT2AJ24",
+    "providerPublicId": "b25f0f77-25c0-44b8-9d21-2e95083f09ae"
+  },
+  "channels": [
+    {
+      "id": "ios-testflight",
+      "platform": "ios",
+      "distribution": "testflight",
+      "bundleId": "com.poopalz.app",
+      "buildCommand": "swift test --package-path Packages/PoopalzCore && xcodegen generate",
+      "packageCommand": "scripts/ci-publish-testflight.sh",
+      "store": {
+        "version": "1.0",
+        "copyright": "Copyright (c) 2026 Ari Mendelow",
+        "category": "LIFESTYLE",
+        "screenshots": [],
+        "privacy": {
+          "policyUrl": "https://poopalz.org/privacy",
+          "collectsData": true
+        },
+        "exportCompliance": {
+          "usesEncryption": false,
+          "exempt": true
+        }
+      },
+      "testflight": {
+        "groups": [
+          {
+            "name": "Poopalz Internal",
+            "type": "internal",
+            "feedbackEnabled": true
+          },
+          {
+            "name": "Poopalz Pals",
+            "type": "external",
+            "publicLinkEnabled": true,
+            "publicLinkLimitEnabled": false,
+            "feedbackEnabled": true
+          }
+        ],
+        "build": {
+          "whatsNew": "The first Poopalz beta. Spin the wheel, tell your pals, collect high-fives.",
+          "autoNotifyEnabled": true,
+          "notifyTesters": false
+        },
+        "betaApp": {
+          "description": "Poopalz: tell your pals you're pooping. Spin the 13-emoji poo wheel, pick which pals to tell, and collect high-fives and reactions. Underneath, a private gut log (Bristol type, anything worth noticing) stays on your phone and is never shared. General wellness only; Poopalz never diagnoses. Try: make an account with any name, spin the wheel, drop one, then add details. To try pals, open poopalz.com/p/<code> from a friend or share your own invite from the Pals tab.",
+          "feedbackEmail": "16390116+arimendelow@users.noreply.github.com",
+          "marketingUrl": "https://poopalz.com",
+          "privacyPolicyUrl": "https://poopalz.org/privacy"
+        },
+        "betaReview": {
+          "contactFirstName": "Ari",
+          "contactLastName": "Mendelow",
+          "contactPhone": "${APP_REVIEW_CONTACT_PHONE}",
+          "contactEmail": "${APP_REVIEW_CONTACT_EMAIL}",
+          "demoAccountRequired": false,
+          "notes": "No sign-in is needed: the app makes an anonymous account from a display name. To see pals in action, open the Pals tab, copy your invite code, and add it from a second device or simulator; or just use the wheel and the private log, which work alone. Health content is general wellness: the app logs what the user reports and links to public guidance (ACS, USPSTF, NIDDK); it never diagnoses."
+        }
+      }
+    }
+  ]
+}
