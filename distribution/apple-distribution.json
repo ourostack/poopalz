@@ -53,7 +53,7 @@
           "notifyTesters": false
         },
         "betaApp": {
-          "description": "Poopalz: tell your pals you're pooping. Spin the 13-emoji poo wheel, pick which pals to tell, and collect high-fives and reactions. Underneath, a private gut log (Bristol type, anything worth noticing) stays on your phone and is never shared. General wellness only; Poopalz never diagnoses. Try: make an account with any name, spin the wheel, drop one, then add details. To try pals, open poopalz.com/p/<code> from a friend or share your own invite from the Pals tab.",
+          "description": "Poopalz: tell your pals you're pooping. Spin the poo wheel (13 kinds), pick which pals to tell, and collect high-fives and reactions. Underneath, a private gut log (Bristol type, anything worth noticing) stays on your phone and is never shared. General wellness only; Poopalz never diagnoses. Try it: make an account with any name, spin the wheel, drop one, then add details. To try pals, share your invite link from the Pals tab with a friend.",
           "feedbackEmail": "16390116+arimendelow@users.noreply.github.com",
           "marketingUrl": "https://poopalz.com",
           "privacyPolicyUrl": "https://poopalz.org/privacy"
