@@ -12,8 +12,12 @@ public protocol PoopalzService: Sendable {
     func pals() async throws -> [Pal]
     func removePal(id: String) async throws
     func sendDrop(type: PooType, to audience: Audience) async throws -> Drop
-    func feed(before: Date?, limit: Int) async throws -> [FeedItem]
+    /// A page of the feed, newest first. Pass the page's `nextBefore` back as `before` for the next one.
+    func feed(before: String?, limit: Int) async throws -> FeedPage
+    /// Sets your one reaction on a drop (a new one replaces the old).
     func react(dropID: String, emoji: String) async throws
+    /// Takes your reaction off a drop.
+    func unreact(dropID: String) async throws
 }
 
 /// Why a call failed, in words a person can read.
@@ -85,7 +89,6 @@ public struct HTTPPoopalzService: PoopalzService {
     private struct PalsBody: Decodable { var pals: [Pal] }
     private struct PalBody: Decodable { var pal: Pal }
     private struct DropResponse: Decodable { var drop: Drop }
-    private struct FeedBody: Decodable { var items: [FeedItem] }
     private struct Empty: Decodable {}
 
     public func createAccount(name: String) async throws -> Account {
@@ -128,16 +131,23 @@ public struct HTTPPoopalzService: PoopalzService {
         return body.drop
     }
 
-    public func feed(before: Date?, limit: Int) async throws -> [FeedItem] {
-        var query = [URLQueryItem(name: "limit", value: String(limit))]
-        if let before { query.append(URLQueryItem(name: "before", value: ISO8601Format.string(before))) }
-        let body: FeedBody = try await send("GET", "/v1/feed", query: query)
-        return body.items
+    /// The API's largest page.
+    public static let maxFeedLimit = 90
+
+    public func feed(before: String?, limit: Int) async throws -> FeedPage {
+        var query = [URLQueryItem(name: "limit", value: String(min(limit, Self.maxFeedLimit)))]
+        if let before { query.append(URLQueryItem(name: "before", value: before)) }
+        return try await send("GET", "/v1/feed", query: query)
     }
 
     public func react(dropID: String, emoji: String) async throws {
         let id = dropID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? dropID
         let _: Empty? = try await sendOptional("POST", "/v1/drops/\(id)/reactions", body: ReactionBody(emoji: emoji))
+    }
+
+    public func unreact(dropID: String) async throws {
+        let id = dropID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? dropID
+        let _: Empty? = try await sendOptional("DELETE", "/v1/drops/\(id)/reactions")
     }
 
     // MARK: Plumbing

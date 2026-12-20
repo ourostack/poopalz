@@ -41,11 +41,40 @@ public struct Drop: Codable, Sendable, Equatable {
     public var id: String
     public var type: PooType
     public var at: Date
+    /// How many pals it went to.
+    public var recipientCount: Int?
 
-    public init(id: String, type: PooType, at: Date) {
+    public init(id: String, type: PooType, at: Date, recipientCount: Int? = nil) {
         self.id = id
         self.type = type
         self.at = at
+        self.recipientCount = recipientCount
+    }
+}
+
+/// One page of the feed.
+public struct FeedPage: Codable, Sendable, Equatable {
+    public var items: [FeedItem]
+    /// Pass back as `before` for the next page; nil at the end.
+    public var nextBefore: String?
+
+    public init(items: [FeedItem], nextBefore: String? = nil) {
+        self.items = items
+        self.nextBefore = nextBefore
+    }
+}
+
+/// What a push notification is about, from its payload's `kind`, `dropId`, and `type` or `emoji`.
+public struct PushRoute: Equatable, Sendable {
+    public enum Kind: String, Sendable { case drop, reaction }
+    public var kind: Kind
+    public var dropID: String
+
+    public init?(userInfo: [AnyHashable: Any]) {
+        guard let kind = (userInfo["kind"] as? String).flatMap(Kind.init(rawValue:)),
+              let dropID = userInfo["dropId"] as? String, !dropID.isEmpty else { return nil }
+        self.kind = kind
+        self.dropID = dropID
     }
 }
 

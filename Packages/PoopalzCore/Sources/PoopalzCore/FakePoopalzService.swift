@@ -34,7 +34,7 @@ public actor FakePoopalzService: PoopalzService {
                          at: now.addingTimeInterval(-3 * 3600), mine: false, reactions: []),
             ]
             return Seed(pals: [ethan, maya, josh], feed: feed,
-                        invites: ["OREN42": Pal(id: "pal-oren", name: "Oren", handle: "oren")])
+                        invites: ["oren4242": Pal(id: "pal-oren", name: "Oren", handle: "oren")])
         }
     }
 
@@ -71,7 +71,7 @@ public actor FakePoopalzService: PoopalzService {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw PoopalzServiceError.api(status: 400, code: "invalid_name", message: "Pick a name first.") }
         let handle = trimmed.lowercased().filter { $0.isLetter || $0.isNumber }
-        let created = Account(id: makeID("me"), token: "fake-token", name: trimmed, handle: handle.isEmpty ? "pal" : handle, inviteCode: "POO\(nextID)")
+        let created = Account(id: makeID("me"), token: "fake-token", name: trimmed, handle: handle.isEmpty ? "pal" : handle, inviteCode: "poopal\(nextID % 100)")
         account = created
         return created
     }
@@ -101,8 +101,8 @@ public actor FakePoopalzService: PoopalzService {
 
     public func addPal(inviteCode: String) async throws -> Pal {
         try check()
-        if inviteCode == account?.inviteCode { throw PoopalzServiceError.api(status: 400, code: "self", message: "That's your own code, silly.") }
-        guard let pal = invites[inviteCode.uppercased()] ?? invites[inviteCode] else {
+        if inviteCode.lowercased() == account?.inviteCode { throw PoopalzServiceError.api(status: 400, code: "self", message: "That's your own code, silly.") }
+        guard let pal = invites[inviteCode.lowercased()] else {
             throw PoopalzServiceError.api(status: 404, code: "not_found", message: "No pal has that code.")
         }
         if !palList.contains(pal) { palList.append(pal) }
@@ -121,16 +121,25 @@ public actor FakePoopalzService: PoopalzService {
 
     public func sendDrop(type: PooType, to audience: Audience) async throws -> Drop {
         try check()
-        let drop = Drop(id: makeID("drop"), type: type, at: Date())
+        let recipients: Int
+        switch audience {
+        case .all: recipients = palList.count
+        case .pals(let ids): recipients = ids.filter { id in palList.contains { $0.id == id } }.count
+        }
+        let drop = Drop(id: makeID("drop"), type: type, at: Date(), recipientCount: recipients)
         let me = account!
         items.insert(FeedItem(id: drop.id, from: PersonRef(id: me.id, name: me.name, handle: me.handle), type: type, at: drop.at, mine: true), at: 0)
         return drop
     }
 
-    public func feed(before: Date?, limit: Int) async throws -> [FeedItem] {
+    public func feed(before: String?, limit: Int) async throws -> FeedPage {
         try check()
+        let cutoff = before.flatMap(ISO8601Format.parse)
         let sorted = items.sorted { $0.at > $1.at }
-        return Array(sorted.filter { before == nil || $0.at < before! }.prefix(limit))
+        // Compare in whole milliseconds, as the API's ISO 8601 times are.
+        let millis = { (date: Date) in (date.timeIntervalSince1970 * 1000).rounded() }
+        let page = Array(sorted.filter { cutoff == nil || millis($0.at) < millis(cutoff!) }.prefix(limit))
+        return FeedPage(items: page, nextBefore: page.count == limit ? page.last.map { ISO8601Format.string($0.at) } : nil)
     }
 
     public func react(dropID: String, emoji: String) async throws {
@@ -139,6 +148,13 @@ public actor FakePoopalzService: PoopalzService {
             throw PoopalzServiceError.api(status: 404, code: "not_found", message: "That drop is gone.")
         }
         let me = account!
+        items[index].reactions.removeAll { $0.from.id == me.id }
         items[index].reactions.append(Reaction(from: PersonRef(id: me.id, name: me.name), emoji: emoji, at: Date()))
+    }
+
+    public func unreact(dropID: String) async throws {
+        try check()
+        let me = account!
+        if let index = items.firstIndex(where: { $0.id == dropID }) { items[index].reactions.removeAll { $0.from.id == me.id } }
     }
 }
