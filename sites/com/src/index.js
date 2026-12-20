@@ -18,7 +18,9 @@ export default {
     // /p/<code>: one landing page; the page reads the code from the address.
     if (/^\/p\/[^/]+\/?$/.test(path)) {
       const page = await env.ASSETS.fetch(new Request(new URL("/p", url), request));
-      return new Response(page.body, { status: 200, headers: page.headers });
+      const headers = new Headers(page.headers);
+      headers.set("cache-control", "public, max-age=0, must-revalidate, no-transform");
+      return new Response(page.body, { status: 200, headers });
     }
     return env.ASSETS.fetch(request);
   },
