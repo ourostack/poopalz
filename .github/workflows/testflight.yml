@@ -21,6 +21,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: testflight
@@ -47,13 +48,22 @@ jobs:
       - name: Only app changes publish
         id: changed
         if: github.event_name == 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          # Sites, API and Markdown changes ship elsewhere; a build goes out only when something in the app changed.
-          if git diff --name-only HEAD~1 HEAD | grep -qvE '^(sites/|api/|brand/|docs/|.*\.md$)'; then
+          # Sites, API, CI and Markdown changes don't change the app. A build goes out when anything else changed since the last
+          # commit TestFlight published (or when that commit is unknown or out of reach).
+          last="$(gh run list -R "$GITHUB_REPOSITORY" -w TestFlight --status success -L 20 --json headSha,event \
+            --jq '[.[] | select(.event == "workflow_dispatch" or .event == "workflow_run")][0].headSha // empty' || true)"
+          if [[ -z "$last" ]] || ! git cat-file -e "$last^{commit}" 2>/dev/null; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"; echo "No reachable published commit: publishing."; exit 0
+          fi
+          if git diff --name-only "$last" HEAD | grep -qvE '^(sites/|api/|brand/|docs/|\.github/|.*\.md$)'; then
             echo "publish=true" >> "$GITHUB_OUTPUT"
           else
-            echo "publish=false" >> "$GITHUB_OUTPUT"; echo "Only sites, api or docs changed: no new build." >> "$GITHUB_STEP_SUMMARY"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "Nothing in the app changed since ${last:0:7}: no new build." >> "$GITHUB_STEP_SUMMARY"
           fi
       - uses: ./.github/actions/select-xcode
         if: steps.changed.outputs.publish != 'false'
