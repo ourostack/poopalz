@@ -18,7 +18,7 @@ run_worker_first = ["/api/*", "/p/*", "/apple-app-site-association", "/.well-kno
 
 [vars]
 # Fill in once the "Poopalz Pals" group has a public link; the "Join instantly" row stays hidden while empty.
-PUBLIC_TESTFLIGHT_URL = ""
+PUBLIC_TESTFLIGHT_URL = "https://testflight.apple.com/join/uArgJTTC"
 # Set with TURNSTILE_SECRET (a Worker secret) to turn Turnstile on. Empty means rate limit + honeypot only.
 TURNSTILE_SITEKEY = ""
 

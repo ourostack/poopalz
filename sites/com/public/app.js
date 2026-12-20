@@ -142,7 +142,7 @@
       setArt(data.status);
       if (data.status === "invited" || data.status === "already") {
         box.classList.add("is-done");
-        done.querySelector("[data-done-title]").textContent = data.status === "invited" ? "Check your email from TestFlight 🎉" : "You're already in 🙌";
+        done.querySelector("[data-done-title]").textContent = data.status === "invited" ? "Invite sent! 🎉" : "You're already in 🙌";
         done.querySelector("[data-done-body]").textContent = data.message;
         say("");
         done.querySelector("[data-done-title]").focus();
