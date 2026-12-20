@@ -1,0 +1,164 @@
+import Foundation
+import Testing
+@testable import PoopalzCore
+
+@Suite struct TheLog {
+    @Test func entriesStaySortedOldestFirst() {
+        var log = GutLog()
+        log.add(GutLogEntry(type: .goodOl, at: Clock.daysAgo(1)))
+        log.add(GutLogEntry(type: .baby, at: Clock.daysAgo(3)))
+        log.add(GutLogEntry(type: .watery, at: Clock.daysAgo(2)))
+        #expect(log.entries.map(\.type) == [.baby, .watery, .goodOl])
+        #expect(log.count == 3)
+    }
+
+    @Test func updateChangesOneEntry() {
+        var log = GutLog()
+        let entry = GutLogEntry(type: .goodOl, at: Clock.now)
+        log.add(entry)
+        log.update(entry.id) { $0.bristol = .four; $0.notices = [.pain] }
+        #expect(log.entries[0].bristol == .four)
+        #expect(log.entries[0].notices == [.pain])
+    }
+
+    @Test func noDropsNoStreak() {
+        #expect(GutLog().streak(asOf: Clock.now, calendar: Clock.calendar) == 0)
+    }
+
+    @Test func aStreakCountsDaysInARow() {
+        let log = log([(0, .goodOl, nil, []), (0.1, .goodOl, nil, []), (1, .baby, nil, []), (2, .coffee, nil, []), (4, .beer, nil, [])])
+        #expect(log.streak(asOf: Clock.now, calendar: Clock.calendar) == 3)
+    }
+
+    @Test func aStreakSurvivesUntilTodaysDrop() {
+        let log = log([(1, .goodOl, nil, []), (2, .goodOl, nil, [])])
+        #expect(log.streak(asOf: Clock.now, calendar: Clock.calendar) == 2)
+    }
+
+    @Test func twoDaysOffBreaksIt() {
+        let log = log([(2, .goodOl, nil, []), (3, .goodOl, nil, [])])
+        #expect(log.streak(asOf: Clock.now, calendar: Clock.calendar) == 0)
+    }
+
+    @Test func formMixCountsBands() {
+        let mix = FormMix([GutLogEntry(type: .baby, at: .now), GutLogEntry(type: .goodOl, at: .now),
+                           GutLogEntry(type: .goodOl, at: .now), GutLogEntry(type: .stanky, at: .now)])
+        #expect(mix == FormMix(hard: 1, middle: 2, loose: 0))
+        #expect(mix.leading == .middle)
+        #expect(mix.share(.hard) == 1.0 / 3.0)
+        #expect(FormMix(hard: 1, middle: 1).leading == nil)
+    }
+
+    @Test func theFileRoundTrips() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent("log.json")
+        let file = GutLogFile(url: url)
+        #expect(try file.load() == GutLog())
+        let original = log([(1, .giant, .two, [.blood, .pain]), (0, .goodOl, nil, [])])
+        try file.save(original)
+        #expect(try file.load() == original)
+        try file.delete()
+        #expect(try file.load() == GutLog())
+    }
+}
+
+@Suite struct TheGutReport {
+    @Test func aNewLogHasNoBaseline() {
+        let report = GutReport(log: log([(1, .goodOl, nil, []), (2, .perfect, nil, [])]), asOf: Clock.now)
+        #expect(report.weekCount == 2)
+        #expect(report.baselinePerWeek == nil)
+        #expect(report.lines == ["2 drops this week. Keep logging and we'll learn your usual.", "Mostly in the comfy middle."])
+    }
+
+    @Test func aUsualWeek() {
+        // One a day for over five weeks, all middle.
+        let entries = (0..<36).map { (Double($0) + 0.5, PooType.goodOl, BristolType?.none, Set<GutNotice>()) }
+        let report = GutReport(log: log(entries), asOf: Clock.now)
+        #expect(report.weekCount == 7)
+        #expect(report.baselinePerWeek == 7)
+        #expect(report.lines.first == "7 drops this week, about your usual.")
+    }
+
+    @Test func aShiftInFormIsSaidPlainly() {
+        var entries = (7..<35).map { (Double($0) + 0.5, PooType.goodOl, BristolType?.none, Set<GutNotice>()) }
+        entries += (0..<5).map { (Double($0) + 0.5, PooType.watery, BristolType?.none, Set<GutNotice>()) }
+        let report = GutReport(log: log(entries), asOf: Clock.now)
+        #expect(report.lines.last == "Mostly on the loose side this week, where you're usually in the comfy middle.")
+    }
+
+    @Test func aQuietWeekIsFewer() {
+        let entries = (7..<35).map { (Double($0) + 0.5, PooType.goodOl, BristolType?.none, Set<GutNotice>()) } + [(1, PooType.goodOl, nil, [])]
+        let report = GutReport(log: log(entries), asOf: Clock.now)
+        #expect(report.lines.first == "1 drop this week, fewer than your usual 7.")
+    }
+
+    @Test func neverAScore() {
+        let report = GutReport(log: log([(1, .watery, .seven, [.blood])]), asOf: Clock.now)
+        for line in report.lines {
+            #expect(!line.contains("%"))
+            #expect(!line.lowercased().contains("score"))
+        }
+    }
+}
+
+@Suite struct RedFlags {
+    @Test func aCleanLogHasNone() {
+        let entries = (0..<20).map { (Double($0), PooType.goodOl, BristolType?.none, Set<GutNotice>()) }
+        #expect(RedFlag.check(log(entries), asOf: Clock.now, calendar: Clock.calendar).isEmpty)
+    }
+
+    @Test func bloodBlackAndPaleAreFlagged() {
+        let flags = RedFlag.check(log([(2, .goodOl, .four, [.blood, .pain]), (3, .goodOl, nil, [.black]), (4, .goodOl, nil, [.pale])]),
+                                  asOf: Clock.now, calendar: Clock.calendar)
+        #expect(flags == [.noticed(.blood), .noticed(.black), .noticed(.pale)])
+    }
+
+    @Test func painAloneIsNotAFlag() {
+        #expect(RedFlag.check(log([(1, .spicy, nil, [.pain])]), asOf: Clock.now, calendar: Clock.calendar).isEmpty)
+    }
+
+    @Test func oldNoticesAge() {
+        #expect(RedFlag.check(log([(31, .goodOl, nil, [.blood])]), asOf: Clock.now, calendar: Clock.calendar).isEmpty)
+    }
+
+    @Test func aPersistentChangeFromYourBaseline() {
+        var entries = (7..<30).map { (Double($0) + 0.5, PooType.goodOl, BristolType?.none, Set<GutNotice>()) }
+        entries += [(0.5, .watery, nil, []), (1.5, .watery, nil, []), (2.5, .goodOl, .six, []), (3.5, .watery, nil, [])]
+        let flags = RedFlag.check(log(entries), asOf: Clock.now, calendar: Clock.calendar)
+        #expect(flags == [.persistentChange(.loose)])
+        #expect(flags[0].words.contains("more than a few days"))
+    }
+
+    @Test func oneOddDayIsNotPersistent() {
+        var entries = (7..<30).map { (Double($0) + 0.5, PooType.goodOl, BristolType?.none, Set<GutNotice>()) }
+        entries += [(0.5, .watery, nil, []), (0.6, .watery, nil, []), (0.7, .watery, nil, [])]
+        #expect(RedFlag.check(log(entries), asOf: Clock.now, calendar: Clock.calendar).isEmpty)
+    }
+
+    @Test func noBaselineNoChange() {
+        let entries: [(Double, PooType, BristolType?, Set<GutNotice>)] = [(0.5, .baby, nil, []), (1.5, .baby, nil, []), (2.5, .baby, nil, [])]
+        #expect(RedFlag.check(log(entries), asOf: Clock.now, calendar: Clock.calendar).isEmpty)
+    }
+
+    @Test func yourUsualIsNotAChange() {
+        // Someone who is usually on the hard side isn't flagged for being on the hard side.
+        let entries = (0..<30).map { (Double($0) + 0.5, PooType.baby, BristolType?.none, Set<GutNotice>()) }
+        #expect(RedFlag.check(log(entries), asOf: Clock.now, calendar: Clock.calendar).isEmpty)
+    }
+}
+
+@Suite struct Export {
+    @Test func csvHasAHeaderAndARowPerDrop() {
+        let csv = LogExport.csv(log([(1, .goodOl, .four, [.blood, .pain]), (0, .baby, nil, [])]), timeZone: TimeZone(identifier: "UTC")!)
+        let rows = csv.split(separator: "\n").map(String.init)
+        #expect(rows == [
+            LogExport.header,
+            "2026-12-19,18:00,Good ol',4,middle,\"Blood; Pain\"",
+            "2026-12-20,18:00,Baby,,hard,",
+        ])
+    }
+
+    @Test func quotesAreEscaped() {
+        #expect(LogExport.escape("a\"b") == "\"a\"\"b\"")
+        #expect(LogExport.escape("plain") == "plain")
+    }
+}

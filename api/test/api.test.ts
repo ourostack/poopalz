@@ -1,0 +1,406 @@
+import { describe, expect, it } from "vitest";
+import { POO_TYPES, REACTION_EMOJI } from "../src/types";
+import { account, call, drop, env, freshIp, palUp } from "./helpers";
+
+describe("health and errors", () => {
+  it("GET /health", async () => {
+    const res = await call("/health");
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ ok: true });
+  });
+
+  it("unknown routes give a JSON 404", async () => {
+    const res = await call("/v1/nope");
+    expect(res.status).toBe(404);
+    expect(res.body.error.code).toBe("not_found");
+    expect(typeof res.body.error.message).toBe("string");
+  });
+
+  it("wrong method gives 405", async () => {
+    const res = await call("/v1/accounts", { method: "GET" });
+    expect(res.status).toBe(405);
+    expect(res.body.error.code).toBe("method_not_allowed");
+  });
+
+  it("bad JSON gives 400", async () => {
+    const res = await call("/v1/accounts", { method: "POST", rawBody: "{nope" });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe("invalid_json");
+  });
+});
+
+describe("accounts", () => {
+  it("creates an anonymous account and stores only the token hash", async () => {
+    const res = await call("/v1/accounts", { body: { name: "  Ari  Mendelow " } });
+    expect(res.status).toBe(201);
+    const { id, token, name, handle, inviteCode } = res.body;
+    expect(name).toBe("Ari Mendelow");
+    expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/); // 32 bytes base64url
+    expect(handle).toMatch(/^arimendelow-[a-z0-9]{3}$/);
+    expect(inviteCode).toMatch(/^[a-z0-9]{8}$/);
+    const row = await env.DB.prepare("SELECT * FROM accounts WHERE id = ?1").bind(id).first<Record<string, unknown>>();
+    expect(row).toBeTruthy();
+    expect(Object.values(row!)).not.toContain(token);
+    expect(row!.token_hash).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("handles are unique and fall back for non-latin names", async () => {
+    const a = await account("Sam");
+    const b = await account("Sam");
+    expect(a.handle).not.toBe(b.handle);
+    const c = await account("💩💩");
+    expect(c.handle).toMatch(/^pal-/);
+  });
+
+  it("rejects empty and too-long names", async () => {
+    for (const name of ["", "   ", "x".repeat(25), 42]) {
+      const res = await call("/v1/accounts", { body: { name } });
+      expect(res.status).toBe(400);
+      expect(res.body.error.code).toBe("invalid_name");
+    }
+    expect((await call("/v1/accounts", { body: { name: "x".repeat(24) } })).status).toBe(201);
+  });
+
+  it("rate limits account creation per IP", async () => {
+    const ip = freshIp();
+    for (let i = 0; i < 20; i++) {
+      expect((await call("/v1/accounts", { body: { name: `bot${i}` }, ip })).status).toBe(201);
+    }
+    const res = await call("/v1/accounts", { body: { name: "bot21" }, ip });
+    expect(res.status).toBe(429);
+    expect(res.body.error.code).toBe("rate_limited");
+    expect(Number(res.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect((await call("/v1/accounts", { body: { name: "human" } })).status).toBe(201);
+  });
+});
+
+describe("auth", () => {
+  const authed: Array<[string, string, unknown?]> = [
+    ["GET", "/v1/me"],
+    ["PATCH", "/v1/me", { name: "x" }],
+    ["DELETE", "/v1/me"],
+    ["POST", "/v1/devices", { apnsToken: "ab".repeat(32), environment: "sandbox" }],
+    ["DELETE", "/v1/devices/abcd"],
+    ["POST", "/v1/pals", { inviteCode: "abc" }],
+    ["GET", "/v1/pals"],
+    ["DELETE", "/v1/pals/x"],
+    ["POST", "/v1/drops", { type: "goodOl", to: "all" }],
+    ["GET", "/v1/feed"],
+    ["POST", "/v1/drops/x/reactions", { emoji: "🙌" }],
+    ["DELETE", "/v1/drops/x/reactions"],
+  ];
+  for (const [method, path, body] of authed) {
+    it(`${method} ${path} needs a valid token`, async () => {
+      const none = await call(path, { method, body });
+      expect(none.status).toBe(401);
+      expect(none.body.error.code).toBe("unauthorized");
+      const bogus = await call(path, { method, body, token: "A".repeat(43) });
+      expect(bogus.status).toBe(401);
+    });
+  }
+});
+
+describe("me", () => {
+  it("GET, PATCH and counts", async () => {
+    const a = await account("Ari");
+    const b = await account("Sam");
+    await palUp(a, b);
+    await drop(a);
+    await drop(a, "coffee");
+    const me = await call("/v1/me", { token: a.token });
+    expect(me.status).toBe(200);
+    expect(me.body).toEqual({ id: a.id, name: "Ari", handle: a.handle, inviteCode: a.inviteCode, pooCount: 2, palCount: 1 });
+
+    const patched = await call("/v1/me", { method: "PATCH", token: a.token, body: { name: "Ari M" } });
+    expect(patched.status).toBe(200);
+    expect(patched.body.name).toBe("Ari M");
+    expect(patched.body.handle).toBe(a.handle);
+    expect((await call("/v1/me", { token: a.token })).body.name).toBe("Ari M");
+
+    const bad = await call("/v1/me", { method: "PATCH", token: a.token, body: { name: "" } });
+    expect(bad.status).toBe(400);
+  });
+
+  it("DELETE /v1/me removes the account and every trace of it", async () => {
+    const a = await account("Leaver");
+    const b = await account("Stayer");
+    await palUp(a, b);
+    await call("/v1/devices", { token: a.token, body: { apnsToken: "cd".repeat(32), environment: "production" } });
+    const mine = await drop(a, "stanky");
+    const theirs = await drop(b, "pizza");
+    await call(`/v1/drops/${theirs.id}/reactions`, { token: a.token, body: { emoji: "😂" } });
+    await call(`/v1/drops/${mine.id}/reactions`, { token: b.token, body: { emoji: "🤢" } });
+
+    const res = await call("/v1/me", { method: "DELETE", token: a.token });
+    expect(res.status).toBe(200);
+    expect(res.body.ok).toBe(true);
+
+    expect((await call("/v1/me", { token: a.token })).status).toBe(401);
+    const count = async (sql: string) => (await env.DB.prepare(sql).bind(a.id).first<{ n: number }>())!.n;
+    expect(await count("SELECT COUNT(*) AS n FROM accounts WHERE id = ?1")).toBe(0);
+    expect(await count("SELECT COUNT(*) AS n FROM devices WHERE account_id = ?1")).toBe(0);
+    expect(await count("SELECT COUNT(*) AS n FROM pals WHERE account_id = ?1 OR pal_id = ?1")).toBe(0);
+    expect(await count("SELECT COUNT(*) AS n FROM drops WHERE from_id = ?1")).toBe(0);
+    expect(await count("SELECT COUNT(*) AS n FROM drop_recipients WHERE to_id = ?1")).toBe(0);
+    expect(await count("SELECT COUNT(*) AS n FROM reactions WHERE from_id = ?1")).toBe(0);
+    const orphan = await env.DB.prepare("SELECT COUNT(*) AS n FROM reactions WHERE drop_id = ?1").bind(mine.id).first<{ n: number }>();
+    expect(orphan!.n).toBe(0);
+
+    // B keeps their own drop, without A's reaction; A's drop is gone from B's feed.
+    const feed = await call("/v1/feed", { token: b.token });
+    expect(feed.body.items.map((i: any) => i.id)).toEqual([theirs.id]);
+    expect(feed.body.items[0].reactions).toEqual([]);
+    expect((await call("/v1/pals", { token: b.token })).body.pals).toEqual([]);
+  });
+});
+
+describe("devices", () => {
+  it("upserts, supports several per account, and deletes", async () => {
+    const a = await account();
+    const t1 = "AB".repeat(32);
+    const t2 = "ef".repeat(32);
+    const r1 = await call("/v1/devices", { token: a.token, body: { apnsToken: t1, environment: "sandbox" } });
+    expect(r1.status).toBe(201);
+    expect(r1.body.device).toEqual({ apnsToken: t1.toLowerCase(), environment: "sandbox" });
+    await call("/v1/devices", { token: a.token, body: { apnsToken: t1, environment: "production" } });
+    await call("/v1/devices", { token: a.token, body: { apnsToken: t2, environment: "sandbox" } });
+    const rows = await env.DB.prepare("SELECT apns_token, environment FROM devices WHERE account_id = ?1 ORDER BY apns_token")
+      .bind(a.id)
+      .all();
+    expect(rows.results).toEqual([
+      { apns_token: t1.toLowerCase(), environment: "production" },
+      { apns_token: t2, environment: "sandbox" },
+    ]);
+    const del = await call(`/v1/devices/${t1}`, { method: "DELETE", token: a.token });
+    expect(del.status).toBe(200);
+    const left = await env.DB.prepare("SELECT COUNT(*) AS n FROM devices WHERE account_id = ?1").bind(a.id).first<{ n: number }>();
+    expect(left!.n).toBe(1);
+  });
+
+  it("moves a token to whoever registered it last", async () => {
+    const a = await account();
+    const b = await account();
+    const t = "12".repeat(32);
+    await call("/v1/devices", { token: a.token, body: { apnsToken: t, environment: "sandbox" } });
+    await call("/v1/devices", { token: b.token, body: { apnsToken: t, environment: "sandbox" } });
+    const row = await env.DB.prepare("SELECT account_id FROM devices WHERE apns_token = ?1").bind(t).first<{ account_id: string }>();
+    expect(row!.account_id).toBe(b.id);
+    // A cannot delete B's device.
+    await call(`/v1/devices/${t}`, { method: "DELETE", token: a.token });
+    expect(await env.DB.prepare("SELECT 1 FROM devices WHERE apns_token = ?1").bind(t).first()).toBeTruthy();
+  });
+
+  it("validates token and environment", async () => {
+    const a = await account();
+    expect((await call("/v1/devices", { token: a.token, body: { apnsToken: "nothex", environment: "sandbox" } })).body.error.code).toBe(
+      "invalid_apns_token",
+    );
+    expect((await call("/v1/devices", { token: a.token, body: { apnsToken: "ab".repeat(32), environment: "prod" } })).body.error.code).toBe(
+      "invalid_environment",
+    );
+  });
+});
+
+describe("pals", () => {
+  it("are mutual immediately and idempotent", async () => {
+    const a = await account("Ari");
+    const b = await account("Sam");
+    const res = await call("/v1/pals", { token: a.token, body: { inviteCode: b.inviteCode.toUpperCase() } });
+    expect(res.status).toBe(201);
+    expect(res.body.pal).toEqual({ id: b.id, name: "Sam", handle: b.handle });
+    expect(res.body.created).toBe(true);
+
+    const again = await call("/v1/pals", { token: a.token, body: { inviteCode: b.inviteCode } });
+    expect(again.status).toBe(201);
+    expect(again.body.created).toBe(false);
+    const reverse = await call("/v1/pals", { token: b.token, body: { inviteCode: a.inviteCode } });
+    expect(reverse.status).toBe(201);
+
+    expect((await call("/v1/pals", { token: a.token })).body).toEqual({ pals: [{ id: b.id, name: "Sam", handle: b.handle }] });
+    expect((await call("/v1/pals", { token: b.token })).body).toEqual({ pals: [{ id: a.id, name: "Ari", handle: a.handle }] });
+  });
+
+  it("can't add yourself or an unknown code", async () => {
+    const a = await account();
+    const self = await call("/v1/pals", { token: a.token, body: { inviteCode: a.inviteCode } });
+    expect(self.status).toBe(400);
+    expect(self.body.error.code).toBe("cannot_pal_self");
+    const unknown = await call("/v1/pals", { token: a.token, body: { inviteCode: "zzzzzzzz" } });
+    expect(unknown.status).toBe(404);
+    expect(unknown.body.error.code).toBe("invite_not_found");
+    expect((await call("/v1/pals", { token: a.token, body: {} })).status).toBe(400);
+  });
+
+  it("removing a pal removes both directions", async () => {
+    const a = await account();
+    const b = await account();
+    await palUp(a, b);
+    const res = await call(`/v1/pals/${a.id}`, { method: "DELETE", token: b.token });
+    expect(res.status).toBe(200);
+    expect((await call("/v1/pals", { token: a.token })).body.pals).toEqual([]);
+    expect((await call("/v1/pals", { token: b.token })).body.pals).toEqual([]);
+    expect((await call("/v1/me", { token: a.token })).body.palCount).toBe(0);
+  });
+});
+
+describe("drops", () => {
+  it("accepts every poo type and increments pooCount", async () => {
+    const a = await account();
+    for (const type of POO_TYPES) {
+      const res = await call("/v1/drops", { token: a.token, body: { type, to: "all" } });
+      expect(res.status).toBe(201);
+      expect(res.body.drop.type).toBe(type);
+      expect(res.body.drop.id).toBeTruthy();
+      expect(new Date(res.body.drop.at).toISOString()).toBe(res.body.drop.at);
+    }
+    expect((await call("/v1/me", { token: a.token })).body.pooCount).toBe(POO_TYPES.length);
+  });
+
+  it("rejects unknown types and any health field", async () => {
+    const a = await account();
+    expect((await call("/v1/drops", { token: a.token, body: { type: "bristol4", to: "all" } })).body.error.code).toBe("invalid_type");
+    for (const extra of ["bristol", "blood", "color", "pain", "note", "health"]) {
+      const res = await call("/v1/drops", { token: a.token, body: { type: "perfect", to: "all", [extra]: 4 } });
+      expect(res.status).toBe(400);
+      expect(res.body.error.code).toBe("unexpected_field");
+    }
+    expect((await call("/v1/me", { token: a.token })).body.pooCount).toBe(0);
+  });
+
+  it("only drops on pals", async () => {
+    const a = await account();
+    const b = await account();
+    const stranger = await account();
+    await palUp(a, b);
+    const bad = await call("/v1/drops", { token: a.token, body: { type: "gassy", to: [b.id, stranger.id] } });
+    expect(bad.status).toBe(400);
+    expect(bad.body.error.code).toBe("not_a_pal");
+    expect((await call("/v1/drops", { token: a.token, body: { type: "gassy", to: [] } })).body.error.code).toBe("invalid_to");
+    expect((await call("/v1/drops", { token: a.token, body: { type: "gassy" } })).body.error.code).toBe("invalid_to");
+    expect((await call("/v1/drops", { token: a.token, body: { type: "gassy", to: [b.id] } })).status).toBe(201);
+  });
+
+  it("rate limits drops per account", async () => {
+    const a = await account();
+    for (let i = 0; i < 60; i++) await drop(a);
+    const res = await call("/v1/drops", { token: a.token, body: { type: "giant", to: "all" } });
+    expect(res.status).toBe(429);
+    expect(res.body.error.code).toBe("rate_limited");
+  });
+});
+
+describe("feed", () => {
+  it("shows my drops and drops sent to me, newest first", async () => {
+    const a = await account("Ari");
+    const b = await account("Sam");
+    await palUp(a, b);
+    const d1 = await drop(a, "coffee");
+    const d2 = await drop(b, "pizza", [a.id]);
+    const res = await call("/v1/feed", { token: a.token });
+    expect(res.status).toBe(200);
+    expect(res.body.items.map((i: any) => i.id)).toEqual([d2.id, d1.id]);
+    expect(res.body.items[0]).toEqual({
+      id: d2.id,
+      from: { id: b.id, name: "Sam", handle: b.handle },
+      type: "pizza",
+      at: d2.at,
+      mine: false,
+      reactions: [],
+    });
+    expect(res.body.items[1].mine).toBe(true);
+    // No health field anywhere in a feed item.
+    expect(Object.keys(res.body.items[0]).sort()).toEqual(["at", "from", "id", "mine", "reactions", "type"]);
+  });
+
+  it("a non-pal never sees a drop", async () => {
+    const a = await account("Ari");
+    const b = await account("Sam");
+    const c = await account("Eve");
+    await palUp(a, b);
+    await palUp(b, c);
+    const toB = await drop(a, "stanky", [b.id]);
+    const toAll = await drop(a, "explosive", "all");
+    // Eve is B's pal but not A's.
+    expect((await call("/v1/feed", { token: c.token })).body.items).toEqual([]);
+    // Eve can't react to it either.
+    const peek = await call(`/v1/drops/${toB.id}/reactions`, { token: c.token, body: { emoji: "😂" } });
+    expect(peek.status).toBe(404);
+    // B sees both.
+    expect((await call("/v1/feed", { token: b.token })).body.items.map((i: any) => i.id)).toEqual([toAll.id, toB.id]);
+  });
+
+  it("a pal added later does not see earlier drops", async () => {
+    const a = await account();
+    const b = await account();
+    await drop(a, "beer");
+    await palUp(a, b);
+    expect((await call("/v1/feed", { token: b.token })).body.items).toEqual([]);
+  });
+
+  it("paginates with before and limit", async () => {
+    const a = await account();
+    const ids: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      ids.unshift((await drop(a)).id);
+      await new Promise((r) => setTimeout(r, 3));
+    }
+    const page1 = await call("/v1/feed?limit=2", { token: a.token });
+    expect(page1.body.items.map((i: any) => i.id)).toEqual(ids.slice(0, 2));
+    const page2 = await call(`/v1/feed?limit=2&before=${encodeURIComponent(page1.body.nextBefore)}`, { token: a.token });
+    expect(page2.body.items.map((i: any) => i.id)).toEqual(ids.slice(2, 4));
+    expect((await call("/v1/feed?before=garbage", { token: a.token })).status).toBe(400);
+  });
+});
+
+describe("reactions", () => {
+  it("one per person per drop, replaced on re-react, shown in the feed", async () => {
+    const a = await account("Ari");
+    const b = await account("Sam");
+    await palUp(a, b);
+    const d = await drop(a, "giant");
+    const r1 = await call(`/v1/drops/${d.id}/reactions`, { token: b.token, body: { emoji: "🙌" } });
+    expect(r1.status).toBe(201);
+    expect(r1.body.reaction.emoji).toBe("🙌");
+    const r2 = await call(`/v1/drops/${d.id}/reactions`, { token: b.token, body: { emoji: "🔥" } });
+    expect(r2.status).toBe(201);
+    const feed = await call("/v1/feed", { token: a.token });
+    expect(feed.body.items[0].reactions).toHaveLength(1);
+    expect(feed.body.items[0].reactions[0]).toMatchObject({ from: { id: b.id, name: "Sam" }, emoji: "🔥" });
+
+    const un = await call(`/v1/drops/${d.id}/reactions`, { method: "DELETE", token: b.token });
+    expect(un.status).toBe(200);
+    expect((await call("/v1/feed", { token: a.token })).body.items[0].reactions).toEqual([]);
+  });
+
+  it("accepts the whole wheel, with or without variation selectors, and nothing else", async () => {
+    const a = await account();
+    const b = await account();
+    await palUp(a, b);
+    const d = await drop(a);
+    for (const emoji of REACTION_EMOJI) {
+      expect((await call(`/v1/drops/${d.id}/reactions`, { token: b.token, body: { emoji } })).status).toBe(201);
+    }
+    expect((await call(`/v1/drops/${d.id}/reactions`, { token: b.token, body: { emoji: "🙌\uFE0F" } })).body.reaction.emoji).toBe("🙌");
+    for (const emoji of ["💩", "x", "", 1]) {
+      const res = await call(`/v1/drops/${d.id}/reactions`, { token: b.token, body: { emoji } });
+      expect(res.status).toBe(400);
+      expect(res.body.error.code).toBe("invalid_emoji");
+    }
+    expect((await call(`/v1/drops/nope/reactions`, { token: b.token, body: { emoji: "🙌" } })).status).toBe(404);
+  });
+
+  it("a recipient sees reactions from the dropper and their own pals only", async () => {
+    const a = await account("Ari");
+    const b = await account("Sam");
+    const c = await account("Cal");
+    await palUp(a, b);
+    await palUp(a, c); // B and C are not pals with each other
+    const d = await drop(a, "spicy", "all");
+    await call(`/v1/drops/${d.id}/reactions`, { token: c.token, body: { emoji: "🤢" } });
+    await call(`/v1/drops/${d.id}/reactions`, { token: a.token, body: { emoji: "💪" } });
+    const bFeed = await call("/v1/feed", { token: b.token });
+    expect(bFeed.body.items[0].reactions.map((r: any) => r.from.id)).toEqual([a.id]);
+    const aFeed = await call("/v1/feed", { token: a.token });
+    expect(aFeed.body.items[0].reactions).toHaveLength(2);
+  });
+});

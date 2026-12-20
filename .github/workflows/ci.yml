@@ -1,0 +1,77 @@
+name: CI
+
+# Every pull request and every push to main: PoopalzCore's logic, the app's unit tests on a simulator, and the
+# Workers' tests (sites/ and api/) when they exist. A green main push starts TestFlight (testflight.yml).
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  core:
+    name: PoopalzCore
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/select-xcode
+      - run: swift test --package-path Packages/PoopalzCore
+
+  app:
+    name: App tests (simulator)
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/select-xcode
+      - run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - run: xcodegen generate
+      - name: Pick an iPhone simulator
+        run: |
+          set -euo pipefail
+          udid="$(xcrun simctl list devices available -j | python3 -c '
+          import json,sys
+          d=json.load(sys.stdin)["devices"]
+          rt=sorted([k for k in d if "iOS" in k], key=lambda k: [int(x) for x in k.split("iOS-")[-1].split("-")])
+          for k in reversed(rt):
+              for dev in d[k]:
+                  if dev["name"].startswith("iPhone"): print(dev["udid"]); sys.exit()
+          ')"
+          echo "SIM=$udid" >> "$GITHUB_ENV"
+      - name: Test
+        run: |
+          set -o pipefail
+          xcodebuild test -project Poopalz.xcodeproj -scheme Poopalz -destination "id=$SIM" \
+            -resultBundlePath build/Test.xcresult CODE_SIGNING_ALLOWED=NO | tail -200
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: test-results, path: build/Test.xcresult, retention-days: 7 }
+
+  workers:
+    name: Workers (sites, api)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Test each Worker that has a package.json
+        run: |
+          set -euo pipefail
+          found=0
+          for dir in api sites/com sites/org; do
+            [[ -f "$dir/package.json" ]] || continue
+            found=1
+            echo "::group::$dir"
+            (cd "$dir" && npm ci --no-audit --no-fund && npm test --if-present)
+            echo "::endgroup::"
+          done
+          [[ $found == 1 ]] || echo "No Workers yet."
