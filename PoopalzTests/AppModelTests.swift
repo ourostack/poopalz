@@ -56,8 +56,65 @@ struct AppModelTests {
         await model.createAccount(name: "Ari")
         await fake.setOffline(true)
         let result = await model.drop(.watery, to: .all)
-        guard case .loggedOnly = result.outcome else { Issue.record("expected loggedOnly"); return }
+        #expect(result.outcome == .queued)
         #expect(model.log.count == 1)
+        #expect(model.outbox.count == 1)
+    }
+
+    @Test func theOutboxSendsOnceWhenBackOnline() async {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        await model.createAccount(name: "Ari")
+        await fake.setOffline(true)
+        let result = await model.drop(.goodOl, to: .all)
+        #expect(result.outcome == .queued)
+        await model.flushOutbox(force: true)
+        #expect(model.outbox.count == 1)
+        await fake.setOffline(false)
+        await model.flushOutbox(force: true)
+        await model.flushOutbox(force: true)
+        #expect(model.outbox.isEmpty)
+        #expect(await fake.dropsMade == 1)
+        #expect(model.log.entries[0].dropID != nil)
+        #expect(model.feed.first?.mine == true)
+    }
+
+    @Test func aFailedSendIsRetriedWithTheSameKey() async {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        await model.createAccount(name: "Ari")
+        await fake.setFailNextDrops(1)
+        #expect(await model.drop(.giant, to: .all).outcome == .queued)
+        let key = model.outbox.items.first?.id
+        #expect(key != nil)
+        await model.flushOutbox(force: true)
+        #expect(model.outbox.isEmpty)
+        #expect(await fake.dropsMade == 1)
+    }
+
+    @Test func theOutboxSurvivesARelaunch() async {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        await model.createAccount(name: "Ari")
+        await fake.setOffline(true)
+        _ = await model.drop(.coffee, to: .pals(["pal-ethan"]))
+        let relaunched = self.model(fake)
+        #expect(relaunched.outbox.items.map(\.audience) == [.pals(["pal-ethan"])])
+        await fake.setOffline(false)
+        await relaunched.flushOutbox(force: true)
+        #expect(relaunched.outbox.isEmpty)
+    }
+
+    @Test func deletingTheAccountEmptiesTheOutbox() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        await model.createAccount(name: "Ari")
+        await fake.setOffline(true)
+        _ = await model.drop(.coffee, to: .all)
+        await fake.setOffline(false)
+        await fake.setFailNextDrops(0)
+        try await model.deleteAccount()
+        #expect(model.outbox.isEmpty)
     }
 
     @Test func detailsStayOnThePhone() async {

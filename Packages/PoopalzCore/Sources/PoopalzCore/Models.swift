@@ -31,7 +31,7 @@ public struct Pal: Codable, Sendable, Equatable, Identifiable, Hashable {
 }
 
 /// Who a drop goes to.
-public enum Audience: Sendable, Equatable {
+public enum Audience: Sendable, Equatable, Hashable {
     case all
     case pals([String])
 }

@@ -1,0 +1,104 @@
+import Foundation
+
+/// A drop waiting to be sent: the kind, who to tell and when it happened. Never any health fields.
+public struct OutboxDrop: Codable, Sendable, Equatable, Identifiable {
+    /// The idempotency key sent as `clientId`, so a retry never makes a second drop.
+    public var id: String
+    public var type: PooType
+    public var audience: Audience
+    public var at: Date
+    /// The private log entry this drop came from, so it can be linked once sent.
+    public var logEntry: UUID?
+    public var attempts: Int
+    public var nextAttempt: Date
+
+    public init(id: String = UUID().uuidString, type: PooType, audience: Audience, at: Date, logEntry: UUID? = nil) {
+        self.id = id
+        self.type = type
+        self.audience = audience
+        self.at = at
+        self.logEntry = logEntry
+        attempts = 0
+        nextAttempt = at
+    }
+}
+
+
+/// Drops that couldn't be sent yet, oldest first, retried with backoff.
+public struct Outbox: Codable, Sendable, Equatable {
+    public private(set) var items: [OutboxDrop]
+
+    /// The API refuses drops more than a day old, so the outbox lets them go too.
+    public static let maxAge: TimeInterval = 86_400 - 300
+    /// Backoff after each failure: 5 s, 10 s, 20 s ... up to 15 minutes.
+    public static func backoff(attempts: Int) -> TimeInterval { min(5 * pow(2, Double(max(0, attempts - 1))), 15 * 60) }
+
+    public init(items: [OutboxDrop] = []) { self.items = items }
+
+    public var isEmpty: Bool { items.isEmpty }
+    public var count: Int { items.count }
+
+    public mutating func add(_ drop: OutboxDrop) {
+        guard !items.contains(where: { $0.id == drop.id }) else { return }
+        items.append(drop)
+    }
+
+    public mutating func remove(_ id: String) { items.removeAll { $0.id == id } }
+
+    public mutating func removeAll() { items.removeAll() }
+
+    /// Lets go of drops too old for the API to take. Returns them.
+    @discardableResult
+    public mutating func pruneStale(now: Date) -> [OutboxDrop] {
+        let stale = items.filter { now.timeIntervalSince($0.at) > Self.maxAge }
+        items.removeAll { now.timeIntervalSince($0.at) > Self.maxAge }
+        return stale
+    }
+
+    /// Drops whose backoff has passed, oldest first. `force` ignores the backoff (the network just came back).
+    public func due(now: Date, force: Bool = false) -> [OutboxDrop] {
+        items.filter { force || $0.nextAttempt <= now }
+    }
+
+    /// When the next retry is due, if any.
+    public var nextAttempt: Date? { items.map(\.nextAttempt).min() }
+
+    public mutating func failed(_ id: String, now: Date) {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        items[index].attempts += 1
+        items[index].nextAttempt = now.addingTimeInterval(Self.backoff(attempts: items[index].attempts))
+    }
+
+    /// What to do with a queued drop after a send failed.
+    public enum Disposition: Equatable, Sendable {
+        /// Try again later (offline, server trouble, signed out, rate limited).
+        case retry
+        /// The API will never take it (stale, not a pal any more, invalid): let it go.
+        case drop
+    }
+
+    public static func disposition(for error: any Error) -> Disposition {
+        guard let error = error as? PoopalzServiceError else { return .retry }
+        switch error {
+        case .unreachable, .signedOut, .badResponse: return .retry
+        case .api(let status, _, _): return status == 401 || status == 408 || status == 429 || status >= 500 ? .retry : .drop
+        }
+    }
+}
+
+/// Reads and writes the outbox as JSON.
+public struct OutboxFile: Sendable {
+    public let url: URL
+
+    public init(url: URL) { self.url = url }
+
+    public func load() -> Outbox {
+        guard let data = try? Data(contentsOf: url) else { return Outbox() }
+        return (try? JSONDecoder.poopalz.decode(Outbox.self, from: data)) ?? Outbox()
+    }
+
+    public func save(_ outbox: Outbox) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder.poopalz.encode(outbox).write(to: url, options: .atomic)
+    }
+}
