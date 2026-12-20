@@ -126,7 +126,7 @@ jq --arg notes "$notes" --arg phone "$APP_REVIEW_CONTACT_PHONE" --arg email "$AP
 for mode in dry-run apply; do
   kit testflight publish --why "$KIT_WHY" --mode "$mode" --manifest "$out/apple-distribution.release.json" --channel ios-testflight \
     --app-id "$app_id" --build-id "$build_id" --build-beta-detail-id "$detail_id" \
-    ${review_detail_id:+--beta-app-review-detail-id "$review_detail_id"} "${group_args[@]}" \
+    ${review_detail_id:+--beta-app-review-detail-id "$review_detail_id"} ${group_args[@]+"${group_args[@]}"} \
     --artifact "$out/testflight-publish-$mode.json" \
     --config "$APPLE_DISTRIBUTION_KIT_CONFIG" --json > "$out/testflight-publish-$mode-output.json" \
     || { jq -c '.error // .' "$out/testflight-publish-$mode-output.json" 2>/dev/null || cat "$out/testflight-publish-$mode-output.json"; fail "testflight publish $mode failed"; }
