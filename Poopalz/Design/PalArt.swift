@@ -1,3 +1,4 @@
+import OuroHX
 import SwiftUI
 import UIKit
 
@@ -40,34 +41,29 @@ struct PalArt: View {
 }
 
 /// An empty state with a pal: Ouro HX's empty-state words under the art.
+/// An empty state with a pal in it: Ouro HX's `OuroEmptyState`, with the pal art in its media slot.
 struct PalEmptyState<Action: View>: View {
     let pose: PalPose
     let title: String
     let message: String
     @ViewBuilder var action: Action
+
+    var body: some View {
+        OuroEmptyState(title, media: BobbingPal(pose: pose), description: message) { action }
+    }
+}
+
+/// A pal that bobs gently while it waits (still under Reduce Motion).
+private struct BobbingPal: View {
+    let pose: PalPose
     @State private var bob = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(spacing: 14) {
-            PalArt(pose: pose, height: 140)
-                .offset(y: bob ? -4 : 4)
-                .animation(reduceMotion ? nil : .easeInOut(duration: 1.8).repeatForever(autoreverses: true), value: bob)
-                .onAppear { bob = true }
-            Text(title)
-                .font(.poopalz(.title3))
-                .foregroundStyle(Palette.cocoa)
-                .multilineTextAlignment(.center)
-            Text(message)
-                .font(.body)
-                .foregroundStyle(Palette.muted)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 320)
-            action
-        }
-        .padding(24)
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .contain)
+        PalArt(pose: pose, height: 140)
+            .offset(y: bob ? -4 : 4)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 1.8).repeatForever(autoreverses: true), value: bob)
+            .onAppear { bob = true }
     }
 }
 
