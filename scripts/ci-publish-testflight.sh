@@ -30,7 +30,7 @@ asc_get() {
   printf '%s\n' "$body"
 }
 
-for v in APPLE_DISTRIBUTION_KIT_BIN APPLE_DISTRIBUTION_KIT_CONFIG POOPALZ_SIGNING_XCCONFIG POOPALZ_EXPORT_OPTIONS_PLIST POOPALZ_WHATS_NEW_FILE APP_REVIEW_CONTACT_PHONE APP_REVIEW_CONTACT_EMAIL; do
+for v in KIT_WHY APPLE_DISTRIBUTION_KIT_BIN APPLE_DISTRIBUTION_KIT_CONFIG POOPALZ_SIGNING_XCCONFIG POOPALZ_EXPORT_OPTIONS_PLIST POOPALZ_WHATS_NEW_FILE APP_REVIEW_CONTACT_PHONE APP_REVIEW_CONTACT_EMAIL; do
   [[ -n "${!v:-}" ]] || fail "$v is not set"
 done
 [[ -s "$POOPALZ_WHATS_NEW_FILE" ]] || fail "the What's New file is empty"
@@ -74,7 +74,7 @@ shasum -a 256 "$ipa" | tee "$out/Poopalz.ipa.sha256"
 
 # 3. Upload, without altool's own hour-long wait: step 4 judges the build by its processing state.
 upload_ok=true
-kit xcode run --kind altool-upload --mode apply --package-path "$ipa" --platform ios --no-wait \
+kit xcode run --why "$KIT_WHY" --kind altool-upload --mode apply --package-path "$ipa" --platform ios --no-wait \
   --api-key "$key_id" --api-issuer "$issuer_id" --p8-file-path "$key_path" \
   --provider-public-id "$provider_id" --json > "$out/altool-upload.raw" || upload_ok=false
 jq --arg k "$key_id" --arg i "$issuer_id" \
@@ -124,7 +124,7 @@ jq --arg notes "$notes" --arg phone "$APP_REVIEW_CONTACT_PHONE" --arg email "$AP
      | .betaReview.contactPhone = $phone | .betaReview.contactEmail = $email)' \
   "$MANIFEST" > "$out/apple-distribution.release.json"
 for mode in dry-run apply; do
-  kit testflight publish --mode "$mode" --manifest "$out/apple-distribution.release.json" --channel ios-testflight \
+  kit testflight publish --why "$KIT_WHY" --mode "$mode" --manifest "$out/apple-distribution.release.json" --channel ios-testflight \
     --app-id "$app_id" --build-id "$build_id" --build-beta-detail-id "$detail_id" \
     ${review_detail_id:+--beta-app-review-detail-id "$review_detail_id"} "${group_args[@]}" \
     --artifact "$out/testflight-publish-$mode.json" \
