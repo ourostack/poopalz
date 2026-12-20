@@ -1,0 +1,14 @@
+name: Select the newest Xcode
+description: Selects the newest Xcode installed on the runner (Poopalz needs the iOS 26 SDK or later) and prints it.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        set -euo pipefail
+        app="$(ls -d /Applications/Xcode_*.app 2>/dev/null | sed -E 's/.*Xcode_([0-9.]+).*\.app/\1 &/' | grep -E '^[0-9]' | sort -t. -k1,1n -k2,2n -k3,3n | tail -1 | cut -d' ' -f2-)"
+        [[ -n "$app" ]] || app=/Applications/Xcode.app
+        echo "Selecting $app"; sudo xcode-select -s "$app"
+        xcodebuild -version
+        major="$(xcodebuild -version | sed -nE '1s/Xcode ([0-9]+).*/\1/p')"
+        (( major >= 26 )) || { echo "::error::Poopalz needs Xcode 26 or later; this runner has $(xcodebuild -version | head -1)."; exit 1; }

@@ -1,0 +1,185 @@
+import Foundation
+
+/// You, as the API knows you.
+public struct Account: Codable, Sendable, Equatable {
+    public var id: String
+    public var token: String?
+    public var name: String
+    public var handle: String
+    public var inviteCode: String
+
+    public init(id: String, token: String? = nil, name: String, handle: String, inviteCode: String) {
+        self.id = id
+        self.token = token
+        self.name = name
+        self.handle = handle
+        self.inviteCode = inviteCode
+    }
+}
+
+/// A friend you share drops with.
+public struct Pal: Codable, Sendable, Equatable, Identifiable, Hashable {
+    public var id: String
+    public var name: String
+    public var handle: String?
+
+    public init(id: String, name: String, handle: String? = nil) {
+        self.id = id
+        self.name = name
+        self.handle = handle
+    }
+}
+
+/// Who a drop goes to.
+public enum Audience: Sendable, Equatable {
+    case all
+    case pals([String])
+}
+
+/// A drop as the API returns it after sending.
+public struct Drop: Codable, Sendable, Equatable {
+    public var id: String
+    public var type: PooType
+    public var at: Date
+
+    public init(id: String, type: PooType, at: Date) {
+        self.id = id
+        self.type = type
+        self.at = at
+    }
+}
+
+/// The eight reactions on the reaction wheel.
+public enum ReactionEmoji: String, CaseIterable, Sendable, Codable, Identifiable {
+    case raisedHands = "🙌"
+    case clap = "👏"
+    case joy = "😂"
+    case nauseated = "🤢"
+    case salute = "🫡"
+    case fire = "🔥"
+    case muscle = "💪"
+    case roll = "🧻"
+
+    public var id: String { rawValue }
+
+    public var name: String {
+        switch self {
+        case .raisedHands: "Raised hands"
+        case .clap: "Clap"
+        case .joy: "Tears of joy"
+        case .nauseated: "Gross"
+        case .salute: "Salute"
+        case .fire: "Fire"
+        case .muscle: "Strong"
+        case .roll: "Toilet roll"
+        }
+    }
+}
+
+public struct PersonRef: Codable, Sendable, Equatable, Hashable {
+    public var id: String
+    public var name: String
+    public var handle: String?
+
+    public init(id: String, name: String, handle: String? = nil) {
+        self.id = id
+        self.name = name
+        self.handle = handle
+    }
+}
+
+public struct Reaction: Codable, Sendable, Equatable {
+    public var from: PersonRef
+    public var emoji: String
+    public var at: Date
+
+    public init(from: PersonRef, emoji: String, at: Date) {
+        self.from = from
+        self.emoji = emoji
+        self.at = at
+    }
+}
+
+/// One drop in the feed, yours or a pal's.
+public struct FeedItem: Codable, Sendable, Equatable, Identifiable {
+    public var id: String
+    public var from: PersonRef
+    public var type: PooType
+    public var at: Date
+    public var mine: Bool
+    public var reactions: [Reaction]
+
+    public init(id: String, from: PersonRef, type: PooType, at: Date, mine: Bool, reactions: [Reaction] = []) {
+        self.id = id
+        self.from = from
+        self.type = type
+        self.at = at
+        self.mine = mine
+        self.reactions = reactions
+    }
+
+    /// Each emoji with its count and whether you sent one, in reaction-wheel order, then any others.
+    public func tally(me: String?) -> [(emoji: String, count: Int, mine: Bool)] {
+        var order = ReactionEmoji.allCases.map(\.rawValue)
+        for reaction in reactions where !order.contains(reaction.emoji) { order.append(reaction.emoji) }
+        return order.compactMap { emoji in
+            let matching = reactions.filter { $0.emoji == emoji }
+            guard !matching.isEmpty else { return nil }
+            return (emoji, matching.count, matching.contains { $0.from.id == me })
+        }
+    }
+}
+
+/// The API's error body: `{error: {code, message}}`.
+public struct APIErrorBody: Codable, Sendable, Equatable {
+    public struct Inner: Codable, Sendable, Equatable {
+        public var code: String
+        public var message: String
+    }
+    public var error: Inner
+}
+
+extension JSONDecoder {
+    /// Dates as ISO 8601, with or without fractional seconds, or as Unix seconds or milliseconds.
+    public static var poopalz: JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let container = try decoder.singleValueContainer()
+            if let number = try? container.decode(Double.self) {
+                return Date(timeIntervalSince1970: number > 10_000_000_000 ? number / 1000 : number)
+            }
+            let string = try container.decode(String.self)
+            if let date = ISO8601Format.parse(string) { return date }
+            throw DecodingError.dataCorruptedError(in: container, debugDescription: "Not an ISO 8601 date: \(string)")
+        }
+        return decoder
+    }
+}
+
+extension JSONEncoder {
+    public static var poopalz: JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .custom { date, encoder in
+            var container = encoder.singleValueContainer()
+            try container.encode(ISO8601Format.string(date))
+        }
+        encoder.outputFormatting = [.sortedKeys]
+        return encoder
+    }
+}
+
+enum ISO8601Format {
+    static func parse(_ string: String) -> Date? {
+        if let date = try? Date(string, strategy: .iso8601.year().month().day().time(includingFractionalSeconds: true).timeZone(separator: .omitted)) { return date }
+        if let date = try? Date(string, strategy: .iso8601) { return date }
+        let withFraction = ISO8601DateFormatter()
+        withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return withFraction.date(from: string)
+    }
+
+    static func string(_ date: Date) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter.string(from: date)
+    }
+}

@@ -1,0 +1,163 @@
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import type { Env } from "../src/env";
+import { DROP_LINES, buildDropPush, buildReactionPush, providerToken, resetJwtCache } from "../src/push";
+import { POO_TYPES } from "../src/types";
+import { account, call, drop, env, makeP8, palUp } from "./helpers";
+
+let pushEnv: Env;
+let publicKey: CryptoKey;
+
+beforeAll(async () => {
+  const key = await makeP8();
+  publicKey = key.publicKey;
+  pushEnv = { ...env, APNS_KEY_P8: key.pem, APNS_KEY_ID: "HR6Z29AZ4T", APNS_TEAM_ID: "743GT2AJ24" };
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  resetJwtCache();
+});
+
+function b64urlDecode(s: string): Uint8Array {
+  const b64 = s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4);
+  return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+}
+
+/** Captures APNs calls; answers with whatever `respond` returns. */
+function mockApns(respond: (url: string) => Response = () => new Response(null, { status: 200 })) {
+  const calls: Array<{ url: string; headers: Record<string, string>; body: any }> = [];
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input instanceof Request ? input.url : input);
+    calls.push({
+      url,
+      headers: Object.fromEntries(new Headers(init?.headers).entries()),
+      body: JSON.parse(String(init?.body)),
+    });
+    return respond(url);
+  });
+  return calls;
+}
+
+describe("push payloads", () => {
+  it("every poo type has its own silly line naming the dropper", () => {
+    const lines = POO_TYPES.map((t) => DROP_LINES[t]("Ari"));
+    expect(new Set(lines).size).toBe(POO_TYPES.length);
+    for (const line of lines) expect(line).toContain("Ari");
+    expect(DROP_LINES.stanky("Ari")).toBe("Bada-Bing, Bada-Boom, Ari has cleared the room 😷💩");
+  });
+
+  it("drop push carries only the type", () => {
+    const msg = buildDropPush("Ari", "coffee", "d1");
+    expect(msg.payload).toEqual({
+      aps: { alert: { title: "Poopalz", body: DROP_LINES.coffee("Ari") }, sound: "default", "thread-id": "drops" },
+      kind: "drop",
+      dropId: "d1",
+      type: "coffee",
+    });
+  });
+
+  it("reaction push reads 'Sam 🙌 your 💩'", () => {
+    const msg = buildReactionPush("Sam", "🙌", "d1");
+    expect((msg.payload.aps as any).alert.body).toBe("Sam 🙌 your 💩");
+  });
+
+  it("signs a valid ES256 provider token", async () => {
+    const jwt = await providerToken(pushEnv, 1_800_000_000);
+    const [h, c, s] = jwt.split(".");
+    expect(JSON.parse(new TextDecoder().decode(b64urlDecode(h)))).toEqual({ alg: "ES256", kid: "HR6Z29AZ4T" });
+    expect(JSON.parse(new TextDecoder().decode(b64urlDecode(c)))).toEqual({ iss: "743GT2AJ24", iat: 1_800_000_000 });
+    const ok = await crypto.subtle.verify(
+      { name: "ECDSA", hash: "SHA-256" },
+      publicKey,
+      b64urlDecode(s),
+      new TextEncoder().encode(`${h}.${c}`),
+    );
+    expect(ok).toBe(true);
+    // Reused within 40 minutes, refreshed after.
+    expect(await providerToken(pushEnv, 1_800_000_000 + 60)).toBe(jwt);
+    expect(await providerToken(pushEnv, 1_800_000_000 + 41 * 60)).not.toBe(jwt);
+  });
+});
+
+describe("push delivery", () => {
+  it("a drop pushes each recipient device to its own environment", async () => {
+    const a = await account("Ari");
+    const b = await account("Sam");
+    const c = await account("Cal");
+    await palUp(a, b);
+    await palUp(a, c);
+    const sandbox = "aa".repeat(32);
+    const prod = "bb".repeat(32);
+    await call("/v1/devices", { token: b.token, body: { apnsToken: sandbox, environment: "sandbox" } });
+    await call("/v1/devices", { token: b.token, body: { apnsToken: prod, environment: "production" } });
+    await call("/v1/devices", { token: a.token, body: { apnsToken: "cc".repeat(32), environment: "production" } });
+    const calls = mockApns();
+    const d = await drop(a, "stanky", [b.id], pushEnv);
+
+    expect(calls.map((x) => x.url).sort()).toEqual([
+      `https://api.push.apple.com/3/device/${prod}`,
+      `https://api.sandbox.push.apple.com/3/device/${sandbox}`,
+    ]);
+    for (const x of calls) {
+      expect(x.headers["apns-topic"]).toBe("com.poopalz.app");
+      expect(x.headers["apns-push-type"]).toBe("alert");
+      expect(x.headers.authorization).toMatch(/^bearer [\w-]+\.[\w-]+\.[\w-]+$/);
+      expect(x.body).toEqual(buildDropPush("Ari", "stanky", d.id).payload);
+    }
+  });
+
+  it("a reaction pushes the dropper, but not when reacting to yourself", async () => {
+    const a = await account("Ari");
+    const b = await account("Sam");
+    await palUp(a, b);
+    await call("/v1/devices", { token: a.token, body: { apnsToken: "dd".repeat(32), environment: "sandbox" } });
+    const d = await drop(a, "goodOl", "all");
+    const calls = mockApns();
+    await call(`/v1/drops/${d.id}/reactions`, { token: b.token, body: { emoji: "🙌" }, env: pushEnv });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].body.aps.alert.body).toBe("Sam 🙌 your 💩");
+    await call(`/v1/drops/${d.id}/reactions`, { token: a.token, body: { emoji: "💪" }, env: pushEnv });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("skips push silently when the key is absent", async () => {
+    const a = await account();
+    const b = await account();
+    await palUp(a, b);
+    await call("/v1/devices", { token: b.token, body: { apnsToken: "ee".repeat(32), environment: "sandbox" } });
+    const calls = mockApns();
+    await drop(a, "beer", "all", { ...env, APNS_KEY_P8: undefined, APNS_KEY_ID: undefined });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("drops device tokens APNs reports as gone, keeps others", async () => {
+    const a = await account();
+    const b = await account();
+    await palUp(a, b);
+    const gone = "11".repeat(32);
+    const bad = "22".repeat(32);
+    const busy = "33".repeat(32);
+    for (const t of [gone, bad, busy]) {
+      await call("/v1/devices", { token: b.token, body: { apnsToken: t, environment: "production" } });
+    }
+    mockApns((url) => {
+      if (url.endsWith(gone)) return Response.json({ reason: "Unregistered" }, { status: 410 });
+      if (url.endsWith(bad)) return Response.json({ reason: "BadDeviceToken" }, { status: 400 });
+      return Response.json({ reason: "TooManyRequests" }, { status: 429 });
+    });
+    const res = await call("/v1/drops", { token: a.token, body: { type: "watery", to: "all" }, env: pushEnv });
+    expect(res.status).toBe(201);
+    const { results } = await env.DB.prepare("SELECT apns_token FROM devices WHERE account_id = ?1").bind(b.id).all();
+    expect(results).toEqual([{ apns_token: busy }]);
+  });
+
+  it("a push failure never fails the drop", async () => {
+    const a = await account();
+    const b = await account();
+    await palUp(a, b);
+    await call("/v1/devices", { token: b.token, body: { apnsToken: "44".repeat(32), environment: "sandbox" } });
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("network down"));
+    const res = await call("/v1/drops", { token: a.token, body: { type: "warning", to: "all" }, env: pushEnv });
+    expect(res.status).toBe(201);
+  });
+});

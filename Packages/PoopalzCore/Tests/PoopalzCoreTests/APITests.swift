@@ -1,0 +1,197 @@
+import Foundation
+import Testing
+@testable import PoopalzCore
+
+@Suite struct Invites {
+    @Test func theLinkCarriesTheCode() {
+        #expect(InviteLink.url(for: "ABC123").absoluteString == "https://poopalz.com/p/ABC123")
+    }
+
+    @Test(arguments: [
+        ("https://poopalz.com/p/ABC123", "ABC123"),
+        ("https://www.poopalz.com/p/ABC123/", "ABC123"),
+        ("http://poopalz.com/p/abc-123?ref=x", "abc-123"),
+        ("poopalz://p/ABC123", "ABC123"),
+    ])
+    func linksParse(url: String, code: String) {
+        #expect(InviteLink.code(from: URL(string: url)!) == code)
+    }
+
+    @Test(arguments: ["https://example.com/p/ABC123", "https://poopalz.com/q/ABC123", "https://poopalz.com/p/", "https://poopalz.org/p/ABC"])
+    func otherLinksDont(url: String) {
+        #expect(InviteLink.code(from: URL(string: url)!) == nil)
+    }
+
+    @Test func typedInput() {
+        #expect(InviteLink.code(fromInput: "  ABC123 \n") == "ABC123")
+        #expect(InviteLink.code(fromInput: "poopalz.com/p/XYZ789") == "XYZ789")
+        #expect(InviteLink.code(fromInput: "https://poopalz.com/p/XYZ789") == "XYZ789")
+        #expect(InviteLink.code(fromInput: "no spaces please") == nil)
+        #expect(InviteLink.code(fromInput: "💩💩💩") == nil)
+        #expect(InviteLink.code(fromInput: "") == nil)
+    }
+}
+
+@Suite struct Decoding {
+    @Test func feedDecodesFromTheContract() throws {
+        let json = """
+        {"items":[{"id":"d1","from":{"id":"u1","name":"Ethan","handle":"ethan"},"type":"goodOl","at":"2026-12-20T17:00:00.123Z","mine":false,
+          "reactions":[{"from":{"id":"u2","name":"Maya"},"emoji":"🙌","at":"2026-12-20T17:01:00Z"}]}]}
+        """
+        struct Body: Decodable { var items: [FeedItem] }
+        let body = try JSONDecoder.poopalz.decode(Body.self, from: Data(json.utf8))
+        #expect(body.items[0].type == .goodOl)
+        #expect(body.items[0].reactions[0].emoji == "🙌")
+        #expect(body.items[0].at.timeIntervalSince1970.rounded() == 1_797_786_000)
+    }
+
+    @Test func datesAcceptSecondsToo() throws {
+        let json = #"{"id":"x","type":"baby","at":1797786000}"#
+        let drop = try JSONDecoder.poopalz.decode(Drop.self, from: Data(json.utf8))
+        #expect(drop.at.timeIntervalSince1970 == 1_797_786_000)
+    }
+
+    @Test func audienceEncodesAllOrIDs() throws {
+        #expect(String(decoding: try JSONEncoder.poopalz.encode(Audience.all), as: UTF8.self) == "\"all\"")
+        #expect(String(decoding: try JSONEncoder.poopalz.encode(Audience.pals(["a", "b"])), as: UTF8.self) == "[\"a\",\"b\"]")
+    }
+
+    @Test func tallyKeepsWheelOrderAndMarksMine() {
+        let item = FeedItem(id: "d", from: PersonRef(id: "u", name: "U"), type: .goodOl, at: .now, mine: false, reactions: [
+            Reaction(from: PersonRef(id: "me", name: "Me"), emoji: "🧻", at: .now),
+            Reaction(from: PersonRef(id: "x", name: "X"), emoji: "🙌", at: .now),
+            Reaction(from: PersonRef(id: "y", name: "Y"), emoji: "🙌", at: .now),
+        ])
+        let tally = item.tally(me: "me")
+        #expect(tally.map(\.emoji) == ["🙌", "🧻"])
+        #expect(tally.map(\.count) == [2, 1])
+        #expect(tally.map(\.mine) == [false, true])
+    }
+}
+
+/// Stubs URLSession so the live client is tested without a network.
+final class StubProtocol: URLProtocol, @unchecked Sendable {
+    nonisolated(unsafe) static var handler: (@Sendable (URLRequest) -> (Int, Data))?
+    nonisolated(unsafe) static var requests: [URLRequest] = []
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        var request = request
+        if request.httpBody == nil, let stream = request.httpBodyStream {
+            stream.open()
+            var data = Data()
+            var buffer = [UInt8](repeating: 0, count: 4096)
+            while stream.hasBytesAvailable {
+                let read = stream.read(&buffer, maxLength: buffer.count)
+                if read <= 0 { break }
+                data.append(buffer, count: read)
+            }
+            stream.close()
+            request.httpBody = data
+        }
+        Self.requests.append(request)
+        let (status, data) = Self.handler?(request) ?? (500, Data())
+        let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: data)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+@Suite(.serialized) struct LiveClient {
+    func client(token: String? = "t0k") -> (HTTPPoopalzService, MemoryTokenStore) {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [StubProtocol.self]
+        let tokens = MemoryTokenStore(token)
+        StubProtocol.requests = []
+        return (HTTPPoopalzService(base: URL(string: "https://api.test")!, tokens: tokens, session: URLSession(configuration: config)), tokens)
+    }
+
+    @Test func creatingAnAccountKeepsTheToken() async throws {
+        let (api, tokens) = client(token: nil)
+        StubProtocol.handler = { _ in (200, Data(#"{"id":"u1","token":"secret","name":"Ari","handle":"ari","inviteCode":"ARI1"}"#.utf8)) }
+        let account = try await api.createAccount(name: "Ari")
+        #expect(account.inviteCode == "ARI1")
+        #expect(tokens.token() == "secret")
+        let request = try #require(StubProtocol.requests.first)
+        #expect(request.httpMethod == "POST")
+        #expect(request.url?.path == "/v1/accounts")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
+        #expect(String(decoding: request.httpBody ?? Data(), as: UTF8.self) == #"{"name":"Ari"}"#)
+    }
+
+    @Test func dropsCarryTheBearerAndAudience() async throws {
+        let (api, _) = client()
+        StubProtocol.handler = { _ in (200, Data(#"{"drop":{"id":"d1","type":"spicy","at":"2026-12-20T17:00:00Z"}}"#.utf8)) }
+        let drop = try await api.sendDrop(type: .spicy, to: .all)
+        #expect(drop.id == "d1")
+        let request = try #require(StubProtocol.requests.first)
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer t0k")
+        #expect(String(decoding: request.httpBody ?? Data(), as: UTF8.self) == #"{"to":"all","type":"spicy"}"#)
+    }
+
+    @Test func errorsCarryTheMessage() async throws {
+        let (api, _) = client()
+        StubProtocol.handler = { _ in (404, Data(#"{"error":{"code":"not_found","message":"No pal has that code."}}"#.utf8)) }
+        await #expect(throws: PoopalzServiceError.api(status: 404, code: "not_found", message: "No pal has that code.")) {
+            _ = try await api.addPal(inviteCode: "NOPE")
+        }
+    }
+
+    @Test func serverTroubleReadsAsUnreachable() async throws {
+        let (api, _) = client()
+        StubProtocol.handler = { _ in (503, Data("<html>".utf8)) }
+        await #expect(throws: PoopalzServiceError.unreachable) { _ = try await api.pals() }
+    }
+
+    @Test func noTokenNoCall() async throws {
+        let (api, _) = client(token: nil)
+        await #expect(throws: PoopalzServiceError.signedOut) { _ = try await api.pals() }
+        #expect(StubProtocol.requests.isEmpty)
+    }
+
+    @Test func feedPagesWithBefore() async throws {
+        let (api, _) = client()
+        StubProtocol.handler = { _ in (200, Data(#"{"items":[]}"#.utf8)) }
+        _ = try await api.feed(before: Date(timeIntervalSince1970: 0), limit: 20)
+        let url = try #require(StubProtocol.requests.first?.url)
+        #expect(url.path == "/v1/feed")
+        #expect(url.query?.contains("limit=20") == true)
+        #expect(url.query?.contains("before=1970-01-01T00:00:00.000Z") == true)
+    }
+
+    @Test func emptyBodiesAreFine() async throws {
+        let (api, tokens) = client()
+        StubProtocol.handler = { _ in (204, Data()) }
+        try await api.react(dropID: "d1", emoji: "🙌")
+        try await api.deleteMe()
+        #expect(tokens.token() == nil)
+        #expect(String(decoding: StubProtocol.requests[0].httpBody ?? Data(), as: UTF8.self) == #"{"emoji":"🙌"}"#)
+    }
+}
+
+@Suite struct TheFake {
+    @Test func aWholeJourney() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        let me = try await fake.createAccount(name: "Ari")
+        #expect(me.name == "Ari")
+        let oren = try await fake.addPal(inviteCode: "oren42")
+        #expect(try await fake.pals().contains(oren))
+        let drop = try await fake.sendDrop(type: .goodOl, to: .all)
+        let feed = try await fake.feed(before: nil, limit: 50)
+        #expect(feed.first?.id == drop.id)
+        #expect(feed.first?.mine == true)
+        try await fake.react(dropID: "d1", emoji: "🔥")
+        #expect(try await fake.feed(before: nil, limit: 50).first { $0.id == "d1" }?.reactions.count == 3)
+        try await fake.removePal(id: oren.id)
+        #expect(try await !fake.pals().contains(oren))
+    }
+
+    @Test func offlineFailsKindly() async throws {
+        let fake = FakePoopalzService()
+        await fake.setOffline(true)
+        await #expect(throws: PoopalzServiceError.unreachable) { _ = try await fake.createAccount(name: "Ari") }
+    }
+}
