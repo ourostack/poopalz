@@ -224,14 +224,52 @@ async function removePal(c: Ctx): Promise<Response> {
   return json({ ok: true });
 }
 
+/** How old a queued drop's client time may be. Older ones are refused: a day-old "I'm pooping" helps nobody. */
+const MAX_DROP_AGE_MS = 24 * 60 * 60 * 1000;
+const CLIENT_ID = /^[A-Za-z0-9_-]{8,64}$/;
+
+async function existingDrop(db: D1Database, accountId: string, clientId: string): Promise<Response | null> {
+  const row = await db
+    .prepare(
+      `SELECT d.id, d.type, d.at, (SELECT COUNT(*) FROM drop_recipients r WHERE r.drop_id = d.id) AS recipient_count
+       FROM drops d WHERE d.from_id = ?1 AND d.client_id = ?2`,
+    )
+    .bind(accountId, clientId)
+    .first<{ id: string; type: string; at: string; recipient_count: number }>();
+  if (!row) return null;
+  return json({ drop: { id: row.id, type: row.type, at: row.at, recipientCount: row.recipient_count }, duplicate: true }, 200);
+}
+
 async function createDrop(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
   const body = await readJson(c.request);
   // Only the type is ever shared. Anything else (Bristol type, colour, notes...) is refused outright.
-  onlyKeys(body, ["type", "to"]);
+  // clientId and at are the app outbox's idempotency key and the time the drop happened.
+  onlyKeys(body, ["type", "to", "clientId", "at"]);
   if (!isPooType(body.type)) throw new ApiError(400, "invalid_type", "type must be one of the 13 poo types.");
   const type = body.type;
   const db = c.env.DB;
+
+  let clientId: string | null = null;
+  if (body.clientId !== undefined) {
+    if (typeof body.clientId !== "string" || !CLIENT_ID.test(body.clientId)) {
+      throw new ApiError(400, "invalid_client_id", "clientId must be 8 to 64 letters, digits, - or _.");
+    }
+    clientId = body.clientId;
+    // A retry of a drop we already have: answer with the original, send nothing again.
+    const again = await existingDrop(db, account.id, clientId);
+    if (again) return again;
+  }
+
+  let at = nowIso();
+  if (body.at !== undefined) {
+    const when = typeof body.at === "string" ? Date.parse(body.at) : NaN;
+    if (Number.isNaN(when)) throw new ApiError(400, "invalid_at", "at must be an ISO 8601 time.");
+    const now = Date.now();
+    if (when < now - MAX_DROP_AGE_MS) throw new ApiError(400, "stale_drop", "That drop is more than a day old.");
+    // A clock a little ahead is clamped to now.
+    at = new Date(Math.min(when, now)).toISOString();
+  }
 
   const { results: palRows } = await db.prepare("SELECT pal_id FROM pals WHERE account_id = ?1").bind(account.id).all<{ pal_id: string }>();
   const palIds = new Set(palRows.map((r) => r.pal_id));
@@ -252,12 +290,20 @@ async function createDrop(c: Ctx): Promise<Response> {
   ]);
 
   const id = crypto.randomUUID();
-  const at = nowIso();
-  await db.batch([
-    db.prepare("INSERT INTO drops (id, from_id, type, at) VALUES (?1, ?2, ?3, ?4)").bind(id, account.id, type, at),
-    ...recipients.map((to) => db.prepare("INSERT INTO drop_recipients (drop_id, to_id) VALUES (?1, ?2)").bind(id, to)),
-    db.prepare("UPDATE accounts SET poo_count = poo_count + 1 WHERE id = ?1").bind(account.id),
-  ]);
+  try {
+    await db.batch([
+      db.prepare("INSERT INTO drops (id, from_id, type, at, client_id) VALUES (?1, ?2, ?3, ?4, ?5)").bind(id, account.id, type, at, clientId),
+      ...recipients.map((to) => db.prepare("INSERT INTO drop_recipients (drop_id, to_id) VALUES (?1, ?2)").bind(id, to)),
+      db.prepare("UPDATE accounts SET poo_count = poo_count + 1 WHERE id = ?1").bind(account.id),
+    ]);
+  } catch (err) {
+    // Two retries raced: the unique index let one in; answer the other with it.
+    if (clientId) {
+      const again = await existingDrop(db, account.id, clientId);
+      if (again) return again;
+    }
+    throw err;
+  }
 
   c.exec.waitUntil(
     (async () => sendPush(c.env, await devicesFor(db, recipients), buildDropPush(account.name, type, id)))().catch((err) =>

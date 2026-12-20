@@ -280,6 +280,41 @@ describe("drops", () => {
     expect((await call("/v1/drops", { token: a.token, body: { type: "gassy", to: [b.id] } })).status).toBe(201);
   });
 
+  it("a clientId makes a retried drop count once", async () => {
+    const a = await account();
+    const b = await account();
+    await palUp(a, b);
+    const first = await call("/v1/drops", { token: a.token, body: { type: "perfect", to: "all", clientId: "outbox-0001" } });
+    expect(first.status).toBe(201);
+    const again = await call("/v1/drops", { token: a.token, body: { type: "perfect", to: "all", clientId: "outbox-0001" } });
+    expect(again.status).toBe(200);
+    expect(again.body.duplicate).toBe(true);
+    expect(again.body.drop).toEqual(first.body.drop);
+    expect((await call("/v1/me", { token: a.token })).body.pooCount).toBe(1);
+    expect((await call("/v1/feed", { token: b.token })).body.items).toHaveLength(1);
+    // Another account may use the same clientId.
+    expect((await call("/v1/drops", { token: b.token, body: { type: "gassy", to: "all", clientId: "outbox-0001" } })).status).toBe(201);
+    // A new clientId is a new drop.
+    expect((await call("/v1/drops", { token: a.token, body: { type: "perfect", to: "all", clientId: "outbox-0002" } })).status).toBe(201);
+  });
+
+  it("validates clientId and keeps the client's time within a day", async () => {
+    const a = await account();
+    for (const clientId of ["short", 42, "has spaces in it", "x".repeat(65)]) {
+      const res = await call("/v1/drops", { token: a.token, body: { type: "baby", to: "all", clientId } });
+      expect(res.body.error.code).toBe("invalid_client_id");
+    }
+    const hourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    const late = await call("/v1/drops", { token: a.token, body: { type: "baby", to: "all", clientId: "outbox-late", at: hourAgo } });
+    expect(late.status).toBe(201);
+    expect(late.body.drop.at).toBe(hourAgo);
+    const ahead = await call("/v1/drops", { token: a.token, body: { type: "baby", to: "all", at: new Date(Date.now() + 3_600_000).toISOString() } });
+    expect(Date.parse(ahead.body.drop.at)).toBeLessThanOrEqual(Date.now());
+    const stale = await call("/v1/drops", { token: a.token, body: { type: "baby", to: "all", at: new Date(Date.now() - 25 * 3_600_000).toISOString() } });
+    expect(stale.body.error.code).toBe("stale_drop");
+    expect((await call("/v1/drops", { token: a.token, body: { type: "baby", to: "all", at: "yesterday" } })).body.error.code).toBe("invalid_at");
+  });
+
   it("rate limits drops per account", async () => {
     const a = await account();
     for (let i = 0; i < 60; i++) await drop(a);
