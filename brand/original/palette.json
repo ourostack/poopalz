@@ -1,0 +1,114 @@
+{
+  "source": "Pulled from Ari's files: \"PooPalz logo.svg\" (2016) and \"PooPalz (re)design.sketch\" (2019). Layer paths are page / artboard / layer.",
+  "cream": {
+    "hex": "#fcf5eb",
+    "from": "Logo / 1024 copy 2 / icon / Mask; iPhone Mockups / every artboard / bg"
+  },
+  "sand": {
+    "hex": "#e7e0d5",
+    "from": "iPhone Mockups / 2a - welcome back copy 9 / Rectangle 685 (segmented control track)"
+  },
+  "brown": {
+    "hex": "#71421d",
+    "from": "iPhone Mockups / Top Bar / Rectangle 631; PooPalz logo.svg letters (#71421D)"
+  },
+  "cocoa": {
+    "hex": "#441400",
+    "from": "iPhone Mockups / 2a - welcome back copy / 8 burrito / Rectangle 138"
+  },
+  "caramel": {
+    "hex": "#9b6c47",
+    "from": "Logo / 1024 copy 2 / poop 1 / logo / body (gradient, top stop)"
+  },
+  "bodyDark": {
+    "hex": "#693f19",
+    "from": "Logo / 1024 copy 2 / poop 1 / logo / body (gradient, 72% stop)"
+  },
+  "bodyLow": {
+    "hex": "#7c522e",
+    "from": "Logo / 1024 copy 2 / poop 1 / logo / body (gradient, 87% stop)"
+  },
+  "limb": {
+    "hex": "#1f140c",
+    "from": "PooPalz logo.svg apendages / armhand (#000000), warmed to near-black"
+  },
+  "rows": [
+    {
+      "name": "Row1",
+      "hex": "#4eac63",
+      "from": "iPhone Mockups / 1g - add friends / poopalz user 1 / Rectangle 138 (green)"
+    },
+    {
+      "name": "Row2",
+      "hex": "#6b8166",
+      "from": "iPhone Mockups / 1g - add friends / poopalz user 2 / Rectangle 138 (sage)"
+    },
+    {
+      "name": "Row3",
+      "hex": "#61afae",
+      "from": "iPhone Mockups / 1g - add friends / poopalz user 3 / Rectangle 138 (teal)"
+    },
+    {
+      "name": "Row4",
+      "hex": "#51554d",
+      "from": "iPhone Mockups / 1g - add friends / invite user 1 / Rectangle 138 (charcoal olive)"
+    },
+    {
+      "name": "Row5",
+      "hex": "#9c9b00",
+      "from": "iPhone Mockups / 1g - add friends / invite user 2 / Rectangle 138 (mustard olive)"
+    }
+  ],
+  "wheelCentre": {
+    "hex": "#61afae",
+    "from": "iPhone Mockups / 2a - welcome back copy 7 / wheel / Spinner / Oval 161"
+  },
+  "wheel2019": {
+    "from": "iPhone Mockups / 2a - welcome back copy 7 / wheel / Segments circle / 1..12",
+    "hex": [
+      "#9c9a1e",
+      "#8e9d25",
+      "#81a02f",
+      "#73a33d",
+      "#66a64c",
+      "#59a95d",
+      "#54a260",
+      "#598f53",
+      "#5e7b47",
+      "#64683a",
+      "#69562d",
+      "#704221"
+    ]
+  },
+  "wheelOrder": [
+    "warning",
+    "gassy",
+    "baby",
+    "perfect",
+    "watery",
+    "coffee",
+    "pizza",
+    "beer",
+    "stanky",
+    "giant",
+    "spicy",
+    "explosive",
+    "goodOl"
+  ],
+  "wheel": [
+    "#9c9a1e",
+    "#8f9d24",
+    "#83a02d",
+    "#77a23a",
+    "#6aa547",
+    "#5ea856",
+    "#57a65f",
+    "#569a5b",
+    "#5b884f",
+    "#607644",
+    "#656538",
+    "#6a542c",
+    "#704221"
+  ],
+  "wheelNote": "His 2019 wheel has 12 slices; PooType has 13 (as his 2016 wheel did). wheel[] resamples his 12-step ramp to 13; first and last are his exact colours."
+}
