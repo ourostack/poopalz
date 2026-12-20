@@ -1,0 +1,68 @@
+import OuroHX
+import PoopalzCore
+import SwiftUI
+
+/// The reaction wheel from 2016: tap and the eight reactions fan out in a ring around the button.
+struct ReactionWheelButton: View {
+    let open: Bool
+    let onToggle: () -> Void
+
+    var body: some View {
+        Button(action: onToggle) {
+            Image(systemName: open ? "xmark" : "face.smiling")
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(open ? Palette.cream : Palette.accent)
+                .frame(width: 44, height: 44)
+                .background(open ? Palette.accent : Palette.caramel.opacity(0.22), in: .circle)
+                .contentTransition(.symbolEffect(.replace))
+        }
+        .buttonStyle(.ouroPress)
+        .accessibilityLabel(open ? "Close reactions" : "React")
+        .accessibilityIdentifier("feed.react")
+        .sensoryFeedback(.impact(weight: .light), trigger: open)
+    }
+}
+
+/// The ring itself, fanned out over the middle of the card.
+struct ReactionRing: View {
+    let mine: String?
+    let onReact: (ReactionEmoji) -> Void
+    @State private var shown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    static let radius: CGFloat = 76
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(.regularMaterial)
+                .overlay(Circle().fill(Palette.card.opacity(0.75)))
+                .overlay(Circle().strokeBorder(Palette.line))
+                .frame(width: Self.radius * 2 + 60, height: Self.radius * 2 + 60)
+                .shadow(color: .black.opacity(0.18), radius: 20, y: 10)
+                .scaleEffect(shown || reduceMotion ? 1 : 0.3)
+            Text("💩").font(.system(size: 34)).accessibilityHidden(true)
+            ForEach(Array(ReactionEmoji.allCases.enumerated()), id: \.element) { index, emoji in
+                let angle = Double(index) / Double(ReactionEmoji.allCases.count) * 2 * .pi - .pi / 2
+                let distance = shown || reduceMotion ? Self.radius : 0
+                Button { onReact(emoji) } label: {
+                    Text(emoji.rawValue)
+                        .font(.system(size: 30))
+                        .frame(width: 50, height: 50)
+                        .background(mine == emoji.rawValue ? Palette.caramel.opacity(0.4) : .clear, in: .circle)
+                        .contentShape(.circle)
+                }
+                .buttonStyle(.ouroPress)
+                .accessibilityLabel(emoji.name)
+                .accessibilityAddTraits(mine == emoji.rawValue ? .isSelected : [])
+                .accessibilityIdentifier("react.\(emoji.name)")
+                .offset(x: cos(angle) * distance, y: sin(angle) * distance)
+                .opacity(shown || reduceMotion ? 1 : 0)
+                .animation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.62).delay(Double(index) * 0.025), value: shown)
+            }
+        }
+        .onAppear { withAnimation(.spring(response: 0.4, dampingFraction: 0.7)) { shown = true } }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Reactions")
+    }
+}

@@ -1,22 +1,58 @@
-import SwiftUI
+import OuroHX
 import PoopalzCore
+import SwiftUI
+import UIKit
+import UserNotifications
 
 @main
 struct PoopalzApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+
     var body: some Scene {
         WindowGroup {
             RootView()
+                .environment(delegate.model)
+                .ouroTheme(.poopalz)
+                .ouroToaster()
+                .onOpenURL { delegate.model.open($0) }
+                .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+                    if let url = activity.webpageURL { delegate.model.open(url) }
+                }
         }
     }
 }
 
-struct RootView: View {
-    var body: some View {
-        VStack(spacing: 16) {
-            Text("Poopalz").font(.largeTitle.bold())
-            Text("Because sharing is caring.").foregroundStyle(.secondary)
-            Text(PooType.allCases.map(\.emoji).joined(separator: " "))
+final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    /// Made here so a notification tap that launches the app has somewhere to go.
+    let model = AppModel.live()
+
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
+        return true
+    }
+
+    /// A pal's drop while the app is open: show the banner and refresh the feed.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping @Sendable (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .list])
+        Task { @MainActor in await self.model.refreshFeed() }
+    }
+
+    /// A tapped notification opens its drop in the feed.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping @Sendable () -> Void) {
+        let route = PushRoute(userInfo: response.notification.request.content.userInfo)
+        Task { @MainActor in
+            if let route { self.model.open(push: route) }
+            completionHandler()
         }
-        .padding()
+    }
+
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        Task { @MainActor in await model.didRegister(deviceToken: deviceToken) }
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error) {
+        // No aps-environment entitlement (a local or simulator build): the app works without push.
     }
 }
