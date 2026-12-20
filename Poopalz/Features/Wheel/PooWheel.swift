@@ -29,14 +29,28 @@ struct PooWheel: View {
 
     private var current: Int { Self.index(for: rotation) }
 
+    /// The ring's inner edge, as a share of its outer radius (his `Segments circle`: 197 of 346.4).
+    static let innerRatio: CGFloat = 0.57
+    /// The teal centre's radius, as a share of the wheel's.
+    static let centreRatio: CGFloat = 0.5
+
     var body: some View {
         GeometryReader { geometry in
+            // One square, centred in whatever space the wheel gets. Everything below is laid out in it, so the ring
+            // turns about the exact middle of the square and the drag reads angles around that same point.
             let side = min(geometry.size.width, geometry.size.height)
             let radius = side / 2
             ZStack {
-                wheel(radius: radius)
-                    .rotationEffect(.degrees(rotation))
-                    .gesture(drag(center: CGPoint(x: geometry.size.width / 2, y: geometry.size.height / 2), radius: radius))
+                // The shadow is on a disc that never turns, so it stays put while the ring spins.
+                Circle()
+                    .fill(Palette.cream)
+                    .shadow(color: Palette.brown.opacity(0.22), radius: 16, y: 8)
+                    .accessibilityHidden(true)
+                ring(radius: radius)
+                    .frame(width: side, height: side)
+                    .rotationEffect(.degrees(rotation), anchor: .center)
+                    .contentShape(.circle)
+                    .gesture(drag(center: CGPoint(x: radius, y: radius)))
                     .accessibilityElement()
                     .accessibilityLabel("Poo wheel")
                     .accessibilityValue("\(selection.emoji) \(selection.name)")
@@ -49,10 +63,11 @@ struct PooWheel: View {
                         }
                     }
                     .accessibilityIdentifier("wheel")
-                pointer(radius: radius)
                 centre(radius: radius)
             }
-            .frame(width: geometry.size.width, height: geometry.size.height)
+            .frame(width: side, height: side)
+            .coordinateSpace(.named(Self.space))
+            .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
         }
         .aspectRatio(1, contentMode: .fit)
         .sensoryFeedback(.selection, trigger: current)
@@ -62,55 +77,66 @@ struct PooWheel: View {
         }
     }
 
+    private static let space = "PooWheel"
+
     // MARK: Drawing
 
-    private func wheel(radius: CGFloat) -> some View {
-        ZStack {
+    /// His ring: 13 slices in his greens running to brown, cream gaps between them, each kind's emoji as text.
+    private func ring(radius: CGFloat) -> some View {
+        let inner = radius * Self.innerRatio
+        let middle = (radius + inner) / 2
+        return ZStack {
             ForEach(Array(Self.types.enumerated()), id: \.element) { index, type in
                 let angle = Double(index) * Self.segment
-                Wedge(start: .degrees(angle - Self.segment / 2 - 90), end: .degrees(angle + Self.segment / 2 - 90))
-                    .fill(index % 2 == 0 ? Palette.dynamic(light: 0xF3DDBB, dark: 0x4A3324) : Palette.dynamic(light: 0xEACB9E, dark: 0x5A3E2B))
-                Wedge(start: .degrees(angle - Self.segment / 2 - 90), end: .degrees(angle + Self.segment / 2 - 90))
-                    .stroke(Palette.cream.opacity(0.9), lineWidth: 2)
+                RingSlice(start: .degrees(angle - Self.segment / 2 - 90), end: .degrees(angle + Self.segment / 2 - 90), innerRatio: Self.innerRatio)
+                    .fill(Color(hex: Palette.wheel[index % Palette.wheel.count]))
+                RingSlice(start: .degrees(angle - Self.segment / 2 - 90), end: .degrees(angle + Self.segment / 2 - 90), innerRatio: Self.innerRatio)
+                    .stroke(Palette.cream, lineWidth: max(2, radius * 0.018))
                 Text(type.emoji)
-                    .font(.system(size: radius * 0.19))
-                    .offset(y: -radius * 0.74)
+                    .font(.system(size: radius * 0.17))
+                    .shadow(color: .black.opacity(0.15), radius: 1.5, y: 1)
                     .rotationEffect(.degrees(angle))
+                    .position(x: radius + sin(angle * .pi / 180) * middle, y: radius - cos(angle * .pi / 180) * middle)
             }
-            Circle().strokeBorder(Palette.accent.opacity(0.9), lineWidth: 5)
         }
-        .frame(width: radius * 2, height: radius * 2)
-        .shadow(color: Palette.accent.opacity(0.22), radius: 18, y: 10)
     }
 
-    private func pointer(radius: CGFloat) -> some View {
-        Triangle()
-            .fill(Palette.accent)
-            .frame(width: 26, height: 22)
-            .shadow(color: .black.opacity(0.18), radius: 3, y: 2)
-            .offset(y: -radius - 2)
-            .accessibilityHidden(true)
-    }
-
+    /// His teal centre (`Oval 161`): a disc with a point at the top that marks the kind you're on. It never turns.
     private func centre(radius: CGFloat) -> some View {
-        Button(action: onDrop) {
-            VStack(spacing: 2) {
+        let disc = radius * Self.centreRatio
+        return Button(action: onDrop) {
+            VStack(spacing: radius * 0.02) {
                 Text(selection.emoji)
-                    .font(.system(size: radius * 0.26))
+                    .font(.system(size: radius * 0.24))
                     .contentTransition(.numericText())
-                Text("Drop it")
-                    .font(.poopalz(.headline, weight: .heavy))
-                    .foregroundStyle(Palette.cream)
-                    .minimumScaleFactor(0.6)
+                Text(selection.hashtag)
+                    .font(.poopalz(size: radius * 0.13, weight: .medium, relativeTo: .title3))
+                    .foregroundStyle(.white)
+                    .shadow(color: .black.opacity(0.18), radius: 1, y: 1)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                    .contentTransition(.opacity)
+                Text("Drop it")
+                    .font(.poopalz(size: radius * 0.09, weight: .heavy, relativeTo: .headline))
+                    .textCase(.uppercase)
+                    .kerning(1)
+                    .foregroundStyle(Palette.brown)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .padding(.horizontal, radius * 0.08)
+                    .padding(.vertical, radius * 0.025)
+                    .background(Color(hex: 0xFCF5EB), in: .capsule)
             }
-            .frame(width: radius * 0.92, height: radius * 0.92)
-            .background(
-                Circle()
-                    .fill(Palette.accent)
-                    .shadow(color: .black.opacity(0.25), radius: 10, y: 6)
-            )
-            .overlay(Circle().strokeBorder(Palette.cream, lineWidth: 4))
+            .padding(.horizontal, disc * 0.18)
+            .frame(width: disc * 2, height: disc * 2)
+            .background {
+                Teardrop(tip: (Self.innerRatio * radius + radius * 0.03) / disc)
+                    .fill(Palette.teal)
+                    .overlay(Teardrop(tip: (Self.innerRatio * radius + radius * 0.03) / disc).stroke(Palette.cream, lineWidth: max(3, radius * 0.03)))
+                    .shadow(color: .black.opacity(0.18), radius: 6, y: 3)
+            }
+            .contentShape(.circle)
+            .animation(.snappy, value: selection)
         }
         .buttonStyle(.ouroPress)
         .accessibilityLabel("Drop a \(selection.name) poo")
@@ -119,8 +145,9 @@ struct PooWheel: View {
 
     // MARK: Spinning
 
-    private func drag(center: CGPoint, radius: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 0)
+    /// Reads the finger in the wheel's own square, which doesn't turn, around its exact middle.
+    private func drag(center: CGPoint) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space))
             .onChanged { value in
                 spin?.cancel()
                 let angle = Self.angle(of: value.location, around: center)
@@ -195,27 +222,41 @@ struct PooWheel: View {
     }
 }
 
-/// One slice of the wheel.
-struct Wedge: Shape {
+/// One slice of the ring, centred in its rect.
+struct RingSlice: Shape {
     var start: Angle
     var end: Angle
+    var innerRatio: CGFloat
 
     func path(in rect: CGRect) -> Path {
         let center = CGPoint(x: rect.midX, y: rect.midY)
+        let outer = min(rect.width, rect.height) / 2
         var path = Path()
-        path.move(to: center)
-        path.addArc(center: center, radius: min(rect.width, rect.height) / 2, startAngle: start, endAngle: end, clockwise: false)
+        path.addArc(center: center, radius: outer, startAngle: start, endAngle: end, clockwise: false)
+        path.addArc(center: center, radius: outer * innerRatio, startAngle: end, endAngle: start, clockwise: true)
         path.closeSubpath()
         return path
     }
 }
 
-struct Triangle: Shape {
+/// His teal centre: a circle drawn out to a point at 12 o'clock. `tip` is how far the point reaches, in radii.
+struct Teardrop: Shape {
+    var tip: CGFloat = 1.25
+
     func path(in rect: CGRect) -> Path {
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        let r = min(rect.width, rect.height) / 2
+        let reach = max(tip, 1.02) * r
+        // The point's sides leave the circle 32 degrees either side of the top, curving in to the tip.
+        let spread = 32.0 * .pi / 180
+        let left = CGPoint(x: center.x - sin(spread) * r, y: center.y - cos(spread) * r)
+        let right = CGPoint(x: center.x + sin(spread) * r, y: center.y - cos(spread) * r)
+        let point = CGPoint(x: center.x, y: center.y - reach)
         var path = Path()
-        path.move(to: CGPoint(x: rect.minX, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+        path.move(to: right)
+        path.addArc(center: center, radius: r, startAngle: .radians(-.pi / 2 + spread), endAngle: .radians(-.pi / 2 - spread + 2 * .pi), clockwise: false)
+        path.addQuadCurve(to: point, control: CGPoint(x: center.x - sin(spread) * r * 0.35, y: left.y - (reach - r) * 0.2))
+        path.addQuadCurve(to: right, control: CGPoint(x: center.x + sin(spread) * r * 0.35, y: right.y - (reach - r) * 0.2))
         path.closeSubpath()
         return path
     }

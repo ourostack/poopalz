@@ -26,6 +26,29 @@ final class FirstDropUITests: XCTestCase {
         }
     }
 
+    /// Several screenshots back to back, to catch an animation part-way.
+    private func frames(_ name: String, count: Int = 3) {
+        for index in 1...count { proof("\(name)-\(index)") }
+    }
+
+    /// A fast flick up the right-hand side of the wheel, so it spins on with momentum.
+    private func flick(_ app: XCUIApplication) {
+        let wheel = app.otherElements["wheel"].firstMatch
+        XCTAssertTrue(wheel.waitForExistence(timeout: 5))
+        let start = wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.72))
+        let end = wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.22))
+        start.press(forDuration: 0.02, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+    }
+
+    /// The wheel and its centre share one middle, so the ring turns about the teal disc's centre.
+    private func assertWheelCentred(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let wheel = app.otherElements["wheel"].firstMatch.frame
+        let drop = app.buttons["wheel.drop"].frame
+        XCTAssertEqual(wheel.midX, drop.midX, accuracy: 1, "wheel \(wheel) vs centre \(drop)", file: file, line: line)
+        XCTAssertEqual(wheel.midY, drop.midY, accuracy: 1, "wheel \(wheel) vs centre \(drop)", file: file, line: line)
+        XCTAssertEqual(wheel.width, wheel.height, accuracy: 1, "the wheel should be square: \(wheel)", file: file, line: line)
+    }
+
     func testFirstRunWheelDropDetails() {
         let app = launch(["-PoopalzSeedPals", "YES"])
 
@@ -61,7 +84,8 @@ final class FirstDropUITests: XCTestCase {
         proof("picker")
         send.tap()
 
-        // The celebration.
+        // The celebration, caught while the pals pop in for the high-five, then at rest.
+        frames("celebration-pop", count: 3)
         let details = app.buttons["celebration.details"]
         XCTAssertTrue(details.waitForExistence(timeout: 10))
         proof("celebration")
@@ -104,7 +128,14 @@ final class FirstDropUITests: XCTestCase {
     func testMainScreens() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzSeedLog", "YES"])
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: 10))
+        assertWheelCentred(app)
         proof("wheel")
+        // Mid-spin: the ring turns, the teal centre and the shadow stay put.
+        flick(app)
+        frames("wheel-spin", count: 3)
+        assertWheelCentred(app)
+        sleep(3)
+        proof("wheel-settled")
         app.tabBars.buttons["Feed"].tap()
         let react = app.buttons["feed.react"].firstMatch
         XCTAssertTrue(react.waitForExistence(timeout: 5))
@@ -114,13 +145,40 @@ final class FirstDropUITests: XCTestCase {
         proof("reaction-wheel")
         app.buttons["react.Fire"].tap()
         app.tabBars.buttons["Pals"].tap()
-        XCTAssertTrue(app.buttons["pals.add"].waitForExistence(timeout: 5))
+        let addButton = app.buttons["pals.addButton"]
+        XCTAssertTrue(addButton.waitForExistence(timeout: 5))
         proof("pals")
+        addButton.tap()
+        XCTAssertTrue(app.buttons["pals.add"].waitForExistence(timeout: 5))
+        proof("pals-add")
+        app.buttons["pals.addClose"].tap()
+        XCTAssertTrue(addButton.waitForExistence(timeout: 5))
         app.tabBars.buttons["Me"].tap()
         XCTAssertTrue(app.otherElements["me.count"].firstMatch.waitForExistence(timeout: 5))
         proof("me")
         app.swipeUp()
         proof("me-scrolled")
+    }
+
+    /// The app icon on the home screen, then the launch screen as the app opens from it.
+    func testLaunchScreenAndHomeIcon() {
+        let app = launch(["-PoopalzSkipOnboarding", "YES"])
+        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: 10))
+        app.terminate()
+        XCUIDevice.shared.press(.home)
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let icon = springboard.icons["Poopalz"].firstMatch
+        XCTAssertTrue(icon.waitForExistence(timeout: 10))
+        var pages = 0
+        while !icon.isHittable && pages < 5 {
+            springboard.swipeLeft()
+            pages += 1
+        }
+        sleep(1)
+        proof("home-icon")
+        icon.tap()
+        frames("launch", count: 5)
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15))
     }
 
     func testEmptyStates() {

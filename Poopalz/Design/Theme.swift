@@ -2,22 +2,45 @@ import OuroHX
 import SwiftUI
 import UIKit
 
-/// Poopalz's colours: browns on cream by day, cocoa by night. Reads the asset catalog's named colours when the art
-/// lands and falls back to the same values in code, so nothing goes clear before then.
+/// Poopalz's colours, from Ari's 2019 redesign (`brand/original/palette.json`): his browns on cream, his green, sage,
+/// teal, olive and mustard rows, and his wheel ramp. Dark mode keeps his browns on cocoa. The catalog's colour sets
+/// have no dark variant, so the cream, cocoa and text colours are set here with his light values.
 enum Palette {
-    static let cream = named("Cream", light: 0xFEF4E4, dark: 0x1E140E)
-    static let cocoa = named("Cocoa", light: 0x3B2314, dark: 0xF7EAD7)
-    static let caramel = named("Caramel", light: 0xC8874A, dark: 0xD9A272)
-    /// Brown by day, caramel by night. Not read from the catalog's AccentColor, which may have no dark variant.
-    static let accent = dynamic(light: 0x7A4726, dark: 0xD9A272)
+    static let cream = dynamic(light: 0xFCF5EB, dark: 0x1E140E)
+    static let cocoa = dynamic(light: 0x441400, dark: 0xF7EAD7)
+    static let caramel = dynamic(light: 0x9B6C47, dark: 0xD9A272)
+    /// Brown by day, caramel by night: text, tint and outlines.
+    static let accent = dynamic(light: 0x71421D, dark: 0xD9A272)
+    /// His top-bar and button brown, the same in both schemes.
+    static let brown = named("AccentColor", fallback: 0x71421D)
+    /// His segmented-control track.
+    static let sand = dynamic(light: 0xE7E0D5, dark: 0x3A2A1F)
     /// A raised surface: cards and sheets.
-    static let card = dynamic(light: 0xFFFAF1, dark: 0x2A1C13)
+    static let card = dynamic(light: 0xFFFAF3, dark: 0x2A1C13)
     static let muted = dynamic(light: 0x7A5A44, dark: 0xC9AE92)
-    static let line = dynamic(light: 0xEAD6BA, dark: 0x4A3526)
+    static let line = dynamic(light: 0xE7DCCB, dark: 0x4A3526)
+    /// His teal: the wheel's centre and a friendly accent.
+    static let teal = named("WheelCentre", fallback: 0x61AFAE)
+    /// His green, for "yes" and success.
+    static let green = named("Row1", fallback: 0x4EAC63)
 
-    private static func named(_ name: String, light: UInt32, dark: UInt32) -> Color {
+    /// His 2019 friend-row colours, which rows cycle through: green, sage, teal, charcoal olive, mustard olive.
+    static let rows: [Color] = [
+        named("Row1", fallback: 0x4EAC63), named("Row2", fallback: 0x6B8166), named("Row3", fallback: 0x61AFAE),
+        named("Row4", fallback: 0x51554D), named("Row5", fallback: 0x9C9B00),
+    ]
+
+    static func row(_ index: Int) -> Color { rows[((index % rows.count) + rows.count) % rows.count] }
+
+    /// His wheel: one colour per `PooType`, in `PooType.allCases` order (palette.json `wheel`).
+    static let wheel: [UInt32] = [
+        0x9C9A1E, 0x8F9D24, 0x83A02D, 0x77A23A, 0x6AA547, 0x5EA856, 0x57A65F,
+        0x569A5B, 0x5B884F, 0x607644, 0x656538, 0x6A542C, 0x704221,
+    ]
+
+    private static func named(_ name: String, fallback: UInt32) -> Color {
         if let color = UIColor(named: name) { return Color(uiColor: color) }
-        return dynamic(light: light, dark: dark)
+        return Color(hex: fallback)
     }
 
     static func dynamic(light: UInt32, dark: UInt32) -> Color {
@@ -36,18 +59,19 @@ extension Color {
 }
 
 extension OuroTheme {
-    /// Ouro HX's Coral, warmed into Poopalz's browns and creams in both schemes.
+    /// Ouro HX's Coral, warmed into Ari's browns and creams in both schemes, with his Avenir for headings.
     static let poopalz: OuroTheme = {
         let base = OuroTokens.theme(.coral)
         let light = base.light.poopalz(
-            background: 0xFEF4E4, foreground: 0x3B2314, card: 0xFFFAF1, primary: 0x7A4726, primaryForeground: 0xFFF8EE,
-            secondary: 0xF6E6CF, secondaryForeground: 0x3B2314, muted: 0xF5E7D2, mutedForeground: 0x7A5A44,
-            accent: 0xF2DDBF, accentForeground: 0x3B2314, border: 0xEAD6BA, input: 0xE0C8A8, ring: 0xA0673C)
+            background: 0xFCF5EB, foreground: 0x441400, card: 0xFFFAF3, primary: 0x71421D, primaryForeground: 0xFCF5EB,
+            secondary: 0xE7E0D5, secondaryForeground: 0x441400, muted: 0xF1E8DA, mutedForeground: 0x7A5A44,
+            accent: 0xEDE3D3, accentForeground: 0x441400, border: 0xE7DCCB, input: 0xD9CBB6, ring: 0x61AFAE)
         let dark = base.dark.poopalz(
             background: 0x1E140E, foreground: 0xF7EAD7, card: 0x2A1C13, primary: 0xD9A272, primaryForeground: 0x24160D,
             secondary: 0x36251A, secondaryForeground: 0xF7EAD7, muted: 0x33241A, mutedForeground: 0xC9AE92,
             accent: 0x3F2B1E, accentForeground: 0xF7EAD7, border: 0x4A3526, input: 0x5A4230, ring: 0xD9A272)
-        return OuroTheme(name: base.name, light: light, dark: dark, radius: base.radius, extras: base.extras, heading: base.heading,
+        return OuroTheme(name: base.name, light: light, dark: dark, radius: base.radius, extras: base.extras,
+                         heading: ["Avenir Next", "Avenir", "ui-rounded", "system-ui", "sans-serif"],
                          controlRadius: 9999)
     }()
 }
@@ -72,10 +96,47 @@ extension OuroColors {
     }
 }
 
-/// The rounded, friendly type Poopalz uses for headings.
+/// Avenir Next: the modern cut of the Avenir Ari set his 2019 screens in (Heavy titles, Medium names, Book copy).
+/// Built into iOS, and it scales with Dynamic Type.
 extension Font {
     static func poopalz(_ style: Font.TextStyle, weight: Font.Weight = .bold) -> Font {
-        .system(style, design: .rounded, weight: weight)
+        .custom(AvenirNext.face(weight), size: AvenirNext.size(style), relativeTo: style)
+    }
+
+    /// A fixed size that still scales with Dynamic Type from `style`.
+    static func poopalz(size: CGFloat, weight: Font.Weight = .bold, relativeTo style: Font.TextStyle = .body) -> Font {
+        .custom(AvenirNext.face(weight), size: size, relativeTo: style)
+    }
+}
+
+enum AvenirNext {
+    static func face(_ weight: Font.Weight) -> String {
+        switch weight {
+        case .black, .heavy: "AvenirNext-Heavy"
+        case .bold: "AvenirNext-Bold"
+        case .semibold: "AvenirNext-DemiBold"
+        case .medium: "AvenirNext-Medium"
+        case .ultraLight, .thin, .light: "AvenirNext-UltraLight"
+        default: "AvenirNext-Regular"
+        }
+    }
+
+    /// The text style's size at the default Dynamic Type setting.
+    static func size(_ style: Font.TextStyle) -> CGFloat {
+        let uiStyle: UIFont.TextStyle = switch style {
+        case .largeTitle: .largeTitle
+        case .title: .title1
+        case .title2: .title2
+        case .title3: .title3
+        case .headline: .headline
+        case .subheadline: .subheadline
+        case .callout: .callout
+        case .footnote: .footnote
+        case .caption: .caption1
+        case .caption2: .caption2
+        default: .body
+        }
+        return UIFont.preferredFont(forTextStyle: uiStyle, compatibleWith: UITraitCollection(preferredContentSizeCategory: .large)).pointSize
     }
 }
 

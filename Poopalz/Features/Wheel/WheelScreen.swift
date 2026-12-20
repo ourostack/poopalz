@@ -21,29 +21,29 @@ struct WheelScreen: View {
     }
 
     var body: some View {
+        NavigationStack {
+            screen.poopalzTopBar(model.log.count > 0 ? "Well hello again…" : "Hi, \(model.displayName ?? "pal")!")
+        }
+    }
+
+    private var screen: some View {
         ZStack {
             Palette.cream.ignoresSafeArea()
             ScrollView {
                 VStack(spacing: 18) {
                     header
                     PooWheel(selection: $selection) { picking = true }
-                        .padding(.horizontal, 12)
+                        .padding(.horizontal, 4)
                         .frame(maxWidth: 420)
-                    Text(selection.hashtag)
-                        .font(.poopalz(.title3, weight: .heavy))
-                        .foregroundStyle(Palette.accent)
-                        .contentTransition(.opacity)
-                        .animation(.snappy, value: selection)
-                        .accessibilityHidden(true)
                     if !model.outbox.isEmpty {
                         Label(model.outbox.count == 1 ? "1 drop waiting to tell your pals" : "\(model.outbox.count) drops waiting to tell your pals",
                               systemImage: "tray.and.arrow.up")
-                            .font(.footnote.weight(.semibold))
+                            .font(.poopalz(.footnote, weight: .semibold))
                             .foregroundStyle(Palette.muted)
                             .accessibilityIdentifier("wheel.outbox")
                     } else if model.offline {
                         Label("Offline: drops still go in your private log.", systemImage: "wifi.slash")
-                            .font(.footnote)
+                            .font(.poopalz(.footnote, weight: .regular))
                             .foregroundStyle(Palette.muted)
                     }
                 }
@@ -86,15 +86,15 @@ struct WheelScreen: View {
     private var header: some View {
         VStack(spacing: 6) {
             Text("What kind of poo are you taking?")
-                .font(.poopalz(.title, weight: .heavy))
+                .font(.poopalz(.title2, weight: .heavy))
                 .foregroundStyle(Palette.cocoa)
                 .multilineTextAlignment(.center)
                 .accessibilityAddTraits(.isHeader)
             Text("Spin the wheel, then tap the middle.")
-                .font(.subheadline)
+                .font(.poopalz(.subheadline, weight: .medium))
                 .foregroundStyle(Palette.muted)
         }
-        .padding(.top, 8)
+        .padding(.top, 4)
     }
 
     private func send(to audience: Audience) {
