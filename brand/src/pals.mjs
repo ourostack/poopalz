@@ -84,7 +84,7 @@ export function pal(o) {
   const arms = o.arms || { left: [-104, -30, -10, false], right: [104, -30, 10, false] };
   const legs = o.legs || "stand";
   const out = [];
-  out.push(`<g transform="translate(${o.x ?? 0} ${o.y ?? 0}) scale(${r(s * flip)} ${s})">`);
+  out.push(`${o.cls ? `<g class="${o.cls}">` : ""}<g transform="translate(${o.x ?? 0} ${o.y ?? 0}) scale(${r(s * flip)} ${s})">`);
   // Arms go behind the body so shoulders tuck in.
   const sh = p.rx - 14;
   if (arms.left) out.push(arm(-sh, -44, arms.left[0], arms.left[1], arms.left[2] ?? 0, arms.left[3], ink));
@@ -120,7 +120,7 @@ export function pal(o) {
   out.push(mouth(o.mouth || "smile", ink));
   out.push(`</g>`);
   if (o.extra) out.push(o.extra);
-  out.push(`</g>`);
+  out.push(o.cls ? `</g></g>` : `</g>`);
   return out.join("\n");
 }
 
@@ -152,9 +152,9 @@ export function palWave() {
 export function palsHighFive() {
   return svg(460, 300,
     burst(230, 46, 1.1) +
-    pal({ who: "dot", x: 128, y: 250, eyes: "dot", mouth: "grin",
+    pal({ who: "dot", cls: "pal-l", x: 128, y: 250, eyes: "dot", mouth: "grin",
       arms: { left: [-102, -16, -10, false], right: [96, -196, -26, true] } }) +
-    pal({ who: "bean", x: 332, y: 250, flip: true, eyes: "happy", mouth: "open",
+    pal({ who: "bean", cls: "pal-r", x: 332, y: 250, flip: true, eyes: "happy", mouth: "open",
       arms: { left: [-104, -14, 10, false], right: [96, -196, 26, true] } }),
     { title: "Two Poopalz pals high-fiving" });
 }

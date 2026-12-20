@@ -1,0 +1,32 @@
+name = "poopalz-com"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+account_id = "4b157323bc7b08c0f6b0dc9c23b1e2b1"
+workers_dev = true
+
+routes = [
+  { pattern = "poopalz.com", custom_domain = true },
+  { pattern = "www.poopalz.com", custom_domain = true },
+]
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+not_found_handling = "404-page"
+html_handling = "drop-trailing-slash"
+run_worker_first = ["/api/*", "/p/*", "/apple-app-site-association", "/.well-known/*"]
+
+[vars]
+# Fill in once the "Poopalz Pals" group has a public link; the "Join instantly" row stays hidden while empty.
+PUBLIC_TESTFLIGHT_URL = "https://testflight.apple.com/join/uArgJTTC"
+# Set with TURNSTILE_SECRET (a Worker secret) to turn Turnstile on. Empty means rate limit + honeypot only.
+TURNSTILE_SITEKEY = ""
+
+# 5 invite attempts per IP per minute.
+[[ratelimits]]
+name = "BETA_LIMITER"
+namespace_id = "2611"
+simple = { limit = 5, period = 60 }
+
+[observability]
+enabled = true
