@@ -5,7 +5,7 @@ The social backend: anonymous accounts, pals, drops, the feed, reactions and pus
 - Live: https://poopalz-api.mendelow-studio.workers.dev
 - Planned: https://api.poopalz.com, once the poopalz.com zone is active (see `wrangler.toml`)
 
-**Privacy rule:** a drop shares only its poo type. The API has no field for health details such as Bristol type, colour, blood or pain. `POST /v1/drops` refuses any field besides `type` and `to`, so a client can't send one by mistake.
+**Privacy rule:** a drop shares only its poo type. The API has no field for health details such as Bristol type, colour, blood or pain. `POST /v1/drops` refuses any field besides `type`, `to` and the outbox's `clientId` and `at`, so a client can't send one by mistake.
 
 ## Contract
 
@@ -23,7 +23,7 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 | `POST /v1/pals` | `{inviteCode}` (any case) | `201 {pal:{id,name,handle}, created}`. Pals are mutual at once. Repeating it still returns 201, with `created:false`. |
 | `GET /v1/pals` | | `200 {pals:[{id,name,handle}]}` |
 | `DELETE /v1/pals/:id` | | `200 {ok:true}`. Removes the link in both directions. |
-| `POST /v1/drops` | `{type, to}` | `201 {drop:{id, type, at, recipientCount}}`. Adds 1 to `pooCount`. |
+| `POST /v1/drops` | `{type, to, clientId?, at?}` | `201 {drop:{id, type, at, recipientCount}}`. Adds 1 to `pooCount`. `clientId` (8–64 of `A-Za-z0-9_-`) is the app's idempotency key, unique per account: a retry with the same one returns `200 {drop, duplicate:true}` with the original drop and sends nothing again. `at` is when it happened (an outbox send): up to a day old (`400 stale_drop` beyond), clamped to now if ahead. |
 | `GET /v1/feed?before=<iso>&limit=50` | | `200 {items:[{id, from:{id,name,handle}, type, at, mine, reactions:[{from:{id,name}, emoji, at}]}], nextBefore}` |
 | `POST /v1/drops/:id/reactions` | `{emoji}` | `201 {reaction:{dropId, from:{id,name}, emoji, at}}`. One reaction per person per drop; a new one replaces the old. |
 | `DELETE /v1/drops/:id/reactions` | | `200 {ok:true}`. Removes your reaction. |
