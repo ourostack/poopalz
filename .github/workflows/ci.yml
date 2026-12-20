@@ -51,8 +51,9 @@ jobs:
           set -o pipefail
           xcodebuild test -project Poopalz.xcodeproj -scheme Poopalz -destination "id=$SIM" \
             -resultBundlePath build/Test.xcresult CODE_SIGNING_ALLOWED=NO | tail -200
+      # Kept on every run: the UI tests attach a screenshot of each main screen (proof of how the app looks).
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: always()
         with: { name: test-results, path: build/Test.xcresult, retention-days: 7 }
 
   workers:
