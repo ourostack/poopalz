@@ -44,6 +44,14 @@ public actor FakePoopalzService: PoopalzService {
     private let invites: [String: Pal]
     private var nextID = 100
     public private(set) var devices: [String] = []
+    /// Drops by client id, so a retry returns the original (as the API's clientId does).
+    private var byClientID: [String: Drop] = [:]
+    /// How many drops were actually made (retries excluded).
+    public private(set) var dropsMade = 0
+    /// Fails this many next drop sends as unreachable, then works.
+    public var failNextDrops = 0
+
+    public func setFailNextDrops(_ count: Int) { failNextDrops = count }
     /// When true, every call fails as if offline.
     public var offline = false
 
@@ -119,14 +127,24 @@ public actor FakePoopalzService: PoopalzService {
         palList.removeAll { $0.id == id }
     }
 
-    public func sendDrop(type: PooType, to audience: Audience) async throws -> Drop {
+    public func sendDrop(type: PooType, to audience: Audience, clientID: String?, at: Date?) async throws -> Drop {
         try check()
+        if failNextDrops > 0 {
+            failNextDrops -= 1
+            throw PoopalzServiceError.unreachable
+        }
+        if let clientID, let existing = byClientID[clientID] { return existing }
+        if let at, at < Date().addingTimeInterval(-86_400) {
+            throw PoopalzServiceError.api(status: 400, code: "stale_drop", message: "That drop is more than a day old.")
+        }
+        dropsMade += 1
         let recipients: Int
         switch audience {
         case .all: recipients = palList.count
         case .pals(let ids): recipients = ids.filter { id in palList.contains { $0.id == id } }.count
         }
-        let drop = Drop(id: makeID("drop"), type: type, at: Date(), recipientCount: recipients)
+        let drop = Drop(id: makeID("drop"), type: type, at: min(at ?? Date(), Date()), recipientCount: recipients)
+        if let clientID { byClientID[clientID] = drop }
         let me = account!
         items.insert(FeedItem(id: drop.id, from: PersonRef(id: me.id, name: me.name, handle: me.handle), type: type, at: drop.at, mine: true), at: 0)
         return drop

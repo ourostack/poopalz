@@ -1,0 +1,80 @@
+import Foundation
+import Testing
+@testable import PoopalzCore
+
+@Suite struct TheOutbox {
+    let now = Date(timeIntervalSince1970: 1_797_789_600)
+
+    @Test func itHoldsNoHealthFields() throws {
+        let drop = OutboxDrop(id: "c1", type: .baby, audience: .pals(["a"]), at: now)
+        let json = String(decoding: try JSONEncoder.poopalz.encode(drop), as: UTF8.self)
+        for word in ["bristol", "notice", "blood", "pain", "pale", "black"] { #expect(!json.lowercased().contains(word)) }
+        #expect(try JSONDecoder.poopalz.decode(OutboxDrop.self, from: Data(json.utf8)) == drop)
+    }
+
+    @Test func audienceRoundTrips() throws {
+        for audience in [Audience.all, .pals(["a", "b"])] {
+            #expect(try JSONDecoder.poopalz.decode(Audience.self, from: JSONEncoder.poopalz.encode(audience)) == audience)
+        }
+    }
+
+    @Test func addingTwiceKeepsOne() {
+        var outbox = Outbox()
+        let drop = OutboxDrop(id: "c1", type: .baby, audience: .all, at: now)
+        outbox.add(drop)
+        outbox.add(drop)
+        #expect(outbox.count == 1)
+    }
+
+    @Test func backoffDoublesUpToFifteenMinutes() {
+        #expect(Outbox.backoff(attempts: 1) == 5)
+        #expect(Outbox.backoff(attempts: 2) == 10)
+        #expect(Outbox.backoff(attempts: 4) == 40)
+        #expect(Outbox.backoff(attempts: 30) == 900)
+    }
+
+    @Test func aFailureWaitsItsTurnUnlessForced() {
+        var outbox = Outbox()
+        outbox.add(OutboxDrop(id: "c1", type: .baby, audience: .all, at: now))
+        #expect(outbox.due(now: now).map(\.id) == ["c1"])
+        outbox.failed("c1", now: now)
+        #expect(outbox.due(now: now.addingTimeInterval(4)).isEmpty)
+        #expect(outbox.due(now: now.addingTimeInterval(4), force: true).map(\.id) == ["c1"])
+        #expect(outbox.due(now: now.addingTimeInterval(5)).map(\.id) == ["c1"])
+        #expect(outbox.nextAttempt == now.addingTimeInterval(5))
+    }
+
+    @Test func staleDropsAreLetGo() {
+        var outbox = Outbox()
+        outbox.add(OutboxDrop(id: "old", type: .baby, audience: .all, at: now.addingTimeInterval(-90_000)))
+        outbox.add(OutboxDrop(id: "new", type: .baby, audience: .all, at: now.addingTimeInterval(-60)))
+        #expect(outbox.pruneStale(now: now).map(\.id) == ["old"])
+        #expect(outbox.items.map(\.id) == ["new"])
+    }
+
+    @Test func whatToDoAfterAFailure() {
+        #expect(Outbox.disposition(for: PoopalzServiceError.unreachable) == .retry)
+        #expect(Outbox.disposition(for: PoopalzServiceError.api(status: 429, code: "rate_limited", message: "")) == .retry)
+        #expect(Outbox.disposition(for: PoopalzServiceError.api(status: 401, code: "unauthorized", message: "")) == .retry)
+        #expect(Outbox.disposition(for: PoopalzServiceError.api(status: 400, code: "stale_drop", message: "")) == .drop)
+        #expect(Outbox.disposition(for: PoopalzServiceError.api(status: 400, code: "not_a_pal", message: "")) == .drop)
+    }
+
+    @Test func theFileRoundTrips() throws {
+        let file = OutboxFile(url: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent("outbox.json"))
+        #expect(file.load() == Outbox())
+        var outbox = Outbox()
+        outbox.add(OutboxDrop(id: "c1", type: .giant, audience: .pals(["x"]), at: now, logEntry: UUID()))
+        try file.save(outbox)
+        #expect(file.load() == outbox)
+    }
+
+    @Test func theFakeHonoursClientID() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        _ = try await fake.createAccount(name: "Ari")
+        let first = try await fake.sendDrop(type: .goodOl, to: .all, clientID: "c1", at: Date().addingTimeInterval(-60))
+        let again = try await fake.sendDrop(type: .goodOl, to: .all, clientID: "c1", at: Date().addingTimeInterval(-60))
+        #expect(first == again)
+        #expect(await fake.dropsMade == 1)
+    }
+}

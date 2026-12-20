@@ -21,12 +21,15 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active, model.isOnboarded else { return }
             Task {
+                await model.flushOutbox(force: true)
                 await model.refreshFeed()
                 await model.refreshPals()
             }
         }
         .task {
-            if model.isOnboarded { await model.registerForPushIfAllowed() }
+            guard model.isOnboarded else { return }
+            await model.flushOutbox(force: true)
+            await model.registerForPushIfAllowed()
         }
     }
 }

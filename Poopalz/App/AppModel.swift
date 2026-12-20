@@ -36,6 +36,7 @@ final class AppModel {
     let api: any PoopalzService
     private let tokens: any TokenStore
     private let logFile: GutLogFile
+    private let outboxFile: OutboxFile
     private let defaults: UserDefaults
     private let now: () -> Date
 
@@ -43,12 +44,14 @@ final class AppModel {
         self.api = api
         self.tokens = tokens
         self.logFile = logFile
+        outboxFile = OutboxFile(url: logFile.url.deletingLastPathComponent().appendingPathComponent("outbox.json"))
         self.defaults = defaults
         self.now = now
         displayName = defaults.string(forKey: Keys.name)
         if let data = defaults.data(forKey: Keys.account) { account = try? JSONDecoder.poopalz.decode(Account.self, from: data) }
         if let data = defaults.data(forKey: Keys.pals), let saved = try? JSONDecoder.poopalz.decode([Pal].self, from: data) { pals = saved }
         log = (try? logFile.load()) ?? GutLog()
+        outbox = outboxFile.load()
     }
 
     private enum Keys {
@@ -71,6 +74,7 @@ final class AppModel {
             let fake = FakePoopalzService(seed: config.seedPals ? .crowd() : FakePoopalzService.Seed(invites: FakePoopalzService.Seed.crowd().invites))
             let model = AppModel(api: fake, tokens: MemoryTokenStore("fake-token"), logFile: GutLogFile(url: dir.appendingPathComponent("gut-log.json")), defaults: defaults)
             if config.offline { Task { await fake.setOffline(true) } }
+            model.watchNetwork()
             if config.seedLog { model.seedDemoLog() }
             if config.skipOnboarding, !model.isOnboarded { Task { await model.createAccount(name: "Ari") } }
             if let tab = config.tab.flatMap(Tab.init(rawValue:)) { model.tab = tab }
@@ -81,6 +85,7 @@ final class AppModel {
         let file = (try? GutLogFile.standard()) ?? GutLogFile(url: FileManager.default.temporaryDirectory.appendingPathComponent("gut-log.json"))
         let model = AppModel(api: api, tokens: tokens, logFile: file, defaults: .standard)
         if config.reset { model.wipeLocal() }
+        model.watchNetwork()
         if let tab = config.tab.flatMap(Tab.init(rawValue:)) { model.tab = tab }
         return model
     }
@@ -163,6 +168,9 @@ final class AppModel {
         feed = []
         feedLoaded = false
         deleteLog()
+        retry?.cancel()
+        outbox.removeAll()
+        saveOutbox()
         tab = .wheel
     }
 
@@ -173,31 +181,122 @@ final class AppModel {
     enum DropOutcome: Equatable {
         /// Sent; the API says how many pals it reached.
         case sent(recipients: Int?)
-        /// Logged privately, but the pals weren't told (offline or no account yet).
+        /// Logged privately and waiting in the outbox to tell your pals.
+        case queued
+        /// Logged privately, but the API refused to share it (say, a pal was removed).
         case loggedOnly(String)
     }
 
-    /// Logs the drop privately first, then tells your pals. Returns the log entry, so details can be added.
+    static let queuedWords = "Will tell your pals when you're back online."
+
+    /// Drops waiting to be sent. Holds the kind, who to tell and when; never health details.
+    private(set) var outbox = Outbox()
+    private var flushing = false
+    private var retry: Task<Void, Never>?
+    private var network: NetworkWatcher?
+
+    /// Watches for the network coming back, then sends the outbox.
+    func watchNetwork() {
+        network = NetworkWatcher { [weak self] in
+            Task { await self?.flushOutbox(force: true) }
+        }
+    }
+
+    /// Logs the drop privately first, then tells your pals. If that can't happen now, it waits in the outbox.
+    /// Returns the log entry, so details can be added.
     func drop(_ type: PooType, to audience: Audience) async -> (entry: UUID, outcome: DropOutcome) {
         let entry = GutLogEntry(type: type, at: now())
         log.add(entry)
         saveLog()
+        let queued = OutboxDrop(type: type, audience: audience, at: entry.at, logEntry: entry.id)
         guard await ensureAccount() else {
-            return (entry.id, .loggedOnly("Logged privately. We'll tell your pals once you're back online."))
+            enqueue(queued)
+            return (entry.id, .queued)
         }
         do {
-            let drop = try await api.sendDrop(type: type, to: audience)
-            log.update(entry.id) { $0.dropID = drop.id }
-            saveLog()
+            let drop = try await api.sendDrop(type: type, to: audience, clientID: queued.id, at: nil)
+            delivered(drop, logEntry: entry.id)
             offline = false
-            let me = account.map { PersonRef(id: $0.id, name: $0.name, handle: $0.handle) } ?? PersonRef(id: "me", name: displayName ?? "You")
-            if !feed.contains(where: { $0.id == drop.id }) {
-                feed.insert(FeedItem(id: drop.id, from: me, type: drop.type, at: drop.at, mine: true), at: 0)
-            }
             return (entry.id, .sent(recipients: drop.recipientCount))
         } catch {
             noteFailure(error)
-            return (entry.id, .loggedOnly("Logged privately. Couldn't reach your pals just now."))
+            switch Outbox.disposition(for: error) {
+            case .retry:
+                enqueue(queued)
+                return (entry.id, .queued)
+            case .drop:
+                return (entry.id, .loggedOnly("Logged privately. \(error.localizedDescription)"))
+            }
+        }
+    }
+
+    private func delivered(_ drop: Drop, logEntry: UUID?) {
+        if let logEntry {
+            log.update(logEntry) { $0.dropID = drop.id }
+            saveLog()
+        }
+        let me = account.map { PersonRef(id: $0.id, name: $0.name, handle: $0.handle) } ?? PersonRef(id: "me", name: displayName ?? "You")
+        if !feed.contains(where: { $0.id == drop.id }) {
+            feed.insert(FeedItem(id: drop.id, from: me, type: drop.type, at: drop.at, mine: true), at: 0)
+            feed.sort { $0.at > $1.at }
+        }
+    }
+
+    private func enqueue(_ drop: OutboxDrop) {
+        var drop = drop
+        drop.attempts = 1
+        drop.nextAttempt = now().addingTimeInterval(Outbox.backoff(attempts: 1))
+        outbox.add(drop)
+        saveOutbox()
+        scheduleRetry()
+    }
+
+    private func saveOutbox() { try? outboxFile.save(outbox) }
+
+    /// Sends what's waiting: on launch, on foreground, when the network comes back (`force`), and on each backoff.
+    /// The client id makes a resend safe: the API answers a repeat with the original drop.
+    func flushOutbox(force: Bool = false) async {
+        guard !flushing, !outbox.isEmpty else { return }
+        flushing = true
+        defer { flushing = false }
+        if !outbox.pruneStale(now: now()).isEmpty { saveOutbox() }
+        guard await ensureAccount() else {
+            for item in outbox.due(now: now(), force: true) { outbox.failed(item.id, now: now()) }
+            saveOutbox()
+            scheduleRetry()
+            return
+        }
+        for item in outbox.due(now: now(), force: force) {
+            do {
+                let drop = try await api.sendDrop(type: item.type, to: item.audience, clientID: item.id, at: item.at)
+                outbox.remove(item.id)
+                delivered(drop, logEntry: item.logEntry)
+                offline = false
+            } catch {
+                noteFailure(error)
+                switch Outbox.disposition(for: error) {
+                case .retry: outbox.failed(item.id, now: now())
+                case .drop: outbox.remove(item.id)
+                }
+                if (error as? PoopalzServiceError) == .unreachable {
+                    // Still offline: the rest wait too.
+                    for rest in outbox.due(now: now(), force: true) where rest.id != item.id { outbox.failed(rest.id, now: now()) }
+                    break
+                }
+            }
+        }
+        saveOutbox()
+        scheduleRetry()
+    }
+
+    private func scheduleRetry() {
+        retry?.cancel()
+        guard let next = outbox.nextAttempt else { return }
+        let wait = max(1, next.timeIntervalSince(now()))
+        retry = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(wait))
+            guard !Task.isCancelled else { return }
+            await self?.flushOutbox()
         }
     }
 

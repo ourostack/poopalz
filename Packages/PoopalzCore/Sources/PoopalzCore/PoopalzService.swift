@@ -11,7 +11,9 @@ public protocol PoopalzService: Sendable {
     func addPal(inviteCode: String) async throws -> Pal
     func pals() async throws -> [Pal]
     func removePal(id: String) async throws
-    func sendDrop(type: PooType, to audience: Audience) async throws -> Drop
+    /// Sends a drop. `clientID` makes a retry idempotent (the API answers a repeat with the original drop);
+    /// `at` is when it happened, for a drop sent late from the outbox.
+    func sendDrop(type: PooType, to audience: Audience, clientID: String?, at: Date?) async throws -> Drop
     /// A page of the feed, newest first. Pass the page's `nextBefore` back as `before` for the next one.
     func feed(before: String?, limit: Int) async throws -> FeedPage
     /// Sets your one reaction on a drop (a new one replaces the old).
@@ -85,6 +87,8 @@ public struct HTTPPoopalzService: PoopalzService {
     private struct DropBody: Encodable {
         var type: PooType
         var to: Audience
+        var clientId: String?
+        var at: Date?
     }
     private struct PalsBody: Decodable { var pals: [Pal] }
     private struct PalBody: Decodable { var pal: Pal }
@@ -126,8 +130,8 @@ public struct HTTPPoopalzService: PoopalzService {
         let _: Empty? = try await sendOptional("DELETE", "/v1/pals/\(id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id)")
     }
 
-    public func sendDrop(type: PooType, to audience: Audience) async throws -> Drop {
-        let body: DropResponse = try await send("POST", "/v1/drops", body: DropBody(type: type, to: audience))
+    public func sendDrop(type: PooType, to audience: Audience, clientID: String?, at: Date?) async throws -> Drop {
+        let body: DropResponse = try await send("POST", "/v1/drops", body: DropBody(type: type, to: audience, clientId: clientID, at: at))
         return body.drop
     }
 
@@ -201,7 +205,23 @@ public struct HTTPPoopalzService: PoopalzService {
     }
 }
 
-extension Audience: Encodable {
+extension PoopalzService {
+    /// A drop sent now, with no outbox key.
+    public func sendDrop(type: PooType, to audience: Audience) async throws -> Drop {
+        try await sendDrop(type: type, to: audience, clientID: nil, at: nil)
+    }
+}
+
+extension Audience: Codable {
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let all = try? container.decode(String.self), all == "all" {
+            self = .all
+        } else {
+            self = .pals(try container.decode([String].self))
+        }
+    }
+
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.singleValueContainer()
         switch self {

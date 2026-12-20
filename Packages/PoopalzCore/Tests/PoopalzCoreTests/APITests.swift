@@ -131,6 +131,9 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
         let request = try #require(StubProtocol.requests.first)
         #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer t0k")
         #expect(String(decoding: request.httpBody ?? Data(), as: UTF8.self) == #"{"to":"all","type":"spicy"}"#)
+        _ = try await api.sendDrop(type: .spicy, to: .pals(["p1"]), clientID: "outbox-1", at: Date(timeIntervalSince1970: 0))
+        #expect(String(decoding: StubProtocol.requests[1].httpBody ?? Data(), as: UTF8.self)
+            == #"{"at":"1970-01-01T00:00:00.000Z","clientId":"outbox-1","to":["p1"],"type":"spicy"}"#)
     }
 
     @Test func errorsCarryTheMessage() async throws {

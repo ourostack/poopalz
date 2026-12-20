@@ -35,7 +35,13 @@ struct WheelScreen: View {
                         .contentTransition(.opacity)
                         .animation(.snappy, value: selection)
                         .accessibilityHidden(true)
-                    if model.offline {
+                    if !model.outbox.isEmpty {
+                        Label(model.outbox.count == 1 ? "1 drop waiting to tell your pals" : "\(model.outbox.count) drops waiting to tell your pals",
+                              systemImage: "tray.and.arrow.up")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(Palette.muted)
+                            .accessibilityIdentifier("wheel.outbox")
+                    } else if model.offline {
                         Label("Offline: drops still go in your private log.", systemImage: "wifi.slash")
                             .font(.footnote)
                             .foregroundStyle(Palette.muted)
@@ -112,6 +118,9 @@ struct WheelScreen: View {
                 case 1: message = "1 pal has been told."
                 default: message = "\(count) pals have been told."
                 }
+            case .queued:
+                sent = false
+                message = AppModel.queuedWords
             case .loggedOnly(let words):
                 sent = false
                 message = words
