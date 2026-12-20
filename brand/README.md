@@ -10,4 +10,4 @@ Rebuild: `cd brand && npm install && npm run build`. Then copy `pals/*.svg` into
 
 Palette: Cream `#FFF4E2`, Cocoa `#3A2216` (text and lines), Brown `#7A4726` (accent, Dot), Caramel `#E0A15A`, Sunny `#FFC94A` (high-five bursts), Blush `#F2917A`, Sage `#6F8F68`.
 
-Gluten is by Tyler Finck, under the SIL Open Font License (`fonts/Gluten-OFL.txt`).
+Gluten is by the Gluten Project Authors (Etcetera Type Co), under the SIL Open Font License (`fonts/Gluten-OFL.txt`).
