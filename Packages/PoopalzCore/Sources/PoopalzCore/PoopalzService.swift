@@ -1,0 +1,202 @@
+import Foundation
+
+/// Everything the app asks the Poopalz API. The live client speaks HTTP; tests and previews use ``FakePoopalzService``.
+/// The private gut log never goes through here.
+public protocol PoopalzService: Sendable {
+    func createAccount(name: String) async throws -> Account
+    func me() async throws -> Account
+    func updateMe(name: String) async throws -> Account
+    func deleteMe() async throws
+    func registerDevice(apnsToken: String, environment: String) async throws
+    func addPal(inviteCode: String) async throws -> Pal
+    func pals() async throws -> [Pal]
+    func removePal(id: String) async throws
+    func sendDrop(type: PooType, to audience: Audience) async throws -> Drop
+    func feed(before: Date?, limit: Int) async throws -> [FeedItem]
+    func react(dropID: String, emoji: String) async throws
+}
+
+/// Why a call failed, in words a person can read.
+public enum PoopalzServiceError: Error, Equatable, Sendable, LocalizedError {
+    /// The API answered with an error body.
+    case api(status: Int, code: String, message: String)
+    /// No account token yet.
+    case signedOut
+    /// Couldn't reach the API (offline, timed out, DNS).
+    case unreachable
+    /// The answer wasn't what we expected.
+    case badResponse
+
+    public var errorDescription: String? {
+        switch self {
+        case .api(_, _, let message): message
+        case .signedOut: "You're not signed in yet."
+        case .unreachable: "Can't reach Poopalz right now. Your log is safe on this phone."
+        case .badResponse: "Poopalz sent something odd back. Try again in a moment."
+        }
+    }
+
+    /// True when the token is no good any more (the account was deleted or the token revoked).
+    public var isUnauthorized: Bool {
+        if case .api(let status, _, _) = self { return status == 401 }
+        return self == .signedOut
+    }
+}
+
+/// Holds the account token. The app keeps it in the Keychain.
+public protocol TokenStore: Sendable {
+    func token() -> String?
+    func setToken(_ token: String?)
+}
+
+/// A token held in memory, for tests and the fake.
+public final class MemoryTokenStore: TokenStore, @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: String?
+
+    public init(_ token: String? = nil) { value = token }
+
+    public func token() -> String? { lock.withLock { value } }
+    public func setToken(_ token: String?) { lock.withLock { value = token } }
+}
+
+/// The live client for api.poopalz.com.
+public struct HTTPPoopalzService: PoopalzService {
+    public static let defaultBase = URL(string: "https://api.poopalz.com")!
+
+    public let base: URL
+    public let tokens: any TokenStore
+    let session: URLSession
+
+    public init(base: URL = HTTPPoopalzService.defaultBase, tokens: any TokenStore, session: URLSession = .shared) {
+        self.base = base
+        self.tokens = tokens
+        self.session = session
+    }
+
+    private struct NameBody: Encodable { var name: String }
+    private struct DeviceBody: Encodable { var apnsToken: String; var environment: String }
+    private struct InviteBody: Encodable { var inviteCode: String }
+    private struct ReactionBody: Encodable { var emoji: String }
+    private struct DropBody: Encodable {
+        var type: PooType
+        var to: Audience
+    }
+    private struct PalsBody: Decodable { var pals: [Pal] }
+    private struct PalBody: Decodable { var pal: Pal }
+    private struct DropResponse: Decodable { var drop: Drop }
+    private struct FeedBody: Decodable { var items: [FeedItem] }
+    private struct Empty: Decodable {}
+
+    public func createAccount(name: String) async throws -> Account {
+        let account: Account = try await send("POST", "/v1/accounts", body: NameBody(name: name), authorized: false)
+        if let token = account.token { tokens.setToken(token) }
+        return account
+    }
+
+    public func me() async throws -> Account { try await send("GET", "/v1/me") }
+
+    public func updateMe(name: String) async throws -> Account { try await send("PATCH", "/v1/me", body: NameBody(name: name)) }
+
+    public func deleteMe() async throws {
+        let _: Empty? = try await sendOptional("DELETE", "/v1/me")
+        tokens.setToken(nil)
+    }
+
+    public func registerDevice(apnsToken: String, environment: String) async throws {
+        let _: Empty? = try await sendOptional("POST", "/v1/devices", body: DeviceBody(apnsToken: apnsToken, environment: environment))
+    }
+
+    public func addPal(inviteCode: String) async throws -> Pal {
+        let data = try await raw("POST", "/v1/pals", body: InviteBody(inviteCode: inviteCode))
+        // Accept {pal: {...}} or the pal itself.
+        if let wrapped = try? JSONDecoder.poopalz.decode(PalBody.self, from: data) { return wrapped.pal }
+        do { return try JSONDecoder.poopalz.decode(Pal.self, from: data) } catch { throw PoopalzServiceError.badResponse }
+    }
+
+    public func pals() async throws -> [Pal] {
+        let body: PalsBody = try await send("GET", "/v1/pals")
+        return body.pals
+    }
+
+    public func removePal(id: String) async throws {
+        let _: Empty? = try await sendOptional("DELETE", "/v1/pals/\(id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id)")
+    }
+
+    public func sendDrop(type: PooType, to audience: Audience) async throws -> Drop {
+        let body: DropResponse = try await send("POST", "/v1/drops", body: DropBody(type: type, to: audience))
+        return body.drop
+    }
+
+    public func feed(before: Date?, limit: Int) async throws -> [FeedItem] {
+        var query = [URLQueryItem(name: "limit", value: String(limit))]
+        if let before { query.append(URLQueryItem(name: "before", value: ISO8601Format.string(before))) }
+        let body: FeedBody = try await send("GET", "/v1/feed", query: query)
+        return body.items
+    }
+
+    public func react(dropID: String, emoji: String) async throws {
+        let id = dropID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? dropID
+        let _: Empty? = try await sendOptional("POST", "/v1/drops/\(id)/reactions", body: ReactionBody(emoji: emoji))
+    }
+
+    // MARK: Plumbing
+
+    func request(_ method: String, _ path: String, query: [URLQueryItem] = [], body: (some Encodable)?, authorized: Bool) throws -> URLRequest {
+        var components = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
+        if !query.isEmpty { components.queryItems = query }
+        var request = URLRequest(url: components.url!)
+        request.httpMethod = method
+        request.timeoutInterval = 15
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let body {
+            request.httpBody = try JSONEncoder.poopalz.encode(body)
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        if authorized {
+            guard let token = tokens.token() else { throw PoopalzServiceError.signedOut }
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        return request
+    }
+
+    func raw(_ method: String, _ path: String, query: [URLQueryItem] = [], body: (some Encodable)? = Optional<Int>.none, authorized: Bool = true) async throws -> Data {
+        let request = try request(method, path, query: query, body: body, authorized: authorized)
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch {
+            throw PoopalzServiceError.unreachable
+        }
+        guard let http = response as? HTTPURLResponse else { throw PoopalzServiceError.badResponse }
+        guard (200..<300).contains(http.statusCode) else {
+            if let body = try? JSONDecoder.poopalz.decode(APIErrorBody.self, from: data) {
+                throw PoopalzServiceError.api(status: http.statusCode, code: body.error.code, message: body.error.message)
+            }
+            if http.statusCode >= 500 { throw PoopalzServiceError.unreachable }
+            throw PoopalzServiceError.api(status: http.statusCode, code: "http_\(http.statusCode)", message: "Something went wrong (\(http.statusCode)).")
+        }
+        return data
+    }
+
+    func send<T: Decodable>(_ method: String, _ path: String, query: [URLQueryItem] = [], body: (some Encodable)? = Optional<Int>.none, authorized: Bool = true) async throws -> T {
+        let data = try await raw(method, path, query: query, body: body, authorized: authorized)
+        do { return try JSONDecoder.poopalz.decode(T.self, from: data) } catch { throw PoopalzServiceError.badResponse }
+    }
+
+    func sendOptional<T: Decodable>(_ method: String, _ path: String, body: (some Encodable)? = Optional<Int>.none) async throws -> T? {
+        let data = try await raw(method, path, body: body)
+        return data.isEmpty ? nil : try? JSONDecoder.poopalz.decode(T.self, from: data)
+    }
+}
+
+extension Audience: Encodable {
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .all: try container.encode("all")
+        case .pals(let ids): try container.encode(ids)
+        }
+    }
+}
