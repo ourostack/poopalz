@@ -37,6 +37,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.poopalz.app
         PRODUCT_NAME: Poopalz
         INFOPLIST_FILE: Poopalz/Support/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Poopalz/Support/Poopalz.entitlements
         TARGETED_DEVICE_FAMILY: "1"
         SUPPORTS_MACCATALYST: NO
         SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
