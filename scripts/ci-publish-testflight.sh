@@ -123,16 +123,31 @@ jq --arg notes "$notes" --arg phone "$APP_REVIEW_CONTACT_PHONE" --arg email "$AP
   '(.channels[] | select(.id == "ios-testflight") | .testflight) |= (.build.whatsNew = $notes
      | .betaReview.contactPhone = $phone | .betaReview.contactEmail = $email)' \
   "$MANIFEST" > "$out/apple-distribution.release.json"
-for mode in dry-run apply; do
-  kit testflight publish --why "$KIT_WHY" --mode "$mode" --manifest "$out/apple-distribution.release.json" --channel ios-testflight \
+publish() { # publish MODE MANIFEST
+  kit testflight publish --why "$KIT_WHY" --mode "$1" --manifest "$2" --channel ios-testflight \
     --app-id "$app_id" --build-id "$build_id" --build-beta-detail-id "$detail_id" \
     ${review_detail_id:+--beta-app-review-detail-id "$review_detail_id"} ${group_args[@]+"${group_args[@]}"} \
-    --artifact "$out/testflight-publish-$mode.json" \
-    --config "$APPLE_DISTRIBUTION_KIT_CONFIG" --json > "$out/testflight-publish-$mode-output.json" \
-    || { jq -c '.error // .' "$out/testflight-publish-$mode-output.json" 2>/dev/null || cat "$out/testflight-publish-$mode-output.json"; fail "testflight publish $mode failed"; }
+    --artifact "$out/testflight-publish-$1.json" \
+    --config "$APPLE_DISTRIBUTION_KIT_CONFIG" --json > "$out/testflight-publish-$1-output.json"
+}
+release="$out/apple-distribution.release.json"
+for mode in dry-run apply; do
+  if ! publish "$mode" "$release"; then
+    problem="$(jq -r '.error.problem // .error.message // empty' "$out/testflight-publish-$mode-output.json" 2>/dev/null || true)"
+    if [[ "$problem" == *"Another build is in review"* ]]; then
+      # Apple reviews one build at a time. This one still goes to both groups; external testers get it once the
+      # build in review is approved (later builds of an approved version usually need no new review).
+      echo "::warning::Another build is in beta review, so build $build is published without its own review submission."
+      jq 'del(.channels[].testflight.betaReview)' "$release" > "$out/apple-distribution.no-review.json"
+      release="$out/apple-distribution.no-review.json"
+      publish "$mode" "$release" && continue
+    fi
+    jq -c '.error // .' "$out/testflight-publish-$mode-output.json" 2>/dev/null || cat "$out/testflight-publish-$mode-output.json"
+    fail "testflight publish $mode failed"
+  fi
 done
 # Scrub the review contact from the artifacts before they are uploaded.
-for f in "$out"/testflight-publish-*.json "$out"/apple-distribution.release.json; do
+for f in "$out"/testflight-publish-*.json "$out"/apple-distribution.*.json; do
   [[ -f "$f" ]] && sed -i '' -e "s/$APP_REVIEW_CONTACT_PHONE/[REDACTED]/g" -e "s/$APP_REVIEW_CONTACT_EMAIL/[REDACTED]/g" "$f"
 done
 
