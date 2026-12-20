@@ -12,7 +12,7 @@ const json = (status, body, extra = {}) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...extra } });
 
 export const MESSAGES = {
-  invited: "Apple will email you from TestFlight. Poopalz is in Apple's beta review, so if the invite says it isn't ready yet, check back soon.",
+  invited: "You're on the list! Apple will email your invite from TestFlight. While a new beta is in Apple's review, that email can take up to a day.",
   already: "You're already on the list. Look for the email from TestFlight, or tap the link in it again.",
   bad_email: "That email doesn't look right. Check it and try again.",
   rate_limited: "Too many tries from here. Give it a minute, then try again.",
