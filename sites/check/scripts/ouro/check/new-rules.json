@@ -175,5 +175,19 @@
   {
     "rule": "machine-id",
     "summary": "A GUID, a hex id (a commit hash, a record id) or a base64-like token shown to a person, with no exemption for monospace or a label; show a name, a title, a time or plain words."
+  },
+  {
+    "rule": "off-pivot",
+    "summary": "A running animation that turns an element about a point off its own centre, so it swings round instead of spinning in place, as an SVG element does without transform-box: fill-box; transform-origin: center."
+  },
+  {
+    "rule": "console-error",
+    "widened": "errors and failed requests while the check presses a page and walks its popups",
+    "summary": "An uncaught error or rejection, or a console.error or console.warn, while the page loads, is checked, pressed or walked."
+  },
+  {
+    "rule": "failed-request",
+    "widened": "requests that fail while the check presses a page and walks its popups",
+    "summary": "A request to the page's own origin that answered 400 or more, or got no answer, while the page loads, is checked, pressed or walked."
   }
 ]
