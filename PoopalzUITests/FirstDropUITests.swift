@@ -222,7 +222,10 @@ final class FirstDropUITests: XCTestCase {
         icon.tap()
         frames("launch", count: 5)
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15))
-        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: 10))
+        // Opened from the icon, the app has no test launch arguments, so it may open on the wheel or on first run.
+        let opened = app.buttons["wheel.drop"].waitForExistence(timeout: 10) || app.buttons["onboarding.start"].waitForExistence(timeout: 5)
+        XCTAssertTrue(opened, "the app should open on the wheel or first run after the launch screen")
+        sleep(1)
         proof("launch-after")
     }
 
