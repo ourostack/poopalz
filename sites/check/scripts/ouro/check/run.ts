@@ -12,7 +12,7 @@ import type { Browser, BrowserType, Page, Request } from "playwright";
 import { findCornerIssues, type CornerOptions } from "./corner-check.ts";
 import { findDesignIssues, listCornerMedia, mediaDrawn, readCorners, shownCorners, type CornerReading } from "./design-check.ts";
 import { findImageFades } from "./fade-check.ts";
-import { findHiddenAnimations } from "./animation-check.ts";
+import { findHiddenAnimations, findOffPivot } from "./animation-check.ts";
 import { collectAccessibleNames, judgeAccessibleNames } from "./accessible-name-check.ts";
 import { ALIASES, behindModal, boxOf, veiled, decodeImages, findFragmentFocusIssues, isReady, listAllowances, listenForReady, listPersonSignals, outline, resetScrollers, runAxe, type Allowance, type Box } from "./in-page.ts";
 import { AUTO_PRESS, findLoadingIssues, interactionSince, listenForMeasures, markPressables, NEVER_PRESS, pressPoint } from "./measure.ts";
@@ -334,6 +334,7 @@ const LABELS: Record<string, string> = {
   jank: "jank",
   repaint: "repaints at rest",
   "hidden-animation": "animates while invisible",
+  "off-pivot": "turns off its pivot",
   jump: "jumping transition",
   backtrack: "transition goes back",
   "sibling-reflow": "transition reflows siblings",
@@ -420,6 +421,7 @@ const HINTS: Record<string, string> = {
   jank: "batch layout reads before writes, animate transform and opacity, and keep hover from moving content",
   repaint: "animate transform or opacity, outside SVG, or let the animation end",
   "hidden-animation": "pause or remove the animation while hidden, and resume it when shown",
+  "off-pivot": "turn it about its centre: transform-box: fill-box; transform-origin: center on an SVG element, or the point it is meant to turn about",
   jump: "ease the whole move on one easing and duration: a box's edge moves a share of its travel each frame, never half of it at once",
   backtrack: "move each edge one way to where it ends; drive a box's size and place from one transition, not two that cross",
   "sibling-reflow": "animate transform or opacity on the moving box and leave its neighbours' layout alone until it ends",
@@ -1059,8 +1061,8 @@ async function open(page: Page, url: string, readyTimeout: number): Promise<{ fa
   return { failed: null, ready };
 }
 
-// console-error and failed-request: what went wrong in the page while it loaded and was checked, heard from the browser
-// from before the page opens. console-error is an uncaught error, or console.error or console.warn, React's warnings
+// console-error and failed-request: what went wrong in the page while it loaded and was checked, and in each tab the
+// check presses and walks it in, heard from the browser from before the page opens. console-error is an uncaught error, or console.error or console.warn, React's warnings
 // among them. failed-request is a request to the page's own origin that answered 400 or more, or got no answer; the
 // page's own document is http-error's and a picture is broken-image's, and Chromium's own "Failed to load resource" line
 // is the request's, so one failure makes one finding. An aborted request (a navigation away, a media preload) is no
@@ -1428,12 +1430,12 @@ async function check(options: CheckOptions): Promise<CheckResult> {
     }
     return found;
   };
-  const walk = async (page: Page, target: Target, width: number, height: number, theme: string, hidden: Set<string>, panelsSeen: Set<string>) => {
+  const walk = async (page: Page, target: Target, width: number, height: number, theme: string, known: Set<string>, panelsSeen: Set<string>) => {
     let found = 0;
     const jumped = new Set<string>();
-    // At rest first, before anything is hovered or opened.
-    for (const issue of [...await page.evaluate(findRepaints), ...await page.evaluate(findHiddenAnimations)]) {
-      if (issue.rule === "hidden-animation" && hidden.has(issue.element)) continue;
+    // At rest first, before anything is hovered or opened. What the page's own visit found here is not found again.
+    for (const issue of [...await page.evaluate(findRepaints), ...await page.evaluate(findHiddenAnimations), ...await page.evaluate(findOffPivot)]) {
+      if (known.has(`${issue.rule} ${issue.element}`)) continue;
       found++;
       await record(page, target, issue, width, height, theme);
     }
@@ -1563,6 +1565,15 @@ async function check(options: CheckOptions): Promise<CheckResult> {
     // the page loads, not again under each popup the runner opens.
     const panelsSeen = new Set<string>();
     const runtime = listenForRuntime(page, target.url);
+    // console-error and failed-request once a visit, from the page and from each tab it is pressed and walked in: what a
+    // tab hears as the page loads again was heard as it loaded here.
+    const heard = new Set<string>();
+    const hear = (said: PageIssue[]) => said.filter(({ rule, element }) => !heard.has(`${rule} ${element}`) && Boolean(heard.add(`${rule} ${element}`)));
+    const recordHeard = async (tab: Page, said: () => PageIssue[]) => {
+      const late = hear(said());
+      for (const issue of late) await record(tab, target, issue, width, height, theme);
+      return late.length;
+    };
     const { failed, ready } = await reach(page, target);
     const issues: PageIssue[] = [];
     // Counted once a rule here, whether or not it finds anything, so scanned.rules says what ran even when
@@ -1577,10 +1588,10 @@ async function check(options: CheckOptions): Promise<CheckResult> {
       if (!ready) issues.push({ ref: "", rule: "not-ready", element: "the page", detail: `no ready signal in ${readyTimeout / 1000} s (ouro:ready, data-app-ready or a drawn h1)` });
       elements = await page.evaluate(`document.querySelectorAll("*").length`);
       // The rules that run at every page, size and theme below: overlap, size, image-fades, design, text, layout,
-      // theme, interaction, decision, wrap, panel, first-run, dead-zones, dark-art, image corners, hidden-animation and corner
-      // checks (18), plus the ones that run only sometimes.
-      rulesRun = 18 + (config.corners === "rounded" ? 1 : 0) + (measured ? 1 : 0) + (axe && axeAt.has(`${width}x${height}`) ? 1 : 0) + (inpAt === `${width}x${height} ${theme}` ? 2 : 0);
-      issues.push(...await page.evaluate(findHiddenAnimations));
+      // theme, interaction, decision, wrap, panel, first-run, dead-zones, dark-art, image corners, hidden-animation, off-pivot
+      // and corner checks (19), plus the ones that run only sometimes.
+      rulesRun = 19 + (config.corners === "rounded" ? 1 : 0) + (measured ? 1 : 0) + (axe && axeAt.has(`${width}x${height}`) ? 1 : 0) + (inpAt === `${width}x${height} ${theme}` ? 2 : 0);
+      issues.push(...await page.evaluate(findHiddenAnimations), ...await page.evaluate(findOffPivot));
       // The loading measures first, before any rule scrolls: a script's scroll doesn't end largest-contentful-paint as a
       // person's does, so a picture far down that a later rule scrolls to would otherwise read as the first content.
       if (measured) {
@@ -1740,7 +1751,7 @@ async function check(options: CheckOptions): Promise<CheckResult> {
       const cornerRefs = [...new Set(corners.map((issue) => issue.ref))];
       const cornersBehind = new Set([...(await page.evaluate(behindModal, cornerRefs)), ...(await page.evaluate(veiled, cornerRefs))]);
       issues.push(...corners.filter((issue) => !cornersBehind.has(issue.ref)));
-      issues.push(...runtime());
+      issues.push(...hear(runtime()));
       if (inpAt === `${width}x${height} ${theme}`) {
         const ref = report.pages.find((p) => p.site === target.site && p.page === target.page);
         if (ref) ref.asks = await page.evaluate(listPersonSignals);
@@ -1763,24 +1774,33 @@ async function check(options: CheckOptions): Promise<CheckResult> {
     if (listed) {
       const own = await contextFor(width, height, theme);
       const tab = await own.newPage();
+      const pressHeard = listenForRuntime(tab, target.url);
       await reach(tab, target);
       pressed = await press(tab, target, width, height, theme);
+      pressed += await recordHeard(tab, pressHeard);
       await own.close();
       const moving = await contextFor(width, height, theme, "no-preference");
       const stage = await moving.newPage();
+      const transitHeard = listenForRuntime(stage, target.url);
       await reach(stage, target);
       pressed += await transit(stage, target, width, height, theme);
+      pressed += await recordHeard(stage, transitHeard);
       await moving.close();
     }
     let walked = 0;
     // On the page as checked, after its picture: what a press opens there is judged, then put away.
-    if (measured && !failed && config.walk !== false && panelsAt === `${width}x${height} ${theme}` && panelsAt !== inpAt) walked += await openPanels(page, target, width, height, theme, panelsSeen);
+    if (measured && !failed && config.walk !== false && panelsAt === `${width}x${height} ${theme}` && panelsAt !== inpAt) {
+      walked += await openPanels(page, target, width, height, theme, panelsSeen);
+      walked += await recordHeard(page, runtime);
+    }
     if (measured && !failed && config.walk !== false && inpAt === `${width}x${height} ${theme}`) {
       const own = await contextFor(width, height, theme, "no-preference");
       try {
         const tab = await own.newPage();
+        const walkHeard = listenForRuntime(tab, target.url);
         await reach(tab, target);
-        walked += await walk(tab, target, width, height, theme, new Set(issues.filter(({ rule }) => rule === "hidden-animation").map(({ element }) => element)), panelsSeen);
+        walked += await walk(tab, target, width, height, theme, new Set(issues.map(({ rule, element }) => `${rule} ${element}`)), panelsSeen);
+        walked += await recordHeard(tab, walkHeard);
       } finally {
         await own.close();
       }
