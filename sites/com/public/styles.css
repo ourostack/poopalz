@@ -49,8 +49,10 @@ p, dd, li { text-wrap: pretty; }
 /* Header */
 .site-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem 0; }
 .site-head .logo img { width: clamp(150px, 30vw, 230px); }
-.site-head nav { display: flex; gap: 1.25rem; flex-wrap: wrap; justify-content: flex-end; }
-.site-head nav a { font: 600 1rem/1.2 var(--display); text-decoration: none; color: var(--brown); }
+/* The nav stays on one line and the logo gives way, so the header keeps its height while the heading font loads. */
+.site-head .logo { min-width: 0; }
+.site-head nav { display: flex; gap: 1.25rem; flex-shrink: 0; justify-content: flex-end; }
+.site-head nav a { font: 600 1rem/1.2 var(--display); text-decoration: none; color: var(--brown); white-space: nowrap; }
 .site-head nav a:hover { text-decoration: underline; }
 @media (max-width: 34rem) { .site-head nav .wide { display: none; } .site-head nav { gap: .9rem; } .site-head nav a { font-size: .95rem; } }
 
@@ -199,6 +201,7 @@ section { padding: 4.5rem 0; }
 
 /* 404 and /p/ (the CSP blocks inline styles, so these live here) */
 .lost { text-align: center; }
-.lost img { margin: 0 auto 1rem; max-width: 13rem; }
+.lost img { margin: 0 auto 1rem; max-width: 15rem; }
+.hero-art.solo { max-width: 17rem; }
 .lost .lede { margin: 0 auto 2rem; }
 .hero.invite { padding-bottom: 2rem; }
