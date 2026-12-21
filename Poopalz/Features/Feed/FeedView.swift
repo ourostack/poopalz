@@ -157,7 +157,6 @@ struct FeedCard: View {
         .background(Palette.row(index))
         .overlay(Rectangle().strokeBorder(.white, lineWidth: focused ? 3 : 0))
         .anchorPreference(key: ReactingCard.self, value: .bounds) { open ? $0 : nil }
-        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(headline), \(item.type.emoji)")
     }
