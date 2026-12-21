@@ -220,10 +220,13 @@ final class FirstDropUITests: XCTestCase {
         proof("home-icon")
         icon.tap()
         frames("launch", count: 5)
-        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15))
+        // SpringBoard started this launch, so track it with a fresh handle: the one terminated above doesn't reliably
+        // follow it, and a cold launch on a CI runner can take well over 15 s (#39).
+        let opened = XCUIApplication(bundleIdentifier: "com.poopalz.app")
+        XCTAssertTrue(opened.wait(for: .runningForeground, timeout: 45), "the app should come to the foreground after its icon is tapped")
         // Opened from the icon, the app has no test launch arguments, so it may open on the wheel or on first run.
-        let opened = app.buttons["wheel.drop"].waitForExistence(timeout: 10) || app.buttons["onboarding.start"].waitForExistence(timeout: 5)
-        XCTAssertTrue(opened, "the app should open on the wheel or first run after the launch screen")
+        let firstScreen = opened.buttons["wheel.drop"].waitForExistence(timeout: 20) || opened.buttons["onboarding.start"].waitForExistence(timeout: 5)
+        XCTAssertTrue(firstScreen, "the app should open on the wheel or first run after the launch screen")
         sleep(1)
         proof("launch-after")
     }
