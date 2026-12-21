@@ -19,7 +19,7 @@
     ["💩", "good'ol", "A classic."],
   ];
   // Ari's wheel colours (brand/original/palette.json "wheel", in PooType order).
-  const FILLS = ["#9c9a1e", "#919c24", "#879e2b", "#7ca135", "#72a33e", "#68a64a", "#5da85a", "#55a35f", "#579654", "#5b844c", "#607043", "#66603a", "#704221"];
+  const FILLS = ["#9c9a1e", "#8f9d24", "#83a02d", "#77a23a", "#6aa547", "#5ea856", "#57a65f", "#569a5b", "#5b884f", "#607644", "#656538", "#6a542c", "#704221"];
 
   // The wheel is a dial: turn it (drag or flick) or tap a kind, and the one you chose snaps under the pointer.
   // Then the centre button sends it. Nothing here is random.
@@ -32,34 +32,44 @@
     disc.setAttribute("class", "disc");
     const n = TYPES.length, step = 360 / n;
     const pt = (deg, rad) => [Math.sin((deg * Math.PI) / 180) * rad, -Math.cos((deg * Math.PI) / 180) * rad];
+    // His ring, in the proportions of his 2019 "welcome back" artboard: 150 out, 85 in, teal centre inside.
+    const R = 150, r = 85.3, mid = (R + r) / 2;
+    const f = (v) => +v.toFixed(2);
     TYPES.forEach(([emoji], i) => {
       const a0 = i * step - step / 2, a1 = a0 + step;
-      const [x0, y0] = pt(a0, 150), [x1, y1] = pt(a1, 150);
+      const [x0, y0] = pt(a0, R), [x1, y1] = pt(a1, R), [x2, y2] = pt(a1, r), [x3, y3] = pt(a0, r);
       const path = document.createElementNS(ns, "path");
-      path.setAttribute("d", `M0 0 L${x0} ${y0} A150 150 0 0 1 ${x1} ${y1} Z`);
+      path.setAttribute("d", `M${f(x0)} ${f(y0)} A${R} ${R} 0 0 1 ${f(x1)} ${f(y1)} L${f(x2)} ${f(y2)} A${r} ${r} 0 0 0 ${f(x3)} ${f(y3)} Z`);
+      path.setAttribute("stroke-linejoin", "round");
       path.setAttribute("fill", FILLS[i]);
       path.setAttribute("stroke", "#fcf5eb");
       path.setAttribute("stroke-width", "2.5");
       path.dataset.index = i;
       disc.appendChild(path);
-      const [tx, ty] = pt(i * step, 112);
+      const [tx, ty] = pt(i * step, mid).map(f);
       const t = document.createElementNS(ns, "text");
       t.setAttribute("x", tx); t.setAttribute("y", ty);
       t.setAttribute("text-anchor", "middle"); t.setAttribute("dominant-baseline", "central");
-      t.setAttribute("font-size", "30");
+      t.setAttribute("font-size", "27");
       t.setAttribute("class", "emoji");
       t.setAttribute("transform", `rotate(${i * step} ${tx} ${ty})`);
       t.dataset.index = i;
       t.textContent = emoji;
       disc.appendChild(t);
     });
-    const rim = document.createElementNS(ns, "circle");
-    rim.setAttribute("r", "150"); rim.setAttribute("fill", "none"); rim.setAttribute("stroke", "#71421d"); rim.setAttribute("stroke-width", "6");
-    svg.append(disc, rim);
+    // No rim and no separate pointer: his teal centre's tip (the centre link's ::before) points at the pick.
+    svg.append(disc);
     wheel.prepend(svg);
 
     const out = document.querySelector("[data-wheel-result]");
     const tag = wheel.querySelector("[data-wheel-tag]");
+    const pickEmoji = wheel.querySelector("[data-wheel-emoji]");
+    const send = wheel.querySelector(".send");
+    // Feel: each kind that passes the tip flicks it like a ratchet (and buzzes where the browser can vibrate);
+    // landing gives the centre a small bounce. Restarting a CSS animation needs a reflow between class changes.
+    const replay = (el, cls) => { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); };
+    const buzz = (ms) => { if (!reduced && navigator.vibrate) navigator.vibrate(ms); };
+    let live = false; // no ticks for the first draw
     // rot is the disc's rotation in degrees; segment i sits under the pointer when rot = -i * step.
     let rot = 0, anim = 0;
     // Rotate with the SVG transform attribute: it turns about the viewBox origin, the wheel's exact centre.
@@ -72,6 +82,8 @@
       shown = i;
       const [emoji, name, line] = TYPES[i];
       tag.textContent = `#${name}`;
+      if (pickEmoji) pickEmoji.textContent = emoji;
+      if (live) { replay(send, "tick"); buzz(4); }
       wheel.setAttribute("aria-valuenow", i + 1);
       wheel.setAttribute("aria-valuetext", `${emoji} ${name}`);
       out.innerHTML = "";
@@ -79,25 +91,28 @@
       s.innerHTML = `<span class="emoji"></span> #${name}`;
       s.firstChild.textContent = emoji;
       out.append(s, document.createTextNode(line));
-      if (navigator.vibrate && dragging) navigator.vibrate(4);
     };
     const settle = (target) => {
       cancelAnimationFrame(anim);
-      const from = rot, d = target - from, t0 = performance.now(), dur = reduced ? 1 : 420;
+      // Longer throws take a little longer to come to rest.
+      const from = rot, d = target - from, t0 = performance.now(), dur = reduced ? 1 : 420 + Math.min(500, Math.abs(d) * 1.6);
       const ease = (x) => 1 + 2.2 * Math.pow(x - 1, 3) + 1.2 * Math.pow(x - 1, 2); // a little overshoot
-      const tick = (now) => {
-        const x = Math.min(1, (now - t0) / dur);
+      // Time from performance.now(), not rAF's frame timestamp: that can be a little older than t0, which would
+      // start the snap with a small backwards jump.
+      const tick = () => {
+        const x = Math.min(1, Math.max(0, (performance.now() - t0) / dur));
         rot = from + d * ease(x);
         draw(); show();
         if (x < 1) anim = requestAnimationFrame(tick);
-        else { rot = target; draw(); show(); }
+        else { rot = target; draw(); show(); replay(send, "landed"); buzz(10); }
       };
       anim = requestAnimationFrame(tick);
     };
-    const snapTo = (i) => {
-      // The nearest rotation that puts segment i under the pointer.
+    const snapTo = (i, near = rot) => {
+      // The rotation nearest `near` that puts segment i under the pointer. A flick passes where it was thrown to:
+      // measured from where the wheel is now, a long throw would wrap round and snap back the other way.
       let target = -i * step;
-      target += 360 * Math.round((rot - target) / 360);
+      target += 360 * Math.round((near - target) / 360);
       settle(target);
     };
 
@@ -124,8 +139,9 @@
       dragging = false;
       if (moved < 4 && downTarget !== undefined) { snapTo(Number(downTarget)); return; }
       // Carry a flick a little further, then snap to the nearest kind.
-      const projected = rot + (reduced ? 0 : vel * 220);
-      snapTo(indexAt(projected));
+      if (performance.now() - lastT > 80) vel = 0; // held still before letting go: no fling
+      const projected = rot + (reduced ? 0 : Math.max(-540, Math.min(540, vel * 220)));
+      snapTo(indexAt(projected), projected);
     };
     svg.addEventListener("pointerup", release);
     svg.addEventListener("pointercancel", release);
@@ -138,11 +154,11 @@
     });
 
     // Start on a classic.
-    rot = -12 * step; draw(); show();
+    rot = -12 * step; draw(); show(); live = true;
   }
 
   // ---- The beta box --------------------------------------------------------
-  const ART = { sending: "/img/PalWave.svg", invited: "/img/PalCheer.svg", already: "/img/PalsHighFive.svg", not_open: "/img/PalSleepy.svg", apple_down: "/img/PalSleepy.svg", rate_limited: "/img/PalSleepy.svg" };
+  const ART = { sending: "/img/pal-wave.svg", invited: "/img/pal-cheer.svg", already: "/img/pals-high-five.svg", not_open: "/img/pal-sleepy.svg", apple_down: "/img/pal-sleepy.svg", rate_limited: "/img/pal-sleepy.svg" };
   let config = null;
   const getConfig = () => (config ||= fetch("/api/config").then((r) => r.json()).catch(() => ({})));
 

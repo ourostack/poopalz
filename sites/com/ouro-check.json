@@ -1,8 +1,7 @@
 {
   "waive": {
     "**": {
-      "fragment-focus": "Hand-built HTML with no build step: Ouro's fragmentFocusScript would have to be copied into every page by hand, which Ouro forbids. Comes with a build step.",
-      "nested-frame": "The sites draw every button as a bordered cartoon sticker on purpose, the ghost button on the yellow beta box included."
+      "fragment-focus": "Hand-built HTML with no build step: Ouro's fragmentFocusScript would have to be copied into every page by hand, which Ouro forbids. Comes with a build step."
     },
     "/": {
       "type-scale": "12 text sizes against a scale of 10: collapsing the home page's type scale is a design pass of its own.",
@@ -11,6 +10,9 @@
     },
     "/nope": {
       "http-error": "Asked for on purpose, to check the 404 page that a missing address gets."
+    },
+    "/p/*": {
+      "type-scale": "4 font weights (400, 600, 700, 800) against a limit of 3: #31's new type uses 600 for the nav and the .org brand line. Picking 3 weights is a design call, tracked in ourostack/poopalz#29."
     }
   }
 }
