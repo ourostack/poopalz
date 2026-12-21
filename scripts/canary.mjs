@@ -85,8 +85,12 @@ export async function checkCloudflare({ env = process.env, fetchImpl = fetch, lo
     "`gh secret set CLOUDFLARE_API_TOKEN`.";
 
   // A user token verifies at /user/tokens/verify, an account-owned token at /accounts/<id>/tokens/verify.
+  // When both refuse, report the user endpoint's answer: the account one only adds "could not route" for a bad account ID.
   let verify = await get("/user/tokens/verify");
-  if (!verify.ok) verify = await get(`/accounts/${account}/tokens/verify`);
+  if (!verify.ok) {
+    const asAccount = await get(`/accounts/${account}/tokens/verify`);
+    if (asAccount.ok) verify = asAccount;
+  }
   const state = verify.json?.result?.status;
   if (!verify.ok || state !== "active") {
     return `Cloudflare does not accept CLOUDFLARE_API_TOKEN (HTTP ${verify.status}, status ${state ?? "none"}: ${errorsOf(verify.json) || "no detail"}). ${repair}`;
