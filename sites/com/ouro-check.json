@@ -1,0 +1,18 @@
+{
+  "waive": {
+    "**": {
+      "fragment-focus": "Hand-built HTML with no build step: Ouro's fragmentFocusScript would have to be copied into every page by hand, which Ouro forbids. Comes with a build step."
+    },
+    "/": {
+      "type-scale": "12 text sizes against a scale of 10: collapsing the home page's type scale is a design pass of its own.",
+      "axe": "Open bug ourostack/poopalz#29: the wheel's Send has white on #61afae (2.6:1) and sits inside the role=slider dial. Fixing it changes the design that #23 just landed. Remove this waiver when #29 closes.",
+      "pointer-not-control": "Open bug ourostack/poopalz#29: the high-five art takes taps but is not a button. Remove this waiver when #29 closes."
+    },
+    "/nope": {
+      "http-error": "Asked for on purpose, to check the 404 page that a missing address gets."
+    },
+    "/p/*": {
+      "type-scale": "4 font weights (400, 600, 700, 800) against a limit of 3: #31's new type uses 600 for the nav and the .org brand line. Picking 3 weights is a design call, tracked in ourostack/poopalz#29."
+    }
+  }
+}

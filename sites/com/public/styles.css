@@ -1,6 +1,7 @@
 /* Headings use Avenir Next where the device has it (every iPhone and Mac), the face of Ari's PooPalz wordmark.
-   Figtree, a close open-source cousin, fills in elsewhere and only downloads when Avenir is missing. */
-@font-face { font-family: "Figtree"; src: url("/fonts/figtree.woff2") format("woff2"); font-weight: 300 900; font-display: swap; }
+   Figtree, a close open-source cousin, fills in elsewhere and only downloads when Avenir is missing.
+   font-display: optional, so a late Figtree never moves the page: a first visit that misses it keeps the system face. */
+@font-face { font-family: "Figtree"; src: url("/fonts/figtree.woff2") format("woff2"); font-weight: 300 900; font-display: optional; }
 @font-face { font-family: "Atkinson Hyperlegible Next"; src: url("/fonts/atkinson-next.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
 
 :root {
@@ -20,6 +21,9 @@
   --body: "Atkinson Hyperlegible Next", -apple-system, system-ui, sans-serif;
   --emoji: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
   --wrap: 72rem;
+  /* Reading measures: prose stops at a comfortable line length on wide screens, on purpose. */
+  --measure-text: 34em;
+  --measure-faq: 36em;
   color-scheme: light;
 }
 
@@ -39,14 +43,17 @@ h1, h2, h3 { font-family: var(--display); font-weight: 800; color: var(--brown);
 h1 { font-size: clamp(2.7rem, 7.5vw, 5.2rem); }
 h2 { font-size: clamp(2rem, 4.6vw, 3.2rem); }
 h3 { font-size: 1.6rem; font-weight: 700; }
-p { margin: 0 0 1em; max-width: 34em; }
-.lede { font-size: clamp(1.2rem, 2.2vw, 1.45rem); line-height: 1.5; }
+p { margin: 0 0 1em; max-width: var(--measure-text); }
+p, dd, li { text-wrap: pretty; }
+.lede { font-size: clamp(1.2rem, 2.2vw, 1.45rem); line-height: 1.5; text-wrap: balance; }
 
 /* Header */
 .site-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem 0; }
 .site-head .logo img { width: clamp(150px, 30vw, 230px); }
-.site-head nav { display: flex; gap: 1.25rem; flex-wrap: wrap; justify-content: flex-end; }
-.site-head nav a { font: 600 1rem/1.2 var(--display); text-decoration: none; color: var(--brown); }
+/* The nav stays on one line and the logo gives way, so the header keeps its height while the heading font loads. */
+.site-head .logo { min-width: 0; }
+.site-head nav { display: flex; gap: 1.25rem; flex-shrink: 0; justify-content: flex-end; }
+.site-head nav a { font: 600 1rem/1.2 var(--display); text-decoration: none; color: var(--brown); white-space: nowrap; }
 .site-head nav a:hover { text-decoration: underline; }
 @media (max-width: 34rem) { .site-head nav .wide { display: none; } .site-head nav { gap: .9rem; } .site-head nav a { font-size: .95rem; } }
 
@@ -66,7 +73,7 @@ p { margin: 0 0 1em; max-width: 34em; }
 .hero-art { position: relative; width: 100%; }
 .hero-art::before { content: ""; position: absolute; inset: 8% 6% 0; background: radial-gradient(closest-side, #f4e3c8, transparent); z-index: -1; }
 @media (max-width: 52rem) {
-  .hero { grid-template-columns: 1fr; padding-top: .5rem; gap: .5rem; }
+  .hero { grid-template-columns: 1fr; padding-top: .5rem; gap: 1rem; }
   .hero-art { order: -1; width: 100%; max-width: 24rem; margin: 0 auto; }
 }
 
@@ -175,12 +182,12 @@ section { padding: 4.5rem 0; }
 @keyframes pop-in { from { transform: scale(.5); opacity: 0; } 70% { transform: scale(1.06); opacity: 1; } }
 
 /* Pages */
-.page { padding: 2rem 0 5rem; }
+.page { padding-top: 2rem; padding-bottom: 5rem; }
 .page .lede { margin-bottom: 2rem; }
 .card { background: #fff; border: 2px solid var(--sand); border-radius: 1.5rem; padding: 1.5rem; box-shadow: 0 6px 0 var(--sand); }
 .code { font: 800 clamp(2rem, 9vw, 3.2rem)/1.1 var(--display); letter-spacing: .08em; word-break: break-all; color: var(--brown); }
-.faq dt { font-family: var(--display); color: var(--brown); font-size: 1.35rem; font-weight: 700; margin-top: 2rem; }
-.faq dd { margin: .4rem 0 0; max-width: 36em; }
+.faq dt { font-family: var(--display); color: var(--brown); font-size: 1.35rem; font-weight: 700; margin-top: 2rem; text-wrap: balance; }
+.faq dd { margin: .4rem 0 0; max-width: var(--measure-faq); }
 
 /* Footer */
 .site-foot { background: var(--cocoa); color: var(--cream); padding: 3.5rem 0 2.5rem; margin-top: 4rem; border-radius: 3rem 3rem 0 0; }

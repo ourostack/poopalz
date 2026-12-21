@@ -242,24 +242,6 @@
     });
   });
 
-  // ---- Pal invite page -----------------------------------------------------
-  const codeEl = document.querySelector("[data-invite-code]");
-  if (codeEl) {
-    const m = location.pathname.match(/^\/p\/([A-Za-z0-9_-]{1,64})\/?$/);
-    const code = m ? m[1] : null;
-    if (code) {
-      codeEl.textContent = code;
-      document.querySelector("[data-has-code]").hidden = false;
-      document.querySelector("[data-copy]")?.addEventListener("click", async (e) => {
-        try { await navigator.clipboard.writeText(location.href); e.target.textContent = "Copied"; } catch { e.target.textContent = "Couldn't copy"; }
-      });
-    } else {
-      document.querySelector("[data-no-code]").hidden = false;
-      const art = document.querySelector(".hero.invite .hero-art img");
-      if (art) { art.src = "/img/pose-oh.svg"; art.width = 348; art.height = 300; art.parentElement.classList.add("solo"); }
-    }
-  }
-
   // Tap the hero pals to high-five again.
   const hf = document.querySelector(".highfive");
   hf?.addEventListener("click", () => { hf.classList.remove("again"); void hf.getBoundingClientRect(); hf.classList.add("again"); });
