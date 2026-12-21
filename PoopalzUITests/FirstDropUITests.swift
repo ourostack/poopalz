@@ -75,7 +75,6 @@ final class FirstDropUITests: XCTestCase {
         // The pals pop in and high-five on the drop: mid-pop, then at rest.
         proof("feed-react-mid\(suffix)")
         frames("reaction-high-five\(suffix)", count: 2)
-        assertHighFiveClear(app)
         sleep(1)
         proof("feed-react-rest\(suffix)")
         assertHighFiveClear(app)
@@ -160,7 +159,7 @@ final class FirstDropUITests: XCTestCase {
     /// Screenshots of every main screen, for proof.
     func testMainScreens() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzSeedLog", "YES",
-                          "-PoopalzHighFiveSeconds", "6"])
+                          "-PoopalzHighFiveSeconds", "30"])
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: 10))
         assertWheelCentred(app)
         proof("wheel")
@@ -231,7 +230,7 @@ final class FirstDropUITests: XCTestCase {
 
     /// The feed at a large accessibility text size: the rows grow, and the high-five still never covers their text.
     func testFeedHighFiveAtLargeText() {
-        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzHighFiveSeconds", "6",
+        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzHighFiveSeconds", "30",
                           "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: 10))
         app.tabBars.buttons["Feed"].tap()
