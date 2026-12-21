@@ -1,0 +1,74 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { generateKeyPairSync } from "node:crypto";
+import { checkAsc, checkCloudflare, explainAsc } from "./canary.mjs";
+
+const pem = generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ type: "pkcs8", format: "pem" });
+const ascEnv = { APP_STORE_CONNECT_API_ISSUER_ID: "iss", APP_STORE_CONNECT_API_KEY_ID: "KEY123", APP_STORE_CONNECT_API_KEY_BASE64: Buffer.from(pem).toString("base64") };
+const reply = (status, body) => ({ status, ok: status < 300, text: async () => JSON.stringify(body), json: async () => body });
+const quiet = () => {};
+
+test("explainAsc passes a 200, and names the agreement, a dead key and a lost role", () => {
+  assert.equal(explainAsc(200, { data: [] }), null);
+  assert.match(explainAsc(403, { errors: [{ code: "FORBIDDEN.REQUIRED_AGREEMENTS_MISSING_OR_EXPIRED", detail: "accept" }] }), /agreement[\s\S]*human-required/);
+  assert.match(explainAsc(401, { errors: [{ code: "NOT_AUTHORIZED" }] }), /HTTP 401: NOT_AUTHORIZED[\s\S]*gh secret set/);
+  assert.match(explainAsc(403, { errors: [{ code: "FORBIDDEN_ERROR" }] }), /role/);
+  assert.match(explainAsc(503, null), /HTTP 503/);
+});
+
+test("checkAsc signs a token and reads apps; a bogus key ID is used when asked to break", async () => {
+  const seen = [];
+  const fetchImpl = async (url, opts) => {
+    const kid = JSON.parse(Buffer.from(opts.headers.Authorization.split(" ")[1].split(".")[0], "base64url")).kid;
+    seen.push(kid);
+    return kid === "KEY123" ? reply(200, { data: [{ id: "1" }] }) : reply(401, { errors: [{ code: "NOT_AUTHORIZED" }] });
+  };
+  assert.equal(await checkAsc({ env: ascEnv, fetchImpl, log: quiet }), null);
+  assert.match(await checkAsc({ env: { ...ascEnv, CANARY_BREAK: "asc" }, fetchImpl, log: quiet }), /HTTP 401/);
+  assert.deepEqual(seen, ["KEY123", "BOGUSKEY00"]);
+});
+
+test("checkAsc names missing secrets and an unusable key without calling Apple", async () => {
+  const fetchImpl = async () => assert.fail("no call");
+  assert.match(await checkAsc({ env: {}, fetchImpl, log: quiet }), /Missing repo secret/);
+  assert.match(await checkAsc({ env: { ...ascEnv, APP_STORE_CONNECT_API_KEY_BASE64: "bm90IGEga2V5" }, fetchImpl, log: quiet }), /not a usable \.p8/);
+});
+
+function cf(routes) {
+  return async (url) => {
+    const path = url.replace("https://api.cloudflare.com/client/v4", "");
+    const hit = Object.entries(routes).find(([p]) => path.startsWith(p));
+    return hit ? reply(...hit[1]) : reply(404, { success: false, errors: [{ code: 7003, message: "no route" }] });
+  };
+}
+const cfEnv = { CLOUDFLARE_API_TOKEN: "t", CLOUDFLARE_ACCOUNT_ID: "acc" };
+const ok = (result) => [200, { success: true, result }];
+const workers = ["poopalz-api", "poopalz-com"];
+
+test("checkCloudflare passes an active token that lists the Workers and reads D1", async () => {
+  const fetchImpl = cf({ "/user/tokens/verify": ok({ status: "active" }), "/accounts/acc/workers/scripts": ok([{ id: "poopalz-api" }, { id: "poopalz-com" }]), "/accounts/acc/d1": ok([]) });
+  assert.equal(await checkCloudflare({ env: cfEnv, fetchImpl, log: quiet, workers }), null);
+});
+
+test("checkCloudflare accepts an account-owned token", async () => {
+  const fetchImpl = cf({ "/user/tokens/verify": [401, { success: false, errors: [{ code: 1000, message: "Invalid API Token" }] }], "/accounts/acc/tokens/verify": ok({ status: "active" }), "/accounts/acc/workers/scripts": ok([{ id: "poopalz-api" }, { id: "poopalz-com" }]), "/accounts/acc/d1": ok([]) });
+  assert.equal(await checkCloudflare({ env: cfEnv, fetchImpl, log: quiet, workers }), null);
+});
+
+test("checkCloudflare fails on a dead token, a missing scope, a wrong account and a D1 refusal", async () => {
+  const bad = [401, { success: false, errors: [{ code: 1000, message: "Invalid API Token" }] }];
+  assert.match(await checkCloudflare({ env: cfEnv, fetchImpl: cf({ "/user/tokens/verify": bad, "/accounts/acc/tokens/verify": bad }), log: quiet, workers }), /does not accept[\s\S]*Invalid API Token/);
+  assert.match(await checkCloudflare({ env: cfEnv, fetchImpl: cf({ "/user/tokens/verify": ok({ status: "disabled" }) }), log: quiet, workers }), /status disabled/);
+  const active = { "/user/tokens/verify": ok({ status: "active" }) };
+  assert.match(await checkCloudflare({ env: cfEnv, fetchImpl: cf({ ...active, "/accounts/acc/workers/scripts": [403, { success: false, errors: [{ code: 10000, message: "Authentication error" }] }] }), log: quiet, workers }), /can't list Workers/);
+  assert.match(await checkCloudflare({ env: cfEnv, fetchImpl: cf({ ...active, "/accounts/acc/workers/scripts": ok([{ id: "poopalz-api" }]) }), log: quiet, workers }), /poopalz-com are not in this/);
+  assert.match(await checkCloudflare({ env: cfEnv, fetchImpl: cf({ ...active, "/accounts/acc/workers/scripts": ok([{ id: "poopalz-api" }, { id: "poopalz-com" }]), "/accounts/acc/d1": [403, { success: false, errors: [] }] }), log: quiet, workers }), /can't read D1/);
+});
+
+test("checkCloudflare uses a bogus token when asked to break, and names missing secrets", async () => {
+  const tokens = [];
+  const fetchImpl = async (url, opts) => (tokens.push(opts.headers.Authorization), reply(401, { success: false, errors: [] }));
+  assert.match(await checkCloudflare({ env: { ...cfEnv, CANARY_BREAK: "cloudflare" }, fetchImpl, log: quiet, workers }), /does not accept/);
+  assert.ok(tokens.every((t) => t.startsWith("Bearer bogus-canary")));
+  assert.match(await checkCloudflare({ env: {}, fetchImpl, log: quiet, workers }), /Missing repo secret/);
+});
