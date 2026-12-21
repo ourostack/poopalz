@@ -68,6 +68,11 @@ sup a { text-decoration: none; font-weight: 700; padding: 0 .1em; }
 .facts strong { display: block; font-family: var(--display); font-size: 2.4rem; line-height: 1; letter-spacing: -0.03em; color: var(--brown); margin-bottom: .4rem; }
 @media (max-width: 54rem) { .facts { grid-template-columns: 1fr; } }
 
+/* The pointing pal sits beside the two cards and points at them. */
+.next { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: 1rem; align-items: center; margin: 2rem 0; }
+.next > img { width: 100%; }
+.next .paths { margin: 0; }
+@media (max-width: 40rem) { .next { grid-template-columns: 1fr; gap: .25rem; } .next > img { width: 9rem; } }
 .paths { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; margin: 2rem 0; }
 .paths a { display: block; padding: 1.5rem; border-radius: 1rem; background: var(--teal-pale); color: var(--ink); text-decoration: none; border: 2px solid transparent; }
 .paths a:hover { border-color: var(--teal-ink); }
