@@ -7,7 +7,22 @@ Two Cloudflare Workers with static assets. Hand-built HTML and CSS, no build ste
 | poopalz.com | `com/` | The fun side: home, `/beta` (TestFlight invite box), `/p/<code>` (pal invites), `/support`. `/privacy` redirects to the .org. Also serves the Apple app-site-association file and `POST /api/beta`. |
 | poopalz.org | `org/` | The health side: home, `/checkup`, `/45`, `/privacy` (the app's privacy policy), `/about`. Static only. |
 
-Art comes from `brand/` (copy `brand/pals/*.svg` and `brand/wordmark/poopalz-wordmark.svg` into `*/public/img/` after changing them). The share images are rendered from `brand/og/*.html` at 1200x630.
+All the art is Ari's own, copied from `brand/original/` (rebuild it there, then copy again):
+
+| In `brand/original/` | In the sites |
+|---|---|
+| `svg/wordmark.svg` | `*/public/img/wordmark.svg` (header) |
+| `svg/pal-wave.svg`, `svg/pal-sleepy.svg` | `*/public/img/` |
+| `svg/pal-cheer.svg`, `svg/pals-high-five.svg` | `com/public/img/` (beta box states, `/p/`) |
+| `svg/pals-high-five.svg` | inlined in `com/public/index.html` as the hero, with each pal and the high-five lines wrapped in `<g class="pal-l">`, `<g class="pal-r">` and `<g class="burst">` for the animation |
+| `svg/favicon.svg` | `*/public/favicon.svg` |
+| `png/apple-touch-icon-180.png` | `*/public/apple-touch-icon.png` |
+| `png/og-pals-1200x630.png` | `*/public/og.png` |
+| `palette.json` `wheel` and `wheelCentre` | the wheel colours in `com/public/app.js` |
+
+Type: headings use Avenir Next, the face of the wordmark, which every iPhone and Mac has. Elsewhere they fall back to Figtree (self-hosted, OFL). Body text is Atkinson Hyperlegible Next.
+
+Animating SVG: an SVG element transforms from the viewBox's `0 0` by default, not its own middle. Give every animated SVG element `transform-box: fill-box` and an explicit `transform-origin` (the wheel disc turns on `center`; the pals and their high-five lines pivot on `50% 100%`). A CSS `transform` also replaces an element's `transform` attribute, so animate a wrapper `<g>` that has none.
 
 ## Deploy
 
