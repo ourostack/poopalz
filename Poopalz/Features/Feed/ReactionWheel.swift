@@ -50,7 +50,7 @@ struct ReactionRing: View {
                 .frame(width: Self.radius * 2 + 60, height: Self.radius * 2 + 60)
                 .shadow(color: .black.opacity(0.18), radius: 20, y: 10)
                 .scaleEffect(shown || reduceMotion ? 1 : 0.3)
-            Text("💩").font(.system(size: 34)).accessibilityHidden(true)
+            PalArt(pose: .highFive, height: 44)
             ForEach(Array(ReactionEmoji.allCases.enumerated()), id: \.element) { index, emoji in
                 let angle = Double(index) / Double(ReactionEmoji.allCases.count) * 2 * .pi - .pi / 2
                 let distance = shown || reduceMotion ? Self.radius : 0

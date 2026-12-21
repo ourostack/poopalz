@@ -135,7 +135,7 @@ struct PalsView: View {
 
     @ViewBuilder private var list: some View {
         if model.pals.isEmpty {
-            PalEmptyState(pose: .sleepy, title: "No pals yet", message: "Add pals and start pooping! Share your link above, or tap the + down there 👇")
+            PalEmptyState(pose: .stand, title: "No pals yet", message: "Add pals and start pooping! Share your link above, or tap the + down there 👇")
         } else {
             VStack(alignment: .leading, spacing: 0) {
                 Text("Your pals (\(model.pals.count))")

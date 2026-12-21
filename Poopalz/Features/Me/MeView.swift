@@ -66,7 +66,7 @@ struct MeView: View {
     /// His 2019 profile: your pal, your name, your handle in caps.
     private var profile: some View {
         VStack(spacing: 4) {
-            PalArt(pose: .wave, height: 96, alive: true)
+            PalArt(pose: model.log.count > 0 ? .proud : .stand, height: 96, alive: true)
                 .padding(.bottom, 4)
             HStack(spacing: 6) {
                 Text(model.displayName ?? "You")

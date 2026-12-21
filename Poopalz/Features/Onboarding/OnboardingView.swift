@@ -38,7 +38,7 @@ struct OnboardingView: View {
 
     private var hello: some View {
         VStack(spacing: 20) {
-            PalArt(pose: .highFive, height: 200, alive: arrived)
+            PalArt(pose: .wave, height: 200, alive: arrived)
                 .scaleEffect(arrived ? 1 : 0.6)
                 .rotationEffect(.degrees(arrived ? 0 : -8))
                 .opacity(arrived ? 1 : 0)
@@ -78,7 +78,7 @@ struct OnboardingView: View {
 
     private var nameStep: some View {
         VStack(spacing: 20) {
-            PalArt(pose: .wave, height: 150, alive: true)
+            PalArt(pose: .point, height: 150, alive: true)
             Text("What should your pals call you?")
                 .font(.poopalz(.title2))
                 .foregroundStyle(Palette.cocoa)

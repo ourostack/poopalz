@@ -7,6 +7,8 @@ struct FeedView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.ouroToast) private var toast
     @State private var reacting: String?
+    /// The drop you just reacted to: the pals high-five on it for a moment.
+    @State private var highFive: String?
 
     var body: some View {
         NavigationStack {
@@ -35,10 +37,20 @@ struct FeedView: View {
                                 withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { reacting = reacting == item.id ? nil : item.id }
                             } onReact: { emoji in
                                 withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { reacting = nil }
+                                highFive = item.id
+                                Task {
+                                    try? await Task.sleep(for: .seconds(1.6))
+                                    withAnimation(.easeOut(duration: 0.25)) { if highFive == item.id { highFive = nil } }
+                                }
                                 Task {
                                     do { try await model.react(to: item, with: emoji) } catch {
                                         toast("Couldn't send that reaction", description: error.localizedDescription, tone: .warning)
                                     }
+                                }
+                            }
+                            .overlay(alignment: .trailing) {
+                                if highFive == item.id {
+                                    HighFivePop().padding(.trailing, 60).transition(.opacity)
                                 }
                             }
                             .id(item.id)
@@ -139,5 +151,25 @@ struct FeedCard: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(headline), \(item.type.emoji)")
+    }
+}
+
+/// A pal reacted: the two pals pop in and high-five over the drop. A fade only, with Reduce Motion.
+struct HighFivePop: View {
+    @State private var shown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        PalArt(pose: .highFive, height: 64)
+            .scaleEffect(shown || reduceMotion ? 1 : 0.3)
+            .rotationEffect(.degrees(shown || reduceMotion ? 0 : -12))
+            .opacity(shown ? 1 : 0)
+            .shadow(color: .black.opacity(0.2), radius: 6, y: 3)
+            .allowsHitTesting(false)
+            .accessibilityIdentifier("feed.highFive")
+            .sensoryFeedback(.impact(weight: .medium), trigger: shown)
+            .onAppear {
+                withAnimation(reduceMotion ? .easeIn(duration: 0.2) : .spring(response: 0.4, dampingFraction: 0.5)) { shown = true }
+            }
     }
 }

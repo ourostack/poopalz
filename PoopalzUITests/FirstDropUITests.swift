@@ -54,7 +54,7 @@ final class FirstDropUITests: XCTestCase {
 
         let start = app.buttons["onboarding.start"]
         XCTAssertTrue(start.waitForExistence(timeout: 10))
-        proof("onboarding")
+        frames("onboarding-wave", count: 2)
         start.tap()
 
         let name = app.textFields["onboarding.name"].firstMatch
@@ -157,6 +157,8 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(app.buttons["react.Fire"].waitForExistence(timeout: 3))
         proof("reaction-wheel")
         app.buttons["react.Fire"].tap()
+        // A reaction: the pals pop in and high-five on the drop.
+        frames("reaction-high-five", count: 3)
         app.tabBars.buttons["Pals"].tap()
         let addButton = app.buttons["pals.addButton"]
         XCTAssertTrue(addButton.waitForExistence(timeout: 5))
@@ -202,5 +204,6 @@ final class FirstDropUITests: XCTestCase {
         proof("feed-empty")
         app.tabBars.buttons["Pals"].tap()
         XCTAssertTrue(app.staticTexts["No pals yet"].waitForExistence(timeout: 5))
+        frames("pals-empty", count: 2)
     }
 }
