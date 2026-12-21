@@ -159,6 +159,7 @@ final class FirstDropUITests: XCTestCase {
         app.buttons["react.Fire"].tap()
         // A reaction: the pals pop in and high-five on the drop.
         frames("reaction-high-five", count: 3)
+        XCTAssertFalse(app.buttons["react.Fire"].exists, "the reaction should land and close the ring")
         app.tabBars.buttons["Pals"].tap()
         let addButton = app.buttons["pals.addButton"]
         XCTAssertTrue(addButton.waitForExistence(timeout: 5))
