@@ -1,11 +1,11 @@
 /* Poopalz brand studio. Mobile first. Colours are Ari's (brand/original/palette.json). */
-@font-face { font-family: "Gluten"; src: url("/fonts/gluten.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Figtree"; src: url("/fonts/figtree.woff2") format("woff2"); font-weight: 300 900; font-display: swap; }
 @font-face { font-family: "Atkinson Hyperlegible Next"; src: url("/fonts/atkinson-next.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
 
 :root {
   --cream: #fcf5eb; --sand: #e7e0d5; --brown: #71421d; --cocoa: #441400; --caramel: #9b6c47;
   --body-dark: #693f19; --body-low: #7c522e; --ink: #1f140c; --teal: #61afae;
-  --display: "Gluten", "Chalkboard SE", "Comic Sans MS", system-ui, sans-serif;
+  --display: "Avenir Next", "Avenir", "Figtree", -apple-system, system-ui, sans-serif;
   --text: "Atkinson Hyperlegible Next", -apple-system, system-ui, sans-serif;
   --spring: cubic-bezier(.34, 1.56, .64, 1);
   --pad: clamp(1.1rem, 4vw, 2.5rem);
@@ -128,7 +128,7 @@ p { margin: 0 0 1em; max-width: 36em; }
 /* Type */
 .type-card { padding-top: 1.2rem; }
 .type-card > p { padding: 0 1.1rem; }
-.t-gluten { font: 800 clamp(3.2rem, 15vw, 4.6rem)/1 var(--display); color: var(--brown); margin-bottom: .2em; }
+.t-display { font: 800 clamp(3.2rem, 15vw, 4.6rem)/1 var(--display); color: var(--brown); margin-bottom: .2em; }
 .t-atk { font: 700 clamp(1.7rem, 7vw, 2.2rem)/1.1 var(--text); color: var(--brown); margin-bottom: .5em; }
 .t-sample-d { font: 800 1.7rem/1.05 var(--display); color: var(--cocoa); }
 .t-sample-b { font-size: 1.125rem; }
