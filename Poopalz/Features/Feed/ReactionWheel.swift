@@ -9,12 +9,21 @@ struct ReactionWheelButton: View {
 
     var body: some View {
         Button(action: onToggle) {
-            Image(systemName: open ? "xmark" : "face.smiling")
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(open ? Palette.cream : Palette.accent)
-                .frame(width: 44, height: 44)
-                .background(open ? Palette.accent : Palette.caramel.opacity(0.22), in: .circle)
-                .contentTransition(.symbolEffect(.replace))
+            ZStack {
+                if open {
+                    Glyph(kind: .close, size: 18, color: Palette.brown)
+                        .transition(.scale.combined(with: .opacity))
+                } else {
+                    Image(systemName: "face.smiling")
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .transition(.scale.combined(with: .opacity))
+                }
+            }
+            .frame(width: 44, height: 44)
+            .background(open ? Color(hex: 0xFCF5EB) : .white.opacity(0.2), in: .circle)
+            .overlay(Circle().strokeBorder(.white.opacity(open ? 0 : 0.85), lineWidth: 1.5))
+            .animation(.spring(response: 0.3, dampingFraction: 0.65), value: open)
         }
         .buttonStyle(.ouroPress)
         .accessibilityLabel(open ? "Close reactions" : "React")

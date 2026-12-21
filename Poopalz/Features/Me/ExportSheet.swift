@@ -16,7 +16,7 @@ struct ExportSheet: View {
                 .foregroundStyle(Palette.cocoa)
                 .padding(.top, 28)
             Text("\(log.count) drops, with any Bristol types and things you noticed. Made on this phone; you choose where it goes.")
-                .font(.body)
+                .font(.poopalz(.body, weight: .regular))
                 .foregroundStyle(Palette.muted)
             if let files {
                 ShareLink(item: files.pdf) {

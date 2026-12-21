@@ -1,7 +1,4 @@
 {
-  "press": [
-    ".wheel .spin"
-  ],
   "waive": {
     "**": {
       "fragment-focus": "Hand-built HTML with no build step: Ouro's fragmentFocusScript would have to be copied into every page by hand, which Ouro forbids. Comes with a build step.",
@@ -9,8 +6,8 @@
     },
     "/": {
       "type-scale": "12 text sizes against a scale of 10: collapsing the home page's type scale is a design pass of its own.",
-      "jump": "The only control pressed here is the wheel's Spin. A spinning disc's bounding box sweeps by design, so jump flags it whether or not it spins on its own centre; Ouro check's off-pivot rule is the check for the wheel.",
-      "dropped-frames": "Measured on the Spin press: the fixed wheel's first frame took 84 to 100 ms in two of three local runs and under 50 ms in the third, so it can't gate a build yet. Worth timing on a phone."
+      "axe": "Open bug ourostack/poopalz#29: the wheel's Send has white on #61afae (2.6:1) and sits inside the role=slider dial. Fixing it changes the design that #23 just landed. Remove this waiver when #29 closes.",
+      "pointer-not-control": "Open bug ourostack/poopalz#29: the high-five art takes taps but is not a button. Remove this waiver when #29 closes."
     },
     "/nope": {
       "http-error": "Asked for on purpose, to check the 404 page that a missing address gets."

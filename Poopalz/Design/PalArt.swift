@@ -1,7 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// The pals, from the asset catalog. Until the art lands, a stand-in made of the system font's 💩 (text, never an image).
+/// Ari's pals, from the asset catalog (his 2016 logo pals, as vectors). If an image is ever missing, a stand-in made of
+/// the system font's 💩 (text, never an image).
 enum PalPose: String {
     case wave = "PalWave"
     case highFive = "PalsHighFive"
@@ -21,8 +22,14 @@ enum PalPose: String {
 struct PalArt: View {
     let pose: PalPose
     var height: CGFloat = 160
+    /// A gentle idle bob and sway, so the pals feel alive. Off with Reduce Motion.
+    var alive = false
 
     var body: some View {
+        art.modifier(PalIdle(on: alive))
+    }
+
+    private var art: some View {
         Group {
             if UIImage(named: pose.rawValue) != nil {
                 Image(pose.rawValue)
@@ -39,27 +46,41 @@ struct PalArt: View {
     }
 }
 
+/// The pals' idle life: a slow bob with a little sway, like they're bouncing on their stick legs.
+struct PalIdle: ViewModifier {
+    var on: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        if on && !reduceMotion {
+            content.phaseAnimator([false, true]) { view, up in
+                view
+                    .offset(y: up ? -5 : 3)
+                    .rotationEffect(.degrees(up ? 1.5 : -1.5), anchor: .bottom)
+                    .scaleEffect(x: up ? 0.985 : 1.015, y: up ? 1.02 : 0.98, anchor: .bottom)
+            } animation: { _ in .easeInOut(duration: 1.1) }
+        } else {
+            content
+        }
+    }
+}
+
 /// An empty state with a pal: Ouro HX's empty-state words under the art.
 struct PalEmptyState<Action: View>: View {
     let pose: PalPose
     let title: String
     let message: String
     @ViewBuilder var action: Action
-    @State private var bob = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 14) {
-            PalArt(pose: pose, height: 140)
-                .offset(y: bob ? -4 : 4)
-                .animation(reduceMotion ? nil : .easeInOut(duration: 1.8).repeatForever(autoreverses: true), value: bob)
-                .onAppear { bob = true }
+            PalArt(pose: pose, height: 140, alive: true)
             Text(title)
                 .font(.poopalz(.title3))
                 .foregroundStyle(Palette.cocoa)
                 .multilineTextAlignment(.center)
             Text(message)
-                .font(.body)
+                .font(.poopalz(.body, weight: .regular))
                 .foregroundStyle(Palette.muted)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 320)

@@ -23,11 +23,11 @@ struct MeView: View {
                     exportCard
                     dangerZone
                     Link("Privacy at Poopalz", destination: Links.privacy)
-                        .font(.footnote.weight(.semibold))
+                        .font(.poopalz(.footnote, weight: .semibold))
                         .foregroundStyle(Palette.accent)
                         .padding(.top, 4)
                     Text("Poopalz helps you notice and nudges you to check. It doesn't diagnose anything.")
-                        .font(.caption)
+                        .font(.poopalz(.caption, weight: .regular))
                         .foregroundStyle(Palette.muted)
                         .multilineTextAlignment(.center)
                         .padding(.bottom, 24)
@@ -36,8 +36,7 @@ struct MeView: View {
                 .padding(.top, 8)
             }
             .background(Palette.cream)
-            .navigationTitle("Me")
-            .toolbarBackground(Palette.cream, for: .navigationBar)
+            .poopalzTopBar("Me")
         }
         .sheet(isPresented: $exporting) {
             ExportSheet(log: model.log, name: model.displayName ?? "Me")
@@ -64,32 +63,38 @@ struct MeView: View {
         }
     }
 
+    /// His 2019 profile: your pal, your name, your handle in caps.
     private var profile: some View {
-        HStack(spacing: 14) {
-            OuroAvatar(name: model.displayName ?? "You", idForColor: model.account?.id, size: .xl)
-            VStack(alignment: .leading, spacing: 2) {
+        VStack(spacing: 4) {
+            PalArt(pose: .wave, height: 96, alive: true)
+                .padding(.bottom, 4)
+            HStack(spacing: 6) {
                 Text(model.displayName ?? "You")
                     .font(.poopalz(.title2, weight: .heavy))
                     .foregroundStyle(Palette.cocoa)
-                if let handle = model.account?.handle {
-                    Text("@\(handle)").font(.subheadline).foregroundStyle(Palette.muted)
-                } else if model.offline {
-                    Text("Offline").font(.subheadline).foregroundStyle(Palette.muted)
+                OuroButton(name: "Change your name", variant: .plain, size: .sm, shape: .pill, action: { renaming = true }) {
+                    Image(systemName: "pencil")
                 }
             }
-            Spacer()
-            OuroButton(name: "Change your name", variant: .soft, shape: .pill, action: { renaming = true }) {
-                Image(systemName: "pencil")
+            if let handle = model.account?.handle {
+                Text("@\(handle)")
+                    .font(.poopalz(.subheadline, weight: .heavy))
+                    .textCase(.uppercase)
+                    .kerning(0.8)
+                    .foregroundStyle(Palette.muted)
+            } else if model.offline {
+                Text("Offline").font(.poopalz(.subheadline, weight: .medium)).foregroundStyle(Palette.muted)
             }
         }
-        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 8)
     }
 
     private var stats: some View {
         HStack(spacing: 12) {
-            StatTile(value: "\(model.log.count)", label: "Poo Count", emoji: "💩")
+            StatTile(value: "\(model.log.count)", label: "Poo Count", emoji: "💩", tint: Palette.row(2))
                 .accessibilityIdentifier("me.count")
-            StatTile(value: "\(model.streak)", label: model.streak == 1 ? "day streak" : "day streak", emoji: "🔥")
+            StatTile(value: "\(model.streak)", label: "day streak", emoji: "🔥", tint: Palette.row(0))
         }
     }
 
@@ -100,7 +105,7 @@ struct MeView: View {
                     .font(.poopalz(.headline))
                     .foregroundStyle(Palette.cocoa)
                 Text("Export your log as a PDF or a spreadsheet and share it only if you choose to.")
-                    .font(.subheadline)
+                    .font(.poopalz(.subheadline, weight: .regular))
                     .foregroundStyle(Palette.muted)
                 OuroButton("Export my log", systemImage: "square.and.arrow.up", variant: .soft, shape: .pill) { exporting = true }
                     .disabled(model.log.count == 0)
@@ -128,24 +133,29 @@ enum Links {
     static let privacy = URL(string: "https://poopalz.org/privacy")!
 }
 
+/// A count on one of his row colours.
 struct StatTile: View {
     let value: String
     let label: String
     let emoji: String
+    var tint = Palette.row(2)
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 2) {
             Text(emoji).font(.title2).accessibilityHidden(true)
             Text(value)
                 .font(.poopalz(.largeTitle, weight: .heavy))
-                .foregroundStyle(Palette.accent)
                 .contentTransition(.numericText())
-            Text(label).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.muted)
+                .onRowColour()
+            Text(label)
+                .font(.poopalz(.subheadline, weight: .heavy))
+                .textCase(.uppercase)
+                .kerning(0.5)
+                .onRowColour()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
-        .background(Palette.card, in: .rect(cornerRadius: 24, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Palette.line))
+        .background(tint, in: .rect(cornerRadius: 22, style: .continuous))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(label): \(value)")
     }
@@ -161,12 +171,12 @@ struct GutReportCard: View {
                 HStack {
                     Text("Gut Report").font(.poopalz(.title3, weight: .heavy)).foregroundStyle(Palette.cocoa)
                     Spacer()
-                    Text("This week").font(.caption.weight(.bold)).foregroundStyle(Palette.muted)
+                    Text("This week").font(.poopalz(.caption, weight: .bold)).foregroundStyle(Palette.muted)
                 }
                 .accessibilityAddTraits(.isHeader)
                 if hasLog {
                     ForEach(report.lines, id: \.self) { line in
-                        Text(line).font(.body).foregroundStyle(Palette.cocoa)
+                        Text(line).font(.poopalz(.body, weight: .regular)).foregroundStyle(Palette.cocoa)
                     }
                     if report.weekMix.total > 0 {
                         FormMixBar(title: "This week", mix: report.weekMix)
@@ -174,7 +184,7 @@ struct GutReportCard: View {
                         HStack(spacing: 14) {
                             ForEach(StoolForm.allCases, id: \.self) { form in
                                 Label(form.label, systemImage: "circle.fill")
-                                    .font(.caption)
+                                    .font(.poopalz(.caption, weight: .regular))
                                     .foregroundStyle(Palette.muted)
                                     .labelStyle(SwatchLabel(color: form.color))
                             }
@@ -182,7 +192,7 @@ struct GutReportCard: View {
                     }
                 } else {
                     Text("Drop your first one and your report starts here. It's private: only you see it.")
-                        .font(.body)
+                        .font(.poopalz(.body, weight: .regular))
                         .foregroundStyle(Palette.muted)
                 }
             }
@@ -197,7 +207,7 @@ struct FormMixBar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+            Text(title).font(.poopalz(.caption, weight: .semibold)).foregroundStyle(Palette.muted)
             GeometryReader { geometry in
                 HStack(spacing: 2) {
                     ForEach(StoolForm.allCases.filter { mix[$0] > 0 }, id: \.self) { form in
@@ -254,14 +264,14 @@ struct RedFlagCard: View {
                     .foregroundStyle(Palette.cocoa)
                     .accessibilityAddTraits(.isHeader)
                 ForEach(flags, id: \.self) { flag in
-                    Text(flag.words).font(.body).foregroundStyle(Palette.cocoa)
+                    Text(flag.words).font(.poopalz(.body, weight: .regular)).foregroundStyle(Palette.cocoa)
                 }
                 Text("Most of the time it's something harmless, but a doctor should be the one to say so.")
-                    .font(.subheadline)
+                    .font(.poopalz(.subheadline, weight: .regular))
                     .foregroundStyle(Palette.muted)
                 Link(destination: Links.checkup) {
                     Label("When to see a doctor", systemImage: "arrow.up.right")
-                        .font(.subheadline.weight(.bold))
+                        .font(.poopalz(.subheadline, weight: .bold))
                 }
                 .foregroundStyle(Palette.accent)
             }
@@ -276,22 +286,22 @@ struct ClubCard: View {
             HStack(alignment: .top, spacing: 14) {
                 Text("45")
                     .font(.poopalz(.title, weight: .heavy))
-                    .foregroundStyle(Palette.cream)
+                    .foregroundStyle(.white)
                     .frame(width: 60, height: 60)
-                    .background(Palette.accent, in: .circle)
+                    .background(Palette.teal, in: .circle)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("The 45 Club").font(.poopalz(.headline, weight: .heavy)).foregroundStyle(Palette.cocoa)
                     Text("Colorectal cancer screening starts at 45, and an at-home stool test counts. Bring a pal.")
-                        .font(.subheadline)
+                        .font(.poopalz(.subheadline, weight: .regular))
                         .foregroundStyle(Palette.muted)
                         .multilineTextAlignment(.leading)
                     Text("Join the club")
-                        .font(.subheadline.weight(.bold))
+                        .font(.poopalz(.subheadline, weight: .bold))
                         .foregroundStyle(Palette.accent)
                 }
                 Spacer(minLength: 0)
-                Image(systemName: "arrow.up.right").foregroundStyle(Palette.accent).accessibilityHidden(true)
+                Glyph(kind: .chevronRight, size: 20, color: Palette.accent)
             }
             .padding(18)
             .background(Palette.card, in: .rect(cornerRadius: 26, style: .continuous))
