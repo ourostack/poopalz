@@ -64,3 +64,5 @@ Vars in `com/wrangler.toml`:
 - `TURNSTILE_SITEKEY`, plus a `TURNSTILE_SECRET` secret: these turn on Cloudflare Turnstile. While they're empty, abuse protection is the per-IP rate limit (5 a minute) and a honeypot field.
 
 Tests: `cd sites/com && npm test` (node:test, mocked App Store Connect, plus a JWT signature check).
+
+`sites/com/public/fonts/gluten.woff2` stays only for the brand guide at `/brand`, which still shows Gluten. The site pages don't load it.

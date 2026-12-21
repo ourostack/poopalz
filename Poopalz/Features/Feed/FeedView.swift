@@ -7,6 +7,8 @@ struct FeedView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.ouroToast) private var toast
     @State private var reacting: String?
+    /// The drop you just reacted to: the pals high-five on it for a moment.
+    @State private var highFive: String?
 
     var body: some View {
         NavigationStack {
@@ -33,12 +35,10 @@ struct FeedView: View {
                         ForEach(Array(model.feed.enumerated()), id: \.element.id) { index, item in
                             FeedCard(item: item, index: index, me: model.account?.id, open: reacting == item.id, focused: model.focusedDrop == item.id) {
                                 withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { reacting = reacting == item.id ? nil : item.id }
-                            } onReact: { emoji in
-                                withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { reacting = nil }
-                                Task {
-                                    do { try await model.react(to: item, with: emoji) } catch {
-                                        toast("Couldn't send that reaction", description: error.localizedDescription, tone: .warning)
-                                    }
+                            }
+                            .overlay(alignment: .trailing) {
+                                if highFive == item.id {
+                                    HighFivePop().padding(.trailing, 60).transition(.opacity)
                                 }
                             }
                             .id(item.id)
@@ -48,6 +48,19 @@ struct FeedView: View {
                     }
                 }
                 .padding(.bottom, 24)
+                // The open reaction ring is drawn here, above every row, so the next row never covers it.
+                .overlayPreferenceValue(ReactingCard.self) { anchor in
+                    GeometryReader { proxy in
+                        if let anchor, let item = model.feed.first(where: { $0.id == reacting }) {
+                            let rect = proxy[anchor]
+                            ReactionRing(mine: item.reactions.first { $0.from.id == model.account?.id }?.emoji) { emoji in
+                                react(to: item, with: emoji)
+                            }
+                            .position(x: rect.midX, y: max(rect.midY, ReactionRing.radius + 34))
+                            .transition(.opacity)
+                        }
+                    }
+                }
             }
             .background(Palette.cream)
             .poopalzTopBar("The Toilet")
@@ -61,6 +74,21 @@ struct FeedView: View {
 }
 
 extension FeedView {
+    /// Sends a reaction; the pals high-five on the drop while it goes.
+    private func react(to item: FeedItem, with emoji: ReactionEmoji) {
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { reacting = nil }
+        highFive = item.id
+        Task {
+            try? await Task.sleep(for: .seconds(1.6))
+            withAnimation(.easeOut(duration: 0.25)) { if highFive == item.id { highFive = nil } }
+        }
+        Task {
+            do { try await model.react(to: item, with: emoji) } catch {
+                toast("Couldn't send that reaction", description: error.localizedDescription, tone: .warning)
+            }
+        }
+    }
+
     /// Scrolls to the drop a notification pointed at, glows it, then lets it go.
     private func focus(_ proxy: ScrollViewProxy) {
         guard let id = model.focusedDrop, model.feed.contains(where: { $0.id == id }) else { return }
@@ -79,7 +107,6 @@ struct FeedCard: View {
     let open: Bool
     var focused = false
     let onToggle: () -> Void
-    let onReact: (ReactionEmoji) -> Void
 
     private var headline: String {
         item.mine ? "You dropped a \(item.type.name.lowercased()) one" : "\(item.from.name) dropped a \(item.type.name.lowercased()) one"
@@ -129,15 +156,36 @@ struct FeedCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Palette.row(index))
         .overlay(Rectangle().strokeBorder(.white, lineWidth: focused ? 3 : 0))
-        .overlay {
-            if open {
-                ReactionRing(mine: item.reactions.first { $0.from.id == me }?.emoji, onReact: onReact)
-                    // The top row's ring opens downward a little, so the top bar doesn't cover it.
-                    .offset(y: index == 0 ? 60 : 0)
-                    .transition(.opacity)
-            }
-        }
+        .anchorPreference(key: ReactingCard.self, value: .bounds) { open ? $0 : nil }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(headline), \(item.type.emoji)")
+    }
+}
+
+/// A pal reacted: the two pals pop in and high-five over the drop. A fade only, with Reduce Motion.
+struct HighFivePop: View {
+    @State private var shown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        PalArt(pose: .highFive, height: 64)
+            .scaleEffect(shown || reduceMotion ? 1 : 0.3)
+            .rotationEffect(.degrees(shown || reduceMotion ? 0 : -12))
+            .opacity(shown ? 1 : 0)
+            .shadow(color: .black.opacity(0.2), radius: 6, y: 3)
+            .allowsHitTesting(false)
+            .accessibilityIdentifier("feed.highFive")
+            .sensoryFeedback(.impact(weight: .medium), trigger: shown)
+            .onAppear {
+                withAnimation(reduceMotion ? .easeIn(duration: 0.2) : .spring(response: 0.4, dampingFraction: 0.5)) { shown = true }
+            }
+    }
+}
+
+/// Where the card with the open reaction ring is, so the feed can draw the ring above every row.
+struct ReactingCard: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? { nil }
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = value ?? nextValue()
     }
 }

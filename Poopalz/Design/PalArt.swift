@@ -3,18 +3,30 @@ import UIKit
 
 /// Ari's pals, from the asset catalog (his 2016 logo pals, as vectors). If an image is ever missing, a stand-in made of
 /// the system font's 💩 (text, never an image).
-enum PalPose: String {
-    case wave = "PalWave"
-    case highFive = "PalsHighFive"
-    case sleepy = "PalSleepy"
-    case cheer = "PalCheer"
+/// The poses come from the pal rig (`brand/rig`): his pal, posed at the joints. Every single pal shares one
+/// 348 x 300 frame, so swapping one pose for another never shifts the layout.
+enum PalPose: String, CaseIterable {
+    case stand = "PoseStand"
+    case wave = "PoseWave"
+    case cheer = "PoseCheer"
+    case sleepy = "PoseSleepy"
+    case point = "PosePoint"
+    case send = "PoseSend"
+    case proud = "PoseProud"
+    case oh = "PoseOh"
+    case highFive = "PoseHighFive"
 
     var standIn: String {
         switch self {
+        case .stand: "💩"
         case .wave: "💩👋"
         case .highFive: "💩🙌💩"
         case .sleepy: "💩💤"
         case .cheer: "💩🎉"
+        case .point: "💩👉"
+        case .send: "💩📨"
+        case .proud: "💩✨"
+        case .oh: "💩❗"
         }
     }
 }
