@@ -50,7 +50,7 @@ All four glyphs (chevron, magnifier, close, circle-plus) share one weight: a 2.4
 `build.mjs --catalog` writes these assets:
 
 - `PalWave`, `PalsHighFive`, `PalSleepy` and `PalCheer` (vector SVG, "preserves-vector-representation").
-- `LaunchArt`: the launch pals without the background, 560x317 pt.
+- `LaunchArt`: the launch pals without the background, 272x154 pt, so both pals show whole on every iPhone (iOS draws a launch image at its point size and never scales it down).
 - `Wordmark`.
 - `AppIcon`: the 1024 PNG.
 - Colours: `AccentColor` `#71421d`, `LaunchBackground` `#fcf5eb`, `Cream` `#fcf5eb`, `Cocoa` `#441400`, `Caramel` `#9b6c47`, `Row1`–`Row5` (his 2019 friend rows: `#4eac63`, `#6b8166`, `#61afae`, `#51554d` and `#9c9b00`) and `WheelCentre` `#61afae`.

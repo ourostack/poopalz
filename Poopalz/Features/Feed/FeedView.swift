@@ -33,13 +33,9 @@ struct FeedView: View {
                         }
                     } else {
                         ForEach(Array(model.feed.enumerated()), id: \.element.id) { index, item in
-                            FeedCard(item: item, index: index, me: model.account?.id, open: reacting == item.id, focused: model.focusedDrop == item.id) {
+                            FeedCard(item: item, index: index, me: model.account?.id, open: reacting == item.id, focused: model.focusedDrop == item.id,
+                                     highFive: highFive == item.id) {
                                 withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { reacting = reacting == item.id ? nil : item.id }
-                            }
-                            .overlay(alignment: .trailing) {
-                                if highFive == item.id {
-                                    HighFivePop().padding(.trailing, 60).transition(.opacity)
-                                }
                             }
                             .id(item.id)
                             .zIndex(reacting == item.id ? 1 : 0)
@@ -79,7 +75,7 @@ extension FeedView {
         withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { reacting = nil }
         highFive = item.id
         Task {
-            try? await Task.sleep(for: .seconds(1.6))
+            try? await Task.sleep(for: .seconds(HighFivePop.seconds))
             withAnimation(.easeOut(duration: 0.25)) { if highFive == item.id { highFive = nil } }
         }
         Task {
@@ -106,7 +102,13 @@ struct FeedCard: View {
     let me: String?
     let open: Bool
     var focused = false
+    /// You just reacted: the pals high-five in the reaction button's place for a moment.
+    var highFive = false
     let onToggle: () -> Void
+
+    /// The trailing slot the reaction button sits in. A little wider than the button, so the high-five pals have room
+    /// there without reaching into the name or the line under it.
+    static let trailingSlot: CGFloat = 56
 
     private var headline: String {
         item.mine ? "You dropped a \(item.type.name.lowercased()) one" : "\(item.from.name) dropped a \(item.type.name.lowercased()) one"
@@ -126,9 +128,11 @@ struct FeedCard: View {
                         .textCase(.uppercase)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
+                        .accessibilityIdentifier("feed.name")
                     Text("dropped a \(item.type.name.lowercased()) one · \(item.at, format: .relative(presentation: .named))")
                         .font(.poopalz(.footnote, weight: .medium))
-                    .opacity(0.92)
+                        .opacity(0.92)
+                        .accessibilityIdentifier("feed.subline")
                 }
                 .onRowColour()
                 let tally = item.tally(me: me)
@@ -150,6 +154,18 @@ struct FeedCard: View {
             }
             Spacer(minLength: 0)
             ReactionWheelButton(open: open, onToggle: onToggle)
+                .opacity(highFive ? 0 : 1)
+                .animation(.easeOut(duration: 0.2), value: highFive)
+                .frame(width: Self.trailingSlot, alignment: .trailing)
+                // The pals take the button's place: as wide as the slot plus most of the row's trailing padding, and
+                // no wider, so they stay inside the row and clear of the text at any width or text size.
+                .overlay(alignment: .trailing) {
+                    if highFive {
+                        HighFivePop(width: Self.trailingSlot + 14)
+                            .offset(x: 14)
+                            .transition(.opacity)
+                    }
+                }
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 14)
@@ -164,16 +180,27 @@ struct FeedCard: View {
 
 /// A pal reacted: the two pals pop in and high-five over the drop. A fade only, with Reduce Motion.
 struct HighFivePop: View {
+    /// How wide the pals are drawn.
+    var width: CGFloat = 70
     @State private var shown = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// How long the pals stay. `-PoopalzHighFiveSeconds` holds them longer, so a UI test can measure them at rest.
+    static var seconds: Double {
+        let held = UserDefaults.standard.double(forKey: "PoopalzHighFiveSeconds")
+        return held > 0 ? held : 1.6
+    }
+
     var body: some View {
-        PalArt(pose: .highFive, height: 64)
+        PalArt(pose: .highFive, height: (width / PalPose.highFiveAspect).rounded())
+            .frame(width: width)
             .scaleEffect(shown || reduceMotion ? 1 : 0.3)
             .rotationEffect(.degrees(shown || reduceMotion ? 0 : -12))
             .opacity(shown ? 1 : 0)
             .shadow(color: .black.opacity(0.2), radius: 6, y: 3)
             .allowsHitTesting(false)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("High five")
             .accessibilityIdentifier("feed.highFive")
             .sensoryFeedback(.impact(weight: .medium), trigger: shown)
             .onAppear {

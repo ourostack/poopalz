@@ -49,6 +49,38 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertEqual(wheel.width, wheel.height, accuracy: 1, "the wheel should be square: \(wheel)", file: file, line: line)
     }
 
+    /// The high-five pals on a drop you just reacted to sit in the row's trailing slot: inside the row, clear of the
+    /// name and the line under it.
+    private func assertHighFiveClear(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let pals = app.descendants(matching: .any)["feed.highFive"].firstMatch
+        XCTAssertTrue(pals.waitForExistence(timeout: 3), "the pals should high-five on the drop", file: file, line: line)
+        let palsFrame = pals.frame
+        let name = app.staticTexts["feed.name"].firstMatch.frame
+        let subline = app.staticTexts["feed.subline"].firstMatch.frame
+        let screen = app.windows.firstMatch.frame
+        XCTAssertFalse(palsFrame.isEmpty, "\(palsFrame)", file: file, line: line)
+        XCTAssertFalse(palsFrame.intersects(subline), "high-five \(palsFrame) covers the sub-line \(subline)", file: file, line: line)
+        XCTAssertFalse(palsFrame.intersects(name), "high-five \(palsFrame) covers the name \(name)", file: file, line: line)
+        XCTAssertLessThanOrEqual(palsFrame.maxX, screen.maxX, "high-five \(palsFrame) runs off the screen \(screen)", file: file, line: line)
+    }
+
+    /// Opens the reaction ring on the first drop, sends a 🔥 and catches the high-five mid-pop and at rest.
+    private func reactAndCatchHighFive(_ app: XCUIApplication, suffix: String = "") {
+        let react = app.buttons["feed.react"].firstMatch
+        XCTAssertTrue(react.waitForExistence(timeout: 5))
+        react.tap()
+        XCTAssertTrue(app.buttons["react.Fire"].waitForExistence(timeout: 3))
+        proof("reaction-wheel\(suffix)")
+        app.buttons["react.Fire"].tap()
+        // The pals pop in and high-five on the drop: mid-pop, then at rest.
+        proof("feed-react-mid\(suffix)")
+        frames("reaction-high-five\(suffix)", count: 2)
+        sleep(1)
+        proof("feed-react-rest\(suffix)")
+        assertHighFiveClear(app)
+        XCTAssertFalse(app.buttons["react.Fire"].exists, "the reaction should land and close the ring")
+    }
+
     func testFirstRunWheelDropDetails() {
         let app = launch(["-PoopalzSeedPals", "YES"])
 
@@ -126,7 +158,8 @@ final class FirstDropUITests: XCTestCase {
 
     /// Screenshots of every main screen, for proof.
     func testMainScreens() {
-        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzSeedLog", "YES"])
+        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzSeedLog", "YES",
+                          "-PoopalzHighFiveSeconds", "30"])
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: 10))
         assertWheelCentred(app)
         proof("wheel")
@@ -150,16 +183,9 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertNotEqual(afterDrag, drop.label, "tapping a kind should pick it")
         XCTAssertTrue(drop.label.hasPrefix("Send #"), drop.label)
         app.tabBars.buttons["Feed"].tap()
-        let react = app.buttons["feed.react"].firstMatch
-        XCTAssertTrue(react.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["feed.react"].firstMatch.waitForExistence(timeout: 5))
         proof("feed")
-        react.tap()
-        XCTAssertTrue(app.buttons["react.Fire"].waitForExistence(timeout: 3))
-        proof("reaction-wheel")
-        app.buttons["react.Fire"].tap()
-        // A reaction: the pals pop in and high-five on the drop.
-        frames("reaction-high-five", count: 3)
-        XCTAssertFalse(app.buttons["react.Fire"].exists, "the reaction should land and close the ring")
+        reactAndCatchHighFive(app)
         app.tabBars.buttons["Pals"].tap()
         let addButton = app.buttons["pals.addButton"]
         XCTAssertTrue(addButton.waitForExistence(timeout: 5))
@@ -195,6 +221,22 @@ final class FirstDropUITests: XCTestCase {
         icon.tap()
         frames("launch", count: 5)
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15))
+        // Opened from the icon, the app has no test launch arguments, so it may open on the wheel or on first run.
+        let opened = app.buttons["wheel.drop"].waitForExistence(timeout: 10) || app.buttons["onboarding.start"].waitForExistence(timeout: 5)
+        XCTAssertTrue(opened, "the app should open on the wheel or first run after the launch screen")
+        sleep(1)
+        proof("launch-after")
+    }
+
+    /// The feed at a large accessibility text size: the rows grow, and the high-five still never covers their text.
+    func testFeedHighFiveAtLargeText() {
+        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzHighFiveSeconds", "30",
+                          "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
+        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: 10))
+        app.tabBars.buttons["Feed"].tap()
+        XCTAssertTrue(app.buttons["feed.react"].firstMatch.waitForExistence(timeout: 5))
+        proof("feed-large-text")
+        reactAndCatchHighFive(app, suffix: "-large-text")
     }
 
     func testEmptyStates() {
