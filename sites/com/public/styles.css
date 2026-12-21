@@ -63,15 +63,14 @@ p { margin: 0 0 1em; max-width: 34em; }
   .hero-art { order: -1; width: 100%; max-width: 24rem; margin: 0 auto; }
 }
 
-/* The high-five: the one orchestrated moment on load. */
-.highfive .pal-l, .highfive .pal-r { transform-box: fill-box; }
-.highfive .burst { transform-box: fill-box; transform-origin: center; }
+/* The high-five: Ari's original pals pop in on load; tap them to high-five again. */
+.highfive { transform-origin: 50% 90%; cursor: pointer; }
 @media (prefers-reduced-motion: no-preference) {
-  .highfive .pal-l { animation: slide-l .7s cubic-bezier(.2, .9, .3, 1.3) both; }
-  .highfive .pal-r { animation: slide-r .7s cubic-bezier(.2, .9, .3, 1.3) both; }
-  .highfive .burst { animation: pop .5s .62s cubic-bezier(.2, .9, .3, 1.6) both; }
-  .highfive.again .burst { animation: pop-again .5s cubic-bezier(.2, .9, .3, 1.6) both; }
+  .highfive { animation: hf-in .8s cubic-bezier(.2, .9, .3, 1.3) both; }
+  .highfive.again { animation: hf-again .6s cubic-bezier(.2, .9, .3, 1.6) both; }
 }
+@keyframes hf-in { from { transform: translateY(24px) scale(.85); opacity: 0; } }
+@keyframes hf-again { 40% { transform: scale(1.08) rotate(-2deg); } 70% { transform: scale(.97) rotate(1deg); } }
 @keyframes slide-l { from { transform: translateX(-40px) rotate(-6deg); opacity: 0; } }
 @keyframes slide-r { from { transform: translateX(40px) rotate(6deg); opacity: 0; } }
 @keyframes pop { from { transform: scale(0); opacity: 0; } 70% { transform: scale(1.25); opacity: 1; } }
