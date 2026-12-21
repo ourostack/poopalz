@@ -158,7 +158,8 @@
   }
 
   // ---- The beta box --------------------------------------------------------
-  const ART = { sending: "/img/pal-wave.svg", invited: "/img/pal-cheer.svg", already: "/img/pals-high-five.svg", not_open: "/img/pal-sleepy.svg", apple_down: "/img/pal-sleepy.svg", rate_limited: "/img/pal-sleepy.svg" };
+  // Rig poses (brand/rig), all in one 348x300 frame so the box never jumps between states.
+  const ART = { sending: "/img/pose-send.svg", invited: "/img/pose-cheer.svg", already: "/img/pose-proud.svg", bad_email: "/img/pose-oh.svg", not_open: "/img/pose-sleepy.svg", apple_down: "/img/pose-oh.svg", rate_limited: "/img/pose-sleepy.svg" };
   let config = null;
   const getConfig = () => (config ||= fetch("/api/config").then((r) => r.json()).catch(() => ({})));
 
@@ -240,6 +241,24 @@
       input.focus();
     });
   });
+
+  // ---- Pal invite page -----------------------------------------------------
+  const codeEl = document.querySelector("[data-invite-code]");
+  if (codeEl) {
+    const m = location.pathname.match(/^\/p\/([A-Za-z0-9_-]{1,64})\/?$/);
+    const code = m ? m[1] : null;
+    if (code) {
+      codeEl.textContent = code;
+      document.querySelector("[data-has-code]").hidden = false;
+      document.querySelector("[data-copy]")?.addEventListener("click", async (e) => {
+        try { await navigator.clipboard.writeText(location.href); e.target.textContent = "Copied"; } catch { e.target.textContent = "Couldn't copy"; }
+      });
+    } else {
+      document.querySelector("[data-no-code]").hidden = false;
+      const art = document.querySelector(".hero.invite .hero-art img");
+      if (art) { art.src = "/img/pose-oh.svg"; art.width = 348; art.height = 300; art.parentElement.classList.add("solo"); }
+    }
+  }
 
   // Tap the hero pals to high-five again.
   const hf = document.querySelector(".highfive");

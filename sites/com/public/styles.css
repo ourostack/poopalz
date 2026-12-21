@@ -199,6 +199,7 @@ section { padding: 4.5rem 0; }
 
 /* 404 and /p/ (the CSP blocks inline styles, so these live here) */
 .lost { text-align: center; }
-.lost img { margin: 0 auto 1rem; max-width: 13rem; }
+.lost img { margin: 0 auto 1rem; max-width: 15rem; }
+.hero-art.solo { max-width: 17rem; }
 .lost .lede { margin: 0 auto 2rem; }
 .hero.invite { padding-bottom: 2rem; }
