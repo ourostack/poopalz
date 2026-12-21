@@ -31,7 +31,7 @@ final class FirstDropUITests: XCTestCase {
         for index in 1...count { proof("\(name)-\(index)") }
     }
 
-    /// A fast flick up the right-hand side of the wheel, so it spins on with momentum.
+    /// A fast flick up the right-hand side of the wheel, so it turns on with momentum before it snaps to a kind.
     private func flick(_ app: XCUIApplication) {
         let wheel = app.otherElements["wheel"].firstMatch
         XCTAssertTrue(wheel.waitForExistence(timeout: 5))
@@ -130,12 +130,25 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: 10))
         assertWheelCentred(app)
         proof("wheel")
-        // Mid-spin: the ring turns, the teal centre and the shadow stay put.
+        // A drag, caught mid-motion: the ring turns, the teal centre and the shadow stay put.
+        let drop = app.buttons["wheel.drop"]
+        let before = drop.label
         flick(app)
-        frames("wheel-spin", count: 3)
+        frames("wheel-drag", count: 3)
         assertWheelCentred(app)
         sleep(3)
-        proof("wheel-settled")
+        proof("wheel-drag-result")
+        let afterDrag = drop.label
+        XCTAssertNotEqual(before, afterDrag, "turning the wheel should pick another kind")
+        // A tap on a kind, caught mid-snap: that kind turns the short way to the pointer.
+        app.otherElements["wheel"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.11, dy: 0.5)).tap()
+        frames("wheel-tap", count: 3)
+        assertWheelCentred(app)
+        sleep(2)
+        proof("wheel-tap-result")
+        assertWheelCentred(app)
+        XCTAssertNotEqual(afterDrag, drop.label, "tapping a kind should pick it")
+        XCTAssertTrue(drop.label.hasPrefix("Send #"), drop.label)
         app.tabBars.buttons["Feed"].tap()
         let react = app.buttons["feed.react"].firstMatch
         XCTAssertTrue(react.waitForExistence(timeout: 5))

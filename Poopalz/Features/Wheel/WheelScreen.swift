@@ -2,7 +2,8 @@ import OuroHX
 import PoopalzCore
 import SwiftUI
 
-/// Home: the Poo Wheel. Spin, tap the centre, pick pals, celebrate, and (if you like) add private details.
+/// Home: the Poo Wheel, a selector. Turn it or tap a kind to pick yours, tap the centre to send it to your pals,
+/// celebrate, and (if you like) add private details. Nothing here is ever picked at random.
 struct WheelScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.ouroToast) private var toast
@@ -85,12 +86,12 @@ struct WheelScreen: View {
 
     private var header: some View {
         VStack(spacing: 6) {
-            Text("What kind of poo are you taking?")
+            Text("Pick your poo")
                 .font(.poopalz(.title2, weight: .heavy))
                 .foregroundStyle(Palette.cocoa)
                 .multilineTextAlignment(.center)
                 .accessibilityAddTraits(.isHeader)
-            Text("Spin the wheel, then tap the middle.")
+            Text("Turn the wheel or tap a kind, then send it.")
                 .font(.poopalz(.subheadline, weight: .medium))
                 .foregroundStyle(Palette.muted)
         }

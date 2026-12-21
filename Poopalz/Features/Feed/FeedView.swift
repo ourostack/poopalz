@@ -21,8 +21,8 @@ struct FeedView: View {
                     if model.feed.isEmpty {
                         if model.feedLoaded {
                             PalEmptyState(pose: .sleepy, title: "All quiet in here",
-                                          message: "When you or your pals drop one, it lands here. Go spin the wheel!") {
-                                OuroButton("Spin the wheel", systemImage: "circle.circle", shape: .pill) { model.tab = .wheel }
+                                          message: "When you or your pals drop one, it lands here. Go pick your poo!") {
+                                OuroButton("Pick your poo", systemImage: "circle.circle", shape: .pill) { model.tab = .wheel }
                             }
                             .padding(.top, 40)
                             .padding(.horizontal, 20)

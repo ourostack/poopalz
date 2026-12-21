@@ -2,7 +2,8 @@ import OuroHX
 import PoopalzCore
 import SwiftUI
 
-/// The 13 kinds of poo on a wheel you spin with a finger. It carries momentum, clicks a detent (with a haptic) at each
+/// The 13 kinds of poo on a selector wheel: turn it with a finger or tap a kind, and the one you chose snaps under
+/// the pointer. Never random. It carries momentum, clicks a detent (with a haptic) at each
 /// segment, and settles with a little bounce so one kind sits under the pointer.
 struct PooWheel: View {
     @Binding var selection: PooType
@@ -16,7 +17,7 @@ struct PooWheel: View {
     @State private var velocity: Double = 0
     @State private var lastSample = Date()
     @State private var dragDistance: CGFloat = 0
-    @State private var spin: Task<Void, Never>?
+    @State private var coasting: Task<Void, Never>?
     @State private var centrePressed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -41,7 +42,7 @@ struct PooWheel: View {
             let side = min(geometry.size.width, geometry.size.height)
             let radius = side / 2
             ZStack {
-                // The shadow is on a disc that never turns, so it stays put while the ring spins.
+                // The shadow is on a disc that never turns, so it stays put while the ring turns.
                 Circle()
                     .fill(Palette.cream)
                     .shadow(color: Palette.brown.opacity(0.22), radius: 16, y: 8)
@@ -54,7 +55,7 @@ struct PooWheel: View {
                     .accessibilityElement()
                     .accessibilityLabel("Poo wheel")
                     .accessibilityValue("\(selection.emoji) \(selection.name)")
-                    .accessibilityHint("Swipe up or down to pick a kind")
+                    .accessibilityHint("Pick your poo: swipe up or down, or turn the wheel or tap a kind")
                     .accessibilityAdjustableAction { direction in
                         switch direction {
                         case .increment: settle(to: rotation - Self.segment)
@@ -116,7 +117,7 @@ struct PooWheel: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
                     .contentTransition(.opacity)
-                Text("Drop it")
+                Text("Send")
                     .font(.poopalz(size: radius * 0.09, weight: .heavy, relativeTo: .headline))
                     .textCase(.uppercase)
                     .kerning(1)
@@ -139,17 +140,17 @@ struct PooWheel: View {
             .animation(.snappy, value: selection)
         }
         .buttonStyle(.ouroPress)
-        .accessibilityLabel("Drop a \(selection.name) poo")
+        .accessibilityLabel("Send \(selection.hashtag) to your pals")
         .accessibilityIdentifier("wheel.drop")
     }
 
-    // MARK: Spinning
+    // MARK: Turning
 
     /// Reads the finger in the wheel's own square, which doesn't turn, around its exact middle.
     private func drag(center: CGPoint) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space))
             .onChanged { value in
-                spin?.cancel()
+                coasting?.cancel()
                 let angle = Self.angle(of: value.location, around: center)
                 let now = Date()
                 if let last = dragLast {
@@ -200,7 +201,7 @@ struct PooWheel: View {
     /// Momentum after a flick: friction slows it, then it settles into the nearest detent.
     private func coast(from start: Double) {
         var velocity = max(-2400, min(2400, start))
-        spin = Task { @MainActor in
+        coasting = Task { @MainActor in
             var last = Date()
             while abs(velocity) > 40, !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(8))
