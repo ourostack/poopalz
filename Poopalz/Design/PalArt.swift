@@ -16,6 +16,9 @@ enum PalPose: String, CaseIterable {
     case oh = "PoseOh"
     case highFive = "PoseHighFive"
 
+    /// The high-five art's width over its height (`PoseHighFive.svg` is 498x275 pt), to size it by width.
+    static let highFiveAspect: CGFloat = 498.0 / 275.0
+
     var standIn: String {
         switch self {
         case .stand: "💩"

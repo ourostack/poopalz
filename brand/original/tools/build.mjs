@@ -133,9 +133,11 @@ write('app-icon.svg', svgDoc('0 0 1024 1024', `<rect width="1024" height="1024" 
 // As in his artboard, the pals are 1.42x the screen width, centred, so the outer bodies run off both edges.
 const LAUNCH_S = (1.419 * 390) / 472;
 write('launch.svg', svgDoc('0 0 390 844', `<rect width="390" height="844" fill="${C.cream}"/><g transform="translate(${195 - 236 * LAUNCH_S} ${422 - 132 * LAUNCH_S}) scale(${LAUNCH_S})">${highFive('L')}</g>`));
-// LaunchArt: the same pals without the background. iOS draws UILaunchScreen images centred at their point size,
-// so it is 560pt wide and runs off both edges of every iPhone, like his artboard.
-const launchArt = svgDoc('-4 -4 480 272', highFive('L')).replace('width="480" height="272"', 'width="560" height="317"');
+// LaunchArt: the same pals without the background. iOS draws UILaunchScreen images centred at their point size and
+// never scales them down, so it is 272pt wide: both pals show whole, with room on cream either side, on every iPhone
+// down to the 320pt-wide SE. (His artboard ran them off both edges; on a phone that cut the pals in half.)
+// RootView's LaunchHandoff draws this same image at this same size, so the app opens without a jump.
+const launchArt = svgDoc('-4 -4 480 272', highFive('L')).replace('width="480" height="272"', 'width="272" height="154"');
 
 // ---------- favicon: his single-face icon ("1024 copy": body, eyes, mouth, no limbs) ----------
 write('favicon.svg', svgDoc('-3 -7.6 190 190', face('f')));

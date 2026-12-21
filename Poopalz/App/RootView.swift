@@ -16,6 +16,7 @@ struct RootView: View {
                 OnboardingView()
                     .transition(.opacity)
             }
+            LaunchHandoff()
         }
         .animation(.smooth(duration: 0.45), value: model.isOnboarded)
         .onChange(of: scenePhase) { _, phase in
@@ -54,5 +55,34 @@ struct MainTabs: View {
             }
         }
         .tint(Palette.accent)
+    }
+}
+
+/// The launch screen's pals, drawn again at the same size and place as iOS drew them, then faded away, so the app
+/// takes over from the launch screen without a jump. `UILaunchScreen` shows `LaunchArt` at its point size, centred on
+/// the whole screen, on `LaunchBackground`; this does the same.
+struct LaunchHandoff: View {
+    @State private var gone = false
+    @State private var removed = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        if !removed {
+            ZStack {
+                Color("LaunchBackground")
+                Image("LaunchArt")
+                    .scaleEffect(gone && !reduceMotion ? 0.92 : 1)
+            }
+            .ignoresSafeArea()
+            .opacity(gone ? 0 : 1)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .task {
+                try? await Task.sleep(for: .milliseconds(120))
+                withAnimation(.easeOut(duration: reduceMotion ? 0.2 : 0.35)) { gone = true }
+                try? await Task.sleep(for: .milliseconds(400))
+                removed = true
+            }
+        }
     }
 }
