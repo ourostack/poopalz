@@ -95,13 +95,16 @@ section { padding: 4.5rem 0; }
 .wheel-box { display: grid; justify-items: center; gap: 1rem; }
 .wheel { position: relative; width: min(100%, 22rem); aspect-ratio: 1; }
 .wheel svg { width: 100%; height: 100%; }
-.wheel .disc { transform-box: fill-box; transform-origin: center; transition: transform 2.6s cubic-bezier(.12, .8, .14, 1); }
-.wheel .pointer { position: absolute; left: 50%; top: -6px; width: 0; height: 0; transform: translateX(-50%); border: 16px solid transparent; border-top: 26px solid var(--cocoa); border-bottom: 0; filter: drop-shadow(0 2px 0 var(--cream)); }
-.wheel .spin { position: absolute; inset: 33%; border-radius: 50%; border: 4px solid var(--cocoa); background: var(--sunny); color: var(--cocoa); font: 800 clamp(1.3rem, 5vw, 1.8rem)/1 var(--display); cursor: pointer; box-shadow: 0 5px 0 var(--cocoa); transition: transform .12s; }
-.wheel .spin:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--cocoa); }
+.wheel svg { touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
+.wheel svg:active { cursor: grabbing; }
+.wheel:focus-visible { outline: 4px solid var(--cocoa); outline-offset: 6px; border-radius: 50%; }
+.wheel .pointer { position: absolute; left: 50%; top: -6px; width: 0; height: 0; transform: translateX(-50%); border: 16px solid transparent; border-top: 26px solid var(--cocoa); border-bottom: 0; filter: drop-shadow(0 2px 0 var(--cream)); pointer-events: none; }
+.wheel .send { position: absolute; inset: 31%; border-radius: 50%; border: 4px solid #fcf5eb; background: #61afae; color: #fff; font: 800 clamp(1.3rem, 5vw, 1.8rem)/1 var(--display); display: grid; place-content: center; text-align: center; text-decoration: none; box-shadow: 0 5px 0 #3f7f7e; transition: transform .12s; }
+.wheel .send .tag { display: block; font: 700 clamp(.7rem, 2.6vw, .9rem)/1.2 var(--body, inherit); opacity: .95; margin-bottom: .2rem; }
+.wheel .send:active { transform: translateY(4px); box-shadow: 0 1px 0 #3f7f7e; }
+.wheel-hint { margin: 0; font-size: .95rem; opacity: .8; }
 .wheel-result { min-height: 3.6em; text-align: center; font-size: 1.2rem; }
 .wheel-result strong { font-family: var(--display); font-size: 1.6rem; display: block; }
-@media (prefers-reduced-motion: reduce) { .wheel .disc { transition: none; } }
 
 .private { display: grid; grid-template-columns: 16rem 1fr; gap: 2.5rem; align-items: center; }
 @media (max-width: 52rem) { .private { grid-template-columns: 1fr; } .private img { max-width: 13rem; } }
