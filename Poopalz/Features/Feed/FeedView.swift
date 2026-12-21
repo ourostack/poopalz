@@ -2,7 +2,7 @@ import OuroHX
 import PoopalzCore
 import SwiftUI
 
-/// Drops from your pals and you, newest first, with the reaction wheel.
+/// "The Toilet": drops from your pals and you, newest first, in his 2019 rows, with the reaction wheel.
 struct FeedView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.ouroToast) private var toast
@@ -12,23 +12,26 @@ struct FeedView: View {
         NavigationStack {
             ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(spacing: 12) {
+                LazyVStack(spacing: 0) {
                     if model.offline {
                         OuroBanner("You're offline", description: "Showing what we had. Pull to try again.", tone: .secondary, icon: .system("wifi.slash")) { EmptyView() }
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 8)
                     }
                     if model.feed.isEmpty {
                         if model.feedLoaded {
                             PalEmptyState(pose: .sleepy, title: "All quiet in here",
-                                          message: "When you or your pals drop one, it lands here. Go spin the wheel!") {
-                                OuroButton("Spin the wheel", systemImage: "circle.circle", shape: .pill) { model.tab = .wheel }
+                                          message: "When you or your pals drop one, it lands here. Go pick your poo!") {
+                                OuroButton("Pick your poo", systemImage: "circle.circle", shape: .pill) { model.tab = .wheel }
                             }
                             .padding(.top, 40)
+                            .padding(.horizontal, 20)
                         } else {
-                            OuroSkeleton(.row, count: 4).padding(.top, 12)
+                            OuroSkeleton(.row, count: 4).padding(.top, 12).padding(.horizontal, 20)
                         }
                     } else {
-                        ForEach(model.feed) { item in
-                            FeedCard(item: item, me: model.account?.id, open: reacting == item.id, focused: model.focusedDrop == item.id) {
+                        ForEach(Array(model.feed.enumerated()), id: \.element.id) { index, item in
+                            FeedCard(item: item, index: index, me: model.account?.id, open: reacting == item.id, focused: model.focusedDrop == item.id) {
                                 withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { reacting = reacting == item.id ? nil : item.id }
                             } onReact: { emoji in
                                 withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { reacting = nil }
@@ -44,12 +47,10 @@ struct FeedView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 8)
+                .padding(.bottom, 24)
             }
             .background(Palette.cream)
-            .navigationTitle("Feed")
-            .toolbarBackground(Palette.cream, for: .navigationBar)
+            .poopalzTopBar("The Toilet")
             .refreshable { await model.refreshFeed() }
             .task { await model.refreshFeed() }
             .onChange(of: model.feed.map(\.id)) { focus(proxy) }
@@ -73,6 +74,7 @@ extension FeedView {
 
 struct FeedCard: View {
     let item: FeedItem
+    var index = 0
     let me: String?
     let open: Bool
     var focused = false
@@ -84,47 +86,54 @@ struct FeedCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .center, spacing: 12) {
-                Text(item.type.emoji)
-                    .font(.system(size: 40))
-                    .frame(width: 60, height: 60)
-                    .background(Palette.caramel.opacity(0.2), in: .circle)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(headline).font(.body.weight(.semibold)).foregroundStyle(Palette.cocoa)
+        HStack(alignment: .top, spacing: 14) {
+            Text(item.type.emoji)
+                .font(.system(size: 32))
+                .frame(width: 52, height: 52)
+                .background(.white.opacity(0.2), in: .circle)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(item.mine ? "You" : item.from.name)
+                        .font(.poopalz(.title3, weight: .heavy))
+                        .textCase(.uppercase)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                    Text("dropped a \(item.type.name.lowercased()) one · \(item.at, format: .relative(presentation: .named))")
+                        .font(.poopalz(.footnote, weight: .medium))
+                    .opacity(0.92)
+                }
+                .onRowColour()
+                let tally = item.tally(me: me)
+                if !tally.isEmpty {
                     HStack(spacing: 6) {
-                        Text(item.type.hashtag).foregroundStyle(Palette.accent)
-                        Text("·").foregroundStyle(Palette.muted)
-                        Text(item.at, format: .relative(presentation: .named)).foregroundStyle(Palette.muted)
+                        ForEach(tally, id: \.emoji) { entry in
+                            HStack(spacing: 4) {
+                                Text(entry.emoji)
+                                Text("\(entry.count)").font(.poopalz(.footnote, weight: .bold)).monospacedDigit().foregroundStyle(entry.mine ? Palette.brown : .white)
+                            }
+                            .padding(.horizontal, 9)
+                            .frame(height: 28)
+                            .background(entry.mine ? Color(hex: 0xFCF5EB) : .white.opacity(0.2), in: .capsule)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("\(entry.emoji) \(entry.count)\(entry.mine ? ", including you" : "")")
+                        }
                     }
-                    .font(.footnote.weight(.semibold))
                 }
-                Spacer(minLength: 0)
             }
-            HStack(spacing: 6) {
-                ForEach(item.tally(me: me), id: \.emoji) { entry in
-                    HStack(spacing: 4) {
-                        Text(entry.emoji)
-                        Text("\(entry.count)").font(.footnote.weight(.bold)).monospacedDigit()
-                    }
-                    .padding(.horizontal, 10)
-                    .frame(height: 30)
-                    .background(entry.mine ? Palette.caramel.opacity(0.35) : Palette.cream, in: .capsule)
-                    .overlay(Capsule().strokeBorder(entry.mine ? Palette.accent : Palette.line))
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(entry.emoji) \(entry.count)\(entry.mine ? ", including you" : "")")
-                }
-                Spacer(minLength: 0)
-                ReactionWheelButton(open: open, onToggle: onToggle)
-            }
+            Spacer(minLength: 0)
+            ReactionWheelButton(open: open, onToggle: onToggle)
         }
-        .padding(16)
-        .background(Palette.card, in: .rect(cornerRadius: 24, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(focused ? Palette.accent : Palette.line, lineWidth: focused ? 2.5 : 1))
+        .padding(.horizontal, 20)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.row(index))
+        .overlay(Rectangle().strokeBorder(.white, lineWidth: focused ? 3 : 0))
         .overlay {
             if open {
                 ReactionRing(mine: item.reactions.first { $0.from.id == me }?.emoji, onReact: onReact)
+                    // The top row's ring opens downward a little, so the top bar doesn't cover it.
+                    .offset(y: index == 0 ? 60 : 0)
                     .transition(.opacity)
             }
         }

@@ -1,6 +1,7 @@
 import OuroHX
 import PoopalzCore
 import SwiftUI
+import UIKit
 
 /// First run: the pals say hi, you pick a name, and (if you like) notifications.
 struct OnboardingView: View {
@@ -37,7 +38,7 @@ struct OnboardingView: View {
 
     private var hello: some View {
         VStack(spacing: 20) {
-            PalArt(pose: .highFive, height: 220)
+            PalArt(pose: .highFive, height: 200, alive: arrived)
                 .scaleEffect(arrived ? 1 : 0.6)
                 .rotationEffect(.degrees(arrived ? 0 : -8))
                 .opacity(arrived ? 1 : 0)
@@ -45,19 +46,19 @@ struct OnboardingView: View {
                 .scaleEffect(highFive % 2 == 0 ? 1 : 1.06)
                 .animation(.spring(response: 0.25, dampingFraction: 0.4), value: highFive)
                 .sensoryFeedback(.impact(weight: .medium), trigger: highFive)
-            VStack(spacing: 8) {
-                Text("Poopalz")
-                    .font(.poopalz(.largeTitle, weight: .heavy))
-                    .foregroundStyle(Palette.accent)
+            VStack(spacing: 10) {
+                // His wordmark: the letters and the two pals in the "oo", from his 2016 logo.
+                Wordmark()
+                    .frame(maxWidth: 300)
                     .accessibilityAddTraits(.isHeader)
                 Text("Because sharing is caring.")
-                    .font(.poopalz(.title3, weight: .semibold))
-                    .foregroundStyle(Palette.cocoa)
+                    .font(.poopalz(.title3, weight: .medium))
+                    .foregroundStyle(Palette.accent)
             }
             .opacity(arrived ? 1 : 0)
             .offset(y: arrived ? 0 : 12)
-            Text("Tell your pals when you go, high-five each other, and keep a private log of your gut that only you can see.")
-                .font(.body)
+            Text("Take a 💩. Send a 💩. Laugh at 💩. Tell your pals when you go, high-five each other, and keep a private log of your gut that only you can see.")
+                .font(.poopalz(.body, weight: .regular))
                 .foregroundStyle(Palette.muted)
                 .multilineTextAlignment(.center)
                 .opacity(arrived ? 1 : 0)
@@ -77,7 +78,7 @@ struct OnboardingView: View {
 
     private var nameStep: some View {
         VStack(spacing: 20) {
-            PalArt(pose: .wave, height: 150)
+            PalArt(pose: .wave, height: 150, alive: true)
             Text("What should your pals call you?")
                 .font(.poopalz(.title2))
                 .foregroundStyle(Palette.cocoa)
@@ -119,14 +120,14 @@ struct OnboardingView: View {
 
     private var notifications: some View {
         VStack(spacing: 20) {
-            PalArt(pose: .cheer, height: 170)
+            PalArt(pose: .cheer, height: 170, alive: true)
             Text("Want a heads-up when your pals go?")
                 .font(.poopalz(.title2))
                 .foregroundStyle(Palette.cocoa)
                 .multilineTextAlignment(.center)
                 .accessibilityAddTraits(.isHeader)
             Text("We'll only ping you for your pals' drops and reactions. Never ads, never your health details.")
-                .font(.body)
+                .font(.poopalz(.body, weight: .regular))
                 .foregroundStyle(Palette.muted)
                 .multilineTextAlignment(.center)
             VStack(spacing: 10) {
@@ -152,5 +153,20 @@ struct OnboardingView: View {
                 toast("You're in! We'll finish setting up when you're online.", tone: .secondary, systemImage: "wifi.slash")
             }
         }
+    }
+}
+
+/// His wordmark (`Wordmark` in the asset catalog), or the name in his Avenir if the image is ever missing.
+struct Wordmark: View {
+    var body: some View {
+        Group {
+            if UIImage(named: "Wordmark") != nil {
+                Image("Wordmark").resizable().scaledToFit()
+            } else {
+                Text("Poopalz").font(.poopalz(.largeTitle, weight: .heavy)).foregroundStyle(Palette.accent)
+            }
+        }
+        .accessibilityElement()
+        .accessibilityLabel("Poopalz")
     }
 }

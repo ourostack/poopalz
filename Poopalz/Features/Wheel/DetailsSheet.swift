@@ -17,7 +17,7 @@ struct DetailsSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     Label("Private: only on this phone, never sent to Poopalz or your pals.", systemImage: "lock.fill")
-                        .font(.footnote.weight(.semibold))
+                        .font(.poopalz(.footnote, weight: .semibold))
                         .foregroundStyle(Palette.accent)
                         .padding(12)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -29,7 +29,7 @@ struct DetailsSheet: View {
                             .foregroundStyle(Palette.cocoa)
                             .accessibilityAddTraits(.isHeader)
                         Text("The Bristol scale, 1 (hard) to 7 (watery). Pick one, or skip it.")
-                            .font(.subheadline)
+                            .font(.poopalz(.subheadline, weight: .regular))
                             .foregroundStyle(Palette.muted)
                         LazyVGrid(columns: columns, spacing: 10) {
                             ForEach(BristolType.allCases) { type in
@@ -48,7 +48,7 @@ struct DetailsSheet: View {
                         }
                         if notices.contains(where: \.isRedFlag) {
                             Text("Thanks for noting it. Usually it's nothing serious, but it's worth getting checked. Your Me tab has more.")
-                                .font(.footnote)
+                                .font(.poopalz(.footnote, weight: .regular))
                                 .foregroundStyle(Palette.muted)
                                 .transition(.opacity)
                         }
@@ -85,14 +85,14 @@ struct DetailsSheet: View {
         } label: {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Text("Type \(type.rawValue)").font(.caption.weight(.heavy)).foregroundStyle(Palette.accent)
+                    Text("Type \(type.rawValue)").font(.poopalz(.caption, weight: .heavy)).foregroundStyle(Palette.accent)
                     Spacer()
                     if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.accent) }
                 }
                 BristolShape(type: type)
                     .frame(height: 44)
                 Text(type.summary)
-                    .font(.footnote)
+                    .font(.poopalz(.footnote, weight: .regular))
                     .foregroundStyle(Palette.cocoa)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
@@ -115,7 +115,7 @@ struct DetailsSheet: View {
             if on { notices.remove(notice) } else { notices.insert(notice) }
         } label: {
             Label(notice.label, systemImage: on ? "checkmark" : "plus")
-                .font(.subheadline.weight(.semibold))
+                .font(.poopalz(.subheadline, weight: .semibold))
                 .padding(.horizontal, 14)
                 .frame(minHeight: 44)
                 .foregroundStyle(on ? Palette.cream : Palette.cocoa)
