@@ -1,0 +1,59 @@
+name: Contract canaries
+
+# Daily, and on every push to main: App Store Connect and Cloudflare still accept the keys TestFlight and the Worker
+# deploys use (scripts/canary.mjs). A failing canary opens one issue, "Canary failing: <name>" (label `canary`), comments
+# on it while it keeps failing and closes it when it passes again (ourostack/.github's canary-reusable.yml).
+# To prove a canary fails, dispatch this workflow with `break` set: that check uses a bogus key or token.
+on:
+  schedule:
+    - cron: "17 7 * * *"
+  push:
+    branches: [main]
+  pull_request:
+    paths: ["scripts/canary*.mjs", "scripts/asc.mjs", ".github/workflows/canary.yml"]
+  workflow_dispatch:
+    inputs:
+      break:
+        description: "Swap in a bogus key or token for one check, to see it fail and open its issue."
+        type: choice
+        options: [none, asc, cloudflare]
+        default: none
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Canary tests
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: node --test scripts/canary.test.mjs
+
+  app-store-connect:
+    if: github.event_name != 'pull_request'
+    permissions:
+      contents: read
+      issues: write
+    uses: ourostack/.github/.github/workflows/canary-reusable.yml@main
+    with:
+      name: App Store Connect API key
+      command: CANARY_BREAK='${{ inputs.break }}' node scripts/canary.mjs asc
+    secrets: inherit
+
+  cloudflare:
+    if: github.event_name != 'pull_request'
+    permissions:
+      contents: read
+      issues: write
+    uses: ourostack/.github/.github/workflows/canary-reusable.yml@main
+    with:
+      name: Cloudflare deploy token
+      command: CANARY_BREAK='${{ inputs.break }}' node scripts/canary.mjs cloudflare
+    secrets: inherit
