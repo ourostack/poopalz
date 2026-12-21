@@ -85,7 +85,7 @@ final class FirstDropUITests: XCTestCase {
         send.tap()
 
         // The celebration, caught while the pals pop in for the high-five, then at rest.
-        frames("celebration-pop", count: 3)
+        frames("celebration-pop", count: 5)
         let details = app.buttons["celebration.details"]
         XCTAssertTrue(details.waitForExistence(timeout: 10))
         proof("celebration")

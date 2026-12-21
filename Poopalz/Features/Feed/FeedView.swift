@@ -99,12 +99,8 @@ struct FeedCard: View {
                         .textCase(.uppercase)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
-                    HStack(spacing: 5) {
-                        Text("dropped a \(item.type.name.lowercased()) one")
-                        Text("·")
-                        Text(item.at, format: .relative(presentation: .named))
-                    }
-                    .font(.poopalz(.footnote, weight: .medium))
+                    Text("dropped a \(item.type.name.lowercased()) one · \(item.at, format: .relative(presentation: .named))")
+                        .font(.poopalz(.footnote, weight: .medium))
                     .opacity(0.92)
                 }
                 .onRowColour()
@@ -136,6 +132,8 @@ struct FeedCard: View {
         .overlay {
             if open {
                 ReactionRing(mine: item.reactions.first { $0.from.id == me }?.emoji, onReact: onReact)
+                    // The top row's ring opens downward a little, so the top bar doesn't cover it.
+                    .offset(y: index == 0 ? 60 : 0)
                     .transition(.opacity)
             }
         }
