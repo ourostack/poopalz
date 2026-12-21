@@ -2,7 +2,8 @@ import OuroHX
 import PoopalzCore
 import SwiftUI
 
-/// The payoff after a drop: his pals pop in for a high-five, emoji rain, and you can add private details.
+/// The send confirmation: the pal pops in sending your note, then cheers as it lands, emoji rain, and you can add
+/// private details.
 struct CelebrationView: View {
     let celebration: WheelScreen.Celebration
     let onDetails: () -> Void
@@ -22,16 +23,18 @@ struct CelebrationView: View {
             }
             VStack(spacing: 18) {
                 ZStack {
-                    // The high-five: a teal ring bursts from where their hands meet.
+                    // The note lands: a teal ring bursts as the pal switches from sending to cheering.
                     if !reduceMotion {
                         Circle()
                             .strokeBorder(Palette.teal, lineWidth: clap ? 1 : 10)
                             .frame(width: 60, height: 60)
                             .scaleEffect(clap ? 3.4 : 0.2)
                             .opacity(clap ? 0 : 0.9)
-                            .offset(y: -70)
+                            .offset(y: -40)
                     }
-                    PalArt(pose: .highFive, height: 190, alive: shown)
+                    PalArt(pose: clap ? .cheer : .send, height: 190, alive: shown)
+                        .id(clap)
+                        .transition(.scale(scale: 0.85).combined(with: .opacity))
                         .scaleEffect(shown ? (clap ? 1 : 1.12) : 0.35)
                         .rotationEffect(.degrees(shown ? 0 : -10))
                 }
@@ -63,7 +66,7 @@ struct CelebrationView: View {
         .onAppear {
             withAnimation(reduceMotion ? .easeIn(duration: 0.2) : .spring(response: 0.45, dampingFraction: 0.5)) { shown = true }
             // Hands meet a beat after they arrive: the clap.
-            withAnimation(reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.6).delay(0.32)) { clap = true }
+            withAnimation(reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.6).delay(0.7)) { clap = true }
             AccessibilityNotification.Announcement("\(celebration.sent ? "Dropped" : "Logged"). \(celebration.message)").post()
         }
         .accessibilityAddTraits(.isModal)
