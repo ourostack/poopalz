@@ -48,12 +48,12 @@
           }
         ],
         "build": {
-          "whatsNew": "The first Poopalz beta. Spin the wheel, tell your pals, collect high-fives.",
+          "whatsNew": "The first Poopalz beta. Pick your poo on the wheel, tell your pals, collect high-fives.",
           "autoNotifyEnabled": true,
           "notifyTesters": false
         },
         "betaApp": {
-          "description": "Poopalz: tell your pals you're pooping. Spin the poo wheel (13 kinds), pick which pals to tell, and collect high-fives and reactions. Underneath, a private gut log (Bristol type, anything worth noticing) stays on your phone and is never shared. General wellness only; Poopalz never diagnoses. Try it: make an account with any name, spin the wheel, drop one, then add details. To try pals, share your invite link from the Pals tab with a friend.",
+          "description": "Poopalz: tell your pals you're pooping. Turn the poo wheel to pick your kind (13 of them), choose which pals to tell, and collect high-fives and reactions. Underneath, a private gut log (Bristol type, anything worth noticing) stays on your phone and is never shared. General wellness only; Poopalz never diagnoses. Try it: make an account with any name, turn the wheel or tap a kind, send it, then add details. To try pals, share your invite link from the Pals tab with a friend.",
           "feedbackEmail": "16390116+arimendelow@users.noreply.github.com",
           "marketingUrl": "https://poopalz.com",
           "privacyPolicyUrl": "https://poopalz.org/privacy"
