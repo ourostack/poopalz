@@ -1,0 +1,13 @@
+{
+  "name": "poopalz-sites-checks",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "axe-core": "^4.14.1",
+    "playwright": "^1.66.1",
+    "wrangler": "^4.176.0"
+  },
+  "imports": {
+    "#ouro-ax/*": "./lib/ouro/ax/*"
+  }
+}

@@ -9,6 +9,18 @@ Two Cloudflare Workers with static assets. Hand-built HTML and CSS, no build ste
 
 Art comes from `brand/` (copy `brand/pals/*.svg` and `brand/wordmark/poopalz-wordmark.svg` into `*/public/img/` after changing them). The share images are rendered from `brand/og/*.html` at 1200x630.
 
+## Ouro check
+
+CI's "Sites (Ouro check)" job serves both Workers with `wrangler dev` (so the `_headers` CSP applies) and runs [Ouro check](https://ui.ouroboros.bot/docs/guardrails/#the-screen-check) on every page at 390x844 and 1440x900, light and dark. It fails on any finding that `com/ouro-check.json` or `org/ouro-check.json` doesn't waive with a reason; each run's report and close-ups are the `ouro-check-com` and `ouro-check-org` artifacts. `com/ouro-check.json` also lists the wheel's Spin button, so the check presses it.
+
+The check lives in `check/` (Ouro UI's `ouro-check` item and the Ouro AX files it runs on, from the release `.github/ouro-hx-installed.json` records). Ouro Current moves it to each new Ouro UI release; don't edit those files. To run it locally:
+
+```sh
+cd sites/check && npm ci && npx playwright install chromium
+(cd ../com && ../check/node_modules/.bin/wrangler dev --port 8787) &
+node scripts/ouro/check/check.ts http://127.0.0.1:8787/ http://127.0.0.1:8787/beta --sizes 390x844,1440x900 --config ../com/ouro-check.json
+```
+
 ## Deploy
 
 ```sh

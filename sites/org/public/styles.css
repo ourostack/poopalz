@@ -14,6 +14,9 @@
   --alert-pale: #FBE6DF;
   --body: "Atkinson Hyperlegible Next", -apple-system, system-ui, sans-serif;
   --display: "Gluten", "Chalkboard SE", system-ui, sans-serif;
+  /* Reading measures: prose stops at a comfortable line length on wide screens, on purpose. */
+  --measure-text: 38em;
+  --measure-foot: 34em;
   color-scheme: light;
 }
 *, *::before, *::after { box-sizing: border-box; }
@@ -31,7 +34,7 @@ h1, h2, h3 { font-weight: 800; line-height: 1.1; letter-spacing: -0.02em; margin
 h1 { font-size: clamp(2.4rem, 6vw, 4rem); }
 h2 { font-size: clamp(1.6rem, 3.4vw, 2.2rem); margin-top: 2.5em; }
 h3 { font-size: 1.25rem; margin-top: 1.6em; }
-p, li { max-width: 38em; }
+p, li { max-width: var(--measure-text); text-wrap: pretty; }
 p { margin: 0 0 1em; }
 .lede { font-size: clamp(1.25rem, 2.2vw, 1.5rem); line-height: 1.5; color: var(--muted); }
 sup a { text-decoration: none; font-weight: 700; padding: 0 .1em; }
@@ -49,7 +52,7 @@ sup a { text-decoration: none; font-weight: 700; padding: 0 .1em; }
 .page { display: grid; grid-template-columns: minmax(0, 1fr) 15rem; gap: 3rem; padding: 3rem 0 4rem; }
 .page > .margin { padding-top: 1rem; }
 .page > .margin img { position: sticky; top: 2rem; }
-@media (max-width: 54rem) { .page { grid-template-columns: 1fr; gap: 0; padding-top: 2rem; } .page > .margin { order: -1; } .page > .margin img { max-width: 9rem; position: static; } }
+@media (max-width: 54rem) { .page { grid-template-columns: 1fr; gap: 1.25rem; padding-top: 2rem; } .page > .margin { order: -1; } .page > .margin img { max-width: 9rem; position: static; } }
 
 .hero { padding: 3.5rem 0 1rem; display: grid; grid-template-columns: 1.2fr 1fr; gap: 2rem; align-items: center; }
 .hero h1 { font-size: clamp(2.8rem, 7vw, 5rem); }
@@ -76,7 +79,7 @@ sup a { text-decoration: none; font-weight: 700; padding: 0 .1em; }
 .note p:last-child { margin: 0; }
 
 .club { display: grid; grid-template-columns: auto 1fr; gap: 1.5rem 2.5rem; align-items: center; margin-bottom: 1rem; }
-.club .num { font: 900 clamp(7rem, 22vw, 13rem)/.8 var(--display); color: var(--brown); letter-spacing: -0.04em; }
+.club .num { font: 800 clamp(7rem, 22vw, 13rem)/.8 var(--display); color: var(--brown); letter-spacing: -0.04em; }
 @media (max-width: 40rem) { .club { grid-template-columns: 1fr; } }
 .tests { border-collapse: collapse; width: 100%; max-width: 40rem; margin: 1rem 0 1.5rem; font-size: 1.05rem; }
 .tests th, .tests td { text-align: left; padding: .6rem .75rem; border-bottom: 1px solid #E3D8C6; vertical-align: top; }
@@ -94,5 +97,5 @@ dl.policy dd { margin: .2rem 0 0; }
 .site-foot { background: var(--oat); padding: 2.5rem 0; margin-top: 3rem; font-size: 1rem; }
 .foot { display: flex; justify-content: space-between; gap: 1.5rem 3rem; flex-wrap: wrap; }
 .foot ul { list-style: none; padding: 0; margin: 0; display: flex; gap: .5rem 1.25rem; flex-wrap: wrap; }
-.foot p { margin: 0; max-width: 34em; color: var(--muted); }
+.foot p { margin: 0; max-width: var(--measure-foot); color: var(--muted); }
 .small { font-size: .95rem; color: var(--muted); }

@@ -1,7 +1,7 @@
 name: CI
 
-# Every pull request and every push to main: PoopalzCore's logic, the app's unit tests on a simulator, and the
-# Workers' tests (sites/ and api/) when they exist. A green main push starts TestFlight (testflight.yml).
+# Every pull request and every push to main: PoopalzCore's logic, the app's unit tests on a simulator, the
+# Workers' tests (sites/ and api/) when they exist, and Ouro check on both websites. A green main push starts TestFlight (testflight.yml).
 on:
   pull_request:
   push:
@@ -76,3 +76,65 @@ jobs:
             echo "::endgroup::"
           done
           [[ $found == 1 ]] || echo "No Workers yet."
+
+  # Ouro check (Ouro UI's screen check) on poopalz.com and poopalz.org, served as Cloudflare serves them: wrangler dev
+  # runs each Worker with its _headers (the CSP), redirects and routes, so a page is checked as people get it. Every
+  # page at a phone (390x844) and a desktop (1440x900), light and dark: overlap, clipped text, layout shift, console
+  # errors (a CSP refusal included), presses (the wheel's Spin) and more. It fails on any finding the site's
+  # ouro-check.json doesn't waive with a reason. The check's files come from the Ouro UI release that
+  # .github/ouro-hx-installed.json records, and Ouro Current moves them with each release.
+  sites-check:
+    name: Sites (Ouro check)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: sites/check/package-lock.json
+      - name: Install Ouro check, Playwright and wrangler
+        working-directory: sites/check
+        run: npm ci --no-audit --no-fund
+      # The Playwright that package-lock.json pins, so the browser matches it (the action's own install would npx the latest).
+      - name: Chromium and its Ubuntu packages
+        working-directory: sites/check
+        run: npx playwright install --with-deps chromium
+      - name: Serve poopalz.com and poopalz.org (wrangler dev)
+        run: |
+          set -euo pipefail
+          wrangler="$PWD/sites/check/node_modules/.bin/wrangler"
+          (cd sites/com && nohup "$wrangler" dev --ip 127.0.0.1 --port 8787 --inspector-port 9229 > "$RUNNER_TEMP/com.log" 2>&1 &)
+          (cd sites/org && nohup "$wrangler" dev --ip 127.0.0.1 --port 8788 --inspector-port 9230 > "$RUNNER_TEMP/org.log" 2>&1 &)
+          for _ in $(seq 1 90); do
+            if curl -sf -o /dev/null http://127.0.0.1:8787/ && curl -sf -o /dev/null http://127.0.0.1:8788/; then exit 0; fi
+            sleep 1
+          done
+          echo "::error::wrangler dev did not answer within 90 seconds"; cat "$RUNNER_TEMP/com.log" "$RUNNER_TEMP/org.log"; exit 1
+      # /p/k7qp2xwm is a pal invite with a code (the codes' own alphabet); /p is one without; /nope is the 404 page.
+      - name: Ouro check, poopalz.com
+        uses: ourostack/ouro-ui/.github/actions/check@v1.3.1299
+        with:
+          targets: >-
+            http://127.0.0.1:8787/ http://127.0.0.1:8787/beta http://127.0.0.1:8787/support
+            http://127.0.0.1:8787/p/k7qp2xwm http://127.0.0.1:8787/p http://127.0.0.1:8787/nope
+          sizes: 390x844,1440x900
+          themes: light,dark
+          config: sites/com/ouro-check.json
+          script: sites/check/scripts/ouro/check/check.ts
+          artifact: ouro-check-com
+          install-browser: "false"
+      - name: Ouro check, poopalz.org
+        if: ${{ !cancelled() }}
+        uses: ourostack/ouro-ui/.github/actions/check@v1.3.1299
+        with:
+          targets: >-
+            http://127.0.0.1:8788/ http://127.0.0.1:8788/checkup http://127.0.0.1:8788/45
+            http://127.0.0.1:8788/privacy http://127.0.0.1:8788/about http://127.0.0.1:8788/nope
+          sizes: 390x844,1440x900
+          themes: light,dark
+          config: sites/org/ouro-check.json
+          script: sites/check/scripts/ouro/check/check.ts
+          artifact: ouro-check-org
+          install-browser: "false"

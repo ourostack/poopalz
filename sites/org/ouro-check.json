@@ -1,0 +1,11 @@
+{
+  "waive": {
+    "**": {
+      "fragment-focus": "Hand-built HTML with no build step: Ouro's fragmentFocusScript would have to be copied into every page by hand, which Ouro forbids. Comes with a build step.",
+      "off-theme": "poopalz.org draws with its own palette (paper, ink, sage), not Ouro's theme tokens: it is not built on Ouro HX."
+    },
+    "/nope": {
+      "http-error": "Asked for on purpose, to check the 404 page that a missing address gets."
+    }
+  }
+}

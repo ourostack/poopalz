@@ -15,6 +15,9 @@
   --body: "Atkinson Hyperlegible Next", -apple-system, system-ui, sans-serif;
   --emoji: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
   --wrap: 72rem;
+  /* Reading measures: prose stops at a comfortable line length on wide screens, on purpose. */
+  --measure-text: 34em;
+  --measure-faq: 36em;
   color-scheme: light;
 }
 
@@ -34,8 +37,9 @@ h1, h2, h3 { font-family: var(--display); font-weight: 800; line-height: 1; lett
 h1 { font-size: clamp(2.9rem, 8vw, 5.6rem); }
 h2 { font-size: clamp(2.1rem, 5vw, 3.4rem); }
 h3 { font-size: 1.6rem; font-weight: 700; }
-p { margin: 0 0 1em; max-width: 34em; }
-.lede { font-size: clamp(1.2rem, 2.2vw, 1.45rem); line-height: 1.5; }
+p { margin: 0 0 1em; max-width: var(--measure-text); }
+p, dd, li { text-wrap: pretty; }
+.lede { font-size: clamp(1.2rem, 2.2vw, 1.45rem); line-height: 1.5; text-wrap: balance; }
 
 /* Header */
 .site-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem 0; }
@@ -59,7 +63,7 @@ p { margin: 0 0 1em; max-width: 34em; }
 .hero-art { position: relative; width: 100%; }
 .hero-art::before { content: ""; position: absolute; inset: 6% 4% 0; background: radial-gradient(closest-side, #FFE2A0, transparent); z-index: -1; }
 @media (max-width: 52rem) {
-  .hero { grid-template-columns: 1fr; padding-top: .5rem; gap: .5rem; }
+  .hero { grid-template-columns: 1fr; padding-top: .5rem; gap: 1rem; }
   .hero-art { order: -1; width: 100%; max-width: 24rem; margin: 0 auto; }
 }
 
@@ -137,12 +141,12 @@ section { padding: 4.5rem 0; }
 @keyframes wobble { 50% { transform: rotate(-5deg) translateY(-6px); } }
 
 /* Pages */
-.page { padding: 2rem 0 5rem; }
+.page { padding-top: 2rem; padding-bottom: 5rem; }
 .page .lede { margin-bottom: 2rem; }
 .card { background: #fff; border: 3px solid var(--cocoa); border-radius: 1.5rem; padding: 1.5rem; box-shadow: 0 6px 0 var(--cocoa); }
 .code { font: 800 clamp(2rem, 9vw, 3.2rem)/1.1 var(--body); letter-spacing: .08em; word-break: break-all; color: var(--brown); }
-.faq dt { font-family: var(--display); font-size: 1.4rem; font-weight: 700; margin-top: 2rem; }
-.faq dd { margin: .4rem 0 0; max-width: 36em; }
+.faq dt { font-family: var(--display); font-size: 1.4rem; font-weight: 700; margin-top: 2rem; text-wrap: balance; }
+.faq dd { margin: .4rem 0 0; max-width: var(--measure-faq); }
 
 /* Footer */
 .site-foot { background: var(--cocoa); color: var(--cream); padding: 3.5rem 0 2.5rem; margin-top: 4rem; border-radius: 3rem 3rem 0 0; }
@@ -154,3 +158,9 @@ section { padding: 4.5rem 0; }
 @media (max-width: 40rem) { .foot-grid { grid-template-columns: 1fr; } }
 .linkish { background: none; border: 0; padding: 0; font: inherit; color: var(--brown); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; cursor: pointer; }
 .beta h1 { font-size: clamp(2.3rem, 5.5vw, 3.6rem); }
+
+/* The 404 page and the invite page. The CSP (style-src 'self') refuses style attributes, so their styles live here. */
+.lost { text-align: center; }
+.lost img { margin: 0 auto 1.5rem; max-width: 16rem; }
+.lost .lede { margin: 0 auto 2rem; }
+.invite-hero { padding-bottom: 2rem; }
