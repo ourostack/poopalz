@@ -34,6 +34,19 @@ final class AppModel {
         var contact: String
         /// Their email, when your contacts has one, so the invite is waiting if they sign up with it.
         var email: String?
+        var nudgedAt: Date?
+    }
+
+    /// Someone you invited, and how far they've got.
+    struct Invited: Identifiable, Equatable {
+        enum Status: Equatable { case sent(Date), opened, here, pals }
+        /// The invite's code, or "@handle" for someone you asked by handle.
+        var id: String
+        var name: String
+        var status: Status
+        /// The invite, when there's one to take back.
+        var invite: Invite?
+        var nudgedAt: Date?
     }
 
     enum OnboardingStep: Equatable { case hello, signIn, profile, duo, notifications }
@@ -49,7 +62,11 @@ final class AppModel {
     private(set) var suggestions: [Suggestion] = []
     /// Invites you made for one person who hasn't joined yet, newest first.
     private(set) var waiting: [Invite] = []
-    /// Who each of those is for. It stays on this phone.
+    /// People you asked by handle who haven't said yes yet.
+    private(set) var asked: [Pal] = []
+    /// Who joined with one of your invites.
+    private var joinedIDs: Set<String> = []
+    /// Who each invite is for, by code, and who you asked, by "@handle". It stays on this phone.
     private(set) var invited: [String: Invitee] = [:]
     /// Who has just joined from your invite, until it's been celebrated.
     var justJoined: Pal?
@@ -126,6 +143,14 @@ final class AppModel {
             var seed = FakePoopalzService.Seed.crowd()
             if !config.seedPals { (seed.pals, seed.feed) = ([], []) }
             if !config.seedPals, !config.invited { (seed.requests, seed.suggestions) = ([], []) }
+            if config.seedInvites {
+                let soon = Date().addingTimeInterval(-3 * 3600)
+                seed.made = [Invite(code: "invitekim", at: soon), Invite(code: "invitesam", at: soon, openedAt: soon), Invite(code: "invitenoa", at: soon, here: true)]
+                if config.seedPals {
+                    seed.pals[0].since = soon
+                    seed.made.append(Invite(code: "inviteethan", at: soon, joinedId: seed.pals[0].id))
+                }
+            }
             let fake = FakePoopalzService(seed: seed)
             let model = AppModel(api: fake, tokens: MemoryTokenStore("fake-token"), logFile: GutLogFile(url: dir.appendingPathComponent("gut-log.json")), defaults: defaults)
             if config.offline { Task { await fake.setOffline(true) } }
@@ -139,13 +164,18 @@ final class AppModel {
                     }
                 }
                 if config.lostKey { await fake.setLockedLog(LockedLog(version: 1, keyId: "0123456789abcdef", blob: "AQ")) }
-                if config.skipOnboarding, !model.isOnboarded {
+                if config.skipOnboarding || config.seedInvites, !model.isOnboarded {
                     // Past first run, so past being asked.
-                    defaults.set(true, forKey: Keys.pushAsked)
-                    defaults.set(true, forKey: Keys.pushAskedAtDrop)
+                    if config.skipOnboarding {
+                        defaults.set(true, forKey: Keys.pushAsked)
+                        defaults.set(true, forKey: Keys.pushAskedAtDrop)
+                    }
                     model.proof = "fake-proof"
                     try? await model.createAccount(name: "Ari", handle: "poopalz_ari")
-                    model.finishOnboarding()
+                    if config.seedInvites {
+                        for (code, name) in ["invitekim": "Kim", "invitesam": "Sam", "invitenoa": "Noa"] { model.invited[code] = Invitee(name: name, contact: "+15550100") }
+                    }
+                    if config.skipOnboarding { model.finishOnboarding() }
                 }
             }
             if let tab = config.tab.flatMap(Tab.init(rawValue:)) { model.tab = tab }
@@ -185,12 +215,17 @@ final class AppModel {
         }
     }
 
-    /// Emails a link that works only on this phone, because only this phone has the secret it's opened with.
-    func sendSignInLink(to email: String) async throws {
+    /// Texts or emails a code that works only on this phone, because only this phone has the secret it's used with.
+    func sendSignInCode(to address: String) async throws {
         let secret = defaults.string(forKey: Keys.linkSecret) ?? AccountAppleNonce.random()
         defaults.set(secret, forKey: Keys.linkSecret)
         stepError = nil
-        try await api.sendSignInLink(to: email, challenge: AccountAppleNonce.sha256(secret))
+        try await api.sendSignInCode(to: address, challenge: AccountAppleNonce.sha256(secret))
+    }
+
+    func signIn(code: String) async throws {
+        try await signIn(.code(code, verifier: defaults.string(forKey: Keys.linkSecret) ?? ""))
+        defaults.removeObject(forKey: Keys.linkSecret)
     }
 
     private func openSignInLink(_ link: String) async {
@@ -261,7 +296,7 @@ final class AppModel {
         defaults.removeObject(forKey: Keys.onboarded)
         defaults.removeObject(forKey: Keys.pals)
         defaults.removeObject(forKey: Keys.invited)
-        (pals, requests, suggestions, waiting, invited, justJoined) = ([], [], [], [], [:], nil)
+        (pals, requests, suggestions, waiting, asked, joinedIDs, invited, justJoined) = ([], [], [], [], [], [], [:], nil)
         feed = []
         feedLoaded = false
         step = .signIn
@@ -522,6 +557,8 @@ final class AppModel {
         do {
             let list = try await api.pals()
             (pals, requests, suggestions, waiting) = (list.pals, list.requests, list.suggestions, list.invites.filter { $0.joinedId == nil })
+            asked = list.asked ?? []
+            joinedIDs = Set(list.invites.compactMap(\.joinedId))
             savePals()
             for invite in list.invites where invited[invite.code] != nil {
                 guard let id = invite.joinedId else { continue }
@@ -530,6 +567,37 @@ final class AppModel {
             }
             offline = false
         } catch { noteFailure(error) }
+    }
+
+    /// Everyone you've invited or asked, and where they're at. Someone who said yes stays for a week.
+    var inviteList: [Invited] {
+        let fresh = pals.filter { ($0.since ?? .distantPast) > now().addingTimeInterval(-7 * 86_400) }
+        var said = fresh.filter { joinedIDs.contains($0.id) }
+        var open: [Invited] = []
+        for invite in waiting {
+            let person = invited[invite.code]
+            // They joined some other way, such as your handle, so the invite never heard. Their name is all there is to go on.
+            if let person, let pal = pals.first(where: { !joinedIDs.contains($0.id) && $0.name.caseInsensitiveCompare(person.name) == .orderedSame && ($0.since ?? .distantPast) > invite.at }) {
+                if fresh.contains(pal), !said.contains(pal) { said.append(pal) }
+                continue
+            }
+            open.append(Invited(id: invite.code, name: person?.name ?? "Someone you invited", status: invite.here == true ? .here : invite.openedAt == nil ? .sent(invite.at) : .opened,
+                                invite: invite, nudgedAt: person?.nudgedAt))
+        }
+        return open + asked.map { pal in
+            let id = "@\(pal.handle ?? pal.id)"
+            return Invited(id: id, name: pal.name, status: .here, nudgedAt: invited[id]?.nudgedAt)
+        } + said.map { Invited(id: $0.id, name: $0.name, status: .pals) }
+    }
+
+    /// One nudge a day each, so nobody gets pestered.
+    func canNudge(_ person: Invited) -> Bool {
+        person.status != .pals && (person.nudgedAt ?? .distantPast) < now().addingTimeInterval(-86_400)
+    }
+
+    func nudged(_ person: Invited) {
+        invited[person.id, default: Invitee(name: person.name, contact: "")].nudgedAt = now()
+        saveInvited()
     }
 
     /// Makes an invite for one person and remembers who it's for.
@@ -575,9 +643,14 @@ final class AppModel {
         suggestions.removeAll { $0.id == suggestion.id }
     }
 
-    /// Asks someone by handle. The pal when they had already asked you, nil when it's now up to them.
-    @discardableResult func ask(handle: String) async throws -> Pal? {
+    /// Asks someone by handle. The pal when they had already asked you, nil when it's now up to them. `person` is who
+    /// they are in your contacts, for a nudge.
+    @discardableResult func ask(handle: String, person: Invitee? = nil) async throws -> Pal? {
         let pal = try await api.askPal(handle: handle)
+        if let person, pal == nil {
+            invited["@\(handle)"] = person
+            saveInvited()
+        }
         await refreshPals()
         if let name = pal?.name { await askForPush(.drops(name)) } else { await askForPush(.saysYes("@\(handle)")) }
         return pal

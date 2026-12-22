@@ -14,11 +14,12 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 | Route | Body | Success |
 |---|---|---|
 | `GET /health` (no token) | | `200 {ok:true}` |
-| `POST /v1/signin` | `{apple:{identityToken, nonce, code}}` or `{link, verifier}` | `200 {token, me}`, or `200 {proof}` for someone new, to make an account with within an hour. No token needed. Send one if this phone has an account from before sign-in: the sign-in is added to it, or it joins the account that sign-in already opens. |
-| `POST /v1/signin/email` (no token) | `{email, challenge}` | `202 {ok:true}`, the same whether or not the address has an account. Emails `https://poopalz.com/signin#<link>`. |
+| `POST /v1/signin` | `{apple:{identityToken, nonce, code}}`, `{code, verifier}` or `{link, verifier}` | `200 {token, me}`, or `200 {proof}` for someone new, to make an account with within an hour. No token needed. Send one if this phone has an account from before sign-in: the sign-in is added to it, or it joins the account that sign-in already opens. |
+| `POST /v1/signin/code` (no token) | `{to, challenge}` | `202 {ok:true}`, the same whether or not there's an account. `to` is a phone number or an email address, however it was typed. An address gets an email with a six-digit code and `https://poopalz.com/signin#<link>`; a US or Canadian number gets a text with the code. `400 invalid_contact` when it's neither, `400 cannot_text` for a number we can't text. |
+| `POST /v1/signin/email` (no token) | `{email, challenge}` | `202 {ok:true}`, the same whether or not the address has an account. The same with only the link, for builds from before the one field. |
 | `DELETE /v1/session` | | `200 {ok:true}`. Signs out this phone only. |
 | `POST /v1/accounts` (no token) | `{name, handle?, proof}` (name 1 to 24 chars, trimmed) | `201 {id, token, name, handle, inviteCode, signIns}`. Builds from before sign-in leave out `proof` and get an anonymous account. |
-| `GET /v1/me` | | `200 {id, name, handle, inviteCode, pooCount, palCount, signIns}` (`signIns`: any of `apple`, `email`) |
+| `GET /v1/me` | | `200 {id, name, handle, inviteCode, pooCount, palCount, signIns}` (`signIns`: any of `apple`, `email`, `phone`) |
 | `PATCH /v1/me` | `{name?, handle?, findable?}` | `200` with the same shape as `GET /v1/me`. `findable` is "Let pals find me", off until turned on: people who have your email, and your pals' pals, can then see your name and handle. |
 | `GET /v1/handles/:handle` | | `200 {handle, available, reason?, suggestion?}`. No token needed. `reason` is in words for a person; `suggestion` is a free handle near a taken one. |
 | `GET /v1/invites/:code` | | `200 {from:{name,handle}}`. No token needed: who the invite is from. |
@@ -28,14 +29,14 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 | `DELETE /v1/log?version=<version>` | | `200 {ok:true}`. Deletes the backup only. `409 log_conflict` when a newer version is there. |
 | `POST /v1/devices` | `{apnsToken, environment: "sandbox"\|"production"}` | `201 {device:{apnsToken, environment}}`. Upserts; an account can have several devices. Sends the pushes the account missed. |
 | `DELETE /v1/devices/:apnsToken` | | `200 {ok:true}` |
-| `POST /v1/invites` | `{toHash?}` | `201 {invite:{code,at,openedAt,joinedId}}`. A code for one person, used like `inviteCode`, so you can see when they open it and join. `toHash` is the SHA-256 (hex) of the trimmed, lower-case email it goes to: when that person signs up with it, your invite is waiting as a request. We keep an HMAC of it for 90 days at most. |
+| `POST /v1/invites` | `{toHash?}` | `201 {invite:{code,at,openedAt,joinedId,here}}`. A code for one person, used like `inviteCode`, so you can see when they open it and join. `toHash` is the SHA-256 (hex) of the trimmed, lower-case email it goes to: when that person signs up with it, your invite is waiting as a request. We keep an HMAC of it for 90 days at most. |
 | `DELETE /v1/invites/:code` | | `200 {ok}`. That invite stops working. |
 | `POST /v1/me/invite-code` | | `200` as `GET /v1/me`, with a new `inviteCode`. The old link stops working. |
 | `POST /v1/requests` | `{handle}` | Asks someone to be your pal: `202 {asked:{name,handle}}`, or `201 {pal, created}` when they had asked you. They get a push. Someone blocked, or turned down before, gets the same `202` and nothing is sent. |
 | `POST /v1/requests/:id/accept` | | `201 {pal, created}` (`:id` is who asked) |
 | `DELETE /v1/requests/:id` | | `200 {ok}`. Turns them down. They aren't told, and asking again does nothing. |
 | `POST /v1/pals` | `{inviteCode}` (any case) | `201 {pal:{id,name,handle,since}, created}`. Pals are mutual at once. Repeating it still returns 201, with `created:false`. The invite's owner gets a push. |
-| `GET /v1/pals` | | `200 {pals:[{id,name,handle,since,muted}], requests:[{id,name,handle}], invites:[{code,at,openedAt,joinedId}], suggestions:[{id,name,handle,via}]}`: your pals and when you became pals, who has asked you, the invites you made for one person, and up to 5 findable pals of your pals (`via` is a pal you share). |
+| `GET /v1/pals` | | `200 {pals:[{id,name,handle,since,muted}], requests:[{id,name,handle}], invites:[{code,at,openedAt,joinedId,here}], asked:[{id,name,handle,since}], suggestions:[{id,name,handle,via}]}` (`here`: whoever it was emailed to has signed up and not said yes. `asked`: who you asked by handle in the last 30 days, `since` being when; a no or a block looks the same as no answer): your pals and when you became pals, who has asked you, the invites you made for one person, and up to 5 findable pals of your pals (`via` is a pal you share). |
 | `POST /v1/pals/find` | `{hashes}` | `200 {found:[{hash,id,name,handle}]}`: which of up to 50 emails (SHA-256, as above) belong to findable people. What you send is never stored. |
 | `DELETE /v1/suggestions/:id` | | `200 {ok}`. Hides a suggestion for good. |
 | `PATCH /v1/pals/:id` | `{muted}` | `200 {ok}`. No pushes from them while it's true. Their drops stay in the feed, and they aren't told. |
@@ -52,6 +53,9 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 
 - **Token:** 32 random bytes, base64url (43 characters). The server stores only its SHA-256. A new phone signs in and gets its own token; the old one keeps working.
 - **Sign-in link:** works once, for 15 minutes, and only with the secret (`verifier`) whose SHA-256 (`challenge`) the phone sent when asking. So a link someone else sends you does nothing. The part after `#` never reaches a server until the app posts it.
+- **Sign-in code:** six digits, sent with the link and stored in the same row, so using either spends both. Its hash is keyed with `CONTACT_PEPPER`, so a leaked database can't be searched for it. It needs the same `verifier`, and stops working after five wrong tries. Past 10 a day to an address, or 500 emailed in all, an email has only its link.
+- **Texts:** go through Twilio Verify, from Twilio's own registered numbers, with a key (`TWILIO_KEY_SID` and `TWILIO_KEY_SECRET`) that may only create and update verifications. The code is ours; Twilio delivers it and never checks it. At most 5 an hour and 10 a day to a number, 20 a day from an IP address and 300 a day in all. Twilio must approve the wording, so it's a template ID (`TWILIO_VERIFY_TEMPLATE`). The stock one carries only the code. To add the link and Safari's domain check, ask Twilio support for a template ending in `@poopalz.com #{{code}}`, then change the ID.
+- **Sharing it:** `src/contact.ts` names no app. Another Worker can take it with the helpers it imports from `src/http.ts`. The app's half is `AccountContact` and `AccountCode` in `Packages/AppServices`.
 - **One person, one account:** an address Apple verified and an emailed link to the same address open the same account. A hidden Apple address matches only its own Apple sign-in.
 - **Handle:** yours to pick: 3 to 20 of `a-z 0-9 _ -`, starting and ending with a letter or number. Any case is accepted and stored lowercase, so handles are unique whatever the case. Reserved words and slurs are refused (`src/handles.ts`). Without one, the API makes a slug of the name plus a random suffix, for example `ari-7k2`, or `pal-xxx` when the name has no ASCII letters.
 - **Invite code:** 8 characters from `a-z` and `2-9`, without look-alikes such as `l`, `o`, `0` and `1`. The invite link is `poopalz.com/p/<inviteCode>`.

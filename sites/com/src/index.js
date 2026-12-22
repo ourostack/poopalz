@@ -6,7 +6,9 @@ import { launchEmail } from "./invite-words.js";
 import { inviter, markOpened, personalise } from "./invite.js";
 import { tellEveryone, Unreachable } from "./waitlist.js";
 
-const AASA = JSON.stringify({ applinks: { details: [{ appIDs: ["743GT2AJ24.com.poopalz.app"], components: [{ "/": "/p/*" }, { "/": "/signin" }] }] } });
+const APP_ID = "743GT2AJ24.com.poopalz.app";
+// webcredentials lets the app fill in a code that a text says is for poopalz.com ("@poopalz.com #123456").
+const AASA = JSON.stringify({ applinks: { details: [{ appIDs: [APP_ID], components: [{ "/": "/p/*" }, { "/": "/signin" }] }] }, webcredentials: { apps: [APP_ID] } });
 
 const getApp = (env) => ({
   bundleId: env.APP_BUNDLE_ID, testflight: env.PUBLIC_TESTFLIGHT_URL, play: env.PLAY_PACKAGE,

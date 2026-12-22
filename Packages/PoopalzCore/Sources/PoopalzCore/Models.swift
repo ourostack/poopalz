@@ -49,10 +49,13 @@ public struct Invite: Codable, Sendable, Equatable, Identifiable {
     public var openedAt: Date?
     /// The pal who joined with it.
     public var joinedId: String?
+    /// They've signed up, and haven't said yes yet.
+    public var here: Bool?
 
     public var id: String { code }
 
-    public init(code: String, at: Date, openedAt: Date? = nil, joinedId: String? = nil) {
+    public init(code: String, at: Date, openedAt: Date? = nil, joinedId: String? = nil, here: Bool? = nil) {
+        self.here = here
         self.code = code
         self.at = at
         self.openedAt = openedAt
@@ -105,9 +108,12 @@ public struct PalList: Codable, Sendable, Equatable {
     /// People who asked to be your pal.
     public var requests: [Pal]
     public var invites: [Invite]
+    /// People you asked who haven't said yes yet. `since` is when you asked.
+    public var asked: [Pal]?
     public var suggestions: [Suggestion]
 
-    public init(pals: [Pal] = [], requests: [Pal] = [], invites: [Invite] = [], suggestions: [Suggestion] = []) {
+    public init(pals: [Pal] = [], requests: [Pal] = [], invites: [Invite] = [], asked: [Pal]? = nil, suggestions: [Suggestion] = []) {
+        self.asked = asked
         self.pals = pals
         self.requests = requests
         self.invites = invites

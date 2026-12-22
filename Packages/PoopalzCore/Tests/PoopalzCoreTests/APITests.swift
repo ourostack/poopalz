@@ -152,6 +152,17 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
         #expect(String(decoding: StubProtocol.requests[0].httpBody ?? Data(), as: UTF8.self) == #"{"link":"l","verifier":"v"}"#)
     }
 
+    @Test func aCodeGoesToWhateverWasTypedAndComesBackWithItsSecret() async throws {
+        let (api, _) = client(token: nil)
+        StubProtocol.handler = { _ in (202, Data(#"{"ok":true}"#.utf8)) }
+        try await api.sendSignInCode(to: "+15552010123", challenge: "c")
+        #expect(StubProtocol.requests[0].url?.path() == "/v1/signin/code")
+        #expect(String(decoding: StubProtocol.requests[0].httpBody ?? Data(), as: UTF8.self) == #"{"challenge":"c","to":"+15552010123"}"#)
+        StubProtocol.handler = { _ in (200, Data(#"{"proof":"p1"}"#.utf8)) }
+        #expect(try await api.signIn(.code("012345", verifier: "v")) == .isNew(proof: "p1"))
+        #expect(String(decoding: StubProtocol.requests.last?.httpBody ?? Data(), as: UTF8.self) == #"{"code":"012345","verifier":"v"}"#)
+    }
+
     @Test func countsAndReportsNeverCarryTheToken() async throws {
         let (api, _) = client()
         StubProtocol.handler = { _ in (202, Data(#"{"ok":true}"#.utf8)) }

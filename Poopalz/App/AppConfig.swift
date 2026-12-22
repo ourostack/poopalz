@@ -14,6 +14,8 @@ struct AppConfig {
     var seedPals: Bool
     /// Someone has already invited the email you sign up with (fake only).
     var invited: Bool
+    /// Invites are out, one in each state (fake only). Without `skipOnboarding`, first run opens on bringing a pal.
+    var seedInvites: Bool
     /// Seed the private log with a few weeks of drops (screenshots).
     var seedLog: Bool
     /// There's a backed-up log this phone has no key for (fake only).
@@ -34,6 +36,7 @@ struct AppConfig {
             fakeAPI: defaults.bool(forKey: "PoopalzFakeAPI"),
             seedPals: defaults.bool(forKey: "PoopalzSeedPals"),
             invited: defaults.bool(forKey: "PoopalzInvited"),
+            seedInvites: defaults.bool(forKey: "PoopalzSeedInvites"),
             seedLog: defaults.bool(forKey: "PoopalzSeedLog"),
             lostKey: defaults.bool(forKey: "PoopalzLostKey"),
             skipOnboarding: defaults.bool(forKey: "PoopalzSkipOnboarding"),

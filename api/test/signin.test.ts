@@ -33,8 +33,8 @@ async function apple(sub: string, opts: { token?: string; email?: string; isPriv
 }
 
 function mailbox() {
-  const sent: { to: string; text: string }[] = [];
-  const EMAIL = { send: async (mail: { to: string; text: string }) => void sent.push(mail) };
+  const sent: { to: string; subject: string; text: string }[] = [];
+  const EMAIL = { send: async (mail: { to: string; subject: string; text: string }) => void sent.push(mail) };
   return { sent, env: { ...env, EMAIL, EMAIL_FROM: "hello@poopalz.com" } };
 }
 
@@ -193,6 +193,135 @@ describe("signing in by email", () => {
     for (let i = 0; i < 5; i++) expect((await ask("busy@example.com")).status).toBe(202);
     expect((await ask("busy@example.com")).status).toBe(429);
     expect(box.sent).toHaveLength(5);
+  });
+});
+
+describe("signing in with a code", () => {
+  const phone = "(555) 201-0123";
+  const twilioEnv = { ...env, TWILIO_KEY_SID: "SK1", TWILIO_KEY_SECRET: "s", TWILIO_VERIFY_SERVICE: "VA1", TWILIO_VERIFY_TEMPLATE: "HJ1" };
+  let texts: Record<string, string>[] = [];
+  const twilio = (status = 201, code?: number) => {
+    texts = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      const sent = Object.fromEntries(new URLSearchParams(init!.body as string));
+      if (sent.Status !== "canceled") texts.push(sent);
+      return Response.json({ code }, { status });
+    });
+  };
+  const ask = async (to: string, opts: { env?: typeof env; verifier?: string } = {}) =>
+    call("/v1/signin/code", { env: opts.env ?? twilioEnv, body: { to, challenge: await sha256Hex(opts.verifier ?? "phone-secret") } });
+  const enter = (code: string, verifier = "phone-secret") => call("/v1/signin", { env: twilioEnv, body: { code, verifier } });
+  const wrong = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(6, "0");
+
+  it("a texted code signs up, signs in on a new phone however the number is typed, and works once", async () => {
+    twilio();
+    expect((await ask(phone)).status).toBe(202);
+    expect(texts).toEqual([{ To: "+15552010123", Channel: "sms", CustomCode: expect.stringMatching(/^\d{6}$/), TemplateSid: "HJ1" }]);
+    const code = texts[0].CustomCode;
+    const { proof } = (await enter(code)).body;
+    expect(texts[1]).toEqual({ Status: "approved" });
+    expect((await enter(code)).body.error.code).toBe("wrong_code");
+    const made = await signUp(proof);
+    expect(made.body.signIns).toEqual(["phone"]);
+    await ask("+1 555 201 0123");
+    expect((await enter(texts[2].CustomCode)).body.me).toMatchObject({ id: made.body.id, signIns: ["phone"] });
+  });
+
+  it("an email carries a code and a link, and using one spends the other", async () => {
+    const box = mailbox();
+    const read = () => {
+      const { text, subject } = box.sent.at(-1)!;
+      return { code: /^(\d{6}) is your Poopalz code$/.exec(subject)![1], link: /https:\/\/poopalz\.com\/signin#([\w-]+)/.exec(text)![1] };
+    };
+    expect((await ask("Code@Example.com", { env: box.env as typeof env })).status).toBe(202);
+    const one = read();
+    expect((await enter(one.code)).body).toEqual({ proof: expect.any(String) });
+    expect((await openLink(one.link)).status).toBe(401);
+    await ask("code@example.com", { env: box.env as typeof env });
+    const two = read();
+    expect((await openLink(two.link)).status).toBe(200);
+    expect((await enter(two.code)).status).toBe(401);
+  });
+
+  it("a code is no use on another phone, or past its time", async () => {
+    twilio();
+    await ask("555 201 0124");
+    const code = texts[0].CustomCode;
+    expect((await enter(code, "someone-else")).status).toBe(401);
+    expect((await call("/v1/signin", { body: { code } })).status).toBe(401);
+    await env.DB.prepare("UPDATE proofs SET expires_at = '2020-01-01T00:00:00.000Z' WHERE subject = '+15552010124'").run();
+    expect((await enter(code)).status).toBe(401);
+  });
+
+  it("five wrong tries kill a code, even sent all at once, and a new one starts over", async () => {
+    twilio();
+    await ask("555 201 0125", { verifier: "guesser" });
+    const code = texts[0].CustomCode;
+    const tries = await Promise.all(Array.from({ length: 5 }, () => enter(wrong(code), "guesser")));
+    expect(tries.map((t) => t.body.error.code)).toEqual(Array(5).fill("wrong_code"));
+    expect((await enter(code, "guesser")).status).toBe(401);
+    await ask("555 201 0125", { verifier: "guesser" });
+    expect((await enter(texts.at(-1)!.CustomCode, "guesser")).status).toBe(200);
+  });
+
+  it("keeps neither the code nor the link", async () => {
+    twilio();
+    await ask("555 201 0126");
+    const row = JSON.stringify(await env.DB.prepare("SELECT * FROM proofs WHERE subject = '+15552010126'").first());
+    expect(row).not.toContain(texts[0].CustomCode);
+  });
+
+  it("checks what was typed, limits texts to one number, and says when texting is off", async () => {
+    twilio();
+    expect((await ask("poop")).body.error.code).toBe("invalid_contact");
+    expect((await ask("+44 20 7946 0123")).body.error.code).toBe("cannot_text");
+    expect((await call("/v1/signin/code", { env: twilioEnv, body: { to: phone } })).body.error.code).toBe("invalid_challenge");
+    expect((await ask(phone, { env })).body.error.code).toBe("text_unavailable");
+    expect(texts).toHaveLength(0);
+    await env.DB.prepare("DELETE FROM rate_limits").run();
+    for (let i = 0; i < 5; i++) expect((await ask("555 201 0127")).status).toBe(202);
+    expect((await ask("555 201 0127")).status).toBe(429);
+    expect(texts).toHaveLength(5);
+  });
+
+  it("stops texting for the day once everyone's texts reach the cap, and email still works", async () => {
+    twilio();
+    const key = `text-day:all:${Math.floor(Date.now() / 86_400_000)}`;
+    await env.DB.prepare("INSERT OR REPLACE INTO rate_limits (key, count, expires_at) VALUES (?1, 300, 9999999999)").bind(key).run();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect((await ask("555 201 0128")).body.error.code).toBe("text_unavailable");
+    expect(texts).toHaveLength(0);
+    expect((await ask("cap@example.com", { env: mailbox().env as typeof env })).status).toBe(202);
+    await env.DB.prepare("DELETE FROM rate_limits WHERE key = ?1").bind(key).run();
+  });
+
+  it("asking for another address drops the first one's code, so one phone guesses at one person", async () => {
+    twilio();
+    await ask("555 201 0130");
+    await ask("555 201 0131");
+    expect((await enter(texts[0].CustomCode)).status).toBe(401);
+    expect((await enter(texts[1].CustomCode)).status).toBe(200);
+  });
+
+  it("older builds, and an address with ten codes today, get only the link", async () => {
+    const box = mailbox();
+    await call("/v1/signin/email", { env: box.env as typeof env, body: { email: "old@example.com", challenge: await sha256Hex("phone-secret") } });
+    expect(box.sent[0]).toMatchObject({ subject: "Sign in to Poopalz", text: expect.not.stringMatching(/\bcode\b/) });
+    await env.DB.prepare("INSERT INTO rate_limits (key, count, expires_at) VALUES (?1, 10, 9999999999)")
+      .bind(`code-to-day:${await sha256Hex("busy@example.com")}:${Math.floor(Date.now() / 86_400_000)}`).run();
+    expect((await ask("busy@example.com", { env: box.env as typeof env })).status).toBe(202);
+    expect(box.sent[1].subject).toBe("Sign in to Poopalz");
+    expect((await openLink(/#([\w-]+)/.exec(box.sent[1].text)![1])).status).toBe(200);
+  });
+
+  it("counts codes sent and used, and nothing about whose", async () => {
+    await env.DB.prepare("DELETE FROM event_counts").run();
+    twilio();
+    await ask("555 201 0129");
+    await enter(texts[0].CustomCode);
+    const { results } = await env.DB.prepare("SELECT name, build, count FROM event_counts ORDER BY name").all();
+    expect(results).toEqual([{ name: "phone_code_sent", build: "api", count: 1 }, { name: "phone_code_used", build: "api", count: 1 }]);
+    await env.DB.prepare("DELETE FROM event_counts").run();
   });
 });
 

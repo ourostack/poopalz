@@ -10,11 +10,4 @@ public enum AccountEmailLink {
               let token = url.fragment(), token.wholeMatch(of: /[A-Za-z0-9_-]{32,128}/) != nil else { return nil }
         return token
     }
-
-    /// Trimmed, or nil when it can't be an address. The server's delivery is the real check.
-    public static func cleanAddress(_ typed: String) -> String? {
-        let address = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard address.utf8.count <= 254, address.wholeMatch(of: /[^@\s]+@[^@\s.]+(\.[^@\s.]+)+/) != nil else { return nil }
-        return address
-    }
 }

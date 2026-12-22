@@ -157,10 +157,20 @@ struct AppModelTests {
         let model = model(fake)
         model.open(link)
         try await wait { model.stepError != nil }
-        try await model.sendSignInLink(to: "ari@example.com")
+        try await model.sendSignInCode(to: "ari@example.com")
         #expect(model.stepError == nil)
         model.open(link)
         try await wait { model.step == .profile }
+    }
+
+    @Test func aCodeWorksOnlyWhereItWasAskedFor() async throws {
+        let model = model(FakePoopalzService())
+        await #expect(throws: PoopalzServiceError.self) { try await model.signIn(code: FakePoopalzService.code) }
+        try await model.sendSignInCode(to: "+15552010123")
+        await #expect(throws: PoopalzServiceError.self) { try await model.signIn(code: "000000") }
+        #expect(model.step != .profile)
+        try await model.signIn(code: FakePoopalzService.code)
+        #expect(model.step == .profile)
     }
 
     @Test func anInviteBringsItsPal() async throws {
@@ -203,6 +213,39 @@ struct AppModelTests {
         #expect(model.waiting.isEmpty)
         #expect(model.invited.isEmpty)
         #expect(model.justJoined?.name == "Sammy")
+    }
+
+    /// Everyone you invited is on one list until they say yes, and for a week after.
+    @Test func theInvitedListSaysWhereEveryoneIs() async throws {
+        let old = Date().addingTimeInterval(-3600)
+        var seed = FakePoopalzService.Seed(pals: [Pal(id: "p1", name: "Maya", since: Date()), Pal(id: "p2", name: "sam", since: Date())])
+        seed.made = [Invite(code: "kim1", at: old), Invite(code: "noa1", at: old, here: true), Invite(code: "maya1", at: old, joinedId: "p1")]
+        let model = model(FakePoopalzService(seed: seed))
+        await join(model)
+        // Sam got a text, then joined and added you by handle, so the invite itself never heard.
+        model.inviteSent(try await model.invite(.init(name: "Sam", contact: "+15550100")))
+        try await model.ask(handle: "joshm", person: .init(name: "Josh", contact: "+15550101"))
+        await model.refreshPals()
+        #expect(model.inviteList.contains { $0.id == "noa1" && $0.status == .here })
+        #expect(model.inviteList.contains { $0.id == "@joshm" && $0.status == .here && $0.invite == nil })
+        #expect(model.inviteList.filter { $0.status == .pals }.map(\.name) == ["Maya"], "Sam's invite is newer than Sam here, so it isn't his")
+
+        let kim = try #require(model.inviteList.first { $0.id == "kim1" })
+        #expect(kim.status == .sent(old))
+        #expect(model.canNudge(kim))
+        model.nudged(kim)
+        let nudged = try #require(model.inviteList.first { $0.id == "kim1" })
+        #expect(!model.canNudge(nudged), "once a day")
+    }
+
+    @Test func aPalWhoJoinedWithoutTheInviteStillSettlesIt() async throws {
+        let fake = FakePoopalzService(seed: .init(invites: ["byhandle": Pal(id: "p-sam", name: "Sam", handle: "sam")]))
+        let model = model(fake)
+        await join(model)
+        model.inviteSent(try await model.invite(.init(name: "Sam", contact: "+15550100")))
+        _ = try await model.addPal(code: "byhandle")
+        await model.refreshPals()
+        #expect(model.inviteList.map(\.status) == [.pals])
     }
 
     @Test func aPalCanBeAddedByHandleCodeOrLink() async throws {

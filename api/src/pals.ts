@@ -57,7 +57,7 @@ export async function createInvite(c: Ctx): Promise<Response> {
   const code = randomFrom(INVITE_ALPHABET, 10);
   const at = nowIso();
   await c.env.DB.prepare("INSERT INTO invites (code, account_id, created_at, to_hash) VALUES (?1, ?2, ?3, ?4)").bind(code, account.id, at, toHash).run();
-  return json({ invite: { code, at, openedAt: null, joinedId: null } }, 201);
+  return json({ invite: { code, at, openedAt: null, joinedId: null, here: false } }, 201);
 }
 
 export async function cancelInvite(c: Ctx): Promise<Response> {
@@ -105,13 +105,13 @@ export async function askPal(c: Ctx): Promise<Response> {
   const pal = await db.prepare("SELECT id, name, handle FROM accounts WHERE handle = ?1").bind(handle).first<Person>();
   if (!pal) throw new ApiError(404, "pal_not_found", "Nobody has that handle.");
   if (pal.id === account.id) throw new ApiError(400, "cannot_pal_self", "You can't be your own pal (we checked).");
-  const theyAsked = await db.prepare("SELECT 1 AS ok FROM requests WHERE from_id = ?1 AND to_id = ?2").bind(pal.id, account.id).first();
+  const blocked = await areBlocked(db, account.id, pal.id);
+  const theyAsked = !blocked && (await db.prepare("SELECT 1 AS ok FROM requests WHERE from_id = ?1 AND to_id = ?2").bind(pal.id, account.id).first());
   if (theyAsked || (await areMutualPals(db, account.id, pal.id))) return pairUp(c, account, pal, null);
-  // Blocked, or asked before and turned down: it looks the same as any other ask, and they hear nothing.
-  if (!(await areBlocked(db, account.id, pal.id))) {
-    const asked = await db.prepare("INSERT OR IGNORE INTO requests (from_id, to_id, created_at) VALUES (?1, ?2, ?3)").bind(account.id, pal.id, nowIso()).run();
-    if (asked.meta.changes) notify(c, [pal.id], account.id, buildAskPush(account.name));
-  }
+  // Blocked, or asked before and turned down: it looks the same as any other ask, here and in your list, and they hear nothing.
+  const at = nowIso();
+  const asked = await db.prepare("INSERT OR IGNORE INTO requests (from_id, to_id, created_at, declined_at) VALUES (?1, ?2, ?3, ?4)").bind(account.id, pal.id, at, blocked ? at : null).run();
+  if (asked.meta.changes && !blocked) notify(c, [pal.id], account.id, buildAskPush(account.name));
   return json({ asked: { name: pal.name, handle: pal.handle } }, 202);
 }
 
@@ -135,10 +135,14 @@ export async function declineRequest(c: Ctx): Promise<Response> {
   return json({ ok: true });
 }
 
-/** Everything My Pals shows: your pals, who has asked you, the invites you made, and who you might know. */
+/**
+ * Everything My Pals shows: your pals, who has asked you, the invites you made, who you asked in the last 30 days, and
+ * who you might know. An invite is `here` once the person it was emailed to has signed up but not said yes. A no looks
+ * the same as no answer yet.
+ */
 export async function listPals(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
-  const [pals, requests, invites, suggestions] = await c.env.DB.batch<Record<string, unknown>>([
+  const [pals, requests, invites, asked, suggestions] = await c.env.DB.batch<Record<string, unknown>>([
     c.env.DB.prepare(
       `SELECT a.id, a.name, a.handle, p.created_at AS since, p.muted FROM pals p JOIN accounts a ON a.id = p.pal_id
        WHERE p.account_id = ?1 ORDER BY a.name COLLATE NOCASE, a.handle`,
@@ -147,10 +151,24 @@ export async function listPals(c: Ctx): Promise<Response> {
       `SELECT a.id, a.name, a.handle FROM requests r JOIN accounts a ON a.id = r.from_id
        WHERE r.to_id = ?1 AND r.declined_at IS NULL ORDER BY r.created_at DESC`,
     ).bind(account.id),
-    c.env.DB.prepare("SELECT code, created_at AS at, opened_at AS openedAt, joined_id AS joinedId FROM invites WHERE account_id = ?1 ORDER BY created_at DESC").bind(account.id),
+    c.env.DB.prepare(
+      `SELECT code, created_at AS at, opened_at AS openedAt, joined_id AS joinedId,
+         EXISTS (SELECT 1 FROM requests r WHERE r.from_id = ?1 AND r.code = invites.code) AS here
+       FROM invites WHERE account_id = ?1 ORDER BY created_at DESC`,
+    ).bind(account.id),
+    c.env.DB.prepare(
+      `SELECT a.id, a.name, a.handle, r.created_at AS since FROM requests r JOIN accounts a ON a.id = r.to_id
+       WHERE r.from_id = ?1 AND r.code IS NULL AND r.created_at > ?2 ORDER BY r.created_at DESC`,
+    ).bind(account.id, new Date(Date.now() - 30 * 86_400_000).toISOString()),
     suggestionsFor(c.env.DB, account.id),
   ]);
-  return json({ pals: pals.results.map((pal) => ({ ...pal, muted: pal.muted === 1 })), requests: requests.results, invites: invites.results, suggestions: suggestions.results });
+  return json({
+    pals: pals.results.map((pal) => ({ ...pal, muted: pal.muted === 1 })),
+    requests: requests.results,
+    invites: invites.results.map((invite) => ({ ...invite, here: invite.here === 1 })),
+    asked: asked.results,
+    suggestions: suggestions.results,
+  });
 }
 
 /** Ends it both ways: no longer pals, and gone from each other's feeds. */
