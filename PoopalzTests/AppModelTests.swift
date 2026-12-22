@@ -97,6 +97,43 @@ struct AppModelTests {
         #expect(model.pendingInvite == "oren4242")
     }
 
+    @Test func anInviteWaitsUntilItsPalJoins() async throws {
+        let fake = FakePoopalzService()
+        let model = model(fake)
+        await join(model)
+        let sam = AppModel.Invitee(name: "Sam", contact: "+15550100")
+        let invite = try await model.invite(sam)
+        model.inviteSent(invite)
+        #expect(model.waiting == [invite])
+        #expect(model.invited[invite.code] == sam)
+
+        let second = try await model.invite(.init(name: "Kim", contact: "kim@example.com"))
+        try await model.cancelInvite(second.code)
+        #expect(model.invited.count == 1)
+
+        await fake.palJoins(Pal(id: "pal-sam", name: "Sammy", handle: "sam"))
+        await model.refreshPals()
+        #expect(model.waiting.isEmpty)
+        #expect(model.invited.isEmpty)
+        #expect(model.justJoined?.name == "Sammy")
+    }
+
+    @Test func aPalCanBeAddedByHandleCodeOrLink() async throws {
+        var seed = FakePoopalzService.Seed(invites: FakePoopalzService.Seed.crowd().invites)
+        seed.requests = [Pal(id: "pal-dana", name: "Dana", handle: "danaflush"), Pal(id: "pal-pest", name: "Pest", handle: "pest")]
+        let model = model(FakePoopalzService(seed: seed))
+        await join(model)
+        await model.refreshPals()
+        #expect(try await model.addPal(byAny: "oren4242")?.name == "Oren")
+        #expect(try await model.addPal(byAny: "joshm") == nil, "Josh has to say yes")
+        #expect(try await model.addPal(byAny: "@DanaFlush")?.name == "Dana", "Dana had already asked")
+        #expect(model.pals.map(\.name).sorted() == ["Dana", "Oren"])
+        try await model.answer(try #require(model.requests.first), yes: false)
+        #expect(model.requests.isEmpty)
+        #expect(model.pals.count == 2)
+        await #expect(throws: PoopalzServiceError.self) { _ = try await model.addPal(byAny: "nobody_at_all") }
+    }
+
     @Test func aBlockedPalLeavesTheFeed() async throws {
         let model = model()
         await join(model)

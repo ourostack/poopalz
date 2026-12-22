@@ -28,6 +28,13 @@ final class AppModel {
     private(set) var appleName = ""
     private var apnsToken: String?
 
+    /// Someone you texted an invite to.
+    struct Invitee: Codable, Equatable {
+        var name: String
+        /// The phone number or email it went to.
+        var contact: String
+    }
+
     enum OnboardingStep: Equatable { case hello, signIn, profile, duo, notifications }
 
     // The private log: on this device only.
@@ -35,6 +42,14 @@ final class AppModel {
 
     // Social.
     private(set) var pals: [Pal] = []
+    /// People who asked to be your pal.
+    private(set) var requests: [Pal] = []
+    /// Invites you made for one person who hasn't joined yet, newest first.
+    private(set) var waiting: [Invite] = []
+    /// Who each of those is for. It stays on this phone.
+    private(set) var invited: [String: Invitee] = [:]
+    /// Who has just joined from your invite, until it's been celebrated.
+    var justJoined: Pal?
     private(set) var feed: [FeedItem] = []
     private(set) var feedLoaded = false
     private(set) var feedExhausted = false
@@ -66,6 +81,7 @@ final class AppModel {
         telemetry = Telemetry(api: api, defaults: defaults, folder: logFile.url.deletingLastPathComponent())
         displayName = defaults.string(forKey: Keys.name)
         if let data = defaults.data(forKey: Keys.account) { account = try? JSONDecoder.poopalz.decode(Account.self, from: data) }
+        if let data = defaults.data(forKey: Keys.invited) { invited = (try? JSONDecoder.poopalz.decode([String: Invitee].self, from: data)) ?? [:] }
         if let data = defaults.data(forKey: Keys.pals), let saved = try? JSONDecoder.poopalz.decode([Pal].self, from: data) { pals = saved }
         log = (try? logFile.load()) ?? GutLog()
         outbox = outboxFile.load()
@@ -79,6 +95,7 @@ final class AppModel {
         static let name = "poopalz.name"
         static let account = "poopalz.account"
         static let pals = "poopalz.pals"
+        static let invited = "poopalz.invited"
         static let pushAsked = "poopalz.pushAsked"
         static let onboarded = "poopalz.onboarded"
         static let linkSecret = "poopalz.linkSecret"
@@ -224,7 +241,8 @@ final class AppModel {
         saveOutbox()
         defaults.removeObject(forKey: Keys.onboarded)
         defaults.removeObject(forKey: Keys.pals)
-        pals = []
+        defaults.removeObject(forKey: Keys.invited)
+        (pals, requests, waiting, invited, justJoined) = ([], [], [], [:], nil)
         feed = []
         feedLoaded = false
         step = .signIn
@@ -418,10 +436,67 @@ final class AppModel {
     func refreshPals() async {
         guard account != nil else { return }
         do {
-            pals = try await api.pals()
+            let list = try await api.pals()
+            (pals, requests, waiting) = (list.pals, list.requests, list.invites.filter { $0.joinedId == nil })
             savePals()
+            for invite in list.invites where invited[invite.code] != nil {
+                guard let id = invite.joinedId else { continue }
+                forget(invite.code)
+                justJoined = pals.first { $0.id == id }
+            }
             offline = false
         } catch { noteFailure(error) }
+    }
+
+    /// Makes an invite for one person and remembers who it's for.
+    func invite(_ person: Invitee) async throws -> Invite {
+        let invite = try await api.createInvite()
+        invited[invite.code] = person
+        saveInvited()
+        return invite
+    }
+
+    func inviteSent(_ invite: Invite) {
+        if !waiting.contains(where: { $0.code == invite.code }) { waiting.insert(invite, at: 0) }
+        telemetry.count(.inviteSent)
+    }
+
+    /// Takes an invite back: its link stops working.
+    func cancelInvite(_ code: String) async throws {
+        waiting.removeAll { $0.code == code }
+        forget(code)
+        try await api.cancelInvite(code: code)
+    }
+
+    private func forget(_ code: String) {
+        invited[code] = nil
+        saveInvited()
+    }
+
+    private func saveInvited() {
+        if let data = try? JSONEncoder.poopalz.encode(invited) { defaults.set(data, forKey: Keys.invited) }
+    }
+
+    /// Replaces your link. The old one stops working.
+    func newInviteLink() async throws { setAccount(try await api.newInviteCode()) }
+
+    /// Says yes or no to someone who asked. They hear about a yes only.
+    func answer(_ request: Pal, yes: Bool) async throws {
+        try await api.answerRequest(id: request.id, yes: yes)
+        requests.removeAll { $0.id == request.id }
+        await refreshPals()
+    }
+
+    /// Adds a pal by code or link, or asks someone by handle. Nil when it's now up to them.
+    func addPal(byAny input: String) async throws -> Pal? {
+        let typed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !typed.hasPrefix("@") {
+            // A bare word can be a code or a handle.
+            do { return try await addPal(code: typed) } catch let error as PoopalzServiceError where error.isNotFound && !typed.contains("/") {}
+        }
+        let pal = try await api.askPal(handle: typed.drop { $0 == "@" }.lowercased())
+        if pal != nil { await refreshPals() }
+        return pal
     }
 
     func addPal(code input: String) async throws -> Pal {
@@ -451,6 +526,7 @@ final class AppModel {
 
     private func partWays(_ pal: Pal) {
         pals.removeAll { $0.id == pal.id }
+        requests.removeAll { $0.id == pal.id }
         feed.removeAll { $0.from.id == pal.id }
         savePals()
     }

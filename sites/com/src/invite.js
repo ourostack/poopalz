@@ -7,10 +7,20 @@ const CODE = /^[A-Za-z0-9_-]{1,64}$/;
 export async function inviter(code, env) {
   if (!CODE.test(code)) return null;
   try {
-    return await env.DB.prepare("SELECT name, handle FROM accounts WHERE invite_code = ?1").bind(code.toLowerCase()).first();
+    return await env.DB.prepare("SELECT name, handle FROM accounts WHERE invite_code = ?1 OR id = (SELECT account_id FROM invites WHERE code = ?1)").bind(code.toLowerCase()).first();
   } catch (err) {
     console.error("invite lookup failed", err?.message);
     return undefined;
+  }
+}
+
+/** They tapped Get Poopalz, so whoever invited them can see it was opened. A link preview never gets here. */
+export async function markOpened(code, env) {
+  if (!CODE.test(code ?? "")) return;
+  try {
+    await env.DB.prepare("UPDATE invites SET opened_at = ?1 WHERE code = ?2 AND opened_at IS NULL").bind(new Date().toISOString(), code.toLowerCase()).run();
+  } catch (err) {
+    console.error("couldn't mark the invite opened", err?.message);
   }
 }
 

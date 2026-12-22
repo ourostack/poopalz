@@ -9,6 +9,9 @@ struct PalsView: View {
     @State private var addSheet = false
     @State private var parting: Parting?
     @State private var asking = false
+    @State private var showingCode = false
+    @State private var replacingLink = false
+    @State private var texter = InviteTexter()
 
     /// A way to part with a pal, waiting for a yes.
     private struct Parting: Equatable {
@@ -46,10 +49,12 @@ struct PalsView: View {
             ZStack(alignment: .bottomLeading) {
                 ScrollView {
                     VStack(spacing: 0) {
+                        requests
                         inviteCard
                             .padding(.horizontal, 20)
                             .padding(.vertical, 16)
                         list
+                        waiting
                     }
                     .padding(.bottom, 110)
                 }
@@ -62,6 +67,11 @@ struct PalsView: View {
             .task { await model.refreshPals() }
         }
         .sheet(isPresented: $addSheet) { AddPalSheet() }
+        .sheet(isPresented: $showingCode) { if let account = model.account { InviteCodeSheet(account: account) } }
+        .poopalzConfirm("Get a new link?", isPresented: $replacingLink, description: "Your old link and code stop working. Your pals stay your pals.", confirmLabel: "Get a new link") {
+            try await model.newInviteLink()
+            toast("New link, who dis", tone: .success)
+        }
         .poopalzConfirm(parting?.title ?? "Remove pal?", isPresented: $asking, description: parting?.words, confirmLabel: parting?.yes ?? "Remove", tone: .destructive) {
             guard let parting else { return }
             if parting.way == .remove { try await model.removePal(parting.pal) } else { try await model.block(parting.pal, report: parting.way == .report) }
@@ -92,10 +102,21 @@ struct PalsView: View {
                 .multilineTextAlignment(.center)
             if let account = model.account {
                 InviteButtons(account: account)
-                Text("Your code: \(account.inviteCode)")
-                    .font(.poopalz(.subheadline, weight: .semibold))
-                    .foregroundStyle(Palette.muted)
-                    .textSelection(.enabled)
+                Menu {
+                    Button("Show it as a QR code", systemImage: "qrcode") { showingCode = true }
+                    Button("Copy my link", systemImage: "doc.on.doc") {
+                        UIPasteboard.general.url = InviteLink.url(for: account.inviteCode)
+                        toast("Copied", tone: .success)
+                    }
+                    Button("Get a new link", systemImage: "arrow.triangle.2.circlepath") { replacingLink = true }
+                } label: {
+                    Label("Your code: \(account.inviteCode)", systemImage: "qrcode")
+                        .font(.poopalz(.subheadline, weight: .semibold))
+                        .foregroundStyle(Palette.muted)
+                        .frame(minHeight: 44)
+                        .contentShape(.rect)
+                }
+                .accessibilityIdentifier("pals.myCode")
             }
         }
         .frame(maxWidth: .infinity)
@@ -106,33 +127,101 @@ struct PalsView: View {
             PalEmptyState(pose: .stand, title: "No pals yet", message: "Add pals and start pooping! Text one above, or tap the + down there to add a code 👇")
         } else {
             VStack(alignment: .leading, spacing: 0) {
-                Text("Your pals (\(model.pals.count))")
-                    .font(.poopalz(.footnote, weight: .heavy))
-                    .textCase(.uppercase)
-                    .kerning(0.6)
-                    .foregroundStyle(Palette.muted)
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 8)
-                    .accessibilityAddTraits(.isHeader)
+                header("Your pals (\(model.pals.count))")
                 ForEach(Array(model.pals.enumerated()), id: \.element.id) { index, pal in
                     PalRow(index: index, title: pal.name, subtitle: pal.handle.map { "@\($0)" }) {
-                        Menu {
+                        RowMenu(name: pal.name, id: "pals.more") {
                             Button("Remove", systemImage: "person.badge.minus") { ask(.remove, pal) }
                             Button("Block", systemImage: "hand.raised", role: .destructive) { ask(.block, pal) }
                             Button("Report", systemImage: "flag", role: .destructive) { ask(.report, pal) }
-                        } label: {
-                            Image(systemName: "ellipsis")
-                                .font(.system(size: 18, weight: .bold))
-                                .foregroundStyle(.white)
-                                .frame(width: 44, height: 44)
-                                .contentShape(.rect)
                         }
-                        .accessibilityLabel("More for \(pal.name)")
-                        .accessibilityIdentifier("pals.more")
                     }
                 }
             }
         }
+    }
+
+    private func header(_ words: String) -> some View {
+        Text(words)
+            .font(.poopalz(.footnote, weight: .heavy))
+            .textCase(.uppercase)
+            .kerning(0.6)
+            .foregroundStyle(Palette.muted)
+            .padding(.horizontal, 20)
+            .padding(.bottom, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    /// People who asked by your handle. A no is quiet: they aren't told.
+    @ViewBuilder private var requests: some View {
+        if !model.requests.isEmpty {
+            header(model.requests.count == 1 ? "Someone wants in" : "\(model.requests.count) people want in").padding(.top, 16)
+            ForEach(Array(model.requests.enumerated()), id: \.element.id) { index, person in
+                PalRow(index: index, title: person.name, subtitle: person.handle.map { "@\($0)" }) {
+                    OuroButton("Be pals", variant: .soft, shape: .pill, action: { answer(person, yes: true) })
+                        .accessibilityLabel("Be pals with \(person.name)")
+                        .accessibilityIdentifier("pals.accept")
+                    RowMenu(name: person.name, id: "pals.requestMore") {
+                        Button("Not now", systemImage: "xmark") { answer(person, yes: false) }
+                        Button("Block", systemImage: "hand.raised", role: .destructive) { ask(.block, person) }
+                        Button("Report", systemImage: "flag", role: .destructive) { ask(.report, person) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func answer(_ person: Pal, yes: Bool) {
+        Task {
+            do {
+                try await model.answer(person, yes: yes)
+                if yes { toast("You and \(person.name) are a duo 🙌", tone: .success) }
+            } catch { toast(error.localizedDescription, tone: .destructive) }
+        }
+    }
+
+    /// Invites you texted that nobody has joined with yet.
+    @ViewBuilder private var waiting: some View {
+        if !model.waiting.isEmpty {
+            header("Still warming up").padding(.top, 24)
+            ForEach(Array(model.waiting.enumerated()), id: \.element.id) { index, invite in
+                let person = model.invited[invite.code]
+                let name = person?.name ?? "Someone you invited"
+                PalRow(index: model.pals.count + index, title: name, subtitle: invite.openedAt == nil
+                    ? "Invited \(invite.at.formatted(.relative(presentation: .named)))" : "Opened it. Hasn't joined yet") {
+                    RowMenu(name: name, id: "pals.waitingMore") {
+                        if let person { Button("Nudge \(name)", systemImage: "hand.point.right") { texter.nudge(person, invite) } }
+                        Button("Take it back", systemImage: "arrow.uturn.backward", role: .destructive) { takeBack(invite) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func takeBack(_ invite: Invite) {
+        Task {
+            do { try await model.cancelInvite(invite.code) } catch { toast(error.localizedDescription, tone: .destructive) }
+        }
+    }
+}
+
+/// The three dots at the end of a row.
+private struct RowMenu<Items: View>: View {
+    let name: String
+    let id: String
+    @ViewBuilder var items: Items
+
+    var body: some View {
+        Menu { items } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 44, height: 44)
+                .contentShape(.rect)
+        }
+        .accessibilityLabel("More for \(name)")
+        .accessibilityIdentifier(id)
     }
 }
 
@@ -175,7 +264,7 @@ extension PalRow where Accessory == EmptyView {
     }
 }
 
-/// Add a pal by their code or link.
+/// Add a pal by their handle, code or link.
 struct AddPalSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.ouroToast) private var toast
@@ -199,10 +288,10 @@ struct AddPalSheet: View {
                 .accessibilityLabel("Close")
                 .accessibilityIdentifier("pals.addClose")
             }
-            Text("Type the code from their invite, or paste their link.")
+            Text("Type their handle, or the code or link they sent you.")
                 .font(.poopalz(.subheadline, weight: .regular))
                 .foregroundStyle(Palette.muted)
-            OuroTextField("Pal's code or link", text: $code, placeholder: "k3x9qa2m", error: codeError, onSubmit: add)
+            OuroTextField("Handle, code or link", text: $code, placeholder: "@theirhandle", error: codeError, onSubmit: add)
                 .onChange(of: code) { codeError = nil }
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
@@ -224,9 +313,9 @@ struct AddPalSheet: View {
         codeError = nil
         Task {
             do {
-                let pal = try await model.addPal(code: code)
+                let pal = try await model.addPal(byAny: code)
                 dismiss()
-                toast("\(pal.name) is your pal now 🙌", tone: .success)
+                toast(pal.map { "\($0.name) is your pal now 🙌" } ?? "Asked! You'll be pals when they say yes.", tone: .success)
             } catch {
                 codeError = error.localizedDescription
             }

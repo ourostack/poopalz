@@ -1,7 +1,7 @@
 // poopalz.com: static site plus /get, the beta and Android lists, pal invite links and the app-site-association file.
 import { handleBeta, handleConfig, handleWaitlist } from "./beta.js";
 import { appStorePage, handleGet } from "./get.js";
-import { inviter, personalise } from "./invite.js";
+import { inviter, markOpened, personalise } from "./invite.js";
 
 const AASA = JSON.stringify({ applinks: { details: [{ appIDs: ["743GT2AJ24.com.poopalz.app"], components: [{ "/": "/p/*" }, { "/": "/signin" }] }] } });
 
@@ -48,7 +48,11 @@ export default {
     if (path === "/.well-known/apple-app-site-association" || path === "/apple-app-site-association") {
       return new Response(AASA, { status: 200, headers: { "content-type": "application/json", "cache-control": "public, max-age=3600" } });
     }
-    if (path === "/get") return handleGet(request, getApp(env));
+    if (path === "/get") {
+      const invite = url.searchParams.get("invite");
+      if (invite && (url.searchParams.has("go") || /Android/i.test(request.headers.get("user-agent") ?? ""))) ctx.waitUntil(markOpened(invite, env));
+      return handleGet(request, getApp(env));
+    }
     if (path === "/api/beta") return handleBeta(request, env);
     if (path === "/api/waitlist") return handleWaitlist(request, env);
     if (path === "/api/config") return handleConfig(env);

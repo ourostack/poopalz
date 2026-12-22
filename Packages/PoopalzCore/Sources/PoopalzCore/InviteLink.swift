@@ -4,8 +4,14 @@ import Foundation
 public enum InviteLink {
     public static let host = "poopalz.com"
 
-    public static func url(for code: String) -> URL {
-        URL(string: "https://\(host)/p/\(code.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? code)")!
+    /// `contact` is the phone number or email it's texted to, so poopalz.com can fill it in on a waitlist. It rides after
+    /// the "#", which browsers never send: the site gets it only if that person presses the button.
+    public static func url(for code: String, contact: String? = nil) -> URL {
+        let link = "https://\(host)/p/\(code.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? code)"
+        guard let contact else { return URL(string: link)! }
+        let packed = Data(contact.utf8).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        return URL(string: "\(link)#\(packed)")!
     }
 
     /// What you send a pal, in your own voice: it goes out from your own Messages. The link's preview says who it's from
@@ -13,6 +19,9 @@ public enum InviteLink {
     public static func words(handle: String) -> String {
         "You're my number one for number two 💩 Be my pal on Poopalz. I'm @\(handle)."
     }
+
+    /// A second text to someone who hasn't joined. You send it; the app never does.
+    public static let nudge = "Still saving your seat 🚽"
 
     /// The invite code in a link the app was opened with (https://poopalz.com/p/CODE, www., or poopalz://p/CODE).
     public static func code(from url: URL) -> String? {
