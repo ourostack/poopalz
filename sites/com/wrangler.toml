@@ -14,13 +14,22 @@ directory = "./public"
 binding = "ASSETS"
 not_found_handling = "404-page"
 html_handling = "drop-trailing-slash"
-run_worker_first = ["/api/*", "/p/*", "/apple-app-site-association", "/.well-known/*"]
+run_worker_first = ["/", "/get", "/api/*", "/p/*", "/apple-app-site-association", "/.well-known/*"]
 
 [vars]
-# Fill in once the "Poopalz Pals" group has a public link; the "Join instantly" row stays hidden while empty.
+# /get sends iPhones to this TestFlight link until the App Store has APP_BUNDLE_ID, then to the App Store.
+APP_BUNDLE_ID = "com.poopalz.app"
 PUBLIC_TESTFLIGHT_URL = "https://testflight.apple.com/join/uArgJTTC"
+# The Google Play package, once it has a listing. While it is empty, /get sends Android to the /android list.
+PLAY_PACKAGE = ""
 # Set with TURNSTILE_SECRET (a Worker secret) to turn Turnstile on. Empty means rate limit + honeypot only.
 TURNSTILE_SITEKEY = ""
+
+# The API's database, for the Android list only (its migrations are in api/migrations).
+[[d1_databases]]
+binding = "DB"
+database_name = "poopalz"
+database_id = "a1a6af58-3759-43ab-b1b7-7a00309d0232"
 
 # 5 invite attempts per IP per minute.
 [[ratelimits]]

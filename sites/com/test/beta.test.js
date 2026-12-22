@@ -147,9 +147,9 @@ test("missing secrets: beta opens soon, not a crash", async () => {
   assert.equal((await res.json()).status, "not_open");
 });
 
-test("GET is not allowed; config hides an empty public link", async () => {
+test("GET is not allowed; config is empty without Turnstile", async () => {
   assert.equal((await handleBeta(new Request("https://poopalz.com/api/beta"), env())).status, 405);
-  assert.deepEqual(await handleConfig({ PUBLIC_TESTFLIGHT_URL: "" }).json(), { publicTestflightUrl: null, turnstileSiteKey: null });
+  assert.deepEqual(await handleConfig({}).json(), { turnstileSiteKey: null });
 });
 
 test("worker serves the app-site-association file at both paths, as JSON, without redirecting", async () => {
