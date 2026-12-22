@@ -90,8 +90,8 @@ struct PalsView: View {
                 .font(.poopalz(.title3, weight: .heavy))
                 .foregroundStyle(Palette.cocoa)
                 .multilineTextAlignment(.center)
-            if let account = model.account, let url = model.inviteURL {
-                InviteButtons(url: url)
+            if let account = model.account {
+                InviteButtons(account: account)
                 Text("Your code: \(account.inviteCode)")
                     .font(.poopalz(.subheadline, weight: .semibold))
                     .foregroundStyle(Palette.muted)

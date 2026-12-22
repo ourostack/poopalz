@@ -338,6 +338,18 @@ final class FirstDropUITests: XCTestCase {
         proof("launch-after")
     }
 
+    /// Invited before having the app: the invite page left the link on the clipboard, and first run says who it's from.
+    func testAnInviteSurvivesTheInstall() {
+        UIPasteboard.general.string = "https://poopalz.com/p/oren4242"
+        let app = launch()
+        let paste = app.buttons["onboarding.paste"].firstMatch
+        XCTAssertTrue(paste.waitForExistence(timeout: patience))
+        proof("onboarding-paste")
+        paste.tap()
+        XCTAssertTrue(app.staticTexts["Oren (@oren) wants to be your pal. You'll each know when the other one goes."].waitForExistence(timeout: patience))
+        proof("onboarding-invited")
+    }
+
     /// The feed at a large accessibility text size: the rows grow, and the high-five still never covers their text.
     func testFeedHighFiveAtLargeText() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzHighFiveSeconds", "600", "-PoopalzTab", "feed",
