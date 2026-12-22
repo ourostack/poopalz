@@ -1,5 +1,5 @@
 // /p/<code>: who an invite is from, on the page and in the link preview Messages shows.
-import { BROKEN, page, previewTitle, previewWords } from "./invite-words.js";
+import { BROKEN, noAndroidYet, page, previewTitle, previewWords } from "./invite-words.js";
 
 const CODE = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -24,7 +24,9 @@ export function personalise(rewriter, code, from, origin) {
       .on("[data-invite-title]", say(BROKEN.title)).on("[data-invite-words]", say(BROKEN.words))
       .on("[data-invite]", { element: (el) => { el.remove(); } });
   }
-  rewriter.on("[data-invite-code]", say(code)).on("[data-get]", set("href", `/get?invite=${code}&go=1`));
+  rewriter.on("[data-invite-code]", say(code)).on("[data-get]", set("href", `/get?invite=${code}&go=1`))
+    .on("[data-android]", set("href", `/android?invite=${code}`)).on("[data-invite-qr]", set("src", `/p/${code}/qr.svg`))
+    .on("input[name=invite]", set("value", code));
   if (!from) return rewriter;
   const { title, words } = page(from);
   return rewriter
@@ -33,5 +35,5 @@ export function personalise(rewriter, code, from, origin) {
     .on('meta[property="og:url"]', set("content", `${origin}/p/${code}`))
     .on('meta[property="og:image"]', set("content", `${origin}/p/${code}/card.png`))
     .on('meta[property="og:image:alt"]', set("content", `Two poo pals high-fiving, with the words: ${title}`))
-    .on("[data-invite-title]", say(title)).on("[data-invite-words]", say(words));
+    .on("[data-invite-title]", say(title)).on("[data-invite-words]", say(words)).on("[data-android-words]", say(noAndroidYet(from)));
 }
