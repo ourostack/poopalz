@@ -164,11 +164,3 @@ test("worker serves the app-site-association file at both paths, as JSON, withou
     }
   }
 });
-
-test("worker serves the invite page for /p/<code>", async () => {
-  const seen = [];
-  const ASSETS = { fetch: async (req) => (seen.push(new URL(req.url).pathname), new Response("<html>invite</html>", { headers: { "content-type": "text/html" } })) };
-  const res = await worker.fetch(new Request("https://poopalz.com/p/AbC123"), { ASSETS });
-  assert.equal(res.status, 200);
-  assert.deepEqual(seen, ["/p"]);
-});

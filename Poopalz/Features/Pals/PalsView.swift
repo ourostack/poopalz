@@ -90,8 +90,8 @@ struct PalsView: View {
                 .font(.poopalz(.title3, weight: .heavy))
                 .foregroundStyle(Palette.cocoa)
                 .multilineTextAlignment(.center)
-            if let account = model.account, let url = model.inviteURL {
-                InviteButtons(url: url)
+            if let account = model.account {
+                InviteButtons(account: account)
                 Text("Your code: \(account.inviteCode)")
                     .font(.poopalz(.subheadline, weight: .semibold))
                     .foregroundStyle(Palette.muted)
@@ -203,6 +203,7 @@ struct AddPalSheet: View {
                 .font(.poopalz(.subheadline, weight: .regular))
                 .foregroundStyle(Palette.muted)
             OuroTextField("Pal's code or link", text: $code, placeholder: "k3x9qa2m", error: codeError, onSubmit: add)
+                .onChange(of: code) { codeError = nil }
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .accessibilityIdentifier("pals.code")

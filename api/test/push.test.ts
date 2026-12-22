@@ -130,7 +130,7 @@ describe("push delivery", () => {
     await accept();
     expect(calls).toHaveLength(1);
     expect(calls[0].body.kind).toBe("pal");
-    expect(calls[0].body.aps.alert.body).toContain("Sam is your pal now");
+    expect(calls[0].body.aps.alert.body).toContain("Sam said yes");
   });
 
   it("skips push silently when the key is absent", async () => {

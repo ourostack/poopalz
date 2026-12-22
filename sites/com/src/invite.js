@@ -1,0 +1,37 @@
+// /p/<code>: who an invite is from, on the page and in the link preview Messages shows.
+import { BROKEN, page, previewTitle, previewWords } from "./invite-words.js";
+
+const CODE = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** `{ name, handle }`; null when no pal has that code; undefined when we couldn't look, so the page stays general. */
+export async function inviter(code, env) {
+  if (!CODE.test(code)) return null;
+  try {
+    return await env.DB.prepare("SELECT name, handle FROM accounts WHERE invite_code = ?1").bind(code.toLowerCase()).first();
+  } catch (err) {
+    console.error("invite lookup failed", err?.message);
+    return undefined;
+  }
+}
+
+/** Puts the inviter's name through the page. Text goes in with `setInnerContent`, which escapes it. */
+export function personalise(rewriter, code, from, origin) {
+  const say = (words) => ({ element: (el) => { el.setInnerContent(words); } });
+  const set = (name, value) => ({ element: (el) => { el.setAttribute(name, value); } });
+  if (from === null) {
+    return rewriter
+      .on("title", say(BROKEN.title)).on('meta[property="og:title"]', set("content", BROKEN.title))
+      .on("[data-invite-title]", say(BROKEN.title)).on("[data-invite-words]", say(BROKEN.words))
+      .on("[data-invite]", { element: (el) => { el.remove(); } });
+  }
+  rewriter.on("[data-invite-code]", say(code)).on("[data-get]", set("href", `/get?invite=${code}&go=1`));
+  if (!from) return rewriter;
+  const { title, words } = page(from);
+  return rewriter
+    .on("title", say(previewTitle(from))).on('meta[property="og:title"]', set("content", previewTitle(from)))
+    .on('meta[property="og:description"]', set("content", previewWords(from))).on('meta[name="description"]', set("content", previewWords(from)))
+    .on('meta[property="og:url"]', set("content", `${origin}/p/${code}`))
+    .on('meta[property="og:image"]', set("content", `${origin}/p/${code}/card.png`))
+    .on('meta[property="og:image:alt"]', set("content", `Two poo pals high-fiving, with the words: ${title}`))
+    .on("[data-invite-title]", say(title)).on("[data-invite-words]", say(words));
+}

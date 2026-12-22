@@ -29,7 +29,7 @@ PLAY_PACKAGE = ""
 # Set with TURNSTILE_SECRET (a Worker secret) to turn Turnstile on. Empty means rate limit + honeypot only.
 TURNSTILE_SITEKEY = ""
 
-# The API's database, for the Android list only (its migrations are in api/migrations).
+# The API's database: who an invite is from, and the Android list. Its migrations are in api/migrations.
 [[d1_databases]]
 binding = "DB"
 database_name = "poopalz"
@@ -43,3 +43,7 @@ simple = { limit = 5, period = 60 }
 
 [observability]
 enabled = true
+
+[[rules]]
+type = "Data"
+globs = ["**/*.ttf"]

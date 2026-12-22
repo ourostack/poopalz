@@ -42,6 +42,9 @@ key_path="$(jq -er .privateKeyPath "$APPLE_DISTRIBUTION_KIT_CONFIG")"
 provider_id="$(jq -er .team.providerPublicId "$MANIFEST")"
 version="$(sed -nE 's/^ *MARKETING_VERSION: *"?([0-9.]+)"?.*/\1/p' project.yml | head -1)"
 [[ -n "$version" ]] || fail "could not read MARKETING_VERSION from project.yml"
+# Apple closes a number once it approves it, so the kit moves past those.
+version="$(kit store next-version --bundle-id "$BUNDLE_ID" --project "$version" --config "$APPLE_DISTRIBUTION_KIT_CONFIG")"
+[[ "$version" =~ ^[0-9.]+$ ]] || fail "the kit gave no version number: $version"
 
 # 1. The app and the next build number.
 asc_get --path /v1/apps --query "filter[bundleId]=$BUNDLE_ID" --query limit=1 > "$out/asc-app.json"
@@ -61,7 +64,7 @@ echo "Publishing Poopalz $version ($build) from $(git rev-parse --short HEAD)"
 xcodegen generate
 xcodebuild archive -project Poopalz.xcodeproj -scheme Poopalz -configuration Release \
   -destination 'generic/platform=iOS' -archivePath "$out/Poopalz.xcarchive" \
-  -xcconfig "$POOPALZ_SIGNING_XCCONFIG" CURRENT_PROJECT_VERSION="$build" > "$out/archive.log" 2>&1 \
+  -xcconfig "$POOPALZ_SIGNING_XCCONFIG" CURRENT_PROJECT_VERSION="$build" MARKETING_VERSION="$version" > "$out/archive.log" 2>&1 \
   || { tail -80 "$out/archive.log"; fail "archive failed"; }
 xcodebuild -exportArchive -archivePath "$out/Poopalz.xcarchive" -exportPath "$out/export" \
   -exportOptionsPlist "$POOPALZ_EXPORT_OPTIONS_PLIST" > "$out/export.log" 2>&1 \
