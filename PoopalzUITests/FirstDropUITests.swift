@@ -414,6 +414,10 @@ final class FirstDropUITests: XCTestCase {
         let accept = app.buttons["duo.accept"].firstMatch
         XCTAssertTrue(accept.waitForExistence(timeout: patience))
         proof("onboarding-invited-by-email")
+        XCTAssertTrue(app.switches["findable"].firstMatch.exists)
+        app.swipeUp()
+        proof("onboarding-invited-by-email-end")
+        app.swipeDown()
         accept.tap()
         XCTAssertTrue(app.buttons["duo.continue"].waitForExistence(timeout: patience))
         XCTAssertEqual(app.staticTexts["duo.title"].label, "You and Dana are a duo!")
