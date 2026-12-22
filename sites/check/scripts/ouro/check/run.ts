@@ -1234,12 +1234,15 @@ async function check(options: CheckOptions): Promise<CheckResult> {
   // A page whose http-error is waived is an error page asked for on purpose (a site's 404), so it is checked like any other.
   const stopped = (target: Target, failed: string | null) => failed !== null && !(failed.startsWith("answered ") && !isGated(config, target.page, "http-error", failed));
   const reach = async (page: Page, target: Target): Promise<{ failed: string | null; ready: boolean }> => {
-    const opened = await open(page, target.url, readyTimeout, (failed) => !stopped(target, failed));
+    const asked = (failed: string) => !stopped(target, failed);
+    const opened = await open(page, target.url, readyTimeout, asked);
     if (stopped(target, opened.failed)) return opened;
     const { width, height } = page.viewportSize()!;
     if (engine === "chromium" && width > height && height <= PHONE_ON_ITS_SIDE && (await page.locator('meta[name="viewport"][content*="viewport-fit=cover"]').count())) {
       const cdp = (await page.context().newCDPSession(page)) as unknown as { send(method: string, params: object): Promise<unknown> };
       await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: SIDE_INSETS });
+      // Opened again, so the page is laid out inside them from its first frame, as on the phone: arriving later, they read as a layout shift of the page's own. It is also the page's second visit, as a browser that kept its files makes it, so a page that answers one with nothing is blank-pane's.
+      await open(page, target.url, readyTimeout, asked);
     }
     for (const step of target.steps ?? []) {
       try {
