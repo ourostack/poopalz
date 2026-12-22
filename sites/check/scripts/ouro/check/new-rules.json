@@ -189,5 +189,9 @@
     "rule": "failed-request",
     "widened": "requests that fail while the check presses a page and walks its popups",
     "summary": "A request to the page's own origin that answered 400 or more, or got no answer, while the page loads, is checked, pressed or walked."
+  },
+  {
+    "rule": "edge-gutter",
+    "summary": "On a phone or a tablet, words under 16px, or a control under 8px, from the side of the screen or inside its safe area; the fix is PageShell, or class=\"ouro-page\" from ouro-plain.css."
   }
 ]
