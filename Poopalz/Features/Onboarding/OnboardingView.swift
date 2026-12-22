@@ -3,12 +3,11 @@ import PoopalzCore
 import SwiftUI
 import UIKit
 
-/// First run: the pals say hi, you sign in, pick a name and handle, bring a pal, and (if you like) notifications.
-/// Someone coming back only signs in.
+/// First run: the pals say hi, you sign in, pick a name and handle, and bring a pal. Notifications
+/// are asked for when there's something to hear about. Someone coming back only signs in.
 struct OnboardingView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var working = false
     @State private var arrived = false
     @State private var highFive = 0
 
@@ -119,27 +118,7 @@ struct OnboardingView: View {
     // MARK: Notifications
 
     private var notifications: some View {
-        VStack(spacing: 20) {
-            PalArt(pose: .cheer, height: 170, alive: true)
-            Text("Want a heads-up when your pals go?").stepTitle()
-            Text("We'll only ping you when a pal drops one, reacts or joins you. Never ads, never your health details.").stepWords()
-            VStack(spacing: 10) {
-                OuroButton("Yes, ping me", systemImage: "bell.fill", size: .lg, shape: .pill, fullWidth: true, loading: working) {
-                    working = true
-                    Task {
-                        _ = await model.enableNotifications()
-                        working = false
-                        model.finishOnboarding()
-                    }
-                }
-                .accessibilityIdentifier("onboarding.notify")
-                OuroButton("Not now", variant: .plain, fullWidth: true) {
-                    model.skipNotifications()
-                    model.finishOnboarding()
-                }
-                .accessibilityIdentifier("onboarding.skipNotify")
-            }
-        }
+        PushAskView(model: model, ask: .pals) { model.finishOnboarding() }
     }
 }
 
@@ -178,12 +157,7 @@ private struct DuoStep: View {
     var body: some View {
         VStack(spacing: 20) {
             if let pal = model.pals.last {
-                PalArt(pose: .highFive, height: 150, alive: true)
-                    .transition(.scale(scale: 0.4).combined(with: .opacity))
-                Text("You and \(pal.name) are a duo!").stepTitle().accessibilityIdentifier("duo.title")
-                Text("Drop one and they'll know. They drop one, you'll know.").stepWords()
-                OuroButton("Let's go", size: .lg, shape: .pill, fullWidth: true, haptic: .finished) { model.step = .notifications }
-                    .accessibilityIdentifier("duo.continue")
+                DuoGreeting(pal: pal, asks: !model.pushAsked)
                 if model.inviteList.contains(where: { $0.status != .pals }) { invited }
             } else {
                 PalArt(pose: .stand, height: model.requests.isEmpty && !waiting ? 130 : 90, alive: true)
@@ -207,7 +181,7 @@ private struct DuoStep: View {
                 if waiting {
                     invited
                     VStack(spacing: 10) {
-                        OuroButton("Start logging while you wait", size: .lg, shape: .pill, fullWidth: true) { model.step = .notifications }
+                        OuroButton("Start logging while you wait", size: .lg, shape: .pill, fullWidth: true) { model.finishOnboarding() }
                             .accessibilityIdentifier("duo.solo")
                         small("Your invites stay open. You'll find them in My Pals.")
                     }
@@ -217,7 +191,7 @@ private struct DuoStep: View {
                     OuroButton("Add them by handle or code", variant: .plain) { addingByCode = true }
                         .accessibilityIdentifier("duo.code")
                     if !waiting {
-                        OuroButton("Go solo for now", variant: .plain) { model.step = .notifications }
+                        OuroButton("Go solo for now", variant: .plain) { model.finishOnboarding() }
                             .accessibilityIdentifier("duo.solo")
                         small("You can invite pals any time.")
                     }
@@ -252,7 +226,39 @@ private struct DuoStep: View {
     }
 }
 
-private extension Text {
+/// The high-five, and the moment to ask whoever hasn't been asked: there's a pal to hear about now.
+private struct DuoGreeting: View {
+    @Environment(AppModel.self) private var model
+    let pal: Pal
+    /// Decided once, so the page holds still while iOS asks its own question.
+    @State private var asks: Bool
+
+    init(pal: Pal, asks: Bool) {
+        self.pal = pal
+        _asks = State(initialValue: asks)
+    }
+
+    var body: some View {
+        PalArt(pose: .highFive, height: 150, alive: true)
+            .transition(.scale(scale: 0.4).combined(with: .opacity))
+        Text("You and \(pal.name) are a duo!").stepTitle().accessibilityIdentifier("duo.title")
+        if asks {
+            Text(PushAsk.drops(pal.name).question)
+                .font(.poopalz(.headline))
+                .foregroundStyle(Palette.cocoa)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("push.question")
+            PushAskButtons(model: model) { model.finishOnboarding() }
+        } else {
+            Text("Drop one and they'll know. They drop one, you'll know.").stepWords()
+            OuroButton("Let's go", size: .lg, shape: .pill, fullWidth: true, haptic: .finished) { model.finishOnboarding() }
+                .accessibilityIdentifier("duo.continue")
+        }
+    }
+}
+
+extension Text {
     func stepTitle() -> some View {
         font(.poopalz(.title2))
             .foregroundStyle(Palette.cocoa)

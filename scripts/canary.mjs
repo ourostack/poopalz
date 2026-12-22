@@ -4,8 +4,11 @@
 // release. Prints what it checked, why it failed and how to repair it; never prints a key or token.
 //   node scripts/canary.mjs asc         needs APP_STORE_CONNECT_API_{ISSUER_ID,KEY_ID,KEY_BASE64}
 //   node scripts/canary.mjs cloudflare  needs CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID
-// CANARY_BREAK=asc|cloudflare swaps in a bogus key or token, to prove the canary fails and opens its issue.
+//   node scripts/canary.mjs push        needs those two, APNS_KEY_P8, APNS_KEY_ID, APNS_TEAM_ID, PUSH_CANARY_ACCOUNT
+// CANARY_BREAK=asc|cloudflare|push swaps in a bogus key or token, to prove the canary fails and opens its issue.
+import { createPrivateKey, sign } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { connect } from "node:http2";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ascToken } from "./asc.mjs";
@@ -118,10 +121,65 @@ export async function checkCloudflare({ env = process.env, fetchImpl = fetch, lo
   return null;
 }
 
+const APNS_TOPIC = "com.poopalz.app";
+
+/** One request to Apple's production push server, which speaks only HTTP/2. */
+function apnsSend(token, headers, body) {
+  return new Promise((resolve, reject) => {
+    const session = connect("https://api.push.apple.com");
+    session.on("error", reject);
+    const request = session.request({ ":method": "POST", ":path": `/3/device/${token}`, ...headers });
+    let status = 0;
+    let text = "";
+    request.setTimeout(20_000, () => { session.destroy(); reject(new Error("Apple did not answer within 20 seconds")); });
+    request.on("response", (h) => { status = h[":status"]; });
+    request.on("data", (chunk) => { text += chunk; });
+    request.on("error", reject);
+    request.on("end", () => { session.close(); resolve({ status, reason: text ? JSON.parse(text).reason : "" }); });
+    request.end(body);
+  });
+}
+
+/**
+ * A real push to the owner's TestFlight or App Store phone, using the token the app registered. It's silent, so nobody is
+ * bothered, but Apple checks the key, topic, token and environment as for any other: a 200 means pushes go out.
+ */
+export async function checkPush({ env = process.env, fetchImpl = fetch, send = apnsSend, log = console.log } = {}) {
+  const needs = ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "APNS_KEY_P8", "APNS_KEY_ID", "APNS_TEAM_ID", "PUSH_CANARY_ACCOUNT"];
+  const missing = needs.filter((k) => !env[k]);
+  if (missing.length) return `Missing repo secret(s): ${missing.join(", ")}. Set them with \`gh secret set\` (api/README.md, Push).`;
+  const database = readFileSync(join(ROOT, "api/wrangler.toml"), "utf8").match(/^database_id\s*=\s*"([^"]+)"/m)[1];
+  const res = await fetchImpl(`https://api.cloudflare.com/client/v4/accounts/${env.CLOUDFLARE_ACCOUNT_ID}/d1/database/${database}/query`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${env.CLOUDFLARE_API_TOKEN}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ sql: "SELECT apns_token FROM devices WHERE account_id = ?1 AND environment = 'production' ORDER BY updated_at DESC LIMIT 1", params: [env.PUSH_CANARY_ACCOUNT] }),
+  });
+  const json = await res.json();
+  if (!res.ok || !json.success) return `Couldn't read the phone's token from D1 (HTTP ${res.status}: ${errorsOf(json) || "no detail"}).`;
+  const token = json.result[0].results[0]?.apns_token;
+  if (!token) {
+    return "The owner's account has no phone registered for pushes, so nothing can reach it. Either notifications are off on that phone, it's signed out, " +
+      "Apple said the token was dead, or the app stopped registering. Open the app on the phone; if this still fails, the app or POST /v1/devices is broken.";
+  }
+  let jwt;
+  try {
+    const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+    const input = `${b64({ alg: "ES256", kid: env.CANARY_BREAK === "push" ? "BOGUSKEY00" : env.APNS_KEY_ID })}.${b64({ iss: env.APNS_TEAM_ID, iat: Math.floor(Date.now() / 1000) })}`;
+    jwt = `${input}.${sign("sha256", Buffer.from(input), { key: createPrivateKey(env.APNS_KEY_P8), dsaEncoding: "ieee-p1363" }).toString("base64url")}`;
+  } catch (error) {
+    return `APNS_KEY_P8 is not a usable .p8 key (${error.code ?? error.name}).`;
+  }
+  const { status, reason } = await send(token, { authorization: `bearer ${jwt}`, "apns-topic": APNS_TOPIC, "apns-push-type": "background", "apns-priority": "5" },
+    JSON.stringify({ aps: { "content-available": 1 } }));
+  if (status !== 200) return `Apple refused a push to the owner's phone (HTTP ${status}: ${reason || "no reason"}). BadDeviceToken means the token isn't a production one; InvalidProviderToken means the key, key ID or team is wrong.`;
+  log("Push: Apple took a silent push to the owner's phone (HTTP 200).");
+  return null;
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
   const which = process.argv[2];
-  const checks = { asc: checkAsc, cloudflare: checkCloudflare };
-  if (!checks[which]) { console.error("usage: canary.mjs asc|cloudflare"); process.exit(2); }
+  const checks = { asc: checkAsc, cloudflare: checkCloudflare, push: checkPush };
+  if (!checks[which]) { console.error("usage: canary.mjs asc|cloudflare|push"); process.exit(2); }
   const failure = await checks[which]();
   if (failure) { console.error(failure); process.exit(1); }
 }

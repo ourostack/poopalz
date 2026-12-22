@@ -17,11 +17,9 @@ struct InviteButtons: View {
                 texter.start(model, handle: account.handle) { toast($0, tone: .destructive) }
             }
             .accessibilityIdentifier("invite.text")
-            ShareLink(item: InviteLink.url(for: account.inviteCode), subject: Text("Join me on Poopalz"), message: Text(InviteLink.words(handle: account.handle))) {
-                Label("Share my link", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
+            OuroButton("Share my link", systemImage: "square.and.arrow.up", variant: .soft, size: .lg, shape: .pill, fullWidth: true) {
+                texter.share(model, account)
             }
-            .buttonStyle(.ouro(.soft, size: .lg, shape: .pill, fullWidth: true))
-            .simultaneousGesture(TapGesture().onEnded { model.telemetry.count(.inviteSent) })
             .accessibilityIdentifier("invite.share")
             Text("You choose who from your contacts. We never see the rest, and nothing is sent until you send it.")
                 .font(.poopalz(.footnote, weight: .regular))

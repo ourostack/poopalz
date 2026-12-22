@@ -1,7 +1,7 @@
-import { authenticate, devicesFor, later, me, type Account, type Ctx } from "./context";
+import { authenticate, later, me, notify, type Account, type Ctx } from "./context";
 import { invitedHash, suggestionsFor } from "./findpals";
 import { ApiError, INVITE_ALPHABET, json, nowIso, onlyKeys, randomFrom, readJson } from "./http";
-import { buildAskPush, buildPalPush, sendPush } from "./push";
+import { buildAskPush, buildPalPush } from "./push";
 import { LIMITS, clientIp, enforce } from "./ratelimit";
 
 interface Person {
@@ -31,9 +31,11 @@ async function pairUp(c: Ctx, account: Account, pal: Person, code: string | null
     db.prepare(insert).bind(pal.id, account.id, at),
     db.prepare("UPDATE invites SET joined_id = ?1 WHERE joined_id IS NULL AND (code = ?2 OR code = (SELECT code FROM requests WHERE from_id = ?3 AND to_id = ?1))").bind(account.id, code, pal.id),
     db.prepare("DELETE FROM requests WHERE (from_id = ?1 AND to_id = ?2) OR (from_id = ?2 AND to_id = ?1)").bind(account.id, pal.id),
+    // They've answered it, so "wants to be your pal" is old news.
+    db.prepare("DELETE FROM missed WHERE account_id = ?1 AND from_id = ?2 AND kind = 'pal'").bind(account.id, pal.id),
   ]);
   const created = (first.meta.changes ?? 0) > 0;
-  if (created) later(c, async () => sendPush(c.env, await devicesFor(db, [pal.id], account.id), buildPalPush(account.name)));
+  if (created) notify(c, [pal.id], account.id, buildPalPush(account.name));
   return json({ pal: { id: pal.id, name: pal.name, handle: pal.handle, since: at }, created }, 201);
 }
 
@@ -109,7 +111,7 @@ export async function askPal(c: Ctx): Promise<Response> {
   // Blocked, or asked before and turned down: it looks the same as any other ask, here and in your list, and they hear nothing.
   const at = nowIso();
   const asked = await db.prepare("INSERT OR IGNORE INTO requests (from_id, to_id, created_at, declined_at) VALUES (?1, ?2, ?3, ?4)").bind(account.id, pal.id, at, blocked ? at : null).run();
-  if (asked.meta.changes && !blocked) later(c, async () => sendPush(c.env, await devicesFor(db, [pal.id], account.id), buildAskPush(account.name)));
+  if (asked.meta.changes && !blocked) notify(c, [pal.id], account.id, buildAskPush(account.name));
   return json({ asked: { name: pal.name, handle: pal.handle } }, 202);
 }
 
@@ -125,7 +127,11 @@ export async function acceptRequest(c: Ctx): Promise<Response> {
 /** Turns someone down. They aren't told, and asking again does nothing. */
 export async function declineRequest(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
-  await c.env.DB.prepare("UPDATE requests SET declined_at = ?1 WHERE from_id = ?2 AND to_id = ?3").bind(nowIso(), decodeURIComponent(c.params[0]), account.id).run();
+  const from = decodeURIComponent(c.params[0]);
+  await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE requests SET declined_at = ?1 WHERE from_id = ?2 AND to_id = ?3").bind(nowIso(), from, account.id),
+    c.env.DB.prepare("DELETE FROM missed WHERE account_id = ?1 AND from_id = ?2 AND kind = 'pal'").bind(account.id, from),
+  ]);
   return json({ ok: true });
 }
 
@@ -169,6 +175,7 @@ export async function listPals(c: Ctx): Promise<Response> {
 const partWays = (db: D1Database, a: string, b: string): D1PreparedStatement[] => [
   db.prepare("DELETE FROM pals WHERE (account_id = ?1 AND pal_id = ?2) OR (account_id = ?2 AND pal_id = ?1)").bind(a, b),
   db.prepare("DELETE FROM requests WHERE (from_id = ?1 AND to_id = ?2) OR (from_id = ?2 AND to_id = ?1)").bind(a, b),
+  db.prepare("DELETE FROM missed WHERE (account_id = ?1 AND from_id = ?2) OR (account_id = ?2 AND from_id = ?1)").bind(a, b),
   db.prepare(
     `DELETE FROM drop_recipients WHERE (to_id = ?1 AND drop_id IN (SELECT id FROM drops WHERE from_id = ?2))
        OR (to_id = ?2 AND drop_id IN (SELECT id FROM drops WHERE from_id = ?1))`,

@@ -35,7 +35,10 @@ permissions:
 
 concurrency:
   group: duo-tour-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # A new push to a pull request replaces its tour. On main a tour runs to the end and the newest push waits its
+  # turn: with cancelling there, four tours in a row were cancelled on 2026-12-22 (51150156393, 51159128146,
+  # 51159245317, 51159277193) and main had no finished tour, so no pictures.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   scripts:
