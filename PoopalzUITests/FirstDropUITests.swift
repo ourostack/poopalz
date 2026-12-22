@@ -221,6 +221,11 @@ final class FirstDropUITests: XCTestCase {
         let report = app.buttons["Report"]
         XCTAssertTrue(report.waitForExistence(timeout: patience))
         proof("pals-more")
+        app.buttons["Mute"].tap()
+        XCTAssertTrue(app.staticTexts["@ethangoldshitz · Muted"].waitForExistence(timeout: patience))
+        proof("pals-muted")
+        more.tap()
+        XCTAssertTrue(app.buttons["Unmute"].waitForExistence(timeout: patience))
         report.tap()
         let yes = app.buttons["Report and block"]
         XCTAssertTrue(yes.waitForExistence(timeout: patience))

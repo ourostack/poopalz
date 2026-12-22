@@ -43,6 +43,8 @@ public protocol PoopalzService: Sendable {
     /// Asks someone by handle. The pal when they had already asked you, nil when it's now up to them.
     func askPal(handle: String) async throws -> Pal?
     func answerRequest(id: String, yes: Bool) async throws
+    /// Stops, or restarts, pings about a pal. They aren't told.
+    func mutePal(id: String, _ on: Bool) async throws
     func removePal(id: String) async throws
     /// Ends the pal link for good; `report` also flags them to us.
     func block(id: String, report: Bool) async throws
@@ -155,6 +157,7 @@ public struct HTTPPoopalzService: PoopalzService {
     private struct NewInvite: Encodable { var toHash: String? }
     private struct FindBody: Encodable { var hashes: [String] }
     private struct FoundBody: Decodable { var found: [FoundPal] }
+    private struct MuteBody: Encodable { var muted: Bool }
     private struct FindableBody: Encodable { var findable: Bool }
     private struct MadeInvite: Decodable { var invite: Invite }
     private struct DropResponse: Decodable { var drop: Drop }
@@ -275,6 +278,8 @@ public struct HTTPPoopalzService: PoopalzService {
     public func answerRequest(id: String, yes: Bool) async throws {
         _ = try await raw(yes ? "POST" : "DELETE", "/v1/requests/\(id)" + (yes ? "/accept" : ""))
     }
+
+    public func mutePal(id: String, _ on: Bool) async throws { let _: Empty? = try await sendOptional("PATCH", "/v1/pals/\(id)", body: MuteBody(muted: on)) }
 
     public func removePal(id: String) async throws {
         let _: Empty? = try await sendOptional("DELETE", "/v1/pals/\(id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id)")

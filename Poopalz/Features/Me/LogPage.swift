@@ -1,0 +1,141 @@
+import OuroHX
+import PoopalzCore
+import SwiftUI
+
+/// Your private log as a list, newest first, a day to a heading. On the open Duo it is the left page of Me, beside the
+/// Gut Report; on a phone, Me links to it.
+struct LogPage: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        NavigationStack {
+            LogScreen(entries: model.log.entries)
+        }
+    }
+}
+
+/// The log list under its own top bar: a page of its own in a book, or pushed from Me on a phone.
+struct LogScreen: View {
+    let entries: [GutLogEntry]
+
+    var body: some View {
+        LogList(entries: entries)
+            .background(Palette.cream)
+            .poopalzTopBar("Your log")
+    }
+}
+
+/// One day of the log.
+struct LogDay: Identifiable, Equatable {
+    let day: Date
+    /// Newest first.
+    let entries: [GutLogEntry]
+    var id: Date { day }
+
+    /// The log's days, newest first, each with its drops newest first.
+    static func days(of entries: [GutLogEntry], calendar: Calendar = .current) -> [LogDay] {
+        Dictionary(grouping: entries) { calendar.startOfDay(for: $0.at) }
+            .map { LogDay(day: $0.key, entries: $0.value.sorted { $0.at > $1.at }) }
+            .sorted { $0.day > $1.day }
+    }
+
+    /// "Today", "Yesterday", then the weekday and date.
+    func title(asOf now: Date = .now, calendar: Calendar = .current) -> String {
+        if calendar.isDate(day, inSameDayAs: now) { return "Today" }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(day, inSameDayAs: yesterday) { return "Yesterday" }
+        var style = Date.FormatStyle.dateTime.weekday(.wide).month(.abbreviated).day()
+        style.calendar = calendar
+        style.timeZone = calendar.timeZone
+        if let locale = calendar.locale { style.locale = locale }
+        return day.formatted(style)
+    }
+
+    /// What Me's link to the whole log says on a phone.
+    static func linkTitle(count: Int) -> String {
+        count == 1 ? "See your 1 drop" : "See all \(count) drops"
+    }
+}
+
+struct LogList: View {
+    let entries: [GutLogEntry]
+
+    var body: some View {
+        let days = LogDay.days(of: entries)
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0, pinnedViews: []) {
+                Label("Private: only you see it.", systemImage: "lock.fill")
+                    .font(.poopalz(.footnote, weight: .semibold))
+                    .foregroundStyle(Palette.muted)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 12)
+                    .accessibilityIdentifier("log.private")
+                if days.isEmpty {
+                    PalEmptyState(pose: .sleepy, title: "Nothing logged yet", message: "Drop your first one and your log starts here.") { EmptyView() }
+                        .padding(.top, 24)
+                        .padding(.horizontal, 20)
+                } else {
+                    ForEach(days) { day in
+                        Text(day.title())
+                            .font(.poopalz(.subheadline, weight: .heavy))
+                            .foregroundStyle(Palette.cocoa)
+                            .padding(.horizontal, 20)
+                            .padding(.top, 14)
+                            .padding(.bottom, 6)
+                            .accessibilityAddTraits(.isHeader)
+                        ForEach(day.entries) { entry in
+                            LogRow(entry: entry)
+                        }
+                    }
+                }
+            }
+            .padding(.bottom, 24)
+        }
+    }
+}
+
+struct LogRow: View {
+    let entry: GutLogEntry
+
+    private var details: String {
+        var parts: [String] = []
+        if let bristol = entry.bristol { parts.append("Bristol \(bristol.rawValue): \(bristol.summary.lowercased())") }
+        parts.append(contentsOf: entry.notices.sorted { $0.rawValue < $1.rawValue }.map(\.label))
+        return parts.joined(separator: " · ")
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Text(entry.type.emoji)
+                .font(.system(size: 26))
+                .frame(width: 44, height: 44)
+                .background(Palette.sand, in: .circle)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(entry.type.name)
+                    .font(.poopalz(.headline, weight: .heavy))
+                    .foregroundStyle(Palette.cocoa)
+                Text(entry.at, format: .dateTime.hour().minute())
+                    .font(.poopalz(.footnote, weight: .medium))
+                    .foregroundStyle(Palette.muted)
+                if !details.isEmpty {
+                    Text(details)
+                        .font(.poopalz(.footnote, weight: .medium))
+                        .foregroundStyle(Palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 0)
+            if entry.dropID != nil {
+                Image(systemName: "person.2.fill")
+                    .font(.footnote)
+                    .foregroundStyle(Palette.muted)
+                    .accessibilityLabel("Sent to pals")
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("log.row")
+    }
+}
