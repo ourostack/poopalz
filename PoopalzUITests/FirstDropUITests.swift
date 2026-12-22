@@ -13,6 +13,17 @@ final class FirstDropUITests: XCTestCase {
         return app
     }
 
+    /// Opens a tab and waits until it's selected. A stalled CI runner can lose the tap, so it gets one retry.
+    private func openTab(_ name: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let tab = app.tabBars.buttons[name]
+        for _ in 1...2 {
+            tab.tap()
+            let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == true"), object: tab)
+            if XCTWaiter().wait(for: [selected], timeout: 5) == .completed { return }
+        }
+        XCTFail("the \(name) tab didn't open after two taps", file: file, line: line)
+    }
+
     /// Saves proof screenshots when `POOPALZ_PROOF_DIR` is set (pass it as TEST_RUNNER_POOPALZ_PROOF_DIR).
     private func proof(_ name: String) {
         let shot = XCUIScreen.main.screenshot()
@@ -132,7 +143,7 @@ final class FirstDropUITests: XCTestCase {
         app.buttons["details.save"].tap()
 
         // It counts on the Me tab.
-        app.tabBars.buttons["Me"].tap()
+        openTab("Me", in: app)
         let count = app.otherElements["me.count"].firstMatch
         XCTAssertTrue(count.waitForExistence(timeout: 5))
         XCTAssertTrue(count.label.contains("Poo Count: 1"), count.label)
@@ -182,11 +193,11 @@ final class FirstDropUITests: XCTestCase {
         assertWheelCentred(app)
         XCTAssertNotEqual(afterDrag, drop.label, "tapping a kind should pick it")
         XCTAssertTrue(drop.label.hasPrefix("Send #"), drop.label)
-        app.tabBars.buttons["Feed"].tap()
+        openTab("Feed", in: app)
         XCTAssertTrue(app.buttons["feed.react"].firstMatch.waitForExistence(timeout: 5))
         proof("feed")
         reactAndCatchHighFive(app)
-        app.tabBars.buttons["Pals"].tap()
+        openTab("Pals", in: app)
         let addButton = app.buttons["pals.addButton"]
         XCTAssertTrue(addButton.waitForExistence(timeout: 5))
         proof("pals")
@@ -195,7 +206,7 @@ final class FirstDropUITests: XCTestCase {
         proof("pals-add")
         app.buttons["pals.addClose"].tap()
         XCTAssertTrue(addButton.waitForExistence(timeout: 5))
-        app.tabBars.buttons["Me"].tap()
+        openTab("Me", in: app)
         XCTAssertTrue(app.otherElements["me.count"].firstMatch.waitForExistence(timeout: 5))
         proof("me")
         app.swipeUp()
@@ -236,7 +247,7 @@ final class FirstDropUITests: XCTestCase {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzHighFiveSeconds", "30",
                           "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: 10))
-        app.tabBars.buttons["Feed"].tap()
+        openTab("Feed", in: app)
         XCTAssertTrue(app.buttons["feed.react"].firstMatch.waitForExistence(timeout: 5))
         proof("feed-large-text")
         reactAndCatchHighFive(app, suffix: "-large-text")
@@ -245,10 +256,10 @@ final class FirstDropUITests: XCTestCase {
     func testEmptyStates() {
         let app = launch(["-PoopalzSkipOnboarding", "YES"])
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: 10))
-        app.tabBars.buttons["Feed"].tap()
+        openTab("Feed", in: app)
         XCTAssertTrue(app.staticTexts["All quiet in here"].waitForExistence(timeout: 5))
         proof("feed-empty")
-        app.tabBars.buttons["Pals"].tap()
+        openTab("Pals", in: app)
         XCTAssertTrue(app.staticTexts["No pals yet"].waitForExistence(timeout: 5))
         frames("pals-empty", count: 2)
     }
