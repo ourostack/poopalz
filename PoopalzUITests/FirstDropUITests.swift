@@ -13,15 +13,12 @@ final class FirstDropUITests: XCTestCase {
         return app
     }
 
-    /// Opens a tab and waits until it's selected. A stalled CI runner can lose the tap, so it gets one retry.
+    /// Opens a tab and waits until it's selected. A test of one tab's screen launches on it instead (`-PoopalzTab`).
     private func openTab(_ name: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         let tab = app.tabBars.buttons[name]
-        for _ in 1...2 {
-            tab.tap()
-            let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == true"), object: tab)
-            if XCTWaiter().wait(for: [selected], timeout: 5) == .completed { return }
-        }
-        XCTFail("the \(name) tab didn't open after two taps", file: file, line: line)
+        tab.tap()
+        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == true"), object: tab)
+        XCTAssertEqual(XCTWaiter().wait(for: [selected], timeout: 30), .completed, "the \(name) tab didn't open", file: file, line: line)
     }
 
     /// Saves proof screenshots when `POOPALZ_PROOF_DIR` is set (pass it as TEST_RUNNER_POOPALZ_PROOF_DIR).
@@ -244,23 +241,20 @@ final class FirstDropUITests: XCTestCase {
 
     /// The feed at a large accessibility text size: the rows grow, and the high-five still never covers their text.
     func testFeedHighFiveAtLargeText() {
-        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzHighFiveSeconds", "30",
+        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzHighFiveSeconds", "30", "-PoopalzTab", "feed",
                           "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
-        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: 10))
-        openTab("Feed", in: app)
-        XCTAssertTrue(app.buttons["feed.react"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["feed.react"].firstMatch.waitForExistence(timeout: 30))
         proof("feed-large-text")
         reactAndCatchHighFive(app, suffix: "-large-text")
     }
 
+    /// Runs first, while a new simulator is still setting itself up and can lose taps (#42), so it launches on each tab.
     func testEmptyStates() {
-        let app = launch(["-PoopalzSkipOnboarding", "YES"])
-        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: 10))
-        openTab("Feed", in: app)
-        XCTAssertTrue(app.staticTexts["All quiet in here"].waitForExistence(timeout: 5))
+        var app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzTab", "feed"])
+        XCTAssertTrue(app.staticTexts["All quiet in here"].waitForExistence(timeout: 30))
         proof("feed-empty")
-        openTab("Pals", in: app)
-        XCTAssertTrue(app.staticTexts["No pals yet"].waitForExistence(timeout: 5))
+        app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzTab", "pals"])
+        XCTAssertTrue(app.staticTexts["No pals yet"].waitForExistence(timeout: 30))
         frames("pals-empty", count: 2)
     }
 }
