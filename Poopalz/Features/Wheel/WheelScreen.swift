@@ -36,9 +36,15 @@ struct WheelScreen: View {
     /// the heading steps aside (the top bar still greets you). Every iPhone's screen is taller.
     static let shortPage: CGFloat = 460
 
-    /// The widest the wheel is drawn on a page this tall.
+    /// The space above and below the wheel: less on a short page, where every point goes to the wheel.
+    static func margin(pageHeight: CGFloat) -> CGFloat {
+        pageHeight < shortPage ? 8 : 16
+    }
+
+    /// The widest the wheel's slot is on a page this tall: on a short page, as tall as the page less its margins.
+    /// The wheel is drawn 8 pt narrower than its slot and stays wide enough to turn (200 pt), even if it must scroll.
     static func wheelWidth(pageHeight: CGFloat) -> CGFloat {
-        pageHeight < shortPage ? min(420, max(200, pageHeight - 32)) : 420
+        pageHeight < shortPage ? min(420, max(208, pageHeight - 2 * margin(pageHeight: pageHeight))) : 420
     }
 
     private var screen: some View {
@@ -68,7 +74,7 @@ struct WheelScreen: View {
                     }
                 }
                 .padding(.horizontal, 20)
-                .padding(.vertical, 16)
+                .padding(.vertical, Self.margin(pageHeight: pageHeight))
             }
             .scrollBounceBehavior(.basedOnSize)
             if let celebration {
