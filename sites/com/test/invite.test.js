@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cardLines } from "../src/invite-words.js";
+import { BROKEN, cardLines } from "../src/invite-words.js";
 import { inviter } from "../src/invite.js";
 import worker from "../src/index.js";
 
@@ -26,4 +26,17 @@ test("a pal invite opened a second time shows the page, not a blank one", async 
   const page = await worker.fetch(new Request("https://poopalz.com/p/k7qp2xwm", { headers: { "if-none-match": '"a"' } }), { ASSETS });
   assert.equal(page.status, 200);
   assert.equal(await page.text(), "the invite page");
+});
+
+test("an invite that lost its code is a broken one", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => Response.json({ results: [] }));
+  const said = {};
+  globalThis.HTMLRewriter = class {
+    on(selector, { element }) { element({ setInnerContent: (words) => { said[selector] = words; }, setAttribute() {}, remove: () => { said[selector] = null; } }); return this; }
+    transform(page) { return page; }
+  };
+  t.after(() => { delete globalThis.HTMLRewriter; });
+  await worker.fetch(new Request("https://poopalz.com/p"), { ASSETS: { fetch: async () => new Response("the invite page") } });
+  assert.equal(said["[data-invite-title]"], BROKEN.title);
+  assert.equal(said["[data-invite]"], null);
 });

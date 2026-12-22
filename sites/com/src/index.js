@@ -5,6 +5,7 @@ import { appStorePage, handleGet, platform, playPage } from "./get.js";
 import { launchEmail } from "./invite-words.js";
 import { inviter, markOpened, personalise } from "./invite.js";
 import { tellEveryone, Unreachable } from "./waitlist.js";
+import { toHttps } from "../../https.js";
 
 const AASA = JSON.stringify({ applinks: { details: [{ appIDs: ["743GT2AJ24.com.poopalz.app"], components: [{ "/": "/p/*" }, { "/": "/signin" }] }] } });
 
@@ -16,14 +17,14 @@ const getApp = (env) => ({
 /** A page from `public/` with this visit's details: the App Store once the app is there, and who an invite is from. */
 async function livePage(path, url, env, code) {
   // A new request, without the browser's If-None-Match: a "not modified" would keep the page as it was before.
-  const [page, store, from] = await Promise.all([env.ASSETS.fetch(new Request(new URL(path, url))), appStorePage(getApp(env)), code && inviter(code, env)]);
+  const [page, store, from] = await Promise.all([env.ASSETS.fetch(new Request(new URL(path, url))), appStorePage(getApp(env)), code !== undefined && inviter(code, env)]);
   const headers = new Headers(page.headers);
   headers.set("cache-control", "public, max-age=0, must-revalidate, no-transform");
   headers.set("vary", "sec-ch-ua-platform, user-agent");
   headers.delete("etag");
   const rewriter = new HTMLRewriter();
   // On the Android page a dead invite is no reason to turn someone away from the list.
-  if (code && !(from === null && path === "/android")) personalise(rewriter, code, from, url.origin);
+  if (code !== undefined && !(from === null && path === "/android")) personalise(rewriter, code, from, url.origin);
   if (env.PLAY_PACKAGE) rewriter.on("[data-until-android]", { element: (el) => { el.remove(); } });
   if (store) {
     rewriter
@@ -48,6 +49,8 @@ async function inviteCard(code, url, env, ctx) {
 
 export default {
   async fetch(request, env, ctx) {
+    const secure = toHttps(request);
+    if (secure) return secure;
     const url = new URL(request.url);
     const path = url.pathname;
 
@@ -65,9 +68,11 @@ export default {
     if (path.startsWith("/api/")) return new Response("Not found", { status: 404 });
     if (path === "/" || path === "/beta") return livePage(path, url, env);
     if (path === "/android") {
-      const invite = url.searchParams.get("invite");
+      const invite = url.searchParams.get("invite") ?? undefined;
       return env.PLAY_PACKAGE ? Response.redirect(playPage(getApp(env), invite), 302) : livePage("/android", url, env, invite);
     }
+    // An invite that lost its code is a broken one.
+    if (path === "/p" || path === "/p/") return livePage("/p", url, env, "");
     const [, code, picture] = /^\/p\/([^/]+?)(?:\/(card\.png|qr\.svg))?\/?$/.exec(path) ?? [];
     if (picture === "card.png") return inviteCard(code, url, env, ctx);
     if (picture) return new Response(renderSVG(`${url.origin}/p/${code}`, { blackColor: "#441400", border: 1 }), { headers: { "content-type": "image/svg+xml", "cache-control": "public, max-age=86400" } });
