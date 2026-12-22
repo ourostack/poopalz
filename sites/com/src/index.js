@@ -14,12 +14,12 @@ const getApp = (env) => ({
 /** A page from `public/` with this visit's details: the App Store once the app is there, and who an invite is from. */
 async function livePage(path, url, env, code) {
   // A new request, without the browser's If-None-Match: a "not modified" would keep the page as it was before.
-  const [page, store, from] = await Promise.all([env.ASSETS.fetch(new Request(new URL(path, url))), appStorePage(getApp(env)), code && inviter(code, env)]);
+  const [page, store, from] = await Promise.all([env.ASSETS.fetch(new Request(new URL(path, url))), appStorePage(getApp(env)), code !== undefined && inviter(code, env)]);
   const headers = new Headers(page.headers);
   headers.set("cache-control", "public, max-age=0, must-revalidate, no-transform");
   headers.delete("etag");
   const rewriter = new HTMLRewriter();
-  if (code) personalise(rewriter, code, from, url.origin);
+  if (code !== undefined) personalise(rewriter, code, from, url.origin);
   if (store) {
     rewriter
       .on("[data-until-live]", { element: (el) => { el.remove(); } })
@@ -57,6 +57,8 @@ export default {
     if (path === "/api/config") return handleConfig(env);
     if (path.startsWith("/api/")) return new Response("Not found", { status: 404 });
     if (path === "/") return livePage("/", url, env);
+    // An invite that lost its code is a broken one.
+    if (path === "/p" || path === "/p/") return livePage("/p", url, env, "");
     const [, code, picture] = /^\/p\/([^/]+?)(\/card\.png)?\/?$/.exec(path) ?? [];
     if (code) return picture ? inviteCard(code, url, env, ctx) : livePage("/p", url, env, code);
     return env.ASSETS.fetch(request);
