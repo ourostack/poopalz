@@ -141,6 +141,9 @@ final class AppModel {
             await acceptInvite()
             await refreshPals()
         case .isNew(let proof):
+            // Whatever this phone remembers belongs to an account that's gone.
+            tokens.setToken(nil)
+            forgetAccount()
             self.proof = proof
             appleName = name?.split(separator: " ").first.map(String.init) ?? ""
             step = .profile
