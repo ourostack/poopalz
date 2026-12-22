@@ -51,10 +51,10 @@ jobs:
     needs: scripts
     runs-on: xcode-27
     timeout-minutes: 60
-    env:
-      DUO: ${{ runner.temp }}/duo
     steps:
       - uses: actions/checkout@v4
+      - name: Name the tour's working folder
+        run: echo "DUO=$RUNNER_TEMP/duo" >> "$GITHUB_ENV"
       - uses: ./.github/actions/select-xcode
         with:
           minimum: "27.1"
@@ -104,7 +104,8 @@ jobs:
       - name: Print app crash reports
         if: failure()
         run: |
-          ls -la "$HOME/Library/Logs/DiagnosticReports" 2>/dev/null | grep -i poopalz || echo "No Poopalz crash reports."
+          found="$(find "$HOME/Library/Logs/DiagnosticReports" -iname '*poopalz*' 2>/dev/null || true)"
+          if [[ -n "$found" ]]; then echo "$found"; else echo "No Poopalz crash reports."; fi
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
