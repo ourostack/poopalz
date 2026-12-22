@@ -1,6 +1,6 @@
 import Foundation
 
-/// One drop in the private gut log. Never sent to the API.
+/// One drop in the private gut log. The API only ever gets the whole log locked, by ``LogSeal``.
 public struct GutLogEntry: Codable, Sendable, Identifiable, Equatable {
     public var id: UUID
     public var type: PooType
@@ -11,11 +11,13 @@ public struct GutLogEntry: Codable, Sendable, Identifiable, Equatable {
     public var notices: Set<GutNotice>
     /// The shared drop's server id, when it was sent to pals.
     public var dropID: String?
+    /// When its details last changed. Nil until they do.
+    public var editedAt: Date?
 
     public init(id: UUID = UUID(), type: PooType, at: Date, bristol: BristolType? = nil, notices: Set<GutNotice> = [], dropID: String? = nil) {
         self.id = id
         self.type = type
-        self.at = at
+        self.at = at.toTheMillisecond
         self.bristol = bristol
         self.notices = notices
         self.dropID = dropID
@@ -28,22 +30,52 @@ public struct GutLogEntry: Codable, Sendable, Identifiable, Equatable {
 /// The whole private log, newest last, and everything computed from it.
 public struct GutLog: Codable, Sendable, Equatable {
     public private(set) var entries: [GutLogEntry]
+    /// When each deleted entry went, by id, so another phone's copy can't bring it back.
+    public private(set) var deleted: [String: Date]?
 
-    public init(entries: [GutLogEntry] = []) {
-        self.entries = entries.sorted { $0.at < $1.at }
-    }
+    public init(entries: [GutLogEntry] = []) { self.entries = entries.sorted(by: Self.inOrder) }
+
+    private static func inOrder(_ a: GutLogEntry, _ b: GutLogEntry) -> Bool { (a.at, a.id.uuidString) < (b.at, b.id.uuidString) }
 
     public mutating func add(_ entry: GutLogEntry) {
-        let index = entries.firstIndex { $0.at > entry.at } ?? entries.endIndex
+        let index = entries.firstIndex { Self.inOrder(entry, $0) } ?? entries.endIndex
         entries.insert(entry, at: index)
     }
 
-    public mutating func update(_ id: UUID, _ change: (inout GutLogEntry) -> Void) {
+    /// Changes an entry's details. Its time moves on, so this edit beats an older copy on another phone.
+    public mutating func edit(_ id: UUID, now: Date = Date(), _ change: (inout GutLogEntry) -> Void) {
         guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
         change(&entries[index])
+        let next = entries[index].editedAt.map { $0.addingTimeInterval(0.0015).toTheMillisecond }
+        entries[index].editedAt = max(now.toTheMillisecond, next ?? .distantPast)
     }
 
-    public mutating func removeAll() { entries.removeAll() }
+    /// Notes the shared drop an entry became. Not an edit.
+    public mutating func setDropID(_ dropID: String, on id: UUID) {
+        guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
+        entries[index].dropID = dropID
+    }
+
+    public mutating func removeAll(now: Date = Date()) {
+        for entry in entries { deleted = (deleted ?? [:]).merging([entry.id.uuidString: max(now.toTheMillisecond, entry.editedAt ?? .distantPast)], uniquingKeysWith: max) }
+        entries.removeAll()
+    }
+
+    /// Two phones' copies as one, by the rules in api/LOG-FORMAT.md.
+    public static func merging(phone: GutLog, server: GutLog) -> GutLog {
+        let deleted = (phone.deleted ?? [:]).merging(server.deleted ?? [:], uniquingKeysWith: max)
+        let entries = Dictionary(phone.entries.map { ($0.id, $0) }, uniquingKeysWith: { $1 }).merging(server.entries.map { ($0.id, $0) }) { mine, theirs in
+            var (kept, other) = (mine.editedAt ?? .distantPast) > (theirs.editedAt ?? .distantPast) ? (mine, theirs) : (theirs, mine)
+            kept.dropID = kept.dropID ?? other.dropID
+            return kept
+        }
+        var log = GutLog(entries: entries.values.filter { entry in
+            guard let gone = deleted[entry.id.uuidString] else { return true }
+            return (entry.editedAt ?? .distantPast) > gone
+        })
+        log.deleted = deleted.isEmpty ? nil : deleted
+        return log
+    }
 
     /// The Poo Count: every drop ever logged.
     public var count: Int { entries.count }

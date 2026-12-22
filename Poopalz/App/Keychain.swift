@@ -12,3 +12,14 @@ struct KeychainTokenStore: TokenStore {
         if let token { try? item.save(Data(token.utf8)) } else { try? item.delete() }
     }
 }
+
+/// The keys to your backed-up gut log. iCloud Keychain brings them to your next phone; Poopalz never gets them.
+struct KeychainLogKeyStore: LogKeyStore {
+    private func item(_ keyID: String, _ accountID: String) -> AccountKeychain {
+        AccountKeychain(service: "com.poopalz.app.log-key", account: "\(accountID).\(keyID)", synced: true)
+    }
+
+    func key(_ keyID: String, accountID: String) throws -> Data? { try item(keyID, accountID).read() }
+    func save(_ key: Data, keyID: String, accountID: String) throws { try item(keyID, accountID).save(key) }
+    func delete(_ keyID: String, accountID: String) throws { try item(keyID, accountID).delete() }
+}
