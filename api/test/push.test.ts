@@ -120,6 +120,31 @@ describe("push delivery", () => {
     expect(calls).toHaveLength(1);
   });
 
+  it("a muted pal's drops and reactions don't push, and unmuting brings them back", async () => {
+    const [a, b, c] = [await account("Ari"), await account("Sam"), await account("Lee")];
+    await palUp(a, b);
+    await palUp(a, c);
+    await call("/v1/devices", { token: a.token, body: { apnsToken: "ab".repeat(32), environment: "sandbox" } });
+    const mute = (muted: unknown, id = b.id) => call(`/v1/pals/${id}`, { method: "PATCH", token: a.token, body: { muted } });
+    expect((await mute(true)).status).toBe(200);
+    const calls = mockApns();
+    const mine = await drop(a, "goodOl", "all");
+    await drop(b, "beer", "all", pushEnv);
+    await call(`/v1/drops/${mine.id}/reactions`, { token: b.token, body: { emoji: "🙌" }, env: pushEnv });
+    expect(calls).toHaveLength(0);
+    await drop(c, "beer", "all", pushEnv);
+    expect(calls).toHaveLength(1);
+    // The drop is still in the feed, only I can see the mute, and it's undone the same way.
+    expect((await call("/v1/feed", { token: a.token })).body.items.map((i: any) => i.from.name)).toContain("Sam");
+    expect((await call("/v1/pals", { token: a.token })).body.pals.map((p: any) => [p.name, p.muted])).toEqual([["Lee", false], ["Sam", true]]);
+    expect((await call("/v1/pals", { token: b.token })).body.pals[0].muted).toBe(false);
+    await mute(false);
+    await drop(b, "beer", "all", pushEnv);
+    expect(calls).toHaveLength(2);
+    expect((await mute("yes")).status).toBe(400);
+    expect((await mute(true, "nobody")).status).toBe(404);
+  });
+
   it("an accepted invite pushes the inviter once", async () => {
     const a = await account("Ari");
     const b = await account("Sam");
