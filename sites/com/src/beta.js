@@ -40,7 +40,8 @@ async function turnstileOk(env, token, ip) {
   return out.success === true;
 }
 
-export async function handleBeta(request, env) {
+/** Reads and vets a form post: `{ email, invite }`, or the `Response` that turns it away. */
+async function readSignup(request, env, thanks) {
   if (request.method !== "POST") return json(405, { status: "bad_request", message: MESSAGES.bad_request }, { allow: "POST" });
   const ip = request.headers.get("cf-connecting-ip") || "unknown";
 
@@ -54,7 +55,7 @@ export async function handleBeta(request, env) {
   if (!body || typeof body !== "object") return json(400, { status: "bad_request", message: MESSAGES.bad_request });
 
   // Honeypot: people never see or fill the "website" field. Pretend it worked.
-  if (body.website) return json(200, { status: "invited", message: MESSAGES.invited });
+  if (body.website) return json(200, thanks);
 
   const email = String(body.email || "").trim().toLowerCase();
   if (!validEmail(email)) return json(400, { status: "bad_email", message: MESSAGES.bad_email });
@@ -62,6 +63,25 @@ export async function handleBeta(request, env) {
   if (!(await turnstileOk(env, body["cf-turnstile-response"] || body.turnstile, ip))) {
     return json(403, { status: "bot", message: MESSAGES.bot });
   }
+
+  return { email, invite: /^[A-Za-z0-9_-]{1,64}$/.exec(body.invite ?? "")?.[0]?.toLowerCase() ?? null };
+}
+
+const LISTED = { status: "invited", title: "You're on the list! 🙌", message: "We'll email you once, when Poopalz is on Android. Then we delete your address." };
+
+/** The Android list. The answer is the same for an address that's already on it. */
+export async function handleWaitlist(request, env) {
+  const signup = await readSignup(request, env, LISTED);
+  if (signup instanceof Response) return signup;
+  await env.DB.prepare("INSERT INTO waitlist (email, invite_code, created_at) VALUES (?1, ?2, ?3) ON CONFLICT (email) DO UPDATE SET invite_code = COALESCE(?2, invite_code)")
+    .bind(signup.email, signup.invite, new Date().toISOString()).run();
+  return json(200, LISTED);
+}
+
+export async function handleBeta(request, env) {
+  const signup = await readSignup(request, env, { status: "invited", message: MESSAGES.invited });
+  if (signup instanceof Response) return signup;
+  const { email } = signup;
 
   if (!env.ASC_KEY_ID || !env.ASC_ISSUER_ID || !env.ASC_PRIVATE_KEY) {
     return json(503, { status: "not_open", message: MESSAGES.not_open });
@@ -81,7 +101,6 @@ export async function handleBeta(request, env) {
 
 export function handleConfig(env) {
   return json(200, {
-    publicTestflightUrl: env.PUBLIC_TESTFLIGHT_URL || null,
     turnstileSiteKey: env.TURNSTILE_SITEKEY || null,
   }, { "cache-control": "public, max-age=60" });
 }

@@ -1,25 +1,26 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { afterEach, beforeEach, test } from "node:test";
 import worker from "../src/index.js";
 
-const invite = (headers = {}) => new Request("https://poopalz.com/p/k7qp2xwm", { headers });
+// A pal invite opened a second time was a blank page: the browser asks "has it changed?", and the answer to that has no
+// body. So the page is asked for afresh, and every opening gets its words.
+const real = globalThis.fetch;
+beforeEach(() => { globalThis.fetch = async () => Response.json({ results: [] }); });
+afterEach(() => { globalThis.fetch = real; });
+
 const env = {
   ASSETS: {
     fetch: async (request) => {
       assert.equal(new URL(request.url).pathname, "/p");
-      return request.headers.get("if-none-match") === '"a"' ? new Response(null, { status: 304, headers: { etag: '"a"' } }) : new Response("the invite page", { headers: { etag: '"a"' } });
+      return request.headers.get("if-none-match") ? new Response(null, { status: 304 }) : new Response("the invite page", { headers: { etag: '"a"' } });
     },
   },
 };
 
-test("a pal invite opens the invite page", async () => {
-  const first = await worker.fetch(invite(), env);
-  assert.equal(first.status, 200);
-  assert.equal(await first.text(), "the invite page");
-});
-
-test("a pal invite opened again answers 304, so the browser shows the page it kept, not a blank one", async () => {
-  const again = await worker.fetch(invite({ "if-none-match": '"a"' }), env);
-  assert.equal(again.status, 304);
-  assert.match(again.headers.get("cache-control"), /must-revalidate/);
-});
+for (const [when, headers] of [["first", {}], ["second", { "if-none-match": '"a"' }]]) {
+  test(`a pal invite opened a ${when} time shows the invite page`, async () => {
+    const page = await worker.fetch(new Request("https://poopalz.com/p/k7qp2xwm", { headers }), env);
+    assert.equal(page.status, 200);
+    assert.equal(await page.text(), "the invite page");
+  });
+}

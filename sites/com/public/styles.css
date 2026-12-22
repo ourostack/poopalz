@@ -150,7 +150,7 @@ section { padding: 4.5rem 0; }
 /* Beta box */
 .beta { background: var(--teal); color: var(--ink); border-radius: 3rem; padding: clamp(2rem, 5vw, 4rem); display: grid; grid-template-columns: 1fr 15rem; gap: 2rem; align-items: center; margin: 0 auto; max-width: 62rem; box-shadow: 0 8px 0 var(--teal-ink); }
 .beta h1, .beta h2 { color: var(--cocoa); }
-.beta a, .beta .linkish { color: var(--cocoa); }
+.beta a:not(.btn), .beta .linkish { color: var(--cocoa); }
 .beta h2 { margin-bottom: .3em; }
 .beta p { max-width: 30em; }
 .beta-art { position: relative; }
@@ -168,7 +168,11 @@ section { padding: 4.5rem 0; }
 .beta.is-done .done { display: block; }
 .done p.big { font-family: var(--display); color: var(--cocoa); font-size: clamp(1.7rem, 4vw, 2.3rem); line-height: 1.1; font-weight: 800; margin-bottom: .5rem; }
 .instant { margin-top: 1.5rem; padding-top: 1.25rem; border-top: 2px dashed rgba(68, 20, 0, .3); display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
-.instant[hidden] { display: none; }
+/* A phone gets the button; a computer gets the code to point a phone at. */
+.on-desk { display: none; }
+@media (hover: hover) and (pointer: fine) { .on-phone { display: none; } .on-desk { display: revert; } }
+.qr { background: #fff; padding: 1.5rem; border-radius: 1.5rem; }
+.beta .btn { margin: .5rem 0 1.25rem; }
 .instant span { font-weight: 700; }
 .small { font-size: .95rem; }
 .cf-turnstile { margin-top: 1rem; }

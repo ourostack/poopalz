@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# Photographs Poopalz on a booted iPhone Duo simulator in every pose.
+#   photograph.sh <udid> <out-dir>
+# Needs DUO_HUB and DUO_STATE (see pose.sh). The app must be installed. It runs against the in-memory stand-in for
+# the API, signed in, with pals, a feed and a few weeks of log.
+#
+# For each pose it opens the four main screens and saves what each of the Duo's displays shows, as
+# <pose>-<screen>-display<N>.png, plus one picture of Device Hub itself (<pose>-devicehub.png), which shows how the
+# phone is held. Then the wide book and the cover again in dark mode and at the largest text size.
+# It writes each picture's size to the job summary and fails when a pose produced no picture.
+set -uo pipefail
+
+udid="${1:?usage: photograph.sh <udid> <out-dir>}"
+out="${2:?usage: photograph.sh <udid> <out-dir>}"
+here="$(cd "$(dirname "$0")" && pwd)"
+bundle="com.poopalz.app"
+summary="${GITHUB_STEP_SUMMARY:-/dev/null}"
+failed=0
+mkdir -p "$out"
+
+launch() {
+  # launch <tab>: the app, fresh, on that tab. Right after Device Hub turns or folds the phone, the simulator can
+  # refuse a launch, so it is tried three times.
+  local try
+  for try in 1 2 3; do
+    if xcrun simctl launch --terminate-running-process "$udid" "$bundle" \
+      -PoopalzFakeAPI YES -PoopalzSkipOnboarding YES -PoopalzSeedPals YES -PoopalzSeedLog YES -PoopalzTab "$1" >/dev/null 2>&1; then
+      sleep 8
+      return 0
+    fi
+    sleep 10
+  done
+  echo "::warning::The simulator refused to launch Poopalz on the $1 tab three times."
+  return 1
+}
+
+shoot() {
+  # shoot <name>: every display that answers. The Duo has an inner and a cover display; which is lit depends on the pose.
+  local display
+  for display in 1 2 3; do
+    xcrun simctl io "$udid" screenshot --display="$display" "$out/$1-display$display.png" >/dev/null 2>&1 || rm -f "$out/$1-display$display.png"
+  done
+}
+
+tour() {
+  # tour <pose> <label> <tab>...: stand the phone in the pose, then photograph each tab.
+  local pose="$1" label="$2" tab count
+  shift 2
+  if ! bash "$here/pose.sh" "$pose"; then
+    echo "::error::Device Hub could not stand the Duo in the pose: $pose"
+    failed=1
+    return
+  fi
+  screencapture -x "$out/$label-devicehub.png" 2>/dev/null || true
+  for tab in "$@"; do
+    launch "$tab" || failed=1
+    shoot "$label-$tab"
+  done
+  count="$(find "$out" -name "$label-*-display*.png" | wc -l | tr -d ' ')"
+  if [[ "$count" == "0" ]]; then
+    echo "::error::No picture of the app was taken in the pose: $label"
+    failed=1
+  fi
+}
+
+xcrun simctl io "$udid" enumerate || true
+xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+
+for pose in open-wide book-half open-tall tabletop closed; do
+  tour "$pose" "$pose" wheel feed pals me
+done
+
+xcrun simctl ui "$udid" appearance dark
+tour closed closed-dark wheel feed
+tour open-wide open-wide-dark wheel me
+xcrun simctl ui "$udid" appearance light
+
+xcrun simctl ui "$udid" content_size accessibility-extra-extra-extra-large
+tour open-wide open-wide-largest-text wheel feed me
+tour tabletop tabletop-largest-text wheel
+tour closed closed-largest-text wheel
+xcrun simctl ui "$udid" content_size large
+
+{
+  echo "### Duo tour pictures"
+  echo
+  echo "| Picture | Pixels |"
+  echo "|---|---|"
+  for picture in "$out"/*-display*.png; do
+    [[ -e "$picture" ]] || continue
+    width="$(sips -g pixelWidth "$picture" | awk '/pixelWidth/ { print $2 }')"
+    height="$(sips -g pixelHeight "$picture" | awk '/pixelHeight/ { print $2 }')"
+    echo "| $(basename "$picture") | ${width}x${height} |"
+  done
+} >> "$summary"
+
+exit "$failed"
