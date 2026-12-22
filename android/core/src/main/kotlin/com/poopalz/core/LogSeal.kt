@@ -40,13 +40,15 @@ class LogKey(val bytes: ByteArray) {
     }
 
     /** Null when this isn't the key, or a newer app wrote it. */
-    fun open(blob: String, accountId: String): GutLog? = runCatching {
+    fun open(blob: String, accountId: String): GutLog? = try {
         val bytes = Base64.getUrlDecoder().decode(blob)
         require(bytes[0] == FORMAT)
         val packed = cipher(Cipher.DECRYPT_MODE, bytes.copyOfRange(1, 13), accountId).doFinal(bytes, 13, bytes.size - 13)
         val text = InflaterInputStream(packed.inputStream(), Inflater(true)).readBytes().decodeToString()
         PoopalzJson.decodeFromString<GutLog>(text)
-    }.getOrNull()
+    } catch (_: Exception) {
+        null
+    }
 
     private fun cipher(mode: Int, nonce: ByteArray, accountId: String) = Cipher.getInstance("AES/GCM/NoPadding").apply {
         init(mode, SecretKeySpec(bytes, "AES"), GCMParameterSpec(128, nonce))

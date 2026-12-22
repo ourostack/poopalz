@@ -22,6 +22,7 @@ dependencies {
 }
 
 tasks.test {
+    testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
     // The examples the API and the iPhone app test against too.
     val vectors = rootDir.resolve("../api/test/log-vectors.json")
     inputs.file(vectors)
