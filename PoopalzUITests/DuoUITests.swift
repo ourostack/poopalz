@@ -134,6 +134,32 @@ final class DuoUITests: XCTestCase {
         XCTAssertFalse(app.buttons["page.wheel"].exists)
     }
 
+    /// The cover screen shows the newest drop under the wheel and says what is inside; tapping the drop shows the feed.
+    func testTheCoverShowsTheNewestDropUnderTheWheel() {
+        let app = launch(["-PoopalzPosture", "closed"])
+        let newest = app.buttons["cover.newest"]
+        XCTAssertTrue(newest.waitForExistence(timeout: patience), "the newest drop should sit under the wheel")
+        XCTAssertTrue(newest.label.localizedCaseInsensitiveContains("dropped a"), "it should use the feed row's words, not \(newest.label)")
+        let wheel = app.otherElements["wheel"].firstMatch
+        XCTAssertGreaterThanOrEqual(newest.frame.minY, wheel.frame.maxY, "the strip belongs under the wheel")
+        XCTAssertGreaterThanOrEqual(newest.frame.height, 44)
+        let hint = app.staticTexts["cover.hint"]
+        XCTAssertTrue(hint.exists, "a Duo that has never been opened should say what is inside")
+        XCTAssertEqual(hint.label, "Lift the lid: wheel and feed, side by side.")
+        keep(app, "duo-cover-strip")
+        newest.tap()
+        XCTAssertTrue(app.staticTexts["feed.name"].firstMatch.waitForExistence(timeout: patience), "tapping the newest drop should show the feed")
+    }
+
+    /// An ordinary iPhone has no cover strip: the wheel screen is as it was.
+    func testAnOrdinaryIPhoneHasNoCoverStrip() {
+        let app = launch()
+        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
+        sleep(2)
+        XCTAssertFalse(app.buttons["cover.newest"].exists)
+        XCTAssertFalse(app.staticTexts["cover.hint"].exists)
+    }
+
     /// A real iPhone Duo, folded by Device Hub: open wide it is a book with the wheel on the left page and the feed on
     /// the right; turned a quarter it splits top and bottom, flat and stood on a table; shut, it is the phone again
     /// and the wheel is still turned to the kind you picked.

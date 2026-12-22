@@ -6,19 +6,24 @@ import SwiftUI
 /// cover screen, two pages around the fold when the Duo is open.
 struct MainStage: View {
     @State private var pick = WheelPick()
+    @State private var lid = LidMemory.live()
 
     var body: some View {
         FoldStage { stage, hinge in
-            switch stage {
-            case .phone, .cover:
-                MainTabs()
-            case .book(let split):
-                BookSpread(split: split, bend: hinge.bend)
-            case .tall(let split, _):
-                TallSpread(split: split, bend: hinge.bend)
+            Group {
+                switch stage {
+                case .phone, .cover:
+                    MainTabs()
+                case .book(let split):
+                    BookSpread(split: split, bend: hinge.bend)
+                case .tall(let split, _):
+                    TallSpread(split: split, bend: hinge.bend)
+                }
             }
+            .onChange(of: stage, initial: true) { old, new in lid.moved(from: old, to: new) }
         }
         .environment(pick)
+        .environment(lid)
     }
 }
 
