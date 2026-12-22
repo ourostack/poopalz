@@ -55,6 +55,9 @@ tour() {
     return
   fi
   screencapture -x "$out/$label-devicehub.png" 2>/dev/null || true
+  # The first launch after a fold or a turn can still be on the launch screen when the picture is taken (the third
+  # tour's first cover picture was), so the first tab is opened once before any picture.
+  launch "$1" || true
   for tab in "$@"; do
     launch "$tab" || failed=1
     shoot "$label-$tab" "$pose"
