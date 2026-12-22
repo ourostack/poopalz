@@ -19,8 +19,8 @@ final class InviteTexter: NSObject, CNContactPickerDelegate, MFMessageComposeVie
     private var model: AppModel?
     private var words = ""
     private var failed: (String) -> Void = { _ in }
-    /// The invite in the open Messages sheet, taken back if it isn't sent. Nil for a nudge.
-    private var unsent: Invite?
+    /// What to do once the open Messages sheet closes, and whether the text went.
+    private var closed: (Bool) -> Void = { _ in }
 
     func start(_ model: AppModel, handle: String, failed: @escaping (String) -> Void) {
         (self.model, words, self.failed) = (model, InviteLink.words(handle: handle), failed)
@@ -31,9 +31,14 @@ final class InviteTexter: NSObject, CNContactPickerDelegate, MFMessageComposeVie
         present(picker)
     }
 
-    /// Another text for an invite that's still waiting.
-    func nudge(_ person: AppModel.Invitee, _ invite: Invite) {
-        compose("\(InviteLink.nudge) \(InviteLink.url(for: invite.code, contact: person.contact))", to: person.contact)
+    /// Another text for someone who hasn't joined or hasn't said yes. You pick who it goes to if this phone doesn't know.
+    func nudge(_ person: AppModel.Invited, _ model: AppModel) {
+        guard let code = person.invite?.code ?? model.account?.inviteCode else { return }
+        let contact = model.invited[person.id].flatMap { $0.contact.isEmpty ? nil : $0.contact }
+        let words = person.status == .here ? InviteLink.nudgeHere : InviteLink.nudge
+        compose("\(words) \(InviteLink.url(for: code, contact: contact))", to: contact) { sent in
+            if sent { model.nudged(person) }
+        }
     }
 
     nonisolated func contactPicker(_ picker: CNContactPickerViewController, didSelect contacts: [CNContact]) {
@@ -69,23 +74,26 @@ final class InviteTexter: NSObject, CNContactPickerDelegate, MFMessageComposeVie
 
     func invite(_ person: AppModel.Invitee) async {
         do {
-            guard let invite = try await model?.invite(person) else { return }
-            unsent = invite
+            guard let model else { return }
+            let invite = try await model.invite(person)
             await settle()
-            compose("\(words) \(InviteLink.url(for: invite.code, contact: person.contact))", to: person.contact)
+            compose("\(words) \(InviteLink.url(for: invite.code, contact: person.contact))", to: person.contact) { sent in
+                if sent { model.inviteSent(invite) } else { Task { try? await model.cancelInvite(invite.code) } }
+            }
         } catch { failed(error.localizedDescription) }
     }
 
-    private func compose(_ body: String, to contact: String) {
+    private func compose(_ body: String, to contact: String?, closed: @escaping (Bool) -> Void) {
         guard MFMessageComposeViewController.canSendText() else {
             // No Messages here, such as an iPad without it: whatever handles texts gets it, and we can't tell if it was sent.
             var sms = URLComponents()
-            (sms.scheme, sms.path, sms.queryItems) = ("sms", contact, [URLQueryItem(name: "body", value: body)])
+            (sms.scheme, sms.path, sms.queryItems) = ("sms", contact ?? "", [URLQueryItem(name: "body", value: body)])
             if let link = sms.url { UIApplication.shared.open(link) }
-            return finish(sent: true)
+            return closed(true)
         }
+        self.closed = closed
         let sheet = MFMessageComposeViewController()
-        sheet.recipients = [contact]
+        sheet.recipients = contact.map { [$0] }
         sheet.body = body
         sheet.messageComposeDelegate = self
         present(sheet)
@@ -94,14 +102,9 @@ final class InviteTexter: NSObject, CNContactPickerDelegate, MFMessageComposeVie
     nonisolated func messageComposeViewController(_ controller: MFMessageComposeViewController, didFinishWith result: MessageComposeResult) {
         MainActor.assumeIsolated {
             controller.dismiss(animated: true)
-            finish(sent: result == .sent)
+            closed(result == .sent)
+            closed = { _ in }
         }
-    }
-
-    private func finish(sent: Bool) {
-        guard let invite = unsent, let model else { return }
-        unsent = nil
-        if sent { model.inviteSent(invite) } else { Task { try? await model.cancelInvite(invite.code) } }
     }
 
     private func present(_ controller: UIViewController) { Self.top?.present(controller, animated: true) }

@@ -7,15 +7,17 @@ struct InviteButtons: View {
     @Environment(AppModel.self) private var model
     @Environment(\.ouroToast) private var toast
     let account: Account
+    /// Some are out already, so this is for the next one.
+    var more = false
     @State private var texter = InviteTexter()
 
     var body: some View {
         VStack(spacing: 10) {
-            OuroButton("Pick your pals", systemImage: "person.2.fill", size: .lg, shape: .pill, fullWidth: true) {
+            OuroButton(more ? "Invite more pals" : "Pick your pals", systemImage: "person.2.fill", variant: more ? .soft : .primary, size: .lg, shape: .pill, fullWidth: true) {
                 texter.start(model, handle: account.handle) { toast($0, tone: .destructive) }
             }
             .accessibilityIdentifier("invite.text")
-            ShareLink(item: InviteLink.url(for: account.inviteCode), subject: Text("Be my Poopalz pal"), message: Text(InviteLink.words(handle: account.handle))) {
+            ShareLink(item: InviteLink.url(for: account.inviteCode), subject: Text("Join me on Poopalz"), message: Text(InviteLink.words(handle: account.handle))) {
                 Label("Share my link", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
             }
             .buttonStyle(.ouro(.soft, size: .lg, shape: .pill, fullWidth: true))
@@ -49,7 +51,7 @@ private struct PickedPalsSheet: View {
                 ForEach(Array(texter.picked.enumerated()), id: \.element.id) { index, pick in
                     PalRow(index: index, title: pick.person.name, subtitle: subtitle(pick)) {
                         if let handle = pick.handle {
-                            if !isPal(handle) { AskButton(name: pick.person.name, handle: handle) }
+                            if !isPal(handle) { AskButton(name: pick.person.name, handle: handle, person: pick.person) }
                         } else if !invited(pick.person) {
                             OuroButton("Text", variant: .soft, shape: .pill) { Task { await texter.invite(pick.person) } }
                                 .accessibilityLabel("Text \(pick.person.name) an invite")
