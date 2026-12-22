@@ -49,6 +49,7 @@ struct SignInOptions: View {
         .accessibilityIdentifier("signin.apple")
 
         OuroTextField("Email", text: $email, placeholder: "you@example.com", error: emailError, type: .email, onSubmit: send)
+            .onChange(of: email) { emailError = nil }
             .accessibilityIdentifier("signin.email")
         OuroButton("Email me a link", variant: .outline, size: .lg, shape: .pill, fullWidth: true, loading: busy == .email, action: send)
             .accessibilityIdentifier("signin.sendLink")

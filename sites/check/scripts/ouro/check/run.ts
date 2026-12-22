@@ -154,6 +154,8 @@ interface Report {
   candidates: Candidate[];
   // The elements a page opts out of a rule, with their reasons, once a page.
   allowances: (Allowance & { site: string; page: string })[];
+  // What the config lets pass, whether or not this run met it; absent in an older report.
+  waivers?: Waiver[];
   shots: Shot[];
   // False, or absent in an older report, means the corner checks did not run on every visit.
   cornerChecks?: boolean;
@@ -173,6 +175,13 @@ interface Budgets {
   "layout-shift": number;
   "first-content": number;
   jank: number;
+}
+
+interface Waiver {
+  /** The page glob it covers. */
+  pages: string;
+  rule: string;
+  reason: string;
 }
 
 interface Gate {
@@ -290,6 +299,10 @@ const SIZES: [number, number][] = [
   // A dual-screen phone unfolded sideways, and other short landscape screens.
   [640, 360], [720, 420], [900, 500], [1000, 600],
 ];
+// A phone on its side keeps a page that asks for the whole screen (viewport-fit=cover) clear of its notch and corners by
+// the page's own padding, so at these heights such a page is given an iPhone's insets there.
+const PHONE_ON_ITS_SIDE = 500;
+const SIDE_INSETS = { left: 59, right: 59, bottom: 21 };
 // axe reads the same markup at every width, so it runs at a phone and a laptop size, or at the narrowest and widest of
 // other sizes.
 const AXE_SIZES = ["390x844", "1440x900"];
@@ -352,6 +365,7 @@ const LABELS: Record<string, string> = {
   "console-error": "console error",
   "failed-request": "failed request",
   "off-screen": "off the screen",
+  "edge-gutter": "no side margin",
   "duplicate-control": "control twice",
   "stray-scrollbar": "stray scrollbar",
   "focus-ring": "no focus ring",
@@ -440,6 +454,7 @@ const HINTS: Record<string, string> = {
   "console-error": "fix what threw or warned; a warning a library prints is fixed by using it as it asks",
   "failed-request": "point the request at an address that answers, or don't make it",
   "off-screen": "keep it inside the screen: let it wrap or shrink, or let its row scroll",
+  "edge-gutter": "put the page's content in Ouro's page column (PageShell, or class=\"ouro-page\" from ouro-plain.css), whose gutter clears the screen's edge and safe area, instead of a padding of your own",
   "duplicate-control": "show one; if both are needed, name each for what it does",
   "stray-scrollbar": "find what spills over by a few pixels (a margin, a border, a rounding) and fit it, or don't let the region scroll",
   "first-paint-swap": "draw the final controls in the first frame, a list that fits with More already in it, rather than replacing one a frame later",
@@ -934,6 +949,12 @@ const isGated = (config: Gate, page: string, rule: string, detail = "") =>
   (!(config.known?.[rule] ?? []).includes(knownKey(detail)) &&
     !Object.entries(config.waive ?? {}).some(([glob, rules]) => Boolean(rules[rule] ?? rules["*"]) && globToRegExp(glob.startsWith("/") ? glob : `/${glob}`).test(page)));
 
+// What the config lets pass, for the report to list: every waiver with its reason, and the findings it knows of, by rule.
+const waiversOf = ({ waive = {}, known = {} }: Gate): Waiver[] => [
+  ...Object.entries(waive).flatMap(([pages, rules]) => Object.entries(rules).map(([rule, reason]) => ({ pages, rule, reason }))),
+  ...Object.entries(known).map(([rule, { length }]) => ({ pages: "**", rule, reason: `${length} known finding${length === 1 ? "" : "s"} still to fix` })),
+];
+
 // The https rule, for a site on the web: http:// answers with a permanent redirect (301 or 308) to https://, and
 // https:// answers with Strict-Transport-Security of a year or more. A bare name's www. twin (or the bare name, for a
 // www. site) must move to https too, and answer there, when it answers at all. A local address has no certificate to check, and a site that does not
@@ -1034,8 +1055,8 @@ async function goTo(page: Pick<Page, "goto" | "waitForEvent">, url: string): Pro
 }
 
 // Opens a page and waits for it to draw. Returns why it did not load (a status other than 2xx, or no answer at all),
-// and whether it said it was ready before readyTimeout ran out.
-async function open(page: Page, url: string, readyTimeout: number): Promise<{ failed: string | null; ready: boolean }> {
+// and whether it said it was ready before readyTimeout ran out. `asked` says whether the app asked for that answer.
+async function open(page: Page, url: string, readyTimeout: number, asked: (failed: string) => boolean): Promise<{ failed: string | null; ready: boolean }> {
   // Asked from Node first: a browser that gets no answer starts loading its own error page, which would pull the page
   // from under the shots.
   const answered = await fetch(url, { method: "HEAD" }).then(
@@ -1050,7 +1071,8 @@ async function open(page: Page, url: string, readyTimeout: number): Promise<{ fa
   // one of its routes (the same address but its hash), and the app would keep what it held.
   await blank(page);
   const response = (await goTo(page, url))!;
-  if (!response.ok()) return { failed: `answered ${response.status()}`, ready: true };
+  const failed = response.ok() ? null : `answered ${response.status()}`;
+  if (failed && !asked(failed)) return { failed, ready: true };
   await page.waitForLoadState("networkidle", { timeout: 5000 }).catch(() => undefined);
   const ready = await page.waitForFunction(isReady, null, { timeout: readyTimeout }).then(
     () => true,
@@ -1058,7 +1080,7 @@ async function open(page: Page, url: string, readyTimeout: number): Promise<{ fa
   );
   await page.evaluate("document.fonts.ready.then(() => undefined)");
   await settle(page);
-  return { failed: null, ready };
+  return { failed, ready };
 }
 
 // console-error and failed-request: what went wrong in the page while it loaded and was checked, and in each tab the
@@ -1154,7 +1176,7 @@ async function check(options: CheckOptions): Promise<CheckResult> {
   const dealt = config.pageWeights ? new Map(dealUnits(triples, config.pageWeights, n).map((shardOf, i) => [`${triples[i]!.s}/${triples[i]!.h}/${triples[i]!.p}`, shardOf])) : undefined;
   const unit = (size: number, theme: number, page: number) => (dealt ? dealt.get(`${size}/${theme}/${page}`) === k - 1 : diagonal(size, theme, page));
   const swept = list.filter((_, p) => sizes.some((_, s) => themes.some((_, t) => unit(s, t, p))));
-  const report: Report = { targets: options.targets, sizes, themes, cornerChecks: true, ...(n > 1 ? { shard: `${k}/${n}` } : {}), pages: swept.map(({ site, page, name }) => ({ site, page, name })), findings: [], fixed: [], candidates: [], shots: [], allowances: [] };
+  const report: Report = { targets: options.targets, sizes, themes, cornerChecks: true, ...(n > 1 ? { shard: `${k}/${n}` } : {}), pages: swept.map(({ site, page, name }) => ({ site, page, name })), findings: [], fixed: [], candidates: [], shots: [], allowances: [], waivers: waiversOf(config) };
   if (!swept.length) {
     await close();
     // A shard with nothing to sweep still writes its report, so a merge of every shard's folder works.
@@ -1209,9 +1231,16 @@ async function check(options: CheckOptions): Promise<CheckResult> {
   };
   // Opens a target's page and, for a state, presses its way there, letting the page settle after each press. A press that
   // finds nothing to press fails the state as a page that did not load.
+  // A page whose http-error is waived is an error page asked for on purpose (a site's 404), so it is checked like any other.
+  const stopped = (target: Target, failed: string | null) => failed !== null && !(failed.startsWith("answered ") && !isGated(config, target.page, "http-error", failed));
   const reach = async (page: Page, target: Target): Promise<{ failed: string | null; ready: boolean }> => {
-    const opened = await open(page, target.url, readyTimeout);
-    if (opened.failed) return opened;
+    const opened = await open(page, target.url, readyTimeout, (failed) => !stopped(target, failed));
+    if (stopped(target, opened.failed)) return opened;
+    const { width, height } = page.viewportSize()!;
+    if (engine === "chromium" && width > height && height <= PHONE_ON_ITS_SIDE && (await page.locator('meta[name="viewport"][content*="viewport-fit=cover"]').count())) {
+      const cdp = (await page.context().newCDPSession(page)) as unknown as { send(method: string, params: object): Promise<unknown> };
+      await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: SIDE_INSETS });
+    }
     for (const step of target.steps ?? []) {
       try {
         await page.locator(step).first().click({ timeout: 5000 });
@@ -1549,7 +1578,7 @@ async function check(options: CheckOptions): Promise<CheckResult> {
     const context = await contextFor(width, height, theme);
     try {
       const tab = await context.newPage();
-      if ((await reach(tab, target)).failed) return first;
+      if (stopped(target, (await reach(tab, target)).failed)) return first;
       const again = (await tab.evaluate(findLoadingIssues, budgets)).find((issue) => issue.rule === "first-content");
       return lowerOfTwoLoads(first, again);
     } finally {
@@ -1583,7 +1612,7 @@ async function check(options: CheckOptions): Promise<CheckResult> {
     let elements = 0;
     let paintFound = 0;
     if (failed) issues.push({ ref: "", rule: "http-error", element: "the page", detail: failed });
-    else {
+    if (!stopped(target, failed)) {
       // Checked as it is, but never a pass: on a slower machine the same page could draw something else in time.
       if (!ready) issues.push({ ref: "", rule: "not-ready", element: "the page", detail: `no ready signal in ${readyTimeout / 1000} s (ouro:ready, data-app-ready or a drawn h1)` });
       elements = await page.evaluate(`document.querySelectorAll("*").length`);
@@ -2081,6 +2110,7 @@ async function merge({ dirs, out, config, chromium, executablePath, install }: M
     allowed.add(key);
     merged.allowances.push(a);
   }
+  merged.waivers = config ? waiversOf(config) : [...new Map(reports.flatMap((r) => r.waivers ?? []).map((w) => [JSON.stringify(w), w])).values()];
   for (const dir of ["sheets/shots", "findings", "pairs/raw"]) await mkdir(join(out, dir), { recursive: true });
   const rank = (f: Finding) => [sizes.findIndex(([w, h]) => w === f.width && h === f.height), themes.indexOf(f.theme), order.indexOf(pageOf(f))];
   const byRank = (a: Finding, b: Finding) => {
@@ -2142,7 +2172,7 @@ function group(findings: Finding[]): (Finding & { sizes: string[] })[] {
 }
 
 // The Markdown report: a row per page with each rule's count, then every finding with the sizes it shows at.
-function summary({ findings, fixed, pages, sizes, themes, shard, allowances, cornerChecks }: Report): string {
+function summary({ findings, fixed, pages, sizes, themes, shard, allowances, waivers = [], cornerChecks }: Report): string {
   const rows = group(findings);
   const lines = [
     `### Ouro check: ${pages.length} page${pages.length === 1 ? "" : "s"} at ${sizes.length} size${sizes.length === 1 ? "" : "s"}, ${themes.join(" and ")}, density 2 (1 above 3072px wide)${shard ? `, shard ${shard}` : ""}`,
@@ -2160,6 +2190,15 @@ function summary({ findings, fixed, pages, sizes, themes, shard, allowances, cor
   lines.push("✗ fails; · is waived, or known, in ouro-check.json. Each finding has a captioned close-up in `findings/`, and each page a contact sheet in `sheets/`.", "");
   if (fixed.length) lines.push(`Fixed since the earlier report: ${fixed.length}, each with a before and after in \`pairs/\`.`, "");
   if (allowances.length) lines.push(`Opted out on purpose: ${allowances.length}, each with its reason in \`report.json\` (\`allowances\`).`, "");
+  if (waivers.length) {
+    lines.push("#### Waived, still to fix", "", "Each is a debt: fix what it covers and delete it. One that let nothing pass in a run of every page and size has done its job already.", "", "| Pages | Rule | Let pass here | Reason |", "|---|---|---|---|");
+    for (const { pages: glob, rule, reason } of waivers) {
+      const passed = rows.filter((f) => !f.gated && (rule === "*" || f.rule === rule) && globToRegExp(glob.startsWith("/") ? glob : `/${glob}`).test(f.page)).length;
+      lines.push(`| \`${glob}\` | ${LABELS[rule] ?? rule} | ${passed || "nothing"} | ${reason.replaceAll("|", "\\|")} |`);
+    }
+    lines.push("");
+    if (waivers.some(({ rule }) => rule === "off-theme" || rule === "edge-gutter")) lines.push(`"Not built on Ouro HX" is the thing to fix, not a reason to waive: ${START}`, "");
+  }
   if (rows.length) {
     lines.push("<details><summary>Every finding</summary>", "", "| | Page | Rule | Element | At | Example |", "|---|---|---|---|---|---|");
     const cell = (text: string) => text.replaceAll("|", "\\|");
@@ -2177,6 +2216,9 @@ function summary({ findings, fixed, pages, sizes, themes, shard, allowances, cor
 
 // Where the steps a screen passes before a person sees it live: references side by side, then independent critics.
 const BEAUTY_GATE = "https://ui.ouroboros.bot/docs/design-craft/#the-beauty-gate";
+
+// Where a page gets Ouro's column, side margins, type and brand tokens, with a build step or without one.
+const START = "https://ui.ouroboros.bot/docs/installing/#start-a-new-app";
 
 const NEEDS_A_PERSON = [
   "Whether a person finishes the task without help, and how long it takes them.",

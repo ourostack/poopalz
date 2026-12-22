@@ -279,8 +279,6 @@ final class AppModel {
         step = .hello
     }
 
-    var inviteURL: URL? { account.map { InviteLink.url(for: $0.inviteCode) } }
-
     // MARK: Drops
 
     enum DropOutcome: Equatable {
@@ -477,6 +475,13 @@ final class AppModel {
             let inviter = try? await api.inviter(code: code)
             if pendingInvite == code { self.inviter = inviter }
         }
+    }
+
+    /// An invite pasted on first run, before there's an account. False when no pal is behind it.
+    func claimInvite(_ pasted: String) async -> Bool {
+        guard let code = InviteLink.code(fromInput: pasted), let from = try? await api.inviter(code: code) else { return false }
+        (pendingInvite, inviter) = (code, from)
+        return true
     }
 
     // MARK: Feed
