@@ -267,7 +267,7 @@ struct FindableToggle: View {
         })) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Let pals find me").font(.poopalz(.subheadline, weight: .semibold)).foregroundStyle(Palette.cocoa)
-                Text("People who have your email, and your pals' pals, can see your name and handle. Never your gut log.")
+                Text("\(model.account?.signIns?.contains("email") == true ? "People who have your email, and your pals' pals," : "Your pals' pals") can see your name and handle. Never your gut log.")
                     .font(.poopalz(.footnote, weight: .regular))
                     .foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)

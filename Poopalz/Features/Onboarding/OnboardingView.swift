@@ -86,7 +86,7 @@ struct OnboardingView: View {
             VStack(spacing: 8) {
                 Text(model.account == nil ? "Who goes there?" : "Keep your pals for good").stepTitle()
                 Text(model.account == nil
-                    ? "Sign in so your handle and pals follow you to your next phone. New here or coming back, it's the same button."
+                    ? "Sign in so your handle and pals follow you to your next phone. Been here before? Sign in the same way as last time."
                     : "Sign in once and your handle and pals follow you to your next phone. Nothing here changes.")
                     .stepWords()
             }

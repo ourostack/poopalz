@@ -105,10 +105,11 @@ struct SignInOptions: View {
             return
         }
         typedError = nil
+        code = ""
         run(.send) {
+            defer { Task { codeFocused = true } }
             try await sendCode(contact)
             sentTo = contact
-            code = ""
             canResend = false
         }
     }

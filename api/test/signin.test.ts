@@ -203,7 +203,8 @@ describe("signing in with a code", () => {
   const twilio = (status = 201, code?: number) => {
     texts = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
-      texts.push(Object.fromEntries(new URLSearchParams(init!.body as string)));
+      const sent = Object.fromEntries(new URLSearchParams(init!.body as string));
+      if (sent.Status !== "canceled") texts.push(sent);
       return Response.json({ code }, { status });
     });
   };
@@ -277,6 +278,7 @@ describe("signing in with a code", () => {
     expect((await call("/v1/signin/code", { env: twilioEnv, body: { to: phone } })).body.error.code).toBe("invalid_challenge");
     expect((await ask(phone, { env })).body.error.code).toBe("text_unavailable");
     expect(texts).toHaveLength(0);
+    await env.DB.prepare("DELETE FROM rate_limits").run();
     for (let i = 0; i < 5; i++) expect((await ask("555 201 0127")).status).toBe(202);
     expect((await ask("555 201 0127")).status).toBe(429);
     expect(texts).toHaveLength(5);
@@ -286,10 +288,30 @@ describe("signing in with a code", () => {
     twilio();
     const key = `text-day:all:${Math.floor(Date.now() / 86_400_000)}`;
     await env.DB.prepare("INSERT OR REPLACE INTO rate_limits (key, count, expires_at) VALUES (?1, 300, 9999999999)").bind(key).run();
-    expect((await ask("555 201 0128")).status).toBe(429);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect((await ask("555 201 0128")).body.error.code).toBe("text_unavailable");
     expect(texts).toHaveLength(0);
     expect((await ask("cap@example.com", { env: mailbox().env as typeof env })).status).toBe(202);
     await env.DB.prepare("DELETE FROM rate_limits WHERE key = ?1").bind(key).run();
+  });
+
+  it("asking for another address drops the first one's code, so one phone guesses at one person", async () => {
+    twilio();
+    await ask("555 201 0130");
+    await ask("555 201 0131");
+    expect((await enter(texts[0].CustomCode)).status).toBe(401);
+    expect((await enter(texts[1].CustomCode)).status).toBe(200);
+  });
+
+  it("older builds, and an address with ten codes today, get only the link", async () => {
+    const box = mailbox();
+    await call("/v1/signin/email", { env: box.env as typeof env, body: { email: "old@example.com", challenge: await sha256Hex("phone-secret") } });
+    expect(box.sent[0]).toMatchObject({ subject: "Sign in to Poopalz", text: expect.not.stringMatching(/\bcode\b/) });
+    await env.DB.prepare("INSERT INTO rate_limits (key, count, expires_at) VALUES (?1, 10, 9999999999)")
+      .bind(`code-to-day:${await sha256Hex("busy@example.com")}:${Math.floor(Date.now() / 86_400_000)}`).run();
+    expect((await ask("busy@example.com", { env: box.env as typeof env })).status).toBe(202);
+    expect(box.sent[1].subject).toBe("Sign in to Poopalz");
+    expect((await openLink(/#([\w-]+)/.exec(box.sent[1].text)![1])).status).toBe(200);
   });
 
   it("counts codes sent and used, and nothing about whose", async () => {

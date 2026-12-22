@@ -1,6 +1,6 @@
 import { authenticate, type Account, type Ctx } from "./context";
 import type { Env } from "./env";
-import { ApiError, json, nowIso, onlyKeys, readJson, sha256Hex } from "./http";
+import { ApiError, hmacHex, json, nowIso, onlyKeys, readJson, sha256Hex } from "./http";
 import { LIMITS, clientIp, enforce } from "./ratelimit";
 
 const HASH = /^[0-9a-f]{64}$/;
@@ -11,9 +11,7 @@ const HASH = /^[0-9a-f]{64}$/;
  */
 async function keep(env: Env, sha256: string): Promise<string> {
   if (!env.CONTACT_PEPPER) throw new ApiError(503, "find_unavailable", "Finding pals is taking a break. Send them your link instead.");
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.CONTACT_PEPPER), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const mac = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(sha256));
-  return [...new Uint8Array(mac)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return hmacHex(env.CONTACT_PEPPER, sha256);
 }
 
 /** The hash to keep on an invite, or null when it didn't go to an email. */

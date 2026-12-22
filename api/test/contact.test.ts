@@ -26,15 +26,16 @@ describe("one field for a phone number or an email", () => {
 
 describe("the code and the link", () => {
   it("come together, for 15 minutes, and only their hashes are kept", async () => {
-    const made = await createSignIn("poopalz.com", "c".repeat(64), { now: new Date("2026-12-22T12:00:00Z") });
+    const made = await createSignIn("poopalz.com", "secret", "c".repeat(64), { now: new Date("2026-12-22T12:00:00Z") });
     const token = new URL(made.url).hash.slice(1);
     expect(made.url).toBe(`https://poopalz.com/signin#${token}`);
     expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(made.code).toMatch(/^\d{6}$/);
     expect(made.tokenHash).toBe(await sha256Hex(token));
-    expect(made.codeHash).toBe(await hashCode(made.code, "c".repeat(64)));
-    expect(made.codeHash).not.toBe(await hashCode(made.code, "d".repeat(64)));
+    expect(made.codeHash).toBe(await hashCode("secret", made.code, "c".repeat(64)));
+    expect(made.codeHash).not.toBe(await hashCode("secret", made.code, "d".repeat(64)));
     expect(made.expiresAt.toISOString()).toBe("2026-12-22T12:15:00.000Z");
+    expect(made.codeHash).not.toBe(await hashCode("another secret", made.code, "c".repeat(64)));
     expect(newSecret()).not.toBe(newSecret());
   });
 
@@ -43,6 +44,9 @@ describe("the code and the link", () => {
     expect(mail.subject).toBe("012345 is your Salt & Co code");
     for (const part of [mail.text, mail.html]) for (const words of ["012345", "https://a.example/signin#t", "15 minutes"]) expect(part).toContain(words);
     expect(mail.html).toContain("Salt &amp; Co");
+    const link = signInEmail("Salt & Co", { url: "https://a.example/signin#t" });
+    expect(link.subject).toBe("Sign in to Salt & Co");
+    expect(link.text).not.toContain("code");
   });
 });
 
@@ -53,12 +57,14 @@ describe("texting", () => {
   it("asks Twilio Verify to send our own code", async () => {
     const fetcher = twilio(201);
     await textCode(sender, "+15552010123", "012345", fetcher);
-    const [url, init] = fetcher.mock.calls[0];
+    // First closes any code Twilio still has open, or it could send that one again.
+    expect(fetcher.mock.calls[0]).toMatchObject(["https://verify.twilio.com/v2/Services/VA1/Verifications/%2B15552010123", { body: "Status=canceled" }]);
+    const [url, init] = fetcher.mock.calls[1];
     expect(url).toBe("https://verify.twilio.com/v2/Services/VA1/Verifications");
     expect(Object.fromEntries(new URLSearchParams(init!.body as string))).toEqual({ To: "+15552010123", Channel: "sms", CustomCode: "012345", TemplateSid: "HJ1" });
     expect((init!.headers as Record<string, string>).authorization).toBe(`Basic ${btoa("SK1:s")}`);
     await reportTextUsed(sender, "+15552010123", fetcher);
-    expect(fetcher.mock.calls[1]).toMatchObject(["https://verify.twilio.com/v2/Services/VA1/Verifications/%2B15552010123", { body: "Status=approved" }]);
+    expect(fetcher.mock.calls[2]).toMatchObject(["https://verify.twilio.com/v2/Services/VA1/Verifications/%2B15552010123", { body: "Status=approved" }]);
   });
 
   it.each([[400, 60200, "cannot_text"], [403, 60410, "cannot_text"], [429, 60203, "rate_limited"], [401, 20003, "text_failed"], [500, undefined, "text_failed"]])(

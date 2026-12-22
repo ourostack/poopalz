@@ -66,3 +66,10 @@ export function randomFrom(alphabet: string, length: number): string {
   for (const b of bytes) out += alphabet[b % alphabet.length];
   return out;
 }
+
+/** An HMAC-SHA-256 in hex, for hashing something guessable under a secret that isn't in the database. */
+export async function hmacHex(secret: string, text: string): Promise<string> {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(text));
+  return [...new Uint8Array(mac)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}

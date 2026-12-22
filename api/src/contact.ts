@@ -1,10 +1,10 @@
 /**
  * Signing in by phone number or email, from one field. Works out which one was typed, makes the one-time code and the
  * link that go to it, and writes the email or sends the text. It stores nothing and names no app, so another Worker can
- * take this file as it is, with `ApiError`, `base64url` and `sha256Hex` from http.ts. signin.ts keeps the hashes.
+ * take this file as it is, with the helpers it imports from http.ts. signin.ts keeps the hashes.
  */
 
-import { ApiError, base64url, sha256Hex } from "./http";
+import { ApiError, base64url, hmacHex, sha256Hex } from "./http";
 
 export interface Contact {
   kind: "email" | "phone";
@@ -62,26 +62,38 @@ export interface SignInMessage {
 }
 
 /**
- * The code's hash. Six digits are quick to guess from a hash, so a code counts only with the secret behind `challenge`,
- * which never leaves the phone that asked.
+ * The code's hash, tied to the phone that asked by its `challenge`. Six digits are quick to guess from a plain hash, so
+ * it's made under `secret`, which must not be in the database.
  */
-export const hashCode = (code: string, challenge: string): Promise<string> => sha256Hex(`${challenge}:${code}`);
+export const hashCode = (secret: string, code: string, challenge: string): Promise<string> => hmacHex(secret, `sign-in code:${challenge}:${code}`);
 
 /**
  * A code and a link that sign in the same person, good for 15 minutes. Store both hashes in one row and delete it in the
  * statement that reads it, so using either one spends both. Take them only on a POST from the app: mail scanners open
  * links. Count tries at the code before checking it.
  */
-export async function createSignIn(host: string, challenge: string, options: { minutes?: number; now?: Date } = {}): Promise<SignInMessage> {
+export async function createSignIn(host: string, secret: string, challenge: string, options: { minutes?: number; now?: Date } = {}): Promise<SignInMessage> {
   const token = newSecret();
   const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, "0");
   const expiresAt = new Date((options.now ?? new Date()).getTime() + (options.minutes ?? 15) * 60_000);
-  return { code, url: `https://${host}/signin#${token}`, codeHash: await hashCode(code, challenge), tokenHash: await sha256Hex(token), expiresAt };
+  return { code, url: `https://${host}/signin#${token}`, codeHash: await hashCode(secret, code, challenge), tokenHash: await sha256Hex(token), expiresAt };
 }
 
-/** The email, as text and as HTML that says the same thing. "code" beside the digits is what Mail's autofill looks for. */
-export function signInEmail(app: string, message: Pick<SignInMessage, "code" | "url">, minutes = 15): { subject: string; text: string; html: string } {
+/**
+ * The email, as text and as HTML that says the same thing. "code" beside the digits is what Mail's autofill looks for.
+ * Without a code it's only the link.
+ */
+export function signInEmail(app: string, message: { code?: string; url: string }, minutes = 15): { subject: string; text: string; html: string } {
   const escape = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  if (!message.code) {
+    const lead = `Tap this link on the phone you're signing in on:`;
+    const note = `It works once, for ${minutes} minutes. Didn't ask to sign in? Ignore this email and nothing happens.`;
+    return {
+      subject: `Sign in to ${app}`,
+      text: [lead, message.url, note].join("\n\n"),
+      html: `<div style="font:16px/1.5 system-ui,sans-serif"><p>${escape(lead)}</p><p><a href="${escape(message.url)}">Sign in to ${escape(app)}</a></p><p>${escape(note)}</p></div>`,
+    };
+  }
   const subject = `${message.code} is your ${app} code`;
   const tap = "Or tap this link on the phone you're signing in on:";
   const note = `Either one works once, for ${minutes} minutes. Never share the code: nobody from ${app} will ask for it. Didn't ask to sign in? Ignore this email and nothing happens.`;
@@ -117,6 +129,9 @@ const TOO_MANY = 60203;
 export async function textCode(sender: TextSender, to: string, code: string, fetcher: typeof fetch = fetch): Promise<void> {
   const fields: Record<string, string> = { To: to, Channel: "sms", CustomCode: code };
   if (sender.templateSid) fields.TemplateSid = sender.templateSid;
+  // Twilio keeps an unused code open for ten minutes, and can send that one again instead of ours. Closing it first makes
+  // this the code they get. It answers 404 when there was none.
+  await verify(sender, `/${encodeURIComponent(to)}`, { Status: "canceled" }, fetcher).catch(() => null);
   const answer = await verify(sender, "", fields, fetcher).catch(() => null);
   if (answer?.ok) return;
   const { code: why = 0 } = ((await answer?.json().catch(() => null)) ?? {}) as { code?: number };

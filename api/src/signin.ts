@@ -3,7 +3,7 @@ import { canText, createSignIn, hashCode, newSecret, normalizeEmail, readContact
 import { authenticate, bearer, later, me, type Account, type Ctx } from "./context";
 import type { Env } from "./env";
 import { ApiError, json, nowIso, onlyKeys, readJson, sha256Hex } from "./http";
-import { LIMITS, clientIp, enforce } from "./ratelimit";
+import { LIMITS, allows, clientIp, enforce } from "./ratelimit";
 import { addOne } from "./telemetry";
 
 const BUNDLE_ID = "com.poopalz.app";
@@ -85,14 +85,15 @@ async function spendLink(db: D1Database, link: unknown, verifier: unknown): Prom
  * A code works once, only on the phone that asked for it, and only for the first few tries. The try is counted in the
  * same transaction, before the check, so guesses sent all at once don't get more.
  */
-async function spendCode(db: D1Database, code: unknown, verifier: unknown): Promise<Proof> {
-  if (typeof code !== "string" || typeof verifier !== "string") throw proofExpired();
+async function spendCode(env: Env, code: unknown, verifier: unknown): Promise<Proof> {
+  const { DB: db, CONTACT_PEPPER: secret } = env;
+  if (typeof code !== "string" || typeof verifier !== "string" || !secret) throw proofExpired();
   const challenge = await sha256Hex(verifier);
   const [, spent] = await db.batch<Proof>([
     db.prepare("UPDATE proofs SET tries = tries + 1 WHERE challenge = ?1").bind(challenge),
     db
       .prepare("DELETE FROM proofs WHERE challenge = ?1 AND code_hash = ?2 AND tries <= ?3 AND expires_at > ?4 RETURNING kind, subject, email, refresh_token")
-      .bind(challenge, await hashCode(code, challenge), CODE_TRIES, nowIso()),
+      .bind(challenge, await hashCode(secret, code, challenge), CODE_TRIES, nowIso()),
   ]);
   const proof = spent.results[0];
   if (!proof) throw new ApiError(401, "wrong_code", "That code didn't work. Check it, or send a new one.");
@@ -138,11 +139,11 @@ export async function postSignIn(c: Ctx): Promise<Response> {
   const last = bearer(c.request) ? await authenticate(c).catch(() => null) : null;
   const here = last && !(await db.prepare("SELECT 1 AS ok FROM identities WHERE account_id = ?1").bind(last.id).first()) ? last : null;
   const apple = body.apple && typeof body.apple === "object" ? (body.apple as Record<string, unknown>) : null;
-  const proof = apple ? await appleProof(c, apple) : body.code !== undefined ? await spendCode(db, body.code, body.verifier) : await spendLink(db, body.link, body.verifier);
+  const proof = apple ? await appleProof(c, apple) : body.code !== undefined ? await spendCode(c.env, body.code, body.verifier) : await spendLink(db, body.link, body.verifier);
   const sender = proof.kind === "phone" && textSender(c.env);
   if (sender) later(c, () => reportTextUsed(sender, proof.subject));
   // Codes sent against codes used: how we'd notice texts going missing.
-  if (proof.kind !== "apple") later(c, () => addOne(db, `${proof.kind}_code_used`));
+  if (body.code !== undefined) later(c, () => addOne(db, `${proof.kind}_code_used`));
 
   const known = await db.prepare(ACCOUNT).bind(proof.kind, proof.subject).first<Account>();
   const account = known ?? (proof.email ? await db.prepare(ACCOUNT).bind("email", proof.email).first<Account>() : null) ?? here;
@@ -169,40 +170,59 @@ export async function postSignIn(c: Ctx): Promise<Response> {
   return json({ token, me: await me(c, account) });
 }
 
-/** Emails a code and a link, or texts a code. The answer is the same whether or not there's an account. */
-async function sendSignIn(c: Ctx, to: Contact, challenge: unknown): Promise<Response> {
+const textUnavailable = () => new ApiError(503, "text_unavailable", "Texting is taking a break. Use your email for now.");
+
+/**
+ * Emails a code and a link, or texts a code. The answer is the same whether or not there's an account. `linkOnly` is for
+ * builds with nowhere to type a code.
+ */
+async function sendSignIn(c: Ctx, to: Contact, challenge: unknown, linkOnly = false): Promise<Response> {
   if (typeof challenge !== "string" || !/^[0-9a-f]{64}$/.test(challenge)) {
     throw new ApiError(400, "invalid_challenge", "challenge must be the SHA-256 of a secret, in hex.");
   }
-  const { DB: db, EMAIL, EMAIL_FROM } = c.env;
+  const { DB: db, EMAIL, EMAIL_FROM, CONTACT_PEPPER: secret } = c.env;
   const sender = textSender(c.env);
   if (to.kind === "phone") {
     if (!canText(to.address)) throw new ApiError(400, "cannot_text", "We can only text US and Canadian numbers so far. Use your email.");
-    if (!sender) throw new ApiError(503, "text_unavailable", "Texting is taking a break. Use your email for now.");
+    if (!sender || !secret) throw textUnavailable();
   } else if (!EMAIL || !EMAIL_FROM) {
     throw new ApiError(503, "email_unavailable", "Email sign-in is taking a break. Use Apple for now.");
   }
+  const address = await sha256Hex(to.address);
   await enforce(db, [
     [LIMITS.codesPerIp, clientIp(c.request)],
-    [LIMITS.codesPerAddress, await sha256Hex(to.address)],
+    [LIMITS.codesPerAddress, address],
   ]);
-  if (to.kind === "phone") await enforce(db, [[LIMITS.textsPerDay, "all"]]);
-  const message = await createSignIn(LINK_HOST, challenge);
-  await db
-    .prepare("INSERT INTO proofs (token_hash, code_hash, kind, subject, challenge, expires_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")
-    .bind(message.tokenHash, message.codeHash, to.kind, to.address, challenge, message.expiresAt.toISOString())
-    .run();
+  if (to.kind === "phone") {
+    await enforce(db, [
+      [LIMITS.textsPerIpDay, clientIp(c.request)],
+      [LIMITS.codesPerAddressDay, address],
+    ]);
+    if (!(await allows(db, [[LIMITS.textsPerDay, "all"]]))) {
+      console.error("sign-in texts reached the day's cap");
+      throw textUnavailable();
+    }
+  }
+  const withCode = to.kind === "phone" || (!linkOnly && !!secret && (await allows(db, [[LIMITS.codesPerAddressDay, address], [LIMITS.emailedCodesPerDay, "all"]])));
+  const message = await createSignIn(LINK_HOST, secret ?? "", challenge);
+  await db.batch([
+    // One phone signs in with one address at a time, so a guess is only ever a guess at one person's code.
+    db.prepare("DELETE FROM proofs WHERE challenge = ?1 AND subject <> ?2").bind(challenge, to.address),
+    db
+      .prepare("INSERT INTO proofs (token_hash, code_hash, kind, subject, challenge, expires_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")
+      .bind(message.tokenHash, withCode ? message.codeHash : null, to.kind, to.address, challenge, message.expiresAt.toISOString()),
+  ]);
   if (to.kind === "phone") {
     await textCode(sender!, to.address, message.code);
   } else {
     try {
-      await EMAIL!.send({ from: { email: EMAIL_FROM!, name: "Poopalz" }, to: to.address, ...signInEmail("Poopalz", message) });
+      await EMAIL!.send({ from: { email: EMAIL_FROM!, name: "Poopalz" }, to: to.address, ...signInEmail("Poopalz", { url: message.url, code: withCode ? message.code : undefined }) });
     } catch (err) {
       console.error("sign-in email failed", (err as { code?: string }).code ?? "unknown");
       throw new ApiError(502, "email_failed", "That email didn't go out. Try again.");
     }
   }
-  later(c, () => addOne(db, `${to.kind}_code_sent`));
+  if (withCode) later(c, () => addOne(db, `${to.kind}_code_sent`));
   return json({ ok: true }, 202);
 }
 
@@ -215,13 +235,13 @@ export async function postSignInCode(c: Ctx): Promise<Response> {
   return sendSignIn(c, to, body.challenge);
 }
 
-/** The email-only way that builds before the one field use. */
+/** The email-only way that builds before the one field use. Their email has only the link. */
 export async function postSignInEmail(c: Ctx): Promise<Response> {
   const body = await readJson(c.request);
   onlyKeys(body, ["email", "challenge"]);
   const address = normalizeEmail(body.email);
   if (!address) throw new ApiError(400, "invalid_email", "That doesn't look like an email address.");
-  return sendSignIn(c, { kind: "email", address }, body.challenge);
+  return sendSignIn(c, { kind: "email", address }, body.challenge, true);
 }
 
 /** Signs this phone out, and stops pushes to it. The account, and any other phone, stays. */
