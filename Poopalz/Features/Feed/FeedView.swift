@@ -7,6 +7,9 @@ struct FeedView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.ouroToast) private var toast
     @State private var reacting: String?
+    @ScaledMetric(relativeTo: .title) private var textScale: CGFloat = 1
+    /// As big as the ring can grow and still fit the narrowest phone.
+    private var ringScale: CGFloat { min(max(textScale, 1), 1.4) }
     /// The drop you just reacted to: the pals high-five on it for a moment.
     @State private var highFive: String?
 
@@ -63,10 +66,12 @@ struct FeedView: View {
                     GeometryReader { proxy in
                         if let anchor, let item = model.feed.first(where: { $0.id == reacting }) {
                             let rect = proxy[anchor]
-                            ReactionRing(mine: item.reactions.first { $0.from.id == model.account?.id }?.emoji) { emoji in
+                            ReactionRing(mine: item.reactions.first { $0.from.id == model.account?.id }?.emoji, scale: ringScale) { emoji in
                                 react(to: item, with: emoji)
+                            } onClose: {
+                                withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { reacting = nil }
                             }
-                            .position(x: rect.midX, y: max(rect.midY, ReactionRing.radius + 34))
+                            .position(x: rect.midX, y: max(rect.midY, (ReactionRing.radius + 34) * ringScale))
                             .transition(.opacity)
                         }
                     }

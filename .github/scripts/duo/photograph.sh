@@ -87,6 +87,31 @@ tour tabletop tabletop-largest-text wheel
 tour closed closed-largest-text wheel
 xcrun simctl ui "$udid" content_size large
 
+# The App Store's iPhone Duo set (APP_IPHONE_DUO), in the order the store shows it: every way the Duo is held. The
+# inner screen is 2007x2853 (2853x2007 held wide) and the cover 1398x2034. A picture of any other size is left out
+# and fails the tour, since the store would refuse it. Upload the folder with
+#   node scripts/app-store.mjs screenshots <folder> APP_IPHONE_DUO
+store="$out/app-store-duo"
+mkdir -p "$store"
+number=0
+for picture in open-tall-wheel-display3 closed-wheel-display1 tabletop-wheel-display3 open-wide-wheel-display3 \
+  closed-feed-display1 open-wide-me-display3 book-half-pals-display3 open-tall-feed-display3; do
+  number=$(( number + 1 ))
+  if [[ ! -e "$out/$picture.png" ]]; then
+    echo "::error::The App Store set is missing a picture: $picture"
+    failed=1
+    continue
+  fi
+  size="$(sips -g pixelWidth -g pixelHeight "$out/$picture.png" | awk '/pixel/ { printf "%s ", $2 }')"
+  case "$size" in
+    "2007 2853 " | "2853 2007 " | "1398 2034 ") cp "$out/$picture.png" "$store/0$number-$picture.png" ;;
+    *)
+      echo "::error::$picture is $size pixels, not an iPhone Duo screenshot size."
+      failed=1
+      ;;
+  esac
+done
+
 {
   echo "### Duo tour pictures"
   echo

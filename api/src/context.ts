@@ -37,12 +37,14 @@ export async function authenticate(c: Ctx): Promise<Account> {
   return account;
 }
 
-export async function devicesFor(db: D1Database, accountIds: string[]): Promise<Device[]> {
-  if (accountIds.length === 0) return [];
-  const placeholders = accountIds.map((_, i) => `?${i + 1}`).join(",");
+/** Where to push something `from` did. Leaves out anyone who muted them. */
+export async function devicesFor(db: D1Database, accountIds: string[], from: string): Promise<Device[]> {
   const { results } = await db
-    .prepare(`SELECT apns_token, environment FROM devices WHERE account_id IN (${placeholders})`)
-    .bind(...accountIds)
+    .prepare(
+      `SELECT apns_token, environment FROM devices WHERE account_id IN (SELECT value FROM json_each(?1))
+         AND account_id NOT IN (SELECT account_id FROM pals WHERE pal_id = ?2 AND muted = 1)`,
+    )
+    .bind(JSON.stringify(accountIds), from)
     .all<Device>();
   return results;
 }
