@@ -32,19 +32,24 @@ struct MainStage: View {
     var type: PooType = .goodOl
 }
 
-/// Open wide: the wheel (or Pals, or Me) on the left page and the feed on the right, with the fold between them.
+/// Open wide: the wheel (or Pals) on the left page and the feed on the right, with the fold between them. Me is a
+/// spread of its own: your log on the left, your counts and Gut Report on the right, and no feed, so the private log
+/// never sits beside anything shared.
 struct BookSpread: View {
+    @Environment(AppModel.self) private var model
     let split: OuroFoldSplit
     let bend: Double
 
     var body: some View {
         HStack(spacing: 0) {
-            TurningPage()
+            TurningPage(book: true)
                 .frame(width: split.first.width)
             Spine(direction: .upright, bend: bend)
                 .frame(width: split.fold.width)
-            FeedView()
-                .frame(width: split.second.width)
+            Group {
+                if model.tab == .me { MeView(besideTheLog: true) } else { FeedView() }
+            }
+            .frame(width: split.second.width)
         }
     }
 }
@@ -70,6 +75,12 @@ struct TallSpread: View {
 /// The page the page buttons turn: Drop, Pals or Me. The feed has its own page beside it, so the Feed tab shows Drop.
 struct TurningPage: View {
     @Environment(AppModel.self) private var model
+    /// In a book, Me's page is the log and Me itself is the facing page.
+    var book = false
+
+    init(book: Bool = false) {
+        self.book = book
+    }
 
     var body: some View {
         // The buttons sit under the page in a plain stack, not in a safe-area inset: a NavigationStack given an inset
@@ -79,7 +90,7 @@ struct TurningPage: View {
                 switch model.tab {
                 case .wheel, .feed: WheelScreen()
                 case .pals: PalsView()
-                case .me: MeView()
+                case .me: if book { LogPage() } else { MeView() }
                 }
             }
             .frame(maxHeight: .infinity)

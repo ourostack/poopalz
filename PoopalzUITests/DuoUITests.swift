@@ -160,6 +160,22 @@ final class DuoUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["cover.hint"].exists)
     }
 
+    /// On a phone, Me links to the whole log: a day to a heading, newest first, and it says it is private.
+    func testMeLinksToTheWholeLogOnAPhone() {
+        let app = launch(["-PoopalzTab", "me"])
+        let link = app.buttons["me.log"]
+        XCTAssertTrue(link.waitForExistence(timeout: patience), "Me should link to the log")
+        XCTAssertEqual(link.label, "See all 30 drops")
+        link.tap()
+        XCTAssertTrue(element(app, "log.private").waitForExistence(timeout: patience), "the log should say it is private")
+        // The newest seeded drop was three hours ago: today, or yesterday just after midnight.
+        XCTAssertTrue(app.staticTexts["Today"].exists || app.staticTexts["Yesterday"].exists, "the newest day should be named")
+        XCTAssertTrue(element(app, "log.row").exists)
+        keep(app, "log-on-a-phone")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(link.waitForExistence(timeout: patience), "back should return to Me")
+    }
+
     /// A real iPhone Duo, folded by Device Hub: open wide it is a book with the wheel on the left page and the feed on
     /// the right; turned a quarter it splits top and bottom, flat and stood on a table; shut, it is the phone again
     /// and the wheel is still turned to the kind you picked.
@@ -203,6 +219,22 @@ final class DuoUITests: XCTestCase {
         XCTAssertLessThanOrEqual(add.frame.maxX, fold.frame.minX, "Pals belongs on the left page")
         assertClearOfTheFold(app, spread: true, posture: "open wide (book), Pals")
         try hinge.shot("journey-2-book-pals")
+
+        // Me is a spread of its own: your log on the left page, your counts and Gut Report on the right, no feed.
+        app.buttons["page.me"].tap()
+        let privateLine = element(app, "log.private")
+        XCTAssertTrue(privateLine.waitForExistence(timeout: patience), "the log should be Me's left page")
+        XCTAssertLessThanOrEqual(privateLine.frame.maxX, fold.frame.minX, "the log belongs on the left page")
+        let row = element(app, "log.row")
+        XCTAssertTrue(row.exists, "the seeded log should list its drops")
+        XCTAssertLessThanOrEqual(row.frame.maxX, fold.frame.minX, "a log row belongs on the left page")
+        let handle = element(app, "me.handle")
+        XCTAssertTrue(handle.waitForExistence(timeout: patience))
+        XCTAssertGreaterThanOrEqual(handle.frame.minX, fold.frame.maxX, "Me belongs on the right page")
+        XCTAssertFalse(app.staticTexts["feed.name"].firstMatch.exists, "the private log should not sit beside the feed")
+        XCTAssertFalse(app.buttons["me.log"].exists, "beside the log, Me needs no link to it")
+        assertClearOfTheFold(app, spread: true, posture: "open wide (book), Me")
+        try hinge.shot("journey-2-book-me")
         app.buttons["page.wheel"].tap()
 
         // The book held half open is still a book.
