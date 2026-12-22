@@ -40,7 +40,7 @@ main a:not(.ouro-button, .send) { color: var(--primary); }
 main > section { padding-block: 2rem; }
 main > section:first-child { padding-top: 0; }
 .how { background: var(--muted); }
-#beta, #how { scroll-margin-top: 1rem; }
+#get, #how { scroll-margin-top: 1rem; }
 
 /* The high-five: the one orchestrated moment on load, and again on a press. Ari's two pals slide in and meet; his three
    lines pop. SVG elements transform from the viewBox's 0 0 unless told otherwise, so each animated group gets
@@ -108,7 +108,10 @@ main > section:first-child { padding-top: 0; }
 .beta.is-done .done { display: block; }
 .done .big { font-family: var(--font-heading); font-size: 1.875rem; font-weight: 800; line-height: 1.15; }
 .instant { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; margin-top: 1.5rem; }
-.instant[hidden] { display: none; }
+/* A phone gets the button; a computer gets the code to point a phone at. */
+.on-desk { display: none; }
+@media (hover: hover) and (pointer: fine) { .on-phone { display: none; } .on-desk { display: revert; } }
+.qr { box-sizing: border-box; padding: 1rem; border-radius: var(--radius-ouro-xl); background: #fff; }
 .linkish { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
 
 .card { padding: 1.25rem; border-radius: var(--radius-ouro-xl); background: var(--muted); }

@@ -15,6 +15,17 @@
   }
   document.querySelector("[data-invite-code]").textContent = code;
   document.querySelector("[data-has-code]").hidden = false;
+  // The app isn't here yet: put the invite on the clipboard, so it's there to paste after the install. The button is
+  // further down the page than this script.
+  addEventListener("DOMContentLoaded", () => {
+    const get = document.querySelector("[data-get]");
+    get.href = `/get?invite=${code}&go=1`;
+    get.addEventListener("click", async (e) => {
+      e.preventDefault();
+      try { await navigator.clipboard.writeText(location.origin + location.pathname); } catch { /* The code is on the page too. */ }
+      location.href = get.href;
+    });
+  });
   document.querySelector("[data-copy]")?.addEventListener("click", async (e) => {
     try { await navigator.clipboard.writeText(location.href); e.target.textContent = "Copied"; } catch { e.target.textContent = "Couldn't copy"; }
   });

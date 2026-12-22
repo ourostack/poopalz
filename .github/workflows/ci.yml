@@ -98,7 +98,7 @@ jobs:
       matrix:
         include:
           # /p/k7qp2xwm is a pal invite with a code (the codes' own alphabet); /p is one without; /nope is the 404 page.
-          - { site: com, pages: / /beta /support /signin /p/k7qp2xwm /p /brand /nope }
+          - { site: com, pages: / /beta /android /support /signin /p/k7qp2xwm /p /brand /nope }
           - { site: org, pages: / /checkup /45 /sources /privacy /about /nope }
     steps:
       - uses: actions/checkout@v4

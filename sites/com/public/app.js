@@ -173,14 +173,10 @@
     const button = form.querySelector("button[type=submit]");
     const label = button.textContent;
     const restArt = art?.getAttribute("src");
+    // The Android list keeps the invite that brought you.
+    if (form.elements.invite) form.elements.invite.value = new URLSearchParams(location.search).get("invite") ?? "";
 
     getConfig().then((c) => {
-      if (c.publicTestflightUrl) {
-        box.querySelectorAll("[data-instant]").forEach((row) => {
-          row.querySelector("a").href = c.publicTestflightUrl;
-          row.hidden = false;
-        });
-      }
       if (c.turnstileSiteKey && !document.querySelector("script[data-turnstile]")) {
         const holder = document.createElement("div");
         holder.className = "cf-turnstile";
@@ -210,10 +206,10 @@
       button.disabled = true;
       button.textContent = "Sending…";
       setArt("sending");
-      say("Asking TestFlight for your invite…");
+      say("Sending…");
       let data;
       try {
-        const res = await fetch("/api/beta", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(Object.fromEntries(new FormData(form))) });
+        const res = await fetch(form.action, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(Object.fromEntries(new FormData(form))) });
         data = await res.json();
       } catch {
         data = { status: "apple_down", message: "Couldn't reach Poopalz. Check your connection and try again." };
@@ -224,7 +220,7 @@
       setArt(data.status);
       if (data.status === "invited" || data.status === "already") {
         box.classList.add("is-done");
-        done.querySelector("[data-done-title]").textContent = data.status === "invited" ? "Invite sent! 🎉" : "You're already in 🙌";
+        done.querySelector("[data-done-title]").textContent = data.title ?? (data.status === "invited" ? "Invite sent! 🎉" : "You're already in 🙌");
         done.querySelector("[data-done-body]").textContent = data.message;
         say("");
         done.querySelector("[data-done-title]").focus();

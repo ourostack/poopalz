@@ -1,10 +1,10 @@
 # Sites
 
-Two Cloudflare Workers with static assets. Plain HTML on Ouro UI, no build step, no trackers.
+Two Cloudflare Workers with static assets. Hand-built HTML and CSS, no build step, no trackers.
 
 | Site | Folder | What |
 |---|---|---|
-| poopalz.com | `com/` | The fun side: home, `/beta` (TestFlight invite box), `/p/<code>` (pal invites), `/support`. `/privacy` redirects to the .org. Also serves the Apple app-site-association file and `POST /api/beta`. |
+| poopalz.com | `com/` | The fun side: home, `/get` (the one link to the app: `src/get.js`), `/beta` (TestFlight invite box), `/android` (the list for when it lands there), `/p/<code>` (pal invites), `/support`. `/privacy` redirects to the .org. Also serves the Apple app-site-association file and `POST /api/beta`. |
 | poopalz.org | `org/` | The health side: home, `/checkup`, `/45`, `/privacy` (the app's privacy policy), `/about`. Static only. |
 
 All the art is Ari's own, copied from `brand/original/` (rebuild it there, then copy again):
@@ -24,18 +24,17 @@ Type: headings use Avenir Next, the face of the wordmark, which every iPhone and
 
 Animating SVG: an SVG element transforms from the viewBox's `0 0` by default, not its own middle. Give every animated SVG element `transform-box: fill-box` and an explicit `transform-origin` (the wheel disc turns on `center`; the pals and their high-five lines pivot on `50% 100%`). A CSS `transform` also replaces an element's `transform` attribute, so animate a wrapper `<g>` that has none.
 
-## Ouro UI
+## Ouro check
 
-Both sites are built on [Ouro UI for plain pages](https://ui.ouroboros.bot/docs/installing/): `*/public/ouro/` holds its stylesheets, which give every page its column, side margins, type sizes, header and footer. Don't edit them; Ouro Current moves them to each new release. `*/public/brand.css` sets Poopalz's colours, fonts and column width as Ouro's tokens, then draws the few pieces only that site has. It sets no page margins.
+CI's "Sites (Ouro check)" job serves both Workers with `wrangler dev` (so the `_headers` CSP applies) and runs [Ouro check](https://ui.ouroboros.bot/docs/guardrails/#the-screen-check) on every page at 390x844 and 1440x900, light and dark. It fails on any finding that `com/ouro-check.json` or `org/ouro-check.json` doesn't waive with a reason; each run's report and close-ups are the `ouro-check-com` and `ouro-check-org` artifacts. `com/ouro-check.json` also lists the wheel's Spin button, so the check presses it.
 
-Check a page before you open a pull request, at every screen size, light and dark:
+The check lives in `check/` (Ouro UI's `ouro-check` item and the Ouro AX files it runs on, from the release `.github/ouro-hx-installed.json` records). Ouro Current moves it to each new Ouro UI release; don't edit those files. To run it locally:
 
 ```sh
-(cd sites/com && npx wrangler dev --port 8787) &
-curl -fsSL https://ui.ouroboros.bot/check.sh | bash -s -- http://127.0.0.1:8787/ --config sites/com/ouro-check.json
+cd sites/check && npm ci && npx playwright install chromium
+(cd ../com && ../check/node_modules/.bin/wrangler dev --port 8787) &
+node scripts/ouro/check/check.ts http://127.0.0.1:8787/ http://127.0.0.1:8787/beta --sizes 390x844,1440x900 --config ../com/ouro-check.json
 ```
-
-CI's "Sites (Ouro check)" jobs do the same for every page and fail on any finding; the report and close-ups are the `ouro-check-com` and `ouro-check-org` artifacts.
 
 ## Deploy
 
@@ -65,3 +64,5 @@ Vars in `com/wrangler.toml`:
 - `TURNSTILE_SITEKEY`, plus a `TURNSTILE_SECRET` secret: these turn on Cloudflare Turnstile. While they're empty, abuse protection is the per-IP rate limit (5 a minute) and a honeypot field.
 
 Tests: `cd sites/com && npm test` (node:test, mocked App Store Connect, plus a JWT signature check).
+
+`sites/com/public/fonts/gluten.woff2` stays only for the brand guide at `/brand`, which still shows Gluten. The site pages don't load it.
