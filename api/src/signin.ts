@@ -1,4 +1,4 @@
-import { createEmailLink, emailLinkMessage, exchangeAppleCode, newSecret, normalizeEmail, revokeAppleToken, verifyAppleIdentity, type AppleSignInKey } from "./account";
+import { createEmailLink, emailLinkMessage, exchangeAppleCode, newSecret, normalizeEmail, PROVIDERS, revokeAppleToken, verifyIdentity, type AppleSignInKey } from "./account";
 import { authenticate, bearer, later, me, type Account, type Ctx } from "./context";
 import type { Env } from "./env";
 import { ApiError, json, nowIso, onlyKeys, readJson, sha256Hex } from "./http";
@@ -8,9 +8,9 @@ const BUNDLE_ID = "com.poopalz.app";
 const LINK_HOST = "poopalz.com";
 const SIGNUP_MINUTES = 60;
 
-/** Someone Apple vouched for, or whoever opened a link sent to an address. */
+/** Someone Apple or Google vouched for, or whoever opened a link sent to an address. */
 interface Proof {
-  kind: "apple" | "email";
+  kind: "apple" | "google" | "email";
   subject: string;
   email: string | null;
   refresh_token: string | null;
@@ -34,11 +34,11 @@ export async function openProof(db: D1Database, token: unknown): Promise<Proof> 
   return proof;
 }
 
-/** Makes a proof this account's way in, and spends it. An address Apple verified opens the same account by email. */
+/** Makes a proof this account's way in, and spends it. An address they verified opens the same account by email. */
 export function identityRows(db: D1Database, proof: Proof, accountId: string): D1PreparedStatement[] {
   const insert = "INTO identities (kind, subject, account_id, refresh_token, created_at) VALUES (?1, ?2, ?3, ?4, ?5)";
   const rows = [db.prepare(`INSERT ${insert}`).bind(proof.kind, proof.subject, accountId, proof.refresh_token, nowIso())];
-  if (proof.kind === "apple" && proof.email) {
+  if (proof.kind !== "email" && proof.email) {
     rows.push(db.prepare(`INSERT OR IGNORE ${insert}`).bind("email", proof.email, accountId, null, nowIso()));
   }
   rows.push(db.prepare("DELETE FROM proofs WHERE kind = ?1 AND subject = ?2").bind(proof.kind, proof.subject));
@@ -47,15 +47,26 @@ export function identityRows(db: D1Database, proof: Proof, accountId: string): D
 
 async function appleProof(c: Ctx, apple: Record<string, unknown>): Promise<Proof> {
   onlyKeys(apple, ["identityToken", "nonce", "code"]);
-  const identity = await verifyAppleIdentity(
+  const identity = await verifyIdentity(
+    PROVIDERS.apple,
     { identityToken: String(apple.identityToken ?? ""), rawNonce: String(apple.nonce ?? "") },
     { clientIds: [BUNDLE_ID] },
   );
   const key = appleKey(c.env);
   if (!key) console.error("APPLE_KEY_ID or APPLE_KEY_P8 is missing: this sign-in can't be revoked when its account goes");
   const refresh = key && typeof apple.code === "string" ? await exchangeAppleCode(apple.code, key).catch(() => null) : null;
-  const email = identity.isPrivateEmail ? null : normalizeEmail(identity.email);
-  return { kind: "apple", subject: identity.sub, email, refresh_token: refresh };
+  return { kind: "apple", subject: identity.sub, email: identity.email, refresh_token: refresh };
+}
+
+async function googleProof(c: Ctx, google: Record<string, unknown>): Promise<Proof> {
+  onlyKeys(google, ["idToken", "nonce"]);
+  if (!c.env.GOOGLE_CLIENT_ID) throw new ApiError(503, "google_unavailable", "Google sign-in is taking a break. Try email.");
+  const identity = await verifyIdentity(
+    PROVIDERS.google,
+    { identityToken: String(google.idToken ?? ""), rawNonce: String(google.nonce ?? "") },
+    { clientIds: [c.env.GOOGLE_CLIENT_ID] },
+  );
+  return { kind: "google", subject: identity.sub, email: identity.email, refresh_token: null };
 }
 
 /**
@@ -96,20 +107,21 @@ async function merge(db: D1Database, from: string, into: string): Promise<void> 
 }
 
 /**
- * Signs in with `{apple: {identityToken, nonce, code}}` or `{link, verifier}`. A token on the request is the account already on
+ * Signs in with `{apple: {identityToken, nonce, code}}`, `{google: {idToken, nonce}}` or `{link, verifier}`. A token on the request is the account already on
  * this phone, which the sign-in then belongs to. Someone new gets `{proof}` to make their account with.
  */
 export async function postSignIn(c: Ctx): Promise<Response> {
   const body = await readJson(c.request);
-  onlyKeys(body, ["apple", "link", "verifier"]);
+  onlyKeys(body, ["apple", "google", "link", "verifier"]);
   const db = c.env.DB;
   await enforce(db, [[LIMITS.signInsPerIp, clientIp(c.request)]]);
   // Only an account from before sign-in comes along. A phone's Keychain outlives the app, so a token for an account that
   // has a sign-in may be the last owner's.
   const last = bearer(c.request) ? await authenticate(c).catch(() => null) : null;
   const here = last && !(await db.prepare("SELECT 1 AS ok FROM identities WHERE account_id = ?1").bind(last.id).first()) ? last : null;
-  const apple = body.apple && typeof body.apple === "object" ? (body.apple as Record<string, unknown>) : null;
-  const proof = apple ? await appleProof(c, apple) : await spendLink(db, body.link, body.verifier);
+  const part = (value: unknown) => (value && typeof value === "object" ? (value as Record<string, unknown>) : null);
+  const [apple, google] = [part(body.apple), part(body.google)];
+  const proof = apple ? await appleProof(c, apple) : google ? await googleProof(c, google) : await spendLink(db, body.link, body.verifier);
 
   const known = await db.prepare(ACCOUNT).bind(proof.kind, proof.subject).first<Account>();
   const account = known ?? (proof.email ? await db.prepare(ACCOUNT).bind("email", proof.email).first<Account>() : null) ?? here;
@@ -146,7 +158,7 @@ export async function postSignInEmail(c: Ctx): Promise<Response> {
     throw new ApiError(400, "invalid_challenge", "challenge must be the SHA-256 of a secret, in hex.");
   }
   const { DB: db, EMAIL, EMAIL_FROM } = c.env;
-  if (!EMAIL || !EMAIL_FROM) throw new ApiError(503, "email_unavailable", "Email sign-in is taking a break. Use Apple for now.");
+  if (!EMAIL || !EMAIL_FROM) throw new ApiError(503, "email_unavailable", "Email sign-in is taking a break. Try another way in.");
   await enforce(db, [
     [LIMITS.emailsPerIp, clientIp(c.request)],
     [LIMITS.emailsPerAddress, await sha256Hex(email)],
