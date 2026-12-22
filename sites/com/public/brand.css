@@ -117,6 +117,7 @@ main > section:first-child { padding-top: 0; }
 
 .card { padding: 1.25rem; border-radius: var(--radius-ouro-xl); background: var(--muted); }
 .code { font-family: var(--font-heading); font-size: 1.875rem; font-weight: 800; line-height: 1.15; letter-spacing: .08em; word-break: break-all; color: var(--primary); }
+.faq:last-child, .faq > :last-child { margin-block-end: 0; }
 .faq dt { margin-top: 2rem; font-family: var(--font-heading); font-size: 1.25rem; color: var(--primary); text-wrap: balance; }
 
 .ouro-site-foot { --muted: #441400; --foreground: #fcf5eb; --muted-foreground: #fcf5eb; --ring: #fcf5eb; color: var(--foreground); }
