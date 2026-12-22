@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -19,28 +19,29 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/ouro/ouro-base.css">
+<link rel="stylesheet" href="/ouro/ouro-theme.css">
+<link rel="stylesheet" href="/ouro/ouro-plain.css">
+<link rel="stylesheet" href="/brand.css">
 <link rel="preload" href="/fonts/atkinson-next.woff2" as="font" type="font/woff2" crossorigin>
 </head>
-<body>
-<a class="skip" href="#main">Skip to content</a>
-<div class="wrap">
-<header class="site-head">
-  <a class="brand" href="/"><img src="/img/wordmark.svg" alt="PooPalz" width="1292" height="300"><span>.org</span></a>
+<body class="ouro-site">
+<script src="/ouro/ouro-fragment-focus.js"></script>
+<a class="ouro-skip-link" href="#main">Skip to content</a>
+<header class="ouro-page ouro-site-head">
+  <a class="wordmark" href="/"><img src="/img/wordmark.svg" alt="PooPalz" width="1292" height="300"><span>.org</span></a>
   <nav aria-label="Main">
-    <a href="/checkup">Checkup</a>
-    <a href="/45">The 45 Club</a>
-    <a href="/privacy">Privacy</a>
-    <a href="/about">About</a>
+    <a class="ouro-nav-link" href="/checkup">Checkup</a>
+    <a class="ouro-nav-link" href="/45">The 45 Club</a>
+    <a class="ouro-nav-link" href="/privacy">Privacy</a>
+    <a class="ouro-nav-link" href="/about">About</a>
   </nav>
 </header>
-</div>
-<main id="main">
-<div class="wrap">
+<main id="main" tabindex="-1" class="ouro-page ouro-focus-target">
 <section class="hero">
   <div>
     <h1>Poop talk saves lives.</h1>
-    <p class="lede">Poopalz is a silly app with a serious side. Knowing what's normal for your gut, and being able to talk about it, makes it easier to notice a change and get checked.</p>
+    <p class="ouro-lede">Poopalz is a silly app with a serious side. Knowing what's normal for your gut, and being able to talk about it, makes it easier to notice a change and get checked.</p>
   </div>
   <img src="/img/pal-wave.svg" alt="A Poopalz pal waving hello" width="270" height="280">
 </section>
@@ -71,25 +72,23 @@
 </div>
 
 <h2 id="sources">Sources</h2>
-  <ol class="sources">
+  <ol class="small">
     <li id="s1"><a href="https://www.cancer.org/research/acs-research-news/colorectal-cancer-drops-in-older-adults-and-rises-in-young-ones.html">American Cancer Society, “Colorectal cancer drops in older adults and rises in young ones” (March 2, 2026)</a></li>
     <li id="s2"><a href="https://www.uspreventiveservicestaskforce.org/uspstf/recommendation/colorectal-cancer-screening">US Preventive Services Task Force, Colorectal Cancer: Screening (May 18, 2021)</a></li>
   </ol>
-</div>
-
 </main>
-<footer class="site-foot">
-  <div class="wrap foot">
+<footer class="ouro-site-foot">
+  <div class="ouro-page">
     <p>Poopalz offers general wellness information drawn from the public sources cited on each page. It isn't medical advice and doesn't diagnose anything. If something feels wrong, talk to a doctor.</p>
-    <ul>
-      <li><a href="/checkup">Checkup</a></li>
-      <li><a href="/45">The 45 Club</a></li>
-      <li><a href="/sources">Sources</a></li>
-      <li><a href="/privacy">Privacy</a></li>
-      <li><a href="/about">About</a></li>
-      <li><a href="https://poopalz.com">The app</a></li>
-      <li><a href="https://poopalz.com/support">Support</a></li>
-    </ul>
+    <nav aria-label="More">
+      <a class="ouro-nav-link" href="/checkup">Checkup</a>
+      <a class="ouro-nav-link" href="/45">The 45 Club</a>
+      <a class="ouro-nav-link" href="/sources">Sources</a>
+      <a class="ouro-nav-link" href="/privacy">Privacy</a>
+      <a class="ouro-nav-link" href="/about">About</a>
+      <a class="ouro-nav-link" href="https://poopalz.com">The app</a>
+      <a class="ouro-nav-link" href="https://poopalz.com/support">Support</a>
+    </nav>
   </div>
 </footer>
 </body>

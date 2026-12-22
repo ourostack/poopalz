@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -19,33 +19,34 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/ouro/ouro-base.css">
+<link rel="stylesheet" href="/ouro/ouro-theme.css">
+<link rel="stylesheet" href="/ouro/ouro-plain.css">
+<link rel="stylesheet" href="/brand.css">
 <link rel="preload" href="/fonts/atkinson-next.woff2" as="font" type="font/woff2" crossorigin>
 <script src="/app.js" defer></script>
 </head>
-<body>
-<a class="skip" href="#main">Skip to content</a>
-<div class="wrap">
-<header class="site-head">
+<body class="ouro-site">
+<script src="/ouro/ouro-fragment-focus.js"></script>
+<a class="ouro-skip-link" href="#main">Skip to content</a>
+<header class="ouro-page ouro-site-head">
   <a class="logo" href="/"><img src="/img/wordmark.svg" alt="PooPalz home" width="1292" height="300"></a>
   <nav aria-label="Main">
-    <a class="wide" href="/#how">How it works</a>
-    <a href="/beta">Get the beta</a>
-    <a href="https://poopalz.org">Gut health</a>
+    <a class="ouro-nav-link" href="/#how">How it works</a>
+    <a class="ouro-nav-link" href="/beta">Get the beta</a>
+    <a class="ouro-nav-link" href="https://poopalz.org">Gut health</a>
   </nav>
 </header>
-</div>
-<main id="main">
-<div class="wrap page">
+<main id="main" tabindex="-1" class="ouro-page ouro-focus-target">
 <div class="beta" data-beta id="beta">
   <div>
     <h1>Get the Poopalz beta</h1>
     <p>Pop in your email and Apple will send you an invite to the beta. You'll need an iPhone and the free TestFlight app.</p>
     <form action="/api/beta" method="post" novalidate>
-      <label class="visually-hidden" for="beta-email">Email</label>
+      <label for="beta-email">Email</label>
       <div class="field">
         <input id="beta-email" name="email" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com" required aria-describedby="beta-status">
-        <button class="btn" type="submit">Send my invite</button>
+        <button class="ouro-button" type="submit">Send my invite</button>
       </div>
       <div class="hp" aria-hidden="true"><label for="beta-website">Leave this empty</label><input id="beta-website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
       <p class="status" id="beta-status" data-status role="status" aria-live="polite"></p>
@@ -58,7 +59,7 @@
     </div>
     <div class="instant" data-instant hidden>
       <span>On your iPhone? Join instantly.</span>
-      <a class="btn ghost" href="#">Open TestFlight</a>
+      <a class="ouro-button" href="#">Open TestFlight</a>
     </div>
   </div>
   <div class="beta-art"><img src="/img/pose-wave.svg" alt="" width="348" height="300"></div>
@@ -72,24 +73,19 @@
     <dt>Does it work on Android?</dt>
     <dd>Not yet. Poopalz is iPhone only for now.</dd>
   </dl>
-</div>
 </main>
-<footer class="site-foot">
-  <div class="wrap">
-    <div class="foot-grid">
-      <div>
-        <p class="org">The serious side lives at <a href="https://poopalz.org">poopalz.org</a>.</p>
-        <p>When to see a doctor, why screening starts at 45, and how we keep your log private.</p>
-      </div>
-      <ul>
-        <li><a href="/beta">Get the beta</a></li>
-        <li><a href="/support">Support</a></li>
-        <li><a href="/brand">Brand</a></li>
-        <li><a href="https://poopalz.org/sources">Health sources</a></li>
-        <li><a href="https://poopalz.org/privacy">Privacy</a></li>
-        <li><a href="https://poopalz.org/about">About Poopalz</a></li>
-      </ul>
-    </div>
+<footer class="ouro-site-foot">
+  <div class="ouro-page">
+    <p class="org">The serious side lives at <a href="https://poopalz.org">poopalz.org</a>.</p>
+    <p>When to see a doctor, why screening starts at 45, and how we keep your log private.</p>
+    <nav aria-label="More">
+      <a class="ouro-nav-link" href="/beta">Get the beta</a>
+      <a class="ouro-nav-link" href="/support">Support</a>
+      <a class="ouro-nav-link" href="/brand">Brand</a>
+      <a class="ouro-nav-link" href="https://poopalz.org/sources">Health sources</a>
+      <a class="ouro-nav-link" href="https://poopalz.org/privacy">Privacy</a>
+      <a class="ouro-nav-link" href="https://poopalz.org/about">About Poopalz</a>
+    </nav>
     <p class="fine">Poopalz is for fun and everyday wellness. It doesn't diagnose anything. If something feels wrong, talk to a doctor. No ads, no trackers.</p>
   </div>
 </footer>

@@ -114,7 +114,7 @@ if (stage) {
 
   for (const [k, v] of Object.entries(POSES)) {
     const b = document.createElement("button");
-    b.type = "button"; b.dataset.key = k; b.textContent = v.label; b.setAttribute("aria-pressed", String(k === "stand"));
+    b.type = "button"; b.className = "ouro-toggle"; b.dataset.key = k; b.textContent = v.label; b.setAttribute("aria-pressed", String(k === "stand"));
     b.addEventListener("click", () => {
       p.name = k; p.loop = LOOPS[k] ? k : "breathe";
       p.look = v.look || [0, 0];
@@ -128,7 +128,7 @@ if (stage) {
   }
   for (const [k, v] of Object.entries(EXPRESSIONS)) {
     const b = document.createElement("button");
-    b.type = "button"; b.dataset.key = k; b.textContent = v.label; b.setAttribute("aria-pressed", String(k === "happy"));
+    b.type = "button"; b.className = "ouro-toggle"; b.dataset.key = k; b.textContent = v.label; b.setAttribute("aria-pressed", String(k === "happy"));
     b.addEventListener("click", () => setExpression(k));
     faceBtns.appendChild(b);
   }
@@ -205,7 +205,6 @@ if (stage) {
   let grab = null;
   p.svg.addEventListener("pointerdown", (e) => {
     const target = e.target.closest("[data-grab]");
-    stage.classList.add("touched");
     if (!target) {
       if (e.target.closest('[data-part="body"]')) {
         const was = p.expression;
@@ -248,16 +247,12 @@ if (stage) {
 
 // ---- Swatches: tap to copy the hex ----------------------------------------------------------------------
 document.querySelectorAll(".sw").forEach((sw) => {
-  sw.tabIndex = 0;
-  sw.setAttribute("role", "button");
-  sw.setAttribute("aria-label", `Copy ${sw.querySelector("b").textContent} ${sw.dataset.hex}`);
-  const copy = async () => {
+  const code = sw.querySelector("code");
+  sw.addEventListener("click", async () => {
     try { await navigator.clipboard.writeText(sw.dataset.hex); } catch { return; }
-    sw.classList.add("copied");
-    setTimeout(() => sw.classList.remove("copied"), 1200);
-  };
-  sw.addEventListener("click", copy);
-  sw.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); copy(); } });
+    code.textContent = "Copied";
+    setTimeout(() => { code.textContent = sw.dataset.hex; }, 1200);
+  });
 });
 
 requestAnimationFrame(tick);

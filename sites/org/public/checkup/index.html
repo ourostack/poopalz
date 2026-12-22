@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -19,76 +19,73 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/ouro/ouro-base.css">
+<link rel="stylesheet" href="/ouro/ouro-theme.css">
+<link rel="stylesheet" href="/ouro/ouro-plain.css">
+<link rel="stylesheet" href="/brand.css">
 <link rel="preload" href="/fonts/atkinson-next.woff2" as="font" type="font/woff2" crossorigin>
 </head>
-<body>
-<a class="skip" href="#main">Skip to content</a>
-<div class="wrap">
-<header class="site-head">
-  <a class="brand" href="/"><img src="/img/wordmark.svg" alt="PooPalz" width="1292" height="300"><span>.org</span></a>
+<body class="ouro-site">
+<script src="/ouro/ouro-fragment-focus.js"></script>
+<a class="ouro-skip-link" href="#main">Skip to content</a>
+<header class="ouro-page ouro-site-head">
+  <a class="wordmark" href="/"><img src="/img/wordmark.svg" alt="PooPalz" width="1292" height="300"><span>.org</span></a>
   <nav aria-label="Main">
-    <a href="/checkup" aria-current="page">Checkup</a>
-    <a href="/45">The 45 Club</a>
-    <a href="/privacy">Privacy</a>
-    <a href="/about">About</a>
+    <a class="ouro-nav-link" href="/checkup" aria-current="page">Checkup</a>
+    <a class="ouro-nav-link" href="/45">The 45 Club</a>
+    <a class="ouro-nav-link" href="/privacy">Privacy</a>
+    <a class="ouro-nav-link" href="/about">About</a>
   </nav>
 </header>
-</div>
-<main id="main">
-<div class="wrap page">
-<div>
-  <h1>Signs worth seeing a doctor about</h1>
-  <p class="lede">Most changes in your bowel habits are nothing to worry about. Some are worth getting checked. This page can't tell you what's going on; a doctor can.</p>
+<main id="main" tabindex="-1" class="ouro-page ouro-focus-target">
+<h1>Signs worth seeing a doctor about</h1>
+<p class="ouro-lede">Most changes in your bowel habits are nothing to worry about. Some are worth getting checked. This page can't tell you what's going on; a doctor can.</p>
 
-  <div class="urgent" role="note">
-    <p><strong>Get medical help right away</strong> if you have heavy bleeding, black or tarry stool with dizziness or fainting, vomit with blood or that looks like coffee grounds, or signs of shock: confusion, a fast heartbeat, pale or cold and sweaty skin.<sup><a href="#s2" aria-label="Source 2">2</a></sup> In an emergency, call 911 or your local emergency number.</p>
-  </div>
-
-  <h2>See your doctor if you notice</h2>
-  <p>The American Cancer Society lists these as possible signs of colorectal cancer:<sup><a href="#s1" aria-label="Source 1">1</a></sup></p>
-  <ul class="signs">
-    <li>A change in your bowel habits, such as diarrhea, constipation or narrower stool, that lasts for more than a few days</li>
-    <li>Feeling that you need to go, and it doesn't go away after you do</li>
-    <li>Bleeding from your bottom with bright red blood</li>
-    <li>Blood in your stool, which can make it look dark brown or black</li>
-    <li>Cramping or belly pain</li>
-    <li>Weakness and tiredness</li>
-    <li>Losing weight without trying</li>
-  </ul>
-  <p>Many of these have other, more common causes, such as an infection, hemorrhoids or irritable bowel syndrome. Still, the American Cancer Society says to see your doctor right away so the cause can be found and treated if needed.<sup><a href="#s1" aria-label="Source 1">1</a></sup></p>
-
-  <h2>About blood in your stool</h2>
-  <p>Black, tarry stool, or dark or bright red blood mixed with stool, can be a sign of bleeding in the digestive tract.<sup><a href="#s2" aria-label="Source 2">2</a></sup> Small amounts of bleeding can be invisible and only show up on a stool or blood test, which is one reason screening matters.<sup><a href="#s2" aria-label="Source 2">2</a></sup></p>
-
-  <div class="note">
-    <p><strong>How Poopalz helps.</strong> Your private log in the app shows what's been normal for you and when something changed. If you see a doctor, bring it along. It stays on your phone and is never shared with your pals.</p>
-  </div>
-
-  <h2>Not sure about screening?</h2>
-  <p>If you're 45 or older, or someone in your family has had colorectal cancer, read about <a href="/45">the 45 Club</a> and ask your doctor when you should start.</p>
-
-  <h2 id="sources">Sources</h2>
-  <ol class="sources">
-    <li id="s1"><a href="https://www.cancer.org/cancer/types/colon-rectal-cancer/detection-diagnosis-staging/signs-and-symptoms.html">American Cancer Society, Colorectal Cancer Signs and Symptoms</a></li>
-    <li id="s2"><a href="https://www.niddk.nih.gov/health-information/digestive-diseases/gastrointestinal-bleeding/symptoms-causes">National Institute of Diabetes and Digestive and Kidney Diseases (NIH), Symptoms & Causes of GI Bleeding</a></li>
-  </ol>
-</div>
+<div class="urgent" role="note">
+  <p><strong>Get medical help right away</strong> if you have heavy bleeding, black or tarry stool with dizziness or fainting, vomit with blood or that looks like coffee grounds, or signs of shock: confusion, a fast heartbeat, pale or cold and sweaty skin.<sup><a href="#s2" aria-label="Source 2">2</a></sup> In an emergency, call 911 or your local emergency number.</p>
 </div>
 
+<h2>See your doctor if you notice</h2>
+<p>The American Cancer Society lists these as possible signs of colorectal cancer:<sup><a href="#s1" aria-label="Source 1">1</a></sup></p>
+<ul>
+  <li>A change in your bowel habits, such as diarrhea, constipation or narrower stool, that lasts for more than a few days</li>
+  <li>Feeling that you need to go, and it doesn't go away after you do</li>
+  <li>Bleeding from your bottom with bright red blood</li>
+  <li>Blood in your stool, which can make it look dark brown or black</li>
+  <li>Cramping or belly pain</li>
+  <li>Weakness and tiredness</li>
+  <li>Losing weight without trying</li>
+</ul>
+<p>Many of these have other, more common causes, such as an infection, hemorrhoids or irritable bowel syndrome. Still, the American Cancer Society says to see your doctor right away so the cause can be found and treated if needed.<sup><a href="#s1" aria-label="Source 1">1</a></sup></p>
+
+<h2>About blood in your stool</h2>
+<p>Black, tarry stool, or dark or bright red blood mixed with stool, can be a sign of bleeding in the digestive tract.<sup><a href="#s2" aria-label="Source 2">2</a></sup> Small amounts of bleeding can be invisible and only show up on a stool or blood test, which is one reason screening matters.<sup><a href="#s2" aria-label="Source 2">2</a></sup></p>
+
+<div class="note">
+  <p><strong>How Poopalz helps.</strong> Your private log in the app shows what's been normal for you and when something changed. If you see a doctor, bring it along. It stays on your phone and is never shared with your pals.</p>
+</div>
+
+<h2>Not sure about screening?</h2>
+<p>If you're 45 or older, or someone in your family has had colorectal cancer, read about <a href="/45">the 45 Club</a> and ask your doctor when you should start.</p>
+
+<h2 id="sources">Sources</h2>
+<ol class="small">
+  <li id="s1"><a href="https://www.cancer.org/cancer/types/colon-rectal-cancer/detection-diagnosis-staging/signs-and-symptoms.html">American Cancer Society, Colorectal Cancer Signs and Symptoms</a></li>
+  <li id="s2"><a href="https://www.niddk.nih.gov/health-information/digestive-diseases/gastrointestinal-bleeding/symptoms-causes">National Institute of Diabetes and Digestive and Kidney Diseases (NIH), Symptoms & Causes of GI Bleeding</a></li>
+</ol>
 </main>
-<footer class="site-foot">
-  <div class="wrap foot">
+<footer class="ouro-site-foot">
+  <div class="ouro-page">
     <p>Poopalz offers general wellness information drawn from the public sources cited on each page. It isn't medical advice and doesn't diagnose anything. If something feels wrong, talk to a doctor.</p>
-    <ul>
-      <li><a href="/checkup">Checkup</a></li>
-      <li><a href="/45">The 45 Club</a></li>
-      <li><a href="/sources">Sources</a></li>
-      <li><a href="/privacy">Privacy</a></li>
-      <li><a href="/about">About</a></li>
-      <li><a href="https://poopalz.com">The app</a></li>
-      <li><a href="https://poopalz.com/support">Support</a></li>
-    </ul>
+    <nav aria-label="More">
+      <a class="ouro-nav-link" href="/checkup">Checkup</a>
+      <a class="ouro-nav-link" href="/45">The 45 Club</a>
+      <a class="ouro-nav-link" href="/sources">Sources</a>
+      <a class="ouro-nav-link" href="/privacy">Privacy</a>
+      <a class="ouro-nav-link" href="/about">About</a>
+      <a class="ouro-nav-link" href="https://poopalz.com">The app</a>
+      <a class="ouro-nav-link" href="https://poopalz.com/support">Support</a>
+    </nav>
   </div>
 </footer>
 </body>

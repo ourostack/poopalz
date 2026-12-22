@@ -5,11 +5,10 @@
   const code = m ? m[1] : null;
   if (!code) {
     document.querySelector("[data-no-code]").hidden = false;
-    const art = document.querySelector(".hero.invite .hero-art img");
+    const art = document.querySelector(".hero img");
     if (art) {
       // A new image, not a new src: an image keeps the old picture's shape until the new one loads, and the page would jump.
       const oh = Object.assign(new Image(348, 300), { src: "/img/pose-oh.svg", alt: "" });
-      art.parentElement.classList.add("solo");
       art.replaceWith(oh);
     }
     return;

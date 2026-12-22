@@ -1,0 +1,56 @@
+/* poopalz.org's look on Ouro UI: Ari's palette (brand/original/palette.json) as Ouro's tokens, then the few pieces only
+   this site has. The column, the side margins, the type and the spacing come from /ouro/, so none of them is set here.
+   Headings use Avenir Next where the device has it (every iPhone and Mac), the face of Ari's PooPalz wordmark. Figtree,
+   a close open-source cousin, fills in elsewhere; font-display: optional, so a late Figtree never moves the page. */
+@font-face { font-family: "Atkinson Hyperlegible Next"; src: url("/fonts/atkinson-next.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
+@font-face { font-family: "Figtree"; src: url("/fonts/figtree.woff2") format("woff2"); font-weight: 300 900; font-display: optional; }
+
+:root {
+  --background: #fcf5eb;
+  --foreground: #2c1a0d;
+  --muted: #f2ebe0;
+  --muted-foreground: #5e4634;
+  --border: #e7e0d5;
+  --primary: #71421d;
+  --primary-foreground: #fcf5eb;
+  --accent: #e4f0ee;
+  --accent-foreground: #2f6b6a;
+  --destructive: #8a2a1b;
+  --ring: #2c1a0d;
+  --font-sans: "Atkinson Hyperlegible Next", -apple-system, system-ui, sans-serif;
+  --font-heading: "Avenir Next", "Avenir", "Figtree", -apple-system, system-ui, sans-serif;
+  --ouro-heading-weight: 800;
+  --ouro-page-column: 44rem;
+  color-scheme: light;
+}
+
+h1, h2, h3 { color: var(--primary); }
+main :is(p, li, dd) a:not(.ouro-button) { color: var(--accent-foreground); }
+.small { font-size: 1rem; color: var(--muted-foreground); }
+.small li:target { background: var(--accent); }
+
+.wordmark { display: flex; align-items: flex-end; gap: .25rem; font-family: var(--font-heading); font-weight: 800; line-height: 1; color: var(--accent-foreground); text-decoration: none; }
+.wordmark img { width: 9rem; }
+
+.hero { display: flex; flex-wrap: wrap-reverse; align-items: center; gap: 1rem 2rem; }
+.hero > div { flex: 1 1 18rem; }
+.hero img, .art { width: 11rem; }
+
+.facts, .paths { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 1rem; margin-block: 2rem; padding: 0; list-style: none; }
+.facts li, .paths a, .note, .urgent { margin: 0; padding: 1.25rem; border-radius: var(--radius-ouro-xl); background: var(--muted); }
+.facts strong, .paths strong { display: block; font-family: var(--font-heading); color: var(--primary); }
+.facts strong { font-size: 1.875rem; line-height: 1.2; }
+.paths a { background: var(--accent); color: var(--foreground); text-decoration: none; }
+.next { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: 1rem; align-items: center; }
+
+.note, .urgent { margin-block: 2rem; }
+.note p, .urgent p { margin: 0; }
+.urgent { background: color-mix(in oklab, var(--destructive) 10%, var(--background)); }
+.urgent strong { color: var(--destructive); }
+
+.club { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 2rem; }
+.club > div { flex: 1 1 18rem; }
+.club .num { font-family: var(--font-heading); font-size: 8rem; font-weight: 800; line-height: .8; letter-spacing: -.04em; color: var(--primary); }
+
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: .5rem 1rem .5rem 0; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
