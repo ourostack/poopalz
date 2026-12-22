@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
-import { checkAsc, checkCloudflare, explainAsc } from "./canary.mjs";
+import { checkAsc, checkCloudflare, checkPush, explainAsc } from "./canary.mjs";
 
 const pem = generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ type: "pkcs8", format: "pem" });
 const ascEnv = { APP_STORE_CONNECT_API_ISSUER_ID: "iss", APP_STORE_CONNECT_API_KEY_ID: "KEY123", APP_STORE_CONNECT_API_KEY_BASE64: Buffer.from(pem).toString("base64") };
@@ -71,4 +71,25 @@ test("checkCloudflare uses a bogus token when asked to break, and names missing 
   assert.match(await checkCloudflare({ env: { ...cfEnv, CANARY_BREAK: "cloudflare" }, fetchImpl, log: quiet, workers }), /does not accept/);
   assert.ok(tokens.every((t) => t.startsWith("Bearer bogus-canary")));
   assert.match(await checkCloudflare({ env: {}, fetchImpl, log: quiet, workers }), /Missing repo secret/);
+});
+
+const pushEnv = { ...cfEnv, APNS_KEY_P8: pem, APNS_KEY_ID: "KEY123", APNS_TEAM_ID: "TEAM", PUSH_CANARY_ACCOUNT: "owner" };
+const phone = (rows) => async () => reply(200, { success: true, result: [{ results: rows }] });
+
+test("checkPush sends a silent push to the owner's phone and wants a 200", async () => {
+  const sent = [];
+  const send = async (token, headers, body) => { sent.push({ token, headers, body: JSON.parse(body) }); return { status: 200, reason: "" }; };
+  assert.equal(await checkPush({ env: pushEnv, fetchImpl: phone([{ apns_token: "ab12" }]), send, log: quiet }), null);
+  assert.equal(sent[0].token, "ab12");
+  assert.equal(sent[0].headers["apns-push-type"], "background");
+  assert.deepEqual(sent[0].body, { aps: { "content-available": 1 } });
+});
+
+test("checkPush fails when no phone is registered, when Apple refuses, and without its secrets", async () => {
+  const none = async () => assert.fail("nothing to send to");
+  assert.match(await checkPush({ env: pushEnv, fetchImpl: phone([]), send: none, log: quiet }), /no phone registered/);
+  const refused = await checkPush({ env: pushEnv, fetchImpl: phone([{ apns_token: "ab12" }]), send: async () => ({ status: 400, reason: "BadDeviceToken" }), log: quiet });
+  assert.match(refused, /HTTP 400: BadDeviceToken/);
+  assert.doesNotMatch(refused, /ab12/);
+  assert.match(await checkPush({ env: cfEnv, send: none, log: quiet }), /Missing repo secret.*APNS_KEY_P8/);
 });
