@@ -34,7 +34,7 @@ jobs:
       - uses: ./.github/actions/select-xcode
       - run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
       - run: xcodegen generate
-      - name: Pick an iPhone simulator
+      - name: Boot an iPhone simulator, so it sets itself up while the app builds
         run: |
           set -euo pipefail
           udid="$(xcrun simctl list devices available -j | python3 -c '
@@ -45,12 +45,12 @@ jobs:
               for dev in d[k]:
                   if dev["name"].startswith("iPhone"): print(dev["udid"]); sys.exit()
           ')"
+          xcrun simctl boot "$udid"
           echo "SIM=$udid" >> "$GITHUB_ENV"
       - name: Test
-        run: |
-          set -o pipefail
-          xcodebuild test -project Poopalz.xcodeproj -scheme Poopalz -destination "id=$SIM" \
-            -resultBundlePath build/Test.xcresult CODE_SIGNING_ALLOWED=NO | tail -200
+        run: >-
+          xcodebuild test -quiet -project Poopalz.xcodeproj -scheme Poopalz -destination "id=$SIM"
+          -resultBundlePath build/Test.xcresult CODE_SIGNING_ALLOWED=NO
       # Kept on every run: the UI tests attach a screenshot of each main screen (proof of how the app looks).
       - uses: actions/upload-artifact@v4
         if: always()
