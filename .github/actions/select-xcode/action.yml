@@ -1,14 +1,30 @@
-name: Select the newest Xcode
-description: Selects the newest Xcode installed on the runner (Poopalz needs the iOS 26 SDK or later) and prints it.
+name: Select Xcode
+description: >-
+  Selects Xcode 27.1 where the runner has it (the xcode-27 runner: 27.1 is the first SDK with the iPhone Duo's hinge
+  APIs), else the newest Xcode installed (26.6 on the free macos-26 runner), prints it, and fails when it is older
+  than the minimum the job asks for.
+inputs:
+  minimum:
+    description: The oldest Xcode this job can build with, as major.minor. The Duo tour asks for 27.1.
+    default: "26.0"
+  prefer:
+    description: The Xcode to use when the runner has it, as major.minor.
+    default: "27.1"
 runs:
   using: composite
   steps:
     - shell: bash
+      env:
+        MINIMUM: ${{ inputs.minimum }}
+        PREFER: ${{ inputs.prefer }}
       run: |
         set -euo pipefail
-        app="$(ls -d /Applications/Xcode_*.app 2>/dev/null | sed -E 's/.*Xcode_([0-9.]+).*\.app/\1 &/' | grep -E '^[0-9]' | sort -t. -k1,1n -k2,2n -k3,3n | tail -1 | cut -d' ' -f2-)"
-        [[ -n "$app" ]] || app=/Applications/Xcode.app
-        echo "Selecting $app"; sudo xcode-select -s "$app"
+        app="$(bash "$GITHUB_ACTION_PATH/select.sh" pick /Applications "$PREFER")"
+        echo "Selecting $app"
+        sudo xcode-select -s "$app"
+        echo "DEVELOPER_DIR=$app/Contents/Developer" >> "$GITHUB_ENV"
+        export DEVELOPER_DIR="$app/Contents/Developer"
         xcodebuild -version
-        major="$(xcodebuild -version | sed -nE '1s/Xcode ([0-9]+).*/\1/p')"
-        (( major >= 26 )) || { echo "::error::Poopalz needs Xcode 26 or later; this runner has $(xcodebuild -version | head -1)."; exit 1; }
+        version="$(xcodebuild -version | sed -nE '1s/Xcode ([0-9.]+).*/\1/p')"
+        bash "$GITHUB_ACTION_PATH/select.sh" at-least "$version" "$MINIMUM" \
+          || { echo "::error::This job needs Xcode $MINIMUM or later; this runner's newest is Xcode $version."; exit 1; }
