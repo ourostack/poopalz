@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>You've got a Poopalz pal invite</title>
-<meta name="description" content="A pal wants to high-five you on Poopalz. Open the invite in the app, or get the beta.">
+<meta name="description" content="A pal wants to high-five you on Poopalz. Open the invite in the app, or get Poopalz.">
 <link rel="canonical" href="https://poopalz.com/p/">
 <meta name="theme-color" content="#fcf5eb">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Poopalz">
 <meta property="og:title" content="You've got a Poopalz pal invite">
-<meta property="og:description" content="A pal wants to high-five you on Poopalz. Open the invite in the app, or get the beta.">
+<meta property="og:description" content="A pal wants to high-five you on Poopalz. Open the invite in the app, or get Poopalz.">
 <meta property="og:url" content="https://poopalz.com/p/">
 <meta property="og:image" content="https://poopalz.com/og.png">
 <meta property="og:image:width" content="1200">
@@ -30,7 +30,7 @@
   <a class="logo" href="/"><img src="/img/wordmark.svg" alt="PooPalz home" width="1292" height="300"></a>
   <nav aria-label="Main">
     <a class="wide" href="/#how">How it works</a>
-    <a href="/beta">Get the beta</a>
+    <a href="/get">Get Poopalz</a>
     <a href="https://poopalz.org">Gut health</a>
   </nav>
 </header>
@@ -57,29 +57,12 @@
     <div class="hero-art"><img src="/img/pals-high-five.svg" alt="" width="480" height="272"></div>
   </div>
   <script src="/invite.js"></script>
-<div class="beta" data-beta id="beta">
+<div class="beta" id="get">
   <div>
     <h2>Don't have Poopalz yet?</h2>
-    <p>Pop in your email and Apple will send you an invite to the beta. You'll need an iPhone and the free TestFlight app.</p>
-    <form action="/api/beta" method="post" novalidate>
-      <label class="visually-hidden" for="beta-email">Email</label>
-      <div class="field">
-        <input id="beta-email" name="email" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com" required aria-describedby="beta-status">
-        <button class="btn" type="submit">Send my invite</button>
-      </div>
-      <div class="hp" aria-hidden="true"><label for="beta-website">Leave this empty</label><input id="beta-website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
-      <p class="status" id="beta-status" data-status role="status" aria-live="polite"></p>
-      <noscript><p class="small">The invite box needs JavaScript. Without it, email support (see <a href="/support">support</a>) and we'll add you.</p></noscript>
-    </form>
-    <div class="done" data-done>
-      <p class="big" data-done-title tabindex="-1"></p>
-      <p data-done-body></p>
-      <p class="small">No email after a few minutes? Check spam for one from TestFlight, then <button class="linkish" type="button" data-again>try another address</button>.</p>
-    </div>
-    <div class="instant" data-instant hidden>
-      <span>On your iPhone? Join instantly.</span>
-      <a class="btn ghost" href="#">Open TestFlight</a>
-    </div>
+    <p>It's free on iPhone. This button copies your invite too, so once you're in you can paste it in My Pals.</p>
+    <a class="btn" href="/get" data-get>Get Poopalz</a>
+    <p class="small" data-until-live>For now it installs through TestFlight, Apple's free app for trying new apps. Your phone walks you through it.</p>
   </div>
   <div class="beta-art"><img src="/img/pose-wave.svg" alt="" width="348" height="300"></div>
 </div>
@@ -94,7 +77,7 @@
         <p>When to see a doctor, why screening starts at 45, and how we keep your log private.</p>
       </div>
       <ul>
-        <li><a href="/beta">Get the beta</a></li>
+        <li><a href="/get">Get Poopalz</a></li>
         <li><a href="/support">Support</a></li>
         <li><a href="/brand">Brand</a></li>
         <li><a href="https://poopalz.org/sources">Health sources</a></li>
