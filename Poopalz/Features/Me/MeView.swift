@@ -56,12 +56,12 @@ struct MeView: View {
         }
         .sheet(isPresented: $showingSources) { SourcesSheet() }
         .ouroConfirmDialog("Sign out?", isPresented: $confirmSignOut,
-                           description: "Your pals and handle will be here when you sign back in. Your log stays on this phone.",
+                           description: "Your pals and handle will be here when you sign back in. Your log will be too.",
                            confirmLabel: "Sign out") {
             await model.signOut()
         }
         .ouroConfirmDialog("Delete your whole log?", isPresented: $confirmDeleteLog,
-                           description: "Every drop and detail on this phone goes. Your pals and account stay.",
+                           description: "Every drop and detail goes, on all your phones. Your pals and account stay.",
                            confirmLabel: "Delete log", tone: .destructive) {
             model.deleteLog()
             toast("Your log is gone. Fresh start!", tone: .secondary)
@@ -123,10 +123,8 @@ struct MeView: View {
         @Bindable var telemetry = model.telemetry
         return PoopalzCard {
             VStack(alignment: .leading, spacing: 14) {
-                Text("Your phone, your log").font(.poopalz(.headline)).foregroundStyle(Palette.cocoa).accessibilityAddTraits(.isHeader)
-                Text("Your log lives on this phone and in your phone's own backup. Restore that backup to a new phone and your log comes with it. We never get a copy. Your handle and pals come back when you sign in.")
-                    .font(.poopalz(.subheadline, weight: .regular))
-                    .foregroundStyle(Palette.muted)
+                Text("Your log, your business").font(.poopalz(.headline)).foregroundStyle(Palette.cocoa).accessibilityAddTraits(.isHeader)
+                if model.isSignedIn { LogBackupSection() }
                 if model.account != nil { FindableToggle() }
                 Toggle(isOn: $telemetry.isOn) {
                     VStack(alignment: .leading, spacing: 2) {

@@ -25,6 +25,7 @@ struct RootView: View {
                 await model.flushOutbox(force: true)
                 await model.refreshFeed()
                 await model.refreshPals()
+                await model.syncLog()
             }
         }
         .task {

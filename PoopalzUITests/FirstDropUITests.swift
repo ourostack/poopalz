@@ -189,6 +189,21 @@ final class FirstDropUITests: XCTestCase {
     }
 
     /// Remove, block and report, from a pal's row.
+    func testAPhoneWithoutTheLogsKey() {
+        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedLog", "YES", "-PoopalzLostKey", "YES", "-PoopalzTab", "me"])
+        let startOver = app.buttons["Start over"]
+        XCTAssertTrue(startOver.waitForExistence(timeout: patience))
+        for _ in 0..<6 where !startOver.isHittable { app.swipeUp() }
+        proof("backup-needs-key")
+        startOver.tap()
+        let confirm = app.buttons["Delete the old backup"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: patience))
+        proof("backup-start-over")
+        confirm.tap()
+        XCTAssertTrue(app.buttons["me.backedUp"].waitForExistence(timeout: patience))
+        proof("backup-on")
+    }
+
     func testReportingAPal() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", "pals"])
         let more = app.buttons["More for Ethan"]

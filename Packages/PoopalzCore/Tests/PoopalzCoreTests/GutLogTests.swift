@@ -16,7 +16,7 @@ import Testing
         var log = GutLog()
         let entry = GutLogEntry(type: .goodOl, at: Clock.now)
         log.add(entry)
-        log.update(entry.id) { $0.bristol = .four; $0.notices = [.pain] }
+        log.edit(entry.id) { $0.bristol = .four; $0.notices = [.pain] }
         #expect(log.entries[0].bristol == .four)
         #expect(log.entries[0].notices == [.pain])
     }

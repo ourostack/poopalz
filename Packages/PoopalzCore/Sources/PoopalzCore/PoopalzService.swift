@@ -23,6 +23,11 @@ public protocol PoopalzService: Sendable {
     func deleteMe() async throws
     func registerDevice(apnsToken: String, environment: String) async throws
     func addPal(inviteCode: String) async throws -> Pal
+    /// The locked gut log, or nil when there's none.
+    func backedUpLog() async throws -> LockedLog?
+    /// Saves it if nobody has since `base`, the version last read (0 for none). Returns the new version.
+    func backUpLog(_ blob: String, keyID: String, base: Int) async throws -> Int
+    func deleteBackedUpLog(version: Int) async throws
     func pals() async throws -> PalList
     /// A code for one person, so you can see when they join. `email` is where it goes, when it goes to one: if they sign
     /// up with it, your invite is waiting for them.
@@ -222,6 +227,24 @@ public struct HTTPPoopalzService: PoopalzService {
         // Accept {pal: {...}} or the pal itself.
         if let wrapped = try? JSONDecoder.poopalz.decode(PalBody.self, from: data) { return wrapped.pal }
         do { return try JSONDecoder.poopalz.decode(Pal.self, from: data) } catch { throw PoopalzServiceError.badResponse }
+    }
+
+    private struct LogBody: Decodable { var log: LockedLog? }
+    private struct NewLog: Encodable { var baseVersion: Int; var keyId: String; var blob: String }
+    private struct SavedLog: Decodable { var version: Int }
+
+    public func backedUpLog() async throws -> LockedLog? {
+        let body: LogBody = try await send("GET", "/v1/log")
+        return body.log
+    }
+
+    public func backUpLog(_ blob: String, keyID: String, base: Int) async throws -> Int {
+        let saved: SavedLog = try await send("PUT", "/v1/log", body: NewLog(baseVersion: base, keyId: keyID, blob: blob))
+        return saved.version
+    }
+
+    public func deleteBackedUpLog(version: Int) async throws {
+        _ = try await raw("DELETE", "/v1/log", query: [URLQueryItem(name: "version", value: String(version))])
     }
 
     public func pals() async throws -> PalList { try await send("GET", "/v1/pals") }

@@ -397,6 +397,33 @@ struct AppModelTests {
         #expect(model.pals.isEmpty)
     }
 
+    @Test func aSecondPersonOnThePhoneStartsTheirOwnLog() async throws {
+        let sam = Account(id: "u-sam", name: "Sam", handle: "sam_s", inviteCode: "code1234", signIns: ["apple"])
+        let model = model()
+        await join(model)
+        _ = await model.drop(.goodOl, to: .all)
+        let first = try #require(model.account?.id)
+        await model.signOut()
+        #expect(model.log.count == 1, "Signing out keeps the log")
+        let second = self.model(FakePoopalzService(seed: .crowd(), account: sam))
+        try await second.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        #expect(second.log.count == 0)
+        let shelf = GutLogFile(url: dir.appendingPathComponent("log.json")).shelf(for: first)
+        #expect(try shelf.load().count == 1)
+    }
+
+    @Test func theLogIsBackedUpAndClearedOnEveryPhone() async {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        await join(model)
+        _ = await model.drop(.goodOl, to: .all)
+        await model.syncLog()
+        #expect(model.backup.status == .saved)
+        #expect(await fake.lockedLog != nil)
+        model.deleteLog()
+        #expect(model.log.deleted?.count == 1)
+    }
+
     @Test func deletingTheLogKeepsTheAccount() async {
         let model = model()
         await join(model)

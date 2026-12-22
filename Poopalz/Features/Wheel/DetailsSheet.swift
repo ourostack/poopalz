@@ -2,7 +2,7 @@ import OuroHX
 import PoopalzCore
 import SwiftUI
 
-/// The optional private step after a drop: the Bristol type and "Notice anything?". Saved on this phone only.
+/// The optional private step after a drop: the Bristol type and "Notice anything?". Yours only.
 struct DetailsSheet: View {
     let onSave: (BristolType?, Set<GutNotice>) -> Void
 
@@ -16,7 +16,7 @@ struct DetailsSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    Label("Private: only on this phone, never sent to Poopalz or your pals.", systemImage: "lock.fill")
+                    Label("Private: your pals never see it, and Poopalz can't read it.", systemImage: "lock.fill")
                         .font(.poopalz(.footnote, weight: .semibold))
                         .foregroundStyle(Palette.accent)
                         .padding(12)

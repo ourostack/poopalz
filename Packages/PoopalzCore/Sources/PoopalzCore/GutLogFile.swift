@@ -6,11 +6,16 @@ public struct GutLogFile: Sendable {
 
     public init(url: URL) { self.url = url }
 
-    /// The default place: Application Support/Poopalz/gut-log.json. It must stay in the iPhone's own backup, which is
-    /// how the log reaches a new phone. Never sync it with CloudKit: App Review 5.1.3(ii) bars health data in iCloud.
+    /// The default place: Application Support/Poopalz/gut-log.json. Never sync it with CloudKit: App Review 5.1.3(ii)
+    /// bars health data in iCloud. ``LogBackup`` takes it to a new phone.
     public static func standard() throws -> GutLogFile {
         let base = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
         return GutLogFile(url: base.appendingPathComponent("Poopalz", isDirectory: true).appendingPathComponent("gut-log.json"))
+    }
+
+    /// Where another person's log waits while someone else is signed in on this phone.
+    public func shelf(for accountID: String) -> GutLogFile {
+        GutLogFile(url: url.deletingLastPathComponent().appendingPathComponent("gut-log-\(accountID).json"))
     }
 
     public func load() throws -> GutLog {

@@ -54,7 +54,7 @@ struct CelebrationView: View {
                         .accessibilityIdentifier("celebration.done")
                 }
                 .padding(.top, 6)
-                Text("Details stay on this phone. Never shared.")
+                Text("Details are for you only. Never shared.")
                     .font(.poopalz(.footnote, weight: .medium))
                     .foregroundStyle(Palette.muted)
             }

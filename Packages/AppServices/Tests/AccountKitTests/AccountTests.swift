@@ -48,6 +48,15 @@ struct AccountTests {
         #expect(try item.read() == nil)
     }
 
+    @Test("only a synced value may leave this device", arguments: [true, false])
+    func synced(_ synced: Bool) throws {
+        let calls = FakeKeychain()
+        try AccountKeychain(service: "s", account: "a", synced: synced, calls: calls).save(Data())
+        let added = calls.added.withLock { $0 }
+        #expect(added?.synced == synced)
+        #expect(added?.access == (synced ? kSecAttrAccessibleAfterFirstUnlock : kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly) as String)
+    }
+
     @Test("a keychain that can't be read is an error, never signed out")
     func locked() {
         let item = AccountKeychain(service: "s", account: "a", calls: FakeKeychain(failing: errSecInteractionNotAllowed))
@@ -59,6 +68,7 @@ struct AccountTests {
 
 private final class FakeKeychain: AccountKeychainCalls {
     private let value = Mutex<Data?>(nil)
+    let added = Mutex<(synced: Bool?, access: String?)?>(nil)
     private let failing: OSStatus?
     init(failing: OSStatus? = nil) { self.failing = failing }
 
@@ -72,6 +82,8 @@ private final class FakeKeychain: AccountKeychainCalls {
     }
     func add(_ query: [String: Any]) -> OSStatus {
         let data = query[kSecValueData as String] as? Data
+        let how = (query[kSecAttrSynchronizable as String] as? Bool, query[kSecAttrAccessible as String] as? String)
+        added.withLock { $0 = how }
         return failing ?? value.withLock { $0 = data; return errSecSuccess }
     }
     func delete(_ query: [String: Any]) -> OSStatus {
