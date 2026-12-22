@@ -67,14 +67,19 @@ struct TurningPage: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        Group {
-            switch model.tab {
-            case .wheel, .feed: WheelScreen()
-            case .pals: PalsView()
-            case .me: MeView()
+        // The buttons sit under the page in a plain stack, not in a safe-area inset: a NavigationStack given an inset
+        // shrank by less than the buttons' height, and the wheel ran under them.
+        VStack(spacing: 0) {
+            Group {
+                switch model.tab {
+                case .wheel, .feed: WheelScreen()
+                case .pals: PalsView()
+                case .me: MeView()
+                }
             }
+            .frame(maxHeight: .infinity)
+            PageButtons()
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { PageButtons() }
     }
 }
 
