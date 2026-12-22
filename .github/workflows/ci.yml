@@ -6,7 +6,10 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Run by hand with phone "Pro Max" for App Store screenshots at 6.9".
   workflow_dispatch:
+    inputs:
+      phone: { description: "Part of the iPhone's name", default: iPhone }
 
 permissions:
   contents: read
@@ -36,15 +39,17 @@ jobs:
       - run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
       - run: xcodegen generate
       - name: Boot an iPhone simulator, so it sets itself up while the app builds
+        env:
+          PHONE: ${{ inputs.phone || 'iPhone' }}
         run: |
           set -euo pipefail
           udid="$(xcrun simctl list devices available -j | python3 -c '
-          import json,sys
+          import json,os,sys
           d=json.load(sys.stdin)["devices"]
           rt=sorted([k for k in d if "iOS" in k], key=lambda k: [int(x) for x in k.split("iOS-")[-1].split("-")])
           for k in reversed(rt):
               for dev in d[k]:
-                  if dev["name"].startswith("iPhone"): print(dev["udid"]); sys.exit()
+                  if dev["name"].startswith("iPhone") and os.environ["PHONE"] in dev["name"]: print(dev["udid"]); sys.exit()
           ')"
           xcrun simctl boot "$udid"
           echo "SIM=$udid" >> "$GITHUB_ENV"
