@@ -12,6 +12,9 @@ public actor FakePoopalzService: PoopalzService {
         /// People asking to be your pal.
         public var requests: [Pal] = []
         public var suggestions: [Suggestion] = []
+        /// Invites you've already made, and people you've already asked.
+        public var made: [Invite] = []
+        public var asked: [Pal] = []
         /// People already here, by email.
         public var here: [String: Pal] = [:]
 
@@ -54,7 +57,8 @@ public actor FakePoopalzService: PoopalzService {
     private var items: [FeedItem]
     private let invites: [String: Pal]
     private var requests: [Pal]
-    private var made: [Invite] = []
+    private var made: [Invite]
+    private var asked: [Pal]
     /// The server's copy of the locked log.
     public var lockedLog: LockedLog?
     public func setLockedLog(_ log: LockedLog?) { lockedLog = log }
@@ -78,6 +82,7 @@ public actor FakePoopalzService: PoopalzService {
         self.items = seed.feed
         self.invites = seed.invites
         requests = seed.requests
+        (made, asked) = (seed.made, seed.asked)
         suggestions = seed.suggestions
         here = seed.here
         self.account = account
@@ -238,7 +243,7 @@ public actor FakePoopalzService: PoopalzService {
 
     public func pals() async throws -> PalList {
         try check()
-        return PalList(pals: palList, requests: requests, invites: made, suggestions: suggestions)
+        return PalList(pals: palList, requests: requests, invites: made, asked: asked, suggestions: suggestions)
     }
 
     public func findPals(emails: [String]) async throws -> [FoundPal] {
@@ -284,6 +289,8 @@ public actor FakePoopalzService: PoopalzService {
         }
         suggestions.removeAll { $0.handle == handle }
         guard Self.takenHandles.contains(handle) || here.values.contains(where: { $0.handle == handle }) || handle == "leewhiz" else { throw PoopalzServiceError.api(status: 404, code: "pal_not_found", message: "Nobody has that handle.") }
+        let pal = here.values.first { $0.handle == handle }
+        asked.insert(Pal(id: pal?.id ?? "pal-\(handle)", name: pal?.name ?? handle.capitalized, handle: handle, since: Date()), at: 0)
         return nil
     }
 

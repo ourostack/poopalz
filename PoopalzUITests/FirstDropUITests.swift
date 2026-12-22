@@ -438,11 +438,44 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(app.buttons["picked.done"].waitForExistence(timeout: patience))
         proof("invite-picked-after")
         app.buttons["picked.done"].tap()
-        let waiting = app.buttons["More for Anna"].firstMatch
+        let waiting = app.buttons["Nudge Anna"].firstMatch
         for _ in 0..<4 where !waiting.isHittable { app.swipeUp() }
         XCTAssertTrue(waiting.waitForExistence(timeout: patience))
         proof("pals-waiting")
         XCTAssertTrue(app.buttons["Add Lee"].firstMatch.exists, "Lee is Ethan's pal, so you might know him")
+    }
+
+    /// Invites are out: first run says where each person is, going on doesn't cancel them, and My Pals has the same list.
+    func testInvitesOutOnFirstRunAndInMyPals() {
+        var app = launch(["-PoopalzSeedInvites", "YES"])
+        XCTAssertTrue(app.staticTexts["Your invites are out"].waitForExistence(timeout: patience))
+        for words in ["Opened your invite", "On Poopalz, hasn't said yes yet", "Invite sent 3 hours ago"] {
+            XCTAssertTrue(app.staticTexts[words].firstMatch.waitForExistence(timeout: patience), words)
+        }
+        proof("onboarding-invites-out")
+        // The simulator can't text from inside an app, so this goes to its Messages app. Come back.
+        app.buttons["Nudge Kim"].firstMatch.tap()
+        sleep(3)
+        app.activate()
+        XCTAssertTrue(app.buttons["Nudged Kim. You can nudge again tomorrow."].firstMatch.waitForExistence(timeout: patience))
+        proof("onboarding-invites-nudged")
+        for _ in 0..<4 where !app.buttons["duo.code"].isHittable { app.swipeUp() }
+        proof("onboarding-invites-out-end")
+        app.buttons["duo.code"].tap()
+        let code = app.textFields["pals.code"].firstMatch
+        XCTAssertTrue(code.waitForExistence(timeout: patience))
+        code.tap()
+        type("oren4242", into: code)
+        app.buttons["pals.add"].tap()
+        XCTAssertTrue(app.buttons["onboarding.notify"].waitForExistence(timeout: patience))
+        proof("onboarding-one-joined")
+
+        app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzSeedInvites", "YES", "-PoopalzTab", "pals"])
+        let yes = app.staticTexts["Said yes. You're pals 🙌"].firstMatch
+        XCTAssertTrue(app.buttons["pals.addButton"].firstMatch.waitForExistence(timeout: patience))
+        for _ in 0..<5 where !yes.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(yes.waitForExistence(timeout: patience))
+        proof("pals-invited")
     }
 
     /// A pal invited your email, so they're waiting on the find-your-pals step however you got the app.

@@ -11,7 +11,6 @@ struct PalsView: View {
     @State private var asking = false
     @State private var showingCode = false
     @State private var replacingLink = false
-    @State private var texter = InviteTexter()
 
     /// A way to part with a pal, waiting for a yes.
     private struct Parting: Equatable {
@@ -190,21 +189,10 @@ struct PalsView: View {
         }
     }
 
-    /// Invites you texted that nobody has joined with yet.
     @ViewBuilder private var waiting: some View {
-        if !model.waiting.isEmpty {
-            header("Still warming up").padding(.top, 24)
-            ForEach(Array(model.waiting.enumerated()), id: \.element.id) { index, invite in
-                let person = model.invited[invite.code]
-                let name = person?.name ?? "Someone you invited"
-                PalRow(index: model.pals.count + index, title: name, subtitle: invite.openedAt == nil
-                    ? "Invited \(invite.at.formatted(.relative(presentation: .named)))" : "Opened it. Hasn't joined yet") {
-                    RowMenu(name: name, id: "pals.waitingMore") {
-                        if let person { Button("Nudge \(name)", systemImage: "hand.point.right") { texter.nudge(person, invite) } }
-                        Button("Take it back", systemImage: "arrow.uturn.backward", role: .destructive) { takeBack(invite) }
-                    }
-                }
-            }
+        if !model.inviteList.isEmpty {
+            header("Who you've invited").padding(.top, 24)
+            InvitedList(startIndex: model.pals.count)
         }
     }
 
@@ -213,7 +201,7 @@ struct PalsView: View {
         if !model.suggestions.isEmpty {
             header("You might know").padding(.top, 24)
             ForEach(Array(model.suggestions.enumerated()), id: \.element.id) { index, person in
-                PalRow(index: model.pals.count + model.waiting.count + index, title: person.name, subtitle: "@\(person.handle) · pals with \(person.via)") {
+                PalRow(index: model.pals.count + model.inviteList.count + index, title: person.name, subtitle: "@\(person.handle) · pals with \(person.via)") {
                     AskButton(name: person.name, handle: person.handle)
                     RowMenu(name: person.name, id: "pals.suggestionMore") {
                         Button("Hide", systemImage: "eye.slash") {
@@ -224,12 +212,6 @@ struct PalsView: View {
             }
         }
     }
-
-    private func takeBack(_ invite: Invite) {
-        Task {
-            do { try await model.cancelInvite(invite.code) } catch { toast(error.localizedDescription, tone: .destructive) }
-        }
-    }
 }
 
 /// Asks someone to be your pal, and says so once it has.
@@ -238,13 +220,15 @@ struct AskButton: View {
     @Environment(\.ouroToast) private var toast
     let name: String
     let handle: String
+    /// Who they are in your contacts, when that's where you found them.
+    var person: AppModel.Invitee?
     @State private var asked = false
 
     var body: some View {
         OuroButton(asked ? "Asked" : "Add", variant: .soft, shape: .pill) {
             Task {
                 do {
-                    let pal = try await model.ask(handle: handle)
+                    let pal = try await model.ask(handle: handle, person: person)
                     asked = true
                     toast(pal == nil ? "Asked! You'll be pals when \(name) says yes." : "You and \(name) are a duo 🙌", tone: .success)
                 } catch { toast(error.localizedDescription, tone: .destructive) }
@@ -279,7 +263,7 @@ struct FindableToggle: View {
 }
 
 /// The three dots at the end of a row.
-private struct RowMenu<Items: View>: View {
+struct RowMenu<Items: View>: View {
     let name: String
     let id: String
     @ViewBuilder var items: Items
@@ -316,7 +300,7 @@ struct PalRow<Accessory: View>: View {
                     Text(subtitle)
                         .font(.poopalz(.footnote, weight: .medium))
                         .opacity(0.92)
-                        .lineLimit(1)
+                        .lineLimit(2)
                 }
             }
             .onRowColour()
