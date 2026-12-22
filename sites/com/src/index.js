@@ -1,6 +1,7 @@
 // poopalz.com: static site plus /get, the beta and Android lists, pal invite links and the app-site-association file.
 import { handleBeta, handleConfig, handleWaitlist } from "./beta.js";
 import { appStorePage, handleGet } from "./get.js";
+import { toHttps } from "../../https.js";
 
 const AASA = JSON.stringify({ applinks: { details: [{ appIDs: ["743GT2AJ24.com.poopalz.app"], components: [{ "/": "/p/*" }, { "/": "/signin" }] }] } });
 
@@ -26,6 +27,8 @@ async function storePage(path, url, env) {
 
 export default {
   async fetch(request, env) {
+    const secure = toHttps(request);
+    if (secure) return secure;
     const url = new URL(request.url);
     const path = url.pathname;
 
