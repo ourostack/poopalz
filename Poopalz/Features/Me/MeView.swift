@@ -6,6 +6,8 @@ import SwiftUI
 struct MeView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.ouroToast) private var toast
+    @State private var stoppingBackup = false
+    @State private var restartingBackup = false
     @State private var confirmDeleteLog = false
     @State private var confirmDeleteAccount = false
     @State private var exporting = false
@@ -59,6 +61,13 @@ struct MeView: View {
                            description: "Your pals and handle will be here when you sign back in. Your log will be too.",
                            confirmLabel: "Sign out") {
             await model.signOut()
+        }
+        .poopalzConfirm("Stop backing up?", isPresented: $stoppingBackup, description: "We'll delete the backup. Your log stays on this phone, but a new phone won't get it.",
+                        confirmLabel: "Stop", tone: .destructive) { try await model.backup.turnOff(accountID: model.account?.id ?? "") }
+        .poopalzConfirm("Start over?", isPresented: $restartingBackup, description: "This deletes the backup you can't open and backs up this phone's log instead. If your old phone still works, copy its key first.",
+                        confirmLabel: "Delete the old backup", tone: .destructive) {
+            try await model.backup.turnOn(accountID: model.account?.id ?? "", droppingBackup: true)
+            await model.syncLog()
         }
         .ouroConfirmDialog("Delete your whole log?", isPresented: $confirmDeleteLog,
                            description: "Every drop and detail goes, on all your phones. Your pals and account stay.",
@@ -124,7 +133,7 @@ struct MeView: View {
         return PoopalzCard {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Your log, your business").font(.poopalz(.headline)).foregroundStyle(Palette.cocoa).accessibilityAddTraits(.isHeader)
-                if model.isSignedIn { LogBackupSection() }
+                if model.isSignedIn { LogBackupSection(turningOff: $stoppingBackup, startingOver: $restartingBackup) }
                 if model.account != nil { FindableToggle() }
                 Toggle(isOn: $telemetry.isOn) {
                     VStack(alignment: .leading, spacing: 2) {

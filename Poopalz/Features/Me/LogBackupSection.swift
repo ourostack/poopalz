@@ -6,8 +6,9 @@ import SwiftUI
 struct LogBackupSection: View {
     @Environment(AppModel.self) private var model
     @Environment(\.ouroToast) private var toast
-    @State private var turningOff = false
-    @State private var startingOver = false
+    /// The screen asks these, because a confirmation covers only the view it's on.
+    @Binding var turningOff: Bool
+    @Binding var startingOver: Bool
     @State private var working = false
 
     private var id: String { model.account?.id ?? "" }
@@ -58,13 +59,6 @@ struct LogBackupSection: View {
             case .failed(let why):
                 OuroBanner("Not backed up yet. \(why)")
             }
-        }
-        .poopalzConfirm("Stop backing up?", isPresented: $turningOff, description: "We'll delete the backup. Your log stays on this phone, but a new phone won't get it.",
-                        confirmLabel: "Stop", tone: .destructive) { try await model.backup.turnOff(accountID: id) }
-        .poopalzConfirm("Start over?", isPresented: $startingOver, description: "This deletes the backup you can't open and backs up this phone's log instead. If your old phone still works, copy its key first.",
-                        confirmLabel: "Delete the old backup", tone: .destructive) {
-            try await model.backup.turnOn(accountID: id, droppingBackup: true)
-            await model.syncLog()
         }
     }
 

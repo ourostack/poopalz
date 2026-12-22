@@ -193,15 +193,23 @@ final class FirstDropUITests: XCTestCase {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedLog", "YES", "-PoopalzLostKey", "YES", "-PoopalzTab", "me"])
         let startOver = app.buttons["Start over"]
         XCTAssertTrue(startOver.waitForExistence(timeout: patience))
-        for _ in 0..<6 where !startOver.isHittable { app.swipeUp() }
+        for _ in 0..<6 where !startOver.isHittable { app.swipeUp(velocity: .slow) }
         proof("backup-needs-key")
         startOver.tap()
         let confirm = app.buttons["Delete the old backup"]
         XCTAssertTrue(confirm.waitForExistence(timeout: patience))
+        XCTAssertTrue(app.staticTexts["This deletes the backup you can't open and backs up this phone's log instead. If your old phone still works, copy its key first."].isHittable)
         proof("backup-start-over")
         confirm.tap()
         XCTAssertTrue(app.buttons["me.backedUp"].waitForExistence(timeout: patience))
         proof("backup-on")
+        app.switches["me.backup"].firstMatch.switches.firstMatch.tap()
+        let stop = app.buttons["Stop"]
+        XCTAssertTrue(stop.waitForExistence(timeout: patience))
+        proof("backup-stop")
+        stop.tap()
+        XCTAssertTrue(app.buttons["me.backedUp"].waitForNonExistence(timeout: patience))
+        proof("backup-off")
     }
 
     func testReportingAPal() {
