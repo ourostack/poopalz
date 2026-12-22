@@ -157,8 +157,9 @@ section { padding: 4.5rem 0; }
 .beta-art img { transition: opacity .2s; }
 @media (max-width: 52rem) { .beta { grid-template-columns: 1fr; border-radius: 2rem; } .beta-art { order: -1; max-width: 11rem; margin: -1rem auto 0; } }
 .beta form { margin-top: 1.25rem; }
+.beta form > label:not(.visually-hidden) { display: block; margin-bottom: .4rem; font-weight: 700; }
 .field { display: flex; gap: .75rem; flex-wrap: wrap; }
-.field input[type=email] { flex: 1 1 15rem; min-height: 3.25rem; padding: .7rem 1.2rem; border-radius: 999px; border: 2.5px solid var(--teal-ink); background: var(--cream); color: var(--ink); font: 400 1.15rem/1.2 var(--body); }
+.field input { flex: 1 1 15rem; min-height: 3.25rem; padding: .7rem 1.2rem; border-radius: 999px; border: 2.5px solid var(--teal-ink); background: var(--cream); color: var(--ink); font: 400 1.15rem/1.2 var(--body); }
 .field input[aria-invalid=true] { border-color: #A3261B; background: #FFF1EE; }
 .hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
 .status { margin: 1rem 0 0; font-weight: 700; min-height: 1.6em; }
@@ -172,6 +173,8 @@ section { padding: 4.5rem 0; }
 .on-desk { display: none; }
 @media (hover: hover) and (pointer: fine) { .on-phone { display: none; } .on-desk { display: revert; } }
 .qr { background: #fff; padding: 1.5rem; border-radius: 1.5rem; }
+.hero-art .qr { width: fit-content; max-width: 15.5rem; margin: 1.5rem auto 0; text-align: center; }
+.hero-art .qr p { margin: .75rem 0 0; }
 .beta .btn, .invite .btn { margin: .5rem 0 1.25rem; }
 .instant span { font-weight: 700; }
 .small { font-size: .95rem; }

@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Poopalz on Android</title>
-<meta name="description" content="Poopalz is iPhone only for now. Leave your email and hear when it lands on Android.">
+<meta name="description" content="Poopalz is iPhone only for now. Leave your phone number or email and hear when it lands on Android.">
 <link rel="canonical" href="https://poopalz.com/android">
 <meta name="theme-color" content="#fcf5eb">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Poopalz">
 <meta property="og:title" content="Poopalz on Android">
-<meta property="og:description" content="Poopalz is iPhone only for now. Leave your email and hear when it lands on Android.">
+<meta property="og:description" content="Poopalz is iPhone only for now. Leave your phone number or email and hear when it lands on Android.">
 <meta property="og:url" content="https://poopalz.com/android">
 <meta property="og:image" content="https://poopalz.com/og.png">
 <meta property="og:image:width" content="1200">
@@ -39,33 +39,34 @@
 <div class="wrap page">
 <div class="beta" data-beta id="beta">
   <div>
-    <h1>Android pals, hold it</h1>
-    <p>Poopalz is iPhone only for now. We're working on Android. Leave your email and you'll be the first to know.</p>
+    <h1>No Android app yet. Hold it!</h1>
+    <p data-android-words>Poopalz is only on iPhone so far. Want to know when you can sit down?</p>
     <form action="/api/waitlist" method="post" novalidate>
-      <label class="visually-hidden" for="android-email">Email</label>
+      <label for="android-contact">Your phone or email</label>
       <div class="field">
-        <input id="android-email" name="email" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com" required aria-describedby="android-status">
+        <input id="android-contact" name="contact" type="text" autocomplete="email" autocapitalize="none" spellcheck="false" required aria-describedby="android-status">
         <button class="btn" type="submit">Tell me when</button>
       </div>
+      <p class="small" id="android-from" data-from-invite hidden>This came with your invite. Not yours? Change it. We only get it if you tap the button.</p>
       <div class="hp" aria-hidden="true"><label for="android-website">Leave this empty</label><input id="android-website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
       <input type="hidden" name="invite">
       <p class="status" id="android-status" data-status role="status" aria-live="polite"></p>
-      <noscript><p class="small">The invite box needs JavaScript. Without it, email support (see <a href="/support">support</a>) and we'll add you.</p></noscript>
+      <noscript><p class="small">This box needs JavaScript. Without it, email support (see <a href="/support">support</a>) and we'll add you.</p></noscript>
     </form>
     <div class="done" data-done>
       <p class="big" data-done-title tabindex="-1"></p>
       <p data-done-body></p>
-      <p class="small"><button class="linkish" type="button" data-again>Use another address</button></p>
+      <p class="small"><button class="linkish" type="button" data-again>Use another one</button></p>
     </div>
   </div>
   <div class="beta-art"><img src="/img/pose-wave.svg" alt="" width="348" height="300"></div>
 </div>
 
   <dl class="faq">
-    <dt>What do you do with my email?</dt>
-    <dd>We keep it until Poopalz is on Android, send you one email, then delete it. No ads, no newsletter. The full story is in our <a href="https://poopalz.org/privacy">privacy policy</a>.</dd>
+    <dt>What do you do with it?</dt>
+    <dd>We keep it until Poopalz is on Android, send you one message, then delete it. No ads, no newsletter. The full story is in our <a href="https://poopalz.org/privacy">privacy policy</a>.</dd>
     <dt>A pal invited me. Do I lose it?</dt>
-    <dd>No. If you came from their link, we keep their invite with your email.</dd>
+    <dd>No. If you came from their link, we keep their invite, and it's in the message we send you.</dd>
   </dl>
 </div>
 </main>
