@@ -459,9 +459,6 @@ final class FirstDropUITests: XCTestCase {
         add.tap()
         XCTAssertTrue(app.buttons["Asked Kate"].firstMatch.waitForExistence(timeout: patience))
         app.buttons["Text Anna an invite"].firstMatch.tap()
-        // The simulator can't text from inside an app, so this goes to its Messages app. Come back.
-        sleep(3)
-        app.activate()
         XCTAssertTrue(app.buttons["picked.done"].waitForExistence(timeout: patience))
         proof("invite-picked-after")
         app.buttons["picked.done"].tap()
@@ -480,10 +477,7 @@ final class FirstDropUITests: XCTestCase {
             XCTAssertTrue(app.staticTexts[words].firstMatch.waitForExistence(timeout: patience), words)
         }
         proof("onboarding-invites-out")
-        // The simulator can't text from inside an app, so this goes to its Messages app. Come back.
         app.buttons["Nudge Kim"].firstMatch.tap()
-        sleep(3)
-        app.activate()
         XCTAssertTrue(app.buttons["Nudged Kim. You can nudge again tomorrow."].firstMatch.waitForExistence(timeout: patience))
         proof("onboarding-invites-nudged")
         for _ in 0..<4 where !app.buttons["duo.code"].isHittable { app.swipeUp() }

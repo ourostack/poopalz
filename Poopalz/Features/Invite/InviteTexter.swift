@@ -90,7 +90,8 @@ final class InviteTexter: NSObject, CNContactPickerDelegate, MFMessageComposeVie
             // No Messages here, such as an iPad without it: whatever handles texts gets it, and we can't tell if it was sent.
             var sms = URLComponents()
             (sms.scheme, sms.path, sms.queryItems) = ("sms", contact ?? "", [URLQueryItem(name: "body", value: body)])
-            if let link = sms.url { UIApplication.shared.open(link) }
+            // A test on the fake API stays in the app: a simulator can hang opening Messages, and then no app launches.
+            if let link = sms.url, !AppConfig.current().fakeAPI { UIApplication.shared.open(link) }
             return closed(true)
         }
         self.closed = closed
