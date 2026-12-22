@@ -1,6 +1,7 @@
 import type { Env } from "./env";
+import { assertKind, cleanHandle, suggestHandle } from "./handles";
 import { ApiError, base64url, errorResponse, json, nowIso, onlyKeys, randomFrom, readJson, sha256Hex } from "./http";
-import { buildDropPush, buildReactionPush, sendPush, type Device } from "./push";
+import { buildDropPush, buildPalPush, buildReactionPush, sendPush, type Device } from "./push";
 import { LIMITS, clientIp, enforce } from "./ratelimit";
 import { isPooType, normalizeEmoji } from "./types";
 
@@ -32,6 +33,7 @@ function cleanName(value: unknown): string {
   if (length < 1 || length > NAME_MAX) {
     throw new ApiError(400, "invalid_name", `name must be 1 to ${NAME_MAX} characters.`);
   }
+  assertKind(name, "invalid_name");
   return name;
 }
 
@@ -49,6 +51,9 @@ function isUniqueViolation(err: unknown): boolean {
   return String((err as Error)?.message ?? err).includes("UNIQUE constraint failed");
 }
 
+const handleTaken = (err: unknown) => String((err as Error)?.message ?? err).includes("accounts.handle");
+const takenError = (handle: string) => new ApiError(409, "handle_taken", `@${handle} is taken.`);
+
 async function authenticate(c: Ctx): Promise<Account> {
   const header = c.request.headers.get("authorization") ?? "";
   const match = /^Bearer\s+([A-Za-z0-9_-]{20,})$/.exec(header.trim());
@@ -65,6 +70,11 @@ async function authenticate(c: Ctx): Promise<Account> {
 async function areMutualPals(db: D1Database, a: string, b: string): Promise<boolean> {
   const row = await db.prepare("SELECT 1 AS ok FROM pals WHERE account_id = ?1 AND pal_id = ?2").bind(a, b).first();
   return Boolean(row);
+}
+
+/** Sends a push after the response. A failed push never fails the request. */
+function pushLater(c: Ctx, send: () => Promise<void>): void {
+  c.exec.waitUntil(send().catch((err) => console.error("push failed", err)));
 }
 
 async function devicesFor(db: D1Database, accountIds: string[]): Promise<Device[]> {
@@ -96,6 +106,7 @@ async function me(c: Ctx, account: Account) {
 async function createAccount(c: Ctx): Promise<Response> {
   const body = await readJson(c.request);
   const name = cleanName(body.name);
+  const chosen = body.handle === undefined ? undefined : cleanHandle(body.handle);
   await enforce(c.env.DB, [[LIMITS.accountsPerIp, clientIp(c.request)]]);
 
   const token = base64url(crypto.getRandomValues(new Uint8Array(32)));
@@ -103,7 +114,7 @@ async function createAccount(c: Ctx): Promise<Response> {
   const id = crypto.randomUUID();
   const base = handleBase(name);
   for (let attempt = 0; attempt < 8; attempt++) {
-    const handle = `${base}-${randomFrom(INVITE_ALPHABET, attempt < 4 ? 3 : 5)}`;
+    const handle = chosen ?? `${base}-${randomFrom(INVITE_ALPHABET, attempt < 4 ? 3 : 5)}`;
     const inviteCode = randomFrom(INVITE_ALPHABET, 8);
     try {
       await c.env.DB.prepare(
@@ -114,6 +125,7 @@ async function createAccount(c: Ctx): Promise<Response> {
         .run();
       return json({ id, token, name, handle, inviteCode }, 201);
     } catch (err) {
+      if (chosen && handleTaken(err)) throw takenError(chosen);
       if (!isUniqueViolation(err)) throw err;
     }
   }
@@ -127,12 +139,44 @@ async function getMe(c: Ctx): Promise<Response> {
 async function patchMe(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
   const body = await readJson(c.request);
-  onlyKeys(body, ["name"]);
-  if (body.name !== undefined) {
-    account.name = cleanName(body.name);
-    await c.env.DB.prepare("UPDATE accounts SET name = ?1 WHERE id = ?2").bind(account.name, account.id).run();
+  onlyKeys(body, ["name", "handle"]);
+  if (body.name !== undefined) account.name = cleanName(body.name);
+  // Sending back the handle you already have is always fine, whatever today's rules say.
+  if (body.handle !== undefined && body.handle !== account.handle) {
+    account.handle = cleanHandle(body.handle);
+    await enforce(c.env.DB, [[LIMITS.handleChangesPerAccount, account.id]]);
+  }
+  try {
+    await c.env.DB.prepare("UPDATE accounts SET name = ?1, handle = ?2 WHERE id = ?3").bind(account.name, account.handle, account.id).run();
+  } catch (err) {
+    throw handleTaken(err) ? takenError(account.handle) : err;
   }
   return json(await me(c, account));
+}
+
+/** Is a handle free? No sign-in needed, so it works while signing up; an invalid one is an answer, not an error. */
+async function checkHandle(c: Ctx): Promise<Response> {
+  await enforce(c.env.DB, [[LIMITS.handleChecksPerIp, clientIp(c.request)]]);
+  let handle: string;
+  try {
+    handle = cleanHandle(decodeURIComponent(c.params[0]));
+  } catch (err) {
+    if (!(err instanceof ApiError)) throw err;
+    return json({ available: false, reason: err.message });
+  }
+  const taken = await c.env.DB.prepare("SELECT 1 AS ok FROM accounts WHERE handle = ?1").bind(handle).first();
+  if (!taken) return json({ handle, available: true });
+  return json({ handle, available: false, reason: takenError(handle).message, suggestion: await suggestHandle(c.env.DB, handle) });
+}
+
+/** Who an invite is from, so the app can say so before you accept. Only someone holding the code can ask. */
+async function getInvite(c: Ctx): Promise<Response> {
+  await enforce(c.env.DB, [[LIMITS.palsPerIp, clientIp(c.request)]]);
+  const from = await c.env.DB.prepare("SELECT name, handle FROM accounts WHERE invite_code = ?1")
+    .bind(decodeURIComponent(c.params[0]).toLowerCase())
+    .first<{ name: string; handle: string }>();
+  if (!from) throw new ApiError(404, "invite_not_found", "No pal has that invite code.");
+  return json({ from });
 }
 
 async function deleteMe(c: Ctx): Promise<Response> {
@@ -144,6 +188,7 @@ async function deleteMe(c: Ctx): Promise<Response> {
     db.prepare("DELETE FROM drop_recipients WHERE to_id = ?1 OR drop_id IN (SELECT id FROM drops WHERE from_id = ?1)").bind(account.id),
     db.prepare("DELETE FROM drops WHERE from_id = ?1").bind(account.id),
     db.prepare("DELETE FROM pals WHERE account_id = ?1 OR pal_id = ?1").bind(account.id),
+    db.prepare("DELETE FROM blocks WHERE account_id = ?1 OR blocked_id = ?1").bind(account.id),
     db.prepare("DELETE FROM devices WHERE account_id = ?1").bind(account.id),
     db.prepare("DELETE FROM accounts WHERE id = ?1").bind(account.id),
   ]);
@@ -195,21 +240,31 @@ async function addPal(c: Ctx): Promise<Response> {
   if (pal.id === account.id) throw new ApiError(400, "cannot_pal_self", "You can't be your own pal (we checked).");
   const at = nowIso();
   const db = c.env.DB;
+  // A blocked pair reads as an unknown code, so nobody learns they were blocked.
+  const blocked = await db
+    .prepare("SELECT 1 AS ok FROM blocks WHERE (account_id = ?1 AND blocked_id = ?2) OR (account_id = ?2 AND blocked_id = ?1)")
+    .bind(account.id, pal.id)
+    .first();
+  if (blocked) throw new ApiError(404, "invite_not_found", "No pal has that invite code.");
   const [first] = await db.batch([
     db.prepare("INSERT OR IGNORE INTO pals (account_id, pal_id, created_at) VALUES (?1, ?2, ?3)").bind(account.id, pal.id, at),
     db.prepare("INSERT OR IGNORE INTO pals (account_id, pal_id, created_at) VALUES (?1, ?2, ?3)").bind(pal.id, account.id, at),
   ]);
-  return json({ pal, created: (first.meta.changes ?? 0) > 0 }, 201);
+  const created = (first.meta.changes ?? 0) > 0;
+  if (created) {
+    pushLater(c, async () => sendPush(c.env, await devicesFor(db, [pal.id]), buildPalPush(account.name)));
+  }
+  return json({ pal: { ...pal, since: at }, created }, 201);
 }
 
 async function listPals(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
   const { results } = await c.env.DB.prepare(
-    `SELECT a.id, a.name, a.handle FROM pals p JOIN accounts a ON a.id = p.pal_id
+    `SELECT a.id, a.name, a.handle, p.created_at AS since FROM pals p JOIN accounts a ON a.id = p.pal_id
      WHERE p.account_id = ?1 ORDER BY a.name COLLATE NOCASE, a.handle`,
   )
     .bind(account.id)
-    .all<{ id: string; name: string; handle: string }>();
+    .all<{ id: string; name: string; handle: string; since: string }>();
   return json({ pals: results });
 }
 
@@ -222,6 +277,29 @@ async function removePal(c: Ctx): Promise<Response> {
     .bind(account.id, palId)
     .run();
   return json({ ok: true });
+}
+
+/** Blocks someone: you stop being pals and can't be again. `report: true` also flags them for us to look at. */
+async function blockAccount(c: Ctx): Promise<Response> {
+  const account = await authenticate(c);
+  const body = await readJson(c.request);
+  onlyKeys(body, ["id", "report"]);
+  const db = c.env.DB;
+  if (typeof body.id !== "string" || body.id === account.id || !(await areMutualPals(db, account.id, body.id))) {
+    throw new ApiError(400, "not_a_pal", "You can only block a pal.");
+  }
+  const at = nowIso();
+  await db.batch([
+    db.prepare("INSERT OR REPLACE INTO blocks (account_id, blocked_id, created_at, reported_at) VALUES (?1, ?2, ?3, ?4)")
+      .bind(account.id, body.id, at, body.report === true ? at : null),
+    db.prepare("DELETE FROM pals WHERE (account_id = ?1 AND pal_id = ?2) OR (account_id = ?2 AND pal_id = ?1)").bind(account.id, body.id),
+    // Their drops leave your feed, and yours leave theirs.
+    db.prepare(
+      `DELETE FROM drop_recipients WHERE (to_id = ?1 AND drop_id IN (SELECT id FROM drops WHERE from_id = ?2))
+         OR (to_id = ?2 AND drop_id IN (SELECT id FROM drops WHERE from_id = ?1))`,
+    ).bind(account.id, body.id),
+  ]);
+  return json({ ok: true }, 201);
 }
 
 /** How old a queued drop's client time may be. Older ones are refused: a day-old "I'm pooping" helps nobody. */
@@ -305,11 +383,7 @@ async function createDrop(c: Ctx): Promise<Response> {
     throw err;
   }
 
-  c.exec.waitUntil(
-    (async () => sendPush(c.env, await devicesFor(db, recipients), buildDropPush(account.name, type, id)))().catch((err) =>
-      console.error("push after drop failed", err),
-    ),
-  );
+  pushLater(c, async () => sendPush(c.env, await devicesFor(db, recipients), buildDropPush(account.name, type, id)));
   return json({ drop: { id, type, at, recipientCount: recipients.length } }, 201);
 }
 
@@ -409,11 +483,7 @@ async function react(c: Ctx): Promise<Response> {
     .bind(dropId, account.id, emoji, at)
     .run();
   if (drop.from_id !== account.id) {
-    c.exec.waitUntil(
-      (async () => sendPush(c.env, await devicesFor(db, [drop.from_id]), buildReactionPush(account.name, emoji, dropId)))().catch(
-        (err) => console.error("push after reaction failed", err),
-      ),
-    );
+    pushLater(c, async () => sendPush(c.env, await devicesFor(db, [drop.from_id]), buildReactionPush(account.name, emoji, dropId)));
   }
   return json({ reaction: { dropId, from: { id: account.id, name: account.name }, emoji, at } }, 201);
 }
@@ -431,6 +501,8 @@ type Handler = (c: Ctx) => Promise<Response>;
 const routes: Array<[string, RegExp, Handler]> = [
   ["GET", /^\/health$/, async () => json({ ok: true })],
   ["POST", /^\/v1\/accounts$/, createAccount],
+  ["GET", /^\/v1\/handles\/([^/]+)$/, checkHandle],
+  ["GET", /^\/v1\/invites\/([^/]+)$/, getInvite],
   ["GET", /^\/v1\/me$/, getMe],
   ["PATCH", /^\/v1\/me$/, patchMe],
   ["DELETE", /^\/v1\/me$/, deleteMe],
@@ -439,6 +511,7 @@ const routes: Array<[string, RegExp, Handler]> = [
   ["POST", /^\/v1\/pals$/, addPal],
   ["GET", /^\/v1\/pals$/, listPals],
   ["DELETE", /^\/v1\/pals\/([^/]+)$/, removePal],
+  ["POST", /^\/v1\/blocks$/, blockAccount],
   ["POST", /^\/v1\/drops$/, createDrop],
   ["GET", /^\/v1\/feed$/, feed],
   ["POST", /^\/v1\/drops\/([^/]+)\/reactions$/, react],

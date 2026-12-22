@@ -9,6 +9,8 @@ export interface Limit {
 /** Per-hour limits. Generous for real people, tight enough to stop scripts. */
 export const LIMITS = {
   accountsPerIp: { bucket: "acct-ip", max: 20, windowSeconds: 3600 },
+  handleChecksPerIp: { bucket: "handle-ip", max: 600, windowSeconds: 3600 },
+  handleChangesPerAccount: { bucket: "handle-acct", max: 10, windowSeconds: 3600 },
   dropsPerAccount: { bucket: "drop-acct", max: 60, windowSeconds: 3600 },
   dropsPerIp: { bucket: "drop-ip", max: 300, windowSeconds: 3600 },
   reactionsPerAccount: { bucket: "react-acct", max: 300, windowSeconds: 3600 },

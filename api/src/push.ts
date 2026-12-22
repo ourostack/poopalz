@@ -54,6 +54,20 @@ export function buildReactionPush(reactorName: string, emoji: string, dropId: st
   };
 }
 
+/** Your invite worked: they joined, and you're pals. */
+export function buildPalPush(palName: string): PushMessage {
+  return {
+    payload: {
+      aps: {
+        alert: { title: "Poopalz", body: `🙌 ${palName} is your pal now. Go drop one on them!` },
+        sound: "default",
+        "thread-id": "pals",
+      },
+      kind: "pal",
+    },
+  };
+}
+
 export interface Device {
   apns_token: string;
   environment: "sandbox" | "production";

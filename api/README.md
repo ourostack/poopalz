@@ -9,20 +9,23 @@ The social backend: anonymous accounts, pals, drops, the feed, reactions and pus
 
 ## Contract
 
-All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`. Every route except `POST /v1/accounts` and `GET /health` needs `Authorization: Bearer <token>`. A missing or unknown token gets `401 unauthorized`.
+All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`. Every route except `POST /v1/accounts`, `GET /v1/handles/:handle`, `GET /v1/invites/:code` and `GET /health` needs `Authorization: Bearer <token>`. A missing or unknown token gets `401 unauthorized`.
 
 | Route | Body | Success |
 |---|---|---|
 | `GET /health` | | `200 {ok:true}` |
-| `POST /v1/accounts` | `{name}` (1 to 24 chars, trimmed) | `201 {id, token, name, handle, inviteCode}` |
+| `POST /v1/accounts` | `{name, handle?}` (name 1 to 24 chars, trimmed) | `201 {id, token, name, handle, inviteCode}` |
 | `GET /v1/me` | | `200 {id, name, handle, inviteCode, pooCount, palCount}` |
-| `PATCH /v1/me` | `{name}` | `200` with the same shape as `GET /v1/me` (handle stays the same) |
+| `PATCH /v1/me` | `{name?, handle?}` | `200` with the same shape as `GET /v1/me` |
+| `GET /v1/handles/:handle` | | `200 {handle, available, reason?, suggestion?}`. No token needed. `reason` is in words for a person; `suggestion` is a free handle near a taken one. |
+| `GET /v1/invites/:code` | | `200 {from:{name,handle}}`. No token needed: who the invite is from. |
 | `DELETE /v1/me` | | `200 {ok:true, deleted:true}`. Deletes the account, its devices, pal links, drops, the reactions on those drops and its own reactions. |
 | `POST /v1/devices` | `{apnsToken, environment: "sandbox"\|"production"}` | `201 {device:{apnsToken, environment}}`. Upserts; an account can have several devices. |
 | `DELETE /v1/devices/:apnsToken` | | `200 {ok:true}` |
-| `POST /v1/pals` | `{inviteCode}` (any case) | `201 {pal:{id,name,handle}, created}`. Pals are mutual at once. Repeating it still returns 201, with `created:false`. |
-| `GET /v1/pals` | | `200 {pals:[{id,name,handle}]}` |
+| `POST /v1/pals` | `{inviteCode}` (any case) | `201 {pal:{id,name,handle,since}, created}`. Pals are mutual at once. Repeating it still returns 201, with `created:false`. The invite's owner gets a push. |
+| `GET /v1/pals` | | `200 {pals:[{id,name,handle,since}]}`. `since` is when you became pals. |
 | `DELETE /v1/pals/:id` | | `200 {ok:true}`. Removes the link in both directions. |
+| `POST /v1/blocks` | `{id, report?}` | `201 {ok:true}`. Ends the pal link for good, and hides each other's drops. `report: true` sets `reported_at` for us to review. |
 | `POST /v1/drops` | `{type, to, clientId?, at?}` | `201 {drop:{id, type, at, recipientCount}}`. Adds 1 to `pooCount`. `clientId` (8–64 of `A-Za-z0-9_-`) is the app's idempotency key, unique per account: a retry with the same one returns `200 {drop, duplicate:true}` with the original drop and sends nothing again. `at` is when it happened (an outbox send): up to a day old (`400 stale_drop` beyond), clamped to now if ahead. |
 | `GET /v1/feed?before=<iso>&limit=50` | | `200 {items:[{id, from:{id,name,handle}, type, at, mine, reactions:[{from:{id,name}, emoji, at}]}], nextBefore}` |
 | `POST /v1/drops/:id/reactions` | `{emoji}` | `201 {reaction:{dropId, from:{id,name}, emoji, at}}`. One reaction per person per drop; a new one replaces the old. |
@@ -31,7 +34,7 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 ### Details
 
 - **Token:** 32 random bytes, base64url (43 characters). The server stores only its SHA-256, so a lost token can't be recovered.
-- **Handle:** a lowercase ASCII slug of the name plus a random suffix, for example `ari-7k2`. Names with no ASCII letters get `pal-xxx`.
+- **Handle:** yours to pick: 3 to 20 of `a-z 0-9 _ -`, starting and ending with a letter or number. Any case is accepted and stored lowercase, so handles are unique whatever the case. Reserved words and slurs are refused (`src/handles.ts`). Without one, the API makes a slug of the name plus a random suffix, for example `ari-7k2`, or `pal-xxx` when the name has no ASCII letters.
 - **Invite code:** 8 characters from `a-z` and `2-9`, without look-alikes such as `l`, `o`, `0` and `1`. The invite link is `poopalz.com/p/<inviteCode>`.
 - **Poo types:** `warning gassy baby perfect watery coffee pizza beer stanky giant spicy explosive goodOl`. These match `PooType` in PoopalzCore.
 - **`to`:** either `"all"` (every current pal) or a non-empty array of pal ids. Any id that isn't your pal gets `400 not_a_pal`. `"all"` with no pals still logs the drop, with `recipientCount: 0`.
@@ -45,15 +48,17 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
   | Creating accounts | 20 | |
   | Drops | 300 | 60 |
   | Reactions | 1000 | 300 |
-  | Adding pals | 200 | 60 |
+  | Adding pals, reading invites | 200 | 60 |
+  | Checking handles | 600 | |
+  | Changing your handle | | 10 |
 
-- **Error codes:** `invalid_json`, `unexpected_field`, `invalid_name`, `unauthorized`, `invalid_apns_token`, `invalid_environment`, `invalid_invite_code`, `invite_not_found`, `cannot_pal_self`, `invalid_type`, `invalid_to`, `not_a_pal`, `invalid_before`, `invalid_emoji`, `drop_not_found`, `rate_limited`, `not_found`, `method_not_allowed`, `internal`.
+- **Error codes:** `invalid_json`, `unexpected_field`, `invalid_name`, `invalid_handle`, `handle_taken`, `unauthorized`, `invalid_apns_token`, `invalid_environment`, `invalid_invite_code`, `invite_not_found`, `cannot_pal_self`, `invalid_type`, `invalid_to`, `not_a_pal`, `invalid_before`, `invalid_emoji`, `drop_not_found`, `rate_limited`, `not_found`, `method_not_allowed`, `internal`.
 
 ## Push
 
 On a drop, each recipient's devices get a silly line for that poo type. For example, a stanky drop sends "Bada-Bing, Bada-Boom, Ari has cleared the room 😷💩". When someone reacts, the dropper gets "Sam 🙌 your 💩". The lines are in `src/push.ts`.
 
-Each push goes to the APNs environment stored with its device token (`api.sandbox.push.apple.com` or `api.push.apple.com`). It uses HTTP/2 with an ES256 provider token signed with WebCrypto and reused for 40 minutes, `apns-topic: com.poopalz.app` and `apns-push-type: alert`. The payload carries `kind` (`drop` or `reaction`), `dropId`, and `type` or `emoji`, so the app can route a tap.
+Each push goes to the APNs environment stored with its device token (`api.sandbox.push.apple.com` or `api.push.apple.com`). It uses HTTP/2 with an ES256 provider token signed with WebCrypto and reused for 40 minutes, `apns-topic: com.poopalz.app` and `apns-push-type: alert`. The payload carries `kind` (`drop`, `reaction` or `pal`) and, except for `pal`, `dropId` and `type` or `emoji`, so the app can route a tap.
 
 Sending runs in `ctx.waitUntil`, so a failed push never fails the request. A token that APNs answers with 410, `BadDeviceToken` or `Unregistered` is deleted. If `APNS_KEY_P8` or `APNS_KEY_ID` is missing, push is skipped without an error.
 

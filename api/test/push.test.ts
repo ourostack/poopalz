@@ -120,6 +120,19 @@ describe("push delivery", () => {
     expect(calls).toHaveLength(1);
   });
 
+  it("an accepted invite pushes the inviter once", async () => {
+    const a = await account("Ari");
+    const b = await account("Sam");
+    await call("/v1/devices", { token: a.token, body: { apnsToken: "fa".repeat(32), environment: "sandbox" } });
+    const calls = mockApns();
+    const accept = () => call("/v1/pals", { token: b.token, body: { inviteCode: a.inviteCode }, env: pushEnv });
+    await accept();
+    await accept();
+    expect(calls).toHaveLength(1);
+    expect(calls[0].body.kind).toBe("pal");
+    expect(calls[0].body.aps.alert.body).toContain("Sam is your pal now");
+  });
+
   it("skips push silently when the key is absent", async () => {
     const a = await account();
     const b = await account();
