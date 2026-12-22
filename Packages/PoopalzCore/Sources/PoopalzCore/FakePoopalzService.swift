@@ -141,7 +141,7 @@ public actor FakePoopalzService: PoopalzService {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw PoopalzServiceError.api(status: 400, code: "invalid_name", message: "Pick a name first.") }
         try checkFree(handle)
-        let created = Account(id: makeID("me"), token: "fake-token", name: trimmed, handle: handle, inviteCode: "poopal\(nextID % 100)", signIns: ["email"])
+        let created = Account(id: makeID("me"), token: "fake-token", name: trimmed, handle: handle, inviteCode: "pal\(nextID % 100)", signIns: ["email"])
         account = created
         return created
     }
@@ -262,7 +262,7 @@ public actor FakePoopalzService: PoopalzService {
 
     public func newInviteCode() async throws -> Account {
         try check()
-        account!.inviteCode = makeID("poopal").replacingOccurrences(of: "-", with: "")
+        account!.inviteCode = makeID("code").replacingOccurrences(of: "-", with: "")
         return account!
     }
 
@@ -283,6 +283,11 @@ public actor FakePoopalzService: PoopalzService {
         var pal = requests.remove(at: index)
         pal.since = Date()
         if yes { palList.append(pal) }
+    }
+
+    public func mutePal(id: String, _ on: Bool) async throws {
+        try check()
+        if let i = palList.firstIndex(where: { $0.id == id }) { palList[i].muted = on }
     }
 
     public func removePal(id: String) async throws {

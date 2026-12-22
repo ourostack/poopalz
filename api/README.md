@@ -26,7 +26,7 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 | `GET /v1/log` | | `200 {log:{version, keyId, blob, updatedAt}}`, or `{log:null}` when nothing is backed up. |
 | `PUT /v1/log` | `{baseVersion, keyId, blob}` | `200 {version, updatedAt}`. `baseVersion` is the version you last read, or 0 for a first backup. `409 log_conflict` when another phone saved since, or the key differs. `413 log_too_big` over 1 MiB. `403 sign_in_first` for an account from before sign-in. |
 | `DELETE /v1/log?version=<version>` | | `200 {ok:true}`. Deletes the backup only. `409 log_conflict` when a newer version is there. |
-| `POST /v1/devices` | `{apnsToken, environment: "sandbox"\|"production"}` | `201 {device:{apnsToken, environment}}`. Upserts; an account can have several devices. |
+| `POST /v1/devices` | `{apnsToken, environment: "sandbox"\|"production"}` | `201 {device:{apnsToken, environment}}`. Upserts; an account can have several devices. Sends the pushes the account missed. |
 | `DELETE /v1/devices/:apnsToken` | | `200 {ok:true}` |
 | `POST /v1/invites` | `{toHash?}` | `201 {invite:{code,at,openedAt,joinedId}}`. A code for one person, used like `inviteCode`, so you can see when they open it and join. `toHash` is the SHA-256 (hex) of the trimmed, lower-case email it goes to: when that person signs up with it, your invite is waiting as a request. We keep an HMAC of it for 90 days at most. |
 | `DELETE /v1/invites/:code` | | `200 {ok}`. That invite stops working. |
@@ -35,9 +35,10 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 | `POST /v1/requests/:id/accept` | | `201 {pal, created}` (`:id` is who asked) |
 | `DELETE /v1/requests/:id` | | `200 {ok}`. Turns them down. They aren't told, and asking again does nothing. |
 | `POST /v1/pals` | `{inviteCode}` (any case) | `201 {pal:{id,name,handle,since}, created}`. Pals are mutual at once. Repeating it still returns 201, with `created:false`. The invite's owner gets a push. |
-| `GET /v1/pals` | | `200 {pals:[{id,name,handle,since}], requests:[{id,name,handle}], invites:[{code,at,openedAt,joinedId}], suggestions:[{id,name,handle,via}]}`: your pals and when you became pals, who has asked you, the invites you made for one person, and up to 5 findable pals of your pals (`via` is a pal you share). |
+| `GET /v1/pals` | | `200 {pals:[{id,name,handle,since,muted}], requests:[{id,name,handle}], invites:[{code,at,openedAt,joinedId}], suggestions:[{id,name,handle,via}]}`: your pals and when you became pals, who has asked you, the invites you made for one person, and up to 5 findable pals of your pals (`via` is a pal you share). |
 | `POST /v1/pals/find` | `{hashes}` | `200 {found:[{hash,id,name,handle}]}`: which of up to 50 emails (SHA-256, as above) belong to findable people. What you send is never stored. |
 | `DELETE /v1/suggestions/:id` | | `200 {ok}`. Hides a suggestion for good. |
+| `PATCH /v1/pals/:id` | `{muted}` | `200 {ok}`. No pushes from them while it's true. Their drops stay in the feed, and they aren't told. |
 | `DELETE /v1/pals/:id` | | `200 {ok:true}`. Removes the link in both directions. |
 | `POST /v1/blocks` | `{id, report?}` | `201 {ok:true}`. For a pal, or someone who asked to be one. Ends the pal link for good, and hides each other's drops. `report: true` sets `reported_at` and emails `REPORTS_TO`. |
 | `POST /v1/events` (no token) | `{name, build}` | `202 {ok:true}`. Adds one to today's count of `signup_done`, `invite_sent`, `invite_accepted` or `drop_logged`. |
@@ -82,7 +83,11 @@ On a drop, each recipient's devices get a silly line for that poo type. For exam
 
 Each push goes to the APNs environment stored with its device token (`api.sandbox.push.apple.com` or `api.push.apple.com`). It uses HTTP/2 with an ES256 provider token signed with WebCrypto and reused for 40 minutes, `apns-topic: com.poopalz.app` and `apns-push-type: alert`. The payload carries `kind` (`drop`, `reaction` or `pal`) and, except for `pal`, `dropId` and `type` or `emoji`, so the app can route a tap.
 
-Sending runs in `ctx.waitUntil`, so a failed push never fails the request. A token that APNs answers with 410, `BadDeviceToken` or `Unregistered` is deleted. If `APNS_KEY_P8` or `APNS_KEY_ID` is missing, push is skipped without an error.
+Sending runs in `ctx.waitUntil`, so a failed push never fails the request. A token that APNs answers with 410, `BadDeviceToken` or `Unregistered` is deleted. Every push APNs accepts logs `apns: 200 <kind>`, without saying whose.
+
+The daily canary (`scripts/canary.mjs push`) sends a silent push to the owner's phone with the token the app registered, and opens an issue unless Apple answers 200. Its repository secrets: `APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID` and `PUSH_CANARY_ACCOUNT` (an account id).
+
+Everything one person does to another goes through `notify` (`src/context.ts`). When it reaches none of someone's phones, such as before they allow notifications, it's kept in `missed` for two days, one of each kind per person, and `POST /v1/devices` sends the newest three. `test/social-push.test.ts` fails when a social event sends no push, or when a new route isn't listed there as sending one or staying quiet. If `APNS_KEY_P8` or `APNS_KEY_ID` is missing, push is skipped without an error.
 
 ## Mail and Apple
 

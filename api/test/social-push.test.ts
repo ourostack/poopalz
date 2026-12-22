@@ -1,0 +1,145 @@
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Env } from "../src/env";
+import { resetJwtCache } from "../src/push";
+import source from "../src/index.ts?raw";
+import { account, call, drop, env, makeP8, palUp, type TestAccount } from "./helpers";
+
+// Whatever one person does to another, the other person's phone hears about it: at once when it can get pushes, and
+// when it registers if it couldn't yet. It once didn't: a pal joined six minutes before the
+// inviter was asked about notifications, and nothing ever reached them.
+
+let pushEnv: Env;
+let sent: string[];
+let answer: () => Response;
+
+beforeAll(async () => {
+  pushEnv = { ...env, APNS_KEY_P8: (await makeP8()).pem, APNS_KEY_ID: "HR6Z29AZ4T", APNS_TEAM_ID: "743GT2AJ24" };
+});
+beforeEach(() => {
+  sent = [];
+  answer = () => new Response(null, { status: 200 });
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+    const res = answer();
+    if (res.ok) sent.push(JSON.parse(String(init?.body)).aps.alert.body);
+    return res;
+  });
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  resetJwtCache();
+});
+
+const post = async (who: TestAccount, path: string, body: unknown = {}) => {
+  const res = await call(path, { token: who.token, body, env: pushEnv });
+  expect(res.status).toBeLessThan(300);
+  return res;
+};
+let phones = 0;
+const allowPushes = (who: TestAccount) => post(who, "/v1/devices", { apnsToken: (++phones).toString(16).padStart(64, "0"), environment: "production" });
+
+/** Each thing Sam can do that Ari should hear about: what has to be true first, the request, and Ari's push. */
+const EVENTS: Array<{ what: string; route: string; before?: (ari: TestAccount, sam: TestAccount) => Promise<unknown>; act: (ari: TestAccount, sam: TestAccount, ready: any) => Promise<unknown>; says: string }> = [
+  { what: "joins from Ari's link", route: "POST /v1/pals", act: (ari, sam) => post(sam, "/v1/pals", { inviteCode: ari.inviteCode }), says: "Sam said yes" },
+  {
+    what: "joins from an invite made for Sam", route: "POST /v1/pals",
+    before: async (ari) => (await post(ari, "/v1/invites")).body.invite.code,
+    act: (_ari, sam, code) => post(sam, "/v1/pals", { inviteCode: code }), says: "Sam said yes",
+  },
+  { what: "asks by handle", route: "POST /v1/requests", act: (ari, sam) => post(sam, "/v1/requests", { handle: ari.handle }), says: "Sam wants to be your pal" },
+  {
+    what: "says yes to Ari's ask", route: "POST /v1/requests/:id/accept",
+    before: (ari, sam) => post(ari, "/v1/requests", { handle: sam.handle }),
+    act: (ari, sam) => post(sam, `/v1/requests/${ari.id}/accept`), says: "Sam said yes",
+  },
+  { what: "drops one", route: "POST /v1/drops", before: palUp, act: (_ari, sam) => drop(sam, "stanky", "all", pushEnv), says: "Sam has cleared the room" },
+  {
+    what: "reacts", route: "POST /v1/drops/:id/reactions",
+    before: async (ari, sam) => { await palUp(ari, sam); return drop(ari); },
+    act: (_ari, sam, mine) => post(sam, `/v1/drops/${mine.id}/reactions`, { emoji: "🙌" }), says: "Sam 🙌 your 💩",
+  },
+];
+
+/** Routes that change something but tell nobody, each on purpose. */
+const QUIET = [
+  "POST /v1/signin", "POST /v1/signin/email", "DELETE /v1/session", "POST /v1/accounts", "PATCH /v1/me", "DELETE /v1/me", "PUT /v1/log", "DELETE /v1/log",
+  "POST /v1/devices", "DELETE /v1/devices/:id", "POST /v1/invites", "DELETE /v1/invites/:id", "POST /v1/me/invite-code",
+  "DELETE /v1/requests/:id", // turning someone down
+  "POST /v1/pals/find", "DELETE /v1/suggestions/:id",
+  "PATCH /v1/pals/:id", "DELETE /v1/pals/:id", "POST /v1/blocks", // muting, removing and blocking
+  "POST /v1/events", "POST /v1/diagnostics", "DELETE /v1/drops/:id/reactions",
+];
+
+describe("the other person hears about it", () => {
+  it.each(EVENTS)("at once, when Sam $what", async ({ before, act, says }) => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    const ready = await before?.(ari, sam);
+    await allowPushes(ari);
+    await act(ari, sam, ready);
+    expect(sent).toEqual([expect.stringContaining(says)]);
+    await allowPushes(ari);
+    expect(sent).toHaveLength(1);
+  });
+
+  it.each(EVENTS)("once Ari allows notifications, when Sam $what before that", async ({ before, act, says }) => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    const ready = await before?.(ari, sam);
+    await act(ari, sam, ready);
+    expect(sent).toEqual([]);
+    await allowPushes(ari);
+    expect(sent).toEqual([expect.stringContaining(says)]);
+    await allowPushes(ari);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("every route that changes something is in EVENTS, or in QUIET on purpose", () => {
+    const routes = [...source.matchAll(/^ {2}\["(\w+)", \/\^(.+?)\$\/, /gm)]
+      .filter(([, method]) => method !== "GET")
+      .map(([, method, path]) => `${method} ${path.replaceAll("\\/", "/").replaceAll("([^/]+)", ":id")}`);
+    expect(routes.length).toBeGreaterThan(20);
+    const covered = new Set([...EVENTS.map((e) => e.route), ...QUIET]);
+    expect(routes.filter((r) => !covered.has(r))).toEqual([]);
+  });
+});
+
+describe("what a phone missed", () => {
+  it("is kept when Apple turns the push away, and sent next time the phone registers", async () => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    await allowPushes(ari);
+    answer = () => new Response(JSON.stringify({ reason: "InternalServerError" }), { status: 500 });
+    await post(sam, "/v1/pals", { inviteCode: ari.inviteCode });
+    answer = () => new Response(null, { status: 200 });
+    await allowPushes(ari);
+    expect(sent).toEqual([expect.stringContaining("Sam said yes")]);
+  });
+
+  it("is the newest three things, never a pile", async () => {
+    const ari = await account("Ari");
+    for (const name of ["Al", "Bo", "Cy", "Di"]) {
+      await post(await account(name), "/v1/pals", { inviteCode: ari.inviteCode });
+      await new Promise((r) => setTimeout(r, 2));
+    }
+    await allowPushes(ari);
+    expect(sent.map((s) => s.split(" ")[1])).toEqual(["Bo", "Cy", "Di"]);
+  });
+
+  it("is dropped after two days, when they part ways, when it's answered, and when they're muted", async () => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    await post(sam, "/v1/pals", { inviteCode: ari.inviteCode });
+    await env.DB.prepare("UPDATE missed SET created_at = '2026-01-01T00:00:00.000Z' WHERE account_id = ?1").bind(ari.id).run();
+    await allowPushes(ari);
+    await call(`/v1/devices/${phones.toString(16).padStart(64, "0")}`, { method: "DELETE", token: ari.token });
+
+    await drop(sam, "beer", "all", pushEnv);
+    await call(`/v1/pals/${sam.id}`, { method: "DELETE", token: ari.token });
+
+    const kim = await account("Kim");
+    await post(kim, "/v1/requests", { handle: ari.handle });
+    await post(ari, `/v1/requests/${kim.id}/accept`);
+    await call(`/v1/pals/${kim.id}`, { method: "PATCH", token: ari.token, body: { muted: true } });
+    await drop(kim, "beer", "all", pushEnv);
+
+    sent = [];
+    await allowPushes(ari);
+    expect(sent).toEqual([]);
+  });
+});

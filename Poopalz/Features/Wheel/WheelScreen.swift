@@ -87,6 +87,7 @@ struct WheelScreen: View {
                     detailsFor = entry
                 } onDone: {
                     withAnimation(.smooth) { self.celebration = nil }
+                    Task { await model.askForPushAfterDrop() }
                 }
                 .transition(.opacity)
                 .zIndex(1)
@@ -108,7 +109,7 @@ struct WheelScreen: View {
             .presentationBackground(Palette.cream)
             .presentationCornerRadius(32)
         }
-        .sheet(item: Binding(get: { detailsFor.map(DetailsTarget.init) }, set: { detailsFor = $0?.id })) { target in
+        .sheet(item: Binding(get: { detailsFor.map(DetailsTarget.init) }, set: { detailsFor = $0?.id }), onDismiss: { Task { await model.askForPushAfterDrop() } }) { target in
             DetailsSheet { bristol, notices in
                 model.addDetails(to: target.id, bristol: bristol, notices: notices)
                 detailsFor = nil

@@ -1,6 +1,6 @@
 import type { Env } from "./env";
-import { ApiError, sha256Hex } from "./http";
-import type { Device } from "./push";
+import { ApiError, nowIso, sha256Hex } from "./http";
+import { pushConfigured, sendPush, type Device, type PushMessage } from "./push";
 
 export interface Account {
   id: string;
@@ -37,15 +37,44 @@ export async function authenticate(c: Ctx): Promise<Account> {
   return account;
 }
 
-export async function devicesFor(db: D1Database, accountIds: string[]): Promise<Device[]> {
-  if (accountIds.length === 0) return [];
-  const placeholders = accountIds.map((_, i) => `?${i + 1}`).join(",");
-  const { results } = await db
-    .prepare(`SELECT apns_token, environment FROM devices WHERE account_id IN (${placeholders})`)
-    .bind(...accountIds)
-    .all<Device>();
-  return results;
+const MISSED_FOR_MS = 2 * 86_400_000;
+
+/**
+ * Tells people about something `from` did, after the response. Leaves out anyone who muted them. When it reaches none
+ * of someone's phones, such as before they allow notifications, it's kept for `sendMissed`.
+ */
+export function notify(c: Ctx, to: string[], from: string, message: PushMessage): void {
+  if (!pushConfigured(c.env)) return;
+  const db = c.env.DB;
+  later(c, async () => {
+    const { results } = await db
+      .prepare(
+        `SELECT t.value AS account_id, d.apns_token, d.environment FROM json_each(?1) t LEFT JOIN devices d ON d.account_id = t.value
+         WHERE t.value NOT IN (SELECT account_id FROM pals WHERE pal_id = ?2 AND muted = 1)`,
+      )
+      .bind(JSON.stringify(to), from)
+      .all<{ account_id: string; apns_token: string | null; environment: Device["environment"] }>();
+    const reached = await sendPush(c.env, results.filter((r): r is typeof r & Device => r.apns_token !== null), message);
+    const told = new Set(results.filter((r) => r.apns_token && reached.has(r.apns_token)).map((r) => r.account_id));
+    const missed = [...new Set(results.map((r) => r.account_id))].filter((id) => !told.has(id));
+    if (missed.length === 0) return;
+    await db
+      .prepare("INSERT OR REPLACE INTO missed (account_id, from_id, kind, payload, created_at) SELECT value, ?2, ?3, ?4, ?5 FROM json_each(?1) WHERE true")
+      .bind(JSON.stringify(missed), from, message.payload.kind, JSON.stringify(message.payload), nowIso())
+      .run();
+  });
 }
+
+/** A phone can get pushes now: sends it the newest three things it missed, oldest first, and forgets the rest. */
+export async function sendMissed(env: Env, accountId: string, device: Device): Promise<void> {
+  if (!pushConfigured(env)) return;
+  const { results } = await env.DB.prepare("DELETE FROM missed WHERE account_id = ?1 RETURNING payload, created_at").bind(accountId).all<{ payload: string; created_at: string }>();
+  const fresh = results.filter((r) => r.created_at > missedSince()).sort((a, b) => a.created_at.localeCompare(b.created_at));
+  for (const row of fresh.slice(-3)) await sendPush(env, [device], { payload: JSON.parse(row.payload) });
+}
+
+/** Anything missed before this is too old to push. */
+export const missedSince = () => new Date(Date.now() - MISSED_FOR_MS).toISOString();
 
 /** Finishes work after the response, such as a push. When it fails, the request still succeeds. */
 export function later(c: Ctx, work: () => Promise<unknown>): void {

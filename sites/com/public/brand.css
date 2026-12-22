@@ -1,0 +1,125 @@
+/* poopalz.com's look on Ouro UI: Ari's palette (brand/original/palette.json) as Ouro's tokens, then the few pieces only
+   this site has. The column, the side margins, the type and the spacing come from /ouro/, so none of them is set here.
+   Headings use Avenir Next where the device has it (every iPhone and Mac), the face of Ari's PooPalz wordmark. Figtree,
+   a close open-source cousin, fills in elsewhere; font-display: optional, so a late Figtree never moves the page. */
+@font-face { font-family: "Atkinson Hyperlegible Next"; src: url("/fonts/atkinson-next.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
+@font-face { font-family: "Figtree"; src: url("/fonts/figtree.woff2") format("woff2"); font-weight: 300 900; font-display: optional; }
+
+:root {
+  --background: #fcf5eb;
+  --foreground: #2c1a0d;
+  --muted: #f2ebe0;
+  --muted-foreground: #5e4634;
+  --border: #e7e0d5;
+  --primary: #71421d;
+  --primary-foreground: #fcf5eb;
+  --accent: #61afae;
+  --accent-foreground: #2c1a0d;
+  --destructive: #8a2a1b;
+  --ring: #2c1a0d;
+  --font-sans: "Atkinson Hyperlegible Next", -apple-system, system-ui, sans-serif;
+  --font-heading: "Avenir Next", "Avenir", "Figtree", -apple-system, system-ui, sans-serif;
+  --ouro-heading-weight: 800;
+  --ouro-page-column: 60rem;
+  color-scheme: light;
+}
+
+h1, h2, h3 { color: var(--primary); }
+main a:not(.ouro-button, .send) { color: var(--primary); }
+.logo img { width: 10rem; }
+.small, .fine { font-size: 1rem; }
+.emoji { font-weight: 400; }
+
+/* Two columns that stack where they don't fit. */
+.hero, .private, .step-grid, .beta { display: flex; flex-wrap: wrap; align-items: center; gap: 2rem 3rem; }
+.hero { flex-direction: row-reverse; justify-content: flex-end; flex-wrap: wrap-reverse; }
+.hero > *, .private > div, .step-grid > *, .beta > :first-child { flex: 1 1 18rem; min-width: 0; container-type: inline-size; }
+.private img, .beta-art { width: 11rem; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.5rem; }
+.tag { font-family: var(--font-heading); font-size: 1.25rem; }
+main > section { padding-block: 2rem; }
+main > section:first-child { padding-top: 0; }
+.how { background: var(--muted); }
+#get, #how { scroll-margin-top: 1rem; }
+
+/* The high-five: the one orchestrated moment on load, and again on a press. Ari's two pals slide in and meet; his three
+   lines pop. SVG elements transform from the viewBox's 0 0 unless told otherwise, so each animated group gets
+   transform-box: fill-box and an explicit origin: a pal pivots on its own feet, the lines on the hands. */
+.highfive { padding: 0; border: 0; background: none; cursor: pointer; border-radius: var(--radius-ouro-xl); outline-offset: 2px; -webkit-tap-highlight-color: transparent; }
+.highfive:focus-visible, .dial:focus-visible { outline: 2px solid var(--ring); }
+.highfive svg { width: 100%; }
+.highfive :is(.pal-l, .pal-r, .burst) { transform-box: fill-box; transform-origin: 50% 100%; }
+@media (prefers-reduced-motion: no-preference) {
+  .highfive .pal-l { --from: translateX(-40px) rotate(-8deg); --lean: rotate(-5deg); }
+  .highfive .pal-r { --from: translateX(40px) rotate(8deg); --lean: rotate(5deg); }
+  .highfive :is(.pal-l, .pal-r) { animation: arrive .7s cubic-bezier(.2, .9, .3, 1.3) both; }
+  .highfive .burst { animation: pop .5s .62s cubic-bezier(.2, .9, .3, 1.6) both; }
+  .highfive.again :is(.pal-l, .pal-r) { animation: lean .5s cubic-bezier(.3, .7, .3, 1.4) both; }
+  .highfive.again .burst { animation: pop-again .5s .12s cubic-bezier(.2, .9, .3, 1.6) both; }
+  .wheel .send.tick::before { animation: tick .16s ease-out; }
+  .wheel .send.landed { animation: landed .34s cubic-bezier(.2, .9, .3, 1.5); }
+  .beta.is-sending .beta-art img { animation: wobble .6s ease-in-out infinite; }
+  .beta.is-done .beta-art img { animation: pop .5s cubic-bezier(.2, .9, .3, 1.4) both; }
+}
+@keyframes arrive { from { transform: var(--from); opacity: 0; } }
+@keyframes lean { 40% { transform: var(--lean); } }
+@keyframes pop { from { transform: scale(0); opacity: 0; } 70% { transform: scale(1.15); opacity: 1; } }
+@keyframes pop-again { from { transform: scale(0); opacity: 0; } 70% { transform: scale(1.15); opacity: 1; } }
+@keyframes tick { 35% { transform: rotate(-14deg); } }
+@keyframes landed { 45% { transform: scale(1.06); } }
+@keyframes wobble { 50% { transform: rotate(-5deg) translateY(-6px); } }
+
+.steps { display: grid; gap: 2rem; margin: 0; padding: 0; list-style: none; }
+.steps > li { display: grid; grid-template-columns: 3rem minmax(0, 1fr); gap: 1rem; margin: 0; }
+.steps .n { display: grid; place-content: center; height: 3rem; border-radius: 50%; background: var(--primary); color: var(--primary-foreground); font-family: var(--font-heading); font-size: 1.25rem; font-weight: 800; }
+.chips { display: flex; flex-wrap: wrap; gap: .5rem; margin: 0; padding: 0; list-style: none; }
+.chips li { margin: 0; padding: .25rem 1rem; border-radius: 999px; background: var(--background); font-size: 1rem; }
+.chips .me { background: var(--primary); color: var(--primary-foreground); }
+
+/* Ari's 2019 wheel as a dial: his 13-colour ring turns (app.js rotates it with the SVG transform attribute, which pivots
+   on the viewBox origin, the ring's exact centre). His teal centre doesn't turn: it's the Send link, over the dial. */
+.wheel-box { display: grid; justify-items: center; text-align: center; }
+.wheel { position: relative; width: min(100%, 22rem); aspect-ratio: 1; }
+.dial { height: 100%; border-radius: 50%; outline-offset: 4px; }
+.dial svg { width: 100%; height: 100%; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+.dial svg:active { cursor: grabbing; }
+.wheel .send { position: absolute; inset: 26.6%; display: grid; place-content: center; justify-items: center; border-radius: 50%; background: var(--accent); color: var(--accent-foreground); font-family: var(--font-heading); font-size: 1.25rem; line-height: 1.1; text-align: center; text-decoration: none; -webkit-tap-highlight-color: transparent; }
+/* His teal centre is a teardrop. The tip is part of the link, so it always matches it. Wheel units: radius 75 of 160, tip
+   from 70 up to 96. It flicks on its base, like a ratchet, as each kind passes. */
+.wheel .send::before { content: ""; position: absolute; left: 34%; width: 32%; top: -14%; height: 17.4%; background: inherit; clip-path: polygon(50% 0, 100% 100%, 0 100%); transform-origin: 50% 100%; }
+.send .pick { font-size: 1.875rem; line-height: 1; }
+.send .go { margin-top: .25rem; padding: .25rem 1rem; border-radius: 999px; background: var(--background); font-size: 1rem; font-weight: 800; }
+.wheel-hint { margin: 1rem 0 0; font-size: 1rem; color: var(--muted-foreground); }
+.wheel-result { min-height: 3.2em; }
+.wheel-result strong { display: block; font-family: var(--font-heading); font-size: 1.25rem; color: var(--primary); }
+
+.beta { padding: 2rem 1.5rem; border-radius: var(--radius-ouro-4xl); background: var(--accent); color: var(--accent-foreground); }
+.beta :is(h1, h2), .beta a:not(.ouro-button) { color: var(--accent-foreground); }
+.beta-art { margin-inline: auto; }
+.beta-art img { transform-origin: 50% 92%; }
+.field { display: flex; flex-wrap: wrap; gap: .75rem; }
+.field input { box-sizing: border-box; flex: 1 1 14rem; min-width: 0; min-height: 2.75rem; padding: .5rem 1rem; border: 1px solid var(--accent-foreground); border-radius: var(--radius-ouro-lg); background: var(--background); color: var(--foreground); font: inherit; }
+.field input:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.field input[aria-invalid=true] { border-color: var(--destructive); border-width: 2px; }
+.hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+.status { margin: .75rem 0 0; min-height: 1.6em; font-weight: 800; }
+.cf-turnstile { margin-top: 1rem; }
+.done, .beta.is-done form { display: none; }
+.beta.is-done .done { display: block; }
+.done .big { font-family: var(--font-heading); font-size: 1.875rem; font-weight: 800; line-height: 1.15; }
+.instant { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; margin-top: 1.5rem; }
+/* A phone gets the button; a computer gets the code to point a phone at. */
+.on-desk { display: none; }
+@media (hover: hover) and (pointer: fine) { .on-phone { display: none; } .on-desk { display: revert; } }
+.qr { border-radius: var(--radius-ouro-xl); }
+.invite-qr { width: fit-content; max-width: 15.5rem; margin: 1.5rem auto 0; text-align: center; }
+.linkish { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+
+.card { padding: 1.25rem; border-radius: var(--radius-ouro-xl); background: var(--muted); }
+.code { font-family: var(--font-heading); font-size: 1.875rem; font-weight: 800; line-height: 1.15; letter-spacing: .08em; word-break: break-all; color: var(--primary); }
+.faq:last-child, .faq > :last-child { margin-block-end: 0; }
+.faq dt { margin-top: 2rem; font-family: var(--font-heading); font-size: 1.25rem; color: var(--primary); text-wrap: balance; }
+
+.ouro-site-foot { --muted: #441400; --foreground: #fcf5eb; --muted-foreground: #fcf5eb; --ring: #fcf5eb; color: var(--foreground); }
+.org { font-family: var(--font-heading); font-size: 1.25rem; }
+.fine { margin: 1rem 0 0; }

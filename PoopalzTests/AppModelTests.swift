@@ -18,6 +18,93 @@ struct AppModelTests {
         AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults)
     }
 
+    /// iOS's side of notifications, remembering what it was asked.
+    @MainActor final class Phone {
+        var answered = false
+        var says = true
+        var asked = 0
+        var registered = 0
+        var permission: PushPermission {
+            PushPermission(canAsk: { !self.answered }, ask: { self.asked += 1; self.answered = true; return self.says },
+                           register: { if self.answered && self.says { self.registered += 1 } })
+        }
+    }
+
+    func model(_ fake: FakePoopalzService, _ phone: Phone) -> AppModel {
+        AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, permission: phone.permission)
+    }
+
+    private func until(_ ready: () -> Bool) async {
+        for _ in 0..<200 where !ready() { try? await Task.sleep(for: .milliseconds(10)) }
+    }
+
+    /// A pal can join minutes after the invite, so the question can't wait for the end of first run.
+    @Test func theFirstInviteAsksAboutNotificationsBeforeAnyoneCanJoin() async throws {
+        let phone = Phone()
+        let model = model(FakePoopalzService(), phone)
+        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        try await model.createAccount(name: "Ari", handle: "poopalz_ari")
+        #expect(model.pushAsk == nil)
+        model.inviteSent(try await model.invite(.init(name: "Oren", contact: "+15550100")))
+        await until { model.pushAsk != nil }
+        #expect(model.step == .duo)
+        #expect(model.pushAsk == .joins("Oren"))
+        await model.enableNotifications()
+        #expect((phone.asked, phone.registered) == (1, 1))
+        model.pushAsk = nil
+        model.linkShared()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(model.pushAsk == nil)
+    }
+
+    @Test func aSharedLinkAndAnAskByHandleAskToo() async throws {
+        let phone = Phone()
+        let link = model(FakePoopalzService(), phone)
+        await join(link)
+        link.linkShared()
+        await until { link.pushAsk != nil }
+        #expect(link.pushAsk == .joins(nil))
+        link.wipeLocal()
+        link.pushAsk = nil
+        await join(link)
+        try await link.ask(handle: "ari")
+        #expect(link.pushAsk == .saysYes("@ari"))
+    }
+
+    @Test func joiningFromAnInviteLeavesTheQuestionToTheDuoPage() async throws {
+        let model = model(FakePoopalzService(seed: .init(invites: FakePoopalzService.Seed.crowd().invites)), Phone())
+        model.pendingInvite = "oren4242"
+        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        try await model.createAccount(name: "Ari", handle: "poopalz_ari")
+        #expect(model.pals.count == 1)
+        #expect(model.step == .duo)
+        #expect(!model.pushAsked)
+        #expect(model.pushAsk == nil)
+    }
+
+    @Test func notNowIsAskedOnceMoreAtTheFirstDrop() async throws {
+        let phone = Phone()
+        let model = model(FakePoopalzService(), phone)
+        await join(model)
+        model.skipNotifications()
+        await model.askForPushAfterDrop()
+        #expect(model.pushAsk == .pals)
+        model.pushAsk = nil
+        await model.askForPushAfterDrop()
+        #expect(model.pushAsk == nil)
+    }
+
+    @Test func someoneWhoAnsweredIOSIsNeverAskedAgain() async throws {
+        let phone = Phone()
+        (phone.answered, phone.says) = (true, false)
+        let model = model(FakePoopalzService(), phone)
+        await join(model)
+        model.linkShared()
+        try await Task.sleep(for: .milliseconds(50))
+        await model.askForPushAfterDrop()
+        #expect(model.pushAsk == nil)
+    }
+
     /// Signs in as someone new and gets through first run.
     private func join(_ model: AppModel, handle: String = "poopalz_ari") async {
         try? await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
@@ -367,6 +454,9 @@ struct AppModelTests {
         let oren = try await model.addPal(code: "https://poopalz.com/p/OREN4242")
         #expect(oren.name == "Oren")
         #expect(model.pals.count == 4)
+        try await model.mute(oren, true)
+        await model.refreshPals()
+        #expect(model.pals.filter { $0.muted == true }.map(\.name) == ["Oren"])
         try await model.removePal(oren)
         #expect(model.pals.count == 3)
         await #expect(throws: PoopalzServiceError.self) { _ = try await model.addPal(code: "nope nope") }
