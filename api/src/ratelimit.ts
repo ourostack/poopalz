@@ -46,10 +46,6 @@ export async function enforce(db: D1Database, checks: Array<[Limit, string]>): P
       .bind(`${limit.bucket}:${subject}:${window}`, expires);
   });
   const results = await db.batch<{ count: number; expires_at: number }>(stmts);
-  // Opportunistic cleanup of expired windows (about 1 in 50 requests).
-  if (Math.random() < 0.02) {
-    await db.prepare("DELETE FROM rate_limits WHERE expires_at < ?1").bind(now).run();
-  }
   results.forEach((res, i) => {
     const row = res.results[0];
     const limit = checks[i][0];

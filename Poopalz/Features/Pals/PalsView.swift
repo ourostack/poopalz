@@ -62,17 +62,16 @@ struct PalsView: View {
             .task { await model.refreshPals() }
         }
         .sheet(isPresented: $addSheet) { AddPalSheet() }
-        .ouroConfirmDialog(parting?.title ?? "Remove pal?", isPresented: $asking, description: parting?.words, confirmLabel: parting?.yes ?? "Remove", tone: .destructive) {
+        .poopalzConfirm(parting?.title ?? "Remove pal?", isPresented: $asking, description: parting?.words, confirmLabel: parting?.yes ?? "Remove", tone: .destructive) {
             guard let parting else { return }
             if parting.way == .remove { try await model.removePal(parting.pal) } else { try await model.block(parting.pal, report: parting.way == .report) }
             toast(parting.way == .report ? "Thanks. We'll take a look." : "\(parting.pal.name) is gone", tone: .secondary)
         }
-        .ouroConfirmDialog("Add a pal?", isPresented: Binding(get: { model.pendingInvite != nil }, set: { if !$0 { model.pendingInvite = nil } }),
+        .poopalzConfirm("Add a pal?", isPresented: Binding(get: { model.pendingInvite != nil }, set: { if !$0 { model.pendingInvite = nil } }),
                            description: model.inviter.map { "\($0.name) (@\($0.handle)) sent you their link. You'll each know when the other one goes." }
                                ?? "Someone sent you their link. You'll each know when the other one goes.",
                            confirmLabel: "Add pal") {
             if let invite = model.pendingInvite {
-                model.pendingInvite = nil
                 let pal = try await model.addPal(code: invite)
                 toast("\(pal.name) is your pal now 🙌", tone: .success)
             }

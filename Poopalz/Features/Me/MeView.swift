@@ -25,10 +25,13 @@ struct MeView: View {
                     exportCard
                     accountCard
                     dangerZone
-                    Link("Privacy at Poopalz", destination: Links.privacy)
-                        .font(.poopalz(.footnote, weight: .semibold))
-                        .foregroundStyle(Palette.accent)
-                        .padding(.top, 4)
+                    HStack(spacing: 24) {
+                        Link("Privacy at Poopalz", destination: Links.privacy)
+                        Link("Get help", destination: Links.support)
+                    }
+                    .font(.poopalz(.footnote, weight: .semibold))
+                    .foregroundStyle(Palette.accent)
+                    .padding(.top, 4)
                     Text("Poopalz helps you notice and nudges you to check. It doesn't diagnose anything.")
                         .font(.poopalz(.caption, weight: .regular))
                         .foregroundStyle(Palette.muted)
@@ -63,7 +66,7 @@ struct MeView: View {
             model.deleteLog()
             toast("Your log is gone. Fresh start!", tone: .secondary)
         }
-        .ouroConfirmDialog("Delete your account?", isPresented: $confirmDeleteAccount,
+        .poopalzConfirm("Delete your account?", isPresented: $confirmDeleteAccount,
                            description: "This removes your account, your pals and your drops from Poopalz, and wipes your log from this phone. It can't be undone.",
                            confirmLabel: "Delete account", tone: .destructive) {
             try await model.deleteAccount()
@@ -158,6 +161,7 @@ enum Links {
     static let checkup = URL(string: "https://poopalz.org/checkup")!
     static let club45 = URL(string: "https://poopalz.org/45")!
     static let privacy = URL(string: "https://poopalz.org/privacy")!
+    static let support = URL(string: "https://poopalz.com/support")!
 }
 
 /// A count on one of his row colours.

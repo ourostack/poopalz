@@ -88,9 +88,9 @@ struct OnboardingView: View {
                     : "Sign in once and your handle and pals follow you to your next phone. Nothing here changes.")
                     .stepWords()
             }
-            if let error = model.linkError { OuroBanner(error, tone: .destructive) }
+            if let error = model.stepError { OuroBanner(error, tone: .destructive) }
             SignInOptions(
-                apple: { try await model.signIn(.apple(identityToken: $0.identityToken, nonce: $0.rawNonce, code: $0.authorizationCode)) },
+                apple: { try await model.signIn(.apple(identityToken: $0.identityToken, nonce: $0.rawNonce, code: $0.authorizationCode), name: $0.fullName) },
                 emailLink: { try await model.sendSignInLink(to: $0) }
             )
             Text("Your gut log stays on this phone. [How we handle your data](\(Links.privacy.absoluteString))")
@@ -107,7 +107,7 @@ struct OnboardingView: View {
         VStack(spacing: 20) {
             PalArt(pose: .proud, height: 120, alive: true)
             Text("What should your pals call you?").stepTitle()
-            ProfileForm(name: "", handle: "", saveLabel: "That's me") { name, handle in
+            ProfileForm(name: model.appleName, handle: Handle.suggestion(from: model.appleName), saveLabel: "That's me") { name, handle in
                 try await model.createAccount(name: name, handle: handle)
             }
         }
@@ -158,6 +158,7 @@ private struct DuoStep: View {
                 PalArt(pose: .stand, height: 130, alive: true)
                 Text("It takes two to poopal").stepTitle().accessibilityIdentifier("duo.title")
                 Text("Send one pal your link. When they join, you'll both show up on each other's feed.").stepWords()
+                if let error = model.stepError { OuroBanner(error, tone: .destructive) }
                 if let url = model.inviteURL { InviteButtons(url: url) }
                 VStack(spacing: 0) {
                     OuroButton("I have a code", variant: .plain) { addingByCode = true }

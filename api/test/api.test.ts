@@ -306,11 +306,14 @@ describe("pals", () => {
     const a = await account();
     const b = await account();
     await palUp(a, b);
+    await drop(a);
+    await drop(b);
     const res = await call(`/v1/pals/${a.id}`, { method: "DELETE", token: b.token });
     expect(res.status).toBe(200);
     expect((await call("/v1/pals", { token: a.token })).body.pals).toEqual([]);
     expect((await call("/v1/pals", { token: b.token })).body.pals).toEqual([]);
     expect((await call("/v1/me", { token: a.token })).body.palCount).toBe(0);
+    for (const one of [a, b]) expect((await call("/v1/feed", { token: one.token })).body.items.map((i: { mine: boolean }) => i.mine)).toEqual([true]);
   });
 });
 

@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { base64url, sha256Hex } from "../src/http";
+import worker from "../src/index";
 import { account, call, drop, env, makeP8, palUp, type TestAccount } from "./helpers";
 
 const json64 = (value: object) => base64url(new TextEncoder().encode(JSON.stringify(value)));
@@ -101,12 +102,13 @@ describe("signing in with Apple", () => {
     expect((await call("/v1/me", { token: two.token })).status).toBe(401);
   });
 
-  it("never joins two accounts that each have a sign-in", async () => {
+  it("a token the last owner left on a phone never opens or joins their account", async () => {
     const [a, b] = [await account(), await account()];
-    await apple("taken-1", { token: a.token });
-    await apple("taken-2", { token: b.token });
-    expect((await apple("taken-1", { token: b.token })).body.error.code).toBe("identity_taken");
-    expect((await call("/v1/me", { token: b.token })).status).toBe(200);
+    await apple("owner-1", { token: a.token });
+    await apple("owner-2", { token: b.token });
+    expect((await apple("owner-2", { token: a.token })).body.me.id).toBe(b.id);
+    expect((await apple("stranger", { token: a.token })).body).toEqual({ proof: expect.any(String) });
+    expect((await call("/v1/me", { token: a.token })).body).toMatchObject({ id: a.id, signIns: ["apple"] });
   });
 
   it("signing out ends that phone only", async () => {
@@ -118,6 +120,22 @@ describe("signing in with Apple", () => {
     expect((await call("/v1/session", { method: "DELETE", token: other })).status).toBe(200);
     expect((await call("/v1/me", { token: other })).status).toBe(401);
     expect((await apple("out-1")).body.me.id).toBe(a.id);
+  });
+
+  it("signing out stops pushes to that phone", async () => {
+    const a = await account();
+    const devices = async () => (await env.DB.prepare("SELECT COUNT(*) AS n FROM devices WHERE account_id = ?1").bind(a.id).first<{ n: number }>())!.n;
+    for (const device of ["ab", "cd"]) await call("/v1/devices", { token: a.token, body: { apnsToken: device.repeat(32) } });
+    await call(`/v1/session?device=${"ab".repeat(32)}`, { method: "DELETE", token: a.token });
+    expect(await devices()).toBe(1);
+  });
+
+  it("the hourly sweep deletes only what has expired", async () => {
+    const { proof } = (await apple("sweep-1")).body;
+    await env.DB.prepare("INSERT INTO proofs (token_hash, kind, subject, expires_at) VALUES ('old', 'email', 'old@example.com', '2020-01-01T00:00:00.000Z')").run();
+    await worker.scheduled({} as ScheduledController, env);
+    expect(await env.DB.prepare("SELECT 1 FROM proofs WHERE token_hash = 'old'").first()).toBeNull();
+    expect((await signUp(proof)).status).toBe(201);
   });
 
   it("deleting the account frees the sign-in and tells Apple", async () => {

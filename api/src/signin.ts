@@ -52,6 +52,7 @@ async function appleProof(c: Ctx, apple: Record<string, unknown>): Promise<Proof
     { clientIds: [BUNDLE_ID] },
   );
   const key = appleKey(c.env);
+  if (!key) console.error("APPLE_KEY_ID or APPLE_KEY_P8 is missing: this sign-in can't be revoked when its account goes");
   const refresh = key && typeof apple.code === "string" ? await exchangeAppleCode(apple.code, key).catch(() => null) : null;
   const email = identity.isPrivateEmail ? null : normalizeEmail(identity.email);
   return { kind: "apple", subject: identity.sub, email, refresh_token: refresh };
@@ -103,17 +104,15 @@ export async function postSignIn(c: Ctx): Promise<Response> {
   onlyKeys(body, ["apple", "link", "verifier"]);
   const db = c.env.DB;
   await enforce(db, [[LIMITS.signInsPerIp, clientIp(c.request)]]);
-  // An account that's gone is no reason to refuse a sign-in: its token is only a hint.
-  const here = bearer(c.request) ? await authenticate(c).catch(() => null) : null;
+  // Only an account from before sign-in comes along. A phone's Keychain outlives the app, so a token for an account that
+  // has a sign-in may be the last owner's.
+  const last = bearer(c.request) ? await authenticate(c).catch(() => null) : null;
+  const here = last && !(await db.prepare("SELECT 1 AS ok FROM identities WHERE account_id = ?1").bind(last.id).first()) ? last : null;
   const apple = body.apple && typeof body.apple === "object" ? (body.apple as Record<string, unknown>) : null;
   const proof = apple ? await appleProof(c, apple) : await spendLink(db, body.link, body.verifier);
 
   const known = await db.prepare(ACCOUNT).bind(proof.kind, proof.subject).first<Account>();
   const account = known ?? (proof.email ? await db.prepare(ACCOUNT).bind("email", proof.email).first<Account>() : null) ?? here;
-  if (here && account && here.id !== account.id) {
-    const signedIn = await db.prepare("SELECT 1 AS ok FROM identities WHERE account_id = ?1").bind(here.id).first();
-    if (signedIn) throw new ApiError(409, "identity_taken", "That sign-in already opens another Poopalz account.");
-  }
   if (account && !known) await db.batch(identityRows(db, proof, account.id));
   if (known && proof.refresh_token) {
     await db.prepare("UPDATE identities SET refresh_token = ?1 WHERE kind = 'apple' AND subject = ?2").bind(proof.refresh_token, proof.subject).run();
@@ -153,11 +152,10 @@ export async function postSignInEmail(c: Ctx): Promise<Response> {
     [LIMITS.emailsPerAddress, await sha256Hex(email)],
   ]);
   const link = await createEmailLink(LINK_HOST);
-  await db.batch([
-    db.prepare("DELETE FROM proofs WHERE expires_at < ?1").bind(nowIso()),
-    db.prepare("INSERT INTO proofs (token_hash, kind, subject, challenge, expires_at) VALUES (?1, 'email', ?2, ?3, ?4)")
-      .bind(link.tokenHash, email, body.challenge, link.expiresAt.toISOString()),
-  ]);
+  await db
+    .prepare("INSERT INTO proofs (token_hash, kind, subject, challenge, expires_at) VALUES (?1, 'email', ?2, ?3, ?4)")
+    .bind(link.tokenHash, email, body.challenge, link.expiresAt.toISOString())
+    .run();
   try {
     await EMAIL.send({ from: { email: EMAIL_FROM, name: "Poopalz" }, to: email, ...emailLinkMessage("Poopalz", link) });
   } catch (err) {
@@ -167,12 +165,13 @@ export async function postSignInEmail(c: Ctx): Promise<Response> {
   return json({ ok: true }, 202);
 }
 
-/** Signs this phone out. The account, and any other phone, stays. */
+/** Signs this phone out, and stops pushes to it. The account, and any other phone, stays. */
 export async function deleteSession(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
   const hash = await sha256Hex(bearer(c.request)!);
   await c.env.DB.batch([
     c.env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?1").bind(hash),
+    c.env.DB.prepare("DELETE FROM devices WHERE apns_token = ?1 AND account_id = ?2").bind(c.url.searchParams.get("device") ?? "", account.id),
     c.env.DB.prepare("UPDATE accounts SET token_hash = ?1 WHERE id = ?2 AND token_hash = ?3").bind(await sha256Hex(newSecret()), account.id, hash),
   ]);
   return json({ ok: true });

@@ -69,9 +69,9 @@ struct AppModelTests {
         let link = URL(string: "https://poopalz.com/signin#\(String(repeating: "a", count: 43))")!
         let model = model(fake)
         model.open(link)
-        try await wait { model.linkError != nil }
+        try await wait { model.stepError != nil }
         try await model.sendSignInLink(to: "ari@example.com")
-        #expect(model.linkError == nil)
+        #expect(model.stepError == nil)
         model.open(link)
         try await wait { model.step == .profile }
     }
@@ -108,6 +108,29 @@ struct AppModelTests {
         #expect(model.step == .signIn)
         #expect(model.pals.isEmpty)
         #expect(model.log.count == 1)
+    }
+
+    @Test func theNextPersonNeverSendsTheLastOnesDrops() async {
+        let fake = FakePoopalzService()
+        let model = model(fake)
+        await join(model)
+        await fake.setOffline(true)
+        _ = await model.drop(.goodOl, to: .all)
+        #expect(model.outbox.count == 1)
+        await model.signOut()
+        #expect(model.outbox.isEmpty)
+    }
+
+    @Test func anInviteOpenedOfflineSaysSoAndWaits() async {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        try? await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        try? await model.createAccount(name: "Ari", handle: "poopalz_ari")
+        await fake.setOffline(true)
+        model.open(URL(string: "https://poopalz.com/p/oren4242")!)
+        for _ in 0..<100 where model.stepError == nil { try? await Task.sleep(for: .milliseconds(20)) }
+        #expect(model.stepError != nil)
+        #expect(model.pendingInvite == "oren4242")
     }
 
     @Test func theProfileChanges() async throws {

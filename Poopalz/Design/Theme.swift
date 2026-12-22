@@ -153,3 +153,32 @@ struct PoopalzCard<Content: View>: View {
             .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
     }
 }
+
+extension View {
+    /// Ouro's confirm dialog, saying why in place when the action fails.
+    func poopalzConfirm(_ title: String, isPresented: Binding<Bool>, description: String? = nil, confirmLabel: String, tone: OuroTone = .primary,
+                        onConfirm: @escaping () async throws -> Void) -> some View {
+        modifier(PoopalzConfirm(title: title, isPresented: isPresented, words: description, confirmLabel: confirmLabel, tone: tone, onConfirm: onConfirm))
+    }
+}
+
+private struct PoopalzConfirm: ViewModifier {
+    let title: String
+    @Binding var isPresented: Bool
+    let words: String?
+    let confirmLabel: String
+    let tone: OuroTone
+    let onConfirm: () async throws -> Void
+    @State private var failure: String?
+
+    func body(content: Content) -> some View {
+        content
+            .ouroConfirmDialog(title, isPresented: $isPresented, description: failure ?? words, confirmLabel: confirmLabel, tone: tone) {
+                do { try await onConfirm() } catch {
+                    failure = error.localizedDescription
+                    throw error
+                }
+            }
+            .onChange(of: isPresented) { if isPresented { failure = nil } }
+    }
+}

@@ -7,8 +7,8 @@ public protocol PoopalzService: Sendable {
     func signIn(_ signIn: SignIn) async throws -> SignInResult
     /// Emails a sign-in link. `challenge` is the SHA-256 of the secret the link is opened with.
     func sendSignInLink(to email: String, challenge: String) async throws
-    /// Signs this phone out; the account stays.
-    func signOut() async throws
+    /// Signs this phone out and stops pushes to it; the account stays.
+    func signOut(apnsToken: String?) async throws
     /// Throws `handle_taken` or `invalid_handle` when the handle can't be used; the proof is still good then.
     func createAccount(name: String, handle: String, proof: String) async throws -> Account
     func count(_ event: ProductEvent, build: String) async throws
@@ -146,8 +146,8 @@ public struct HTTPPoopalzService: PoopalzService {
         _ = try await raw("POST", "/v1/signin/email", body: LinkBody(email: email, challenge: challenge), authorized: false)
     }
 
-    public func signOut() async throws {
-        _ = try await raw("DELETE", "/v1/session")
+    public func signOut(apnsToken: String?) async throws {
+        _ = try await raw("DELETE", "/v1/session" + (apnsToken.map { "?device=\($0)" } ?? ""))
         tokens.setToken(nil)
     }
 

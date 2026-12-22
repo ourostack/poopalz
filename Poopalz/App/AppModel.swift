@@ -20,10 +20,13 @@ final class AppModel {
     var step: OnboardingStep = .hello
     /// Who sent the invite waiting in `pendingInvite`.
     private(set) var inviter: Inviter?
-    /// Why the link you just opened didn't sign you in.
-    private(set) var linkError: String?
+    /// Why the last sign-in or invite link didn't work, for the step you're on.
+    private(set) var stepError: String?
     /// Proves who you are while you pick a name and handle.
     private var proof: String?
+    /// The first name Apple gave when you signed in, to fill in for you. Apple only ever says it once.
+    private(set) var appleName = ""
+    private var apnsToken: String?
 
     enum OnboardingStep: Equatable { case hello, signIn, profile, duo, notifications }
 
@@ -100,7 +103,7 @@ final class AppModel {
                 // The fake's emailed link opens itself a moment later.
                 await fake.onLink { url in
                     Task { @MainActor in
-                        try? await Task.sleep(for: .seconds(2))
+                        try? await Task.sleep(for: .seconds(5))
                         model.open(url)
                     }
                 }
@@ -126,8 +129,10 @@ final class AppModel {
     // MARK: Account
 
     /// Signs in. An account already on this phone from before sign-in is kept, pals and all.
-    func signIn(_ signIn: SignIn) async throws {
-        switch try await api.signIn(signIn) {
+    func signIn(_ signIn: SignIn, name: String? = nil) async throws {
+        let result = try await api.signIn(signIn)
+        stepError = nil
+        switch result {
         case .signedIn(let account):
             setAccount(account)
             setName(account.name)
@@ -137,6 +142,7 @@ final class AppModel {
             await refreshPals()
         case .isNew(let proof):
             self.proof = proof
+            appleName = name?.split(separator: " ").first.map(String.init) ?? ""
             step = .profile
         }
     }
@@ -145,18 +151,18 @@ final class AppModel {
     func sendSignInLink(to email: String) async throws {
         let secret = defaults.string(forKey: Keys.linkSecret) ?? AccountAppleNonce.random()
         defaults.set(secret, forKey: Keys.linkSecret)
-        linkError = nil
+        stepError = nil
         try await api.sendSignInLink(to: email, challenge: AccountAppleNonce.sha256(secret))
     }
 
     private func openSignInLink(_ link: String) async {
         guard !isSignedIn else { return }
-        step = .signIn
+        // Tapping a used link again mustn't take you out of picking your name.
+        if proof == nil { step = .signIn }
         do {
             try await signIn(.link(link, verifier: defaults.string(forKey: Keys.linkSecret) ?? ""))
             defaults.removeObject(forKey: Keys.linkSecret)
-            linkError = nil
-        } catch { linkError = error.localizedDescription }
+        } catch { stepError = error.localizedDescription }
     }
 
     /// Makes your account once you've signed in, then adds the pal whose invite brought you here.
@@ -169,6 +175,7 @@ final class AppModel {
             setAccount(saved)
         } catch let error as PoopalzServiceError where error.isProofExpired {
             self.proof = nil
+            stepError = error.localizedDescription
             step = .signIn
             throw error
         }
@@ -180,11 +187,16 @@ final class AppModel {
         await acceptInvite()
     }
 
-    /// Someone who came from an invite said yes by joining.
+    /// Someone who came from an invite said yes by joining. If it can't be added yet, Pals asks again later.
     private func acceptInvite() async {
         guard let code = pendingInvite else { return }
-        pendingInvite = nil
-        _ = try? await addPal(code: code)
+        do {
+            _ = try await addPal(code: code)
+            pendingInvite = nil
+        } catch {
+            stepError = error.localizedDescription
+            if Outbox.disposition(for: error) == .drop { pendingInvite = nil }
+        }
     }
 
     func finishOnboarding() {
@@ -195,7 +207,7 @@ final class AppModel {
 
     /// Signs this phone out. Your account, pals and the private log stay.
     func signOut() async {
-        try? await api.signOut()
+        try? await api.signOut(apnsToken: apnsToken)
         UIApplication.shared.unregisterForRemoteNotifications()
         forgetAccount()
         tokens.setToken(nil)
@@ -204,6 +216,10 @@ final class AppModel {
     private func forgetAccount() {
         setAccount(nil)
         isOnboarded = false
+        // Whoever signs in next must not send these as themselves.
+        retry?.cancel()
+        outbox.removeAll()
+        saveOutbox()
         defaults.removeObject(forKey: Keys.onboarded)
         defaults.removeObject(forKey: Keys.pals)
         pals = []
@@ -258,9 +274,6 @@ final class AppModel {
         defaults.removeObject(forKey: Keys.name)
         defaults.removeObject(forKey: Keys.pushAsked)
         deleteLog()
-        retry?.cancel()
-        outbox.removeAll()
-        saveOutbox()
         step = .hello
     }
 
@@ -416,6 +429,7 @@ final class AppModel {
             throw PoopalzServiceError.api(status: 400, code: "bad_code", message: "That doesn't look like a pal code.")
         }
         let pal = try await api.addPal(inviteCode: code)
+        stepError = nil
         if !pals.contains(where: { $0.id == pal.id }) {
             pals.append(pal)
             telemetry.count(.inviteAccepted)
@@ -426,13 +440,16 @@ final class AppModel {
 
     func removePal(_ pal: Pal) async throws {
         try await api.removePal(id: pal.id)
-        pals.removeAll { $0.id == pal.id }
-        savePals()
+        partWays(pal)
     }
 
     /// Ends it for good, and hides each other's drops. A report also asks us to look at them.
     func block(_ pal: Pal, report: Bool) async throws {
         try await api.block(id: pal.id, report: report)
+        partWays(pal)
+    }
+
+    private func partWays(_ pal: Pal) {
         pals.removeAll { $0.id == pal.id }
         feed.removeAll { $0.from.id == pal.id }
         savePals()
@@ -454,6 +471,7 @@ final class AppModel {
         inviter = nil
         if isOnboarded { tab = .pals }
         Task {
+            if account != nil, !isOnboarded { return await acceptInvite() }
             let inviter = try? await api.inviter(code: code)
             if pendingInvite == code { self.inviter = inviter }
         }
@@ -544,6 +562,7 @@ final class AppModel {
     /// Sends the APNs token to the API. Without the aps-environment entitlement this is never called, and that's fine.
     func didRegister(deviceToken: Data) async {
         let hex = deviceToken.map { String(format: "%02x", $0) }.joined()
+        apnsToken = hex
         guard account != nil else { return }
         try? await api.registerDevice(apnsToken: hex, environment: AppConfig.apnsEnvironment)
     }

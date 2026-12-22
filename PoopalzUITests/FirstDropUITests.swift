@@ -97,7 +97,7 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [met], timeout: 5), .completed, "\(element) never met \(condition)")
     }
 
-    /// Hello, then signs in by email. The fake's link opens itself two seconds after it's "sent".
+    /// Hello, then signs in by email. The fake's link opens itself five seconds after it's "sent".
     private func signIn(_ app: XCUIApplication) {
         let start = app.buttons["onboarding.start"]
         XCTAssertTrue(start.waitForExistence(timeout: 10))
@@ -117,7 +117,7 @@ final class FirstDropUITests: XCTestCase {
     /// Picks a name and handle; the first handle tried is taken.
     private func pickHandle(_ app: XCUIApplication) {
         let name = app.textFields["profile.name"].firstMatch
-        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        XCTAssertTrue(name.waitForExistence(timeout: 20))
         name.tap()
         name.typeText("Ari")
         let suggestion = app.buttons["profile.suggestion"]

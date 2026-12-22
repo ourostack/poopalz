@@ -109,7 +109,7 @@ public actor FakePoopalzService: PoopalzService {
         onLink?(URL(string: "https://poopalz.com/signin#\(String(repeating: "a", count: 43))")!)
     }
 
-    public func signOut() async throws { try check() }
+    public func signOut(apnsToken: String?) async throws { try check() }
 
     public func count(_ event: ProductEvent, build: String) async throws { counted.append(event) }
 
@@ -194,11 +194,11 @@ public actor FakePoopalzService: PoopalzService {
     public func removePal(id: String) async throws {
         try check()
         palList.removeAll { $0.id == id }
+        items.removeAll { $0.from.id == id }
     }
 
     public func block(id: String, report: Bool) async throws {
         try await removePal(id: id)
-        items.removeAll { $0.from.id == id }
     }
 
     public func sendDrop(type: PooType, to audience: Audience, clientID: String?, at: Date?) async throws -> Drop {

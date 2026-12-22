@@ -152,6 +152,7 @@ async function deleteMe(c: Ctx): Promise<Response> {
     db.prepare("DELETE FROM blocks WHERE account_id = ?1 OR blocked_id = ?1").bind(account.id),
     db.prepare("DELETE FROM devices WHERE account_id = ?1").bind(account.id),
     db.prepare("DELETE FROM sessions WHERE account_id = ?1").bind(account.id),
+    db.prepare("DELETE FROM proofs WHERE subject IN (SELECT subject FROM identities WHERE account_id = ?1)").bind(account.id),
     db.prepare("DELETE FROM identities WHERE account_id = ?1").bind(account.id),
     db.prepare("DELETE FROM accounts WHERE id = ?1").bind(account.id),
   ]);
@@ -231,14 +232,19 @@ async function listPals(c: Ctx): Promise<Response> {
   return json({ pals: results });
 }
 
+/** Ends it both ways: no longer pals, and gone from each other's feeds. */
+const partWays = (db: D1Database, a: string, b: string): D1PreparedStatement[] => [
+  db.prepare("DELETE FROM pals WHERE (account_id = ?1 AND pal_id = ?2) OR (account_id = ?2 AND pal_id = ?1)").bind(a, b),
+  db.prepare(
+    `DELETE FROM drop_recipients WHERE (to_id = ?1 AND drop_id IN (SELECT id FROM drops WHERE from_id = ?2))
+       OR (to_id = ?2 AND drop_id IN (SELECT id FROM drops WHERE from_id = ?1))`,
+  ).bind(a, b),
+];
+
 async function removePal(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
   const palId = decodeURIComponent(c.params[0]);
-  await c.env.DB.prepare(
-    "DELETE FROM pals WHERE (account_id = ?1 AND pal_id = ?2) OR (account_id = ?2 AND pal_id = ?1)",
-  )
-    .bind(account.id, palId)
-    .run();
+  await c.env.DB.batch(partWays(c.env.DB, account.id, palId));
   return json({ ok: true });
 }
 
@@ -255,12 +261,7 @@ async function blockAccount(c: Ctx): Promise<Response> {
   await db.batch([
     db.prepare("INSERT OR REPLACE INTO blocks (account_id, blocked_id, created_at, reported_at) VALUES (?1, ?2, ?3, ?4)")
       .bind(account.id, body.id, at, body.report === true ? at : null),
-    db.prepare("DELETE FROM pals WHERE (account_id = ?1 AND pal_id = ?2) OR (account_id = ?2 AND pal_id = ?1)").bind(account.id, body.id),
-    // Their drops leave your feed, and yours leave theirs.
-    db.prepare(
-      `DELETE FROM drop_recipients WHERE (to_id = ?1 AND drop_id IN (SELECT id FROM drops WHERE from_id = ?2))
-         OR (to_id = ?2 AND drop_id IN (SELECT id FROM drops WHERE from_id = ?1))`,
-    ).bind(account.id, body.id),
+    ...partWays(db, account.id, body.id),
   ]);
   const { EMAIL, EMAIL_FROM, REPORTS_TO } = c.env;
   if (body.report === true && EMAIL && EMAIL_FROM && REPORTS_TO) {
@@ -494,6 +495,14 @@ const routes: Array<[string, RegExp, Handler]> = [
 ];
 
 export default {
+  /** Clears out what has expired: sign-in proofs, and rate-limit counts with their IP addresses. */
+  async scheduled(_event: ScheduledController, env: Env): Promise<void> {
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM proofs WHERE expires_at < ?1").bind(nowIso()),
+      env.DB.prepare("DELETE FROM rate_limits WHERE expires_at < ?1").bind(Math.floor(Date.now() / 1000)),
+    ]);
+  },
+
   async fetch(request: Request, env: Env, exec: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     try {
