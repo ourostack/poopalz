@@ -7,8 +7,11 @@ import SwiftUI
 struct WheelScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.ouroToast) private var toast
-    @State private var selection: PooType = .goodOl
+    /// The kind the wheel is turned to. Shared, so it survives the Duo opening and shutting.
+    @Environment(WheelPick.self) private var pick
     @State private var picking = false
+    /// The height of the page under the top bar. An ordinary iPhone's until measured.
+    @State private var pageHeight: CGFloat = 800
     @State private var sending = false
     @State private var celebration: Celebration?
     @State private var detailsFor: UUID?
@@ -27,15 +30,26 @@ struct WheelScreen: View {
         }
     }
 
+    private var selection: PooType { pick.type }
+
+    /// A page shorter than this is half of an open Duo held tall: the wheel shrinks to fit it without scrolling and
+    /// the heading steps aside (the top bar still greets you). Every iPhone's screen is taller.
+    static let shortPage: CGFloat = 460
+
+    /// The widest the wheel is drawn on a page this tall.
+    static func wheelWidth(pageHeight: CGFloat) -> CGFloat {
+        pageHeight < shortPage ? min(420, max(200, pageHeight - 32)) : 420
+    }
+
     private var screen: some View {
         ZStack {
             Palette.cream.ignoresSafeArea()
             ScrollView {
                 VStack(spacing: 18) {
-                    header
-                    PooWheel(selection: $selection) { picking = true }
+                    if pageHeight >= Self.shortPage { header }
+                    PooWheel(selection: Bindable(pick).type) { picking = true }
                         .padding(.horizontal, 4)
-                        .frame(maxWidth: 420)
+                        .frame(maxWidth: Self.wheelWidth(pageHeight: pageHeight))
                     if !model.outbox.isEmpty {
                         Label(model.outbox.count == 1 ? "1 drop waiting to tell your pals" : "\(model.outbox.count) drops waiting to tell your pals",
                               systemImage: "tray.and.arrow.up")
@@ -64,6 +78,7 @@ struct WheelScreen: View {
                 .zIndex(1)
             }
         }
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { pageHeight = $0 }
         .task { await model.refreshPals() }
         .sheet(isPresented: $picking) {
             PalPickerSheet(type: selection, pals: model.pals, sending: sending) { audience in

@@ -70,11 +70,11 @@ jobs:
           echo "Created iPhone Duo $udid on $runtime"
           echo "UDID=$udid" >> "$GITHUB_ENV"
           xcrun simctl boot "$udid"
-      - name: Build Poopalz for the simulator
+      - name: Build Poopalz and its UI tests for the simulator
         timeout-minutes: 25
         run: |
           set -euo pipefail
-          xcodebuild build -quiet -project Poopalz.xcodeproj -scheme Poopalz -configuration Debug \
+          xcodebuild build-for-testing -quiet -project Poopalz.xcodeproj -scheme Poopalz -configuration Debug \
             -destination "id=$UDID" -derivedDataPath "$DUO/DerivedData" CODE_SIGNING_ALLOWED=NO
       - name: Build ouro-devicehub from the Ouro UI for Apple the app uses
         timeout-minutes: 15
@@ -101,6 +101,33 @@ jobs:
       - name: Photograph every pose
         timeout-minutes: 25
         run: bash .github/scripts/duo/photograph.sh "$UDID" "$DUO/shots"
+      - name: Walk the Duo journey on the real hinge
+        # DuoUITests' last test folds this simulator itself: `ouro-devicehub serve` presses Device Hub's buttons when
+        # the test asks. Open wide, half open, turned and stood on a table, flat, and shut.
+        timeout-minutes: 20
+        run: |
+          set -u
+          requests="$DUO/requests"
+          mkdir -p "$requests"
+          "$DUO_HUB" serve "$requests" > "$DUO/shots/devicehub.log" 2>&1 &
+          serve=$!
+          status=0
+          TEST_RUNNER_OURO_DUO_POSTURE_DIR="$requests" xcodebuild test-without-building -project Poopalz.xcodeproj -scheme Poopalz \
+            -destination "id=$UDID" -derivedDataPath "$DUO/DerivedData" \
+            -only-testing:PoopalzUITests/DuoUITests/testARealDuoThroughEveryPose \
+            -resultBundlePath "$DUO/journey.xcresult" CODE_SIGNING_ALLOWED=NO > "$DUO/shots/journey.log" 2>&1 || status=$?
+          kill "$serve" 2>/dev/null || true
+          grep -E "error|failed|passed|skipped|Executed|TEST" "$DUO/shots/journey.log" | tail -60
+          echo "Device Hub driver:"
+          tail -20 "$DUO/shots/devicehub.log"
+          mkdir -p "$DUO/shots/journey"
+          cp "$requests"/shots/*.png "$DUO/shots/journey/" 2>/dev/null || true
+          # A skip means the request folder never reached the test, so nothing was folded: that is a failure here.
+          if grep -q "Test Case .* skipped" "$DUO/shots/journey.log"; then
+            echo "::error::The Duo journey skipped: the hinge never reached it."
+            exit 1
+          fi
+          exit "$status"
       - name: Print app crash reports
         if: failure()
         run: |

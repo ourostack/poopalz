@@ -69,6 +69,13 @@ targets:
     sources: [PoopalzUITests]
     dependencies:
       - target: Poopalz
+      # Ouro Feel checks that nothing crosses the iPhone Duo's fold; OuroHXTesting folds the Duo simulator.
+      - package: OuroUIApple
+        product: OuroFeel
+      - package: OuroUIApple
+        product: OuroFeelCore
+      - package: OuroUIApple
+        product: OuroHXTesting
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.poopalz.app.uitests
