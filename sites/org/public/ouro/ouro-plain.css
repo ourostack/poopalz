@@ -93,7 +93,7 @@
 }
 
 .ouro-site :where(h1) {
-  font-size: 2.5rem;
+  font-size: clamp(2rem, 10vw, 2.5rem);
   line-height: 1.05;
 }
 
@@ -111,11 +111,15 @@
   line-height: 1.3;
 }
 
+.ouro-site :where(img, svg, video) + :where(h1) {
+  margin-top: 2rem;
+}
+
 .ouro-site :where(* + h3) {
   margin-top: 2rem;
 }
 
-.ouro-site :where(p, li, dd) {
+.ouro-site :where(p, li, dd, td, figcaption, blockquote) {
   text-wrap: pretty;
 }
 
@@ -127,8 +131,13 @@
   margin-top: 0.5rem;
 }
 
-.ouro-site :where(dt, b, strong) {
+.ouro-site :where(dt, th, b, strong) {
   font-weight: var(--ouro-heading-weight, 600);
+}
+
+.ouro-site :where(code, kbd, samp, pre) {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 1em;
 }
 
 .ouro-site :where(dd) {
@@ -230,7 +239,7 @@
   }
 }
 
-@media (min-width: 640px) {
+@media (min-width: 640px) and (min-height: 480px) {
   .ouro-site :where(h1) {
     font-size: 3.75rem;
   }

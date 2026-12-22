@@ -21,7 +21,6 @@
   --font-heading: "Avenir Next", "Avenir", "Figtree", -apple-system, system-ui, sans-serif;
   --ouro-heading-weight: 800;
   --ouro-page-column: 60rem;
-  --font-emoji: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
   color-scheme: light;
 }
 
@@ -29,7 +28,7 @@ h1, h2, h3 { color: var(--primary); }
 main a:not(.ouro-button, .send) { color: var(--primary); }
 .logo img { width: 10rem; }
 .small, .fine { font-size: 1rem; }
-.emoji { font-family: var(--font-emoji); font-weight: 400; }
+.emoji { font-weight: 400; }
 
 /* Two columns that stack where they don't fit. */
 .hero, .private, .step-grid, .beta { display: flex; flex-wrap: wrap; align-items: center; gap: 2rem 3rem; }

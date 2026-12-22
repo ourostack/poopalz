@@ -1,8 +1,6 @@
 /* The brand studio's own pieces. Its column, margins, type and tokens come from /ouro/ and /brand.css. */
 :root { --caramel: #9b6c47; --body-dark: #693f19; --body-low: #7c522e; --cocoa: #441400; --teal: #61afae; --spring: cubic-bezier(.34, 1.56, .64, 1); }
 
-code { padding: .1em .35em; border-radius: var(--radius-ouro-sm); background: var(--muted); font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 1rem; }
-.card code { padding: 0; background: none; }
 .toc { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; margin-bottom: 1.5rem; }
 .toc a, .files a, .card a { display: inline-flex; align-items: center; min-height: 2.75rem; }
 .hero-stage svg, .stage svg, .loop svg { display: block; width: 100%; height: auto; overflow: visible; }
@@ -27,11 +25,11 @@ code { padding: .1em .35em; border-radius: var(--radius-ouro-sm); background: va
 .sizes .s120 { width: 120px; } .sizes .s48 { width: 48px; } .sizes .s24 { width: 24px; }
 
 .dont > p::before, .dont > .plate + p::before { content: "✕ "; color: var(--destructive); font-weight: 800; }
-.x-stretch { transform: scale(1.25, .6); }
+.x-stretch { transform: scale(1.1, .55); }
 .x-tilt { transform: rotate(-14deg); }
 .x-hue { filter: hue-rotate(170deg) saturate(1.6); }
 .x-green { filter: hue-rotate(75deg) saturate(1.4); }
-.x-squash { transform: scale(1.3, .72); }
+.x-squash { transform: scale(1, .55); }
 .x-shadow { filter: drop-shadow(3px 3px 0 var(--teal)) drop-shadow(0 12px 10px rgba(0, 0, 0, .45)); }
 .no-emoji { display: grid; place-items: center; aspect-ratio: 348 / 300; font-size: 1.875rem; font-weight: 800; color: var(--muted-foreground); }
 
@@ -41,12 +39,10 @@ code { padding: .1em .35em; border-radius: var(--radius-ouro-sm); background: va
 .c-cream { background: var(--background); } .c-brown { background: var(--primary); } .c-cocoa { background: var(--cocoa); } .c-caramel { background: var(--caramel); }
 .c-ink { background: #1f140c; } .c-teal { background: var(--teal); } .c-sand { background: var(--border); } .c-bodydark { background: var(--body-dark); } .c-bodylow { background: var(--body-low); }
 .body-ramp, .rows { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin: 0 0 1rem; padding: 0; border-radius: var(--radius-ouro-lg); overflow: hidden; list-style: none; }
-.body-ramp span { padding: 1.25rem .75rem; color: var(--primary-foreground); font-size: 1rem; }
-.body-ramp .c-caramel { color: #1f140c; }
+.body-ramp span { padding: 1.25rem; color: var(--primary-foreground); font-size: 1.25rem; font-weight: 800; }
 .rows li { margin: 0; padding: 1.25rem .25rem; text-align: center; }
-.rows code { padding: 0; background: none; }
 .r1 { background: #4eac63; } .r2 { background: #6b8166; } .r3 { background: var(--teal); } .r4 { background: #51554d; color: var(--background); } .r5 { background: #9c9b00; }
-@media (max-width: 639px) { .rows { grid-auto-flow: row; } }
+@media (max-width: 639px) { .rows, .body-ramp { grid-auto-flow: row; } }
 .wheel-row { display: flex; flex-wrap: wrap; align-items: center; gap: 1.5rem 3rem; }
 .ring { flex: none; width: 16rem; }
 .ramp-list { flex: 1 1 14rem; columns: 11rem; padding: 0; list-style: none; }
@@ -94,4 +90,8 @@ input[type="range"] { width: 100%; min-height: 2.75rem; margin: 0; accent-color:
   .tiles .card:has(> img:first-child), .tiles .sw, .tiles .loop, .tiles.donts .card { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); align-items: start; align-content: start; gap: 0 1rem; }
   .tiles .card > img:first-child, .sw .chip, .loop > div { grid-row: 1 / span 4; margin: 0; }
   .donts .plate { min-height: 0; margin: 0; padding: .75rem; aspect-ratio: 4 / 3; }
+}
+@media (max-width: 379px) {
+  .tiles .card:has(> img:first-child), .tiles .sw, .tiles .loop, .tiles.donts .card { grid-template-columns: 4rem minmax(0, 1fr); }
+  .tiles .card { padding: 1rem; }
 }
