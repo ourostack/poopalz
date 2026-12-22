@@ -1,6 +1,6 @@
 import Foundation
 
-/// One drop in the private gut log. Lives on the device only; never sent to the API.
+/// One drop in the private gut log. Never sent to the API.
 public struct GutLogEntry: Codable, Sendable, Identifiable, Equatable {
     public var id: UUID
     public var type: PooType

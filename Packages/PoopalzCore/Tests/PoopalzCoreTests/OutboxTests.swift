@@ -71,7 +71,7 @@ import Testing
 
     @Test func theFakeHonoursClientID() async throws {
         let fake = FakePoopalzService(seed: .crowd())
-        _ = try await fake.createAccount(name: "Ari")
+        _ = try await fake.createAccount(name: "Ari", handle: nil)
         let first = try await fake.sendDrop(type: .goodOl, to: .all, clientID: "c1", at: Date().addingTimeInterval(-60))
         let again = try await fake.sendDrop(type: .goodOl, to: .all, clientID: "c1", at: Date().addingTimeInterval(-60))
         #expect(first == again)

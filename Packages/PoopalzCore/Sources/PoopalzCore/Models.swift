@@ -22,11 +22,14 @@ public struct Pal: Codable, Sendable, Equatable, Identifiable, Hashable {
     public var id: String
     public var name: String
     public var handle: String?
+    /// When you became pals.
+    public var since: Date?
 
-    public init(id: String, name: String, handle: String? = nil) {
+    public init(id: String, name: String, handle: String? = nil, since: Date? = nil) {
         self.id = id
         self.name = name
         self.handle = handle
+        self.since = since
     }
 }
 
@@ -66,13 +69,15 @@ public struct FeedPage: Codable, Sendable, Equatable {
 
 /// What a push notification is about, from its payload's `kind`, `dropId`, and `type` or `emoji`.
 public struct PushRoute: Equatable, Sendable {
-    public enum Kind: String, Sendable { case drop, reaction }
+    public enum Kind: String, Sendable { case drop, reaction, pal }
     public var kind: Kind
-    public var dropID: String
+    /// The drop it's about; nil for a new pal.
+    public var dropID: String?
 
     public init?(userInfo: [AnyHashable: Any]) {
-        guard let kind = (userInfo["kind"] as? String).flatMap(Kind.init(rawValue:)),
-              let dropID = userInfo["dropId"] as? String, !dropID.isEmpty else { return nil }
+        guard let kind = (userInfo["kind"] as? String).flatMap(Kind.init(rawValue:)) else { return nil }
+        let dropID = (userInfo["dropId"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        guard kind == .pal || dropID != nil else { return nil }
         self.kind = kind
         self.dropID = dropID
     }

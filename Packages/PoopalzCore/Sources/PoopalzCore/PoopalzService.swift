@@ -3,14 +3,21 @@ import Foundation
 /// Everything the app asks the Poopalz API. The live client speaks HTTP; tests and previews use ``FakePoopalzService``.
 /// The private gut log never goes through here.
 public protocol PoopalzService: Sendable {
-    func createAccount(name: String) async throws -> Account
+    /// Throws `handle_taken` or `invalid_handle` when the handle can't be used. Without one, the API makes one up.
+    func createAccount(name: String, handle: String?) async throws -> Account
+    /// Is a handle free? Needs no account.
+    func checkHandle(_ handle: String) async throws -> HandleCheck
+    /// Who an invite code belongs to. Needs no account.
+    func inviter(code: String) async throws -> Inviter
     func me() async throws -> Account
-    func updateMe(name: String) async throws -> Account
+    func updateMe(name: String, handle: String?) async throws -> Account
     func deleteMe() async throws
     func registerDevice(apnsToken: String, environment: String) async throws
     func addPal(inviteCode: String) async throws -> Pal
     func pals() async throws -> [Pal]
     func removePal(id: String) async throws
+    /// Ends the pal link for good; `report` also flags them to us.
+    func block(id: String, report: Bool) async throws
     /// Sends a drop. `clientID` makes a retry idempotent (the API answers a repeat with the original drop);
     /// `at` is when it happened, for a drop sent late from the outbox.
     func sendDrop(type: PooType, to audience: Audience, clientID: String?, at: Date?) async throws -> Drop
@@ -47,6 +54,12 @@ public enum PoopalzServiceError: Error, Equatable, Sendable, LocalizedError {
         if case .api(let status, _, _) = self { return status == 401 }
         return self == .signedOut
     }
+
+    /// True when the trouble is the handle, so the handle field can say so.
+    public var isAboutHandle: Bool {
+        if case .api(_, let code, _) = self { return code == "handle_taken" || code == "invalid_handle" }
+        return false
+    }
 }
 
 /// Holds the account token. The app keeps it in the Keychain.
@@ -80,7 +93,9 @@ public struct HTTPPoopalzService: PoopalzService {
         self.session = session
     }
 
-    private struct NameBody: Encodable { var name: String }
+    private struct ProfileBody: Encodable { var name: String; var handle: String? }
+    private struct BlockBody: Encodable { var id: String; var report: Bool }
+    private struct InviterBody: Decodable { var from: Inviter }
     private struct DeviceBody: Encodable { var apnsToken: String; var environment: String }
     private struct InviteBody: Encodable { var inviteCode: String }
     private struct ReactionBody: Encodable { var emoji: String }
@@ -95,15 +110,26 @@ public struct HTTPPoopalzService: PoopalzService {
     private struct DropResponse: Decodable { var drop: Drop }
     private struct Empty: Decodable {}
 
-    public func createAccount(name: String) async throws -> Account {
-        let account: Account = try await send("POST", "/v1/accounts", body: NameBody(name: name), authorized: false)
+    public func createAccount(name: String, handle: String?) async throws -> Account {
+        let account: Account = try await send("POST", "/v1/accounts", body: ProfileBody(name: name, handle: handle), authorized: false)
         if let token = account.token { tokens.setToken(token) }
         return account
     }
 
+    public func checkHandle(_ handle: String) async throws -> HandleCheck {
+        try await send("GET", "/v1/handles/\(handle)", authorized: false)
+    }
+
+    public func inviter(code: String) async throws -> Inviter {
+        let body: InviterBody = try await send("GET", "/v1/invites/\(code)", authorized: false)
+        return body.from
+    }
+
     public func me() async throws -> Account { try await send("GET", "/v1/me") }
 
-    public func updateMe(name: String) async throws -> Account { try await send("PATCH", "/v1/me", body: NameBody(name: name)) }
+    public func updateMe(name: String, handle: String?) async throws -> Account {
+        try await send("PATCH", "/v1/me", body: ProfileBody(name: name, handle: handle))
+    }
 
     public func deleteMe() async throws {
         let _: Empty? = try await sendOptional("DELETE", "/v1/me")
@@ -128,6 +154,10 @@ public struct HTTPPoopalzService: PoopalzService {
 
     public func removePal(id: String) async throws {
         let _: Empty? = try await sendOptional("DELETE", "/v1/pals/\(id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id)")
+    }
+
+    public func block(id: String, report: Bool) async throws {
+        let _: Empty? = try await sendOptional("POST", "/v1/blocks", body: BlockBody(id: id, report: report))
     }
 
     public func sendDrop(type: PooType, to audience: Audience, clientID: String?, at: Date?) async throws -> Drop {

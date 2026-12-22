@@ -112,14 +112,14 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
     @Test func creatingAnAccountKeepsTheToken() async throws {
         let (api, tokens) = client(token: nil)
         StubProtocol.handler = { _ in (200, Data(#"{"id":"u1","token":"secret","name":"Ari","handle":"ari","inviteCode":"ARI1"}"#.utf8)) }
-        let account = try await api.createAccount(name: "Ari")
+        let account = try await api.createAccount(name: "Ari", handle: "ari")
         #expect(account.inviteCode == "ARI1")
         #expect(tokens.token() == "secret")
         let request = try #require(StubProtocol.requests.first)
         #expect(request.httpMethod == "POST")
         #expect(request.url?.path == "/v1/accounts")
         #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
-        #expect(String(decoding: request.httpBody ?? Data(), as: UTF8.self) == #"{"name":"Ari"}"#)
+        #expect(String(decoding: request.httpBody ?? Data(), as: UTF8.self) == #"{"handle":"ari","name":"Ari"}"#)
     }
 
     @Test func dropsCarryTheBearerAndAudience() async throws {
@@ -190,7 +190,7 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
 @Suite struct TheFake {
     @Test func aWholeJourney() async throws {
         let fake = FakePoopalzService(seed: .crowd())
-        let me = try await fake.createAccount(name: "Ari")
+        let me = try await fake.createAccount(name: "Ari", handle: nil)
         #expect(me.name == "Ari")
         let oren = try await fake.addPal(inviteCode: "OREN4242")
         #expect(try await fake.pals().contains(oren))
@@ -212,7 +212,7 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
 
     @Test func theFeedPages() async throws {
         let fake = FakePoopalzService(seed: .crowd())
-        _ = try await fake.createAccount(name: "Ari")
+        _ = try await fake.createAccount(name: "Ari", handle: nil)
         let first = try await fake.feed(before: nil, limit: 2)
         #expect(first.items.map(\.id) == ["d1", "d2"])
         let second = try await fake.feed(before: first.nextBefore, limit: 2)
@@ -223,7 +223,7 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
     @Test func offlineFailsKindly() async throws {
         let fake = FakePoopalzService()
         await fake.setOffline(true)
-        await #expect(throws: PoopalzServiceError.unreachable) { _ = try await fake.createAccount(name: "Ari") }
+        await #expect(throws: PoopalzServiceError.unreachable) { _ = try await fake.createAccount(name: "Ari", handle: nil) }
     }
 }
 
@@ -238,8 +238,39 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
         #expect(PushRoute(userInfo: ["kind": "reaction", "dropId": "d2", "emoji": "🙌"])?.kind == .reaction)
     }
 
+    @Test func aNewPalPushNeedsNoDrop() {
+        let route = PushRoute(userInfo: ["kind": "pal"])
+        #expect(route?.kind == .pal)
+        #expect(route?.dropID == nil)
+    }
+
     @Test func anythingElseIsIgnored() {
         #expect(PushRoute(userInfo: ["kind": "party", "dropId": "d2"]) == nil)
         #expect(PushRoute(userInfo: ["kind": "drop"]) == nil)
+    }
+}
+
+@Suite struct Handles {
+    @Test(arguments: [("@Turd_Ferguson ", "turd_ferguson"), ("ARI", "ari"), ("ari-7k2", "ari-7k2")])
+    func cleanedAsStored(input: String, handle: String) {
+        #expect(Handle.clean(input) == handle)
+        #expect(Handle.problem(handle) == nil)
+    }
+
+    @Test(arguments: ["", "ab", "-ari", "ari_", "a b c", "ärï", "💩💩💩", String(repeating: "x", count: 21)])
+    func badShapesSayWhy(handle: String) { #expect(Handle.problem(handle) != nil) }
+
+    @Test func aFirstGuessFromTheName() {
+        #expect(Handle.suggestion(from: "Ari Mendelow") == "arimendelow")
+        #expect(Handle.suggestion(from: "Zoë") == "zoe")
+        #expect(Handle.suggestion(from: "💩") == "")
+        #expect(Handle.suggestion(from: "Al") == "")
+    }
+
+    @Test func aTakenOneComesWithAnother() async throws {
+        let fake = FakePoopalzService()
+        #expect(try await fake.checkHandle("ari") == HandleCheck(available: false, reason: "@ari is taken.", suggestion: "ari2"))
+        await #expect(throws: PoopalzServiceError.self) { _ = try await fake.createAccount(name: "Ari", handle: "ari") }
+        #expect(try await fake.createAccount(name: "Ari", handle: "ari2").handle == "ari2")
     }
 }

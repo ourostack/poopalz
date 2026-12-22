@@ -10,10 +10,7 @@ public enum RedFlag: Equatable, Sendable, Hashable {
 
     public var words: String {
         switch self {
-        case .noticed(.blood): "You noted blood recently."
-        case .noticed(.black): "You noted black stool recently."
-        case .noticed(.pale): "You noted pale stool recently."
-        case .noticed(.pain): "You noted pain recently."
+        case .noticed(let notice): "You noted \(notice.label.lowercased()) recently."
         case .persistentChange(let form): "Things have been \(form.words) for more than a few days, which isn't your usual."
         }
     }
