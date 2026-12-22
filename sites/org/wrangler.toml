@@ -1,4 +1,5 @@
 name = "poopalz-org"
+main = "src/index.js"
 compatibility_date = "2026-12-01"
 account_id = "4b157323bc7b08c0f6b0dc9c23b1e2b1"
 workers_dev = true
@@ -8,7 +9,13 @@ routes = [
   { pattern = "www.poopalz.org", custom_domain = true },
 ]
 
+# A local run is localhost, not the live name, so it isn't sent to HTTPS.
+[dev]
+host = "localhost"
+
 [assets]
 directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
 not_found_handling = "404-page"
 html_handling = "drop-trailing-slash"
