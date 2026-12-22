@@ -15,7 +15,7 @@ const kit = JSON.parse(readFileSync(join(root, "distribution/apple-distribution.
 
 async function call(method, path, body) {
   const r = await asc(method, path, body);
-  if (r.status >= 400) throw new Error(`${method} ${path}: ${r.status} ${JSON.stringify(r.json?.errors?.map((e) => [e.code, e.detail]))}`);
+  if (r.status >= 400) throw new Error(`${method} ${path}: ${r.status} ${JSON.stringify(r.json?.errors?.map((e) => [e.code, e.detail, e.meta?.associatedErrors]))}`);
   return r.json?.data;
 }
 const ref = (type, id) => ({ data: { type, id } });
@@ -39,7 +39,8 @@ async function listing() {
   await patch("appStoreVersions", store.id, { copyright, releaseType: "AFTER_APPROVAL" });
   await patch("appStoreVersionLocalizations", words.id, { ...urls, description: description.join("\n") });
 
-  if (!(await maybe(`/v1/apps/${app.id}/appPriceSchedule`))) {
+  // A new app comes with a price schedule that has no price in it.
+  if (!(await maybe(`/v1/appPriceSchedules/${app.id}/manualPrices`))?.length) {
     const points = await call("GET", `/v1/apps/${app.id}/appPricePoints?filter[territory]=USA&limit=200`);
     const point = points.find((p) => p.attributes.customerPrice === app.price);
     const priced = await asc("POST", "/v1/appPriceSchedules", {

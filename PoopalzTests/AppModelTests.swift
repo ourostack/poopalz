@@ -88,6 +88,15 @@ struct AppModelTests {
         #expect(pal.name == "Oren")
     }
 
+    @Test func aPastedInviteCountsOnlyWithAPalBehindIt() async throws {
+        let model = model(FakePoopalzService(seed: .init(invites: FakePoopalzService.Seed.crowd().invites)))
+        #expect(await !model.claimInvite("groceries"))
+        #expect(model.pendingInvite == nil)
+        #expect(await model.claimInvite("https://poopalz.com/p/oren4242"))
+        #expect(model.inviter?.name == "Oren")
+        #expect(model.pendingInvite == "oren4242")
+    }
+
     @Test func aBlockedPalLeavesTheFeed() async throws {
         let model = model()
         await join(model)

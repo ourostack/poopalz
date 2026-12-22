@@ -7,16 +7,17 @@ import SwiftUI
 struct InviteButtons: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
-    let url: URL
+    let account: Account
     @State private var texting = false
 
-    private var words: String { "Be my pal on Poopalz 💩 We'll know when the other one goes. \(url.absoluteString)" }
+    private var url: URL { InviteLink.url(for: account.inviteCode) }
+    private var words: String { InviteLink.words(handle: account.handle) }
 
     var body: some View {
         VStack(spacing: 10) {
             OuroButton("Text a pal", systemImage: "message.fill", size: .lg, shape: .pill, fullWidth: true, action: text)
                 .accessibilityIdentifier("invite.text")
-            ShareLink(item: url, subject: Text("Be my Poopalz pal"), message: Text("Be my pal on Poopalz 💩")) {
+            ShareLink(item: url, subject: Text("Be my Poopalz pal"), message: Text(words)) {
                 Label("Share my link", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
             }
             .buttonStyle(.ouro(.soft, size: .lg, shape: .pill, fullWidth: true))
@@ -24,7 +25,7 @@ struct InviteButtons: View {
             .accessibilityIdentifier("invite.share")
         }
         .sheet(isPresented: $texting) {
-            MessageComposer(body: words) { sent in
+            MessageComposer(body: "\(words) \(url.absoluteString)") { sent in
                 texting = false
                 if sent { model.telemetry.count(.inviteSent) }
             }
@@ -36,7 +37,7 @@ struct InviteButtons: View {
         if MFMessageComposeViewController.canSendText() { return texting = true }
         var sms = URLComponents()
         sms.scheme = "sms"
-        sms.queryItems = [URLQueryItem(name: "body", value: words)]
+        sms.queryItems = [URLQueryItem(name: "body", value: "\(words) \(url.absoluteString)")]
         if let link = sms.url { openURL(link) }
     }
 }

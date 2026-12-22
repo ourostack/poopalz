@@ -172,7 +172,7 @@ section { padding: 4.5rem 0; }
 .on-desk { display: none; }
 @media (hover: hover) and (pointer: fine) { .on-phone { display: none; } .on-desk { display: revert; } }
 .qr { background: #fff; padding: 1.5rem; border-radius: 1.5rem; }
-.beta .btn { margin: .5rem 0 1.25rem; }
+.beta .btn, .invite .btn { margin: .5rem 0 1.25rem; }
 .instant span { font-weight: 700; }
 .small { font-size: .95rem; }
 .cf-turnstile { margin-top: 1rem; }
