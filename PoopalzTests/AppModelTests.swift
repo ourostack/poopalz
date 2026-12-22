@@ -228,6 +228,35 @@ struct AppModelTests {
         #expect(relaunched.outbox.isEmpty)
     }
 
+    @Test func anAccountGoneFromTheServerAsksYouToSignIn() async {
+        let first = model()
+        await join(first)
+        await first.refreshPals()
+        let relaunched = model(FakePoopalzService())
+        #expect(relaunched.isOnboarded)
+        await relaunched.refreshFeed()
+        #expect(!relaunched.isOnboarded)
+        #expect(relaunched.step == .signIn)
+        #expect(relaunched.account == nil)
+        #expect(relaunched.pals.isEmpty)
+    }
+
+    @Test func aNewAccountStartsWithoutTheGoneOnesPals() async throws {
+        // As an earlier build left it: an account with no sign-in, and its pals.
+        let old = Account(id: "old", name: "Ari", handle: "ari-hth", inviteCode: "k3x9qa2m")
+        defaults.set(try JSONEncoder.poopalz.encode(old), forKey: "poopalz.account")
+        defaults.set(try JSONEncoder.poopalz.encode([Pal(id: "pal-ethan", name: "Ethan")]), forKey: "poopalz.pals")
+        let model = model(FakePoopalzService())
+        #expect(model.pals.count == 1)
+        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        #expect(model.step == .profile)
+        #expect(model.account == nil)
+        #expect(model.pals.isEmpty)
+        try await model.createAccount(name: "Ari", handle: "poopalz_ari")
+        #expect(model.step == .duo)
+        #expect(model.pals.isEmpty)
+    }
+
     @Test func deletingTheAccountEmptiesTheOutbox() async throws {
         let fake = FakePoopalzService(seed: .crowd())
         let model = model(fake)

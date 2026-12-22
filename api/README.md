@@ -5,7 +5,7 @@ The social backend: accounts, sign-in, pals, drops, the feed, reactions and push
 - Live: https://poopalz-api.mendelow-studio.workers.dev
 - Planned: https://api.poopalz.com, once the poopalz.com zone is active (see `wrangler.toml`)
 
-**Privacy rule:** a drop shares only its poo type. The API has no field for health details such as Bristol type, colour, blood or pain. `POST /v1/drops` refuses any field besides `type`, `to` and the outbox's `clientId` and `at`, so a client can't send one by mistake.
+**Privacy rule:** a drop shares only its poo type. The API has no field for health details such as Bristol type, colour, blood or pain. `POST /v1/drops` refuses any field besides `type`, `to` and the outbox's `clientId` and `at`, so a client can't send one by mistake. The gut log itself is stored only as a blob the phones encrypted, whose key the API never sees ([LOG-FORMAT.md](LOG-FORMAT.md)). Never log the blob or its `keyId`.
 
 ## Contract
 
@@ -22,7 +22,10 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 | `PATCH /v1/me` | `{name?, handle?}` | `200` with the same shape as `GET /v1/me` |
 | `GET /v1/handles/:handle` | | `200 {handle, available, reason?, suggestion?}`. No token needed. `reason` is in words for a person; `suggestion` is a free handle near a taken one. |
 | `GET /v1/invites/:code` | | `200 {from:{name,handle}}`. No token needed: who the invite is from. |
-| `DELETE /v1/me` | | `200 {ok:true, deleted:true}`. Deletes the account, its devices, pal links, drops, the reactions on those drops and its own reactions. |
+| `DELETE /v1/me` | | `200 {ok:true, deleted:true}`. Deletes the account, its devices, encrypted log, pal links, drops, the reactions on those drops and its own reactions. |
+| `GET /v1/log` | | `200 {log:{version, keyId, blob, updatedAt}}`, or `{log:null}` when nothing is backed up. |
+| `PUT /v1/log` | `{baseVersion, keyId, blob}` | `200 {version, updatedAt}`. `baseVersion` is the version you last read, or 0 for a first backup. `409 log_conflict` when another phone saved since, or the key differs. `413 log_too_big` over 1 MiB. `403 sign_in_first` for an account from before sign-in. |
+| `DELETE /v1/log?version=<version>` | | `200 {ok:true}`. Deletes the backup only. `409 log_conflict` when a newer version is there. |
 | `POST /v1/devices` | `{apnsToken, environment: "sandbox"\|"production"}` | `201 {device:{apnsToken, environment}}`. Upserts; an account can have several devices. |
 | `DELETE /v1/devices/:apnsToken` | | `200 {ok:true}` |
 | `POST /v1/pals` | `{inviteCode}` (any case) | `201 {pal:{id,name,handle,since}, created}`. Pals are mutual at once. Repeating it still returns 201, with `created:false`. The invite's owner gets a push. |
@@ -61,8 +64,9 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
   | Adding pals, reading invites | 200 | 60 |
   | Checking handles | 600 | |
   | Changing your handle | | 10 |
+  | Backing up the log | 1000 | 300 |
 
-- **Error codes:** `invalid_json`, `unexpected_field`, `invalid_name`, `invalid_handle`, `handle_taken`, `invalid_email`, `invalid_challenge`, `email_unavailable`, `email_failed`, `proof_expired`, `identity_taken`, `invalid_identity_token`, `invalid_nonce`, `invalid_issuer`, `invalid_audience`, `expired_identity_token`, `apple_unavailable`, `invalid_event`, `invalid_build`, `invalid_report`, `unauthorized`, `invalid_apns_token`, `invalid_environment`, `invalid_invite_code`, `invite_not_found`, `cannot_pal_self`, `invalid_type`, `invalid_to`, `not_a_pal`, `invalid_before`, `invalid_emoji`, `drop_not_found`, `rate_limited`, `not_found`, `method_not_allowed`, `internal`.
+- **Error codes:** `invalid_json`, `unexpected_field`, `invalid_name`, `invalid_handle`, `handle_taken`, `invalid_email`, `invalid_challenge`, `email_unavailable`, `email_failed`, `proof_expired`, `identity_taken`, `invalid_identity_token`, `invalid_nonce`, `invalid_issuer`, `invalid_audience`, `expired_identity_token`, `apple_unavailable`, `invalid_event`, `invalid_build`, `invalid_report`, `unauthorized`, `invalid_apns_token`, `invalid_environment`, `invalid_invite_code`, `invite_not_found`, `cannot_pal_self`, `invalid_type`, `invalid_to`, `not_a_pal`, `invalid_before`, `invalid_emoji`, `drop_not_found`, `log_conflict`, `log_too_big`, `sign_in_first`, `invalid_base_version`, `invalid_key_id`, `invalid_blob`, `rate_limited`, `not_found`, `method_not_allowed`, `internal`.
 
 ## Push
 

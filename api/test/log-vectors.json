@@ -1,0 +1,419 @@
+{
+  "seal": {
+    "accountId": "6f1d1c1e-0b6f-4b43-9a53-2f4c7e0f9a11",
+    "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+    "keyId": "630dcd2966c43366",
+    "nonce": "ZGVmZ2hpamtsbW5v",
+    "plaintext": "{\"deleted\":{\"00000000-0000-4000-8000-000000000009\":\"2026-12-22T03:00:00.000Z\"},\"entries\":[{\"at\":\"2026-12-22T08:00:00.000Z\",\"id\":\"00000000-0000-4000-8000-000000000001\",\"notices\":[\"bloating\",\"pain\"],\"type\":\"perfect\",\"bristol\":4,\"editedAt\":\"2026-12-22T09:00:00.000Z\"},{\"at\":\"2026-12-22T10:00:00.000Z\",\"id\":\"00000000-0000-4000-8000-000000000002\",\"notices\":[],\"type\":\"goodOl\",\"dropID\":\"d-1\"}]}",
+    "blob": "AWRlZmdoaWprbG1ub9WUH2y72VoY4Ue4vQBfDhYPMuTDAEuW9cp8DxghcUBq9wYu3F_PJ4zc9-rA2rv4Ty2VODaATKFbSlhIGb09f7NC3Pu3CnoanB8IUxaN2V-u3riHtVZdIS-erDFsCnZgb0NoykSRhvU_7eUOc3FT0LSK-nqRZ8gPKhh1Y6_XWYLh79MTjF37tDPV4cqVPSWjdP1fjw-uxq1qTikMzBu3TrhAFmD-3v3_71-J7Te0-azsGvydwYZunUNzec30g6Q2"
+  },
+  "merges": [
+    {
+      "name": "entries from both, by time",
+      "phone": {
+        "entries": [
+          {
+            "at": "2026-12-22T10:00:00.000Z",
+            "id": "00000000-0000-4000-8000-000000000002",
+            "notices": [],
+            "type": "perfect"
+          }
+        ]
+      },
+      "server": {
+        "entries": [
+          {
+            "at": "2026-12-22T08:00:00.000Z",
+            "id": "00000000-0000-4000-8000-000000000001",
+            "notices": [],
+            "type": "perfect"
+          }
+        ]
+      },
+      "merged": {
+        "entries": [
+          {
+            "at": "2026-12-22T08:00:00.000Z",
+            "id": "00000000-0000-4000-8000-000000000001",
+            "notices": [],
+            "type": "perfect"
+          },
+          {
+            "at": "2026-12-22T10:00:00.000Z",
+            "id": "00000000-0000-4000-8000-000000000002",
+            "notices": [],
+            "type": "perfect"
+          }
+        ]
+      }
+    },
+    {
+      "name": "the later edit wins",
+      "phone": {
+        "entries": [
+          {
+            "at": "2026-12-22T08:00:00.000Z",
+            "id": "00000000-0000-4000-8000-000000000001",
+            "notices": [],
+            "type": "perfect",
+            "bristol": 4,
+            "editedAt": "2026-12-22T09:00:00.000Z"
+          }
+        ]
+      },
+      "server": {
+        "entries": [
+          {
+            "at": "2026-12-22T08:00:00.000Z",
+            "id": "00000000-0000-4000-8000-000000000001",
+            "notices": [],
+            "type": "perfect",
+            "bristol": 6,
+            "editedAt": "2026-12-22T10:00:00.000Z"
+          }
+        ]
+      },
+      "merged": {
+        "entries": [
+          {
+            "at": "2026-12-22T08:00:00.000Z",
+            "id": "00000000-0000-4000-8000-000000000001",
+            "notices": [],
+            "type": "perfect",
+            "bristol": 6,
+            "editedAt": "2026-12-22T10:00:00.000Z"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an edit beats no edit",
+      "phone": {
+        "entries": [
+          {
+            "at": "2026-12-22T08:00:00.000Z",
+            "id": "00000000-0000-4000-8000-000000000001",
+            "notices": [],
+            "type": "perfect",
+            "bristol": 4,
+            "editedAt": "2026-12-22T09:00:00.000Z"
+          }
+        ]
+      },
+      "server": {
+        "entries": [
+          {
+            "at": "2026-12-22T08:00:00.000Z",
+            "id": "00000000-0000-4000-8000-000000000001",
+            "notices": [],
+            "type": "perfect"
+          }
+        ]
+      },
+      "merged": {
+        "entries": [
+          {
+            "at": "2026-12-22T08:00:00.000Z",
+            "id": "00000000-0000-4000-8000-000000000001",
+            "notices": [],
+            "type": "perfect",
+            "bristol": 4,
+            "editedAt": "2026-12-22T09:00:00.000Z"
+          }
+        ]
+      }
+    },
+    {
+      "name": "on a tie the server's copy stays",
+      "phone": {
+        "entries": [
+          {
+            "at": "2026-12-22T08:00:00.000Z",
+            "id": "00000000-0000-4000-8000-000000000001",
+            "notices": [],
+            "type": "perfect",
+            "bristol": 4,
+            "editedAt": "2026-12-22T09:00:00.000Z"
+          }
+        ]
+      },
+      "server": {
+        "entries": [
+          {
+            "at": "2026-12-22T08:00:00.000Z",
+            "id": "00000000-0000-4000-8000-000000000001",
+            "notices": [],
+            "type": "perfect",
+            "bristol": 5,
+            "editedAt": "2026-12-22T09:00:00.000Z"
+          }
+        ]
+      },
+      "merged": {
+        "entries": [
+          {
+            "at": "2026-12-22T08:00:00.000Z",
+            "id": "00000000-0000-4000-8000-000000000001",
+            "notices": [],
+            "type": "perfect",
+            "bristol": 5,
+            "editedAt": "2026-12-22T09:00:00.000Z"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a deleted entry stays deleted",
+      "phone": {
+        "deleted": {
+          "00000000-0000-4000-8000-000000000001": "2026-12-22T09:00:00.000Z"
+        },
+        "entries": [
+          {
+            "at": "2026-12-22T10:00:00.000Z",
+            "id": "00000000-0000-4000-8000-000000000002",
+            "notices": [],
+            "type": "perfect"
+          }
+        ]
+      },
+      "server": {
+        "entries": [
+          {
+            "at": "2026-12-22T08:00:00.000Z",
+            "id": "00000000-0000-4000-8000-000000000001",
+            "notices": [],
+            "type": "perfect"
+          },
+          {
+            "at": "2026-12-22T10:00:00.000Z",
+            "id": "00000000-0000-4000-8000-000000000002",
+            "notices": [],
+            "type": "perfect"
+          }
+        ]
+      },
+      "merged": {
+        "deleted": {
+          "00000000-0000-4000-8000-000000000001": "2026-12-22T09:00:00.000Z"
+        },
+        "entries": [
+          {
+            "at": "2026-12-22T10:00:00.000Z",
+            "id": "00000000-0000-4000-8000-000000000002",
+            "notices": [],
+            "type": "perfect"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an edit after the delete keeps the entry",
+      "phone": {
+        "deleted": {
+          "00000000-0000-4000-8000-000000000001": "2026-12-22T09:00:00.000Z"
+        },
+        "entries": []
+      },
+      "server": {
+        "entries": [
+          {
+            "at": "2026-12-22T08:00:00.000Z",
+            "id": "00000000-0000-4000-8000-000000000001",
+            "notices": [],
+            "type": "perfect",
+            "bristol": 3,
+            "editedAt": "2026-12-22T11:00:00.000Z"
+          }
+        ]
+      },
+      "merged": {
+        "deleted": {
+          "00000000-0000-4000-8000-000000000001": "2026-12-22T09:00:00.000Z"
+        },
+        "entries": [
+          {
+            "at": "2026-12-22T08:00:00.000Z",
+            "id": "00000000-0000-4000-8000-000000000001",
+            "notices": [],
+            "type": "perfect",
+            "bristol": 3,
+            "editedAt": "2026-12-22T11:00:00.000Z"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an edit at the same moment as the delete loses",
+      "phone": {
+        "deleted": {
+          "00000000-0000-4000-8000-000000000001": "2026-12-22T09:00:00.000Z"
+        },
+        "entries": []
+      },
+      "server": {
+        "entries": [
+          {
+            "at": "2026-12-22T08:00:00.000Z",
+            "id": "00000000-0000-4000-8000-000000000001",
+            "notices": [],
+            "type": "perfect",
+            "editedAt": "2026-12-22T09:00:00.000Z"
+          }
+        ]
+      },
+      "merged": {
+        "deleted": {
+          "00000000-0000-4000-8000-000000000001": "2026-12-22T09:00:00.000Z"
+        },
+        "entries": []
+      }
+    },
+    {
+      "name": "the later delete time is kept",
+      "phone": {
+        "deleted": {
+          "00000000-0000-4000-8000-000000000001": "2026-12-22T09:00:00.000Z"
+        },
+        "entries": []
+      },
+      "server": {
+        "deleted": {
+          "00000000-0000-4000-8000-000000000001": "2026-12-22T11:00:00.000Z"
+        },
+        "entries": []
+      },
+      "merged": {
+        "deleted": {
+          "00000000-0000-4000-8000-000000000001": "2026-12-22T11:00:00.000Z"
+        },
+        "entries": []
+      }
+    },
+    {
+      "name": "the drop id comes along without beating an edit",
+      "phone": {
+        "entries": [
+          {
+            "at": "2026-12-22T08:00:00.000Z",
+            "id": "00000000-0000-4000-8000-000000000001",
+            "notices": [],
+            "type": "perfect",
+            "dropID": "d-1"
+          }
+        ]
+      },
+      "server": {
+        "entries": [
+          {
+            "at": "2026-12-22T08:00:00.000Z",
+            "id": "00000000-0000-4000-8000-000000000001",
+            "notices": [],
+            "type": "perfect",
+            "bristol": 4,
+            "editedAt": "2026-12-22T09:00:00.000Z"
+          }
+        ]
+      },
+      "merged": {
+        "entries": [
+          {
+            "at": "2026-12-22T08:00:00.000Z",
+            "id": "00000000-0000-4000-8000-000000000001",
+            "notices": [],
+            "type": "perfect",
+            "bristol": 4,
+            "dropID": "d-1",
+            "editedAt": "2026-12-22T09:00:00.000Z"
+          }
+        ]
+      }
+    },
+    {
+      "name": "the drop id survives a tie",
+      "phone": {
+        "entries": [
+          {
+            "at": "2026-12-22T08:00:00.000Z",
+            "id": "00000000-0000-4000-8000-000000000001",
+            "notices": [],
+            "type": "perfect",
+            "dropID": "d-1"
+          }
+        ]
+      },
+      "server": {
+        "entries": [
+          {
+            "at": "2026-12-22T08:00:00.000Z",
+            "id": "00000000-0000-4000-8000-000000000001",
+            "notices": [],
+            "type": "perfect"
+          }
+        ]
+      },
+      "merged": {
+        "entries": [
+          {
+            "at": "2026-12-22T08:00:00.000Z",
+            "id": "00000000-0000-4000-8000-000000000001",
+            "notices": [],
+            "type": "perfect",
+            "dropID": "d-1"
+          }
+        ]
+      }
+    },
+    {
+      "name": "at the same moment, ids decide the order",
+      "phone": {
+        "entries": [
+          {
+            "at": "2026-12-22T08:00:00.000Z",
+            "id": "00000000-0000-4000-8000-000000000002",
+            "notices": [],
+            "type": "perfect"
+          },
+          {
+            "at": "2026-12-22T08:00:00.000Z",
+            "id": "00000000-0000-4000-8000-000000000003",
+            "notices": [],
+            "type": "perfect"
+          }
+        ]
+      },
+      "server": {
+        "entries": [
+          {
+            "at": "2026-12-22T08:00:00.000Z",
+            "id": "00000000-0000-4000-8000-000000000001",
+            "notices": [],
+            "type": "perfect"
+          }
+        ]
+      },
+      "merged": {
+        "entries": [
+          {
+            "at": "2026-12-22T08:00:00.000Z",
+            "id": "00000000-0000-4000-8000-000000000001",
+            "notices": [],
+            "type": "perfect"
+          },
+          {
+            "at": "2026-12-22T08:00:00.000Z",
+            "id": "00000000-0000-4000-8000-000000000002",
+            "notices": [],
+            "type": "perfect"
+          },
+          {
+            "at": "2026-12-22T08:00:00.000Z",
+            "id": "00000000-0000-4000-8000-000000000003",
+            "notices": [],
+            "type": "perfect"
+          }
+        ]
+      }
+    }
+  ]
+}
