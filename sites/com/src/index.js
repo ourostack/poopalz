@@ -1,7 +1,10 @@
 // poopalz.com: static site plus /get, the beta and Android lists, pal invite links and the app-site-association file.
 import { handleBeta, handleConfig, handleWaitlist } from "./beta.js";
-import { appStorePage, handleGet } from "./get.js";
+import { renderSVG } from "uqr";
+import { appStorePage, handleGet, platform, playPage } from "./get.js";
+import { launchEmail } from "./invite-words.js";
 import { inviter, personalise } from "./invite.js";
+import { tellEveryone } from "./waitlist.js";
 
 const AASA = JSON.stringify({ applinks: { details: [{ appIDs: ["743GT2AJ24.com.poopalz.app"], components: [{ "/": "/p/*" }, { "/": "/signin" }] }] } });
 
@@ -16,9 +19,11 @@ async function livePage(path, url, env, code) {
   const [page, store, from] = await Promise.all([env.ASSETS.fetch(new Request(new URL(path, url))), appStorePage(getApp(env)), code && inviter(code, env)]);
   const headers = new Headers(page.headers);
   headers.set("cache-control", "public, max-age=0, must-revalidate, no-transform");
+  headers.set("vary", "sec-ch-ua-platform, user-agent");
   headers.delete("etag");
   const rewriter = new HTMLRewriter();
-  if (code) personalise(rewriter, code, from, url.origin);
+  // On the Android page a dead invite is no reason to turn someone away from the list.
+  if (code && !(from === null && path === "/android")) personalise(rewriter, code, from, url.origin);
   if (store) {
     rewriter
       .on("[data-until-live]", { element: (el) => { el.remove(); } })
@@ -54,8 +59,23 @@ export default {
     if (path === "/api/config") return handleConfig(env);
     if (path.startsWith("/api/")) return new Response("Not found", { status: 404 });
     if (path === "/") return livePage("/", url, env);
-    const [, code, picture] = /^\/p\/([^/]+?)(\/card\.png)?\/?$/.exec(path) ?? [];
-    if (code) return picture ? inviteCard(code, url, env, ctx) : livePage("/p", url, env, code);
+    if (path === "/android") {
+      const invite = url.searchParams.get("invite");
+      return env.PLAY_PACKAGE ? Response.redirect(playPage(getApp(env), invite), 302) : livePage("/android", url, env, invite);
+    }
+    const [, code, picture] = /^\/p\/([^/]+?)(?:\/(card\.png|qr\.svg))?\/?$/.exec(path) ?? [];
+    if (picture === "card.png") return inviteCard(code, url, env, ctx);
+    if (picture) return new Response(renderSVG(`${url.origin}/p/${code}`, { blackColor: "#441400", border: 1 }), { headers: { "content-type": "image/svg+xml", "cache-control": "public, max-age=86400" } });
+    if (code) return livePage(platform(request) === "android" && !env.PLAY_PACKAGE ? "/android" : "/p", url, env, code);
     return env.ASSETS.fetch(request);
+  },
+
+  /** Every hour, once Poopalz is on Google Play: tells the Android list. */
+  async scheduled(_event, env) {
+    if (!env.PLAY_PACKAGE) return;
+    const from = { email: env.EMAIL_FROM, name: "Poopalz" };
+    await tellEveryone(env.DB, {
+      email: (to, invite) => env.EMAIL.send({ from, to, ...launchEmail(`https://poopalz.com/${invite ? `p/${invite}` : "get"}`) }),
+    });
   },
 };

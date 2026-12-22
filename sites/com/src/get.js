@@ -22,24 +22,35 @@ export async function appStorePage(app) {
   }
 }
 
+/** What the visitor is holding: "android", "ios", or "other" for a computer or anything that won't say. */
+export function platform({ headers }) {
+  const hint = headers.get("sec-ch-ua-platform")?.replaceAll('"', "");
+  const name = hint && hint !== "Unknown" ? hint : headers.get("user-agent") ?? "";
+  if (/Android/i.test(name)) return "android";
+  return /iPhone|iPad|iPod|^iOS$/.test(name) ? "ios" : "other";
+}
+
+/** Google Play, which hands the invite to the app after the install. */
+export const playPage = (app, invite) =>
+  `https://play.google.com/store/apps/details?id=${app.play}` + (invite ? `&referrer=${encodeURIComponent(`invite=${invite}`)}` : "");
+
 /**
  * Sends each visitor to where they can get the app. `?invite=<code>` goes by the invite page first, whose button copies
- * the invite so it survives the install. `?go=1` is that button (or the home page's): straight to the store.
+ * the invite so it survives the install. `?go=1` is that button (or the home page's): straight to the store. Before the
+ * app is on Google Play, Android gets the invite page or the list instead.
  */
 export async function handleGet(request, app) {
   const { searchParams } = new URL(request.url);
-  const agent = request.headers.get("user-agent") || "";
+  const on = platform(request);
   const invite = /^[A-Za-z0-9_-]{1,64}$/.exec(searchParams.get("invite") ?? "")?.[0];
-  return new Response(null, { status: 302, headers: { location: await target(), "cache-control": "no-store", vary: "user-agent" } });
+  return new Response(null, { status: 302, headers: { location: await target(), "cache-control": "no-store", vary: "sec-ch-ua-platform, user-agent" } });
 
   async function target() {
-    if (/Android/i.test(agent)) {
-      if (!app.play) return app.waitlist + (invite ? `?invite=${invite}` : "");
-      return `https://play.google.com/store/apps/details?id=${app.play}` + (invite ? `&referrer=${encodeURIComponent(`invite=${invite}`)}` : "");
-    }
-    const go = searchParams.has("go");
+    if (on === "android" && app.play) return playPage(app, invite);
+    const go = searchParams.has("go") && on !== "android";
     if (invite && !go) return app.invite + invite;
-    if (go || /iPhone|iPad|iPod/.test(agent)) return (await appStorePage(app))?.url ?? app.testflight;
+    if (on === "android") return app.waitlist;
+    if (go || on === "ios") return (await appStorePage(app))?.url ?? app.testflight;
     return app.home;
   }
 }

@@ -165,15 +165,26 @@
 
   document.querySelectorAll("[data-beta]").forEach(async (box) => {
     const form = box.querySelector("form");
-    const input = form.querySelector("input[type=email]");
+    const input = form.querySelector(".field input");
     const status = box.querySelector("[data-status]");
     const done = box.querySelector("[data-done]");
     const art = box.querySelector(".beta-art img");
     const button = form.querySelector("button[type=submit]");
     const label = button.textContent;
     const restArt = art?.getAttribute("src");
-    // The Android list keeps the invite that brought you.
-    if (form.elements.invite) form.elements.invite.value = new URLSearchParams(location.search).get("invite") ?? "";
+    // An invite link can end in who it was sent to: #<phone or email, in base64url>. Browsers never send that part to a
+    // server, so it stays here until they press the button. It leaves the address too, so passing the page on won't share it.
+    if (form.elements.contact && location.hash) {
+      try {
+        const bytes = Uint8Array.from(atob(location.hash.slice(1).replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+        const contact = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+        if (/^[^\p{C}]{3,254}$/u.test(contact)) {
+          input.value = contact;
+          box.querySelector("[data-from-invite]").hidden = false;
+          history.replaceState(null, "", location.pathname + location.search);
+        }
+      } catch { /* Not a contact: an ordinary #link. */ }
+    }
 
     getConfig().then((c) => {
       if (c.turnstileSiteKey && !document.querySelector("script[data-turnstile]")) {
@@ -197,7 +208,7 @@
       input.setAttribute("aria-invalid", "false");
       if (!input.checkValidity() || !input.value.trim()) {
         input.setAttribute("aria-invalid", "true");
-        say("That email doesn't look right. Check it and try again.", true);
+        say("That doesn't look right. Check it and try again.", true);
         input.focus();
         return;
       }
