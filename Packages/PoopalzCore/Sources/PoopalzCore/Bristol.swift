@@ -47,14 +47,19 @@ public enum StoolForm: String, CaseIterable, Codable, Sendable {
 }
 
 /// Things worth noticing that are private, never shared with pals and never sent to the API.
-/// Blood, black stool and pale stool are on the ACS and NIDDK lists of reasons to see a doctor.
+/// Constipation to cramps match Apple Health's symptoms, and go there only if the person turns that on.
+/// `HealthSource` says why blood, black stool and pale stool are worth a doctor's look.
 public enum GutNotice: String, CaseIterable, Codable, Sendable, Identifiable {
-    case blood, black, pale, pain
+    case blood, black, pale, pain, constipation, diarrhea, bloating, cramps
 
     public var id: String { rawValue }
 
     public var label: String {
         switch self {
+        case .constipation: "Constipated"
+        case .diarrhea: "The runs"
+        case .bloating: "Bloated"
+        case .cramps: "Cramps"
         case .blood: "Blood"
         case .black: "Black stool"
         case .pale: "Pale stool"
@@ -63,5 +68,5 @@ public enum GutNotice: String, CaseIterable, Codable, Sendable, Identifiable {
     }
 
     /// Blood, black (tarry) and pale (chalky) stool are worth getting checked even once.
-    public var isRedFlag: Bool { self != .pain }
+    public var isRedFlag: Bool { [.blood, .black, .pale].contains(self) }
 }

@@ -74,6 +74,76 @@ describe("accounts", () => {
   });
 });
 
+describe("handles", () => {
+  const pick = (handle: unknown, name = "Ari") => call("/v1/accounts", { body: { name, handle } });
+
+  it("you pick your own, in any case, with or without the @", async () => {
+    const res = await pick("@Turd_Ferguson");
+    expect(res.status).toBe(201);
+    expect(res.body.handle).toBe("turd_ferguson");
+  });
+
+  it("a taken one is refused whatever the case, and the check offers a free one", async () => {
+    await pick("bigdrop");
+    const res = await pick("BigDrop");
+    expect(res.status).toBe(409);
+    expect(res.body.error).toEqual({ code: "handle_taken", message: "@bigdrop is taken." });
+    const check = await call("/v1/handles/BIGDROP");
+    expect(check.body).toEqual({ handle: "bigdrop", available: false, reason: "@bigdrop is taken.", suggestion: "bigdrop2" });
+    expect((await call("/v1/handles/bigdrop2")).body).toEqual({ handle: "bigdrop2", available: true });
+  });
+
+  it("refuses bad shapes, reserved words and slurs", async () => {
+    for (const handle of ["ab", "x".repeat(21), "-ari", "ari_", "a b c", "💩💩💩", "poopalz", "n4zi", 42]) {
+      const res = await pick(handle);
+      expect(res.status).toBe(400);
+      expect(res.body.error.code).toBe("invalid_handle");
+    }
+    expect((await call("/v1/handles/ab")).body.available).toBe(false);
+    for (const ok of ["shitlord", "ari", "x".repeat(20)]) expect((await pick(ok)).status).toBe(201);
+  });
+
+  it("changes later, frees the old one, and leaves everything alone when taken", async () => {
+    const a = await account("Ari");
+    const other = await account("Sam");
+    const patch = (body: unknown) => call("/v1/me", { method: "PATCH", token: a.token, body });
+    expect((await patch({ handle: "New-Ari" })).body.handle).toBe("new-ari");
+    expect((await call(`/v1/handles/${a.handle}`)).body.available).toBe(true);
+    const taken = await patch({ name: "Changed", handle: other.handle });
+    expect(taken.status).toBe(409);
+    expect((await call("/v1/me", { token: a.token })).body).toMatchObject({ name: "Ari", handle: "new-ari" });
+  });
+});
+
+describe("invites and blocks", () => {
+  it("an invite says who it's from", async () => {
+    const a = await account("Ari");
+    expect((await call(`/v1/invites/${a.inviteCode.toUpperCase()}`)).body).toEqual({ from: { name: "Ari", handle: a.handle } });
+    expect((await call("/v1/invites/zzzzzzzz")).status).toBe(404);
+  });
+
+  it("a block ends the pair for good, hides drops, and keeps a report", async () => {
+    const a = await account("Ari");
+    const b = await account("Sam");
+    await palUp(a, b);
+    await drop(b);
+    expect((await call("/v1/blocks", { token: a.token, body: { id: b.id, report: true } })).status).toBe(201);
+    expect((await call("/v1/pals", { token: b.token })).body.pals).toEqual([]);
+    expect((await call("/v1/feed", { token: a.token })).body.items).toEqual([]);
+    for (const [me, them] of [[a, b], [b, a]]) {
+      const res = await call("/v1/pals", { token: me.token, body: { inviteCode: them.inviteCode } });
+      expect(res.body.error.code).toBe("invite_not_found");
+    }
+    const row = await env.DB.prepare("SELECT reported_at FROM blocks WHERE account_id = ?1").bind(a.id).first<{ reported_at: string }>();
+    expect(row!.reported_at).toBeTruthy();
+  });
+
+  it("only a pal can be blocked", async () => {
+    const [a, b] = [await account(), await account()];
+    expect((await call("/v1/blocks", { token: a.token, body: { id: b.id } })).status).toBe(400);
+  });
+});
+
 describe("auth", () => {
   const authed: Array<[string, string, unknown?]> = [
     ["GET", "/v1/me"],
@@ -84,6 +154,7 @@ describe("auth", () => {
     ["POST", "/v1/pals", { inviteCode: "abc" }],
     ["GET", "/v1/pals"],
     ["DELETE", "/v1/pals/x"],
+    ["POST", "/v1/blocks", { id: "x" }],
     ["POST", "/v1/drops", { type: "goodOl", to: "all" }],
     ["GET", "/v1/feed"],
     ["POST", "/v1/drops/x/reactions", { emoji: "🙌" }],
@@ -109,7 +180,7 @@ describe("me", () => {
     await drop(a, "coffee");
     const me = await call("/v1/me", { token: a.token });
     expect(me.status).toBe(200);
-    expect(me.body).toEqual({ id: a.id, name: "Ari", handle: a.handle, inviteCode: a.inviteCode, pooCount: 2, palCount: 1 });
+    expect(me.body).toEqual({ id: a.id, name: "Ari", handle: a.handle, inviteCode: a.inviteCode, pooCount: 2, palCount: 1, signIns: [] });
 
     const patched = await call("/v1/me", { method: "PATCH", token: a.token, body: { name: "Ari M" } });
     expect(patched.status).toBe(200);
@@ -207,7 +278,7 @@ describe("pals", () => {
     const b = await account("Sam");
     const res = await call("/v1/pals", { token: a.token, body: { inviteCode: b.inviteCode.toUpperCase() } });
     expect(res.status).toBe(201);
-    expect(res.body.pal).toEqual({ id: b.id, name: "Sam", handle: b.handle });
+    expect(res.body.pal).toEqual({ id: b.id, name: "Sam", handle: b.handle, since: expect.any(String) });
     expect(res.body.created).toBe(true);
 
     const again = await call("/v1/pals", { token: a.token, body: { inviteCode: b.inviteCode } });
@@ -216,8 +287,8 @@ describe("pals", () => {
     const reverse = await call("/v1/pals", { token: b.token, body: { inviteCode: a.inviteCode } });
     expect(reverse.status).toBe(201);
 
-    expect((await call("/v1/pals", { token: a.token })).body).toEqual({ pals: [{ id: b.id, name: "Sam", handle: b.handle }] });
-    expect((await call("/v1/pals", { token: b.token })).body).toEqual({ pals: [{ id: a.id, name: "Ari", handle: a.handle }] });
+    expect((await call("/v1/pals", { token: a.token })).body).toEqual({ pals: [{ id: b.id, name: "Sam", handle: b.handle, since: res.body.pal.since }] });
+    expect((await call("/v1/pals", { token: b.token })).body).toEqual({ pals: [{ id: a.id, name: "Ari", handle: a.handle, since: res.body.pal.since }] });
   });
 
   it("can't add yourself or an unknown code", async () => {
@@ -235,11 +306,14 @@ describe("pals", () => {
     const a = await account();
     const b = await account();
     await palUp(a, b);
+    await drop(a);
+    await drop(b);
     const res = await call(`/v1/pals/${a.id}`, { method: "DELETE", token: b.token });
     expect(res.status).toBe(200);
     expect((await call("/v1/pals", { token: a.token })).body.pals).toEqual([]);
     expect((await call("/v1/pals", { token: b.token })).body.pals).toEqual([]);
     expect((await call("/v1/me", { token: a.token })).body.palCount).toBe(0);
+    for (const one of [a, b]) expect((await call("/v1/feed", { token: one.token })).body.items.map((i: { mine: boolean }) => i.mine)).toEqual([true]);
   });
 });
 

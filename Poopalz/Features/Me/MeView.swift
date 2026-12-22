@@ -9,7 +9,9 @@ struct MeView: View {
     @State private var confirmDeleteLog = false
     @State private var confirmDeleteAccount = false
     @State private var exporting = false
-    @State private var renaming = false
+    @State private var editing = false
+    @State private var showingSources = false
+    @State private var confirmSignOut = false
 
     var body: some View {
         NavigationStack {
@@ -21,15 +23,21 @@ struct MeView: View {
                     GutReportCard(report: model.report, hasLog: model.log.count > 0)
                     ClubCard()
                     exportCard
+                    accountCard
                     dangerZone
-                    Link("Privacy at Poopalz", destination: Links.privacy)
-                        .font(.poopalz(.footnote, weight: .semibold))
-                        .foregroundStyle(Palette.accent)
-                        .padding(.top, 4)
+                    HStack(spacing: 24) {
+                        Link("Privacy at Poopalz", destination: Links.privacy)
+                        Link("Get help", destination: Links.support)
+                    }
+                    .font(.poopalz(.footnote, weight: .semibold))
+                    .foregroundStyle(Palette.accent)
+                    .padding(.top, 4)
                     Text("Poopalz helps you notice and nudges you to check. It doesn't diagnose anything.")
                         .font(.poopalz(.caption, weight: .regular))
                         .foregroundStyle(Palette.muted)
                         .multilineTextAlignment(.center)
+                    OuroButton("Where our health facts come from", variant: .plain) { showingSources = true }
+                        .accessibilityIdentifier("me.sources")
                         .padding(.bottom, 24)
                 }
                 .padding(.horizontal, 20)
@@ -43,12 +51,14 @@ struct MeView: View {
                 .presentationDetents([.medium])
                 .presentationBackground(Palette.cream)
         }
-        .sheet(isPresented: $renaming) {
-            RenameSheet(name: model.displayName ?? "") { name in
-                try await model.rename(name)
-            }
-            .presentationDetents([.height(280)])
-            .presentationBackground(Palette.cream)
+        .sheet(isPresented: $editing) {
+            if let account = model.account { EditProfileSheet(account: account) }
+        }
+        .sheet(isPresented: $showingSources) { SourcesSheet() }
+        .ouroConfirmDialog("Sign out?", isPresented: $confirmSignOut,
+                           description: "Your pals and handle will be here when you sign back in. Your log stays on this phone.",
+                           confirmLabel: "Sign out") {
+            await model.signOut()
         }
         .ouroConfirmDialog("Delete your whole log?", isPresented: $confirmDeleteLog,
                            description: "Every drop and detail on this phone goes. Your pals and account stay.",
@@ -56,35 +66,30 @@ struct MeView: View {
             model.deleteLog()
             toast("Your log is gone. Fresh start!", tone: .secondary)
         }
-        .ouroConfirmDialog("Delete your account?", isPresented: $confirmDeleteAccount,
+        .poopalzConfirm("Delete your account?", isPresented: $confirmDeleteAccount,
                            description: "This removes your account, your pals and your drops from Poopalz, and wipes your log from this phone. It can't be undone.",
                            confirmLabel: "Delete account", tone: .destructive) {
             try await model.deleteAccount()
         }
     }
 
-    /// His 2019 profile: your pal, your name, your handle in caps.
+    /// His 2019 profile: your pal, your name and your handle.
     private var profile: some View {
         VStack(spacing: 4) {
             PalArt(pose: model.log.count > 0 ? .proud : .stand, height: 96, alive: true)
                 .padding(.bottom, 4)
-            HStack(spacing: 6) {
-                Text(model.displayName ?? "You")
-                    .font(.poopalz(.title2, weight: .heavy))
-                    .foregroundStyle(Palette.cocoa)
-                OuroButton(name: "Change your name", variant: .plain, size: .sm, shape: .pill, action: { renaming = true }) {
-                    Image(systemName: "pencil")
-                }
-            }
+            Text(model.displayName ?? "You")
+                .font(.poopalz(.title2, weight: .heavy))
+                .foregroundStyle(Palette.cocoa)
             if let handle = model.account?.handle {
                 Text("@\(handle)")
                     .font(.poopalz(.subheadline, weight: .heavy))
-                    .textCase(.uppercase)
-                    .kerning(0.8)
                     .foregroundStyle(Palette.muted)
-            } else if model.offline {
-                Text("Offline").font(.poopalz(.subheadline, weight: .medium)).foregroundStyle(Palette.muted)
+                    .accessibilityIdentifier("me.handle")
             }
+            OuroButton("Edit profile", systemImage: "pencil", variant: .soft, size: .sm, shape: .pill) { editing = true }
+                .padding(.top, 6)
+                .accessibilityIdentifier("me.edit")
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 8)
@@ -113,6 +118,31 @@ struct MeView: View {
         }
     }
 
+    /// Where your things live, and what Poopalz counts.
+    private var accountCard: some View {
+        @Bindable var telemetry = model.telemetry
+        return PoopalzCard {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Your phone, your log").font(.poopalz(.headline)).foregroundStyle(Palette.cocoa).accessibilityAddTraits(.isHeader)
+                Text("Your log lives on this phone and in your phone's own backup. Restore that backup to a new phone and your log comes with it. We never get a copy. Your handle and pals come back when you sign in.")
+                    .font(.poopalz(.subheadline, weight: .regular))
+                    .foregroundStyle(Palette.muted)
+                Toggle(isOn: $telemetry.isOn) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Help fix Poopalz").font(.poopalz(.subheadline, weight: .semibold)).foregroundStyle(Palette.cocoa)
+                        Text("Sends us crash reports and a few counts, like how many drops there were today. Never who, never what's in your log.")
+                            .font(.poopalz(.footnote, weight: .regular))
+                            .foregroundStyle(Palette.muted)
+                    }
+                }
+                .tint(Palette.teal)
+                .accessibilityIdentifier("me.telemetry")
+                OuroButton("Sign out", systemImage: "rectangle.portrait.and.arrow.right", variant: .soft, shape: .pill) { confirmSignOut = true }
+                    .accessibilityIdentifier("me.signOut")
+            }
+        }
+    }
+
     private var dangerZone: some View {
         VStack(spacing: 8) {
             OuroButton("Delete all log data", systemImage: "trash", tone: .destructive, variant: .outline, shape: .pill, fullWidth: true) {
@@ -131,6 +161,7 @@ enum Links {
     static let checkup = URL(string: "https://poopalz.org/checkup")!
     static let club45 = URL(string: "https://poopalz.org/45")!
     static let privacy = URL(string: "https://poopalz.org/privacy")!
+    static let support = URL(string: "https://poopalz.com/support")!
 }
 
 /// A count on one of his row colours.
@@ -265,6 +296,7 @@ struct RedFlagCard: View {
                     .accessibilityAddTraits(.isHeader)
                 ForEach(flags, id: \.self) { flag in
                     Text(flag.words).font(.poopalz(.body, weight: .regular)).foregroundStyle(Palette.cocoa)
+                    SourceLink(source: flag.source)
                 }
                 Text("Most of the time it's something harmless, but a doctor should be the one to say so.")
                     .font(.poopalz(.subheadline, weight: .regular))
@@ -282,6 +314,13 @@ struct RedFlagCard: View {
 
 struct ClubCard: View {
     var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            card
+            SourceLink(source: .screening).padding(.leading, 18)
+        }
+    }
+
+    private var card: some View {
         Link(destination: Links.club45) {
             HStack(alignment: .top, spacing: 14) {
                 Text("45")
@@ -311,30 +350,24 @@ struct ClubCard: View {
     }
 }
 
-struct RenameSheet: View {
-    @State var name: String
-    let onSave: (String) async throws -> Void
-    @State private var error: String?
-    @State private var saving = false
+struct EditProfileSheet: View {
+    let account: Account
+    @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Your name").font(.poopalz(.title3)).foregroundStyle(Palette.cocoa).padding(.top, 24)
-            OuroTextField("Display name", text: $name, error: error, required: true)
-            OuroButton("Save", shape: .pill, fullWidth: true, loading: saving) {
-                saving = true
-                Task {
-                    do {
-                        try await onSave(name)
-                        dismiss()
-                    } catch {
-                        self.error = error.localizedDescription
-                    }
-                    saving = false
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Your profile").font(.poopalz(.title3)).foregroundStyle(Palette.cocoa).accessibilityAddTraits(.isHeader)
+                ProfileForm(name: account.name, handle: account.handle, saveLabel: "Save") { name, handle in
+                    try await model.updateProfile(name: name, handle: handle)
+                    dismiss()
                 }
             }
+            .padding(.horizontal, 20)
+            .padding(.top, 28)
         }
-        .padding(.horizontal, 20)
+        .presentationDetents([.medium, .large])
+        .presentationBackground(Palette.cream)
     }
 }

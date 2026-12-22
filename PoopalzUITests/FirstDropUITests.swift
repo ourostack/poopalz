@@ -89,20 +89,118 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertFalse(app.buttons["react.Fire"].exists, "the reaction should land and close the ring")
     }
 
-    func testFirstRunWheelDropDetails() {
-        let app = launch(["-PoopalzSeedPals", "YES"])
+    private func wait(for condition: String, on element: XCUIElement) {
+        let met = XCTNSPredicateExpectation(predicate: NSPredicate(format: condition), object: element)
+        XCTAssertEqual(XCTWaiter().wait(for: [met], timeout: 5), .completed, "\(element) never met \(condition)")
+    }
 
+    /// Hello, then signs in by email. The fake's link opens itself five seconds after it's "sent".
+    private func signIn(_ app: XCUIApplication) {
         let start = app.buttons["onboarding.start"]
         XCTAssertTrue(start.waitForExistence(timeout: 10))
         frames("onboarding-wave", count: 2)
         start.tap()
+        let email = app.textFields["signin.email"].firstMatch
+        XCTAssertTrue(email.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["signin.apple"].exists)
+        proof("onboarding-signin")
+        email.tap()
+        email.typeText("ari@example.com")
+        app.buttons["signin.sendLink"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["signin.sent"].firstMatch.waitForExistence(timeout: 5))
+        proof("onboarding-link-sent")
+    }
 
-        let name = app.textFields["onboarding.name"].firstMatch
-        XCTAssertTrue(name.waitForExistence(timeout: 5))
+    /// Picks a name and handle; the first handle tried is taken.
+    private func pickHandle(_ app: XCUIApplication) {
+        let name = app.textFields["profile.name"].firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: 20))
         name.tap()
         name.typeText("Ari")
-        proof("onboarding-name")
-        app.buttons["onboarding.continue"].tap()
+        let suggestion = app.buttons["profile.suggestion"]
+        XCTAssertTrue(suggestion.waitForExistence(timeout: 5), "@ari is taken, so another should be offered")
+        proof("onboarding-handle-taken")
+        suggestion.tap()
+        let save = app.buttons["profile.save"]
+        wait(for: "isEnabled == true", on: save)
+        proof("onboarding-handle-free")
+        save.tap()
+    }
+
+    /// First run on your own, with an invite to send and a code to type.
+    func testFirstRunSoloThenPalByCode() {
+        let app = launch()
+        signIn(app)
+        pickHandle(app)
+        XCTAssertTrue(app.buttons["invite.text"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["invite.share"].exists)
+        XCTAssertTrue(app.buttons["duo.solo"].exists)
+        proof("onboarding-duo")
+        app.buttons["duo.code"].tap()
+        let code = app.textFields["pals.code"].firstMatch
+        XCTAssertTrue(code.waitForExistence(timeout: 5))
+        code.tap()
+        code.typeText("oren4242")
+        app.buttons["pals.add"].tap()
+        XCTAssertTrue(app.buttons["duo.continue"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["duo.title"].label, "You and Oren are a duo!")
+        proof("onboarding-duo-joined")
+        app.buttons["duo.continue"].tap()
+        app.buttons["onboarding.skipNotify"].tap()
+        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: 10))
+        app.tabBars.buttons["Feed"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["feed.joined"].firstMatch.waitForExistence(timeout: 5))
+        proof("feed-joined")
+    }
+
+    /// Me: the profile, the sources, and the switch for counts.
+    func testProfileAndSources() {
+        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", "me"])
+        let edit = app.buttons["me.edit"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 10))
+        edit.tap()
+        let handle = app.textFields["profile.handle"].firstMatch
+        XCTAssertTrue(handle.waitForExistence(timeout: 5))
+        proof("profile-edit")
+        handle.tap()
+        handle.typeText("2")
+        let save = app.buttons["profile.save"]
+        wait(for: "isEnabled == true", on: save)
+        save.tap()
+        wait(for: "label == '@poopalz_ari2'", on: app.staticTexts["me.handle"])
+        for _ in 0..<6 where !app.buttons["me.sources"].isHittable { app.swipeUp() }
+        proof("me-account")
+        app.buttons["me.sources"].tap()
+        XCTAssertTrue(app.staticTexts["Where our health facts come from"].firstMatch.waitForExistence(timeout: 5))
+        proof("sources")
+    }
+
+    /// Remove, block and report, from a pal's row.
+    func testReportingAPal() {
+        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", "pals"])
+        let more = app.buttons["More for Ethan"]
+        XCTAssertTrue(more.waitForExistence(timeout: 10))
+        if !more.isHittable { app.swipeUp() }
+        more.tap()
+        let report = app.buttons["Report"]
+        XCTAssertTrue(report.waitForExistence(timeout: 5))
+        proof("pals-more")
+        report.tap()
+        let yes = app.buttons["Report and block"]
+        XCTAssertTrue(yes.waitForExistence(timeout: 5))
+        proof("pals-report")
+        yes.tap()
+        XCTAssertTrue(more.waitForNonExistence(timeout: 5))
+    }
+
+    func testFirstRunWheelDropDetails() {
+        let app = launch(["-PoopalzSeedPals", "YES"])
+        signIn(app)
+        pickHandle(app)
+        // The seeded pals are already here, so the duo step greets one.
+        let next = app.buttons["duo.continue"]
+        XCTAssertTrue(next.waitForExistence(timeout: 10))
+        next.tap()
 
         let skip = app.buttons["onboarding.skipNotify"]
         XCTAssertTrue(skip.waitForExistence(timeout: 5))
@@ -146,22 +244,17 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(count.label.contains("Poo Count: 1"), count.label)
     }
 
-    func testOfflineFirstRunStillWorks() {
+    /// Signing in needs the network, and says so.
+    func testOfflineSignInSaysWhy() {
         let app = launch(["-PoopalzOffline", "YES"])
         app.buttons["onboarding.start"].tap()
-        let name = app.textFields["onboarding.name"].firstMatch
-        XCTAssertTrue(name.waitForExistence(timeout: 5))
-        name.tap()
-        name.typeText("Ari")
-        app.buttons["onboarding.continue"].tap()
-        app.buttons["onboarding.skipNotify"].tap()
-        let drop = app.buttons["wheel.drop"]
-        XCTAssertTrue(drop.waitForExistence(timeout: 10))
-        drop.tap()
-        app.buttons["picker.send"].tap()
-        let title = app.staticTexts["celebration.title"]
-        XCTAssertTrue(title.waitForExistence(timeout: 10))
-        XCTAssertTrue(title.label.hasPrefix("Logged"), title.label)
+        let email = app.textFields["signin.email"].firstMatch
+        XCTAssertTrue(email.waitForExistence(timeout: 5))
+        email.tap()
+        email.typeText("ari@example.com")
+        app.buttons["signin.sendLink"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["signin.failure"].firstMatch.waitForExistence(timeout: 5))
+        proof("onboarding-offline")
     }
 
     /// Screenshots of every main screen, for proof.

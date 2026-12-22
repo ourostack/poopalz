@@ -1,0 +1,124 @@
+import OuroHX
+import PoopalzCore
+import SwiftUI
+
+/// Your name and handle, with a live check that the handle is free. First run and "Edit profile" both use it.
+struct ProfileForm: View {
+    @Environment(AppModel.self) private var model
+    @State var name: String
+    @State var handle: String
+    let saveLabel: String
+    let save: (_ name: String, _ handle: String) async throws -> Void
+
+    private enum Check: Equatable {
+        case idle, checking, free
+        case problem(String, suggestion: String?)
+    }
+
+    @State private var check: Check = .idle
+    @State private var handleEdited = false
+    @State private var error: String?
+    @State private var saving = false
+    @FocusState private var focused: Field?
+    private enum Field { case name, handle }
+
+    private var cleanName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var cleanHandle: String { Handle.clean(handle) }
+    private var nameProblem: String? { cleanName.count > 24 ? "Keep it to 24 characters." : nil }
+    private var ready: Bool {
+        guard !cleanName.isEmpty, nameProblem == nil, Handle.problem(cleanHandle) == nil else { return false }
+        if case .problem = check { return false }
+        return check != .checking
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            OuroTextField("Name", text: $name, placeholder: "Ari", error: nameProblem) { focused = .handle }
+                .focused($focused, equals: .name)
+                .textInputAutocapitalization(.words)
+                .accessibilityIdentifier("profile.name")
+            VStack(alignment: .leading, spacing: 8) {
+                OuroTextField("Handle", text: $handle, placeholder: "turd_ferguson", error: handleProblem, onSubmit: submit)
+                    .focused($focused, equals: .handle)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .accessibilityIdentifier("profile.handle")
+                status
+            }
+            if let error { OuroBanner(error, tone: .destructive) }
+            OuroButton(saveLabel, size: .lg, shape: .pill, fullWidth: true, loading: saving, haptic: .finished, action: submit)
+                .disabled(!ready)
+                .accessibilityIdentifier("profile.save")
+        }
+        .onAppear { if cleanName.isEmpty { focused = .name } }
+        .onChange(of: name) {
+            // Until you type your own, the handle follows your name.
+            if !handleEdited, model.account == nil { handle = Handle.suggestion(from: name) }
+        }
+        .onChange(of: handle) { if focused == .handle { handleEdited = true } }
+        .task(id: cleanHandle) { await checkHandle() }
+        .sensoryFeedback(.success, trigger: check) { $1 == .free }
+    }
+
+    private var handleProblem: String? {
+        if case .problem(let words, _) = check { words } else { nil }
+    }
+
+    @ViewBuilder private var status: some View {
+        HStack(spacing: 6) {
+            switch check {
+            case .idle:
+                Text("How pals know it's you. Change it any time.")
+            case .checking:
+                ProgressView().controlSize(.mini)
+                Text("Checking @\(cleanHandle)")
+            case .free:
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.teal)
+                Text("@\(cleanHandle) is yours if you want it")
+            case .problem(_, let suggestion):
+                if let suggestion {
+                    OuroButton("Use @\(suggestion)", variant: .soft, size: .sm, shape: .pill) { handle = suggestion }
+                        .accessibilityIdentifier("profile.suggestion")
+                }
+            }
+        }
+        .font(.poopalz(.footnote, weight: .medium))
+        .foregroundStyle(Palette.muted)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("profile.status")
+    }
+
+    private func checkHandle() async {
+        let handle = cleanHandle
+        if handle.isEmpty || handle == model.account?.handle { return check = .idle }
+        if let problem = Handle.problem(handle) {
+            // Give you a moment to finish typing before saying it's wrong.
+            check = .idle
+            guard (try? await Task.sleep(for: .milliseconds(700))) != nil else { return }
+            return check = .problem(problem, suggestion: nil)
+        }
+        check = .checking
+        guard (try? await Task.sleep(for: .milliseconds(300))) != nil else { return }
+        let answer = try? await model.api.checkHandle(handle)
+        guard !Task.isCancelled else { return }
+        // No answer isn't a no: saving asks again.
+        guard let answer else { return check = .idle }
+        check = answer.available ? .free : .problem(answer.reason ?? "@\(handle) is taken.", suggestion: answer.suggestion)
+    }
+
+    private func submit() {
+        guard ready, !saving else { return }
+        focused = nil
+        saving = true
+        error = nil
+        Task {
+            defer { saving = false }
+            do {
+                try await save(cleanName, cleanHandle)
+            } catch let problem as PoopalzServiceError where problem.isAboutHandle {
+                let suggestion = try? await model.api.checkHandle(cleanHandle).suggestion
+                check = .problem(problem.localizedDescription, suggestion: suggestion ?? nil)
+            } catch { self.error = error.localizedDescription }
+        }
+    }
+}

@@ -28,6 +28,7 @@ struct RootView: View {
             }
         }
         .task {
+            model.telemetry.start()
             guard model.isOnboarded else { return }
             await model.flushOutbox(force: true)
             await model.registerForPushIfAllowed()

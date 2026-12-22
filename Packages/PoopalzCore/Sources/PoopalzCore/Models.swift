@@ -7,13 +7,16 @@ public struct Account: Codable, Sendable, Equatable {
     public var name: String
     public var handle: String
     public var inviteCode: String
+    /// How you can sign in: `apple`, `email` or both. Nil or empty for an account from before sign-in.
+    public var signIns: [String]?
 
-    public init(id: String, token: String? = nil, name: String, handle: String, inviteCode: String) {
+    public init(id: String, token: String? = nil, name: String, handle: String, inviteCode: String, signIns: [String]? = nil) {
         self.id = id
         self.token = token
         self.name = name
         self.handle = handle
         self.inviteCode = inviteCode
+        self.signIns = signIns
     }
 }
 
@@ -22,11 +25,14 @@ public struct Pal: Codable, Sendable, Equatable, Identifiable, Hashable {
     public var id: String
     public var name: String
     public var handle: String?
+    /// When you became pals.
+    public var since: Date?
 
-    public init(id: String, name: String, handle: String? = nil) {
+    public init(id: String, name: String, handle: String? = nil, since: Date? = nil) {
         self.id = id
         self.name = name
         self.handle = handle
+        self.since = since
     }
 }
 
@@ -66,13 +72,15 @@ public struct FeedPage: Codable, Sendable, Equatable {
 
 /// What a push notification is about, from its payload's `kind`, `dropId`, and `type` or `emoji`.
 public struct PushRoute: Equatable, Sendable {
-    public enum Kind: String, Sendable { case drop, reaction }
+    public enum Kind: String, Sendable { case drop, reaction, pal }
     public var kind: Kind
-    public var dropID: String
+    /// The drop it's about; nil for a new pal.
+    public var dropID: String?
 
     public init?(userInfo: [AnyHashable: Any]) {
-        guard let kind = (userInfo["kind"] as? String).flatMap(Kind.init(rawValue:)),
-              let dropID = userInfo["dropId"] as? String, !dropID.isEmpty else { return nil }
+        guard let kind = (userInfo["kind"] as? String).flatMap(Kind.init(rawValue:)) else { return nil }
+        let dropID = (userInfo["dropId"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        guard kind == .pal || dropID != nil else { return nil }
         self.kind = kind
         self.dropID = dropID
     }

@@ -18,31 +18,154 @@ struct AppModelTests {
         AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults)
     }
 
-    @Test func firstRunMakesAnAccount() async {
-        let model = model()
-        #expect(!model.isOnboarded)
-        #expect(await model.createAccount(name: "  Ari "))
-        #expect(model.isOnboarded)
-        #expect(model.account?.name == "Ari")
-        #expect(model.inviteURL?.absoluteString.hasPrefix("https://poopalz.com/p/") == true)
+    /// Signs in as someone new and gets through first run.
+    private func join(_ model: AppModel, handle: String = "poopalz_ari") async {
+        try? await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        try? await model.createAccount(name: "Ari", handle: handle)
+        model.finishOnboarding()
     }
 
-    @Test func firstRunOfflineStillGetsYouIn() async {
-        let fake = FakePoopalzService()
-        await fake.setOffline(true)
-        let model = model(fake)
-        #expect(await model.createAccount(name: "Ari") == false)
+    @Test func firstRunSignsInPicksAHandleAndOffersADuo() async throws {
+        let model = model(FakePoopalzService())
+        #expect(model.step == .hello)
+        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        #expect(model.step == .profile)
+        await #expect(throws: PoopalzServiceError.self) { try await model.createAccount(name: "Ari", handle: "ari") }
+        #expect(model.step == .profile)
+        try await model.createAccount(name: "Ari", handle: "turd_ferguson")
+        #expect(model.step == .duo)
+        #expect(model.account?.handle == "turd_ferguson")
+        #expect(!model.isOnboarded)
+        model.finishOnboarding()
         #expect(model.isOnboarded)
-        #expect(model.account == nil)
-        #expect(model.offline)
-        await fake.setOffline(false)
-        #expect(await model.ensureAccount())
-        #expect(model.account != nil)
+        #expect(self.model().isOnboarded)
+    }
+
+    @Test func comingBackOnlySignsIn() async throws {
+        let account = Account(id: "u1", name: "Ari", handle: "ari_m", inviteCode: "code1234", signIns: ["apple"])
+        let model = model(FakePoopalzService(seed: .crowd(), account: account))
+        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        #expect(model.step == .notifications)
+        #expect(model.account?.handle == "ari_m")
+        #expect(model.pals.count == 3)
+    }
+
+    @Test func anAccountFromBeforeSignInKeepsEverything() async throws {
+        let old = Account(id: "u1", name: "Ari", handle: "ari-7k2", inviteCode: "code1234")
+        defaults.set(try JSONEncoder.poopalz.encode(old), forKey: "poopalz.account")
+        defaults.set("Ari", forKey: "poopalz.name")
+        defaults.set(true, forKey: "poopalz.pushAsked")
+        let model = model(FakePoopalzService(seed: .crowd(), account: old))
+        #expect(model.step == .signIn)
+        #expect(!model.isOnboarded)
+        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        #expect(model.isOnboarded)
+        #expect(model.account?.handle == "ari-7k2")
+        #expect(model.pals.count == 3)
+    }
+
+    @Test func anEmailedLinkOpensOnlyHere() async throws {
+        let fake = FakePoopalzService()
+        let link = URL(string: "https://poopalz.com/signin#\(String(repeating: "a", count: 43))")!
+        let model = model(fake)
+        model.open(link)
+        try await wait { model.stepError != nil }
+        try await model.sendSignInLink(to: "ari@example.com")
+        #expect(model.stepError == nil)
+        model.open(link)
+        try await wait { model.step == .profile }
+    }
+
+    @Test func anInviteBringsItsPal() async throws {
+        let model = model(FakePoopalzService(seed: .init(invites: FakePoopalzService.Seed.crowd().invites)))
+        model.open(URL(string: "https://poopalz.com/p/oren4242")!)
+        try await wait { model.inviter?.name == "Oren" }
+        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        try await model.createAccount(name: "Ari", handle: "turd_ferguson")
+        #expect(model.pals.map(\.name) == ["Oren"])
+        #expect(model.pendingInvite == nil)
+        guard case .joined(let pal, _)? = model.feedEntries.first else { return #expect(Bool(false), "the feed should say Oren joined") }
+        #expect(pal.name == "Oren")
+    }
+
+    @Test func aBlockedPalLeavesTheFeed() async throws {
+        let model = model()
+        await join(model)
+        await model.refreshPals()
+        await model.refreshFeed()
+        let ethan = try #require(model.pals.first { $0.name == "Ethan" })
+        try await model.block(ethan, report: true)
+        #expect(!model.pals.contains(ethan))
+        #expect(!model.feed.contains { $0.from.id == ethan.id })
+    }
+
+    @Test func signingOutKeepsTheLog() async {
+        let model = model()
+        await join(model)
+        _ = await model.drop(.goodOl, to: .all)
+        await model.signOut()
+        #expect(!model.isOnboarded)
+        #expect(model.step == .signIn)
+        #expect(model.pals.isEmpty)
+        #expect(model.log.count == 1)
+    }
+
+    @Test func theNextPersonNeverSendsTheLastOnesDrops() async {
+        let fake = FakePoopalzService()
+        let model = model(fake)
+        await join(model)
+        await fake.setOffline(true)
+        _ = await model.drop(.goodOl, to: .all)
+        #expect(model.outbox.count == 1)
+        await model.signOut()
+        #expect(model.outbox.isEmpty)
+    }
+
+    @Test func anInviteOpenedOfflineSaysSoAndWaits() async {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        try? await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        try? await model.createAccount(name: "Ari", handle: "poopalz_ari")
+        await fake.setOffline(true)
+        model.open(URL(string: "https://poopalz.com/p/oren4242")!)
+        for _ in 0..<100 where model.stepError == nil { try? await Task.sleep(for: .milliseconds(20)) }
+        #expect(model.stepError != nil)
+        #expect(model.pendingInvite == "oren4242")
+    }
+
+    @Test func theProfileChanges() async throws {
+        let model = model()
+        await join(model)
+        try await model.updateProfile(name: "Ariel", handle: "new_handle")
+        #expect(model.displayName == "Ariel")
+        #expect(model.account?.handle == "new_handle")
+        #expect(model.isSignedIn)
+    }
+
+    @Test func countsStopWhenTurnedOff() async throws {
+        let fake = FakePoopalzService()
+        let model = model(fake)
+        await join(model)
+        _ = await model.drop(.goodOl, to: .all)
+        try await wait { await fake.counted.sorted { $0.rawValue < $1.rawValue } == [.dropLogged, .signupDone] }
+        model.telemetry.isOn = false
+        _ = await model.drop(.goodOl, to: .all)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(await fake.counted.count == 2)
+        #expect(!self.model(fake).telemetry.isOn)
+    }
+
+    private func wait(_ done: @MainActor () async -> Bool) async throws {
+        for _ in 0..<200 {
+            if await done() { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        Issue.record("waited two seconds")
     }
 
     @Test func aDropLogsPrivatelyAndTellsPals() async {
         let model = model()
-        await model.createAccount(name: "Ari")
+        await join(model)
         let result = await model.drop(.goodOl, to: .all)
         #expect(result.outcome == .sent(recipients: 3))
         #expect(model.log.count == 1)
@@ -53,7 +176,7 @@ struct AppModelTests {
     @Test func offlineDropsStillLog() async {
         let fake = FakePoopalzService()
         let model = model(fake)
-        await model.createAccount(name: "Ari")
+        await join(model)
         await fake.setOffline(true)
         let result = await model.drop(.watery, to: .all)
         #expect(result.outcome == .queued)
@@ -64,7 +187,7 @@ struct AppModelTests {
     @Test func theOutboxSendsOnceWhenBackOnline() async {
         let fake = FakePoopalzService(seed: .crowd())
         let model = model(fake)
-        await model.createAccount(name: "Ari")
+        await join(model)
         await fake.setOffline(true)
         let result = await model.drop(.goodOl, to: .all)
         #expect(result.outcome == .queued)
@@ -82,7 +205,7 @@ struct AppModelTests {
     @Test func aFailedSendIsRetriedWithTheSameKey() async {
         let fake = FakePoopalzService(seed: .crowd())
         let model = model(fake)
-        await model.createAccount(name: "Ari")
+        await join(model)
         await fake.setFailNextDrops(1)
         #expect(await model.drop(.giant, to: .all).outcome == .queued)
         let key = model.outbox.items.first?.id
@@ -95,7 +218,7 @@ struct AppModelTests {
     @Test func theOutboxSurvivesARelaunch() async {
         let fake = FakePoopalzService(seed: .crowd())
         let model = model(fake)
-        await model.createAccount(name: "Ari")
+        await join(model)
         await fake.setOffline(true)
         _ = await model.drop(.coffee, to: .pals(["pal-ethan"]))
         let relaunched = self.model(fake)
@@ -108,7 +231,7 @@ struct AppModelTests {
     @Test func deletingTheAccountEmptiesTheOutbox() async throws {
         let fake = FakePoopalzService(seed: .crowd())
         let model = model(fake)
-        await model.createAccount(name: "Ari")
+        await join(model)
         await fake.setOffline(true)
         _ = await model.drop(.coffee, to: .all)
         await fake.setOffline(false)
@@ -119,7 +242,7 @@ struct AppModelTests {
 
     @Test func detailsStayOnThePhone() async {
         let model = model()
-        await model.createAccount(name: "Ari")
+        await join(model)
         let result = await model.drop(.baby, to: .all)
         model.addDetails(to: result.entry, bristol: .two, notices: [.blood])
         #expect(model.log.entries[0].bristol == .two)
@@ -131,7 +254,7 @@ struct AppModelTests {
 
     @Test func palsAddByCodeOrLinkAndRemove() async throws {
         let model = model()
-        await model.createAccount(name: "Ari")
+        await join(model)
         await model.refreshPals()
         #expect(model.pals.count == 3)
         let oren = try await model.addPal(code: "https://poopalz.com/p/OREN4242")
@@ -144,7 +267,7 @@ struct AppModelTests {
 
     @Test func anInviteLinkWaitsForYes() async {
         let model = model()
-        await model.createAccount(name: "Ari")
+        await join(model)
         model.open(URL(string: "https://poopalz.com/p/oren4242")!)
         #expect(model.pendingInvite == "oren4242")
         #expect(model.tab == .pals)
@@ -155,7 +278,7 @@ struct AppModelTests {
 
     @Test func oneReactionEachAndTapAgainToTakeItOff() async throws {
         let model = model()
-        await model.createAccount(name: "Ari")
+        await join(model)
         await model.refreshFeed()
         let item = try #require(model.feed.first { $0.id == "d3" })
         try await model.react(to: item, with: .fire)
@@ -174,10 +297,11 @@ struct AppModelTests {
 
     @Test func deletingTheAccountWipesThePhone() async throws {
         let model = model()
-        await model.createAccount(name: "Ari")
+        await join(model)
         _ = await model.drop(.goodOl, to: .all)
         try await model.deleteAccount()
         #expect(!model.isOnboarded)
+        #expect(model.step == .hello)
         #expect(model.account == nil)
         #expect(model.log.count == 0)
         #expect(model.pals.isEmpty)
@@ -185,7 +309,7 @@ struct AppModelTests {
 
     @Test func deletingTheLogKeepsTheAccount() async {
         let model = model()
-        await model.createAccount(name: "Ari")
+        await join(model)
         _ = await model.drop(.goodOl, to: .all)
         model.deleteLog()
         #expect(model.log.count == 0)

@@ -9,6 +9,12 @@ export interface Limit {
 /** Per-hour limits. Generous for real people, tight enough to stop scripts. */
 export const LIMITS = {
   accountsPerIp: { bucket: "acct-ip", max: 20, windowSeconds: 3600 },
+  signInsPerIp: { bucket: "signin-ip", max: 100, windowSeconds: 3600 },
+  emailsPerIp: { bucket: "email-ip", max: 20, windowSeconds: 3600 },
+  emailsPerAddress: { bucket: "email-to", max: 5, windowSeconds: 3600 },
+  telemetryPerIp: { bucket: "telemetry-ip", max: 300, windowSeconds: 3600 },
+  handleChecksPerIp: { bucket: "handle-ip", max: 600, windowSeconds: 3600 },
+  handleChangesPerAccount: { bucket: "handle-acct", max: 10, windowSeconds: 3600 },
   dropsPerAccount: { bucket: "drop-acct", max: 60, windowSeconds: 3600 },
   dropsPerIp: { bucket: "drop-ip", max: 300, windowSeconds: 3600 },
   reactionsPerAccount: { bucket: "react-acct", max: 300, windowSeconds: 3600 },
@@ -40,10 +46,6 @@ export async function enforce(db: D1Database, checks: Array<[Limit, string]>): P
       .bind(`${limit.bucket}:${subject}:${window}`, expires);
   });
   const results = await db.batch<{ count: number; expires_at: number }>(stmts);
-  // Opportunistic cleanup of expired windows (about 1 in 50 requests).
-  if (Math.random() < 0.02) {
-    await db.prepare("DELETE FROM rate_limits WHERE expires_at < ?1").bind(now).run();
-  }
   results.forEach((res, i) => {
     const row = res.results[0];
     const limit = checks[i][0];

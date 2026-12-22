@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// An in-memory Poopalz API for tests, previews and UI tests. Behaves like the contract: tokens, pals by invite
@@ -62,6 +63,16 @@ public actor FakePoopalzService: PoopalzService {
         self.account = account
     }
 
+    /// Handles somebody else has.
+    public static let takenHandles: Set<String> = ["ari", "ethangoldshitz", "mayadays", "joshm", "oren"]
+
+    /// Someone accepts your invite, as when a pal joins from your link.
+    public func palJoins(_ pal: Pal) {
+        var pal = pal
+        pal.since = Date()
+        palList.append(pal)
+    }
+
     public func setOffline(_ offline: Bool) { self.offline = offline }
 
     private func check(signedIn: Bool = true) throws {
@@ -74,12 +85,42 @@ public actor FakePoopalzService: PoopalzService {
         return "\(prefix)-\(nextID)"
     }
 
-    public func createAccount(name: String) async throws -> Account {
+    /// What to do with a sign-in link instead of emailing it.
+    private var onLink: (@Sendable (URL) -> Void)?
+    private var challenges: [String] = []
+    /// Everything counted so far.
+    public private(set) var counted: [ProductEvent] = []
+
+    public func onLink(_ open: @escaping @Sendable (URL) -> Void) { onLink = open }
+
+    public func signIn(_ signIn: SignIn) async throws -> SignInResult {
+        try check(signedIn: false)
+        if case .link(_, let verifier) = signIn, !challenges.contains(SHA256.hash(data: Data(verifier.utf8)).map { String(format: "%02x", $0) }.joined()) {
+            throw PoopalzServiceError.api(status: 401, code: "proof_expired", message: "That link is used up, or it was for another phone. Ask for a new one here.")
+        }
+        guard account != nil else { return .isNew(proof: "fake-proof") }
+        if case .apple = signIn { account!.signIns = ["apple"] } else { account!.signIns = ["email"] }
+        return .signedIn(account!)
+    }
+
+    public func sendSignInLink(to email: String, challenge: String) async throws {
+        try check(signedIn: false)
+        challenges.append(challenge)
+        onLink?(URL(string: "https://poopalz.com/signin#\(String(repeating: "a", count: 43))")!)
+    }
+
+    public func signOut(apnsToken: String?) async throws { try check() }
+
+    public func count(_ event: ProductEvent, build: String) async throws { counted.append(event) }
+
+    public func sendDiagnostic(_ report: Data) async -> Int? { offline ? nil : 202 }
+
+    public func createAccount(name: String, handle: String, proof: String) async throws -> Account {
         try check(signedIn: false)
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw PoopalzServiceError.api(status: 400, code: "invalid_name", message: "Pick a name first.") }
-        let handle = trimmed.lowercased().filter { $0.isLetter || $0.isNumber }
-        let created = Account(id: makeID("me"), token: "fake-token", name: trimmed, handle: handle.isEmpty ? "pal" : handle, inviteCode: "poopal\(nextID % 100)")
+        try checkFree(handle)
+        let created = Account(id: makeID("me"), token: "fake-token", name: trimmed, handle: handle, inviteCode: "poopal\(nextID % 100)", signIns: ["email"])
         account = created
         return created
     }
@@ -89,8 +130,35 @@ public actor FakePoopalzService: PoopalzService {
         return account!
     }
 
-    public func updateMe(name: String) async throws -> Account {
+    private func checkFree(_ handle: String) throws {
+        if let problem = Handle.problem(handle) { throw PoopalzServiceError.api(status: 400, code: "invalid_handle", message: problem) }
+        if Self.takenHandles.contains(handle), handle != account?.handle {
+            throw PoopalzServiceError.api(status: 409, code: "handle_taken", message: "@\(handle) is taken.")
+        }
+    }
+
+    public func checkHandle(_ handle: String) async throws -> HandleCheck {
+        try check(signedIn: false)
+        do { try checkFree(handle) } catch PoopalzServiceError.api(_, let code, let message) {
+            return HandleCheck(available: false, reason: message, suggestion: code == "handle_taken" ? "\(handle)2" : nil)
+        }
+        return HandleCheck(available: true)
+    }
+
+    public func inviter(code: String) async throws -> Inviter {
+        try check(signedIn: false)
+        guard let pal = invites[code.lowercased()] else {
+            throw PoopalzServiceError.api(status: 404, code: "invite_not_found", message: "No pal has that invite code.")
+        }
+        return Inviter(name: pal.name, handle: pal.handle ?? "pal")
+    }
+
+    public func updateMe(name: String, handle: String?) async throws -> Account {
         try check()
+        if let handle {
+            try checkFree(handle)
+            account!.handle = handle
+        }
         account!.name = name
         return account!
     }
@@ -110,10 +178,11 @@ public actor FakePoopalzService: PoopalzService {
     public func addPal(inviteCode: String) async throws -> Pal {
         try check()
         if inviteCode.lowercased() == account?.inviteCode { throw PoopalzServiceError.api(status: 400, code: "self", message: "That's your own code, silly.") }
-        guard let pal = invites[inviteCode.lowercased()] else {
+        guard var pal = invites[inviteCode.lowercased()] else {
             throw PoopalzServiceError.api(status: 404, code: "not_found", message: "No pal has that code.")
         }
-        if !palList.contains(pal) { palList.append(pal) }
+        pal.since = Date()
+        if !palList.contains(where: { $0.id == pal.id }) { palList.append(pal) }
         return pal
     }
 
@@ -125,6 +194,11 @@ public actor FakePoopalzService: PoopalzService {
     public func removePal(id: String) async throws {
         try check()
         palList.removeAll { $0.id == id }
+        items.removeAll { $0.from.id == id }
+    }
+
+    public func block(id: String, report: Bool) async throws {
+        try await removePal(id: id)
     }
 
     public func sendDrop(type: PooType, to audience: Audience, clientID: String?, at: Date?) async throws -> Drop {

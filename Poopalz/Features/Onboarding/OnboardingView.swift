@@ -3,34 +3,36 @@ import PoopalzCore
 import SwiftUI
 import UIKit
 
-/// First run: the pals say hi, you pick a name, and (if you like) notifications.
+/// First run: the pals say hi, you sign in, pick a name and handle, bring a pal, and (if you like) notifications.
+/// Someone coming back only signs in.
 struct OnboardingView: View {
-    enum Step { case hello, name, notifications }
-
     @Environment(AppModel.self) private var model
-    @Environment(\.ouroToast) private var toast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var step: Step = .hello
-    @State private var name = ""
-    @State private var nameError: String?
     @State private var working = false
     @State private var arrived = false
     @State private var highFive = 0
-    @FocusState private var nameFocused: Bool
 
     var body: some View {
-        VStack(spacing: 0) {
-            Spacer(minLength: 12)
-            switch step {
-            case .hello: hello.transition(.asymmetric(insertion: .opacity, removal: .move(edge: .leading).combined(with: .opacity)))
-            case .name: nameStep.transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .move(edge: .leading).combined(with: .opacity)))
-            case .notifications: notifications.transition(.move(edge: .trailing).combined(with: .opacity))
+        ScrollView {
+            Group {
+                switch model.step {
+                case .hello: hello
+                case .signIn: signIn
+                case .profile: profile
+                case .duo: DuoStep()
+                case .notifications: notifications
+                }
             }
-            Spacer(minLength: 12)
+            .transition(reduceMotion ? .opacity : .asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity),
+                                                              removal: .move(edge: .leading).combined(with: .opacity)))
+            .padding(.horizontal, 24)
+            .padding(.vertical, 16)
+            .frame(maxWidth: .infinity)
+            .containerRelativeFrame(.vertical, alignment: .center) { height, _ in height }
         }
-        .padding(.horizontal, 24)
-        .padding(.bottom, 16)
-        .animation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.5, dampingFraction: 0.82), value: step)
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollDismissesKeyboard(.interactively)
+        .animation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.5, dampingFraction: 0.82), value: model.step)
         .background(Palette.cream.ignoresSafeArea())
     }
 
@@ -57,13 +59,13 @@ struct OnboardingView: View {
             }
             .opacity(arrived ? 1 : 0)
             .offset(y: arrived ? 0 : 12)
-            Text("Take a 💩. Send a 💩. Laugh at 💩. Tell your pals when you go, high-five each other, and keep a private log of your gut that only you can see.")
-                .font(.poopalz(.body, weight: .regular))
-                .foregroundStyle(Palette.muted)
-                .multilineTextAlignment(.center)
+            Text(model.inviter.map { "\($0.name) (@\($0.handle)) wants to be your pal. You'll each know when the other one goes." }
+                ?? "Take a 💩. Tell a pal. High-five about it. And keep a private log of your gut that only you can see.")
+                .stepWords()
                 .opacity(arrived ? 1 : 0)
-            OuroButton("Say hi to the pals", size: .lg, shape: .pill, fullWidth: true, haptic: .started) {
-                step = .name
+                .accessibilityIdentifier("onboarding.words")
+            OuroButton(model.inviter.map { "Say hi to \($0.name)" } ?? "Say hi to the pals", size: .lg, shape: .pill, fullWidth: true, haptic: .started) {
+                model.step = .signIn
             }
             .padding(.top, 8)
             .opacity(arrived ? 1 : 0)
@@ -74,85 +76,124 @@ struct OnboardingView: View {
         }
     }
 
-    // MARK: Name
+    // MARK: Sign in
 
-    private var nameStep: some View {
+    private var signIn: some View {
         VStack(spacing: 20) {
-            PalArt(pose: .point, height: 150, alive: true)
-            Text("What should your pals call you?")
-                .font(.poopalz(.title2))
-                .foregroundStyle(Palette.cocoa)
-                .multilineTextAlignment(.center)
-                .accessibilityAddTraits(.isHeader)
-            OuroTextField("Display name", text: $name, placeholder: "Ari", description: "Your pals see this. You can change it later.",
-                          error: nameError, required: true, onSubmit: submitName)
-                .focused($nameFocused)
-                .textInputAutocapitalization(.words)
-                .accessibilityIdentifier("onboarding.name")
-            OuroButton("Continue", size: .lg, shape: .pill, fullWidth: true, loading: working, haptic: .finished) {
-                submitName()
+            PalArt(pose: .point, height: 130, alive: true)
+            VStack(spacing: 8) {
+                Text(model.account == nil ? "Who goes there?" : "Keep your pals for good").stepTitle()
+                Text(model.account == nil
+                    ? "Sign in so your handle and pals follow you to your next phone. New here or coming back, it's the same button."
+                    : "Sign in once and your handle and pals follow you to your next phone. Nothing here changes.")
+                    .stepWords()
             }
-            .accessibilityIdentifier("onboarding.continue")
+            if let error = model.stepError { OuroBanner(error, tone: .destructive) }
+            SignInOptions(
+                apple: { try await model.signIn(.apple(identityToken: $0.identityToken, nonce: $0.rawNonce, code: $0.authorizationCode), name: $0.fullName) },
+                emailLink: { try await model.sendSignInLink(to: $0) }
+            )
+            Text("Your gut log stays on this phone. [How we handle your data](\(Links.privacy.absoluteString))")
+                .font(.poopalz(.footnote, weight: .regular))
+                .foregroundStyle(Palette.muted)
+                .tint(Palette.accent)
+                .multilineTextAlignment(.center)
         }
-        .onAppear { nameFocused = true }
     }
 
-    private func submitName() {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            nameError = "Pick a name, even a silly one."
-            return
-        }
-        guard trimmed.count <= 40 else {
-            nameError = "Keep it under 40 characters."
-            return
-        }
-        nameError = nil
-        nameFocused = false
-        // The account is made on the last step, so onboarding finishes before the tabs appear.
-        pendingName = trimmed
-        step = .notifications
-    }
+    // MARK: Name and handle
 
-    @State private var pendingName = ""
+    private var profile: some View {
+        VStack(spacing: 20) {
+            PalArt(pose: .proud, height: 120, alive: true)
+            Text("What should your pals call you?").stepTitle()
+            ProfileForm(name: model.appleName, handle: Handle.suggestion(from: model.appleName), saveLabel: "That's me") { name, handle in
+                try await model.createAccount(name: name, handle: handle)
+            }
+        }
+    }
 
     // MARK: Notifications
 
     private var notifications: some View {
         VStack(spacing: 20) {
             PalArt(pose: .cheer, height: 170, alive: true)
-            Text("Want a heads-up when your pals go?")
-                .font(.poopalz(.title2))
-                .foregroundStyle(Palette.cocoa)
-                .multilineTextAlignment(.center)
-                .accessibilityAddTraits(.isHeader)
-            Text("We'll only ping you for your pals' drops and reactions. Never ads, never your health details.")
-                .font(.poopalz(.body, weight: .regular))
-                .foregroundStyle(Palette.muted)
-                .multilineTextAlignment(.center)
+            Text("Want a heads-up when your pals go?").stepTitle()
+            Text("We'll only ping you when a pal drops one, reacts or joins you. Never ads, never your health details.").stepWords()
             VStack(spacing: 10) {
                 OuroButton("Yes, ping me", systemImage: "bell.fill", size: .lg, shape: .pill, fullWidth: true, loading: working) {
-                    finish(notifications: true)
+                    working = true
+                    Task {
+                        _ = await model.enableNotifications()
+                        working = false
+                        model.finishOnboarding()
+                    }
                 }
                 .accessibilityIdentifier("onboarding.notify")
                 OuroButton("Not now", variant: .plain, fullWidth: true) {
-                    finish(notifications: false)
+                    model.skipNotifications()
+                    model.finishOnboarding()
                 }
                 .accessibilityIdentifier("onboarding.skipNotify")
             }
         }
     }
+}
 
-    private func finish(notifications: Bool) {
-        working = true
-        Task {
-            if notifications { _ = await model.enableNotifications() } else { model.skipNotifications() }
-            let online = await model.createAccount(name: pendingName)
-            working = false
-            if !online {
-                toast("You're in! We'll finish setting up when you're online.", tone: .secondary, systemImage: "wifi.slash")
+/// Bring a pal. While this is up it watches for someone to join, and the two of you high-five when they do.
+private struct DuoStep: View {
+    @Environment(AppModel.self) private var model
+    @State private var addingByCode = false
+
+    var body: some View {
+        VStack(spacing: 20) {
+            if let pal = model.pals.last {
+                PalArt(pose: .highFive, height: 150, alive: true)
+                    .transition(.scale(scale: 0.4).combined(with: .opacity))
+                Text("You and \(pal.name) are a duo!").stepTitle().accessibilityIdentifier("duo.title")
+                Text("Drop one and they'll know. They drop one, you'll know.").stepWords()
+                OuroButton("Let's go", size: .lg, shape: .pill, fullWidth: true, haptic: .finished) { model.step = .notifications }
+                    .accessibilityIdentifier("duo.continue")
+            } else {
+                PalArt(pose: .stand, height: 130, alive: true)
+                Text("It takes two to poopal").stepTitle().accessibilityIdentifier("duo.title")
+                Text("Send one pal your link. When they join, you'll both show up on each other's feed.").stepWords()
+                if let error = model.stepError { OuroBanner(error, tone: .destructive) }
+                if let url = model.inviteURL { InviteButtons(url: url) }
+                VStack(spacing: 0) {
+                    OuroButton("I have a code", variant: .plain) { addingByCode = true }
+                        .accessibilityIdentifier("duo.code")
+                    OuroButton("Go solo for now", variant: .plain) { model.step = .notifications }
+                        .accessibilityIdentifier("duo.solo")
+                }
             }
         }
+        .animation(.spring(response: 0.5, dampingFraction: 0.6), value: model.pals.isEmpty)
+        .sensoryFeedback(.success, trigger: model.pals.isEmpty)
+        .sheet(isPresented: $addingByCode) { AddPalSheet() }
+        .task {
+            while !Task.isCancelled, model.pals.isEmpty {
+                await model.refreshPals()
+                try? await Task.sleep(for: .seconds(3))
+            }
+        }
+    }
+}
+
+private extension Text {
+    func stepTitle() -> some View {
+        font(.poopalz(.title2))
+            .foregroundStyle(Palette.cocoa)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    func stepWords() -> some View {
+        font(.poopalz(.body, weight: .regular))
+            .foregroundStyle(Palette.muted)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
