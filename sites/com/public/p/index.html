@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -19,37 +19,38 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/ouro/ouro-base.css">
+<link rel="stylesheet" href="/ouro/ouro-theme.css">
+<link rel="stylesheet" href="/ouro/ouro-plain.css">
+<link rel="stylesheet" href="/brand.css">
 <link rel="preload" href="/fonts/atkinson-next.woff2" as="font" type="font/woff2" crossorigin>
 <script src="/app.js" defer></script>
 </head>
-<body>
-<a class="skip" href="#main">Skip to content</a>
-<div class="wrap">
-<header class="site-head">
+<body class="ouro-site">
+<script src="/ouro/ouro-fragment-focus.js"></script>
+<a class="ouro-skip-link" href="#main">Skip to content</a>
+<header class="ouro-page ouro-site-head">
   <a class="logo" href="/"><img src="/img/wordmark.svg" alt="PooPalz home" width="1292" height="300"></a>
   <nav aria-label="Main">
-    <a class="wide" href="/#how">How it works</a>
-    <a href="/get">Get Poopalz</a>
-    <a href="https://poopalz.org">Gut health</a>
+    <a class="ouro-nav-link" href="/#how">How it works</a>
+    <a class="ouro-nav-link" href="/get">Get Poopalz</a>
+    <a class="ouro-nav-link" href="https://poopalz.org">Gut health</a>
   </nav>
 </header>
-</div>
-<main id="main">
-<div class="wrap page">
-  <div class="hero invite">
+<main id="main" tabindex="-1" class="ouro-page ouro-focus-target">
+  <div class="hero">
     <div>
-      <h1 data-invite-title data-ouro-allow="lone-word one-word-line" data-ouro-allow-why="Hero headline in the display face at hero size: where it breaks is a design call still to make.">A pal saved you a seat</h1>
-      <p class="lede" data-invite-words>Poopalz tells your pals when you poop, and they high-five you for it. A pal wants you in.</p>
+      <h1 data-invite-title>A pal saved you a seat</h1>
+      <p class="ouro-lede" data-invite-words>Poopalz tells your pals when you poop, and they high-five you for it. A pal wants you in.</p>
       <div data-invite>
-        <a class="btn" href="/get" data-get>Get Poopalz</a>
-        <p class="small">Free<span data-until-android> on iPhone</span>. This copies your invite too, so it's ready to paste in the app.</p>
-        <p class="small" data-until-android>On Android? There's no app yet. <a href="/android" data-android>Hear when there is</a>.</p>
-        <p class="small" data-until-live>For now it installs through TestFlight, Apple's free app for trying new apps. Your phone walks you through it.</p>
+        <p><a class="ouro-button" href="/get" data-get>Get Poopalz</a></p>
+        <p>Free<span data-until-android> on iPhone</span>. This copies your invite too, so it's ready to paste in the app.</p>
+        <p data-until-android>On Android? There's no app yet. <a href="/android" data-android>Hear when there is</a>.</p>
+        <p data-until-live>For now it installs through TestFlight, Apple's free app for trying new apps. Your phone walks you through it.</p>
       </div>
     </div>
-    <div class="hero-art"><img src="/img/pals-high-five.svg" alt="" width="480" height="272">
-      <div class="on-desk qr" data-invite><img data-invite-qr src="/img/qr-get.svg" alt="QR code for this invite" width="200" height="200"><p class="small">Point your phone's camera here to open the invite on it.</p></div>
+    <div><img src="/img/pals-high-five.svg" alt="" width="480" height="272">
+      <div class="on-desk invite-qr" data-invite><img class="qr" data-invite-qr src="/img/qr-get.svg" alt="QR code for this invite" width="200" height="200"><p>Point your phone's camera here to open the invite on it.</p></div>
     </div>
   </div>
   <script src="/invite.js" defer></script>
@@ -59,24 +60,19 @@
     <dt>What do pals see?</dt>
     <dd>Your name, your handle, and which poo you dropped and when. Your gut log is yours alone.</dd>
   </dl>
-</div>
 </main>
-<footer class="site-foot">
-  <div class="wrap">
-    <div class="foot-grid">
-      <div>
-        <p class="org">The serious side lives at <a href="https://poopalz.org">poopalz.org</a>.</p>
-        <p>When to see a doctor, why screening starts at 45, and how we keep your log private.</p>
-      </div>
-      <ul>
-        <li><a href="/get">Get Poopalz</a></li>
-        <li><a href="/support">Support</a></li>
-        <li><a href="/brand">Brand</a></li>
-        <li><a href="https://poopalz.org/sources">Health sources</a></li>
-        <li><a href="https://poopalz.org/privacy">Privacy</a></li>
-        <li><a href="https://poopalz.org/about">About Poopalz</a></li>
-      </ul>
-    </div>
+<footer class="ouro-site-foot">
+  <div class="ouro-page">
+    <p class="org">The serious side lives at <a href="https://poopalz.org">poopalz.org</a>.</p>
+    <p>When to see a doctor, why screening starts at 45, and how we keep your log private.</p>
+    <nav aria-label="More">
+      <a class="ouro-nav-link" href="/get">Get Poopalz</a>
+      <a class="ouro-nav-link" href="/support">Support</a>
+      <a class="ouro-nav-link" href="/brand">Brand</a>
+      <a class="ouro-nav-link" href="https://poopalz.org/sources">Health sources</a>
+      <a class="ouro-nav-link" href="https://poopalz.org/privacy">Privacy</a>
+      <a class="ouro-nav-link" href="https://poopalz.org/about">About Poopalz</a>
+    </nav>
     <p class="fine">Poopalz is for fun and everyday wellness. It doesn't diagnose anything. If something feels wrong, talk to a doctor. No ads, no trackers.</p>
   </div>
 </footer>

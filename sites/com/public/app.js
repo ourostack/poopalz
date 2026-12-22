@@ -59,7 +59,8 @@
     });
     // No rim and no separate pointer: his teal centre's tip (the centre link's ::before) points at the pick.
     svg.append(disc);
-    wheel.prepend(svg);
+    const dial = wheel.querySelector("[data-wheel-dial]");
+    dial.append(svg);
 
     const out = document.querySelector("[data-wheel-result]");
     const tag = wheel.querySelector("[data-wheel-tag]");
@@ -84,8 +85,8 @@
       tag.textContent = `#${name}`;
       if (pickEmoji) pickEmoji.textContent = emoji;
       if (live) { replay(send, "tick"); buzz(4); }
-      wheel.setAttribute("aria-valuenow", i + 1);
-      wheel.setAttribute("aria-valuetext", `${emoji} ${name}`);
+      dial.setAttribute("aria-valuenow", i + 1);
+      dial.setAttribute("aria-valuetext", `${emoji} ${name}`);
       out.innerHTML = "";
       const s = document.createElement("strong");
       s.innerHTML = `<span class="emoji"></span> #${name}`;
@@ -146,8 +147,8 @@
     svg.addEventListener("pointerup", release);
     svg.addEventListener("pointercancel", release);
 
-    // Keyboard: the wheel is a slider.
-    wheel.addEventListener("keydown", (e) => {
+    // Keyboard: the dial is a slider.
+    dial.addEventListener("keydown", (e) => {
       const i = indexAt(rot);
       if (e.key === "ArrowRight" || e.key === "ArrowDown") { e.preventDefault(); snapTo((i + 1) % n); }
       if (e.key === "ArrowLeft" || e.key === "ArrowUp") { e.preventDefault(); snapTo((i + n - 1) % n); }
@@ -252,7 +253,7 @@
     });
   });
 
-  // Tap the hero pals to high-five again.
+  // Press the hero pals to high-five again.
   const hf = document.querySelector(".highfive");
   hf?.addEventListener("click", () => { hf.classList.remove("again"); void hf.getBoundingClientRect(); hf.classList.add("again"); });
 })();

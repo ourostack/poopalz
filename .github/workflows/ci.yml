@@ -90,58 +90,32 @@ jobs:
   # ouro-check.json doesn't waive with a reason. The check's files come from the Ouro UI release that
   # .github/ouro-hx-installed.json records, and Ouro Current moves them with each release.
   sites-check:
-    name: Sites (Ouro check)
+    name: Sites (Ouro check, poopalz.${{ matrix.site }})
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # /p/k7qp2xwm is a pal invite with a code (the codes' own alphabet); /p is one without; /nope is the 404 page.
+          - { site: com, pages: / /beta /android /support /signin /p/k7qp2xwm /p /brand /nope }
+          - { site: org, pages: / /checkup /45 /sources /privacy /about /nope }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: sites/check/package-lock.json
-      - name: Install Ouro check, Playwright and wrangler
-        working-directory: sites/check
-        run: npm ci --no-audit --no-fund
-      # The Playwright that package-lock.json pins, so the browser matches it (the action's own install would npx the latest).
-      - name: Chromium and its Ubuntu packages
-        working-directory: sites/check
-        run: npx playwright install --with-deps chromium
-      - name: Serve poopalz.com and poopalz.org (wrangler dev)
+        with: { node-version: 24 }
+      # wrangler dev, so the _headers and the Worker's routes apply.
+      - name: Serve the site
+        id: serve
         run: |
           set -euo pipefail
-          wrangler="$PWD/sites/check/node_modules/.bin/wrangler"
-          (cd sites/com && npm ci --no-audit --no-fund)
-          (cd sites/com && nohup "$wrangler" dev --ip 127.0.0.1 --port 8787 --inspector-port 9229 > "$RUNNER_TEMP/com.log" 2>&1 &)
-          (cd sites/org && nohup "$wrangler" dev --ip 127.0.0.1 --port 8788 --inspector-port 9230 > "$RUNNER_TEMP/org.log" 2>&1 &)
-          for _ in $(seq 1 90); do
-            if curl -sf -o /dev/null http://127.0.0.1:8787/ && curl -sf -o /dev/null http://127.0.0.1:8788/; then exit 0; fi
-            sleep 1
-          done
-          echo "::error::wrangler dev did not answer within 90 seconds"; cat "$RUNNER_TEMP/com.log" "$RUNNER_TEMP/org.log"; exit 1
-      # /p/k7qp2xwm is a pal invite with a code (the codes' own alphabet); /p is one without; /nope is the 404 page.
-      - name: Ouro check, poopalz.com
-        uses: ourostack/ouro-ui/.github/actions/check@v1.3.1299
+          (cd "sites/${{ matrix.site }}" && if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; fi)
+          (cd "sites/${{ matrix.site }}" && nohup npx --yes wrangler@4.176.0 dev --ip 127.0.0.1 --port 8787 > "$RUNNER_TEMP/site.log" 2>&1 &)
+          curl -sf -o /dev/null --retry 90 --retry-delay 1 --retry-all-errors http://127.0.0.1:8787/ || { cat "$RUNNER_TEMP/site.log"; exit 1; }
+          printf 'pages=' >> "$GITHUB_OUTPUT"; printf 'http://127.0.0.1:8787%s ' ${{ matrix.pages }} >> "$GITHUB_OUTPUT"
+      # Every screen size, light and dark, with the check of the release .github/ouro-hx-installed.json records.
+      - uses: ourostack/ouro-ui/.github/actions/check@v1.3.1309
         with:
-          targets: >-
-            http://127.0.0.1:8787/ http://127.0.0.1:8787/beta http://127.0.0.1:8787/android http://127.0.0.1:8787/support http://127.0.0.1:8787/signin
-            http://127.0.0.1:8787/p/k7qp2xwm http://127.0.0.1:8787/p http://127.0.0.1:8787/nope
-          sizes: 390x844,1440x900
-          themes: light,dark
-          config: sites/com/ouro-check.json
-          script: sites/check/scripts/ouro/check/check.ts
-          artifact: ouro-check-com
-          install-browser: "false"
-      - name: Ouro check, poopalz.org
-        if: ${{ !cancelled() }}
-        uses: ourostack/ouro-ui/.github/actions/check@v1.3.1299
-        with:
-          targets: >-
-            http://127.0.0.1:8788/ http://127.0.0.1:8788/checkup http://127.0.0.1:8788/45
-            http://127.0.0.1:8788/sources http://127.0.0.1:8788/privacy http://127.0.0.1:8788/about http://127.0.0.1:8788/nope
-          sizes: 390x844,1440x900
-          themes: light,dark
-          config: sites/org/ouro-check.json
-          script: sites/check/scripts/ouro/check/check.ts
-          artifact: ouro-check-org
-          install-browser: "false"
+          targets: ${{ steps.serve.outputs.pages }}
+          config: sites/${{ matrix.site }}/ouro-check.json
+          artifact: ouro-check-${{ matrix.site }}

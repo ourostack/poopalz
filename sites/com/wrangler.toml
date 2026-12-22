@@ -9,16 +9,12 @@ routes = [
   { pattern = "www.poopalz.com", custom_domain = true },
 ]
 
-# A local run is localhost, not the live name, so it isn't sent to HTTPS.
-[dev]
-host = "localhost"
-
 [assets]
 directory = "./public"
 binding = "ASSETS"
 not_found_handling = "404-page"
 html_handling = "drop-trailing-slash"
-run_worker_first = true
+run_worker_first = ["/", "/get", "/beta", "/android", "/api/*", "/p", "/p/*", "/apple-app-site-association", "/.well-known/*"]
 
 [triggers]
 crons = ["41 * * * *"]

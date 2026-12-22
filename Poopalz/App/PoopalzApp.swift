@@ -1,3 +1,4 @@
+import AppIntents
 import OuroHX
 import PoopalzCore
 import SwiftUI
@@ -28,6 +29,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        let model = model
+        AppDependencyManager.shared.add(dependency: model)
         return true
     }
 
