@@ -47,7 +47,8 @@ struct WheelScreen: View {
             // Measures the page between the top bar and whatever sits below it (the tab bar, or the page buttons). The
             // stack itself cannot be measured: the cream above reaches under those bars and the stack grows with it.
             Color.clear
-                        .accessibilityHidden(true)
+                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { pageHeight = $0 }
+                .accessibilityHidden(true)
             ScrollView {
                 VStack(spacing: 18) {
                     if pageHeight >= Self.shortPage { header }
