@@ -106,9 +106,12 @@ public actor FakePoopalzService: PoopalzService {
         return "\(prefix)-\(nextID)"
     }
 
+    /// The code every sign-in is sent.
+    public static let code = "123456"
     /// What to do with a sign-in link instead of emailing it.
     private var onLink: (@Sendable (URL) -> Void)?
     private var challenges: [String] = []
+    private var lastAddress = ""
     /// Everything counted so far.
     public private(set) var counted: [ProductEvent] = []
 
@@ -116,17 +119,24 @@ public actor FakePoopalzService: PoopalzService {
 
     public func signIn(_ signIn: SignIn) async throws -> SignInResult {
         try check(signedIn: false)
-        if case .link(_, let verifier) = signIn, !challenges.contains(SHA256.hash(data: Data(verifier.utf8)).map { String(format: "%02x", $0) }.joined()) {
+        func sentHere(_ verifier: String) -> Bool { challenges.contains(SHA256.hash(data: Data(verifier.utf8)).map { String(format: "%02x", $0) }.joined()) }
+        if case .code(let code, let verifier) = signIn, code != Self.code || !sentHere(verifier) {
+            throw PoopalzServiceError.api(status: 401, code: "wrong_code", message: "That code didn't work. Check it, or send a new one.")
+        }
+        if case .link(_, let verifier) = signIn, !sentHere(verifier) {
             throw PoopalzServiceError.api(status: 401, code: "proof_expired", message: "That link is used up, or it was for another phone. Ask for a new one here.")
         }
         guard account != nil else { return .isNew(proof: "fake-proof") }
-        if case .apple = signIn { account!.signIns = ["apple"] } else { account!.signIns = ["email"] }
+        if case .apple = signIn { account!.signIns = ["apple"] } else { account!.signIns = [lastAddress.contains("@") ? "email" : "phone"] }
         return .signedIn(account!)
     }
 
-    public func sendSignInLink(to email: String, challenge: String) async throws {
+    public func sendSignInCode(to address: String, challenge: String) async throws {
         try check(signedIn: false)
         challenges.append(challenge)
+        lastAddress = address
+        // A text has no link in it yet.
+        guard address.contains("@") else { return }
         onLink?(URL(string: "https://poopalz.com/signin#\(String(repeating: "a", count: 43))")!)
     }
 

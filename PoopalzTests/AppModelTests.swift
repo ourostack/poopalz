@@ -157,10 +157,20 @@ struct AppModelTests {
         let model = model(fake)
         model.open(link)
         try await wait { model.stepError != nil }
-        try await model.sendSignInLink(to: "ari@example.com")
+        try await model.sendSignInCode(to: "ari@example.com")
         #expect(model.stepError == nil)
         model.open(link)
         try await wait { model.step == .profile }
+    }
+
+    @Test func aCodeWorksOnlyWhereItWasAskedFor() async throws {
+        let model = model(FakePoopalzService())
+        await #expect(throws: PoopalzServiceError.self) { try await model.signIn(code: FakePoopalzService.code) }
+        try await model.sendSignInCode(to: "+15552010123")
+        await #expect(throws: PoopalzServiceError.self) { try await model.signIn(code: "000000") }
+        #expect(model.step != .profile)
+        try await model.signIn(code: FakePoopalzService.code)
+        #expect(model.step == .profile)
     }
 
     @Test func anInviteBringsItsPal() async throws {

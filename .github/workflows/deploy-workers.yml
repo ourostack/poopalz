@@ -3,7 +3,8 @@ name: Deploy Workers
 # Every push to main that touches a Worker deploys it: poopalz.com (sites/com), poopalz.org (sites/org) and
 # api.poopalz.com (api/, D1 migrations first). CI tests each Worker on the pull request before it can merge.
 # Worker secrets (App Store Connect key, APNs key) are set once with `wrangler secret put` and survive deploys.
-# CONTACT_PEPPER comes from the repository's secrets; the vault has it as ops/poopalz/contact-pepper.
+# CONTACT_PEPPER and the TWILIO_KEY pair come from the repository's secrets; the vault has them as ops/poopalz/contact-pepper
+# and ops/twilio/poopalz-api.
 on:
   push:
     branches: [main]
@@ -50,9 +51,13 @@ jobs:
         if: steps.has.outputs.yes
         working-directory: ${{ matrix.dir }}
         run: npx --yes wrangler@4 deploy
-      - name: Set the API's secret for finding pals
+      - name: Set the API's secrets for finding pals and texting codes
         if: steps.has.outputs.yes && matrix.dir == 'api'
         working-directory: api
         env:
           CONTACT_PEPPER: ${{ secrets.CONTACT_PEPPER }}
-        run: printf %s "$CONTACT_PEPPER" | npx --yes wrangler@4 secret put CONTACT_PEPPER
+          TWILIO_KEY_SID: ${{ secrets.TWILIO_KEY_SID }}
+          TWILIO_KEY_SECRET: ${{ secrets.TWILIO_KEY_SECRET }}
+        run: |
+          set -euo pipefail
+          for name in CONTACT_PEPPER TWILIO_KEY_SID TWILIO_KEY_SECRET; do printf %s "${!name}" | npx --yes wrangler@4 secret put "$name"; done

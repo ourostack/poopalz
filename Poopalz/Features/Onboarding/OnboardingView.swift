@@ -86,14 +86,15 @@ struct OnboardingView: View {
             VStack(spacing: 8) {
                 Text(model.account == nil ? "Who goes there?" : "Keep your pals for good").stepTitle()
                 Text(model.account == nil
-                    ? "Sign in so your handle and pals follow you to your next phone. New here or coming back, it's the same button."
+                    ? "Sign in so your handle and pals follow you to your next phone. Been here before? Sign in the same way as last time."
                     : "Sign in once and your handle and pals follow you to your next phone. Nothing here changes.")
                     .stepWords()
             }
             if let error = model.stepError { OuroBanner(error, tone: .destructive) }
             SignInOptions(
                 apple: { try await model.signIn(.apple(identityToken: $0.identityToken, nonce: $0.rawNonce, code: $0.authorizationCode), name: $0.fullName) },
-                emailLink: { try await model.sendSignInLink(to: $0) }
+                sendCode: { try await model.sendSignInCode(to: $0.address) },
+                useCode: { try await model.signIn(code: $0) }
             )
             Text("Your gut log is private. Only your phones can open it. [How we handle your data](\(Links.privacy.absoluteString))")
                 .font(.poopalz(.footnote, weight: .regular))

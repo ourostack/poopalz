@@ -185,12 +185,17 @@ final class AppModel {
         }
     }
 
-    /// Emails a link that works only on this phone, because only this phone has the secret it's opened with.
-    func sendSignInLink(to email: String) async throws {
+    /// Texts or emails a code that works only on this phone, because only this phone has the secret it's used with.
+    func sendSignInCode(to address: String) async throws {
         let secret = defaults.string(forKey: Keys.linkSecret) ?? AccountAppleNonce.random()
         defaults.set(secret, forKey: Keys.linkSecret)
         stepError = nil
-        try await api.sendSignInLink(to: email, challenge: AccountAppleNonce.sha256(secret))
+        try await api.sendSignInCode(to: address, challenge: AccountAppleNonce.sha256(secret))
+    }
+
+    func signIn(code: String) async throws {
+        try await signIn(.code(code, verifier: defaults.string(forKey: Keys.linkSecret) ?? ""))
+        defaults.removeObject(forKey: Keys.linkSecret)
     }
 
     private func openSignInLink(_ link: String) async {

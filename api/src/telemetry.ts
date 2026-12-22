@@ -10,18 +10,20 @@ const REPORT_KEYS = [
 ];
 const KEEP_DAYS = 90;
 
-/** Adds one to today's count of `name` for a build. */
+/** Adds one to today's count of `name`. The API's own counts go under the build "api". */
+export const addOne = (db: D1Database, name: string, build = "api"): Promise<unknown> =>
+  db
+    .prepare("INSERT INTO event_counts (day, build, name, count) VALUES (?1, ?2, ?3, 1) ON CONFLICT(day, build, name) DO UPDATE SET count = count + 1")
+    .bind(nowIso().slice(0, 10), build, name)
+    .run();
+
 export async function postEvents(c: Ctx): Promise<Response> {
   const body = await readJson(c.request);
   onlyKeys(body, ["name", "build"]);
   if (!EVENTS.includes(body.name as string)) throw new ApiError(400, "invalid_event", `name must be one of ${EVENTS.join(", ")}.`);
   if (typeof body.build !== "string" || !/^[0-9.]{1,20}$/.test(body.build)) throw new ApiError(400, "invalid_build", "build must be a build number.");
   await enforce(c.env.DB, [[LIMITS.telemetryPerIp, clientIp(c.request)]]);
-  await c.env.DB.prepare(
-    "INSERT INTO event_counts (day, build, name, count) VALUES (?1, ?2, ?3, 1) ON CONFLICT(day, build, name) DO UPDATE SET count = count + 1",
-  )
-    .bind(nowIso().slice(0, 10), body.build, body.name)
-    .run();
+  await addOne(c.env.DB, body.name as string, body.build);
   return json({ ok: true }, 202);
 }
 
