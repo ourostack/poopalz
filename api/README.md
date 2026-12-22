@@ -28,14 +28,14 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 | `DELETE /v1/log?version=<version>` | | `200 {ok:true}`. Deletes the backup only. `409 log_conflict` when a newer version is there. |
 | `POST /v1/devices` | `{apnsToken, environment: "sandbox"\|"production"}` | `201 {device:{apnsToken, environment}}`. Upserts; an account can have several devices. |
 | `DELETE /v1/devices/:apnsToken` | | `200 {ok:true}` |
-| `POST /v1/invites` | `{toHash?}` | `201 {invite:{code,at,openedAt,joinedId}}`. A code for one person, used like `inviteCode`, so you can see when they open it and join. `toHash` is the SHA-256 (hex) of the trimmed, lower-case email it goes to: when that person signs up with it, your invite is waiting as a request. We keep an HMAC of it for 90 days at most. |
+| `POST /v1/invites` | `{toHash?}` | `201 {invite:{code,at,openedAt,joinedId,here}}`. A code for one person, used like `inviteCode`, so you can see when they open it and join. `toHash` is the SHA-256 (hex) of the trimmed, lower-case email it goes to: when that person signs up with it, your invite is waiting as a request. We keep an HMAC of it for 90 days at most. |
 | `DELETE /v1/invites/:code` | | `200 {ok}`. That invite stops working. |
 | `POST /v1/me/invite-code` | | `200` as `GET /v1/me`, with a new `inviteCode`. The old link stops working. |
 | `POST /v1/requests` | `{handle}` | Asks someone to be your pal: `202 {asked:{name,handle}}`, or `201 {pal, created}` when they had asked you. They get a push. Someone blocked, or turned down before, gets the same `202` and nothing is sent. |
 | `POST /v1/requests/:id/accept` | | `201 {pal, created}` (`:id` is who asked) |
 | `DELETE /v1/requests/:id` | | `200 {ok}`. Turns them down. They aren't told, and asking again does nothing. |
 | `POST /v1/pals` | `{inviteCode}` (any case) | `201 {pal:{id,name,handle,since}, created}`. Pals are mutual at once. Repeating it still returns 201, with `created:false`. The invite's owner gets a push. |
-| `GET /v1/pals` | | `200 {pals:[{id,name,handle,since}], requests:[{id,name,handle}], invites:[{code,at,openedAt,joinedId}], suggestions:[{id,name,handle,via}]}`: your pals and when you became pals, who has asked you, the invites you made for one person, and up to 5 findable pals of your pals (`via` is a pal you share). |
+| `GET /v1/pals` | | `200 {pals:[{id,name,handle,since}], requests:[{id,name,handle}], invites:[{code,at,openedAt,joinedId,here}], asked:[{id,name,handle,since}], suggestions:[{id,name,handle,via}]}` (`here`: whoever it was emailed to has signed up and not said yes. `asked`: who you asked by handle in the last 30 days, `since` being when; a no or a block looks the same as no answer): your pals and when you became pals, who has asked you, the invites you made for one person, and up to 5 findable pals of your pals (`via` is a pal you share). |
 | `POST /v1/pals/find` | `{hashes}` | `200 {found:[{hash,id,name,handle}]}`: which of up to 50 emails (SHA-256, as above) belong to findable people. What you send is never stored. |
 | `DELETE /v1/suggestions/:id` | | `200 {ok}`. Hides a suggestion for good. |
 | `DELETE /v1/pals/:id` | | `200 {ok:true}`. Removes the link in both directions. |
