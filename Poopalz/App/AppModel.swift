@@ -44,6 +44,8 @@ final class AppModel {
     private(set) var pals: [Pal] = []
     /// People who asked to be your pal.
     private(set) var requests: [Pal] = []
+    /// Pals of your pals who let pals find them.
+    private(set) var suggestions: [Suggestion] = []
     /// Invites you made for one person who hasn't joined yet, newest first.
     private(set) var waiting: [Invite] = []
     /// Who each of those is for. It stays on this phone.
@@ -242,7 +244,7 @@ final class AppModel {
         defaults.removeObject(forKey: Keys.onboarded)
         defaults.removeObject(forKey: Keys.pals)
         defaults.removeObject(forKey: Keys.invited)
-        (pals, requests, waiting, invited, justJoined) = ([], [], [], [:], nil)
+        (pals, requests, suggestions, waiting, invited, justJoined) = ([], [], [], [], [:], nil)
         feed = []
         feedLoaded = false
         step = .signIn
@@ -437,7 +439,7 @@ final class AppModel {
         guard account != nil else { return }
         do {
             let list = try await api.pals()
-            (pals, requests, waiting) = (list.pals, list.requests, list.invites.filter { $0.joinedId == nil })
+            (pals, requests, suggestions, waiting) = (list.pals, list.requests, list.suggestions, list.invites.filter { $0.joinedId == nil })
             savePals()
             for invite in list.invites where invited[invite.code] != nil {
                 guard let id = invite.joinedId else { continue }
@@ -450,7 +452,7 @@ final class AppModel {
 
     /// Makes an invite for one person and remembers who it's for.
     func invite(_ person: Invitee) async throws -> Invite {
-        let invite = try await api.createInvite()
+        let invite = try await api.createInvite(email: person.contact.contains("@") ? person.contact : nil)
         invited[invite.code] = person
         saveInvited()
         return invite
@@ -477,6 +479,20 @@ final class AppModel {
         if let data = try? JSONEncoder.poopalz.encode(invited) { defaults.set(data, forKey: Keys.invited) }
     }
 
+    func setFindable(_ on: Bool) async throws { setAccount(try await api.setFindable(on)) }
+
+    func hide(_ suggestion: Suggestion) async throws {
+        try await api.hideSuggestion(id: suggestion.id)
+        suggestions.removeAll { $0.id == suggestion.id }
+    }
+
+    /// Asks someone by handle. The pal when they had already asked you, nil when it's now up to them.
+    @discardableResult func ask(handle: String) async throws -> Pal? {
+        let pal = try await api.askPal(handle: handle)
+        await refreshPals()
+        return pal
+    }
+
     /// Replaces your link. The old one stops working.
     func newInviteLink() async throws { setAccount(try await api.newInviteCode()) }
 
@@ -494,9 +510,7 @@ final class AppModel {
             // A bare word can be a code or a handle.
             do { return try await addPal(code: typed) } catch let error as PoopalzServiceError where error.isNotFound && !typed.contains("/") {}
         }
-        let pal = try await api.askPal(handle: typed.drop { $0 == "@" }.lowercased())
-        if pal != nil { await refreshPals() }
-        return pal
+        return try await ask(handle: typed.drop { $0 == "@" }.lowercased())
     }
 
     func addPal(code input: String) async throws -> Pal {

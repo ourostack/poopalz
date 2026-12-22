@@ -170,6 +170,7 @@ private struct PasteInvite: View {
 /// Bring a pal. While this is up it watches for someone to join, and the two of you high-five when they do.
 private struct DuoStep: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.ouroToast) private var toast
     @State private var addingByCode = false
 
     var body: some View {
@@ -182,9 +183,23 @@ private struct DuoStep: View {
                 OuroButton("Let's go", size: .lg, shape: .pill, fullWidth: true, haptic: .finished) { model.step = .notifications }
                     .accessibilityIdentifier("duo.continue")
             } else {
-                PalArt(pose: .stand, height: 130, alive: true)
+                PalArt(pose: .stand, height: model.requests.isEmpty ? 130 : 90, alive: true)
                 Text("It takes two to poopal").stepTitle().accessibilityIdentifier("duo.title")
-                Text("Send one pal your link. When they join, you'll both show up on each other's feed.").stepWords()
+                ForEach(model.requests) { person in
+                    PoopalzCard {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("\(person.name) invited you").font(.poopalz(.headline)).foregroundStyle(Palette.cocoa)
+                                if let handle = person.handle { Text("@\(handle)").font(.poopalz(.footnote, weight: .medium)).foregroundStyle(Palette.muted) }
+                            }
+                            Spacer(minLength: 8)
+                            OuroButton("Be pals", shape: .pill, action: { accept(person) })
+                                .accessibilityLabel("Be pals with \(person.name)")
+                                .accessibilityIdentifier("duo.accept")
+                        }
+                    }
+                }
+                Text("One pal is all you need. Pick someone who'll laugh.").stepWords()
                 if let error = model.stepError { OuroBanner(error, tone: .destructive) }
                 if let account = model.account { InviteButtons(account: account) }
                 VStack(spacing: 0) {
@@ -193,6 +208,7 @@ private struct DuoStep: View {
                     OuroButton("Go solo for now", variant: .plain) { model.step = .notifications }
                         .accessibilityIdentifier("duo.solo")
                 }
+                PoopalzCard { FindableToggle() }
             }
         }
         .animation(.spring(response: 0.5, dampingFraction: 0.6), value: model.pals.isEmpty)
@@ -204,6 +220,10 @@ private struct DuoStep: View {
                 try? await Task.sleep(for: .seconds(3))
             }
         }
+    }
+
+    private func accept(_ person: Pal) {
+        Task { do { try await model.answer(person, yes: true) } catch { toast(error.localizedDescription, tone: .destructive) } }
     }
 }
 

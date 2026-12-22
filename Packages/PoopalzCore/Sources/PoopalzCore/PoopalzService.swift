@@ -24,8 +24,14 @@ public protocol PoopalzService: Sendable {
     func registerDevice(apnsToken: String, environment: String) async throws
     func addPal(inviteCode: String) async throws -> Pal
     func pals() async throws -> PalList
-    /// A code for one person, so you can see when they join.
-    func createInvite() async throws -> Invite
+    /// A code for one person, so you can see when they join. `email` is where it goes, when it goes to one: if they sign
+    /// up with it, your invite is waiting for them.
+    func createInvite(email: String?) async throws -> Invite
+    /// Which of these emails belong to people who let pals find them.
+    func findPals(emails: [String]) async throws -> [FoundPal]
+    func setFindable(_ on: Bool) async throws -> Account
+    /// Hides a suggestion for good.
+    func hideSuggestion(id: String) async throws
     func cancelInvite(code: String) async throws
     /// Replaces your link. The old one stops working.
     func newInviteCode() async throws -> Account
@@ -141,6 +147,10 @@ public struct HTTPPoopalzService: PoopalzService {
     private struct PalBody: Decodable { var pal: Pal }
     private struct AskBody: Encodable { var handle: String }
     private struct AskAnswer: Decodable { var pal: Pal? }
+    private struct NewInvite: Encodable { var toHash: String? }
+    private struct FindBody: Encodable { var hashes: [String] }
+    private struct FoundBody: Decodable { var found: [FoundPal] }
+    private struct FindableBody: Encodable { var findable: Bool }
     private struct MadeInvite: Decodable { var invite: Invite }
     private struct DropResponse: Decodable { var drop: Drop }
     private struct Empty: Decodable {}
@@ -216,10 +226,19 @@ public struct HTTPPoopalzService: PoopalzService {
 
     public func pals() async throws -> PalList { try await send("GET", "/v1/pals") }
 
-    public func createInvite() async throws -> Invite {
-        let made: MadeInvite = try await send("POST", "/v1/invites")
+    public func createInvite(email: String?) async throws -> Invite {
+        let made: MadeInvite = try await send("POST", "/v1/invites", body: NewInvite(toHash: email.map(EmailHash.of)))
         return made.invite
     }
+
+    public func findPals(emails: [String]) async throws -> [FoundPal] {
+        let body: FoundBody = try await send("POST", "/v1/pals/find", body: FindBody(hashes: emails.map(EmailHash.of)))
+        return body.found
+    }
+
+    public func setFindable(_ on: Bool) async throws -> Account { try await send("PATCH", "/v1/me", body: FindableBody(findable: on)) }
+
+    public func hideSuggestion(id: String) async throws { _ = try await raw("DELETE", "/v1/suggestions/\(id)") }
 
     public func cancelInvite(code: String) async throws { _ = try await raw("DELETE", "/v1/invites/\(code)") }
 

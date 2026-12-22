@@ -1,4 +1,5 @@
 import { authenticate, devicesFor, later, me, type Account, type Ctx } from "./context";
+import { invitedHash, suggestionsFor } from "./findpals";
 import { ApiError, INVITE_ALPHABET, json, nowIso, onlyKeys, randomFrom, readJson } from "./http";
 import { buildAskPush, buildPalPush, sendPush } from "./push";
 import { LIMITS, clientIp, enforce } from "./ratelimit";
@@ -28,8 +29,8 @@ async function pairUp(c: Ctx, account: Account, pal: Person, code: string | null
   const [first] = await db.batch([
     db.prepare(insert).bind(account.id, pal.id, at),
     db.prepare(insert).bind(pal.id, account.id, at),
+    db.prepare("UPDATE invites SET joined_id = ?1 WHERE joined_id IS NULL AND (code = ?2 OR code = (SELECT code FROM requests WHERE from_id = ?3 AND to_id = ?1))").bind(account.id, code, pal.id),
     db.prepare("DELETE FROM requests WHERE (from_id = ?1 AND to_id = ?2) OR (from_id = ?2 AND to_id = ?1)").bind(account.id, pal.id),
-    db.prepare("UPDATE invites SET joined_id = ?1 WHERE code = ?2 AND joined_id IS NULL").bind(account.id, code),
   ]);
   const created = (first.meta.changes ?? 0) > 0;
   if (created) later(c, async () => sendPush(c.env, await devicesFor(db, [pal.id]), buildPalPush(account.name)));
@@ -44,13 +45,16 @@ export async function getInvite(c: Ctx): Promise<Response> {
   return json({ from: { name: from.name, handle: from.handle } });
 }
 
-/** A code for one person, so you can see when they join. Who it's for stays on your phone: we never ask. */
+/** A code for one person, so you can see when they join. `toHash` is the email it goes to, when it goes to one. */
 export async function createInvite(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
   await enforce(c.env.DB, [[LIMITS.palsPerAccount, account.id]]);
+  const body = await readJson(c.request);
+  onlyKeys(body, ["toHash"]);
+  const toHash = await invitedHash(c.env, body.toHash);
   const code = randomFrom(INVITE_ALPHABET, 10);
   const at = nowIso();
-  await c.env.DB.prepare("INSERT INTO invites (code, account_id, created_at) VALUES (?1, ?2, ?3)").bind(code, account.id, at).run();
+  await c.env.DB.prepare("INSERT INTO invites (code, account_id, created_at, to_hash) VALUES (?1, ?2, ?3, ?4)").bind(code, account.id, at, toHash).run();
   return json({ invite: { code, at, openedAt: null, joinedId: null } }, 201);
 }
 
@@ -125,10 +129,10 @@ export async function declineRequest(c: Ctx): Promise<Response> {
   return json({ ok: true });
 }
 
-/** Everything My Pals shows: your pals, who has asked you, and the invites you made. */
+/** Everything My Pals shows: your pals, who has asked you, the invites you made, and who you might know. */
 export async function listPals(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
-  const [pals, requests, invites] = await c.env.DB.batch([
+  const [pals, requests, invites, suggestions] = await c.env.DB.batch([
     c.env.DB.prepare(
       `SELECT a.id, a.name, a.handle, p.created_at AS since FROM pals p JOIN accounts a ON a.id = p.pal_id
        WHERE p.account_id = ?1 ORDER BY a.name COLLATE NOCASE, a.handle`,
@@ -138,8 +142,9 @@ export async function listPals(c: Ctx): Promise<Response> {
        WHERE r.to_id = ?1 AND r.declined_at IS NULL ORDER BY r.created_at DESC`,
     ).bind(account.id),
     c.env.DB.prepare("SELECT code, created_at AS at, opened_at AS openedAt, joined_id AS joinedId FROM invites WHERE account_id = ?1 ORDER BY created_at DESC").bind(account.id),
+    suggestionsFor(c.env.DB, account.id),
   ]);
-  return json({ pals: pals.results, requests: requests.results, invites: invites.results });
+  return json({ pals: pals.results, requests: requests.results, invites: invites.results, suggestions: suggestions.results });
 }
 
 /** Ends it both ways: no longer pals, and gone from each other's feeds. */

@@ -180,7 +180,7 @@ describe("me", () => {
     await drop(a, "coffee");
     const me = await call("/v1/me", { token: a.token });
     expect(me.status).toBe(200);
-    expect(me.body).toEqual({ id: a.id, name: "Ari", handle: a.handle, inviteCode: a.inviteCode, pooCount: 2, palCount: 1, signIns: [] });
+    expect(me.body).toEqual({ id: a.id, name: "Ari", handle: a.handle, inviteCode: a.inviteCode, pooCount: 2, palCount: 1, findable: false, signIns: [] });
 
     const patched = await call("/v1/me", { method: "PATCH", token: a.token, body: { name: "Ari M" } });
     expect(patched.status).toBe(200);
@@ -287,8 +287,8 @@ describe("pals", () => {
     const reverse = await call("/v1/pals", { token: b.token, body: { inviteCode: a.inviteCode } });
     expect(reverse.status).toBe(201);
 
-    expect((await call("/v1/pals", { token: a.token })).body).toEqual({ pals: [{ id: b.id, name: "Sam", handle: b.handle, since: res.body.pal.since }], requests: [], invites: [] });
-    expect((await call("/v1/pals", { token: b.token })).body).toEqual({ pals: [{ id: a.id, name: "Ari", handle: a.handle, since: res.body.pal.since }], requests: [], invites: [] });
+    expect((await call("/v1/pals", { token: a.token })).body).toEqual({ pals: [{ id: b.id, name: "Sam", handle: b.handle, since: res.body.pal.since }], requests: [], invites: [], suggestions: [] });
+    expect((await call("/v1/pals", { token: b.token })).body).toEqual({ pals: [{ id: a.id, name: "Ari", handle: a.handle, since: res.body.pal.since }], requests: [], invites: [], suggestions: [] });
   });
 
   it("can't add yourself or an unknown code", async () => {

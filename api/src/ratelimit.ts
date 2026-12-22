@@ -22,6 +22,7 @@ export const LIMITS = {
   logWritesPerAccount: { bucket: "log-acct", max: 300, windowSeconds: 3600 },
   logWritesPerIp: { bucket: "log-ip", max: 1000, windowSeconds: 3600 },
   palsPerAccount: { bucket: "pal-acct", max: 60, windowSeconds: 3600 },
+  findsPerAccount: { bucket: "find-acct", max: 20, windowSeconds: 3600 },
   palsPerIp: { bucket: "pal-ip", max: 200, windowSeconds: 3600 },
 } satisfies Record<string, Limit>;
 
