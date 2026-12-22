@@ -1,3 +1,4 @@
+import AccountKit
 import Foundation
 import Observation
 import PoopalzCore
@@ -13,7 +14,18 @@ final class AppModel {
     private(set) var account: Account?
     /// Your display name, kept even before the API has made you an account (first run while offline).
     private(set) var displayName: String?
-    var isOnboarded: Bool { displayName != nil }
+    /// Signed in, with the first-run steps behind you.
+    private(set) var isOnboarded = false
+    /// Where first run is. Signing out, or updating from a build before sign-in, starts at `.signIn`.
+    var step: OnboardingStep = .hello
+    /// Who sent the invite waiting in `pendingInvite`.
+    private(set) var inviter: Inviter?
+    /// Why the link you just opened didn't sign you in.
+    private(set) var linkError: String?
+    /// Proves who you are while you pick a name and handle.
+    private var proof: String?
+
+    enum OnboardingStep: Equatable { case hello, signIn, profile, duo, notifications }
 
     // The private log: on this device only.
     private(set) var log = GutLog()
@@ -34,6 +46,7 @@ final class AppModel {
     var pendingInvite: String?
 
     let api: any PoopalzService
+    let telemetry: Telemetry
     private let tokens: any TokenStore
     private let logFile: GutLogFile
     private let outboxFile: OutboxFile
@@ -47,18 +60,25 @@ final class AppModel {
         outboxFile = OutboxFile(url: logFile.url.deletingLastPathComponent().appendingPathComponent("outbox.json"))
         self.defaults = defaults
         self.now = now
+        telemetry = Telemetry(api: api, defaults: defaults, folder: logFile.url.deletingLastPathComponent())
         displayName = defaults.string(forKey: Keys.name)
         if let data = defaults.data(forKey: Keys.account) { account = try? JSONDecoder.poopalz.decode(Account.self, from: data) }
         if let data = defaults.data(forKey: Keys.pals), let saved = try? JSONDecoder.poopalz.decode([Pal].self, from: data) { pals = saved }
         log = (try? logFile.load()) ?? GutLog()
         outbox = outboxFile.load()
+        isOnboarded = account?.signIns?.isEmpty == false && defaults.bool(forKey: Keys.onboarded)
+        if account != nil, !isOnboarded { step = isSignedIn ? .duo : .signIn }
     }
+
+    var isSignedIn: Bool { account?.signIns?.isEmpty == false }
 
     private enum Keys {
         static let name = "poopalz.name"
         static let account = "poopalz.account"
         static let pals = "poopalz.pals"
         static let pushAsked = "poopalz.pushAsked"
+        static let onboarded = "poopalz.onboarded"
+        static let linkSecret = "poopalz.linkSecret"
     }
 
     /// The app as configured by its launch arguments.
@@ -76,7 +96,20 @@ final class AppModel {
             if config.offline { Task { await fake.setOffline(true) } }
             model.watchNetwork()
             if config.seedLog { model.seedDemoLog() }
-            if config.skipOnboarding, !model.isOnboarded { Task { await model.createAccount(name: "Ari") } }
+            Task {
+                // The fake's emailed link opens itself a moment later.
+                await fake.onLink { url in
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .seconds(2))
+                        model.open(url)
+                    }
+                }
+                if config.skipOnboarding, !model.isOnboarded {
+                    model.proof = "fake-proof"
+                    try? await model.createAccount(name: "Ari", handle: "poopalz_ari")
+                    model.finishOnboarding()
+                }
+            }
             if let tab = config.tab.flatMap(Tab.init(rawValue:)) { model.tab = tab }
             return model
         }
@@ -92,34 +125,97 @@ final class AppModel {
 
     // MARK: Account
 
-    /// Makes your account. If the API can't be reached you still get in: the log works offline and we try again later.
-    @discardableResult
-    func createAccount(name: String) async -> Bool {
-        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { return false }
-        displayName = name
-        defaults.set(name, forKey: Keys.name)
-        return await ensureAccount()
+    /// Signs in. An account already on this phone from before sign-in is kept, pals and all.
+    func signIn(_ signIn: SignIn) async throws {
+        switch try await api.signIn(signIn) {
+        case .signedIn(let account):
+            setAccount(account)
+            setName(account.name)
+            offline = false
+            if pushAsked { finishOnboarding() } else { step = .notifications }
+            await acceptInvite()
+            await refreshPals()
+        case .isNew(let proof):
+            self.proof = proof
+            step = .profile
+        }
     }
 
-    /// Creates the API account if we have a name but no account yet.
-    @discardableResult
-    func ensureAccount() async -> Bool {
-        if account != nil { return true }
-        guard let displayName else { return false }
+    /// Emails a link that works only on this phone, because only this phone has the secret it's opened with.
+    func sendSignInLink(to email: String) async throws {
+        let secret = defaults.string(forKey: Keys.linkSecret) ?? AccountAppleNonce.random()
+        defaults.set(secret, forKey: Keys.linkSecret)
+        linkError = nil
+        try await api.sendSignInLink(to: email, challenge: AccountAppleNonce.sha256(secret))
+    }
+
+    private func openSignInLink(_ link: String) async {
+        guard !isSignedIn else { return }
+        step = .signIn
         do {
-            let created = try await api.createAccount(name: displayName)
-            if let token = created.token { tokens.setToken(token) }
+            try await signIn(.link(link, verifier: defaults.string(forKey: Keys.linkSecret) ?? ""))
+            defaults.removeObject(forKey: Keys.linkSecret)
+            linkError = nil
+        } catch { linkError = error.localizedDescription }
+    }
+
+    /// Makes your account once you've signed in, then adds the pal whose invite brought you here.
+    func createAccount(name: String, handle: String) async throws {
+        guard let proof else { step = .signIn; return }
+        do {
+            let created = try await api.createAccount(name: name, handle: handle, proof: proof)
             var saved = created
             saved.token = nil
             setAccount(saved)
-            offline = false
-            Task { await refreshPals() }
-            return true
-        } catch {
-            noteFailure(error)
-            return false
+        } catch let error as PoopalzServiceError where error.isProofExpired {
+            self.proof = nil
+            step = .signIn
+            throw error
         }
+        self.proof = nil
+        setName(name)
+        offline = false
+        telemetry.count(.signupDone)
+        step = .duo
+        await acceptInvite()
+    }
+
+    /// Someone who came from an invite said yes by joining.
+    private func acceptInvite() async {
+        guard let code = pendingInvite else { return }
+        pendingInvite = nil
+        _ = try? await addPal(code: code)
+    }
+
+    func finishOnboarding() {
+        defaults.set(true, forKey: Keys.onboarded)
+        isOnboarded = true
+        Task { await registerForPushIfAllowed() }
+    }
+
+    /// Signs this phone out. Your account, pals and the private log stay.
+    func signOut() async {
+        try? await api.signOut()
+        UIApplication.shared.unregisterForRemoteNotifications()
+        forgetAccount()
+        tokens.setToken(nil)
+    }
+
+    private func forgetAccount() {
+        setAccount(nil)
+        isOnboarded = false
+        defaults.removeObject(forKey: Keys.onboarded)
+        defaults.removeObject(forKey: Keys.pals)
+        pals = []
+        feed = []
+        feedLoaded = false
+        step = .signIn
+        tab = .wheel
+    }
+
+    private func setName(_ name: String) {
+        displayName = name
+        defaults.set(name, forKey: Keys.name)
     }
 
     private func setAccount(_ account: Account?) {
@@ -131,12 +227,10 @@ final class AppModel {
         }
     }
 
-    func rename(_ name: String) async throws {
-        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { return }
-        displayName = name
-        defaults.set(name, forKey: Keys.name)
-        if account != nil { setAccount(try await api.updateMe(name: name)) }
+    func updateProfile(name: String, handle: String) async throws {
+        let updated = try await api.updateMe(name: name, handle: handle)
+        setAccount(updated)
+        setName(updated.name)
     }
 
     /// Deletes your account on the server and everything on this phone.
@@ -158,20 +252,16 @@ final class AppModel {
     }
 
     func wipeLocal() {
+        forgetAccount()
         tokens.setToken(nil)
-        setAccount(nil)
         displayName = nil
         defaults.removeObject(forKey: Keys.name)
-        defaults.removeObject(forKey: Keys.pals)
         defaults.removeObject(forKey: Keys.pushAsked)
-        pals = []
-        feed = []
-        feedLoaded = false
         deleteLog()
         retry?.cancel()
         outbox.removeAll()
         saveOutbox()
-        tab = .wheel
+        step = .hello
     }
 
     var inviteURL: URL? { account.map { InviteLink.url(for: $0.inviteCode) } }
@@ -209,7 +299,8 @@ final class AppModel {
         log.add(entry)
         saveLog()
         let queued = OutboxDrop(type: type, audience: audience, at: entry.at, logEntry: entry.id)
-        guard await ensureAccount() else {
+        telemetry.count(.dropLogged)
+        guard account != nil else {
             enqueue(queued)
             return (entry.id, .queued)
         }
@@ -256,16 +347,10 @@ final class AppModel {
     /// Sends what's waiting: on launch, on foreground, when the network comes back (`force`), and on each backoff.
     /// The client id makes a resend safe: the API answers a repeat with the original drop.
     func flushOutbox(force: Bool = false) async {
-        guard !flushing, !outbox.isEmpty else { return }
+        guard !flushing, !outbox.isEmpty, account != nil else { return }
         flushing = true
         defer { flushing = false }
         if !outbox.pruneStale(now: now()).isEmpty { saveOutbox() }
-        guard await ensureAccount() else {
-            for item in outbox.due(now: now(), force: true) { outbox.failed(item.id, now: now()) }
-            saveOutbox()
-            scheduleRetry()
-            return
-        }
         for item in outbox.due(now: now(), force: force) {
             do {
                 let drop = try await api.sendDrop(type: item.type, to: item.audience, clientID: item.id, at: item.at)
@@ -330,9 +415,11 @@ final class AppModel {
         guard let code = InviteLink.code(fromInput: input) else {
             throw PoopalzServiceError.api(status: 400, code: "bad_code", message: "That doesn't look like a pal code.")
         }
-        guard await ensureAccount() else { throw PoopalzServiceError.unreachable }
         let pal = try await api.addPal(inviteCode: code)
-        if !pals.contains(where: { $0.id == pal.id }) { pals.append(pal) }
+        if !pals.contains(where: { $0.id == pal.id }) {
+            pals.append(pal)
+            telemetry.count(.inviteAccepted)
+        }
         savePals()
         return pal
     }
@@ -343,24 +430,49 @@ final class AppModel {
         savePals()
     }
 
+    /// Ends it for good, and hides each other's drops. A report also asks us to look at them.
+    func block(_ pal: Pal, report: Bool) async throws {
+        try await api.block(id: pal.id, report: report)
+        pals.removeAll { $0.id == pal.id }
+        feed.removeAll { $0.from.id == pal.id }
+        savePals()
+    }
+
     private func savePals() {
         if let data = try? JSONEncoder.poopalz.encode(pals) { defaults.set(data, forKey: Keys.pals) }
     }
 
-    /// Handles a link the app was opened with: a pal invite waits for the person to say yes.
+    /// Handles a link the app was opened with. A pal invite waits for a yes: here, or by finishing first run.
     func open(_ url: URL) {
+        if let link = AccountEmailLink.token(in: url, hosts: [InviteLink.host, "www.\(InviteLink.host)"]) {
+            Task { await openSignInLink(link) }
+            return
+        }
         guard let code = InviteLink.code(from: url) else { return }
         if code == account?.inviteCode { return }
         pendingInvite = code
-        tab = .pals
+        inviter = nil
+        if isOnboarded { tab = .pals }
+        Task {
+            let inviter = try? await api.inviter(code: code)
+            if pendingInvite == code { self.inviter = inviter }
+        }
     }
 
     // MARK: Feed
 
     static let pageSize = 30
 
+    /// The feed with "Sam joined" in its place among the drops, newest first.
+    var feedEntries: [FeedEntry] {
+        // Pals from before the oldest loaded drop wait for their page.
+        let oldest = feedExhausted || feed.isEmpty ? Date.distantPast : feed.map(\.at).min() ?? .distantPast
+        let joins = pals.compactMap { pal in pal.since.flatMap { $0 >= oldest ? FeedEntry.joined(pal, at: $0) : nil } }
+        return (feed.map(FeedEntry.drop) + joins).sorted { $0.at > $1.at }
+    }
+
     func refreshFeed() async {
-        guard await ensureAccount() else { feedLoaded = true; return }
+        guard account != nil else { feedLoaded = true; return }
         do {
             let page = try await api.feed(before: nil, limit: Self.pageSize)
             feed = page.items
@@ -432,7 +544,7 @@ final class AppModel {
     /// Sends the APNs token to the API. Without the aps-environment entitlement this is never called, and that's fine.
     func didRegister(deviceToken: Data) async {
         let hex = deviceToken.map { String(format: "%02x", $0) }.joined()
-        guard await ensureAccount() else { return }
+        guard account != nil else { return }
         try? await api.registerDevice(apnsToken: hex, environment: AppConfig.apnsEnvironment)
     }
 
@@ -441,10 +553,10 @@ final class AppModel {
     private func noteFailure(_ error: any Error) {
         if let error = error as? PoopalzServiceError {
             if error == .unreachable { offline = true }
+            // This phone was signed out, or the account is gone: keep the name and log, and ask to sign in again.
             if case .api(401, _, _) = error {
-                // The account is gone on the server: keep the name and log, make a fresh account next time.
                 tokens.setToken(nil)
-                setAccount(nil)
+                forgetAccount()
             }
         }
     }
@@ -463,5 +575,25 @@ final class AppModel {
         }
         log.add(GutLogEntry(type: .watery, at: start.addingTimeInterval(-3 * 3600), bristol: .six))
         saveLog()
+    }
+}
+
+/// A row in the feed: a drop, or a pal who joined you.
+enum FeedEntry: Identifiable, Equatable {
+    case drop(FeedItem)
+    case joined(Pal, at: Date)
+
+    var id: String {
+        switch self {
+        case .drop(let item): item.id
+        case .joined(let pal, _): "joined-\(pal.id)"
+        }
+    }
+
+    var at: Date {
+        switch self {
+        case .drop(let item): item.at
+        case .joined(_, let at): at
+        }
     }
 }

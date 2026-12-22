@@ -21,6 +21,9 @@ packages:
     minorVersion: 1.13.0
   PoopalzCore:
     path: Packages/PoopalzCore
+  # Sign-in and crash reports, with no Poopalz in them.
+  AppServices:
+    path: Packages/AppServices
 targets:
   Poopalz:
     type: application
@@ -30,6 +33,8 @@ targets:
         excludes: ["**/.DS_Store"]
     dependencies:
       - package: PoopalzCore
+      - package: AppServices
+        products: [AccountKit, DiagnosticsKit]
       - package: OuroUIApple
         product: OuroHX
     settings:

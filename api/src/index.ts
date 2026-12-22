@@ -82,7 +82,7 @@ async function createAccount(c: Ctx): Promise<Response> {
         ).bind(id, tokenHash, name, handle, inviteCode, nowIso()),
         ...(proof ? identityRows(c.env.DB, proof, id) : []),
       ]);
-      return json({ id, token, name, handle, inviteCode }, 201);
+      return json({ id, token, name, handle, inviteCode, signIns: proof ? [proof.kind] : [] }, 201);
     } catch (err) {
       if (chosen && handleTaken(err)) throw takenError(chosen);
       if (String(err).includes("identities.")) throw new ApiError(409, "identity_taken", "You already have an account. Sign in again to open it.");

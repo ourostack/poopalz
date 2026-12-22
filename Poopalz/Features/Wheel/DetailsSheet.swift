@@ -31,6 +31,7 @@ struct DetailsSheet: View {
                         Text("The Bristol scale, 1 (hard) to 7 (watery). Pick one, or skip it.")
                             .font(.poopalz(.subheadline, weight: .regular))
                             .foregroundStyle(Palette.muted)
+                        SourceLink(source: .bristol)
                         LazyVGrid(columns: columns, spacing: 10) {
                             ForEach(BristolType.allCases) { type in
                                 bristolTile(type)
@@ -51,6 +52,7 @@ struct DetailsSheet: View {
                                 .font(.poopalz(.footnote, weight: .regular))
                                 .foregroundStyle(Palette.muted)
                                 .transition(.opacity)
+                            ForEach(sources, id: \.self) { SourceLink(source: $0) }
                         }
                     }
                 }
@@ -76,6 +78,11 @@ struct DetailsSheet: View {
                 .accessibilityIdentifier("details.save")
             }
         }
+    }
+
+    private var sources: [HealthSource] {
+        var seen: Set<HealthSource> = []
+        return GutNotice.allCases.filter { notices.contains($0) && $0.isRedFlag }.map { RedFlag.noticed($0).source }.filter { seen.insert($0).inserted }
     }
 
     private func bristolTile(_ type: BristolType) -> some View {

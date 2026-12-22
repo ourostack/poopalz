@@ -35,7 +35,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                             withCompletionHandler completionHandler: @escaping @Sendable (UNNotificationPresentationOptions) -> Void) {
         completionHandler([.banner, .list])
-        Task { @MainActor in await self.model.refreshFeed() }
+        Task { @MainActor in
+            await self.model.refreshPals()
+            await self.model.refreshFeed()
+        }
     }
 
     /// A tapped notification opens its drop in the feed.

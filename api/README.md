@@ -17,7 +17,7 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 | `POST /v1/signin` | `{apple:{identityToken, nonce, code}}` or `{link, verifier}` | `200 {token, me}`, or `200 {proof}` for someone new, to make an account with within an hour. No token needed. Send one if this phone has an account from before sign-in: the sign-in is added to it, or it joins the account that sign-in already opens. |
 | `POST /v1/signin/email` (no token) | `{email, challenge}` | `202 {ok:true}`, the same whether or not the address has an account. Emails `https://poopalz.com/signin#<link>`. |
 | `DELETE /v1/session` | | `200 {ok:true}`. Signs out this phone only. |
-| `POST /v1/accounts` (no token) | `{name, handle?, proof}` (name 1 to 24 chars, trimmed) | `201 {id, token, name, handle, inviteCode}`. Builds from before sign-in leave out `proof` and get an anonymous account. |
+| `POST /v1/accounts` (no token) | `{name, handle?, proof}` (name 1 to 24 chars, trimmed) | `201 {id, token, name, handle, inviteCode, signIns}`. Builds from before sign-in leave out `proof` and get an anonymous account. |
 | `GET /v1/me` | | `200 {id, name, handle, inviteCode, pooCount, palCount, signIns}` (`signIns`: any of `apple`, `email`) |
 | `PATCH /v1/me` | `{name?, handle?}` | `200` with the same shape as `GET /v1/me` |
 | `GET /v1/handles/:handle` | | `200 {handle, available, reason?, suggestion?}`. No token needed. `reason` is in words for a person; `suggestion` is a free handle near a taken one. |

@@ -6,11 +6,39 @@ import SwiftUI
 struct PalsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.ouroToast) private var toast
-    @State private var code = ""
-    @State private var codeError: String?
-    @State private var adding = false
     @State private var addSheet = false
-    @State private var removing: Pal?
+    @State private var parting: Parting?
+
+    /// A way to part with a pal, waiting for a yes.
+    private struct Parting: Equatable {
+        enum Way { case remove, block, report }
+        var pal: Pal
+        var way: Way
+
+        var title: String {
+            switch way {
+            case .remove: "Remove \(pal.name)?"
+            case .block: "Block \(pal.name)?"
+            case .report: "Report \(pal.name)?"
+            }
+        }
+
+        var words: String {
+            switch way {
+            case .remove: "You'll stop seeing each other's drops. You can add them again with their code."
+            case .block: "You'll stop being pals, your drops disappear from each other's feeds, and neither of you can add the other again. We won't tell them."
+            case .report: "We'll look at their name and handle within a day. You'll be blocked from each other too. We won't tell them it was you."
+            }
+        }
+
+        var yes: String {
+            switch way {
+            case .remove: "Remove"
+            case .block: "Block"
+            case .report: "Report and block"
+            }
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -32,22 +60,16 @@ struct PalsView: View {
             .poopalzTopBar("My Pals")
             .task { await model.refreshPals() }
         }
-        .sheet(isPresented: $addSheet) {
-            addSheetBody
-                .presentationDetents([.height(330)])
-                .presentationBackground(Palette.cream)
-                .presentationCornerRadius(32)
-        }
-        .ouroConfirmDialog("Remove \(removing?.name ?? "this pal")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
-                           description: "You'll stop seeing each other's drops. You can add them again with their code.",
-                           confirmLabel: "Remove", tone: .destructive) {
-            if let pal = removing {
-                try await model.removePal(pal)
-                toast("\(pal.name) removed", tone: .secondary)
-            }
+        .sheet(isPresented: $addSheet) { AddPalSheet() }
+        .ouroConfirmDialog(parting?.title ?? "", isPresented: Binding(get: { parting != nil }, set: { if !$0 { parting = nil } }),
+                           description: parting?.words ?? "", confirmLabel: parting?.yes ?? "", tone: .destructive) {
+            guard let parting else { return }
+            if parting.way == .remove { try await model.removePal(parting.pal) } else { try await model.block(parting.pal, report: parting.way == .report) }
+            toast(parting.way == .report ? "Thanks. We'll take a look." : "\(parting.pal.name) is gone", tone: .secondary)
         }
         .ouroConfirmDialog("Add a pal?", isPresented: Binding(get: { model.pendingInvite != nil }, set: { if !$0 { model.pendingInvite = nil } }),
-                           description: "Someone shared their Poopalz link with you (code \(model.pendingInvite ?? "")). Add them as a pal?",
+                           description: model.inviter.map { "\($0.name) (@\($0.handle)) sent you their link. You'll each know when the other one goes." }
+                               ?? "Someone sent you their link. You'll each know when the other one goes.",
                            confirmLabel: "Add pal") {
             if let invite = model.pendingInvite {
                 model.pendingInvite = nil
@@ -65,77 +87,19 @@ struct PalsView: View {
                 .foregroundStyle(Palette.cocoa)
                 .multilineTextAlignment(.center)
             if let account = model.account, let url = model.inviteURL {
+                InviteButtons(url: url)
                 Text("Your code: \(account.inviteCode)")
                     .font(.poopalz(.subheadline, weight: .semibold))
                     .foregroundStyle(Palette.muted)
                     .textSelection(.enabled)
-                ShareLink(item: url, subject: Text("Be my Poopalz pal"), message: Text("Be my pal on Poopalz 💩 Because sharing is caring.")) {
-                    Label("Share my invite link", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.ouro(.solid, size: .lg, shape: .pill, fullWidth: true))
-                .accessibilityIdentifier("pals.share")
-            } else {
-                Text("Your invite link appears once you're online.")
-                    .font(.poopalz(.subheadline, weight: .regular))
-                    .foregroundStyle(Palette.muted)
-                OuroButton("Try again", systemImage: "arrow.clockwise", variant: .soft, shape: .pill) {
-                    Task { await model.ensureAccount() }
-                }
             }
         }
         .frame(maxWidth: .infinity)
     }
 
-    private var addSheetBody: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("Add a pal").font(.poopalz(.title2, weight: .heavy)).foregroundStyle(Palette.cocoa)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                Button { addSheet = false } label: {
-                    Glyph(kind: .close, size: 22, color: Palette.accent)
-                        .frame(width: 44, height: 44)
-                        .contentShape(.rect)
-                }
-                .buttonStyle(.ouroPress)
-                .accessibilityLabel("Close")
-                .accessibilityIdentifier("pals.addClose")
-            }
-            Text("Type the code from their invite, or paste their link.")
-                .font(.poopalz(.subheadline, weight: .regular))
-                .foregroundStyle(Palette.muted)
-            OuroTextField("Pal's code or link", text: $code, placeholder: "k3x9qa2m", error: codeError, onSubmit: add)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .accessibilityIdentifier("pals.code")
-            OuroButton("Add pal", systemImage: "person.badge.plus", size: .lg, shape: .pill, fullWidth: true, loading: adding, action: add)
-                .disabled(code.trimmingCharacters(in: .whitespaces).isEmpty)
-                .accessibilityIdentifier("pals.add")
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 24)
-        .frame(maxHeight: .infinity, alignment: .top)
-    }
-
-    private func add() {
-        adding = true
-        codeError = nil
-        Task {
-            do {
-                let pal = try await model.addPal(code: code)
-                code = ""
-                addSheet = false
-                toast("\(pal.name) is your pal now 🙌", tone: .success)
-            } catch {
-                codeError = error.localizedDescription
-            }
-            adding = false
-        }
-    }
-
     @ViewBuilder private var list: some View {
         if model.pals.isEmpty {
-            PalEmptyState(pose: .stand, title: "No pals yet", message: "Add pals and start pooping! Share your link above, or tap the + down there 👇")
+            PalEmptyState(pose: .stand, title: "No pals yet", message: "Add pals and start pooping! Text one above, or tap the + down there to add a code 👇")
         } else {
             VStack(alignment: .leading, spacing: 0) {
                 Text("Your pals (\(model.pals.count))")
@@ -148,18 +112,20 @@ struct PalsView: View {
                     .accessibilityAddTraits(.isHeader)
                 ForEach(Array(model.pals.enumerated()), id: \.element.id) { index, pal in
                     PalRow(index: index, title: pal.name, subtitle: pal.handle.map { "@\($0)" }) {
-                        Button { removing = pal } label: {
-                            Glyph(kind: .close, size: 16, color: .white)
-                                .frame(width: 34, height: 34)
-                                .overlay(Circle().strokeBorder(.white.opacity(0.9), lineWidth: 1.5))
+                        Menu {
+                            Button("Remove", systemImage: "person.badge.minus") { parting = Parting(pal: pal, way: .remove) }
+                            Button("Block", systemImage: "hand.raised", role: .destructive) { parting = Parting(pal: pal, way: .block) }
+                            Button("Report", systemImage: "flag", role: .destructive) { parting = Parting(pal: pal, way: .report) }
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .font(.system(size: 18, weight: .bold))
+                                .foregroundStyle(.white)
                                 .frame(width: 44, height: 44)
                                 .contentShape(.rect)
                         }
-                        .buttonStyle(.ouroPress)
-                        .accessibilityLabel("Remove \(pal.name)")
+                        .accessibilityLabel("More for \(pal.name)")
+                        .accessibilityIdentifier("pals.more")
                     }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityAction(named: "Remove") { removing = pal }
                 }
             }
         }
@@ -202,5 +168,64 @@ struct PalRow<Accessory: View>: View {
 extension PalRow where Accessory == EmptyView {
     init(index: Int, title: String, subtitle: String? = nil) {
         self.init(index: index, title: title, subtitle: subtitle) { EmptyView() }
+    }
+}
+
+/// Add a pal by their code or link.
+struct AddPalSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.ouroToast) private var toast
+    @Environment(\.dismiss) private var dismiss
+    @State private var code = ""
+    @State private var codeError: String?
+    @State private var adding = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("Add a pal").font(.poopalz(.title2, weight: .heavy)).foregroundStyle(Palette.cocoa)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button { dismiss() } label: {
+                    Glyph(kind: .close, size: 22, color: Palette.accent)
+                        .frame(width: 44, height: 44)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.ouroPress)
+                .accessibilityLabel("Close")
+                .accessibilityIdentifier("pals.addClose")
+            }
+            Text("Type the code from their invite, or paste their link.")
+                .font(.poopalz(.subheadline, weight: .regular))
+                .foregroundStyle(Palette.muted)
+            OuroTextField("Pal's code or link", text: $code, placeholder: "k3x9qa2m", error: codeError, onSubmit: add)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .accessibilityIdentifier("pals.code")
+            OuroButton("Add pal", systemImage: "person.badge.plus", size: .lg, shape: .pill, fullWidth: true, loading: adding, action: add)
+                .disabled(code.trimmingCharacters(in: .whitespaces).isEmpty)
+                .accessibilityIdentifier("pals.add")
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 24)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .presentationDetents([.height(330)])
+        .presentationBackground(Palette.cream)
+        .presentationCornerRadius(32)
+    }
+
+    private func add() {
+        adding = true
+        codeError = nil
+        Task {
+            do {
+                let pal = try await model.addPal(code: code)
+                dismiss()
+                toast("\(pal.name) is your pal now 🙌", tone: .success)
+            } catch {
+                codeError = error.localizedDescription
+            }
+            adding = false
+        }
     }
 }

@@ -20,7 +20,7 @@ struct FeedView: View {
                             .padding(.horizontal, 20)
                             .padding(.vertical, 8)
                     }
-                    if model.feed.isEmpty {
+                    if model.feedEntries.isEmpty {
                         if model.feedLoaded {
                             PalEmptyState(pose: .sleepy, title: "All quiet in here",
                                           message: "When you or your pals drop one, it lands here. Go pick your poo!") {
@@ -32,7 +32,14 @@ struct FeedView: View {
                             OuroSkeleton(.row, count: 4).padding(.top, 12).padding(.horizontal, 20)
                         }
                     } else {
-                        ForEach(Array(model.feed.enumerated()), id: \.element.id) { index, item in
+                        ForEach(Array(model.feedEntries.enumerated()), id: \.element.id) { index, entry in
+                            switch entry {
+                            case .joined(let pal, let at):
+                                PalRow(index: index, title: "You and \(pal.name)", subtitle: "A duo since \(at.formatted(.relative(presentation: .named)))") {
+                                    HighFivePop(width: 64)
+                                }
+                                .accessibilityIdentifier("feed.joined")
+                            case .drop(let item):
                             FeedCard(item: item, index: index, me: model.account?.id, open: reacting == item.id, focused: model.focusedDrop == item.id,
                                      highFive: highFive == item.id) {
                                 withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { reacting = reacting == item.id ? nil : item.id }
@@ -40,6 +47,7 @@ struct FeedView: View {
                             .id(item.id)
                             .zIndex(reacting == item.id ? 1 : 0)
                             .onAppear { if item.id == model.feed.last?.id { Task { await model.loadMoreFeed() } } }
+                            }
                         }
                     }
                 }
@@ -60,8 +68,14 @@ struct FeedView: View {
             }
             .background(Palette.cream)
             .poopalzTopBar("The Toilet")
-            .refreshable { await model.refreshFeed() }
-            .task { await model.refreshFeed() }
+            .refreshable {
+                await model.refreshPals()
+                await model.refreshFeed()
+            }
+            .task {
+                await model.refreshPals()
+                await model.refreshFeed()
+            }
             .onChange(of: model.feed.map(\.id)) { focus(proxy) }
             .onChange(of: model.focusedDrop) { focus(proxy) }
             }

@@ -64,6 +64,12 @@ public enum PoopalzServiceError: Error, Equatable, Sendable, LocalizedError {
         return self == .signedOut
     }
 
+    /// True when the sign-in behind a new account ran out, so it has to be done again.
+    public var isProofExpired: Bool {
+        if case .api(_, "proof_expired", _) = self { return true }
+        return false
+    }
+
     /// True when the trouble is the handle, so the handle field can say so.
     public var isAboutHandle: Bool {
         if case .api(_, let code, _) = self { return code == "handle_taken" || code == "invalid_handle" }

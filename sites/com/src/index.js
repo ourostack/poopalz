@@ -1,7 +1,7 @@
 // poopalz.com: static site plus the beta invite API, pal invite links and the app-site-association file.
 import { handleBeta, handleConfig } from "./beta.js";
 
-const AASA = JSON.stringify({ applinks: { details: [{ appIDs: ["743GT2AJ24.com.poopalz.app"], components: [{ "/": "/p/*" }] }] } });
+const AASA = JSON.stringify({ applinks: { details: [{ appIDs: ["743GT2AJ24.com.poopalz.app"], components: [{ "/": "/p/*" }, { "/": "/signin" }] }] } });
 
 export default {
   async fetch(request, env) {
