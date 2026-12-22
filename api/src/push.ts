@@ -59,7 +59,7 @@ export function buildPalPush(palName: string): PushMessage {
   return {
     payload: {
       aps: {
-        alert: { title: "Poopalz", body: `🙌 ${palName} is your pal now. Go drop one on them!` },
+        alert: { title: "Poopalz", body: `🙌 ${palName} said yes! You're a duo now. Somebody has to go first.` },
         sound: "default",
         "thread-id": "pals",
       },

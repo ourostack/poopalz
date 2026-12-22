@@ -9,6 +9,14 @@ import type { PageIssue } from "./size-check.ts";
 //   off-screen         text or a control the screen cuts off at its left or right edge, where no scrolling reaches it:
 //                      more than `cutPx` of it lies past the edge and no box around it scrolls that way. A box wholly
 //                      off the screen (a closed drawer) and visually hidden text (1px, or clipped) are left out
+//   edge-gutter        text or a control closer to the screen's left or right edge than a page's margin, on a phone or a
+//                      tablet (`gutterMaxWidth` px wide or less): words under `textGutter` px from it, or a control, or
+//                      words in one, under `controlGutter` px; or under the safe area's inset there, where that is more.
+//                      Words are measured where they are drawn, so padding inside a full-width row or bar is a margin. A
+//                      button or link with square corners that touches the edge is a bar's cell, so its words are judged,
+//                      not its box, and nor is a control's box that spans the screen. The far side of a region that
+//                      scrolls across, and a line a box cuts, are left out. One finding a landmark, naming the box around
+//                      everything in it that is too close
 //   duplicate-control  two controls in view with the same role and name in one place (the same nearest section, group,
 //                      nav, header, aside, form or dialog), such as two Close buttons on a panel, outside repeated
 //                      items (a list's rows, a table's cells, cards), where each has its own. Two links count only when
@@ -54,9 +62,12 @@ interface LayoutOptions {
   minScroll?: number;
   maxScroll?: number;
   gapMin?: number;
+  gutterMaxWidth?: number;
+  textGutter?: number;
+  controlGutter?: number;
 }
 
-function findLayoutIssues({ cutPx = 2, minScroll = 1, maxScroll = 8, gapMin: gapMinFallback = 8 }: LayoutOptions = {}): PageIssue[] {
+function findLayoutIssues({ cutPx = 2, minScroll = 1, maxScroll = 8, gapMin: gapMinFallback = 8, gutterMaxWidth = 1024, textGutter = 16, controlGutter = 8 }: LayoutOptions = {}): PageIssue[] {
   const issues: PageIssue[] = [];
   const counter = window as unknown as { __ouroCheckRef?: number };
   const ref = (...els: Element[]) => {
@@ -136,6 +147,84 @@ function findLayoutIssues({ cutPx = 2, minScroll = 1, maxScroll = 8, gapMin: gap
     const r = drawnBox(el);
     const side = r.left < -cutPx ? `${Math.round(-r.left)}px past the left edge` : `${Math.round(r.right - width)}px past the right edge`;
     issues.push({ ref: ref(el), rule: "off-screen", element: describe(el), detail: `${side} of a ${width}px screen, where nothing scrolls to it` });
+  }
+
+  // Too close to the screen's edge.
+  if (width <= gutterMaxWidth) {
+    const insets = document.createElement("div");
+    insets.style.cssText = "position:absolute;visibility:hidden;padding:0 env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px)";
+    document.body.append(insets);
+    const inset = { left: parseFloat(getComputedStyle(insets).paddingLeft), right: parseFloat(getComputedStyle(insets).paddingRight) };
+    insets.remove();
+    const close = new Map<Element, { els: Element[]; left: number; right: number; needs: number }>();
+    const judge = (el: Element, rects: DOMRect[], gutter: number) => {
+      let clipLeft = 0;
+      let clipRight = width;
+      let scrollsAcross = pageScrollsAcross;
+      for (let n: Element | null = el; n && n !== document.documentElement && n !== document.body; n = n.parentElement) {
+        const { overflowX } = getComputedStyle(n);
+        if (overflowX === "visible") continue;
+        const c = n.getBoundingClientRect();
+        clipLeft = Math.max(clipLeft, c.left);
+        clipRight = Math.min(clipRight, c.right);
+        if (/auto|scroll/.test(overflowX) && n.scrollWidth > n.clientWidth) scrollsAcross = true;
+      }
+      const seen = rects.filter((r) => r.width > 1 && r.height > 1 && r.right > clipLeft && r.left < clipRight);
+      // A line that runs past what cuts it is off-screen's or clipped-text's.
+      const left = Math.min(Infinity, ...seen.map((r) => r.left).filter((x) => x >= clipLeft - cutPx));
+      const right = Math.min(Infinity, ...seen.map((r) => width - r.right).filter((x) => !scrollsAcross && x >= width - clipRight - cutPx));
+      const needs = { left: Math.max(gutter, inset.left), right: Math.max(gutter, inset.right) };
+      // Half a pixel is a rounding.
+      const near = { left: left < needs.left - 0.5, right: right < needs.right - 0.5 };
+      if (!near.left && !near.right) return;
+      let place = el.closest("header, nav, main, footer, aside, dialog, [role=dialog], [role=alertdialog]");
+      if (!place) for (place = el; place.parentElement !== document.body; ) place = place.parentElement!;
+      const found = close.get(place) ?? { els: [], left: Infinity, right: Infinity, needs: 0 };
+      if (near.left) found.left = Math.min(found.left, left);
+      if (near.right) found.right = Math.min(found.right, right);
+      found.needs = Math.max(found.needs, near.left ? needs.left : 0, near.right ? needs.right : 0);
+      found.els.push(el);
+      close.set(place, found);
+    };
+    for (const el of candidates) {
+      if (el.closest("svg, script, style, noscript") || optedOut(el, "edge-gutter") || !drawn(el)) continue;
+      const control = el.closest(controls);
+      const words = [...el.childNodes].filter((n) => n.nodeType === 3 && n.textContent!.trim());
+      // What a line has past the block that holds it is not drawn where the line is cut with an ellipsis, or is only the
+      // spaces a wrapped line keeps at its end.
+      let end = Infinity;
+      let block = el;
+      while (/^(inline|contents)$/.test(getComputedStyle(block).display)) block = block.parentElement!;
+      const { textOverflow, whiteSpace, paddingRight } = getComputedStyle(block);
+      if (textOverflow === "ellipsis" || whiteSpace === "pre-wrap") end = block.getBoundingClientRect().right - parseFloat(paddingRight);
+      const rects = words.flatMap((n) => {
+        const range = document.createRange();
+        range.selectNodeContents(n);
+        return [...range.getClientRects()].map((r) => new DOMRect(r.left, r.top, Math.min(r.right, end) - r.left, r.height));
+      });
+      if (el === control) {
+        const s = getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        const field = el.matches("input, select, textarea");
+        const clear = /[,/] 0\)$/;
+        const shown = field || !clear.test(s.backgroundColor) || (parseFloat(s.borderLeftWidth) > 0 && !clear.test(s.borderLeftColor));
+        const cell = !field && parseFloat(s.borderTopLeftRadius) === 0 && parseFloat(s.borderTopRightRadius) === 0;
+        const touches = r.left <= 0.5 || width - r.right <= 0.5;
+        if (shown && !(cell && touches) && r.width < width - 1) rects.push(r);
+        for (const icon of el.querySelectorAll("svg, img")) rects.push(icon.getBoundingClientRect());
+      }
+      judge(el, rects, control ? controlGutter : textGutter);
+    }
+    for (const [place, { els, left, right, needs }] of close) {
+      els.sort((a, b) => (b.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING) - (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING));
+      let box = els[0]!;
+      // Up to the box around all of them, then to the outermost one with its sides, whose padding is what is missing.
+      const edges = (el: Element) => `${el.getBoundingClientRect().left} ${el.getBoundingClientRect().right}`;
+      while (!els.every((el) => box.contains(el)) || (els.length > 1 && box !== place && box.parentElement !== place && edges(box.parentElement!) === edges(box))) box = box.parentElement!;
+      const sides = [left < Infinity ? `${Math.round(left)}px from the left edge` : "", right < Infinity ? `${Math.round(right)}px from the right edge` : ""].filter(Boolean).join(" and ");
+      const more = els.length > 1 ? `, and ${els.length - 1} more in it` : "";
+      issues.push({ ref: ref(box), rule: "edge-gutter", element: describe(box), detail: `${describe(els[0]!)}${more}: ${sides} of a ${width}px screen, under the ${Math.round(needs)}px margin` });
+    }
   }
 
   // The same control twice.

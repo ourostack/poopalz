@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Poopalz: tell your pals you're pooping</title>
-<meta name="description" content="Pick your poo on the wheel, tell your pals, get high-fives. Your gut log stays private. Get the Poopalz beta on TestFlight.">
+<meta name="description" content="Pick your poo on the wheel, tell your pals, get high-fives. Your gut log stays private. Get Poopalz for iPhone.">
 <link rel="canonical" href="https://poopalz.com/">
 <meta name="theme-color" content="#fcf5eb">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Poopalz">
 <meta property="og:title" content="Poopalz: tell your pals you're pooping">
-<meta property="og:description" content="Pick your poo on the wheel, tell your pals, get high-fives. Your gut log stays private. Get the Poopalz beta on TestFlight.">
+<meta property="og:description" content="Pick your poo on the wheel, tell your pals, get high-fives. Your gut log stays private. Get Poopalz for iPhone.">
 <meta property="og:url" content="https://poopalz.com/">
 <meta property="og:image" content="https://poopalz.com/og.png">
 <meta property="og:image:width" content="1200">
@@ -30,7 +30,7 @@
   <a class="logo" href="/"><img src="/img/wordmark.svg" alt="PooPalz home" width="1292" height="300"></a>
   <nav aria-label="Main">
     <a class="wide" href="/#how">How it works</a>
-    <a href="/beta">Get the beta</a>
+    <a href="/get">Get Poopalz</a>
     <a href="https://poopalz.org">Gut health</a>
   </nav>
 </header>
@@ -43,7 +43,7 @@
     <p class="tag">Because sharing is caring.</p>
     <p class="lede">Pick your poo, tell your pals, and collect high-fives. Your gut log stays private on your phone.</p>
     <div class="actions">
-      <a class="btn" href="#beta">Get the beta</a>
+      <a class="btn" href="/get">Get Poopalz</a>
       <a class="btn ghost" href="#how">How it works</a>
     </div>
   </div>
@@ -100,7 +100,7 @@
       </ol>
       <div class="wheel-box">
         <div class="wheel" data-wheel tabindex="0" role="slider" aria-label="What kind of poo are you taking?" aria-valuemin="1" aria-valuemax="13">
-          <a class="send" href="#beta"><span class="pick emoji" data-wheel-emoji>💩</span><span class="tag" data-wheel-tag>#good'ol</span><span class="go">Send</span></a>
+          <a class="send" href="/get"><span class="pick emoji" data-wheel-emoji>💩</span><span class="tag" data-wheel-tag>#good'ol</span><span class="go">Send</span></a>
         </div>
         <p class="wheel-hint">Turn the wheel or tap a kind.</p>
         <p class="wheel-result" data-wheel-result aria-live="polite">What kind of poo are you taking?</p>
@@ -120,33 +120,18 @@
   </div>
 </section>
 
-<section aria-label="Beta">
+<section aria-label="Get Poopalz">
   <div class="wrap">
-<div class="beta" data-beta id="beta">
+<div class="beta" id="get">
   <div>
-    <h2>Get Poopalz on TestFlight</h2>
-    <p>Pop in your email and Apple will send you an invite to the beta. You'll need an iPhone and the free TestFlight app.</p>
-    <form action="/api/beta" method="post" novalidate>
-      <label class="visually-hidden" for="beta-email">Email</label>
-      <div class="field">
-        <input id="beta-email" name="email" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com" required aria-describedby="beta-status">
-        <button class="btn" type="submit">Send my invite</button>
-      </div>
-      <div class="hp" aria-hidden="true"><label for="beta-website">Leave this empty</label><input id="beta-website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
-      <p class="status" id="beta-status" data-status role="status" aria-live="polite"></p>
-      <noscript><p class="small">The invite box needs JavaScript. Without it, email support (see <a href="/support">support</a>) and we'll add you.</p></noscript>
-    </form>
-    <div class="done" data-done>
-      <p class="big" data-done-title tabindex="-1"></p>
-      <p data-done-body></p>
-      <p class="small">No email after a few minutes? Check spam for one from TestFlight, then <button class="linkish" type="button" data-again>try another address</button>.</p>
-    </div>
-    <div class="instant" data-instant hidden>
-      <span>On your iPhone? Join instantly.</span>
-      <a class="btn ghost" href="#">Open TestFlight</a>
-    </div>
+    <h2>Get Poopalz</h2>
+    <p class="on-phone">It's free, and it takes a minute.</p>
+    <p class="on-desk">Point your iPhone's camera at the code. It's free, and it takes a minute.</p>
+    <a class="btn on-phone" href="/get?go=1">Get Poopalz</a>
+    <p class="small" data-until-live>For now it installs through TestFlight, Apple's free app for trying new apps. Your phone walks you through it.</p>
+    <p class="small">On Android? <a href="/android">Hear when it's ready</a>.</p>
   </div>
-  <div class="beta-art"><img src="/img/pose-wave.svg" alt="" width="348" height="300"></div>
+  <div class="beta-art"><img class="on-phone" src="/img/pose-wave.svg" alt="" width="348" height="300"><div class="on-desk qr"><img src="/img/qr-get.svg" alt="QR code for poopalz.com/get" width="240" height="240"></div></div>
 </div>
 
   </div>
@@ -160,7 +145,7 @@
         <p>When to see a doctor, why screening starts at 45, and how we keep your log private.</p>
       </div>
       <ul>
-        <li><a href="/beta">Get the beta</a></li>
+        <li><a href="/get">Get Poopalz</a></li>
         <li><a href="/support">Support</a></li>
         <li><a href="/brand">Brand</a></li>
         <li><a href="https://poopalz.org/sources">Health sources</a></li>

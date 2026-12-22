@@ -1,27 +1,61 @@
-// poopalz.com: static site plus the beta invite API, pal invite links and the app-site-association file.
-import { handleBeta, handleConfig } from "./beta.js";
+// poopalz.com: static site plus /get, the beta and Android lists, pal invite links and the app-site-association file.
+import { handleBeta, handleConfig, handleWaitlist } from "./beta.js";
+import { appStorePage, handleGet } from "./get.js";
+import { inviter, personalise } from "./invite.js";
 
 const AASA = JSON.stringify({ applinks: { details: [{ appIDs: ["743GT2AJ24.com.poopalz.app"], components: [{ "/": "/p/*" }, { "/": "/signin" }] }] } });
 
+const getApp = (env) => ({
+  bundleId: env.APP_BUNDLE_ID, testflight: env.PUBLIC_TESTFLIGHT_URL, play: env.PLAY_PACKAGE,
+  home: "/#get", waitlist: "/android", invite: "/p/",
+});
+
+/** A page from `public/` with this visit's details: the App Store once the app is there, and who an invite is from. */
+async function livePage(path, url, env, code) {
+  // A new request, without the browser's If-None-Match: a "not modified" would keep the page as it was before.
+  const [page, store, from] = await Promise.all([env.ASSETS.fetch(new Request(new URL(path, url))), appStorePage(getApp(env)), code && inviter(code, env)]);
+  const headers = new Headers(page.headers);
+  headers.set("cache-control", "public, max-age=0, must-revalidate, no-transform");
+  headers.delete("etag");
+  const rewriter = new HTMLRewriter();
+  if (code) personalise(rewriter, code, from, url.origin);
+  if (store) {
+    rewriter
+      .on("[data-until-live]", { element: (el) => { el.remove(); } })
+      .on("head", { element: (el) => { el.append(`<meta name="apple-itunes-app" content="app-id=${store.id}, app-argument=${url.origin}${url.pathname}">`, { html: true }); } });
+  }
+  return rewriter.transform(new Response(page.body, { status: page.status, headers }));
+}
+
+/** The picture for an invite's link preview. Drawn once an hour at most; anything wrong gives the usual picture. */
+async function inviteCard(code, url, env, ctx) {
+  const key = new Request(`${url.origin}/p/${code.toLowerCase()}/card.png`);
+  const kept = await caches.default.match(key);
+  if (kept) return kept;
+  const from = await inviter(code, env);
+  if (!from) return env.ASSETS.fetch(new Request(new URL("/og.png", url)));
+  const [{ card }, pals] = await Promise.all([import("./card.js"), env.ASSETS.fetch(new Request(new URL("/img/pals-high-five.svg", url))).then((r) => r.text())]);
+  const res = new Response(await card(from, pals), { headers: { "content-type": "image/png", "cache-control": "public, max-age=3600" } });
+  ctx.waitUntil(caches.default.put(key, res.clone()));
+  return res;
+}
+
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
 
     if (path === "/.well-known/apple-app-site-association" || path === "/apple-app-site-association") {
       return new Response(AASA, { status: 200, headers: { "content-type": "application/json", "cache-control": "public, max-age=3600" } });
     }
+    if (path === "/get") return handleGet(request, getApp(env));
     if (path === "/api/beta") return handleBeta(request, env);
+    if (path === "/api/waitlist") return handleWaitlist(request, env);
     if (path === "/api/config") return handleConfig(env);
     if (path.startsWith("/api/")) return new Response("Not found", { status: 404 });
-
-    // /p/<code>: one landing page; the page reads the code from the address.
-    if (/^\/p\/[^/]+\/?$/.test(path)) {
-      const page = await env.ASSETS.fetch(new Request(new URL("/p", url), request));
-      const headers = new Headers(page.headers);
-      headers.set("cache-control", "public, max-age=0, must-revalidate, no-transform");
-      return new Response(page.body, { status: 200, headers });
-    }
+    if (path === "/") return livePage("/", url, env);
+    const [, code, picture] = /^\/p\/([^/]+?)(\/card\.png)?\/?$/.exec(path) ?? [];
+    if (code) return picture ? inviteCard(code, url, env, ctx) : livePage("/p", url, env, code);
     return env.ASSETS.fetch(request);
   },
 };

@@ -111,6 +111,7 @@ jobs:
         run: |
           set -euo pipefail
           wrangler="$PWD/sites/check/node_modules/.bin/wrangler"
+          (cd sites/com && npm ci --no-audit --no-fund)
           (cd sites/com && nohup "$wrangler" dev --ip 127.0.0.1 --port 8787 --inspector-port 9229 > "$RUNNER_TEMP/com.log" 2>&1 &)
           (cd sites/org && nohup "$wrangler" dev --ip 127.0.0.1 --port 8788 --inspector-port 9230 > "$RUNNER_TEMP/org.log" 2>&1 &)
           for _ in $(seq 1 90); do
@@ -123,7 +124,7 @@ jobs:
         uses: ourostack/ouro-ui/.github/actions/check@v1.3.1299
         with:
           targets: >-
-            http://127.0.0.1:8787/ http://127.0.0.1:8787/beta http://127.0.0.1:8787/support http://127.0.0.1:8787/signin
+            http://127.0.0.1:8787/ http://127.0.0.1:8787/beta http://127.0.0.1:8787/android http://127.0.0.1:8787/support http://127.0.0.1:8787/signin
             http://127.0.0.1:8787/p/k7qp2xwm http://127.0.0.1:8787/p http://127.0.0.1:8787/nope
           sizes: 390x844,1440x900
           themes: light,dark

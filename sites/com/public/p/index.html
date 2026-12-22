@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>You've got a Poopalz pal invite</title>
-<meta name="description" content="A pal wants to high-five you on Poopalz. Open the invite in the app, or get the beta.">
+<meta name="description" content="A pal wants to high-five you on Poopalz. Open the invite in the app, or get Poopalz.">
 <link rel="canonical" href="https://poopalz.com/p/">
 <meta name="theme-color" content="#fcf5eb">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Poopalz">
 <meta property="og:title" content="You've got a Poopalz pal invite">
-<meta property="og:description" content="A pal wants to high-five you on Poopalz. Open the invite in the app, or get the beta.">
+<meta property="og:description" content="A pal wants to high-five you on Poopalz. Open the invite in the app, or get Poopalz.">
 <meta property="og:url" content="https://poopalz.com/p/">
 <meta property="og:image" content="https://poopalz.com/og.png">
 <meta property="og:image:width" content="1200">
@@ -30,7 +30,7 @@
   <a class="logo" href="/"><img src="/img/wordmark.svg" alt="PooPalz home" width="1292" height="300"></a>
   <nav aria-label="Main">
     <a class="wide" href="/#how">How it works</a>
-    <a href="/beta">Get the beta</a>
+    <a href="/get">Get Poopalz</a>
     <a href="https://poopalz.org">Gut health</a>
   </nav>
 </header>
@@ -39,51 +39,23 @@
 <div class="wrap page">
   <div class="hero invite">
     <div>
-      <div data-has-code hidden>
-        <h1 data-ouro-allow="lone-word one-word-line" data-ouro-allow-why="Hero headline in the display face at hero size: where it breaks is a design call still to make.">A pal wants to high-five you</h1>
-        <p class="lede">Someone sent you a Poopalz pal invite. Accept it and you can send each other high-fives.</p>
-        <div class="card">
-          <p><strong>Got Poopalz?</strong> Open this link from Messages or Mail on your iPhone and it goes straight to the app. Tapping it inside Safari doesn't, so go back to the message and tap it there.</p>
-          <p class="small">Invite code</p>
-          <p class="code" data-invite-code></p>
-          <button class="btn ghost" type="button" data-copy>Copy invite link</button>
-        </div>
-      </div>
-      <div data-no-code hidden>
-        <h1 data-ouro-allow="lone-word one-word-line" data-ouro-allow-why="Hero headline in the display face at hero size: where it breaks is a design call still to make.">That invite link looks broken</h1>
-        <p class="lede">Ask your pal to send it again from the app.</p>
+      <h1 data-invite-title data-ouro-allow="lone-word one-word-line" data-ouro-allow-why="Hero headline in the display face at hero size: where it breaks is a design call still to make.">A pal saved you a seat</h1>
+      <p class="lede" data-invite-words>Poopalz tells your pals when you poop, and they high-five you for it. A pal wants you in.</p>
+      <div data-invite>
+        <a class="btn" href="/get" data-get>Get Poopalz</a>
+        <p class="small">Free on iPhone. This copies your invite too, so it's ready to paste in the app. On Android, it saves your place in line.</p>
+        <p class="small" data-until-live>For now it installs through TestFlight, Apple's free app for trying new apps. Your phone walks you through it.</p>
       </div>
     </div>
     <div class="hero-art"><img src="/img/pals-high-five.svg" alt="" width="480" height="272"></div>
   </div>
-  <script src="/invite.js"></script>
-<div class="beta" data-beta id="beta">
-  <div>
-    <h2>Don't have Poopalz yet?</h2>
-    <p>Pop in your email and Apple will send you an invite to the beta. You'll need an iPhone and the free TestFlight app.</p>
-    <form action="/api/beta" method="post" novalidate>
-      <label class="visually-hidden" for="beta-email">Email</label>
-      <div class="field">
-        <input id="beta-email" name="email" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com" required aria-describedby="beta-status">
-        <button class="btn" type="submit">Send my invite</button>
-      </div>
-      <div class="hp" aria-hidden="true"><label for="beta-website">Leave this empty</label><input id="beta-website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
-      <p class="status" id="beta-status" data-status role="status" aria-live="polite"></p>
-      <noscript><p class="small">The invite box needs JavaScript. Without it, email support (see <a href="/support">support</a>) and we'll add you.</p></noscript>
-    </form>
-    <div class="done" data-done>
-      <p class="big" data-done-title tabindex="-1"></p>
-      <p data-done-body></p>
-      <p class="small">No email after a few minutes? Check spam for one from TestFlight, then <button class="linkish" type="button" data-again>try another address</button>.</p>
-    </div>
-    <div class="instant" data-instant hidden>
-      <span>On your iPhone? Join instantly.</span>
-      <a class="btn ghost" href="#">Open TestFlight</a>
-    </div>
-  </div>
-  <div class="beta-art"><img src="/img/pose-wave.svg" alt="" width="348" height="300"></div>
-</div>
-
+  <script src="/invite.js" defer></script>
+  <dl class="faq" data-invite>
+    <dt>Already have Poopalz?</dt>
+    <dd>Go back to the message and tap the link there. It opens the app. Your invite code is <strong data-invite-code></strong>.</dd>
+    <dt>What do pals see?</dt>
+    <dd>Your name, your handle, and which poo you dropped and when. Your gut log is yours alone.</dd>
+  </dl>
 </div>
 </main>
 <footer class="site-foot">
@@ -94,7 +66,7 @@
         <p>When to see a doctor, why screening starts at 45, and how we keep your log private.</p>
       </div>
       <ul>
-        <li><a href="/beta">Get the beta</a></li>
+        <li><a href="/get">Get Poopalz</a></li>
         <li><a href="/support">Support</a></li>
         <li><a href="/brand">Brand</a></li>
         <li><a href="https://poopalz.org/sources">Health sources</a></li>

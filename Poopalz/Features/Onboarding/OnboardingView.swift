@@ -70,6 +70,7 @@ struct OnboardingView: View {
             .padding(.top, 8)
             .opacity(arrived ? 1 : 0)
             .accessibilityIdentifier("onboarding.start")
+            if model.inviter == nil { PasteInvite().opacity(arrived ? 1 : 0) }
         }
         .onAppear {
             withAnimation(reduceMotion ? .easeIn(duration: 0.2) : .spring(response: 0.7, dampingFraction: 0.6).delay(0.1)) { arrived = true }
@@ -140,6 +141,32 @@ struct OnboardingView: View {
     }
 }
 
+/// For someone whose pal invited them before they had the app: the invite page put the link on the clipboard. Apple's own
+/// paste button reads it, so there's no permission prompt, and only when there's something to paste.
+private struct PasteInvite: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var phase
+    @State private var something = false
+    @State private var missed = false
+
+    var body: some View {
+        VStack(spacing: 8) {
+            if something {
+                Text(missed ? "Couldn't find that invite. You can add your pal later with their code." : "Did a pal invite you? Paste their link and see who it is.")
+                    .font(.poopalz(.footnote, weight: .medium))
+                    .foregroundStyle(Palette.muted)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                PasteButton(payloadType: String.self) { pasted in Task { missed = !(await model.claimInvite(pasted.first ?? "")) } }
+                    .buttonBorderShape(.capsule)
+                    .tint(Palette.accent)
+                    .accessibilityIdentifier("onboarding.paste")
+            }
+        }
+        .onChange(of: phase, initial: true) { something = UIPasteboard.general.hasStrings || UIPasteboard.general.hasURLs }
+    }
+}
+
 /// Bring a pal. While this is up it watches for someone to join, and the two of you high-five when they do.
 private struct DuoStep: View {
     @Environment(AppModel.self) private var model
@@ -159,7 +186,7 @@ private struct DuoStep: View {
                 Text("It takes two to poopal").stepTitle().accessibilityIdentifier("duo.title")
                 Text("Send one pal your link. When they join, you'll both show up on each other's feed.").stepWords()
                 if let error = model.stepError { OuroBanner(error, tone: .destructive) }
-                if let url = model.inviteURL { InviteButtons(url: url) }
+                if let account = model.account { InviteButtons(account: account) }
                 VStack(spacing: 0) {
                     OuroButton("I have a code", variant: .plain) { addingByCode = true }
                         .accessibilityIdentifier("duo.code")
