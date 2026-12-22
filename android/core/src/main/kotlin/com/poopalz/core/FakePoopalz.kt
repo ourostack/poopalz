@@ -107,7 +107,7 @@ class FakePoopalz(seed: Seed = Seed(), private var account: Account? = null) : P
         return invites[code.lowercase()] ?: throw PoopalzError(404, "invite_not_found", "No pal has that invite code.")
     }
 
-    override suspend fun inviter(code: String): String = invited(code).name
+    override suspend fun inviter(code: String) = invited(code).let { Inviter(it.name, it.handle.orEmpty()) }
 
     override suspend fun updateMe(name: String, handle: String): Account {
         val me = me()

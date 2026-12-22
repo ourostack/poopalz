@@ -32,7 +32,7 @@ interface PoopalzService {
     suspend fun sendDiagnostic(report: String): Int?
     suspend fun checkHandle(handle: String): HandleCheck
     /** Who an invite is from. */
-    suspend fun inviter(code: String): String
+    suspend fun inviter(code: String): Inviter
     suspend fun updateMe(name: String, handle: String): Account
     suspend fun deleteMe()
     suspend fun registerDevice(pushToken: String)
@@ -96,8 +96,7 @@ class HttpPoopalz(private val tokens: TokenStore, private val base: String = "ht
         try { send("POST", "/v1/diagnostics", report, authorized = false).first } catch (_: PoopalzError) { null }
 
     override suspend fun checkHandle(handle: String) = call("GET", "/v1/handles/${escape(handle)}", authorized = false).read<HandleCheck>()
-    override suspend fun inviter(code: String) = call("GET", "/v1/invites/${escape(code)}", authorized = false).field("from").read<InviterName>().name
-    @Serializable private class InviterName(val name: String)
+    override suspend fun inviter(code: String) = call("GET", "/v1/invites/${escape(code)}", authorized = false).field("from").read<Inviter>()
 
     override suspend fun updateMe(name: String, handle: String) = call("PATCH", "/v1/me") { put("name", name); put("handle", handle) }.read<Account>()
     override suspend fun deleteMe() {

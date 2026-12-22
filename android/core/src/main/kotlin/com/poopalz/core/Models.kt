@@ -10,6 +10,10 @@ data class Account(val id: String, val name: String, val handle: String, val inv
 @Serializable
 data class Pal(val id: String, val name: String, val handle: String? = null, @Serializable(InstantSerializer::class) val since: Instant? = null)
 
+/** Who an invite is from. */
+@Serializable
+data class Inviter(val name: String, val handle: String)
+
 @Serializable
 data class Person(val id: String, val name: String, val handle: String? = null)
 
@@ -101,6 +105,8 @@ enum class ProductEvent(val id: String) {
 /** Why a call failed, in words for a person. `status` is 0 when no usable answer came back. */
 class PoopalzError(val status: Int, val code: String, message: String) : Exception(message) {
     val isUnauthorized: Boolean get() = status == 401 && code == "unauthorized"
+    val isLogConflict: Boolean get() = code == "log_conflict"
+    val isProofExpired: Boolean get() = code == "proof_expired"
     val isAboutHandle: Boolean get() = code == "handle_taken" || code == "invalid_handle"
 
     companion object {
