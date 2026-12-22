@@ -10,6 +10,8 @@ export interface Env {
   /** Sends sign-in links. Email sign-in answers 503 when absent. */
   EMAIL?: { send(mail: { from: { email: string; name: string }; to: string; subject: string; text: string; html?: string }): Promise<unknown> };
   EMAIL_FROM?: string;
+  /** Keys the hashes of emails kept for finding pals. Finding pals answers 503 when absent; everything else works. */
+  CONTACT_PEPPER?: string;
   /** Who hears about a reported pal. */
   REPORTS_TO?: string;
 }

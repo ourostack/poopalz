@@ -2,10 +2,20 @@ import ContactsUI
 import MessageUI
 import PoopalzCore
 
-/// Texts one person an invite. Apple's contact picker runs outside the app, so there's no permission to ask for and
-/// Poopalz gets only the person picked. Then Apple's Messages sheet opens with the text written, and you send it.
-@MainActor
+/// Finds and invites people from your contacts. Apple's picker runs outside the app, so there's no permission to ask for
+/// and Poopalz gets only the people picked. Then Apple's Messages sheet opens with the text written, and you send it.
+@MainActor @Observable
 final class InviteTexter: NSObject, CNContactPickerDelegate, MFMessageComposeViewControllerDelegate {
+    /// The people picked, when there's more to do than text one of them.
+    var picked: [Picked] = []
+
+    struct Picked: Identifiable, Equatable {
+        let id = UUID()
+        var person: AppModel.Invitee
+        /// Their handle, when they're already here and let pals find them.
+        var handle: String?
+    }
+
     private var model: AppModel?
     private var words = ""
     private var failed: (String) -> Void = { _ in }
@@ -18,8 +28,6 @@ final class InviteTexter: NSObject, CNContactPickerDelegate, MFMessageComposeVie
         picker.delegate = self
         picker.displayedPropertyKeys = [CNContactPhoneNumbersKey, CNContactEmailAddressesKey]
         picker.predicateForEnablingContact = NSPredicate(format: "phoneNumbers.@count + emailAddresses.@count > 0")
-        // With one number there's nothing to choose. Otherwise the picker asks which.
-        picker.predicateForSelectionOfContact = NSPredicate(format: "phoneNumbers.@count == 1")
         present(picker)
     }
 
@@ -28,26 +36,42 @@ final class InviteTexter: NSObject, CNContactPickerDelegate, MFMessageComposeVie
         compose("\(InviteLink.nudge) \(InviteLink.url(for: invite.code, contact: person.contact))", to: person.contact)
     }
 
-    nonisolated func contactPicker(_ picker: CNContactPickerViewController, didSelect contact: CNContact) {
-        picked(contact, contact.phoneNumbers.first?.value.stringValue)
+    nonisolated func contactPicker(_ picker: CNContactPickerViewController, didSelect contacts: [CNContact]) {
+        let people = contacts.compactMap { contact -> (AppModel.Invitee, [String])? in
+            let emails = contact.emailAddresses.map { $0.value as String }
+            // Their mobile when it's marked as one, since that's the number that gets texts.
+            let phones = contact.phoneNumbers
+            let phone = phones.first { [CNLabelPhoneNumberiPhone, CNLabelPhoneNumberMobile].contains($0.label) } ?? phones.first
+            guard let address = phone?.value.stringValue ?? emails.first else { return nil }
+            let full = CNContactFormatter.string(from: contact, style: .fullName) ?? address
+            return (AppModel.Invitee(name: contact.givenName.isEmpty ? full : contact.givenName, contact: address, email: emails.first), emails)
+        }
+        Task { @MainActor in await look(for: people) }
     }
 
-    nonisolated func contactPicker(_ picker: CNContactPickerViewController, didSelect property: CNContactProperty) {
-        picked(property.contact, (property.value as? CNPhoneNumber)?.stringValue ?? property.value as? String)
+    /// One person who isn't here goes straight to Messages. Otherwise you get a list to add or text them from.
+    private func look(for people: [(AppModel.Invitee, [String])]) async {
+        let emails = Array(people.flatMap(\.1).prefix(50))
+        let found = emails.isEmpty ? [] : (try? await model?.api.findPals(emails: emails)) ?? []
+        let list = people.map { person, emails in
+            let hashes = emails.map(EmailHash.of)
+            return Picked(person: person, handle: found.first { hashes.contains($0.hash) }?.handle)
+        }
+        if list.count == 1, list[0].handle == nil { return await invite(list[0].person) }
+        await settle()
+        picked = list
     }
 
-    private nonisolated func picked(_ contact: CNContact, _ address: String?) {
-        guard let address else { return }
-        let full = CNContactFormatter.string(from: contact, style: .fullName) ?? address
-        let person = AppModel.Invitee(name: contact.givenName.isEmpty ? full : contact.givenName, contact: address)
-        Task { @MainActor in await invite(person) }
+    /// Waits for a closing sheet: opening another over it silently does nothing.
+    private func settle() async {
+        while Self.top?.transitionCoordinator != nil || Self.top?.isBeingDismissed == true { try? await Task.sleep(for: .milliseconds(50)) }
     }
 
-    private func invite(_ person: AppModel.Invitee) async {
+    func invite(_ person: AppModel.Invitee) async {
         do {
             guard let invite = try await model?.invite(person) else { return }
             unsent = invite
-            while Self.top?.transitionCoordinator != nil || Self.top?.isBeingDismissed == true { try await Task.sleep(for: .milliseconds(50)) }
+            await settle()
             compose("\(words) \(InviteLink.url(for: invite.code, contact: person.contact))", to: person.contact)
         } catch { failed(error.localizedDescription) }
     }

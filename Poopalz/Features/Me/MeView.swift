@@ -127,6 +127,7 @@ struct MeView: View {
                 Text("Your log lives on this phone and in your phone's own backup. Restore that backup to a new phone and your log comes with it. We never get a copy. Your handle and pals come back when you sign in.")
                     .font(.poopalz(.subheadline, weight: .regular))
                     .foregroundStyle(Palette.muted)
+                if model.account != nil { FindableToggle() }
                 Toggle(isOn: $telemetry.isOn) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Help fix Poopalz").font(.poopalz(.subheadline, weight: .semibold)).foregroundStyle(Palette.cocoa)

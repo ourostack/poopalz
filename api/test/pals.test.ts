@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { account, call, env, palUp, type TestAccount } from "./helpers";
 
 const mine = async (who: TestAccount) => (await call("/v1/pals", { token: who.token })).body;
-const invite = async (from: TestAccount) => (await call("/v1/invites", { token: from.token, method: "POST" })).body.invite.code as string;
+const invite = async (from: TestAccount) => (await call("/v1/invites", { token: from.token, body: {} })).body.invite.code as string;
 const ask = (from: TestAccount, handle: string) => call("/v1/requests", { token: from.token, body: { handle } });
 
 describe("an invite made for one person", () => {

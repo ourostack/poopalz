@@ -11,6 +11,9 @@ public actor FakePoopalzService: PoopalzService {
         public var invites: [String: Pal]
         /// People asking to be your pal.
         public var requests: [Pal] = []
+        public var suggestions: [Suggestion] = []
+        /// People already here, by email.
+        public var here: [String: Pal] = [:]
 
         public init(pals: [Pal] = [], feed: [FeedItem] = [], invites: [String: Pal] = [:]) {
             self.pals = pals
@@ -39,6 +42,9 @@ public actor FakePoopalzService: PoopalzService {
             var seed = Seed(pals: [ethan, maya, josh], feed: feed,
                             invites: ["oren4242": Pal(id: "pal-oren", name: "Oren", handle: "oren")])
             seed.requests = [Pal(id: "pal-dana", name: "Dana", handle: "danaflush")]
+            seed.suggestions = [Suggestion(id: "pal-lee", name: "Lee", handle: "leewhiz", via: "Ethan")]
+            // The simulator's own contact, so a UI test can find someone.
+            seed.here = ["kate-bell@mac.com": Pal(id: "pal-kate", name: "Kate", handle: "kateb")]
             return seed
         }
     }
@@ -49,6 +55,8 @@ public actor FakePoopalzService: PoopalzService {
     private let invites: [String: Pal]
     private var requests: [Pal]
     private var made: [Invite] = []
+    private var suggestions: [Suggestion]
+    private let here: [String: Pal]
     private var nextID = 100
     public private(set) var devices: [String] = []
     /// Drops by client id, so a retry returns the original (as the API's clientId does).
@@ -67,6 +75,8 @@ public actor FakePoopalzService: PoopalzService {
         self.items = seed.feed
         self.invites = seed.invites
         requests = seed.requests
+        suggestions = seed.suggestions
+        here = seed.here
         self.account = account
     }
 
@@ -196,10 +206,28 @@ public actor FakePoopalzService: PoopalzService {
 
     public func pals() async throws -> PalList {
         try check()
-        return PalList(pals: palList, requests: requests, invites: made)
+        return PalList(pals: palList, requests: requests, invites: made, suggestions: suggestions)
     }
 
-    public func createInvite() async throws -> Invite {
+    public func findPals(emails: [String]) async throws -> [FoundPal] {
+        try check()
+        return emails.compactMap { email in
+            here[email.lowercased()].map { FoundPal(hash: EmailHash.of(email), id: $0.id, name: $0.name, handle: $0.handle ?? "") }
+        }
+    }
+
+    public func setFindable(_ on: Bool) async throws -> Account {
+        try check()
+        account!.findable = on
+        return account!
+    }
+
+    public func hideSuggestion(id: String) async throws {
+        try check()
+        suggestions.removeAll { $0.id == id }
+    }
+
+    public func createInvite(email: String?) async throws -> Invite {
         try check()
         made.insert(Invite(code: makeID("invite").replacingOccurrences(of: "-", with: ""), at: Date()), at: 0)
         return made[0]
@@ -222,7 +250,8 @@ public actor FakePoopalzService: PoopalzService {
             try await answerRequest(id: asker.id, yes: true)
             return asker
         }
-        guard Self.takenHandles.contains(handle) else { throw PoopalzServiceError.api(status: 404, code: "pal_not_found", message: "Nobody has that handle.") }
+        suggestions.removeAll { $0.handle == handle }
+        guard Self.takenHandles.contains(handle) || here.values.contains(where: { $0.handle == handle }) || handle == "leewhiz" else { throw PoopalzServiceError.api(status: 404, code: "pal_not_found", message: "Nobody has that handle.") }
         return nil
     }
 

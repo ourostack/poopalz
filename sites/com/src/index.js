@@ -65,7 +65,7 @@ export default {
     if (path.startsWith("/api/")) return new Response("Not found", { status: 404 });
     if (path === "/" || path === "/beta") return livePage(path, url, env);
     if (path === "/android") {
-      const invite = url.searchParams.get("invite");
+      const invite = url.searchParams.get("invite") ?? undefined;
       return env.PLAY_PACKAGE ? Response.redirect(playPage(getApp(env), invite), 302) : livePage("/android", url, env, invite);
     }
     // An invite that lost its code is a broken one.

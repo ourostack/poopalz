@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// You, as the API knows you.
@@ -9,6 +10,8 @@ public struct Account: Codable, Sendable, Equatable {
     public var inviteCode: String
     /// How you can sign in: `apple`, `email` or both. Nil or empty for an account from before sign-in.
     public var signIns: [String]?
+    /// "Let pals find me" is on.
+    public var findable: Bool?
 
     public init(id: String, token: String? = nil, name: String, handle: String, inviteCode: String, signIns: [String]? = nil) {
         self.id = id
@@ -55,17 +58,58 @@ public struct Invite: Codable, Sendable, Equatable, Identifiable {
     }
 }
 
+/// Someone you might know: a pal of a pal.
+public struct Suggestion: Codable, Sendable, Equatable, Identifiable {
+    public var id: String
+    public var name: String
+    public var handle: String
+    /// A pal you both have.
+    public var via: String
+
+    public init(id: String, name: String, handle: String, via: String) {
+        self.id = id
+        self.name = name
+        self.handle = handle
+        self.via = via
+    }
+}
+
+/// Someone you picked from your contacts who is already here.
+public struct FoundPal: Codable, Sendable, Equatable {
+    /// Which of the hashes you sent is theirs.
+    public var hash: String
+    public var id: String
+    public var name: String
+    public var handle: String
+
+    public init(hash: String, id: String, name: String, handle: String) {
+        self.hash = hash
+        self.id = id
+        self.name = name
+        self.handle = handle
+    }
+}
+
+/// Emails go to the API as hashes only.
+public enum EmailHash {
+    public static func of(_ email: String) -> String {
+        SHA256.hash(data: Data(email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+}
+
 /// Everything My Pals shows.
 public struct PalList: Codable, Sendable, Equatable {
     public var pals: [Pal]
     /// People who asked to be your pal.
     public var requests: [Pal]
     public var invites: [Invite]
+    public var suggestions: [Suggestion]
 
-    public init(pals: [Pal] = [], requests: [Pal] = [], invites: [Invite] = []) {
+    public init(pals: [Pal] = [], requests: [Pal] = [], invites: [Invite] = [], suggestions: [Suggestion] = []) {
         self.pals = pals
         self.requests = requests
         self.invites = invites
+        self.suggestions = suggestions
     }
 }
 

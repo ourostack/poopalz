@@ -8,6 +8,7 @@ export interface Account {
   handle: string;
   invite_code: string;
   poo_count: number;
+  findable: number;
 }
 
 export interface Ctx {
@@ -27,7 +28,7 @@ export async function authenticate(c: Ctx): Promise<Account> {
   const token = bearer(c.request);
   if (!token) throw new ApiError(401, "unauthorized", "Missing or malformed bearer token.");
   const account = await c.env.DB.prepare(
-    `SELECT id, name, handle, invite_code, poo_count FROM accounts
+    `SELECT id, name, handle, invite_code, poo_count, findable FROM accounts
      WHERE token_hash = ?1 OR id = (SELECT account_id FROM sessions WHERE token_hash = ?1)`,
   )
     .bind(await sha256Hex(token))
@@ -62,6 +63,7 @@ export async function me(c: Ctx, account: Account) {
     inviteCode: account.invite_code,
     pooCount: account.poo_count,
     palCount: pals?.n ?? 0,
+    findable: account.findable === 1,
     signIns: identities.results.map((row) => row.kind),
   };
 }
