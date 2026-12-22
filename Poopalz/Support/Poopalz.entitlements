@@ -12,6 +12,7 @@
 	<array>
 		<string>applinks:poopalz.com</string>
 		<string>applinks:www.poopalz.com</string>
+		<string>webcredentials:poopalz.com</string>
 	</array>
 </dict>
 </plist>

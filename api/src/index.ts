@@ -1,5 +1,5 @@
 import type { Env } from "./env";
-import { newSecret } from "./account";
+import { newSecret } from "./contact";
 import { authenticate, devicesFor, later, me, type Ctx } from "./context";
 import { claimInvites, findPals, hideSuggestion, setFindable } from "./findpals";
 import { assertKind, cleanHandle, suggestHandle } from "./handles";
@@ -8,7 +8,7 @@ import { ApiError, INVITE_ALPHABET, errorResponse, json, nowIso, onlyKeys, rando
 import { acceptRequest, addPal, areMutualPals, askPal, blockAccount, cancelInvite, createInvite, declineRequest, getInvite, listPals, newInviteCode, patchPal, removePal } from "./pals";
 import { buildDropPush, buildReactionPush, sendPush } from "./push";
 import { LIMITS, clientIp, enforce } from "./ratelimit";
-import { deleteSession, identityRows, openProof, postSignIn, postSignInEmail, revokeSignIns } from "./signin";
+import { deleteSession, identityRows, openProof, postSignIn, postSignInCode, postSignInEmail, revokeSignIns } from "./signin";
 import { postDiagnostics, postEvents } from "./telemetry";
 import { isPooType, normalizeEmoji } from "./types";
 
@@ -372,6 +372,7 @@ const routes: Array<[string, RegExp, Handler]> = [
   ["GET", /^\/health$/, async () => json({ ok: true })],
   ["POST", /^\/v1\/accounts$/, createAccount],
   ["POST", /^\/v1\/signin$/, postSignIn],
+  ["POST", /^\/v1\/signin\/code$/, postSignInCode],
   ["POST", /^\/v1\/signin\/email$/, postSignInEmail],
   ["DELETE", /^\/v1\/session$/, deleteSession],
   ["POST", /^\/v1\/events$/, postEvents],

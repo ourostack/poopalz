@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import {
-  createEmailLink, emailLinkMessage, exchangeAppleCode, newSecret, normalizeEmail, revokeAppleToken, verifyAppleIdentity, type AppleSignInKey,
+  exchangeAppleCode, revokeAppleToken, verifyAppleIdentity, type AppleSignInKey,
 } from "../src/account";
 import { sha256Hex } from "../src/http";
 
@@ -111,32 +111,5 @@ describe("revoking Sign in with Apple", () => {
     const refused = vi.fn<typeof fetch>(async () => new Response("{}", { status: 400 }));
     expect(await exchangeAppleCode("old", key, refused)).toBeNull();
     expect(await revokeAppleToken("old", key, refused)).toBe(false);
-  });
-});
-
-describe("emailed links", () => {
-  it("puts a new secret after the # and stores only its hash", async () => {
-    const link = await createEmailLink("poopalz.com", { now });
-    const secret = new URL(link.url).hash.slice(1);
-    expect(link.url).toBe(`https://poopalz.com/signin#${secret}`);
-    expect(secret).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect(link.tokenHash).toBe(await sha256Hex(secret));
-    expect(link.expiresAt.toISOString()).toBe("2026-12-22T12:15:00.000Z");
-    expect(newSecret()).not.toBe(newSecret());
-  });
-
-  it("matches one address however it's typed, and refuses what can't be one", () => {
-    expect(normalizeEmail("  Sam@Example.CO.UK ")).toBe("sam@example.co.uk");
-    for (const bad of [null, 7, "", "sam", "sam@example", "a b@example.com", "a@b@example.com", "<x>@example.com", `${"a".repeat(250)}@example.com`]) {
-      expect(normalizeEmail(bad), String(bad)).toBeNull();
-    }
-  });
-
-  it("says the same in text and HTML, with the app's name escaped", () => {
-    const mail = emailLinkMessage("Salt & Co", { url: "https://a.example/signin#t" });
-    expect(mail.text).toContain("https://a.example/signin#t");
-    expect(mail.html).toContain('href="https://a.example/signin#t"');
-    expect(mail.html).toContain("Salt &amp; Co");
-    expect(mail.text).toContain("15 minutes");
   });
 });

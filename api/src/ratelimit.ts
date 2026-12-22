@@ -10,8 +10,10 @@ export interface Limit {
 export const LIMITS = {
   accountsPerIp: { bucket: "acct-ip", max: 20, windowSeconds: 3600 },
   signInsPerIp: { bucket: "signin-ip", max: 100, windowSeconds: 3600 },
-  emailsPerIp: { bucket: "email-ip", max: 20, windowSeconds: 3600 },
-  emailsPerAddress: { bucket: "email-to", max: 5, windowSeconds: 3600 },
+  codesPerIp: { bucket: "email-ip", max: 20, windowSeconds: 3600 },
+  codesPerAddress: { bucket: "email-to", max: 5, windowSeconds: 3600 },
+  /** Everyone's texts together, so a script with many addresses still can't run up the bill. */
+  textsPerDay: { bucket: "text-day", max: 300, windowSeconds: 86_400 },
   telemetryPerIp: { bucket: "telemetry-ip", max: 300, windowSeconds: 3600 },
   handleChecksPerIp: { bucket: "handle-ip", max: 600, windowSeconds: 3600 },
   handleChangesPerAccount: { bucket: "handle-acct", max: 10, windowSeconds: 3600 },

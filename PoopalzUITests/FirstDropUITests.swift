@@ -104,21 +104,30 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [met], timeout: patience), .completed, "\(element) never met \(condition)")
     }
 
-    /// Hello, then signs in by email. The fake's link opens itself five seconds after it's "sent".
-    private func signIn(_ app: XCUIApplication) {
+    /// Hello, then the sign-in step, with a phone number or an email typed and a code asked for.
+    private func askForCode(_ app: XCUIApplication, to contact: String, button: String, shot: String) {
         let start = app.buttons["onboarding.start"]
         XCTAssertTrue(start.waitForExistence(timeout: patience))
         frames("onboarding-wave", count: 2)
         start.tap()
-        let email = app.textFields["signin.email"].firstMatch
-        XCTAssertTrue(email.waitForExistence(timeout: patience))
+        let field = app.textFields["signin.contact"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: patience))
         XCTAssertTrue(app.buttons["signin.apple"].exists)
         proof("onboarding-signin")
-        email.tap()
-        type("ari@example.com", into: email)
-        app.buttons["signin.sendLink"].tap()
+        field.tap()
+        type(contact, into: field)
+        let send = app.buttons["signin.send"]
+        wait(for: "label == '\(button)'", on: send)
+        proof("onboarding-signin-\(shot)")
+        send.tap()
         XCTAssertTrue(app.descendants(matching: .any)["signin.sent"].firstMatch.waitForExistence(timeout: patience))
-        proof("onboarding-link-sent")
+        XCTAssertTrue(app.textFields["signin.code"].firstMatch.waitForExistence(timeout: patience))
+        proof("onboarding-code-\(shot)")
+    }
+
+    /// Signs in by email. The fake's link opens itself when you come back to the app.
+    private func signIn(_ app: XCUIApplication) {
+        askForCode(app, to: "ari@example.com", button: "Email me a code", shot: "email")
         XCUIDevice.shared.press(.home)
         XCTAssertTrue(app.wait(for: .runningBackground, timeout: patience) || app.state == .runningBackgroundSuspended)
         app.activate()
@@ -138,6 +147,20 @@ final class FirstDropUITests: XCTestCase {
         wait(for: "isEnabled == true", on: save)
         proof("onboarding-handle-free")
         save.tap()
+    }
+
+    /// A phone number in the same field: a wrong code says so and clears, and the right one goes in by itself.
+    func testSignInWithAPhoneNumber() {
+        let app = launch()
+        askForCode(app, to: "(555) 201-0123", button: "Text me a code", shot: "phone")
+        let code = app.textFields["signin.code"].firstMatch
+        code.tap()
+        code.typeText("000000")
+        XCTAssertTrue(app.descendants(matching: .any)["signin.failure"].firstMatch.waitForExistence(timeout: patience))
+        proof("onboarding-code-wrong")
+        code.tap()
+        code.typeText("123456")
+        XCTAssertTrue(app.textFields["profile.name"].firstMatch.waitForExistence(timeout: patience))
     }
 
     /// First run on your own, with an invite to send and a code to type.
@@ -289,11 +312,11 @@ final class FirstDropUITests: XCTestCase {
     func testOfflineSignInSaysWhy() {
         let app = launch(["-PoopalzOffline", "YES"])
         app.buttons["onboarding.start"].tap()
-        let email = app.textFields["signin.email"].firstMatch
+        let email = app.textFields["signin.contact"].firstMatch
         XCTAssertTrue(email.waitForExistence(timeout: patience))
         email.tap()
         type("ari@example.com", into: email)
-        app.buttons["signin.sendLink"].tap()
+        app.buttons["signin.send"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["signin.failure"].firstMatch.waitForExistence(timeout: patience))
         proof("onboarding-offline")
     }
