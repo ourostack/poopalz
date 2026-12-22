@@ -9,6 +9,8 @@ struct WheelScreen: View {
     @Environment(\.ouroToast) private var toast
     /// The kind the wheel is turned to. Shared, so it survives the Duo opening and shutting.
     @Environment(WheelPick.self) private var pick
+    /// `.closed` on the iPhone Duo's cover screen, where the newest drop sits under the wheel.
+    @Environment(\.ouroFoldPosture) private var posture
     @State private var picking = false
     /// The height of the page under the top bar. An ordinary iPhone's until measured.
     @State private var pageHeight: CGFloat = 800
@@ -61,6 +63,7 @@ struct WheelScreen: View {
                     PooWheel(selection: Bindable(pick).type) { picking = true }
                         .padding(.horizontal, 4)
                         .frame(maxWidth: Self.wheelWidth(pageHeight: pageHeight))
+                    if case .closed = posture { CoverStrip().frame(maxWidth: 420) }
                     if !model.outbox.isEmpty {
                         Label(model.outbox.count == 1 ? "1 drop waiting to tell your pals" : "\(model.outbox.count) drops waiting to tell your pals",
                               systemImage: "tray.and.arrow.up")
