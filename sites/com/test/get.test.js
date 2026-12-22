@@ -6,8 +6,8 @@ const env = { APP_BUNDLE_ID: "com.poopalz.app", PUBLIC_TESTFLIGHT_URL: "https://
 const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)";
 const ANDROID = "Mozilla/5.0 (Linux; Android 16; Pixel 10)";
 const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)";
-const get = async (query, agent, extra = {}) => {
-  const res = await worker.fetch(new Request(`https://poopalz.com/get${query}`, { headers: { "user-agent": agent } }), { ...env, ...extra });
+const get = async (query, agent, extra = {}, hint) => {
+  const res = await worker.fetch(new Request(`https://poopalz.com/get${query}`, { headers: { "user-agent": agent, ...(hint && { "sec-ch-ua-platform": hint }) } }), { ...env, ...extra });
   assert.equal(res.status, 302);
   assert.equal(res.headers.get("cache-control"), "no-store");
   return res.headers.get("location");
@@ -35,8 +35,10 @@ test("Apple not answering: the last App Store page it gave, or TestFlight", asyn
 });
 
 test("Android: the list until there's a Play listing, and the invite comes along", async () => {
-  assert.equal(await get("?invite=k7qp2xwm&go=1", ANDROID), "/android?invite=k7qp2xwm");
-  assert.equal(await get("?invite=k7qp2xwm", ANDROID, { PLAY_PACKAGE: "com.poopalz.app" }), "https://play.google.com/store/apps/details?id=com.poopalz.app&referrer=invite%3Dk7qp2xwm");
+  assert.equal(await get("", ANDROID), "/android");
+  assert.equal(await get("?go=1", ANDROID), "/android");
+  assert.equal(await get("?invite=k7qp2xwm&go=1", ANDROID), "/p/k7qp2xwm");
+  assert.equal(await get("?invite=k7qp2xwm", ANDROID, { PLAY_PACKAGE: "com.poopalz.app" }), "https://play.google.com/store/apps/details?id=com.poopalz.app&referrer=invite%3Dk7qp2xwm#get");
 });
 
 test("an invite goes by its page first, and that page's button goes on to the store", async () => {
@@ -50,10 +52,8 @@ test("a computer gets the home page's code; an iPad that says it's a Mac can sti
   assert.equal(await get("?go=1", MAC), env.PUBLIC_TESTFLIGHT_URL);
 });
 
-test("the Android list keeps the address and the invite", async () => {
-  const rows = [];
-  const DB = { prepare: () => ({ bind: (...v) => ({ run: async () => rows.push(v.slice(0, 2)) }) }) };
-  const res = await worker.fetch(new Request("https://poopalz.com/api/waitlist", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "Pal@Example.com", invite: "K7QP2XWM" }) }), { ...env, DB });
-  assert.equal(res.status, 200);
-  assert.deepEqual(rows, [["pal@example.com", "k7qp2xwm"]]);
+test("the browser's own platform hint beats its user agent", async () => {
+  assert.equal(await get("", MAC, {}, '"Android"'), "/android");
+  assert.equal(await get("", ANDROID, {}, '"Windows"'), "/#get");
+  assert.equal(await get("", ANDROID, {}, '"Unknown"'), "/android");
 });

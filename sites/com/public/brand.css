@@ -111,7 +111,8 @@ main > section:first-child { padding-top: 0; }
 /* A phone gets the button; a computer gets the code to point a phone at. */
 .on-desk { display: none; }
 @media (hover: hover) and (pointer: fine) { .on-phone { display: none; } .on-desk { display: revert; } }
-.qr { box-sizing: border-box; padding: 1rem; border-radius: var(--radius-ouro-xl); background: #fff; }
+.qr { border-radius: var(--radius-ouro-xl); }
+.invite-qr { width: fit-content; max-width: 15.5rem; margin: 1.5rem auto 0; text-align: center; }
 .linkish { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
 
 .card { padding: 1.25rem; border-radius: var(--radius-ouro-xl); background: var(--muted); }
