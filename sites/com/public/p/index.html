@@ -39,34 +39,23 @@
 <div class="wrap page">
   <div class="hero invite">
     <div>
-      <div data-has-code hidden>
-        <h1 data-ouro-allow="lone-word one-word-line" data-ouro-allow-why="Hero headline in the display face at hero size: where it breaks is a design call still to make.">A pal wants to high-five you</h1>
-        <p class="lede">Someone sent you a Poopalz pal invite. Accept it and you can send each other high-fives.</p>
-        <div class="card">
-          <p><strong>Got Poopalz?</strong> Open this link from Messages or Mail on your iPhone and it goes straight to the app. Tapping it inside Safari doesn't, so go back to the message and tap it there.</p>
-          <p class="small">Invite code</p>
-          <p class="code" data-invite-code></p>
-          <button class="btn ghost" type="button" data-copy>Copy invite link</button>
-        </div>
-      </div>
-      <div data-no-code hidden>
-        <h1 data-ouro-allow="lone-word one-word-line" data-ouro-allow-why="Hero headline in the display face at hero size: where it breaks is a design call still to make.">That invite link looks broken</h1>
-        <p class="lede">Ask your pal to send it again from the app.</p>
+      <h1 data-invite-title data-ouro-allow="lone-word one-word-line" data-ouro-allow-why="Hero headline in the display face at hero size: where it breaks is a design call still to make.">A pal saved you a seat</h1>
+      <p class="lede" data-invite-words>Poopalz tells your pals when you poop, and they high-five you for it. A pal wants you in.</p>
+      <div data-invite>
+        <a class="btn" href="/get" data-get>Get Poopalz</a>
+        <p class="small">Free on iPhone. This copies your invite too, so it's ready to paste in the app. On Android, it saves your place in line.</p>
+        <p class="small" data-until-live>For now it installs through TestFlight, Apple's free app for trying new apps. Your phone walks you through it.</p>
       </div>
     </div>
     <div class="hero-art"><img src="/img/pals-high-five.svg" alt="" width="480" height="272"></div>
   </div>
-  <script src="/invite.js"></script>
-<div class="beta" id="get">
-  <div>
-    <h2>Don't have Poopalz yet?</h2>
-    <p>It's free on iPhone. This button copies your invite too, so once you're in you can paste it in My Pals.</p>
-    <a class="btn" href="/get" data-get>Get Poopalz</a>
-    <p class="small" data-until-live>For now it installs through TestFlight, Apple's free app for trying new apps. Your phone walks you through it.</p>
-  </div>
-  <div class="beta-art"><img src="/img/pose-wave.svg" alt="" width="348" height="300"></div>
-</div>
-
+  <script src="/invite.js" defer></script>
+  <dl class="faq" data-invite>
+    <dt>Already have Poopalz?</dt>
+    <dd>Go back to the message and tap the link there. It opens the app. Your invite code is <strong data-invite-code></strong>.</dd>
+    <dt>What do pals see?</dt>
+    <dd>Your name, your handle, and which poo you dropped and when. Your gut log is yours alone.</dd>
+  </dl>
 </div>
 </main>
 <footer class="site-foot">
