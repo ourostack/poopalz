@@ -359,11 +359,9 @@ async function findSquirclePaint(options: PaintSlice = {}): Promise<PageIssue[]>
           if (stable && difference(a.data, stable.data, index) >= 2) continue;
           const px = clip.x + (x + 0.5) * clip.width / a.width;
           const py = clip.y + (y + 0.5) * clip.height / a.height;
-          // A fragment also owns the partly covered pixel straddling its rectangular edge.
-          if (otherFragments.some((other) =>
-            px >= other.left - clip.width / a.width / 2 && px < other.right + clip.width / a.width / 2 &&
-            py >= other.top - clip.height / a.height / 2 && py < other.bottom + clip.height / a.height / 2,
-          )) continue;
+          // A fragment owns the pixels nearest it, with the partly covered ones on its edge, so a glyph leaning past one line's end is not another line's corner.
+          const distance = (part: DOMRect, padX = 0, padY = 0) => Math.hypot(Math.max(part.left - padX - px, px - part.right - padX, 0), Math.max(part.top - padY - py, py - part.bottom - padY, 0));
+          if (otherFragments.some((other) => distance(other, clip.width / a.width / 2, clip.height / a.height / 2) <= distance(rect))) continue;
           const dx = (left ? cornerX - px : px - cornerX) / (corner.x * rect.width / width);
           const dy = (top ? cornerY - py : py - cornerY) / (corner.y * rect.height / height);
           if (dx <= 0 || dy <= 0 || dx ** 4 + dy ** 4 <= 1) continue;
