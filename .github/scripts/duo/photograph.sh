@@ -88,8 +88,8 @@ tour closed closed-largest-text wheel
 xcrun simctl ui "$udid" content_size large
 
 # The App Store's iPhone Duo set (APP_IPHONE_DUO), in the order the store shows it: every way the Duo is held. The
-# inner screen is 2007x2853 (2853x2007 held wide) and the cover 1398x2034. A picture of any other size is left out
-# and fails the tour, since the store would refuse it. Upload the folder with
+# inner screen is 2007x2853 (2853x2007 held wide) and the cover 1398x2034. A picture of any other size, or a blank
+# one, is left out and fails the tour: the store would refuse the first and show the second. Upload the folder with
 #   node scripts/app-store.mjs screenshots <folder> APP_IPHONE_DUO
 store="$out/app-store-duo"
 mkdir -p "$store"
@@ -99,6 +99,15 @@ for picture in open-tall-wheel-display3 closed-wheel-display1 tabletop-wheel-dis
   number=$(( number + 1 ))
   if [[ ! -e "$out/$picture.png" ]]; then
     echo "::error::The App Store set is missing a picture: $picture"
+    failed=1
+    continue
+  fi
+  # A screen that was off comes out as one flat colour, which is a small file: 106,123 bytes for the inner screen in
+  # tour 51184924089, where Device Hub had left the phone shut. The smallest real picture in tours 51147392375 and
+  # 51154605182 was 332,841 bytes.
+  bytes="$(wc -c < "$out/$picture.png" | tr -d ' ')"
+  if (( bytes < 200000 )); then
+    echo "::error::$picture is blank ($bytes bytes): the screen was off when it was photographed."
     failed=1
     continue
   fi
