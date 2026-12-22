@@ -16,6 +16,13 @@ final class FirstDropUITests: XCTestCase {
         return app
     }
 
+    /// Types, then waits for the field to have it: on a slow runner the next tap can beat the last letters.
+    private func type(_ text: String, into field: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        field.typeText(text)
+        let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", text), object: field)
+        XCTAssertEqual(XCTWaiter().wait(for: [typed], timeout: patience), .completed, "\"\(text)\" never reached the field", file: file, line: line)
+    }
+
     /// Opens a tab and waits until it's selected. A test of one tab's screen launches on it instead (`-PoopalzTab`).
     private func openTab(_ name: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         let tab = app.tabBars.buttons[name]
@@ -108,7 +115,7 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(app.buttons["signin.apple"].exists)
         proof("onboarding-signin")
         email.tap()
-        email.typeText("ari@example.com")
+        type("ari@example.com", into: email)
         app.buttons["signin.sendLink"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["signin.sent"].firstMatch.waitForExistence(timeout: patience))
         proof("onboarding-link-sent")
@@ -122,7 +129,7 @@ final class FirstDropUITests: XCTestCase {
         let name = app.textFields["profile.name"].firstMatch
         XCTAssertTrue(name.waitForExistence(timeout: patience))
         name.tap()
-        name.typeText("Ari")
+        type("Ari", into: name)
         let suggestion = app.buttons["profile.suggestion"]
         XCTAssertTrue(suggestion.waitForExistence(timeout: patience), "@ari is taken, so another should be offered")
         proof("onboarding-handle-taken")
@@ -146,7 +153,7 @@ final class FirstDropUITests: XCTestCase {
         let code = app.textFields["pals.code"].firstMatch
         XCTAssertTrue(code.waitForExistence(timeout: patience))
         code.tap()
-        code.typeText("oren4242")
+        type("oren4242", into: code)
         app.buttons["pals.add"].tap()
         XCTAssertTrue(app.buttons["duo.continue"].waitForExistence(timeout: patience))
         XCTAssertEqual(app.staticTexts["duo.title"].label, "You and Oren are a duo!")
@@ -169,7 +176,7 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(handle.waitForExistence(timeout: patience))
         proof("profile-edit")
         handle.tap()
-        handle.typeText("2")
+        type("2", into: handle)
         let save = app.buttons["profile.save"]
         wait(for: "isEnabled == true", on: save)
         save.tap()
@@ -257,7 +264,7 @@ final class FirstDropUITests: XCTestCase {
         let email = app.textFields["signin.email"].firstMatch
         XCTAssertTrue(email.waitForExistence(timeout: patience))
         email.tap()
-        email.typeText("ari@example.com")
+        type("ari@example.com", into: email)
         app.buttons["signin.sendLink"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["signin.failure"].firstMatch.waitForExistence(timeout: patience))
         proof("onboarding-offline")
