@@ -44,7 +44,7 @@ final class InviteTexter: NSObject, CNContactPickerDelegate, MFMessageComposeVie
             let phone = phones.first { [CNLabelPhoneNumberiPhone, CNLabelPhoneNumberMobile].contains($0.label) } ?? phones.first
             guard let address = phone?.value.stringValue ?? emails.first else { return nil }
             let full = CNContactFormatter.string(from: contact, style: .fullName) ?? address
-            return (AppModel.Invitee(name: contact.givenName.isEmpty ? full : contact.givenName, contact: address), emails)
+            return (AppModel.Invitee(name: contact.givenName.isEmpty ? full : contact.givenName, contact: address, email: emails.first), emails)
         }
         Task { @MainActor in await look(for: people) }
     }

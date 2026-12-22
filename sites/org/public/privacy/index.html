@@ -65,7 +65,11 @@
     <li>If you turn on notifications, a device token so Apple can deliver high-fives to your phone</li>
   </ul>
   <p>We use this only to run the app. Your pals see your name, your handle and the emoji you chose to share with them. Anyone with your invite link sees your name and handle.</p>
-  <p>When you text an invite, you pick someone in Apple's contact picker, and the app gets only that person. Their name stays on your phone. Their number or email is tucked into the link you text them, so that they don't have to type it on our waitlist. We get it only if they join the list.</p>
+
+  <h2>Finding pals</h2>
+  <p>You pick people in Apple's contact picker, and the app gets only the ones you pick. It turns their email addresses into hashes, which are scrambled versions, and asks our server whether any belong to a pal who's already here. We don't store that question. Phone numbers aren't sent for this at all.</p>
+  <p>"Let pals find me" is off until you turn it on, when you sign up or under Me. While it's on, people who have your email address, and your pals' pals, can see your name and handle. Turn it off and we delete the hash we kept for it. Hashing isn't magic: someone who already has your address could work out that a hash is yours, so we lock ours with a key kept outside the database.</p>
+  <p>When you text an invite to someone who has an email address in your contacts, we keep its hash for up to 90 days, so your invite is waiting if they sign up with that address. Their name stays on your phone. Their number or email is tucked into the link you text them, so that they don't have to type it on our waitlist. We get it only if they join the list.</p>
 
   <h2>Crash reports and counts</h2>
   <p>The app sends us two things so we can fix it, and you can turn both off under Me, Help fix Poopalz:</p>

@@ -363,18 +363,45 @@ final class FirstDropUITests: XCTestCase {
         let text = app.buttons["invite.text"].firstMatch
         XCTAssertTrue(text.waitForExistence(timeout: patience))
         text.tap()
-        // One of the simulator's own contacts, with a single phone number.
+        // Two of the simulator's own contacts.
         let contact = app.staticTexts["Anna Haro"].firstMatch
         XCTAssertTrue(contact.waitForExistence(timeout: patience))
-        proof("invite-contact")
         contact.tap()
+        app.staticTexts["Kate Bell"].firstMatch.tap()
+        proof("invite-contacts")
+        app.buttons["Done"].firstMatch.tap()
+
+        // Kate is already here; Anna isn't.
+        let add = app.buttons["Add Kate"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: patience))
+        proof("invite-picked")
+        add.tap()
+        XCTAssertTrue(app.buttons["Asked Kate"].firstMatch.waitForExistence(timeout: patience))
+        app.buttons["Text Anna an invite"].firstMatch.tap()
         // The simulator can't text from inside an app, so this goes to its Messages app. Come back.
         sleep(3)
         app.activate()
+        XCTAssertTrue(app.buttons["picked.done"].waitForExistence(timeout: patience))
+        proof("invite-picked-after")
+        app.buttons["picked.done"].tap()
         let waiting = app.buttons["More for Anna"].firstMatch
         for _ in 0..<4 where !waiting.exists { app.swipeUp() }
         XCTAssertTrue(waiting.waitForExistence(timeout: patience))
         proof("pals-waiting")
+        XCTAssertTrue(app.buttons["Add Lee"].firstMatch.exists, "Lee is Ethan's pal, so you might know him")
+    }
+
+    /// A pal invited your email, so they're waiting on the find-your-pals step however you got the app.
+    func testAnInviteToYourEmailIsWaiting() {
+        let app = launch(["-PoopalzInvited", "YES"])
+        signIn(app)
+        pickHandle(app)
+        let accept = app.buttons["duo.accept"].firstMatch
+        XCTAssertTrue(accept.waitForExistence(timeout: patience))
+        proof("onboarding-invited-by-email")
+        accept.tap()
+        XCTAssertTrue(app.buttons["duo.continue"].waitForExistence(timeout: patience))
+        XCTAssertEqual(app.staticTexts["duo.title"].label, "You and Dana are a duo!")
     }
 
     /// Invited before having the app: the invite page left the link on the clipboard, and first run says who it's from.

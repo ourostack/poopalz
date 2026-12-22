@@ -12,6 +12,8 @@ struct AppConfig {
     var fakeAPI: Bool
     /// Seed the fake with pals and a feed.
     var seedPals: Bool
+    /// Someone has already invited the email you sign up with (fake only).
+    var invited: Bool
     /// Seed the private log with a few weeks of drops (screenshots).
     var seedLog: Bool
     /// Start signed in as "Ari" (fake only).
@@ -29,6 +31,7 @@ struct AppConfig {
             apiBase: base,
             fakeAPI: defaults.bool(forKey: "PoopalzFakeAPI"),
             seedPals: defaults.bool(forKey: "PoopalzSeedPals"),
+            invited: defaults.bool(forKey: "PoopalzInvited"),
             seedLog: defaults.bool(forKey: "PoopalzSeedLog"),
             skipOnboarding: defaults.bool(forKey: "PoopalzSkipOnboarding"),
             reset: defaults.bool(forKey: "PoopalzReset"),

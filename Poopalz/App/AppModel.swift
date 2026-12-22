@@ -33,6 +33,8 @@ final class AppModel {
         var name: String
         /// The phone number or email it went to.
         var contact: String
+        /// Their email, when your contacts has one, so the invite is waiting if they sign up with it.
+        var email: String?
     }
 
     enum OnboardingStep: Equatable { case hello, signIn, profile, duo, notifications }
@@ -113,7 +115,10 @@ final class AppModel {
                 defaults.removePersistentDomain(forName: suite)
                 try? FileManager.default.removeItem(at: dir)
             }
-            let fake = FakePoopalzService(seed: config.seedPals ? .crowd() : FakePoopalzService.Seed(invites: FakePoopalzService.Seed.crowd().invites))
+            var seed = FakePoopalzService.Seed.crowd()
+            if !config.seedPals { (seed.pals, seed.feed) = ([], []) }
+            if !config.seedPals, !config.invited { (seed.requests, seed.suggestions) = ([], []) }
+            let fake = FakePoopalzService(seed: seed)
             let model = AppModel(api: fake, tokens: MemoryTokenStore("fake-token"), logFile: GutLogFile(url: dir.appendingPathComponent("gut-log.json")), defaults: defaults)
             if config.offline { Task { await fake.setOffline(true) } }
             model.watchNetwork()
@@ -452,7 +457,7 @@ final class AppModel {
 
     /// Makes an invite for one person and remembers who it's for.
     func invite(_ person: Invitee) async throws -> Invite {
-        let invite = try await api.createInvite(email: person.contact.contains("@") ? person.contact : nil)
+        let invite = try await api.createInvite(email: person.email)
         invited[invite.code] = person
         saveInvited()
         return invite
