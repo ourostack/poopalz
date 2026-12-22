@@ -13,26 +13,28 @@ struct OnboardingView: View {
     @State private var highFive = 0
 
     var body: some View {
-        ScrollView {
-            Group {
-                switch model.step {
-                case .hello: hello
-                case .signIn: signIn
-                case .profile: profile
-                case .duo: DuoStep()
-                case .notifications: notifications
+        GeometryReader { screen in
+            ScrollView {
+                Group {
+                    switch model.step {
+                    case .hello: hello
+                    case .signIn: signIn
+                    case .profile: profile
+                    case .duo: DuoStep()
+                    case .notifications: notifications
+                    }
                 }
+                .transition(reduceMotion ? .opacity : .asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity),
+                                                                  removal: .move(edge: .leading).combined(with: .opacity)))
+                .padding(.horizontal, 24)
+                .padding(.vertical, 16)
+                // At least the screen's height, so a short step sits in the middle and a tall one scrolls.
+                .frame(maxWidth: .infinity, minHeight: screen.size.height)
             }
-            .transition(reduceMotion ? .opacity : .asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity),
-                                                              removal: .move(edge: .leading).combined(with: .opacity)))
-            .padding(.horizontal, 24)
-            .padding(.vertical, 16)
-            .frame(maxWidth: .infinity)
-            .containerRelativeFrame(.vertical, alignment: .center) { height, _ in height }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollDismissesKeyboard(.interactively)
+            .animation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.5, dampingFraction: 0.82), value: model.step)
         }
-        .scrollBounceBehavior(.basedOnSize)
-        .scrollDismissesKeyboard(.interactively)
-        .animation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.5, dampingFraction: 0.82), value: model.step)
         .background(Palette.cream.ignoresSafeArea())
     }
 

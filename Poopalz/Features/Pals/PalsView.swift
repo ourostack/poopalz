@@ -260,6 +260,7 @@ struct FindableToggle: View {
                 Text("People who have your email, and your pals' pals, can see your name and handle. Never your gut log.")
                     .font(.poopalz(.footnote, weight: .regular))
                     .foregroundStyle(Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .tint(Palette.teal)
