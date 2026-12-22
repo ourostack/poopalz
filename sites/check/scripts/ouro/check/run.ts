@@ -36,6 +36,7 @@ import { findDeadZones, markReveals, movedSince, revealLayout } from "./reach-ch
 import { findFirstRunIssues, type FirstRunOptions } from "./first-run-check.ts";
 import { quietPipes, runCli, defineCli, defineCommand, parse, toArgv, type Cli, type CommandDef, type FlagSpec, type Input, BASE_EXIT_CODES, defineExitCodes, FINDINGS_EXIT_CODE, DEFAULT_OUTCOME_EXITS, outcome, type Outcome, AxError, commandLine, didYouMean, isAxError } from "./run.kit.mts";
 import { findWrapIssues, readHeroArt, type HeroArt } from "./wrap-check.ts";
+import { repositoryIssues, repositoryOf, type RepositoryIssue } from "./repository-check.ts";
 
 // A capture that has not returned by then fails by name, so one surface cannot hold a page.
 const PAINT_CAPTURE_MS = 10_000;
@@ -274,6 +275,8 @@ interface CheckOptions {
   fetch?: typeof fetch;
   /** A healthy runner's time for the calibration work, and how many times over it a runner may read before it is starved. */
   calibration?: { baselineMs: number; factor: number };
+  /** The findings of the repository the check runs in (repository-check.ts): reported once, in the first shard. */
+  repository?: RepositoryIssue[];
 }
 
 interface MergeOptions {
@@ -399,6 +402,8 @@ const LABELS: Record<string, string> = {
   "panel-off-screen": "panel past the bottom of the screen",
   "panel-clip": "panel cuts off its words",
   https: "no HTTPS",
+  "no-duo-layout": "no iPhone Duo layout",
+  "no-walk": "no walked evidence",
 };
 const RULES = Object.keys(LABELS);
 // The exit codes every Ouro tool shares (the Ouro AX kit's table: 0 ok, 1 error, 2 usage), and this tool's own 3. A
@@ -409,6 +414,10 @@ const RUNNER_CALIBRATION = { baselineMs: 15, factor: 6 };
 const EXIT = Object.freeze({ ok: 0, error: 1, usage: 2, findings: 3 });
 // What usually causes a finding, for the person who fixes it.
 const HINTS: Record<string, string> = {
+  "no-duo-layout":
+    "read the fold with OuroFoldReader (OuroHX) and lay the screen out open, half-open and closed, then call ouro-ui-apple's duo-tour workflow from .github/workflows so CI runs the app on an iPhone Duo. Steps: https://ui.ouroboros.bot/apple/start/#iphone-duo",
+  "no-walk":
+    "look at it from at least three seats, write three candidates for each piece of copy and keep one, walk it for real (screenshots of a screen; a transcript of an agent doing a real job for a command-line tool or an MCP server), and record that as an entry of \"walks\" in ouro-check.json. A test is not a walk. An entry, with \"surface\" one of app, site, email, cli or mcp: {\"surface\":\"site\",\"flow\":\"signing up\",\"seats\":{\"a new person\":\"found the button\",\"someone on a screen reader\":\"the form had no name; named it\",\"a bad actor\":\"cannot see another person's page\"},\"copy\":[{\"where\":\"the button\",\"candidates\":[\"Go\",\"Start\",\"Begin\"],\"chosen\":\"Start\"}],\"walked\":[\"walks/signing-up.png\"]}. Format: https://ui.ouroboros.bot/docs/guardrails/#walked-evidence",
   "blurry-image": "often a wrong `sizes` on a cropped, height-driven image",
   "stretched-image": "give it a width and a height in its own ratio (one of them auto), or let object-fit: cover crop it",
   "image-fade": "end the picture on a hard edge, or put it on a solid band",
@@ -955,6 +964,9 @@ const waiversOf = ({ waive = {}, known = {} }: Gate): Waiver[] => [
   ...Object.entries(known).map(([rule, { length }]) => ({ pages: "**", rule, reason: `${length} known finding${length === 1 ? "" : "s"} still to fix` })),
 ];
 
+// A repository finding as the report holds it: on the page "/" of the site "repository", so a waiver's glob reaches it.
+const repositoryFinding = (config: Gate, [width, height]: [number, number], theme: string, rule: string, element: string, detail: string): Finding => ({ site: "repository", page: "/", width, height, theme, rule, element, detail, gated: isGated(config, "/", rule, detail), dpr: dprAt(width) });
+
 // The https rule, for a site on the web: http:// answers with a permanent redirect (301 or 308) to https://, and
 // https:// answers with Strict-Transport-Security of a year or more. A bare name's www. twin (or the bare name, for a
 // www. site) must move to https too, and answer there, when it answers at all. A local address has no certificate to check, and a site that does not
@@ -1235,14 +1247,15 @@ async function check(options: CheckOptions): Promise<CheckResult> {
   const stopped = (target: Target, failed: string | null) => failed !== null && !(failed.startsWith("answered ") && !isGated(config, target.page, "http-error", failed));
   const reach = async (page: Page, target: Target): Promise<{ failed: string | null; ready: boolean }> => {
     const asked = (failed: string) => !stopped(target, failed);
-    const opened = await open(page, target.url, readyTimeout, asked);
+    let opened = await open(page, target.url, readyTimeout, asked);
     if (stopped(target, opened.failed)) return opened;
     const { width, height } = page.viewportSize()!;
     if (engine === "chromium" && width > height && height <= PHONE_ON_ITS_SIDE && (await page.locator('meta[name="viewport"][content*="viewport-fit=cover"]').count())) {
       const cdp = (await page.context().newCDPSession(page)) as unknown as { send(method: string, params: object): Promise<unknown> };
       await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: SIDE_INSETS });
-      // Opened again, so the page is laid out inside them from its first frame, as on the phone: arriving later, they read as a layout shift of the page's own. It is also the page's second visit, as a browser that kept its files makes it, so a page that answers one with nothing is blank-pane's.
-      await open(page, target.url, readyTimeout, asked);
+      // Opened again, so the page is laid out inside them from its first frame, as on the phone: arriving later, they read as a layout shift of the page's own. It is also the page's second visit, as a browser that kept its files makes it, so a page that answers one with nothing is blank-pane's. What it answers is the page that is checked, so its answer is the one reported.
+      opened = await open(page, target.url, readyTimeout, asked);
+      if (stopped(target, opened.failed)) return opened;
     }
     for (const step of target.steps ?? []) {
       try {
@@ -1843,8 +1856,9 @@ async function check(options: CheckOptions): Promise<CheckResult> {
   };
 
   try {
-    // https, once a site, in the first shard.
+    // https, once a site, and the repository's own findings, in the first shard.
     if (k === 1) {
+      for (const { rule, element, detail } of options.repository ?? []) findings.push(repositoryFinding(config, sizes[0]!, themes[0]!, rule, element, detail));
       for (const host of new Set(list.map((t) => new URL(t.url).host))) {
         for (const { element, detail } of await transportIssues(host, ask)) {
           findings.push({ site: host, page: "/", width: sizes[0]![0], height: sizes[0]![1], theme: themes[0]!, rule: "https", element, detail, gated: isGated(config, "/", "https", detail), dpr: dprAt(sizes[0]![0]) });
@@ -2292,6 +2306,7 @@ interface Args {
 const ABOUT = [
   "ouro-check: checks every page at every screen size, light and dark, for overlap, sideways scroll, clipped text, broken, blurry and stretched pictures and videos, pictures that fade into the page, pages that fail to load or draw, serious accessibility problems, and design problems: a banner where content belongs, a cramped heading, a frame inside a frame, mismatched nested corners and paint beyond squircle curves, a recording's own corner inside its frame, too many text sizes, weights or shadows, running text drawn too large to read, grey text on colour and a heading larger than the one above it; text that leaks a value (undefined, NaN, [object Object], an id, a translation key, TODO) or shows a time no one should read (Invalid Date, 1 January 1970, a raw timestamp); errors and warnings in the console and requests to the page's own server that fail; content the screen cuts off, the same control twice in view and a region that scrolls by a few pixels; a control that shows no keyboard focus and a light surface left on a dark page; a disabled control with no reason given; a linked card that a click on some spot of opens nothing, and a card whose revealed part moves the page; a first run's dead ends: a blank screen with no progress, a dialog that can be put away onto a blank or signed-out page, and an empty state shown while signed out; text that wraps by accident (a lone last word, a tall h1, a one-word line in big text, a heading broken by hand or held narrow) and hero art with no night twin; long lines only where ouro-check.json declares a measure; and narrow text, prose held by a max-width to under three quarters of a column at least 900px wide.",
   "It also finds content cut off mid-surface, panes without a surface step, and endless animations running on invisible elements.",
+  "Run from a repository's root, it also reads the repository: an iPhone app with no iPhone Duo layout, and an app, site, email, command-line tool or MCP server that no ouro-check.json records a walk of. The repository command runs those two rules alone, with no browser.",
   "A site on the web must move http:// to https:// and ask for HSTS. It measures layout shift, first content, the presses the app lists and jank as it walks each page (hovering cards, opening popups, scrolling and panning) against their budgets, and finds a control the first frames draw that a later frame swaps for another, with no input. It writes report.json, summary.md (with --handoff, handoff.md too), a contact sheet per page and a captioned close-up per finding. merge joins the out folders of a sharded run into one.",
 ];
 
@@ -2334,7 +2349,22 @@ const WATCH_FLAGS: Readonly<Record<string, FlagSpec>> = Object.freeze({
 
 const URL_TARGET = /^https?:\/\//;
 
+/**
+ * Whether a run's targets are this folder's own work: a built folder, or an address on this machine. A live address
+ * on the web says nothing about the folder the check happens to run in, so such a run leaves the repository unread.
+ */
+export const checksThisFolder = (targets: readonly string[]): boolean => targets.some((t) => !URL_TARGET.test(t) || LOCAL.test(new URL(t).host));
+
+/**
+ * Whether a run's config, by its path from the folder the check runs in, is that folder's own: `ouro-check.json` at
+ * its root or in `.github`. A config kept anywhere else belongs to something else (a fixture's or an example's pages
+ * inside the repository, another site's settings in a temp folder), and its waivers and known findings are not the
+ * repository's, so such a run leaves the repository unread too.
+ */
+export const isOwnConfig = (config: string): boolean => [".", ".github"].includes(dirname(config));
+
 const isFolder = (path: string) => stat(path).then((s) => s.isDirectory(), () => false);
+const isFile = (path: string) => stat(path).then((s) => s.isFile(), () => false);
 
 const refusal = (code: string, thing: string, problem: string, fix: string | null) => new AxError({ code, exit: EXIT.usage, thing, problem, fix });
 
@@ -2608,6 +2638,8 @@ async function runCheck(context: Env, cli: Cli, cmd: CommandDef, input: Input, j
         axe = await readFile(file, "utf8");
       }
       const before = args.before === undefined ? { findings: [] } : await readJson<{ findings: Finding[] }>(resolve(cwd, args.before));
+      // Run from a repository's root, the check also reads the repository itself.
+      const repo = args.watching || !checksThisFolder(args.targets) || !isOwnConfig(relative(cwd, configFile)) ? null : repositoryOf(cwd);
       const options: CheckOptions = {
         targets: args.targets.map((t) => (URL_TARGET.test(t) ? t : resolve(cwd, t))),
         out,
@@ -2624,6 +2656,7 @@ async function runCheck(context: Env, cli: Cli, cmd: CommandDef, input: Input, j
         chromium,
         engine: args.engine,
         ...executable,
+        ...(repo ? { repository: repositoryIssues(repo, true, relative(cwd, configFile)) } : {}),
         ...(env.OURO_CHECK_RUNNER_BASELINE_MS ? { calibration: { baselineMs: Number(env.OURO_CHECK_RUNNER_BASELINE_MS), factor: RUNNER_CALIBRATION.factor } } : {}),
         log,
       };
@@ -2657,6 +2690,25 @@ async function runCheck(context: Env, cli: Cli, cmd: CommandDef, input: Input, j
     if ((problem as { usage?: boolean }).usage) throw refusal("bad-config", configFile, message, null);
     throw new AxError({ code: "check-stopped", exit: EXIT.error, thing: "check", problem: `stopped before it finished: ${message}`, fix: null });
   }
+}
+
+// The repository command: the repository rules alone, with no page and no browser, for a repository that builds no
+// pages (an app's, a command-line tool's). The same findings, labels, hints and waivers as a check of pages reports.
+async function runRepository(context: Env, cli: Cli, cmd: CommandDef, input: Input): Promise<Outcome> {
+  const { cwd, env } = context;
+  const root = resolve(cwd, (input["folder"] as string | undefined) ?? ".");
+  const repo = repositoryOf(root);
+  if (!repo) throw refusal("no-repository", root, "is not the root of a Git repository", `run it from the repository's root, or name the root: ${commandLine([cli.name, cmd.name, "<root>"])}`);
+  const named = input["config"] as string | undefined;
+  const configFile = resolve(root, named ?? "ouro-check.json");
+  const config: Gate = named !== undefined || (await isFile(configFile)) ? await readJson<Gate>(configFile) : {};
+  const findings = repositoryIssues(repo, false, relative(root, configFile)).map(({ rule, element, detail }) => repositoryFinding(config, SIZES[0]!, "light", rule, element, detail));
+  // The fix is said once a rule, on its first finding.
+  const lines = findings.map((f, i) => `${f.gated ? "✗" : "·"} ${LABELS[f.rule]}, ${f.element} (${f.detail})${findings.findIndex((g) => g.rule === f.rule) === i ? `: ${HINTS[f.rule]}` : ""}`);
+  if (env.GITHUB_STEP_SUMMARY) await appendFile(env.GITHUB_STEP_SUMMARY, `### Ouro check: the repository\n\n${lines.map((line) => `- ${line}`).join("\n") || "Nothing found."}\n`);
+  const gated = findings.filter((f) => f.gated).length;
+  lines.push(`\n${findings.length} finding(s), ${gated} gated. ✗ fails; · is waived, or known, in ouro-check.json.`);
+  return outcome({ action: cmd.name, state: gated ? "needs-human" : "done", summary: lines.join("\n") });
 }
 
 // Watch: the fast rules and the config's decisions, headless, again and again; each run prints only the findings it
@@ -2709,13 +2761,23 @@ function checkTool(context: Env): Cli {
     output: "the findings opened (+) and closed (-) by each run; at the end, an outcome: state needs-human while findings are open (exit 3), else done",
     run: (input, ctx) => runCheck(context, cli, watchCommand, input, ctx.json),
   });
+  const repositoryCommand: CommandDef<Outcome> = defineCommand<Outcome>({
+    name: "repository",
+    summary: "Reads the repository itself, with no page open: an iPhone app with no iPhone Duo layout, and a surface people or agents use that no one has walked.",
+    effect: "private",
+    examples: ["ouro-check repository", "ouro-check repository ../my-app --config .github/ouro-check.json"],
+    args: [{ name: "folder", description: "The repository's root (default: the folder the command runs in)." }],
+    flags: { config: REPORT_FLAGS.config! },
+    output: "each finding with its fix; an outcome: state needs-human when gated findings remain (exit 3), else done",
+    run: (input) => runRepository(context, cli, repositoryCommand, input),
+  });
   const cli: Cli = defineCli({
     name: "ouro-check",
     about: ABOUT,
     exits: defineExitCodes([...BASE_EXIT_CODES, FINDINGS_EXIT_CODE]),
     outcomeExits: { ...DEFAULT_OUTCOME_EXITS, "needs-human": "findings" },
     command: checkCommand,
-    commands: [mergeCommand, watchCommand],
+    commands: [mergeCommand, watchCommand, repositoryCommand],
   });
   return cli;
 }

@@ -193,5 +193,13 @@
   {
     "rule": "edge-gutter",
     "summary": "On a phone or a tablet, words under 16px, or a control under 8px, from the side of the screen or inside its safe area; the fix is PageShell, or class=\"ouro-page\" from ouro-plain.css."
+  },
+  {
+    "rule": "no-duo-layout",
+    "summary": "An iPhone app with no iPhone Duo layout: nothing in its Swift reads the fold (OuroFoldReader, OuroFoldPosture, a hinge), or no workflow runs it on an iPhone Duo. Found by reading the repository the check runs in."
+  },
+  {
+    "rule": "no-walk",
+    "summary": "An app, site, email, command-line tool or MCP server that no ouro-check.json records a walk of: three seats, three candidates for each piece of copy with one chosen, and screenshots or an agent's transcript. Found by reading the repository the check runs in."
   }
 ]
