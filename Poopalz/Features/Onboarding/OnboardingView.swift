@@ -186,7 +186,7 @@ private struct DuoStep: View {
                     .accessibilityIdentifier("duo.continue")
             } else {
                 PalArt(pose: .stand, height: model.requests.isEmpty ? 130 : 90, alive: true)
-                Text("It takes two to poopal").stepTitle().accessibilityIdentifier("duo.title")
+                Text("Who's your number two?").stepTitle().accessibilityIdentifier("duo.title")
                 ForEach(model.requests) { person in
                     PoopalzCard {
                         HStack {
