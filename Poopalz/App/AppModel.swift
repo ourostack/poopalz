@@ -646,6 +646,12 @@ final class AppModel {
         return pal
     }
 
+    func mute(_ pal: Pal, _ on: Bool) async throws {
+        try await api.mutePal(id: pal.id, on)
+        if let i = pals.firstIndex(where: { $0.id == pal.id }) { pals[i].muted = on }
+        savePals()
+    }
+
     func removePal(_ pal: Pal) async throws {
         try await api.removePal(id: pal.id)
         partWays(pal)

@@ -81,8 +81,8 @@ const ACCOUNT = "SELECT a.id, a.name, a.handle, a.invite_code, a.poo_count FROM 
 async function merge(db: D1Database, from: string, into: string): Promise<void> {
   const move = (sql: string) => db.prepare(sql).bind(from, into);
   await db.batch([
-    move("INSERT OR IGNORE INTO pals (account_id, pal_id, created_at) SELECT ?2, pal_id, created_at FROM pals WHERE account_id = ?1 AND pal_id <> ?2 AND pal_id NOT IN (SELECT blocked_id FROM blocks WHERE account_id = ?2 UNION SELECT account_id FROM blocks WHERE blocked_id = ?2)"),
-    move("INSERT OR IGNORE INTO pals (account_id, pal_id, created_at) SELECT pal_id, ?2, created_at FROM pals WHERE account_id = ?1 AND pal_id IN (SELECT pal_id FROM pals WHERE account_id = ?2)"),
+    move("INSERT OR IGNORE INTO pals (account_id, pal_id, created_at, muted) SELECT ?2, pal_id, created_at, muted FROM pals WHERE account_id = ?1 AND pal_id <> ?2 AND pal_id NOT IN (SELECT blocked_id FROM blocks WHERE account_id = ?2 UNION SELECT account_id FROM blocks WHERE blocked_id = ?2)"),
+    move("INSERT OR IGNORE INTO pals (account_id, pal_id, created_at, muted) SELECT account_id, ?2, created_at, muted FROM pals WHERE pal_id = ?1 AND account_id IN (SELECT pal_id FROM pals WHERE account_id = ?2)"),
     move("UPDATE OR IGNORE blocks SET account_id = ?2 WHERE account_id = ?1 AND blocked_id <> ?2"),
     move("UPDATE OR IGNORE blocks SET blocked_id = ?2 WHERE blocked_id = ?1 AND account_id <> ?2"),
     move("DELETE FROM pals WHERE (account_id = ?2 AND pal_id IN (SELECT blocked_id FROM blocks WHERE account_id = ?2 UNION SELECT account_id FROM blocks WHERE blocked_id = ?2)) OR (pal_id = ?2 AND account_id IN (SELECT blocked_id FROM blocks WHERE account_id = ?2 UNION SELECT account_id FROM blocks WHERE blocked_id = ?2)) OR account_id = ?1 OR pal_id = ?1"),

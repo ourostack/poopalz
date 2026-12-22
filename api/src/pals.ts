@@ -33,7 +33,7 @@ async function pairUp(c: Ctx, account: Account, pal: Person, code: string | null
     db.prepare("DELETE FROM requests WHERE (from_id = ?1 AND to_id = ?2) OR (from_id = ?2 AND to_id = ?1)").bind(account.id, pal.id),
   ]);
   const created = (first.meta.changes ?? 0) > 0;
-  if (created) later(c, async () => sendPush(c.env, await devicesFor(db, [pal.id]), buildPalPush(account.name)));
+  if (created) later(c, async () => sendPush(c.env, await devicesFor(db, [pal.id], account.id), buildPalPush(account.name)));
   return json({ pal: { id: pal.id, name: pal.name, handle: pal.handle, since: at }, created }, 201);
 }
 
@@ -109,7 +109,7 @@ export async function askPal(c: Ctx): Promise<Response> {
   // Blocked, or asked before and turned down: it looks the same as any other ask, here and in your list, and they hear nothing.
   const at = nowIso();
   const asked = await db.prepare("INSERT OR IGNORE INTO requests (from_id, to_id, created_at, declined_at) VALUES (?1, ?2, ?3, ?4)").bind(account.id, pal.id, at, blocked ? at : null).run();
-  if (asked.meta.changes && !blocked) later(c, async () => sendPush(c.env, await devicesFor(db, [pal.id]), buildAskPush(account.name)));
+  if (asked.meta.changes && !blocked) later(c, async () => sendPush(c.env, await devicesFor(db, [pal.id], account.id), buildAskPush(account.name)));
   return json({ asked: { name: pal.name, handle: pal.handle } }, 202);
 }
 
@@ -136,9 +136,9 @@ export async function declineRequest(c: Ctx): Promise<Response> {
  */
 export async function listPals(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
-  const [pals, requests, invites, asked, suggestions] = await c.env.DB.batch([
+  const [pals, requests, invites, asked, suggestions] = await c.env.DB.batch<Record<string, unknown>>([
     c.env.DB.prepare(
-      `SELECT a.id, a.name, a.handle, p.created_at AS since FROM pals p JOIN accounts a ON a.id = p.pal_id
+      `SELECT a.id, a.name, a.handle, p.created_at AS since, p.muted FROM pals p JOIN accounts a ON a.id = p.pal_id
        WHERE p.account_id = ?1 ORDER BY a.name COLLATE NOCASE, a.handle`,
     ).bind(account.id),
     c.env.DB.prepare(
@@ -156,7 +156,13 @@ export async function listPals(c: Ctx): Promise<Response> {
     ).bind(account.id, new Date(Date.now() - 30 * 86_400_000).toISOString()),
     suggestionsFor(c.env.DB, account.id),
   ]);
-  return json({ pals: pals.results, requests: requests.results, invites: (invites.results as { here: number }[]).map((i) => ({ ...i, here: i.here === 1 })), asked: asked.results, suggestions: suggestions.results });
+  return json({
+    pals: pals.results.map((pal) => ({ ...pal, muted: pal.muted === 1 })),
+    requests: requests.results,
+    invites: invites.results.map((invite) => ({ ...invite, here: invite.here === 1 })),
+    asked: asked.results,
+    suggestions: suggestions.results,
+  });
 }
 
 /** Ends it both ways: no longer pals, and gone from each other's feeds. */
@@ -168,6 +174,18 @@ const partWays = (db: D1Database, a: string, b: string): D1PreparedStatement[] =
        OR (to_id = ?2 AND drop_id IN (SELECT id FROM drops WHERE from_id = ?1))`,
   ).bind(a, b),
 ];
+
+/** Mutes a pal, or hears from them again. They aren't told. */
+export async function patchPal(c: Ctx): Promise<Response> {
+  const account = await authenticate(c);
+  const body = await readJson(c.request);
+  onlyKeys(body, ["muted"]);
+  if (typeof body.muted !== "boolean") throw new ApiError(400, "invalid_muted", "muted must be true or false.");
+  const { meta } = await c.env.DB.prepare("UPDATE pals SET muted = ?1 WHERE account_id = ?2 AND pal_id = ?3")
+    .bind(body.muted ? 1 : 0, account.id, decodeURIComponent(c.params[0])).run();
+  if (!meta.changes) throw new ApiError(404, "not_a_pal", "You're not pals any more.");
+  return json({ ok: true });
+}
 
 export async function removePal(c: Ctx): Promise<Response> {
   const account = await authenticate(c);

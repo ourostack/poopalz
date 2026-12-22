@@ -292,6 +292,11 @@ public actor FakePoopalzService: PoopalzService {
         if yes { palList.append(pal) }
     }
 
+    public func mutePal(id: String, _ on: Bool) async throws {
+        try check()
+        if let i = palList.firstIndex(where: { $0.id == id }) { palList[i].muted = on }
+    }
+
     public func removePal(id: String) async throws {
         try check()
         palList.removeAll { $0.id == id }

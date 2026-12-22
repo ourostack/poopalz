@@ -93,6 +93,15 @@ struct PalsView: View {
         asking = true
     }
 
+    private func mute(_ pal: Pal, _ on: Bool) {
+        Task {
+            do {
+                try await model.mute(pal, on)
+                toast(on ? "Shh. No more pings from \(pal.name)." : "\(pal.name) can ping you again", tone: .success)
+            } catch { toast(error.localizedDescription, tone: .destructive) }
+        }
+    }
+
     private var inviteCard: some View {
         VStack(spacing: 12) {
             PalArt(pose: .highFive, height: 96, alive: true)
@@ -127,8 +136,9 @@ struct PalsView: View {
             VStack(alignment: .leading, spacing: 0) {
                 header("Your pals (\(model.pals.count))")
                 ForEach(Array(model.pals.enumerated()), id: \.element.id) { index, pal in
-                    PalRow(index: index, title: pal.name, subtitle: pal.handle.map { "@\($0)" }) {
+                    PalRow(index: index, title: pal.name, subtitle: [pal.handle.map { "@\($0)" }, pal.muted == true ? "Muted" : nil].compactMap(\.self).joined(separator: " · ")) {
                         RowMenu(name: pal.name, id: "pals.more") {
+                            Button(pal.muted == true ? "Unmute" : "Mute", systemImage: pal.muted == true ? "bell" : "bell.slash") { mute(pal, pal.muted != true) }
                             Button("Remove", systemImage: "person.badge.minus") { ask(.remove, pal) }
                             Button("Block", systemImage: "hand.raised", role: .destructive) { ask(.block, pal) }
                             Button("Report", systemImage: "flag", role: .destructive) { ask(.report, pal) }
