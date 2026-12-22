@@ -49,14 +49,11 @@ enum Stage: Equatable {
                 regions = [across]
             }
         }
-        var posture = OuroFoldPosture.resolve(size: size, hinge: hinge, regions: regions)
-        // Open flat and held tall, iOS marks the Duo's fold inactive and Ouro UI 1.13 then gives one page, which would
-        // put a feed row or the wheel on the crease. Ouro UI's next release has a rule for this (`flatFoldSplits`,
-        // https://github.com/ourostack/ouro-ui-apple/pull/371); until Poopalz is on it, ask again as if the phone were
-        // bent, which splits at the fold iOS reported.
-        if posture == .single, size.height > size.width, Self.hasFoldAcross(regions, in: size) {
-            posture = OuroFoldPosture.resolve(size: size, hinge: .partiallyOpen(angleDegrees: 90), regions: regions)
-        }
+        // Open flat and held tall, iOS marks the Duo's fold inactive; split there anyway, so no feed row or wheel sits on
+        // the crease.
+        var rules = OuroFoldPosture.Rules.standard
+        rules.flatFoldSplits = true
+        let posture = OuroFoldPosture.resolve(size: size, hinge: hinge, regions: regions, rules: rules)
         switch posture {
         case .single:
             return .phone
@@ -65,14 +62,8 @@ enum Stage: Equatable {
         case .book(let split):
             return .book(split)
         case .tabletop(let split):
-            let standing = hinge.angleDegrees.map(OuroFoldPosture.Rules.standard.tabletopAngles.contains) ?? false
+            let standing = hinge.angleDegrees.map(rules.tabletopAngles.contains) ?? false
             return .tall(split, standing: standing)
         }
-    }
-
-    /// Whether a fold runs across this container: a region wider than tall, inside it, at least half its width.
-    private static func hasFoldAcross(_ regions: [OuroFoldRegion], in size: CGSize) -> Bool {
-        let bounds = CGRect(origin: .zero, size: size)
-        return regions.contains { !$0.isVertical && $0.frame.width >= size.width / 2 && bounds.intersects($0.frame.insetBy(dx: -0.5, dy: -0.5)) }
     }
 }
