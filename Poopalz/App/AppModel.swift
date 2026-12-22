@@ -124,7 +124,6 @@ final class AppModel {
             if !config.seedPals, !config.invited { (seed.requests, seed.suggestions) = ([], []) }
             let fake = FakePoopalzService(seed: seed)
             let model = AppModel(api: fake, tokens: MemoryTokenStore("fake-token"), logFile: GutLogFile(url: dir.appendingPathComponent("gut-log.json")), defaults: defaults)
-            if config.lostKey { Task { await fake.setLockedLog(LockedLog(version: 1, keyId: "0123456789abcdef", blob: "AQ")) } }
             if config.offline { Task { await fake.setOffline(true) } }
             model.watchNetwork()
             if config.seedLog { model.seedDemoLog() }
@@ -135,6 +134,7 @@ final class AppModel {
                         for await _ in NotificationCenter.default.notifications(named: UIApplication.didBecomeActiveNotification).map({ _ in }) { return model.open(url) }
                     }
                 }
+                if config.lostKey { await fake.setLockedLog(LockedLog(version: 1, keyId: "0123456789abcdef", blob: "AQ")) }
                 if config.skipOnboarding, !model.isOnboarded {
                     model.proof = "fake-proof"
                     try? await model.createAccount(name: "Ari", handle: "poopalz_ari")
