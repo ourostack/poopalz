@@ -4,7 +4,7 @@ export const BROKEN = {
   title: "This invite has gone down the drain",
   words: "The link is old or was changed. Ask your pal to send you a fresh one from the app.",
 };
-export const previewTitle = ({ name }) => `${name} wants you as a poop pal 💩`;
+export const previewTitle = ({ name }) => `${name} invited you to Poopalz 💩`;
 export const previewWords = ({ handle }) => `When one of you goes, the other one knows. Join @${handle} on Poopalz.`;
 export const page = ({ name, handle }) => ({
   title: `${name} saved you a seat`,
