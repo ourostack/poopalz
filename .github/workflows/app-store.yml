@@ -1,0 +1,24 @@
+name: App Store
+
+# Once Apple has approved a first version, every TestFlight build of main goes on to App Review and goes live by itself.
+# A rejection opens an issue here. How it decides: apple-distribution-kit's docs/manual.md.
+on:
+  workflow_run: { workflows: [TestFlight], types: [completed] }
+  schedule: [{ cron: "23 * * * *" }]
+  workflow_dispatch:
+
+permissions: { contents: read, issues: write, pull-requests: read }
+concurrency: { group: app-store, cancel-in-progress: false }
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - uses: ourostack/apple-distribution-kit/app-store@main
+        with:
+          bundle-id: com.poopalz.app
+          key-id: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          issuer-id: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
+          key-base64: ${{ secrets.APP_STORE_CONNECT_API_KEY_BASE64 }}
