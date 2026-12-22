@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The high five from the iPhone icon. The pals run off its edges there too. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android" android:drawable="@drawable/pose_high_five"
+    android:insetLeft="10%" android:insetRight="10%" android:insetTop="28%" android:insetBottom="28%" />

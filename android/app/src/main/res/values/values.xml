@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="cream">#FCF5EB</color>
+    <color name="icon_cream">#FCF5EB</color>
+    <color name="brown">#71421D</color>
+    <style name="Theme.Poopalz" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/cream</item>
+        <item name="android:colorAccent">@color/brown</item>
+    </style>
+    <style name="Theme.Poopalz.Launch" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/cream</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/launch_icon</item>
+        <item name="postSplashScreenTheme">@style/Theme.Poopalz</item>
+    </style>
+</resources>

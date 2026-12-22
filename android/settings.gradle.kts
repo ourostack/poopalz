@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "poopalz"
-include(":core")
+include(":core", ":app")
