@@ -1,0 +1,48 @@
+# The backed-up gut log
+
+The iPhone and Android apps both read and write this, so a person can move between them. `test/log-vectors.json` holds examples that both apps' tests must pass.
+
+## The blob
+
+`blob` is base64url, without padding, of these bytes in order:
+
+1. one byte, `0x01`: this format
+2. a new random 12-byte nonce for every save
+3. the AES-256-GCM ciphertext of the log's JSON, compressed with raw DEFLATE (`.zlib` in Apple's Compression, `Deflater(level, true)` in Java)
+4. the 16-byte tag
+
+Parts 2 to 4 are what CryptoKit calls `combined`. The additional authenticated data is `poopalz.log.v1:<account id>`, so one account's blob never opens as another's.
+
+**Any new field, `type` or notice needs a new first byte.** An older app would drop a field it doesn't know, or fail to read the log. An app never replaces a blob it can't open and read: it leaves the backup alone and asks the person to update.
+
+## The key
+
+The key is 32 random bytes. `keyId` is the first 16 hex characters of its SHA-256. It stays on the person's phones and in their own key store (iCloud Keychain, or Block Store when it is end-to-end encrypted). To move it by hand, show it as base64url without padding.
+
+Keep it under both the account id and the `keyId`, save it before the first backup, and never write one key over another. Two phones can each make a key at once: the one whose save gets `409` uses the other's key.
+
+## The log
+
+```json
+{"deleted": {"<entry id>": "…"}, "entries": [{"at": "…", "bristol": 4, "dropID": "…", "editedAt": "…", "id": "…", "notices": ["bloating"], "type": "perfect"}]}
+```
+
+- `deleted`, `bristol`, `dropID` and `editedAt` are left out when empty. `entries` are sorted by `at`, then `id`.
+- `bristol` is 1 to 7. `type` is one of the API's poo types. `notices` are any of `blood black pale pain constipation diarrhea bloating cramps`; their order means nothing.
+- Ids are uppercase UUIDs. Dates are UTC with exactly three decimals, such as `2026-12-22T14:05:09.120Z`. Cut a time to milliseconds when you make it.
+- Changing an entry's details sets `editedAt` to now, or to 1 ms after its last `editedAt` if that is later. Setting `dropID` changes nothing else.
+- Deleting an entry removes it and puts its id in `deleted` with the time: now, or its `editedAt` if that is later. Clearing the log does this to every entry.
+
+## Merging two copies
+
+1. `deleted`: every id from both. For an id in both, the later time.
+2. Entries: every id from both. For an id in both, the later `editedAt`; a missing one is oldest, and on a tie the server's copy stays. If the copy that stays has no `dropID` and the other does, take it.
+3. Drop an entry whose id is in `deleted`, unless its `editedAt` is later than that time.
+
+## Saving
+
+Read, merge, then save with the version you read as `baseVersion`. On `409 log_conflict`, start again. When the save is done, merge what you saved into the log as it is now: the person may have logged a drop meanwhile.
+
+- **A log belongs to one account.** Signing out leaves it on the phone, so never merge it into the next person's. A log from before the first sign-in belongs to the first account that signs in.
+- **A phone without the key never replaces a backup.** When `GET /v1/log` returns a `keyId` this phone doesn't hold, don't make a new key. Keep the log on the phone, wait for the key store to bring the key, and offer to paste it from the other phone. Start over, with `DELETE /v1/log` and then a new key, only after the person confirms that the backup will be gone.
+- **A deleted backup stays deleted.** When this phone has saved before and `GET /v1/log` returns null, another phone deleted it. Stop backing up until the person turns it on again.

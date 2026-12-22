@@ -2,6 +2,7 @@ import type { Env } from "./env";
 import { newSecret } from "./account";
 import { authenticate, later, me, type Ctx } from "./context";
 import { assertKind, cleanHandle, suggestHandle } from "./handles";
+import { deleteLog, getLog, putLog } from "./gutlog";
 import { ApiError, errorResponse, json, nowIso, onlyKeys, randomFrom, readJson, sha256Hex } from "./http";
 import { buildDropPush, buildPalPush, buildReactionPush, sendPush, type Device } from "./push";
 import { LIMITS, clientIp, enforce } from "./ratelimit";
@@ -151,6 +152,7 @@ async function deleteMe(c: Ctx): Promise<Response> {
     db.prepare("DELETE FROM pals WHERE account_id = ?1 OR pal_id = ?1").bind(account.id),
     db.prepare("DELETE FROM blocks WHERE account_id = ?1 OR blocked_id = ?1").bind(account.id),
     db.prepare("DELETE FROM devices WHERE account_id = ?1").bind(account.id),
+    db.prepare("DELETE FROM gut_logs WHERE account_id = ?1").bind(account.id),
     db.prepare("DELETE FROM sessions WHERE account_id = ?1").bind(account.id),
     db.prepare("DELETE FROM proofs WHERE subject IN (SELECT subject FROM identities WHERE account_id = ?1)").bind(account.id),
     db.prepare("DELETE FROM identities WHERE account_id = ?1").bind(account.id),
@@ -482,6 +484,9 @@ const routes: Array<[string, RegExp, Handler]> = [
   ["GET", /^\/v1\/me$/, getMe],
   ["PATCH", /^\/v1\/me$/, patchMe],
   ["DELETE", /^\/v1\/me$/, deleteMe],
+  ["GET", /^\/v1\/log$/, getLog],
+  ["PUT", /^\/v1\/log$/, putLog],
+  ["DELETE", /^\/v1\/log$/, deleteLog],
   ["POST", /^\/v1\/devices$/, putDevice],
   ["DELETE", /^\/v1\/devices\/([^/]+)$/, deleteDevice],
   ["POST", /^\/v1\/pals$/, addPal],
