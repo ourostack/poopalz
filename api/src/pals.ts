@@ -1,0 +1,187 @@
+import { authenticate, devicesFor, later, me, type Account, type Ctx } from "./context";
+import { ApiError, INVITE_ALPHABET, json, nowIso, onlyKeys, randomFrom, readJson } from "./http";
+import { buildAskPush, buildPalPush, sendPush } from "./push";
+import { LIMITS, clientIp, enforce } from "./ratelimit";
+
+interface Person {
+  id: string;
+  name: string;
+  handle: string;
+}
+
+export async function areMutualPals(db: D1Database, a: string, b: string): Promise<boolean> {
+  return Boolean(await db.prepare("SELECT 1 AS ok FROM pals WHERE account_id = ?1 AND pal_id = ?2").bind(a, b).first());
+}
+
+const areBlocked = (db: D1Database, a: string, b: string) =>
+  db.prepare("SELECT 1 AS ok FROM blocks WHERE (account_id = ?1 AND blocked_id = ?2) OR (account_id = ?2 AND blocked_id = ?1)").bind(a, b).first();
+
+/** Whose code it is: the link anyone can use, or one made for one person. */
+const inviterOf = (db: D1Database, code: string) =>
+  db.prepare("SELECT id, name, handle FROM accounts WHERE invite_code = ?1 OR id = (SELECT account_id FROM invites WHERE code = ?1)").bind(code).first<Person>();
+
+/** Makes two people pals and settles anything still open between them. `created` is false when they already were. */
+async function pairUp(c: Ctx, account: Account, pal: Person, code: string | null): Promise<Response> {
+  const db = c.env.DB;
+  const at = nowIso();
+  const insert = "INSERT OR IGNORE INTO pals (account_id, pal_id, created_at) VALUES (?1, ?2, ?3)";
+  const [first] = await db.batch([
+    db.prepare(insert).bind(account.id, pal.id, at),
+    db.prepare(insert).bind(pal.id, account.id, at),
+    db.prepare("DELETE FROM requests WHERE (from_id = ?1 AND to_id = ?2) OR (from_id = ?2 AND to_id = ?1)").bind(account.id, pal.id),
+    db.prepare("UPDATE invites SET joined_id = ?1 WHERE code = ?2 AND joined_id IS NULL").bind(account.id, code),
+  ]);
+  const created = (first.meta.changes ?? 0) > 0;
+  if (created) later(c, async () => sendPush(c.env, await devicesFor(db, [pal.id]), buildPalPush(account.name)));
+  return json({ pal: { id: pal.id, name: pal.name, handle: pal.handle, since: at }, created }, 201);
+}
+
+/** Who an invite is from, so the app can say so before you accept. Only someone holding the code can ask. */
+export async function getInvite(c: Ctx): Promise<Response> {
+  await enforce(c.env.DB, [[LIMITS.palsPerIp, clientIp(c.request)]]);
+  const from = await inviterOf(c.env.DB, decodeURIComponent(c.params[0]).toLowerCase());
+  if (!from) throw new ApiError(404, "invite_not_found", "No pal has that invite code.");
+  return json({ from: { name: from.name, handle: from.handle } });
+}
+
+/** A code for one person, so you can see when they join. Who it's for stays on your phone: we never ask. */
+export async function createInvite(c: Ctx): Promise<Response> {
+  const account = await authenticate(c);
+  await enforce(c.env.DB, [[LIMITS.palsPerAccount, account.id]]);
+  const code = randomFrom(INVITE_ALPHABET, 10);
+  const at = nowIso();
+  await c.env.DB.prepare("INSERT INTO invites (code, account_id, created_at) VALUES (?1, ?2, ?3)").bind(code, account.id, at).run();
+  return json({ invite: { code, at, openedAt: null, joinedId: null } }, 201);
+}
+
+export async function cancelInvite(c: Ctx): Promise<Response> {
+  const account = await authenticate(c);
+  await c.env.DB.prepare("DELETE FROM invites WHERE code = ?1 AND account_id = ?2").bind(decodeURIComponent(c.params[0]), account.id).run();
+  return json({ ok: true });
+}
+
+/** A new link for you. The old one stops working at once. */
+export async function newInviteCode(c: Ctx): Promise<Response> {
+  const account = await authenticate(c);
+  await enforce(c.env.DB, [[LIMITS.palsPerAccount, account.id]]);
+  account.invite_code = randomFrom(INVITE_ALPHABET, 8);
+  await c.env.DB.prepare("UPDATE accounts SET invite_code = ?1 WHERE id = ?2").bind(account.invite_code, account.id).run();
+  return json(await me(c, account));
+}
+
+export async function addPal(c: Ctx): Promise<Response> {
+  const account = await authenticate(c);
+  const body = await readJson(c.request);
+  const code = typeof body.inviteCode === "string" ? body.inviteCode.trim().toLowerCase() : "";
+  if (!code) throw new ApiError(400, "invalid_invite_code", "inviteCode is required.");
+  await enforce(c.env.DB, [
+    [LIMITS.palsPerAccount, account.id],
+    [LIMITS.palsPerIp, clientIp(c.request)],
+  ]);
+  const pal = await inviterOf(c.env.DB, code);
+  if (pal?.id === account.id) throw new ApiError(400, "cannot_pal_self", "You can't be your own pal (we checked).");
+  // A blocked pair reads as an unknown code, so nobody learns they were blocked.
+  if (!pal || (await areBlocked(c.env.DB, account.id, pal.id))) throw new ApiError(404, "invite_not_found", "No pal has that invite code.");
+  return pairUp(c, account, pal, code);
+}
+
+/** Asks someone by handle. They're pals only once they say yes, or at once if they had asked you. */
+export async function askPal(c: Ctx): Promise<Response> {
+  const account = await authenticate(c);
+  const body = await readJson(c.request);
+  onlyKeys(body, ["handle"]);
+  const handle = typeof body.handle === "string" ? body.handle.trim().replace(/^@/, "").toLowerCase() : "";
+  const db = c.env.DB;
+  await enforce(db, [
+    [LIMITS.palsPerAccount, account.id],
+    [LIMITS.palsPerIp, clientIp(c.request)],
+  ]);
+  const pal = await db.prepare("SELECT id, name, handle FROM accounts WHERE handle = ?1").bind(handle).first<Person>();
+  if (!pal) throw new ApiError(404, "pal_not_found", "Nobody has that handle.");
+  if (pal.id === account.id) throw new ApiError(400, "cannot_pal_self", "You can't be your own pal (we checked).");
+  const theyAsked = await db.prepare("SELECT 1 AS ok FROM requests WHERE from_id = ?1 AND to_id = ?2").bind(pal.id, account.id).first();
+  if (theyAsked || (await areMutualPals(db, account.id, pal.id))) return pairUp(c, account, pal, null);
+  // Blocked, or asked before and turned down: it looks the same as any other ask, and they hear nothing.
+  if (!(await areBlocked(db, account.id, pal.id))) {
+    const asked = await db.prepare("INSERT OR IGNORE INTO requests (from_id, to_id, created_at) VALUES (?1, ?2, ?3)").bind(account.id, pal.id, nowIso()).run();
+    if (asked.meta.changes) later(c, async () => sendPush(c.env, await devicesFor(db, [pal.id]), buildAskPush(account.name)));
+  }
+  return json({ asked: { name: pal.name, handle: pal.handle } }, 202);
+}
+
+export async function acceptRequest(c: Ctx): Promise<Response> {
+  const account = await authenticate(c);
+  const pal = await c.env.DB.prepare("SELECT a.id, a.name, a.handle FROM requests r JOIN accounts a ON a.id = r.from_id WHERE r.from_id = ?1 AND r.to_id = ?2")
+    .bind(decodeURIComponent(c.params[0]), account.id)
+    .first<Person>();
+  if (!pal) throw new ApiError(404, "request_not_found", "They took that back.");
+  return pairUp(c, account, pal, null);
+}
+
+/** Turns someone down. They aren't told, and asking again does nothing. */
+export async function declineRequest(c: Ctx): Promise<Response> {
+  const account = await authenticate(c);
+  await c.env.DB.prepare("UPDATE requests SET declined_at = ?1 WHERE from_id = ?2 AND to_id = ?3").bind(nowIso(), decodeURIComponent(c.params[0]), account.id).run();
+  return json({ ok: true });
+}
+
+/** Everything My Pals shows: your pals, who has asked you, and the invites you made. */
+export async function listPals(c: Ctx): Promise<Response> {
+  const account = await authenticate(c);
+  const [pals, requests, invites] = await c.env.DB.batch([
+    c.env.DB.prepare(
+      `SELECT a.id, a.name, a.handle, p.created_at AS since FROM pals p JOIN accounts a ON a.id = p.pal_id
+       WHERE p.account_id = ?1 ORDER BY a.name COLLATE NOCASE, a.handle`,
+    ).bind(account.id),
+    c.env.DB.prepare(
+      `SELECT a.id, a.name, a.handle FROM requests r JOIN accounts a ON a.id = r.from_id
+       WHERE r.to_id = ?1 AND r.declined_at IS NULL ORDER BY r.created_at DESC`,
+    ).bind(account.id),
+    c.env.DB.prepare("SELECT code, created_at AS at, opened_at AS openedAt, joined_id AS joinedId FROM invites WHERE account_id = ?1 ORDER BY created_at DESC").bind(account.id),
+  ]);
+  return json({ pals: pals.results, requests: requests.results, invites: invites.results });
+}
+
+/** Ends it both ways: no longer pals, and gone from each other's feeds. */
+const partWays = (db: D1Database, a: string, b: string): D1PreparedStatement[] => [
+  db.prepare("DELETE FROM pals WHERE (account_id = ?1 AND pal_id = ?2) OR (account_id = ?2 AND pal_id = ?1)").bind(a, b),
+  db.prepare("DELETE FROM requests WHERE (from_id = ?1 AND to_id = ?2) OR (from_id = ?2 AND to_id = ?1)").bind(a, b),
+  db.prepare(
+    `DELETE FROM drop_recipients WHERE (to_id = ?1 AND drop_id IN (SELECT id FROM drops WHERE from_id = ?2))
+       OR (to_id = ?2 AND drop_id IN (SELECT id FROM drops WHERE from_id = ?1))`,
+  ).bind(a, b),
+];
+
+export async function removePal(c: Ctx): Promise<Response> {
+  const account = await authenticate(c);
+  const palId = decodeURIComponent(c.params[0]);
+  await c.env.DB.batch(partWays(c.env.DB, account.id, palId));
+  return json({ ok: true });
+}
+
+/** Blocks someone: you stop being pals and can't be again. `report: true` also flags them for us to look at. */
+export async function blockAccount(c: Ctx): Promise<Response> {
+  const account = await authenticate(c);
+  const body = await readJson(c.request);
+  onlyKeys(body, ["id", "report"]);
+  const db = c.env.DB;
+  const known = typeof body.id === "string" && (await db.prepare(
+    `SELECT 1 AS ok FROM pals WHERE account_id = ?1 AND pal_id = ?2
+     UNION SELECT 1 FROM requests WHERE from_id = ?2 AND to_id = ?1`,
+  ).bind(account.id, body.id).first());
+  if (!known) throw new ApiError(400, "not_a_pal", "You can only block a pal, or someone who asked to be one.");
+  const at = nowIso();
+  await db.batch([
+    db.prepare("INSERT OR REPLACE INTO blocks (account_id, blocked_id, created_at, reported_at) VALUES (?1, ?2, ?3, ?4)")
+      .bind(account.id, body.id, at, body.report === true ? at : null),
+    ...partWays(db, account.id, body.id as string),
+  ]);
+  const { EMAIL, EMAIL_FROM, REPORTS_TO } = c.env;
+  if (body.report === true && EMAIL && EMAIL_FROM && REPORTS_TO) {
+    later(c, () => EMAIL.send({
+      from: { email: EMAIL_FROM, name: "Poopalz" }, to: REPORTS_TO, subject: "A pal was reported",
+      text: `Account ${account.id} reported account ${body.id} at ${at}. Look at their name and handle within a day.`,
+    }));
+  }
+  return json({ ok: true }, 201);
+}

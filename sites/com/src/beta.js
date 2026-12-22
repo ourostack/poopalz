@@ -1,5 +1,6 @@
 // POST /api/beta: the TestFlight invite box. POST /api/waitlist: the Android list.
 import { findGroup, inviteTester, AppleError } from "./asc.js";
+import { markOpened } from "./invite.js";
 import { join, readContact, validEmail } from "./waitlist.js";
 
 export const APP_ID = "6849847138";
@@ -70,7 +71,7 @@ export async function handleWaitlist(request, env) {
   const listed = (how, what) => ({ status: "invited", title: "You're on the list! 🙌", message: `We'll ${how} once, when Poopalz is on Android. Then we delete your ${what}.` });
   const signup = await readSignup(request, env, { thanks: listed("email you", "address"), read: (body) => readContact(body.contact, request.cf?.country), bad: MESSAGES.bad_contact });
   if (signup instanceof Response) return signup;
-  await join(env.DB, signup.who, signup.invite);
+  await Promise.all([join(env.DB, signup.who, signup.invite), markOpened(signup.invite, env)]);
   return json(200, signup.who.includes("@") ? listed(`email ${signup.who}`, "address") : listed(`text ${signup.who}`, "number"));
 }
 

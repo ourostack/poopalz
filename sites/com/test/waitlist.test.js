@@ -9,13 +9,13 @@ import { readContact, tellEveryone, Unreachable } from "../src/waitlist.js";
 function database() {
   const sql = new DatabaseSync(":memory:");
   const dir = new URL("../../../api/migrations/", import.meta.url);
-  for (const file of readdirSync(dir).filter((f) => /init|sign_in|waitlist/.test(f)).sort()) sql.exec(readFileSync(new URL(file, dir), "utf8"));
+  for (const file of readdirSync(dir).sort()) sql.exec(readFileSync(new URL(file, dir), "utf8"));
   const bound = (text, values) => ({
     run: async () => ({ meta: { changes: Number(sql.prepare(text).run(...values).changes) } }),
     all: async () => ({ results: sql.prepare(text).all(...values) }),
     first: async () => sql.prepare(text).get(...values) ?? null,
   });
-  return { prepare: (text) => ({ ...bound(text, []), bind: (...values) => bound(text, values) }), rows: () => sql.prepare("SELECT contact, invite_code, told_at FROM waitlist ORDER BY contact").all().map((r) => ({ ...r })) };
+  return { prepare: (text) => ({ ...bound(text, []), bind: (...values) => bound(text, values) }), opened: () => sql.prepare("SELECT code FROM invites WHERE opened_at IS NOT NULL").all().map((r) => r.code), rows: () => sql.prepare("SELECT contact, invite_code, told_at FROM waitlist ORDER BY contact").all().map((r) => ({ ...r })) };
 }
 const post = (body) => new Request("https://poopalz.com/api/waitlist", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 const row = (contact, invite_code = null, told_at = null) => ({ contact, invite_code, told_at });
@@ -30,6 +30,8 @@ test("one spelling per person, or nothing", () => {
 
 test("signing up again changes nothing, and a later invite is kept if there was none", async () => {
   const DB = database();
+  await DB.prepare("INSERT INTO accounts (id, name, handle, token_hash, invite_code, created_at) VALUES ('a', 'Ari', 'ari', 't', 'poopal1', '2026-01-01')").run();
+  await DB.prepare("INSERT INTO invites (code, account_id, created_at) VALUES ('k7qp2xwm', 'a', '2026-01-01')").run();
   const send = async (body) => (await worker.fetch(post(body), { DB })).json();
   const first = await send({ contact: "+1 415 555 0123" });
   assert.match(first.message, /text \+14155550123 once/);
@@ -37,6 +39,7 @@ test("signing up again changes nothing, and a later invite is kept if there was 
   await send({ contact: "+14155550123", invite: "other123" });
   assert.match((await send({ contact: "Pal@Example.com" })).message, /email pal@example\.com once/);
   assert.deepEqual(DB.rows(), [row("+14155550123", "k7qp2xwm"), row("pal@example.com")]);
+  assert.deepEqual(DB.opened(), ["k7qp2xwm"], "their pal can see it was opened");
   assert.equal((await worker.fetch(post({ contact: "nope" }), { DB })).status, 400);
 });
 

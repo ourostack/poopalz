@@ -23,7 +23,15 @@ public protocol PoopalzService: Sendable {
     func deleteMe() async throws
     func registerDevice(apnsToken: String, environment: String) async throws
     func addPal(inviteCode: String) async throws -> Pal
-    func pals() async throws -> [Pal]
+    func pals() async throws -> PalList
+    /// A code for one person, so you can see when they join.
+    func createInvite() async throws -> Invite
+    func cancelInvite(code: String) async throws
+    /// Replaces your link. The old one stops working.
+    func newInviteCode() async throws -> Account
+    /// Asks someone by handle. The pal when they had already asked you, nil when it's now up to them.
+    func askPal(handle: String) async throws -> Pal?
+    func answerRequest(id: String, yes: Bool) async throws
     func removePal(id: String) async throws
     /// Ends the pal link for good; `report` also flags them to us.
     func block(id: String, report: Bool) async throws
@@ -62,6 +70,11 @@ public enum PoopalzServiceError: Error, Equatable, Sendable, LocalizedError {
     public var isUnauthorized: Bool {
         if case .api(let status, _, _) = self { return status == 401 }
         return self == .signedOut
+    }
+
+    public var isNotFound: Bool {
+        if case .api(let status, _, _) = self { return status == 404 }
+        return false
     }
 
     /// True when the sign-in behind a new account ran out, so it has to be done again.
@@ -125,8 +138,10 @@ public struct HTTPPoopalzService: PoopalzService {
         var clientId: String?
         var at: Date?
     }
-    private struct PalsBody: Decodable { var pals: [Pal] }
     private struct PalBody: Decodable { var pal: Pal }
+    private struct AskBody: Encodable { var handle: String }
+    private struct AskAnswer: Decodable { var pal: Pal? }
+    private struct MadeInvite: Decodable { var invite: Invite }
     private struct DropResponse: Decodable { var drop: Drop }
     private struct Empty: Decodable {}
 
@@ -199,9 +214,24 @@ public struct HTTPPoopalzService: PoopalzService {
         do { return try JSONDecoder.poopalz.decode(Pal.self, from: data) } catch { throw PoopalzServiceError.badResponse }
     }
 
-    public func pals() async throws -> [Pal] {
-        let body: PalsBody = try await send("GET", "/v1/pals")
-        return body.pals
+    public func pals() async throws -> PalList { try await send("GET", "/v1/pals") }
+
+    public func createInvite() async throws -> Invite {
+        let made: MadeInvite = try await send("POST", "/v1/invites")
+        return made.invite
+    }
+
+    public func cancelInvite(code: String) async throws { _ = try await raw("DELETE", "/v1/invites/\(code)") }
+
+    public func newInviteCode() async throws -> Account { try await send("POST", "/v1/me/invite-code") }
+
+    public func askPal(handle: String) async throws -> Pal? {
+        let answer: AskAnswer = try await send("POST", "/v1/requests", body: AskBody(handle: handle))
+        return answer.pal
+    }
+
+    public func answerRequest(id: String, yes: Bool) async throws {
+        _ = try await raw(yes ? "POST" : "DELETE", "/v1/requests/\(id)" + (yes ? "/accept" : ""))
     }
 
     public func removePal(id: String) async throws {

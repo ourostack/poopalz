@@ -2,6 +2,7 @@
 // Makes the App Store page match distribution/app-store.json, and submits it.
 //   node scripts/app-store.mjs listing                 words, categories, age rating, price, availability, review contact
 //   node scripts/app-store.mjs screenshots <folder>    replaces the 6.9" screenshots with the folder's PNGs, in name order
+//   node scripts/app-store.mjs screenshots <folder> APP_IPHONE_DUO    the same for another display (here the iPhone Duo)
 //   node scripts/app-store.mjs submit <build>          attaches the build and submits, released as soon as it's approved
 // Safe to run again. App Privacy answers are the one thing Apple's API key can't set.
 import { createHash } from "node:crypto";
@@ -70,10 +71,12 @@ async function listing() {
   console.log("The listing is set.");
 }
 
-async function screenshots(folder) {
+// Only the named display's set is replaced, so uploading the iPhone Duo's screenshots leaves the 6.9" ones alone.
+async function screenshots(folder, displayType = "APP_IPHONE_67") {
+  if (!/^APP_[A-Z0-9_]+$/.test(displayType)) throw new Error(`"${displayType}" isn't a screenshot display type, such as APP_IPHONE_67 or APP_IPHONE_DUO`);
   const sets = await call("GET", `/v1/appStoreVersionLocalizations/${words.id}/appScreenshotSets`);
-  for (const set of sets) await call("DELETE", `/v1/appScreenshotSets/${set.id}`);
-  const set = await post("appScreenshotSets", { screenshotDisplayType: "APP_IPHONE_67" }, { appStoreVersionLocalization: ref("appStoreVersionLocalizations", words.id) });
+  for (const set of sets.filter((s) => s.attributes.screenshotDisplayType === displayType)) await call("DELETE", `/v1/appScreenshotSets/${set.id}`);
+  const set = await post("appScreenshotSets", { screenshotDisplayType: displayType }, { appStoreVersionLocalization: ref("appStoreVersionLocalizations", words.id) });
   for (const fileName of readdirSync(folder).filter((f) => f.endsWith(".png")).sort()) {
     const bytes = readFileSync(join(folder, fileName));
     const shot = await post("appScreenshots", { fileName, fileSize: bytes.length }, { appScreenshotSet: ref("appScreenshotSets", set.id) });
@@ -99,7 +102,7 @@ async function submit(number) {
   console.log((await call("GET", `/v1/appStoreVersions/${store.id}`)).attributes.appStoreState);
 }
 
-const [action, argument] = process.argv.slice(2);
+const [action, argument, option] = process.argv.slice(2);
 const actions = { listing, screenshots, submit };
-if (!actions[action] || (action !== "listing" && !argument)) { console.error("usage: app-store.mjs listing | screenshots <folder> | submit <build>"); process.exit(2); }
-await actions[action](argument);
+if (!actions[action] || (action !== "listing" && !argument)) { console.error("usage: app-store.mjs listing | screenshots <folder> [display type] | submit <build>"); process.exit(2); }
+await (action === "screenshots" ? screenshots(argument, option) : actions[action](argument));

@@ -36,6 +36,39 @@ public struct Pal: Codable, Sendable, Equatable, Identifiable, Hashable {
     }
 }
 
+/// An invite made for one person. The API doesn't know who that is; this phone does.
+public struct Invite: Codable, Sendable, Equatable, Identifiable {
+    public var code: String
+    public var at: Date
+    /// When they tapped Get Poopalz on the invite's page.
+    public var openedAt: Date?
+    /// The pal who joined with it.
+    public var joinedId: String?
+
+    public var id: String { code }
+
+    public init(code: String, at: Date, openedAt: Date? = nil, joinedId: String? = nil) {
+        self.code = code
+        self.at = at
+        self.openedAt = openedAt
+        self.joinedId = joinedId
+    }
+}
+
+/// Everything My Pals shows.
+public struct PalList: Codable, Sendable, Equatable {
+    public var pals: [Pal]
+    /// People who asked to be your pal.
+    public var requests: [Pal]
+    public var invites: [Invite]
+
+    public init(pals: [Pal] = [], requests: [Pal] = [], invites: [Invite] = []) {
+        self.pals = pals
+        self.requests = requests
+        self.invites = invites
+    }
+}
+
 /// Who a drop goes to.
 public enum Audience: Sendable, Equatable, Hashable {
     case all

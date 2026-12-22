@@ -10,7 +10,7 @@ struct RootView: View {
         ZStack {
             Palette.cream.ignoresSafeArea()
             if model.isOnboarded {
-                MainTabs()
+                MainStage()
                     .transition(.opacity.combined(with: .scale(scale: 1.02)))
             } else {
                 OnboardingView()
@@ -38,6 +38,7 @@ struct RootView: View {
 
 struct MainTabs: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.ouroToast) private var toast
 
     var body: some View {
         @Bindable var model = model
@@ -56,6 +57,12 @@ struct MainTabs: View {
             }
         }
         .tint(Palette.accent)
+        .sensoryFeedback(.success, trigger: model.justJoined) { $1 != nil }
+        .onChange(of: model.justJoined) { _, pal in
+            guard let pal else { return }
+            toast("\(pal.name) joined! You're a duo 🙌", tone: .success)
+            model.justJoined = nil
+        }
     }
 }
 
