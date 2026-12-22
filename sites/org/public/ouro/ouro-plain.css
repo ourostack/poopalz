@@ -78,7 +78,7 @@
 
 .ouro-site :where(main) {
   flex-grow: 1;
-  padding-block: 2rem 4rem;
+  padding-block: 2rem clamp(2rem, 5svh, 4rem);
 }
 
 .ouro-site :where(h1, h2, h3, p, ul, ol, dl, figure, blockquote, table, pre) {
@@ -93,7 +93,7 @@
 }
 
 .ouro-site :where(h1) {
-  font-size: clamp(1.75rem, min(9cqi, 12svh), 3.75rem);
+  font-size: clamp(clamp(1.75rem, 8.75vw, 2rem), min(9cqi, 12svh), 3.75rem);
   line-height: 1.05;
 }
 
