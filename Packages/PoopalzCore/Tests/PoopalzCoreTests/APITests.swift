@@ -22,6 +22,11 @@ import Testing
         #expect(InviteLink.code(from: URL(string: url)!) == nil)
     }
 
+    @Test func emailsGoOutAsTheHashTheAPIExpects() {
+        // printf sam@example.com | shasum -a 256
+        #expect(EmailHash.of(" Sam@Example.com ") == "cd25a6171969f2a3c6e35c7667e3908ef1bd2424241db04411a0eec454ca6c16")
+    }
+
     @Test func aTextedLinkCarriesWhoItWentTo() {
         let link = InviteLink.url(for: "k7qp2xwmab", contact: "+1 (555) 010-0?")
         #expect(link.absoluteString == "https://poopalz.com/p/k7qp2xwmab#KzEgKDU1NSkgMDEwLTA_")

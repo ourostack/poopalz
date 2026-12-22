@@ -134,6 +134,21 @@ struct AppModelTests {
         await #expect(throws: PoopalzServiceError.self) { _ = try await model.addPal(byAny: "nobody_at_all") }
     }
 
+    @Test func aSuggestionGoesOnceItsHiddenOrAsked() async throws {
+        var seed = FakePoopalzService.Seed.crowd()
+        seed.suggestions.append(Suggestion(id: "pal-gus", name: "Gus", handle: "gusty", via: "Maya"))
+        let model = model(FakePoopalzService(seed: seed))
+        await join(model)
+        await model.refreshPals()
+        #expect(model.suggestions.count == 2)
+        try await model.hide(model.suggestions[1])
+        #expect(try await model.ask(handle: "leewhiz") == nil, "Lee has to say yes")
+        #expect(model.suggestions.isEmpty)
+        #expect(model.account?.findable != true, "Off until you turn it on")
+        try await model.setFindable(true)
+        #expect(model.account?.findable == true)
+    }
+
     @Test func aBlockedPalLeavesTheFeed() async throws {
         let model = model()
         await join(model)

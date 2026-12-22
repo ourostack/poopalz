@@ -19,7 +19,7 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 | `DELETE /v1/session` | | `200 {ok:true}`. Signs out this phone only. |
 | `POST /v1/accounts` (no token) | `{name, handle?, proof}` (name 1 to 24 chars, trimmed) | `201 {id, token, name, handle, inviteCode, signIns}`. Builds from before sign-in leave out `proof` and get an anonymous account. |
 | `GET /v1/me` | | `200 {id, name, handle, inviteCode, pooCount, palCount, signIns}` (`signIns`: any of `apple`, `email`) |
-| `PATCH /v1/me` | `{name?, handle?}` | `200` with the same shape as `GET /v1/me` |
+| `PATCH /v1/me` | `{name?, handle?, findable?}` | `200` with the same shape as `GET /v1/me`. `findable` is "Let pals find me", off until turned on: people who have your email, and your pals' pals, can then see your name and handle. |
 | `GET /v1/handles/:handle` | | `200 {handle, available, reason?, suggestion?}`. No token needed. `reason` is in words for a person; `suggestion` is a free handle near a taken one. |
 | `GET /v1/invites/:code` | | `200 {from:{name,handle}}`. No token needed: who the invite is from. |
 | `DELETE /v1/me` | | `200 {ok:true, deleted:true}`. Deletes the account, its devices, encrypted log, pal links, drops, the reactions on those drops and its own reactions. |
@@ -28,14 +28,16 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 | `DELETE /v1/log?version=<version>` | | `200 {ok:true}`. Deletes the backup only. `409 log_conflict` when a newer version is there. |
 | `POST /v1/devices` | `{apnsToken, environment: "sandbox"\|"production"}` | `201 {device:{apnsToken, environment}}`. Upserts; an account can have several devices. |
 | `DELETE /v1/devices/:apnsToken` | | `200 {ok:true}` |
-| `POST /v1/invites` | | `201 {invite:{code,at,openedAt,joinedId}}`. A code for one person, used like `inviteCode`, so you can see when they open it and join. Who it's for stays on your phone. |
+| `POST /v1/invites` | `{toHash?}` | `201 {invite:{code,at,openedAt,joinedId}}`. A code for one person, used like `inviteCode`, so you can see when they open it and join. `toHash` is the SHA-256 (hex) of the trimmed, lower-case email it goes to: when that person signs up with it, your invite is waiting as a request. We keep an HMAC of it for 90 days at most. |
 | `DELETE /v1/invites/:code` | | `200 {ok}`. That invite stops working. |
 | `POST /v1/me/invite-code` | | `200` as `GET /v1/me`, with a new `inviteCode`. The old link stops working. |
 | `POST /v1/requests` | `{handle}` | Asks someone to be your pal: `202 {asked:{name,handle}}`, or `201 {pal, created}` when they had asked you. They get a push. Someone blocked, or turned down before, gets the same `202` and nothing is sent. |
 | `POST /v1/requests/:id/accept` | | `201 {pal, created}` (`:id` is who asked) |
 | `DELETE /v1/requests/:id` | | `200 {ok}`. Turns them down. They aren't told, and asking again does nothing. |
 | `POST /v1/pals` | `{inviteCode}` (any case) | `201 {pal:{id,name,handle,since}, created}`. Pals are mutual at once. Repeating it still returns 201, with `created:false`. The invite's owner gets a push. |
-| `GET /v1/pals` | | `200 {pals:[{id,name,handle,since}], requests:[{id,name,handle}], invites:[{code,at,openedAt,joinedId}]}`: your pals and when you became pals, who has asked you, and the invites you made for one person. |
+| `GET /v1/pals` | | `200 {pals:[{id,name,handle,since}], requests:[{id,name,handle}], invites:[{code,at,openedAt,joinedId}], suggestions:[{id,name,handle,via}]}`: your pals and when you became pals, who has asked you, the invites you made for one person, and up to 5 findable pals of your pals (`via` is a pal you share). |
+| `POST /v1/pals/find` | `{hashes}` | `200 {found:[{hash,id,name,handle}]}`: which of up to 50 emails (SHA-256, as above) belong to findable people. What you send is never stored. |
+| `DELETE /v1/suggestions/:id` | | `200 {ok}`. Hides a suggestion for good. |
 | `DELETE /v1/pals/:id` | | `200 {ok:true}`. Removes the link in both directions. |
 | `POST /v1/blocks` | `{id, report?}` | `201 {ok:true}`. For a pal, or someone who asked to be one. Ends the pal link for good, and hides each other's drops. `report: true` sets `reported_at` and emails `REPORTS_TO`. |
 | `POST /v1/events` (no token) | `{name, build}` | `202 {ok:true}`. Adds one to today's count of `signup_done`, `invite_sent`, `invite_accepted` or `drop_logged`. |

@@ -7,7 +7,7 @@ export default defineConfig({
     cloudflareTest(async () => ({
       wrangler: { configPath: "./wrangler.toml" },
       miniflare: {
-        bindings: { TEST_MIGRATIONS: await readD1Migrations(path.join(import.meta.dirname, "migrations")) },
+        bindings: { CONTACT_PEPPER: "a test pepper", TEST_MIGRATIONS: await readD1Migrations(path.join(import.meta.dirname, "migrations")) },
       },
     })),
   ],

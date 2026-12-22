@@ -1,6 +1,7 @@
 import type { Env } from "./env";
 import { newSecret } from "./account";
 import { authenticate, devicesFor, later, me, type Ctx } from "./context";
+import { claimInvites, findPals, hideSuggestion, setFindable } from "./findpals";
 import { assertKind, cleanHandle, suggestHandle } from "./handles";
 import { deleteLog, getLog, putLog } from "./gutlog";
 import { ApiError, INVITE_ALPHABET, errorResponse, json, nowIso, onlyKeys, randomFrom, readJson, sha256Hex } from "./http";
@@ -68,6 +69,7 @@ async function createAccount(c: Ctx): Promise<Response> {
         ).bind(id, tokenHash, name, handle, inviteCode, nowIso()),
         ...(proof ? identityRows(c.env.DB, proof, id) : []),
       ]);
+      if (proof) await claimInvites(c.env, id, proof.kind === "email" ? proof.subject : proof.email);
       return json({ id, token, name, handle, inviteCode, signIns: proof ? [proof.kind] : [] }, 201);
     } catch (err) {
       if (chosen && handleTaken(err)) throw takenError(chosen);
@@ -85,13 +87,14 @@ async function getMe(c: Ctx): Promise<Response> {
 async function patchMe(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
   const body = await readJson(c.request);
-  onlyKeys(body, ["name", "handle"]);
+  onlyKeys(body, ["name", "handle", "findable"]);
   if (body.name !== undefined) account.name = cleanName(body.name);
   // Sending back the handle you already have is always fine, whatever today's rules say.
   if (body.handle !== undefined && body.handle !== account.handle) {
     account.handle = cleanHandle(body.handle);
     await enforce(c.env.DB, [[LIMITS.handleChangesPerAccount, account.id]]);
   }
+  if (body.findable !== undefined) await setFindable(c, account, body.findable);
   try {
     await c.env.DB.prepare("UPDATE accounts SET name = ?1, handle = ?2 WHERE id = ?3").bind(account.name, account.handle, account.id).run();
   } catch (err) {
@@ -128,6 +131,8 @@ async function deleteMe(c: Ctx): Promise<Response> {
     db.prepare("DELETE FROM blocks WHERE account_id = ?1 OR blocked_id = ?1").bind(account.id),
     db.prepare("DELETE FROM requests WHERE from_id = ?1 OR to_id = ?1").bind(account.id),
     db.prepare("DELETE FROM invites WHERE account_id = ?1").bind(account.id),
+    db.prepare("DELETE FROM findable_emails WHERE account_id = ?1").bind(account.id),
+    db.prepare("DELETE FROM hidden WHERE account_id = ?1 OR hidden_id = ?1").bind(account.id),
     db.prepare("DELETE FROM devices WHERE account_id = ?1").bind(account.id),
     db.prepare("DELETE FROM gut_logs WHERE account_id = ?1").bind(account.id),
     db.prepare("DELETE FROM sessions WHERE account_id = ?1").bind(account.id),
@@ -386,6 +391,8 @@ const routes: Array<[string, RegExp, Handler]> = [
   ["DELETE", /^\/v1\/devices\/([^/]+)$/, deleteDevice],
   ["POST", /^\/v1\/pals$/, addPal],
   ["GET", /^\/v1\/pals$/, listPals],
+  ["POST", /^\/v1\/pals\/find$/, findPals],
+  ["DELETE", /^\/v1\/suggestions\/([^/]+)$/, hideSuggestion],
   ["DELETE", /^\/v1\/pals\/([^/]+)$/, removePal],
   ["POST", /^\/v1\/requests$/, askPal],
   ["POST", /^\/v1\/requests\/([^/]+)\/accept$/, acceptRequest],
@@ -398,11 +405,12 @@ const routes: Array<[string, RegExp, Handler]> = [
 ];
 
 export default {
-  /** Clears out what has expired: sign-in proofs, and rate-limit counts with their IP addresses. */
+  /** Clears out what has expired: sign-in proofs, rate-limit counts with their IP addresses, and the emails on old invites. */
   async scheduled(_event: ScheduledController, env: Env): Promise<void> {
     await env.DB.batch([
       env.DB.prepare("DELETE FROM proofs WHERE expires_at < ?1").bind(nowIso()),
       env.DB.prepare("DELETE FROM rate_limits WHERE expires_at < ?1").bind(Math.floor(Date.now() / 1000)),
+      env.DB.prepare("UPDATE invites SET to_hash = NULL WHERE to_hash IS NOT NULL AND (joined_id IS NOT NULL OR created_at < ?1)").bind(new Date(Date.now() - 90 * 86_400_000).toISOString()),
     ]);
   },
 

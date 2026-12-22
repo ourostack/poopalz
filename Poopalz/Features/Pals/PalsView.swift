@@ -55,6 +55,7 @@ struct PalsView: View {
                             .padding(.vertical, 16)
                         list
                         waiting
+                        suggestions
                     }
                     .padding(.bottom, 110)
                 }
@@ -123,9 +124,7 @@ struct PalsView: View {
     }
 
     @ViewBuilder private var list: some View {
-        if model.pals.isEmpty {
-            PalEmptyState(pose: .stand, title: "No pals yet", message: "Add pals and start pooping! Text one above, or tap the + down there to add a code 👇")
-        } else {
+        if !model.pals.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
                 header("Your pals (\(model.pals.count))")
                 ForEach(Array(model.pals.enumerated()), id: \.element.id) { index, pal in
@@ -199,10 +198,73 @@ struct PalsView: View {
         }
     }
 
+    /// Pals of your pals. Only people who let pals find them show up.
+    @ViewBuilder private var suggestions: some View {
+        if !model.suggestions.isEmpty {
+            header("You might know").padding(.top, 24)
+            ForEach(Array(model.suggestions.enumerated()), id: \.element.id) { index, person in
+                PalRow(index: model.pals.count + model.waiting.count + index, title: person.name, subtitle: "@\(person.handle) · pals with \(person.via)") {
+                    AskButton(name: person.name, handle: person.handle)
+                    RowMenu(name: person.name, id: "pals.suggestionMore") {
+                        Button("Hide", systemImage: "eye.slash") {
+                            Task { do { try await model.hide(person) } catch { toast(error.localizedDescription, tone: .destructive) } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private func takeBack(_ invite: Invite) {
         Task {
             do { try await model.cancelInvite(invite.code) } catch { toast(error.localizedDescription, tone: .destructive) }
         }
+    }
+}
+
+/// Asks someone to be your pal, and says so once it has.
+struct AskButton: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.ouroToast) private var toast
+    let name: String
+    let handle: String
+    @State private var asked = false
+
+    var body: some View {
+        OuroButton(asked ? "Asked" : "Add", variant: .soft, shape: .pill) {
+            Task {
+                do {
+                    let pal = try await model.ask(handle: handle)
+                    asked = true
+                    toast(pal == nil ? "Asked! You'll be pals when \(name) says yes." : "You and \(name) are a duo 🙌", tone: .success)
+                } catch { toast(error.localizedDescription, tone: .destructive) }
+            }
+        }
+        .disabled(asked)
+        .accessibilityLabel(asked ? "Asked \(name)" : "Add \(name)")
+        .accessibilityIdentifier("pals.ask")
+    }
+}
+
+/// "Let pals find me", off until you turn it on. First run and Me both show it.
+struct FindableToggle: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.ouroToast) private var toast
+
+    var body: some View {
+        Toggle(isOn: Binding(get: { model.account?.findable == true }, set: { on in
+            Task { do { try await model.setFindable(on) } catch { toast(error.localizedDescription, tone: .destructive) } }
+        })) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Let pals find me").font(.poopalz(.subheadline, weight: .semibold)).foregroundStyle(Palette.cocoa)
+                Text("People who have your email, and your pals' pals, can see your name and handle. Never your gut log.")
+                    .font(.poopalz(.footnote, weight: .regular))
+                    .foregroundStyle(Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .tint(Palette.teal)
+        .accessibilityIdentifier("findable")
     }
 }
 

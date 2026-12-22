@@ -18,6 +18,7 @@ database_id = "a1a6af58-3759-43ab-b1b7-7a00309d0232"
 migrations_dir = "migrations"
 
 # Secrets (wrangler secret put): APNS_KEY_P8, APNS_KEY_ID, APNS_TEAM_ID. Push is skipped when the key is absent.
+# CONTACT_PEPPER keys the hashes for finding pals; changing it only empties what was matched so far.
 # Sign-in links and reports. support@ forwards to the owner (Email Routing on poopalz.com), so replies reach a person.
 [[send_email]]
 name = "EMAIL"
