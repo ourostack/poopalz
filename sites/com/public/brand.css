@@ -33,7 +33,7 @@ main a:not(.ouro-button, .send) { color: var(--primary); }
 /* Two columns that stack where they don't fit. */
 .hero, .private, .step-grid, .beta { display: flex; flex-wrap: wrap; align-items: center; gap: 2rem 3rem; }
 .hero { flex-direction: row-reverse; justify-content: flex-end; flex-wrap: wrap-reverse; }
-.hero > *, .private > div, .step-grid > *, .beta > :first-child { flex: 1 1 18rem; min-width: 0; }
+.hero > *, .private > div, .step-grid > *, .beta > :first-child { flex: 1 1 18rem; min-width: 0; container-type: inline-size; }
 .private img, .beta-art { width: 11rem; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.5rem; }
 .tag { font-family: var(--font-heading); font-size: 1.25rem; }

@@ -93,12 +93,12 @@
 }
 
 .ouro-site :where(h1) {
-  font-size: clamp(2rem, 10vw, 2.5rem);
+  font-size: clamp(1.75rem, min(9cqi, 12svh), 3.75rem);
   line-height: 1.05;
 }
 
 .ouro-site :where(h2) {
-  font-size: 1.875rem;
+  font-size: clamp(1.5rem, 7.5cqi, 1.875rem);
   line-height: 1.15;
 }
 
@@ -236,12 +236,6 @@
 @media (prefers-reduced-motion: no-preference) {
   .ouro-button:active {
     scale: var(--ouro-press-scale);
-  }
-}
-
-@media (min-width: 640px) and (min-height: 480px) {
-  .ouro-site :where(h1) {
-    font-size: 3.75rem;
   }
 }
 
