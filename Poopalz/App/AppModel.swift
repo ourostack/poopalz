@@ -100,11 +100,10 @@ final class AppModel {
             model.watchNetwork()
             if config.seedLog { model.seedDemoLog() }
             Task {
-                // The fake's emailed link opens itself a moment later.
+                // The fake's emailed link opens when you come back to the app, as if from your mail.
                 await fake.onLink { url in
                     Task { @MainActor in
-                        try? await Task.sleep(for: .seconds(5))
-                        model.open(url)
+                        for await _ in NotificationCenter.default.notifications(named: UIApplication.didBecomeActiveNotification).map({ _ in }) { return model.open(url) }
                     }
                 }
                 if config.skipOnboarding, !model.isOnboarded {

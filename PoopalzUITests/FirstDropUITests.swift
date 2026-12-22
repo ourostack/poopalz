@@ -109,6 +109,9 @@ final class FirstDropUITests: XCTestCase {
         app.buttons["signin.sendLink"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["signin.sent"].firstMatch.waitForExistence(timeout: 5))
         proof("onboarding-link-sent")
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10) || app.state == .runningBackgroundSuspended)
+        app.activate()
     }
 
     /// Picks a name and handle; the first handle tried is taken.
