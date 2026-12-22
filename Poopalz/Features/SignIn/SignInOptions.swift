@@ -55,13 +55,15 @@ struct SignInOptions: View {
     }
 
     @ViewBuilder private func sent(to address: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(spacing: 6) {
             Text("Check your email").font(.poopalz(.title3)).foregroundStyle(Palette.cocoa).accessibilityAddTraits(.isHeader)
             Text("We sent a link to \(address). Open it on this phone and you're in.")
                 .font(.poopalz(.body, weight: .regular))
                 .foregroundStyle(Palette.muted)
+                .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
         }
+        .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("signin.sent")
         .task(id: canResend) {

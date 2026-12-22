@@ -40,14 +40,20 @@ struct FeedView: View {
                                 }
                                 .accessibilityIdentifier("feed.joined")
                             case .drop(let item):
-                            FeedCard(item: item, index: index, me: model.account?.id, open: reacting == item.id, focused: model.focusedDrop == item.id,
-                                     highFive: highFive == item.id) {
-                                withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { reacting = reacting == item.id ? nil : item.id }
+                                FeedCard(item: item, index: index, me: model.account?.id, open: reacting == item.id, focused: model.focusedDrop == item.id,
+                                         highFive: highFive == item.id) {
+                                    withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { reacting = reacting == item.id ? nil : item.id }
+                                }
+                                .id(item.id)
+                                .zIndex(reacting == item.id ? 1 : 0)
+                                .onAppear { if item.id == model.feed.last?.id { Task { await model.loadMoreFeed() } } }
                             }
-                            .id(item.id)
-                            .zIndex(reacting == item.id ? 1 : 0)
-                            .onAppear { if item.id == model.feed.last?.id { Task { await model.loadMoreFeed() } } }
+                        }
+                        if model.feed.isEmpty, model.feedLoaded {
+                            PalEmptyState(pose: .point, title: "Who's going first?", message: "Drop one and they'll know. No pressure. Well, a little pressure.") {
+                                OuroButton("Pick your poo", systemImage: "circle.circle", shape: .pill) { model.tab = .wheel }
                             }
+                            .padding(.top, 24)
                         }
                     }
                 }

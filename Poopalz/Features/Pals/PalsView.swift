@@ -8,6 +8,7 @@ struct PalsView: View {
     @Environment(\.ouroToast) private var toast
     @State private var addSheet = false
     @State private var parting: Parting?
+    @State private var asking = false
 
     /// A way to part with a pal, waiting for a yes.
     private struct Parting: Equatable {
@@ -61,8 +62,7 @@ struct PalsView: View {
             .task { await model.refreshPals() }
         }
         .sheet(isPresented: $addSheet) { AddPalSheet() }
-        .ouroConfirmDialog(parting?.title ?? "", isPresented: Binding(get: { parting != nil }, set: { if !$0 { parting = nil } }),
-                           description: parting?.words ?? "", confirmLabel: parting?.yes ?? "", tone: .destructive) {
+        .ouroConfirmDialog(parting?.title ?? "Remove pal?", isPresented: $asking, description: parting?.words, confirmLabel: parting?.yes ?? "Remove", tone: .destructive) {
             guard let parting else { return }
             if parting.way == .remove { try await model.removePal(parting.pal) } else { try await model.block(parting.pal, report: parting.way == .report) }
             toast(parting.way == .report ? "Thanks. We'll take a look." : "\(parting.pal.name) is gone", tone: .secondary)
@@ -77,6 +77,11 @@ struct PalsView: View {
                 toast("\(pal.name) is your pal now 🙌", tone: .success)
             }
         }
+    }
+
+    private func ask(_ way: Parting.Way, _ pal: Pal) {
+        parting = Parting(pal: pal, way: way)
+        asking = true
     }
 
     private var inviteCard: some View {
@@ -113,9 +118,9 @@ struct PalsView: View {
                 ForEach(Array(model.pals.enumerated()), id: \.element.id) { index, pal in
                     PalRow(index: index, title: pal.name, subtitle: pal.handle.map { "@\($0)" }) {
                         Menu {
-                            Button("Remove", systemImage: "person.badge.minus") { parting = Parting(pal: pal, way: .remove) }
-                            Button("Block", systemImage: "hand.raised", role: .destructive) { parting = Parting(pal: pal, way: .block) }
-                            Button("Report", systemImage: "flag", role: .destructive) { parting = Parting(pal: pal, way: .report) }
+                            Button("Remove", systemImage: "person.badge.minus") { ask(.remove, pal) }
+                            Button("Block", systemImage: "hand.raised", role: .destructive) { ask(.block, pal) }
+                            Button("Report", systemImage: "flag", role: .destructive) { ask(.report, pal) }
                         } label: {
                             Image(systemName: "ellipsis")
                                 .font(.system(size: 18, weight: .bold))

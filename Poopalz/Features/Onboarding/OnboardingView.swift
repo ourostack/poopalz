@@ -84,7 +84,7 @@ struct OnboardingView: View {
             VStack(spacing: 8) {
                 Text(model.account == nil ? "Who goes there?" : "Keep your pals for good").stepTitle()
                 Text(model.account == nil
-                    ? "Sign in so your handle and pals follow you to your next phone. Been here before? Same button."
+                    ? "Sign in so your handle and pals follow you to your next phone. New here or coming back, it's the same button."
                     : "Sign in once and your handle and pals follow you to your next phone. Nothing here changes.")
                     .stepWords()
             }
@@ -159,7 +159,7 @@ private struct DuoStep: View {
                 Text("It takes two to poopal").stepTitle().accessibilityIdentifier("duo.title")
                 Text("Send one pal your link. When they join, you'll both show up on each other's feed.").stepWords()
                 if let url = model.inviteURL { InviteButtons(url: url) }
-                HStack(spacing: 4) {
+                VStack(spacing: 0) {
                     OuroButton("I have a code", variant: .plain) { addingByCode = true }
                         .accessibilityIdentifier("duo.code")
                     OuroButton("Go solo for now", variant: .plain) { model.step = .notifications }
