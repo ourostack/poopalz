@@ -93,6 +93,13 @@ struct WheelScreen: View {
             }
         }
         .task { await model.refreshPals() }
+        .onChange(of: model.quickPick, initial: true) { _, kind in
+            guard let kind else { return }
+            (celebration, detailsFor) = (nil, nil)
+            pick.type = kind
+            picking = true
+            model.quickPick = nil
+        }
         .sheet(isPresented: $picking) {
             PalPickerSheet(type: selection, pals: model.pals, sending: sending) { audience in
                 send(to: audience)

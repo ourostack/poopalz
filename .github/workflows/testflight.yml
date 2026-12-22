@@ -127,7 +127,7 @@ jobs:
         run: |
           set -euo pipefail
           node "$APPLE_DISTRIBUTION_KIT_BIN" signing profiles --why "$KIT_WHY" \
-            --state "$RUNNER_TEMP/adk-signing/state.json" --team-id 743GT2AJ24 --bundle-id com.poopalz.app \
+            --state "$RUNNER_TEMP/adk-signing/state.json" --team-id 743GT2AJ24 --bundle-id com.poopalz.app --bundle-id com.poopalz.app.widget \
             --xcconfig "$RUNNER_TEMP/adk-signing/signing.xcconfig" \
             --export-options "$RUNNER_TEMP/adk-signing/ExportOptions.plist" \
             --export-options-base distribution/ExportOptions.testflight.plist
