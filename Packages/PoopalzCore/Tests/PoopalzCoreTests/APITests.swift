@@ -112,14 +112,43 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
     @Test func creatingAnAccountKeepsTheToken() async throws {
         let (api, tokens) = client(token: nil)
         StubProtocol.handler = { _ in (200, Data(#"{"id":"u1","token":"secret","name":"Ari","handle":"ari","inviteCode":"ARI1"}"#.utf8)) }
-        let account = try await api.createAccount(name: "Ari", handle: "ari")
+        let account = try await api.createAccount(name: "Ari", handle: "ari", proof: "p")
         #expect(account.inviteCode == "ARI1")
         #expect(tokens.token() == "secret")
         let request = try #require(StubProtocol.requests.first)
         #expect(request.httpMethod == "POST")
         #expect(request.url?.path == "/v1/accounts")
         #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
-        #expect(String(decoding: request.httpBody ?? Data(), as: UTF8.self) == #"{"handle":"ari","name":"Ari"}"#)
+        #expect(String(decoding: request.httpBody ?? Data(), as: UTF8.self) == #"{"handle":"ari","name":"Ari","proof":"p"}"#)
+    }
+
+    @Test func signingInSendsTheAccountAlreadyHereAndKeepsTheNewToken() async throws {
+        let (api, tokens) = client(token: "old")
+        StubProtocol.handler = { _ in (200, Data(#"{"token":"new","me":{"id":"u1","name":"Ari","handle":"ari","inviteCode":"ARI1","pooCount":0,"palCount":2,"signIns":["apple"]}}"#.utf8)) }
+        guard case .signedIn(let account) = try await api.signIn(.apple(identityToken: "t", nonce: "n", code: nil)) else { return #expect(Bool(false)) }
+        #expect(account.signIns == ["apple"])
+        #expect(tokens.token() == "new")
+        let request = try #require(StubProtocol.requests.first)
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer old")
+        #expect(String(decoding: request.httpBody ?? Data(), as: UTF8.self) == #"{"apple":{"identityToken":"t","nonce":"n"}}"#)
+    }
+
+    @Test func someoneNewGetsAProofAndNoToken() async throws {
+        let (api, tokens) = client(token: nil)
+        StubProtocol.handler = { _ in (200, Data(#"{"proof":"p1"}"#.utf8)) }
+        #expect(try await api.signIn(.link("l", verifier: "v")) == .isNew(proof: "p1"))
+        #expect(tokens.token() == nil)
+        #expect(String(decoding: StubProtocol.requests[0].httpBody ?? Data(), as: UTF8.self) == #"{"link":"l","verifier":"v"}"#)
+    }
+
+    @Test func countsAndReportsNeverCarryTheToken() async throws {
+        let (api, _) = client()
+        StubProtocol.handler = { _ in (202, Data(#"{"ok":true}"#.utf8)) }
+        try await api.count(.dropLogged, build: "12")
+        #expect(await api.sendDiagnostic(Data("{}".utf8)) == 202)
+        #expect(StubProtocol.requests.count == 2)
+        #expect(StubProtocol.requests.allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == nil })
+        #expect(String(decoding: StubProtocol.requests[0].httpBody ?? Data(), as: UTF8.self) == #"{"build":"12","name":"drop_logged"}"#)
     }
 
     @Test func dropsCarryTheBearerAndAudience() async throws {
@@ -190,7 +219,7 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
 @Suite struct TheFake {
     @Test func aWholeJourney() async throws {
         let fake = FakePoopalzService(seed: .crowd())
-        let me = try await fake.createAccount(name: "Ari", handle: nil)
+        let me = try await fake.createAccount(name: "Ari", handle: "ari_m", proof: "p")
         #expect(me.name == "Ari")
         let oren = try await fake.addPal(inviteCode: "OREN4242")
         #expect(try await fake.pals().contains(oren))
@@ -212,7 +241,7 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
 
     @Test func theFeedPages() async throws {
         let fake = FakePoopalzService(seed: .crowd())
-        _ = try await fake.createAccount(name: "Ari", handle: nil)
+        _ = try await fake.createAccount(name: "Ari", handle: "ari_m", proof: "p")
         let first = try await fake.feed(before: nil, limit: 2)
         #expect(first.items.map(\.id) == ["d1", "d2"])
         let second = try await fake.feed(before: first.nextBefore, limit: 2)
@@ -223,7 +252,7 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
     @Test func offlineFailsKindly() async throws {
         let fake = FakePoopalzService()
         await fake.setOffline(true)
-        await #expect(throws: PoopalzServiceError.unreachable) { _ = try await fake.createAccount(name: "Ari", handle: nil) }
+        await #expect(throws: PoopalzServiceError.unreachable) { _ = try await fake.createAccount(name: "Ari", handle: "ari_m", proof: "p") }
     }
 }
 
@@ -270,7 +299,7 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
     @Test func aTakenOneComesWithAnother() async throws {
         let fake = FakePoopalzService()
         #expect(try await fake.checkHandle("ari") == HandleCheck(available: false, reason: "@ari is taken.", suggestion: "ari2"))
-        await #expect(throws: PoopalzServiceError.self) { _ = try await fake.createAccount(name: "Ari", handle: "ari") }
-        #expect(try await fake.createAccount(name: "Ari", handle: "ari2").handle == "ari2")
+        await #expect(throws: PoopalzServiceError.self) { _ = try await fake.createAccount(name: "Ari", handle: "ari", proof: "p") }
+        #expect(try await fake.createAccount(name: "Ari", handle: "ari2", proof: "p").handle == "ari2")
     }
 }

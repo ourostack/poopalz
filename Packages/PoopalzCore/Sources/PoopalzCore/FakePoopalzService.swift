@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// An in-memory Poopalz API for tests, previews and UI tests. Behaves like the contract: tokens, pals by invite
@@ -84,13 +85,42 @@ public actor FakePoopalzService: PoopalzService {
         return "\(prefix)-\(nextID)"
     }
 
-    public func createAccount(name: String, handle chosen: String?) async throws -> Account {
+    /// What to do with a sign-in link instead of emailing it.
+    private var onLink: (@Sendable (URL) -> Void)?
+    private var challenges: [String] = []
+    /// Everything counted so far.
+    public private(set) var counted: [ProductEvent] = []
+
+    public func onLink(_ open: @escaping @Sendable (URL) -> Void) { onLink = open }
+
+    public func signIn(_ signIn: SignIn) async throws -> SignInResult {
+        try check(signedIn: false)
+        if case .link(_, let verifier) = signIn, !challenges.contains(SHA256.hash(data: Data(verifier.utf8)).map { String(format: "%02x", $0) }.joined()) {
+            throw PoopalzServiceError.api(status: 401, code: "proof_expired", message: "That link is used up, or it was for another phone. Ask for a new one here.")
+        }
+        guard account != nil else { return .isNew(proof: "fake-proof") }
+        if case .apple = signIn { account!.signIns = ["apple"] } else { account!.signIns = ["email"] }
+        return .signedIn(account!)
+    }
+
+    public func sendSignInLink(to email: String, challenge: String) async throws {
+        try check(signedIn: false)
+        challenges.append(challenge)
+        onLink?(URL(string: "https://poopalz.com/signin#\(String(repeating: "a", count: 43))")!)
+    }
+
+    public func signOut() async throws { try check() }
+
+    public func count(_ event: ProductEvent, build: String) async throws { counted.append(event) }
+
+    public func sendDiagnostic(_ report: Data) async -> Int? { offline ? nil : 202 }
+
+    public func createAccount(name: String, handle: String, proof: String) async throws -> Account {
         try check(signedIn: false)
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw PoopalzServiceError.api(status: 400, code: "invalid_name", message: "Pick a name first.") }
-        if let chosen { try checkFree(chosen) }
-        let handle = chosen ?? Handle.suggestion(from: trimmed)
-        let created = Account(id: makeID("me"), token: "fake-token", name: trimmed, handle: handle.isEmpty ? "pal" : handle, inviteCode: "poopal\(nextID % 100)")
+        try checkFree(handle)
+        let created = Account(id: makeID("me"), token: "fake-token", name: trimmed, handle: handle, inviteCode: "poopal\(nextID % 100)", signIns: ["email"])
         account = created
         return created
     }

@@ -3,8 +3,17 @@ import Foundation
 /// Everything the app asks the Poopalz API. The live client speaks HTTP; tests and previews use ``FakePoopalzService``.
 /// The private gut log never goes through here.
 public protocol PoopalzService: Sendable {
-    /// Throws `handle_taken` or `invalid_handle` when the handle can't be used. Without one, the API makes one up.
-    func createAccount(name: String, handle: String?) async throws -> Account
+    /// Signs in. The token already on this phone goes along, so an account from before sign-in is kept.
+    func signIn(_ signIn: SignIn) async throws -> SignInResult
+    /// Emails a sign-in link. `challenge` is the SHA-256 of the secret the link is opened with.
+    func sendSignInLink(to email: String, challenge: String) async throws
+    /// Signs this phone out; the account stays.
+    func signOut() async throws
+    /// Throws `handle_taken` or `invalid_handle` when the handle can't be used; the proof is still good then.
+    func createAccount(name: String, handle: String, proof: String) async throws -> Account
+    func count(_ event: ProductEvent, build: String) async throws
+    /// Sends one crash or hang report and gives the HTTP status, or nil when offline.
+    func sendDiagnostic(_ report: Data) async -> Int?
     /// Is a handle free? Needs no account.
     func checkHandle(_ handle: String) async throws -> HandleCheck
     /// Who an invite code belongs to. Needs no account.
@@ -93,7 +102,12 @@ public struct HTTPPoopalzService: PoopalzService {
         self.session = session
     }
 
-    private struct ProfileBody: Encodable { var name: String; var handle: String? }
+    private struct AppleBody: Encodable { var identityToken: String; var nonce: String; var code: String? }
+    private struct SignInBody: Encodable { var apple: AppleBody?; var link: String?; var verifier: String? }
+    private struct SignInAnswer: Decodable { var token: String?; var me: Account?; var proof: String? }
+    private struct LinkBody: Encodable { var email: String; var challenge: String }
+    private struct EventBody: Encodable { var name: ProductEvent; var build: String }
+    private struct ProfileBody: Encodable { var name: String; var handle: String?; var proof: String? }
     private struct BlockBody: Encodable { var id: String; var report: Bool }
     private struct InviterBody: Decodable { var from: Inviter }
     private struct DeviceBody: Encodable { var apnsToken: String; var environment: String }
@@ -110,8 +124,40 @@ public struct HTTPPoopalzService: PoopalzService {
     private struct DropResponse: Decodable { var drop: Drop }
     private struct Empty: Decodable {}
 
-    public func createAccount(name: String, handle: String?) async throws -> Account {
-        let account: Account = try await send("POST", "/v1/accounts", body: ProfileBody(name: name, handle: handle), authorized: false)
+    public func signIn(_ signIn: SignIn) async throws -> SignInResult {
+        let body = switch signIn {
+        case .apple(let identityToken, let nonce, let code): SignInBody(apple: AppleBody(identityToken: identityToken, nonce: nonce, code: code))
+        case .link(let link, let verifier): SignInBody(link: link, verifier: verifier)
+        }
+        let answer: SignInAnswer = try await send("POST", "/v1/signin", body: body, authorized: tokens.token() != nil)
+        if let proof = answer.proof { return .isNew(proof: proof) }
+        guard let token = answer.token, let me = answer.me else { throw PoopalzServiceError.badResponse }
+        tokens.setToken(token)
+        return .signedIn(me)
+    }
+
+    public func sendSignInLink(to email: String, challenge: String) async throws {
+        _ = try await raw("POST", "/v1/signin/email", body: LinkBody(email: email, challenge: challenge), authorized: false)
+    }
+
+    public func signOut() async throws {
+        _ = try await raw("DELETE", "/v1/session")
+        tokens.setToken(nil)
+    }
+
+    public func count(_ event: ProductEvent, build: String) async throws {
+        _ = try await raw("POST", "/v1/events", body: EventBody(name: event, build: build), authorized: false)
+    }
+
+    public func sendDiagnostic(_ report: Data) async -> Int? {
+        guard var request = try? request("POST", "/v1/diagnostics", body: Optional<Int>.none, authorized: false) else { return nil }
+        request.httpBody = report
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        return (try? await session.data(for: request).1 as? HTTPURLResponse)?.statusCode
+    }
+
+    public func createAccount(name: String, handle: String, proof: String) async throws -> Account {
+        let account: Account = try await send("POST", "/v1/accounts", body: ProfileBody(name: name, handle: handle, proof: proof), authorized: false)
         if let token = account.token { tokens.setToken(token) }
         return account
     }

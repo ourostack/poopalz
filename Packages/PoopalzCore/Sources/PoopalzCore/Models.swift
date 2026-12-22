@@ -7,13 +7,16 @@ public struct Account: Codable, Sendable, Equatable {
     public var name: String
     public var handle: String
     public var inviteCode: String
+    /// How you can sign in: `apple`, `email` or both. Nil or empty for an account from before sign-in.
+    public var signIns: [String]?
 
-    public init(id: String, token: String? = nil, name: String, handle: String, inviteCode: String) {
+    public init(id: String, token: String? = nil, name: String, handle: String, inviteCode: String, signIns: [String]? = nil) {
         self.id = id
         self.token = token
         self.name = name
         self.handle = handle
         self.inviteCode = inviteCode
+        self.signIns = signIns
     }
 }
 
