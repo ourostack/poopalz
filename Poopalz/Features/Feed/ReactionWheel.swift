@@ -35,8 +35,12 @@ struct ReactionWheelButton: View {
 /// The ring itself, fanned out over the middle of the card.
 struct ReactionRing: View {
     let mine: String?
+    /// Grows with the text size.
+    var scale: CGFloat = 1
     let onReact: (ReactionEmoji) -> Void
+    let onClose: () -> Void
     @State private var shown = false
+    @AccessibilityFocusState private var spoken: ReactionEmoji?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let radius: CGFloat = 76
@@ -47,17 +51,17 @@ struct ReactionRing: View {
                 .fill(.regularMaterial)
                 .overlay(Circle().fill(Palette.card.opacity(0.75)))
                 .overlay(Circle().strokeBorder(Palette.line))
-                .frame(width: Self.radius * 2 + 60, height: Self.radius * 2 + 60)
+                .frame(width: (Self.radius * 2 + 60) * scale, height: (Self.radius * 2 + 60) * scale)
                 .shadow(color: .black.opacity(0.18), radius: 20, y: 10)
                 .scaleEffect(shown || reduceMotion ? 1 : 0.3)
-            PalArt(pose: .highFive, height: 44)
+            PalArt(pose: .highFive, height: 44 * scale)
             ForEach(Array(ReactionEmoji.allCases.enumerated()), id: \.element) { index, emoji in
                 let angle = Double(index) / Double(ReactionEmoji.allCases.count) * 2 * .pi - .pi / 2
-                let distance = shown || reduceMotion ? Self.radius : 0
+                let distance = shown || reduceMotion ? Self.radius * scale : 0
                 Button { onReact(emoji) } label: {
                     Text(emoji.rawValue)
-                        .font(.system(size: 30))
-                        .frame(width: 50, height: 50)
+                        .font(.system(size: 30 * scale))
+                        .frame(width: 50 * scale, height: 50 * scale)
                         .background(mine == emoji.rawValue ? Palette.caramel.opacity(0.4) : .clear, in: .circle)
                         .contentShape(.circle)
                 }
@@ -65,13 +69,17 @@ struct ReactionRing: View {
                 .accessibilityLabel(emoji.name)
                 .accessibilityAddTraits(mine == emoji.rawValue ? .isSelected : [])
                 .accessibilityIdentifier("react.\(emoji.name)")
+                .accessibilityFocused($spoken, equals: emoji)
                 .offset(x: cos(angle) * distance, y: sin(angle) * distance)
                 .opacity(shown || reduceMotion ? 1 : 0)
                 .animation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.62).delay(Double(index) * 0.025), value: shown)
             }
         }
         .onAppear { withAnimation(.spring(response: 0.4, dampingFraction: 0.7)) { shown = true } }
+        // The ring is drawn after every row, so VoiceOver goes straight to it instead of through the whole feed.
+        .task { spoken = mine.flatMap(ReactionEmoji.init) ?? .raisedHands }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Reactions")
+        .accessibilityAction(.escape, onClose)
     }
 }
