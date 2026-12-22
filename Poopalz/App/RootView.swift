@@ -10,7 +10,7 @@ struct RootView: View {
         ZStack {
             Palette.cream.ignoresSafeArea()
             if model.isOnboarded {
-                MainTabs()
+                MainStage()
                     .transition(.opacity.combined(with: .scale(scale: 1.02)))
             } else {
                 OnboardingView()

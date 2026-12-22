@@ -1,0 +1,222 @@
+import OuroFeel
+import OuroFeelCore
+import OuroHXTesting
+import XCTest
+
+/// Poopalz on the iPhone Duo. The first tests ask a Debug build for a pose (`-PoopalzPosture`), so they run on any
+/// iPhone simulator with every pull request. The last one folds a real iPhone Duo simulator through Device Hub; it
+/// needs Xcode 27.1 and `ouro-devicehub serve`, which the Duo tour workflow provides, and skips everywhere else.
+@MainActor
+final class DuoUITests: XCTestCase {
+    private let patience: TimeInterval = 45
+    private let seeded = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES",
+                          "-PoopalzSeedLog", "YES"]
+
+    override func setUp() {
+        continueAfterFailure = true
+    }
+
+    private func launch(_ extra: [String] = []) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = seeded + extra
+        app.launch()
+        return app
+    }
+
+    private func keep(_ app: XCUIApplication, _ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    private func element(_ app: XCUIApplication, _ identifier: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: identifier).firstMatch
+    }
+
+    /// Nothing readable or tappable crosses the fold (Ouro Feel reads every element on screen).
+    private func assertClearOfTheFold(_ app: XCUIApplication, spread: Bool, posture: String, file: StaticString = #filePath, line: UInt = #line) {
+        let result = OuroFeel(app).clearsTheFold(spread: spread, posture: posture)
+        XCTAssertTrue(result.passed, "\(posture):\n\(result.text)", file: file, line: line)
+    }
+
+    /// Open tall, the feed scrolls in the top half, so a row can be cut off at that half's lower edge: the scroll view
+    /// clips it there, but the row's accessibility frame runs on under the fold, and Ouro Feel reads frames. So here
+    /// Ouro Feel checks the things that never scroll (`fixed`, and the page buttons), and the feed's scroll view itself
+    /// must end above the fold.
+    private func assertTallClearOfTheFold(_ app: XCUIApplication, fixed: [String], posture: String, file: StaticString = #filePath, line: UInt = #line) {
+        let result = OuroFeel(app).clearsTheFold(content: fixed + ["page.wheel", "page.pals", "page.me"], spread: false, posture: posture)
+        XCTAssertTrue(result.passed, "\(posture):\n\(result.text)", file: file, line: line)
+        let fold = element(app, "ouro.fold").frame
+        let feed = app.scrollViews.containing(.staticText, identifier: "feed.name").firstMatch
+        XCTAssertTrue(feed.exists, "\(posture): the feed should scroll in the top half", file: file, line: line)
+        XCTAssertLessThanOrEqual(feed.frame.maxY, fold.minY + 0.5, "\(posture): the feed's scroll view runs under the fold", file: file, line: line)
+    }
+
+    /// The feed is on the top half and the page the buttons turn is on the bottom half.
+    private func assertFeedAboveAndWheelBelow(_ app: XCUIApplication, posture: String, file: StaticString = #filePath, line: UInt = #line) {
+        let fold = element(app, "ouro.fold")
+        XCTAssertTrue(fold.waitForExistence(timeout: patience), "\(posture): the screen should split at the fold", file: file, line: line)
+        let name = app.staticTexts["feed.name"].firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: patience), "\(posture): the feed should be on screen", file: file, line: line)
+        let wheel = app.otherElements["wheel"].firstMatch
+        XCTAssertTrue(wheel.waitForExistence(timeout: patience), "\(posture): the wheel should be on screen", file: file, line: line)
+        XCTAssertLessThanOrEqual(name.frame.maxY, fold.frame.minY, "\(posture): the feed belongs above the fold", file: file, line: line)
+        XCTAssertGreaterThanOrEqual(wheel.frame.minY, fold.frame.maxY, "\(posture): the wheel belongs below the fold", file: file, line: line)
+        // The whole wheel shows without scrolling, and it is still a circle.
+        let window = app.windows.firstMatch.frame
+        XCTAssertLessThanOrEqual(wheel.frame.maxY, window.maxY, "\(posture): the wheel runs off the bottom", file: file, line: line)
+        XCTAssertLessThanOrEqual(wheel.frame.maxY, app.buttons["page.wheel"].frame.minY + 0.5,
+                                 "\(posture): the wheel runs under the page buttons", file: file, line: line)
+        XCTAssertEqual(wheel.frame.width, wheel.frame.height, accuracy: 1, "\(posture): the wheel should be square", file: file, line: line)
+        XCTAssertGreaterThanOrEqual(wheel.frame.width, 200, "\(posture): the wheel is too small to turn", file: file, line: line)
+        XCTAssertTrue(app.buttons["wheel.drop"].isHittable, "\(posture): the wheel's centre can't be tapped", file: file, line: line)
+        XCTAssertEqual(app.tabBars.count, 0, "\(posture): the tab bar would float on the fold", file: file, line: line)
+    }
+
+    /// Open tall and flat: the feed above the fold, the wheel below, and the page buttons turn the lower page.
+    func testOpenTallSplitsAtTheFold() {
+        let app = launch(["-PoopalzPosture", "tall"])
+        assertFeedAboveAndWheelBelow(app, posture: "open tall")
+        assertTallClearOfTheFold(app, fixed: ["wheel", "wheel.drop"], posture: "open tall")
+        keep(app, "duo-tall-drop")
+        let fold = element(app, "ouro.fold").frame
+
+        XCTAssertTrue(app.buttons["page.wheel"].isSelected, "Drop should be the page you start on")
+        app.buttons["page.pals"].tap()
+        let add = app.buttons["pals.addButton"]
+        XCTAssertTrue(add.waitForExistence(timeout: patience), "the Pals page should open")
+        XCTAssertGreaterThanOrEqual(add.frame.minY, fold.maxY, "Pals belongs below the fold")
+        XCTAssertTrue(app.buttons["page.pals"].isSelected)
+        XCTAssertTrue(app.staticTexts["feed.name"].firstMatch.exists, "the feed stays above while the lower page turns")
+        assertTallClearOfTheFold(app, fixed: ["pals.addButton"], posture: "open tall, Pals")
+        keep(app, "duo-tall-pals")
+
+        app.buttons["page.me"].tap()
+        let count = element(app, "me.handle")
+        XCTAssertTrue(count.waitForExistence(timeout: patience), "the Me page should open")
+        XCTAssertGreaterThanOrEqual(count.frame.minY, fold.maxY, "Me belongs below the fold")
+        assertTallClearOfTheFold(app, fixed: [], posture: "open tall, Me")
+        keep(app, "duo-tall-me")
+
+        app.buttons["page.wheel"].tap()
+        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience), "Drop should come back")
+    }
+
+    /// Stood on a table: the same split, and a drop sent from the lower half lands in the feed on the upper half.
+    func testADropFromTheTabletopLandsInTheFeedAbove() {
+        let app = launch(["-PoopalzPosture", "tabletop"])
+        assertFeedAboveAndWheelBelow(app, posture: "tabletop")
+        assertTallClearOfTheFold(app, fixed: ["wheel", "wheel.drop"], posture: "tabletop")
+        app.buttons["wheel.drop"].tap()
+        let send = app.buttons["picker.send"]
+        XCTAssertTrue(send.waitForExistence(timeout: patience), "the pal picker should open")
+        keep(app, "duo-tabletop-picker")
+        send.tap()
+        let done = app.buttons["celebration.done"]
+        XCTAssertTrue(done.waitForExistence(timeout: patience), "the drop should be celebrated")
+        keep(app, "duo-tabletop-celebration")
+        done.tap()
+        // Newest first: your drop is now the feed's top row.
+        let top = app.staticTexts["feed.name"].firstMatch
+        let mine = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label ==[c] 'you'"), object: top)
+        XCTAssertEqual(XCTWaiter().wait(for: [mine], timeout: patience), .completed, "your drop should top the feed, which starts with \(top.label)")
+        XCTAssertLessThanOrEqual(top.frame.maxY, element(app, "ouro.fold").frame.minY, "your drop belongs in the feed above the fold")
+        keep(app, "duo-tabletop-after-drop")
+    }
+
+    /// Folded shut, the Duo's cover screen is an ordinary phone: the four tabs, and no fold to lay out around.
+    func testFoldedShutIsThePhoneLayout() {
+        let app = launch(["-PoopalzPosture", "closed"])
+        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
+        XCTAssertTrue(app.tabBars.buttons["Feed"].exists, "the cover screen keeps the tab bar")
+        XCTAssertFalse(element(app, "ouro.fold").exists, "there is no fold on the cover screen")
+        XCTAssertFalse(app.buttons["page.wheel"].exists)
+    }
+
+    /// A real iPhone Duo, folded by Device Hub: open wide it is a book with the wheel on the left page and the feed on
+    /// the right; turned a quarter it splits top and bottom, flat and stood on a table; shut, it is the phone again
+    /// and the wheel is still turned to the kind you picked.
+    func testARealDuoThroughEveryPose() throws {
+        guard ProcessInfo.processInfo.environment["OURO_DUO_POSTURE_DIR"] != nil else {
+            throw XCTSkip("Needs an iPhone Duo and ouro-devicehub serve; the Duo tour workflow runs it.")
+        }
+        let hinge = try OuroDuoHinge()
+        try hinge.set(.open)
+        let app = launch()
+
+        // Open wide: a book.
+        let fold = element(app, "ouro.fold")
+        XCTAssertTrue(fold.waitForExistence(timeout: patience), "open wide, the Duo should be a book")
+        let wheel = app.otherElements["wheel"].firstMatch
+        XCTAssertTrue(wheel.waitForExistence(timeout: patience))
+        let name = app.staticTexts["feed.name"].firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: patience))
+        XCTAssertGreaterThan(fold.frame.height, fold.frame.width, "open wide, the fold stands upright: \(fold.frame)")
+        XCTAssertLessThanOrEqual(wheel.frame.maxX, fold.frame.minX, "the wheel belongs on the left page")
+        XCTAssertGreaterThanOrEqual(name.frame.minX, fold.frame.maxX, "the feed belongs on the right page")
+        XCTAssertLessThanOrEqual(wheel.frame.maxY, app.windows.firstMatch.frame.maxY, "the whole wheel shows without scrolling")
+        XCTAssertEqual(app.tabBars.count, 0, "the tab bar would float on the fold")
+        assertClearOfTheFold(app, spread: true, posture: "open wide (book)")
+        try hinge.shot("journey-1-book")
+
+        // Tap a kind on the rim, so there is a pick to keep. (A swipe across the wheel starts on its centre, which is
+        // the send button.)
+        let before = wheel.value as? String ?? ""
+        wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.11, dy: 0.5)).tap()
+        sleep(3)
+        let picked = wheel.value as? String ?? ""
+        XCTAssertFalse(picked.isEmpty, "the wheel should say which kind it is turned to")
+        XCTAssertNotEqual(picked, before, "tapping a kind on the rim should turn the wheel to it")
+        XCTAssertFalse(app.buttons["celebration.done"].exists, "picking a kind should not send a drop")
+
+        // The page buttons turn the left page; the feed stays on the right.
+        app.buttons["page.pals"].tap()
+        let add = app.buttons["pals.addButton"]
+        XCTAssertTrue(add.waitForExistence(timeout: patience))
+        XCTAssertLessThanOrEqual(add.frame.maxX, fold.frame.minX, "Pals belongs on the left page")
+        assertClearOfTheFold(app, spread: true, posture: "open wide (book), Pals")
+        try hinge.shot("journey-2-book-pals")
+        app.buttons["page.wheel"].tap()
+
+        // The book held half open is still a book.
+        try hinge.set(.partiallyOpen)
+        XCTAssertTrue(fold.waitForExistence(timeout: patience), "half open, the book should stay a book")
+        XCTAssertLessThanOrEqual(wheel.frame.maxX, fold.frame.minX, "half open: the wheel belongs on the left page")
+        assertClearOfTheFold(app, spread: true, posture: "book held half open")
+        try hinge.shot("journey-3-book-half-open")
+
+        // Turned a quarter and bent: stood on a table.
+        try hinge.set(.open)
+        try hinge.rotateRight()
+        try hinge.set(.partiallyOpen)
+        assertFeedAboveAndWheelBelow(app, posture: "tabletop")
+        assertTallClearOfTheFold(app, fixed: ["wheel", "wheel.drop"], posture: "tabletop")
+        XCTAssertEqual(wheel.value as? String, picked, "the wheel should keep your pick through a turn")
+        try hinge.shot("journey-4-tabletop")
+
+        // Flat again, still tall.
+        try hinge.set(.open)
+        assertFeedAboveAndWheelBelow(app, posture: "open tall")
+        assertTallClearOfTheFold(app, fixed: ["wheel", "wheel.drop"], posture: "open tall")
+        try hinge.shot("journey-5-tall")
+
+        // Shut: the cover screen is the phone, with your pick kept.
+        try hinge.set(.closed)
+        // On the Duo's cover the tabs are a floating pill, which is not always a tab bar to the test: look for the Feed
+        // tab by its name, and say what was on screen if it is missing.
+        let feedTab = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Feed")).firstMatch
+        if !feedTab.waitForExistence(timeout: patience) { print("DUO-EVIDENCE cover without tabs\n\(app.debugDescription)") }
+        XCTAssertTrue(feedTab.exists, "shut, the cover screen should show the tabs")
+        XCTAssertFalse(fold.exists, "there is no fold on the cover screen")
+        XCTAssertTrue(wheel.waitForExistence(timeout: patience))
+        XCTAssertEqual(wheel.value as? String, picked, "the wheel should keep your pick when the Duo shuts")
+        try hinge.shot("journey-6-cover")
+
+        // Leave the simulator open wide and upright for whatever runs next.
+        try hinge.set(.open)
+        try hinge.rotateRight()
+        try hinge.rotateRight()
+        try hinge.rotateRight()
+    }
+}
