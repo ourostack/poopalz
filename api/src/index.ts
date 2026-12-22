@@ -1,12 +1,12 @@
 import type { Env } from "./env";
 import { newSecret } from "./account";
-import { authenticate, devicesFor, later, me, type Ctx } from "./context";
+import { authenticate, later, me, missedSince, notify, sendMissed, type Ctx } from "./context";
 import { claimInvites, findPals, hideSuggestion, setFindable } from "./findpals";
 import { assertKind, cleanHandle, suggestHandle } from "./handles";
 import { deleteLog, getLog, putLog } from "./gutlog";
 import { ApiError, INVITE_ALPHABET, errorResponse, json, nowIso, onlyKeys, randomFrom, readJson, sha256Hex } from "./http";
 import { acceptRequest, addPal, areMutualPals, askPal, blockAccount, cancelInvite, createInvite, declineRequest, getInvite, listPals, newInviteCode, patchPal, removePal } from "./pals";
-import { buildDropPush, buildReactionPush, sendPush } from "./push";
+import { buildDropPush, buildReactionPush } from "./push";
 import { LIMITS, clientIp, enforce } from "./ratelimit";
 import { deleteSession, identityRows, openProof, postSignIn, postSignInEmail, revokeSignIns } from "./signin";
 import { postDiagnostics, postEvents } from "./telemetry";
@@ -134,6 +134,7 @@ async function deleteMe(c: Ctx): Promise<Response> {
     db.prepare("DELETE FROM findable_emails WHERE account_id = ?1").bind(account.id),
     db.prepare("DELETE FROM hidden WHERE account_id = ?1 OR hidden_id = ?1").bind(account.id),
     db.prepare("DELETE FROM devices WHERE account_id = ?1").bind(account.id),
+    db.prepare("DELETE FROM missed WHERE account_id = ?1 OR from_id = ?1").bind(account.id),
     db.prepare("DELETE FROM gut_logs WHERE account_id = ?1").bind(account.id),
     db.prepare("DELETE FROM sessions WHERE account_id = ?1").bind(account.id),
     db.prepare("DELETE FROM proofs WHERE subject IN (SELECT subject FROM identities WHERE account_id = ?1)").bind(account.id),
@@ -162,6 +163,7 @@ async function putDevice(c: Ctx): Promise<Response> {
   )
     .bind(apnsToken, account.id, environment, nowIso())
     .run();
+  later(c, () => sendMissed(c.env, account.id, { apns_token: apnsToken, environment }));
   return json({ device: { apnsToken, environment } }, 201);
 }
 
@@ -253,7 +255,7 @@ async function createDrop(c: Ctx): Promise<Response> {
     throw err;
   }
 
-  later(c, async () => sendPush(c.env, await devicesFor(db, recipients, account.id), buildDropPush(account.name, type, id)));
+  notify(c, recipients, account.id, buildDropPush(account.name, type, id));
   return json({ drop: { id, type, at, recipientCount: recipients.length } }, 201);
 }
 
@@ -353,7 +355,7 @@ async function react(c: Ctx): Promise<Response> {
     .bind(dropId, account.id, emoji, at)
     .run();
   if (drop.from_id !== account.id) {
-    later(c, async () => sendPush(c.env, await devicesFor(db, [drop.from_id], account.id), buildReactionPush(account.name, emoji, dropId)));
+    notify(c, [drop.from_id], account.id, buildReactionPush(account.name, emoji, dropId));
   }
   return json({ reaction: { dropId, from: { id: account.id, name: account.name }, emoji, at } }, 201);
 }
@@ -410,6 +412,7 @@ export default {
   async scheduled(_event: ScheduledController, env: Env): Promise<void> {
     await env.DB.batch([
       env.DB.prepare("DELETE FROM proofs WHERE expires_at < ?1").bind(nowIso()),
+      env.DB.prepare("DELETE FROM missed WHERE created_at < ?1").bind(missedSince()),
       env.DB.prepare("DELETE FROM rate_limits WHERE expires_at < ?1").bind(Math.floor(Date.now() / 1000)),
       env.DB.prepare("UPDATE invites SET to_hash = NULL WHERE to_hash IS NOT NULL AND (joined_id IS NOT NULL OR created_at < ?1)").bind(new Date(Date.now() - 90 * 86_400_000).toISOString()),
     ]);
