@@ -147,11 +147,13 @@ jobs:
         run: scripts/ci-publish-testflight.sh
       - name: Tag the published commit
         if: steps.publish.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           build="$(jq -r .buildNumber "$RUNNER_TEMP/ci-testflight/testflight-publish-summary.json")"
-          git tag "testflight/$build" HEAD
-          git push origin "testflight/$build"
+          # Through the API: GitHub refuses a pushed tag when the commit changes a workflow file.
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/testflight/$build" -f sha="$(git rev-parse HEAD)" --silent
       - name: Revoke API-created development certificates (safety net)
         if: always() && steps.asc_credentials.outcome == 'success'
         continue-on-error: true
