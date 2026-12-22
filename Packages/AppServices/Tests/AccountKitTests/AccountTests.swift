@@ -28,12 +28,40 @@ struct AccountTests {
         #expect(try read("https://poopalz.com/signin#short") == nil)
     }
 
-    @Test("an address is trimmed, and one that can't be real is refused")
-    func address() {
-        #expect(AccountEmailLink.cleanAddress("  sam@example.co.uk ") == "sam@example.co.uk")
-        for bad in ["", "sam", "sam@", "@example.com", "sam@example", "sam@example.", "a b@example.com", "a@b@example.com"] {
-            #expect(AccountEmailLink.cleanAddress(bad) == nil, "\(bad)")
-        }
+    @Test("one field reads a phone number or an email, however it's written", arguments: [
+        ("  sam@example.co.uk ", AccountContact.email("sam@example.co.uk")),
+        ("1555@example.com", .email("1555@example.com")),
+        ("(555) 201-0123", .phone("+15552010123")),
+        ("1 555.201.0123", .phone("+15552010123")),
+        ("+1 (555) 201\u{2011}0123", .phone("+15552010123")),
+        ("\u{202A}+15552010123\u{202C}", .phone("+15552010123")),
+        ("+44 (0)20 7946 0123", .phone("+442079460123")),
+        ("0041 79 555 01 23", .phone("+41795550123")),
+    ])
+    func contact(typed: String, read: AccountContact) {
+        #expect(AccountContact(typed) == read)
+    }
+
+    @Test("what can't be either is refused", arguments: [
+        "", "sam", "sam@", "@example.com", "sam@example", "sam@example.", "a b@example.com", "a@b@example.com",
+        "555-0123", "155 201 0123", "555 101 0123", "+", "+1 555", "call 5552010123",
+    ])
+    func neither(typed: String) {
+        #expect(AccountContact(typed) == nil)
+    }
+
+    @Test("a number is shown back the way people write it")
+    func formatted() {
+        #expect(AccountContact("5552010123")?.formatted == "(555) 201-0123")
+        #expect(AccountContact("+442079460123")?.formatted == "+442079460123")
+        #expect(AccountContact("sam@example.com")?.formatted == "sam@example.com")
+    }
+
+    @Test("a code keeps its digits and nothing else")
+    func code() {
+        #expect(AccountCode.clean(" 012 345\n") == "012345")
+        #expect(AccountCode.clean("1234567") == "123456")
+        #expect(AccountCode.clean("١٢٣") == "")
     }
 
     @Test("the keychain saves, replaces, reads and deletes one value")

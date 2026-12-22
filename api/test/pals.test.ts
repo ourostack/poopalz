@@ -38,6 +38,14 @@ it("a new link replaces the old one", async () => {
 });
 
 describe("asking by handle", () => {
+  it("shows who you're still waiting on, until they say yes", async () => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    await ask(sam, ari.handle);
+    expect((await mine(sam)).asked).toMatchObject([{ id: ari.id, name: "Ari" }]);
+    await call(`/v1/requests/${sam.id}/accept`, { token: ari.token, method: "POST" });
+    expect(await mine(sam)).toMatchObject({ asked: [], pals: [{ id: ari.id }] });
+  });
+
   it("makes you pals once they say yes", async () => {
     const [ari, sam] = [await account("Ari"), await account("Sam")];
     expect(await ask(sam, `@${ari.handle.toUpperCase()}`)).toMatchObject({ status: 202, body: { asked: { name: "Ari" } } });
@@ -67,6 +75,10 @@ describe("asking by handle", () => {
     expect((await call("/v1/blocks", { token: ari.token, body: { id: pest.id } })).status).toBe(201);
     expect((await ask(pest, ari.handle)).status).toBe(202);
     expect((await mine(ari)).requests).toEqual([]);
+    // Neither of them can tell from their own list, and asking back doesn't undo a block.
+    for (const turnedDown of [sam, pest]) expect((await mine(turnedDown)).asked).toMatchObject([{ id: ari.id, handle: ari.handle }]);
+    expect((await ask(ari, pest.handle)).status).toBe(202);
+    expect((await mine(ari)).pals).toEqual([]);
   });
 
   it("needs a real handle that isn't yours", async () => {

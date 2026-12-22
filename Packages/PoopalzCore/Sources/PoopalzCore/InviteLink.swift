@@ -15,11 +15,13 @@ public enum InviteLink {
     /// What you send a pal, in your own voice: it goes out from your own Messages. The link's preview says who it's from
     /// too, and your handle is here for when a preview doesn't load.
     public static func words(handle: String) -> String {
-        "You're my number one for number two 💩 Be my pal on Poopalz. I'm @\(handle)."
+        "Join me on Poopalz 💩 When one of us goes, the other one knows. I'm @\(handle)."
     }
 
     /// A second text to someone who hasn't joined. You send it; the app never does.
     public static let nudge = "Still saving your seat 🚽"
+    /// The same, to someone who has Poopalz and hasn't said yes. The link asks them.
+    public static let nudgeHere = "You're on Poopalz! Tap to be pals 🚽"
 
     /// The invite code in a link the app was opened with (https://poopalz.com/p/CODE, www., or poopalz://p/CODE).
     public static func code(from url: URL) -> String? {

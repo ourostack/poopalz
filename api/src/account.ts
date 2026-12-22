@@ -1,6 +1,6 @@
 /**
- * What signing in needs from outside: checks a Sign in with Apple token, revokes it when an account is deleted, and
- * makes emailed sign-in links. It stores nothing; signin.ts keeps the accounts, the hashes and the sessions.
+ * What Sign in with Apple needs from outside: checks its token, and revokes it when an account is deleted. It stores
+ * nothing; signin.ts keeps the accounts, the hashes and the sessions. contact.ts has phone numbers and emails.
  */
 
 import { ApiError, base64url, sha256Hex } from "./http";
@@ -133,46 +133,4 @@ export async function exchangeAppleCode(code: string, key: AppleSignInKey, fetch
 export async function revokeAppleToken(refreshToken: string, key: AppleSignInKey, fetcher: typeof fetch = fetch): Promise<boolean> {
   const answer = await appleForm("revoke", key, { token: refreshToken, token_type_hint: "refresh_token" }, fetcher);
   return answer.ok;
-}
-
-/** A new random secret, for a session token or a link. Keep only its `sha256Hex`. */
-export function newSecret(): string {
-  return base64url(crypto.getRandomValues(new Uint8Array(32)));
-}
-
-export interface EmailLink {
-  /** What to store: whoever reads your database can't sign in with it. */
-  tokenHash: string;
-  url: string;
-  expiresAt: Date;
-}
-
-/**
- * An emailed sign-in link, `https://<host>/signin#<token>`, good for 15 minutes. The token follows the `#`, so browsers
- * never send it to a server. Delete the stored row in the same statement that reads it, so a link works once, and only
- * on a POST from the app: mail scanners open links.
- */
-export async function createEmailLink(host: string, options: { minutes?: number; now?: Date } = {}): Promise<EmailLink> {
-  const token = newSecret();
-  const expiresAt = new Date((options.now ?? new Date()).getTime() + (options.minutes ?? 15) * 60_000);
-  return { tokenHash: await sha256Hex(token), url: `https://${host}/signin#${token}`, expiresAt };
-}
-
-/** The address accounts are matched by, or null when it can't be one. */
-export function normalizeEmail(typed: unknown): string | null {
-  if (typeof typed !== "string") return null;
-  const address = typed.trim().toLowerCase();
-  return address.length <= 254 && /^[^@\s<>"]+@[^@\s<>".]+(\.[^@\s<>".]+)+$/.test(address) ? address : null;
-}
-
-/** The email itself, as text and as HTML that says the same thing. */
-export function emailLinkMessage(app: string, link: Pick<EmailLink, "url">, minutes = 15): { subject: string; text: string; html: string } {
-  const lines = [`Tap to sign in to ${app}:`, link.url, `It works once, for ${minutes} minutes. Didn't ask for it? Ignore this email and nothing happens.`];
-  const escape = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-  const [ask = "", url = "", note = ""] = lines.map(escape);
-  return {
-    subject: `Sign in to ${app}`,
-    text: lines.join("\n\n"),
-    html: `<div style="font:16px/1.5 system-ui,sans-serif"><p>${ask}</p><p><a href="${url}">Sign in to ${escape(app)}</a></p><p>${note}</p></div>`,
-  };
 }

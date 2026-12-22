@@ -10,8 +10,14 @@ export interface Limit {
 export const LIMITS = {
   accountsPerIp: { bucket: "acct-ip", max: 20, windowSeconds: 3600 },
   signInsPerIp: { bucket: "signin-ip", max: 100, windowSeconds: 3600 },
-  emailsPerIp: { bucket: "email-ip", max: 20, windowSeconds: 3600 },
-  emailsPerAddress: { bucket: "email-to", max: 5, windowSeconds: 3600 },
+  codesPerIp: { bucket: "email-ip", max: 20, windowSeconds: 3600 },
+  codesPerAddress: { bucket: "email-to", max: 5, windowSeconds: 3600 },
+  /** Six digits can be guessed, given enough codes. Past either of these an email carries only its link. */
+  codesPerAddressDay: { bucket: "code-to-day", max: 10, windowSeconds: 86_400 },
+  emailedCodesPerDay: { bucket: "code-day", max: 500, windowSeconds: 86_400 },
+  textsPerIpDay: { bucket: "text-ip-day", max: 20, windowSeconds: 86_400 },
+  /** Everyone's texts together, so a script with many addresses still can't run up the bill. */
+  textsPerDay: { bucket: "text-day", max: 300, windowSeconds: 86_400 },
   telemetryPerIp: { bucket: "telemetry-ip", max: 300, windowSeconds: 3600 },
   handleChecksPerIp: { bucket: "handle-ip", max: 600, windowSeconds: 3600 },
   handleChangesPerAccount: { bucket: "handle-acct", max: 10, windowSeconds: 3600 },
@@ -26,8 +32,13 @@ export const LIMITS = {
   palsPerIp: { bucket: "pal-ip", max: 200, windowSeconds: 3600 },
 } satisfies Record<string, Limit>;
 
+/** Who's asking. One home or phone gets a whole IPv6 /64, so it counts as one address. */
 export function clientIp(request: Request): string {
-  return request.headers.get("cf-connecting-ip") ?? "unknown";
+  const ip = request.headers.get("cf-connecting-ip") ?? "unknown";
+  if (!ip.includes(":")) return ip;
+  const [head, tail] = ip.toLowerCase().split("::").map((half) => half.split(":").filter(Boolean));
+  const groups = tail ? [...head, ...Array(Math.max(0, 8 - head.length - tail.length)).fill("0"), ...tail] : head;
+  return `${groups.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, "")).join(":")}::/64`;
 }
 
 /**
@@ -59,4 +70,15 @@ export async function enforce(db: D1Database, checks: Array<[Limit, string]>): P
       });
     }
   });
+}
+
+/** Like `enforce`, but answers instead of refusing: false when any limit is over. */
+export async function allows(db: D1Database, checks: Array<[Limit, string]>): Promise<boolean> {
+  try {
+    await enforce(db, checks);
+    return true;
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 429) return false;
+    throw err;
+  }
 }

@@ -5,8 +5,9 @@ import Foundation
 public protocol PoopalzService: Sendable {
     /// Signs in. The token already on this phone goes along, so an account from before sign-in is kept.
     func signIn(_ signIn: SignIn) async throws -> SignInResult
-    /// Emails a sign-in link. `challenge` is the SHA-256 of the secret the link is opened with.
-    func sendSignInLink(to email: String, challenge: String) async throws
+    /// Texts a sign-in code to a phone number, or emails a code and a link to an address. `challenge` is the SHA-256 of
+    /// the secret they're used with.
+    func sendSignInCode(to address: String, challenge: String) async throws
     /// Signs this phone out and stops pushes to it; the account stays.
     func signOut(apnsToken: String?) async throws
     /// Throws `handle_taken` or `invalid_handle` when the handle can't be used; the proof is still good then.
@@ -135,9 +136,9 @@ public struct HTTPPoopalzService: PoopalzService {
     }
 
     private struct AppleBody: Encodable { var identityToken: String; var nonce: String; var code: String? }
-    private struct SignInBody: Encodable { var apple: AppleBody?; var link: String?; var verifier: String? }
+    private struct SignInBody: Encodable { var apple: AppleBody?; var code: String?; var link: String?; var verifier: String? }
     private struct SignInAnswer: Decodable { var token: String?; var me: Account?; var proof: String? }
-    private struct LinkBody: Encodable { var email: String; var challenge: String }
+    private struct CodeBody: Encodable { var to: String; var challenge: String }
     private struct EventBody: Encodable { var name: ProductEvent; var build: String }
     private struct ProfileBody: Encodable { var name: String; var handle: String?; var proof: String? }
     private struct BlockBody: Encodable { var id: String; var report: Bool }
@@ -166,6 +167,7 @@ public struct HTTPPoopalzService: PoopalzService {
     public func signIn(_ signIn: SignIn) async throws -> SignInResult {
         let body = switch signIn {
         case .apple(let identityToken, let nonce, let code): SignInBody(apple: AppleBody(identityToken: identityToken, nonce: nonce, code: code))
+        case .code(let code, let verifier): SignInBody(code: code, verifier: verifier)
         case .link(let link, let verifier): SignInBody(link: link, verifier: verifier)
         }
         let answer: SignInAnswer = try await send("POST", "/v1/signin", body: body, authorized: tokens.token() != nil)
@@ -175,8 +177,8 @@ public struct HTTPPoopalzService: PoopalzService {
         return .signedIn(me)
     }
 
-    public func sendSignInLink(to email: String, challenge: String) async throws {
-        _ = try await raw("POST", "/v1/signin/email", body: LinkBody(email: email, challenge: challenge), authorized: false)
+    public func sendSignInCode(to address: String, challenge: String) async throws {
+        _ = try await raw("POST", "/v1/signin/code", body: CodeBody(to: address, challenge: challenge), authorized: false)
     }
 
     public func signOut(apnsToken: String?) async throws {

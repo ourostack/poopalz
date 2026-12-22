@@ -1,9 +1,10 @@
 import Foundation
 
-/// A finished Sign in with Apple, or a link opened from an email.
+/// A finished Sign in with Apple, or a code or link sent to a phone number or an email address.
 public enum SignIn: Sendable, Equatable {
     case apple(identityToken: String, nonce: String, code: String?)
-    /// `verifier` is the secret made when the link was asked for, so a link works only on the phone that asked.
+    /// `verifier` is the secret made when the code and link were asked for, so they work only on the phone that asked.
+    case code(String, verifier: String)
     case link(String, verifier: String)
 }
 

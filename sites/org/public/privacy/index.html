@@ -48,19 +48,20 @@
 <p>Turn off "Back up my log" under Me and we delete the backup. Deleting your account deletes it too. Version 1.0 of the app doesn't make this backup: there, your log is only on your iPhone and in your iPhone's own backup.</p>
 
 <h2>Signing in</h2>
-<p>You sign in with Apple or with a link we email you, so your handle and pals can follow you to a new phone. We store:</p>
+<p>You sign in with Apple, or with a code we text or email you, so your handle and pals can follow you to a new phone. We store:</p>
 <ul>
   <li>If you use Apple: the ID Apple gives us for you, your email address if you choose to share it (we don't keep a hidden one), and a token we use only to disconnect Poopalz from your Apple Account when you delete yours</li>
   <li>If you use email: your email address</li>
+  <li>If you use your phone number: that number</li>
 </ul>
-<p>We use your email address to sign you in, and for nothing else. Your pals never see it.</p>
+<p>We use your email address or number to sign you in. We never text you anything but a code you asked for, and your pals never see either one.</p>
 
 <h2>What we store for your pals</h2>
 <p>To let you send and receive high-fives, we store a small amount of information on our servers, which run on Cloudflare:</p>
 <ul>
   <li>Your name and handle</li>
   <li>Who your pals are, who you've asked to be one, and the invites you send or accept</li>
-  <li>When a pal invites you: that you tapped "Get Poopalz" on their invite or joined the Android list from it, and when. They can see that it was opened</li>
+  <li>When a pal invites you: that you tapped "Get Poopalz" on their invite or joined the Android list from it, and when. They can see that it was opened, and that you've signed up if they invited the email address you use</li>
   <li>Which emoji you dropped, when, and which pals it went to. This is the only part of a drop we can read, and we get it even if you have no pals yet</li>
   <li>Who you've muted, blocked or reported</li>
   <li>Your IP address, for up to two hours, to stop people hammering the server</li>
@@ -77,7 +78,7 @@
 <p>The app sends us two things so we can fix it, and you can turn both off under Me, Help fix Poopalz:</p>
 <ul>
   <li><strong>Crash and hang reports.</strong> Where in our code the app stopped, with your iPhone model and iOS version. We delete them after 90 days.</li>
-  <li><strong>Counts.</strong> How many people signed up, sent an invite, accepted one or logged a drop that day. Each one adds one to a daily total.</li>
+  <li><strong>Counts.</strong> How many people signed up, sent an invite, accepted one or logged a drop that day. Each one adds one to a daily total. Our server also counts how many sign-in codes were sent and used, which that switch doesn't change.</li>
 </ul>
 <p>Neither carries your name, your account or anything from your log. They go straight to our own server, never to an analytics company.</p>
 
@@ -98,6 +99,7 @@
 <h2>Who else handles data</h2>
 <dl>
   <dt>Cloudflare</dt><dd>Hosts our sites and servers, and delivers our sign-in emails. Like any web host, it sees your IP address when you visit, and uses it to deliver pages and block abuse.</dd>
+  <dt>Twilio</dt><dd>Texts sign-in codes. It gets your phone number and the code, only when you ask for one. <a href="https://www.twilio.com/en-us/legal/privacy">Twilio's privacy notice</a> covers what it keeps.</dd>
   <dt>Apple</dt><dd>Runs Sign in with Apple, and delivers notifications and TestFlight invites.</dd>
 </dl>
 

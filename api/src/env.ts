@@ -7,9 +7,15 @@ export interface Env {
   /** The Sign in with Apple key, used only to revoke a deleted account's sign-in. Skipped when absent. */
   APPLE_KEY_ID?: string;
   APPLE_KEY_P8?: string;
-  /** Sends sign-in links. Email sign-in answers 503 when absent. */
+  /** Sends sign-in codes and links. Email sign-in answers 503 when absent. */
   EMAIL?: { send(mail: { from: { email: string; name: string }; to: string; subject: string; text: string; html?: string }): Promise<unknown> };
   EMAIL_FROM?: string;
+  /** Texts sign-in codes through Twilio Verify. Signing in by phone answers 503 when any is absent. */
+  TWILIO_KEY_SID?: string;
+  TWILIO_KEY_SECRET?: string;
+  TWILIO_VERIFY_SERVICE?: string;
+  /** The approved wording of the text. Twilio's default when absent. */
+  TWILIO_VERIFY_TEMPLATE?: string;
   /** Keys the hashes of emails kept for finding pals. Finding pals answers 503 when absent; everything else works. */
   CONTACT_PEPPER?: string;
   /** Who hears about a reported pal. */

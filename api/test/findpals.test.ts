@@ -22,7 +22,10 @@ describe("an invite sent to an email", () => {
     const code = await invite(ari, "sam@example.com");
     await invite(ari, "sam@example.com");
     await invite(kim, "sam@example.com");
+    expect((await list(kim)).invites).toMatchObject([{ here: false }]);
     const sam = await withEmail("Sam", "sam@example.com");
+    // Kim sees that whoever she invited has signed up, and nothing about who they are.
+    expect(await list(kim)).toMatchObject({ invites: [{ here: true, joinedId: null }], asked: [] });
     expect((await list(sam)).requests.map((r: TestAccount) => r.name).sort()).toEqual(["Ari", "Kim"]);
     // The link as well as the email is still one pal, and Ari sees who joined.
     await call("/v1/pals", { token: sam.token, body: { inviteCode: code } });

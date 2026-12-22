@@ -86,14 +86,15 @@ struct OnboardingView: View {
             VStack(spacing: 8) {
                 Text(model.account == nil ? "Who goes there?" : "Keep your pals for good").stepTitle()
                 Text(model.account == nil
-                    ? "Sign in so your handle and pals follow you to your next phone. New here or coming back, it's the same button."
+                    ? "Sign in so your handle and pals follow you to your next phone. Been here before? Sign in the same way as last time."
                     : "Sign in once and your handle and pals follow you to your next phone. Nothing here changes.")
                     .stepWords()
             }
             if let error = model.stepError { OuroBanner(error, tone: .destructive) }
             SignInOptions(
                 apple: { try await model.signIn(.apple(identityToken: $0.identityToken, nonce: $0.rawNonce, code: $0.authorizationCode), name: $0.fullName) },
-                emailLink: { try await model.sendSignInLink(to: $0) }
+                sendCode: { try await model.sendSignInCode(to: $0.address) },
+                useCode: { try await model.signIn(code: $0) }
             )
             Text("Your gut log is private. Only your phones can open it. [How we handle your data](\(Links.privacy.absoluteString))")
                 .font(.poopalz(.footnote, weight: .regular))
@@ -148,7 +149,7 @@ private struct PasteInvite: View {
     }
 }
 
-/// Bring a pal. While this is up it watches for someone to join, and the two of you high-five when they do.
+/// Bring a pal. While this is up it watches who opens, joins and says yes, and you high-five when someone does.
 private struct DuoStep: View {
     @Environment(AppModel.self) private var model
     @Environment(\.ouroToast) private var toast
@@ -158,9 +159,10 @@ private struct DuoStep: View {
         VStack(spacing: 20) {
             if let pal = model.pals.last {
                 DuoGreeting(pal: pal, asks: !model.pushAsked)
+                if model.inviteList.contains(where: { $0.status != .pals }) { invited }
             } else {
-                PalArt(pose: .stand, height: model.requests.isEmpty ? 130 : 90, alive: true)
-                Text("Who's your number two?").stepTitle().accessibilityIdentifier("duo.title")
+                PalArt(pose: .stand, height: model.requests.isEmpty && !waiting ? 130 : 90, alive: true)
+                Text(waiting ? "Your invites are out" : "Who's your number two?").stepTitle().accessibilityIdentifier("duo.title")
                 ForEach(model.requests) { person in
                     PoopalzCard {
                         HStack {
@@ -175,14 +177,25 @@ private struct DuoStep: View {
                         }
                     }
                 }
-                Text("One pal is all you need. Pick someone who'll laugh.").stepWords()
+                Text(waiting ? "Here's where everyone's at. It updates by itself." : "One pal is all you need. Pick someone who'll laugh.").stepWords()
                 if let error = model.stepError { OuroBanner(error, tone: .destructive) }
-                if let account = model.account { InviteButtons(account: account) }
+                if waiting {
+                    invited
+                    VStack(spacing: 10) {
+                        OuroButton("Start logging while you wait", size: .lg, shape: .pill, fullWidth: true) { model.finishOnboarding() }
+                            .accessibilityIdentifier("duo.solo")
+                        small("Your invites stay open. You'll find them in My Pals.")
+                    }
+                }
+                if let account = model.account { InviteButtons(account: account, more: waiting) }
                 VStack(spacing: 0) {
                     OuroButton("Add them by handle or code", variant: .plain) { addingByCode = true }
                         .accessibilityIdentifier("duo.code")
-                    OuroButton("Go solo for now", variant: .plain) { model.finishOnboarding() }
-                        .accessibilityIdentifier("duo.solo")
+                    if !waiting {
+                        OuroButton("Go solo for now", variant: .plain) { model.finishOnboarding() }
+                            .accessibilityIdentifier("duo.solo")
+                        small("You can invite pals any time.")
+                    }
                 }
                 PoopalzCard { FindableToggle() }
             }
@@ -191,11 +204,22 @@ private struct DuoStep: View {
         .sensoryFeedback(.success, trigger: model.pals.isEmpty)
         .sheet(isPresented: $addingByCode) { AddPalSheet() }
         .task {
-            while !Task.isCancelled, model.pals.isEmpty {
+            while !Task.isCancelled {
                 await model.refreshPals()
-                try? await Task.sleep(for: .seconds(3))
+                try? await Task.sleep(for: .seconds(model.pals.isEmpty ? 3 : 10))
             }
         }
+    }
+
+    private var waiting: Bool { !model.inviteList.isEmpty }
+    private var invited: some View { InvitedList().clipShape(.rect(cornerRadius: 26, style: .continuous)) }
+
+    private func small(_ words: String) -> some View {
+        Text(words)
+            .font(.poopalz(.footnote, weight: .regular))
+            .foregroundStyle(Palette.muted)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private func accept(_ person: Pal) {
