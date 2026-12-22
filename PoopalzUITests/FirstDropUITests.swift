@@ -345,6 +345,38 @@ final class FirstDropUITests: XCTestCase {
         proof("launch-after")
     }
 
+    /// Someone asks to be your pal, you show your code, and you text an invite to one contact who hasn't joined yet.
+    func testPalsAskingAndWaiting() {
+        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", "pals"])
+        let accept = app.buttons["pals.accept"].firstMatch
+        XCTAssertTrue(accept.waitForExistence(timeout: patience))
+        proof("pals-request")
+        accept.tap()
+        XCTAssertTrue(accept.waitForNonExistence(timeout: patience))
+
+        app.buttons["pals.myCode"].firstMatch.tap()
+        app.buttons["Show it as a QR code"].firstMatch.tap()
+        XCTAssertTrue(app.images["invite.qr"].firstMatch.waitForExistence(timeout: patience))
+        proof("pals-qr")
+        app.swipeDown(velocity: .fast)
+
+        let text = app.buttons["invite.text"].firstMatch
+        XCTAssertTrue(text.waitForExistence(timeout: patience))
+        text.tap()
+        // One of the simulator's own contacts, with a single phone number.
+        let contact = app.staticTexts["Anna Haro"].firstMatch
+        XCTAssertTrue(contact.waitForExistence(timeout: patience))
+        proof("invite-contact")
+        contact.tap()
+        // The simulator can't text from inside an app, so this goes to its Messages app. Come back.
+        sleep(3)
+        app.activate()
+        let waiting = app.buttons["More for Anna"].firstMatch
+        for _ in 0..<4 where !waiting.exists { app.swipeUp() }
+        XCTAssertTrue(waiting.waitForExistence(timeout: patience))
+        proof("pals-waiting")
+    }
+
     /// Invited before having the app: the invite page left the link on the clipboard, and first run says who it's from.
     func testAnInviteSurvivesTheInstall() {
         UIPasteboard.general.string = "https://poopalz.com/p/oren4242"

@@ -22,6 +22,12 @@ import Testing
         #expect(InviteLink.code(from: URL(string: url)!) == nil)
     }
 
+    @Test func aTextedLinkCarriesWhoItWentTo() {
+        let link = InviteLink.url(for: "k7qp2xwmab", contact: "+1 (555) 010-0?")
+        #expect(link.absoluteString == "https://poopalz.com/p/k7qp2xwmab#KzEgKDU1NSkgMDEwLTA_")
+        #expect(InviteLink.code(from: link) == "k7qp2xwmab")
+    }
+
     @Test func typedInput() {
         #expect(InviteLink.code(fromInput: "  ABCD1234 \n") == "abcd1234")
         #expect(InviteLink.code(fromInput: "poopalz.com/p/xyz78901") == "xyz78901")
@@ -222,7 +228,7 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
         let me = try await fake.createAccount(name: "Ari", handle: "ari_m", proof: "p")
         #expect(me.name == "Ari")
         let oren = try await fake.addPal(inviteCode: "OREN4242")
-        #expect(try await fake.pals().contains(oren))
+        #expect(try await fake.pals().pals.contains(oren))
         let drop = try await fake.sendDrop(type: .goodOl, to: .all)
         let feed = try await fake.feed(before: nil, limit: 50).items
         #expect(feed.first?.id == drop.id)
@@ -236,7 +242,7 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
         try await fake.unreact(dropID: "d1")
         #expect(try await fake.feed(before: nil, limit: 50).items.first { $0.id == "d1" }?.reactions.count == 2)
         try await fake.removePal(id: oren.id)
-        #expect(try await !fake.pals().contains(oren))
+        #expect(try await !fake.pals().pals.contains(oren))
     }
 
     @Test func theFeedPages() async throws {

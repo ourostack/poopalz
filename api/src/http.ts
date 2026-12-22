@@ -57,6 +57,9 @@ export async function sha256Hex(text: string): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+/** For codes people may type: no look-alikes such as l, o, 0 and 1. */
+export const INVITE_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
+
 export function randomFrom(alphabet: string, length: number): string {
   const bytes = crypto.getRandomValues(new Uint8Array(length));
   let out = "";

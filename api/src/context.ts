@@ -1,5 +1,6 @@
 import type { Env } from "./env";
 import { ApiError, sha256Hex } from "./http";
+import type { Device } from "./push";
 
 export interface Account {
   id: string;
@@ -33,6 +34,16 @@ export async function authenticate(c: Ctx): Promise<Account> {
     .first<Account>();
   if (!account) throw new ApiError(401, "unauthorized", "Unknown token.");
   return account;
+}
+
+export async function devicesFor(db: D1Database, accountIds: string[]): Promise<Device[]> {
+  if (accountIds.length === 0) return [];
+  const placeholders = accountIds.map((_, i) => `?${i + 1}`).join(",");
+  const { results } = await db
+    .prepare(`SELECT apns_token, environment FROM devices WHERE account_id IN (${placeholders})`)
+    .bind(...accountIds)
+    .all<Device>();
+  return results;
 }
 
 /** Finishes work after the response, such as a push. When it fails, the request still succeeds. */
