@@ -1,0 +1,74 @@
+import AppIntents
+import PoopalzCore
+
+/// The 13 kinds, for Siri and Shortcuts. App Intents reads these names while the app builds, so they're spelled out here.
+enum PooKind: String, AppEnum {
+    case warning, gassy, baby, perfect, watery, coffee, pizza, beer, stanky, giant, spicy, explosive, goodOl
+
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Kind of Poo"
+    static let caseDisplayRepresentations: [PooKind: DisplayRepresentation] = [
+        .warning: "Warning", .gassy: "Gassy", .baby: "Baby", .perfect: "Perfect", .watery: "Watery", .coffee: "Coffee", .pizza: "Pizza",
+        .beer: "Beer", .stanky: "Stanky", .giant: "Giant", .spicy: "Spicy", .explosive: "Explosive", .goodOl: "Good Ol'",
+    ]
+
+    var type: PooType { PooType(rawValue: rawValue) ?? .goodOl }
+}
+
+/// Logs a drop and tells every pal. It checks with you first, because there's no untelling them.
+struct DropIntent: AppIntent {
+    static let title: LocalizedStringResource = "Drop One"
+    static let description = IntentDescription("Logs a drop and tells all your pals.")
+    static let authenticationPolicy = IntentAuthenticationPolicy.requiresAuthentication
+    static var parameterSummary: some ParameterSummary { Summary("Drop a \(\.$kind) one and tell my pals") }
+
+    @Parameter(title: "Kind", default: .goodOl) var kind: PooKind
+    @Dependency private var model: AppModel
+
+    @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
+        guard model.isOnboarded else { throw DropIntentError.signedOut }
+        if !model.pals.isEmpty {
+            try await requestConfirmation(dialog: model.pals.count == 1 ? "Tell \(model.pals[0].name)?" : "Tell all \(model.pals.count) of your pals?")
+        }
+        let words = model.words(for: await model.drop(kind.type, to: .all).outcome, to: .all)
+        return .result(dialog: "\(words)")
+    }
+}
+
+/// Logs a drop and tells nobody.
+struct LogPrivatelyIntent: AppIntent {
+    static let title: LocalizedStringResource = "Log One Privately"
+    static let description = IntentDescription("Adds a drop to your private log. Your pals aren't told.")
+    static let authenticationPolicy = IntentAuthenticationPolicy.requiresAuthentication
+    static var parameterSummary: some ParameterSummary { Summary("Log a \(\.$kind) one privately") }
+
+    @Parameter(title: "Kind", default: .goodOl) var kind: PooKind
+    @Dependency private var model: AppModel
+
+    @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
+        guard model.isOnboarded else { throw DropIntentError.signedOut }
+        model.logPrivately(kind.type)
+        return .result(dialog: "Logged. Just between us.")
+    }
+}
+
+enum DropIntentError: Error, CustomLocalizedStringResourceConvertible {
+    case signedOut
+
+    var localizedStringResource: LocalizedStringResource { "Open Poopalz and sign in first." }
+}
+
+struct PoopalzShortcuts: AppShortcutsProvider {
+    static let shortcutTileColor = ShortcutTileColor.orange
+
+    static var appShortcuts: [AppShortcut] {
+        AppShortcut(intent: DropIntent(), phrases: [
+            "Drop one in \(.applicationName)",
+            "Drop a \(\.$kind) one in \(.applicationName)",
+            "Tell my \(.applicationName)",
+        ], shortTitle: "Drop One", systemImageName: "circle.circle")
+        AppShortcut(intent: LogPrivatelyIntent(), phrases: [
+            "Log one privately in \(.applicationName)",
+            "Log a \(\.$kind) one privately in \(.applicationName)",
+        ], shortTitle: "Log Privately", systemImageName: "lock")
+    }
+}

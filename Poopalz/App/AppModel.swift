@@ -356,9 +356,7 @@ final class AppModel {
     /// Logs the drop privately first, then tells your pals. If that can't happen now, it waits in the outbox.
     /// Returns the log entry, so details can be added.
     func drop(_ type: PooType, to audience: Audience) async -> (entry: UUID, outcome: DropOutcome) {
-        let entry = GutLogEntry(type: type, at: now())
-        log.add(entry)
-        saveLog()
+        let entry = logPrivately(type)
         let queued = OutboxDrop(type: type, audience: audience, at: entry.at, logEntry: entry.id)
         telemetry.count(.dropLogged)
         guard account != nil else {
@@ -378,6 +376,29 @@ final class AppModel {
                 return (entry.id, .queued)
             case .drop:
                 return (entry.id, .loggedOnly("Logged privately. \(error.localizedDescription)"))
+            }
+        }
+    }
+
+    /// Adds a drop to the log and tells nobody.
+    @discardableResult func logPrivately(_ type: PooType) -> GutLogEntry {
+        let entry = GutLogEntry(type: type, at: now())
+        log.add(entry)
+        saveLog()
+        return entry
+    }
+
+    /// What to say once a drop is done.
+    func words(for outcome: DropOutcome, to audience: Audience) -> String {
+        switch outcome {
+        case .queued: return Self.queuedWords
+        case .loggedOnly(let words): return words
+        case .sent(let recipients):
+            let count = recipients ?? { if case .pals(let ids) = audience { ids.count } else { pals.count } }()
+            return switch count {
+            case 0: "Logged and posted to your feed. Invite pals to share the joy."
+            case 1: "1 pal has been told."
+            default: "\(count) pals have been told."
             }
         }
     }
