@@ -5,7 +5,7 @@ import { claimInvites, findPals, hideSuggestion, setFindable } from "./findpals"
 import { assertKind, cleanHandle, suggestHandle } from "./handles";
 import { deleteLog, getLog, putLog } from "./gutlog";
 import { ApiError, INVITE_ALPHABET, errorResponse, json, nowIso, onlyKeys, randomFrom, readJson, sha256Hex } from "./http";
-import { acceptRequest, addPal, areMutualPals, askPal, blockAccount, cancelInvite, createInvite, declineRequest, getInvite, listPals, newInviteCode, removePal } from "./pals";
+import { acceptRequest, addPal, areMutualPals, askPal, blockAccount, cancelInvite, createInvite, declineRequest, getInvite, listPals, newInviteCode, patchPal, removePal } from "./pals";
 import { buildDropPush, buildReactionPush, sendPush } from "./push";
 import { LIMITS, clientIp, enforce } from "./ratelimit";
 import { deleteSession, identityRows, openProof, postSignIn, postSignInEmail, revokeSignIns } from "./signin";
@@ -253,7 +253,7 @@ async function createDrop(c: Ctx): Promise<Response> {
     throw err;
   }
 
-  later(c, async () => sendPush(c.env, await devicesFor(db, recipients), buildDropPush(account.name, type, id)));
+  later(c, async () => sendPush(c.env, await devicesFor(db, recipients, account.id), buildDropPush(account.name, type, id)));
   return json({ drop: { id, type, at, recipientCount: recipients.length } }, 201);
 }
 
@@ -353,7 +353,7 @@ async function react(c: Ctx): Promise<Response> {
     .bind(dropId, account.id, emoji, at)
     .run();
   if (drop.from_id !== account.id) {
-    later(c, async () => sendPush(c.env, await devicesFor(db, [drop.from_id]), buildReactionPush(account.name, emoji, dropId)));
+    later(c, async () => sendPush(c.env, await devicesFor(db, [drop.from_id], account.id), buildReactionPush(account.name, emoji, dropId)));
   }
   return json({ reaction: { dropId, from: { id: account.id, name: account.name }, emoji, at } }, 201);
 }
@@ -393,6 +393,7 @@ const routes: Array<[string, RegExp, Handler]> = [
   ["GET", /^\/v1\/pals$/, listPals],
   ["POST", /^\/v1\/pals\/find$/, findPals],
   ["DELETE", /^\/v1\/suggestions\/([^/]+)$/, hideSuggestion],
+  ["PATCH", /^\/v1\/pals\/([^/]+)$/, patchPal],
   ["DELETE", /^\/v1\/pals\/([^/]+)$/, removePal],
   ["POST", /^\/v1\/requests$/, askPal],
   ["POST", /^\/v1\/requests\/([^/]+)\/accept$/, acceptRequest],

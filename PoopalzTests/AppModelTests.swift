@@ -350,6 +350,9 @@ struct AppModelTests {
         let oren = try await model.addPal(code: "https://poopalz.com/p/OREN4242")
         #expect(oren.name == "Oren")
         #expect(model.pals.count == 4)
+        try await model.mute(oren, true)
+        await model.refreshPals()
+        #expect(model.pals.filter { $0.muted == true }.map(\.name) == ["Oren"])
         try await model.removePal(oren)
         #expect(model.pals.count == 3)
         await #expect(throws: PoopalzServiceError.self) { _ = try await model.addPal(code: "nope nope") }
