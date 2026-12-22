@@ -54,19 +54,15 @@ export function buildReactionPush(reactorName: string, emoji: string, dropId: st
   };
 }
 
-/** Your invite worked: they joined, and you're pals. */
-export function buildPalPush(palName: string): PushMessage {
-  return {
-    payload: {
-      aps: {
-        alert: { title: "Poopalz", body: `🙌 ${palName} said yes! You're a duo now. Somebody has to go first.` },
-        sound: "default",
-        "thread-id": "pals",
-      },
-      kind: "pal",
-    },
-  };
+function palPush(body: string): PushMessage {
+  return { payload: { aps: { alert: { title: "Poopalz", body }, sound: "default", "thread-id": "pals" }, kind: "pal" } };
 }
+
+/** Your invite worked: they joined, and you're pals. */
+export const buildPalPush = (name: string) => palPush(`🙌 ${name} said yes! You're a duo now. Somebody has to go first.`);
+
+/** Someone who knows your handle wants in. */
+export const buildAskPush = (name: string) => palPush(`👋 ${name} wants to be your pal. Say yes in My Pals.`);
 
 export interface Device {
   apns_token: string;

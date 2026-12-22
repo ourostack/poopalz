@@ -9,6 +9,8 @@ public actor FakePoopalzService: PoopalzService {
         public var feed: [FeedItem]
         /// Invite codes that resolve to a pal when added.
         public var invites: [String: Pal]
+        /// People asking to be your pal.
+        public var requests: [Pal] = []
 
         public init(pals: [Pal] = [], feed: [FeedItem] = [], invites: [String: Pal] = [:]) {
             self.pals = pals
@@ -34,8 +36,10 @@ public actor FakePoopalzService: PoopalzService {
                 FeedItem(id: "d3", from: PersonRef(id: josh.id, name: josh.name, handle: josh.handle), type: .coffee,
                          at: now.addingTimeInterval(-3 * 3600), mine: false, reactions: []),
             ]
-            return Seed(pals: [ethan, maya, josh], feed: feed,
-                        invites: ["oren4242": Pal(id: "pal-oren", name: "Oren", handle: "oren")])
+            var seed = Seed(pals: [ethan, maya, josh], feed: feed,
+                            invites: ["oren4242": Pal(id: "pal-oren", name: "Oren", handle: "oren")])
+            seed.requests = [Pal(id: "pal-dana", name: "Dana", handle: "danaflush")]
+            return seed
         }
     }
 
@@ -43,6 +47,8 @@ public actor FakePoopalzService: PoopalzService {
     private var palList: [Pal]
     private var items: [FeedItem]
     private let invites: [String: Pal]
+    private var requests: [Pal]
+    private var made: [Invite] = []
     private var nextID = 100
     public private(set) var devices: [String] = []
     /// Drops by client id, so a retry returns the original (as the API's clientId does).
@@ -60,6 +66,7 @@ public actor FakePoopalzService: PoopalzService {
         self.palList = seed.pals
         self.items = seed.feed
         self.invites = seed.invites
+        requests = seed.requests
         self.account = account
     }
 
@@ -68,6 +75,7 @@ public actor FakePoopalzService: PoopalzService {
 
     /// Someone accepts your invite, as when a pal joins from your link.
     public func palJoins(_ pal: Pal) {
+        if let waiting = made.firstIndex(where: { $0.joinedId == nil }) { made[waiting].joinedId = pal.id }
         var pal = pal
         pal.since = Date()
         palList.append(pal)
@@ -186,9 +194,44 @@ public actor FakePoopalzService: PoopalzService {
         return pal
     }
 
-    public func pals() async throws -> [Pal] {
+    public func pals() async throws -> PalList {
         try check()
-        return palList
+        return PalList(pals: palList, requests: requests, invites: made)
+    }
+
+    public func createInvite() async throws -> Invite {
+        try check()
+        made.insert(Invite(code: makeID("invite").replacingOccurrences(of: "-", with: ""), at: Date()), at: 0)
+        return made[0]
+    }
+
+    public func cancelInvite(code: String) async throws {
+        try check()
+        made.removeAll { $0.code == code }
+    }
+
+    public func newInviteCode() async throws -> Account {
+        try check()
+        account!.inviteCode = makeID("poopal").replacingOccurrences(of: "-", with: "")
+        return account!
+    }
+
+    public func askPal(handle: String) async throws -> Pal? {
+        try check()
+        if let asker = requests.first(where: { $0.handle == handle }) {
+            try await answerRequest(id: asker.id, yes: true)
+            return asker
+        }
+        guard Self.takenHandles.contains(handle) else { throw PoopalzServiceError.api(status: 404, code: "pal_not_found", message: "Nobody has that handle.") }
+        return nil
+    }
+
+    public func answerRequest(id: String, yes: Bool) async throws {
+        try check()
+        guard let index = requests.firstIndex(where: { $0.id == id }) else { return }
+        var pal = requests.remove(at: index)
+        pal.since = Date()
+        if yes { palList.append(pal) }
     }
 
     public func removePal(id: String) async throws {

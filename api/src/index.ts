@@ -1,10 +1,11 @@
 import type { Env } from "./env";
 import { newSecret } from "./account";
-import { authenticate, later, me, type Ctx } from "./context";
+import { authenticate, devicesFor, later, me, type Ctx } from "./context";
 import { assertKind, cleanHandle, suggestHandle } from "./handles";
 import { deleteLog, getLog, putLog } from "./gutlog";
-import { ApiError, errorResponse, json, nowIso, onlyKeys, randomFrom, readJson, sha256Hex } from "./http";
-import { buildDropPush, buildPalPush, buildReactionPush, sendPush, type Device } from "./push";
+import { ApiError, INVITE_ALPHABET, errorResponse, json, nowIso, onlyKeys, randomFrom, readJson, sha256Hex } from "./http";
+import { acceptRequest, addPal, areMutualPals, askPal, blockAccount, cancelInvite, createInvite, declineRequest, getInvite, listPals, newInviteCode, removePal } from "./pals";
+import { buildDropPush, buildReactionPush, sendPush } from "./push";
 import { LIMITS, clientIp, enforce } from "./ratelimit";
 import { deleteSession, identityRows, openProof, postSignIn, postSignInEmail, revokeSignIns } from "./signin";
 import { postDiagnostics, postEvents } from "./telemetry";
@@ -13,7 +14,6 @@ import { isPooType, normalizeEmoji } from "./types";
 export type { Env };
 
 const NAME_MAX = 24;
-const INVITE_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
 
 function cleanName(value: unknown): string {
   if (typeof value !== "string") throw new ApiError(400, "invalid_name", "name must be a string.");
@@ -42,21 +42,6 @@ function isUniqueViolation(err: unknown): boolean {
 
 const handleTaken = (err: unknown) => String((err as Error)?.message ?? err).includes("accounts.handle");
 const takenError = (handle: string) => new ApiError(409, "handle_taken", `@${handle} is taken.`);
-
-async function areMutualPals(db: D1Database, a: string, b: string): Promise<boolean> {
-  const row = await db.prepare("SELECT 1 AS ok FROM pals WHERE account_id = ?1 AND pal_id = ?2").bind(a, b).first();
-  return Boolean(row);
-}
-
-async function devicesFor(db: D1Database, accountIds: string[]): Promise<Device[]> {
-  if (accountIds.length === 0) return [];
-  const placeholders = accountIds.map((_, i) => `?${i + 1}`).join(",");
-  const { results } = await db
-    .prepare(`SELECT apns_token, environment FROM devices WHERE account_id IN (${placeholders})`)
-    .bind(...accountIds)
-    .all<Device>();
-  return results;
-}
 
 // ---------- handlers ----------
 
@@ -130,16 +115,6 @@ async function checkHandle(c: Ctx): Promise<Response> {
   return json({ handle, available: false, reason: takenError(handle).message, suggestion: await suggestHandle(c.env.DB, handle) });
 }
 
-/** Who an invite is from, so the app can say so before you accept. Only someone holding the code can ask. */
-async function getInvite(c: Ctx): Promise<Response> {
-  await enforce(c.env.DB, [[LIMITS.palsPerIp, clientIp(c.request)]]);
-  const from = await c.env.DB.prepare("SELECT name, handle FROM accounts WHERE invite_code = ?1")
-    .bind(decodeURIComponent(c.params[0]).toLowerCase())
-    .first<{ name: string; handle: string }>();
-  if (!from) throw new ApiError(404, "invite_not_found", "No pal has that invite code.");
-  return json({ from });
-}
-
 async function deleteMe(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
   const db = c.env.DB;
@@ -151,6 +126,8 @@ async function deleteMe(c: Ctx): Promise<Response> {
     db.prepare("DELETE FROM drops WHERE from_id = ?1").bind(account.id),
     db.prepare("DELETE FROM pals WHERE account_id = ?1 OR pal_id = ?1").bind(account.id),
     db.prepare("DELETE FROM blocks WHERE account_id = ?1 OR blocked_id = ?1").bind(account.id),
+    db.prepare("DELETE FROM requests WHERE from_id = ?1 OR to_id = ?1").bind(account.id),
+    db.prepare("DELETE FROM invites WHERE account_id = ?1").bind(account.id),
     db.prepare("DELETE FROM devices WHERE account_id = ?1").bind(account.id),
     db.prepare("DELETE FROM gut_logs WHERE account_id = ?1").bind(account.id),
     db.prepare("DELETE FROM sessions WHERE account_id = ?1").bind(account.id),
@@ -188,91 +165,6 @@ async function deleteDevice(c: Ctx): Promise<Response> {
   const token = decodeURIComponent(c.params[0]).toLowerCase();
   await c.env.DB.prepare("DELETE FROM devices WHERE apns_token = ?1 AND account_id = ?2").bind(token, account.id).run();
   return json({ ok: true });
-}
-
-async function addPal(c: Ctx): Promise<Response> {
-  const account = await authenticate(c);
-  const body = await readJson(c.request);
-  const code = typeof body.inviteCode === "string" ? body.inviteCode.trim().toLowerCase() : "";
-  if (!code) throw new ApiError(400, "invalid_invite_code", "inviteCode is required.");
-  await enforce(c.env.DB, [
-    [LIMITS.palsPerAccount, account.id],
-    [LIMITS.palsPerIp, clientIp(c.request)],
-  ]);
-  const pal = await c.env.DB.prepare("SELECT id, name, handle FROM accounts WHERE invite_code = ?1")
-    .bind(code)
-    .first<{ id: string; name: string; handle: string }>();
-  if (!pal) throw new ApiError(404, "invite_not_found", "No pal has that invite code.");
-  if (pal.id === account.id) throw new ApiError(400, "cannot_pal_self", "You can't be your own pal (we checked).");
-  const at = nowIso();
-  const db = c.env.DB;
-  // A blocked pair reads as an unknown code, so nobody learns they were blocked.
-  const blocked = await db
-    .prepare("SELECT 1 AS ok FROM blocks WHERE (account_id = ?1 AND blocked_id = ?2) OR (account_id = ?2 AND blocked_id = ?1)")
-    .bind(account.id, pal.id)
-    .first();
-  if (blocked) throw new ApiError(404, "invite_not_found", "No pal has that invite code.");
-  const [first] = await db.batch([
-    db.prepare("INSERT OR IGNORE INTO pals (account_id, pal_id, created_at) VALUES (?1, ?2, ?3)").bind(account.id, pal.id, at),
-    db.prepare("INSERT OR IGNORE INTO pals (account_id, pal_id, created_at) VALUES (?1, ?2, ?3)").bind(pal.id, account.id, at),
-  ]);
-  const created = (first.meta.changes ?? 0) > 0;
-  if (created) {
-    later(c, async () => sendPush(c.env, await devicesFor(db, [pal.id]), buildPalPush(account.name)));
-  }
-  return json({ pal: { ...pal, since: at }, created }, 201);
-}
-
-async function listPals(c: Ctx): Promise<Response> {
-  const account = await authenticate(c);
-  const { results } = await c.env.DB.prepare(
-    `SELECT a.id, a.name, a.handle, p.created_at AS since FROM pals p JOIN accounts a ON a.id = p.pal_id
-     WHERE p.account_id = ?1 ORDER BY a.name COLLATE NOCASE, a.handle`,
-  )
-    .bind(account.id)
-    .all<{ id: string; name: string; handle: string; since: string }>();
-  return json({ pals: results });
-}
-
-/** Ends it both ways: no longer pals, and gone from each other's feeds. */
-const partWays = (db: D1Database, a: string, b: string): D1PreparedStatement[] => [
-  db.prepare("DELETE FROM pals WHERE (account_id = ?1 AND pal_id = ?2) OR (account_id = ?2 AND pal_id = ?1)").bind(a, b),
-  db.prepare(
-    `DELETE FROM drop_recipients WHERE (to_id = ?1 AND drop_id IN (SELECT id FROM drops WHERE from_id = ?2))
-       OR (to_id = ?2 AND drop_id IN (SELECT id FROM drops WHERE from_id = ?1))`,
-  ).bind(a, b),
-];
-
-async function removePal(c: Ctx): Promise<Response> {
-  const account = await authenticate(c);
-  const palId = decodeURIComponent(c.params[0]);
-  await c.env.DB.batch(partWays(c.env.DB, account.id, palId));
-  return json({ ok: true });
-}
-
-/** Blocks someone: you stop being pals and can't be again. `report: true` also flags them for us to look at. */
-async function blockAccount(c: Ctx): Promise<Response> {
-  const account = await authenticate(c);
-  const body = await readJson(c.request);
-  onlyKeys(body, ["id", "report"]);
-  const db = c.env.DB;
-  if (typeof body.id !== "string" || body.id === account.id || !(await areMutualPals(db, account.id, body.id))) {
-    throw new ApiError(400, "not_a_pal", "You can only block a pal.");
-  }
-  const at = nowIso();
-  await db.batch([
-    db.prepare("INSERT OR REPLACE INTO blocks (account_id, blocked_id, created_at, reported_at) VALUES (?1, ?2, ?3, ?4)")
-      .bind(account.id, body.id, at, body.report === true ? at : null),
-    ...partWays(db, account.id, body.id),
-  ]);
-  const { EMAIL, EMAIL_FROM, REPORTS_TO } = c.env;
-  if (body.report === true && EMAIL && EMAIL_FROM && REPORTS_TO) {
-    later(c, () => EMAIL.send({
-      from: { email: EMAIL_FROM, name: "Poopalz" }, to: REPORTS_TO, subject: "A pal was reported",
-      text: `Account ${account.id} reported account ${body.id} at ${at}. Look at their name and handle within a day.`,
-    }));
-  }
-  return json({ ok: true }, 201);
 }
 
 /** How old a queued drop's client time may be. Older ones are refused: a day-old "I'm pooping" helps nobody. */
@@ -481,6 +373,9 @@ const routes: Array<[string, RegExp, Handler]> = [
   ["POST", /^\/v1\/diagnostics$/, postDiagnostics],
   ["GET", /^\/v1\/handles\/([^/]+)$/, checkHandle],
   ["GET", /^\/v1\/invites\/([^/]+)$/, getInvite],
+  ["POST", /^\/v1\/invites$/, createInvite],
+  ["DELETE", /^\/v1\/invites\/([^/]+)$/, cancelInvite],
+  ["POST", /^\/v1\/me\/invite-code$/, newInviteCode],
   ["GET", /^\/v1\/me$/, getMe],
   ["PATCH", /^\/v1\/me$/, patchMe],
   ["DELETE", /^\/v1\/me$/, deleteMe],
@@ -492,6 +387,9 @@ const routes: Array<[string, RegExp, Handler]> = [
   ["POST", /^\/v1\/pals$/, addPal],
   ["GET", /^\/v1\/pals$/, listPals],
   ["DELETE", /^\/v1\/pals\/([^/]+)$/, removePal],
+  ["POST", /^\/v1\/requests$/, askPal],
+  ["POST", /^\/v1\/requests\/([^/]+)\/accept$/, acceptRequest],
+  ["DELETE", /^\/v1\/requests\/([^/]+)$/, declineRequest],
   ["POST", /^\/v1\/blocks$/, blockAccount],
   ["POST", /^\/v1\/drops$/, createDrop],
   ["GET", /^\/v1\/feed$/, feed],

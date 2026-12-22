@@ -188,7 +188,7 @@ private struct DuoStep: View {
                 if let error = model.stepError { OuroBanner(error, tone: .destructive) }
                 if let account = model.account { InviteButtons(account: account) }
                 VStack(spacing: 0) {
-                    OuroButton("I have a code", variant: .plain) { addingByCode = true }
+                    OuroButton("Add them by handle or code", variant: .plain) { addingByCode = true }
                         .accessibilityIdentifier("duo.code")
                     OuroButton("Go solo for now", variant: .plain) { model.step = .notifications }
                         .accessibilityIdentifier("duo.solo")

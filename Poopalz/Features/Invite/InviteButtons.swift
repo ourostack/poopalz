@@ -1,69 +1,59 @@
-import MessageUI
 import OuroHX
 import PoopalzCore
 import SwiftUI
 
-/// Your one invite link, by text or any other way. First run and My Pals both use it.
+/// Text one pal an invite made for them, or share your one link any other way. First run and My Pals both use it.
 struct InviteButtons: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.openURL) private var openURL
+    @Environment(\.ouroToast) private var toast
     let account: Account
-    @State private var texting = false
-
-    private var url: URL { InviteLink.url(for: account.inviteCode) }
-    private var words: String { InviteLink.words(handle: account.handle) }
+    @State private var texter = InviteTexter()
 
     var body: some View {
         VStack(spacing: 10) {
-            OuroButton("Text a pal", systemImage: "message.fill", size: .lg, shape: .pill, fullWidth: true, action: text)
-                .accessibilityIdentifier("invite.text")
-            ShareLink(item: url, subject: Text("Be my Poopalz pal"), message: Text(words)) {
+            OuroButton("Text a pal", systemImage: "message.fill", size: .lg, shape: .pill, fullWidth: true) {
+                texter.start(model, handle: account.handle) { toast($0, tone: .destructive) }
+            }
+            .accessibilityIdentifier("invite.text")
+            ShareLink(item: InviteLink.url(for: account.inviteCode), subject: Text("Be my Poopalz pal"), message: Text(InviteLink.words(handle: account.handle))) {
                 Label("Share my link", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
             }
             .buttonStyle(.ouro(.soft, size: .lg, shape: .pill, fullWidth: true))
             .simultaneousGesture(TapGesture().onEnded { model.telemetry.count(.inviteSent) })
             .accessibilityIdentifier("invite.share")
         }
-        .sheet(isPresented: $texting) {
-            MessageComposer(body: "\(words) \(url.absoluteString)") { sent in
-                texting = false
-                if sent { model.telemetry.count(.inviteSent) }
-            }
-            .ignoresSafeArea()
-        }
-    }
-
-    private func text() {
-        if MFMessageComposeViewController.canSendText() { return texting = true }
-        var sms = URLComponents()
-        sms.scheme = "sms"
-        sms.queryItems = [URLQueryItem(name: "body", value: "\(words) \(url.absoluteString)")]
-        if let link = sms.url { openURL(link) }
     }
 }
 
-/// Apple's own Messages sheet with the invite already written. You pick who gets it there, so Poopalz never sees
-/// your contacts.
-private struct MessageComposer: UIViewControllerRepresentable {
-    let body: String
-    let done: (_ sent: Bool) -> Void
+/// Your link as a QR code, for a pal who's right there.
+struct InviteCodeSheet: View {
+    let account: Account
 
-    func makeUIViewController(context: Context) -> MFMessageComposeViewController {
-        let controller = MFMessageComposeViewController()
-        controller.body = body
-        controller.messageComposeDelegate = context.coordinator
-        return controller
+    var body: some View {
+        VStack(spacing: 16) {
+            Text("Point their camera here").font(.poopalz(.title2, weight: .heavy)).foregroundStyle(Palette.cocoa)
+                .multilineTextAlignment(.center)
+                .accessibilityAddTraits(.isHeader)
+            if let code = Self.qr(InviteLink.url(for: account.inviteCode).absoluteString) {
+                Image(uiImage: code).interpolation(.none).resizable().scaledToFit()
+                    .padding(16)
+                    .background(.white, in: .rect(cornerRadius: 24))
+                    .frame(maxWidth: 280)
+                    .accessibilityLabel("QR code for your invite link")
+                    .accessibilityIdentifier("invite.qr")
+            }
+            Text("@\(account.handle)").font(.poopalz(.headline, weight: .semibold)).foregroundStyle(Palette.muted)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .presentationDetents([.medium, .large])
+        .presentationBackground(Palette.cream)
+        .presentationCornerRadius(32)
     }
 
-    func updateUIViewController(_ controller: MFMessageComposeViewController, context: Context) {}
-    func makeCoordinator() -> Coordinator { Coordinator(done: done) }
-
-    final class Coordinator: NSObject, MFMessageComposeViewControllerDelegate {
-        let done: (Bool) -> Void
-        init(done: @escaping (Bool) -> Void) { self.done = done }
-
-        func messageComposeViewController(_ controller: MFMessageComposeViewController, didFinishWith result: MessageComposeResult) {
-            done(result == .sent)
-        }
+    private static func qr(_ text: String) -> UIImage? {
+        let filter = CIFilter(name: "CIQRCodeGenerator", parameters: ["inputMessage": Data(text.utf8), "inputCorrectionLevel": "M"])
+        guard let image = filter?.outputImage, let drawn = CIContext().createCGImage(image, from: image.extent) else { return nil }
+        return UIImage(cgImage: drawn)
     }
 }
