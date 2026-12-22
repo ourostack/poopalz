@@ -124,9 +124,7 @@ struct PalsView: View {
     }
 
     @ViewBuilder private var list: some View {
-        if model.pals.isEmpty {
-            PalEmptyState(pose: .stand, title: "No pals yet", message: "Add pals and start pooping! Text one above, or tap the + down there to add a code 👇")
-        } else {
+        if !model.pals.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
                 header("Your pals (\(model.pals.count))")
                 ForEach(Array(model.pals.enumerated()), id: \.element.id) { index, pal in

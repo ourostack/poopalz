@@ -400,7 +400,7 @@ final class FirstDropUITests: XCTestCase {
         proof("invite-picked-after")
         app.buttons["picked.done"].tap()
         let waiting = app.buttons["More for Anna"].firstMatch
-        for _ in 0..<4 where !waiting.exists { app.swipeUp() }
+        for _ in 0..<4 where !waiting.isHittable { app.swipeUp() }
         XCTAssertTrue(waiting.waitForExistence(timeout: patience))
         proof("pals-waiting")
         XCTAssertTrue(app.buttons["Add Lee"].firstMatch.exists, "Lee is Ethan's pal, so you might know him")
@@ -446,7 +446,7 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["All quiet in here"].waitForExistence(timeout: patience))
         proof("feed-empty")
         app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzTab", "pals"])
-        XCTAssertTrue(app.staticTexts["No pals yet"].waitForExistence(timeout: patience))
+        XCTAssertTrue(app.buttons["invite.text"].firstMatch.waitForExistence(timeout: patience))
         frames("pals-empty", count: 2)
     }
 }
