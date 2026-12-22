@@ -4,7 +4,7 @@
 # Needs DUO_HUB and DUO_STATE (see pose.sh). The app must be installed. It runs against the in-memory stand-in for
 # the API, signed in, with pals, a feed and a few weeks of log.
 #
-# For each pose it opens the four main screens and saves what each of the Duo's displays shows, as
+# For each pose it opens the four main screens and saves what the lit display shows (the cover screen when shut, the inner screen otherwise), as
 # <pose>-<screen>-display<N>.png, plus one picture of Device Hub itself (<pose>-devicehub.png), which shows how the
 # phone is held. Then the wide book and the cover again in dark mode and at the largest text size.
 # It writes each picture's size to the job summary and fails when a pose produced no picture.
@@ -19,12 +19,13 @@ failed=0
 mkdir -p "$out"
 
 launch() {
-  # launch <tab>: the app, fresh, on that tab. Right after Device Hub turns or folds the phone, the simulator can
+  # launch <tab>: the app, fresh, on that tab. It starts from nothing each time (-PoopalzReset), as the UI tests do:
+  # without it the second launch found the last one's account and showed sign-in or the wrong tab. Right after Device Hub turns or folds the phone, the simulator can
   # refuse a launch, so it is tried three times.
   local try
   for try in 1 2 3; do
     if xcrun simctl launch --terminate-running-process "$udid" "$bundle" \
-      -PoopalzFakeAPI YES -PoopalzSkipOnboarding YES -PoopalzSeedPals YES -PoopalzSeedLog YES -PoopalzTab "$1" >/dev/null 2>&1; then
+      -PoopalzFakeAPI YES -PoopalzReset YES -PoopalzSkipOnboarding YES -PoopalzSeedPals YES -PoopalzSeedLog YES -PoopalzTab "$1" >/dev/null 2>&1; then
       sleep 8
       return 0
     fi
@@ -35,11 +36,13 @@ launch() {
 }
 
 shoot() {
-  # shoot <name>: every display that answers. The Duo has an inner and a cover display; which is lit depends on the pose.
-  local display
-  for display in 1 2 3; do
-    xcrun simctl io "$udid" screenshot --display="$display" "$out/$1-display$display.png" >/dev/null 2>&1 || rm -f "$out/$1-display$display.png"
-  done
+  # shoot <name> <pose>: the display that is lit. Display 1 is the cover screen (1398x2034) and display 3 the inner
+  # screen (2007x2853). Asking for a display that is off can hang (the first tour spent a minute on each), so each
+  # picture gets 30 seconds.
+  local display=3
+  [[ "$2" == "closed" ]] && display=1
+  perl -e 'alarm shift; exec @ARGV' 30 xcrun simctl io "$udid" screenshot --display="$display" "$out/$1-display$display.png" >/dev/null 2>&1 \
+    || rm -f "$out/$1-display$display.png"
 }
 
 tour() {
@@ -54,7 +57,7 @@ tour() {
   screencapture -x "$out/$label-devicehub.png" 2>/dev/null || true
   for tab in "$@"; do
     launch "$tab" || failed=1
-    shoot "$label-$tab"
+    shoot "$label-$tab" "$pose"
   done
   count="$(find "$out" -name "$label-*-display*.png" | wc -l | tr -d ' ')"
   if [[ "$count" == "0" ]]; then

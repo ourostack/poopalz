@@ -1,0 +1,139 @@
+import OuroHX
+import PoopalzCore
+import SwiftUI
+
+/// The signed-in app, laid out for the way the phone is held: the four tabs on an ordinary iPhone and on the Duo's
+/// cover screen, two pages around the fold when the Duo is open.
+struct MainStage: View {
+    @State private var pick = WheelPick()
+
+    var body: some View {
+        FoldStage { stage, hinge in
+            switch stage {
+            case .phone, .cover:
+                MainTabs()
+            case .book(let split):
+                BookSpread(split: split, bend: hinge.bend)
+            case .tall(let split, _):
+                TallSpread(split: split, bend: hinge.bend)
+            }
+        }
+        .environment(pick)
+    }
+}
+
+/// The kind the wheel is turned to. It lives above the layouts, so opening or shutting the Duo keeps your pick.
+@Observable @MainActor final class WheelPick {
+    var type: PooType = .goodOl
+}
+
+/// Open wide: the wheel (or Pals, or Me) on the left page and the feed on the right, with the fold between them.
+struct BookSpread: View {
+    let split: OuroFoldSplit
+    let bend: Double
+
+    var body: some View {
+        HStack(spacing: 0) {
+            TurningPage()
+                .frame(width: split.first.width)
+            Spine(direction: .upright, bend: bend)
+                .frame(width: split.fold.width)
+            FeedView()
+                .frame(width: split.second.width)
+        }
+    }
+}
+
+/// Open tall: the feed above the fold and the wheel (or Pals, or Me) below it, where your thumbs are. Stood on a table,
+/// the wheel lies flat like a board-game spinner and the feed stands up facing you.
+struct TallSpread: View {
+    let split: OuroFoldSplit
+    let bend: Double
+
+    var body: some View {
+        VStack(spacing: 0) {
+            FeedView()
+                .frame(height: split.first.height)
+            Spine(direction: .across, bend: bend)
+                .frame(height: split.fold.height)
+            TurningPage()
+                .frame(height: split.second.height)
+        }
+    }
+}
+
+/// The page the page buttons turn: Drop, Pals or Me. The feed has its own page beside it, so the Feed tab shows Drop.
+struct TurningPage: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        // The buttons sit under the page in a plain stack, not in a safe-area inset: a NavigationStack given an inset
+        // shrank by less than the buttons' height, and the wheel ran under them.
+        VStack(spacing: 0) {
+            Group {
+                switch model.tab {
+                case .wheel, .feed: WheelScreen()
+                case .pals: PalsView()
+                case .me: MeView()
+                }
+            }
+            .frame(maxHeight: .infinity)
+            PageButtons()
+        }
+    }
+}
+
+/// Drop, Pals and Me, along the bottom of one page. The open Duo has no tab bar: iOS floats it in the middle of the
+/// screen, on the fold.
+struct PageButtons: View {
+    @Environment(AppModel.self) private var model
+
+    private struct Page: Identifiable {
+        let tab: AppModel.Tab
+        let label: String
+        let symbol: String
+        var id: AppModel.Tab { tab }
+    }
+
+    private static let pages = [
+        Page(tab: .wheel, label: "Drop", symbol: "circle.circle"),
+        Page(tab: .pals, label: "Pals", symbol: "person.2"),
+        Page(tab: .me, label: "Me", symbol: "person.crop.circle"),
+    ]
+
+    private static let cream = Color(hex: 0xFCF5EB)
+
+    var body: some View {
+        let current: AppModel.Tab = model.tab == .feed ? .wheel : model.tab
+        HStack(spacing: 8) {
+            ForEach(Self.pages) { page in
+                let selected = page.tab == current
+                Button {
+                    model.tab = page.tab
+                } label: {
+                    Label(page.label, systemImage: page.symbol)
+                        .font(.poopalz(.subheadline, weight: .heavy))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .foregroundStyle(selected ? Palette.brown : Self.cream)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(selected ? Self.cream : .clear, in: .rect(cornerRadius: 14, style: .continuous))
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.ouroPress)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityIdentifier("page.\(page.tab.rawValue)")
+                .accessibilityShowsLargeContentViewer {
+                    Label(page.label, systemImage: page.symbol)
+                }
+            }
+        }
+        // Like a tab bar, the buttons stop growing at the first accessibility size; a long press shows them large.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(Palette.brown)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Pages")
+    }
+}
