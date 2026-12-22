@@ -44,6 +44,10 @@ struct WheelScreen: View {
     private var screen: some View {
         ZStack {
             Palette.cream.ignoresSafeArea()
+            // Measures the page between the top bar and whatever sits below it (the tab bar, or the page buttons). The
+            // stack itself cannot be measured: the cream above reaches under those bars and the stack grows with it.
+            Color.clear
+                        .accessibilityHidden(true)
             ScrollView {
                 VStack(spacing: 18) {
                     if pageHeight >= Self.shortPage { header }
@@ -78,7 +82,6 @@ struct WheelScreen: View {
                 .zIndex(1)
             }
         }
-        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { pageHeight = $0 }
         .task { await model.refreshPals() }
         .sheet(isPresented: $picking) {
             PalPickerSheet(type: selection, pals: model.pals, sending: sending) { audience in

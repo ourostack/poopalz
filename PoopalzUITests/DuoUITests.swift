@@ -40,6 +40,19 @@ final class DuoUITests: XCTestCase {
         XCTAssertTrue(result.passed, "\(posture):\n\(result.text)", file: file, line: line)
     }
 
+    /// Open tall, the feed scrolls in the top half, so a row can be cut off at that half's lower edge: the scroll view
+    /// clips it there, but the row's accessibility frame runs on under the fold, and Ouro Feel reads frames. So here
+    /// Ouro Feel checks the things that never scroll (`fixed`, and the page buttons), and the feed's scroll view itself
+    /// must end above the fold.
+    private func assertTallClearOfTheFold(_ app: XCUIApplication, fixed: [String], posture: String, file: StaticString = #filePath, line: UInt = #line) {
+        let result = OuroFeel(app).clearsTheFold(content: fixed + ["page.wheel", "page.pals", "page.me"], spread: false, posture: posture)
+        XCTAssertTrue(result.passed, "\(posture):\n\(result.text)", file: file, line: line)
+        let fold = element(app, "ouro.fold").frame
+        let feed = app.scrollViews.containing(.staticText, identifier: "feed.name").firstMatch
+        XCTAssertTrue(feed.exists, "\(posture): the feed should scroll in the top half", file: file, line: line)
+        XCTAssertLessThanOrEqual(feed.frame.maxY, fold.minY + 0.5, "\(posture): the feed's scroll view runs under the fold", file: file, line: line)
+    }
+
     /// The feed is on the top half and the page the buttons turn is on the bottom half.
     private func assertFeedAboveAndWheelBelow(_ app: XCUIApplication, posture: String, file: StaticString = #filePath, line: UInt = #line) {
         let fold = element(app, "ouro.fold")
@@ -63,7 +76,7 @@ final class DuoUITests: XCTestCase {
     func testOpenTallSplitsAtTheFold() {
         let app = launch(["-PoopalzPosture", "tall"])
         assertFeedAboveAndWheelBelow(app, posture: "open tall")
-        assertClearOfTheFold(app, spread: false, posture: "open tall")
+        assertTallClearOfTheFold(app, fixed: ["wheel", "wheel.drop"], posture: "open tall")
         keep(app, "duo-tall-drop")
         let fold = element(app, "ouro.fold").frame
 
@@ -74,14 +87,14 @@ final class DuoUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(add.frame.minY, fold.maxY, "Pals belongs below the fold")
         XCTAssertTrue(app.buttons["page.pals"].isSelected)
         XCTAssertTrue(app.staticTexts["feed.name"].firstMatch.exists, "the feed stays above while the lower page turns")
-        assertClearOfTheFold(app, spread: false, posture: "open tall, Pals")
+        assertTallClearOfTheFold(app, fixed: ["pals.addButton"], posture: "open tall, Pals")
         keep(app, "duo-tall-pals")
 
         app.buttons["page.me"].tap()
         let count = element(app, "me.handle")
         XCTAssertTrue(count.waitForExistence(timeout: patience), "the Me page should open")
         XCTAssertGreaterThanOrEqual(count.frame.minY, fold.maxY, "Me belongs below the fold")
-        assertClearOfTheFold(app, spread: false, posture: "open tall, Me")
+        assertTallClearOfTheFold(app, fixed: [], posture: "open tall, Me")
         keep(app, "duo-tall-me")
 
         app.buttons["page.wheel"].tap()
@@ -92,7 +105,7 @@ final class DuoUITests: XCTestCase {
     func testADropFromTheTabletopLandsInTheFeedAbove() {
         let app = launch(["-PoopalzPosture", "tabletop"])
         assertFeedAboveAndWheelBelow(app, posture: "tabletop")
-        assertClearOfTheFold(app, spread: false, posture: "tabletop")
+        assertTallClearOfTheFold(app, fixed: ["wheel", "wheel.drop"], posture: "tabletop")
         app.buttons["wheel.drop"].tap()
         let send = app.buttons["picker.send"]
         XCTAssertTrue(send.waitForExistence(timeout: patience), "the pal picker should open")
@@ -172,14 +185,14 @@ final class DuoUITests: XCTestCase {
         try hinge.rotateRight()
         try hinge.set(.partiallyOpen)
         assertFeedAboveAndWheelBelow(app, posture: "tabletop")
-        assertClearOfTheFold(app, spread: false, posture: "tabletop")
+        assertTallClearOfTheFold(app, fixed: ["wheel", "wheel.drop"], posture: "tabletop")
         XCTAssertEqual(wheel.value as? String, picked, "the wheel should keep your pick through a turn")
         try hinge.shot("journey-4-tabletop")
 
         // Flat again, still tall.
         try hinge.set(.open)
         assertFeedAboveAndWheelBelow(app, posture: "open tall")
-        assertClearOfTheFold(app, spread: false, posture: "open tall")
+        assertTallClearOfTheFold(app, fixed: ["wheel", "wheel.drop"], posture: "open tall")
         try hinge.shot("journey-5-tall")
 
         // Shut: the cover screen is the phone, with your pick kept.
