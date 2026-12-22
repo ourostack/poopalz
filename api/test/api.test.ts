@@ -180,7 +180,7 @@ describe("me", () => {
     await drop(a, "coffee");
     const me = await call("/v1/me", { token: a.token });
     expect(me.status).toBe(200);
-    expect(me.body).toEqual({ id: a.id, name: "Ari", handle: a.handle, inviteCode: a.inviteCode, pooCount: 2, palCount: 1 });
+    expect(me.body).toEqual({ id: a.id, name: "Ari", handle: a.handle, inviteCode: a.inviteCode, pooCount: 2, palCount: 1, signIns: [] });
 
     const patched = await call("/v1/me", { method: "PATCH", token: a.token, body: { name: "Ari M" } });
     expect(patched.status).toBe(200);

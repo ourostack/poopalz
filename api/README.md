@@ -1,6 +1,6 @@
 # Poopalz API
 
-The social backend: anonymous accounts, pals, drops, the feed, reactions and push. It runs as the Cloudflare Worker `poopalz-api` on D1 (database `poopalz`).
+The social backend: accounts, sign-in, pals, drops, the feed, reactions and push. It runs as the Cloudflare Worker `poopalz-api` on D1 (database `poopalz`).
 
 - Live: https://poopalz-api.mendelow-studio.workers.dev
 - Planned: https://api.poopalz.com, once the poopalz.com zone is active (see `wrangler.toml`)
@@ -9,13 +9,16 @@ The social backend: anonymous accounts, pals, drops, the feed, reactions and pus
 
 ## Contract
 
-All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`. Every route except `POST /v1/accounts`, `GET /v1/handles/:handle`, `GET /v1/invites/:code` and `GET /health` needs `Authorization: Bearer <token>`. A missing or unknown token gets `401 unauthorized`.
+All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`. Every route needs `Authorization: Bearer <token>` unless its row says otherwise. A missing or unknown token gets `401 unauthorized`.
 
 | Route | Body | Success |
 |---|---|---|
-| `GET /health` | | `200 {ok:true}` |
-| `POST /v1/accounts` | `{name, handle?}` (name 1 to 24 chars, trimmed) | `201 {id, token, name, handle, inviteCode}` |
-| `GET /v1/me` | | `200 {id, name, handle, inviteCode, pooCount, palCount}` |
+| `GET /health` (no token) | | `200 {ok:true}` |
+| `POST /v1/signin` | `{apple:{identityToken, nonce, code}}` or `{link, verifier}` | `200 {token, me}`, or `200 {proof}` for someone new, to make an account with within an hour. No token needed. Send one if this phone has an account from before sign-in: the sign-in is added to it, or it joins the account that sign-in already opens. |
+| `POST /v1/signin/email` (no token) | `{email, challenge}` | `202 {ok:true}`, the same whether or not the address has an account. Emails `https://poopalz.com/signin#<link>`. |
+| `DELETE /v1/session` | | `200 {ok:true}`. Signs out this phone only. |
+| `POST /v1/accounts` (no token) | `{name, handle?, proof}` (name 1 to 24 chars, trimmed) | `201 {id, token, name, handle, inviteCode}`. Builds from before sign-in leave out `proof` and get an anonymous account. |
+| `GET /v1/me` | | `200 {id, name, handle, inviteCode, pooCount, palCount, signIns}` (`signIns`: any of `apple`, `email`) |
 | `PATCH /v1/me` | `{name?, handle?}` | `200` with the same shape as `GET /v1/me` |
 | `GET /v1/handles/:handle` | | `200 {handle, available, reason?, suggestion?}`. No token needed. `reason` is in words for a person; `suggestion` is a free handle near a taken one. |
 | `GET /v1/invites/:code` | | `200 {from:{name,handle}}`. No token needed: who the invite is from. |
@@ -25,7 +28,9 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 | `POST /v1/pals` | `{inviteCode}` (any case) | `201 {pal:{id,name,handle,since}, created}`. Pals are mutual at once. Repeating it still returns 201, with `created:false`. The invite's owner gets a push. |
 | `GET /v1/pals` | | `200 {pals:[{id,name,handle,since}]}`. `since` is when you became pals. |
 | `DELETE /v1/pals/:id` | | `200 {ok:true}`. Removes the link in both directions. |
-| `POST /v1/blocks` | `{id, report?}` | `201 {ok:true}`. Ends the pal link for good, and hides each other's drops. `report: true` sets `reported_at` for us to review. |
+| `POST /v1/blocks` | `{id, report?}` | `201 {ok:true}`. Ends the pal link for good, and hides each other's drops. `report: true` sets `reported_at` and emails `REPORTS_TO`. |
+| `POST /v1/events` (no token) | `{name, build}` | `202 {ok:true}`. Adds one to today's count of `signup_done`, `invite_sent`, `invite_accepted` or `drop_logged`. |
+| `POST /v1/diagnostics` (no token) | a DiagnosticsKit report | `202 {ok:true}`. A crash or hang: where the code stopped, with no account or install ID. Kept 90 days. |
 | `POST /v1/drops` | `{type, to, clientId?, at?}` | `201 {drop:{id, type, at, recipientCount}}`. Adds 1 to `pooCount`. `clientId` (8–64 of `A-Za-z0-9_-`) is the app's idempotency key, unique per account: a retry with the same one returns `200 {drop, duplicate:true}` with the original drop and sends nothing again. `at` is when it happened (an outbox send): up to a day old (`400 stale_drop` beyond), clamped to now if ahead. |
 | `GET /v1/feed?before=<iso>&limit=50` | | `200 {items:[{id, from:{id,name,handle}, type, at, mine, reactions:[{from:{id,name}, emoji, at}]}], nextBefore}` |
 | `POST /v1/drops/:id/reactions` | `{emoji}` | `201 {reaction:{dropId, from:{id,name}, emoji, at}}`. One reaction per person per drop; a new one replaces the old. |
@@ -33,7 +38,9 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 
 ### Details
 
-- **Token:** 32 random bytes, base64url (43 characters). The server stores only its SHA-256, so a lost token can't be recovered.
+- **Token:** 32 random bytes, base64url (43 characters). The server stores only its SHA-256. A new phone signs in and gets its own token; the old one keeps working.
+- **Sign-in link:** works once, for 15 minutes, and only with the secret (`verifier`) whose SHA-256 (`challenge`) the phone sent when asking. So a link someone else sends you does nothing. The part after `#` never reaches a server until the app posts it.
+- **One person, one account:** an address Apple verified and an emailed link to the same address open the same account. A hidden Apple address matches only its own Apple sign-in.
 - **Handle:** yours to pick: 3 to 20 of `a-z 0-9 _ -`, starting and ending with a letter or number. Any case is accepted and stored lowercase, so handles are unique whatever the case. Reserved words and slurs are refused (`src/handles.ts`). Without one, the API makes a slug of the name plus a random suffix, for example `ari-7k2`, or `pal-xxx` when the name has no ASCII letters.
 - **Invite code:** 8 characters from `a-z` and `2-9`, without look-alikes such as `l`, `o`, `0` and `1`. The invite link is `poopalz.com/p/<inviteCode>`.
 - **Poo types:** `warning gassy baby perfect watery coffee pizza beer stanky giant spicy explosive goodOl`. These match `PooType` in PoopalzCore.
@@ -46,13 +53,16 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
   | Action | Per IP | Per account |
   |---|---|---|
   | Creating accounts | 20 | |
+  | Signing in | 100 | |
+  | Asking for a sign-in link | 20 | 5 per address |
+  | Counts and crash reports | 300 | |
   | Drops | 300 | 60 |
   | Reactions | 1000 | 300 |
   | Adding pals, reading invites | 200 | 60 |
   | Checking handles | 600 | |
   | Changing your handle | | 10 |
 
-- **Error codes:** `invalid_json`, `unexpected_field`, `invalid_name`, `invalid_handle`, `handle_taken`, `unauthorized`, `invalid_apns_token`, `invalid_environment`, `invalid_invite_code`, `invite_not_found`, `cannot_pal_self`, `invalid_type`, `invalid_to`, `not_a_pal`, `invalid_before`, `invalid_emoji`, `drop_not_found`, `rate_limited`, `not_found`, `method_not_allowed`, `internal`.
+- **Error codes:** `invalid_json`, `unexpected_field`, `invalid_name`, `invalid_handle`, `handle_taken`, `invalid_email`, `invalid_challenge`, `email_unavailable`, `email_failed`, `proof_expired`, `identity_taken`, `invalid_identity_token`, `invalid_nonce`, `invalid_issuer`, `invalid_audience`, `expired_identity_token`, `apple_unavailable`, `invalid_event`, `invalid_build`, `invalid_report`, `unauthorized`, `invalid_apns_token`, `invalid_environment`, `invalid_invite_code`, `invite_not_found`, `cannot_pal_self`, `invalid_type`, `invalid_to`, `not_a_pal`, `invalid_before`, `invalid_emoji`, `drop_not_found`, `rate_limited`, `not_found`, `method_not_allowed`, `internal`.
 
 ## Push
 
@@ -61,6 +71,10 @@ On a drop, each recipient's devices get a silly line for that poo type. For exam
 Each push goes to the APNs environment stored with its device token (`api.sandbox.push.apple.com` or `api.push.apple.com`). It uses HTTP/2 with an ES256 provider token signed with WebCrypto and reused for 40 minutes, `apns-topic: com.poopalz.app` and `apns-push-type: alert`. The payload carries `kind` (`drop`, `reaction` or `pal`) and, except for `pal`, `dropId` and `type` or `emoji`, so the app can route a tap.
 
 Sending runs in `ctx.waitUntil`, so a failed push never fails the request. A token that APNs answers with 410, `BadDeviceToken` or `Unregistered` is deleted. If `APNS_KEY_P8` or `APNS_KEY_ID` is missing, push is skipped without an error.
+
+## Mail and Apple
+
+Sign-in links go out through the `EMAIL` binding (Cloudflare Email Sending) from `EMAIL_FROM`. Without them, email sign-in answers `503 email_unavailable` and everything else works. With `APPLE_KEY_ID` and `APPLE_KEY_P8` set, deleting an account also revokes its Sign in with Apple.
 
 ## Develop
 

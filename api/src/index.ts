@@ -1,27 +1,15 @@
 import type { Env } from "./env";
+import { newSecret } from "./account";
+import { authenticate, later, me, type Ctx } from "./context";
 import { assertKind, cleanHandle, suggestHandle } from "./handles";
-import { ApiError, base64url, errorResponse, json, nowIso, onlyKeys, randomFrom, readJson, sha256Hex } from "./http";
+import { ApiError, errorResponse, json, nowIso, onlyKeys, randomFrom, readJson, sha256Hex } from "./http";
 import { buildDropPush, buildPalPush, buildReactionPush, sendPush, type Device } from "./push";
 import { LIMITS, clientIp, enforce } from "./ratelimit";
+import { deleteSession, identityRows, openProof, postSignIn, postSignInEmail, revokeSignIns } from "./signin";
+import { postDiagnostics, postEvents } from "./telemetry";
 import { isPooType, normalizeEmoji } from "./types";
 
 export type { Env };
-
-interface Account {
-  id: string;
-  name: string;
-  handle: string;
-  invite_code: string;
-  poo_count: number;
-}
-
-interface Ctx {
-  request: Request;
-  env: Env;
-  exec: ExecutionContext;
-  url: URL;
-  params: string[];
-}
 
 const NAME_MAX = 24;
 const INVITE_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
@@ -54,27 +42,9 @@ function isUniqueViolation(err: unknown): boolean {
 const handleTaken = (err: unknown) => String((err as Error)?.message ?? err).includes("accounts.handle");
 const takenError = (handle: string) => new ApiError(409, "handle_taken", `@${handle} is taken.`);
 
-async function authenticate(c: Ctx): Promise<Account> {
-  const header = c.request.headers.get("authorization") ?? "";
-  const match = /^Bearer\s+([A-Za-z0-9_-]{20,})$/.exec(header.trim());
-  if (!match) throw new ApiError(401, "unauthorized", "Missing or malformed bearer token.");
-  const account = await c.env.DB.prepare(
-    "SELECT id, name, handle, invite_code, poo_count FROM accounts WHERE token_hash = ?1",
-  )
-    .bind(await sha256Hex(match[1]))
-    .first<Account>();
-  if (!account) throw new ApiError(401, "unauthorized", "Unknown token.");
-  return account;
-}
-
 async function areMutualPals(db: D1Database, a: string, b: string): Promise<boolean> {
   const row = await db.prepare("SELECT 1 AS ok FROM pals WHERE account_id = ?1 AND pal_id = ?2").bind(a, b).first();
   return Boolean(row);
-}
-
-/** Sends a push after the response. A failed push never fails the request. */
-function pushLater(c: Ctx, send: () => Promise<void>): void {
-  c.exec.waitUntil(send().catch((err) => console.error("push failed", err)));
 }
 
 async function devicesFor(db: D1Database, accountIds: string[]): Promise<Device[]> {
@@ -87,20 +57,6 @@ async function devicesFor(db: D1Database, accountIds: string[]): Promise<Device[
   return results;
 }
 
-async function me(c: Ctx, account: Account) {
-  const pals = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM pals WHERE account_id = ?1")
-    .bind(account.id)
-    .first<{ n: number }>();
-  return {
-    id: account.id,
-    name: account.name,
-    handle: account.handle,
-    inviteCode: account.invite_code,
-    pooCount: account.poo_count,
-    palCount: pals?.n ?? 0,
-  };
-}
-
 // ---------- handlers ----------
 
 async function createAccount(c: Ctx): Promise<Response> {
@@ -108,8 +64,10 @@ async function createAccount(c: Ctx): Promise<Response> {
   const name = cleanName(body.name);
   const chosen = body.handle === undefined ? undefined : cleanHandle(body.handle);
   await enforce(c.env.DB, [[LIMITS.accountsPerIp, clientIp(c.request)]]);
+  // Without a proof this makes an anonymous account, which only builds from before sign-in still ask for.
+  const proof = body.proof === undefined ? null : await openProof(c.env.DB, body.proof);
 
-  const token = base64url(crypto.getRandomValues(new Uint8Array(32)));
+  const token = newSecret();
   const tokenHash = await sha256Hex(token);
   const id = crypto.randomUUID();
   const base = handleBase(name);
@@ -117,15 +75,17 @@ async function createAccount(c: Ctx): Promise<Response> {
     const handle = chosen ?? `${base}-${randomFrom(INVITE_ALPHABET, attempt < 4 ? 3 : 5)}`;
     const inviteCode = randomFrom(INVITE_ALPHABET, 8);
     try {
-      await c.env.DB.prepare(
-        `INSERT INTO accounts (id, token_hash, name, handle, invite_code, poo_count, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6)`,
-      )
-        .bind(id, tokenHash, name, handle, inviteCode, nowIso())
-        .run();
+      await c.env.DB.batch([
+        c.env.DB.prepare(
+          `INSERT INTO accounts (id, token_hash, name, handle, invite_code, poo_count, created_at)
+           VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6)`,
+        ).bind(id, tokenHash, name, handle, inviteCode, nowIso()),
+        ...(proof ? identityRows(c.env.DB, proof, id) : []),
+      ]);
       return json({ id, token, name, handle, inviteCode }, 201);
     } catch (err) {
       if (chosen && handleTaken(err)) throw takenError(chosen);
+      if (String(err).includes("identities.")) throw new ApiError(409, "identity_taken", "You already have an account. Sign in again to open it.");
       if (!isUniqueViolation(err)) throw err;
     }
   }
@@ -182,6 +142,7 @@ async function getInvite(c: Ctx): Promise<Response> {
 async function deleteMe(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
   const db = c.env.DB;
+  await revokeSignIns(c, account.id);
   // Foreign keys cascade too; the explicit deletes make it independent of PRAGMA state.
   await db.batch([
     db.prepare("DELETE FROM reactions WHERE from_id = ?1 OR drop_id IN (SELECT id FROM drops WHERE from_id = ?1)").bind(account.id),
@@ -190,6 +151,8 @@ async function deleteMe(c: Ctx): Promise<Response> {
     db.prepare("DELETE FROM pals WHERE account_id = ?1 OR pal_id = ?1").bind(account.id),
     db.prepare("DELETE FROM blocks WHERE account_id = ?1 OR blocked_id = ?1").bind(account.id),
     db.prepare("DELETE FROM devices WHERE account_id = ?1").bind(account.id),
+    db.prepare("DELETE FROM sessions WHERE account_id = ?1").bind(account.id),
+    db.prepare("DELETE FROM identities WHERE account_id = ?1").bind(account.id),
     db.prepare("DELETE FROM accounts WHERE id = ?1").bind(account.id),
   ]);
   return json({ ok: true, deleted: true });
@@ -252,7 +215,7 @@ async function addPal(c: Ctx): Promise<Response> {
   ]);
   const created = (first.meta.changes ?? 0) > 0;
   if (created) {
-    pushLater(c, async () => sendPush(c.env, await devicesFor(db, [pal.id]), buildPalPush(account.name)));
+    later(c, async () => sendPush(c.env, await devicesFor(db, [pal.id]), buildPalPush(account.name)));
   }
   return json({ pal: { ...pal, since: at }, created }, 201);
 }
@@ -299,6 +262,13 @@ async function blockAccount(c: Ctx): Promise<Response> {
          OR (to_id = ?2 AND drop_id IN (SELECT id FROM drops WHERE from_id = ?1))`,
     ).bind(account.id, body.id),
   ]);
+  const { EMAIL, EMAIL_FROM, REPORTS_TO } = c.env;
+  if (body.report === true && EMAIL && EMAIL_FROM && REPORTS_TO) {
+    later(c, () => EMAIL.send({
+      from: { email: EMAIL_FROM, name: "Poopalz" }, to: REPORTS_TO, subject: "A pal was reported",
+      text: `Account ${account.id} reported account ${body.id} at ${at}. Look at their name and handle within a day.`,
+    }));
+  }
   return json({ ok: true }, 201);
 }
 
@@ -383,7 +353,7 @@ async function createDrop(c: Ctx): Promise<Response> {
     throw err;
   }
 
-  pushLater(c, async () => sendPush(c.env, await devicesFor(db, recipients), buildDropPush(account.name, type, id)));
+  later(c, async () => sendPush(c.env, await devicesFor(db, recipients), buildDropPush(account.name, type, id)));
   return json({ drop: { id, type, at, recipientCount: recipients.length } }, 201);
 }
 
@@ -483,7 +453,7 @@ async function react(c: Ctx): Promise<Response> {
     .bind(dropId, account.id, emoji, at)
     .run();
   if (drop.from_id !== account.id) {
-    pushLater(c, async () => sendPush(c.env, await devicesFor(db, [drop.from_id]), buildReactionPush(account.name, emoji, dropId)));
+    later(c, async () => sendPush(c.env, await devicesFor(db, [drop.from_id]), buildReactionPush(account.name, emoji, dropId)));
   }
   return json({ reaction: { dropId, from: { id: account.id, name: account.name }, emoji, at } }, 201);
 }
@@ -501,6 +471,11 @@ type Handler = (c: Ctx) => Promise<Response>;
 const routes: Array<[string, RegExp, Handler]> = [
   ["GET", /^\/health$/, async () => json({ ok: true })],
   ["POST", /^\/v1\/accounts$/, createAccount],
+  ["POST", /^\/v1\/signin$/, postSignIn],
+  ["POST", /^\/v1\/signin\/email$/, postSignInEmail],
+  ["DELETE", /^\/v1\/session$/, deleteSession],
+  ["POST", /^\/v1\/events$/, postEvents],
+  ["POST", /^\/v1\/diagnostics$/, postDiagnostics],
   ["GET", /^\/v1\/handles\/([^/]+)$/, checkHandle],
   ["GET", /^\/v1\/invites\/([^/]+)$/, getInvite],
   ["GET", /^\/v1\/me$/, getMe],

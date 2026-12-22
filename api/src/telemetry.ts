@@ -1,0 +1,43 @@
+import type { Ctx } from "./context";
+import { ApiError, json, nowIso, onlyKeys, readJson } from "./http";
+import { LIMITS, clientIp, enforce } from "./ratelimit";
+
+/** Everything the app may count. Neither route takes a token, so nothing here can say who. */
+const EVENTS = ["signup_done", "invite_sent", "invite_accepted", "drop_logged"];
+const REPORT_KEYS = [
+  "kind", "diagnosticId", "environment", "platform", "appVersion", "buildNumber", "osVersion", "deviceModel", "timestampBegin", "timestampEnd",
+  "exceptionType", "signal", "exceptionCode", "terminationReason", "hangDurationMilliseconds", "frames",
+];
+const KEEP_DAYS = 90;
+
+/** Adds one to today's count of `name` for a build. */
+export async function postEvents(c: Ctx): Promise<Response> {
+  const body = await readJson(c.request);
+  onlyKeys(body, ["name", "build"]);
+  if (!EVENTS.includes(body.name as string)) throw new ApiError(400, "invalid_event", `name must be one of ${EVENTS.join(", ")}.`);
+  if (typeof body.build !== "string" || !/^[0-9.]{1,20}$/.test(body.build)) throw new ApiError(400, "invalid_build", "build must be a build number.");
+  await enforce(c.env.DB, [[LIMITS.telemetryPerIp, clientIp(c.request)]]);
+  await c.env.DB.prepare(
+    "INSERT INTO event_counts (day, build, name, count) VALUES (?1, ?2, ?3, 1) ON CONFLICT(day, build, name) DO UPDATE SET count = count + 1",
+  )
+    .bind(nowIso().slice(0, 10), body.build, body.name)
+    .run();
+  return json({ ok: true }, 202);
+}
+
+/** Keeps one crash or hang report. Sending it again changes nothing. */
+export async function postDiagnostics(c: Ctx): Promise<Response> {
+  const body = await readJson(c.request);
+  onlyKeys(body, REPORT_KEYS);
+  const report = JSON.stringify(body);
+  if ((body.kind !== "crash" && body.kind !== "hang") || typeof body.diagnosticId !== "string" || !/^[\w-]{8,80}$/.test(body.diagnosticId) || report.length > 16_384) {
+    throw new ApiError(400, "invalid_report", "That isn't a crash or hang report.");
+  }
+  const db = c.env.DB;
+  await enforce(db, [[LIMITS.telemetryPerIp, clientIp(c.request)]]);
+  await db.batch([
+    db.prepare("DELETE FROM diagnostics WHERE received_at < ?1").bind(new Date(Date.now() - KEEP_DAYS * 86_400_000).toISOString()),
+    db.prepare("INSERT OR IGNORE INTO diagnostics (id, received_at, report) VALUES (?1, ?2, ?3)").bind(body.diagnosticId, nowIso(), report),
+  ]);
+  return json({ ok: true }, 202);
+}
