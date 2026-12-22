@@ -349,7 +349,8 @@ struct AppModelTests {
     }
 
     @Test func loggingPrivatelyTellsNobody() async throws {
-        let model = model()
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
         await join(model)
         let before = try await fake.feed(before: nil, limit: 50).items.count
         model.logPrivately(.perfect)
