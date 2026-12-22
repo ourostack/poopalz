@@ -14,6 +14,12 @@ struct MeView: View {
     @State private var editing = false
     @State private var showingSources = false
     @State private var confirmSignOut = false
+    /// True on the open Duo's Me spread, where the log is the facing page and needs no link.
+    var besideTheLog = false
+
+    init(besideTheLog: Bool = false) {
+        self.besideTheLog = besideTheLog
+    }
 
     var body: some View {
         NavigationStack {
@@ -21,6 +27,7 @@ struct MeView: View {
                 VStack(spacing: 16) {
                     profile
                     stats
+                    if model.log.count > 0, !besideTheLog { logLink }
                     if !model.redFlags.isEmpty { RedFlagCard(flags: model.redFlags) }
                     GutReportCard(report: model.report, hasLog: model.log.count > 0)
                     ClubCard()
@@ -110,6 +117,30 @@ struct MeView: View {
                 .accessibilityIdentifier("me.count")
             StatTile(value: "\(model.streak)", label: "day streak", emoji: "🔥", tint: Palette.row(0))
         }
+    }
+
+    /// To the whole log, a day to a heading. Private, like the counts above it.
+    private var logLink: some View {
+        NavigationLink {
+            LogScreen(entries: model.log.entries)
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "lock.fill").accessibilityHidden(true)
+                Text(LogDay.linkTitle(count: model.log.count))
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.footnote.weight(.bold)).accessibilityHidden(true)
+            }
+            .font(.poopalz(.headline))
+            .foregroundStyle(Palette.cocoa)
+            .padding(.horizontal, 18)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .background(Palette.card, in: .rect(cornerRadius: 22, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
+            .contentShape(.rect(cornerRadius: 22, style: .continuous))
+        }
+        .buttonStyle(.ouroPress)
+        .accessibilityHint("Your private log")
+        .accessibilityIdentifier("me.log")
     }
 
     private var exportCard: some View {
