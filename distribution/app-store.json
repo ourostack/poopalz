@@ -1,0 +1,52 @@
+{
+  "app": {
+    "id": "6849847138",
+    "contentRights": "DOES_NOT_USE_THIRD_PARTY_CONTENT",
+    "categories": ["LIFESTYLE", "HEALTH_AND_FITNESS"],
+    "privacyPolicyUrl": "https://poopalz.org/privacy",
+    "price": "0.0"
+  },
+  "version": {
+    "copyright": "2026 Ari Mendelow",
+    "supportUrl": "https://poopalz.com/support",
+    "marketingUrl": "https://poopalz.com",
+    "promotionalText": "It takes two to poopal. Text a friend your link and you'll each know when the other one goes.",
+    "description": [
+      "Tell your pals you're pooping. They'll be proud of you.",
+      "",
+      "Turn the wheel, pick your poo from thirteen kinds, and send it. Your pals get a ping. You get high-fives. Then it's their turn.",
+      "",
+      "START WITH A PAL",
+      "• Pick your own handle.",
+      "• Text a friend your link. When they join, you're a duo, and you'll see each other's drops.",
+      "• React to a pal's drop, high-five it, or just feel less alone in there.",
+      "• Flying solo? That works too.",
+      "",
+      "A LOG THAT'S ONLY YOURS",
+      "• Add how it looked, on the Bristol scale, and anything worth noticing.",
+      "• See what's normal for you, and when something changed.",
+      "• Export it for a doctor as a PDF or spreadsheet.",
+      "• The log stays on your iPhone and in your iPhone's own backup. Pals never see it. Neither do we.",
+      "",
+      "SILLY APP, SERIOUS SIDE",
+      "• Every health fact links to its source, from the American Cancer Society, the US Preventive Services Task Force, the National Institutes of Health or published research.",
+      "• The 45 Club has the scoop on colorectal screening, and why it starts at 45.",
+      "",
+      "NO FUNNY BUSINESS",
+      "• No ads, no trackers, and we never sell data.",
+      "• Block or report anyone, any time.",
+      "• Delete your account in the app and it's gone.",
+      "",
+      "Poopalz is for fun and everyday wellness. It doesn't diagnose anything and isn't medical advice. If something feels wrong, talk to a doctor."
+    ]
+  },
+  "ageRating": {
+    "advertising": false, "ageAssurance": false, "alcoholTobaccoOrDrugUseOrReferences": "NONE", "contests": "NONE",
+    "gambling": false, "gamblingSimulated": "NONE", "gunsOrOtherWeapons": "NONE", "healthOrWellnessTopics": true,
+    "horrorOrFearThemes": "NONE", "kidsAgeBand": null, "lootBox": false, "matureOrSuggestiveThemes": "NONE",
+    "medicalOrTreatmentInformation": "INFREQUENT_OR_MILD", "messagingAndChat": false, "parentalControls": false,
+    "profanityOrCrudeHumor": "FREQUENT_OR_INTENSE", "sexualContentGraphicAndNudity": "NONE", "sexualContentOrNudity": "NONE",
+    "socialMedia": false, "unrestrictedWebAccess": false, "userGeneratedContent": true,
+    "violenceCartoonOrFantasy": "NONE", "violenceRealistic": "NONE", "violenceRealisticProlongedGraphicOrSadistic": "NONE"
+  }
+}
