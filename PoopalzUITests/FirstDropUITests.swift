@@ -167,6 +167,32 @@ final class FirstDropUITests: XCTestCase {
         proof("feed-joined")
     }
 
+    /// Sending your first invite is when you're asked about notifications, before anyone can join.
+    func testTheFirstInviteAsksAboutNotifications() {
+        let app = launch()
+        signIn(app)
+        pickHandle(app)
+        let share = app.buttons["invite.share"]
+        XCTAssertTrue(share.waitForExistence(timeout: patience))
+        share.tap()
+        let copy = app.descendants(matching: .any)["Copy"].firstMatch
+        XCTAssertTrue(copy.waitForExistence(timeout: patience))
+        copy.tap()
+        XCTAssertTrue(app.staticTexts["push.question"].waitForExistence(timeout: patience))
+        XCTAssertEqual(app.staticTexts["push.question"].label, "Want to know when your pal joins?")
+        sleep(1)
+        proof("first-invite-notifications")
+        assertPushQuestionFits(app)
+        app.buttons["onboarding.skipNotify"].tap()
+        XCTAssertTrue(app.staticTexts["push.question"].waitForNonExistence(timeout: patience))
+        XCTAssertTrue(app.buttons["duo.solo"].isHittable)
+    }
+
+    private func assertPushQuestionFits(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let no = app.buttons["onboarding.skipNotify"].frame
+        XCTAssertLessThanOrEqual(no.maxY, app.windows.firstMatch.frame.maxY - 16, "\"Not now\" is cut off", file: file, line: line)
+    }
+
     /// Me: the profile, the sources, and the switch for counts.
     func testProfileAndSources() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", "me"])
@@ -278,6 +304,7 @@ final class FirstDropUITests: XCTestCase {
         // Whoever said "not now" is asked once more, after their first drop.
         XCTAssertTrue(app.staticTexts["push.question"].waitForExistence(timeout: patience))
         proof("first-drop-notifications")
+        assertPushQuestionFits(app)
         skip.tap()
         XCTAssertTrue(app.staticTexts["push.question"].waitForNonExistence(timeout: patience))
 
