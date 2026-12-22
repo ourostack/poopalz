@@ -282,6 +282,13 @@ extension JSONEncoder {
     }
 }
 
+extension Date {
+    /// The same moment as it's written down, so a saved time and one in memory compare equal.
+    var toTheMillisecond: Date { asWritten(self) }
+}
+
+private func asWritten(_ date: Date) -> Date { ISO8601Format.parse(ISO8601Format.string(date)) ?? date }
+
 enum ISO8601Format {
     static func parse(_ string: String) -> Date? {
         if let date = try? Date(string, strategy: .iso8601.year().month().day().time(includingFractionalSeconds: true).timeZone(separator: .omitted)) { return date }
@@ -294,6 +301,7 @@ enum ISO8601Format {
     static func string(_ date: Date) -> String {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter.string(from: date)
+        // The formatter cuts rather than rounds, and a time read from "…120Z" can sit a hair under it.
+        return formatter.string(from: date.addingTimeInterval(0.000_01))
     }
 }

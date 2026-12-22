@@ -16,6 +16,8 @@ struct AppConfig {
     var invited: Bool
     /// Seed the private log with a few weeks of drops (screenshots).
     var seedLog: Bool
+    /// There's a backed-up log this phone has no key for (fake only).
+    var lostKey: Bool
     /// Start signed in as "Ari" (fake only).
     var skipOnboarding: Bool
     /// Wipe everything at launch.
@@ -33,6 +35,7 @@ struct AppConfig {
             seedPals: defaults.bool(forKey: "PoopalzSeedPals"),
             invited: defaults.bool(forKey: "PoopalzInvited"),
             seedLog: defaults.bool(forKey: "PoopalzSeedLog"),
+            lostKey: defaults.bool(forKey: "PoopalzLostKey"),
             skipOnboarding: defaults.bool(forKey: "PoopalzSkipOnboarding"),
             reset: defaults.bool(forKey: "PoopalzReset"),
             tab: defaults.string(forKey: "PoopalzTab"),

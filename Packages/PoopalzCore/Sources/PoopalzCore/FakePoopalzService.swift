@@ -55,6 +55,9 @@ public actor FakePoopalzService: PoopalzService {
     private let invites: [String: Pal]
     private var requests: [Pal]
     private var made: [Invite] = []
+    /// The server's copy of the locked log.
+    public var lockedLog: LockedLog?
+    public func setLockedLog(_ log: LockedLog?) { lockedLog = log }
     private var suggestions: [Suggestion]
     private let here: [String: Pal]
     private var nextID = 100
@@ -202,6 +205,25 @@ public actor FakePoopalzService: PoopalzService {
         pal.since = Date()
         if !palList.contains(where: { $0.id == pal.id }) { palList.append(pal) }
         return pal
+    }
+
+    public func backedUpLog() async throws -> LockedLog? {
+        try check()
+        return lockedLog
+    }
+
+    public func backUpLog(_ blob: String, keyID: String, base: Int) async throws -> Int {
+        try check()
+        guard base == lockedLog?.version ?? 0, keyID == lockedLog?.keyId ?? keyID else {
+            throw PoopalzServiceError.api(status: 409, code: "log_conflict", message: "Another phone saved this log first. Read it again.")
+        }
+        lockedLog = LockedLog(version: base + 1, keyId: keyID, blob: blob)
+        return base + 1
+    }
+
+    public func deleteBackedUpLog(version: Int) async throws {
+        try check()
+        lockedLog = nil
     }
 
     public func pals() async throws -> PalList {

@@ -96,7 +96,7 @@ struct OnboardingView: View {
                 apple: { try await model.signIn(.apple(identityToken: $0.identityToken, nonce: $0.rawNonce, code: $0.authorizationCode), name: $0.fullName) },
                 emailLink: { try await model.sendSignInLink(to: $0) }
             )
-            Text("Your gut log stays on this phone. [How we handle your data](\(Links.privacy.absoluteString))")
+            Text("Your gut log is private. Only your phones can open it. [How we handle your data](\(Links.privacy.absoluteString))")
                 .font(.poopalz(.footnote, weight: .regular))
                 .foregroundStyle(Palette.muted)
                 .tint(Palette.accent)

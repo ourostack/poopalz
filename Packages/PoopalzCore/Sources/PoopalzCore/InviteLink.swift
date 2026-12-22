@@ -9,9 +9,7 @@ public enum InviteLink {
     public static func url(for code: String, contact: String? = nil) -> URL {
         let link = "https://\(host)/p/\(code.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? code)"
         guard let contact else { return URL(string: link)! }
-        let packed = Data(contact.utf8).base64EncodedString()
-            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
-        return URL(string: "\(link)#\(packed)")!
+        return URL(string: "\(link)#\(Data(contact.utf8).base64URL)")!
     }
 
     /// What you send a pal, in your own voice: it goes out from your own Messages. The link's preview says who it's from

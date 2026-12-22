@@ -120,7 +120,7 @@ struct CelebrationView: View {
     }
 
     private var promise: some View {
-        Text("Details stay on this phone. Never shared.")
+        Text("Details are for you only. Never shared.")
             .font(.poopalz(.footnote, weight: .medium))
             .foregroundStyle(Palette.muted)
     }

@@ -39,7 +39,7 @@ final class AppModel {
 
     enum OnboardingStep: Equatable { case hello, signIn, profile, duo, notifications }
 
-    // The private log: on this device only.
+    // The private log: on this phone, with a locked copy on the server that only your phones can open.
     private(set) var log = GutLog()
 
     // Social.
@@ -69,19 +69,22 @@ final class AppModel {
 
     let api: any PoopalzService
     let telemetry: Telemetry
+    let backup: LogBackup
+    private var backingUp: Task<Void, Never>?
     private let tokens: any TokenStore
     private let logFile: GutLogFile
     private let outboxFile: OutboxFile
     private let defaults: UserDefaults
     private let now: () -> Date
 
-    init(api: any PoopalzService, tokens: any TokenStore, logFile: GutLogFile, defaults: UserDefaults, now: @escaping () -> Date = Date.init) {
+    init(api: any PoopalzService, tokens: any TokenStore, logFile: GutLogFile, defaults: UserDefaults, logKeys: any LogKeyStore = MemoryLogKeyStore(), now: @escaping () -> Date = Date.init) {
         self.api = api
         self.tokens = tokens
         self.logFile = logFile
         outboxFile = OutboxFile(url: logFile.url.deletingLastPathComponent().appendingPathComponent("outbox.json"))
         self.defaults = defaults
         self.now = now
+        backup = LogBackup(api: api, keys: logKeys, defaults: defaults)
         telemetry = Telemetry(api: api, defaults: defaults, folder: logFile.url.deletingLastPathComponent())
         displayName = defaults.string(forKey: Keys.name)
         if let data = defaults.data(forKey: Keys.account) { account = try? JSONDecoder.poopalz.decode(Account.self, from: data) }
@@ -100,6 +103,7 @@ final class AppModel {
         static let account = "poopalz.account"
         static let pals = "poopalz.pals"
         static let invited = "poopalz.invited"
+        static let logOwner = "poopalz.logOwner"
         static let pushAsked = "poopalz.pushAsked"
         static let onboarded = "poopalz.onboarded"
         static let linkSecret = "poopalz.linkSecret"
@@ -130,6 +134,7 @@ final class AppModel {
                         for await _ in NotificationCenter.default.notifications(named: UIApplication.didBecomeActiveNotification).map({ _ in }) { return model.open(url) }
                     }
                 }
+                if config.lostKey { await fake.setLockedLog(LockedLog(version: 1, keyId: "0123456789abcdef", blob: "AQ")) }
                 if config.skipOnboarding, !model.isOnboarded {
                     model.proof = "fake-proof"
                     try? await model.createAccount(name: "Ari", handle: "poopalz_ari")
@@ -142,7 +147,7 @@ final class AppModel {
         let tokens = KeychainTokenStore()
         let api = HTTPPoopalzService(base: config.apiBase, tokens: tokens)
         let file = (try? GutLogFile.standard()) ?? GutLogFile(url: FileManager.default.temporaryDirectory.appendingPathComponent("gut-log.json"))
-        let model = AppModel(api: api, tokens: tokens, logFile: file, defaults: .standard)
+        let model = AppModel(api: api, tokens: tokens, logFile: file, defaults: .standard, logKeys: KeychainLogKeyStore())
         if config.reset { model.wipeLocal() }
         model.watchNetwork()
         if let tab = config.tab.flatMap(Tab.init(rawValue:)) { model.tab = tab }
@@ -268,6 +273,21 @@ final class AppModel {
         } else {
             defaults.removeObject(forKey: Keys.account)
         }
+        claimLog()
+    }
+
+    /// The log belongs to whoever signed in first. Another person's waits on its own shelf until they're back.
+    private func claimLog() {
+        guard let id = account?.id, isSignedIn else { return }
+        let owner = defaults.string(forKey: Keys.logOwner)
+        guard owner != id else { return }
+        if let owner {
+            guard (try? logFile.shelf(for: owner).save(log)) != nil else { return }
+            log = (try? logFile.shelf(for: id).load()) ?? GutLog()
+            try? logFile.save(log)
+        }
+        defaults.set(id, forKey: Keys.logOwner)
+        backUpLog()
     }
 
     func updateProfile(name: String, handle: String) async throws {
@@ -285,13 +305,14 @@ final class AppModel {
                 // Already gone on the server.
             }
         }
+        if let id = account?.id { backup.forget(accountID: id) }
         wipeLocal()
     }
 
-    /// Deletes the private log only.
+    /// Deletes every entry in the private log, here and on your other phones.
     func deleteLog() {
-        log.removeAll()
-        try? logFile.delete()
+        log.removeAll(now: now())
+        saveLog()
     }
 
     func wipeLocal() {
@@ -300,7 +321,9 @@ final class AppModel {
         displayName = nil
         defaults.removeObject(forKey: Keys.name)
         defaults.removeObject(forKey: Keys.pushAsked)
-        deleteLog()
+        defaults.removeObject(forKey: Keys.logOwner)
+        log = GutLog()
+        try? logFile.delete()
         step = .hello
     }
 
@@ -361,7 +384,7 @@ final class AppModel {
 
     private func delivered(_ drop: Drop, logEntry: UUID?) {
         if let logEntry {
-            log.update(logEntry) { $0.dropID = drop.id }
+            log.setDropID(drop.id, on: logEntry)
             saveLog()
         }
         let me = account.map { PersonRef(id: $0.id, name: $0.name, handle: $0.handle) } ?? PersonRef(id: "me", name: displayName ?? "You")
@@ -423,16 +446,41 @@ final class AppModel {
         }
     }
 
-    /// Adds the private details to a logged drop. Never sent anywhere.
+    /// Adds the private details to a logged drop. They leave this phone only inside the locked backup.
     func addDetails(to id: UUID, bristol: BristolType?, notices: Set<GutNotice>) {
-        log.update(id) {
+        log.edit(id, now: now()) {
             $0.bristol = bristol
             $0.notices = notices
         }
         saveLog()
     }
 
-    private func saveLog() { try? logFile.save(log) }
+    private func saveLog() {
+        try? logFile.save(log)
+        backUpLog(after: .seconds(3))
+    }
+
+    /// Backs the log up, waiting first in case you're about to add details.
+    private func backUpLog(after wait: Duration = .zero) {
+        backingUp?.cancel()
+        backingUp = Task { [weak self] in
+            try? await Task.sleep(for: wait)
+            guard !Task.isCancelled else { return }
+            // Its own task, so a drop logged meanwhile can't cut a save short.
+            Task { await self?.syncLog() }
+        }
+    }
+
+    func syncLog() async {
+        // Someone who updated while signed in hasn't claimed theirs yet.
+        claimLog()
+        guard let id = account?.id, isSignedIn, defaults.string(forKey: Keys.logOwner) == id else { return }
+        await backup.sync(accountID: id, log: { log }) { merged in
+            guard account?.id == id, merged != log else { return }
+            log = merged
+            try? logFile.save(merged)
+        }
+    }
 
     var streak: Int { log.streak(asOf: now()) }
     var report: GutReport { GutReport(log: log, asOf: now()) }
