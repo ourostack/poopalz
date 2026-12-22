@@ -160,7 +160,7 @@ test("worker serves the app-site-association file at both paths, as JSON, withou
       assert.equal(res.headers.get("content-type"), "application/json");
       const body = await res.json();
       assert.deepEqual(body.applinks.details[0].appIDs, ["743GT2AJ24.com.poopalz.app"]);
-      assert.deepEqual(body.applinks.details[0].components, [{ "/": "/p/*" }]);
+      assert.deepEqual(body.applinks.details[0].components, [{ "/": "/p/*" }, { "/": "/signin" }]);
     }
   }
 });

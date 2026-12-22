@@ -118,7 +118,7 @@ jobs:
         uses: ourostack/ouro-ui/.github/actions/check@v1.3.1299
         with:
           targets: >-
-            http://127.0.0.1:8787/ http://127.0.0.1:8787/beta http://127.0.0.1:8787/support
+            http://127.0.0.1:8787/ http://127.0.0.1:8787/beta http://127.0.0.1:8787/support http://127.0.0.1:8787/signin
             http://127.0.0.1:8787/p/k7qp2xwm http://127.0.0.1:8787/p http://127.0.0.1:8787/nope
           sizes: 390x844,1440x900
           themes: light,dark
@@ -132,7 +132,7 @@ jobs:
         with:
           targets: >-
             http://127.0.0.1:8788/ http://127.0.0.1:8788/checkup http://127.0.0.1:8788/45
-            http://127.0.0.1:8788/privacy http://127.0.0.1:8788/about http://127.0.0.1:8788/nope
+            http://127.0.0.1:8788/sources http://127.0.0.1:8788/privacy http://127.0.0.1:8788/about http://127.0.0.1:8788/nope
           sizes: 390x844,1440x900
           themes: light,dark
           config: sites/org/ouro-check.json

@@ -48,12 +48,12 @@
           }
         ],
         "build": {
-          "whatsNew": "The first Poopalz beta. Pick your poo on the wheel, tell your pals, collect high-fives.",
+          "whatsNew": "Pick your own handle, bring a pal from the start, and sign in so both follow you to your next phone.",
           "autoNotifyEnabled": true,
           "notifyTesters": false
         },
         "betaApp": {
-          "description": "Poopalz: tell your pals you're pooping. Turn the poo wheel to pick your kind (13 of them), choose which pals to tell, and collect high-fives and reactions. Underneath, a private gut log (Bristol type, anything worth noticing) stays on your phone and is never shared. General wellness only; Poopalz never diagnoses. Try it: make an account with any name, turn the wheel or tap a kind, send it, then add details. To try pals, share your invite link from the Pals tab with a friend.",
+          "description": "Poopalz: tell your pals you're pooping. Turn the poo wheel to pick your kind (13 of them), choose which pals to tell, and collect high-fives and reactions. Underneath, a private gut log (Bristol type, anything worth noticing) stays on your phone and is never shared. General wellness only; Poopalz never diagnoses. Try it: sign in with Apple, pick a name and handle, turn the wheel or tap a kind, send it, then add details. To try pals, text your invite link to a friend.",
           "feedbackEmail": "16390116+arimendelow@users.noreply.github.com",
           "marketingUrl": "https://poopalz.com",
           "privacyPolicyUrl": "https://poopalz.org/privacy"
@@ -64,7 +64,7 @@
           "contactPhone": "${APP_REVIEW_CONTACT_PHONE}",
           "contactEmail": "${APP_REVIEW_CONTACT_EMAIL}",
           "demoAccountRequired": false,
-          "notes": "No sign-in is needed: the app makes an anonymous account from a display name. To see pals in action, open the Pals tab, copy your invite code, and add it from a second device or simulator; or just use the wheel and the private log, which work alone. Health content is general wellness: the app logs what the user reports and links to public guidance (ACS, USPSTF, NIDDK); it never diagnoses."
+          "notes": "Sign in with Apple and pick any free handle; no demo account is needed. The wheel and the private log work without pals (choose Go solo for now). To see pals, sign in on a second device and open the first one's invite link. Block and report are behind the three dots beside a pal. Delete account is at the bottom of Me. Health content is general wellness: the app logs what the user reports and links to public guidance (ACS, USPSTF, NIDDK); it never diagnoses."
         }
       }
     }
