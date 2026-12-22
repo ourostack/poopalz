@@ -87,6 +87,7 @@ struct WheelScreen: View {
                     detailsFor = entry
                 } onDone: {
                     withAnimation(.smooth) { self.celebration = nil }
+                    Task { await model.askForPushAfterDrop() }
                 }
                 .transition(.opacity)
                 .zIndex(1)
@@ -101,7 +102,7 @@ struct WheelScreen: View {
             .presentationBackground(Palette.cream)
             .presentationCornerRadius(32)
         }
-        .sheet(item: Binding(get: { detailsFor.map(DetailsTarget.init) }, set: { detailsFor = $0?.id })) { target in
+        .sheet(item: Binding(get: { detailsFor.map(DetailsTarget.init) }, set: { detailsFor = $0?.id }), onDismiss: { Task { await model.askForPushAfterDrop() } }) { target in
             DetailsSheet { bristol, notices in
                 model.addDetails(to: target.id, bristol: bristol, notices: notices)
                 detailsFor = nil
@@ -133,30 +134,10 @@ struct WheelScreen: View {
             let result = await model.drop(type, to: audience)
             sending = false
             picking = false
-            let message: String
-            let sent: Bool
-            switch result.outcome {
-            case .sent(let recipients):
-                sent = true
-                let count = recipients ?? {
-                    if case .pals(let ids) = audience { return ids.count }
-                    return model.pals.count
-                }()
-                switch count {
-                case 0: message = "Logged and posted to your feed. Invite pals to share the joy."
-                case 1: message = "1 pal has been told."
-                default: message = "\(count) pals have been told."
-                }
-            case .queued:
-                sent = false
-                message = AppModel.queuedWords
-            case .loggedOnly(let words):
-                sent = false
-                message = words
-            }
+            let sent = if case .sent = result.outcome { true } else { false }
             try? await Task.sleep(for: .milliseconds(250))
             withAnimation(.spring(response: 0.45, dampingFraction: 0.7)) {
-                celebration = Celebration(type: type, entry: result.entry, message: message, sent: sent)
+                celebration = Celebration(type: type, entry: result.entry, message: model.words(for: result.outcome, to: audience), sent: sent)
             }
         }
     }

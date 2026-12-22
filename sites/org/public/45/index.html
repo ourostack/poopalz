@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -19,81 +19,78 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/ouro/ouro-base.css">
+<link rel="stylesheet" href="/ouro/ouro-theme.css">
+<link rel="stylesheet" href="/ouro/ouro-plain.css">
+<link rel="stylesheet" href="/brand.css">
 <link rel="preload" href="/fonts/atkinson-next.woff2" as="font" type="font/woff2" crossorigin>
 </head>
-<body>
-<a class="skip" href="#main">Skip to content</a>
-<div class="wrap">
-<header class="site-head">
-  <a class="brand" href="/"><img src="/img/wordmark.svg" alt="PooPalz" width="1292" height="300"><span>.org</span></a>
+<body class="ouro-site">
+<script src="/ouro/ouro-fragment-focus.js"></script>
+<a class="ouro-skip-link" href="#main">Skip to content</a>
+<header class="ouro-page ouro-site-head">
+  <a class="wordmark" href="/"><img src="/img/wordmark.svg" alt="PooPalz" width="1292" height="300"><span>.org</span></a>
   <nav aria-label="Main">
-    <a href="/checkup">Checkup</a>
-    <a href="/45" aria-current="page">The 45 Club</a>
-    <a href="/privacy">Privacy</a>
-    <a href="/about">About</a>
+    <a class="ouro-nav-link" href="/checkup">Checkup</a>
+    <a class="ouro-nav-link" href="/45" aria-current="page">The 45 Club</a>
+    <a class="ouro-nav-link" href="/privacy">Privacy</a>
+    <a class="ouro-nav-link" href="/about">About</a>
   </nav>
 </header>
-</div>
-<main id="main">
-<div class="wrap page">
-<div>
-  <div class="club">
-    <span class="num" aria-hidden="true">45</span>
-    <div>
-      <h1>The 45 Club</h1>
-      <p class="lede">At 45, it's time to get screened for colorectal cancer. Some tests can be done at home.</p>
-    </div>
+<main id="main" tabindex="-1" class="ouro-page ouro-focus-target">
+<div class="club">
+  <span class="num" aria-hidden="true">45</span>
+  <div>
+    <h1>The 45 Club</h1>
+    <p class="ouro-lede">At 45, it's time to get screened for colorectal cancer. Some tests can be done at home.</p>
   </div>
-
-  <h2>Why 45</h2>
-  <p>The US Preventive Services Task Force recommends colorectal cancer screening for adults aged 45 to 75 who have no symptoms and are at average risk.<sup><a href="#s1" aria-label="Source 1">1</a></sup> Colorectal cancer is rising in younger adults: by 3% a year in people aged 20 to 49, and it's now the most common cause of cancer death in people under 50.<sup><a href="#s2" aria-label="Source 2">2</a></sup></p>
-  <p>That recommendation is for people at average risk. If you've had colorectal polyps or inflammatory bowel disease, or your family has a genetic condition like Lynch syndrome, talk to your doctor about starting sooner.<sup><a href="#s1" aria-label="Source 1">1</a></sup> If you have any of the <a href="/checkup">signs on our checkup page</a>, don't wait for screening: see a doctor.</p>
-
-  <h2>Your options</h2>
-  <p>The Task Force lists these recommended tests:<sup><a href="#s1" aria-label="Source 1">1</a></sup></p>
-  <table class="tests">
-    <thead><tr><th scope="col">Test</th><th scope="col">How often</th></tr></thead>
-    <tbody>
-      <tr><td>Stool test you do at home (FIT or high-sensitivity guaiac test)</td><td>Every year</td></tr>
-      <tr><td>Stool DNA-FIT test, also done at home</td><td>Every 1 to 3 years</td></tr>
-      <tr><td>CT colonography</td><td>Every 5 years</td></tr>
-      <tr><td>Flexible sigmoidoscopy</td><td>Every 5 years, or every 10 years with a yearly FIT</td></tr>
-      <tr><td>Colonoscopy</td><td>Every 10 years</td></tr>
-    </tbody>
-  </table>
-  <p>If a stool test comes back abnormal, you'll need a follow-up colonoscopy. The test only helps if that happens.<sup><a href="#s1" aria-label="Source 1">1</a></sup></p>
-
-  <h2>Find out what's right for you</h2>
-  <p>The Colorectal Cancer Alliance has a short, free screening quiz that gives you personalized screening options based on your risk factors.<sup><a href="#s3" aria-label="Source 3">3</a></sup> Take it, then talk to your doctor.</p>
-  <p><a class="btn" href="https://colorectalcancer.org/screening-quiz">Take the screening quiz</a></p>
-  <p class="small">Poopalz isn't affiliated with the Colorectal Cancer Alliance. We link to their quiz because it's a good one.</p>
-
-  <h2>Then collect your high-fives</h2>
-  <p>Getting screened is worth celebrating. Tell your pals in Poopalz, and nudge the ones turning 45.</p>
-
-  <h2 id="sources">Sources</h2>
-  <ol class="sources">
-    <li id="s1"><a href="https://www.uspreventiveservicestaskforce.org/uspstf/recommendation/colorectal-cancer-screening">US Preventive Services Task Force, Colorectal Cancer: Screening (May 18, 2021)</a></li>
-    <li id="s2"><a href="https://www.cancer.org/research/acs-research-news/colorectal-cancer-drops-in-older-adults-and-rises-in-young-ones.html">American Cancer Society, “Colorectal cancer drops in older adults and rises in young ones” (March 2, 2026)</a></li>
-    <li id="s3"><a href="https://colorectalcancer.org/screening-quiz">Colorectal Cancer Alliance, Screening Quiz</a></li>
-  </ol>
-</div>
 </div>
 
+<h2>Why 45</h2>
+<p>The US Preventive Services Task Force recommends colorectal cancer screening for adults aged 45 to 75 who have no symptoms and are at average risk.<sup><a href="#s1" aria-label="Source 1">1</a></sup> Colorectal cancer is rising in younger adults: by 3% a year in people aged 20 to 49, and it's now the most common cause of cancer death in people under 50.<sup><a href="#s2" aria-label="Source 2">2</a></sup></p>
+<p>That recommendation is for people at average risk. If you've had colorectal polyps or inflammatory bowel disease, or your family has a genetic condition like Lynch syndrome, talk to your doctor about starting sooner.<sup><a href="#s1" aria-label="Source 1">1</a></sup> If you have any of the <a href="/checkup">signs on our checkup page</a>, don't wait for screening: see a doctor.</p>
+
+<h2>Your options</h2>
+<p>The Task Force lists these recommended tests:<sup><a href="#s1" aria-label="Source 1">1</a></sup></p>
+<table>
+  <thead><tr><th scope="col">Test</th><th scope="col">How often</th></tr></thead>
+  <tbody>
+    <tr><td>Stool test you do at home (FIT or high-sensitivity guaiac test)</td><td>Every year</td></tr>
+    <tr><td>Stool DNA-FIT test, also done at home</td><td>Every 1 to 3 years</td></tr>
+    <tr><td>CT colonography</td><td>Every 5 years</td></tr>
+    <tr><td>Flexible sigmoidoscopy</td><td>Every 5 years, or every 10 years with a yearly FIT</td></tr>
+    <tr><td>Colonoscopy</td><td>Every 10 years</td></tr>
+  </tbody>
+</table>
+<p>If a stool test comes back abnormal, you'll need a follow-up colonoscopy. The test only helps if that happens.<sup><a href="#s1" aria-label="Source 1">1</a></sup></p>
+
+<h2>Find out what's right for you</h2>
+<p>The Colorectal Cancer Alliance has a short, free screening quiz that gives you personalized screening options based on your risk factors.<sup><a href="#s3" aria-label="Source 3">3</a></sup> Take it, then talk to your doctor.</p>
+<p><a class="ouro-button" href="https://colorectalcancer.org/screening-quiz">Take the screening quiz</a></p>
+<p class="small">Poopalz isn't affiliated with the Colorectal Cancer Alliance. We link to their quiz because it's a good one.</p>
+
+<h2>Then collect your high-fives</h2>
+<p>Getting screened is worth celebrating. Tell your pals in Poopalz, and nudge the ones turning 45.</p>
+
+<h2 id="sources">Sources</h2>
+<ol class="small">
+  <li id="s1"><a href="https://www.uspreventiveservicestaskforce.org/uspstf/recommendation/colorectal-cancer-screening">US Preventive Services Task Force, Colorectal Cancer: Screening (May 18, 2021)</a></li>
+  <li id="s2"><a href="https://www.cancer.org/research/acs-research-news/colorectal-cancer-drops-in-older-adults-and-rises-in-young-ones.html">American Cancer Society, “Colorectal cancer drops in older adults and rises in young ones” (March 2, 2026)</a></li>
+  <li id="s3"><a href="https://colorectalcancer.org/screening-quiz">Colorectal Cancer Alliance, Screening Quiz</a></li>
+</ol>
 </main>
-<footer class="site-foot">
-  <div class="wrap foot">
+<footer class="ouro-site-foot">
+  <div class="ouro-page">
     <p>Poopalz offers general wellness information drawn from the public sources cited on each page. It isn't medical advice and doesn't diagnose anything. If something feels wrong, talk to a doctor.</p>
-    <ul>
-      <li><a href="/checkup">Checkup</a></li>
-      <li><a href="/45">The 45 Club</a></li>
-      <li><a href="/sources">Sources</a></li>
-      <li><a href="/privacy">Privacy</a></li>
-      <li><a href="/about">About</a></li>
-      <li><a href="https://poopalz.com">The app</a></li>
-      <li><a href="https://poopalz.com/support">Support</a></li>
-    </ul>
+    <nav aria-label="More">
+      <a class="ouro-nav-link" href="/checkup">Checkup</a>
+      <a class="ouro-nav-link" href="/45">The 45 Club</a>
+      <a class="ouro-nav-link" href="/sources">Sources</a>
+      <a class="ouro-nav-link" href="/privacy">Privacy</a>
+      <a class="ouro-nav-link" href="/about">About</a>
+      <a class="ouro-nav-link" href="https://poopalz.com">The app</a>
+      <a class="ouro-nav-link" href="https://poopalz.com/support">Support</a>
+    </nav>
   </div>
 </footer>
 </body>

@@ -58,20 +58,22 @@ final class InviteTexter: NSObject, CNContactPickerDelegate, MFMessageComposeVie
             return Picked(person: person, handle: found.first { hashes.contains($0.hash) }?.handle)
         }
         if list.count == 1, list[0].handle == nil { return await invite(list[0].person) }
-        await settle()
+        await UIViewController.settle()
         picked = list
     }
 
-    /// Waits for a closing sheet: opening another over it silently does nothing.
-    private func settle() async {
-        while Self.top?.transitionCoordinator != nil || Self.top?.isBeingDismissed == true { try? await Task.sleep(for: .milliseconds(50)) }
+    /// Your one link, any way you like. Unlike `ShareLink`, this hears whether it went anywhere.
+    func share(_ model: AppModel, _ account: Account) {
+        let sheet = UIActivityViewController(activityItems: [ShareWords(InviteLink.words(handle: account.handle)), InviteLink.url(for: account.inviteCode)], applicationActivities: nil)
+        sheet.completionWithItemsHandler = { _, sent, _, _ in if sent { model.linkShared() } }
+        present(sheet)
     }
 
     func invite(_ person: AppModel.Invitee) async {
         do {
             guard let invite = try await model?.invite(person) else { return }
             unsent = invite
-            await settle()
+            await UIViewController.settle()
             compose("\(words) \(InviteLink.url(for: invite.code, contact: person.contact))", to: person.contact)
         } catch { failed(error.localizedDescription) }
     }
@@ -104,11 +106,14 @@ final class InviteTexter: NSObject, CNContactPickerDelegate, MFMessageComposeVie
         if sent { model.inviteSent(invite) } else { Task { try? await model.cancelInvite(invite.code) } }
     }
 
-    private func present(_ controller: UIViewController) { Self.top?.present(controller, animated: true) }
+    private func present(_ controller: UIViewController) { UIViewController.top?.present(controller, animated: true) }
+}
 
-    private static var top: UIViewController? {
-        var top = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.rootViewController
-        while let next = top?.presentedViewController { top = next }
-        return top
-    }
+/// The invite's words, with a subject for mail.
+private final class ShareWords: NSObject, UIActivityItemSource {
+    private let words: String
+    init(_ words: String) { self.words = words }
+    func activityViewControllerPlaceholderItem(_: UIActivityViewController) -> Any { words }
+    func activityViewController(_: UIActivityViewController, itemForActivityType _: UIActivity.ActivityType?) -> Any? { words }
+    func activityViewController(_: UIActivityViewController, subjectForActivityType _: UIActivity.ActivityType?) -> String { "Be my Poopalz pal" }
 }

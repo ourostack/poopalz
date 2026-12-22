@@ -5,7 +5,6 @@ import { appStorePage, handleGet, platform, playPage } from "./get.js";
 import { launchEmail } from "./invite-words.js";
 import { inviter, markOpened, personalise } from "./invite.js";
 import { tellEveryone, Unreachable } from "./waitlist.js";
-import { toHttps } from "../../https.js";
 
 const APP_ID = "743GT2AJ24.com.poopalz.app";
 // webcredentials lets the app fill in a code that a text says is for poopalz.com ("@poopalz.com #123456").
@@ -26,7 +25,7 @@ async function livePage(path, url, env, code) {
   headers.delete("etag");
   const rewriter = new HTMLRewriter();
   // On the Android page a dead invite is no reason to turn someone away from the list.
-  if (code !== undefined && !(from === null && path === "/android")) personalise(rewriter, code, from, url.origin);
+  if (code != null && !(from === null && path === "/android")) personalise(rewriter, code, from, url.origin);
   if (env.PLAY_PACKAGE) rewriter.on("[data-until-android]", { element: (el) => { el.remove(); } });
   if (store) {
     rewriter
@@ -51,8 +50,6 @@ async function inviteCard(code, url, env, ctx) {
 
 export default {
   async fetch(request, env, ctx) {
-    const secure = toHttps(request);
-    if (secure) return secure;
     const url = new URL(request.url);
     const path = url.pathname;
 
@@ -77,7 +74,7 @@ export default {
     if (path === "/p" || path === "/p/") return livePage("/p", url, env, "");
     const [, code, picture] = /^\/p\/([^/]+?)(?:\/(card\.png|qr\.svg))?\/?$/.exec(path) ?? [];
     if (picture === "card.png") return inviteCard(code, url, env, ctx);
-    if (picture) return new Response(renderSVG(`${url.origin}/p/${code}`, { blackColor: "#441400", border: 1 }), { headers: { "content-type": "image/svg+xml", "cache-control": "public, max-age=86400" } });
+    if (picture) return new Response(renderSVG(`${url.origin}/p/${code}`, { blackColor: "#441400", border: 4 }), { headers: { "content-type": "image/svg+xml", "cache-control": "public, max-age=86400" } });
     if (code) return livePage(platform(request) === "android" && !env.PLAY_PACKAGE ? "/android" : "/p", url, env, code);
     return env.ASSETS.fetch(request);
   },

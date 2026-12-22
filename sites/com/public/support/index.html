@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -19,26 +19,27 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/ouro/ouro-base.css">
+<link rel="stylesheet" href="/ouro/ouro-theme.css">
+<link rel="stylesheet" href="/ouro/ouro-plain.css">
+<link rel="stylesheet" href="/brand.css">
 <link rel="preload" href="/fonts/atkinson-next.woff2" as="font" type="font/woff2" crossorigin>
 <script src="/app.js" defer></script>
 </head>
-<body>
-<a class="skip" href="#main">Skip to content</a>
-<div class="wrap">
-<header class="site-head">
+<body class="ouro-site">
+<script src="/ouro/ouro-fragment-focus.js"></script>
+<a class="ouro-skip-link" href="#main">Skip to content</a>
+<header class="ouro-page ouro-site-head">
   <a class="logo" href="/"><img src="/img/wordmark.svg" alt="PooPalz home" width="1292" height="300"></a>
   <nav aria-label="Main">
-    <a class="wide" href="/#how">How it works</a>
-    <a href="/get">Get Poopalz</a>
-    <a href="https://poopalz.org">Gut health</a>
+    <a class="ouro-nav-link" href="/#how">How it works</a>
+    <a class="ouro-nav-link" href="/get">Get Poopalz</a>
+    <a class="ouro-nav-link" href="https://poopalz.org">Gut health</a>
   </nav>
 </header>
-</div>
-<main id="main">
-<div class="wrap page">
+<main id="main" tabindex="-1" class="ouro-page ouro-focus-target">
   <h1>Support</h1>
-  <p class="lede">Stuck, found a bug, or want your data gone? Here's how.</p>
+  <p class="ouro-lede">Stuck, found a bug, or want your data gone? Here's how.</p>
   <dl class="faq">
     <dt>I didn't get my TestFlight email</dt>
     <dd>Check spam for an email from TestFlight. Still nothing after ten minutes? Send your email again on the <a href="/beta">beta page</a>; if you're already in, it'll say so.</dd>
@@ -48,6 +49,8 @@
     <dd>For an email, check spam first. A code or link works once, for 15 minutes, and only on the iPhone that asked for it. If it's run out, ask for a new one in the app. We can only text US and Canadian numbers so far, so anywhere else, use your email.</dd>
     <dt>I got a new phone</dt>
     <dd>Sign in the same way you did before and your handle and pals come back. Your private log comes back too, as long as iCloud Keychain is on and "Back up my log" is on under Me. If it asks for a key, copy it from your old phone: Me, Backed up, Copy my key. We can't open your log, so we can't recover it without that key. Version 1.0 doesn't make this backup, so update the app on your old phone first.</dd>
+    <dt>Can I use Siri?</dt>
+    <dd>Yes. Say "Drop one in Poopalz" and it checks with you, then tells your pals. Say "Log one privately in Poopalz" and it tells nobody. Both are in the Shortcuts app too. You need a newer version than 1.0.</dd>
     <dt>One pal goes a lot. Can I turn down the pings?</dt>
     <dd>In My Pals, tap the three dots next to them and pick Mute. You stay pals and still see their drops in the feed. They won't know.</dd>
     <dt>Someone's being gross (the bad kind)</dt>
@@ -59,24 +62,19 @@
     <dt>Something else</dt>
     <dd>Email <a href="mailto:support@poopalz.com">support@poopalz.com</a> and a person will answer. Leave out health details; we don't need them.</dd>
   </dl>
-</div>
 </main>
-<footer class="site-foot">
-  <div class="wrap">
-    <div class="foot-grid">
-      <div>
-        <p class="org">The serious side lives at <a href="https://poopalz.org">poopalz.org</a>.</p>
-        <p>When to see a doctor, why screening starts at 45, and how we keep your log private.</p>
-      </div>
-      <ul>
-        <li><a href="/get">Get Poopalz</a></li>
-        <li><a href="/support">Support</a></li>
-        <li><a href="/brand">Brand</a></li>
-        <li><a href="https://poopalz.org/sources">Health sources</a></li>
-        <li><a href="https://poopalz.org/privacy">Privacy</a></li>
-        <li><a href="https://poopalz.org/about">About Poopalz</a></li>
-      </ul>
-    </div>
+<footer class="ouro-site-foot">
+  <div class="ouro-page">
+    <p class="org">The serious side lives at <a href="https://poopalz.org">poopalz.org</a>.</p>
+    <p>When to see a doctor, why screening starts at 45, and how we keep your log private.</p>
+    <nav aria-label="More">
+      <a class="ouro-nav-link" href="/get">Get Poopalz</a>
+      <a class="ouro-nav-link" href="/support">Support</a>
+      <a class="ouro-nav-link" href="/brand">Brand</a>
+      <a class="ouro-nav-link" href="https://poopalz.org/sources">Health sources</a>
+      <a class="ouro-nav-link" href="https://poopalz.org/privacy">Privacy</a>
+      <a class="ouro-nav-link" href="https://poopalz.org/about">About Poopalz</a>
+    </nav>
     <p class="fine">Poopalz is for fun and everyday wellness. It doesn't diagnose anything. If something feels wrong, talk to a doctor. No ads, no trackers.</p>
   </div>
 </footer>

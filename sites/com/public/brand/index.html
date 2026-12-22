@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -20,44 +20,57 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="preload" href="/fonts/atkinson-next.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/ouro/ouro-base.css">
+<link rel="stylesheet" href="/ouro/ouro-theme.css">
+<link rel="stylesheet" href="/ouro/ouro-plain.css">
+<link rel="stylesheet" href="/brand.css">
 <link rel="stylesheet" href="/brand/brand.css">
 <script type="module" src="/brand/brand.js"></script>
 </head>
-<body>
-<a class="skip" href="#main">Skip to content</a>
-
-<header class="top">
-  <a class="top-logo" href="/"><img src="/brand/assets/wordmark.svg" alt="PooPalz home" width="1292" height="300"></a>
-  <span class="top-tag">Brand studio</span>
+<body class="ouro-site">
+<script src="/ouro/ouro-fragment-focus.js"></script>
+<a class="ouro-skip-link" href="#main">Skip to content</a>
+<header class="ouro-page ouro-site-head">
+  <a class="logo" href="/"><img src="/img/wordmark.svg" alt="PooPalz home" width="1292" height="300"></a>
+  <nav aria-label="Main">
+    <a class="ouro-nav-link" href="/#how">How it works</a>
+    <a class="ouro-nav-link" href="/get">Get Poopalz</a>
+    <a class="ouro-nav-link" href="https://poopalz.org">Gut health</a>
+  </nav>
 </header>
-
-<nav class="chips" aria-label="Sections">
-  <a href="#logo">Logo</a><a href="#colour">Colour</a><a href="#type">Type</a><a href="#pals">Pals</a><a href="#play">Play</a><a href="#motion">Motion</a><a href="#rules">Do &amp; don't</a><a href="#files">Files</a>
-</nav>
-
-<main id="main">
+<main id="main" tabindex="-1" class="ouro-page ouro-focus-target">
 
 <section class="hero" aria-labelledby="hero-h">
   <div class="hero-stage" id="hero-stage">
     <img src="/brand/pals/pal-wave.svg" alt="The Poopalz pal waving hello" width="348" height="300">
   </div>
   <div class="hero-copy">
-    <p class="kicker">Drawn by Ari and Oren, 2016</p>
+    <p>Drawn by Ari and Oren, 2016</p>
     <h1 id="hero-h">Meet the pal.</h1>
-    <p class="lede">Our pal is a drawing, not a font glyph. Here it is rigged, so it can wave, cheer, nap, point, send and high-five without anyone redrawing it. Same body, same eyes, same stick arms, now with joints.</p>
-    <a class="btn" href="#play">Pose the pal</a>
+    <p class="ouro-lede">Our pal is a drawing, not a font glyph. Here it is rigged, so it can wave, cheer, nap, point, send and high-five without anyone redrawing it. Same body, same eyes, same stick arms, now with joints.</p>
+    <a class="ouro-button" href="#play">Pose the pal</a>
   </div>
 </section>
 
-<div class="ramp" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+<nav class="toc" aria-label="Sections">
+  <a class="ouro-nav-link" href="#logo">Logo</a>
+  <a class="ouro-nav-link" href="#colour">Colour</a>
+  <a class="ouro-nav-link" href="#type">Type</a>
+  <a class="ouro-nav-link" href="#pals">Pals</a>
+  <a class="ouro-nav-link" href="#play">Play</a>
+  <a class="ouro-nav-link" href="#motion">Motion</a>
+  <a class="ouro-nav-link" href="#rules">Do &amp; don't</a>
+  <a class="ouro-nav-link" href="#files">Files</a>
+</nav>
+
+<div class="ramp" data-ouro-allow="off-theme" data-ouro-allow-why="A palette: each colour here is what the page shows." aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
 
 <!-- 1. Logo -->
-<section class="sec" id="logo" aria-labelledby="logo-h">
-  <p class="num">01</p>
+<section id="logo" data-ouro-allow="off-theme" data-ouro-allow-why="A palette: each colour here is what the page shows." aria-labelledby="logo-h">
   <h2 id="logo-h">The wordmark</h2>
   <p>His letters, his two pals in the "oo". Use the files as they are. Never retype "PooPalz" in a font to stand in for the logo.</p>
 
-  <div class="grid2">
+  <div class="tiles wide">
     <figure class="card">
       <div class="plate plate-cream"><img src="/brand/assets/wordmark.svg" alt="PooPalz wordmark on cream" width="1292" height="300"></div>
       <figcaption><b>On light.</b> Cream <code>#fcf5eb</code> or white. File: <a href="/brand/assets/wordmark.svg">wordmark.svg</a></figcaption>
@@ -68,12 +81,12 @@
     </figure>
   </div>
 
-  <div class="grid2">
+  <div class="tiles wide">
     <figure class="card">
       <div class="plate plate-cream clear">
         <div class="clear-box"><img src="/brand/assets/wordmark.svg" alt="Wordmark with its clear space marked" width="1292" height="300"></div>
       </div>
-      <figcaption><b>Clear space.</b> Keep half the wordmark's height empty on every side (the dashed box). Nothing else goes in there: no text, no edges, no other pals.</figcaption>
+      <figcaption><b>Clear space.</b> Keep half the wordmark's height empty on every side (the dashed box). Nothing else goes in there: no text, no edges, no other&nbsp;pals.</figcaption>
     </figure>
     <figure class="card">
       <div class="plate plate-cream sizes">
@@ -86,39 +99,38 @@
   </div>
 
   <h3>Don't</h3>
-  <ul class="donts">
-    <li><div class="plate plate-cream"><img class="x-stretch" src="/brand/assets/wordmark.svg" alt="" width="1292" height="300"></div><p>Stretch or squash it.</p></li>
-    <li><div class="plate plate-cream"><img class="x-tilt" src="/brand/assets/wordmark.svg" alt="" width="1292" height="300"></div><p>Rotate it.</p></li>
-    <li><div class="plate plate-cream"><img class="x-hue" src="/brand/assets/wordmark.svg" alt="" width="1292" height="300"></div><p>Recolour it.</p></li>
-    <li><div class="plate plate-bodydark"><img src="/brand/assets/wordmark.svg" alt="" width="1292" height="300"></div><p>Put the light version on brown. Use the dark-ground file.</p></li>
+  <ul class="tiles donts">
+    <li class="card dont"><div class="plate plate-cream"><img class="x-stretch" src="/brand/assets/wordmark.svg" alt="" width="1292" height="300"></div><p>Stretch or squash&nbsp;it.</p></li>
+    <li class="card dont"><div class="plate plate-cream"><img class="x-tilt" src="/brand/assets/wordmark.svg" alt="" width="1292" height="300"></div><p>Rotate&nbsp;it.</p></li>
+    <li class="card dont"><div class="plate plate-cream"><img class="x-hue" src="/brand/assets/wordmark.svg" alt="" width="1292" height="300"></div><p>Recolour&nbsp;it.</p></li>
+    <li class="card dont"><div class="plate plate-bodydark"><img src="/brand/assets/wordmark.svg" alt="" width="1292" height="300"></div><p>Put the light version on brown. Use the dark-ground&nbsp;file.</p></li>
   </ul>
 </section>
 
 <!-- 2. Colour -->
-<section class="sec" id="colour" aria-labelledby="colour-h">
-  <p class="num">02</p>
+<section id="colour" data-ouro-allow="off-theme" data-ouro-allow-why="A palette: each colour here is what the page shows." aria-labelledby="colour-h">
   <h2 id="colour-h">Colour</h2>
   <p>Every colour here comes from his 2016 logo or his 2019 Sketch redesign. The contrast numbers are WCAG ratios: 4.5 is the floor for body text, 3 for big text and icons.</p>
 
-  <ul class="swatches">
-    <li class="sw" data-hex="#fcf5eb"><span class="chip c-cream"></span><b>Cream</b><code>#fcf5eb</code><small>Every background. Ink on cream 16.7.</small></li>
-    <li class="sw" data-hex="#71421d"><span class="chip c-brown"></span><b>Brown</b><code>#71421d</code><small>Letters, accents, buttons. On cream 7.8 (AA, AAA).</small></li>
-    <li class="sw" data-hex="#441400"><span class="chip c-cocoa"></span><b>Cocoa</b><code>#441400</code><small>Dark grounds, big type. On cream 14.4.</small></li>
-    <li class="sw" data-hex="#9b6c47"><span class="chip c-caramel"></span><b>Caramel</b><code>#9b6c47</code><small>Body highlight. On cream 4.2: big text only.</small></li>
-    <li class="sw" data-hex="#1f140c"><span class="chip c-ink"></span><b>Ink</b><code>#1f140c</code><small>Limbs, pupils' outline. On cream 16.7.</small></li>
-    <li class="sw" data-hex="#61afae"><span class="chip c-teal"></span><b>Teal</b><code>#61afae</code><small>Wheel centre, highlights. On cream 2.4: never for text; cocoa text on teal 6.1.</small></li>
-    <li class="sw" data-hex="#e7e0d5"><span class="chip c-sand"></span><b>Sand</b><code>#e7e0d5</code><small>Tracks, wells, dividers. Not for text.</small></li>
+  <ul class="tiles">
+    <li><button class="card sw" type="button" data-hex="#fcf5eb"><span class="chip c-cream"></span><b>Cream</b> <code>#fcf5eb</code> <span class="note">Every background. Ink on cream 16.7.</span></button></li>
+    <li><button class="card sw" type="button" data-hex="#71421d"><span class="chip c-brown"></span><b>Brown</b> <code>#71421d</code> <span class="note">Letters, accents, buttons. On cream 7.8 (AA,&nbsp;AAA).</span></button></li>
+    <li><button class="card sw" type="button" data-hex="#441400"><span class="chip c-cocoa"></span><b>Cocoa</b> <code>#441400</code> <span class="note">Dark grounds, big type. On cream 14.4.</span></button></li>
+    <li><button class="card sw" type="button" data-hex="#9b6c47"><span class="chip c-caramel"></span><b>Caramel</b> <code>#9b6c47</code> <span class="note">Body highlight. On cream 4.2: big text&nbsp;only.</span></button></li>
+    <li><button class="card sw" type="button" data-hex="#1f140c"><span class="chip c-ink"></span><b>Ink</b> <code>#1f140c</code> <span class="note">Limbs, pupils' outline. On cream 16.7.</span></button></li>
+    <li><button class="card sw" type="button" data-hex="#61afae"><span class="chip c-teal"></span><b>Teal</b> <code>#61afae</code> <span class="note">Wheel centre, highlights. On cream 2.4: never for text; cocoa text on teal 6.1.</span></button></li>
+    <li><button class="card sw" type="button" data-hex="#e7e0d5"><span class="chip c-sand"></span><b>Sand</b> <code>#e7e0d5</code> <span class="note">Tracks, wells, dividers. Not for text.</span></button></li>
   </ul>
 
   <h3>The body</h3>
   <div class="body-ramp">
-    <span class="c-caramel">#9b6c47<br><small>top</small></span><span class="c-bodydark">#693f19<br><small>72%</small></span><span class="c-bodylow">#7c522e<br><small>bottom</small></span>
+    <span class="c-caramel">#9b6c47<br>top</span><span class="c-bodydark">#693f19<br>72%</span><span class="c-bodylow">#7c522e<br>bottom</span>
   </div>
   <p class="small">One gradient, top-left to bottom-right, with a 30% cream rim inside the outline. Never flat brown, never a new gradient.</p>
 
   <h3>The wheel</h3>
   <div class="wheel-row">
-    <img class="wheel" src="/brand/assets/wheel-ring.svg" alt="The Poopalz wheel: thirteen slices from olive green to brown" width="700" height="700">
+    <img class="ring" src="/brand/assets/wheel-ring.svg" alt="The Poopalz wheel: thirteen slices from olive green to brown" width="700" height="700">
     <ol class="ramp-list">
       <li class="w1"><code>#9c9a1e</code> warning</li><li class="w2"><code>#8f9d24</code> gassy</li><li class="w3"><code>#83a02d</code> baby</li><li class="w4"><code>#77a23a</code> perfect</li><li class="w5"><code>#6aa547</code> watery</li><li class="w6"><code>#5ea856</code> coffee</li><li class="w7"><code>#57a65f</code> pizza</li><li class="w8"><code>#569a5b</code> beer</li><li class="w9"><code>#5b884f</code> stanky</li><li class="w10"><code>#607644</code> giant</li><li class="w11"><code>#656538</code> spicy</li><li class="w12"><code>#6a542c</code> explosive</li><li class="w13"><code>#704221</code> good ol'</li>
     </ol>
@@ -133,44 +145,42 @@
 </section>
 
 <!-- 3. Type -->
-<section class="sec" id="type" aria-labelledby="type-h">
-  <p class="num">03</p>
+<section id="type" aria-labelledby="type-h">
   <h2 id="type-h">Type</h2>
-  <div class="grid2">
-    <figure class="card type-card">
+  <div class="tiles wide">
+    <figure class="card">
       <p class="t-display">Avenir Next</p>
-      <p class="t-sample-d">Tell your pals you're pooping.</p>
-      <figcaption><b>Display.</b> Headlines, buttons, the pal's own voice: the face of his 2016 wordmark. Weight 700 to 800, tight leading (1.02), never below 20&nbsp;px. Built into every iPhone and Mac; elsewhere Figtree (Open Font License, <code>/fonts/figtree.woff2</code>) stands in and only downloads when Avenir is missing.</figcaption>
+      <p class="t-sample-d">Tell your pals you're&nbsp;pooping.</p>
+      <figcaption><b>Display.</b> Headlines, buttons, the pal's own voice: the face of his 2016 wordmark. Weight 700 to 800, tight leading (1.02), never below 20&nbsp;px. Built into every iPhone and Mac; elsewhere Figtree (Open Font License, <code>/fonts/figtree.woff2</code>) stands in and only downloads when Avenir is&nbsp;missing.</figcaption>
     </figure>
-    <figure class="card type-card">
+    <figure class="card">
       <p class="t-atk">Atkinson Hyperlegible Next</p>
-      <p class="t-sample-b">Your log is yours alone. Pals only see what you send them, and you can delete any of it.</p>
+      <p class="t-sample-b">Your log is yours alone. Pals only see what you send them, and you can delete any of&nbsp;it.</p>
       <figcaption><b>Body.</b> Everything you read: 18&nbsp;px, line height 1.6, 400 and 700. Built for low vision; keep it for anything about health. <code>/fonts/atkinson-next.woff2</code>.</figcaption>
     </figure>
   </div>
-  <p class="small">The wordmark itself is his 2016 lettering (Avenir, outlined) and stays an image; never retype it.</p>
+  <p class="small">The wordmark itself is his 2016 lettering (Avenir, outlined) and stays an image; never retype&nbsp;it.</p>
 </section>
 
 <!-- 4. Pals -->
-<section class="sec" id="pals" aria-labelledby="pals-h">
-  <p class="num">04</p>
+<section id="pals" aria-labelledby="pals-h">
   <h2 id="pals-h">The pals</h2>
-  <p>One pal, one rig. Body, eyes, mouth, legs and hands are his paths. Each arm is two of his sticks with an elbow; every pose below is only joints turning. Tap a file name to download it.</p>
+  <p>One pal, one rig. Body, eyes, mouth, legs and hands are his paths. Each arm is two of his sticks with an elbow; every pose below is only joints turning. Tap a file name to download&nbsp;it.</p>
 
-  <ul class="sheet" id="sheet">
-    <li class="pose"><img src="/brand/pals/pal-stand.svg" alt="Pal standing, arms hanging" width="348" height="300"><b>Stand</b><span>His pal as drawn. Default for empty states.</span><a href="/brand/pals/pal-stand.svg" download>pal-stand.svg</a></li>
-    <li class="pose"><img src="/brand/pals/pal-wave.svg" alt="Pal waving" width="348" height="300"><b>Wave</b><span>Hello, onboarding, sign-in.</span><a href="/brand/pals/pal-wave.svg" download>pal-wave.svg</a></li>
-    <li class="pose wide"><img src="/brand/pals/pals-high-five.svg" alt="Two pals high-fiving" width="498" height="275"><b>High-five</b><span>A pal reacted. Two mirror-image pals, hands touching.</span><a href="/brand/pals/pals-high-five.svg" download>pals-high-five.svg</a></li>
-    <li class="pose"><img src="/brand/pals/pal-cheer.svg" alt="Pal cheering with both arms up" width="348" height="300"><b>Cheer</b><span>Streaks, firsts, "nice one".</span><a href="/brand/pals/pal-cheer.svg" download>pal-cheer.svg</a></li>
-    <li class="pose"><img src="/brand/pals/pal-send.svg" alt="Pal tossing a little note" width="348" height="300"><b>Send</b><span>Send confirmation: your log is on its way.</span><a href="/brand/pals/pal-send.svg" download>pal-send.svg</a></li>
-    <li class="pose"><img src="/brand/pals/pal-point.svg" alt="Pal pointing to the side" width="348" height="300"><b>Point</b><span>Tips and "tap here". Flip it to point left.</span><a href="/brand/pals/pal-point.svg" download>pal-point.svg</a></li>
-    <li class="pose"><img src="/brand/pals/pal-sleepy.svg" alt="Sleepy pal with closed eyes and z's" width="348" height="300"><b>Sleepy</b><span>Quiet days, nothing logged, notifications off.</span><a href="/brand/pals/pal-sleepy.svg" download>pal-sleepy.svg</a></li>
-    <li class="pose"><img src="/brand/pals/pal-proud.svg" alt="Proud pal with hands on hips" width="348" height="300"><b>Proud</b><span>Hands on hips. Goals met, settings saved.</span><a href="/brand/pals/pal-proud.svg" download>pal-proud.svg</a></li>
-    <li class="pose"><img src="/brand/pals/pal-oh.svg" alt="Surprised pal with hands up" width="348" height="300"><b>Oh!</b><span>Errors and surprises. Gentle, never alarming.</span><a href="/brand/pals/pal-oh.svg" download>pal-oh.svg</a></li>
+  <ul class="tiles">
+    <li class="card"><img src="/brand/pals/pal-stand.svg" alt="Pal standing, arms hanging" width="348" height="300"><b>Stand</b><span>His pal as drawn. Default for empty states.</span><a href="/brand/pals/pal-stand.svg" download>pal-stand.svg</a></li>
+    <li class="card"><img src="/brand/pals/pal-wave.svg" alt="Pal waving" width="348" height="300"><b>Wave</b><span>Hello, onboarding, sign-in.</span><a href="/brand/pals/pal-wave.svg" download>pal-wave.svg</a></li>
+    <li class="card"><img src="/brand/pals/pals-high-five.svg" alt="Two pals high-fiving" width="498" height="275"><b>High-five</b><span>A pal reacted. Two mirror-image pals, hands touching.</span><a href="/brand/pals/pals-high-five.svg" download>pals-high-five.svg</a></li>
+    <li class="card"><img src="/brand/pals/pal-cheer.svg" alt="Pal cheering with both arms up" width="348" height="300"><b>Cheer</b><span>Streaks, firsts, "nice one".</span><a href="/brand/pals/pal-cheer.svg" download>pal-cheer.svg</a></li>
+    <li class="card"><img src="/brand/pals/pal-send.svg" alt="Pal tossing a little note" width="348" height="300"><b>Send</b><span>Send confirmation: your log is on its way.</span><a href="/brand/pals/pal-send.svg" download>pal-send.svg</a></li>
+    <li class="card"><img src="/brand/pals/pal-point.svg" alt="Pal pointing to the side" width="348" height="300"><b>Point</b><span>Tips and "tap here". Flip it to point left.</span><a href="/brand/pals/pal-point.svg" download>pal-point.svg</a></li>
+    <li class="card"><img src="/brand/pals/pal-sleepy.svg" alt="Sleepy pal with closed eyes and z's" width="348" height="300"><b>Sleepy</b><span>Quiet days, nothing logged, notifications off.</span><a href="/brand/pals/pal-sleepy.svg" download>pal-sleepy.svg</a></li>
+    <li class="card"><img src="/brand/pals/pal-proud.svg" alt="Proud pal with hands on hips" width="348" height="300"><b>Proud</b><span>Hands on hips. Goals met, settings saved.</span><a href="/brand/pals/pal-proud.svg" download>pal-proud.svg</a></li>
+    <li class="card"><img src="/brand/pals/pal-oh.svg" alt="Surprised pal with hands up" width="348" height="300"><b>Oh!</b><span>Errors and surprises. Gentle, never alarming.</span><a href="/brand/pals/pal-oh.svg" download>pal-oh.svg</a></li>
   </ul>
 
   <h3>Faces</h3>
-  <ul class="faces">
+  <ul class="tiles small-tiles">
     <li><img src="/brand/pals/face-happy.svg" alt="Happy face" width="348" height="300"><a href="/brand/pals/face-happy.svg" download>Happy</a></li>
     <li><img src="/brand/pals/face-grin.svg" alt="Grinning face" width="348" height="300"><a href="/brand/pals/face-grin.svg" download>Grin</a></li>
     <li><img src="/brand/pals/face-wink.svg" alt="Winking face" width="348" height="300"><a href="/brand/pals/face-wink.svg" download>Wink</a></li>
@@ -183,44 +193,42 @@
 </section>
 
 <!-- 5. Playground -->
-<section class="sec play" id="play" aria-labelledby="play-h">
-  <p class="num">05</p>
+<section class="play" id="play" aria-labelledby="play-h">
   <h2 id="play-h">Pose the pal</h2>
   <p>Drag a hand or a foot. Tap the body. Or pick a pose and a face.</p>
 
-  <div class="stage card" id="stage">
+  <div class="stage" id="stage">
     <img src="/brand/pals/pal-stand.svg" alt="The pal" width="348" height="300">
   </div>
 
   <div class="ctrl">
-    <p class="ctrl-h" id="poses-h">Pose</p>
+    <p id="poses-h">Pose</p>
     <div class="btns" role="group" aria-labelledby="poses-h" id="pose-btns"></div>
-    <p class="ctrl-h" id="faces-h">Face</p>
+    <p id="faces-h">Face</p>
     <div class="btns" role="group" aria-labelledby="faces-h" id="face-btns"></div>
-    <details class="joints">
-      <summary>Joints</summary>
-      <div class="sliders" id="sliders"></div>
+    <details class="ouro-disclosure">
+      <summary class="ouro-disclosure-summary">Joints</summary>
+      <div class="ouro-disclosure-panel sliders" id="sliders"></div>
     </details>
     <div class="row-actions">
-      <button class="btn small" type="button" id="dl">Download this pal (SVG)</button>
-      <button class="btn small ghost" type="button" id="reset">Reset</button>
+      <button class="ouro-button" type="button" id="dl">Download this pal (SVG)</button>
+      <button class="ouro-toggle" type="button" id="reset">Reset</button>
     </div>
   </div>
 </section>
 
 <!-- 6. Motion -->
-<section class="sec" id="motion" aria-labelledby="motion-h">
-  <p class="num">06</p>
+<section id="motion" aria-labelledby="motion-h">
   <h2 id="motion-h">Motion</h2>
-  <div class="loops" id="loops">
-    <figure class="loop" data-loop="wave"><img src="/brand/pals/pal-wave.svg" alt="" width="348" height="300"><figcaption>Wave: elbow swings ±18°, 1&nbsp;s</figcaption></figure>
-    <figure class="loop" data-loop="cheer"><img src="/brand/pals/pal-cheer.svg" alt="" width="348" height="300"><figcaption>Cheer: 8-unit hop, 0.6&nbsp;s</figcaption></figure>
-    <figure class="loop" data-loop="sleepy"><img src="/brand/pals/pal-sleepy.svg" alt="" width="348" height="300"><figcaption>Sleepy: 3% breath, 4&nbsp;s</figcaption></figure>
+  <div class="tiles">
+    <figure class="card loop" data-loop="wave"><img src="/brand/pals/pal-wave.svg" alt="" width="348" height="300"><figcaption>Wave: elbow swings ±18°, 1&nbsp;s</figcaption></figure>
+    <figure class="card loop" data-loop="cheer"><img src="/brand/pals/pal-cheer.svg" alt="" width="348" height="300"><figcaption>Cheer: 8-unit hop, 0.6&nbsp;s</figcaption></figure>
+    <figure class="card loop" data-loop="sleepy"><img src="/brand/pals/pal-sleepy.svg" alt="" width="348" height="300"><figcaption>Sleepy: 3% breath, 4&nbsp;s</figcaption></figure>
   </div>
-  <ul class="rules">
+  <ul>
     <li><b>Joints turn; nothing stretches.</b> Shoulder, elbow, wrist and hip are the only pivots. Bodies may squash up to 3% to breathe or land.</li>
     <li><b>Pose changes:</b> 420&nbsp;ms, <code>cubic-bezier(.34, 1.56, .64, 1)</code>: a small overshoot, like a spring.</li>
-    <li><b>Blinks:</b> 120&nbsp;ms, every 3 to 6 s, never in sync between two pals.</li>
+    <li><b>Blinks:</b> 120&nbsp;ms, every 3 to 6 s, never in sync between two&nbsp;pals.</li>
     <li><b>One moment per screen.</b> A send gets a toss, a reaction gets a high-five. Loops only where the pal is the whole point.</li>
     <li><b>Reduced motion:</b> no loops, no hops; poses switch instantly.</li>
     <li><b>Pivot in SVG:</b> rotate with the attribute, <code>rotate(a cx cy)</code>, or set <code>transform-box: fill-box</code> and an explicit origin. CSS on SVG starts at 0 0, which swings limbs from the corner.</li>
@@ -228,27 +236,25 @@
 </section>
 
 <!-- 7. Do / don't -->
-<section class="sec" id="rules" aria-labelledby="rules-h">
-  <p class="num">07</p>
+<section id="rules" data-ouro-allow="off-theme" data-ouro-allow-why="A palette: each colour here is what the page shows." aria-labelledby="rules-h">
   <h2 id="rules-h">Do &amp; don't</h2>
-  <ul class="dodont">
-    <li class="do"><img src="/brand/pals/pal-wave.svg" alt="" width="348" height="300"><p><b>Do</b> pose the rig. Every pose is the same pal.</p></li>
-    <li class="dont"><img class="x-squash" src="/brand/pals/pal-stand.svg" alt="" width="348" height="300"><p><b>Don't</b> stretch the pal to fit a box.</p></li>
-    <li class="do"><img src="/brand/pals/pal-cheer.svg" alt="" width="348" height="300"><p><b>Do</b> keep his body gradient and cream rim.</p></li>
-    <li class="dont"><img class="x-green" src="/brand/pals/pal-stand.svg" alt="" width="348" height="300"><p><b>Don't</b> recolour the body. No green pals, no "festive" pals.</p></li>
-    <li class="do on-cream"><img src="/brand/pals/pal-point.svg" alt="" width="348" height="300"><p><b>Do</b> put pals on cream, sand or white.</p></li>
-    <li class="dont on-brown"><img src="/brand/pals/pal-point.svg" alt="" width="348" height="300"><p><b>Don't</b> put a brown pal on brown. On dark grounds use the wordmark-on-dark treatment.</p></li>
-    <li class="dont"><img class="x-shadow" src="/brand/pals/pal-stand.svg" alt="" width="348" height="300"><p><b>Don't</b> add outlines, glows or drop shadows.</p></li>
-    <li class="dont"><div class="no-emoji" aria-hidden="true"><s>emoji</s></div><p><b>Don't</b> swap in a platform poo emoji. App Store rule 4.5.6: no Apple emoji artwork anywhere. Only his pal.</p></li>
+  <ul class="tiles">
+    <li class="card do"><img src="/brand/pals/pal-wave.svg" alt="" width="348" height="300"><p><b>Do</b> pose the rig. Every pose is the same&nbsp;pal.</p></li>
+    <li class="card dont"><img class="x-squash" src="/brand/pals/pal-stand.svg" alt="" width="348" height="300"><p><b>Don't</b> stretch the pal to fit a&nbsp;box.</p></li>
+    <li class="card do"><img src="/brand/pals/pal-cheer.svg" alt="" width="348" height="300"><p><b>Do</b> keep his body gradient and cream&nbsp;rim.</p></li>
+    <li class="card dont"><img class="x-green" src="/brand/pals/pal-stand.svg" alt="" width="348" height="300"><p><b>Don't</b> recolour the body. No green pals, no "festive"&nbsp;pals.</p></li>
+    <li class="card do on-cream"><img src="/brand/pals/pal-point.svg" alt="" width="348" height="300"><p><b>Do</b> put pals on cream, sand or&nbsp;white.</p></li>
+    <li class="card dont on-brown"><img src="/brand/pals/pal-point.svg" alt="" width="348" height="300"><p><b>Don't</b> put a brown pal on brown. On dark grounds use the wordmark-on-dark&nbsp;treatment.</p></li>
+    <li class="card dont"><img class="x-shadow" src="/brand/pals/pal-stand.svg" alt="" width="348" height="300"><p><b>Don't</b> add outlines, glows or drop&nbsp;shadows.</p></li>
+    <li class="card dont"><div class="no-emoji" aria-hidden="true"><s>emoji</s></div><p><b>Don't</b> swap in a platform poo emoji. App Store rule 4.5.6: no Apple emoji artwork anywhere. Only his&nbsp;pal.</p></li>
   </ul>
 </section>
 
 <!-- 8. Files -->
-<section class="sec" id="files" aria-labelledby="files-h">
-  <p class="num">08</p>
+<section id="files" aria-labelledby="files-h">
   <h2 id="files-h">Files</h2>
   <p>Every pose and face is a plain SVG (no filters, masks, CSS or text), so it draws the same in browsers and in the iOS asset catalog. Single pals share one 348&nbsp;×&nbsp;300 frame, so they swap without jumping. 3x PNGs, the rig and its build script live in the repo under <code>brand/rig/</code>.</p>
-  <ul class="files" id="file-list">
+  <ul class="files">
     <li><a href="/brand/pals/pal-stand.svg" download>pal-stand.svg</a></li>
     <li><a href="/brand/pals/pal-wave.svg" download>pal-wave.svg</a></li>
     <li><a href="/brand/pals/pal-cheer.svg" download>pal-cheer.svg</a></li>
@@ -267,9 +273,20 @@
 
 </main>
 
-<footer class="foot">
-  <p>The pal and the wordmark are Ari and Oren's drawings, 2016, redesigned 2019. Please ask before using them outside Poopalz.</p>
-  <p><a href="/">poopalz.com</a> · <a href="https://poopalz.org">poopalz.org</a></p>
+<footer class="ouro-site-foot">
+  <div class="ouro-page">
+    <p class="org">The serious side lives at <a href="https://poopalz.org">poopalz.org</a>.</p>
+    <p>When to see a doctor, why screening starts at 45, and how we keep your log private.</p>
+    <nav aria-label="More">
+      <a class="ouro-nav-link" href="/get">Get Poopalz</a>
+      <a class="ouro-nav-link" href="/support">Support</a>
+      <a class="ouro-nav-link" href="/brand">Brand</a>
+      <a class="ouro-nav-link" href="https://poopalz.org/sources">Health sources</a>
+      <a class="ouro-nav-link" href="https://poopalz.org/privacy">Privacy</a>
+      <a class="ouro-nav-link" href="https://poopalz.org/about">About Poopalz</a>
+    </nav>
+    <p class="fine">The pal and the wordmark are Ari and Oren's drawings, 2016, redesigned 2019. Please ask before using them outside Poopalz.</p>
+  </div>
 </footer>
 </body>
 </html>

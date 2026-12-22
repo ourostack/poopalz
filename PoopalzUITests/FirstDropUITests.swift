@@ -178,10 +178,11 @@ final class FirstDropUITests: XCTestCase {
         code.tap()
         type("oren4242", into: code)
         app.buttons["pals.add"].tap()
-        XCTAssertTrue(app.buttons["duo.continue"].waitForExistence(timeout: patience))
+        // The duo moment is when someone who joined is asked about notifications, with their pal's name.
+        XCTAssertTrue(app.buttons["onboarding.notify"].waitForExistence(timeout: patience))
         XCTAssertEqual(app.staticTexts["duo.title"].label, "You and Oren are a duo!")
+        XCTAssertEqual(app.staticTexts["push.question"].label, "Want to know when Oren drops one?")
         proof("onboarding-duo-joined")
-        app.buttons["duo.continue"].tap()
         app.buttons["onboarding.skipNotify"].tap()
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
         app.tabBars.buttons["Feed"].tap()
@@ -261,11 +262,7 @@ final class FirstDropUITests: XCTestCase {
         let app = launch(["-PoopalzSeedPals", "YES"])
         signIn(app)
         pickHandle(app)
-        // The seeded pals are already here, so the duo step greets one.
-        let next = app.buttons["duo.continue"]
-        XCTAssertTrue(next.waitForExistence(timeout: patience))
-        next.tap()
-
+        // The seeded pals are already here, so the duo step greets one and asks about notifications.
         let skip = app.buttons["onboarding.skipNotify"]
         XCTAssertTrue(skip.waitForExistence(timeout: patience))
         proof("onboarding-notifications")
@@ -300,6 +297,12 @@ final class FirstDropUITests: XCTestCase {
         app.buttons["notice.pain"].tap()
         proof("details")
         app.buttons["details.save"].tap()
+
+        // Whoever said "not now" is asked once more, after their first drop.
+        XCTAssertTrue(app.staticTexts["push.question"].waitForExistence(timeout: patience))
+        proof("first-drop-notifications")
+        skip.tap()
+        XCTAssertTrue(app.staticTexts["push.question"].waitForNonExistence(timeout: patience))
 
         // It counts on the Me tab.
         openTab("Me", in: app)
@@ -455,7 +458,7 @@ final class FirstDropUITests: XCTestCase {
         proof("onboarding-invited-by-email-end")
         app.swipeDown()
         accept.tap()
-        XCTAssertTrue(app.buttons["duo.continue"].waitForExistence(timeout: patience))
+        XCTAssertTrue(app.buttons["onboarding.notify"].waitForExistence(timeout: patience))
         XCTAssertEqual(app.staticTexts["duo.title"].label, "You and Dana are a duo!")
     }
 

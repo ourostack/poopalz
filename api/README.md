@@ -27,7 +27,7 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 | `GET /v1/log` | | `200 {log:{version, keyId, blob, updatedAt}}`, or `{log:null}` when nothing is backed up. |
 | `PUT /v1/log` | `{baseVersion, keyId, blob}` | `200 {version, updatedAt}`. `baseVersion` is the version you last read, or 0 for a first backup. `409 log_conflict` when another phone saved since, or the key differs. `413 log_too_big` over 1 MiB. `403 sign_in_first` for an account from before sign-in. |
 | `DELETE /v1/log?version=<version>` | | `200 {ok:true}`. Deletes the backup only. `409 log_conflict` when a newer version is there. |
-| `POST /v1/devices` | `{apnsToken, environment: "sandbox"\|"production"}` | `201 {device:{apnsToken, environment}}`. Upserts; an account can have several devices. |
+| `POST /v1/devices` | `{apnsToken, environment: "sandbox"\|"production"}` | `201 {device:{apnsToken, environment}}`. Upserts; an account can have several devices. Sends the pushes the account missed. |
 | `DELETE /v1/devices/:apnsToken` | | `200 {ok:true}` |
 | `POST /v1/invites` | `{toHash?}` | `201 {invite:{code,at,openedAt,joinedId}}`. A code for one person, used like `inviteCode`, so you can see when they open it and join. `toHash` is the SHA-256 (hex) of the trimmed, lower-case email it goes to: when that person signs up with it, your invite is waiting as a request. We keep an HMAC of it for 90 days at most. |
 | `DELETE /v1/invites/:code` | | `200 {ok}`. That invite stops working. |
@@ -87,7 +87,11 @@ On a drop, each recipient's devices get a silly line for that poo type. For exam
 
 Each push goes to the APNs environment stored with its device token (`api.sandbox.push.apple.com` or `api.push.apple.com`). It uses HTTP/2 with an ES256 provider token signed with WebCrypto and reused for 40 minutes, `apns-topic: com.poopalz.app` and `apns-push-type: alert`. The payload carries `kind` (`drop`, `reaction` or `pal`) and, except for `pal`, `dropId` and `type` or `emoji`, so the app can route a tap.
 
-Sending runs in `ctx.waitUntil`, so a failed push never fails the request. A token that APNs answers with 410, `BadDeviceToken` or `Unregistered` is deleted. If `APNS_KEY_P8` or `APNS_KEY_ID` is missing, push is skipped without an error.
+Sending runs in `ctx.waitUntil`, so a failed push never fails the request. A token that APNs answers with 410, `BadDeviceToken` or `Unregistered` is deleted. Every push APNs accepts logs `apns: 200 <kind>`, without saying whose.
+
+The daily canary (`scripts/canary.mjs push`) sends a silent push to the owner's phone with the token the app registered, and opens an issue unless Apple answers 200. Its repository secrets: `APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID` and `PUSH_CANARY_ACCOUNT` (an account id).
+
+Everything one person does to another goes through `notify` (`src/context.ts`). When it reaches none of someone's phones, such as before they allow notifications, it's kept in `missed` for two days, one of each kind per person, and `POST /v1/devices` sends the newest three. `test/social-push.test.ts` fails when a social event sends no push, or when a new route isn't listed there as sending one or staying quiet. If `APNS_KEY_P8` or `APNS_KEY_ID` is missing, push is skipped without an error.
 
 ## Mail and Apple
 

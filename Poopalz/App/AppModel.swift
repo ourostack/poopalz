@@ -3,7 +3,6 @@ import Foundation
 import Observation
 import PoopalzCore
 import UIKit
-import UserNotifications
 
 /// What the app knows and does. Views read it; tests drive it with the fake API.
 @MainActor @Observable
@@ -54,6 +53,8 @@ final class AppModel {
     private(set) var invited: [String: Invitee] = [:]
     /// Who has just joined from your invite, until it's been celebrated.
     var justJoined: Pal?
+    /// The reason to ask for notifications now, while the question is up.
+    var pushAsk: PushAsk?
     private(set) var feed: [FeedItem] = []
     private(set) var feedLoaded = false
     private(set) var feedExhausted = false
@@ -72,14 +73,16 @@ final class AppModel {
     let backup: LogBackup
     private var backingUp: Task<Void, Never>?
     private let tokens: any TokenStore
+    private let permission: PushPermission
     private let logFile: GutLogFile
     private let outboxFile: OutboxFile
     private let defaults: UserDefaults
     private let now: () -> Date
 
-    init(api: any PoopalzService, tokens: any TokenStore, logFile: GutLogFile, defaults: UserDefaults, logKeys: any LogKeyStore = MemoryLogKeyStore(), now: @escaping () -> Date = Date.init) {
+    init(api: any PoopalzService, tokens: any TokenStore, logFile: GutLogFile, defaults: UserDefaults, logKeys: any LogKeyStore = MemoryLogKeyStore(), permission: PushPermission = .system, now: @escaping () -> Date = Date.init) {
         self.api = api
         self.tokens = tokens
+        self.permission = permission
         self.logFile = logFile
         outboxFile = OutboxFile(url: logFile.url.deletingLastPathComponent().appendingPathComponent("outbox.json"))
         self.defaults = defaults
@@ -105,6 +108,7 @@ final class AppModel {
         static let invited = "poopalz.invited"
         static let logOwner = "poopalz.logOwner"
         static let pushAsked = "poopalz.pushAsked"
+        static let pushAskedAtDrop = "poopalz.pushAskedAtDrop"
         static let onboarded = "poopalz.onboarded"
         static let linkSecret = "poopalz.linkSecret"
     }
@@ -136,6 +140,9 @@ final class AppModel {
                 }
                 if config.lostKey { await fake.setLockedLog(LockedLog(version: 1, keyId: "0123456789abcdef", blob: "AQ")) }
                 if config.skipOnboarding, !model.isOnboarded {
+                    // Past first run, so past being asked.
+                    defaults.set(true, forKey: Keys.pushAsked)
+                    defaults.set(true, forKey: Keys.pushAskedAtDrop)
                     model.proof = "fake-proof"
                     try? await model.createAccount(name: "Ari", handle: "poopalz_ari")
                     model.finishOnboarding()
@@ -238,7 +245,7 @@ final class AppModel {
     func finishOnboarding() {
         defaults.set(true, forKey: Keys.onboarded)
         isOnboarded = true
-        Task { await registerForPushIfAllowed() }
+        Task { await permission.register() }
     }
 
     /// Signs this phone out. Your account, pals and the private log stay.
@@ -326,6 +333,7 @@ final class AppModel {
         displayName = nil
         defaults.removeObject(forKey: Keys.name)
         defaults.removeObject(forKey: Keys.pushAsked)
+        defaults.removeObject(forKey: Keys.pushAskedAtDrop)
         defaults.removeObject(forKey: Keys.logOwner)
         log = GutLog()
         try? logFile.delete()
@@ -361,9 +369,7 @@ final class AppModel {
     /// Logs the drop privately first, then tells your pals. If that can't happen now, it waits in the outbox.
     /// Returns the log entry, so details can be added.
     func drop(_ type: PooType, to audience: Audience) async -> (entry: UUID, outcome: DropOutcome) {
-        let entry = GutLogEntry(type: type, at: now())
-        log.add(entry)
-        saveLog()
+        let entry = logPrivately(type)
         let queued = OutboxDrop(type: type, audience: audience, at: entry.at, logEntry: entry.id)
         telemetry.count(.dropLogged)
         guard account != nil else {
@@ -383,6 +389,29 @@ final class AppModel {
                 return (entry.id, .queued)
             case .drop:
                 return (entry.id, .loggedOnly("Logged privately. \(error.localizedDescription)"))
+            }
+        }
+    }
+
+    /// Adds a drop to the log and tells nobody.
+    @discardableResult func logPrivately(_ type: PooType) -> GutLogEntry {
+        let entry = GutLogEntry(type: type, at: now())
+        log.add(entry)
+        saveLog()
+        return entry
+    }
+
+    /// What to say once a drop is done.
+    func words(for outcome: DropOutcome, to audience: Audience) -> String {
+        switch outcome {
+        case .queued: return Self.queuedWords
+        case .loggedOnly(let words): return words
+        case .sent(let recipients):
+            let count = recipients ?? { if case .pals(let ids) = audience { ids.count } else { pals.count } }()
+            return switch count {
+            case 0: "Logged and posted to your feed. Invite pals to share the joy."
+            case 1: "1 pal has been told."
+            default: "\(count) pals have been told."
             }
         }
     }
@@ -519,6 +548,13 @@ final class AppModel {
     func inviteSent(_ invite: Invite) {
         if !waiting.contains(where: { $0.code == invite.code }) { waiting.insert(invite, at: 0) }
         telemetry.count(.inviteSent)
+        Task { await askForPush(.joins(invited[invite.code]?.name)) }
+    }
+
+    /// Your link went out to someone, but only they and you know who.
+    func linkShared() {
+        telemetry.count(.inviteSent)
+        Task { await askForPush(.joins(nil)) }
     }
 
     /// Takes an invite back: its link stops working.
@@ -548,6 +584,7 @@ final class AppModel {
     @discardableResult func ask(handle: String) async throws -> Pal? {
         let pal = try await api.askPal(handle: handle)
         await refreshPals()
+        if let name = pal?.name { await askForPush(.drops(name)) } else { await askForPush(.saysYes("@\(handle)")) }
         return pal
     }
 
@@ -559,6 +596,7 @@ final class AppModel {
         try await api.answerRequest(id: request.id, yes: yes)
         requests.removeAll { $0.id == request.id }
         await refreshPals()
+        if yes { await askForPush(.drops(request.name)) }
     }
 
     /// Adds a pal by code or link, or asks someone by handle. Nil when it's now up to them.
@@ -582,6 +620,7 @@ final class AppModel {
             telemetry.count(.inviteAccepted)
         }
         savePals()
+        await askForPush(.drops(pal.name))
         return pal
     }
 
@@ -702,23 +741,36 @@ final class AppModel {
 
     var pushAsked: Bool { defaults.bool(forKey: Keys.pushAsked) }
 
-    /// Asks for notifications after the friendly pre-prompt, then registers with APNs.
-    func enableNotifications() async -> Bool {
+    /// Brings the question up the first time there's something to hear about: right after your first invite, or when you
+    /// become pals. The duo step has its own, on the page.
+    private func askForPush(_ ask: PushAsk) async {
+        guard !pushAsked, pushAsk == nil, isOnboarded || !duoStepAsks, await permission.canAsk() else { return }
         defaults.set(true, forKey: Keys.pushAsked)
-        let granted = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound])) ?? false
-        if granted { UIApplication.shared.registerForRemoteNotifications() }
-        return granted
+        pushAsk = ask
+    }
+
+    /// The first-run duo page greets a new pal and asks there, so nothing should come up over it.
+    private var duoStepAsks: Bool { !pals.isEmpty }
+
+    /// Your first drop: anyone who said "not now", or was never asked, is asked once more.
+    func askForPushAfterDrop() async {
+        guard !defaults.bool(forKey: Keys.pushAskedAtDrop), pushAsk == nil else { return }
+        defaults.set(true, forKey: Keys.pushAskedAtDrop)
+        guard await permission.canAsk() else { return }
+        defaults.set(true, forKey: Keys.pushAsked)
+        pushAsk = .pals
+    }
+
+    /// iOS's own question, after ours. The token goes to the API as soon as it's a yes.
+    func enableNotifications() async {
+        defaults.set(true, forKey: Keys.pushAsked)
+        if await permission.ask() { await permission.register() }
     }
 
     func skipNotifications() { defaults.set(true, forKey: Keys.pushAsked) }
 
-    /// Re-registers on launch when notifications are already allowed, so a new token reaches the API.
-    func registerForPushIfAllowed() async {
-        let settings = await UNUserNotificationCenter.current().notificationSettings()
-        if settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional {
-            UIApplication.shared.registerForRemoteNotifications()
-        }
-    }
+    /// Registers again on launch and on coming back, so a new token, or a yes in Settings, reaches the API.
+    func registerForPushIfAllowed() async { await permission.register() }
 
     /// Sends the APNs token to the API. Without the aps-environment entitlement this is never called, and that's fine.
     func didRegister(deviceToken: Data) async {

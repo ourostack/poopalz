@@ -118,17 +118,18 @@ export async function providerToken(env: Env, nowSeconds = Math.floor(Date.now()
 }
 
 /**
- * Sends one message to each device. Devices APNs reports as gone
+ * Sends one message to each device and returns the tokens APNs accepted it for. Devices APNs reports as gone
  * (410, or 400 BadDeviceToken) are deleted. Never throws.
  */
-export async function sendPush(env: Env, devices: Device[], message: PushMessage): Promise<void> {
-  if (!pushConfigured(env) || devices.length === 0) return;
+export async function sendPush(env: Env, devices: Device[], message: PushMessage): Promise<Set<string>> {
+  const reached = new Set<string>();
+  if (!pushConfigured(env) || devices.length === 0) return reached;
   let jwt: string;
   try {
     jwt = await providerToken(env);
   } catch (err) {
     console.error("apns: could not sign provider token", err);
-    return;
+    return reached;
   }
   const body = JSON.stringify(message.payload);
   await Promise.all(
@@ -147,7 +148,11 @@ export async function sendPush(env: Env, devices: Device[], message: PushMessage
           headers,
           body,
         });
-        if (res.ok) return;
+        if (res.ok) {
+          reached.add(device.apns_token);
+          console.log(`apns: 200 ${message.payload.kind} to a ${device.environment} device`);
+          return;
+        }
         let reason = "";
         try {
           reason = ((await res.json()) as { reason?: string }).reason ?? "";
@@ -164,4 +169,5 @@ export async function sendPush(env: Env, devices: Device[], message: PushMessage
       }
     }),
   );
+  return reached;
 }

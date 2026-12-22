@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -19,114 +19,111 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/ouro/ouro-base.css">
+<link rel="stylesheet" href="/ouro/ouro-theme.css">
+<link rel="stylesheet" href="/ouro/ouro-plain.css">
+<link rel="stylesheet" href="/brand.css">
 <link rel="preload" href="/fonts/atkinson-next.woff2" as="font" type="font/woff2" crossorigin>
 </head>
-<body>
-<a class="skip" href="#main">Skip to content</a>
-<div class="wrap">
-<header class="site-head">
-  <a class="brand" href="/"><img src="/img/wordmark.svg" alt="PooPalz" width="1292" height="300"><span>.org</span></a>
+<body class="ouro-site">
+<script src="/ouro/ouro-fragment-focus.js"></script>
+<a class="ouro-skip-link" href="#main">Skip to content</a>
+<header class="ouro-page ouro-site-head">
+  <a class="wordmark" href="/"><img src="/img/wordmark.svg" alt="PooPalz" width="1292" height="300"><span>.org</span></a>
   <nav aria-label="Main">
-    <a href="/checkup">Checkup</a>
-    <a href="/45">The 45 Club</a>
-    <a href="/privacy" aria-current="page">Privacy</a>
-    <a href="/about">About</a>
+    <a class="ouro-nav-link" href="/checkup">Checkup</a>
+    <a class="ouro-nav-link" href="/45">The 45 Club</a>
+    <a class="ouro-nav-link" href="/privacy" aria-current="page">Privacy</a>
+    <a class="ouro-nav-link" href="/about">About</a>
   </nav>
 </header>
-</div>
-<main id="main">
-<div class="wrap page">
-<div>
-  <h1>Privacy policy</h1>
-  <p class="lede">The short version: only your phones can open your gut log. Your pals only see what you choose to share. No ads, no trackers, and we never sell data.</p>
-  <p class="small">Effective December 22, 2026. This policy covers the Poopalz iPhone app, poopalz.com and poopalz.org.</p>
+<main id="main" tabindex="-1" class="ouro-page ouro-focus-target">
+<h1>Privacy policy</h1>
+<p class="ouro-lede">The short version: only your phones can open your gut log. Your pals only see what you choose to share. No ads, no trackers, and we never sell data.</p>
+<p class="small">Effective December 22, 2026. This policy covers the Poopalz iPhone app, poopalz.com and poopalz.org.</p>
 
-  <h2>Only your phones can open your private log</h2>
-  <p>The health details you log in Poopalz, such as the Bristol type, color, blood or pain you record, are kept on your iPhone. They're never shared with your pals, and we can't read them.</p>
-  <p>So that your log is there on your next phone, the app also keeps a backup on our servers. Your iPhone encrypts the log before it leaves, with a key we never get. Apple's iCloud Keychain carries that key to your other Apple devices, also encrypted so that Apple can't read it. We can see that a backup exists, how big it is and when it last changed, but not what's in it. If you lose the key, we can't open the backup for you.</p>
-  <p>Turn off "Back up my log" under Me and we delete the backup. Deleting your account deletes it too. Version 1.0 of the app doesn't make this backup: there, your log is only on your iPhone and in your iPhone's own backup.</p>
+<h2>Only your phones can open your private log</h2>
+<p>The health details you log in Poopalz, such as the Bristol type, color, blood or pain you record, are kept on your iPhone. They're never shared with your pals, and we can't read them.</p>
+<p>So that your log is there on your next phone, the app also keeps a backup on our servers. Your iPhone encrypts the log before it leaves, with a key we never get. Apple's iCloud Keychain carries that key to your other Apple devices, also encrypted so that Apple can't read it. We can see that a backup exists, how big it is and when it last changed, but not what's in it. If you lose the key, we can't open the backup for you.</p>
+<p>Turn off "Back up my log" under Me and we delete the backup. Deleting your account deletes it too. Version 1.0 of the app doesn't make this backup: there, your log is only on your iPhone and in your iPhone's own backup.</p>
 
-  <h2>Signing in</h2>
-  <p>You sign in with Apple, or with a code we text or email you, so your handle and pals can follow you to a new phone. We store:</p>
-  <ul>
-    <li>If you use Apple: the ID Apple gives us for you, your email address if you choose to share it (we don't keep a hidden one), and a token we use only to disconnect Poopalz from your Apple Account when you delete yours</li>
-    <li>If you use email: your email address</li>
-    <li>If you use your phone number: that number</li>
-  </ul>
-  <p>We use your email address or number to sign you in. We never text you anything but a code you asked for, and your pals never see either one.</p>
+<h2>Signing in</h2>
+<p>You sign in with Apple, or with a code we text or email you, so your handle and pals can follow you to a new phone. We store:</p>
+<ul>
+  <li>If you use Apple: the ID Apple gives us for you, your email address if you choose to share it (we don't keep a hidden one), and a token we use only to disconnect Poopalz from your Apple Account when you delete yours</li>
+  <li>If you use email: your email address</li>
+  <li>If you use your phone number: that number</li>
+</ul>
+<p>We use your email address or number to sign you in. We never text you anything but a code you asked for, and your pals never see either one.</p>
 
-  <h2>What we store for your pals</h2>
-  <p>To let you send and receive high-fives, we store a small amount of information on our servers, which run on Cloudflare:</p>
-  <ul>
-    <li>Your name and handle</li>
-    <li>Who your pals are, who you've asked to be one, and the invites you send or accept</li>
-    <li>When a pal invites you: that you tapped "Get Poopalz" on their invite or joined the Android list from it, and when. They can see that it was opened</li>
-    <li>Which emoji you dropped, when, and which pals it went to. This is the only part of a drop we can read, and we get it even if you have no pals yet</li>
-    <li>Who you've muted, blocked or reported</li>
-    <li>Your IP address, for up to two hours, to stop people hammering the server</li>
-    <li>If you turn on notifications, a device token so Apple can deliver high-fives to your phone</li>
-  </ul>
-  <p>We use this only to run the app. Your pals see your name, your handle and the emoji you chose to share with them. Anyone with your invite link sees your name and handle.</p>
+<h2>What we store for your pals</h2>
+<p>To let you send and receive high-fives, we store a small amount of information on our servers, which run on Cloudflare:</p>
+<ul>
+  <li>Your name and handle</li>
+  <li>Who your pals are, who you've asked to be one, and the invites you send or accept</li>
+  <li>When a pal invites you: that you tapped "Get Poopalz" on their invite or joined the Android list from it, and when. They can see that it was opened</li>
+  <li>Which emoji you dropped, when, and which pals it went to. This is the only part of a drop we can read, and we get it even if you have no pals yet</li>
+  <li>Who you've muted, blocked or reported</li>
+  <li>Your IP address, for up to two hours, to stop people hammering the server</li>
+  <li>If you turn on notifications, a device token so Apple can deliver high-fives to your phone</li>
+</ul>
+<p>We use this only to run the app. Your pals see your name, your handle and the emoji you chose to share with them. Anyone with your invite link sees your name and handle.</p>
 
-  <h2>Finding pals</h2>
-  <p>You pick people in Apple's contact picker, and the app gets only the ones you pick. It turns their email addresses into hashes, which are scrambled versions, and asks our server whether any belong to a pal who's already here. We don't store that question. Phone numbers aren't sent for this at all.</p>
-  <p>"Let pals find me" is off until you turn it on, when you sign up or under Me. While it's on, people who have your email address, and your pals' pals, can see your name and handle. Turn it off and we delete the hash we kept for it. Hashing isn't magic: someone who already has your address could work out that a hash is yours, so we lock ours with a key kept outside the database.</p>
-  <p>When you text an invite to someone who has an email address in your contacts, we keep its hash for up to 90 days, so your invite is waiting if they sign up with that address. Their name stays on your phone. Their number or email is tucked into the link you text them, so that they don't have to type it on our waitlist. We get it only if they join the list.</p>
+<h2>Finding pals</h2>
+<p>You pick people in Apple's contact picker, and the app gets only the ones you pick. It turns their email addresses into hashes, which are scrambled versions, and asks our server whether any belong to a pal who's already here. We don't store that question. Phone numbers aren't sent for this at all.</p>
+<p>"Let pals find me" is off until you turn it on, when you sign up or under Me. While it's on, people who have your email address, and your pals' pals, can see your name and handle. Turn it off and we delete the hash we kept for it. Hashing isn't magic: someone who already has your address could work out that a hash is yours, so we lock ours with a key kept outside the database.</p>
+<p>When you text an invite to someone who has an email address in your contacts, we keep its hash for up to 90 days, so your invite is waiting if they sign up with that address. Their name stays on your phone. Their number or email is tucked into the link you text them, so that they don't have to type it on our waitlist. We get it only if they join the list.</p>
 
-  <h2>Crash reports and counts</h2>
-  <p>The app sends us two things so we can fix it, and you can turn both off under Me, Help fix Poopalz:</p>
-  <ul>
-    <li><strong>Crash and hang reports.</strong> Where in our code the app stopped, with your iPhone model and iOS version. We delete them after 90 days.</li>
-    <li><strong>Counts.</strong> How many people signed up, sent an invite, accepted one or logged a drop that day. Each one adds one to a daily total. Our server also counts how many sign-in codes were sent and used, which that switch doesn't change.</li>
-  </ul>
-  <p>Neither carries your name, your account or anything from your log. They go straight to our own server, never to an analytics company.</p>
+<h2>Crash reports and counts</h2>
+<p>The app sends us two things so we can fix it, and you can turn both off under Me, Help fix Poopalz:</p>
+<ul>
+  <li><strong>Crash and hang reports.</strong> Where in our code the app stopped, with your iPhone model and iOS version. We delete them after 90 days.</li>
+  <li><strong>Counts.</strong> How many people signed up, sent an invite, accepted one or logged a drop that day. Each one adds one to a daily total. Our server also counts how many sign-in codes were sent and used, which that switch doesn't change.</li>
+</ul>
+<p>Neither carries your name, your account or anything from your log. They go straight to our own server, never to an analytics company.</p>
 
-  <h2>The beta invite box</h2>
-  <p>If you ask for a beta invite on poopalz.com, we send your email address to Apple so TestFlight can invite you. We don't keep it or add it to a mailing list. Apple handles it under its own privacy policy.</p>
+<h2>The beta invite box</h2>
+<p>If you ask for a beta invite on poopalz.com, we send your email address to Apple so TestFlight can invite you. We don't keep it or add it to a mailing list. Apple handles it under its own privacy policy.</p>
 
-  <h2>The Android list</h2>
-  <p>If you ask on poopalz.com to hear when Poopalz is on Android, we keep your phone number or email address, and the invite that brought you, until it's out. We send you one message, then delete both.</p>
-  <p>If a pal texted you the invite, the link itself can carry the number or address they sent it to, so the form is already filled in. Your browser doesn't send us that part. We only get it if you press the button.</p>
+<h2>The Android list</h2>
+<p>If you ask on poopalz.com to hear when Poopalz is on Android, we keep your phone number or email address, and the invite that brought you, until it's out. We send you one message, then delete both.</p>
+<p>If a pal texted you the invite, the link itself can carry the number or address they sent it to, so the form is already filled in. Your browser doesn't send us that part. We only get it if you press the button.</p>
 
-  <h2>What we don't do</h2>
-  <ul>
-    <li>No ads, and no advertising or analytics code from anyone else in the app or on our sites.</li>
-    <li>No tracking across other apps or websites.</li>
-    <li>No selling or renting your data, ever.</li>
-  </ul>
+<h2>What we don't do</h2>
+<ul>
+  <li>No ads, and no advertising or analytics code from anyone else in the app or on our sites.</li>
+  <li>No tracking across other apps or websites.</li>
+  <li>No selling or renting your data, ever.</li>
+</ul>
 
-  <h2>Who else handles data</h2>
-  <dl class="policy">
-    <dt>Cloudflare</dt><dd>Hosts our sites and servers, and delivers our sign-in emails. Like any web host, it sees your IP address when you visit, and uses it to deliver pages and block abuse.</dd>
-    <dt>Twilio</dt><dd>Texts sign-in codes. It gets your phone number and the code, only when you ask for one. <a href="https://www.twilio.com/en-us/legal/privacy">Twilio's privacy notice</a> covers what it keeps.</dd>
-    <dt>Apple</dt><dd>Runs Sign in with Apple, and delivers notifications and TestFlight invites.</dd>
-  </dl>
+<h2>Who else handles data</h2>
+<dl>
+  <dt>Cloudflare</dt><dd>Hosts our sites and servers, and delivers our sign-in emails. Like any web host, it sees your IP address when you visit, and uses it to deliver pages and block abuse.</dd>
+  <dt>Twilio</dt><dd>Texts sign-in codes. It gets your phone number and the code, only when you ask for one. <a href="https://www.twilio.com/en-us/legal/privacy">Twilio's privacy notice</a> covers what it keeps.</dd>
+  <dt>Apple</dt><dd>Runs Sign in with Apple, and delivers notifications and TestFlight invites.</dd>
+</dl>
 
-  <h2>Deleting your data</h2>
-  <p>You can delete your account in the app: open Me and tap Delete account. That removes how you sign in, your name and handle, your pals and your shared emoji from our servers, and your private log from your phone. Signing out keeps all of it.</p>
+<h2>Deleting your data</h2>
+<p>You can delete your account in the app: open Me and tap Delete account. That removes how you sign in, your name and handle, your pals and your shared emoji from our servers, and your private log from your phone. Signing out keeps all of it.</p>
 
-  <h2>Children</h2>
-  <p>Poopalz isn't meant for children under 13, and we don't knowingly collect information from them.</p>
+<h2>Children</h2>
+<p>Poopalz isn't meant for children under 13, and we don't knowingly collect information from them.</p>
 
-  <h2>Changes and contact</h2>
-  <p>If we change this policy, we'll update this page and its date, and tell you in the app before any change that affects what we store. Questions? Reach us through the <a href="https://poopalz.com/support">support page</a>.</p>
-</div>
-</div>
-
+<h2>Changes and contact</h2>
+<p>If we change this policy, we'll update this page and its date, and tell you in the app before any change that affects what we store. Questions? Reach us through the <a href="https://poopalz.com/support">support page</a>.</p>
 </main>
-<footer class="site-foot">
-  <div class="wrap foot">
+<footer class="ouro-site-foot">
+  <div class="ouro-page">
     <p>Poopalz offers general wellness information drawn from the public sources cited on each page. It isn't medical advice and doesn't diagnose anything. If something feels wrong, talk to a doctor.</p>
-    <ul>
-      <li><a href="/checkup">Checkup</a></li>
-      <li><a href="/45">The 45 Club</a></li>
-      <li><a href="/sources">Sources</a></li>
-      <li><a href="/privacy">Privacy</a></li>
-      <li><a href="/about">About</a></li>
-      <li><a href="https://poopalz.com">The app</a></li>
-      <li><a href="https://poopalz.com/support">Support</a></li>
-    </ul>
+    <nav aria-label="More">
+      <a class="ouro-nav-link" href="/checkup">Checkup</a>
+      <a class="ouro-nav-link" href="/45">The 45 Club</a>
+      <a class="ouro-nav-link" href="/sources">Sources</a>
+      <a class="ouro-nav-link" href="/privacy">Privacy</a>
+      <a class="ouro-nav-link" href="/about">About</a>
+      <a class="ouro-nav-link" href="https://poopalz.com">The app</a>
+      <a class="ouro-nav-link" href="https://poopalz.com/support">Support</a>
+    </nav>
   </div>
 </footer>
 </body>

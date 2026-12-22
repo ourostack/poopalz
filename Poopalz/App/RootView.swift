@@ -19,9 +19,13 @@ struct RootView: View {
             LaunchHandoff()
         }
         .animation(.smooth(duration: 0.45), value: model.isOnboarded)
+        .onChange(of: model.pushAsk) { _, ask in
+            if let ask { Task { await PushAskSheet.present(ask, model: model) } }
+        }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active, model.isOnboarded else { return }
             Task {
+                await model.registerForPushIfAllowed()
                 await model.flushOutbox(force: true)
                 await model.refreshFeed()
                 await model.refreshPals()
