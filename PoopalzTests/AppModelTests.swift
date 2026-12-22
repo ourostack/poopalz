@@ -342,6 +342,23 @@ struct AppModelTests {
         #expect(again.log.entries[0].notices == [.blood])
     }
 
+    /// Siri and Shortcuts offer every kind on the wheel, by its own name.
+    @Test func siriKnowsEveryKind() {
+        #expect(PooKind.allCases.map(\.rawValue) == PooType.allCases.map(\.rawValue))
+        #expect(PooKind.caseDisplayRepresentations.count == PooKind.allCases.count)
+    }
+
+    @Test func loggingPrivatelyTellsNobody() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        await join(model)
+        let before = try await fake.feed(before: nil, limit: 50).items.count
+        model.logPrivately(.perfect)
+        #expect(model.log.entries.map(\.type) == [.perfect])
+        #expect(model.outbox.isEmpty)
+        #expect(try await fake.feed(before: nil, limit: 50).items.count == before)
+    }
+
     @Test func palsAddByCodeOrLinkAndRemove() async throws {
         let model = model()
         await join(model)
