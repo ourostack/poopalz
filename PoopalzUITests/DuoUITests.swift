@@ -237,6 +237,11 @@ final class DuoUITests: XCTestCase {
         XCTAssertFalse(fold.exists, "there is no fold on the cover screen")
         XCTAssertTrue(wheel.waitForExistence(timeout: patience))
         XCTAssertEqual(wheel.value as? String, picked, "the wheel should keep your pick when the Duo shuts")
+        let newest = app.buttons["cover.newest"]
+        XCTAssertTrue(newest.waitForExistence(timeout: patience), "shut, the newest drop should sit under the wheel")
+        XCTAssertGreaterThanOrEqual(newest.frame.minY, wheel.frame.maxY, "the strip belongs under the wheel")
+        XCTAssertLessThanOrEqual(newest.frame.maxY, app.windows.firstMatch.frame.maxY, "the strip should show without scrolling")
+        XCTAssertFalse(app.staticTexts["cover.hint"].exists, "a Duo that has been opened needs no hint about what is inside")
         try hinge.shot("journey-6-cover")
 
         // Leave the simulator open wide and upright for whatever runs next.
@@ -244,5 +249,15 @@ final class DuoUITests: XCTestCase {
         try hinge.rotateRight()
         try hinge.rotateRight()
         try hinge.rotateRight()
+
+        // A picture for the next change, not a check: where the pal picker's sheet sits in a book.
+        if app.buttons["wheel.drop"].waitForExistence(timeout: patience) {
+            app.buttons["wheel.drop"].tap()
+            let send = app.buttons["picker.send"]
+            if send.waitForExistence(timeout: 15) {
+                print("DUO-EVIDENCE picker.send \(send.frame) fold \(element(app, "ouro.fold").frame) window \(app.windows.firstMatch.frame)")
+                try hinge.shot("journey-7-book-picker")
+            }
+        }
     }
 }
