@@ -203,7 +203,11 @@ final class DuoUITests: XCTestCase {
 
         // Shut: the cover screen is the phone, with your pick kept.
         try hinge.set(.closed)
-        XCTAssertTrue(app.tabBars.buttons["Feed"].waitForExistence(timeout: patience), "shut, the cover screen should show the tabs")
+        // On the Duo's cover the tabs are a floating pill, which is not always a tab bar to the test: look for the Feed
+        // tab by its name, and say what was on screen if it is missing.
+        let feedTab = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Feed")).firstMatch
+        if !feedTab.waitForExistence(timeout: patience) { print("DUO-EVIDENCE cover without tabs\n\(app.debugDescription)") }
+        XCTAssertTrue(feedTab.exists, "shut, the cover screen should show the tabs")
         XCTAssertFalse(fold.exists, "there is no fold on the cover screen")
         XCTAssertTrue(wheel.waitForExistence(timeout: patience))
         XCTAssertEqual(wheel.value as? String, picked, "the wheel should keep your pick when the Duo shuts")
