@@ -34,6 +34,8 @@ data class GutLogEntry(
     val form: StoolForm? get() = bristolType?.form ?: type.hint.form
 }
 
+private val ORDER = compareBy<GutLogEntry>({ it.at }, { it.id })
+
 /** The whole private log, oldest first. `api/LOG-FORMAT.md` is the contract with the iPhone app. */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
@@ -93,10 +95,6 @@ data class GutLog(
         val end = now.minus(endingDaysAgo, ChronoUnit.DAYS)
         val start = end.minus(days, ChronoUnit.DAYS)
         return entries.filter { it.at > start && it.at <= end }
-    }
-
-    private companion object {
-        val ORDER = compareBy<GutLogEntry>({ it.at }, { it.id })
     }
 }
 
