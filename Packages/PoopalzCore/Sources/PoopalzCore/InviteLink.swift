@@ -8,6 +8,12 @@ public enum InviteLink {
         URL(string: "https://\(host)/p/\(code.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? code)")!
     }
 
+    /// What you send a pal, in your own voice: it goes out from your own Messages. The link's preview says who it's from
+    /// too, and your handle is here for when a preview doesn't load.
+    public static func words(handle: String) -> String {
+        "You're my number one for number two 💩 Be my pal on Poopalz. I'm @\(handle)."
+    }
+
     /// The invite code in a link the app was opened with (https://poopalz.com/p/CODE, www., or poopalz://p/CODE).
     public static func code(from url: URL) -> String? {
         let parts = url.pathComponents.filter { $0 != "/" }

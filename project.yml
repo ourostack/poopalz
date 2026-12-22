@@ -69,6 +69,8 @@ targets:
     sources: [PoopalzUITests]
     dependencies:
       - target: Poopalz
+      - package: OuroUIApple
+        product: OuroFeel
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.poopalz.app.uitests
