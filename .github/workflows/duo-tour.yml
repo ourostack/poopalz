@@ -2,8 +2,11 @@ name: Duo tour
 
 # Poopalz on an iPhone Duo simulator in its real poses: closed on the cover screen, open wide like a book, the book
 # held half open, open tall, and standing half open as a tabletop. Only Device Hub (Xcode 27.1) can fold the
-# simulator, and ouro-devicehub from Ouro UI for Apple presses its buttons. The tour photographs the four main
-# screens in every pose, in light and dark and at the largest text size, and keeps the pictures as an artifact.
+# simulator, and ouro-devicehub from Ouro UI for Apple presses its buttons. Ouro UI's shared Duo tour workflow
+# boots the Duo, builds the tests, opens Device Hub and runs the Duo journey (DuoUITests' last test, which folds the
+# simulator itself). Afterwards our own script photographs the four main screens in every pose, in light and dark
+# and at the largest text size. The pictures are in the run's artifact, duo-tour-Poopalz: shots/ from the journey,
+# shots/poses/ from the script.
 #
 # Only the xcode-27 runner has Xcode 27.1 and the iPhone Duo, and that runner is billed by the minute. So a pull
 # request runs the tour only when it changes the tour itself; main runs it when the app or its UI tests change; and
@@ -47,96 +50,18 @@ jobs:
         run: bash .github/scripts/duo/pose.test.sh
 
   tour:
-    name: Duo tour (iPhone Duo, Xcode 27.1)
+    name: Duo tour
     needs: scripts
-    runs-on: xcode-27
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - name: Name the tour's working folder
-        run: echo "DUO=$RUNNER_TEMP/duo" >> "$GITHUB_ENV"
-      - uses: ./.github/actions/select-xcode
-        with:
-          minimum: "27.1"
-      - run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
-      - run: xcodegen generate
-      - name: Create and boot an iPhone Duo, so it sets itself up while the app builds
-        timeout-minutes: 6
-        run: |
-          set -euo pipefail
-          mkdir -p "$DUO/shots"
-          runtime="$(xcrun simctl list runtimes --json | python3 -I -c 'import json,sys; r=[x for x in json.load(sys.stdin)["runtimes"] if x["platform"]=="iOS" and x["isAvailable"] and any(d["name"].startswith("iPhone Duo") for d in x.get("supportedDeviceTypes",[]))]; print(max(r, key=lambda x: [int(p) for p in x["version"].split(".")])["identifier"])')"
-          udid="$(xcrun simctl create poopalz-duo com.apple.CoreSimulator.SimDeviceType.iPhone-Duo "$runtime")"
-          echo "Created iPhone Duo $udid on $runtime"
-          echo "UDID=$udid" >> "$GITHUB_ENV"
-          xcrun simctl boot "$udid"
-      - name: Build Poopalz and its UI tests for the simulator
-        timeout-minutes: 25
-        run: |
-          set -euo pipefail
-          xcodebuild build-for-testing -quiet -project Poopalz.xcodeproj -scheme Poopalz -configuration Debug \
-            -destination "id=$UDID" -derivedDataPath "$DUO/DerivedData" CODE_SIGNING_ALLOWED=NO
-      - name: Build ouro-devicehub from the Ouro UI for Apple the app uses
-        timeout-minutes: 15
-        run: |
-          set -euo pipefail
-          package="$DUO/DerivedData/SourcePackages/checkouts/ouro-ui-apple"
-          [[ -d "$package" ]] || { echo "::error::The build left no ouro-ui-apple checkout at $package."; exit 1; }
-          swift build -c release --package-path "$package" --scratch-path "$DUO/devicehub-build" --product ouro-devicehub
-          echo "DUO_HUB=$(swift build -c release --package-path "$package" --scratch-path "$DUO/devicehub-build" --show-bin-path)/ouro-devicehub" >> "$GITHUB_ENV"
-          echo "DUO_STATE=$DUO/turns" >> "$GITHUB_ENV"
-      - name: Install the app on the booted Duo
-        timeout-minutes: 12
-        run: |
-          set -euo pipefail
-          xcrun simctl bootstatus "$UDID" -b
-          xcrun simctl install "$UDID" "$DUO/DerivedData/Build/Products/Debug-iphonesimulator/Poopalz.app"
-      - name: Open Device Hub
-        timeout-minutes: 6
-        run: |
-          set -euo pipefail
-          open -a "$DEVELOPER_DIR/../Applications/DeviceHub.app"
-          bash .github/scripts/duo/pose.sh wait 240
-          "$DUO_HUB" dump
-      - name: Photograph every pose
-        timeout-minutes: 25
-        run: bash .github/scripts/duo/photograph.sh "$UDID" "$DUO/shots"
-      - name: Walk the Duo journey on the real hinge
-        # DuoUITests' last test folds this simulator itself: `ouro-devicehub serve` presses Device Hub's buttons when
-        # the test asks. Open wide, half open, turned and stood on a table, flat, and shut.
-        timeout-minutes: 20
-        run: |
-          set -u
-          requests="$DUO/requests"
-          mkdir -p "$requests"
-          "$DUO_HUB" serve "$requests" > "$DUO/shots/devicehub.log" 2>&1 &
-          serve=$!
-          status=0
-          TEST_RUNNER_OURO_DUO_POSTURE_DIR="$requests" xcodebuild test-without-building -project Poopalz.xcodeproj -scheme Poopalz \
-            -destination "id=$UDID" -derivedDataPath "$DUO/DerivedData" \
-            -only-testing:PoopalzUITests/DuoUITests/testARealDuoThroughEveryPose \
-            -resultBundlePath "$DUO/journey.xcresult" CODE_SIGNING_ALLOWED=NO > "$DUO/shots/journey.log" 2>&1 || status=$?
-          kill "$serve" 2>/dev/null || true
-          grep -E "error|failed|passed|skipped|Executed|TEST" "$DUO/shots/journey.log" | tail -60
-          echo "Device Hub driver:"
-          tail -20 "$DUO/shots/devicehub.log"
-          mkdir -p "$DUO/shots/journey"
-          cp "$requests"/shots/*.png "$DUO/shots/journey/" 2>/dev/null || true
-          # A skip means the request folder never reached the test, so nothing was folded: that is a failure here.
-          if grep -q "Test Case .* skipped" "$DUO/shots/journey.log"; then
-            echo "::error::The Duo journey skipped: the hinge never reached it."
-            exit 1
-          fi
-          exit "$status"
-      - name: Print app crash reports
-        if: failure()
-        run: |
-          found="$(find "$HOME/Library/Logs/DiagnosticReports" -iname '*poopalz*' 2>/dev/null || true)"
-          if [[ -n "$found" ]]; then echo "$found"; else echo "No Poopalz crash reports."; fi
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with:
-          name: duo-tour
-          path: ${{ runner.temp }}/duo/shots
-          if-no-files-found: warn
-          retention-days: 14
+    uses: ourostack/ouro-ui-apple/.github/workflows/duo-tour.yml@main
+    with:
+      name: Poopalz
+      project: Poopalz.xcodeproj
+      scheme: Poopalz
+      only-testing: PoopalzUITests/DuoUITests/testARealDuoThroughEveryPose
+      prepare: |
+        brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+        xcodegen generate
+      # The journey leaves the app installed and the Duo open wide and upright, which is where the poses start from.
+      after: |
+        export DUO_HUB="$HUB" DUO_STATE="$RUNNER_TEMP/duo-turns"
+        bash .github/scripts/duo/photograph.sh "$UDID" "$DUO_DIR/shots/poses"
