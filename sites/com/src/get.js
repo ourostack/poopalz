@@ -30,9 +30,12 @@ export function platform({ headers }) {
   return /iPhone|iPad|iPod|^iOS$/.test(name) ? "ios" : "other";
 }
 
-/** Google Play, which hands the invite to the app after the install. */
+/**
+ * Google Play, which hands the invite to the app after the install. It ends in a # of its own because a browser carries
+ * the old one across a redirect, and an invite link's can hold a phone number.
+ */
 export const playPage = (app, invite) =>
-  `https://play.google.com/store/apps/details?id=${app.play}` + (invite ? `&referrer=${encodeURIComponent(`invite=${invite}`)}` : "");
+  `https://play.google.com/store/apps/details?id=${app.play}` + (invite ? `&referrer=${encodeURIComponent(`invite=${invite}`)}` : "") + "#get";
 
 /**
  * Sends each visitor to where they can get the app. `?invite=<code>` goes by the invite page first, whose button copies

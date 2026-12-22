@@ -5,5 +5,10 @@ document.querySelector("[data-get]")?.addEventListener("click", async (e) => {
   try { await navigator.clipboard.writeText(location.origin + location.pathname); } catch { /* The code is on the page too. */ }
   location.href = href;
 });
-// Who the invite was sent to stays with it on the way to the Android list (app.js reads it there).
-document.querySelector("[data-android]")?.setAttribute("href", document.querySelector("[data-android]").getAttribute("href") + location.hash);
+// The link can end in who it was sent to. It goes along to the Android list (app.js reads it there) and leaves this
+// address, so passing the page on won't share it.
+const android = document.querySelector("[data-android]");
+if (android && location.hash) {
+  android.setAttribute("href", android.getAttribute("href") + location.hash);
+  history.replaceState(null, "", location.pathname + location.search);
+}

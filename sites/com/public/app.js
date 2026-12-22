@@ -174,13 +174,15 @@
     const restArt = art?.getAttribute("src");
     // An invite link can end in who it was sent to: #<phone or email, in base64url>. Browsers never send that part to a
     // server, so it stays here until they press the button. It leaves the address too, so passing the page on won't share it.
-    if (form.elements.contact && location.hash) {
+    const fromInvite = box.querySelector("[data-from-invite]");
+    if (fromInvite && location.hash) {
       try {
         const bytes = Uint8Array.from(atob(location.hash.slice(1).replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
-        const contact = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+        const contact = new TextDecoder("utf-8", { fatal: true }).decode(bytes).replace(/\p{Cf}/gu, "");
         if (/^[^\p{C}]{3,254}$/u.test(contact)) {
           input.value = contact;
-          box.querySelector("[data-from-invite]").hidden = false;
+          fromInvite.hidden = false;
+          input.setAttribute("aria-describedby", `${fromInvite.id} ${status.id}`);
           history.replaceState(null, "", location.pathname + location.search);
         }
       } catch { /* Not a contact: an ordinary #link. */ }
@@ -245,6 +247,7 @@
       box.classList.remove("is-done");
       setArt();
       form.reset();
+      if (fromInvite) { fromInvite.hidden = true; input.setAttribute("aria-describedby", status.id); }
       input.focus();
     });
   });

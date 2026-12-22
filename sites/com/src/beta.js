@@ -67,11 +67,11 @@ async function readSignup(request, env, { thanks, read, bad }) {
 
 /** The Android list. The answer is the same for someone who's already on it. */
 export async function handleWaitlist(request, env) {
-  const listed = (how, what) => ({ status: "invited", title: "You're on the list! 🙌", message: `We'll ${how} you once, when Poopalz is on Android. Then we delete your ${what}.` });
-  const signup = await readSignup(request, env, { thanks: listed("email", "address"), read: (body) => readContact(body.contact, request.cf?.country), bad: MESSAGES.bad_contact });
+  const listed = (how, what) => ({ status: "invited", title: "You're on the list! 🙌", message: `We'll ${how} once, when Poopalz is on Android. Then we delete your ${what}.` });
+  const signup = await readSignup(request, env, { thanks: listed("email you", "address"), read: (body) => readContact(body.contact, request.cf?.country), bad: MESSAGES.bad_contact });
   if (signup instanceof Response) return signup;
   await join(env.DB, signup.who, signup.invite);
-  return json(200, signup.who.includes("@") ? listed("email", "address") : listed("text", "number"));
+  return json(200, signup.who.includes("@") ? listed(`email ${signup.who}`, "address") : listed(`text ${signup.who}`, "number"));
 }
 
 export async function handleBeta(request, env) {

@@ -38,7 +38,7 @@ test("Android: the list until there's a Play listing, and the invite comes along
   assert.equal(await get("", ANDROID), "/android");
   assert.equal(await get("?go=1", ANDROID), "/android");
   assert.equal(await get("?invite=k7qp2xwm&go=1", ANDROID), "/p/k7qp2xwm");
-  assert.equal(await get("?invite=k7qp2xwm", ANDROID, { PLAY_PACKAGE: "com.poopalz.app" }), "https://play.google.com/store/apps/details?id=com.poopalz.app&referrer=invite%3Dk7qp2xwm");
+  assert.equal(await get("?invite=k7qp2xwm", ANDROID, { PLAY_PACKAGE: "com.poopalz.app" }), "https://play.google.com/store/apps/details?id=com.poopalz.app&referrer=invite%3Dk7qp2xwm#get");
 });
 
 test("an invite goes by its page first, and that page's button goes on to the store", async () => {

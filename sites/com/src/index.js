@@ -4,7 +4,7 @@ import { renderSVG } from "uqr";
 import { appStorePage, handleGet, platform, playPage } from "./get.js";
 import { launchEmail } from "./invite-words.js";
 import { inviter, personalise } from "./invite.js";
-import { tellEveryone } from "./waitlist.js";
+import { tellEveryone, Unreachable } from "./waitlist.js";
 
 const AASA = JSON.stringify({ applinks: { details: [{ appIDs: ["743GT2AJ24.com.poopalz.app"], components: [{ "/": "/p/*" }, { "/": "/signin" }] }] } });
 
@@ -24,6 +24,7 @@ async function livePage(path, url, env, code) {
   const rewriter = new HTMLRewriter();
   // On the Android page a dead invite is no reason to turn someone away from the list.
   if (code && !(from === null && path === "/android")) personalise(rewriter, code, from, url.origin);
+  if (env.PLAY_PACKAGE) rewriter.on("[data-until-android]", { element: (el) => { el.remove(); } });
   if (store) {
     rewriter
       .on("[data-until-live]", { element: (el) => { el.remove(); } })
@@ -58,7 +59,7 @@ export default {
     if (path === "/api/waitlist") return handleWaitlist(request, env);
     if (path === "/api/config") return handleConfig(env);
     if (path.startsWith("/api/")) return new Response("Not found", { status: 404 });
-    if (path === "/") return livePage("/", url, env);
+    if (path === "/" || path === "/beta") return livePage(path, url, env);
     if (path === "/android") {
       const invite = url.searchParams.get("invite");
       return env.PLAY_PACKAGE ? Response.redirect(playPage(getApp(env), invite), 302) : livePage("/android", url, env, invite);
@@ -75,7 +76,16 @@ export default {
     if (!env.PLAY_PACKAGE) return;
     const from = { email: env.EMAIL_FROM, name: "Poopalz" };
     await tellEveryone(env.DB, {
-      email: (to, invite) => env.EMAIL.send({ from, to, ...launchEmail(`https://poopalz.com/${invite ? `p/${invite}` : "get"}`) }),
+      async email(to, code) {
+        // A pal who has left since takes their invite with them.
+        const link = `https://poopalz.com/${code && await inviter(code, env) !== null ? `p/${code}` : "get"}`;
+        try {
+          await env.EMAIL.send({ from, to, ...launchEmail(link) });
+        } catch (err) {
+          if (["E_DELIVERY_FAILED", "E_RECIPIENT_SUPPRESSED"].includes(err?.code)) throw new Unreachable(err.code);
+          throw err?.code === "E_INTERNAL_SERVER_ERROR" ? new Error(err.code) : err;
+        }
+      },
     });
   },
 };
