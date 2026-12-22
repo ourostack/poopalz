@@ -56,7 +56,7 @@ sup a { text-decoration: none; font-weight: 700; padding: 0 .1em; }
 .site-head nav a[aria-current=page], .site-head nav a:hover { text-decoration: underline; text-decoration-color: var(--teal); text-decoration-thickness: 3px; }
 
 /* Layout: a reading column with art in the margin */
-.page { padding: 3rem 0 4rem; }
+.page { padding-top: 3rem; padding-bottom: 4rem; }
 .page.has-art { display: grid; grid-template-columns: minmax(0, 1fr) 15rem; gap: 3rem; }
 .page > .margin { padding-top: 1rem; }
 .page > .margin img { position: sticky; top: 2rem; }
