@@ -1,5 +1,6 @@
-import { base64url } from "./http";
 import type { Env } from "./env";
+import { sendFcm } from "./fcm";
+import { signJwt } from "./jwt";
 import type { PooType } from "./types";
 
 /** One silly line per poo type, in the spirit of the 2016 app. */
@@ -20,8 +21,8 @@ export const DROP_LINES: Record<PooType, (name: string) => string> = {
 };
 
 export interface PushMessage {
-  payload: Record<string, unknown>;
-  collapseId?: string;
+  /** What APNs takes. Everything beside `aps` is a string, as FCM needs. */
+  payload: { aps: { alert: { title: string; body: string }; sound: string; "thread-id": string }; [key: string]: unknown };
 }
 
 export function buildDropPush(senderName: string, type: PooType, dropId: string): PushMessage {
@@ -69,8 +70,8 @@ export function buildPalPush(palName: string): PushMessage {
 }
 
 export interface Device {
-  apns_token: string;
-  environment: "sandbox" | "production";
+  token: string;
+  environment: "sandbox" | "production" | "fcm";
 }
 
 export function apnsHost(environment: Device["environment"]): string {
@@ -88,14 +89,6 @@ export function resetJwtCache(): void {
   cachedJwt = undefined;
 }
 
-function pemToDer(pem: string): ArrayBuffer {
-  const b64 = pem.replace(/-----[^-]+-----/g, "").replace(/\\n/g, "").replace(/\s+/g, "");
-  const bin = atob(b64);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return bytes.buffer;
-}
-
 /** ES256 provider token. APNs wants it refreshed between 20 and 60 minutes; we reuse for 40. */
 export async function providerToken(env: Env, nowSeconds = Math.floor(Date.now() / 1000)): Promise<string> {
   const teamId = env.APNS_TEAM_ID || "743GT2AJ24";
@@ -103,29 +96,21 @@ export async function providerToken(env: Env, nowSeconds = Math.floor(Date.now()
   if (cachedJwt && cachedJwt.key === cacheKey && nowSeconds - cachedJwt.issuedAt < 40 * 60) {
     return cachedJwt.token;
   }
-  const key = await crypto.subtle.importKey(
-    "pkcs8",
-    pemToDer(env.APNS_KEY_P8!),
-    { name: "ECDSA", namedCurve: "P-256" },
-    false,
-    ["sign"],
-  );
-  const enc = new TextEncoder();
-  const header = base64url(enc.encode(JSON.stringify({ alg: "ES256", kid: env.APNS_KEY_ID })));
-  const claims = base64url(enc.encode(JSON.stringify({ iss: teamId, iat: nowSeconds })));
-  const signingInput = `${header}.${claims}`;
-  // WebCrypto returns the raw r||s signature, which is exactly what JWS ES256 wants.
-  const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, enc.encode(signingInput));
-  const token = `${signingInput}.${base64url(new Uint8Array(sig))}`;
+  const token = await signJwt("ES256", env.APNS_KEY_ID, { iss: teamId, iat: nowSeconds }, env.APNS_KEY_P8!);
   cachedJwt = { key: cacheKey, token, issuedAt: nowSeconds };
   return token;
 }
 
-/**
- * Sends one message to each device. Devices APNs reports as gone
- * (410, or 400 BadDeviceToken) are deleted. Never throws.
- */
+/** Sends one message to each device, iPhone or Android. Never throws. */
 export async function sendPush(env: Env, devices: Device[], message: PushMessage): Promise<void> {
+  await Promise.all([
+    sendApns(env, devices.filter((device) => device.environment !== "fcm"), message),
+    sendFcm(env, devices.filter((device) => device.environment === "fcm").map((device) => device.token), message),
+  ]);
+}
+
+/** Devices APNs reports as gone (410, or 400 BadDeviceToken) are deleted. */
+async function sendApns(env: Env, devices: Device[], message: PushMessage): Promise<void> {
   if (!pushConfigured(env) || devices.length === 0) return;
   let jwt: string;
   try {
@@ -145,8 +130,7 @@ export async function sendPush(env: Env, devices: Device[], message: PushMessage
           "apns-priority": "10",
           "content-type": "application/json",
         };
-        if (message.collapseId) headers["apns-collapse-id"] = message.collapseId;
-        const res = await fetch(`https://${apnsHost(device.environment)}/3/device/${device.apns_token}`, {
+        const res = await fetch(`https://${apnsHost(device.environment)}/3/device/${device.token}`, {
           method: "POST",
           headers,
           body,
@@ -159,7 +143,7 @@ export async function sendPush(env: Env, devices: Device[], message: PushMessage
           // no body
         }
         if (res.status === 410 || reason === "BadDeviceToken" || reason === "Unregistered") {
-          await env.DB.prepare("DELETE FROM devices WHERE apns_token = ?1").bind(device.apns_token).run();
+          await env.DB.prepare("DELETE FROM devices WHERE apns_token = ?1").bind(device.token).run();
           return;
         }
         console.error(`apns: ${res.status} ${reason} for ${device.environment} device`);

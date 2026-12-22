@@ -13,8 +13,10 @@ beforeAll(async () => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-/** Signs in with an Apple account named `sub`, with Apple's servers faked. */
-async function apple(sub: string, opts: { token?: string; email?: string; isPrivate?: boolean; env?: typeof env } = {}) {
+interface AsWho { token?: string; email?: string; isPrivate?: boolean; env?: typeof env }
+
+/** A token signed for `sub`, with the provider's servers faked. */
+async function identityToken(sub: string, iss: string, aud: string, opts: AsWho): Promise<string> {
   const jwk = (await crypto.subtle.exportKey("jwk", pair.publicKey)) as JsonWebKey;
   calls = [];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
@@ -23,13 +25,22 @@ async function apple(sub: string, opts: { token?: string; email?: string; isPriv
   });
   const now = Date.now() / 1000;
   const claims = {
-    iss: "https://appleid.apple.com", aud: "com.poopalz.app", sub, exp: now + 600, iat: now, nonce: await sha256Hex("raw"),
+    iss, aud, sub, exp: now + 600, iat: now, nonce: await sha256Hex("raw"),
     email: opts.email, email_verified: true, is_private_email: opts.isPrivate ?? false,
   };
   const unsigned = `${json64({ alg: "RS256", kid: "k1" })}.${json64(claims)}`;
   const signature = await crypto.subtle.sign(rsa.name, pair.privateKey, new TextEncoder().encode(unsigned));
-  const identityToken = `${unsigned}.${base64url(new Uint8Array(signature))}`;
-  return call("/v1/signin", { token: opts.token, env: opts.env, body: { apple: { identityToken, nonce: "raw", code: "c1" } } });
+  return `${unsigned}.${base64url(new Uint8Array(signature))}`;
+}
+
+async function apple(sub: string, opts: AsWho = {}) {
+  const token = await identityToken(sub, "https://appleid.apple.com", "com.poopalz.app", opts);
+  return call("/v1/signin", { token: opts.token, env: opts.env, body: { apple: { identityToken: token, nonce: "raw", code: "c1" } } });
+}
+
+async function google(sub: string, opts: AsWho = {}) {
+  const idToken = await identityToken(sub, "https://accounts.google.com", "web-client", opts);
+  return call("/v1/signin", { token: opts.token, env: opts.env ?? { ...env, GOOGLE_CLIENT_ID: "web-client" }, body: { google: { idToken, nonce: "raw" } } });
 }
 
 function mailbox() {
@@ -146,6 +157,19 @@ describe("signing in with Apple", () => {
     await call("/v1/me", { method: "DELETE", token: a.token, env: withKey });
     expect(calls).toEqual(["https://appleid.apple.com/auth/revoke"]);
     expect((await apple("gone-1")).body.proof).toBeTruthy();
+  });
+});
+
+describe("signing in with Google", () => {
+  it("makes an account, and finds the same one from an iPhone with the same address", async () => {
+    const made = await signUp((await google("g-1", { email: "two.phones@gmail.com" })).body.proof);
+    expect(made.body.signIns).toEqual(["google"]);
+    expect((await google("g-1")).body.me.id).toBe(made.body.id);
+    expect((await apple("g-apple", { email: "two.phones@gmail.com" })).body.me).toMatchObject({ id: made.body.id, signIns: ["apple", "email", "google"] });
+  });
+
+  it("says so when it isn't set up", async () => {
+    expect((await google("g-2", { env })).body.error.code).toBe("google_unavailable");
   });
 });
 

@@ -52,7 +52,7 @@ async function devicesFor(db: D1Database, accountIds: string[]): Promise<Device[
   if (accountIds.length === 0) return [];
   const placeholders = accountIds.map((_, i) => `?${i + 1}`).join(",");
   const { results } = await db
-    .prepare(`SELECT apns_token, environment FROM devices WHERE account_id IN (${placeholders})`)
+    .prepare(`SELECT apns_token AS token, environment FROM devices WHERE account_id IN (${placeholders})`)
     .bind(...accountIds)
     .all<Device>();
   return results;
@@ -162,14 +162,20 @@ async function deleteMe(c: Ctx): Promise<Response> {
 }
 
 const APNS_TOKEN = /^[0-9a-fA-F]{32,200}$/;
+/** A registration token, or the 22-character installation ID that Firebase is moving to. */
+const FCM_TOKEN = /^[A-Za-z0-9_:-]{20,1024}$/;
 
 async function putDevice(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
   const body = await readJson(c.request);
-  const apnsToken = typeof body.apnsToken === "string" ? body.apnsToken.trim().toLowerCase() : "";
-  if (!APNS_TOKEN.test(apnsToken)) throw new ApiError(400, "invalid_apns_token", "apnsToken must be a hex APNs device token.");
-  const environment = body.environment ?? "production";
-  if (environment !== "sandbox" && environment !== "production") {
+  onlyKeys(body, ["apnsToken", "environment", "fcmToken"]);
+  const android = body.fcmToken !== undefined;
+  const token = String((android ? body.fcmToken : body.apnsToken) ?? "").trim();
+  if (!(android ? FCM_TOKEN : APNS_TOKEN).test(token)) {
+    throw new ApiError(400, "invalid_push_token", "Send apnsToken, a hex APNs device token, or fcmToken, an FCM registration token.");
+  }
+  const environment = android ? "fcm" : (body.environment ?? "production");
+  if (!android && environment !== "sandbox" && environment !== "production") {
     throw new ApiError(400, "invalid_environment", 'environment must be "sandbox" or "production".');
   }
   // A token belongs to one install; if it moved accounts, it moves with it.
@@ -178,15 +184,15 @@ async function putDevice(c: Ctx): Promise<Response> {
      ON CONFLICT(apns_token) DO UPDATE SET account_id = excluded.account_id,
        environment = excluded.environment, updated_at = excluded.updated_at`,
   )
-    .bind(apnsToken, account.id, environment, nowIso())
+    .bind(android ? token : token.toLowerCase(), account.id, environment, nowIso())
     .run();
-  return json({ device: { apnsToken, environment } }, 201);
+  return json({ ok: true }, 201);
 }
 
 async function deleteDevice(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
-  const token = decodeURIComponent(c.params[0]).toLowerCase();
-  await c.env.DB.prepare("DELETE FROM devices WHERE apns_token = ?1 AND account_id = ?2").bind(token, account.id).run();
+  const token = decodeURIComponent(c.params[0]);
+  await c.env.DB.prepare("DELETE FROM devices WHERE apns_token IN (?1, lower(?1)) AND account_id = ?2").bind(token, account.id).run();
   return json({ ok: true });
 }
 

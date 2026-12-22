@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import {
-  createEmailLink, emailLinkMessage, exchangeAppleCode, newSecret, normalizeEmail, revokeAppleToken, verifyAppleIdentity, type AppleSignInKey,
+  createEmailLink, emailLinkMessage, exchangeAppleCode, newSecret, normalizeEmail, PROVIDERS, revokeAppleToken, verifyIdentity, type AppleSignInKey,
 } from "../src/account";
 import { sha256Hex } from "../src/http";
 
@@ -30,13 +30,21 @@ async function token(claims: object = {}, { signer = apple, header = {} }: { sig
 }
 
 const keyServer = (status = 200) => vi.fn<typeof fetch>(async () => Response.json({ keys }, { status }));
-const verify = (identityToken: string, rawNonce = "raw", fetcher: typeof fetch = keyServer()) =>
-  verifyAppleIdentity({ identityToken, rawNonce }, { clientIds: ["com.example.app"], fetcher, now });
+const verify = (identityToken: string, rawNonce = "raw", fetcher: typeof fetch = keyServer(), provider = PROVIDERS.apple) =>
+  verifyIdentity(provider, { identityToken, rawNonce }, { clientIds: ["com.example.app"], fetcher, now });
 
-describe("verifyAppleIdentity", () => {
+describe("verifyIdentity", () => {
   it("gives who Apple vouches for", async () => {
-    expect(await verify(await token())).toEqual({ sub: "001.abc", email: "sam@example.com", isPrivateEmail: false });
-    expect(await verify(await token({ aud: ["other", "com.example.app"], is_private_email: true }))).toMatchObject({ isPrivateEmail: true });
+    expect(await verify(await token())).toEqual({ sub: "001.abc", email: "sam@example.com" });
+    expect(await verify(await token({ aud: ["other", "com.example.app"], is_private_email: true }))).toEqual({ sub: "001.abc", email: null });
+  });
+
+  it("gives who Google vouches for, with an address only when Google runs it", async () => {
+    const google = async (claims: object) => verify(await token({ iss: "https://accounts.google.com", ...claims }), "raw", keyServer(), PROVIDERS.google);
+    expect(await google({ email: "Sam@gmail.com" })).toEqual({ sub: "001.abc", email: "sam@gmail.com" });
+    expect(await google({ iss: "accounts.google.com", hd: "example.com" })).toMatchObject({ email: "sam@example.com" });
+    expect(await google({})).toMatchObject({ email: null });
+    await expect(google({ iss: "https://appleid.apple.com" })).rejects.toMatchObject({ code: "invalid_issuer", message: expect.stringContaining("Google") });
   });
 
   it("drops an email Apple didn't verify", async () => {
@@ -77,9 +85,9 @@ describe("verifyAppleIdentity", () => {
   });
 
   it("says when Apple can't be reached, rather than blaming the token", async () => {
-    await expect(verify(await token(), "raw", keyServer(500))).rejects.toMatchObject({ code: "apple_unavailable", status: 502 });
+    await expect(verify(await token(), "raw", keyServer(500))).rejects.toMatchObject({ code: "provider_unavailable", status: 502 });
     const down = vi.fn<typeof fetch>(async () => { throw new TypeError("offline"); });
-    await expect(verify(await token(), "raw", down)).rejects.toMatchObject({ code: "apple_unavailable" });
+    await expect(verify(await token(), "raw", down)).rejects.toMatchObject({ code: "provider_unavailable" });
   });
 });
 

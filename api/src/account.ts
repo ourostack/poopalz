@@ -1,22 +1,25 @@
 /**
- * What signing in needs from outside: checks a Sign in with Apple token, revokes it when an account is deleted, and
+ * What signing in needs from outside: checks an Apple or Google token, revokes Apple's when an account is deleted, and
  * makes emailed sign-in links. It stores nothing; signin.ts keeps the accounts, the hashes and the sessions.
  */
 
 import { ApiError, base64url, sha256Hex } from "./http";
+import { signJwt } from "./jwt";
 
 const APPLE = "https://appleid.apple.com";
 const encoder = new TextEncoder();
 
-/** A sign-in that can't go on. The code says why; the words are for the person. */
-const refuse = (code: string, status = 401) => new ApiError(status, code, "Apple's sign-in didn't check out. Try again.");
+/** Who can vouch for a person: where their keys are, and how they name themselves in a token. */
+export const PROVIDERS = {
+  apple: { name: "Apple", keys: `${APPLE}/auth/keys`, issuers: [APPLE] },
+  google: { name: "Google", keys: "https://www.googleapis.com/oauth2/v3/certs", issuers: ["https://accounts.google.com", "accounts.google.com"] },
+};
 
-export interface AppleIdentity {
-  /** Apple's stable ID for this person in your developer team's apps: match accounts by it, never by email. */
+export interface Identity {
+  /** Their stable ID with the provider: match accounts by it, never by email. */
   sub: string;
-  /** Only an address Apple marked verified. Null when Apple sent none, as it can for a returning person. */
+  /** Only an address the provider answers for. Null when there is none, as Apple can send for a returning person. */
   email: string | null;
-  isPrivateEmail: boolean;
 }
 
 interface Jwk extends JsonWebKey {
@@ -27,37 +30,40 @@ function fromBase64Url(value: string): Uint8Array<ArrayBuffer> {
   return Uint8Array.from(atob(value.replace(/-/g, "+").replace(/_/g, "/")), (char) => char.charCodeAt(0));
 }
 
-function readJson(part: string): Record<string, unknown> {
+function readJson(part: string, refuse: (code: string, status: number) => ApiError): Record<string, unknown> {
   try {
     const value: unknown = JSON.parse(new TextDecoder().decode(fromBase64Url(part)));
     if (value && typeof value === "object") return value as Record<string, unknown>;
   } catch {
-    // Falls through: it isn't a token Apple made.
+    // Falls through: it isn't a token they made.
   }
   throw refuse("invalid_identity_token", 400);
 }
 
 /**
- * Checks the token AccountKit sends: Apple's signature, the issuer, your app's client IDs (the bundle ID), the expiry
- * and the nonce. Ignore any email or name the app sends beside it, except as a suggested display name.
+ * Checks an identity token: the provider's signature, the issuer, your app's client IDs, the expiry and the nonce, which
+ * the app hashes before it asks. Ignore any email or name the app sends beside it, except as a suggested display name.
  */
-export async function verifyAppleIdentity(
+export async function verifyIdentity(
+  provider: (typeof PROVIDERS)[keyof typeof PROVIDERS],
   input: { identityToken: string; rawNonce: string },
   options: { clientIds: readonly string[]; fetcher?: typeof fetch; now?: Date },
-): Promise<AppleIdentity> {
+): Promise<Identity> {
+  // The code says why; the words are for the person.
+  const refuse = (code: string, status = 401) => new ApiError(status, code, `${provider.name}'s sign-in didn't check out. Try again.`);
   const [head = "", body = "", signature = "", ...extra] = input.identityToken.split(".");
   if (extra.length) throw refuse("invalid_identity_token", 400);
   if (!input.rawNonce.trim()) throw refuse("invalid_nonce", 400);
-  const header = readJson(head);
-  const claims = readJson(body);
+  const header = readJson(head, refuse);
+  const claims = readJson(body, refuse);
   if (header.alg !== "RS256" || typeof header.kid !== "string") {
     throw refuse("invalid_identity_token");
   }
 
   // Apple's key server has refused requests with no User-Agent, and workerd sends none of its own.
   const headers = { accept: "application/json", "user-agent": "poopalz-api" };
-  const answer = await (options.fetcher ?? fetch)(`${APPLE}/auth/keys`, { headers }).catch(() => null);
-  if (!answer?.ok) throw new ApiError(502, "apple_unavailable", "Apple isn't answering. Try again in a minute.");
+  const answer = await (options.fetcher ?? fetch)(provider.keys, { headers }).catch(() => null);
+  if (!answer?.ok) throw new ApiError(502, "provider_unavailable", `${provider.name} isn't answering. Try again in a minute.`);
   const { keys = [] } = (await answer.json()) as { keys?: Jwk[] };
   const jwk = keys.find((key) => key.kid === header.kid && key.kty === "RSA");
   if (!jwk) throw refuse("invalid_identity_token");
@@ -73,7 +79,7 @@ export async function verifyAppleIdentity(
   if (!signed) throw refuse("invalid_identity_token");
 
   const now = (options.now ?? new Date()).getTime() / 1000;
-  if (claims.iss !== APPLE) throw refuse("invalid_issuer");
+  if (!provider.issuers.includes(claims.iss as string)) throw refuse("invalid_issuer");
   const audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
   if (!audiences.some((aud) => options.clientIds.includes(aud as string))) {
     throw refuse("invalid_audience");
@@ -91,8 +97,11 @@ export async function verifyAppleIdentity(
     throw refuse("invalid_identity_token");
   }
   const yes = (value: unknown) => value === true || value === "true";
-  const email = typeof claims.email === "string" && yes(claims.email_verified) ? claims.email.trim() : "";
-  return { sub: claims.sub, email: email || null, isPrivateEmail: yes(claims.is_private_email) };
+  const email = typeof claims.email === "string" && yes(claims.email_verified) ? normalizeEmail(claims.email) : null;
+  // Apple's relay address isn't theirs. Google answers for its own mail and its Workspace domains, but checked any other
+  // address only once, and it may have changed hands since.
+  const theirs = provider === PROVIDERS.google ? Boolean(claims.hd) || email?.endsWith("@gmail.com") : !yes(claims.is_private_email);
+  return { sub: claims.sub, email: theirs ? email : null };
 }
 
 export interface AppleSignInKey {
@@ -104,14 +113,9 @@ export interface AppleSignInKey {
 }
 
 async function appleForm(path: string, key: AppleSignInKey, fields: Record<string, string>, fetcher: typeof fetch): Promise<Response> {
-  const pem = key.privateKey.replace(/-----[^-]+-----|\s|\\n/g, "");
-  const ec = { name: "ECDSA", namedCurve: "P-256" };
-  const signing = await crypto.subtle.importKey("pkcs8", Uint8Array.from(atob(pem), (char) => char.charCodeAt(0)), ec, false, ["sign"]);
-  const json = (value: object) => base64url(encoder.encode(JSON.stringify(value)));
   const iat = Math.floor(Date.now() / 1000);
-  const unsigned = `${json({ alg: "ES256", kid: key.keyId })}.${json({ iss: key.teamId, iat, exp: iat + 300, aud: APPLE, sub: key.clientId })}`;
-  const signature = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, signing, encoder.encode(unsigned));
-  const secret = `${unsigned}.${base64url(new Uint8Array(signature))}`;
+  const claims = { iss: key.teamId, iat, exp: iat + 300, aud: APPLE, sub: key.clientId };
+  const secret = await signJwt("ES256", key.keyId, claims, key.privateKey);
   return fetcher(`${APPLE}/auth/${path}`, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded", "user-agent": "poopalz-api" },

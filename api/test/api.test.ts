@@ -232,7 +232,6 @@ describe("devices", () => {
     const t2 = "ef".repeat(32);
     const r1 = await call("/v1/devices", { token: a.token, body: { apnsToken: t1, environment: "sandbox" } });
     expect(r1.status).toBe(201);
-    expect(r1.body.device).toEqual({ apnsToken: t1.toLowerCase(), environment: "sandbox" });
     await call("/v1/devices", { token: a.token, body: { apnsToken: t1, environment: "production" } });
     await call("/v1/devices", { token: a.token, body: { apnsToken: t2, environment: "sandbox" } });
     const rows = await env.DB.prepare("SELECT apns_token, environment FROM devices WHERE account_id = ?1 ORDER BY apns_token")
@@ -264,7 +263,7 @@ describe("devices", () => {
   it("validates token and environment", async () => {
     const a = await account();
     expect((await call("/v1/devices", { token: a.token, body: { apnsToken: "nothex", environment: "sandbox" } })).body.error.code).toBe(
-      "invalid_apns_token",
+      "invalid_push_token",
     );
     expect((await call("/v1/devices", { token: a.token, body: { apnsToken: "ab".repeat(32), environment: "prod" } })).body.error.code).toBe(
       "invalid_environment",

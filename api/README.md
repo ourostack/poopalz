@@ -14,11 +14,11 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 | Route | Body | Success |
 |---|---|---|
 | `GET /health` (no token) | | `200 {ok:true}` |
-| `POST /v1/signin` | `{apple:{identityToken, nonce, code}}` or `{link, verifier}` | `200 {token, me}`, or `200 {proof}` for someone new, to make an account with within an hour. No token needed. Send one if this phone has an account from before sign-in: the sign-in is added to it, or it joins the account that sign-in already opens. |
+| `POST /v1/signin` | `{apple:{identityToken, nonce, code}}`, `{google:{idToken, nonce}}` or `{link, verifier}` | `200 {token, me}`, or `200 {proof}` for someone new, to make an account with within an hour. No token needed. Send one if this phone has an account from before sign-in: the sign-in is added to it, or it joins the account that sign-in already opens. |
 | `POST /v1/signin/email` (no token) | `{email, challenge}` | `202 {ok:true}`, the same whether or not the address has an account. Emails `https://poopalz.com/signin#<link>`. |
 | `DELETE /v1/session` | | `200 {ok:true}`. Signs out this phone only. |
 | `POST /v1/accounts` (no token) | `{name, handle?, proof}` (name 1 to 24 chars, trimmed) | `201 {id, token, name, handle, inviteCode, signIns}`. Builds from before sign-in leave out `proof` and get an anonymous account. |
-| `GET /v1/me` | | `200 {id, name, handle, inviteCode, pooCount, palCount, signIns}` (`signIns`: any of `apple`, `email`) |
+| `GET /v1/me` | | `200 {id, name, handle, inviteCode, pooCount, palCount, signIns}` (`signIns`: any of `apple`, `email`, `google`) |
 | `PATCH /v1/me` | `{name?, handle?}` | `200` with the same shape as `GET /v1/me` |
 | `GET /v1/handles/:handle` | | `200 {handle, available, reason?, suggestion?}`. No token needed. `reason` is in words for a person; `suggestion` is a free handle near a taken one. |
 | `GET /v1/invites/:code` | | `200 {from:{name,handle}}`. No token needed: who the invite is from. |
@@ -26,8 +26,8 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 | `GET /v1/log` | | `200 {log:{version, keyId, blob, updatedAt}}`, or `{log:null}` when nothing is backed up. |
 | `PUT /v1/log` | `{baseVersion, keyId, blob}` | `200 {version, updatedAt}`. `baseVersion` is the version you last read, or 0 for a first backup. `409 log_conflict` when another phone saved since, or the key differs. `413 log_too_big` over 1 MiB. `403 sign_in_first` for an account from before sign-in. |
 | `DELETE /v1/log?version=<version>` | | `200 {ok:true}`. Deletes the backup only. `409 log_conflict` when a newer version is there. |
-| `POST /v1/devices` | `{apnsToken, environment: "sandbox"\|"production"}` | `201 {device:{apnsToken, environment}}`. Upserts; an account can have several devices. |
-| `DELETE /v1/devices/:apnsToken` | | `200 {ok:true}` |
+| `POST /v1/devices` | `{apnsToken, environment: "sandbox"\|"production"}` or `{fcmToken}` | `201 {ok:true}`. Upserts; an account can have several devices. |
+| `DELETE /v1/devices/:token` | | `200 {ok:true}` |
 | `POST /v1/pals` | `{inviteCode}` (any case) | `201 {pal:{id,name,handle,since}, created}`. Pals are mutual at once. Repeating it still returns 201, with `created:false`. The invite's owner gets a push. |
 | `GET /v1/pals` | | `200 {pals:[{id,name,handle,since}]}`. `since` is when you became pals. |
 | `DELETE /v1/pals/:id` | | `200 {ok:true}`. Removes the link in both directions. |
@@ -66,15 +66,17 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
   | Changing your handle | | 10 |
   | Backing up the log | 1000 | 300 |
 
-- **Error codes:** `invalid_json`, `unexpected_field`, `invalid_name`, `invalid_handle`, `handle_taken`, `invalid_email`, `invalid_challenge`, `email_unavailable`, `email_failed`, `proof_expired`, `identity_taken`, `invalid_identity_token`, `invalid_nonce`, `invalid_issuer`, `invalid_audience`, `expired_identity_token`, `apple_unavailable`, `invalid_event`, `invalid_build`, `invalid_report`, `unauthorized`, `invalid_apns_token`, `invalid_environment`, `invalid_invite_code`, `invite_not_found`, `cannot_pal_self`, `invalid_type`, `invalid_to`, `not_a_pal`, `invalid_before`, `invalid_emoji`, `drop_not_found`, `log_conflict`, `log_too_big`, `sign_in_first`, `invalid_base_version`, `invalid_key_id`, `invalid_blob`, `rate_limited`, `not_found`, `method_not_allowed`, `internal`.
+- **Error codes:** `invalid_json`, `unexpected_field`, `invalid_name`, `invalid_handle`, `handle_taken`, `invalid_email`, `invalid_challenge`, `email_unavailable`, `email_failed`, `proof_expired`, `identity_taken`, `invalid_identity_token`, `invalid_nonce`, `invalid_issuer`, `invalid_audience`, `expired_identity_token`, `provider_unavailable`, `google_unavailable`, `invalid_event`, `invalid_build`, `invalid_report`, `unauthorized`, `invalid_push_token`, `invalid_environment`, `invalid_invite_code`, `invite_not_found`, `cannot_pal_self`, `invalid_type`, `invalid_to`, `not_a_pal`, `invalid_before`, `invalid_emoji`, `drop_not_found`, `log_conflict`, `log_too_big`, `sign_in_first`, `invalid_base_version`, `invalid_key_id`, `invalid_blob`, `rate_limited`, `not_found`, `method_not_allowed`, `internal`.
 
 ## Push
 
 On a drop, each recipient's devices get a silly line for that poo type. For example, a stanky drop sends "Bada-Bing, Bada-Boom, Ari has cleared the room 😷💩". When someone reacts, the dropper gets "Sam 🙌 your 💩". The lines are in `src/push.ts`.
 
-Each push goes to the APNs environment stored with its device token (`api.sandbox.push.apple.com` or `api.push.apple.com`). It uses HTTP/2 with an ES256 provider token signed with WebCrypto and reused for 40 minutes, `apns-topic: com.poopalz.app` and `apns-push-type: alert`. The payload carries `kind` (`drop`, `reaction` or `pal`) and, except for `pal`, `dropId` and `type` or `emoji`, so the app can route a tap.
+An iPhone push goes to the APNs environment stored with its device token (`api.sandbox.push.apple.com` or `api.push.apple.com`). It uses HTTP/2 with an ES256 provider token signed with WebCrypto and reused for 40 minutes, `apns-topic: com.poopalz.app` and `apns-push-type: alert`. The payload carries `kind` (`drop`, `reaction` or `pal`) and, except for `pal`, `dropId` and `type` or `emoji`, so the app can route a tap.
 
-Sending runs in `ctx.waitUntil`, so a failed push never fails the request. A token that APNs answers with 410, `BadDeviceToken` or `Unregistered` is deleted. If `APNS_KEY_P8` or `APNS_KEY_ID` is missing, push is skipped without an error.
+Sending runs in `ctx.waitUntil`, so a failed push never fails the request. A token that APNs answers with 410, `BadDeviceToken` or `Unregistered` is deleted. If `APNS_KEY_P8` or `APNS_KEY_ID` is missing, iPhone push is skipped without an error.
+
+An Android push goes through FCM with the Firebase service account in `FCM_SERVICE_ACCOUNT` (its whole JSON), and is skipped without it. A token that FCM calls gone or malformed is deleted. Google sign-in needs `GOOGLE_CLIENT_ID`, the web client the Android app asks with, and answers `503 google_unavailable` without it. The app asks Google with the SHA-256 of `nonce`, in lowercase hex, and sends `nonce` itself here.
 
 ## Mail and Apple
 
@@ -102,6 +104,9 @@ npx wrangler deploy
 vault-env ops/apple/apns/poopalz-push:password.secretFields.p8=P8 -- sh -c 'printf %s "$P8" | npx wrangler secret put APNS_KEY_P8'
 printf HR6Z29AZ4T | npx wrangler secret put APNS_KEY_ID
 printf 743GT2AJ24 | npx wrangler secret put APNS_TEAM_ID
+vault-env ops/google/poopalz-firebase/sa-key:password=SA -- sh -c 'printf %s "$SA" | npx wrangler secret put FCM_SERVICE_ACCOUNT'
 ```
+
+`GOOGLE_CLIENT_ID` isn't secret: it goes in `[vars]` in `wrangler.toml`.
 
 To add a schema change, create `migrations/NNNN_name.sql` and apply it before you deploy the code that depends on it.
