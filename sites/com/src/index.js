@@ -20,7 +20,8 @@ export default {
       const page = await env.ASSETS.fetch(new Request(new URL("/p", url), request));
       const headers = new Headers(page.headers);
       headers.set("cache-control", "public, max-age=0, must-revalidate, no-transform");
-      return new Response(page.body, { status: 200, headers });
+      // Its own status: a 304 has no body, so answering 200 with it gave whoever opened an invite twice a blank page.
+      return new Response(page.body, { status: page.status, headers });
     }
     return env.ASSETS.fetch(request);
   },
