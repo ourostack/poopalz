@@ -1,6 +1,6 @@
 {
-  "tag": "v1.3.1309",
-  "tagCommit": "dd4aebca082c922feffa5c6646019abfe6ff314b",
+  "tag": "v1.3.1311",
+  "tagCommit": "1af1c4dcbe918e5f67a2f75194104d9237053e9a",
   "files": {
     "sites/check/lib/ouro/ax/ax-command.ts": "b4b9a37f357db080190f3dd8384ab2b61dcbc2b2677c0eefc707c2e3b5672edc",
     "sites/check/lib/ouro/ax/ax-moved.d.ts": "878ff338c7eb2c273854635c354c6bbfc63a8536e33ea5db5b14f770c2353445",
@@ -45,7 +45,7 @@
     "sites/check/scripts/ouro/check/first-run.ts": "0f87e0ae7d50ec6e02bcfff52f9b842fcde15501054ad0ab8aa3a76cbc3bc7f0",
     "sites/check/scripts/ouro/check/in-page.ts": "5203c7735f70383380dbe6ed18ff63367ff631e7f0507418baa5aaf5ca46a728",
     "sites/check/scripts/ouro/check/interaction-check.ts": "0260e8431821dd21522979b0198d3898e37024100fb4af8d3c36f3cae7917285",
-    "sites/check/scripts/ouro/check/layout-check.ts": "ff0c5f0c5d3aba58d3108944817b73d97b14bda9aa0b7525369f5aeac4ebf10a",
+    "sites/check/scripts/ouro/check/layout-check.ts": "a559f4032271c26972cad01c8c0d0874d0d66cc418a2cec1338518d227fdcdaa",
     "sites/check/scripts/ouro/check/measure.ts": "d55b087eb8627e2cadd096fdbf839de21117dbe032cd3826fb8e8be50cc40b27",
     "sites/check/scripts/ouro/check/motion-check.ts": "3edb03043c6b449a3eaa23788f32a641bc8e17556d16e05e37df934d0f1647b5",
     "sites/check/scripts/ouro/check/new-rules.json": "5238d6c31efcbfaf2af3251e8891cfbf3cd41b30a154c17016c4aea837dcd3a1",

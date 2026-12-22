@@ -36,7 +36,7 @@ import type { PageIssue } from "./size-check.ts";
 //                      and face each other across that gap along at least half of the shorter one's facing side. Two kinds
 //                      of near miss are no miss: parts of one control group, which read as one thing with their own
 //                      rhythm (surfaces under the same group root: role group, radiogroup, toolbar or tablist, or an Ouro
-//                      ToggleGroup, ButtonGroup, SegmentedControl, Tabs and the like), and a small adornment centred in a
+//                      ToggleGroup, ButtonGroup, SegmentedControl (or a plain page's .ouro-segmented), Tabs and the like), and a small adornment centred in a
 //                      control's frame (a Kbd hint, a clear button) whose frame is too small to hold the minimum gap on
 //                      both sides: the field's own padding insets it, it isn't placed beside anything.
 //                      A surface's inner edge is never judged against the surface it sits in when that surface is, or
@@ -436,7 +436,7 @@ function findLayoutIssues({ cutPx = 2, minScroll = 1, maxScroll = 8, gapMin: gap
     }
     return 0;
   };
-  const groups = '[role=group], [role=radiogroup], [role=toolbar], [role=tablist], [data-ouro="toggle-group"], [data-ouro="button-group"], [data-ouro="segmented-control"], [data-ouro="tabs"], [data-ouro="radio-group"], [data-ouro="checkbox-group"], [data-ouro="pagination"], [data-ouro="otp-field"], [data-ouro="avatar-group"], [data-ouro="toolbar"]';
+  const groups = '[role=group], [role=radiogroup], [role=toolbar], [role=tablist], [data-ouro="toggle-group"], [data-ouro="button-group"], [data-ouro="segmented-control"], .ouro-segmented, [data-ouro="tabs"], [data-ouro="radio-group"], [data-ouro="checkbox-group"], [data-ouro="pagination"], [data-ouro="otp-field"], [data-ouro="avatar-group"], [data-ouro="toolbar"]';
   const sameGroup = (a: Element, b: Element) => {
     const group = a.closest(groups);
     return Boolean(group) && group === b.closest(groups);
