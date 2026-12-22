@@ -158,11 +158,15 @@ final class DuoUITests: XCTestCase {
         assertClearOfTheFold(app, spread: true, posture: "open wide (book)")
         try hinge.shot("journey-1-book")
 
-        // Turn the wheel one kind on, so there is a pick to keep.
-        wheel.swipeUp()
+        // Tap a kind on the rim, so there is a pick to keep. (A swipe across the wheel starts on its centre, which is
+        // the send button.)
+        let before = wheel.value as? String ?? ""
+        wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.11, dy: 0.5)).tap()
         sleep(3)
         let picked = wheel.value as? String ?? ""
         XCTAssertFalse(picked.isEmpty, "the wheel should say which kind it is turned to")
+        XCTAssertNotEqual(picked, before, "tapping a kind on the rim should turn the wheel to it")
+        XCTAssertFalse(app.buttons["celebration.done"].exists, "picking a kind should not send a drop")
 
         // The page buttons turn the left page; the feed stays on the right.
         app.buttons["page.pals"].tap()

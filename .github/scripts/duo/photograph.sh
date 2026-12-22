@@ -19,12 +19,13 @@ failed=0
 mkdir -p "$out"
 
 launch() {
-  # launch <tab>: the app, fresh, on that tab. Right after Device Hub turns or folds the phone, the simulator can
+  # launch <tab>: the app, fresh, on that tab. It starts from nothing each time (-PoopalzReset), as the UI tests do:
+  # without it the second launch found the last one's account and showed sign-in or the wrong tab. Right after Device Hub turns or folds the phone, the simulator can
   # refuse a launch, so it is tried three times.
   local try
   for try in 1 2 3; do
     if xcrun simctl launch --terminate-running-process "$udid" "$bundle" \
-      -PoopalzFakeAPI YES -PoopalzSkipOnboarding YES -PoopalzSeedPals YES -PoopalzSeedLog YES -PoopalzTab "$1" >/dev/null 2>&1; then
+      -PoopalzFakeAPI YES -PoopalzReset YES -PoopalzSkipOnboarding YES -PoopalzSeedPals YES -PoopalzSeedLog YES -PoopalzTab "$1" >/dev/null 2>&1; then
       sleep 8
       return 0
     fi
