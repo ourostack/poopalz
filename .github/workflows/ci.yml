@@ -114,7 +114,7 @@ jobs:
           curl -sf -o /dev/null --retry 90 --retry-delay 1 --retry-all-errors http://127.0.0.1:8787/ || { cat "$RUNNER_TEMP/site.log"; exit 1; }
           printf 'pages=' >> "$GITHUB_OUTPUT"; printf 'http://127.0.0.1:8787%s ' ${{ matrix.pages }} >> "$GITHUB_OUTPUT"
       # Every screen size, light and dark, with the check of the release .github/ouro-hx-installed.json records.
-      - uses: ourostack/ouro-ui/.github/actions/check@v1.3.1315
+      - uses: ourostack/ouro-ui/.github/actions/check@v1.3.1324
         with:
           targets: ${{ steps.serve.outputs.pages }}
           config: sites/${{ matrix.site }}/ouro-check.json
