@@ -1,5 +1,4 @@
 import ContactsUI
-import PoopalzCore
 import Testing
 @testable import Poopalz
 
@@ -13,18 +12,14 @@ import Testing
         window.rootViewController = page
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let model = AppModel(api: FakePoopalzService(), tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: try #require(UserDefaults(suiteName: UUID().uuidString)))
+        // Plain sheets stand in for the two pickers: a simulator that just started can take a minute to open Apple's.
+        let (first, second) = (UIViewController(), UIViewController())
+        page.present(first, animated: false)
+        first.present(second, animated: false)
 
         let texter = InviteTexter()
-        texter.start(model, handle: "ari") { _ in }
-        while page.presentedViewController == nil { try await Task.sleep(for: .milliseconds(20)) }
-        await UIViewController.settle()
-        let picker = try #require(page.presentedViewController as? CNContactPickerViewController)
-        let second = UIViewController()
-        picker.present(second, animated: false)
-
-        texter.contactPicker(picker, didSelect: ["Anna", "Kate"].map(Self.contact))
+        texter.page = page
+        texter.contactPicker(CNContactPickerViewController(), didSelect: ["Anna", "Kate"].map(Self.contact))
         second.dismiss(animated: false)
         try await Task.sleep(for: .milliseconds(500))
         #expect(texter.picked.isEmpty, "a picker is still open")

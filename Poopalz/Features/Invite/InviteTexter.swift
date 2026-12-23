@@ -18,7 +18,7 @@ final class InviteTexter: NSObject, CNContactPickerDelegate, MFMessageComposeVie
 
     private var model: AppModel?
     /// The page the picker opens over.
-    private weak var page: UIViewController?
+    weak var page: UIViewController?
     private var words = ""
     private var failed: (String) -> Void = { _ in }
     /// What to do once the open Messages sheet closes, and whether the text went.
