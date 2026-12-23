@@ -5,8 +5,8 @@ import SwiftUI
 /// Your name and handle, with a live check that the handle is free. First run and "Edit profile" both use it.
 struct ProfileForm: View {
     @Environment(AppModel.self) private var model
-    @State var name: String
-    @State var handle: String
+    @OuroKeptState private var name: String
+    @OuroKeptState private var handle: String
     let saveLabel: String
     let save: (_ name: String, _ handle: String) async throws -> Void
 
@@ -29,6 +29,13 @@ struct ProfileForm: View {
         guard !cleanName.isEmpty, nameProblem == nil, Handle.problem(cleanHandle) == nil else { return false }
         if case .problem = check { return false }
         return check != .checking
+    }
+
+    init(name: String, handle: String, saveLabel: String, save: @escaping (_ name: String, _ handle: String) async throws -> Void) {
+        _name = OuroKeptState(wrappedValue: name)
+        _handle = OuroKeptState(wrappedValue: handle)
+        self.saveLabel = saveLabel
+        self.save = save
     }
 
     var body: some View {

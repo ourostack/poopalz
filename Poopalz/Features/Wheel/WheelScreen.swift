@@ -11,13 +11,13 @@ struct WheelScreen: View {
     @Environment(WheelPick.self) private var pick
     /// `.closed` on the iPhone Duo's cover screen, where the newest drop sits under the wheel.
     @Environment(\.ouroFoldPosture) private var posture
-    @State private var picking = false
+    @OuroKeptState private var picking = false
     /// The height of the page under the top bar. An ordinary iPhone's until measured.
     @State private var pageHeight: CGFloat = 800
     @State private var headingHeight: CGFloat = 0
     @State private var sending = false
     @State private var celebration: Celebration?
-    @State private var detailsFor: UUID?
+    @OuroKeptState private var detailsFor: UUID? = nil
 
     struct Celebration: Identifiable, Equatable {
         let id = UUID()
@@ -78,7 +78,11 @@ struct WheelScreen: View {
                         header
                             .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { headingHeight = $0 }
                     }
-                    PooWheel(selection: Bindable(pick).type) { picking = true }
+                    PooWheel(selection: Bindable(pick).type) {
+                        // On the Feed tab an open Duo shows this wheel too; shut, only the Drop tab does.
+                        model.tab = .wheel
+                        picking = true
+                    }
                         .padding(.horizontal, 4)
                         .frame(maxWidth: Self.wheelWidth(pageHeight: pageHeight, headingHeight: headingHeight))
                     if case .closed = posture { CoverStrip().frame(maxWidth: 420) }

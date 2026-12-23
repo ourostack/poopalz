@@ -6,10 +6,10 @@ import SwiftUI
 struct PalsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.ouroToast) private var toast
-    @State private var addSheet = false
+    @OuroKeptState private var addSheet = false
     @State private var parting: Parting?
     @State private var asking = false
-    @State private var showingCode = false
+    @OuroKeptState private var showingCode = false
     @State private var replacingLink = false
 
     /// A way to part with a pal, waiting for a yes.
@@ -69,8 +69,8 @@ struct PalsView: View {
             }
             .task { await model.refreshPals() }
         }
-        .sheet(isPresented: $addSheet) { AddPalSheet() }
-        .sheet(isPresented: $showingCode) { if let account = model.account { InviteCodeSheet(account: account) } }
+        .ouroFoldSheet(isPresented: $addSheet, surface: Palette.cream, closeLabel: nil) { AddPalSheet() }
+        .ouroFoldSheet(isPresented: $showingCode, surface: Palette.cream) { if let account = model.account { InviteCodeSheet(account: account) } }
         .poopalzConfirm("Get a new link?", isPresented: $replacingLink, description: "Your old link and code stop working. Your pals stay your pals.", confirmLabel: "Get a new link") {
             try await model.newInviteLink()
             toast("New link, who dis", tone: .success)
@@ -326,7 +326,7 @@ extension PalRow where Accessory == EmptyView {
 
 /// Add a pal by their handle, code or link.
 struct AddPalSheet: View {
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.ouroFoldSheetClose) private var close
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -334,7 +334,7 @@ struct AddPalSheet: View {
                 Text("Add a pal").font(.poopalz(.title2, weight: .heavy)).foregroundStyle(Palette.cocoa)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button { dismiss() } label: {
+                Button { close() } label: {
                     Glyph(kind: .close, size: 22, color: Palette.accent)
                         .frame(width: 44, height: 44)
                         .contentShape(.rect)
@@ -346,7 +346,7 @@ struct AddPalSheet: View {
             Text("Type their handle, or the code or link they sent you.")
                 .font(.poopalz(.subheadline, weight: .regular))
                 .foregroundStyle(Palette.muted)
-            AddPalForm { dismiss() }
+            AddPalForm { close() }
         }
         .padding(.horizontal, 20)
         .padding(.top, 24)
@@ -362,7 +362,7 @@ struct AddPalForm: View {
     @Environment(AppModel.self) private var model
     @Environment(\.ouroToast) private var toast
     var added: () -> Void
-    @State private var code = ""
+    @OuroKeptState private var code = ""
     @State private var codeError: String?
     @State private var adding = false
 

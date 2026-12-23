@@ -10,9 +10,9 @@ struct MeView: View {
     @State private var restartingBackup = false
     @State private var confirmDeleteLog = false
     @State private var confirmDeleteAccount = false
-    @State private var exporting = false
-    @State private var editing = false
-    @State private var showingSources = false
+    @OuroKeptState private var exporting = false
+    @OuroKeptState private var editing = false
+    @OuroKeptState private var showingSources = false
     @State private var confirmSignOut = false
     /// True on the open Duo's Me spread, where the log is the facing page and needs no link.
     var besideTheLog = false

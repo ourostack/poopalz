@@ -9,8 +9,8 @@ struct PalPickerSheet: View {
     let sending: Bool
     let onSend: (Audience) -> Void
 
-    @State private var everyone = true
-    @State private var chosen: Set<String> = []
+    @OuroKeptState private var everyone = true
+    @OuroKeptState private var chosen: Set<String> = []
 
     private var audience: Audience { everyone ? .all : .pals(pals.filter { chosen.contains($0.id) }.map(\.id)) }
     private var canSend: Bool { everyone || !chosen.isEmpty }
