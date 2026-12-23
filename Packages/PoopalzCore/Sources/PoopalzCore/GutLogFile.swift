@@ -18,8 +18,10 @@ public struct GutLogFile: Sendable {
         GutLogFile(url: url.deletingLastPathComponent().appendingPathComponent("gut-log-\(accountID).json"))
     }
 
+    public var exists: Bool { FileManager.default.fileExists(atPath: url.path) }
+
     public func load() throws -> GutLog {
-        guard FileManager.default.fileExists(atPath: url.path) else { return GutLog() }
+        guard exists else { return GutLog() }
         let data = try Data(contentsOf: url)
         return try JSONDecoder.poopalz.decode(GutLog.self, from: data)
     }
@@ -35,6 +37,6 @@ public struct GutLogFile: Sendable {
     }
 
     public func delete() throws {
-        if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+        if exists { try FileManager.default.removeItem(at: url) }
     }
 }
