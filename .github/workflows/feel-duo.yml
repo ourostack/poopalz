@@ -36,5 +36,4 @@ jobs:
       phones: '["iPhone Duo"]'
       runner: xcode-27
       prepare: |
-        command -v xcodegen >/dev/null || brew install xcodegen
         xcodegen generate
