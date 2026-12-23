@@ -8,7 +8,7 @@ import XCTest
 final class TwoPhones: XCTestCase {
     /// How long to wait for anything on screen. A wait ends as soon as it's met.
     private let patience: TimeInterval = 60
-    private let app = XCUIApplication()
+    @MainActor private lazy var app = XCUIApplication()
 
     override func setUp() { continueAfterFailure = false }
 
