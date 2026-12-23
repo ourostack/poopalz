@@ -274,12 +274,20 @@ final class DuoUITests: XCTestCase {
         XCTAssertTrue(covered.isEmpty, "\(name): the + at \(frame) covers \(covered.map(\.label))", file: file, line: line)
     }
 
-    /// On every phone, the "+" on Pals covers nothing, before and after a scroll.
+    /// On every phone, the "+" on Pals covers nothing, before and after a scroll. On the iPhone Duo's cover iOS slides
+    /// the whole top bar away as you scroll down, "+" and all, and brings it back when you scroll the other way.
     func testAddAPalCoversNothing() {
         let app = launch(["-PoopalzTab", "pals"])
         assertAddCoversNothing(app, named: "Pals")
         app.swipeUp()
         sleep(1)
+        if !app.buttons["pals.addButton"].exists {
+            keep(app, "pals-bar-away")
+            // A short drag back, so the page is still scrolled when the bar returns.
+            let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5))
+            middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: 90)))
+            sleep(1)
+        }
         assertAddCoversNothing(app, named: "Pals, scrolled")
         keep(app, "pals-add-clear")
     }
