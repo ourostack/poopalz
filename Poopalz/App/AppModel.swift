@@ -49,7 +49,7 @@ final class AppModel {
         var nudgedAt: Date?
     }
 
-    enum OnboardingStep: Equatable { case hello, signIn, profile, duo, notifications }
+    enum OnboardingStep: Equatable { case hello, signIn, profile, whoInvited, duo, notifications }
 
     // The private log: on this phone, with a locked copy on the server that only your phones can open.
     private(set) var log = GutLog()
@@ -83,7 +83,7 @@ final class AppModel {
 
     var tab: Tab = .wheel
     /// An invite code from a link the app was opened with, waiting for the person to confirm.
-    var pendingInvite: String?
+    var pendingInvite: String? { didSet { defaults.set(pendingInvite, forKey: Keys.pendingInvite) } }
 
     let api: any PoopalzService
     let telemetry: Telemetry
@@ -107,6 +107,7 @@ final class AppModel {
         backup = LogBackup(api: api, keys: logKeys, defaults: defaults)
         telemetry = Telemetry(api: api, defaults: defaults, folder: logFile.url.deletingLastPathComponent())
         displayName = defaults.string(forKey: Keys.name)
+        pendingInvite = defaults.string(forKey: Keys.pendingInvite)
         if let data = defaults.data(forKey: Keys.account) { account = try? JSONDecoder.poopalz.decode(Account.self, from: data) }
         if let data = defaults.data(forKey: Keys.invited) { invited = (try? JSONDecoder.poopalz.decode([String: Invitee].self, from: data)) ?? [:] }
         if let data = defaults.data(forKey: Keys.pals), let saved = try? JSONDecoder.poopalz.decode([Pal].self, from: data) { pals = saved }
@@ -128,6 +129,7 @@ final class AppModel {
         static let pushAskedAtDrop = "poopalz.pushAskedAtDrop"
         static let onboarded = "poopalz.onboarded"
         static let linkSecret = "poopalz.linkSecret"
+        static let pendingInvite = "poopalz.pendingInvite"
     }
 
     /// The app as configured by its launch arguments.
@@ -173,6 +175,7 @@ final class AppModel {
                     model.proof = "fake-proof"
                     try? await model.createAccount(name: "Ari", handle: "poopalz_ari")
                     if config.seedInvites {
+                        model.step = .duo
                         for (code, name) in ["invitekim": "Kim", "invitesam": "Sam", "invitenoa": "Noa"] { model.invited[code] = Invitee(name: name, contact: "+15550100") }
                     }
                     if config.skipOnboarding { model.finishOnboarding() }
@@ -187,6 +190,7 @@ final class AppModel {
         let model = AppModel(api: api, tokens: tokens, logFile: file, defaults: .standard, logKeys: KeychainLogKeyStore())
         if config.reset { model.wipeLocal() }
         model.watchNetwork()
+        Task { await model.resumeInvite() }
         if let tab = config.tab.flatMap(Tab.init(rawValue:)) { model.tab = tab }
         return model
     }
@@ -256,8 +260,10 @@ final class AppModel {
         setName(name)
         offline = false
         telemetry.count(.signupDone)
-        step = .duo
         await acceptInvite()
+        await refreshPals()
+        // With no invite in hand, whoever sent one would never hear they're here unless we ask.
+        step = pals.isEmpty && requests.isEmpty && pendingInvite == nil ? .whoInvited : .duo
     }
 
     /// Someone who came from an invite said yes by joining. If it can't be added yet, Pals asks again later.
@@ -361,6 +367,7 @@ final class AppModel {
         forgetAccount()
         tokens.setToken(nil)
         displayName = nil
+        (pendingInvite, inviter) = (nil, nil)
         defaults.removeObject(forKey: Keys.name)
         defaults.removeObject(forKey: Keys.pushAsked)
         defaults.removeObject(forKey: Keys.pushAskedAtDrop)
@@ -739,11 +746,19 @@ final class AppModel {
         pendingInvite = code
         inviter = nil
         if isOnboarded { tab = .pals }
-        Task {
-            if account != nil, !isOnboarded { return await acceptInvite() }
-            let inviter = try? await api.inviter(code: code)
-            if pendingInvite == code { self.inviter = inviter }
+        Task { await resumeInvite() }
+    }
+
+    /// Picks up the invite you came with, also after the phone closed the app halfway through signing up.
+    func resumeInvite() async {
+        guard let code = pendingInvite else { return }
+        if account != nil, !isOnboarded {
+            await acceptInvite()
+            if step == .whoInvited, !pals.isEmpty { step = .duo }
+            return
         }
+        let inviter = try? await api.inviter(code: code)
+        if pendingInvite == code { self.inviter = inviter }
     }
 
     /// An invite pasted on first run, before there's an account. False when no pal is behind it.

@@ -309,6 +309,7 @@ struct PalRow<Accessory: View>: View {
         }
         .padding(.leading, 20)
         .padding(.trailing, 12)
+        .padding(.vertical, 12)
         .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
         .background(Palette.row(index))
     }
@@ -322,12 +323,7 @@ extension PalRow where Accessory == EmptyView {
 
 /// Add a pal by their handle, code or link.
 struct AddPalSheet: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.ouroToast) private var toast
     @Environment(\.dismiss) private var dismiss
-    @State private var code = ""
-    @State private var codeError: String?
-    @State private var adding = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -347,6 +343,28 @@ struct AddPalSheet: View {
             Text("Type their handle, or the code or link they sent you.")
                 .font(.poopalz(.subheadline, weight: .regular))
                 .foregroundStyle(Palette.muted)
+            AddPalForm { dismiss() }
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 24)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .presentationDetents([.height(330)])
+        .presentationBackground(Palette.cream)
+        .presentationCornerRadius(32)
+    }
+}
+
+/// The box for a handle, code or link, and its button. First run asks with it too.
+struct AddPalForm: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.ouroToast) private var toast
+    var added: () -> Void
+    @State private var code = ""
+    @State private var codeError: String?
+    @State private var adding = false
+
+    var body: some View {
+        VStack(spacing: 14) {
             OuroTextField("Handle, code or link", text: $code, placeholder: "@theirhandle", error: codeError, onSubmit: add)
                 .onChange(of: code) { codeError = nil }
                 .textInputAutocapitalization(.never)
@@ -356,12 +374,6 @@ struct AddPalSheet: View {
                 .disabled(code.trimmingCharacters(in: .whitespaces).isEmpty)
                 .accessibilityIdentifier("pals.add")
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 24)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .presentationDetents([.height(330)])
-        .presentationBackground(Palette.cream)
-        .presentationCornerRadius(32)
     }
 
     private func add() {
@@ -370,7 +382,7 @@ struct AddPalSheet: View {
         Task {
             do {
                 let pal = try await model.addPal(byAny: code)
-                dismiss()
+                added()
                 toast(pal.map { "\($0.name) is your pal now 🙌" } ?? "Asked! You'll be pals when they say yes.", tone: .success)
             } catch {
                 codeError = error.localizedDescription

@@ -54,14 +54,19 @@ struct PushAskButtons: View {
         await UIViewController.settle()
         guard model.pushAsk == ask else { return }
         guard let top = UIViewController.top else { return model.pushAsk = nil }
+        // A hosting controller starts outside the app's own theme.
         let sheet = UIHostingController(rootView: AnyView(EmptyView()))
+        let question = PushAskView(model: model, ask: ask) { [weak sheet] in sheet?.dismiss(animated: true) }
+            .padding(24).padding(.top, 12).ouroTheme(.poopalz)
+        // As tall as the question, so "Not now" is never cut off; at large text sizes it fills the screen and scrolls.
+        let height = UIHostingController(rootView: question).sizeThatFits(in: CGSize(width: top.view.bounds.width, height: .greatestFiniteMagnitude)).height
         sheet.rootView = AnyView(
-            ScrollView { PushAskView(model: model, ask: ask) { [weak sheet] in sheet?.dismiss(animated: true) }.padding(24).padding(.top, 12) }
+            ScrollView { question }
                 .scrollBounceBehavior(.basedOnSize)
                 .background(Palette.cream.ignoresSafeArea())
                 .onDisappear { model.pushAsk = nil }
         )
-        sheet.sheetPresentationController?.detents = [.medium(), .large()]
+        sheet.sheetPresentationController?.detents = [.custom { min(height, $0.maximumDetentValue) }]
         sheet.sheetPresentationController?.preferredCornerRadius = 32
         top.present(sheet, animated: true)
     }
