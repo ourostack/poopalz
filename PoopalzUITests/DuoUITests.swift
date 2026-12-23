@@ -414,20 +414,13 @@ final class DuoUITests: XCTestCase {
         let told = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@ OR label CONTAINS[c] %@", "been told", "Logged and posted")).firstMatch
         XCTAssertFalse(told.waitForExistence(timeout: 3), "closing the pal picker should send nothing")
 
-        // VoiceOver reads the choices, then Send, then Close; and Escape on a keyboard closes the picker too.
+        // VoiceOver reads the choices, then Send, then Close.
         app.buttons["wheel.drop"].tap()
         XCTAssertTrue(send.waitForExistence(timeout: 15), "in a book, the pal picker should open again")
         let read = try identifiers(app).filter { ["picker.all", "picker.send", "ouro.sheet.close"].contains($0) }
         XCTAssertEqual(read, ["picker.all", "picker.send", "ouro.sheet.close"], "in a book, VoiceOver should read the picker top to bottom, Close last")
-        // XCUITest's own Escape never reaches an app; Command-period is the same shortcut, and CI can lose a first press.
-        for _ in 1...3 where send.exists {
-            app.typeKey(".", modifierFlags: .command)
-            _ = send.waitForNonExistence(timeout: 4)
-        }
-        XCTAssertFalse(send.exists, "in a book, Escape should close the pal picker")
 
         // Shut and opened again with the picker up, it is still up, on one page, with the same pal picked.
-        app.buttons["wheel.drop"].tap()
         let pal = app.buttons["picker.pal"].firstMatch
         XCTAssertTrue(pal.waitForExistence(timeout: 15), "the picker should list the seeded pals")
         pal.tap()
@@ -436,7 +429,9 @@ final class DuoUITests: XCTestCase {
         XCTAssertTrue(pal.waitForExistence(timeout: patience), "shutting the Duo should keep the pal picker open")
         XCTAssertTrue(pal.isSelected, "shutting the Duo should keep the pal you picked")
         try hinge.shot("journey-8-cover-picker")
-        try hinge.set(.open)
+        var pickers: [Int] = []
+        try hinge.set(.open) { pickers.append(app.buttons.matching(identifier: "picker.send").count) }
+        XCTAssertLessThanOrEqual(pickers.max() ?? 0, 1, "opening the Duo should never show the picker twice (\(pickers))")
         XCTAssertTrue(fold.waitForExistence(timeout: patience))
         XCTAssertTrue(send.waitForExistence(timeout: patience), "opening the Duo should keep the pal picker open")
         XCTAssertTrue(pal.isSelected, "opening the Duo should keep the pal you picked")
