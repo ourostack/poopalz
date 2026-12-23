@@ -728,7 +728,15 @@ final class AppModel {
     }
 
     /// Handles a link the app was opened with. A pal invite waits for a yes: here, or by finishing first run.
+    /// A kind picked on the widget, for the wheel to turn to and offer to send.
+    var quickPick: PooType?
+
     func open(_ url: URL) {
+        if QuickDrop.matches(url) {
+            tab = .wheel
+            quickPick = QuickDrop.kind(in: url)
+            return
+        }
         if let link = AccountEmailLink.token(in: url, hosts: [InviteLink.host, "www.\(InviteLink.host)"]) {
             Task { await openSignInLink(link) }
             return

@@ -281,6 +281,15 @@ final class FirstDropUITests: XCTestCase {
         proof("backup-off")
     }
 
+    /// What tapping Coffee on the widget does.
+    func testTheWidgetOpensThePickerForItsKind() {
+        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", "pals"])
+        XCTAssertTrue(app.buttons["pals.addButton"].firstMatch.waitForExistence(timeout: patience))
+        app.open(URL(string: "poopalz://drop/coffee")!)
+        XCTAssertTrue(app.buttons["picker.all"].firstMatch.waitForExistence(timeout: patience))
+        proof("widget-picker")
+    }
+
     func testReportingAPal() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", "pals"])
         let more = app.buttons["More for Ethan"]

@@ -31,6 +31,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         UNUserNotificationCenter.current().delegate = self
         let model = model
         AppDependencyManager.shared.add(dependency: model)
+        OpenWheelIntent.open = { [model] in model.tab = .wheel }
         return true
     }
 

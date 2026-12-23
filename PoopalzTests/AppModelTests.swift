@@ -535,6 +535,21 @@ struct AppModelTests {
         await #expect(throws: PoopalzServiceError.self) { _ = try await model.addPal(code: "nope nope") }
     }
 
+    /// The widget only picks. Nothing is logged or sent until you send it.
+    @Test func theWidgetPicksAKindAndSendsNothing() async {
+        let model = model()
+        await join(model)
+        model.tab = .me
+        model.open(QuickDrop.url(.coffee))
+        #expect(model.tab == .wheel)
+        #expect(model.quickPick == .coffee)
+        #expect(model.log.entries.isEmpty)
+        model.quickPick = nil
+        model.open(QuickDrop.url())
+        #expect(model.quickPick == nil)
+        #expect(model.pendingInvite == nil)
+    }
+
     @Test func anInviteLinkWaitsForYes() async {
         let model = model()
         await join(model)
