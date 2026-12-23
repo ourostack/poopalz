@@ -32,7 +32,7 @@ def choose(commits, last, ci, tours, changed, attempts=lambda sha: 0):
         # The commit's own CI run decides; when that was skipped, the newest one of the same app does.
         run = next((r for r in ci if r["sha"] == sha), None) or next((r for r in ci if not app(r["sha"], sha)), None)
         if not (tour and tour["passed"] and run and run["passed"]): continue
-        # A publish that keeps failing would otherwise start on the billed Mac at every check, with a new upload each time.
+        # A publish that keeps failing would otherwise take a Mac at every check, with a new upload each time.
         if attempts(sha) >= 2: return None, f"No build: publishing {sha[:7]} has already been tried twice. Start TestFlight by hand to try again."
         def on(r): return "it" if r["sha"] == sha else f"{r['sha'][:7]}, where the app is the same"
         return sha, f"For {sha[:7]}, [CI]({run['url']}) passed on {on(run)}, and the [Duo tour]({tour['url']}) passed on {on(tour)}."

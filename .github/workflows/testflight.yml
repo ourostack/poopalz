@@ -30,13 +30,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # The iPhone Duo is the only phone CI can't cover, because it needs a billed Mac. So a build waits for main's Duo tour.
+  # The iPhone Duo is the only phone CI can't cover, because its tour is slow and needs Xcode 27.1. So a build waits for main's Duo tour.
   pick:
     name: Which commit is ready?
     if: >-
       github.event_name != 'workflow_run' ||
       github.event.workflow_run.event != 'pull_request'
-    # The build runs on a Mac billed by the minute, so a push that changes nothing in the app never starts one.
+    # A push that changes nothing in the app takes no Mac and makes no build.
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: { contents: read, actions: read, statuses: write }
