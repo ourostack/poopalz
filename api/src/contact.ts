@@ -114,7 +114,7 @@ export interface TextSender {
   serviceSid: string;
   /** The wording. Twilio has to approve each one, so it's chosen by ID. */
   templateSid?: string;
-  /** Wording with the link too, used instead once Twilio approves it. The link is written out in it up to `{{token}}`. */
+  /** Wording with the link too, used instead once Twilio approves it. Twilio named the variable that ends its link `my_custom`. */
   linkTemplateSid?: string;
 }
 
@@ -134,7 +134,7 @@ export async function textCode(sender: TextSender, to: string, { code, token }: 
   const fields: Record<string, string> = { To: to, Channel: "sms", CustomCode: code };
   if (sender.linkTemplateSid) {
     fields.TemplateSid = sender.linkTemplateSid;
-    fields.TemplateCustomSubstitutions = JSON.stringify({ token });
+    fields.TemplateCustomSubstitutions = JSON.stringify({ my_custom: token });
   } else if (sender.templateSid) fields.TemplateSid = sender.templateSid;
   // Twilio keeps an unused code open for ten minutes, and can send that one again instead of ours. Closing it first makes
   // this the code they get. It answers 404 when there was none.

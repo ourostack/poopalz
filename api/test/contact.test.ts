@@ -72,7 +72,7 @@ describe("texting", () => {
     const fetcher = twilio(201);
     await textCode({ ...sender, linkTemplateSid: "HJ2" }, "+15552010123", message, fetcher);
     expect(Object.fromEntries(new URLSearchParams(fetcher.mock.calls[1][1]!.body as string))).toEqual({
-      To: "+15552010123", Channel: "sms", CustomCode: "012345", TemplateSid: "HJ2", TemplateCustomSubstitutions: '{"token":"t0k-en"}',
+      To: "+15552010123", Channel: "sms", CustomCode: "012345", TemplateSid: "HJ2", TemplateCustomSubstitutions: '{"my_custom":"t0k-en"}',
     });
   });
 

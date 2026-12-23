@@ -269,7 +269,7 @@ describe("signing in with a code", () => {
   it("a text can carry the link too, and using one spends the other", async () => {
     twilio();
     const linkEnv = { ...twilioEnv, TWILIO_VERIFY_LINK_TEMPLATE: "HJ2" };
-    const read = () => ({ code: texts.at(-1)!.CustomCode, link: JSON.parse(texts.at(-1)!.TemplateCustomSubstitutions).token as string });
+    const read = () => ({ code: texts.at(-1)!.CustomCode, link: JSON.parse(texts.at(-1)!.TemplateCustomSubstitutions).my_custom as string });
     await ask("555 201 0189", { env: linkEnv });
     const one = read();
     expect((await openLink(one.link)).body).toEqual({ proof: expect.any(String) });
