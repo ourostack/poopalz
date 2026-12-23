@@ -1,13 +1,16 @@
 name: TestFlight
 
-# Every green push to main goes to TestFlight: "Poopalz Internal" and the external "Poopalz Pals" group, whose
-# public link and the poopalz.com/beta box let anyone in. Adapted from ourostack/gatefold's testflight.yml, with
-# the same signing (one long-lived Apple Distribution certificate, apple-distribution-kit, no certificate per run).
+# Every change to the app that passes CI and the Duo tour on main goes to TestFlight: "Poopalz Internal" and the
+# external "Poopalz Pals" group, whose public link and the poopalz.com/beta box let anyone in. Adapted from
+# ourostack/gatefold's testflight.yml, with the same signing (one long-lived Apple Distribution certificate,
+# apple-distribution-kit, no certificate per run).
 on:
   workflow_run:
-    workflows: [CI]
+    workflows: [CI, Duo tour]
     types: [completed]
     branches: [main]
+  # In case a finished run started nothing. It costs a few seconds of a free machine when there is nothing to publish.
+  schedule: [{ cron: "47 * * * *" }]
   workflow_dispatch:
     inputs:
       build_number:
@@ -27,55 +30,65 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  changed:
-    name: Did the app change?
+  # The iPhone Duo is the only phone CI can't cover, because its tour is slow and needs Xcode 27.1. So a build waits for main's Duo tour.
+  pick:
+    name: Which commit is ready?
     if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' &&
-       github.event.workflow_run.head_branch == 'main')
-    # The build runs on a Mac billed by the minute, so a push that changes nothing in the app never starts one.
+      github.event_name != 'workflow_run' ||
+      github.event.workflow_run.event != 'pull_request'
+    # A push that changes nothing in the app takes no Mac and makes no build.
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions: { contents: read, actions: read, statuses: write }
     outputs:
-      publish: ${{ steps.changed.outputs.publish }}
+      publish: ${{ steps.pick.outputs.publish }}
+      sha: ${{ steps.pick.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.sha || 'main' }}
           fetch-depth: 0
-      - name: Only app changes publish
-        id: changed
+      - name: The newest commit that passed CI and the Duo tour
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then echo "publish=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          # Each published build is tagged testflight/<build> on the commit it came from. A new build goes out when
-          # anything outside sites, API, brand, docs, CI and Markdown changed since the newest such tag.
-          git fetch --quiet --tags origin
-          last="$(git describe --tags --abbrev=0 --match 'testflight/*' HEAD 2>/dev/null || true)"
-          if [[ -z "$last" ]]; then
-            echo "publish=true" >> "$GITHUB_OUTPUT"; echo "No published build in this history: publishing."; exit 0
-          fi
-          if git diff --name-only "$last" HEAD | grep -qvE '^(sites/|api/|brand/|docs/|scripts/|\.github/|.*\.md$)'; then
-            echo "publish=true" >> "$GITHUB_OUTPUT"; echo "The app changed since $last: publishing."
-          else
-            echo "publish=false" >> "$GITHUB_OUTPUT"; echo "Nothing in the app changed since $last: no new build." | tee -a "$GITHUB_STEP_SUMMARY"
-          fi
+          # By hand: this commit, now.
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then { echo "publish=true"; echo "sha=$GITHUB_SHA"; } >> "$GITHUB_OUTPUT"; exit 0; fi
+          python3 -I .github/scripts/testflight/tags.py "$GITHUB_REPOSITORY"
+          python3 -I .github/scripts/testflight/pick.py "$GITHUB_REPOSITORY"
+      # Left before the build, so a publish whose Mac dies counts too. pick.py counts these and stops after two.
+      - name: Note this attempt on the commit
+        if: steps.pick.outputs.publish == 'true'
+        # By hand it publishes even if this note can't be written; by itself it doesn't, or a failing publish could repeat uncounted.
+        continue-on-error: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.pick.outputs.sha }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state=pending -f context=TestFlight -f description="Publishing to TestFlight" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --silent
 
   publish:
     name: Publish to TestFlight
-    needs: changed
-    if: needs.changed.outputs.publish == 'true'
+    needs: pick
+    if: needs.pick.outputs.publish == 'true'
     # Xcode 27.1 is the first with the iPhone Duo's hinge APIs: an older one builds the app without its Duo layout.
     runs-on: xcode-27
     timeout-minutes: 100
+    # Whether the build is out, whatever a later step does, and its number.
+    outputs:
+      out: ${{ steps.publish.outcome }}
+      build: ${{ steps.publish.outputs.build }}
     env:
       LC_ALL: en_US.UTF-8
       # apple-distribution-kit asks who wanted each action that other people see.
-      KIT_WHY: "Ari asked for Poopalz on TestFlight with external testing (2026-12-20): every green main push ships a build to the Poopalz Internal and Poopalz Pals groups."
+      KIT_WHY: "Ari asked for Poopalz on TestFlight with external testing (2026-12-20): every app change that passes CI and the Duo tour on main ships a build to the Poopalz Internal and Poopalz Pals groups."
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ needs.pick.outputs.sha }}
           fetch-depth: 0
       - uses: ./.github/actions/select-xcode
         with: { minimum: "27.1" }
@@ -159,8 +172,10 @@ jobs:
         run: |
           set -euo pipefail
           build="$(jq -r .buildNumber "$RUNNER_TEMP/ci-testflight/testflight-publish-summary.json")"
-          # Through the API: GitHub refuses a pushed tag when the commit changes a workflow file.
-          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/testflight/$build" -f sha="$(git rev-parse HEAD)" --silent
+          # GitHub refuses the tag on a commit behind main once main's workflow files differ from its own. The build is out
+          # all the same: the job below names it in a status, and tags.py reads that wherever the tags are needed.
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/testflight/$build" -f sha="$(git rev-parse HEAD)" --silent \
+            || echo "GitHub refused the tag, so build $build is known by its TestFlight status."
       - name: Revoke API-created development certificates (safety net)
         if: always() && steps.asc_credentials.outcome == 'success'
         continue-on-error: true
@@ -185,3 +200,22 @@ jobs:
             ${{ runner.temp }}/ci-testflight/*.sha256
           if-no-files-found: warn
           retention-days: 14
+
+  outcome:
+    name: How it went, on the commit
+    needs: [pick, publish]
+    if: always() && needs.pick.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: { statuses: write }
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.pick.outputs.sha }}
+          OUT: ${{ needs.publish.outputs.out }}
+          BUILD: ${{ needs.publish.outputs.build }}
+        run: |
+          # tags.py reads these words back.
+          if [[ "$OUT" == success ]]; then state=success; says="Build $BUILD is on TestFlight"; else state=failure; says="Publishing to TestFlight failed"; fi
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state="$state" -f context=TestFlight -f description="$says" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --silent

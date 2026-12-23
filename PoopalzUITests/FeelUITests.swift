@@ -37,5 +37,13 @@ final class FeelUITests: XCTestCase {
     func testContentKeepsClearOfTheChrome() { onEveryScreen(picture: true) { $0.expect($0.clearOfChrome()) } }
     func testWordsAreWhole() { onEveryScreen { $0.expect($0.wordsAreWhole()) } }
     func testEveryTargetIsBigEnough() { onEveryScreen { $0.expect($0.targetsBigEnough(poses: [.portrait])) } }
-    func testNothingMovesAtRest() { onEveryScreen { $0.expect($0.stillWhileIdle(poses: [.portrait])) } }
+    /// Watches once the app has finished fading in from launch, which a slow simulator can stretch (CI run 51278071219). A
+    /// screen that never settles is watched all the same, and fails.
+    func testNothingMovesAtRest() {
+        onEveryScreen { feel in
+            var tries = 0
+            while tries < 5, !feel.stillWhileIdle(for: 1, poses: [.portrait]).passed { tries += 1 }
+            feel.expect(feel.stillWhileIdle(poses: [.portrait]))
+        }
+    }
 }

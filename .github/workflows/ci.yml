@@ -83,6 +83,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - name: TestFlight picks the right commit
+        run: python3 .github/scripts/testflight/pick.test.py
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - name: Test each Worker that has a package.json
@@ -97,6 +99,7 @@ jobs:
             echo "::endgroup::"
           done
           [[ $found == 1 ]] || echo "No Workers yet."
+      - run: node --test scripts/walk-api.test.mjs
 
   # Ouro check (Ouro UI's screen check) on poopalz.com and poopalz.org, served as Cloudflare serves them: wrangler dev
   # runs each Worker with its _headers (the CSP), redirects and routes, so a page is checked as people get it. Every

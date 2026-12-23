@@ -1,0 +1,36 @@
+name: Two phones
+
+# Two people's whole first run, at once, on two iPhone simulators and the real API: one signs up and invites, the other
+# opens the invite and joins, one drops, the other reacts. PoopalzTwoPhones/TwoPhones.swift is the walk, and
+# scripts/walk-api.mjs is the API it runs against.
+#
+# GitHub's Macs can't receive a push, so here each phone looks in the app for what the other did. Real pushes are
+# checked by hand on a Mac of ours, with one simulator: api/README.md, "Two phones".
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: two-phones-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  walk:
+    uses: ourostack/ouro-ui-apple/.github/workflows/two-phones.yml@v1.15.0
+    with:
+      tooling-ref: v1.15.0
+      name: Poopalz
+      project: Poopalz.xcodeproj
+      scheme: TwoPhones
+      phone-a: PoopalzTwoPhones/TwoPhones/testInviter
+      phone-b: PoopalzTwoPhones/TwoPhones/testJoiner
+      prepare: |
+        command -v xcodegen >/dev/null || brew install xcodegen
+        xcodegen generate
+        # No install scripts: esbuild's swaps its launcher for the program itself, only to start faster, and on GitHub's
+        # Macs the swapped file can fail to run (error -88, a damaged program). The API runs without it.
+        (cd api && npm ci --no-audit --no-fund --ignore-scripts)
+      backend: node scripts/walk-api.mjs
+      backend-url: http://127.0.0.1:$OURO_BACKEND_PORT/ready
