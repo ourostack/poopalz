@@ -24,9 +24,7 @@ final class TwoPhones: XCTestCase {
         let copy = app.descendants(matching: .any)["Copy"].firstMatch
         XCTAssertTrue(copy.waitForExistence(timeout: patience))
         // iOS lists Copy before its sheet can take a tap, and drops one that comes too soon.
-        let closeBy = Date.now + patience
-        repeat { if copy.isHittable { copy.tap() } } while !copy.waitForNonExistence(timeout: 5) && .now < closeBy
-        XCTAssertFalse(copy.exists, "the share sheet never took the tap on Copy")
+        tap(copy, "Copy", until: { copy.waitForNonExistence(timeout: 5) })
         try sayYesToPushes(phone, asked: "Want to know when your pal joins?")
         // Nobody joins until the API can reach this phone, so the push that comes is the one for the join, not a catch-up.
         if phone.getsPushes { _ = try await Self.ask("device", port: XCTUnwrap(phone.backendPort), or: "this phone never registered for pushes") }
@@ -52,7 +50,7 @@ final class TwoPhones: XCTestCase {
         tap("picker.send")
         XCTAssertTrue(app.buttons["celebration.done"].waitForExistence(timeout: patience))
         phone.shot("dropped")
-        app.buttons["celebration.done"].tap()
+        tap("celebration.done")
         phone.goHome()
         try phone.post("dropped")
 
@@ -112,7 +110,7 @@ final class TwoPhones: XCTestCase {
         let code = app.textFields["signin.code"].firstMatch
         XCTAssertTrue(code.waitForExistence(timeout: patience))
         let digits = try await Self.ask("code?to=\(email)", port: XCTUnwrap(phone.backendPort), or: "no code was emailed to \(email)")
-        code.tap()
+        focus(code, "signin.code")
         // The last digit sends it.
         code.typeText(digits)
         type(name, into: "profile.name")
@@ -140,13 +138,43 @@ final class TwoPhones: XCTestCase {
         let button = app.buttons[id].firstMatch
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND isEnabled == true"), object: button)
         XCTAssertEqual(XCTWaiter().wait(for: [ready], timeout: patience), .completed, "\(id) never came up", file: file, line: line)
+        settle(button, id, file: file, line: line)
         button.tap()
+    }
+
+    /// Taps until it has worked. For what can miss a tap even when it's still.
+    @MainActor private func tap(_ element: XCUIElement, _ name: String, until worked: () -> Bool, file: StaticString = #filePath, line: UInt = #line) {
+        let end = Date.now + patience
+        repeat {
+            settle(element, name, file: file, line: line)
+            element.tap()
+            if worked() { return }
+        } while .now < end
+        XCTFail("\(name) never took a tap", file: file, line: line)
+    }
+
+    @MainActor private func focus(_ field: XCUIElement, _ id: String, file: StaticString = #filePath, line: UInt = #line) {
+        let focused = NSPredicate(format: "hasKeyboardFocus == true")
+        tap(field, id, until: { XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: focused, object: field)], timeout: 5) == .completed }, file: file, line: line)
+    }
+
+    /// Waits for something to stop moving. A tap on a screen still sliding in lands where the thing was, not where it is.
+    @MainActor private func settle(_ element: XCUIElement, _ name: String, file: StaticString, line: UInt) {
+        let end = Date.now + patience
+        var last = CGRect.null
+        while .now < end {
+            let now = element.exists && element.isHittable ? element.frame : .null
+            if !now.isNull, now == last { return }
+            last = now
+            RunLoop.current.run(until: .now + 0.5)
+        }
+        XCTFail("\(name) never held still to be tapped", file: file, line: line)
     }
 
     @MainActor private func type(_ text: String, into id: String, file: StaticString = #filePath, line: UInt = #line) {
         let field = app.textFields[id].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: patience), "\(id) never came up", file: file, line: line)
-        field.tap()
+        focus(field, id, file: file, line: line)
         field.typeText(text)
         let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", text), object: field)
         XCTAssertEqual(XCTWaiter().wait(for: [typed], timeout: patience), .completed, "\"\(text)\" never reached \(id)", file: file, line: line)
@@ -155,6 +183,7 @@ final class TwoPhones: XCTestCase {
     @MainActor private func openTab(_ name: String) {
         let tab = app.tabBars.buttons[name]
         XCTAssertTrue(tab.waitForExistence(timeout: patience), "no \(name) tab")
+        settle(tab, "the \(name) tab", file: #filePath, line: #line)
         tab.tap()
     }
 
