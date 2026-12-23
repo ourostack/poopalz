@@ -42,6 +42,7 @@ struct Still: TimelineProvider {
 
 struct DropWidgetView: View {
     @Environment(\.widgetFamily) private var family
+    @Environment(\.widgetRenderingMode) private var mode
     private let kinds: [PooType] = [.goodOl, .perfect, .coffee, .gassy]
 
     var body: some View {
@@ -60,10 +61,9 @@ struct DropWidgetView: View {
                     LazyVGrid(columns: [GridItem(spacing: 8), GridItem()], spacing: 8) {
                         ForEach(kinds) { kind in
                             Link(destination: QuickDrop.url(kind)) {
-                                Text(kind.emoji)
-                                    .font(.system(size: 28))
+                                emoji(kind)
                                     .frame(maxWidth: .infinity, minHeight: 56)
-                                    .background(Palette.sand, in: .rect(cornerRadius: 18, style: .continuous))
+                                    .background(mode == .fullColor ? Palette.sand : .white.opacity(0.2), in: .rect(cornerRadius: 18, style: .continuous))
                             }
                             .accessibilityLabel("Pick \(kind.hashtag)")
                         }
@@ -75,6 +75,23 @@ struct DropWidgetView: View {
         }
         .widgetURL(QuickDrop.url())
         .containerBackground(Palette.cream, for: .widget)
+    }
+
+    /// A tinted or clear home screen keeps only how see-through a colour is, so a solid button and its emoji both turn
+    /// plain white. Only an image can ask to keep its colours, so there the emoji is drawn into one.
+    @ViewBuilder private func emoji(_ kind: PooType) -> some View {
+        let text = Text(kind.emoji).font(.system(size: 28))
+        if mode == .fullColor {
+            text
+        } else if let drawn = drawing(of: text) {
+            Image(uiImage: drawn).widgetAccentedRenderingMode(.fullColor)
+        }
+    }
+
+    private func drawing(of text: Text) -> UIImage? {
+        let renderer = ImageRenderer(content: text)
+        renderer.scale = 3
+        return renderer.uiImage
     }
 
     private var pal: some View {
