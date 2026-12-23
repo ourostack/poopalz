@@ -105,7 +105,7 @@ final class TwoPhones: XCTestCase {
         tap("signin.send")
         let code = app.textFields["signin.code"].firstMatch
         XCTAssertTrue(code.waitForExistence(timeout: patience))
-        let digits = try await emailedCode(to: email)
+        let digits = try await Self.emailedCode(to: email)
         code.tap()
         // The last digit sends it.
         code.typeText(digits)
@@ -153,7 +153,7 @@ final class TwoPhones: XCTestCase {
     }
 
     /// The sign-in code from the email the local API wrote.
-    private nonisolated func emailedCode(to email: String) async throws -> String {
+    private nonisolated static func emailedCode(to email: String) async throws -> String {
         let address = try XCTUnwrap(URL(string: "http://127.0.0.1:8790/code?to=\(email)"))
         for _ in 0..<60 {
             let (data, response) = try await URLSession.shared.data(from: address)
