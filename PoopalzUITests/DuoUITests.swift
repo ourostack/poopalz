@@ -390,6 +390,10 @@ final class DuoUITests: XCTestCase {
         try hinge.rotateRight()
 
         // In a book the pal picker rests on one page: its Send never sits across the fold, and it still sends.
+        // The cover check above ended on Me, so turn back to the wheel.
+        let drop = app.buttons.matching(NSPredicate(format: "label == %@", "Drop")).firstMatch
+        XCTAssertTrue(drop.waitForExistence(timeout: patience), "open as a book, the page buttons should show Drop")
+        drop.tap()
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience), "open as a book, the wheel should have its drop button")
         app.buttons["wheel.drop"].tap()
         let send = app.buttons["picker.send"]
