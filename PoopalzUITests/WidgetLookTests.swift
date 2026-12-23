@@ -95,11 +95,11 @@ final class WidgetLookTests: XCTestCase {
     }
 
     @MainActor func test5AppInDark() {
-        XCUIDevice.shared.appearance = .dark
         let app = XCUIApplication()
+        app.terminate(); XCUIDevice.shared.appearance = .dark; sleep(3)
         app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES"]
         app.launch(); sleep(6); proof("dark-first-run")
-        app.terminate()
+        app.terminate(); sleep(5)
         app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", "pals"]
         app.launch(); sleep(6); proof("dark-pals")
         XCUIDevice.shared.appearance = .light
@@ -129,16 +129,14 @@ final class WidgetLookTests: XCTestCase {
         if XCUIDevice.shared.responds(to: lock) { XCUIDevice.shared.perform(lock); sleep(2); XCUIDevice.shared.press(.home); sleep(2) }
         board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55)).press(forDuration: 2.5); sleep(3)
         tap(["Customize"], wait: 8); sleep(2)
-        let poster = XCUIApplication(bundleIdentifier: "com.apple.PosterBoard")
-        for (n, place) in [(poster, CGVector(dx: 0.5, dy: 0.788)), (board, CGVector(dx: 0.3, dy: 0.80)), (board, CGVector(dx: 0.5, dy: 0.775))] {
-            n.coordinate(withNormalizedOffset: place).press(forDuration: 0.15); sleep(4)
-            if !board.buttons["grouped-widgets-reticle-view"].isHittable, board.descendants(matching: .any)["Poopalz"].firstMatch.exists { break }
+        // Its gallery takes a while to come up, and a second tap would land in it.
+        XCUIApplication(bundleIdentifier: "com.apple.PosterBoard").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.788)).press(forDuration: 0.15)
+        sleep(12); proof("lock-widgets")
+        for n in 1...5 {
+            if board.descendants(matching: .any).matching(NSPredicate(format: "label == 'Poopalz'")).allElementsBoundByIndex.contains(where: { $0.isHittable }) { break }
+            board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).press(forDuration: 0.05, thenDragTo: board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))); sleep(3)
+            proof("lock-widgets-list-\(n)")
         }
-        proof("lock-widgets")
-        for _ in 0..<4 where !board.descendants(matching: .any).matching(NSPredicate(format: "label == 'Poopalz'")).allElementsBoundByIndex.contains(where: { $0.isHittable }) {
-            board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).press(forDuration: 0.05, thenDragTo: board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))); sleep(1)
-        }
-        proof("lock-widgets-list")
         tap(["Poopalz"], wait: 10); sleep(2); proof("lock-widgets-poopalz")
         tap(["Drop One", "Drop one"], wait: 10); sleep(2); proof("lock-widget-added")
         board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap(); sleep(2)

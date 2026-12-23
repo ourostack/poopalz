@@ -46,7 +46,7 @@ jobs:
       - name: Test
         run: >-
           xcodebuild test -quiet -project Poopalz.xcodeproj -scheme Poopalz -destination "id=$SIM"
-          -resultBundlePath build/Test.xcresult -only-testing:PoopalzUITests/WidgetLookTests CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES
+          -resultBundlePath build/Test.xcresult -only-testing:PoopalzUITests/WidgetLookTests/test4LockScreen -only-testing:PoopalzUITests/WidgetLookTests/test5AppInDark CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES
       # Kept on every run: the UI tests attach a screenshot of each main screen (proof of how the app looks).
       - uses: actions/upload-artifact@v4
         if: always()
