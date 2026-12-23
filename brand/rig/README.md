@@ -3,10 +3,10 @@
 Ari and Oren's pal (see `../original/`) cut into parts that turn at joints, so new poses come from angles, not new drawings. The guide is live at <https://poopalz.com/brand>, including a pal you can pose and download.
 
 - `rig.js`: the rig. Parts, joints, poses, faces, and functions that write SVG. Runs in Node and in the browser (the guide imports a copy).
-- `build.mjs`: writes `svg/` and copies the rig and SVGs into `sites/com/public/brand/`. `--png` also writes `png/` at 3x.
+- `build.mjs`: writes `svg/`, copies the rig and SVGs into `sites/com/public/brand/`, and writes the app's `Pose*` images. In dark mode the app's pals have caramel limbs, because his near-black ones vanish on dark brown. `--png` also writes `png/` at 3x.
 - `svg/`, `png/`: the files to use.
 
-Rebuild: `node brand/rig/build.mjs --png`. `sites/com` tests fail if the served copies drift from this folder.
+Rebuild: `node brand/rig/build.mjs --png`. `sites/com` tests fail if the served copies or the app's images drift from this folder.
 
 ## Files
 
