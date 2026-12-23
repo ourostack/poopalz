@@ -31,4 +31,4 @@ jobs:
         xcodegen generate
         (cd api && npm ci --no-audit --no-fund)
       backend: node scripts/walk-api.mjs
-      backend-url: http://127.0.0.1:8790/ready
+      backend-url: http://127.0.0.1:$OURO_BACKEND_PORT/ready

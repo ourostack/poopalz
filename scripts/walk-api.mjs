@@ -5,6 +5,8 @@
 //
 //   node scripts/walk-api.mjs        # the API on :8791; GET :8790/ready answers 200 once it's up
 //
+// A walk gives it ports of its own in OURO_BACKEND_PORT (this helper) and OURO_BACKEND_PORT_2 (the API).
+//
 // APNS_KEY_P8, APNS_KEY_ID and APNS_TEAM_ID in the environment turn pushes on. It never touches production.
 import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -15,7 +17,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const APPLE = "https://api.sandbox.push.apple.com";
-export const [HELPER, API] = [8790, 8791];
+const [HELPER, API] = [Number(process.env.OURO_BACKEND_PORT ?? 8790), Number(process.env.OURO_BACKEND_PORT_2 ?? 8791)];
 
 /** Reads the Worker's output line by line and keeps the newest code emailed to each address. */
 export function codeReader() {

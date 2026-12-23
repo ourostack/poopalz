@@ -14,7 +14,7 @@ final class TwoPhones: XCTestCase {
 
     @MainActor func testInviter() async throws {
         let phone = try OuroPhone(self)
-        launch()
+        try launch(phone)
         try await signUp(phone, as: "Riley")
 
         // Riley came with no invite, so the app asks. Jordan comes with one and must not be asked.
@@ -63,7 +63,7 @@ final class TwoPhones: XCTestCase {
     @MainActor func testJoiner() async throws {
         let phone = try OuroPhone(self)
         let code = try phone.wait(for: "invite", timeout: 600)
-        launch()
+        try launch(phone)
         app.open(try XCTUnwrap(URL(string: "poopalz://p/\(code)")))
         let words = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Riley (@'")).firstMatch
         XCTAssertTrue(words.waitForExistence(timeout: patience), "the invite doesn't say who it's from")
@@ -92,8 +92,9 @@ final class TwoPhones: XCTestCase {
 
     // MARK: Steps both take
 
-    @MainActor private func launch() {
-        app.launchArguments = ["-PoopalzAPIBase", "http://127.0.0.1:8791", "-PoopalzReset", "YES"]
+    @MainActor private func launch(_ phone: OuroPhone) throws {
+        let api = try XCTUnwrap(phone.backendPort2)
+        app.launchArguments = ["-PoopalzAPIBase", "http://127.0.0.1:\(api)", "-PoopalzReset", "YES"]
         app.launch()
     }
 
@@ -105,7 +106,7 @@ final class TwoPhones: XCTestCase {
         tap("signin.send")
         let code = app.textFields["signin.code"].firstMatch
         XCTAssertTrue(code.waitForExistence(timeout: patience))
-        let digits = try await Self.emailedCode(to: email)
+        let digits = try await Self.emailedCode(to: email, port: XCTUnwrap(phone.backendPort))
         code.tap()
         // The last digit sends it.
         code.typeText(digits)
@@ -153,8 +154,8 @@ final class TwoPhones: XCTestCase {
     }
 
     /// The sign-in code from the email the local API wrote.
-    private nonisolated static func emailedCode(to email: String) async throws -> String {
-        let address = try XCTUnwrap(URL(string: "http://127.0.0.1:8790/code?to=\(email)"))
+    private nonisolated static func emailedCode(to email: String, port: Int) async throws -> String {
+        let address = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/code?to=\(email)"))
         for _ in 0..<60 {
             let (data, response) = try await URLSession.shared.data(from: address)
             if (response as? HTTPURLResponse)?.statusCode == 200 { return String(decoding: data, as: UTF8.self) }

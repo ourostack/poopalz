@@ -118,7 +118,7 @@ vault-env ops/apple/apns/poopalz-push:password.secretFields.p8=P8 -- sh -c '
 APNS_KEY_ID=HR6Z29AZ4T"
   python3 -I ../ouro-ui-apple/scripts/two-phones.py run --push --status --project Poopalz.xcodeproj --scheme TwoPhones \
     --a PoopalzTwoPhones/TwoPhones/testInviter --b PoopalzTwoPhones/TwoPhones/testJoiner \
-    --backend "node scripts/walk-api.mjs" --backend-url http://127.0.0.1:8790/ready --out build/two-phones'
+    --backend "node scripts/walk-api.mjs" --backend-url "http://127.0.0.1:\$OURO_BACKEND_PORT/ready" --out build/two-phones'
 ```
 
 `scripts/walk-api.mjs` is the backend: this Worker with an empty database, the sign-in codes it emails, and a relay to Apple's sandbox. The local runtime can't speak HTTP/2, so `APNS_RELAY` points pushes at that relay. It's never set in production.
