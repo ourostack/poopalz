@@ -1,10 +1,10 @@
 // poopalz.com: static site plus /get, the beta and Android lists, pal invite links and the app-site-association file.
 import { handleBeta, handleConfig, handleWaitlist } from "./beta.js";
 import { renderSVG } from "uqr";
-import { appStorePage, handleGet, platform, playPage } from "./get.js";
+// /get, the Android list and the contact in an invite link are shared with other apps' sites: ourostack/get-the-app.
+import { appStorePage, cloudflareEmail, handleContactScript, handleGet, platform, playPage, tellEveryone } from "get-the-app";
 import { launchEmail } from "./invite-words.js";
 import { inviter, markOpened, personalise } from "./invite.js";
-import { tellEveryone, Unreachable } from "./waitlist.js";
 
 const APP_ID = "743GT2AJ24.com.poopalz.app";
 // webcredentials lets the app fill in a code that a text says is for poopalz.com ("@poopalz.com #123456").
@@ -61,6 +61,8 @@ export default {
       if (invite && (url.searchParams.has("go") || (platform(request) === "android" && env.PLAY_PACKAGE))) ctx.waitUntil(markOpened(invite, env));
       return handleGet(request, getApp(env));
     }
+    // What app.js loads to read the phone or email after an invite link's #.
+    if (path === "/contact.js") return handleContactScript();
     if (path === "/api/beta") return handleBeta(request, env);
     if (path === "/api/waitlist") return handleWaitlist(request, env);
     if (path === "/api/config") return handleConfig(env);
@@ -84,16 +86,8 @@ export default {
     if (!env.PLAY_PACKAGE) return;
     const from = { email: env.EMAIL_FROM, name: "Poopalz" };
     await tellEveryone(env.DB, {
-      async email(to, code) {
-        // A pal who has left since takes their invite with them.
-        const link = `https://poopalz.com/${code && await inviter(code, env) !== null ? `p/${code}` : "get"}`;
-        try {
-          await env.EMAIL.send({ from, to, ...launchEmail(link) });
-        } catch (err) {
-          if (["E_DELIVERY_FAILED", "E_RECIPIENT_SUPPRESSED"].includes(err?.code)) throw new Unreachable(err.code);
-          throw err?.code === "E_INTERNAL_SERVER_ERROR" ? new Error(err.code) : err;
-        }
-      },
+      // A pal who has left since takes their invite with them.
+      email: cloudflareEmail(env.EMAIL, async (code) => ({ from, ...launchEmail(`https://poopalz.com/${code && await inviter(code, env) !== null ? `p/${code}` : "get"}`) })),
     });
   },
 };

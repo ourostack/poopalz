@@ -4,7 +4,7 @@ Two Cloudflare Workers with static assets. Plain HTML on Ouro UI's stylesheets, 
 
 | Site | Folder | What |
 |---|---|---|
-| poopalz.com | `com/` | The fun side: home, `/get` (the one link to the app: `src/get.js`), `/beta` (TestFlight invite box), `/android` (the list for when it lands there), `/p/<code>` (a pal invite, naming who sent it: `src/invite.js`, with its preview picture at `/p/<code>/card.png`), `/support`. `/privacy` redirects to the .org. Also serves the Apple app-site-association file and `POST /api/beta`. |
+| poopalz.com | `com/` | The fun side: home, `/get` (the one link to the app, from [get-the-app](https://github.com/ourostack/get-the-app)), `/beta` (TestFlight invite box), `/android` (the list for when it lands there), `/p/<code>` (a pal invite, naming who sent it: `src/invite.js`, with its preview picture at `/p/<code>/card.png`), `/support`. `/privacy` redirects to the .org. Also serves the Apple app-site-association file and `POST /api/beta`. |
 | poopalz.org | `org/` | The health side: home, `/checkup`, `/45`, `/privacy` (the app's privacy policy), `/about`. Static only. |
 
 All the art is Ari's own, copied from `brand/original/` (rebuild it there, then copy again):
