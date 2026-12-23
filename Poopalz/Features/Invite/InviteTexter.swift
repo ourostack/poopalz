@@ -17,6 +17,8 @@ final class InviteTexter: NSObject, CNContactPickerDelegate, MFMessageComposeVie
     }
 
     private var model: AppModel?
+    /// The page the picker opens over.
+    private weak var page: UIViewController?
     private var words = ""
     private var failed: (String) -> Void = { _ in }
     /// What to do once the open Messages sheet closes, and whether the text went.
@@ -24,6 +26,7 @@ final class InviteTexter: NSObject, CNContactPickerDelegate, MFMessageComposeVie
 
     func start(_ model: AppModel, handle: String, failed: @escaping (String) -> Void) {
         (self.model, words, self.failed) = (model, InviteLink.words(handle: handle), failed)
+        page = UIViewController.top
         let picker = CNContactPickerViewController()
         picker.delegate = self
         picker.displayedPropertyKeys = [CNContactPhoneNumbersKey, CNContactEmailAddressesKey]
@@ -62,8 +65,10 @@ final class InviteTexter: NSObject, CNContactPickerDelegate, MFMessageComposeVie
             let hashes = emails.map(EmailHash.of)
             return Picked(person: person, handle: found.first { hashes.contains($0.hash) }?.handle)
         }
+        // When its picker is slow to load, iOS can open it twice, one over the other, and closes them one after the
+        // other. A sheet opened before both are gone never shows.
+        while page?.presentedViewController != nil { try? await Task.sleep(for: .milliseconds(50)) }
         if list.count == 1, list[0].handle == nil { return await invite(list[0].person) }
-        await UIViewController.settle()
         picked = list
     }
 
