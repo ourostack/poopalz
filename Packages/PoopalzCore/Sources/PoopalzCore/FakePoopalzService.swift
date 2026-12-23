@@ -38,7 +38,7 @@ public actor FakePoopalzService: PoopalzService {
                          at: now.addingTimeInterval(-52 * 60), mine: false,
                          reactions: [Reaction(from: PersonRef(id: ethan.id, name: ethan.name), emoji: "🙌", at: now.addingTimeInterval(-50 * 60)),
                                      Reaction(from: PersonRef(id: josh.id, name: josh.name), emoji: "🙌", at: now.addingTimeInterval(-49 * 60)),
-                                     Reaction(from: PersonRef(id: josh.id, name: josh.name), emoji: "🫡", at: now.addingTimeInterval(-48 * 60))]),
+                                     Reaction(from: PersonRef(id: josh.id, name: josh.name), emoji: "💪", at: now.addingTimeInterval(-48 * 60))]),
                 FeedItem(id: "d3", from: PersonRef(id: josh.id, name: josh.name, handle: josh.handle), type: .coffee,
                          at: now.addingTimeInterval(-3 * 3600), mine: false, reactions: []),
             ]
