@@ -2,9 +2,9 @@ import XCTest
 
 /// Throwaway: puts the widget and the control on a real home screen, lock screen and Control Centre, with pictures.
 final class WidgetLookTests: XCTestCase {
-    private let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    @MainActor private var board: XCUIApplication { XCUIApplication(bundleIdentifier: "com.apple.springboard") }
 
-    private func proof(_ name: String) {
+    @MainActor private func proof(_ name: String) {
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.name = name; shot.lifetime = .keepAlways; add(shot)
         let tree = XCTAttachment(string: board.debugDescription)
@@ -12,7 +12,7 @@ final class WidgetLookTests: XCTestCase {
     }
 
     @discardableResult
-    private func tap(_ labels: [String], wait: TimeInterval = 20) -> Bool {
+    @MainActor private func tap(_ labels: [String], wait: TimeInterval = 20) -> Bool {
         let named = board.descendants(matching: .any).matching(NSPredicate(format: "label IN %@ OR identifier IN %@", labels, labels))
         let end = Date(timeIntervalSinceNow: wait)
         repeat {
@@ -23,7 +23,13 @@ final class WidgetLookTests: XCTestCase {
         return false
     }
 
-    private func openGallery() {
+    @MainActor private func install() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES"]
+        app.launch(); sleep(3); app.terminate()
+    }
+
+    @MainActor private func openGallery() {
         XCUIDevice.shared.press(.home); sleep(2)
         board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72)).press(forDuration: 2.5); sleep(2)
         proof("home-editing")
@@ -37,7 +43,7 @@ final class WidgetLookTests: XCTestCase {
         proof("gallery-poopalz")
     }
 
-    private func addWidget() {
+    @MainActor private func addWidget() {
         let add = board.buttons.matching(NSPredicate(format: "label CONTAINS 'Add Widget'"))
         if let hit = add.allElementsBoundByIndex.last(where: { $0.exists && $0.isHittable }) { hit.tap(); sleep(3) }
         tap(["Done"], wait: 8)
@@ -46,17 +52,16 @@ final class WidgetLookTests: XCTestCase {
 
     override func setUp() {
         continueAfterFailure = true
-        let app = XCUIApplication()
-        app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES"]
-        app.launch(); sleep(3); app.terminate()
     }
 
-    func test1Small() {
+    @MainActor func test1Small() {
+        install()
         openGallery(); addWidget()
         proof("home-small")
     }
 
-    func test2Medium() {
+    @MainActor func test2Medium() {
+        install()
         openGallery()
         board.swipeLeft(); sleep(2)
         proof("gallery-medium")
@@ -64,7 +69,8 @@ final class WidgetLookTests: XCTestCase {
         proof("home-medium")
     }
 
-    func test3ControlCentre() {
+    @MainActor func test3ControlCentre() {
+        install()
         XCUIDevice.shared.press(.home); sleep(2)
         board.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.005))
             .press(forDuration: 0.1, thenDragTo: board.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.6)))
@@ -78,7 +84,8 @@ final class WidgetLookTests: XCTestCase {
         tap(["Drop One"]); proof("control-added")
     }
 
-    func test4LockScreen() {
+    @MainActor func test4LockScreen() {
+        install()
         XCUIDevice.shared.press(.home); sleep(1)
         let lock = NSSelectorFromString("pressLockButton")
         if XCUIDevice.shared.responds(to: lock) {
