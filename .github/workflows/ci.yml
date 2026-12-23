@@ -62,6 +62,21 @@ jobs:
         if: always()
         with: { name: test-results, path: build/Test.xcresult, retention-days: 7 }
 
+  # Ouro Feel's tests on the whole iPhone lineup, largest to smallest: Ouro UI's shared workflow builds once and tests on
+  # each phone. The iPhone Duo is the Duo tour's (duo-tour.yml). The app job runs them too, on one phone, because GitHub
+  # requires that job before a merge and not this one.
+  feel:
+    name: Ouro Feel
+    uses: ourostack/ouro-ui-apple/.github/workflows/feel-phones.yml@main
+    with:
+      name: Poopalz
+      project: Poopalz.xcodeproj
+      scheme: Poopalz
+      only-testing: PoopalzUITests/FeelUITests PoopalzUITests/DuoUITests/testAddAPalCoversNothing
+      prepare: |
+        brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+        xcodegen generate
+
   workers:
     name: Workers (sites, api)
     runs-on: ubuntu-latest
