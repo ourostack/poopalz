@@ -757,8 +757,17 @@ final class AppModel {
             if step == .whoInvited, !pals.isEmpty { step = .duo }
             return
         }
-        let inviter = try? await api.inviter(code: code)
-        if pendingInvite == code { self.inviter = inviter }
+        // On a poor connection it keeps asking, so the name shows up when the network does.
+        var pause = 1
+        while pendingInvite == code, inviter == nil {
+            do {
+                let from = try await api.inviter(code: code)
+                if pendingInvite == code { inviter = from }
+            } catch PoopalzServiceError.unreachable {
+                guard (try? await Task.sleep(for: .seconds(pause))) != nil else { return }
+                pause = min(pause * 2, 30)
+            } catch { return }
+        }
     }
 
     /// An invite pasted on first run, before there's an account. False when no pal is behind it.
