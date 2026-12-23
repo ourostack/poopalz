@@ -17,8 +17,8 @@ struct ProfileForm: View {
 
     @State private var check: Check = .idle
     @State private var handleEdited = false
-    @State private var error: String?
-    @State private var saving = false
+    @OuroKeptState private var error: String? = nil
+    @OuroKeptState private var saving = false
     @FocusState private var focused: Field?
     private enum Field { case name, handle }
 
@@ -116,16 +116,18 @@ struct ProfileForm: View {
     private func submit() {
         guard ready, !saving else { return }
         focused = nil
-        saving = true
-        error = nil
+        // Held here, as a fold before the answer comes builds this view again.
+        let (saving, failure) = ($saving, $error)
+        saving.wrappedValue = true
+        failure.wrappedValue = nil
         Task {
-            defer { saving = false }
+            defer { saving.wrappedValue = false }
             do {
                 try await save(cleanName, cleanHandle)
             } catch let problem as PoopalzServiceError where problem.isAboutHandle {
                 let suggestion = try? await model.api.checkHandle(cleanHandle).suggestion
                 check = .problem(problem.localizedDescription, suggestion: suggestion ?? nil)
-            } catch { self.error = error.localizedDescription }
+            } catch { failure.wrappedValue = error.localizedDescription }
         }
     }
 }

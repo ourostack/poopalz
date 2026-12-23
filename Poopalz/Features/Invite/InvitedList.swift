@@ -7,7 +7,8 @@ struct InvitedList: View {
     @Environment(AppModel.self) private var model
     @Environment(\.ouroToast) private var toast
     var startIndex = 0
-    @State private var texter = InviteTexter()
+    /// Kept, as Messages needs it to close: a fold with a nudge open would otherwise let go of it.
+    @OuroKeptState private var texter = InviteTexter()
 
     var body: some View {
         VStack(spacing: 0) {

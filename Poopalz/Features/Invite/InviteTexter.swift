@@ -8,6 +8,8 @@ import PoopalzCore
 final class InviteTexter: NSObject, CNContactPickerDelegate, MFMessageComposeViewControllerDelegate {
     /// The people picked, when there's more to do than text one of them.
     var picked: [Picked] = []
+    /// The visit to the page the picks were made on; see `AppModel.sheet(_:)`.
+    private(set) var visit: Int?
 
     struct Picked: Identifiable, Equatable {
         let id = UUID()
@@ -85,7 +87,7 @@ final class InviteTexter: NSObject, CNContactPickerDelegate, MFMessageComposeVie
         // A sheet opened before the picker is gone never shows.
         while page?.presentedViewController != nil { try? await Task.sleep(for: .milliseconds(50)) }
         if list.count == 1, list[0].handle == nil { return await invite(list[0].person) }
-        picked = list
+        (picked, visit) = (list, model?.visit)
     }
 
     /// Your one link, any way you like. Unlike `ShareLink`, this hears whether it went anywhere.

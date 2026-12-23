@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 @testable import Poopalz
 import PoopalzCore
@@ -559,6 +560,27 @@ struct AppModelTests {
         model.open(QuickDrop.url())
         #expect(model.quickPick == nil)
         #expect(model.pendingInvite == nil)
+    }
+
+    /// A sheet you leave by turning the page stays closed when you come back. Setting the same tab again leaves it open.
+    @Test func aSheetBelongsToTheVisitItWasOpenedOn() {
+        let model = model()
+        @MainActor final class Kept { var opened: Int? }
+        let kept = Kept()
+        let sheet = model.sheet(Binding(get: { kept.opened }, set: { kept.opened = $0 }))
+        #expect(!sheet.wrappedValue)
+        model.tab = .me
+        sheet.wrappedValue = true
+        #expect(sheet.wrappedValue)
+        model.tab = .me
+        #expect(sheet.wrappedValue)
+        model.tab = .wheel
+        #expect(!sheet.wrappedValue)
+        model.tab = .me
+        #expect(!sheet.wrappedValue)
+        sheet.wrappedValue = true
+        sheet.wrappedValue = false
+        #expect(kept.opened == nil)
     }
 
     @Test func anInviteLinkWaitsForYes() async {

@@ -2,6 +2,7 @@ import AccountKit
 import Foundation
 import Observation
 import PoopalzCore
+import SwiftUI
 import UIKit
 
 /// What the app knows and does. Views read it; tests drive it with the fake API.
@@ -81,9 +82,18 @@ final class AppModel {
     /// True when the last call couldn't reach the API.
     private(set) var offline = false
 
-    var tab: Tab = .wheel
+    var tab: Tab = .wheel { didSet { if tab != oldValue { visit += 1 } } }
+    /// Counts page turns. A sheet belongs to the visit it was opened on; see `sheet(_:)`.
+    private(set) var visit = 0
     /// An invite code from a link the app was opened with, waiting for the person to confirm.
     var pendingInvite: String? { didSet { defaults.set(pendingInvite, forKey: Keys.pendingInvite) } }
+
+    /// Whether the sheet opened on `visit` is up. Folding the Duo keeps it open; turning to another page closes it for
+    /// good. An open Duo's facing page still takes taps, so you can leave a page with its sheet up, and the kept value
+    /// would open that sheet again whenever you came back.
+    func sheet(_ opened: Binding<Int?>) -> Binding<Bool> {
+        Binding(get: { opened.wrappedValue == self.visit }, set: { opened.wrappedValue = $0 ? self.visit : nil })
+    }
 
     let api: any PoopalzService
     let telemetry: Telemetry

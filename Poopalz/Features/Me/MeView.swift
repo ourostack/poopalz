@@ -10,9 +10,9 @@ struct MeView: View {
     @State private var restartingBackup = false
     @State private var confirmDeleteLog = false
     @State private var confirmDeleteAccount = false
-    @OuroKeptState private var exporting = false
-    @OuroKeptState private var editing = false
-    @OuroKeptState private var showingSources = false
+    @OuroKeptState private var exporting: Int? = nil
+    @OuroKeptState private var editing: Int? = nil
+    @OuroKeptState private var showingSources: Int? = nil
     @State private var confirmSignOut = false
     /// True on the open Duo's Me spread, where the log is the facing page and needs no link.
     var besideTheLog = false
@@ -45,7 +45,7 @@ struct MeView: View {
                         .font(.poopalz(.caption, weight: .regular))
                         .foregroundStyle(Palette.muted)
                         .multilineTextAlignment(.center)
-                    OuroButton("Where our health facts come from", variant: .plain) { showingSources = true }
+                    OuroButton("Where our health facts come from", variant: .plain) { showingSources = model.visit }
                         .accessibilityIdentifier("me.sources")
                         .padding(.bottom, 24)
                 }
@@ -55,15 +55,15 @@ struct MeView: View {
             .background(Palette.cream)
             .poopalzTopBar("Me")
         }
-        .ouroFoldSheet(isPresented: $exporting, surface: Palette.cream) {
+        .ouroFoldSheet(isPresented: model.sheet($exporting), surface: Palette.cream) {
             ExportSheet(log: model.log, name: model.displayName ?? "Me")
                 .presentationDetents([.medium])
                 .presentationBackground(Palette.cream)
         }
-        .ouroFoldSheet(isPresented: $editing, surface: Palette.cream) {
+        .ouroFoldSheet(isPresented: model.sheet($editing), surface: Palette.cream) {
             if let account = model.account { EditProfileSheet(account: account) }
         }
-        .ouroFoldSheet(isPresented: $showingSources, surface: Palette.cream) { SourcesSheet() }
+        .ouroFoldSheet(isPresented: model.sheet($showingSources), surface: Palette.cream) { SourcesSheet() }
         .ouroConfirmDialog("Sign out?", isPresented: $confirmSignOut,
                            description: "Your pals and handle will be here when you sign back in. Your log will be too.",
                            confirmLabel: "Sign out") {
@@ -103,7 +103,7 @@ struct MeView: View {
                     .foregroundStyle(Palette.muted)
                     .accessibilityIdentifier("me.handle")
             }
-            OuroButton("Edit profile", systemImage: "pencil", variant: .soft, size: .sm, shape: .pill) { editing = true }
+            OuroButton("Edit profile", systemImage: "pencil", variant: .soft, size: .sm, shape: .pill) { editing = model.visit }
                 .padding(.top, 6)
                 .accessibilityIdentifier("me.edit")
         }
@@ -152,7 +152,7 @@ struct MeView: View {
                 Text("Export your log as a PDF or a spreadsheet and share it only if you choose to.")
                     .font(.poopalz(.subheadline, weight: .regular))
                     .foregroundStyle(Palette.muted)
-                OuroButton("Export my log", systemImage: "square.and.arrow.up", variant: .soft, shape: .pill) { exporting = true }
+                OuroButton("Export my log", systemImage: "square.and.arrow.up", variant: .soft, shape: .pill) { exporting = model.visit }
                     .disabled(model.log.count == 0)
             }
         }
