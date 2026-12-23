@@ -118,6 +118,7 @@ struct PageButtons: View {
     ]
 
     private static let cream = Color(hex: 0xFCF5EB)
+    private static let fade: CGFloat = 20
 
     var body: some View {
         let current: AppModel.Tab = model.tab == .feed ? .wheel : model.tab
@@ -149,6 +150,15 @@ struct PageButtons: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
         .background(Palette.brown)
+        // The page fades into its own colour just above the bar. On the bare page the fade can't be seen; a brown
+        // button that has scrolled half way beneath the bar fades out instead of sitting on the bar like a lump.
+        .overlay(alignment: .top) {
+            LinearGradient(colors: [Palette.cream.opacity(0), Palette.cream], startPoint: .top, endPoint: .bottom)
+                .frame(height: Self.fade)
+                .alignmentGuide(.top) { $0[.bottom] }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Pages")
     }
