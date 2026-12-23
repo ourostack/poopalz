@@ -14,6 +14,7 @@ struct WheelScreen: View {
     @State private var picking = false
     /// The height of the page under the top bar. An ordinary iPhone's until measured.
     @State private var pageHeight: CGFloat = 800
+    @State private var headingHeight: CGFloat = 0
     @State private var sending = false
     @State private var celebration: Celebration?
     @State private var detailsFor: UUID?
@@ -27,7 +28,7 @@ struct WheelScreen: View {
     }
 
     var body: some View {
-        NavigationStack {
+        PoopalzStack {
             screen.poopalzTopBar(model.log.count > 0 ? "Well hello again…" : "Hi, \(model.displayName ?? "pal")!")
         }
     }
@@ -43,11 +44,25 @@ struct WheelScreen: View {
         pageHeight < shortPage ? 8 : 16
     }
 
-    /// The widest the wheel's slot is on a page this tall: on a short page, as tall as the page less its margins.
-    /// The wheel is drawn 8 pt narrower than its slot and stays wide enough to turn (200 pt), even if it must scroll.
-    static func wheelWidth(pageHeight: CGFloat) -> CGFloat {
-        pageHeight < shortPage ? min(420, max(208, pageHeight - 2 * margin(pageHeight: pageHeight))) : 420
+    /// The space between the heading, the wheel and whatever sits under it.
+    static let spacing: CGFloat = 18
+
+    /// The widest the wheel's slot is on a page this tall: as tall as the page less its margins and, where the
+    /// heading shows, the heading. So the whole wheel shows without scrolling, with a margin under it: one page of an
+    /// open Duo held wide is too short for the heading and the full wheel.
+    /// The wheel is drawn 8 pt narrower than its slot. On a short page it stays wide enough to turn (200 pt), even if
+    /// it must scroll. Under a heading it only shrinks while it stays roomy: a heading in very large text would leave
+    /// a wheel too small for its own Send button, so there the wheel keeps its full size and the page scrolls.
+    static func wheelWidth(pageHeight: CGFloat, headingHeight: CGFloat = 0) -> CGFloat {
+        let room = pageHeight - 2 * margin(pageHeight: pageHeight)
+        if pageHeight < shortPage { return min(420, max(208, room)) }
+        let underHeading = room - headingHeight - spacing
+        return underHeading >= roomyWheel ? min(420, underHeading) : 420
     }
+
+    /// The narrowest slot the wheel is shrunk to so it fits under the heading. One page of an open Duo held wide
+    /// gives it about 387 pt.
+    static let roomyWheel: CGFloat = 320
 
     private var screen: some View {
         ZStack {
@@ -58,11 +73,14 @@ struct WheelScreen: View {
                 .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { pageHeight = $0 }
                 .accessibilityHidden(true)
             ScrollView {
-                VStack(spacing: 18) {
-                    if pageHeight >= Self.shortPage { header }
+                VStack(spacing: Self.spacing) {
+                    if pageHeight >= Self.shortPage {
+                        header
+                            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { headingHeight = $0 }
+                    }
                     PooWheel(selection: Bindable(pick).type) { picking = true }
                         .padding(.horizontal, 4)
-                        .frame(maxWidth: Self.wheelWidth(pageHeight: pageHeight))
+                        .frame(maxWidth: Self.wheelWidth(pageHeight: pageHeight, headingHeight: headingHeight))
                     if case .closed = posture { CoverStrip().frame(maxWidth: 420) }
                     if !model.outbox.isEmpty {
                         Label(model.outbox.count == 1 ? "1 drop waiting to tell your pals" : "\(model.outbox.count) drops waiting to tell your pals",
@@ -94,6 +112,13 @@ struct WheelScreen: View {
             }
         }
         .task { await model.refreshPals() }
+        .onChange(of: model.quickPick, initial: true) { _, kind in
+            guard let kind else { return }
+            (celebration, detailsFor) = (nil, nil)
+            pick.type = kind
+            picking = true
+            model.quickPick = nil
+        }
         .sheet(isPresented: $picking) {
             PalPickerSheet(type: selection, pals: model.pals, sending: sending) { audience in
                 send(to: audience)

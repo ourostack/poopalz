@@ -1,7 +1,7 @@
 // POST /api/beta: the TestFlight invite box. POST /api/waitlist: the Android list.
 import { findGroup, inviteTester, AppleError } from "./asc.js";
 import { markOpened } from "./invite.js";
-import { join, readContact, validEmail } from "./waitlist.js";
+import { join, readContact, validEmail } from "get-the-app";
 
 export const APP_ID = "6849847138";
 export const GROUP_NAME = "Poopalz Pals";

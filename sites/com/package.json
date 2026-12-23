@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@resvg/resvg-wasm": "^2.6.2",
+    "get-the-app": "https://github.com/ourostack/get-the-app/archive/refs/tags/v0.1.0.tar.gz",
     "uqr": "^0.1.3"
   }
 }

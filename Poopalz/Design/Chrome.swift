@@ -1,13 +1,52 @@
 import OuroHX
 import SwiftUI
 
-// Ari's 2019 chrome: the brown top bar, the quarter-circle "add" button and his line glyphs
+// Ari's 2019 chrome: the brown top bar, his "+" and his line glyphs
 // (brand/original/svg: add-button, chevron, magnifier, close).
 
+/// A main screen: its own navigation stack, with his brown carried down any side iOS keeps for itself.
+///
+/// The iPhone Duo puts the clock and the tab rail down the right side, on the cover and on the open right page. A
+/// scroll view's colours reach under them, so the top bar ended halfway down the clock and every row ran under the
+/// tabs. The brown meets the top bar there and reads as one frame. An ordinary iPhone, upright, has no such side and
+/// is drawn as it was.
+struct PoopalzStack<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        NavigationStack { content }
+            .overlay {
+                GeometryReader { proxy in
+                    let safe = proxy.safeAreaInsets
+                    let height = proxy.size.height + safe.top + safe.bottom
+                    if safe.leading > 0 || safe.trailing > 0 {
+                        ZStack(alignment: .topLeading) {
+                            Palette.brown.frame(width: safe.leading, height: height)
+                                .offset(x: -safe.leading, y: -safe.top)
+                            Palette.brown.frame(width: safe.trailing, height: height)
+                                .offset(x: proxy.size.width, y: -safe.top)
+                        }
+                    }
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+    }
+}
+
 extension View {
-    /// His brown top bar with the title in cream Avenir Heavy. Use inside a `NavigationStack`.
+    /// His brown top bar with the title in cream Avenir Heavy. Use inside a ``PoopalzStack``.
+    ///
+    /// The brown also fills everything above the page, under the bar: on the iPhone Duo's cover the bar hangs 14 points
+    /// below the screen's top edge, and the page showed through above it.
     func poopalzTopBar(_ title: String) -> some View {
-        navigationTitle(title)
+        overlay(alignment: .top) {
+            Color.clear.frame(height: 0)
+                .background(Palette.brown, ignoresSafeAreaEdges: [.top, .horizontal])
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
@@ -20,31 +59,6 @@ extension View {
             .toolbarBackground(Palette.brown, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
-    }
-}
-
-/// A quarter circle whose square corner sits in a screen corner, as his "add friends" button (`add-button.svg`).
-struct QuarterCircle: Shape {
-    enum Corner { case bottomLeading, bottomTrailing }
-    var corner: Corner = .bottomLeading
-
-    func path(in rect: CGRect) -> Path {
-        let radius = min(rect.width, rect.height)
-        var path = Path()
-        switch corner {
-        case .bottomLeading:
-            let centre = CGPoint(x: rect.minX, y: rect.maxY)
-            path.move(to: centre)
-            path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY - radius))
-            path.addArc(center: centre, radius: radius, startAngle: .degrees(-90), endAngle: .degrees(0), clockwise: false)
-        case .bottomTrailing:
-            let centre = CGPoint(x: rect.maxX, y: rect.maxY)
-            path.move(to: centre)
-            path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - radius))
-            path.addArc(center: centre, radius: radius, startAngle: .degrees(-90), endAngle: .degrees(-180), clockwise: true)
-        }
-        path.closeSubpath()
-        return path
     }
 }
 
@@ -62,11 +76,9 @@ struct PlusGlyph: Shape {
     }
 }
 
-/// His quarter-circle button, flush in a bottom corner, with his "+" placed where he put it.
-struct QuarterButton: View {
+/// His "+" in the brown bar. It was a quarter circle in the bottom corner, where it sat on whichever row was under it.
+struct AddButton: View {
     let label: String
-    var corner: QuarterCircle.Corner = .bottomLeading
-    var size: CGFloat = 92
     let action: () -> Void
 
     @State private var pressed = 0
@@ -76,19 +88,11 @@ struct QuarterButton: View {
             pressed += 1
             action()
         } label: {
-            ZStack(alignment: corner == .bottomLeading ? .bottomLeading : .bottomTrailing) {
-                QuarterCircle(corner: corner)
-                    .fill(Palette.brown)
-                    .shadow(color: .black.opacity(0.18), radius: 10, x: corner == .bottomLeading ? 3 : -3, y: -2)
-                // His "+" sits 35% in from the straight edge and 35% up from the bottom.
-                PlusGlyph()
-                    .fill(Color.white)
-                    .frame(width: size * 59.257 / 172, height: size * 59.257 / 172)
-                    .offset(x: (corner == .bottomLeading ? 1 : -1) * size * (60.37 / 172 - 59.257 / 344),
-                            y: -size * (1 - 111.63 / 172 - 59.257 / 344))
-            }
-            .frame(width: size, height: size)
-            .contentShape(QuarterCircle(corner: corner))
+            PlusGlyph()
+                .fill(Color(hex: 0xFCF5EB))
+                .frame(width: 22, height: 22)
+                .frame(width: 44, height: 44)
+                .contentShape(.rect)
         }
         .buttonStyle(.ouroPress)
         .accessibilityLabel(label)

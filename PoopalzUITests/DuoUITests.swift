@@ -151,6 +151,26 @@ final class DuoUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["feed.name"].firstMatch.waitForExistence(timeout: patience), "tapping the newest drop should show the feed")
     }
 
+    /// At the largest text size the reaction pills under a drop grow with their emoji and sit one under another,
+    /// clear of each other and of the reaction button. Held to 28 pt and side by side, their emoji were cut off.
+    func testReactionPillsFitTheirEmojiAtTheLargestTextSize() {
+        let app = launch(["-PoopalzTab", "feed", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        let pills = app.descendants(matching: .any).matching(identifier: "feed.reaction")
+        XCTAssertTrue(pills.firstMatch.waitForExistence(timeout: patience), "the newest seeded drop has reactions")
+        let first = pills.element(boundBy: 0).frame
+        let second = pills.element(boundBy: 1).frame
+        // An emoji at this size is about 53 pt tall.
+        XCTAssertGreaterThanOrEqual(first.height, 50, "a pill should be as tall as its emoji")
+        XCTAssertGreaterThanOrEqual(second.height, 50, "a pill should be as tall as its emoji")
+        XCTAssertFalse(first.intersects(second), "the pills overlap: \(first) and \(second)")
+        let react = app.descendants(matching: .any).matching(identifier: "feed.react").firstMatch.frame
+        XCTAssertFalse(first.intersects(react), "a pill runs under the reaction button")
+        XCTAssertFalse(second.intersects(react), "a pill runs under the reaction button")
+        XCTAssertGreaterThanOrEqual(first.minX, 0)
+        XCTAssertLessThanOrEqual(max(first.maxX, second.maxX), app.frame.maxX, "a pill runs off the screen")
+        keep(app, "feed-largest-text")
+    }
+
     /// An ordinary iPhone has no cover strip: the wheel screen is as it was.
     func testAnOrdinaryIPhoneHasNoCoverStrip() {
         let app = launch()
@@ -174,6 +194,91 @@ final class DuoUITests: XCTestCase {
         keep(app, "log-on-a-phone")
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(link.waitForExistence(timeout: patience), "back should return to Me")
+    }
+
+    /// The shut phone's four screens, one after another. iOS puts the clock and the tab rail down the cover's right
+    /// edge there, so nothing of ours may show an edge behind them: not the top bar's end, not a row's colour. And the
+    /// "+" may not sit on anything you read. All three were on Ari's phone on 2026-12-22, in a tour that passed.
+    private func assertTheCoverClearsTheClockAndTabs(_ app: XCUIApplication, hinge: OuroDuoHinge) throws {
+        for tab in ["Drop", "Feed", "Pals", "Me"] {
+            let button = app.buttons.matching(NSPredicate(format: "label == %@", tab)).firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: patience), "the cover should show the \(tab) tab")
+            button.tap()
+            sleep(3)
+            assertTheEdgeIsOnePlainColour(app, named: "cover, \(tab)")
+            assertTheBarReachesTheTop(app, named: "cover, \(tab)")
+            if tab == "Pals" { assertAddCoversNothing(app, named: "cover") }
+            try hinge.shot("journey-6-cover-\(tab.lowercased())")
+        }
+    }
+
+    /// Just inside the screen's trailing edge, from top to bottom, is one colour: whatever iOS draws down that side has
+    /// one plain thing behind it.
+    private func assertTheEdgeIsOnePlainColour(_ app: XCUIApplication, named name: String, file: StaticString = #filePath, line: UInt = #line) {
+        let window = app.windows.firstMatch.frame
+        // Six points in: past the clock and the tab rail, which end 20 points from the edge. The screen's corners are
+        // round, so 60 points at each end are left out.
+        assertOneColour(app, x: window.width - 6, from: 60, to: window.height - 60,
+                        named: "\(name): something ends behind the clock or the tabs", file: file, line: line)
+    }
+
+    /// The brown bar's colour runs to the top edge of the screen, with no strip of the page above it.
+    private func assertTheBarReachesTheTop(_ app: XCUIApplication, named name: String, file: StaticString = #filePath, line: UInt = #line) {
+        let bar = app.navigationBars.firstMatch.frame
+        XCTAssertGreaterThan(bar.height, 0, "\(name): no top bar", file: file, line: line)
+        // A quarter of the way across, clear of the round corners, and down to just inside the bar, above its title.
+        assertOneColour(app, x: app.windows.firstMatch.frame.width / 4, from: 1, to: bar.minY + 8,
+                        named: "\(name): the page shows above the top bar", file: file, line: line)
+    }
+
+    /// One pixel column at `x`, between two heights in points, is one colour.
+    private func assertOneColour(_ app: XCUIApplication, x: CGFloat, from top: CGFloat, to bottom: CGFloat, named name: String,
+                                 file: StaticString, line: UInt) {
+        let window = app.windows.firstMatch.frame
+        guard let image = app.screenshot().image.cgImage, window.width > 0 else { return XCTFail("\(name): no picture", file: file, line: line) }
+        let scale = CGFloat(image.width) / window.width
+        var pixels = [UInt8](repeating: 0, count: image.height * 4)
+        guard let cut = image.cropping(to: CGRect(x: (x * scale).rounded(), y: 0, width: 1, height: CGFloat(image.height))),
+              let context = CGContext(data: &pixels, width: 1, height: image.height, bitsPerComponent: 8, bytesPerRow: 4,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return XCTFail("\(name): the picture could not be read", file: file, line: line) }
+        context.draw(cut, in: CGRect(x: 0, y: 0, width: 1, height: image.height))
+        let first = max(0, Int(top * scale)), last = min(image.height, Int(bottom * scale))
+        guard first < last else { return XCTFail("\(name): nothing to look at", file: file, line: line) }
+        func colour(_ row: Int) -> [Int] { (0..<3).map { Int(pixels[row * 4 + $0]) } }
+        let middle = colour((first + last) / 2)
+        let odd = (first..<last).filter { row in zip(colour(row), middle).contains { abs($0 - $1) > 12 } }
+        XCTAssertTrue(odd.isEmpty, "\(name) (\(odd.count) of \(last - first) pixels at x \(Int(x)) differ, from "
+            + "\(Int(CGFloat(odd.first ?? 0) / scale)) to \(Int(CGFloat(odd.last ?? 0) / scale)) pt)", file: file, line: line)
+    }
+
+    /// The "+" sits on no text and no other button.
+    private func assertAddCoversNothing(_ app: XCUIApplication, named name: String, file: StaticString = #filePath, line: UInt = #line) {
+        let add = app.buttons["pals.addButton"]
+        XCTAssertTrue(add.waitForExistence(timeout: patience), "\(name): Pals should have its +", file: file, line: line)
+        let frame = add.frame
+        let read = app.staticTexts.allElementsBoundByIndex + app.scrollViews.buttons.allElementsBoundByIndex
+        // Rows scroll away under the solid top bar, so only what shows below it can be covered.
+        let bar = app.navigationBars.containing(.button, identifier: "pals.addButton").firstMatch
+        let shows = bar.exists ? bar.frame.maxY : 0
+        let covered = read.filter {
+            var part = $0.frame
+            part.size.height = max(0, part.maxY - max(part.minY, shows))
+            part.origin.y = max(part.minY, shows)
+            let under = part.intersection(frame)
+            return $0.identifier != "pals.addButton" && under.width > 1 && under.height > 1
+        }
+        XCTAssertTrue(covered.isEmpty, "\(name): the + at \(frame) covers \(covered.map(\.label))", file: file, line: line)
+    }
+
+    /// On every phone, the "+" on Pals covers nothing, before and after a scroll.
+    func testAddAPalCoversNothing() {
+        let app = launch(["-PoopalzTab", "pals"])
+        assertAddCoversNothing(app, named: "Pals")
+        app.swipeUp()
+        sleep(1)
+        assertAddCoversNothing(app, named: "Pals, scrolled")
+        keep(app, "pals-add-clear")
     }
 
     /// A real iPhone Duo, folded by Device Hub: open wide it is a book with the wheel on the left page and the feed on
@@ -200,6 +305,7 @@ final class DuoUITests: XCTestCase {
         XCTAssertLessThanOrEqual(wheel.frame.maxY, app.windows.firstMatch.frame.maxY, "the whole wheel shows without scrolling")
         XCTAssertEqual(app.tabBars.count, 0, "the tab bar would float on the fold")
         assertClearOfTheFold(app, spread: true, posture: "open wide (book)")
+        assertTheEdgeIsOnePlainColour(app, named: "open wide (book)")
         try hinge.shot("journey-1-book")
 
         // Tap a kind on the rim, so there is a pick to keep. (A swipe across the wheel starts on its centre, which is
@@ -275,6 +381,7 @@ final class DuoUITests: XCTestCase {
         XCTAssertLessThanOrEqual(newest.frame.maxY, app.windows.firstMatch.frame.maxY, "the strip should show without scrolling")
         XCTAssertFalse(app.staticTexts["cover.hint"].exists, "a Duo that has been opened needs no hint about what is inside")
         try hinge.shot("journey-6-cover")
+        try assertTheCoverClearsTheClockAndTabs(app, hinge: hinge)
 
         // Leave the simulator open wide and upright for whatever runs next.
         try hinge.set(.open)

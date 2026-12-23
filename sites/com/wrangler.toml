@@ -14,7 +14,7 @@ directory = "./public"
 binding = "ASSETS"
 not_found_handling = "404-page"
 html_handling = "drop-trailing-slash"
-run_worker_first = ["/", "/get", "/beta", "/android", "/api/*", "/p", "/p/*", "/apple-app-site-association", "/.well-known/*"]
+run_worker_first = ["/", "/get", "/beta", "/android", "/contact.js", "/api/*", "/p", "/p/*", "/apple-app-site-association", "/.well-known/*"]
 
 [triggers]
 crons = ["41 * * * *"]
@@ -29,7 +29,7 @@ APP_BUNDLE_ID = "com.poopalz.app"
 PUBLIC_TESTFLIGHT_URL = "https://testflight.apple.com/join/uArgJTTC"
 # The Google Play package, once it has a listing. Setting it sends Android there and emails everyone on the /android list.
 # While it is empty, an invite or /get on Android shows that list. People who left a phone number need something that
-# can text them first: `tellEveryone` in src/waitlist.js takes a `text` sender, and there isn't one yet.
+# can text them first: get-the-app's `tellEveryone` takes a `text` sender, and there isn't one yet.
 PLAY_PACKAGE = ""
 # Set with TURNSTILE_SECRET (a Worker secret) to turn Turnstile on. Empty means rate limit + honeypot only.
 TURNSTILE_SITEKEY = ""

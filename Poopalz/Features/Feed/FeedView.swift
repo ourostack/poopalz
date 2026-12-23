@@ -14,7 +14,7 @@ struct FeedView: View {
     @State private var highFive: String?
 
     var body: some View {
-        NavigationStack {
+        PoopalzStack {
             ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 0) {
@@ -130,6 +130,7 @@ struct FeedCard: View {
     /// You just reacted: the pals high-five in the reaction button's place for a moment.
     var highFive = false
     let onToggle: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     /// The trailing slot the reaction button sits in. A little wider than the button, so the high-five pals have room
     /// there without reaching into the name or the line under it.
@@ -162,17 +163,25 @@ struct FeedCard: View {
                 .onRowColour()
                 let tally = item.tally(me: me)
                 if !tally.isEmpty {
-                    HStack(spacing: 6) {
+                    // Side by side, or one under another at the accessibility sizes, where two pills are wider than
+                    // the row and were squeezed until their emoji were cut off.
+                    let pills = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
+                    pills {
                         ForEach(tally, id: \.emoji) { entry in
                             HStack(spacing: 4) {
                                 Text(entry.emoji)
                                 Text("\(entry.count)").font(.poopalz(.footnote, weight: .bold)).monospacedDigit().foregroundStyle(entry.mine ? Palette.brown : .white)
                             }
                             .padding(.horizontal, 9)
-                            .frame(height: 28)
+                            // At least 28 pt tall, and taller with the text: at the accessibility sizes a pill held
+                            // to 28 pt cut the top and bottom off its emoji.
+                            .padding(.vertical, 3)
+                            .frame(minHeight: 28)
+                            .fixedSize(horizontal: dynamicTypeSize.isAccessibilitySize, vertical: true)
                             .background(entry.mine ? Color(hex: 0xFCF5EB) : .white.opacity(0.2), in: .capsule)
                             .accessibilityElement(children: .ignore)
                             .accessibilityLabel("\(entry.emoji) \(entry.count)\(entry.mine ? ", including you" : "")")
+                            .accessibilityIdentifier("feed.reaction")
                         }
                     }
                 }

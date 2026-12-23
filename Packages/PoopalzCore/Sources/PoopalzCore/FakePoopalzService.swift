@@ -38,7 +38,7 @@ public actor FakePoopalzService: PoopalzService {
                          at: now.addingTimeInterval(-52 * 60), mine: false,
                          reactions: [Reaction(from: PersonRef(id: ethan.id, name: ethan.name), emoji: "🙌", at: now.addingTimeInterval(-50 * 60)),
                                      Reaction(from: PersonRef(id: josh.id, name: josh.name), emoji: "🙌", at: now.addingTimeInterval(-49 * 60)),
-                                     Reaction(from: PersonRef(id: josh.id, name: josh.name), emoji: "🫡", at: now.addingTimeInterval(-48 * 60))]),
+                                     Reaction(from: PersonRef(id: josh.id, name: josh.name), emoji: "💪", at: now.addingTimeInterval(-48 * 60))]),
                 FeedItem(id: "d3", from: PersonRef(id: josh.id, name: josh.name, handle: josh.handle), type: .coffee,
                          at: now.addingTimeInterval(-3 * 3600), mine: false, reactions: []),
             ]
@@ -342,11 +342,12 @@ public actor FakePoopalzService: PoopalzService {
 
     public func feed(before: String?, limit: Int) async throws -> FeedPage {
         try check()
-        let cutoff = before.flatMap(ISO8601Format.parse)
+        // Compare the times as the API writes them (ISO 8601, whole milliseconds, always the same length), so the
+        // drop a page ended on is never earlier than its own cursor. Rounding the dates here instead disagreed with
+        // the cursor's text about once in a hundred runs, and the next page began with that drop again.
+        let cutoff = before.flatMap(ISO8601Format.parse).map(ISO8601Format.string)
         let sorted = items.sorted { $0.at > $1.at }
-        // Compare in whole milliseconds, as the API's ISO 8601 times are.
-        let millis = { (date: Date) in (date.timeIntervalSince1970 * 1000).rounded() }
-        let page = Array(sorted.filter { cutoff == nil || millis($0.at) < millis(cutoff!) }.prefix(limit))
+        let page = Array(sorted.filter { cutoff == nil || ISO8601Format.string($0.at) < cutoff! }.prefix(limit))
         return FeedPage(items: page, nextBefore: page.count == limit ? page.last.map { ISO8601Format.string($0.at) } : nil)
     }
 

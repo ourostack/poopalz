@@ -37,6 +37,7 @@ targets:
         products: [AccountKit, DiagnosticsKit]
       - package: OuroUIApple
         product: OuroHX
+      - target: PoopalzWidgets
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.poopalz.app
@@ -51,6 +52,28 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         ENABLE_PREVIEWS: YES
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks"
+  # The home screen and lock screen widget, and the control. It opens the app and holds nothing of yours.
+  PoopalzWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - PoopalzWidgets
+      - Poopalz/App/QuickDrop.swift
+      - Poopalz/Design/Palette.swift
+      - Poopalz/Resources/Assets.xcassets
+    dependencies:
+      - package: PoopalzCore
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.poopalz.app.widget
+        INFOPLIST_FILE: PoopalzWidgets/Info.plist
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Poopalz
+        TARGETED_DEVICE_FAMILY: "1"
+        SKIP_INSTALL: YES
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
   PoopalzTests:
     type: bundle.unit-test
     platform: iOS
@@ -109,6 +132,7 @@ schemes:
     build:
       targets:
         Poopalz: all
+        PoopalzWidgets: all
         PoopalzTests: [test]
         PoopalzUITests: [test]
     test:

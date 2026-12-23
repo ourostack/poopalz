@@ -23,6 +23,18 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [typed], timeout: patience), .completed, "\"\(text)\" never reached the field", file: file, line: line)
     }
 
+    /// Taps the copy of something that can be touched. On a slow runner Apple's contact picker can be in the tree twice,
+    /// with the copy behind listed first, and `firstMatch` takes that one (run 51203280170).
+    private func tapInFront(_ query: XCUIElementQuery, _ label: String, file: StaticString = #filePath, line: UInt = #line) {
+        let copies = query.matching(NSPredicate(format: "label == %@", label))
+        let end = Date(timeIntervalSinceNow: patience)
+        repeat {
+            if let front = copies.allElementsBoundByIndex.first(where: { $0.exists && $0.isHittable }) { return front.tap() }
+            usleep(250_000)
+        } while Date() < end
+        XCTFail("no \"\(label)\" that can be tapped (\(copies.count) in the tree)", file: file, line: line)
+    }
+
     /// Opens a tab and waits until it's selected. A test of one tab's screen launches on it instead (`-PoopalzTab`).
     private func openTab(_ name: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         let tab = app.tabBars.buttons[name]
@@ -269,6 +281,15 @@ final class FirstDropUITests: XCTestCase {
         proof("backup-off")
     }
 
+    /// What tapping Coffee on the widget does.
+    func testTheWidgetOpensThePickerForItsKind() {
+        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", "pals"])
+        XCTAssertTrue(app.buttons["pals.addButton"].firstMatch.waitForExistence(timeout: patience))
+        app.open(URL(string: "poopalz://drop/coffee")!)
+        XCTAssertTrue(app.buttons["picker.all"].firstMatch.waitForExistence(timeout: patience))
+        proof("widget-picker")
+    }
+
     func testReportingAPal() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", "pals"])
         let more = app.buttons["More for Ethan"]
@@ -452,12 +473,10 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(text.waitForExistence(timeout: patience))
         text.tap()
         // Two of the simulator's own contacts.
-        let contact = app.staticTexts["Anna Haro"].firstMatch
-        XCTAssertTrue(contact.waitForExistence(timeout: patience))
-        contact.tap()
-        app.staticTexts["Kate Bell"].firstMatch.tap()
+        tapInFront(app.staticTexts, "Anna Haro")
+        tapInFront(app.staticTexts, "Kate Bell")
         proof("invite-contacts")
-        app.buttons["Done"].firstMatch.tap()
+        tapInFront(app.buttons, "Done")
 
         // Kate is already here; Anna isn't.
         let add = app.buttons["Add Kate"].firstMatch

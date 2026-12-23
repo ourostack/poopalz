@@ -25,6 +25,37 @@ struct WheelSizeTests {
         #expect(slot + 2 * WheelScreen.margin(pageHeight: page) <= page)
     }
 
+    @Test func aPageOfAnOpenDuoHeldWideFitsTheHeadingAndTheWheel() {
+        // One page of the Duo's inner screen held wide, under its top bar and above the page buttons: about 497 pt.
+        // The heading there is about 60 pt tall. The full wheel would end on the page buttons with no gap.
+        let page: CGFloat = 497
+        let heading: CGFloat = 60
+        let slot = WheelScreen.wheelWidth(pageHeight: page, headingHeight: heading)
+        #expect(slot == 387)
+        #expect(heading + WheelScreen.spacing + slot + 2 * WheelScreen.margin(pageHeight: page) <= page)
+    }
+
+    @Test func aTallPageKeepsTheFullWheelUnderItsHeading() {
+        #expect(WheelScreen.wheelWidth(pageHeight: 700, headingHeight: 60) == 420)
+    }
+
+    @Test func aHeadingInVeryLargeTextKeepsTheFullWheelAndScrolls() {
+        // At the largest text size the heading on the open Duo is about 240 pt tall. Shrunk to fit under it, the
+        // wheel was 200 pt wide and its Send button spilled out of the middle.
+        #expect(WheelScreen.wheelWidth(pageHeight: 497, headingHeight: 240) == 420)
+        #expect(WheelScreen.wheelWidth(pageHeight: 497, headingHeight: 400) == 420)
+    }
+
+    @Test func theWheelShrinksUnderItsHeadingOnlyWhileItStaysRoomy() {
+        // 497 less 32 of margins, 18 of spacing and the heading: 320 pt is the least it shrinks to.
+        #expect(WheelScreen.wheelWidth(pageHeight: 497, headingHeight: 127) == 320)
+        #expect(WheelScreen.wheelWidth(pageHeight: 497, headingHeight: 128) == 420)
+    }
+
+    @Test func aShortPageHasNoHeadingToMakeRoomFor() {
+        #expect(WheelScreen.wheelWidth(pageHeight: 330, headingHeight: 60) == WheelScreen.wheelWidth(pageHeight: 330))
+    }
+
     @Test func aTinyPageKeepsAWheelWideEnoughToTurn() {
         #expect(WheelScreen.wheelWidth(pageHeight: 120) - 8 == 200)
     }
