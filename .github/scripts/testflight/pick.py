@@ -14,13 +14,16 @@ NOT_THE_APP = re.compile(r"^(sites/|api/|brand/|docs/|scripts/|\.github/|.*\.md$
 # Nor can a change here alter what a tour sees. duo-tour.yml's push paths say the same; pick.test.py compares them.
 NOT_ON_SCREEN = re.compile(NOT_THE_APP.pattern + r"|^(PoopalzTests/|distribution/|\.gitignore$)")
 
+# Tests never ship. A commit's own run still decides for it, so a new test that fails holds its commit back.
+TESTS = re.compile(r"^(PoopalzTests|PoopalzUITests|PoopalzTwoPhones)/")
+
 
 def choose(commits, last, ci, tours, changed, attempts=lambda sha: 0):
     """(sha or None, why). commits: main's since the last build, newest first. ci and tours: finished runs, newest first,
     each {sha, passed, url}, and again=True while one that finished runs again. changed(a, b): the paths that differ.
     attempts(sha): how many times this commit's publish has started."""
-    def app(a, b): return [p for p in changed(a, b) if not NOT_THE_APP.match(p)]
-    def screen(a, b): return [p for p in changed(a, b) if not NOT_ON_SCREEN.match(p)]
+    def app(a, b): return [p for p in changed(a, b) if not (NOT_THE_APP.match(p) or TESTS.match(p))]
+    def screen(a, b): return [p for p in changed(a, b) if not (NOT_ON_SCREEN.match(p) or TESTS.match(p))]
     if not commits or (last and not app(last, commits[0])):
         return None, "Nothing in the app changed since the last build."
     waiting = "The app changed, but no commit since the last build has both a finished CI run and a finished Duo tour yet."
