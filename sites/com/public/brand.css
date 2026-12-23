@@ -1,8 +1,8 @@
 /* poopalz.com's look on Ouro UI: Ari's palette (brand/original/palette.json) as Ouro's tokens, then the few pieces only
    this site has. The column, the side margins, the type and the spacing come from /ouro/, so none of them is set here.
    Headings use Avenir Next where the device has it (every iPhone and Mac), the face of Ari's PooPalz wordmark. Figtree,
-   a close open-source cousin, fills in elsewhere; font-display: optional, so a late Figtree never moves the page. */
-@font-face { font-family: "Atkinson Hyperlegible Next"; src: url("/fonts/atkinson-next.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
+   a close open-source cousin, fills in elsewhere; font-display: optional on both, so a late font never moves the page. */
+@font-face { font-family: "Atkinson Hyperlegible Next"; src: url("/fonts/atkinson-next.woff2") format("woff2"); font-weight: 200 800; font-display: optional; }
 @font-face { font-family: "Figtree"; src: url("/fonts/figtree.woff2") format("woff2"); font-weight: 300 900; font-display: optional; }
 
 :root {
