@@ -89,11 +89,12 @@ input[type="range"] { width: 100%; min-height: 2.75rem; margin: 0; accent-color:
 @media (max-width: 639px) {
   .tiles { gap: .75rem; }
   .tiles:not(.small-tiles) { grid-template-columns: minmax(0, 1fr); }
-  .tiles .card:has(> img:first-child), .tiles .sw, .tiles .loop, .tiles.donts .card { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); align-items: start; align-content: start; gap: 0 1rem; }
-  .tiles .card > img:first-child, .sw .chip, .loop > div { grid-row: 1 / span 4; margin: 0; }
+  .tiles .card:has(> img:first-child, > .no-emoji), .tiles .sw, .tiles .loop, .tiles.donts .card { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); align-items: start; align-content: start; gap: 0 1rem; }
+  .tiles .card > img:first-child, .no-emoji, .sw .chip, .loop > div { grid-row: 1 / span 4; margin: 0; }
+  .no-emoji { font-size: 1.125rem; }
   .donts .plate { min-height: 0; margin: 0; padding: .75rem; aspect-ratio: 4 / 3; }
 }
 @media (max-width: 379px) {
-  .tiles .card:has(> img:first-child), .tiles .sw, .tiles .loop, .tiles.donts .card { grid-template-columns: 4rem minmax(0, 1fr); }
+  .tiles .card:has(> img:first-child, > .no-emoji), .tiles .sw, .tiles .loop, .tiles.donts .card { grid-template-columns: 4rem minmax(0, 1fr); }
   .tiles .card { padding: 1rem; }
 }
