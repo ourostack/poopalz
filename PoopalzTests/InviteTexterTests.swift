@@ -15,18 +15,26 @@ import Testing
         // Plain sheets stand in for the two pickers: a simulator that just started can take a minute to open Apple's.
         let (first, second) = (UIViewController(), UIViewController())
         page.present(first, animated: false)
+        try await until { first.view.window != nil && first.transitionCoordinator == nil }
         first.present(second, animated: false)
+        try await until { second.view.window != nil && second.transitionCoordinator == nil }
 
+        // The one in front is gone and the one behind isn't yet.
+        first.dismiss(animated: false)
+        try await until { first.presentedViewController == nil && first.transitionCoordinator == nil }
         let texter = InviteTexter()
         texter.page = page
         texter.contactPicker(CNContactPickerViewController(), didSelect: ["Anna", "Kate"].map(Self.contact))
-        second.dismiss(animated: false)
-        try await Task.sleep(for: .milliseconds(500))
+        for _ in 0..<150 where texter.picked.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
         #expect(texter.picked.isEmpty, "a picker is still open")
 
         page.dismiss(animated: false)
-        while texter.picked.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        try await until { !texter.picked.isEmpty }
         #expect(texter.picked.map(\.person.name) == ["Anna", "Kate"])
+    }
+
+    private func until(_ done: () -> Bool) async throws {
+        while !done() { try await Task.sleep(for: .milliseconds(20)) }
     }
 
     private static func contact(_ name: String) -> CNContact {
