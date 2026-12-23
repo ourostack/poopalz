@@ -11,7 +11,8 @@ struct RootView: View {
             Palette.cream.ignoresSafeArea()
             if model.isOnboarded {
                 MainStage()
-                    .transition(.opacity.combined(with: .scale(scale: 1.02)))
+                    // No zoom: an open Duo's top page measured mid-zoom could keep a title bar 58 points too tall.
+                    .transition(.opacity)
             } else {
                 OnboardingView()
                     .transition(.opacity)
