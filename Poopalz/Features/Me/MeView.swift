@@ -55,15 +55,15 @@ struct MeView: View {
             .background(Palette.cream)
             .poopalzTopBar("Me")
         }
-        .sheet(isPresented: $exporting) {
+        .ouroFoldSheet(isPresented: $exporting, surface: Palette.cream) {
             ExportSheet(log: model.log, name: model.displayName ?? "Me")
                 .presentationDetents([.medium])
                 .presentationBackground(Palette.cream)
         }
-        .sheet(isPresented: $editing) {
+        .ouroFoldSheet(isPresented: $editing, surface: Palette.cream) {
             if let account = model.account { EditProfileSheet(account: account) }
         }
-        .sheet(isPresented: $showingSources) { SourcesSheet() }
+        .ouroFoldSheet(isPresented: $showingSources, surface: Palette.cream) { SourcesSheet() }
         .ouroConfirmDialog("Sign out?", isPresented: $confirmSignOut,
                            description: "Your pals and handle will be here when you sign back in. Your log will be too.",
                            confirmLabel: "Sign out") {
@@ -392,7 +392,7 @@ struct ClubCard: View {
 struct EditProfileSheet: View {
     let account: Account
     @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.ouroFoldSheetClose) private var close
 
     var body: some View {
         ScrollView {
@@ -400,7 +400,7 @@ struct EditProfileSheet: View {
                 Text("Your profile").font(.poopalz(.title3)).foregroundStyle(Palette.cocoa).accessibilityAddTraits(.isHeader)
                 ProfileForm(name: account.name, handle: account.handle, saveLabel: "Save") { name, handle in
                     try await model.updateProfile(name: name, handle: handle)
-                    dismiss()
+                    close()
                 }
             }
             .padding(.horizontal, 20)

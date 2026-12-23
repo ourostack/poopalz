@@ -324,16 +324,21 @@ final class AppModel {
         claimLog()
     }
 
-    /// The log belongs to whoever signed in first. Another person's waits on its own shelf until they're back.
+    /// The log belongs to whoever signed in first. Another person's waits on its own shelf until they're back, whether or
+    /// not someone else's is on the phone by then.
     private func claimLog() {
         guard let id = account?.id, isSignedIn else { return }
         let owner = defaults.string(forKey: Keys.logOwner)
-        guard owner != id else { return }
-        if let owner {
+        let shelf = logFile.shelf(for: id)
+        guard owner != id || shelf.exists else { return }
+        if let owner, owner != id {
             guard (try? logFile.shelf(for: owner).save(log)) != nil else { return }
-            log = (try? logFile.shelf(for: id).load()) ?? GutLog()
-            try? logFile.save(log)
+            log = GutLog()
         }
+        // The shelf goes only once its log is safely in the main file.
+        let mine = try? shelf.load()
+        if let mine { log = GutLog.merging(phone: log, server: mine) }
+        if (try? logFile.save(log)) != nil, mine != nil { try? shelf.delete() }
         defaults.set(id, forKey: Keys.logOwner)
         backUpLog()
     }
@@ -353,7 +358,10 @@ final class AppModel {
                 // Already gone on the server.
             }
         }
-        if let id = account?.id { backup.forget(accountID: id) }
+        if let id = account?.id {
+            backup.forget(accountID: id)
+            try? logFile.shelf(for: id).delete()
+        }
         wipeLocal()
     }
 
