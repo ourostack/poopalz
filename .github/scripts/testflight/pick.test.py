@@ -3,7 +3,7 @@
 import pathlib, re, subprocess, sys
 here = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(here))
-import pick
+import pick, tags
 
 # Oldest first: each commit and what it changed. "old" is the last build.
 HISTORY = [("old", []), ("a", ["Poopalz/A.swift"]), ("b", ["sites/x.html"]), ("c", ["PoopalzWidgets/W.swift"]), ("d", ["PoopalzTests/T.swift"])]
@@ -40,13 +40,14 @@ check("a failed CI run stops its own commit, not the one before it", "a", "b! a"
 check("only a site changed since the last build: no build", None, "b", "a", upto="b", last="a")
 check("nothing since the last build", None, "d", "d", last="d")
 
-def last(what, want, commits, shipped, tag="old"):
-    got = pick.last_build(tag, commits.split(), lambda sha: sha in shipped)
-    assert got == want, f"{what}: wanted {want}, got {got}"
-    print("ok  ", what)
-last("a build GitHub wouldn't let us tag still counts as the last one", "a", "b a", {"a"})
-last("the newest of two such builds", "c", "d c b a", {"a", "c"})
-last("with none since, the tag's", "old", "b a", set())
+# tags.py: a build GitHub wouldn't let the workflow tag.
+def commit(sha, state=None, text=""): return {"oid": sha, "status": state and {"context": {"state": state, "description": text}}}
+history = [commit("e", "PENDING", "Publishing to TestFlight"), commit("d", "SUCCESS", "Build 33 is on TestFlight"), commit("c"),
+           commit("b", "FAILURE", "Publishing to TestFlight: failure"), commit("a", "SUCCESS", "Build 32 is on TestFlight"), {"oid": "z", "status": {"context": None}}]
+assert tags.missing(history, {"testflight/32"}) == {"testflight/33": "d"}, tags.missing(history, {"testflight/32"})
+words = (here / "../../workflows/testflight.yml").read_text()
+assert 'Build $BUILD is on TestFlight' in words, "testflight.yml's status and tags.py must use the same words"
+print("ok   a build with no tag is found by its status, and only that one")
 
 # duo-tour.yml's push paths against NOT_ON_SCREEN, for every file here. In a path list the last pattern that matches wins.
 workflow = (here / "../../workflows/duo-tour.yml").read_text()

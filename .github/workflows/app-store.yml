@@ -7,7 +7,7 @@ on:
   schedule: [{ cron: "23 * * * *" }]
   workflow_dispatch:
 
-permissions: { contents: read, issues: write, pull-requests: read }
+permissions: { contents: read, issues: write, pull-requests: read, statuses: read }
 concurrency: { group: app-store, cancel-in-progress: false }
 
 jobs:
@@ -16,6 +16,10 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
+      # The kit sends only builds it finds a tag for.
+      - name: Add the build tags GitHub refused
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: python3 -I .github/scripts/testflight/tags.py "$GITHUB_REPOSITORY"
       - uses: ourostack/apple-distribution-kit/app-store@main
         with:
           bundle-id: com.poopalz.app

@@ -56,6 +56,7 @@ jobs:
           set -euo pipefail
           # By hand: this commit, now.
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then { echo "publish=true"; echo "sha=$GITHUB_SHA"; } >> "$GITHUB_OUTPUT"; exit 0; fi
+          python3 -I .github/scripts/testflight/tags.py "$GITHUB_REPOSITORY"
           python3 -I .github/scripts/testflight/pick.py "$GITHUB_REPOSITORY"
       # Left before the build, so a publish whose Mac dies counts too. pick.py counts these and stops after two.
       - name: Note this attempt on the commit
@@ -76,6 +77,10 @@ jobs:
     # Xcode 27.1 is the first with the iPhone Duo's hinge APIs: an older one builds the app without its Duo layout.
     runs-on: xcode-27
     timeout-minutes: 100
+    # Whether the build is out, whatever a later step does, and its number.
+    outputs:
+      out: ${{ steps.publish.outcome }}
+      build: ${{ steps.publish.outputs.build }}
     env:
       LC_ALL: en_US.UTF-8
       # apple-distribution-kit asks who wanted each action that other people see.
@@ -168,9 +173,9 @@ jobs:
           set -euo pipefail
           build="$(jq -r .buildNumber "$RUNNER_TEMP/ci-testflight/testflight-publish-summary.json")"
           # GitHub refuses the tag on a commit behind main once main's workflow files differ from its own. The build is out
-          # all the same, so that is a warning: the "TestFlight" status below is what pick.py then goes by.
+          # all the same: the job below names it in a status, and tags.py reads that wherever the tags are needed.
           gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/testflight/$build" -f sha="$(git rev-parse HEAD)" --silent \
-            || echo "::warning::Build $build is out, but GitHub refused its tag. To add it: git push origin $(git rev-parse HEAD):refs/tags/testflight/$build"
+            || echo "GitHub refused the tag, so build $build is known by its TestFlight status."
       - name: Revoke API-created development certificates (safety net)
         if: always() && steps.asc_credentials.outcome == 'success'
         continue-on-error: true
@@ -207,7 +212,10 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ needs.pick.outputs.sha }}
-          STATE: ${{ needs.publish.result == 'success' && 'success' || 'failure' }}
+          OUT: ${{ needs.publish.outputs.out }}
+          BUILD: ${{ needs.publish.outputs.build }}
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state="$STATE" -f context=TestFlight -f description="Publishing to TestFlight: $STATE" \
+          # tags.py reads these words back.
+          if [[ "$OUT" == success ]]; then state=success; says="Build $BUILD is on TestFlight"; else state=failure; says="Publishing to TestFlight failed"; fi
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state="$state" -f context=TestFlight -f description="$says" \
             -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --silent
