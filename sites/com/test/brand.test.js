@@ -26,6 +26,17 @@ test("served pose files match brand/rig/svg and the rig", () => {
   assert.equal(readFileSync(new URL("svg/pals-high-five.svg", rigDir), "utf8"), highFiveSVG({ id: "hf", expressionB: "grin" }) + "\n");
 });
 
+test("the app's poses match the rig, and their limbs show in dark mode", () => {
+  const app = new URL("../../../Poopalz/Resources/Assets.xcassets/", import.meta.url);
+  for (const k of Object.keys(POSES)) {
+    const [pose, file] = k === "highfive" ? ["PoseHighFive", "pals-high-five.svg"] : [`Pose${k[0].toUpperCase()}${k.slice(1)}`, `pal-${k}.svg`];
+    const read = (name) => readFileSync(new URL(`${pose}.imageset/${name}`, app), "utf8");
+    assert.equal(read(`${pose}.svg`), readFileSync(new URL(`svg/${file}`, rigDir), "utf8"), pose);
+    const night = JSON.parse(read("Contents.json")).images.find((i) => i.appearances?.[0].value === "dark");
+    assert.doesNotMatch(read(night.filename), /data-part="(leg|arm|fore)[LR]"[^>]*><path[^>]*#1f140c/, pose);
+  }
+});
+
 test("the served rig is the repo rig", () => {
   assert.equal(readFileSync(new URL("rig.js", pub), "utf8"), readFileSync(new URL("rig.js", rigDir), "utf8"));
 });
