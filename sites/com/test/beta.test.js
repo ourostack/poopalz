@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { generateKeyPairSync, verify } from "node:crypto";
 import { ascToken, resetTokenCache } from "../src/asc.js";
 import { handleBeta, handleConfig } from "../src/beta.js";
-import { validEmail } from "../src/waitlist.js";
+import { validEmail } from "get-the-app";
 import worker from "../src/index.js";
 
 const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });

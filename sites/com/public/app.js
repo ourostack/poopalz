@@ -176,17 +176,17 @@
     // An invite link can end in who it was sent to: #<phone or email, in base64url>. Browsers never send that part to a
     // server, so it stays here until they press the button. It leaves the address too, so passing the page on won't share it.
     const fromInvite = box.querySelector("[data-from-invite]");
+    // The reading is get-the-app's `takeContact`, which the Worker serves at /contact.js.
+    const fromInvite = box.querySelector("[data-from-invite]");
     if (fromInvite && location.hash) {
-      try {
-        const bytes = Uint8Array.from(atob(location.hash.slice(1).replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
-        const contact = new TextDecoder("utf-8", { fatal: true }).decode(bytes).replace(/\p{Cf}/gu, "");
-        if (/^[^\p{C}]{3,254}$/u.test(contact)) {
-          input.value = contact;
-          fromInvite.hidden = false;
-          input.setAttribute("aria-describedby", `${fromInvite.id} ${status.id}`);
-          history.replaceState(null, "", location.pathname + location.search);
-        }
-      } catch { /* Not a contact: an ordinary #link. */ }
+      import("/contact.js").then(({ takeContact }) => {
+        const contact = takeContact();
+        // Someone who has already started typing keeps what they typed.
+        if (!contact || input.value) return;
+        input.value = contact;
+        fromInvite.hidden = false;
+        input.setAttribute("aria-describedby", `${fromInvite.id} ${status.id}`);
+      }).catch(() => { /* The box still works, just not filled in. */ });
     }
 
     getConfig().then((c) => {

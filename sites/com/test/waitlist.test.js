@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import worker from "../src/index.js";
-import { readContact, tellEveryone, Unreachable } from "../src/waitlist.js";
+// The list itself is tested in ourostack/get-the-app. These go through the Worker, against the API's real table.
+import { contactFragment, tellEveryone, Unreachable } from "get-the-app";
 
 /** The real table, from the API's migrations, behind the part of D1 the list uses. */
 function database() {
@@ -19,14 +20,6 @@ function database() {
 }
 const post = (body) => new Request("https://poopalz.com/api/waitlist", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 const row = (contact, invite_code = null, told_at = null) => ({ contact, invite_code, told_at });
-
-test("one spelling per person, or nothing", () => {
-  assert.equal(readContact(" Pal@Example.com "), "pal@example.com");
-  for (const number of ["(415) 555-0123", "415.555.0123", "1 415 555 0123", "+1 (415) 555‑0123", "0014155550123"]) assert.equal(readContact(number, "US"), "+14155550123", number);
-  for (const number of ["+44 7700 900123", "+44 (0)7700 900123", "0044 7700 900123", "\u202a+44 7700 900123\u202c"]) assert.equal(readContact(number, "US"), "+447700900123", number);
-  for (const wrong of ["", undefined, "nope", "a@b", "911", "555-0123", "+0123456789", "call 4155550123", "+1 415 555 012", "a@x..co", "<a>@x.co", "1".repeat(30)]) assert.equal(readContact(wrong, "US"), null, String(wrong));
-  assert.equal(readContact("07700 900123", "GB"), null, "no country code, so nobody knows whose number it is");
-});
 
 test("signing up again changes nothing, and a later invite is kept if there was none", async () => {
   const DB = database();
@@ -80,4 +73,14 @@ test("nobody is told twice, and nobody is kept after their message", async () =>
   await DB.prepare("UPDATE waitlist SET told_at = '2026-01-01'").run();
   await tellEveryone(DB, works);
   assert.deepEqual([told, DB.rows()], [[], []], "a day later the address goes too");
+});
+
+test("the page reads the contact after an invite link's # with the module the site serves", async () => {
+  const res = await worker.fetch(new Request("https://poopalz.com/contact.js"), {});
+  assert.match(res.headers.get("content-type"), /^text\/javascript/);
+  const { takeContact } = await import(`data:text/javascript,${encodeURIComponent(await res.text())}`);
+  const address = new URL(`https://poopalz.com/p/k7qp2xwm#${contactFragment("+14155550123")}`);
+  assert.equal(takeContact(address, { replaceState: (_data, _unused, to) => { address.href = new URL(to, address).href; } }), "+14155550123");
+  assert.equal(address.href, "https://poopalz.com/p/k7qp2xwm", "and it leaves the address, so passing the page on won't share it");
+  assert.match(readFileSync(new URL("../public/app.js", import.meta.url), "utf8"), /import\("\/contact\.js"\)/);
 });
