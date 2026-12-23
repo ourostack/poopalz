@@ -11,11 +11,11 @@ names = [n for n, _ in HISTORY]
 def changed(x, y):
     i, j = sorted((names.index(x), names.index(y)))
     return [p for _, paths in HISTORY[i + 1:j + 1] for p in paths]
-def runs(text): return [{"sha": r.rstrip("!"), "passed": not r.endswith("!"), "url": "u"} for r in text.split()]
-def check(what, want, ci, tours, upto="d", last="old", says=""):
-    """ci and tours: finished runs, newest first; ! is a failure."""
+def runs(text): return [{"sha": r.rstrip("!~"), "passed": r[-1] not in "!~", "again": r[-1] == "~", "url": "u"} for r in text.split()]
+def check(what, want, ci, tours, upto="d", last="old", says="", tried={}):
+    """ci and tours: finished runs, newest first; ! is a failure, ~ one running again."""
     commits = names[names.index(last) + 1:names.index(upto) + 1][::-1]
-    got, why = pick.choose(commits, last, runs(ci), runs(tours), changed)
+    got, why = pick.choose(commits, last, runs(ci), runs(tours), changed, lambda sha: tried.get(sha, 0))
     assert got == want and says in why, f"{what}: wanted {want} ({says}), got {got} ({why})"
     print("ok  ", what)
 
@@ -32,6 +32,10 @@ check("and without that CI the commit before it goes", "c", "c", "c")
 check("a failed tour stops the build and is named", None, "a", "a!", upto="a", says="failed on a")
 check("an old pass doesn't hide a newer failure of the same app", None, "b a", "b! a", upto="b", says="failed on b")
 check("a newer pass clears an old failure of the same app", "b", "b", "b a!", upto="b")
+check("a tour that failed and is running again: wait, whatever an older one said", None, "b a", "b~ a", upto="b", says="running again on b")
+check("a publish that failed once is tried again", "a", "a", "a", upto="a", tried={"a": 1})
+check("and after the second time it waits", None, "a", "a", upto="a", tried={"a": 2}, says="twice")
+check("for a later commit, which starts afresh", "b", "b a", "b", upto="b", tried={"a": 2})
 check("a failed CI run stops its own commit, not the one before it", "a", "b! a", "a", upto="b")
 check("only a site changed since the last build: no build", None, "b", "a", upto="b", last="a")
 check("nothing since the last build", None, "d", "d", last="d")

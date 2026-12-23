@@ -39,7 +39,7 @@ jobs:
     # The build runs on a Mac billed by the minute, so a push that changes nothing in the app never starts one.
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions: { contents: read, actions: read }
+    permissions: { contents: read, actions: read, statuses: write }
     outputs:
       publish: ${{ steps.pick.outputs.publish }}
       sha: ${{ steps.pick.outputs.sha }}
@@ -57,26 +57,15 @@ jobs:
           # By hand: this commit, now.
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then { echo "publish=true"; echo "sha=$GITHUB_SHA"; } >> "$GITHUB_OUTPUT"; exit 0; fi
           python3 -I .github/scripts/testflight/pick.py "$GITHUB_REPOSITORY"
-
-  tour-again:
-    name: Run a failed Duo tour once more
-    # Its Mac and simulator fail on their own at times, and a build waits for this tour. A newer tour replaces it.
-    if: >-
-      github.event_name == 'workflow_run' && github.event.workflow_run.name == 'Duo tour' &&
-      github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'failure' &&
-      github.event.workflow_run.run_attempt == 1
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions: { actions: write }
-    steps:
-      - env:
+      # Left before the build, so a publish whose Mac dies counts too. pick.py counts these and stops after two.
+      - name: Note this attempt on the commit
+        if: steps.pick.outputs.publish == 'true'
+        env:
           GH_TOKEN: ${{ github.token }}
-          RUN: ${{ github.event.workflow_run.id }}
+          SHA: ${{ steps.pick.outputs.sha }}
         run: |
-          set -euo pipefail
-          newest="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/duo-tour.yml/runs?branch=main&event=push&per_page=1" --jq '.workflow_runs[0].id')"
-          if [[ "$newest" != "$RUN" ]]; then echo "A newer tour is on its way."; exit 0; fi
-          gh run rerun "$RUN" --failed -R "$GITHUB_REPOSITORY"
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state=pending -f context=TestFlight -f description="Publishing to TestFlight" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --silent
 
   publish:
     name: Publish to TestFlight
@@ -202,3 +191,19 @@ jobs:
             ${{ runner.temp }}/ci-testflight/*.sha256
           if-no-files-found: warn
           retention-days: 14
+
+  outcome:
+    name: How it went, on the commit
+    needs: [pick, publish]
+    if: always() && needs.pick.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: { statuses: write }
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.pick.outputs.sha }}
+          STATE: ${{ needs.publish.result == 'success' && 'success' || 'failure' }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state="$STATE" -f context=TestFlight -f description="Publishing to TestFlight: $STATE" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --silent
