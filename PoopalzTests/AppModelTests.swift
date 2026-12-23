@@ -187,6 +187,17 @@ struct AppModelTests {
         #expect(pal.name == "Oren")
     }
 
+    @Test func anInviteOpenedOfflineSaysWhoSentItOnceTheNetworkIsBack() async throws {
+        let fake = FakePoopalzService(seed: .init(invites: FakePoopalzService.Seed.crowd().invites))
+        await fake.setOffline(true)
+        let model = model(fake)
+        model.open(URL(string: "https://poopalz.com/p/oren4242")!)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(model.inviter == nil)
+        await fake.setOffline(false)
+        try await wait { model.inviter?.name == "Oren" }
+    }
+
     /// Hide My Email, and nothing on the clipboard: you're asked, and the link in the text still works.
     @Test func someoneWhoLostTheirInviteIsAskedWhoSentIt() async throws {
         let model = model(FakePoopalzService(seed: .init(invites: FakePoopalzService.Seed.crowd().invites)))
