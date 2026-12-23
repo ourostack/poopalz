@@ -49,21 +49,23 @@ enum Stage: Equatable {
                 regions = [across]
             }
         }
-        // Open flat and held tall, iOS marks the Duo's fold inactive; split there anyway, so no feed row or wheel sits on
-        // the crease.
+        return Stage(OuroFoldPosture.resolve(size: size, hinge: hinge, regions: regions, rules: rules), hinge: hinge)
+    }
+
+    /// Open flat and held tall, iOS marks the Duo's fold inactive; split there anyway, so no feed row or wheel sits on
+    /// the crease.
+    static let rules: OuroFoldPosture.Rules = {
         var rules = OuroFoldPosture.Rules.standard
         rules.flatFoldSplits = true
-        let posture = OuroFoldPosture.resolve(size: size, hinge: hinge, regions: regions, rules: rules)
+        return rules
+    }()
+
+    init(_ posture: OuroFoldPosture, hinge: OuroHinge) {
         switch posture {
-        case .single:
-            return .phone
-        case .closed:
-            return .cover
-        case .book(let split):
-            return .book(split)
-        case .tabletop(let split):
-            let standing = hinge.angleDegrees.map(rules.tabletopAngles.contains) ?? false
-            return .tall(split, standing: standing)
+        case .single: self = .phone
+        case .closed: self = .cover
+        case .book(let split): self = .book(split)
+        case .tabletop(let split): self = .tall(split, standing: hinge.angleDegrees.map(Self.rules.tabletopAngles.contains) ?? false)
         }
     }
 }

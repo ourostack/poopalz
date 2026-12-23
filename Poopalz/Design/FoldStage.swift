@@ -1,35 +1,21 @@
 import OuroHX
 import SwiftUI
 
-/// Reads how the phone is held and hands its content the ``Stage``. The reading sits behind the content, so an
-/// ordinary iPhone lays out exactly as it did without it.
+/// Hands its content the ``Stage`` from Ouro UI's fold reader, which also draws a fold sheet on the page of a book that
+/// opened it. A pose a Debug launch asks for has no fold behind it, so it is laid out here and its sheets are the system's.
 struct FoldStage<Content: View>: View {
     @ViewBuilder var content: (Stage, OuroHinge) -> Content
 
-    @State private var hinge: OuroHinge = .none
-    @State private var reading: Reading?
-
-    private struct Reading: Equatable {
-        var size: CGSize
-        var regions: [OuroFoldRegion]
-    }
-
     var body: some View {
-        ZStack {
+        if let forced = Stage.forced {
             GeometryReader { proxy in
-                Color.clear
-                    .onChange(of: Reading(size: proxy.size, regions: OuroFoldReader<EmptyView>.divisions(in: proxy)), initial: true) { _, new in
-                        reading = new
-                    }
-            }
-            .accessibilityHidden(true)
-            if let reading {
-                let stage = Stage.resolve(size: reading.size, hinge: hinge, regions: reading.regions, forced: Stage.forced)
-                content(stage, hinge)
+                let stage = Stage.resolve(size: proxy.size, hinge: .none, regions: [], forced: forced)
+                content(stage, .none)
                     .environment(\.ouroFoldPosture, stage.posture)
             }
+        } else {
+            OuroFoldReader(rules: Stage.rules) { posture, hinge in content(Stage(posture, hinge: hinge), hinge) }
         }
-        .ouroHinge($hinge)
     }
 }
 
