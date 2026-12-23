@@ -29,6 +29,8 @@ jobs:
       prepare: |
         command -v xcodegen >/dev/null || brew install xcodegen
         xcodegen generate
-        (cd api && npm ci --no-audit --no-fund)
+        # No install scripts: esbuild's swaps its launcher for the program itself, only to start faster, and on GitHub's
+        # Macs the swapped file can fail to run (error -88, a damaged program). The API runs without it.
+        (cd api && npm ci --no-audit --no-fund --ignore-scripts)
       backend: node scripts/walk-api.mjs
       backend-url: http://127.0.0.1:$OURO_BACKEND_PORT/ready
