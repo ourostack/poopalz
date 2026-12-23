@@ -21,11 +21,20 @@ on:
       - .github/actions/select-xcode/**
   push:
     branches: [main]
+    # Everything but what can't change the screen, so a new folder is toured without anyone listing it here. TestFlight
+    # waits for this tour (.github/scripts/testflight/pick.py, whose test compares the two lists).
     paths:
-      - Poopalz/**
-      - PoopalzUITests/**
-      - Packages/**
-      - project.yml
+      - '**'
+      - '!sites/**'
+      - '!api/**'
+      - '!brand/**'
+      - '!docs/**'
+      - '!scripts/**'
+      - '!distribution/**'
+      - '!PoopalzTests/**'
+      - '!.gitignore'
+      - '!**/*.md'
+      - '!.github/**'
       - .github/workflows/duo-tour.yml
       - .github/scripts/duo/**
       - .github/actions/select-xcode/**
