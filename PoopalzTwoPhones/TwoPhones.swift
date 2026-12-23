@@ -23,7 +23,10 @@ final class TwoPhones: XCTestCase {
         tap("invite.share")
         let copy = app.descendants(matching: .any)["Copy"].firstMatch
         XCTAssertTrue(copy.waitForExistence(timeout: patience))
-        copy.tap()
+        // iOS lists Copy before its sheet can take a tap, and drops one that comes too soon.
+        let closeBy = Date.now + patience
+        repeat { if copy.isHittable { copy.tap() } } while !copy.waitForNonExistence(timeout: 5) && .now < closeBy
+        XCTAssertFalse(copy.exists, "the share sheet never took the tap on Copy")
         try sayYesToPushes(phone, asked: "Want to know when your pal joins?")
 
         tap("duo.solo")
