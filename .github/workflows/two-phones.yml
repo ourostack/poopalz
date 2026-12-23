@@ -4,8 +4,8 @@ name: Two phones
 # opens the invite and joins, one drops, the other reacts. PoopalzTwoPhones/TwoPhones.swift is the walk, and
 # scripts/walk-api.mjs is the API it runs against.
 #
-# GitHub's Macs can't receive a push, so here each phone looks in the app for what the other did. The same walk with
-# real pushes runs by hand on a Mac of ours: api/README.md, "Two phones".
+# GitHub's Macs can't receive a push, so here each phone looks in the app for what the other did. Real pushes are
+# checked by hand on a Mac of ours, with one simulator: api/README.md, "Two phones".
 on:
   pull_request:
 
