@@ -8,7 +8,8 @@ struct DetailsSheet: View {
 
     @State private var bristol: BristolType?
     @State private var notices: Set<GutNotice> = []
-    @Environment(\.dismiss) private var dismiss
+    // Not `dismiss`: on a book's page the sheet is not a presentation of its own.
+    @Environment(\.ouroFoldSheetClose) private var close
 
     private let columns = [GridItem(.adaptive(minimum: 150), spacing: 10)]
 
@@ -64,7 +65,7 @@ struct DetailsSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Skip") { dismiss() }
+                    Button("Skip") { close() }
                         .accessibilityIdentifier("details.skip")
                 }
             }

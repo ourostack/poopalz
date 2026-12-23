@@ -389,14 +389,31 @@ final class DuoUITests: XCTestCase {
         try hinge.rotateRight()
         try hinge.rotateRight()
 
-        // A picture for the next change, not a check: where the pal picker's sheet sits in a book.
-        if app.buttons["wheel.drop"].waitForExistence(timeout: patience) {
-            app.buttons["wheel.drop"].tap()
-            let send = app.buttons["picker.send"]
-            if send.waitForExistence(timeout: 15) {
-                print("DUO-EVIDENCE picker.send \(send.frame) fold \(element(app, "ouro.fold").frame) window \(app.windows.firstMatch.frame)")
-                try hinge.shot("journey-7-book-picker")
-            }
-        }
+        // In a book the pal picker rests on one page: its Send never sits across the fold, and it still sends.
+        // The cover check above ended on Me, so turn back to the wheel.
+        let drop = app.buttons.matching(NSPredicate(format: "label == %@", "Drop")).firstMatch
+        XCTAssertTrue(drop.waitForExistence(timeout: patience), "open as a book, the page buttons should show Drop")
+        drop.tap()
+        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience), "open as a book, the wheel should have its drop button")
+        app.buttons["wheel.drop"].tap()
+        let send = app.buttons["picker.send"]
+        XCTAssertTrue(send.waitForExistence(timeout: 15), "in a book, the pal picker should open")
+        try hinge.shot("journey-7-book-picker")
+        XCTAssertTrue(send.frame.maxX <= fold.frame.minX + 0.5 || send.frame.minX >= fold.frame.maxX - 0.5,
+                      "in a book, the pal picker should rest on one page, not across the fold (Send \(send.frame), fold \(fold.frame))")
+        XCTAssertTrue(send.isHittable, "in a book, the pal picker's Send should be on screen")
+
+        // Changing your mind: Close shuts the picker and nothing is sent.
+        let close = app.buttons["ouro.sheet.close"].firstMatch
+        XCTAssertTrue(close.isHittable, "in a book, the pal picker should have a Close button in reach")
+        close.tap()
+        XCTAssertTrue(send.waitForNonExistence(timeout: 15), "in a book, Close should shut the pal picker")
+        let told = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@ OR label CONTAINS[c] %@", "been told", "Logged and posted")).firstMatch
+        XCTAssertFalse(told.waitForExistence(timeout: 3), "closing the pal picker should send nothing")
+
+        app.buttons["wheel.drop"].tap()
+        XCTAssertTrue(send.waitForExistence(timeout: 15), "in a book, the pal picker should open again")
+        send.tap()
+        XCTAssertTrue(send.waitForNonExistence(timeout: 15), "in a book, sending should close the pal picker")
     }
 }
