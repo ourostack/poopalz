@@ -321,9 +321,11 @@ final class DuoUITests: XCTestCase {
 
         // Tap a kind on the rim, so there is a pick to keep. (A swipe across the wheel starts on its centre, which is
         // the send button.)
-        let before = wheel.value as? String ?? ""
-        wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.11, dy: 0.5)).tap()
-        sleep(3)
+        let before = try XCTUnwrap(wheel.value as? String)
+        // The rim uses a zero-distance drag inside a scroll view. Keep one finger still through touch delivery.
+        wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.11, dy: 0.5)).press(forDuration: 0.2)
+        let turned = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != nil AND value != %@", before), object: wheel)
+        XCTAssertEqual(XCTWaiter().wait(for: [turned], timeout: patience), .completed, "the wheel should register the rim tap before folding")
         let picked = wheel.value as? String ?? ""
         XCTAssertFalse(picked.isEmpty, "the wheel should say which kind it is turned to")
         XCTAssertNotEqual(picked, before, "tapping a kind on the rim should turn the wheel to it")
@@ -456,6 +458,9 @@ final class DuoUITests: XCTestCase {
         XCTAssertTrue(code.waitForExistence(timeout: 15), "the + on Pals should open Add a pal")
         code.tap()
         code.typeText("maya")
+        // Device Hub can fold before the keyboard delivers the letters, even after typeText returns.
+        let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "maya"), object: code)
+        XCTAssertEqual(XCTWaiter().wait(for: [typed], timeout: patience), .completed, "Add a pal should show what you typed before folding")
         try hinge.set(.closed)
         XCTAssertTrue(code.waitForExistence(timeout: patience), "shutting the Duo should keep Add a pal open")
         XCTAssertEqual(code.value as? String, "maya", "shutting the Duo should keep what you typed")
