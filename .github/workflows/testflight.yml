@@ -60,6 +60,8 @@ jobs:
       # Left before the build, so a publish whose Mac dies counts too. pick.py counts these and stops after two.
       - name: Note this attempt on the commit
         if: steps.pick.outputs.publish == 'true'
+        # By hand it publishes even if this note can't be written; by itself it doesn't, or a failing publish could repeat uncounted.
+        continue-on-error: ${{ github.event_name == 'workflow_dispatch' }}
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ steps.pick.outputs.sha }}
