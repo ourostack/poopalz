@@ -80,7 +80,6 @@ jobs:
       scheme: Poopalz
       only-testing: PoopalzUITests/FeelUITests PoopalzUITests/DuoUITests/testAddAPalCoversNothing
       prepare: |
-        command -v xcodegen >/dev/null || brew install xcodegen
         xcodegen generate
 
   workers:

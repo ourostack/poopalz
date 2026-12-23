@@ -71,7 +71,6 @@ jobs:
       scheme: Poopalz
       only-testing: PoopalzUITests/DuoUITests/testARealDuoThroughEveryPose
       prepare: |
-        command -v xcodegen >/dev/null || brew install xcodegen
         xcodegen generate
       # The journey leaves the app installed and the Duo open wide and upright, which is where the poses start from.
       after: |
