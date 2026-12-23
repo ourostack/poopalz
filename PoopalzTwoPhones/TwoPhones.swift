@@ -28,6 +28,8 @@ final class TwoPhones: XCTestCase {
         repeat { if copy.isHittable { copy.tap() } } while !copy.waitForNonExistence(timeout: 5) && .now < closeBy
         XCTAssertFalse(copy.exists, "the share sheet never took the tap on Copy")
         try sayYesToPushes(phone, asked: "Want to know when your pal joins?")
+        // Nobody joins until the API can reach this phone, so the push that comes is the one for the join, not a catch-up.
+        if phone.getsPushes { _ = try await Self.ask("device", port: XCTUnwrap(phone.backendPort), or: "this phone never registered for pushes") }
 
         tap("duo.solo")
         openTab("Pals")
@@ -109,7 +111,7 @@ final class TwoPhones: XCTestCase {
         tap("signin.send")
         let code = app.textFields["signin.code"].firstMatch
         XCTAssertTrue(code.waitForExistence(timeout: patience))
-        let digits = try await Self.emailedCode(to: email, port: XCTUnwrap(phone.backendPort))
+        let digits = try await Self.ask("code?to=\(email)", port: XCTUnwrap(phone.backendPort), or: "no code was emailed to \(email)")
         code.tap()
         // The last digit sends it.
         code.typeText(digits)
@@ -156,14 +158,14 @@ final class TwoPhones: XCTestCase {
         tab.tap()
     }
 
-    /// The sign-in code from the email the local API wrote.
-    private nonisolated static func emailedCode(to email: String, port: Int) async throws -> String {
-        let address = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/code?to=\(email)"))
+    /// Asks scripts/walk-api.mjs until it has an answer.
+    private nonisolated static func ask(_ path: String, port: Int, or problem: String) async throws -> String {
+        let address = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/\(path)"))
         for _ in 0..<60 {
             let (data, response) = try await URLSession.shared.data(from: address)
             if (response as? HTTPURLResponse)?.statusCode == 200 { return String(decoding: data, as: UTF8.self) }
             try await Task.sleep(for: .milliseconds(500))
         }
-        throw XCTestError(.timeoutWhileWaiting, userInfo: [NSLocalizedDescriptionKey: "no code was emailed to \(email)"])
+        throw XCTestError(.timeoutWhileWaiting, userInfo: [NSLocalizedDescriptionKey: problem])
     }
 }

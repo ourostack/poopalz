@@ -1,6 +1,6 @@
 // The API for the two-phone walk: the real Worker on this computer, with an empty database of its own.
-// It adds the two things a local Worker lacks. GET /code?to=<email> gives the walk the sign-in code from the email the
-// local Worker prints instead of sending. And /apns passes the Worker's own signed pushes to Apple's sandbox unchanged,
+// It adds the few things a local Worker lacks. GET /code?to=<email> gives the walk the sign-in code from the email the
+// local Worker prints instead of sending. GET /device answers 200 once a phone has registered for pushes. And /apns passes the Worker's own signed pushes to Apple's sandbox unchanged,
 // because the local runtime can't speak HTTP/2, which Apple requires.
 //
 //   node scripts/walk-api.mjs        # the API on :8791; GET :8790/ready answers 200 once it's up
@@ -19,12 +19,13 @@ import { fileURLToPath } from "node:url";
 const APPLE = "https://api.sandbox.push.apple.com";
 const [HELPER, API] = [Number(process.env.OURO_BACKEND_PORT ?? 8790), Number(process.env.OURO_BACKEND_PORT_2 ?? 8791)];
 
-/** Reads the Worker's output line by line and keeps the newest code emailed to each address. */
+/** Reads the Worker's output line by line: the newest code emailed to each address, and whether a phone registered for pushes. */
 export function codeReader() {
   const codes = new Map();
   let [rest, to] = ["", null];
   return {
     codes,
+    device: false,
     read(text) {
       const lines = (rest + text).split("\n");
       rest = lines.pop();
@@ -32,6 +33,7 @@ export function codeReader() {
         to = /^To: (\S+)$/.exec(line.trim())?.[1] ?? to;
         const code = /^Subject: (\d{6}) is your /.exec(line.trim())?.[1];
         if (code && to) codes.set(to, code);
+        if (line.includes("POST /v1/devices 201")) this.device = true;
       }
     },
   };
@@ -81,13 +83,14 @@ function main() {
       const code = reader.codes.get(url.searchParams.get("to"));
       return code ? answer(200, code) : answer(404);
     }
+    if (url.pathname === "/device") return answer(reader.device ? 200 : 404);
     const device = /^\/apns\/3\/device\/([0-9a-f]+)$/.exec(url.pathname)?.[1];
     if (request.method !== "POST" || !device) return answer(404);
     let body = "";
     for await (const chunk of request) body += chunk;
     try {
       const sent = await relay(device, request.headers, body);
-      console.log(`walk: Apple answered ${sent.status} ${sent.answer}`);
+      console.log(`walk: Apple answered ${sent.status} ${sent.answer} to ${JSON.stringify(JSON.parse(body).aps?.alert ?? "a silent push")}`);
       answer(sent.status, sent.answer);
     } catch (error) {
       console.error(`walk: Apple couldn't be reached: ${error.message}`);

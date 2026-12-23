@@ -9,3 +9,11 @@ test("finds each address's newest code, however the output is cut up", () => {
   for (const letter of text) reader.read(letter);
   assert.deepEqual([...reader.codes], [["kim@example.com", "333333"], ["sam@example.com", "222222"]]);
 });
+
+test("knows when a phone has registered for pushes", () => {
+  const reader = codeReader();
+  reader.read("[wrangler:info] POST /v1/devices 400 Bad Request (3ms)\n");
+  assert.equal(reader.device, false);
+  reader.read("[wrangler:info] POST /v1/devices 201 Created (6ms)\n");
+  assert.equal(reader.device, true);
+});
