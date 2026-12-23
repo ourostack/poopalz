@@ -342,11 +342,12 @@ public actor FakePoopalzService: PoopalzService {
 
     public func feed(before: String?, limit: Int) async throws -> FeedPage {
         try check()
-        let cutoff = before.flatMap(ISO8601Format.parse)
+        // Compare the times as the API writes them (ISO 8601, whole milliseconds, always the same length), so the
+        // drop a page ended on is never earlier than its own cursor. Rounding the dates here instead disagreed with
+        // the cursor's text about once in a hundred runs, and the next page began with that drop again.
+        let cutoff = before.flatMap(ISO8601Format.parse).map(ISO8601Format.string)
         let sorted = items.sorted { $0.at > $1.at }
-        // Compare in whole milliseconds, as the API's ISO 8601 times are.
-        let millis = { (date: Date) in (date.timeIntervalSince1970 * 1000).rounded() }
-        let page = Array(sorted.filter { cutoff == nil || millis($0.at) < millis(cutoff!) }.prefix(limit))
+        let page = Array(sorted.filter { cutoff == nil || ISO8601Format.string($0.at) < cutoff! }.prefix(limit))
         return FeedPage(items: page, nextBefore: page.count == limit ? page.last.map { ISO8601Format.string($0.at) } : nil)
     }
 
