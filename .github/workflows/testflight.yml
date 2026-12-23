@@ -93,7 +93,12 @@ jobs:
       - uses: ./.github/actions/select-xcode
         with: { minimum: "27.1" }
       - name: Install XcodeGen
-        run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+        run: |
+          # Ouro UI's script, at a fixed commit: XcodeGen from its own release, checked by SHA-256. Homebrew's sandbox check
+          # fails on some runners before anything builds (ouro-ui-apple#318).
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/install-xcodegen.sh" \
+            https://raw.githubusercontent.com/ourostack/ouro-ui-apple/c033da3a75dcb42bddb8e678777a69ac922a3212/scripts/install-xcodegen.sh
+          bash "$RUNNER_TEMP/install-xcodegen.sh" --prefix "$RUNNER_TEMP/xcodegen"
       - name: Check out pinned apple-distribution-kit
         uses: actions/checkout@v4
         with:
