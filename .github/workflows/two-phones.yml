@@ -18,9 +18,9 @@ concurrency:
 
 jobs:
   walk:
-    uses: ourostack/ouro-ui-apple/.github/workflows/two-phones.yml@two-phone-walk-388
+    uses: ourostack/ouro-ui-apple/.github/workflows/two-phones.yml@v1.15.0
     with:
-      tooling-ref: two-phone-walk-388
+      tooling-ref: v1.15.0
       name: Poopalz
       project: Poopalz.xcodeproj
       scheme: TwoPhones
