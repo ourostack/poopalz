@@ -205,6 +205,9 @@ final class DuoUITests: XCTestCase {
             XCTAssertTrue(button.waitForExistence(timeout: patience), "the cover should show the \(tab) tab")
             button.tap()
             sleep(3)
+            let feel = OuroFeel(app)
+            feel.expect(feel.clearOfChrome())
+            feel.expect(feel.wordsAreWhole())
             assertTheEdgeIsOnePlainColour(app, named: "cover, \(tab)")
             assertTheBarReachesTheTop(app, named: "cover, \(tab)")
             if tab == "Pals" { assertAddCoversNothing(app, named: "cover") }

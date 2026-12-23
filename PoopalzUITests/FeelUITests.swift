@@ -8,7 +8,7 @@ final class FeelUITests: XCTestCase {
     /// What `-PoopalzTab` opens, and what shows once it has.
     private static let screens = [("wheel", "wheel.drop"), ("feed", "feed.react"), ("pals", "pals.addButton"), ("me", "me.count")]
 
-    private func onEveryScreen(except skipped: String? = nil, _ check: (OuroFeel) -> Void) {
+    private func onEveryScreen(except skipped: String? = nil, picture: Bool = false, _ check: (OuroFeel) -> Void) {
         continueAfterFailure = true
         for (tab, landmark) in Self.screens where tab != skipped {
             XCTContext.runActivity(named: tab) { _ in
@@ -18,6 +18,12 @@ final class FeelUITests: XCTestCase {
                 app.launch()
                 XCTAssertTrue(app.descendants(matching: .any)[landmark].firstMatch.waitForExistence(timeout: 45), "\(tab) didn't open")
                 XCTAssertTrue(app.tabBars.buttons["Me"].waitForExistence(timeout: 10), "\(tab) has no tab bar")
+                if picture {
+                    let shot = XCTAttachment(screenshot: app.screenshot())
+                    shot.name = "phone-\(tab)"
+                    shot.lifetime = .keepAlways
+                    add(shot)
+                }
                 check(OuroFeel(app))
             }
         }
@@ -26,6 +32,10 @@ final class FeelUITests: XCTestCase {
     func testEverythingSitsInsideTheWindow() { onEveryScreen { $0.expect($0.insideWindow(poses: [.portrait])) } }
     /// Not the wheel: a drag across it turns it, which is what it is for. Its width is `insideWindow`'s to judge.
     func testNothingPansSideways() { onEveryScreen(except: "wheel") { $0.expect($0.viewportHolds(poses: [.portrait])) } }
+    /// Nothing sits under the clock, the tabs or a floating button, on any iPhone (Ari's phone, 2026-12-22). The iPhone
+    /// Duo's cover is DuoUITests' to check, since only its tour can shut one.
+    func testContentKeepsClearOfTheChrome() { onEveryScreen(picture: true) { $0.expect($0.clearOfChrome()) } }
+    func testWordsAreWhole() { onEveryScreen { $0.expect($0.wordsAreWhole()) } }
     func testEveryTargetIsBigEnough() { onEveryScreen { $0.expect($0.targetsBigEnough(poses: [.portrait])) } }
     func testNothingMovesAtRest() { onEveryScreen { $0.expect($0.stillWhileIdle(poses: [.portrait])) } }
 }
