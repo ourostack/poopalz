@@ -7,7 +7,7 @@ out again from GitHub's records, so a missed, cancelled or unfinished run never 
 
     pick.py <owner/repo>    writes publish= and sha= to $GITHUB_OUTPUT, and why to the run's summary
 """
-import json, os, re, subprocess, sys
+import functools, json, os, re, subprocess, sys
 
 # A change here makes no new build.
 NOT_THE_APP = re.compile(r"^(sites/|api/|brand/|docs/|scripts/|\.github/|.*\.md$)")
@@ -39,6 +39,13 @@ def choose(commits, last, ci, tours, changed, attempts=lambda sha: 0):
     return None, waiting
 
 
+def last_build(tag, commits, shipped):
+    """The commit of the last build: the newest of main's commits since the last tag that shipped, or the tag's own. GitHub
+    lets the workflow tag a commit behind main only while main's workflow files are the same, so some builds have no tag
+    (2026-12-23, build 31: untagged, it was about to go out again). commits: newest first."""
+    return next((sha for sha in commits if shipped(sha)), tag)
+
+
 def git(*args): return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout.split("\n")[:-1]
 
 
@@ -57,16 +64,20 @@ def finished(repo, workflow, ours):
 def main():
     repo = sys.argv[1]
     tag = subprocess.run(["git", "describe", "--tags", "--abbrev=0", "--match", "testflight/*", "HEAD"], capture_output=True, text=True).stdout.strip()
-    last = git("rev-parse", tag + "^{commit}")[0] if tag else None
-    commits = git("rev-list", "--first-parent", *([f"{last}..HEAD"] if last else ["-n", "100", "HEAD"]))
+    tagged = git("rev-parse", tag + "^{commit}")[0] if tag else None
+    commits = git("rev-list", "--first-parent", *([f"{tagged}..HEAD"] if tagged else ["-n", "100", "HEAD"]))
+    # testflight.yml leaves "TestFlight" statuses on the commit: pending as each publish starts, success once it is out.
+    @functools.cache
+    def noted(sha): return [x["state"] for x in api(f"repos/{repo}/commits/{sha}/statuses?per_page=100") if x["context"] == "TestFlight"]
+    last = last_build(tagged, commits, lambda sha: "success" in noted(sha))
+    if last in commits: commits = commits[:commits.index(last)]
     ours = set(git("rev-list", "HEAD"))
     sha, why = choose(commits, last, finished(repo, "ci.yml", ours), finished(repo, "duo-tour.yml", ours),
                       lambda a, b: git("diff", "--name-only", "--no-renames", a, b),
-                      # testflight.yml leaves one pending status on the commit each time it starts a publish.
-                      lambda sha: sum(x["context"] == "TestFlight" and x["state"] == "pending" for x in api(f"repos/{repo}/commits/{sha}/statuses?per_page=100")))
+                      lambda sha: noted(sha).count("pending"))
     with open(os.environ.get("GITHUB_OUTPUT", "/dev/null"), "a") as f: f.write(f"publish={'true' if sha else 'false'}\nsha={sha or ''}\n")
     with open(os.environ.get("GITHUB_STEP_SUMMARY", "/dev/null"), "a") as f: f.write(why + "\n")
-    print(f"{'Publishing ' + sha if sha else 'No new build'}. {why} Last build: {tag or 'none'}.")
+    print(f"{'Publishing ' + sha if sha else 'No new build'}. {why} Last build: {(last or 'none')[:7]}.")
 
 
 if __name__ == "__main__": main()

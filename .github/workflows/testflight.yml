@@ -167,8 +167,10 @@ jobs:
         run: |
           set -euo pipefail
           build="$(jq -r .buildNumber "$RUNNER_TEMP/ci-testflight/testflight-publish-summary.json")"
-          # Through the API: GitHub refuses a pushed tag when the commit changes a workflow file.
-          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/testflight/$build" -f sha="$(git rev-parse HEAD)" --silent
+          # GitHub refuses the tag on a commit behind main once main's workflow files differ from its own. The build is out
+          # all the same, so that is a warning: the "TestFlight" status below is what pick.py then goes by.
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/testflight/$build" -f sha="$(git rev-parse HEAD)" --silent \
+            || echo "::warning::Build $build is out, but GitHub refused its tag. To add it: git push origin $(git rev-parse HEAD):refs/tags/testflight/$build"
       - name: Revoke API-created development certificates (safety net)
         if: always() && steps.asc_credentials.outcome == 'success'
         continue-on-error: true

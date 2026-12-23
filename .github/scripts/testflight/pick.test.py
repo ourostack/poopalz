@@ -40,6 +40,14 @@ check("a failed CI run stops its own commit, not the one before it", "a", "b! a"
 check("only a site changed since the last build: no build", None, "b", "a", upto="b", last="a")
 check("nothing since the last build", None, "d", "d", last="d")
 
+def last(what, want, commits, shipped, tag="old"):
+    got = pick.last_build(tag, commits.split(), lambda sha: sha in shipped)
+    assert got == want, f"{what}: wanted {want}, got {got}"
+    print("ok  ", what)
+last("a build GitHub wouldn't let us tag still counts as the last one", "a", "b a", {"a"})
+last("the newest of two such builds", "c", "d c b a", {"a", "c"})
+last("with none since, the tag's", "old", "b a", set())
+
 # duo-tour.yml's push paths against NOT_ON_SCREEN, for every file here. In a path list the last pattern that matches wins.
 workflow = (here / "../../workflows/duo-tour.yml").read_text()
 paths = re.findall(r"^      - ['\"]?([^'\"\n]+)", workflow.split("  push:")[1].split("\npermissions:")[0], re.M)
