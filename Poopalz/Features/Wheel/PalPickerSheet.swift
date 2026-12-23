@@ -50,6 +50,7 @@ struct PalPickerSheet: View {
                                     everyone = false
                                     if chosen.contains(pal.id) { chosen.remove(pal.id) } else { chosen.insert(pal.id) }
                                 }
+                                .accessibilityIdentifier("picker.pal")
                             }
                         }
                     }

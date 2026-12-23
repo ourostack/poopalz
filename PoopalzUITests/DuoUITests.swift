@@ -414,9 +414,59 @@ final class DuoUITests: XCTestCase {
         let told = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@ OR label CONTAINS[c] %@", "been told", "Logged and posted")).firstMatch
         XCTAssertFalse(told.waitForExistence(timeout: 3), "closing the pal picker should send nothing")
 
+        // VoiceOver reads the choices, then Send, then Close; and Escape on a keyboard closes the picker too.
         app.buttons["wheel.drop"].tap()
         XCTAssertTrue(send.waitForExistence(timeout: 15), "in a book, the pal picker should open again")
+        let read = try identifiers(app).filter { ["picker.all", "picker.send", "ouro.sheet.close"].contains($0) }
+        XCTAssertEqual(read, ["picker.all", "picker.send", "ouro.sheet.close"], "in a book, VoiceOver should read the picker top to bottom, Close last")
+        // XCUITest's own Escape never reaches an app; Command-period is the same shortcut, and CI can lose a first press.
+        for _ in 1...3 where send.exists {
+            app.typeKey(".", modifierFlags: .command)
+            _ = send.waitForNonExistence(timeout: 4)
+        }
+        XCTAssertFalse(send.exists, "in a book, Escape should close the pal picker")
+
+        // Shut and opened again with the picker up, it is still up, on one page, with the same pal picked.
+        app.buttons["wheel.drop"].tap()
+        let pal = app.buttons["picker.pal"].firstMatch
+        XCTAssertTrue(pal.waitForExistence(timeout: 15), "the picker should list the seeded pals")
+        pal.tap()
+        XCTAssertTrue(pal.isSelected, "tapping a pal should pick them")
+        try hinge.set(.closed)
+        XCTAssertTrue(pal.waitForExistence(timeout: patience), "shutting the Duo should keep the pal picker open")
+        XCTAssertTrue(pal.isSelected, "shutting the Duo should keep the pal you picked")
+        try hinge.shot("journey-8-cover-picker")
+        try hinge.set(.open)
+        XCTAssertTrue(fold.waitForExistence(timeout: patience))
+        XCTAssertTrue(send.waitForExistence(timeout: patience), "opening the Duo should keep the pal picker open")
+        XCTAssertTrue(pal.isSelected, "opening the Duo should keep the pal you picked")
+        XCTAssertTrue(send.frame.maxX <= fold.frame.minX + 0.5 || send.frame.minX >= fold.frame.maxX - 0.5,
+                      "opened with the picker up, it should rest on one page (Send \(send.frame), fold \(fold.frame))")
+        try hinge.shot("journey-9-book-picker-kept")
         send.tap()
         XCTAssertTrue(send.waitForNonExistence(timeout: 15), "in a book, sending should close the pal picker")
+
+        // What you were typing is kept too.
+        app.buttons["page.pals"].tap()
+        app.buttons["pals.addButton"].tap()
+        let code = app.textFields["pals.code"]
+        XCTAssertTrue(code.waitForExistence(timeout: 15), "the + on Pals should open Add a pal")
+        code.tap()
+        code.typeText("maya")
+        try hinge.set(.closed)
+        XCTAssertTrue(code.waitForExistence(timeout: patience), "shutting the Duo should keep Add a pal open")
+        XCTAssertEqual(code.value as? String, "maya", "shutting the Duo should keep what you typed")
+        try hinge.set(.open)
+        XCTAssertTrue(fold.waitForExistence(timeout: patience))
+        XCTAssertTrue(code.waitForExistence(timeout: patience), "opening the Duo should keep Add a pal open")
+        XCTAssertEqual(code.value as? String, "maya", "opening the Duo should keep what you typed")
+        XCTAssertLessThanOrEqual(code.frame.maxX, fold.frame.minX + 0.5, "Add a pal should rest on Pals' page (\(code.frame), fold \(fold.frame))")
+        try hinge.shot("journey-10-book-add-kept")
+    }
+
+    /// Every identifier on screen, in the order VoiceOver reads.
+    private func identifiers(_ app: XCUIApplication) throws -> [String] {
+        func walk(_ e: XCUIElementSnapshot) -> [String] { [e.identifier] + e.children.flatMap(walk) }
+        return walk(try app.snapshot())
     }
 }
