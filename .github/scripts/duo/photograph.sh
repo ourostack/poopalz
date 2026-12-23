@@ -89,13 +89,16 @@ xcrun simctl ui "$udid" content_size large
 
 # The App Store's iPhone Duo set (APP_IPHONE_DUO), in the order the store shows it: every way the Duo is held. The
 # inner screen is 2007x2853 (2853x2007 held wide) and the cover 1398x2034. A picture of any other size, or a blank
-# one, is left out and fails the tour: the store would refuse the first and show the second. Upload the folder with
+# one, is left out and fails the tour: the store would refuse the first and show the second. So does a picture the
+# set already has: open tall or stood on a table, the feed is always above the fold, so asking for the feed there
+# gives the wheel's picture again, and the lower page is what differs (the wheel, Pals, Me). Upload the folder with
 #   node scripts/app-store.mjs screenshots <folder> APP_IPHONE_DUO
 store="$out/app-store-duo"
 mkdir -p "$store"
 number=0
-for picture in open-tall-wheel-display3 closed-wheel-display1 tabletop-wheel-display3 open-wide-wheel-display3 \
-  closed-feed-display1 open-wide-me-display3 book-half-pals-display3 open-tall-feed-display3; do
+seen=""
+for picture in open-tall-wheel-display3 closed-wheel-display1 tabletop-pals-display3 open-wide-wheel-display3 \
+  closed-feed-display1 open-wide-me-display3 book-half-pals-display3 open-tall-me-display3; do
   number=$(( number + 1 ))
   if [[ ! -e "$out/$picture.png" ]]; then
     echo "::error::The App Store set is missing a picture: $picture"
@@ -111,6 +114,15 @@ for picture in open-tall-wheel-display3 closed-wheel-display1 tabletop-wheel-dis
     failed=1
     continue
   fi
+  sum="$(md5 -q "$out/$picture.png")"
+  case " $seen " in
+    *" $sum "*)
+      echo "::error::$picture is the same picture as an earlier one in the App Store set."
+      failed=1
+      continue
+      ;;
+  esac
+  seen="$seen $sum"
   size="$(sips -g pixelWidth -g pixelHeight "$out/$picture.png" | awk '/pixel/ { printf "%s ", $2 }')"
   case "$size" in
     "2007 2853 " | "2853 2007 " | "1398 2034 ") cp "$out/$picture.png" "$store/0$number-$picture.png" ;;
