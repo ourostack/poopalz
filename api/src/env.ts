@@ -4,6 +4,8 @@ export interface Env {
   APNS_TOPIC?: string;
   APNS_KEY_ID?: string;
   APNS_KEY_P8?: string;
+  /** Where a local Worker sends pushes, because it can't speak HTTP/2 to Apple (scripts/walk-api.mjs). Never set in production. */
+  APNS_RELAY?: string;
   /** The Sign in with Apple key, used only to revoke a deleted account's sign-in. Skipped when absent. */
   APPLE_KEY_ID?: string;
   APPLE_KEY_P8?: string;

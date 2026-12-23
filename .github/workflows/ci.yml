@@ -82,6 +82,7 @@ jobs:
             echo "::endgroup::"
           done
           [[ $found == 1 ]] || echo "No Workers yet."
+      - run: node --test scripts/walk-api.test.mjs
 
   # Ouro check (Ouro UI's screen check) on poopalz.com and poopalz.org, served as Cloudflare serves them: wrangler dev
   # runs each Worker with its _headers (the CSP), redirects and routes, so a page is checked as people get it. Every

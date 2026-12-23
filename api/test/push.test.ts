@@ -106,6 +106,18 @@ describe("push delivery", () => {
     }
   });
 
+  it("a local Worker's pushes go to the relay it's given, and are otherwise the same", async () => {
+    const a = await account("Ari");
+    const b = await account("Sam");
+    await palUp(a, b);
+    await call("/v1/devices", { token: b.token, body: { apnsToken: "ee".repeat(32), environment: "sandbox" } });
+    const calls = mockApns();
+    const d = await drop(a, "goodOl", "all", { ...pushEnv, APNS_RELAY: "http://127.0.0.1:8790/apns" });
+    expect(calls.map((x) => x.url)).toEqual([`http://127.0.0.1:8790/apns/3/device/${"ee".repeat(32)}`]);
+    expect(calls[0].headers.authorization).toMatch(/^bearer /);
+    expect(calls[0].body).toEqual(buildDropPush("Ari", "goodOl", d.id).payload);
+  });
+
   it("a reaction pushes the dropper, but not when reacting to yourself", async () => {
     const a = await account("Ari");
     const b = await account("Sam");

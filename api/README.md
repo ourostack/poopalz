@@ -107,6 +107,22 @@ npm run typecheck
 npm run dev       # local worker on :8787
 ```
 
+### Two phones
+
+Every pull request walks two people's first run on two simulators, against this Worker (`.github/workflows/two-phones.yml`). GitHub's Macs can't receive a push, so there the walk checks what the app shows. A change to who is told what, or when, also needs the walk with real pushes from Apple, on a physical Mac with a checkout of [ouro-ui-apple](https://github.com/ourostack/ouro-ui-apple) beside this one:
+
+```sh
+xcodegen generate && (cd api && npm ci)
+vault-env ops/apple/apns/poopalz-push:password.secretFields.p8=P8 -- sh -c '
+  export OURO_BACKEND_ENV="APNS_KEY_P8=$(printf %s "$P8" | tr "\n" " ")
+APNS_KEY_ID=HR6Z29AZ4T"
+  python3 -I ../ouro-ui-apple/scripts/two-phones.py run --push --status --project Poopalz.xcodeproj --scheme TwoPhones \
+    --a PoopalzTwoPhones/TwoPhones/testInviter --b PoopalzTwoPhones/TwoPhones/testJoiner \
+    --backend "node scripts/walk-api.mjs" --backend-url http://127.0.0.1:8790/ready --out build/two-phones'
+```
+
+`scripts/walk-api.mjs` is the backend: this Worker with an empty database, the sign-in codes it emails, and a relay to Apple's sandbox. The local runtime can't speak HTTP/2, so `APNS_RELAY` points pushes at that relay. It's never set in production.
+
 ## Deploy
 
 ```sh
