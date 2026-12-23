@@ -6,7 +6,7 @@ sys.path.insert(0, str(here))
 import pick, tags
 
 # Oldest first: each commit and what it changed. "old" is the last build.
-HISTORY = [("old", []), ("a", ["Poopalz/A.swift"]), ("b", ["sites/x.html"]), ("c", ["PoopalzWidgets/W.swift"]), ("d", ["PoopalzTests/T.swift"])]
+HISTORY = [("old", []), ("a", ["Poopalz/A.swift"]), ("b", ["sites/x.html"]), ("c", ["PoopalzWidgets/W.swift"]), ("d", ["PoopalzTests/T.swift"]), ("e", ["PoopalzUITests/U.swift"])]
 names = [n for n, _ in HISTORY]
 def changed(x, y):
     i, j = sorted((names.index(x), names.index(y)))
@@ -27,8 +27,11 @@ check("the tour ran after a site change, CI before it: same app", "b", "a", "b",
 check("a widget change needs its own tour, and the commit before it still goes", "b", "d c a", "a")
 check("an unfinished tour doesn't block a later commit", "c", "c a", "c", upto="c")
 check("a tour of the last build says nothing about a new one", None, "a", "old", upto="a")
-check("a unit test change needs no tour of its own, but does need CI", "d", "d", "c")
-check("and without that CI the commit before it goes", "c", "c", "c")
+check("a unit test change needs no tour of its own", "d", "d", "c")
+check("CI passed before a UI test change, the tour after it: same app", "e", "d", "e", upto="e")
+check("a changed test that fails stops its own commit, not the one before it", "d", "e! d", "d", upto="e")
+check("and a tour it fails stops the app it ran on", None, "e d", "e! d", upto="e", says="failed on e")
+check("only tests changed since the last build: no build", None, "e", "e", upto="e", last="c")
 check("a failed tour stops the build and is named", None, "a", "a!", upto="a", says="failed on a")
 check("an old pass doesn't hide a newer failure of the same app", None, "b a", "b! a", upto="b", says="failed on b")
 check("a newer pass clears an old failure of the same app", "b", "b", "b a!", upto="b")
