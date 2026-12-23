@@ -1,0 +1,116 @@
+// The API for the two-phone walk: the real Worker on this computer, with an empty database of its own.
+// It adds the few things a local Worker lacks. GET /code?to=<email> gives the walk the sign-in code from the email the
+// local Worker prints instead of sending. GET /device answers 200 once a phone has registered for pushes. And /apns passes the Worker's own signed pushes to Apple's sandbox unchanged,
+// because the local runtime can't speak HTTP/2, which Apple requires.
+//
+//   node scripts/walk-api.mjs        # the API on :8791; GET :8790/ready answers 200 once it's up
+//
+// A walk gives it ports of its own in OURO_BACKEND_PORT (this helper) and OURO_BACKEND_PORT_2 (the API).
+//
+// APNS_KEY_P8, APNS_KEY_ID and APNS_TEAM_ID in the environment turn pushes on. It never touches production.
+import { spawn, spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import http from "node:http";
+import http2 from "node:http2";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const APPLE = "https://api.sandbox.push.apple.com";
+const [HELPER, API] = [Number(process.env.OURO_BACKEND_PORT ?? 8790), Number(process.env.OURO_BACKEND_PORT_2 ?? 8791)];
+
+/** Reads the Worker's output line by line: the newest code emailed to each address, and whether a phone registered for pushes. */
+export function codeReader() {
+  const codes = new Map();
+  let [rest, to] = ["", null];
+  return {
+    codes,
+    device: false,
+    read(text) {
+      const lines = (rest + text).split("\n");
+      rest = lines.pop();
+      for (const line of lines) {
+        to = /^To: (\S+)$/.exec(line.trim())?.[1] ?? to;
+        const code = /^Subject: (\d{6}) is your /.exec(line.trim())?.[1];
+        if (code && to) codes.set(to, code);
+        if (line.includes("POST /v1/devices 201")) this.device = true;
+      }
+    },
+  };
+}
+
+/** Sends one push to Apple over HTTP/2 and gives back its answer. Only the headers APNs reads are passed on. */
+function relay(device, headers, body) {
+  return new Promise((resolve, reject) => {
+    const apple = http2.connect(APPLE);
+    apple.on("error", reject);
+    const passed = Object.fromEntries(Object.entries(headers).filter(([name]) => name === "authorization" || name.startsWith("apns-")));
+    const request = apple.request({ ":method": "POST", ":path": `/3/device/${device}`, ...passed });
+    let [status, answer] = [0, ""];
+    request.setTimeout(20_000, () => request.destroy(new Error("Apple took over 20 s to answer")));
+    request.on("response", (head) => { status = head[":status"]; });
+    request.on("data", (chunk) => { answer += chunk; });
+    request.on("end", () => { apple.close(); resolve({ status, answer }); });
+    request.on("error", (error) => { apple.destroy(); reject(error); });
+    request.end(body);
+  });
+}
+
+function main() {
+  const api = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "api");
+  const state = mkdtempSync(path.join(tmpdir(), "poopalz-walk-"));
+  const secrets = path.join(state, "env");
+  const names = ["APNS_KEY_P8", "APNS_KEY_ID", "APNS_TEAM_ID"].filter((name) => process.env[name]);
+  const values = names.map((name) => `${name}="${process.env[name].replace(/\r?\n/g, "\\n")}"`);
+  // In a file only this user can read, never on a command line, where any process could see the key.
+  writeFileSync(secrets, [`CONTACT_PEPPER="walk"`, `APNS_RELAY="http://127.0.0.1:${HELPER}/apns"`, ...values, ""].join("\n"), { mode: 0o600 });
+  const env = { ...process.env, CLOUDFLARE_API_TOKEN: "", CI: "1" };
+  for (const name of names) delete env[name];
+
+  const local = ["--local", "--persist-to", path.join(state, "db")];
+  const migrated = spawnSync("npx", ["wrangler", "d1", "migrations", "apply", "poopalz", ...local], { cwd: api, env, stdio: "inherit" });
+  if (migrated.status !== 0) { rmSync(state, { recursive: true, force: true }); process.exit(1); }
+
+  const reader = codeReader();
+  const worker = spawn("npx", ["wrangler", "dev", ...local, "--ip", "127.0.0.1", "--port", String(API), "--env-file", secrets], { cwd: api, env, detached: true, stdio: ["ignore", "pipe", "inherit"] });
+  worker.stdout.setEncoding("utf8").on("data", (text) => { process.stdout.write(text); reader.read(text); });
+
+  const helper = http.createServer(async (request, response) => {
+    const url = new URL(request.url, "http://walk");
+    const answer = (status, body = "") => { response.writeHead(status); response.end(body); };
+    if (url.pathname === "/ready") return fetch(`http://127.0.0.1:${API}/`).then(() => answer(200), () => answer(503));
+    if (url.pathname === "/code") {
+      const code = reader.codes.get(url.searchParams.get("to"));
+      return code ? answer(200, code) : answer(404);
+    }
+    if (url.pathname === "/device") return answer(reader.device ? 200 : 404);
+    const device = /^\/apns\/3\/device\/([0-9a-f]+)$/.exec(url.pathname)?.[1];
+    if (request.method !== "POST" || !device) return answer(404);
+    let body = "";
+    for await (const chunk of request) body += chunk;
+    try {
+      const sent = await relay(device, request.headers, body);
+      console.log(`walk: Apple answered ${sent.status} ${sent.answer} to ${JSON.stringify(JSON.parse(body).aps?.alert ?? "a silent push")}`);
+      answer(sent.status, sent.answer);
+    } catch (error) {
+      console.error(`walk: Apple couldn't be reached: ${error.message}`);
+      answer(502);
+    }
+  }).listen(HELPER, "127.0.0.1");
+
+  let stopping = false;
+  const stop = (code) => {
+    if (stopping) return;
+    stopping = true;
+    helper.close();
+    // The whole group: npx starts wrangler, which starts the runtime.
+    try { process.kill(-worker.pid, "SIGTERM"); } catch {}
+    rmSync(state, { recursive: true, force: true });
+    process.exit(code);
+  };
+  worker.on("exit", (code) => stop(code || 1));
+  helper.on("error", (error) => { console.error(error.message); stop(1); });
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => stop(0));
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) main();

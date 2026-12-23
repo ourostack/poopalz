@@ -62,12 +62,29 @@ jobs:
         if: always()
         with: { name: test-results, path: build/Test.xcresult, retention-days: 7 }
 
+  # Ouro Feel's tests on the whole iPhone lineup, largest to smallest: Ouro UI's shared workflow builds once and tests on
+  # each phone. The iPhone Duo is the Duo tour's (duo-tour.yml). The app job runs them too, on one phone, because GitHub
+  # requires that job before a merge and not this one.
+  feel:
+    name: Ouro Feel
+    uses: ourostack/ouro-ui-apple/.github/workflows/feel-phones.yml@main
+    with:
+      name: Poopalz
+      project: Poopalz.xcodeproj
+      scheme: Poopalz
+      only-testing: PoopalzUITests/FeelUITests PoopalzUITests/DuoUITests/testAddAPalCoversNothing
+      prepare: |
+        brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+        xcodegen generate
+
   workers:
     name: Workers (sites, api)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - name: TestFlight picks the right commit
+        run: python3 .github/scripts/testflight/pick.test.py
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - name: Test each Worker that has a package.json
@@ -82,6 +99,7 @@ jobs:
             echo "::endgroup::"
           done
           [[ $found == 1 ]] || echo "No Workers yet."
+      - run: node --test scripts/walk-api.test.mjs
 
   # Ouro check (Ouro UI's screen check) on poopalz.com and poopalz.org, served as Cloudflare serves them: wrangler dev
   # runs each Worker with its _headers (the CSP), redirects and routes, so a page is checked as people get it. Every

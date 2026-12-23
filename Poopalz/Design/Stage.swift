@@ -49,30 +49,23 @@ enum Stage: Equatable {
                 regions = [across]
             }
         }
-        var posture = OuroFoldPosture.resolve(size: size, hinge: hinge, regions: regions)
-        // Open flat and held tall, iOS marks the Duo's fold inactive and Ouro UI 1.13 then gives one page, which would
-        // put a feed row or the wheel on the crease. Ouro UI's next release has a rule for this (`flatFoldSplits`,
-        // https://github.com/ourostack/ouro-ui-apple/pull/371); until Poopalz is on it, ask again as if the phone were
-        // bent, which splits at the fold iOS reported.
-        if posture == .single, size.height > size.width, Self.hasFoldAcross(regions, in: size) {
-            posture = OuroFoldPosture.resolve(size: size, hinge: .partiallyOpen(angleDegrees: 90), regions: regions)
-        }
-        switch posture {
-        case .single:
-            return .phone
-        case .closed:
-            return .cover
-        case .book(let split):
-            return .book(split)
-        case .tabletop(let split):
-            let standing = hinge.angleDegrees.map(OuroFoldPosture.Rules.standard.tabletopAngles.contains) ?? false
-            return .tall(split, standing: standing)
-        }
+        return Stage(OuroFoldPosture.resolve(size: size, hinge: hinge, regions: regions, rules: rules), hinge: hinge)
     }
 
-    /// Whether a fold runs across this container: a region wider than tall, inside it, at least half its width.
-    private static func hasFoldAcross(_ regions: [OuroFoldRegion], in size: CGSize) -> Bool {
-        let bounds = CGRect(origin: .zero, size: size)
-        return regions.contains { !$0.isVertical && $0.frame.width >= size.width / 2 && bounds.intersects($0.frame.insetBy(dx: -0.5, dy: -0.5)) }
+    /// Open flat and held tall, iOS marks the Duo's fold inactive; split there anyway, so no feed row or wheel sits on
+    /// the crease.
+    static let rules: OuroFoldPosture.Rules = {
+        var rules = OuroFoldPosture.Rules.standard
+        rules.flatFoldSplits = true
+        return rules
+    }()
+
+    init(_ posture: OuroFoldPosture, hinge: OuroHinge) {
+        switch posture {
+        case .single: self = .phone
+        case .closed: self = .cover
+        case .book(let split): self = .book(split)
+        case .tabletop(let split): self = .tall(split, standing: hinge.angleDegrees.map(Self.rules.tabletopAngles.contains) ?? false)
+        }
     }
 }

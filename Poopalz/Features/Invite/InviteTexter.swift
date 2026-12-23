@@ -17,6 +17,8 @@ final class InviteTexter: NSObject, CNContactPickerDelegate, MFMessageComposeVie
     }
 
     private var model: AppModel?
+    /// The page the picker opens over.
+    weak var page: UIViewController?
     private var words = ""
     private var failed: (String) -> Void = { _ in }
     /// What to do once the open Messages sheet closes, and whether the text went.
@@ -24,11 +26,29 @@ final class InviteTexter: NSObject, CNContactPickerDelegate, MFMessageComposeVie
 
     func start(_ model: AppModel, handle: String, failed: @escaping (String) -> Void) {
         (self.model, words, self.failed) = (model, InviteLink.words(handle: handle), failed)
+        page = UIViewController.top
+        pick(animated: true)
+    }
+
+    /// Opens Apple's picker. When it takes 10 seconds, as it can on a phone that just started, iOS gives up waiting and
+    /// loads it a second time in the same sheet. Done can then hand over the copy nobody touched: no one, whoever you
+    /// picked. So a picker that came that late is swapped for a new one before you pick. Its process runs by then, so the
+    /// new one opens at once.
+    private func pick(animated: Bool) {
         let picker = CNContactPickerViewController()
         picker.delegate = self
         picker.displayedPropertyKeys = [CNContactPhoneNumbersKey, CNContactEmailAddressesKey]
         picker.predicateForEnablingContact = NSPredicate(format: "phoneNumbers.@count + emailAddresses.@count > 0")
-        present(picker)
+        UIViewController.top?.present(picker, animated: animated)
+        let asked = ContinuousClock.now
+        Task { [weak self, weak picker] in
+            while let picker, picker.viewIfLoaded?.window == nil { try? await Task.sleep(for: .milliseconds(50)) }
+            guard let picker, asked.duration(to: .now) > .seconds(9.5) else { return }
+            picker.delegate = nil
+            picker.view.isHidden = true
+            await UIViewController.settle()
+            picker.dismiss(animated: false) { self?.pick(animated: false) }
+        }
     }
 
     /// Another text for someone who hasn't joined or hasn't said yes. You pick who it goes to if this phone doesn't know.
@@ -62,8 +82,9 @@ final class InviteTexter: NSObject, CNContactPickerDelegate, MFMessageComposeVie
             let hashes = emails.map(EmailHash.of)
             return Picked(person: person, handle: found.first { hashes.contains($0.hash) }?.handle)
         }
+        // A sheet opened before the picker is gone never shows.
+        while page?.presentedViewController != nil { try? await Task.sleep(for: .milliseconds(50)) }
         if list.count == 1, list[0].handle == nil { return await invite(list[0].person) }
-        await UIViewController.settle()
         picked = list
     }
 

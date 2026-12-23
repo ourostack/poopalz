@@ -143,7 +143,7 @@ export async function sendPush(env: Env, devices: Device[], message: PushMessage
           "content-type": "application/json",
         };
         if (message.collapseId) headers["apns-collapse-id"] = message.collapseId;
-        const res = await fetch(`https://${apnsHost(device.environment)}/3/device/${device.apns_token}`, {
+        const res = await fetch(`${env.APNS_RELAY || `https://${apnsHost(device.environment)}`}/3/device/${device.apns_token}`, {
           method: "POST",
           headers,
           body,

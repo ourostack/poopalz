@@ -119,7 +119,8 @@ struct WheelScreen: View {
             picking = true
             model.quickPick = nil
         }
-        .sheet(isPresented: $picking) {
+        // Fold sheets: open flat as a book, each rests on the page that opened it instead of across the fold.
+        .ouroFoldSheet(isPresented: $picking, surface: Palette.cream) {
             PalPickerSheet(type: selection, pals: model.pals, sending: sending) { audience in
                 send(to: audience)
             }
@@ -127,7 +128,8 @@ struct WheelScreen: View {
             .presentationBackground(Palette.cream)
             .presentationCornerRadius(32)
         }
-        .sheet(item: Binding(get: { detailsFor.map(DetailsTarget.init) }, set: { detailsFor = $0?.id }), onDismiss: { Task { await model.askForPushAfterDrop() } }) { target in
+        .ouroFoldSheet(item: Binding(get: { detailsFor.map(DetailsTarget.init) }, set: { detailsFor = $0?.id }), surface: Palette.cream, closeLabel: nil,
+                       onDismiss: { Task { await model.askForPushAfterDrop() } }) { target in
             DetailsSheet { bristol, notices in
                 model.addDetails(to: target.id, bristol: bristol, notices: notices)
                 detailsFor = nil

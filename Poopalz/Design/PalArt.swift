@@ -1,3 +1,4 @@
+import OuroHX
 import SwiftUI
 import UIKit
 
@@ -80,7 +81,7 @@ struct PalIdle: ViewModifier {
     }
 }
 
-/// An empty state with a pal: Ouro HX's empty-state words under the art.
+/// An empty state with a pal: Ouro HX's `OuroEmptyState`, with the pal in its media slot.
 struct PalEmptyState<Action: View>: View {
     let pose: PalPose
     let title: String
@@ -88,22 +89,7 @@ struct PalEmptyState<Action: View>: View {
     @ViewBuilder var action: Action
 
     var body: some View {
-        VStack(spacing: 14) {
-            PalArt(pose: pose, height: 140, alive: true)
-            Text(title)
-                .font(.poopalz(.title3))
-                .foregroundStyle(Palette.cocoa)
-                .multilineTextAlignment(.center)
-            Text(message)
-                .font(.poopalz(.body, weight: .regular))
-                .foregroundStyle(Palette.muted)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 320)
-            action
-        }
-        .padding(24)
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .contain)
+        OuroEmptyState(title, media: PalArt(pose: pose, height: 140, alive: true), description: message) { action }
     }
 }
 

@@ -18,7 +18,7 @@ packages:
   # Ouro HX for Apple (tokens, theme, motion, haptics, components) and Ouro Feel for the UI tests.
   OuroUIApple:
     url: https://github.com/ourostack/ouro-ui-apple
-    minorVersion: 1.13.0
+    minorVersion: 1.15.0
   PoopalzCore:
     path: Packages/PoopalzCore
   # Sign-in and crash reports, with no Poopalz in them.
@@ -105,7 +105,29 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.poopalz.app.uitests
         GENERATE_INFOPLIST_FILE: YES
         TEST_TARGET_NAME: Poopalz
+  # Two people's first run on two iPhones at once (.github/workflows/two-phones.yml). It needs both phones and the API,
+  # so it has a scheme of its own and the ordinary tests leave it out.
+  PoopalzTwoPhones:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [PoopalzTwoPhones]
+    dependencies:
+      - target: Poopalz
+      - package: OuroUIApple
+        product: OuroHXTesting
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.poopalz.app.twophones
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Poopalz
 schemes:
+  TwoPhones:
+    build:
+      targets:
+        Poopalz: all
+        PoopalzTwoPhones: [test]
+    test:
+      targets: [PoopalzTwoPhones]
   Poopalz:
     build:
       targets:

@@ -187,6 +187,17 @@ struct AppModelTests {
         #expect(pal.name == "Oren")
     }
 
+    @Test func anInviteOpenedOfflineSaysWhoSentItOnceTheNetworkIsBack() async throws {
+        let fake = FakePoopalzService(seed: .init(invites: FakePoopalzService.Seed.crowd().invites))
+        await fake.setOffline(true)
+        let model = model(fake)
+        model.open(URL(string: "https://poopalz.com/p/oren4242")!)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(model.inviter == nil)
+        await fake.setOffline(false)
+        try await wait { model.inviter?.name == "Oren" }
+    }
+
     /// Hide My Email, and nothing on the clipboard: you're asked, and the link in the text still works.
     @Test func someoneWhoLostTheirInviteIsAskedWhoSentIt() async throws {
         let model = model(FakePoopalzService(seed: .init(invites: FakePoopalzService.Seed.crowd().invites)))
@@ -605,6 +616,58 @@ struct AppModelTests {
         #expect(second.log.count == 0)
         let shelf = GutLogFile(url: dir.appendingPathComponent("log.json")).shelf(for: first)
         #expect(try shelf.load().count == 1)
+    }
+
+    /// Someone signs in on this phone as `id`, on a service of their own.
+    private func signIn(as id: String) async throws -> AppModel {
+        let model = model(FakePoopalzService(seed: .crowd(), account: Account(id: id, name: id, handle: id, inviteCode: "code\(id)", signIns: ["apple"])))
+        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        return model
+    }
+
+    /// Ari logs three, then a guest signs in, logs one and deletes their account.
+    private func aGuestCameAndWent() async throws {
+        let ari = try await signIn(as: "ari")
+        for _ in 0..<3 { _ = await ari.drop(.goodOl, to: .all) }
+        await ari.signOut()
+        let guest = try await signIn(as: "guest")
+        #expect(guest.log.count == 0)
+        _ = await guest.drop(.goodOl, to: .all)
+        try await guest.deleteAccount()
+    }
+
+    @Test func aLogComesBackAfterAGuestDeletesTheirAccount() async throws {
+        try await aGuestCameAndWent()
+        let ari = try await signIn(as: "ari")
+        #expect(ari.log.count == 3)
+        ari.deleteLog()
+        await ari.signOut()
+        let again = try await signIn(as: "ari")
+        #expect(again.log.count == 0, "What you delete stays deleted")
+    }
+
+    @Test func aLogOutlastsEveryoneElseOnThePhone() async throws {
+        try await aGuestCameAndWent()
+        await (try await signIn(as: "ari")).signOut()
+        let next = try await signIn(as: "next")
+        #expect(next.log.count == 0)
+        await next.signOut()
+        let ari = try await signIn(as: "ari")
+        #expect(ari.log.count == 3)
+        try await ari.deleteAccount()
+        #expect(try await signIn(as: "ari").log.count == 0, "Deleting the account leaves no copy behind")
+    }
+
+    /// Builds up to 27 left the log on its shelf and called the phone's empty one theirs.
+    @Test func aLogAnOlderBuildLeftOnItsShelfComesBack() async throws {
+        let ari = try await signIn(as: "ari")
+        _ = await ari.drop(.goodOl, to: .all)
+        let file = GutLogFile(url: dir.appendingPathComponent("log.json"))
+        try file.shelf(for: "ari").save(ari.log)
+        try file.save(GutLog())
+        let updated = model(FakePoopalzService(seed: .crowd(), account: ari.account))
+        await updated.syncLog()
+        #expect(updated.log.count == 1)
     }
 
     @Test func theLogIsBackedUpAndClearedOnEveryPhone() async {
