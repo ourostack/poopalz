@@ -92,7 +92,7 @@ export async function verifyAppleIdentity(
   }
   const yes = (value: unknown) => value === true || value === "true";
   const email = typeof claims.email === "string" && yes(claims.email_verified) ? claims.email.trim() : "";
-  return { sub: claims.sub, email: email || null, isPrivateEmail: yes(claims.is_private_email) };
+  return { sub: claims.sub, email: email || null, isPrivateEmail: yes(claims.is_private_email) || /@privaterelay\.appleid\.com$/i.test(email) };
 }
 
 export interface AppleSignInKey {

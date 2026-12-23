@@ -168,6 +168,10 @@ final class FirstDropUITests: XCTestCase {
         let app = launch()
         signIn(app)
         pickHandle(app)
+        let nobody = app.buttons["whoInvited.skip"]
+        XCTAssertTrue(nobody.waitForExistence(timeout: patience))
+        proof("onboarding-who-invited")
+        nobody.tap()
         XCTAssertTrue(app.buttons["invite.text"].waitForExistence(timeout: patience))
         XCTAssertTrue(app.buttons["invite.share"].exists)
         XCTAssertTrue(app.buttons["duo.solo"].exists)
@@ -195,6 +199,9 @@ final class FirstDropUITests: XCTestCase {
         let app = launch()
         signIn(app)
         pickHandle(app)
+        let nobody = app.buttons["whoInvited.skip"]
+        XCTAssertTrue(nobody.waitForExistence(timeout: patience))
+        nobody.tap()
         let share = app.buttons["invite.share"]
         XCTAssertTrue(share.waitForExistence(timeout: patience))
         share.tap()

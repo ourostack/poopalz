@@ -21,12 +21,15 @@ export async function invitedHash(env: Env, sent: unknown): Promise<string | nul
   return env.CONTACT_PEPPER ? keep(env, sent) : null;
 }
 
-/** Every pal who invited this email asks to be the new account's pal, whichever way the app was installed. */
+/** Every pal who invited this email asks to be its account's pal, whichever way the app was installed. */
 export async function claimInvites(env: Env, accountId: string, email: string | null): Promise<void> {
   if (!email || !env.CONTACT_PEPPER) return;
   await env.DB.prepare(
     `INSERT OR IGNORE INTO requests (from_id, to_id, created_at, code)
-     SELECT account_id, ?1, ?2, MIN(code) FROM invites WHERE to_hash = ?3 AND joined_id IS NULL GROUP BY account_id`,
+     SELECT account_id, ?1, ?2, MIN(code) FROM invites WHERE to_hash = ?3 AND joined_id IS NULL AND account_id <> ?1
+       AND NOT EXISTS (SELECT 1 FROM pals WHERE account_id = ?1 AND pal_id = invites.account_id)
+       AND NOT EXISTS (SELECT 1 FROM blocks WHERE (account_id = ?1 AND blocked_id = invites.account_id) OR (account_id = invites.account_id AND blocked_id = ?1))
+     GROUP BY account_id`,
   ).bind(accountId, nowIso(), await keep(env, await sha256Hex(email))).run();
 }
 

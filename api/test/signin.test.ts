@@ -172,9 +172,48 @@ describe("signing in by email", () => {
     expect((await openLink(await emailLink("both@example.com"))).body.me).toMatchObject({ id: byApple.body.id, signIns: ["apple", "email"] });
     const byEmail = await signUp((await openLink(await emailLink("rev@example.com"))).body.proof);
     expect((await apple("both-2", { email: "rev@example.com" })).body.me).toMatchObject({ id: byEmail.body.id, signIns: ["apple", "email"] });
-    // A hidden address is Apple's relay, so it never matches one.
-    const hidden = await signUp((await apple("both-3", { email: "x@privaterelay.appleid.com", isPrivate: true })).body.proof);
-    expect((await call("/v1/me", { token: hidden.body.token })).body.signIns).toEqual(["apple"]);
+    // A hidden address is Apple's relay, so it never matches one, whether or not Apple says it's private.
+    for (const isPrivate of [true, false]) {
+      const hidden = await signUp((await apple(`both-3-${isPrivate}`, { email: `${isPrivate}@privaterelay.appleid.com`, isPrivate })).body.proof);
+      expect((await call("/v1/me", { token: hidden.body.token })).body.signIns).toEqual(["apple"]);
+    }
+  });
+
+  it("someone who hid their email from Apple joins the pal who invited their real one by the invite's code", async () => {
+    // Emailed invite, never opened its page, signed up with Hide My Email.
+    const ari = await account("Ari");
+    const { code } = (await call("/v1/invites", { token: ari.token, body: { toHash: await sha256Hex("lee@example.com") } })).body.invite;
+    const lee = (await signUp((await apple("lee", { email: "e7@privaterelay.appleid.com", isPrivate: false })).body.proof)).body;
+    const pals = async (token: string) => (await call("/v1/pals", { token })).body;
+    expect(await pals(lee.token)).toMatchObject({ pals: [], requests: [] });
+    expect((await call("/v1/pals", { token: lee.token, body: { inviteCode: code } })).status).toBe(201);
+    expect((await pals(ari.token)).invites).toMatchObject([{ code, joinedId: lee.id }]);
+    expect((await pals(lee.token)).pals).toMatchObject([{ id: ari.id }]);
+  });
+
+  it("forgets the hidden addresses kept before, and nobody loses their way in", async () => {
+    const { default: sql } = await import("../migrations/0013_hidden_emails.sql?raw");
+    const row = (kind: string, subject: string, id: string) =>
+      env.DB.prepare("INSERT INTO identities (kind, subject, account_id, created_at) VALUES (?1, ?2, ?3, '2026-12-22')").bind(kind, subject, id);
+    const [hidden, open, only] = [await account(), await account(), await account()];
+    await env.DB.batch([
+      row("apple", "a-1", hidden.id), row("email", "a1@privaterelay.appleid.com", hidden.id),
+      row("apple", "a-2", open.id), row("email", "a2@example.com", open.id),
+      row("email", "a3@privaterelay.appleid.com", only.id),
+    ]);
+    await env.DB.prepare(sql).run();
+    const ways = async (who: TestAccount) => (await call("/v1/me", { token: who.token })).body.signIns;
+    expect(await ways(hidden)).toEqual(["apple"]);
+    expect(await ways(open)).toEqual(["apple", "email"]);
+    expect(await ways(only)).toEqual(["email"]);
+  });
+
+  it("an account from before sign-in finds the invites sent to the email it signs in with", async () => {
+    const [ari, kim, sam] = [await account("Ari"), await account("Kim"), await account("Sam")];
+    for (const from of [ari, kim]) await call("/v1/invites", { token: from.token, body: { toHash: await sha256Hex("later@example.com") } });
+    await palUp(kim, sam);
+    expect((await openLink(await emailLink("later@example.com"), sam.token)).status).toBe(200);
+    expect((await call("/v1/pals", { token: sam.token })).body.requests).toMatchObject([{ id: ari.id }]);
   });
 
   it("refuses a link past its time", async () => {
