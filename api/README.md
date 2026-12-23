@@ -117,9 +117,11 @@ vault-env ops/apple/apns/poopalz-push:password.secretFields.p8=P8 -- sh -c '
   export OURO_BACKEND_ENV="APNS_KEY_P8=$(printf %s "$P8" | tr "\n" " ")
 APNS_KEY_ID=HR6Z29AZ4T"
   python3 -I ../ouro-ui-apple/scripts/two-phones.py run --push --status --project Poopalz.xcodeproj --scheme TwoPhones \
-    --a PoopalzTwoPhones/TwoPhones/testInviter --b PoopalzTwoPhones/TwoPhones/testJoiner \
+    --a PoopalzTwoPhones/TwoPhones/testInviter --b-command "node scripts/walk-joiner.mjs" \
     --backend "node scripts/walk-api.mjs" --backend-url "http://127.0.0.1:\$OURO_BACKEND_PORT/ready" --out build/two-phones'
 ```
+
+That uses one simulator: `scripts/walk-joiner.mjs` plays the pal who joins, through the API, because two simulators at once can bring a Mac to a crawl. The result goes on the commit as "One phone, real pushes". `--boot-command` names a program to boot the simulator with, for a Mac that has its own; it must leave `com.apple.apsd` running, or no push can arrive.
 
 `scripts/walk-api.mjs` is the backend: this Worker with an empty database, the sign-in codes it emails, and a relay to Apple's sandbox. The local runtime can't speak HTTP/2, so `APNS_RELAY` points pushes at that relay. It's never set in production.
 
