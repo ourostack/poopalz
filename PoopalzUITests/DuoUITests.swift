@@ -151,6 +151,26 @@ final class DuoUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["feed.name"].firstMatch.waitForExistence(timeout: patience), "tapping the newest drop should show the feed")
     }
 
+    /// At the largest text size the reaction pills under a drop grow with their emoji and sit one under another,
+    /// clear of each other and of the reaction button. Held to 28 pt and side by side, their emoji were cut off.
+    func testReactionPillsFitTheirEmojiAtTheLargestTextSize() {
+        let app = launch(["-PoopalzTab", "feed", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        let pills = app.descendants(matching: .any).matching(identifier: "feed.reaction")
+        XCTAssertTrue(pills.firstMatch.waitForExistence(timeout: patience), "the newest seeded drop has reactions")
+        let first = pills.element(boundBy: 0).frame
+        let second = pills.element(boundBy: 1).frame
+        // An emoji at this size is about 53 pt tall.
+        XCTAssertGreaterThanOrEqual(first.height, 50, "a pill should be as tall as its emoji")
+        XCTAssertGreaterThanOrEqual(second.height, 50, "a pill should be as tall as its emoji")
+        XCTAssertFalse(first.intersects(second), "the pills overlap: \(first) and \(second)")
+        let react = app.descendants(matching: .any).matching(identifier: "feed.react").firstMatch.frame
+        XCTAssertFalse(first.intersects(react), "a pill runs under the reaction button")
+        XCTAssertFalse(second.intersects(react), "a pill runs under the reaction button")
+        XCTAssertGreaterThanOrEqual(first.minX, 0)
+        XCTAssertLessThanOrEqual(max(first.maxX, second.maxX), app.frame.maxX, "a pill runs off the screen")
+        keep(app, "feed-largest-text")
+    }
+
     /// An ordinary iPhone has no cover strip: the wheel screen is as it was.
     func testAnOrdinaryIPhoneHasNoCoverStrip() {
         let app = launch()
