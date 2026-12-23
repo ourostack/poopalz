@@ -6,8 +6,10 @@ import XCTest
 /// drops one, Jordan hears and reacts, and Riley hears that too. Where there are pushes, each "hears" is a real one from
 /// Apple, with the app closed. On GitHub's Macs no push can come, so there it's what the app shows when you come back.
 final class TwoPhones: XCTestCase {
-    /// How long to wait for anything on screen. A wait ends as soon as it's met.
-    private let patience: TimeInterval = 60
+    /// How long to wait for anything on screen. A wait ends as soon as it's met, and GitHub's Macs can be very slow.
+    private let patience: TimeInterval = 180
+    /// How long to wait for the other phone, which has several of those waits to get through.
+    private let turn: TimeInterval = 900
     @MainActor private lazy var app = XCUIApplication()
 
     override func setUp() { continueAfterFailure = false }
@@ -24,7 +26,7 @@ final class TwoPhones: XCTestCase {
         let copy = app.descendants(matching: .any)["Copy"].firstMatch
         XCTAssertTrue(copy.waitForExistence(timeout: patience))
         // iOS lists Copy before its sheet can take a tap, and drops one that comes too soon.
-        try phone.tap(copy, "Copy") { copy.waitForNonExistence(timeout: 5) }
+        try phone.tap(copy, "Copy", timeout: patience) { copy.waitForNonExistence(timeout: 5) }
         try sayYesToPushes(phone, asked: "Want to know when your pal joins?")
         // Nobody joins until the API can reach this phone, so the push that comes is the one for the join, not a catch-up.
         if phone.getsPushes { _ = try await Self.ask("device", port: XCTUnwrap(phone.backendPort), or: "this phone never registered for pushes") }
@@ -38,13 +40,13 @@ final class TwoPhones: XCTestCase {
         phone.goHome()
         try phone.post("invite", code)
 
-        try phone.wait(for: "joined", timeout: 300)
+        try phone.wait(for: "joined", timeout: turn)
         try hear(phone, "Jordan said yes!")
         try openTab(phone, "Feed")
         XCTAssertTrue(app.descendants(matching: .any)["feed.joined"].firstMatch.waitForExistence(timeout: patience))
         phone.shot("jordan-joined")
 
-        try phone.wait(for: "away")
+        try phone.wait(for: "away", timeout: turn)
         try openTab(phone, "Drop")
         try tap(phone, "wheel.drop")
         try tap(phone, "picker.send")
@@ -54,7 +56,7 @@ final class TwoPhones: XCTestCase {
         phone.goHome()
         try phone.post("dropped")
 
-        try phone.wait(for: "reacted")
+        try phone.wait(for: "reacted", timeout: turn)
         try hear(phone, "Jordan 🔥 your 💩")
         try openTab(phone, "Feed")
         let fire = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH '🔥 1'")).firstMatch
@@ -65,7 +67,7 @@ final class TwoPhones: XCTestCase {
 
     @MainActor func testJoiner() async throws {
         let phone = try OuroPhone(self)
-        let code = try phone.wait(for: "invite", timeout: 600)
+        let code = try phone.wait(for: "invite", timeout: turn)
         try launch(phone)
         app.open(try XCTUnwrap(URL(string: "poopalz://p/\(code)")))
         let words = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Riley (@'")).firstMatch
@@ -81,7 +83,7 @@ final class TwoPhones: XCTestCase {
         phone.goHome()
         try phone.post("away")
 
-        try phone.wait(for: "dropped", timeout: 300)
+        try phone.wait(for: "dropped", timeout: turn)
         try hear(phone, "Riley")
         try openTab(phone, "Feed")
         try tap(phone, "feed.react")
@@ -90,7 +92,7 @@ final class TwoPhones: XCTestCase {
         phone.shot("reacted")
         try phone.post("reacted")
         // Riley's test still needs this one: when either ends, the other stops waiting.
-        try phone.wait(for: "done", timeout: 300)
+        try phone.wait(for: "done", timeout: turn)
     }
 
     // MARK: Steps both take
@@ -105,15 +107,15 @@ final class TwoPhones: XCTestCase {
     @MainActor private func signUp(_ phone: OuroPhone, as name: String) async throws {
         let email = "\(name.lowercased())@example.com"
         try tap(phone, "onboarding.start")
-        try phone.type(email, into: app.textFields["signin.contact"].firstMatch, "signin.contact")
+        try phone.type(email, into: app.textFields["signin.contact"].firstMatch, "signin.contact", timeout: patience)
         try tap(phone, "signin.send")
         let code = app.textFields["signin.code"].firstMatch
         XCTAssertTrue(code.waitForExistence(timeout: patience))
         let digits = try await Self.ask("code?to=\(email)", port: XCTUnwrap(phone.backendPort), or: "no code was emailed to \(email)")
-        try phone.focus(code, "signin.code")
+        try phone.focus(code, "signin.code", timeout: patience)
         // The last digit sends it.
         code.typeText(digits)
-        try phone.type(name, into: app.textFields["profile.name"].firstMatch, "profile.name")
+        try phone.type(name, into: app.textFields["profile.name"].firstMatch, "profile.name", timeout: patience)
         phone.shot("signing-up")
         try tap(phone, "profile.save")
     }
@@ -125,7 +127,7 @@ final class TwoPhones: XCTestCase {
         XCTAssertEqual(words.label, question)
         phone.shot("asked")
         try tap(phone, "onboarding.notify")
-        try phone.allowNotifications()
+        try phone.allowNotifications(timeout: patience)
     }
 
     /// Taps the push and lands in the app. Without pushes, just comes back to the app.
@@ -134,14 +136,14 @@ final class TwoPhones: XCTestCase {
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: patience), "the app didn't open")
     }
 
-    @MainActor private func tap(_ phone: OuroPhone, _ id: String) throws { try phone.tap(app.buttons[id].firstMatch, id) }
+    @MainActor private func tap(_ phone: OuroPhone, _ id: String) throws { try phone.tap(app.buttons[id].firstMatch, id, timeout: patience) }
 
-    @MainActor private func openTab(_ phone: OuroPhone, _ name: String) throws { try phone.tap(app.tabBars.buttons[name], "the \(name) tab") }
+    @MainActor private func openTab(_ phone: OuroPhone, _ name: String) throws { try phone.tap(app.tabBars.buttons[name], "the \(name) tab", timeout: patience) }
 
     /// Asks scripts/walk-api.mjs until it has an answer.
     private nonisolated static func ask(_ path: String, port: Int, or problem: String) async throws -> String {
         let address = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/\(path)"))
-        for _ in 0..<60 {
+        for _ in 0..<360 {
             let (data, response) = try await URLSession.shared.data(from: address)
             if (response as? HTTPURLResponse)?.statusCode == 200 { return String(decoding: data, as: UTF8.self) }
             try await Task.sleep(for: .milliseconds(500))
