@@ -60,6 +60,8 @@ final class WidgetLookTests: XCTestCase {
         app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", "pals"]
         app.launch(); _ = app.buttons["pals.addButton"].firstMatch.waitForExistence(timeout: 45)
         XCUIDevice.shared.press(.home); sleep(3)
+        // Home goes back to the page the app's icon is on; a second press goes to the first page.
+        XCUIDevice.shared.press(.home); sleep(3)
         return app
     }
 
@@ -79,14 +81,14 @@ final class WidgetLookTests: XCTestCase {
     }
 
     @MainActor func test2Appearances() {
-        XCUIDevice.shared.appearance = .dark; sleep(3)
-        XCUIDevice.shared.press(.home); sleep(3); proof("home-dark")
-        XCUIDevice.shared.appearance = .light; sleep(2)
-        for style in ["Tinted", "Clear"] {
-            XCUIDevice.shared.press(.home); sleep(2)
-            board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.78)).press(forDuration: 2.5); sleep(2)
-            tap(["Edit"]); tap(["Customize"]); sleep(2); proof("customise-\(style)")
-            tap([style]); sleep(3); proof("customise-\(style)-on")
+        for style in ["Dark", "Tinted", "Clear"] {
+            for _ in 0..<3 {
+                XCUIDevice.shared.press(.home); sleep(2); XCUIDevice.shared.press(.home); sleep(2)
+                board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.78)).press(forDuration: 2.5); sleep(2)
+                if board.buttons["Edit"].exists { break }
+            }
+            tap(["Edit"]); tap(["Customize"]); sleep(3)
+            tap([style]); sleep(3); proof("customise-\(style)")
             XCUIDevice.shared.press(.home); sleep(2); XCUIDevice.shared.press(.home); sleep(3)
             proof("home-\(style)")
         }
@@ -116,7 +118,7 @@ final class WidgetLookTests: XCTestCase {
         if XCUIDevice.shared.responds(to: lock) { XCUIDevice.shared.perform(lock); sleep(2); XCUIDevice.shared.press(.home); sleep(2) }
         board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55)).press(forDuration: 2.5); sleep(3)
         tap(["Customize"], wait: 8); sleep(2)
-        tap(["grouped-widgets-reticle-view"], wait: 10); sleep(3); proof("lock-widgets")
+        board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.788)).tap(); sleep(4); proof("lock-widgets")
         for _ in 0..<4 where !board.descendants(matching: .any).matching(NSPredicate(format: "label == 'Poopalz'")).allElementsBoundByIndex.contains(where: { $0.isHittable }) {
             board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).press(forDuration: 0.05, thenDragTo: board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))); sleep(1)
         }
