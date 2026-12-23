@@ -471,14 +471,22 @@ final class DuoUITests: XCTestCase {
         // Edit profile rests on the right page, and the page buttons on the left still take taps. Turning the page
         // closes it, and it is still closed when you come back. By position: the open sheet hides them from the test.
         let toDrop = app.buttons["page.wheel"], toMe = app.buttons["page.me"]
-        XCTAssertTrue(toDrop.waitForExistence(timeout: 15))
-        let frame = toDrop.frame
+        XCTAssertTrue(toMe.waitForExistence(timeout: 15))
         toMe.tap()
         let edit = app.buttons["me.edit"], profileName = app.textFields["profile.name"]
         XCTAssertTrue(edit.waitForExistence(timeout: 15), "Me should have Edit profile")
+        // On the open Duo an application-relative tap went to display 0 while Drop was on display 3.
+        XCTAssertTrue(toDrop.waitForExistence(timeout: 15))
+        let window = app.windows.firstMatch
+        let bounds = window.frame
+        let frame = toDrop.frame
+        XCTAssertTrue(bounds.contains(frame), "Drop \(frame) should be inside the open window \(bounds)")
+        let dropPoint = window.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: frame.midX - bounds.minX, dy: frame.midY - bounds.minY))
         edit.tap()
         XCTAssertTrue(profileName.waitForExistence(timeout: 15), "Edit profile should open")
-        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
+        XCTAssertEqual(window.frame, bounds)
+        dropPoint.tap()
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: 15), "with a sheet on the right page, the left page should still turn")
         XCTAssertTrue(profileName.waitForNonExistence(timeout: 15), "turning the page should close Edit profile")
         toMe.tap()
