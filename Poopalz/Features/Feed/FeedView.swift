@@ -14,7 +14,7 @@ struct FeedView: View {
     @State private var highFive: String?
 
     var body: some View {
-        NavigationStack {
+        PoopalzStack {
             ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 0) {

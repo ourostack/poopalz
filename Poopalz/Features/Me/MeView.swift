@@ -22,7 +22,7 @@ struct MeView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        PoopalzStack {
             ScrollView {
                 VStack(spacing: 16) {
                     profile

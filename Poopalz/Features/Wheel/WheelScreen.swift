@@ -27,7 +27,7 @@ struct WheelScreen: View {
     }
 
     var body: some View {
-        NavigationStack {
+        PoopalzStack {
             screen.poopalzTopBar(model.log.count > 0 ? "Well hello again…" : "Hi, \(model.displayName ?? "pal")!")
         }
     }

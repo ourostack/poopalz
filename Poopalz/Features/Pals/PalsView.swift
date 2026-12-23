@@ -2,7 +2,7 @@ import OuroHX
 import PoopalzCore
 import SwiftUI
 
-/// Your pals in his 2019 rows, your invite link, and his quarter-circle "+" to add a pal by code.
+/// Your pals in his 2019 rows, your invite link, and his "+" to add a pal by code.
 struct PalsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.ouroToast) private var toast
@@ -44,26 +44,29 @@ struct PalsView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ZStack(alignment: .bottomLeading) {
-                ScrollView {
-                    VStack(spacing: 0) {
-                        requests
-                        inviteCard
-                            .padding(.horizontal, 20)
-                            .padding(.vertical, 16)
-                        list
-                        waiting
-                        suggestions
-                    }
-                    .padding(.bottom, 110)
+        PoopalzStack {
+            ScrollView {
+                VStack(spacing: 0) {
+                    requests
+                    inviteCard
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 16)
+                    list
+                    waiting
+                    suggestions
                 }
-                .background(Palette.cream)
-                .refreshable { await model.refreshPals() }
-                QuarterButton(label: "Add a pal") { addSheet = true }
-                    .accessibilityIdentifier("pals.addButton")
+                .padding(.bottom, 24)
             }
+            .background(Palette.cream)
+            .refreshable { await model.refreshPals() }
             .poopalzTopBar("My Pals")
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    AddButton(label: "Add a pal") { addSheet = true }
+                        .accessibilityIdentifier("pals.addButton")
+                }
+                .sharedBackgroundVisibility(.hidden)
+            }
             .task { await model.refreshPals() }
         }
         .sheet(isPresented: $addSheet) { AddPalSheet() }

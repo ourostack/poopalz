@@ -8,7 +8,7 @@ struct LogPage: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        NavigationStack {
+        PoopalzStack {
             LogScreen(entries: model.log.entries)
         }
     }
