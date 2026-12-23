@@ -3,16 +3,15 @@ import Testing
 @testable import Poopalz
 
 @MainActor struct InviteTexterTests {
-    /// A slow iPhone can open Apple's picker twice, one over the other, and close them one after the other
-    /// (ourostack/poopalz run 51247442585). The picks used to be lost between the two.
-    @Test(.timeLimit(.minutes(1))) func thePicksWaitForBothPickersToClose() async throws {
+    /// The list of picks opens over the same page as the picker, and a sheet opened before that's closed never shows.
+    @Test(.timeLimit(.minutes(1))) func thePicksWaitForEverySheetToClose() async throws {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         let page = UIViewController()
         window.rootViewController = page
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
-        // Plain sheets stand in for the two pickers: a simulator that just started can take a minute to open Apple's.
+        // Plain sheets stand in for the picker: a simulator that just started can take a minute to open Apple's.
         let (first, second) = (UIViewController(), UIViewController())
         page.present(first, animated: false)
         try await until { first.view.window != nil && first.transitionCoordinator == nil }
