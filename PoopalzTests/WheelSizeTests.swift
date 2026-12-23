@@ -39,8 +39,17 @@ struct WheelSizeTests {
         #expect(WheelScreen.wheelWidth(pageHeight: 700, headingHeight: 60) == 420)
     }
 
-    @Test func aHeadingInVeryLargeTextLeavesAWheelWideEnoughToTurn() {
-        #expect(WheelScreen.wheelWidth(pageHeight: 497, headingHeight: 400) - 8 == 200)
+    @Test func aHeadingInVeryLargeTextKeepsTheFullWheelAndScrolls() {
+        // At the largest text size the heading on the open Duo is about 240 pt tall. Shrunk to fit under it, the
+        // wheel was 200 pt wide and its Send button spilled out of the middle.
+        #expect(WheelScreen.wheelWidth(pageHeight: 497, headingHeight: 240) == 420)
+        #expect(WheelScreen.wheelWidth(pageHeight: 497, headingHeight: 400) == 420)
+    }
+
+    @Test func theWheelShrinksUnderItsHeadingOnlyWhileItStaysRoomy() {
+        // 497 less 32 of margins, 18 of spacing and the heading: 320 pt is the least it shrinks to.
+        #expect(WheelScreen.wheelWidth(pageHeight: 497, headingHeight: 127) == 320)
+        #expect(WheelScreen.wheelWidth(pageHeight: 497, headingHeight: 128) == 420)
     }
 
     @Test func aShortPageHasNoHeadingToMakeRoomFor() {
