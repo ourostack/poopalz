@@ -261,6 +261,17 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
         #expect(try await !fake.pals().pals.contains(oren))
     }
 
+    /// A drop's time can fall anywhere inside a millisecond; wherever it falls, the next page starts after it.
+    @Test(arguments: [0.0, 0.000_000_4, 0.000_489, 0.000_495, 0.000_499_6, 0.000_5, 0.000_989, 0.000_995, 0.000_999_6])
+    func aPageNeverRepeatsTheDropTheLastOneEndedOn(fraction: Double) async throws {
+        let fake = FakePoopalzService(seed: .crowd(now: Date(timeIntervalSince1970: 1_800_000_000.847 + fraction)))
+        _ = try await fake.createAccount(name: "Ari", handle: "ari_m", proof: "p")
+        let first = try await fake.feed(before: nil, limit: 2)
+        let second = try await fake.feed(before: first.nextBefore, limit: 2)
+        #expect(second.items.map(\.id) == ["d3"])
+        #expect(second.nextBefore == nil)
+    }
+
     @Test func theFeedPages() async throws {
         let fake = FakePoopalzService(seed: .crowd())
         _ = try await fake.createAccount(name: "Ari", handle: "ari_m", proof: "p")
