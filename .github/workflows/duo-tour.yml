@@ -8,9 +8,9 @@ name: Duo tour
 # and at the largest text size. The pictures are in the run's artifact, duo-tour-Poopalz: shots/ from the journey,
 # shots/poses/ from the script.
 #
-# Only the xcode-27 runner has Xcode 27.1 and the iPhone Duo, and that runner is billed by the minute. So a pull
-# request runs the tour only when it changes the tour itself; main runs it when the app or its UI tests change; and
-# anyone can run it by hand on a branch (Actions, Duo tour, Run workflow).
+# Only the xcode-27 runner has Xcode 27.1 and the iPhone Duo, and the tour takes 35 to 55 minutes. So a pull request
+# runs it only when it changes the tour itself; main runs it when the app or its UI tests change; and anyone can run
+# it by hand on a branch (Actions, Duo tour, Run workflow).
 
 on:
   workflow_dispatch:
