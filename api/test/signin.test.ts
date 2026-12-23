@@ -266,6 +266,20 @@ describe("signing in with a code", () => {
     expect((await enter(texts[2].CustomCode)).body.me).toMatchObject({ id: made.body.id, signIns: ["phone"] });
   });
 
+  it("a text can carry the link too, and using one spends the other", async () => {
+    twilio();
+    const linkEnv = { ...twilioEnv, TWILIO_VERIFY_LINK_TEMPLATE: "HJ2" };
+    const read = () => ({ code: texts.at(-1)!.CustomCode, link: JSON.parse(texts.at(-1)!.TemplateCustomSubstitutions).token as string });
+    await ask("555 201 0189", { env: linkEnv });
+    const one = read();
+    expect((await openLink(one.link)).body).toEqual({ proof: expect.any(String) });
+    expect((await enter(one.code)).status).toBe(401);
+    await ask("555 201 0189", { env: linkEnv });
+    const two = read();
+    expect((await enter(two.code)).status).toBe(200);
+    expect((await openLink(two.link)).status).toBe(401);
+  });
+
   it("an email carries a code and a link, and using one spends the other", async () => {
     const box = mailbox();
     const read = () => {

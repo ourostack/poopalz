@@ -52,11 +52,12 @@ describe("the code and the link", () => {
 
 describe("texting", () => {
   const sender = { keySid: "SK1", keySecret: "s", serviceSid: "VA1", templateSid: "HJ1" };
+  const message = { code: "012345", token: "t0k-en" };
   const twilio = (status: number, code?: number) => vi.fn<typeof fetch>(async () => Response.json({ code }, { status }));
 
   it("asks Twilio Verify to send our own code", async () => {
     const fetcher = twilio(201);
-    await textCode(sender, "+15552010123", "012345", fetcher);
+    await textCode(sender, "+15552010123", message, fetcher);
     // First closes any code Twilio still has open, or it could send that one again.
     expect(fetcher.mock.calls[0]).toMatchObject(["https://verify.twilio.com/v2/Services/VA1/Verifications/%2B15552010123", { body: "Status=canceled" }]);
     const [url, init] = fetcher.mock.calls[1];
@@ -67,14 +68,22 @@ describe("texting", () => {
     expect(fetcher.mock.calls[2]).toMatchObject(["https://verify.twilio.com/v2/Services/VA1/Verifications/%2B15552010123", { body: "Status=approved" }]);
   });
 
+  it("uses the wording with the link once there is some, and fills in its token", async () => {
+    const fetcher = twilio(201);
+    await textCode({ ...sender, linkTemplateSid: "HJ2" }, "+15552010123", message, fetcher);
+    expect(Object.fromEntries(new URLSearchParams(fetcher.mock.calls[1][1]!.body as string))).toEqual({
+      To: "+15552010123", Channel: "sms", CustomCode: "012345", TemplateSid: "HJ2", TemplateCustomSubstitutions: '{"token":"t0k-en"}',
+    });
+  });
+
   it.each([[400, 60200, "cannot_text"], [403, 60410, "cannot_text"], [429, 60203, "rate_limited"], [401, 20003, "text_failed"], [500, undefined, "text_failed"]])(
     "Twilio's %s (%s) becomes %s", async (status, code, ours) => {
       vi.spyOn(console, "error").mockImplementation(() => {});
-      await expect(textCode(sender, "+15552010123", "012345", twilio(status, code))).rejects.toMatchObject({ code: ours });
+      await expect(textCode(sender, "+15552010123", message, twilio(status, code))).rejects.toMatchObject({ code: ours });
     });
 
   it("says so when Twilio can't be reached", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    await expect(textCode(sender, "+15552010123", "012345", async () => { throw new Error("down"); })).rejects.toMatchObject({ status: 502 });
+    await expect(textCode(sender, "+15552010123", message, async () => { throw new Error("down"); })).rejects.toMatchObject({ status: 502 });
   });
 });

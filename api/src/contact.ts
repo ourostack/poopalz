@@ -53,6 +53,8 @@ export function newSecret(): string {
 export interface SignInMessage {
   /** Six digits, for typing or autofill. */
   code: string;
+  /** The secret in the link, for wording that writes the rest of the link itself. */
+  token: string;
   /** `https://<host>/signin#<token>`. The token follows the `#`, so browsers never send it to a server. */
   url: string;
   /** What to store: whoever reads your database can't sign in with either. */
@@ -76,7 +78,7 @@ export async function createSignIn(host: string, secret: string, challenge: stri
   const token = newSecret();
   const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, "0");
   const expiresAt = new Date((options.now ?? new Date()).getTime() + (options.minutes ?? 15) * 60_000);
-  return { code, url: `https://${host}/signin#${token}`, codeHash: await hashCode(secret, code, challenge), tokenHash: await sha256Hex(token), expiresAt };
+  return { code, token, url: `https://${host}/signin#${token}`, codeHash: await hashCode(secret, code, challenge), tokenHash: await sha256Hex(token), expiresAt };
 }
 
 /**
@@ -112,6 +114,8 @@ export interface TextSender {
   serviceSid: string;
   /** The wording. Twilio has to approve each one, so it's chosen by ID. */
   templateSid?: string;
+  /** Wording with the link too, used instead once Twilio approves it. The link is written out in it up to `{{token}}`. */
+  linkTemplateSid?: string;
 }
 
 const verify = (sender: TextSender, path: string, fields: Record<string, string>, fetcher: typeof fetch) =>
@@ -125,10 +129,13 @@ const verify = (sender: TextSender, path: string, fields: Record<string, string>
 const BAD_NUMBER = [21211, 21408, 21610, 21614, 60200, 60205, 60220, 60410, 60605];
 const TOO_MANY = 60203;
 
-/** Texts our own code to a number. */
-export async function textCode(sender: TextSender, to: string, code: string, fetcher: typeof fetch = fetch): Promise<void> {
+/** Texts our own code to a number, and the link when there is approved wording for it. */
+export async function textCode(sender: TextSender, to: string, { code, token }: Pick<SignInMessage, "code" | "token">, fetcher: typeof fetch = fetch): Promise<void> {
   const fields: Record<string, string> = { To: to, Channel: "sms", CustomCode: code };
-  if (sender.templateSid) fields.TemplateSid = sender.templateSid;
+  if (sender.linkTemplateSid) {
+    fields.TemplateSid = sender.linkTemplateSid;
+    fields.TemplateCustomSubstitutions = JSON.stringify({ token });
+  } else if (sender.templateSid) fields.TemplateSid = sender.templateSid;
   // Twilio keeps an unused code open for ten minutes, and can send that one again instead of ours. Closing it first makes
   // this the code they get. It answers 404 when there was none.
   await verify(sender, `/${encodeURIComponent(to)}`, { Status: "canceled" }, fetcher).catch(() => null);

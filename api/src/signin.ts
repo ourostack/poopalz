@@ -29,8 +29,8 @@ function appleKey(env: Env): AppleSignInKey | null {
 }
 
 function textSender(env: Env): TextSender | null {
-  const { TWILIO_KEY_SID: keySid, TWILIO_KEY_SECRET: keySecret, TWILIO_VERIFY_SERVICE: serviceSid, TWILIO_VERIFY_TEMPLATE: templateSid } = env;
-  return keySid && keySecret && serviceSid ? { keySid, keySecret, serviceSid, templateSid } : null;
+  const { TWILIO_KEY_SID: keySid, TWILIO_KEY_SECRET: keySecret, TWILIO_VERIFY_SERVICE: serviceSid, TWILIO_VERIFY_TEMPLATE: templateSid, TWILIO_VERIFY_LINK_TEMPLATE: linkTemplateSid } = env;
+  return keySid && keySecret && serviceSid ? { keySid, keySecret, serviceSid, templateSid, linkTemplateSid } : null;
 }
 
 /** Reads a proof and leaves it, so picking a taken handle doesn't cost a new sign-in. */
@@ -177,8 +177,8 @@ export async function postSignIn(c: Ctx): Promise<Response> {
 const textUnavailable = () => new ApiError(503, "text_unavailable", "Texting is taking a break. Use your email for now.");
 
 /**
- * Emails a code and a link, or texts a code. The answer is the same whether or not there's an account. `linkOnly` is for
- * builds with nowhere to type a code.
+ * Emails or texts a code and a link; a text has only the code until Twilio approves wording with the link. The answer
+ * is the same whether or not there's an account. `linkOnly` is for builds with nowhere to type a code.
  */
 async function sendSignIn(c: Ctx, to: Contact, challenge: unknown, linkOnly = false): Promise<Response> {
   if (typeof challenge !== "string" || !/^[0-9a-f]{64}$/.test(challenge)) {
@@ -217,7 +217,7 @@ async function sendSignIn(c: Ctx, to: Contact, challenge: unknown, linkOnly = fa
       .bind(message.tokenHash, withCode ? message.codeHash : null, to.kind, to.address, challenge, message.expiresAt.toISOString()),
   ]);
   if (to.kind === "phone") {
-    await textCode(sender!, to.address, message.code);
+    await textCode(sender!, to.address, message);
   } else {
     try {
       await EMAIL!.send({ from: { email: EMAIL_FROM!, name: "Poopalz" }, to: to.address, ...signInEmail("Poopalz", { url: message.url, code: withCode ? message.code : undefined }) });

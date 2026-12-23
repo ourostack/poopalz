@@ -16,6 +16,8 @@ export interface Env {
   TWILIO_VERIFY_SERVICE?: string;
   /** The approved wording of the text. Twilio's default when absent. */
   TWILIO_VERIFY_TEMPLATE?: string;
+  /** Approved wording with the link as well, used instead when set. */
+  TWILIO_VERIFY_LINK_TEMPLATE?: string;
   /** Keys the hashes of emails kept for finding pals. Finding pals answers 503 when absent; everything else works. */
   CONTACT_PEPPER?: string;
   /** Who hears about a reported pal. */
