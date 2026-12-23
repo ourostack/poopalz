@@ -17,7 +17,8 @@ final class FeelUITests: XCTestCase {
                                        "-PoopalzSeedPals", "YES", "-PoopalzSeedLog", "YES", "-PoopalzTab", tab]
                 app.launch()
                 XCTAssertTrue(app.descendants(matching: .any)[landmark].firstMatch.waitForExistence(timeout: 45), "\(tab) didn't open")
-                XCTAssertTrue(app.tabBars.buttons["Me"].waitForExistence(timeout: 10), "\(tab) has no tab bar")
+                // By name alone: on the iPhone Duo's cover the tabs are plain buttons, with no tab bar around them.
+                XCTAssertTrue(app.buttons["Me"].firstMatch.waitForExistence(timeout: 10), "\(tab) has no tabs")
                 if picture {
                     let shot = XCTAttachment(screenshot: app.screenshot())
                     shot.name = "phone-\(tab)"
@@ -32,8 +33,8 @@ final class FeelUITests: XCTestCase {
     func testEverythingSitsInsideTheWindow() { onEveryScreen { $0.expect($0.insideWindow(poses: [.portrait])) } }
     /// Not the wheel: a drag across it turns it, which is what it is for. Its width is `insideWindow`'s to judge.
     func testNothingPansSideways() { onEveryScreen(except: "wheel") { $0.expect($0.viewportHolds(poses: [.portrait])) } }
-    /// Nothing sits under the clock, the tabs or a floating button, on any iPhone (Ari's phone, 2026-12-22). The iPhone
-    /// Duo's cover is DuoUITests' to check, since only its tour can shut one.
+    /// Nothing sits under the clock, the tabs or a floating button, on any iPhone (Ari's phone, 2026-12-22). An
+    /// iPhone Duo starts shut, so feel-duo.yml runs this on its cover; the Duo tour checks the cover again after folding.
     func testContentKeepsClearOfTheChrome() { onEveryScreen(picture: true) { $0.expect($0.clearOfChrome()) } }
     func testWordsAreWhole() { onEveryScreen { $0.expect($0.wordsAreWhole()) } }
     func testEveryTargetIsBigEnough() { onEveryScreen { $0.expect($0.targetsBigEnough(poses: [.portrait])) } }
