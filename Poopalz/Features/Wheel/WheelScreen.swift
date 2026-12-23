@@ -50,11 +50,19 @@ struct WheelScreen: View {
     /// The widest the wheel's slot is on a page this tall: as tall as the page less its margins and, where the
     /// heading shows, the heading. So the whole wheel shows without scrolling, with a margin under it: one page of an
     /// open Duo held wide is too short for the heading and the full wheel.
-    /// The wheel is drawn 8 pt narrower than its slot and stays wide enough to turn (200 pt), even if it must scroll.
+    /// The wheel is drawn 8 pt narrower than its slot. On a short page it stays wide enough to turn (200 pt), even if
+    /// it must scroll. Under a heading it only shrinks while it stays roomy: a heading in very large text would leave
+    /// a wheel too small for its own Send button, so there the wheel keeps its full size and the page scrolls.
     static func wheelWidth(pageHeight: CGFloat, headingHeight: CGFloat = 0) -> CGFloat {
-        let heading = pageHeight < shortPage ? 0 : headingHeight + spacing
-        return min(420, max(208, pageHeight - 2 * margin(pageHeight: pageHeight) - heading))
+        let room = pageHeight - 2 * margin(pageHeight: pageHeight)
+        if pageHeight < shortPage { return min(420, max(208, room)) }
+        let underHeading = room - headingHeight - spacing
+        return underHeading >= roomyWheel ? min(420, underHeading) : 420
     }
+
+    /// The narrowest slot the wheel is shrunk to so it fits under the heading. One page of an open Duo held wide
+    /// gives it about 387 pt.
+    static let roomyWheel: CGFloat = 320
 
     private var screen: some View {
         ZStack {
