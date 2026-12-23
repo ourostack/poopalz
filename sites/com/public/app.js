@@ -175,7 +175,6 @@
     const restArt = art?.getAttribute("src");
     // An invite link can end in who it was sent to: #<phone or email, in base64url>. Browsers never send that part to a
     // server, so it stays here until they press the button. It leaves the address too, so passing the page on won't share it.
-    const fromInvite = box.querySelector("[data-from-invite]");
     // The reading is get-the-app's `takeContact`, which the Worker serves at /contact.js.
     const fromInvite = box.querySelector("[data-from-invite]");
     if (fromInvite && location.hash) {

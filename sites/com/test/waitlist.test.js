@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
+import { Script } from "node:vm";
 import worker from "../src/index.js";
 // The list itself is tested in ourostack/get-the-app. These go through the Worker, against the API's real table.
 import { contactFragment, tellEveryone, Unreachable } from "get-the-app";
@@ -82,5 +83,8 @@ test("the page reads the contact after an invite link's # with the module the si
   const address = new URL(`https://poopalz.com/p/k7qp2xwm#${contactFragment("+14155550123")}`);
   assert.equal(takeContact(address, { replaceState: (_data, _unused, to) => { address.href = new URL(to, address).href; } }), "+14155550123");
   assert.equal(address.href, "https://poopalz.com/p/k7qp2xwm", "and it leaves the address, so passing the page on won't share it");
-  assert.match(readFileSync(new URL("../public/app.js", import.meta.url), "utf8"), /import\("\/contact\.js"\)/);
+  const page = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+  assert.match(page, /import\("\/contact\.js"\)/);
+  // One name declared twice stops the whole script, on every page.
+  assert.doesNotThrow(() => new Script(page), "the page's script parses");
 });
