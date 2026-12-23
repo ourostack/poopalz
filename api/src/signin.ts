@@ -2,6 +2,7 @@ import { exchangeAppleCode, revokeAppleToken, verifyAppleIdentity, type AppleSig
 import { canText, createSignIn, hashCode, newSecret, normalizeEmail, readContact, reportTextUsed, signInEmail, textCode, type Contact, type TextSender } from "./contact";
 import { authenticate, bearer, later, me, type Account, type Ctx } from "./context";
 import type { Env } from "./env";
+import { claimInvites } from "./findpals";
 import { ApiError, json, nowIso, onlyKeys, readJson, sha256Hex } from "./http";
 import { LIMITS, allows, clientIp, enforce } from "./ratelimit";
 import { addOne } from "./telemetry";
@@ -147,7 +148,10 @@ export async function postSignIn(c: Ctx): Promise<Response> {
 
   const known = await db.prepare(ACCOUNT).bind(proof.kind, proof.subject).first<Account>();
   const account = known ?? (proof.email ? await db.prepare(ACCOUNT).bind("email", proof.email).first<Account>() : null) ?? here;
-  if (account && !known) await db.batch(identityRows(db, proof, account.id));
+  if (account && !known) {
+    await db.batch(identityRows(db, proof, account.id));
+    await claimInvites(c.env, account.id, proof.kind === "email" ? proof.subject : proof.email);
+  }
   if (known && proof.refresh_token) {
     await db.prepare("UPDATE identities SET refresh_token = ?1 WHERE kind = 'apple' AND subject = ?2").bind(proof.refresh_token, proof.subject).run();
   }

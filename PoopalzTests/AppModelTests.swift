@@ -45,6 +45,7 @@ struct AppModelTests {
         try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
         try await model.createAccount(name: "Ari", handle: "poopalz_ari")
         #expect(model.pushAsk == nil)
+        model.step = .duo
         model.inviteSent(try await model.invite(.init(name: "Oren", contact: "+15550100")))
         await until { model.pushAsk != nil }
         #expect(model.step == .duo)
@@ -120,7 +121,7 @@ struct AppModelTests {
         await #expect(throws: PoopalzServiceError.self) { try await model.createAccount(name: "Ari", handle: "ari") }
         #expect(model.step == .profile)
         try await model.createAccount(name: "Ari", handle: "turd_ferguson")
-        #expect(model.step == .duo)
+        #expect(model.step == .whoInvited)
         #expect(model.account?.handle == "turd_ferguson")
         #expect(!model.isOnboarded)
         model.finishOnboarding()
@@ -181,8 +182,34 @@ struct AppModelTests {
         try await model.createAccount(name: "Ari", handle: "turd_ferguson")
         #expect(model.pals.map(\.name) == ["Oren"])
         #expect(model.pendingInvite == nil)
+        #expect(model.step == .duo, "nobody asks who invited you when the invite came along")
         guard case .joined(let pal, _)? = model.feedEntries.first else { return #expect(Bool(false), "the feed should say Oren joined") }
         #expect(pal.name == "Oren")
+    }
+
+    /// Hide My Email, and nothing on the clipboard: you're asked, and the link in the text still works.
+    @Test func someoneWhoLostTheirInviteIsAskedWhoSentIt() async throws {
+        let model = model(FakePoopalzService(seed: .init(invites: FakePoopalzService.Seed.crowd().invites)))
+        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        try await model.createAccount(name: "Lee", handle: "lee_test")
+        #expect(model.step == .whoInvited)
+        model.open(URL(string: "https://poopalz.com/p/oren4242")!)
+        try await wait { model.step == .duo }
+        #expect(model.pals.map(\.name) == ["Oren"])
+        #expect(model.pendingInvite == nil)
+    }
+
+    @Test func anInviteOutlivesTheAppBeingClosed() async throws {
+        let fake = FakePoopalzService(seed: .init(invites: FakePoopalzService.Seed.crowd().invites))
+        model(fake).open(URL(string: "https://poopalz.com/p/oren4242")!)
+        let relaunched = model(fake)
+        await relaunched.resumeInvite()
+        #expect(relaunched.inviter?.name == "Oren")
+        try await relaunched.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        try await relaunched.createAccount(name: "Ari", handle: "turd_ferguson")
+        #expect(relaunched.pals.map(\.name) == ["Oren"])
+        #expect(relaunched.step == .duo)
+        #expect(model(fake).pendingInvite == nil)
     }
 
     @Test func aPastedInviteCountsOnlyWithAPalBehindIt() async throws {
@@ -192,6 +219,9 @@ struct AppModelTests {
         #expect(await model.claimInvite("https://poopalz.com/p/oren4242"))
         #expect(model.inviter?.name == "Oren")
         #expect(model.pendingInvite == "oren4242")
+        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        try await model.createAccount(name: "Ari", handle: "turd_ferguson")
+        #expect(model.step == .duo)
     }
 
     @Test func anInviteWaitsUntilItsPalJoins() async throws {
@@ -444,7 +474,7 @@ struct AppModelTests {
         #expect(model.account == nil)
         #expect(model.pals.isEmpty)
         try await model.createAccount(name: "Ari", handle: "poopalz_ari")
-        #expect(model.step == .duo)
+        #expect(model.step == .whoInvited)
         #expect(model.pals.isEmpty)
     }
 

@@ -19,6 +19,7 @@ struct OnboardingView: View {
                     case .hello: hello
                     case .signIn: signIn
                     case .profile: profile
+                    case .whoInvited: whoInvited
                     case .duo: DuoStep()
                     case .notifications: notifications
                     }
@@ -113,6 +114,22 @@ struct OnboardingView: View {
             ProfileForm(name: model.appleName, handle: Handle.suggestion(from: model.appleName), saveLabel: "That's me") { name, handle in
                 try await model.createAccount(name: name, handle: handle)
             }
+        }
+    }
+
+    // MARK: Who invited you
+
+    /// Asked once, of someone who got here without their invite: the App Store and TestFlight don't pass it on, and an
+    /// email Apple hides can't be matched to one.
+    private var whoInvited: some View {
+        VStack(spacing: 20) {
+            PalArt(pose: .point, height: 130, alive: true)
+            Text("Did a pal invite you?").stepTitle().accessibilityIdentifier("whoInvited.title")
+            Text("Tap the link in their text again and you're pals. Or type their handle or code here.").stepWords()
+            if let error = model.stepError { OuroBanner(error, tone: .destructive) }
+            AddPalForm { model.step = .duo }
+            OuroButton("Nobody did", variant: .plain, fullWidth: true) { model.step = .duo }
+                .accessibilityIdentifier("whoInvited.skip")
         }
     }
 
