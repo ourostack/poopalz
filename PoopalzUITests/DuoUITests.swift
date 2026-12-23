@@ -474,16 +474,16 @@ final class DuoUITests: XCTestCase {
         XCTAssertTrue(toDrop.waitForExistence(timeout: 15))
         let frame = toDrop.frame
         toMe.tap()
-        let edit = app.buttons["me.edit"], name = app.textFields["profile.name"]
+        let edit = app.buttons["me.edit"], profileName = app.textFields["profile.name"]
         XCTAssertTrue(edit.waitForExistence(timeout: 15), "Me should have Edit profile")
         edit.tap()
-        XCTAssertTrue(name.waitForExistence(timeout: 15), "Edit profile should open")
+        XCTAssertTrue(profileName.waitForExistence(timeout: 15), "Edit profile should open")
         app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: 15), "with a sheet on the right page, the left page should still turn")
-        XCTAssertTrue(name.waitForNonExistence(timeout: 15), "turning the page should close Edit profile")
+        XCTAssertTrue(profileName.waitForNonExistence(timeout: 15), "turning the page should close Edit profile")
         toMe.tap()
         XCTAssertTrue(edit.waitForExistence(timeout: 15))
-        XCTAssertFalse(name.waitForExistence(timeout: 3), "Edit profile should stay closed when you come back to Me")
+        XCTAssertFalse(profileName.waitForExistence(timeout: 3), "Edit profile should stay closed when you come back to Me")
         try hinge.shot("journey-11-book-me-again")
     }
 
