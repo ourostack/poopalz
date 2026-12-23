@@ -14,6 +14,7 @@ struct WheelScreen: View {
     @State private var picking = false
     /// The height of the page under the top bar. An ordinary iPhone's until measured.
     @State private var pageHeight: CGFloat = 800
+    @State private var headingHeight: CGFloat = 0
     @State private var sending = false
     @State private var celebration: Celebration?
     @State private var detailsFor: UUID?
@@ -43,10 +44,16 @@ struct WheelScreen: View {
         pageHeight < shortPage ? 8 : 16
     }
 
-    /// The widest the wheel's slot is on a page this tall: on a short page, as tall as the page less its margins.
+    /// The space between the heading, the wheel and whatever sits under it.
+    static let spacing: CGFloat = 18
+
+    /// The widest the wheel's slot is on a page this tall: as tall as the page less its margins and, where the
+    /// heading shows, the heading. So the whole wheel shows without scrolling, with a margin under it: one page of an
+    /// open Duo held wide is too short for the heading and the full wheel.
     /// The wheel is drawn 8 pt narrower than its slot and stays wide enough to turn (200 pt), even if it must scroll.
-    static func wheelWidth(pageHeight: CGFloat) -> CGFloat {
-        pageHeight < shortPage ? min(420, max(208, pageHeight - 2 * margin(pageHeight: pageHeight))) : 420
+    static func wheelWidth(pageHeight: CGFloat, headingHeight: CGFloat = 0) -> CGFloat {
+        let heading = pageHeight < shortPage ? 0 : headingHeight + spacing
+        return min(420, max(208, pageHeight - 2 * margin(pageHeight: pageHeight) - heading))
     }
 
     private var screen: some View {
@@ -58,11 +65,14 @@ struct WheelScreen: View {
                 .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { pageHeight = $0 }
                 .accessibilityHidden(true)
             ScrollView {
-                VStack(spacing: 18) {
-                    if pageHeight >= Self.shortPage { header }
+                VStack(spacing: Self.spacing) {
+                    if pageHeight >= Self.shortPage {
+                        header
+                            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { headingHeight = $0 }
+                    }
                     PooWheel(selection: Bindable(pick).type) { picking = true }
                         .padding(.horizontal, 4)
-                        .frame(maxWidth: Self.wheelWidth(pageHeight: pageHeight))
+                        .frame(maxWidth: Self.wheelWidth(pageHeight: pageHeight, headingHeight: headingHeight))
                     if case .closed = posture { CoverStrip().frame(maxWidth: 420) }
                     if !model.outbox.isEmpty {
                         Label(model.outbox.count == 1 ? "1 drop waiting to tell your pals" : "\(model.outbox.count) drops waiting to tell your pals",
