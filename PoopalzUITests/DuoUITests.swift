@@ -456,10 +456,7 @@ final class DuoUITests: XCTestCase {
         let code = app.textFields["pals.code"]
         XCTAssertTrue(code.waitForExistence(timeout: 15), "the + on Pals should open Add a pal")
         code.tap()
-        code.typeText("maya")
-        // Device Hub can fold before the keyboard delivers the letters, even after typeText returns.
-        let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "maya"), object: code)
-        XCTAssertEqual(XCTWaiter().wait(for: [typed], timeout: patience), .completed, "Add a pal should show what you typed before folding")
+        type("maya", into: code)
         try hinge.set(.closed)
         XCTAssertTrue(code.waitForExistence(timeout: patience), "shutting the Duo should keep Add a pal open")
         XCTAssertEqual(code.value as? String, "maya", "shutting the Duo should keep what you typed")
