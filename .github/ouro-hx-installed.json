@@ -1,6 +1,6 @@
 {
-  "tag": "v1.3.1365",
-  "tagCommit": "3ac97a9aa4d03fb02ddad687248c20fa75aa6b22",
+  "tag": "v1.3.1366",
+  "tagCommit": "a7d3c0082f555655af6a88cb9ecb8d5453c486b3",
   "files": {
     "sites/com/public/ouro/ouro-base.css": "1118a062265886b740a4d22f8207646aec67c9ecfa0bd0cc3c8e388ced2e811d",
     "sites/com/public/ouro/ouro-fragment-focus.js": "0e033f5c7ce4c3fe7edf5b70971bf2371e44437c3caf9156560498e96f9549f6",
