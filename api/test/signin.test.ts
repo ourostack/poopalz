@@ -431,6 +431,14 @@ describe("mail to support", () => {
     expect(forward).toHaveBeenCalledExactlyOnceWith("owner@example.com");
   });
 
+  it("doesn't send the helper their own mail back", async () => {
+    const box = mailbox();
+    const { forward, done } = arrives(box.env, "From: Helper <Helper@example.com>\r\nSubject: Re: A pal was reported\r\n\r\nDone\r\n");
+    await done;
+    expect(box.sent).toHaveLength(0);
+    expect(forward).toHaveBeenCalledExactlyOnceWith("owner@example.com");
+  });
+
   it("still reaches the owner when the helper can't be told, and fails so it's sent again", async () => {
     const { forward, done } = arrives({ ...mailbox().env, EMAIL: { send: () => Promise.reject(new Error("down")) } });
     await expect(done).rejects.toThrow("down");

@@ -99,7 +99,16 @@ Everything one person does to another goes through `notify` (`src/context.ts`). 
 
 Sign-in links go out through the `EMAIL` binding (Cloudflare Email Sending) from `EMAIL_FROM`. Without them, email sign-in answers `503 email_unavailable` and everything else works. With `APPLE_KEY_ID` and `APPLE_KEY_P8` set, deleting an account also revokes its Sign in with Apple; without them, each Apple sign-in logs an error.
 
-Reports are emailed to `EMAIL_FROM`, like anyone else's mail to support. Email Routing on poopalz.com hands that address to this Worker's `email` handler, which tells `REPORTS_TO` (from `EMAIL_FROM`, with the writer in Reply-To) and forwards the original to `OWNER_EMAIL`, a secret that must be a verified Email Routing address. When either fails, the sender's server tries again. If a report's email is lost, the report isn't: `SELECT * FROM blocks WHERE reported_at IS NOT NULL`, until either account is deleted.
+Reports are emailed to `EMAIL_FROM`, like anyone else's mail to support. Email Routing on poopalz.com hands that address to this Worker's `email` handler, which tells `REPORTS_TO` (from `EMAIL_FROM`, with the writer in Reply-To) and forwards the original to `OWNER_EMAIL`, a secret that must be a verified Email Routing address. When either fails, the sender's server tries again. If a report's email is lost, the report isn't: `SELECT * FROM blocks WHERE reported_at IS NOT NULL`, until either account is deleted. Mail from `REPORTS_TO` itself goes only to the owner: to answer someone, write to their own address.
+
+To look at a reported account, and to replace a name or handle that breaks the rules (`CLOUDFLARE_API_TOKEN` is `ops/cloudflare/poopalz-deploy-token` in the vault):
+
+```sh
+npx wrangler d1 execute poopalz --remote --command "SELECT name, handle FROM accounts WHERE id = '<reported id>'"
+npx wrangler d1 execute poopalz --remote --command "UPDATE accounts SET name = 'Pal', handle = 'pal-' || lower(hex(randomblob(4))) WHERE id = '<reported id>'"
+```
+
+The person keeps their account and pals, isn't told, and can pick another name under Me.
 
 ## Develop
 
