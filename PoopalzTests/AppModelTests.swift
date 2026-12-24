@@ -1024,9 +1024,11 @@ struct AppModelTests {
         await (try await ariLogsOne(fake)).signOut()
         await fake.deleteElsewhere("ari")
         let model = model(fake)
+        let export = try LogDocuments.write(log: model.log, name: "Ari")
         await model.forgetDeletedAccounts()
         #expect(!keepsLog(of: "ari"))
         #expect(model.log.count == 0)
+        #expect(!FileManager.default.fileExists(atPath: export.pdf.path))
     }
 
     @Test func aDeletedAccountsLogGoesFromItsShelfAndTheGuestsStays() async throws {
@@ -1078,13 +1080,14 @@ struct AppModelTests {
         #expect(keepsLog(of: "ari"))
     }
 
-    /// A developer's own API doesn't know the accounts on this phone.
+    /// A developer's own API and the real one don't know each other's accounts, whichever the app is on now.
     @Test func anotherServersNoErasesNothing() async throws {
         let fake = service(for: "ari")
         await (try await ariLogsOne(fake)).signOut()
         await fake.deleteElsewhere("ari")
+        model(fake).noteAPI(URL(string: "http://localhost:8787")!)
         let model = model(fake)
-        model.knowsEveryAccount = false
+        model.noteAPI(AppConfig.defaultAPIBase)
         await model.forgetDeletedAccounts()
         #expect(model.log.count == 1)
         #expect(keepsLog(of: "ari"))

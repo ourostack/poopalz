@@ -28,6 +28,8 @@ struct DropIntent: AppIntent {
         guard model.isOnboarded else { throw DropIntentError.signedOut }
         if !model.pals.isEmpty {
             try await requestConfirmation(dialog: model.pals.count == 1 ? "Tell \(model.pals[0].name)?" : "Tell all \(model.pals.count) of your pals?")
+            // You may have been signed out while it asked.
+            guard model.isOnboarded else { throw DropIntentError.signedOut }
         }
         let words = model.words(for: await model.drop(kind.type, to: .all).outcome, to: .all)
         return .result(dialog: "\(words)")
