@@ -10,7 +10,7 @@ export interface Env {
   APPLE_KEY_ID?: string;
   APPLE_KEY_P8?: string;
   /** Sends sign-in codes and links. Email sign-in answers 503 when absent. */
-  EMAIL?: { send(mail: { from: { email: string; name: string }; to: string; subject: string; text: string; html?: string }): Promise<unknown> };
+  EMAIL?: { send(mail: { from: { email: string; name: string }; to: string; replyTo?: string; subject: string; text: string; html?: string }): Promise<unknown> };
   EMAIL_FROM?: string;
   /** Texts sign-in codes through Twilio Verify. Signing in by phone answers 503 when any is absent. */
   TWILIO_KEY_SID?: string;
@@ -20,6 +20,8 @@ export interface Env {
   TWILIO_VERIFY_TEMPLATE?: string;
   /** Keys the hashes of emails kept for finding pals. Finding pals answers 503 when absent; everything else works. */
   CONTACT_PEPPER?: string;
-  /** Who hears about a reported pal. */
+  /** Who answers mail to EMAIL_FROM, reports included. */
   REPORTS_TO?: string;
+  /** Also gets the original of that mail. A secret, because this repository is public. */
+  OWNER_EMAIL?: string;
 }

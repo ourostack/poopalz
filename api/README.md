@@ -42,7 +42,7 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 | `DELETE /v1/suggestions/:id` | | `200 {ok}`. Hides a suggestion for good. |
 | `PATCH /v1/pals/:id` | `{muted}` | `200 {ok}`. No pushes from them while it's true. Their drops stay in the feed, and they aren't told. |
 | `DELETE /v1/pals/:id` | | `200 {ok:true}`. Removes the link in both directions. |
-| `POST /v1/blocks` | `{id, report?}` | `201 {ok:true}`. For a pal, or someone who asked to be one. Ends the pal link for good, and hides each other's drops. `report: true` sets `reported_at` and emails `REPORTS_TO`. |
+| `POST /v1/blocks` | `{id, report?}` | `201 {ok:true}`. For a pal, or someone who asked to be one. Ends the pal link for good, and hides each other's drops. `report: true` sets `reported_at` and emails support. |
 | `POST /v1/events` (no token) | `{name, build}` | `202 {ok:true}`. Adds one to today's count of `signup_done`, `invite_sent`, `invite_accepted` or `drop_logged`. |
 | `POST /v1/diagnostics` (no token) | a DiagnosticsKit report | `202 {ok:true}`. A crash or hang: where the code stopped, with no account or install ID. Kept 90 days. |
 | `POST /v1/drops` | `{type, to, clientId?, at?}` | `201 {drop:{id, type, at, recipientCount}}`. Adds 1 to `pooCount`. `clientId` (8–64 of `A-Za-z0-9_-`) is the app's idempotency key, unique per account: a retry with the same one returns `200 {drop, duplicate:true}` with the original drop and sends nothing again. `at` is when it happened (an outbox send): up to a day old (`400 stale_drop` beyond), clamped to now if ahead. |
@@ -97,7 +97,9 @@ Everything one person does to another goes through `notify` (`src/context.ts`). 
 
 ## Mail and Apple
 
-Sign-in links go out through the `EMAIL` binding (Cloudflare Email Sending) from `EMAIL_FROM`. Without them, email sign-in answers `503 email_unavailable` and everything else works. With `APPLE_KEY_ID` and `APPLE_KEY_P8` set, deleting an account also revokes its Sign in with Apple; without them, each Apple sign-in logs an error. Reports email `REPORTS_TO`.
+Sign-in links go out through the `EMAIL` binding (Cloudflare Email Sending) from `EMAIL_FROM`. Without them, email sign-in answers `503 email_unavailable` and everything else works. With `APPLE_KEY_ID` and `APPLE_KEY_P8` set, deleting an account also revokes its Sign in with Apple; without them, each Apple sign-in logs an error.
+
+Reports are emailed to `EMAIL_FROM`, like anyone else's mail to support. Email Routing on poopalz.com hands that address to this Worker's `email` handler, which tells `REPORTS_TO` (from `EMAIL_FROM`, with the writer in Reply-To) and forwards the original to `OWNER_EMAIL`, a secret that must be a verified Email Routing address. When either fails, the sender's server tries again. If a report's email is lost, the report isn't: `SELECT * FROM blocks WHERE reported_at IS NOT NULL`, until either account is deleted.
 
 ## Develop
 

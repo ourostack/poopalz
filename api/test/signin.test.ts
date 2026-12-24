@@ -397,9 +397,43 @@ it("a report emails whoever looks after reports, and a plain block doesn't", asy
   await palUp(a, b);
   await palUp(a, d);
   const box = mailbox();
-  const e = { ...box.env, REPORTS_TO: "reports@example.com" };
-  await call("/v1/blocks", { token: a.token, env: e, body: { id: d.id } });
+  await call("/v1/blocks", { token: a.token, env: box.env, body: { id: d.id } });
   expect(box.sent).toHaveLength(0);
-  await call("/v1/blocks", { token: a.token, env: e, body: { id: b.id, report: true } });
-  expect(box.sent).toMatchObject([{ to: "reports@example.com" }]);
+  await call("/v1/blocks", { token: a.token, env: box.env, body: { id: b.id, report: true } });
+  expect(box.sent).toMatchObject([{ to: "hello@poopalz.com" }]);
+});
+
+it("a report whose email fails is still in the table", async () => {
+  const [a, b] = [await account(), await account()];
+  await palUp(a, b);
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const down = { ...mailbox().env, EMAIL: { send: () => Promise.reject(new Error("down")) } };
+  expect((await call("/v1/blocks", { token: a.token, env: down, body: { id: b.id, report: true } })).status).toBe(201);
+  const row = await env.DB.prepare("SELECT blocked_id FROM blocks WHERE account_id = ?1 AND reported_at IS NOT NULL").bind(a.id).first();
+  expect(row).toEqual({ blocked_id: b.id });
+});
+
+describe("mail to support", () => {
+  const arrives = (e: object, raw = "From: Pat <pat@example.com>\r\nSubject: =?utf-8?q?Caf=C3=A9?=\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\nSGkgdGhlcmU=\r\n") => {
+    const forward = vi.fn(async () => ({ messageId: "1" }));
+    const message = { from: "bounces@example.com", raw: new Response(raw).body!, forward };
+    return { forward, done: worker.email(message, { ...env, ...e, REPORTS_TO: "helper@example.com", OWNER_EMAIL: "owner@example.com" }) };
+  };
+
+  it("tells the helper from our own address, and passes the original to the owner", async () => {
+    const box = mailbox();
+    const { forward, done } = arrives(box.env);
+    await done;
+    expect(box.sent).toEqual([{
+      from: { email: "hello@poopalz.com", name: "Poopalz support" }, to: "helper@example.com", replyTo: "pat@example.com", subject: "Café",
+      text: "From: pat@example.com\n\nHi there",
+    }]);
+    expect(forward).toHaveBeenCalledExactlyOnceWith("owner@example.com");
+  });
+
+  it("still reaches the owner when the helper can't be told, and fails so it's sent again", async () => {
+    const { forward, done } = arrives({ ...mailbox().env, EMAIL: { send: () => Promise.reject(new Error("down")) } });
+    await expect(done).rejects.toThrow("down");
+    expect(forward).toHaveBeenCalledOnce();
+  });
 });

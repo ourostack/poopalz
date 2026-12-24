@@ -20,13 +20,14 @@ migrations_dir = "migrations"
 # Secrets (wrangler secret put): APNS_KEY_P8, APNS_KEY_ID, APNS_TEAM_ID. Push is skipped when the key is absent.
 # CONTACT_PEPPER keys the hashes for finding pals and of sign-in codes; changing it only empties what was matched so far.
 # TWILIO_KEY_SID and TWILIO_KEY_SECRET are a key that may only send sign-in codes. Phone sign-in is off without them.
-# Sign-in emails and reports. support@ forwards to the owner (Email Routing on poopalz.com), so replies reach a person.
+# Sign-in emails and reports. Email Routing on poopalz.com hands mail for support@ to this Worker, which tells REPORTS_TO and
+# passes it on to OWNER_EMAIL (a secret).
 [[send_email]]
 name = "EMAIL"
 
 [vars]
 EMAIL_FROM = "support@poopalz.com"
-REPORTS_TO = "support@poopalz.com"
+REPORTS_TO = "slugger@ouro.bot"
 APNS_TOPIC = "com.poopalz.app"
 TWILIO_VERIFY_SERVICE = "VAfa209e4ae6ea37a8f7236f86b679010d"
 # "{{code}} is your verification code for {{friendly_name}}."

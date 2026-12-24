@@ -1,3 +1,4 @@
+import PostalMime from "postal-mime";
 import type { Env } from "./env";
 import { newSecret } from "./contact";
 import { authenticate, later, me, missedSince, notify, sendMissed, type Ctx } from "./context";
@@ -420,6 +421,24 @@ const routes: Array<[string, RegExp, Handler]> = [
 ];
 
 export default {
+  /**
+   * Mail to support@poopalz.com, our own reports included. Tells whoever answers it, always from our own address so
+   * their mailbox knows the sender, and passes the original on to the owner. If either fails, the sender's server tries again.
+   */
+  async email(message: Pick<ForwardableEmailMessage, "from" | "raw" | "forward">, env: Env): Promise<void> {
+    const { EMAIL, EMAIL_FROM, REPORTS_TO, OWNER_EMAIL } = env;
+    if (!EMAIL || !EMAIL_FROM || !REPORTS_TO || !OWNER_EMAIL) throw new Error("support mail isn't set up");
+    const mail = await PostalMime.parse(message.raw);
+    const sender = mail.from?.address || message.from;
+    const files = mail.attachments.map((file) => file.filename ?? file.mimeType).join(", ");
+    const told = EMAIL.send({
+      from: { email: EMAIL_FROM, name: "Poopalz support" }, to: REPORTS_TO, replyTo: sender || undefined, subject: mail.subject || "(no subject)",
+      text: `From: ${sender || "unknown"}\n${files && `Attached, only in the owner's copy: ${files}\n`}\n${mail.text || mail.html || "(empty)"}`,
+    });
+    const failed = (await Promise.allSettled([told, message.forward(OWNER_EMAIL)])).find((one) => one.status === "rejected");
+    if (failed) throw failed.reason;
+  },
+
   /** Clears out what has expired: sign-in proofs, rate-limit counts with their IP addresses, and the emails on old invites. */
   async scheduled(_event: ScheduledController, env: Env): Promise<void> {
     await env.DB.batch([

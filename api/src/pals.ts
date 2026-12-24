@@ -218,10 +218,10 @@ export async function blockAccount(c: Ctx): Promise<Response> {
       .bind(account.id, body.id, at, body.report === true ? at : null),
     ...partWays(db, account.id, body.id as string),
   ]);
-  const { EMAIL, EMAIL_FROM, REPORTS_TO } = c.env;
-  if (body.report === true && EMAIL && EMAIL_FROM && REPORTS_TO) {
+  const { EMAIL, EMAIL_FROM } = c.env;
+  if (body.report === true && EMAIL && EMAIL_FROM) {
     later(c, () => EMAIL.send({
-      from: { email: EMAIL_FROM, name: "Poopalz" }, to: REPORTS_TO, subject: "A pal was reported",
+      from: { email: EMAIL_FROM, name: "Poopalz" }, to: EMAIL_FROM, subject: "A pal was reported",
       text: `Account ${account.id} reported account ${body.id} at ${at}. Look at their name and handle within a day.`,
     }));
   }
