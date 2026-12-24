@@ -430,6 +430,8 @@ export default {
     if (!EMAIL || !EMAIL_FROM || !REPORTS_TO || !OWNER_EMAIL) throw new Error("support mail isn't set up");
     const mail = await PostalMime.parse(message.raw);
     const sender = mail.from?.address || message.from;
+    // Telling whoever answers about their own mail would send it round in circles.
+    if (sender.toLowerCase() === REPORTS_TO.toLowerCase()) return void (await message.forward(OWNER_EMAIL));
     const files = mail.attachments.map((file) => file.filename ?? file.mimeType).join(", ");
     const told = EMAIL.send({
       from: { email: EMAIL_FROM, name: "Poopalz support" }, to: REPORTS_TO, replyTo: sender || undefined, subject: mail.subject || "(no subject)",
