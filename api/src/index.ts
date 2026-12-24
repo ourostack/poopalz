@@ -118,6 +118,16 @@ async function checkHandle(c: Ctx): Promise<Response> {
   return json({ handle, available: false, reason: takenError(handle).message, suggestion: await suggestHandle(c.env.DB, handle) });
 }
 
+/**
+ * Is there still an account with this id? No sign-in needed: a phone asks about someone who has signed out of it, so it can
+ * forget what it kept for an account deleted elsewhere. That way nothing about deleted accounts has to be remembered here.
+ */
+async function accountExists(c: Ctx): Promise<Response> {
+  await enforce(c.env.DB, [[LIMITS.accountChecksPerIp, clientIp(c.request)]]);
+  const found = await c.env.DB.prepare("SELECT 1 AS ok FROM accounts WHERE id = ?1").bind(c.params[0]).first();
+  return json({ exists: found !== null });
+}
+
 async function deleteMe(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
   const db = c.env.DB;
@@ -373,6 +383,7 @@ type Handler = (c: Ctx) => Promise<Response>;
 const routes: Array<[string, RegExp, Handler]> = [
   ["GET", /^\/health$/, async () => json({ ok: true })],
   ["POST", /^\/v1\/accounts$/, createAccount],
+  ["GET", /^\/v1\/accounts\/([^/]+)$/, accountExists],
   ["POST", /^\/v1\/signin$/, postSignIn],
   ["POST", /^\/v1\/signin\/code$/, postSignInCode],
   ["POST", /^\/v1\/signin\/email$/, postSignInEmail],

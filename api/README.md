@@ -22,6 +22,7 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 | `GET /v1/me` | | `200 {id, name, handle, inviteCode, pooCount, palCount, signIns}` (`signIns`: any of `apple`, `email`, `phone`) |
 | `PATCH /v1/me` | `{name?, handle?, findable?}` | `200` with the same shape as `GET /v1/me`. `findable` is "Let pals find me", off until turned on: people who have your email, and your pals' pals, can then see your name and handle. |
 | `GET /v1/handles/:handle` | | `200 {handle, available, reason?, suggestion?}`. No token needed. `reason` is in words for a person; `suggestion` is a free handle near a taken one. |
+| `GET /v1/accounts/:id` | | `200 {exists}`. No token needed. A phone asks about someone who has signed out of it, and forgets what it kept for them once they're gone. |
 | `GET /v1/invites/:code` | | `200 {from:{name,handle}}`. No token needed: who the invite is from. |
 | `DELETE /v1/me` | | `200 {ok:true, deleted:true}`. Deletes the account, its devices, encrypted log, pal links, drops, the reactions on those drops and its own reactions. |
 | `GET /v1/log` | | `200 {log:{version, keyId, blob, updatedAt}}`, or `{log:null}` when nothing is backed up. |
@@ -76,6 +77,7 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
   | Reactions | 1000 | 300 |
   | Adding pals, reading invites | 200 | 60 |
   | Checking handles | 600 | |
+  | Checking an account still exists | 600 | |
   | Changing your handle | | 10 |
   | Backing up the log | 1000 | 300 |
 

@@ -385,6 +385,8 @@ final class AppModel {
         defaults.removeObject(forKey: invitedKey(id))
     }
 
+    func forgetDeletedAccounts() async {}
+
     /// Changes who someone has invited, whether or not they're still the one signed in.
     private func changeInvited(of owner: String?, _ change: (inout [String: Invitee]) -> Void) {
         guard let owner, !deleted.contains(owner) else { return }

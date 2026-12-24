@@ -189,6 +189,19 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
         #expect(StubProtocol.requests.count == 1)
     }
 
+    /// Only a clear no counts: a server from before this question answers 404, and that says nothing about the account.
+    @Test func askingWhetherAnAccountExistsNeedsAClearAnswer() async throws {
+        let (api, _) = client(token: nil)
+        for exists in [true, false] {
+            StubProtocol.handler = { _ in (200, Data(#"{"exists":\#(exists)}"#.utf8)) }
+            #expect(try await api.accountExists(id: "u1") == exists)
+        }
+        #expect(StubProtocol.requests[0].url?.path == "/v1/accounts/u1")
+        #expect(StubProtocol.requests[0].value(forHTTPHeaderField: "Authorization") == nil)
+        StubProtocol.handler = { _ in (404, Data(#"{"error":{"code":"not_found","message":"Nothing here but us pals."}}"#.utf8)) }
+        await #expect(throws: PoopalzServiceError.self) { try await api.accountExists(id: "u1") }
+    }
+
     /// The first try may have arrived, and each of these is used up by it: a second would answer "wrong code".
     @Test func signingInIsNeverSentTwice() async throws {
         let (api, _) = client(token: nil)

@@ -73,7 +73,9 @@ public actor FakePoopalzService: PoopalzService {
     /// Fails this many next drop sends as unreachable, then works.
     public var failNextDrops = 0
 
-    public func setFailNextDrops(_ count: Int) { failNextDrops = count }
+    private var dropError = PoopalzServiceError.unreachable
+
+    public func setFailNextDrops(_ count: Int, with error: PoopalzServiceError = .unreachable) { (failNextDrops, dropError) = (count, error) }
     /// When true, every call fails as if offline.
     public var offline = false
 
@@ -104,12 +106,25 @@ public actor FakePoopalzService: PoopalzService {
     /// Signs someone else in, as when the phone's token changes hands.
     public func setAccount(_ account: Account?) { self.account = account }
 
+    private var gone: Set<String> = []
+
+    /// Someone deletes their account on another phone.
+    public func deleteElsewhere(_ id: String) {
+        gone.insert(id)
+        if account?.id == id { account = nil }
+    }
+
+    public func accountExists(id: String) async throws -> Bool {
+        try check(signedIn: false)
+        return !gone.contains(id)
+    }
+
     private var holding = false
     private var held: [CheckedContinuation<Void, Never>] = []
     /// How many calls are waiting for their answer.
     public var heldCount: Int { held.count }
 
-    /// Holds the answers to failing drops, invites and findable until it's turned off, as on a slow connection.
+    /// Holds the answers to new and failing drops, invites and findable until it's turned off, as on a slow connection.
     public func holdAnswers(_ on: Bool) {
         holding = on
         guard !on else { return }
@@ -219,7 +234,7 @@ public actor FakePoopalzService: PoopalzService {
 
     public func deleteMe() async throws {
         try check()
-        account = nil
+        deleteElsewhere(account!.id)
         palList = []
         items = []
     }
@@ -343,8 +358,9 @@ public actor FakePoopalzService: PoopalzService {
         try check()
         if failNextDrops > 0 {
             failNextDrops -= 1
+            let error = dropError
             await answer()
-            throw PoopalzServiceError.unreachable
+            throw error
         }
         if let clientID, let existing = byClientID[clientID] { return existing }
         if let at, at < Date().addingTimeInterval(-86_400) {
@@ -360,6 +376,7 @@ public actor FakePoopalzService: PoopalzService {
         if let clientID { byClientID[clientID] = drop }
         let me = account!
         items.insert(FeedItem(id: drop.id, from: PersonRef(id: me.id, name: me.name, handle: me.handle), type: type, at: drop.at, mine: true), at: 0)
+        await answer()
         return drop
     }
 

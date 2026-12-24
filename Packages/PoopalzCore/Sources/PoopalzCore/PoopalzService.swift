@@ -19,6 +19,8 @@ public protocol PoopalzService: Sendable {
     func checkHandle(_ handle: String) async throws -> HandleCheck
     /// Who an invite code belongs to. Needs no account.
     func inviter(code: String) async throws -> Inviter
+    /// Is there still an account with this id? Needs no sign-in, so a phone can ask about someone who has signed out of it.
+    func accountExists(id: String) async throws -> Bool
     func me() async throws -> Account
     func updateMe(name: String, handle: String?) async throws -> Account
     func deleteMe() async throws
@@ -162,6 +164,7 @@ public struct HTTPPoopalzService: PoopalzService {
     private struct FindableBody: Encodable { var findable: Bool }
     private struct MadeInvite: Decodable { var invite: Invite }
     private struct DropResponse: Decodable { var drop: Drop }
+    private struct ExistsBody: Decodable { var exists: Bool }
     private struct Empty: Decodable {}
 
     public func signIn(_ signIn: SignIn) async throws -> SignInResult {
@@ -205,6 +208,11 @@ public struct HTTPPoopalzService: PoopalzService {
 
     public func checkHandle(_ handle: String) async throws -> HandleCheck {
         try await send("GET", "/v1/handles/\(handle)", authorized: false)
+    }
+
+    public func accountExists(id: String) async throws -> Bool {
+        let body: ExistsBody = try await send("GET", "/v1/accounts/\(id)", authorized: false)
+        return body.exists
     }
 
     public func inviter(code: String) async throws -> Inviter {
