@@ -1,7 +1,7 @@
 import Foundation
 
 /// Everything the app asks the Poopalz API. The live client speaks HTTP; tests and previews use ``FakePoopalzService``.
-/// The private gut log never goes through here.
+/// The private gut log only goes through here locked, as its backup.
 public protocol PoopalzService: Sendable {
     /// Signs in. The token already on this phone goes along, so an account from before sign-in is kept.
     func signIn(_ signIn: SignIn) async throws -> SignInResult

@@ -222,7 +222,10 @@ async function sendSignIn(c: Ctx, to: Contact, challenge: unknown, linkOnly = fa
     try {
       await EMAIL!.send({ from: { email: EMAIL_FROM!, name: "Poopalz" }, to: to.address, ...signInEmail("Poopalz", { url: message.url, code: withCode ? message.code : undefined }) });
     } catch (err) {
-      console.error("sign-in email failed", (err as { code?: string }).code ?? "unknown");
+      const why = (err as { code?: string }).code ?? "unknown";
+      console.error("sign-in email failed", why);
+      // Cloudflare blocks an address after a spam complaint or a bounce, for good if the mailbox doesn't exist.
+      if (why === "E_RECIPIENT_SUPPRESSED") throw new ApiError(400, "cannot_email", "We can't send email to that address. Check it for typos, or sign in another way.");
       throw new ApiError(502, "email_failed", "That email didn't go out. Try again.");
     }
   }
