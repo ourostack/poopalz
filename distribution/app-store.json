@@ -9,7 +9,8 @@
   "version": {
     "versionString": "1.1",
     "whatsNew": [
-      "When you pick pals, the app now explains what they can see and what stays private."
+      "When you pick pals, the app now explains what they can see and what stays private.",
+      "Sign out and back in, and the names on your invites and any drops still waiting to send are there."
     ],
     "copyright": "2026 Ari Mendelow",
     "supportUrl": "https://poopalz.com/support",
