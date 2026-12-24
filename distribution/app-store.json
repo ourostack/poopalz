@@ -7,6 +7,10 @@
     "price": "0.0"
   },
   "version": {
+    "versionString": "1.1",
+    "whatsNew": [
+      "When you pick pals, the app now explains what they can see and what stays private."
+    ],
     "copyright": "2026 Ari Mendelow",
     "supportUrl": "https://poopalz.com/support",
     "marketingUrl": "https://poopalz.com",

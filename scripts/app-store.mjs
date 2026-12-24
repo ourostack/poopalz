@@ -38,7 +38,8 @@ async function listing() {
   await patch("appInfoLocalizations", infoWords.id, { privacyPolicyUrl: app.privacyPolicyUrl });
   const rating = await call("GET", `/v1/appInfos/${info.id}/ageRatingDeclaration`);
   await patch("ageRatingDeclarations", rating.id, ageRating);
-  const { copyright, description, ...urls } = version;
+  // app-store.yml sends the version's number and What's New, once a first version is approved.
+  const { copyright, description, versionString, whatsNew, ...urls } = version;
   await patch("appStoreVersions", store.id, { copyright, releaseType: "AFTER_APPROVAL" });
   await patch("appStoreVersionLocalizations", words.id, { ...urls, description: description.join("\n") });
 
