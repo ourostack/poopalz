@@ -35,7 +35,7 @@ struct AppModelTests {
     }
 
     private func until(_ ready: () -> Bool) async {
-        for _ in 0..<500 where !ready() { try? await Task.sleep(for: .milliseconds(10)) }
+        for _ in 0..<200 where !ready() { try? await Task.sleep(for: .milliseconds(10)) }
     }
 
     /// A pal can join minutes after the invite, so the question can't wait for the end of first run.
@@ -772,6 +772,68 @@ struct AppModelTests {
         let guest = try await signIn(as: "guest")
         #expect(guest.invited.isEmpty)
         #expect(guest.outbox.isEmpty)
+    }
+
+    /// The phone changes hands while the server is still answering the last person.
+    private func aGuestTakesOver(_ model: AppModel, _ fake: FakePoopalzService) async throws {
+        try await wait { await fake.heldCount == 1 }
+        await model.signOut()
+        await fake.setAccount(Account(id: "guest", name: "guest", handle: "guest", inviteCode: "codeguest", signIns: ["apple"]))
+        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        #expect(model.account?.id == "guest")
+        await fake.holdAnswers(false)
+    }
+
+    @Test func aLateAnswerNeverBringsTheLastPersonBack() async throws {
+        let fake = service(for: "ari")
+        let model = try await signIn(as: "ari", on: fake)
+        await fake.setFailNextDrops(1)
+        #expect(await model.drop(.coffee, to: .all).outcome == .queued)
+        await fake.holdAnswers(true)
+        let findable = Task { try await model.setFindable(true) }
+        try await aGuestTakesOver(model, fake)
+        try await findable.value
+        #expect(model.account?.id == "guest")
+        #expect(model.outbox.isEmpty)
+        await model.flushOutbox(force: true)
+        #expect(await fake.dropsMade == 0)
+    }
+
+    @Test func anInviteAnsweredLateKeepsItsNameForWhoeverMadeIt() async throws {
+        let fake = service(for: "ari")
+        let model = try await signIn(as: "ari", on: fake)
+        let ari = try #require(model.account)
+        await fake.holdAnswers(true)
+        let making = Task { try await model.invite(.init(name: "Kim", contact: "+15550100")) }
+        try await aGuestTakesOver(model, fake)
+        let invite = try await making.value
+        #expect(model.invited.isEmpty)
+        await model.signOut()
+        await fake.setAccount(ari)
+        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        #expect(model.invited[invite.code]?.name == "Kim")
+    }
+
+    @Test func aDropStillGoingOutWhenTheAccountIsDeletedLeavesNothing() async throws {
+        let fake = service(for: "ari")
+        let model = try await signIn(as: "ari", on: fake)
+        await fake.setFailNextDrops(1)
+        await fake.holdAnswers(true)
+        let dropping = Task { await model.drop(.coffee, to: .all).outcome }
+        try await wait { await fake.heldCount == 1 }
+        try await model.deleteAccount()
+        await fake.holdAnswers(false)
+        _ = await dropping.value
+        #expect(!((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).contains { $0.hasPrefix("outbox") })
+    }
+
+    /// Signing in to an account you already had folds the one from before sign-in into it, unsent drops too.
+    @Test func dropsFromBeforeSignInFollowYouIntoYourAccount() async throws {
+        defaults.set(try JSONEncoder.poopalz.encode(Account(id: "old", name: "Ari", handle: "ari-7k2", inviteCode: "code1234")), forKey: "poopalz.account")
+        try OutboxFile(url: dir.appendingPathComponent("outbox.json")).save(Outbox(items: [OutboxDrop(id: "c1", type: .coffee, audience: .all, at: Date())]))
+        let fake = service(for: "ari")
+        let ari = try await signIn(as: "ari", on: fake)
+        #expect(await sendsItsDrop(ari, fake))
     }
 
     /// Builds up to 27 left the log on its shelf and called the phone's empty one theirs.

@@ -203,6 +203,8 @@ final class AppModel {
         stepError = nil
         switch result {
         case .signedIn(let account):
+            // The server folds an account from before sign-in into the one you sign in to, so what it had waiting goes along.
+            if let old = self.account, !isSignedIn, old.id != account.id { moveWaiting(from: old.id, to: account.id) }
             setAccount(account)
             setName(account.name)
             offline = false
@@ -327,6 +329,13 @@ final class AppModel {
         claimLog()
     }
 
+    /// Takes a change to the account you're in. An answer that comes after someone else signed in isn't theirs.
+    @discardableResult private func refresh(_ updated: Account) -> Bool {
+        guard updated.id == account?.id else { return false }
+        setAccount(updated)
+        return true
+    }
+
     /// Whose a new drop is. While signed out that's the last person here, as the private log is theirs too.
     private var owner: String? { account?.id ?? defaults.string(forKey: Keys.logOwner) }
 
@@ -339,15 +348,44 @@ final class AppModel {
             let loose = outboxFile.load()
             if loose.isEmpty || (try? addToOutbox(loose.items, of: owner)) != nil { try? outboxFile.delete() }
             if let data = defaults.data(forKey: Keys.invited) {
-                defaults.set(data, forKey: "\(Keys.invited).\(owner)")
+                defaults.set(data, forKey: invitedKey(owner))
                 defaults.removeObject(forKey: Keys.invited)
             }
         }
         (outbox, invited) = (Outbox(), [:])
         guard let id = account?.id else { return }
         outbox = outboxFile.shelf(for: id).load()
-        if let data = defaults.data(forKey: "\(Keys.invited).\(id)") { invited = (try? JSONDecoder.poopalz.decode([String: Invitee].self, from: data)) ?? [:] }
+        invited = savedInvited(of: id)
     }
+
+    private func invitedKey(_ id: String) -> String { "\(Keys.invited).\(id)" }
+
+    private func savedInvited(of id: String) -> [String: Invitee] {
+        defaults.data(forKey: invitedKey(id)).flatMap { try? JSONDecoder.poopalz.decode([String: Invitee].self, from: $0) } ?? [:]
+    }
+
+    private func moveWaiting(from old: String, to new: String) {
+        guard (try? addToOutbox(outboxFile.shelf(for: old).load().items, of: new)) != nil else { return }
+        for (id, person) in savedInvited(of: old) { changeInvited(of: new) { $0[id] = person } }
+        forgetWaiting(of: old)
+    }
+
+    private func forgetWaiting(of id: String) {
+        try? outboxFile.shelf(for: id).delete()
+        defaults.removeObject(forKey: invitedKey(id))
+    }
+
+    /// Changes who someone has invited, whether or not they're still the one signed in.
+    private func changeInvited(of owner: String?, _ change: (inout [String: Invitee]) -> Void) {
+        guard let owner, !deleted.contains(owner) else { return }
+        var all = owner == account?.id ? invited : savedInvited(of: owner)
+        change(&all)
+        if owner == account?.id { invited = all }
+        if let data = try? JSONEncoder.poopalz.encode(all) { defaults.set(data, forKey: invitedKey(owner)) }
+    }
+
+    /// Accounts deleted since the app opened. An answer that comes later must not write their files again.
+    private var deleted: Set<String> = []
 
     /// Adds drops to the saved outbox of someone who may not be signed in, or to the one nobody owns yet.
     private func addToOutbox(_ drops: [OutboxDrop], of owner: String?) throws {
@@ -378,8 +416,7 @@ final class AppModel {
 
     func updateProfile(name: String, handle: String) async throws {
         let updated = try await api.updateMe(name: name, handle: handle)
-        setAccount(updated)
-        setName(updated.name)
+        if refresh(updated) { setName(updated.name) }
     }
 
     /// Deletes your account on the server and everything on this phone.
@@ -396,8 +433,8 @@ final class AppModel {
         if let id {
             backup.forget(accountID: id)
             try? logFile.shelf(for: id).delete()
-            try? outboxFile.shelf(for: id).delete()
-            defaults.removeObject(forKey: "\(Keys.invited).\(id)")
+            deleted.insert(id)
+            forgetWaiting(of: id)
         }
     }
 
@@ -437,7 +474,8 @@ final class AppModel {
 
     /// Drops waiting to be sent. Holds the kind, who to tell and when; never health details.
     private(set) var outbox = Outbox()
-    private var flushing = false
+    /// Whose drops are being sent. One person's slow send doesn't hold up the next one's.
+    private var flushing: String?
     private var retry: Task<Void, Never>?
     private var network: NetworkWatcher?
 
@@ -465,7 +503,7 @@ final class AppModel {
             offline = false
             return (entry.id, .sent(recipients: drop.recipientCount))
         } catch {
-            if account?.id == owner { noteFailure(error) }
+            noteFailure(error, for: owner)
             switch Outbox.disposition(for: error) {
             case .retry:
                 // Finding out here that you're signed out, it waits until you're back.
@@ -517,6 +555,7 @@ final class AppModel {
         drop.attempts = 1
         drop.nextAttempt = now().addingTimeInterval(Outbox.backoff(attempts: 1))
         guard let id = account?.id, id == owner else {
+            if let owner, deleted.contains(owner) { return }
             try? addToOutbox([drop], of: owner)
             return
         }
@@ -532,9 +571,9 @@ final class AppModel {
     /// Sends what's waiting: on launch, on foreground, when the network comes back (`force`), and on each backoff.
     /// The client id makes a resend safe: the API answers a repeat with the original drop.
     func flushOutbox(force: Bool = false) async {
-        guard !flushing, !outbox.isEmpty, let id = account?.id else { return }
-        flushing = true
-        defer { flushing = false }
+        guard !outbox.isEmpty, let id = account?.id, flushing != id else { return }
+        flushing = id
+        defer { if flushing == id { flushing = nil } }
         if !outbox.pruneStale(now: now()).isEmpty { saveOutbox() }
         for item in outbox.due(now: now(), force: force) {
             do {
@@ -546,7 +585,7 @@ final class AppModel {
                 offline = false
             } catch {
                 guard account?.id == id else { return }
-                noteFailure(error)
+                noteFailure(error, for: id)
                 // Signed out by the answer: the rest wait for them too.
                 guard account?.id == id else { return }
                 switch Outbox.disposition(for: error) {
@@ -633,7 +672,7 @@ final class AppModel {
                 justJoined = pals.first { $0.id == id }
             }
             offline = false
-        } catch { noteFailure(error) }
+        } catch { noteFailure(error, for: id) }
     }
 
     /// Everyone you've invited or asked, and where they're at. Someone who said yes stays for a week.
@@ -663,15 +702,14 @@ final class AppModel {
     }
 
     func nudged(_ person: Invited) {
-        invited[person.id, default: Invitee(name: person.name, contact: "")].nudgedAt = now()
-        saveInvited()
+        changeInvited(of: owner) { $0[person.id, default: Invitee(name: person.name, contact: "")].nudgedAt = now() }
     }
 
     /// Makes an invite for one person and remembers who it's for.
     func invite(_ person: Invitee) async throws -> Invite {
+        let owner = owner
         let invite = try await api.createInvite(email: person.email)
-        invited[invite.code] = person
-        saveInvited()
+        changeInvited(of: owner) { $0[invite.code] = person }
         return invite
     }
 
@@ -694,16 +732,9 @@ final class AppModel {
         try await api.cancelInvite(code: code)
     }
 
-    private func forget(_ code: String) {
-        invited[code] = nil
-        saveInvited()
-    }
+    private func forget(_ code: String) { changeInvited(of: account?.id) { $0[code] = nil } }
 
-    private func saveInvited() {
-        if let id = account?.id, let data = try? JSONEncoder.poopalz.encode(invited) { defaults.set(data, forKey: "\(Keys.invited).\(id)") }
-    }
-
-    func setFindable(_ on: Bool) async throws { setAccount(try await api.setFindable(on)) }
+    func setFindable(_ on: Bool) async throws { refresh(try await api.setFindable(on)) }
 
     func hide(_ suggestion: Suggestion) async throws {
         try await api.hideSuggestion(id: suggestion.id)
@@ -713,18 +744,16 @@ final class AppModel {
     /// Asks someone by handle. The pal when they had already asked you, nil when it's now up to them. `person` is who
     /// they are in your contacts, for a nudge.
     @discardableResult func ask(handle: String, person: Invitee? = nil) async throws -> Pal? {
+        let owner = owner
         let pal = try await api.askPal(handle: handle)
-        if let person, pal == nil {
-            invited["@\(handle)"] = person
-            saveInvited()
-        }
+        if let person, pal == nil { changeInvited(of: owner) { $0["@\(handle)"] = person } }
         await refreshPals()
         if let name = pal?.name { await askForPush(.drops(name)) } else { await askForPush(.saysYes("@\(handle)")) }
         return pal
     }
 
     /// Replaces your link. The old one stops working.
-    func newInviteLink() async throws { setAccount(try await api.newInviteCode()) }
+    func newInviteLink() async throws { refresh(try await api.newInviteCode()) }
 
     /// Says yes or no to someone who asked. They hear about a yes only.
     func answer(_ request: Pal, yes: Bool) async throws {
@@ -850,31 +879,34 @@ final class AppModel {
     }
 
     func refreshFeed() async {
-        guard account != nil else { feedLoaded = true; return }
+        guard let id = account?.id else { feedLoaded = true; return }
         do {
             let page = try await api.feed(before: nil, limit: Self.pageSize)
+            guard account?.id == id else { return }
             feed = page.items
             nextBefore = page.nextBefore
             feedExhausted = page.nextBefore == nil
             offline = false
-        } catch { noteFailure(error) }
+        } catch { noteFailure(error, for: id) }
         feedLoaded = true
     }
 
     func loadMoreFeed() async {
-        guard !feedExhausted, let nextBefore else { return }
+        guard !feedExhausted, let nextBefore, let id = account?.id else { return }
         do {
             let page = try await api.feed(before: nextBefore, limit: Self.pageSize)
+            guard account?.id == id else { return }
             feed += page.items.filter { item in !feed.contains { $0.id == item.id } }
             self.nextBefore = page.nextBefore
             feedExhausted = page.nextBefore == nil
-        } catch { noteFailure(error) }
+        } catch { noteFailure(error, for: id) }
     }
 
     /// Your one reaction on a drop: a new emoji replaces your old one, and the same emoji again takes it off.
     func react(to item: FeedItem, with emoji: ReactionEmoji) async throws {
         guard let index = feed.firstIndex(where: { $0.id == item.id }) else { return }
-        let meID = account?.id ?? "me"
+        let id = account?.id
+        let meID = id ?? "me"
         let before = feed[index].reactions
         let removing = before.contains { $0.from.id == meID && $0.emoji == emoji.rawValue }
         feed[index].reactions.removeAll { $0.from.id == meID }
@@ -885,7 +917,7 @@ final class AppModel {
             if removing { try await api.unreact(dropID: item.id) } else { try await api.react(dropID: item.id, emoji: emoji.rawValue) }
         } catch {
             if let index = feed.firstIndex(where: { $0.id == item.id }) { feed[index].reactions = before }
-            noteFailure(error)
+            noteFailure(error, for: id)
             throw error
         }
     }
@@ -942,7 +974,9 @@ final class AppModel {
 
     // MARK: Errors
 
-    private func noteFailure(_ error: any Error) {
+    /// `id` is who the call was for: the answer to someone who has since signed out says nothing about whoever is here now.
+    private func noteFailure(_ error: any Error, for id: String?) {
+        guard account?.id == id else { return }
         if let error = error as? PoopalzServiceError {
             if error == .unreachable { offline = true }
             // This phone was signed out, or the account is gone: keep the name and log, and ask to sign in again.

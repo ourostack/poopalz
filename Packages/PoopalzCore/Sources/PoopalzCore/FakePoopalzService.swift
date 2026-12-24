@@ -101,6 +101,24 @@ public actor FakePoopalzService: PoopalzService {
 
     public func setOffline(_ offline: Bool) { self.offline = offline }
 
+    /// Signs someone else in, as when the phone's token changes hands.
+    public func setAccount(_ account: Account?) { self.account = account }
+
+    private var holding = false
+    private var held: [CheckedContinuation<Void, Never>] = []
+    /// How many calls are waiting for their answer.
+    public var heldCount: Int { held.count }
+
+    /// Holds the answers to drops, invites and findable until it's turned off, as on a slow connection.
+    public func holdAnswers(_ on: Bool) {
+        holding = on
+        guard !on else { return }
+        for answer in held { answer.resume() }
+        held = []
+    }
+
+    private func answer() async { if holding { await withCheckedContinuation { held.append($0) } } }
+
     private func check(signedIn: Bool = true) throws {
         if offline { throw PoopalzServiceError.unreachable }
         if signedIn, account == nil { throw PoopalzServiceError.api(status: 401, code: "unauthorized", message: "Sign in first.") }
@@ -256,7 +274,9 @@ public actor FakePoopalzService: PoopalzService {
     public func setFindable(_ on: Bool) async throws -> Account {
         try check()
         account!.findable = on
-        return account!
+        let mine = account!
+        await answer()
+        return mine
     }
 
     public func hideSuggestion(id: String) async throws {
@@ -267,7 +287,9 @@ public actor FakePoopalzService: PoopalzService {
     public func createInvite(email: String?) async throws -> Invite {
         try check()
         made.insert(Invite(code: makeID("invite").replacingOccurrences(of: "-", with: ""), at: Date()), at: 0)
-        return made[0]
+        let invite = made[0]
+        await answer()
+        return invite
     }
 
     public func cancelInvite(code: String) async throws {
@@ -321,6 +343,7 @@ public actor FakePoopalzService: PoopalzService {
         try check()
         if failNextDrops > 0 {
             failNextDrops -= 1
+            await answer()
             throw PoopalzServiceError.unreachable
         }
         if let clientID, let existing = byClientID[clientID] { return existing }
