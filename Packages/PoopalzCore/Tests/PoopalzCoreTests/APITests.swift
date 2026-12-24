@@ -84,6 +84,8 @@ import Testing
 final class StubProtocol: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var handler: (@Sendable (URLRequest) -> (Int, Data))?
     nonisolated(unsafe) static var requests: [URLRequest] = []
+    /// How each of the next requests fails, before any reach the handler.
+    nonisolated(unsafe) static var failures: [URLError.Code] = []
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -102,6 +104,7 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
             request.httpBody = data
         }
         Self.requests.append(request)
+        if !Self.failures.isEmpty { client?.urlProtocol(self, didFailWithError: URLError(Self.failures.removeFirst())); return }
         let (status, data) = Self.handler?(request) ?? (500, Data())
         let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
@@ -117,6 +120,7 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
         config.protocolClasses = [StubProtocol.self]
         let tokens = MemoryTokenStore(token)
         StubProtocol.requests = []
+        StubProtocol.failures = []
         return (HTTPPoopalzService(base: URL(string: "https://api.test")!, tokens: tokens, session: URLSession(configuration: config)), tokens)
     }
 
@@ -161,6 +165,49 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
         StubProtocol.handler = { _ in (200, Data(#"{"proof":"p1"}"#.utf8)) }
         #expect(try await api.signIn(.code("012345", verifier: "v")) == .isNew(proof: "p1"))
         #expect(String(decoding: StubProtocol.requests.last?.httpBody ?? Data(), as: UTF8.self) == #"{"code":"012345","verifier":"v"}"#)
+    }
+
+    /// The server can close a kept-open connection just as the app reuses it. iOS sends a GET again by itself, never a POST.
+    @Test func aCodeIsAskedForAgainWhenTheConnectionDrops() async throws {
+        let (api, _) = client(token: nil)
+        StubProtocol.handler = { _ in (202, Data(#"{"ok":true}"#.utf8)) }
+        StubProtocol.failures = [.networkConnectionLost]
+        try await api.sendSignInCode(to: "jordan@example.com", challenge: "c")
+        #expect(StubProtocol.requests.count == 2)
+        #expect(StubProtocol.requests[0].httpBody == StubProtocol.requests[1].httpBody)
+    }
+
+    @Test func aDropWithItsOwnIDIsSentAgainAndOneWithoutIsNot() async throws {
+        let (api, _) = client()
+        StubProtocol.handler = { _ in (201, Data(#"{"drop":{"id":"d1","type":4,"at":"2026-12-23T21:33:09.000Z","recipientCount":1}}"#.utf8)) }
+        StubProtocol.failures = [.networkConnectionLost]
+        _ = try? await api.sendDrop(type: PooType.allCases[0], to: .all, clientID: "outbox-1", at: nil)
+        #expect(StubProtocol.requests.count == 2)
+        StubProtocol.requests = []
+        StubProtocol.failures = [.networkConnectionLost]
+        await #expect(throws: PoopalzServiceError.unreachable) { try await api.sendDrop(type: PooType.allCases[0], to: .all) }
+        #expect(StubProtocol.requests.count == 1)
+    }
+
+    /// The first try may have arrived, and each of these is used up by it: a second would answer "wrong code".
+    @Test func signingInIsNeverSentTwice() async throws {
+        let (api, _) = client(token: nil)
+        for attempt in [{ _ = try await api.signIn(.code("012345", verifier: "v")) }, { _ = try await api.createAccount(name: "Ari", handle: "ari", proof: "p") }] as [@Sendable () async throws -> Void] {
+            StubProtocol.requests = []
+            StubProtocol.failures = [.networkConnectionLost]
+            await #expect(throws: PoopalzServiceError.unreachable) { try await attempt() }
+            #expect(StubProtocol.requests.count == 1)
+        }
+    }
+
+    @Test func itTriesAgainOnceAndOnlyAfterADrop() async throws {
+        let (api, _) = client(token: nil)
+        for (failures, sent) in [([.networkConnectionLost, .networkConnectionLost], 2), ([.notConnectedToInternet], 1), ([.timedOut], 1)] as [([URLError.Code], Int)] {
+            StubProtocol.requests = []
+            StubProtocol.failures = failures
+            await #expect(throws: PoopalzServiceError.unreachable) { try await api.sendSignInCode(to: "jordan@example.com", challenge: "c") }
+            #expect(StubProtocol.requests.count == sent)
+        }
     }
 
     @Test func countsAndReportsNeverCarryTheToken() async throws {

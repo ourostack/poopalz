@@ -60,9 +60,24 @@ jobs:
           xcrun simctl boot "$udid"
           echo "SIM=$udid" >> "$GITHUB_ENV"
       - name: Test
-        run: >-
-          xcodebuild test -quiet -project Poopalz.xcodeproj -scheme Poopalz -destination "id=$SIM"
-          -resultBundlePath build/Test.xcresult CODE_SIGNING_ALLOWED=NO
+        run: |
+          set -uo pipefail
+          mkdir -p build
+          tests() {
+            xcrun simctl bootstatus "$SIM" -b > /dev/null
+            xcodebuild test -quiet -project Poopalz.xcodeproj -scheme Poopalz -destination "id=$SIM" \
+              -resultBundlePath build/Test.xcresult CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$RUNNER_TEMP/test.log"
+          }
+          tests && exit
+          # Ouro UI's script, at a fixed commit, says whether only the machine failed, such as a simulator that never
+          # loaded its test runner (#124). Then the simulator is rebooted and the tests get one more go.
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/ci-ui-infra.sh" \
+            https://raw.githubusercontent.com/ourostack/ouro-ui-apple/87de413b6a09e2401e86de9195bddbbf7106057d/scripts/ci-ui-infra.sh
+          cause="$(sh "$RUNNER_TEMP/ci-ui-infra.sh" "$RUNNER_TEMP/test.log" build/Test.xcresult)" || exit 1
+          echo "::warning title=Infrastructure retry::$cause. Rebooting the simulator and running the tests once more."
+          mv build/Test.xcresult "$RUNNER_TEMP/first.xcresult"
+          xcrun simctl shutdown "$SIM" || true
+          tests
       # Kept on every run: the UI tests attach a screenshot of each main screen (proof of how the app looks).
       - uses: actions/upload-artifact@v4
         if: always()
@@ -80,7 +95,6 @@ jobs:
       scheme: Poopalz
       only-testing: PoopalzUITests/FeelUITests PoopalzUITests/DuoUITests/testAddAPalCoversNothing
       prepare: |
-        command -v xcodegen >/dev/null || brew install xcodegen
         xcodegen generate
 
   workers:

@@ -3,8 +3,10 @@
 //   node scripts/app-store.mjs listing                 words, categories, age rating, price, availability, review contact
 //   node scripts/app-store.mjs screenshots <folder>    replaces the 6.9" screenshots with the folder's PNGs, in name order
 //   node scripts/app-store.mjs screenshots <folder> APP_IPHONE_DUO    the same for another display (here the iPhone Duo)
-//   node scripts/app-store.mjs submit <build>          attaches the build and submits, released as soon as it's approved
+//   node scripts/app-store.mjs submit <build> [notes.txt]    submits the build, also after a rejection, released as soon as
+//                                                      it's approved. The file replaces the notes App Review reads.
 // Safe to run again. App Privacy answers are the one thing Apple's API key can't set.
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -36,7 +38,8 @@ async function listing() {
   await patch("appInfoLocalizations", infoWords.id, { privacyPolicyUrl: app.privacyPolicyUrl });
   const rating = await call("GET", `/v1/appInfos/${info.id}/ageRatingDeclaration`);
   await patch("ageRatingDeclarations", rating.id, ageRating);
-  const { copyright, description, ...urls } = version;
+  // app-store.yml sends the version's number and What's New, once a first version is approved.
+  const { copyright, description, versionString, whatsNew, ...urls } = version;
   await patch("appStoreVersions", store.id, { copyright, releaseType: "AFTER_APPROVAL" });
   await patch("appStoreVersionLocalizations", words.id, { ...urls, description: description.join("\n") });
 
@@ -63,11 +66,11 @@ async function listing() {
   // The contact comes from the TestFlight review contact, which CI sets from repository secrets.
   const beta = (await call("GET", `/v1/apps/${app.id}/betaAppReviewDetail`)).attributes;
   const { contactFirstName, contactLastName, contactPhone, contactEmail } = beta;
-  const review = { contactFirstName, contactLastName, contactPhone, contactEmail, demoAccountRequired: false,
-    notes: kit.channels[0].testflight.betaReview.notes };
+  const review = { contactFirstName, contactLastName, contactPhone, contactEmail, demoAccountRequired: false };
   const detail = await maybe(`/v1/appStoreVersions/${store.id}/appStoreReviewDetail`);
+  // Notes that are already there stay, because App Review may have asked for them.
   if (detail) await patch("appStoreReviewDetails", detail.id, review);
-  else await post("appStoreReviewDetails", review, { appStoreVersion: ref("appStoreVersions", store.id) });
+  else await post("appStoreReviewDetails", { ...review, notes: kit.channels[0].testflight.betaReview.notes }, { appStoreVersion: ref("appStoreVersions", store.id) });
   console.log("The listing is set.");
 }
 
@@ -89,20 +92,13 @@ async function screenshots(folder, displayType = "APP_IPHONE_67") {
   }
 }
 
-async function submit(number) {
-  const [build] = await call("GET", `/v1/builds?filter[app]=${app.id}&filter[version]=${number}&filter[processingState]=VALID`);
-  if (!build) throw new Error(`build ${number} isn't ready`);
-  await call("PATCH", `/v1/appStoreVersions/${store.id}/relationships/build`, ref("builds", build.id));
-  const open = await call("GET", `/v1/reviewSubmissions?filter[app]=${app.id}&filter[state]=READY_FOR_REVIEW&filter[platform]=IOS`);
-  const submission = open[0] ?? (await post("reviewSubmissions", { platform: "IOS" }, { app: ref("apps", app.id) }));
-  if (!(await call("GET", `/v1/reviewSubmissions/${submission.id}/items`)).length) {
-    await post("reviewSubmissionItems", undefined, { reviewSubmission: ref("reviewSubmissions", submission.id), appStoreVersion: ref("appStoreVersions", store.id) });
-  }
-  await patch("reviewSubmissions", submission.id, { submitted: true });
-  console.log((await call("GET", `/v1/appStoreVersions/${store.id}`)).attributes.appStoreState);
+// The kit answers a rejection too. Keep App Review's questions and our answers out of this public repo.
+function submit(number, notes) {
+  execFileSync("npx", ["--yes", "github:ourostack/apple-distribution-kit", "store", "release", "--bundle-id", "com.poopalz.app", "--first", "--rejection-handled",
+    "--builds", number, "--listing", join(root, "distribution/app-store.json"), ...(notes ? ["--review-notes", notes] : []), "--why", `Submit build ${number}`], { stdio: "inherit" });
 }
 
 const [action, argument, option] = process.argv.slice(2);
 const actions = { listing, screenshots, submit };
-if (!actions[action] || (action !== "listing" && !argument)) { console.error("usage: app-store.mjs listing | screenshots <folder> [display type] | submit <build>"); process.exit(2); }
-await (action === "screenshots" ? screenshots(argument, option) : actions[action](argument));
+if (!actions[action] || (action !== "listing" && !argument)) { console.error("usage: app-store.mjs listing | screenshots <folder> [display type] | submit <build> [notes.txt]"); process.exit(2); }
+await actions[action](argument, option);

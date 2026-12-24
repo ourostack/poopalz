@@ -18,16 +18,15 @@ concurrency:
 
 jobs:
   walk:
-    uses: ourostack/ouro-ui-apple/.github/workflows/two-phones.yml@v1.15.0
+    uses: ourostack/ouro-ui-apple/.github/workflows/two-phones.yml@v1.16.0
     with:
-      tooling-ref: v1.15.0
+      tooling-ref: v1.16.0
       name: Poopalz
       project: Poopalz.xcodeproj
       scheme: TwoPhones
       phone-a: PoopalzTwoPhones/TwoPhones/testInviter
       phone-b: PoopalzTwoPhones/TwoPhones/testJoiner
       prepare: |
-        command -v xcodegen >/dev/null || brew install xcodegen
         xcodegen generate
         # No install scripts: esbuild's swaps its launcher for the program itself, only to start faster, and on GitHub's
         # Macs the swapped file can fail to run (error -88, a damaged program). The API runs without it.
