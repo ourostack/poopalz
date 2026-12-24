@@ -222,11 +222,15 @@ public struct PlayField: Sendable {
 
     /// The nearest thing to a point, if it's within `reach`, measured in points on a screen of this size.
     public func nearest(to x: Double, _ y: Double, in size: (width: Double, height: Double), reach: Double) -> String? {
-        bodies.reversed()
-            .map { ($0.thing.id, (($0.x - x) * size.width).magnitude, (($0.y - y) * size.height).magnitude) }
-            .map { ($0.0, ($0.1 * $0.1 + $0.2 * $0.2).squareRoot()) }
-            .filter { $0.1 <= reach }
-            .min { $0.1 < $1.1 }?.0
+        var best: (id: String, distance: Double)?
+        // The one on top wins a tie, so the newest first.
+        for body in bodies.reversed() {
+            let across = (body.x - x) * size.width
+            let down = (body.y - y) * size.height
+            let distance = (across * across + down * down).squareRoot()
+            if distance <= reach, distance < best?.distance ?? .infinity { best = (body.thing.id, distance) }
+        }
+        return best?.id
     }
 
     /// Picks it up, carries it or lets it go: the same thing, touched once more.
