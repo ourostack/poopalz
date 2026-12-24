@@ -116,7 +116,9 @@ public actor FakePoopalzService: PoopalzService {
 
     public func accountExists(id: String) async throws -> Bool {
         try check(signedIn: false)
-        return !gone.contains(id)
+        let exists = !gone.contains(id)
+        await answer()
+        return exists
     }
 
     private var holding = false

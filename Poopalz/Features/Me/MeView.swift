@@ -83,7 +83,7 @@ struct MeView: View {
             toast("Your log is gone. Fresh start!", tone: .secondary)
         }
         .poopalzConfirm("Delete your account?", isPresented: $confirmDeleteAccount,
-                           description: "This removes your account, your pals and your drops from Poopalz, and wipes your log from this phone. It can't be undone.",
+                           description: "This removes your account, your pals and your drops from Poopalz, and wipes your log from this phone. To wipe it from your other phones too, open the latest Poopalz there while they're online. It can't be undone.",
                            confirmLabel: "Delete account", tone: .destructive) {
             try await model.deleteAccount()
         }

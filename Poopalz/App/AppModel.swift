@@ -142,6 +142,7 @@ final class AppModel {
         static let onboarded = "poopalz.onboarded"
         static let linkSecret = "poopalz.linkSecret"
         static let pendingInvite = "poopalz.pendingInvite"
+        static let usedAnotherAPI = "poopalz.usedAnotherAPI"
     }
 
     /// The app as configured by its launch arguments.
@@ -200,6 +201,7 @@ final class AppModel {
         let api = HTTPPoopalzService(base: config.apiBase, tokens: tokens)
         let file = (try? GutLogFile.standard()) ?? GutLogFile(url: FileManager.default.temporaryDirectory.appendingPathComponent("gut-log.json"))
         let model = AppModel(api: api, tokens: tokens, logFile: file, defaults: .standard, logKeys: KeychainLogKeyStore())
+        model.noteAPI(config.apiBase)
         if config.reset { model.wipeLocal() }
         model.watchNetwork()
         Task { await model.resumeInvite() }
@@ -319,6 +321,7 @@ final class AppModel {
         (pals, requests, suggestions, waiting, asked, joinedIDs, justJoined) = ([], [], [], [], [], [], nil)
         feed = []
         feedLoaded = false
+        LogDocuments.forget()
         step = .signIn
         tab = .wheel
     }
@@ -389,15 +392,39 @@ final class AppModel {
         defaults.removeObject(forKey: invitedKey(id))
     }
 
-    /// Forgets what's kept here for accounts deleted on another phone. A 401 can't tell those from a sign-out, so this
-    /// asks, and only a clear no counts.
+    /// Remembers when a developer has run this install on an API of their own. That one and the real one don't know each
+    /// other's accounts, so from then on neither's "no" is proof enough to erase a log that can't be brought back.
+    func noteAPI(_ base: URL) {
+        if base != AppConfig.defaultAPIBase { defaults.set(true, forKey: Keys.usedAnotherAPI) }
+    }
+
+    /// Erases what's kept here for accounts deleted on another phone: the private log, invite names and unsent drops. A 401
+    /// can't tell those from a sign-out, so this asks, and only a clear no counts. The server also deletes an account from
+    /// before sign-in once it's folded into another, but such an account never owns a log.
     func forgetDeletedAccounts() async {
+        guard !defaults.bool(forKey: Keys.usedAnotherAPI) else { return }
         let names = defaults.dictionaryRepresentation().keys.filter { $0.hasPrefix(invitedKey("")) }.map { String($0.dropFirst(invitedKey("").count)) }
-        for id in Set(names + outboxFile.shelved) where id != account?.id {
-            guard (try? await api.accountExists(id: id)) == false else { continue }
-            deleted.insert(id)
-            forgetWaiting(of: id)
+        let owner = [defaults.string(forKey: Keys.logOwner)].compactMap(\.self)
+        for id in Set(names + outboxFile.shelved + logFile.shelved + backup.remembered + owner) where id != account?.id {
+            guard (try? await api.accountExists(id: id)) == false, id != account?.id else { continue }
+            // Looked at again now: if someone signed in while this was asking, the main file is theirs, and the log this is
+            // about is on its shelf.
+            if account == nil, defaults.string(forKey: Keys.logOwner) == id, (try? logFile.delete()) != nil {
+                log = GutLog()
+                defaults.removeObject(forKey: Keys.logOwner)
+                // Builds up to 1.0 left an export behind on signing out.
+                LogDocuments.forget()
+            }
+            forgetKept(for: id)
         }
+    }
+
+    /// Erases everything kept under a deleted account's id.
+    private func forgetKept(for id: String) {
+        deleted.insert(id)
+        backup.forget(accountID: id)
+        try? logFile.shelf(for: id).delete()
+        forgetWaiting(of: id)
     }
 
     /// Changes who someone has invited, whether or not they're still the one signed in.
@@ -455,12 +482,7 @@ final class AppModel {
             }
         }
         wipeLocal()
-        if let id {
-            backup.forget(accountID: id)
-            try? logFile.shelf(for: id).delete()
-            deleted.insert(id)
-            forgetWaiting(of: id)
-        }
+        if let id { forgetKept(for: id) }
     }
 
     /// Deletes every entry in the private log, here and on your other phones.
@@ -477,9 +499,9 @@ final class AppModel {
         defaults.removeObject(forKey: Keys.name)
         defaults.removeObject(forKey: Keys.pushAsked)
         defaults.removeObject(forKey: Keys.pushAskedAtDrop)
-        defaults.removeObject(forKey: Keys.logOwner)
         log = GutLog()
-        try? logFile.delete()
+        // If it can't be deleted it keeps its owner, so it's tried again later and never becomes the next person's.
+        if (try? logFile.delete()) != nil { defaults.removeObject(forKey: Keys.logOwner) }
         try? outboxFile.delete()
         step = .hello
     }
@@ -1027,7 +1049,8 @@ final class AppModel {
         guard account?.id == id, self.session == session else { return }
         if let error = error as? PoopalzServiceError {
             if error == .unreachable { offline = true }
-            // This phone was signed out, or the account is gone: keep the name and log, and ask to sign in again.
+            // This phone was signed out, or the account is gone: keep everything and ask to sign in again, unless the
+            // server says it's gone.
             if case .api(401, _, _) = error {
                 tokens.setToken(nil)
                 forgetAccount()

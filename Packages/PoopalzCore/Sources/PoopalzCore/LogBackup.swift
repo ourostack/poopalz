@@ -73,6 +73,8 @@ public final class LogBackup {
     private let api: any PoopalzService
     private let keys: any LogKeyStore
     private let defaults: UserDefaults
+    /// Whose backup `status` is about.
+    private var current: String?
     private var running = false
     private var again = false
 
@@ -87,6 +89,7 @@ public final class LogBackup {
     /// Brings this phone's log and the backup together. `log` is read again after the network, since you may have logged
     /// a drop meanwhile.
     public func sync(accountID: String, log: () -> GutLog, adopt: (GutLog) -> Void) async {
+        current = accountID
         guard !memory(accountID).off else { return status = .off }
         guard !running else { return again = true }
         running = true
@@ -172,11 +175,16 @@ public final class LogBackup {
         return true
     }
 
+    /// Everyone whose backup this phone remembers something about.
+    public var remembered: [String] {
+        defaults.dictionaryRepresentation().keys.filter { $0.hasPrefix(Self.name("")) }.map { String($0.dropFirst(Self.name("").count)) }
+    }
+
     /// The account is gone, and its backup with it.
     public func forget(accountID: String) {
         if let keyID = memory(accountID).keyID { try? keys.delete(keyID, accountID: accountID) }
         defaults.removeObject(forKey: Self.name(accountID))
-        status = .idle
+        if current == accountID { status = .idle }
     }
 
     private static func name(_ accountID: String) -> String { "poopalz.backup.\(accountID)" }

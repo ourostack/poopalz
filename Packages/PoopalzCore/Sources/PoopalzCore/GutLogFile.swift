@@ -18,6 +18,12 @@ public struct GutLogFile: Sendable {
         GutLogFile(url: url.deletingLastPathComponent().appendingPathComponent("gut-log-\(accountID).json"))
     }
 
+    /// Everyone with a shelf here.
+    public var shelved: [String] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path)) ?? []
+        return names.filter { $0.hasPrefix("gut-log-") && $0.hasSuffix(".json") }.map { String($0.dropFirst("gut-log-".count).dropLast(".json".count)) }
+    }
+
     public var exists: Bool { FileManager.default.fileExists(atPath: url.path) }
 
     public func load() throws -> GutLog {
