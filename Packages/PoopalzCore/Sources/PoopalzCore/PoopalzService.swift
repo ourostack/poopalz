@@ -178,7 +178,7 @@ public struct HTTPPoopalzService: PoopalzService {
     }
 
     public func sendSignInCode(to address: String, challenge: String) async throws {
-        _ = try await raw("POST", "/v1/signin/code", body: CodeBody(to: address, challenge: challenge), authorized: false)
+        _ = try await raw("POST", "/v1/signin/code", body: CodeBody(to: address, challenge: challenge), authorized: false, repeatable: true)
     }
 
     public func signOut(apnsToken: String?) async throws {
@@ -224,7 +224,7 @@ public struct HTTPPoopalzService: PoopalzService {
     }
 
     public func registerDevice(apnsToken: String, environment: String) async throws {
-        let _: Empty? = try await sendOptional("POST", "/v1/devices", body: DeviceBody(apnsToken: apnsToken, environment: environment))
+        let _: Empty? = try await sendOptional("POST", "/v1/devices", body: DeviceBody(apnsToken: apnsToken, environment: environment), repeatable: true)
     }
 
     public func addPal(inviteCode: String) async throws -> Pal {
@@ -292,7 +292,7 @@ public struct HTTPPoopalzService: PoopalzService {
     }
 
     public func sendDrop(type: PooType, to audience: Audience, clientID: String?, at: Date?) async throws -> Drop {
-        let body: DropResponse = try await send("POST", "/v1/drops", body: DropBody(type: type, to: audience, clientId: clientID, at: at))
+        let body: DropResponse = try await send("POST", "/v1/drops", body: DropBody(type: type, to: audience, clientId: clientID, at: at), repeatable: clientID != nil)
         return body.drop
     }
 
@@ -335,12 +335,19 @@ public struct HTTPPoopalzService: PoopalzService {
         return request
     }
 
-    func raw(_ method: String, _ path: String, query: [URLQueryItem] = [], body: (some Encodable)? = Optional<Int>.none, authorized: Bool = true) async throws -> Data {
+    /// `repeatable`: the API takes this twice with no harm, so it's sent once more when the connection drops. The server
+    /// can close a kept-open connection just as this reuses it, and iOS tries again by itself only for a GET. Leave it off for
+    /// what the first try may have used up, such as a sign-in code.
+    func raw(_ method: String, _ path: String, query: [URLQueryItem] = [], body: (some Encodable)? = Optional<Int>.none, authorized: Bool = true, repeatable: Bool = false) async throws -> Data {
         let request = try request(method, path, query: query, body: body, authorized: authorized)
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await session.data(for: request)
+            do {
+                (data, response) = try await session.data(for: request)
+            } catch URLError.networkConnectionLost where repeatable || method == "PATCH" {
+                (data, response) = try await session.data(for: request)
+            }
         } catch {
             throw PoopalzServiceError.unreachable
         }
@@ -355,13 +362,13 @@ public struct HTTPPoopalzService: PoopalzService {
         return data
     }
 
-    func send<T: Decodable>(_ method: String, _ path: String, query: [URLQueryItem] = [], body: (some Encodable)? = Optional<Int>.none, authorized: Bool = true) async throws -> T {
-        let data = try await raw(method, path, query: query, body: body, authorized: authorized)
+    func send<T: Decodable>(_ method: String, _ path: String, query: [URLQueryItem] = [], body: (some Encodable)? = Optional<Int>.none, authorized: Bool = true, repeatable: Bool = false) async throws -> T {
+        let data = try await raw(method, path, query: query, body: body, authorized: authorized, repeatable: repeatable)
         do { return try JSONDecoder.poopalz.decode(T.self, from: data) } catch { throw PoopalzServiceError.badResponse }
     }
 
-    func sendOptional<T: Decodable>(_ method: String, _ path: String, body: (some Encodable)? = Optional<Int>.none) async throws -> T? {
-        let data = try await raw(method, path, body: body)
+    func sendOptional<T: Decodable>(_ method: String, _ path: String, body: (some Encodable)? = Optional<Int>.none, repeatable: Bool = false) async throws -> T? {
+        let data = try await raw(method, path, body: body, repeatable: repeatable)
         return data.isEmpty ? nil : try? JSONDecoder.poopalz.decode(T.self, from: data)
     }
 }
