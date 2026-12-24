@@ -98,8 +98,11 @@ final class InviteTexter: NSObject, CNContactPickerDelegate, MFMessageComposeVie
     func invite(_ person: AppModel.Invitee) async {
         do {
             guard let model else { return }
+            let account = model.account?.id
             let invite = try await model.invite(person)
             await UIViewController.settle()
+            // Someone else has signed in by now: this isn't theirs to see or send.
+            guard model.account?.id == account else { return }
             compose("\(words) \(InviteLink.url(for: invite.code, contact: person.contact))", to: person.contact) { sent in
                 if sent { model.inviteSent(invite) } else { Task { try? await model.cancelInvite(invite.code) } }
             }

@@ -92,6 +92,15 @@ public struct OutboxFile: Sendable {
 
     public init(url: URL) { self.url = url }
 
+    /// Where one account's drops wait, whoever is signed in on this phone.
+    public func shelf(for accountID: String) -> OutboxFile {
+        OutboxFile(url: url.deletingLastPathComponent().appendingPathComponent("outbox-\(accountID).json"))
+    }
+
+    public func delete() throws {
+        if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+    }
+
     public func load() -> Outbox {
         guard let data = try? Data(contentsOf: url) else { return Outbox() }
         return (try? JSONDecoder.poopalz.decode(Outbox.self, from: data)) ?? Outbox()

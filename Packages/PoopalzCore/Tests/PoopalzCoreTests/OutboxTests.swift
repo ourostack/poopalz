@@ -69,6 +69,18 @@ import Testing
         #expect(file.load() == outbox)
     }
 
+    @Test func eachAccountHasItsOwnFile() throws {
+        let file = OutboxFile(url: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent("outbox.json"))
+        let ari = Outbox(items: [OutboxDrop(id: "c1", type: .giant, audience: .all, at: now)])
+        try file.shelf(for: "ari").save(ari)
+        #expect(file.shelf(for: "guest").load().isEmpty)
+        #expect(file.load().isEmpty)
+        try file.shelf(for: "guest").delete()
+        #expect(file.shelf(for: "ari").load() == ari)
+        try file.shelf(for: "ari").delete()
+        #expect(file.shelf(for: "ari").load().isEmpty)
+    }
+
     @Test func theFakeHonoursClientID() async throws {
         let fake = FakePoopalzService(seed: .crowd())
         _ = try await fake.createAccount(name: "Ari", handle: "ari_m", proof: "p")
