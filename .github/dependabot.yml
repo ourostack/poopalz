@@ -1,0 +1,14 @@
+# Security fixes only (a limit of 0 turns off routine version updates), all in one pull request. ourostack/.github's
+# rearm-merges job merges a Dependabot pull request with this label once every check is green.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directories: [/api, /sites/com]
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    labels: [merge-when-green]
+    groups:
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
