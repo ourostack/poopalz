@@ -55,7 +55,7 @@ final class FeelUITests: XCTestCase {
         app.buttons["onboarding.start"].tap()
         look(at: "signin.contact")
         app.textFields["signin.contact"].firstMatch.tap()
-        app.textFields["signin.contact"].firstMatch.typeText("ari@example.com")
+        type("ari@example.com", into: app.textFields["signin.contact"].firstMatch)
         app.buttons["signin.send"].tap()
         look(at: "signin.failure")
     }

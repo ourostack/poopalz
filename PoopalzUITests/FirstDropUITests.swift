@@ -16,13 +16,6 @@ final class FirstDropUITests: XCTestCase {
         return app
     }
 
-    /// Types, then waits for the field to have it: on a slow runner the next tap can beat the last letters.
-    private func type(_ text: String, into field: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
-        field.typeText(text)
-        let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", text), object: field)
-        XCTAssertEqual(XCTWaiter().wait(for: [typed], timeout: patience), .completed, "\"\(text)\" never reached the field", file: file, line: line)
-    }
-
     /// Taps the copy of something that can be touched. On a slow runner Apple's contact picker can be in the tree twice,
     /// with the copy behind listed first, and `firstMatch` takes that one (run 51203280170).
     private func tapInFront(_ query: XCUIElementQuery, _ label: String, file: StaticString = #filePath, line: UInt = #line) {
