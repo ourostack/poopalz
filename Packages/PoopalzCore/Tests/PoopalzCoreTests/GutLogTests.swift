@@ -49,6 +49,15 @@ import Testing
         #expect(FormMix(hard: 1, middle: 1).leading == nil)
     }
 
+    /// A saved log replaces the file, so the mark that keeps it out of iCloud Backup has to hold on the folder.
+    @Test func theLogsFolderStaysOutOfBackupsAfterASave() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let file = GutLogFile(url: GutLogFile.outOfBackup(folder).appendingPathComponent("log.json"))
+        try file.save(log([(0, .goodOl, nil, [])]))
+        try file.save(log([(0, .giant, nil, [])]))
+        #expect(try URL(fileURLWithPath: folder.path).resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+    }
+
     @Test func theFileRoundTrips() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent("log.json")
         let file = GutLogFile(url: url)

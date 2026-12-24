@@ -54,7 +54,7 @@ final class AppModel {
 
     enum OnboardingStep: Equatable { case hello, signIn, profile, whoInvited, duo, notifications }
 
-    // The private log: on this phone, with a locked copy on the server that only your phones can open.
+    // The private log: on this phone, with a locked copy on the server.
     private(set) var log = GutLog()
 
     // Social.
@@ -75,6 +75,9 @@ final class AppModel {
     var justJoined: Pal?
     /// The reason to ask for notifications now, while the question is up.
     var pushAsk: PushAsk?
+    /// Somebody from an older version hasn't yet been told what changed in what people see and what we keep. New people read
+    /// it as they sign in.
+    private(set) var hasNews = false
     private(set) var feed: [FeedItem] = []
     private(set) var feedLoaded = false
     private(set) var feedExhausted = false
@@ -134,6 +137,7 @@ final class AppModel {
         log = (try? logFile.load()) ?? GutLog()
         loadWaiting()
         isOnboarded = account?.signIns?.isEmpty == false && defaults.bool(forKey: Keys.onboarded)
+        hasNews = isOnboarded && !defaults.bool(forKey: Keys.toldAboutLoos)
         if account != nil, !isOnboarded { step = isSignedIn ? .duo : .signIn }
     }
 
@@ -149,6 +153,7 @@ final class AppModel {
         static let pushAsked = "poopalz.pushAsked"
         static let pushAskedAtDrop = "poopalz.pushAskedAtDrop"
         static let onboarded = "poopalz.onboarded"
+        static let toldAboutLoos = "poopalz.toldAboutLoos"
         static let linkSecret = "poopalz.linkSecret"
         static let pendingInvite = "poopalz.pendingInvite"
         static let usedAnotherAPI = "poopalz.usedAnotherAPI"
@@ -164,6 +169,8 @@ final class AppModel {
                 defaults.removePersistentDomain(forName: suite)
                 try? FileManager.default.removeItem(at: dir)
             }
+            // Stands in for updating from a version before the news.
+            if UserDefaults.standard.bool(forKey: "PoopalzUpdated") { defaults.removeObject(forKey: Keys.toldAboutLoos) }
             var seed = FakePoopalzService.Seed.crowd()
             if !config.seedPals { (seed.pals, seed.feed) = ([], []) }
             if !config.seedPals, !config.invited { (seed.requests, seed.suggestions) = ([], []) }
@@ -311,7 +318,13 @@ final class AppModel {
     func finishOnboarding() {
         defaults.set(true, forKey: Keys.onboarded)
         isOnboarded = true
+        gotNews()
         Task { await permission.register() }
+    }
+
+    func gotNews() {
+        defaults.set(true, forKey: Keys.toldAboutLoos)
+        hasNews = false
     }
 
     /// Signs this phone out. Your account, pals and the private log stay.

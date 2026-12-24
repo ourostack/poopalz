@@ -1,6 +1,6 @@
 # Poopalz
 
-**Tell your pals you're pooping.** Pick your poo, tell your pals, collect high-fives. Underneath, a private gut log that only your phones can open.
+**Tell your pals you're pooping.** Pick your poo, tell your pals, collect high-fives. Underneath, a private gut log that we can't read.
 
 Poopalz started in 2016 as an iPhone app Ari Mendelow designed and Joshua Meier coded (with graphics by Ari and Oren Mendelow). This is the modern rebuild: native SwiftUI on Ouro HX for Apple, with two sites:
 

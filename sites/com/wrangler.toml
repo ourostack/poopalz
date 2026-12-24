@@ -49,6 +49,11 @@ simple = { limit = 5, period = 60 }
 [observability]
 enabled = true
 
+# Cloudflare's log of each request can hold an IP address. poopalz.org/privacy says how long we keep those.
+[observability.logs]
+enabled = true
+invocation_logs = false
+
 [[rules]]
 type = "Data"
 globs = ["**/*.ttf"]

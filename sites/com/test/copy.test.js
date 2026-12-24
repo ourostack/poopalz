@@ -10,8 +10,10 @@ const root = new URL("../../../", import.meta.url);
 const NOT_OURS = /\bpoo(p[- ]?)?pal(s|ed|ing)?\b/i;
 /** The log is backed up to our server, locked, unless you turn that off. Say who can open it, not that it stays put. */
 const NOT_TRUE = /(\bnever|\bnot|n['’]t) leaves? (this|your|the) (i?phone|device)\b|\blog (stays|lives|is|is kept) (only )?on (your|the) i?phone\b/i;
+/** You can pick a pal to see a detail, and we do store more than the kind of a drop. Say who can read it: not us. */
+const TOO_MUCH = /\bnever shared\b|\bpals never see (it|your private)\b|\bonly you (can )?see\b|\bonly the kind of poo\b|\bonly part of a drop\b|\bonly your phones can\b|\bpals don['’]t see it\b|\bjust for you\b|\bonly the emoji\b/i;
 
-for (const [name, wrong] of [["nobody is called a poop pal", NOT_OURS], ["nothing says the private log stays on the phone", NOT_TRUE]]) test(name, () => {
+for (const [name, wrong] of [["nobody is called a poop pal", NOT_OURS], ["nothing says the private log stays on the phone", NOT_TRUE], ["nothing promises more privacy than there is", TOO_MUCH]]) test(name, () => {
   const files = execFileSync("git", ["ls-files", "Poopalz", "PoopalzWidgets", "Packages", "api/src", "sites/com", "sites/org", "distribution"], { cwd: root, encoding: "utf8" })
     .split("\n").filter((file) => /\.(swift|js|ts|html|json)$/.test(file) && !file.includes("/test/"));
   for (const part of ["Poopalz/", "api/src/", "sites/com/src/", "sites/com/public/", "sites/org/public/", "distribution/app-store.json"]) {

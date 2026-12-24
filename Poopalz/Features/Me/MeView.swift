@@ -169,7 +169,7 @@ struct MeView: View {
                 Toggle(isOn: $telemetry.isOn) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Help fix Poopalz").font(.poopalz(.subheadline, weight: .semibold)).foregroundStyle(Palette.cocoa)
-                        Text("Sends us crash reports and a few counts, like how many drops there were today. Never who, never what's in your log.")
+                        Text("Sends us crash reports, and counts like how many drops there were today. We don't store who, and nothing from your log is sent.")
                             .font(.poopalz(.footnote, weight: .regular))
                             .foregroundStyle(Palette.muted)
                     }
@@ -261,7 +261,7 @@ struct GutReportCard: View {
                         }
                     }
                 } else {
-                    Text("Drop your first one and your report starts here. It's private: only you see it.")
+                    Text("Drop your first one and your report starts here. It's private, and Poopalz can't read it.")
                         .font(.poopalz(.body, weight: .regular))
                         .foregroundStyle(Palette.muted)
                 }

@@ -17,7 +17,7 @@ struct DetailsSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    Label("Private: your pals never see it, and Poopalz can't read it.", systemImage: "lock.fill")
+                    Label("Private, and Poopalz can't read it.", systemImage: "lock.fill")
                         .font(.poopalz(.footnote, weight: .semibold))
                         .foregroundStyle(Palette.accent)
                         .padding(12)

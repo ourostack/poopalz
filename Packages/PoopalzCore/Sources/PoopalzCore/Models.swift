@@ -30,7 +30,7 @@ public struct Pal: Codable, Sendable, Equatable, Identifiable, Hashable {
     public var handle: String?
     /// When you became pals.
     public var since: Date?
-    /// You don't get pings about them. Only you can see it.
+    /// You don't get pings about them. Nobody else sees that.
     public var muted: Bool?
 
     public init(id: String, name: String, handle: String? = nil, since: Date? = nil) {

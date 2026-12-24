@@ -62,7 +62,7 @@ struct OnboardingView: View {
             .opacity(arrived ? 1 : 0)
             .offset(y: arrived ? 0 : 12)
             Text(model.inviter.map { "\($0.name) (@\($0.handle)) wants to be your pal. You'll each know when the other one goes." }
-                ?? "Take a 💩. Tell a pal. High-five about it. And keep a private log of your gut that only you can see.")
+                ?? "Take a 💩. Tell a pal. High-five about it. And keep a private log of your gut.")
                 .stepWords()
                 .opacity(arrived ? 1 : 0)
                 .accessibilityIdentifier("onboarding.words")
@@ -97,7 +97,7 @@ struct OnboardingView: View {
                 sendCode: { try await model.sendSignInCode(to: $0.address) },
                 useCode: { try await model.signIn(code: $0) }
             )
-            Text("Your gut log is private. Only your phones can open it. [How we handle your data](\(Links.privacy.absoluteString))")
+            Text("Your gut log is private. In the loo, a pal's pal might turn up, but they won't see your name. [How we handle your data](\(Links.privacy.absoluteString))")
                 .font(.poopalz(.footnote, weight: .regular))
                 .foregroundStyle(Palette.muted)
                 .tint(Palette.accent)

@@ -23,6 +23,9 @@ struct RootView: View {
         .onChange(of: model.pushAsk) { _, ask in
             if let ask { Task { await PushAskSheet.present(ask, model: model) } }
         }
+        .onChange(of: model.hasNews, initial: true) { _, hasNews in
+            if hasNews { Task { await PushAskSheet.presentNews(model: model) } }
+        }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
             Task { await model.forgetDeletedAccounts() }
