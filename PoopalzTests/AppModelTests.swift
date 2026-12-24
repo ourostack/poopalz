@@ -884,6 +884,7 @@ struct AppModelTests {
         _ = await dropping.value
     }
 
+    /// A guard: saving a drop before it's sent must not make it look stuck.
     @Test func aDropOnItsWayIsNotShownAsWaiting() async throws {
         let fake = service(for: "ari")
         let model = try await signIn(as: "ari", on: fake)
@@ -899,12 +900,32 @@ struct AppModelTests {
         #expect(await fake.dropsMade == 1)
     }
 
+    /// A guard: a drop saved before it's sent must go again when the server refuses it.
     @Test func aDropThatCanNeverGoIsNotKept() async throws {
         let fake = service(for: "ari")
         let model = try await signIn(as: "ari", on: fake)
         await fake.setFailNextDrops(1, with: .api(status: 400, code: "not_a_pal", message: "You can only drop on your pals."))
         guard case .loggedOnly = await model.drop(.coffee, to: .all).outcome else { Issue.record("It was kept"); return }
         #expect(self.model(fake).outbox.isEmpty)
+    }
+
+    /// Setting the next retry used to cancel the one still sending, which then looked like being offline.
+    @Test func anotherDropDoesNotInterruptARetry() async throws {
+        let fake = service(for: "ari")
+        let model = try await signIn(as: "ari", on: fake)
+        await fake.setFailNextDrops(1)
+        #expect(await model.drop(.coffee, to: .all).outcome == .queued)
+        let first = try #require(model.outbox.items.first?.id)
+        await fake.holdAnswers(true)
+        // The first retry comes by itself after five seconds.
+        for _ in 0..<150 where await fake.heldCount == 0 { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(await fake.heldCount == 1)
+        await fake.setOffline(true)
+        #expect(await model.drop(.giant, to: .all).outcome == .queued)
+        await fake.setOffline(false)
+        await fake.holdAnswers(false)
+        await until { !model.outbox.items.contains { $0.id == first } }
+        #expect(!model.outbox.items.contains { $0.id == first })
     }
 
     /// The old session's "signed out" comes after the same person has signed back in.
@@ -954,6 +975,7 @@ struct AppModelTests {
         #expect(!keeps("ari"))
     }
 
+    /// A guard against forgetting too much.
     @Test func signingOutKeepsThingsUntilTheServerSaysTheAccountIsGone() async throws {
         let fake = service(for: "ari")
         try await ariLeavesThingsWaiting(fake)

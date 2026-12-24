@@ -377,6 +377,8 @@ public actor FakePoopalzService: PoopalzService {
         let me = account!
         items.insert(FeedItem(id: drop.id, from: PersonRef(id: me.id, name: me.name, handle: me.handle), type: type, at: drop.at, mine: true), at: 0)
         await answer()
+        // As URLSession does when the task that's waiting is cancelled.
+        if Task.isCancelled { throw PoopalzServiceError.unreachable }
         return drop
     }
 

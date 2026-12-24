@@ -653,7 +653,8 @@ final class AppModel {
         retry = Task { [weak self] in
             try? await Task.sleep(for: .seconds(wait))
             guard !Task.isCancelled else { return }
-            await self?.flushOutbox()
+            // Its own task, so setting the next retry can't cut short what this one is sending.
+            Task { await self?.flushOutbox() }
         }
     }
 
