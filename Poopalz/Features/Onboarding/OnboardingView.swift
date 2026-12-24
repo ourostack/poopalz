@@ -219,7 +219,7 @@ private struct DuoStep: View {
         }
         .animation(.spring(response: 0.5, dampingFraction: 0.6), value: model.pals.isEmpty)
         .sensoryFeedback(.success, trigger: model.pals.isEmpty)
-        .sheet(isPresented: $addingByCode) { AddPalSheet() }
+        .ouroFoldSheet(isPresented: $addingByCode, surface: Palette.cream, closeLabel: nil) { AddPalSheet() }
         .task {
             while !Task.isCancelled {
                 await model.refreshPals()

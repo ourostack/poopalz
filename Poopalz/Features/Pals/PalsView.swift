@@ -6,10 +6,10 @@ import SwiftUI
 struct PalsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.ouroToast) private var toast
-    @State private var addSheet = false
+    @OuroKeptState private var addSheet: Int? = nil
     @State private var parting: Parting?
     @State private var asking = false
-    @State private var showingCode = false
+    @OuroKeptState private var showingCode: Int? = nil
     @State private var replacingLink = false
 
     /// A way to part with a pal, waiting for a yes.
@@ -62,15 +62,15 @@ struct PalsView: View {
             .poopalzTopBar("My Pals")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    AddButton(label: "Add a pal") { addSheet = true }
+                    AddButton(label: "Add a pal") { addSheet = model.visit }
                         .accessibilityIdentifier("pals.addButton")
                 }
                 .sharedBackgroundVisibility(.hidden)
             }
             .task { await model.refreshPals() }
         }
-        .sheet(isPresented: $addSheet) { AddPalSheet() }
-        .sheet(isPresented: $showingCode) { if let account = model.account { InviteCodeSheet(account: account) } }
+        .ouroFoldSheet(isPresented: model.sheet($addSheet), surface: Palette.cream, closeLabel: nil) { AddPalSheet() }
+        .ouroFoldSheet(isPresented: model.sheet($showingCode), surface: Palette.cream) { if let account = model.account { InviteCodeSheet(account: account) } }
         .poopalzConfirm("Get a new link?", isPresented: $replacingLink, description: "Your old link and code stop working. Your pals stay your pals.", confirmLabel: "Get a new link") {
             try await model.newInviteLink()
             toast("New link, who dis", tone: .success)
@@ -115,7 +115,7 @@ struct PalsView: View {
             if let account = model.account {
                 InviteButtons(account: account)
                 Menu {
-                    Button("Show it as a QR code", systemImage: "qrcode") { showingCode = true }
+                    Button("Show it as a QR code", systemImage: "qrcode") { showingCode = model.visit }
                     Button("Copy my link", systemImage: "doc.on.doc") {
                         UIPasteboard.general.url = InviteLink.url(for: account.inviteCode)
                         toast("Copied", tone: .success)
@@ -225,14 +225,21 @@ struct AskButton: View {
     let handle: String
     /// Who they are in your contacts, when that's where you found them.
     var person: AppModel.Invitee?
-    @State private var asked = false
+    /// Kept by handle, as a list can show several of these.
+    @OuroKeptState private var asked: Bool
+
+    init(name: String, handle: String, person: AppModel.Invitee? = nil) {
+        (self.name, self.handle, self.person) = (name, handle, person)
+        _asked = OuroKeptState(wrappedValue: false, "asked.\(handle)")
+    }
 
     var body: some View {
         OuroButton(asked ? "Asked" : "Add", variant: .soft, shape: .pill) {
+            let asked = $asked
             Task {
                 do {
                     let pal = try await model.ask(handle: handle, person: person)
-                    asked = true
+                    asked.wrappedValue = true
                     toast(pal == nil ? "Asked! You'll be pals when \(name) says yes." : "You and \(name) are a duo 🙌", tone: .success)
                 } catch { toast(error.localizedDescription, tone: .destructive) }
             }
@@ -326,7 +333,7 @@ extension PalRow where Accessory == EmptyView {
 
 /// Add a pal by their handle, code or link.
 struct AddPalSheet: View {
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.ouroFoldSheetClose) private var close
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -334,7 +341,7 @@ struct AddPalSheet: View {
                 Text("Add a pal").font(.poopalz(.title2, weight: .heavy)).foregroundStyle(Palette.cocoa)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button { dismiss() } label: {
+                Button { close() } label: {
                     Glyph(kind: .close, size: 22, color: Palette.accent)
                         .frame(width: 44, height: 44)
                         .contentShape(.rect)
@@ -346,7 +353,7 @@ struct AddPalSheet: View {
             Text("Type their handle, or the code or link they sent you.")
                 .font(.poopalz(.subheadline, weight: .regular))
                 .foregroundStyle(Palette.muted)
-            AddPalForm { dismiss() }
+            AddPalForm { close() }
         }
         .padding(.horizontal, 20)
         .padding(.top, 24)
@@ -362,9 +369,9 @@ struct AddPalForm: View {
     @Environment(AppModel.self) private var model
     @Environment(\.ouroToast) private var toast
     var added: () -> Void
-    @State private var code = ""
-    @State private var codeError: String?
-    @State private var adding = false
+    @OuroKeptState private var code = ""
+    @OuroKeptState private var codeError: String? = nil
+    @OuroKeptState private var adding = false
 
     var body: some View {
         VStack(spacing: 14) {
@@ -380,17 +387,19 @@ struct AddPalForm: View {
     }
 
     private func add() {
-        adding = true
-        codeError = nil
+        // Held here, as a fold before the answer comes builds this view again.
+        let (adding, codeError) = ($adding, $codeError)
+        adding.wrappedValue = true
+        codeError.wrappedValue = nil
         Task {
             do {
                 let pal = try await model.addPal(byAny: code)
                 added()
                 toast(pal.map { "\($0.name) is your pal now 🙌" } ?? "Asked! You'll be pals when they say yes.", tone: .success)
             } catch {
-                codeError = error.localizedDescription
+                codeError.wrappedValue = error.localizedDescription
             }
-            adding = false
+            adding.wrappedValue = false
         }
     }
 }

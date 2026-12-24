@@ -11,13 +11,14 @@ struct WheelScreen: View {
     @Environment(WheelPick.self) private var pick
     /// `.closed` on the iPhone Duo's cover screen, where the newest drop sits under the wheel.
     @Environment(\.ouroFoldPosture) private var posture
-    @State private var picking = false
+    @OuroKeptState private var picking: Int? = nil
     /// The height of the page under the top bar. An ordinary iPhone's until measured.
     @State private var pageHeight: CGFloat = 800
     @State private var headingHeight: CGFloat = 0
-    @State private var sending = false
-    @State private var celebration: Celebration?
-    @State private var detailsFor: UUID?
+    // Kept too: folding mid-send must not offer Send again, or lose the celebration that follows.
+    @OuroKeptState private var sending = false
+    @OuroKeptState private var celebration: Celebration? = nil
+    @OuroKeptState private var detailsFor: DetailsTarget? = nil
 
     struct Celebration: Identifiable, Equatable {
         let id = UUID()
@@ -78,7 +79,11 @@ struct WheelScreen: View {
                         header
                             .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { headingHeight = $0 }
                     }
-                    PooWheel(selection: Bindable(pick).type) { picking = true }
+                    PooWheel(selection: Bindable(pick).type) {
+                        // On the Feed tab an open Duo shows this wheel too; shut, only the Drop tab does.
+                        model.tab = .wheel
+                        picking = model.visit
+                    }
                         .padding(.horizontal, 4)
                         .frame(maxWidth: Self.wheelWidth(pageHeight: pageHeight, headingHeight: headingHeight))
                     if case .closed = posture { CoverStrip().frame(maxWidth: 420) }
@@ -102,7 +107,7 @@ struct WheelScreen: View {
                 CelebrationView(celebration: celebration) {
                     let entry = celebration.entry
                     withAnimation(.smooth) { self.celebration = nil }
-                    detailsFor = entry
+                    detailsFor = DetailsTarget(id: entry, visit: model.visit)
                 } onDone: {
                     withAnimation(.smooth) { self.celebration = nil }
                     Task { await model.askForPushAfterDrop() }
@@ -116,11 +121,11 @@ struct WheelScreen: View {
             guard let kind else { return }
             (celebration, detailsFor) = (nil, nil)
             pick.type = kind
-            picking = true
+            picking = model.visit
             model.quickPick = nil
         }
         // Fold sheets: open flat as a book, each rests on the page that opened it instead of across the fold.
-        .ouroFoldSheet(isPresented: $picking, surface: Palette.cream) {
+        .ouroFoldSheet(isPresented: model.sheet($picking), surface: Palette.cream) {
             PalPickerSheet(type: selection, pals: model.pals, sending: sending) { audience in
                 send(to: audience)
             }
@@ -128,7 +133,7 @@ struct WheelScreen: View {
             .presentationBackground(Palette.cream)
             .presentationCornerRadius(32)
         }
-        .ouroFoldSheet(item: Binding(get: { detailsFor.map(DetailsTarget.init) }, set: { detailsFor = $0?.id }), surface: Palette.cream, closeLabel: nil,
+        .ouroFoldSheet(item: Binding(get: { detailsFor?.visit == model.visit ? detailsFor : nil }, set: { detailsFor = $0 }), surface: Palette.cream, closeLabel: nil,
                        onDismiss: { Task { await model.askForPushAfterDrop() } }) { target in
             DetailsSheet { bristol, notices in
                 model.addDetails(to: target.id, bristol: bristol, notices: notices)
@@ -155,19 +160,25 @@ struct WheelScreen: View {
     }
 
     private func send(to audience: Audience) {
-        sending = true
+        guard !sending else { return }
+        // Held here, as a fold before the answer comes builds this view again.
+        let (sending, picking, celebration) = ($sending, $picking, $celebration)
+        sending.wrappedValue = true
         let type = selection
         Task {
             let result = await model.drop(type, to: audience)
-            sending = false
-            picking = false
+            sending.wrappedValue = false
+            picking.wrappedValue = nil
             let sent = if case .sent = result.outcome { true } else { false }
             try? await Task.sleep(for: .milliseconds(250))
             withAnimation(.spring(response: 0.45, dampingFraction: 0.7)) {
-                celebration = Celebration(type: type, entry: result.entry, message: model.words(for: result.outcome, to: audience), sent: sent)
+                celebration.wrappedValue = Celebration(type: type, entry: result.entry, message: model.words(for: result.outcome, to: audience), sent: sent)
             }
         }
     }
 }
 
-private struct DetailsTarget: Identifiable { let id: UUID }
+private struct DetailsTarget: Identifiable {
+    let id: UUID
+    let visit: Int
+}

@@ -9,7 +9,7 @@ struct InviteButtons: View {
     let account: Account
     /// Some are out already, so this is for the next one.
     var more = false
-    @State private var texter = InviteTexter()
+    @OuroKeptState private var texter = InviteTexter()
 
     var body: some View {
         VStack(spacing: 10) {
@@ -27,14 +27,14 @@ struct InviteButtons: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .sheet(isPresented: Binding(get: { !texter.picked.isEmpty }, set: { if !$0 { texter.picked = [] } })) { PickedPalsSheet(texter: texter) }
+        .ouroFoldSheet(isPresented: Binding(get: { !texter.picked.isEmpty && texter.visit == model.visit }, set: { if !$0 { texter.picked = [] } }), surface: Palette.cream, closeLabel: nil) { PickedPalsSheet(texter: texter) }
     }
 }
 
 /// Everyone you picked: add the ones already here, text the rest one at a time.
 private struct PickedPalsSheet: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.ouroFoldSheetClose) private var close
     let texter: InviteTexter
 
     var body: some View {
@@ -43,7 +43,7 @@ private struct PickedPalsSheet: View {
                 HStack {
                     Text("Your picks").font(.poopalz(.title2, weight: .heavy)).foregroundStyle(Palette.cocoa).accessibilityAddTraits(.isHeader)
                     Spacer()
-                    OuroButton("Done", variant: .plain) { dismiss() }.accessibilityIdentifier("picked.done")
+                    OuroButton("Done", variant: .plain) { close() }.accessibilityIdentifier("picked.done")
                 }
                 .padding(20)
                 ForEach(Array(texter.picked.enumerated()), id: \.element.id) { index, pick in

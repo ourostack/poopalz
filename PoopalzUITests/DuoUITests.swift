@@ -321,9 +321,11 @@ final class DuoUITests: XCTestCase {
 
         // Tap a kind on the rim, so there is a pick to keep. (A swipe across the wheel starts on its centre, which is
         // the send button.)
-        let before = wheel.value as? String ?? ""
-        wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.11, dy: 0.5)).tap()
-        sleep(3)
+        let before = try XCTUnwrap(wheel.value as? String)
+        // The rim uses a zero-distance drag inside a scroll view. Keep one finger still through touch delivery.
+        wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.11, dy: 0.5)).press(forDuration: 0.2)
+        let turned = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != nil AND value != %@", before), object: wheel)
+        XCTAssertEqual(XCTWaiter().wait(for: [turned], timeout: patience), .completed, "the wheel should register the rim tap before folding")
         let picked = wheel.value as? String ?? ""
         XCTAssertFalse(picked.isEmpty, "the wheel should say which kind it is turned to")
         XCTAssertNotEqual(picked, before, "tapping a kind on the rim should turn the wheel to it")
@@ -422,9 +424,85 @@ final class DuoUITests: XCTestCase {
         let told = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@ OR label CONTAINS[c] %@", "been told", "Logged and posted")).firstMatch
         XCTAssertFalse(told.waitForExistence(timeout: 3), "closing the pal picker should send nothing")
 
+        // VoiceOver reads the choices, then Send, then Close.
         app.buttons["wheel.drop"].tap()
         XCTAssertTrue(send.waitForExistence(timeout: 15), "in a book, the pal picker should open again")
+        let read = try identifiers(app).filter { ["picker.all", "picker.send", "ouro.sheet.close"].contains($0) }
+        XCTAssertEqual(read, ["picker.all", "picker.send", "ouro.sheet.close"], "in a book, VoiceOver should read the picker top to bottom, Close last")
+
+        // Shut and opened again with the picker up, it is still up, on one page, with the same pal picked.
+        let pal = app.buttons["picker.pal"].firstMatch
+        XCTAssertTrue(pal.waitForExistence(timeout: 15), "the picker should list the seeded pals")
+        pal.tap()
+        XCTAssertTrue(pal.isSelected, "tapping a pal should pick them")
+        try hinge.set(.closed)
+        XCTAssertTrue(pal.waitForExistence(timeout: patience), "shutting the Duo should keep the pal picker open")
+        XCTAssertTrue(pal.isSelected, "shutting the Duo should keep the pal you picked")
+        try hinge.shot("journey-8-cover-picker")
+        var pickers: [Int] = []
+        try hinge.set(.open) { pickers.append(app.buttons.matching(identifier: "picker.send").count) }
+        XCTAssertLessThanOrEqual(pickers.max() ?? 0, 1, "opening the Duo should never show the picker twice (\(pickers))")
+        XCTAssertTrue(fold.waitForExistence(timeout: patience))
+        XCTAssertTrue(send.waitForExistence(timeout: patience), "opening the Duo should keep the pal picker open")
+        XCTAssertTrue(pal.isSelected, "opening the Duo should keep the pal you picked")
+        XCTAssertTrue(send.frame.maxX <= fold.frame.minX + 0.5 || send.frame.minX >= fold.frame.maxX - 0.5,
+                      "opened with the picker up, it should rest on one page (Send \(send.frame), fold \(fold.frame))")
+        try hinge.shot("journey-9-book-picker-kept")
         send.tap()
         XCTAssertTrue(send.waitForNonExistence(timeout: 15), "in a book, sending should close the pal picker")
+
+        // What you were typing is kept too.
+        app.buttons["page.pals"].tap()
+        app.buttons["pals.addButton"].tap()
+        let code = app.textFields["pals.code"]
+        XCTAssertTrue(code.waitForExistence(timeout: 15), "the + on Pals should open Add a pal")
+        code.tap()
+        code.typeText("maya")
+        // Device Hub can fold before the keyboard delivers the letters, even after typeText returns.
+        let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "maya"), object: code)
+        XCTAssertEqual(XCTWaiter().wait(for: [typed], timeout: patience), .completed, "Add a pal should show what you typed before folding")
+        try hinge.set(.closed)
+        XCTAssertTrue(code.waitForExistence(timeout: patience), "shutting the Duo should keep Add a pal open")
+        XCTAssertEqual(code.value as? String, "maya", "shutting the Duo should keep what you typed")
+        try hinge.set(.open)
+        XCTAssertTrue(fold.waitForExistence(timeout: patience))
+        XCTAssertTrue(code.waitForExistence(timeout: patience), "opening the Duo should keep Add a pal open")
+        XCTAssertEqual(code.value as? String, "maya", "opening the Duo should keep what you typed")
+        XCTAssertLessThanOrEqual(code.frame.maxX, fold.frame.minX + 0.5, "Add a pal should rest on Pals' page (\(code.frame), fold \(fold.frame))")
+        try hinge.shot("journey-10-book-add-kept")
+        app.buttons["pals.addClose"].tap()
+        XCTAssertTrue(code.waitForNonExistence(timeout: 15), "Close should shut Add a pal")
+
+        // Edit profile rests on the right page, and the page buttons on the left still take taps. Turning the page
+        // closes it, and it is still closed when you come back. By position: the open sheet hides them from the test.
+        let toDrop = app.buttons["page.wheel"], toMe = app.buttons["page.me"]
+        XCTAssertTrue(toMe.waitForExistence(timeout: 15))
+        toMe.tap()
+        let edit = app.buttons["me.edit"], profileName = app.textFields["profile.name"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 15), "Me should have Edit profile")
+        // On the open Duo an application-relative tap went to display 0 while Drop was on display 3.
+        XCTAssertTrue(toDrop.waitForExistence(timeout: 15))
+        let window = app.windows.firstMatch
+        let bounds = window.frame
+        let frame = toDrop.frame
+        XCTAssertTrue(bounds.contains(frame), "Drop \(frame) should be inside the open window \(bounds)")
+        let dropPoint = window.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: frame.midX - bounds.minX, dy: frame.midY - bounds.minY))
+        edit.tap()
+        XCTAssertTrue(profileName.waitForExistence(timeout: 15), "Edit profile should open")
+        XCTAssertEqual(window.frame, bounds)
+        dropPoint.tap()
+        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: 15), "with a sheet on the right page, the left page should still turn")
+        XCTAssertTrue(profileName.waitForNonExistence(timeout: 15), "turning the page should close Edit profile")
+        toMe.tap()
+        XCTAssertTrue(edit.waitForExistence(timeout: 15))
+        XCTAssertFalse(profileName.waitForExistence(timeout: 3), "Edit profile should stay closed when you come back to Me")
+        try hinge.shot("journey-11-book-me-again")
+    }
+
+    /// Every identifier on screen, in the order VoiceOver reads.
+    private func identifiers(_ app: XCUIApplication) throws -> [String] {
+        func walk(_ e: XCUIElementSnapshot) -> [String] { [e.identifier] + e.children.flatMap(walk) }
+        return walk(try app.snapshot())
     }
 }

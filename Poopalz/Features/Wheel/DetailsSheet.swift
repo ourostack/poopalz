@@ -6,8 +6,8 @@ import SwiftUI
 struct DetailsSheet: View {
     let onSave: (BristolType?, Set<GutNotice>) -> Void
 
-    @State private var bristol: BristolType?
-    @State private var notices: Set<GutNotice> = []
+    @OuroKeptState private var bristol: BristolType? = nil
+    @OuroKeptState private var notices: Set<GutNotice> = []
     // Not `dismiss`: on a book's page the sheet is not a presentation of its own.
     @Environment(\.ouroFoldSheetClose) private var close
 
