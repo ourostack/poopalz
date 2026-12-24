@@ -222,6 +222,13 @@ describe("signing in by email", () => {
     expect((await openLink(link)).status).toBe(401);
   });
 
+  it("says when an address keeps bouncing, because trying it again won't help", async () => {
+    const failing = (code: string) => ({ ...env, EMAIL: { send: async () => { throw Object.assign(new Error(code), { code }); } }, EMAIL_FROM: "hello@poopalz.com" });
+    const ask = async (code: string) => call("/v1/signin/code", { env: failing(code), body: { to: "typo@example.com", challenge: await sha256Hex("s") } });
+    expect(await ask("E_RECIPIENT_SUPPRESSED")).toMatchObject({ status: 400, body: { error: { code: "cannot_email" } } });
+    expect(await ask("E_DELIVERY_FAILED")).toMatchObject({ status: 502, body: { error: { code: "email_failed" } } });
+  });
+
   it("checks the address, limits mail to it, and says when mail is off", async () => {
     const box = mailbox();
     const challenge = await sha256Hex("s");

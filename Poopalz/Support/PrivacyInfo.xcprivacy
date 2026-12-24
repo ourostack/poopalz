@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Poopalz tracks nobody. The private log stays on the phone; keep poopalz.org/privacy and App Privacy in App Store Connect saying the same. -->
+<!-- Poopalz tracks nobody. The private log's backup is locked on the phone and we can't read it, so it isn't "collected" in Apple's sense. Keep poopalz.org/privacy and App Privacy in App Store Connect saying the same. -->
 <plist version="1.0">
 <dict>
 	<key>NSPrivacyTracking</key>
