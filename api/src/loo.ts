@@ -76,8 +76,12 @@ export async function visit(env: Env, account: Account, dropId: string, build: B
     env.DB.prepare("SELECT loo FROM here WHERE drop_id = ?1").bind(dropId).first<{ loo: string }>(),
     whereIs(env, account.id),
   ]);
-  // Their pal may have flushed while the line was down. The others are still there.
-  if (mine && mine.drop_id === null && mine.loo === back) return sit(env, mine.loo, guest);
+  // Already in there. Their pal may have flushed while the line was down, but the others haven't. Somebody pooping who
+  // taps the push of a pal in the same loo is still pooping.
+  if (mine && (mine.loo === back || (mine.drop_id !== null && mine.loo === there?.loo))) {
+    const own = mine.drop_id && (await env.DB.prepare("SELECT type FROM drops WHERE id = ?1").bind(mine.drop_id).first<{ type: PooType }>());
+    return sit(env, mine.loo, own ? { ...guest, visiting: undefined, drop: mine.drop_id, kind: own.type } : guest);
+  }
   return there && sit(env, there.loo, guest);
 }
 
@@ -102,6 +106,12 @@ export async function goToo(env: Env, account: Account, drop: MyDrop, told: stri
 export async function part(env: Env, a: string, b: string): Promise<void> {
   const { results } = await env.DB.prepare("SELECT DISTINCT loo FROM here WHERE account_id IN (?1, ?2)").bind(a, b).all<{ loo: string }>();
   await Promise.all(results.map(({ loo }) => room(env, loo).part(a, b)));
+}
+
+/** Who has this seat in the loo somebody is in, or null. */
+export async function sittingAt(env: Env, accountId: string, seat: number): Promise<string | null> {
+  const place = await whereIs(env, accountId);
+  return place && room(env, place.loo).at(accountId, seat);
 }
 
 /** Somebody deleting their account leaves first. */

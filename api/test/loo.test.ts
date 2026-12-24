@@ -205,6 +205,23 @@ describe("people who shouldn't meet", () => {
   });
 });
 
+describe("somebody you'd rather not sit with", () => {
+  it("can be blocked and reported by their seat, known or not", async () => {
+    const [riley, jordan, sam] = await chain("Riley", "Jordan", "Sam");
+    const [one, two] = [await poop(riley), await poop(jordan)];
+    const three = await enter(sam, two.drop);
+    await vi.waitFor(() => expect(one.others).toHaveLength(2));
+    const { seat } = one.here.find((face) => face.pal === "Jordan");
+    expect((await call("/v1/blocks", { token: riley.token, body: { seat, report: true } })).status).toBe(201);
+    await three.wait("over");
+    await vi.waitFor(() => expect(one.others).toEqual(["Jordan goodOl"]));
+    const row = await env.DB.prepare("SELECT reported_at FROM blocks WHERE account_id = ?1 AND blocked_id = ?2").bind(riley.id, sam.id).first<{ reported_at: string }>();
+    expect(row?.reported_at).toBeTruthy();
+    // An empty seat, your own, or no loo at all is nobody.
+    for (const [who, at] of [[riley, seat], [riley, 0], [sam, 0]] as const) expect((await call("/v1/blocks", { token: who.token, body: { seat: at } })).status).toBe(400);
+  });
+});
+
 describe("the play", () => {
   it("asks one phone to hand over what's there, and carries it", async () => {
     const [riley, jordan] = await chain("Riley", "Jordan");
@@ -291,6 +308,18 @@ describe("falling asleep and leaving", () => {
     await vi.waitFor(async () => expect(await looOf(jordan)).toBeUndefined());
     expect((await knock(sam, two.drop)).status).toBe(409);
     expect((await enter(sam, two.drop, `loo=anyone&back=${loo}`)).others).toEqual(["somebody pooping"]);
+  });
+
+  it("is still pooping after tapping the push of a pal in the same loo", async () => {
+    const [riley, jordan] = await chain("Riley", "Jordan");
+    const [one, two] = [await poop(riley, { type: "pizza" }), await poop(jordan)];
+    const again = await enter(riley, two.drop);
+    expect(again.hi).toMatchObject({ you: one.hi.you, loo: one.hi.loo, f: 0 });
+    expect(again.here.find((face) => face.seat === one.hi.you)).toMatchObject({ poo: true, kind: "pizza" });
+    two.say({ t: "bye" });
+    await again.wait("flush");
+    again.socket.close();
+    expect((await enter(riley, two.drop, `loo=anyone&back=${one.hi.loo}`)).hi).toMatchObject({ you: one.hi.you, f: 1 });
   });
 
   it("is in one loo at a time", async () => {

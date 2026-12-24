@@ -132,6 +132,12 @@ export class Room extends DurableObject<Env> {
     if (stays && goes) await this.remove(goes, { over: goes.drop === null || goes.v === 1 });
   }
 
+  /** Who has this seat, for somebody else here. */
+  async at(id: string, seat: number): Promise<string | null> {
+    const me = this.person(id);
+    return (me && this.others(me).find((one) => one.seat === seat)?.id) ?? null;
+  }
+
   /** They've gone somewhere else, or deleted their account. */
   async out(id: string): Promise<void> {
     const me = this.person(id);
