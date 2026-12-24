@@ -109,10 +109,9 @@ final class AppModel {
         displayName = defaults.string(forKey: Keys.name)
         pendingInvite = defaults.string(forKey: Keys.pendingInvite)
         if let data = defaults.data(forKey: Keys.account) { account = try? JSONDecoder.poopalz.decode(Account.self, from: data) }
-        if let data = defaults.data(forKey: Keys.invited) { invited = (try? JSONDecoder.poopalz.decode([String: Invitee].self, from: data)) ?? [:] }
         if let data = defaults.data(forKey: Keys.pals), let saved = try? JSONDecoder.poopalz.decode([Pal].self, from: data) { pals = saved }
         log = (try? logFile.load()) ?? GutLog()
-        outbox = outboxFile.load()
+        loadWaiting()
         isOnboarded = account?.signIns?.isEmpty == false && defaults.bool(forKey: Keys.onboarded)
         if account != nil, !isOnboarded { step = isSignedIn ? .duo : .signIn }
     }
@@ -123,6 +122,7 @@ final class AppModel {
         static let name = "poopalz.name"
         static let account = "poopalz.account"
         static let pals = "poopalz.pals"
+        /// Each account's own is this with its id on the end. Builds up to 1.0 kept one for the whole phone.
         static let invited = "poopalz.invited"
         static let logOwner = "poopalz.logOwner"
         static let pushAsked = "poopalz.pushAsked"
@@ -209,8 +209,10 @@ final class AppModel {
             if pushAsked { finishOnboarding() } else { step = .notifications }
             await acceptInvite()
             await refreshPals()
+            // Not kept waiting for: signing in shouldn't look slower because of a drop from before.
+            Task { await flushOutbox(force: true) }
         case .isNew(let proof):
-            // Whatever this phone remembers belongs to an account that's gone.
+            // Whoever this phone remembers, it isn't them.
             tokens.setToken(nil)
             forgetAccount()
             self.proof = proof
@@ -262,6 +264,7 @@ final class AppModel {
         telemetry.count(.signupDone)
         await acceptInvite()
         await refreshPals()
+        Task { await flushOutbox(force: true) }
         // With no invite in hand, whoever sent one would never hear they're here unless we ask.
         step = pals.isEmpty && requests.isEmpty && pendingInvite == nil ? .whoInvited : .duo
     }
@@ -295,14 +298,9 @@ final class AppModel {
     private func forgetAccount() {
         setAccount(nil)
         isOnboarded = false
-        // Whoever signs in next must not send these as themselves.
-        retry?.cancel()
-        outbox.removeAll()
-        saveOutbox()
         defaults.removeObject(forKey: Keys.onboarded)
         defaults.removeObject(forKey: Keys.pals)
-        defaults.removeObject(forKey: Keys.invited)
-        (pals, requests, suggestions, waiting, asked, joinedIDs, invited, justJoined) = ([], [], [], [], [], [], [:], nil)
+        (pals, requests, suggestions, waiting, asked, joinedIDs, justJoined) = ([], [], [], [], [], [], nil)
         feed = []
         feedLoaded = false
         step = .signIn
@@ -315,13 +313,48 @@ final class AppModel {
     }
 
     private func setAccount(_ account: Account?) {
+        let someoneElse = account?.id != self.account?.id
         self.account = account
         if let account, let data = try? JSONEncoder.poopalz.encode(account) {
             defaults.set(data, forKey: Keys.account)
         } else {
             defaults.removeObject(forKey: Keys.account)
         }
+        if someoneElse {
+            loadWaiting()
+            scheduleRetry()
+        }
         claimLog()
+    }
+
+    /// Whose a new drop is. While signed out that's the last person here, as the private log is theirs too.
+    private var owner: String? { account?.id ?? defaults.string(forKey: Keys.logOwner) }
+
+    /// Invite names and unsent drops are kept apart for each account, so they're here when it signs back in and nobody
+    /// else sees or sends them. Nothing is loaded while signed out.
+    private func loadWaiting() {
+        retry?.cancel()
+        if let owner {
+            // From before anyone signed in, or from a build that kept one set for the whole phone.
+            let loose = outboxFile.load()
+            if loose.isEmpty || (try? addToOutbox(loose.items, of: owner)) != nil { try? outboxFile.delete() }
+            if let data = defaults.data(forKey: Keys.invited) {
+                defaults.set(data, forKey: "\(Keys.invited).\(owner)")
+                defaults.removeObject(forKey: Keys.invited)
+            }
+        }
+        (outbox, invited) = (Outbox(), [:])
+        guard let id = account?.id else { return }
+        outbox = outboxFile.shelf(for: id).load()
+        if let data = defaults.data(forKey: "\(Keys.invited).\(id)") { invited = (try? JSONDecoder.poopalz.decode([String: Invitee].self, from: data)) ?? [:] }
+    }
+
+    /// Adds drops to the saved outbox of someone who may not be signed in, or to the one nobody owns yet.
+    private func addToOutbox(_ drops: [OutboxDrop], of owner: String?) throws {
+        let file = owner.map(outboxFile.shelf) ?? outboxFile
+        var saved = file.load()
+        for drop in drops { saved.add(drop) }
+        try file.save(saved)
     }
 
     /// The log belongs to whoever signed in first. Another person's waits on its own shelf until they're back, whether or
@@ -351,18 +384,21 @@ final class AppModel {
 
     /// Deletes your account on the server and everything on this phone.
     func deleteAccount() async throws {
-        if account != nil {
+        let id = account?.id
+        if id != nil {
             do {
                 try await api.deleteMe()
             } catch let error as PoopalzServiceError where error.isUnauthorized {
                 // Already gone on the server.
             }
         }
-        if let id = account?.id {
+        wipeLocal()
+        if let id {
             backup.forget(accountID: id)
             try? logFile.shelf(for: id).delete()
+            try? outboxFile.shelf(for: id).delete()
+            defaults.removeObject(forKey: "\(Keys.invited).\(id)")
         }
-        wipeLocal()
     }
 
     /// Deletes every entry in the private log, here and on your other phones.
@@ -382,6 +418,7 @@ final class AppModel {
         defaults.removeObject(forKey: Keys.logOwner)
         log = GutLog()
         try? logFile.delete()
+        try? outboxFile.delete()
         step = .hello
     }
 
@@ -417,20 +454,22 @@ final class AppModel {
         let entry = logPrivately(type)
         let queued = OutboxDrop(type: type, audience: audience, at: entry.at, logEntry: entry.id)
         telemetry.count(.dropLogged)
+        let owner = owner
         guard account != nil else {
-            enqueue(queued)
+            enqueue(queued, for: owner)
             return (entry.id, .queued)
         }
         do {
             let drop = try await api.sendDrop(type: type, to: audience, clientID: queued.id, at: nil)
-            delivered(drop, logEntry: entry.id)
+            if account?.id == owner { delivered(drop, logEntry: entry.id) }
             offline = false
             return (entry.id, .sent(recipients: drop.recipientCount))
         } catch {
-            noteFailure(error)
+            if account?.id == owner { noteFailure(error) }
             switch Outbox.disposition(for: error) {
             case .retry:
-                enqueue(queued)
+                // Finding out here that you're signed out, it waits until you're back.
+                enqueue(queued, for: owner)
                 return (entry.id, .queued)
             case .drop:
                 return (entry.id, .loggedOnly("Logged privately. \(error.localizedDescription)"))
@@ -473,32 +512,43 @@ final class AppModel {
         }
     }
 
-    private func enqueue(_ drop: OutboxDrop) {
+    private func enqueue(_ drop: OutboxDrop, for owner: String?) {
         var drop = drop
         drop.attempts = 1
         drop.nextAttempt = now().addingTimeInterval(Outbox.backoff(attempts: 1))
+        guard let id = account?.id, id == owner else {
+            try? addToOutbox([drop], of: owner)
+            return
+        }
         outbox.add(drop)
         saveOutbox()
         scheduleRetry()
     }
 
-    private func saveOutbox() { try? outboxFile.save(outbox) }
+    private func saveOutbox() {
+        if let id = account?.id { try? outboxFile.shelf(for: id).save(outbox) }
+    }
 
     /// Sends what's waiting: on launch, on foreground, when the network comes back (`force`), and on each backoff.
     /// The client id makes a resend safe: the API answers a repeat with the original drop.
     func flushOutbox(force: Bool = false) async {
-        guard !flushing, !outbox.isEmpty, account != nil else { return }
+        guard !flushing, !outbox.isEmpty, let id = account?.id else { return }
         flushing = true
         defer { flushing = false }
         if !outbox.pruneStale(now: now()).isEmpty { saveOutbox() }
         for item in outbox.due(now: now(), force: force) {
             do {
                 let drop = try await api.sendDrop(type: item.type, to: item.audience, clientID: item.id, at: item.at)
+                // Signed out meanwhile: it's still in their own outbox, and sending it again makes no second drop.
+                guard account?.id == id else { return }
                 outbox.remove(item.id)
                 delivered(drop, logEntry: item.logEntry)
                 offline = false
             } catch {
+                guard account?.id == id else { return }
                 noteFailure(error)
+                // Signed out by the answer: the rest wait for them too.
+                guard account?.id == id else { return }
                 switch Outbox.disposition(for: error) {
                 case .retry: outbox.failed(item.id, now: now())
                 case .drop: outbox.remove(item.id)
@@ -509,6 +559,7 @@ final class AppModel {
                     break
                 }
             }
+            saveOutbox()
         }
         saveOutbox()
         scheduleRetry()
@@ -568,9 +619,10 @@ final class AppModel {
     // MARK: Pals
 
     func refreshPals() async {
-        guard account != nil else { return }
+        guard let id = account?.id else { return }
         do {
             let list = try await api.pals()
+            guard account?.id == id else { return }
             (pals, requests, suggestions, waiting) = (list.pals, list.requests, list.suggestions, list.invites.filter { $0.joinedId == nil })
             asked = list.asked ?? []
             joinedIDs = Set(list.invites.compactMap(\.joinedId))
@@ -648,7 +700,7 @@ final class AppModel {
     }
 
     private func saveInvited() {
-        if let data = try? JSONEncoder.poopalz.encode(invited) { defaults.set(data, forKey: Keys.invited) }
+        if let id = account?.id, let data = try? JSONEncoder.poopalz.encode(invited) { defaults.set(data, forKey: "\(Keys.invited).\(id)") }
     }
 
     func setFindable(_ on: Bool) async throws { setAccount(try await api.setFindable(on)) }
