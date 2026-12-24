@@ -59,9 +59,13 @@ public actor FakePoopalzService: PoopalzService {
     private var requests: [Pal]
     private var made: [Invite]
     private var asked: [Pal]
-    /// The server's copy of the locked log.
-    public var lockedLog: LockedLog?
-    public func setLockedLog(_ log: LockedLog?) { lockedLog = log }
+    /// Each account's locked log, by its id. One saved before there's an account goes to the first one made.
+    private var logs: [String: LockedLog] = [:]
+    private var lastVersion = 0
+    /// The locked log of whoever is signed in.
+    public var lockedLog: LockedLog? { lockedLog(of: account?.id ?? "") }
+    public func lockedLog(of id: String) -> LockedLog? { logs[id] }
+    public func setLockedLog(_ log: LockedLog?) { logs[account?.id ?? ""] = log }
     private var suggestions: [Suggestion]
     private let here: [String: Pal]
     private var nextID = 100
@@ -118,6 +122,7 @@ public actor FakePoopalzService: PoopalzService {
     /// Someone deletes their account on another phone.
     public func deleteElsewhere(_ id: String) {
         gone.insert(id)
+        logs[id] = nil
         if account?.id == id { account = nil }
     }
 
@@ -140,6 +145,20 @@ public actor FakePoopalzService: PoopalzService {
         for answer in held { answer.resume() }
         held = []
     }
+
+    private var holdingBackups = false
+    private var heldBackups: [CheckedContinuation<Void, Never>] = []
+    public var heldBackupCount: Int { heldBackups.count }
+
+    /// Holds the answers to reading and saving the locked log until it's turned off.
+    public func holdBackups(_ on: Bool) {
+        holdingBackups = on
+        guard !on else { return }
+        for answer in heldBackups { answer.resume() }
+        heldBackups = []
+    }
+
+    private func answerBackup() async { if holdingBackups { await withCheckedContinuation { heldBackups.append($0) } } }
 
     private func answer() async { if holding { await withCheckedContinuation { held.append($0) } } }
 
@@ -200,6 +219,7 @@ public actor FakePoopalzService: PoopalzService {
         try checkFree(handle)
         let created = Account(id: makeID("me"), token: "fake-token", name: trimmed, handle: handle, inviteCode: "pal\(nextID % 100)", signIns: ["email"])
         account = created
+        if let waiting = logs.removeValue(forKey: "") { logs[created.id] = waiting }
         return created
     }
 
@@ -266,22 +286,31 @@ public actor FakePoopalzService: PoopalzService {
 
     public func backedUpLog() async throws -> LockedLog? {
         try check()
-        return lockedLog
+        let log = lockedLog
+        await answerBackup()
+        return log
     }
 
     public func backUpLog(_ blob: String, keyID: String, base: Int) async throws -> Int {
         try check()
-        guard base == lockedLog?.version ?? 0, keyID == lockedLog?.keyId ?? keyID else {
-            throw PoopalzServiceError.api(status: 409, code: "log_conflict", message: "Another phone saved this log first. Read it again.")
-        }
-        lockedLog = LockedLog(version: base + 1, keyId: keyID, blob: blob)
-        return base + 1
+        let id = account!.id
+        guard base == logs[id]?.version ?? 0, keyID == logs[id]?.keyId ?? keyID else { throw Self.conflict }
+        // As on the server, a first version is one no other log has had.
+        if base == 0 { lastVersion += 1000 }
+        let version = base == 0 ? lastVersion : base + 1
+        logs[id] = LockedLog(version: version, keyId: keyID, blob: blob)
+        await answerBackup()
+        return version
     }
 
     public func deleteBackedUpLog(version: Int) async throws {
         try check()
-        lockedLog = nil
+        let id = account!.id
+        guard logs[id] == nil || logs[id]?.version == version else { throw Self.conflict }
+        logs[id] = nil
     }
+
+    private static let conflict = PoopalzServiceError.api(status: 409, code: "log_conflict", message: "Another phone saved this log first. Read it again.")
 
     public func pals() async throws -> PalList {
         try check()
