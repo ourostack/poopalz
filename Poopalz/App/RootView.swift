@@ -31,6 +31,9 @@ struct RootView: View {
                 await model.registerForPushIfAllowed()
                 await model.flushOutbox(force: true)
                 await model.refreshFeed()
+                #if DEBUG
+                model.tapNewestDrop()
+                #endif
                 await model.refreshPals()
                 await model.syncLog()
             }

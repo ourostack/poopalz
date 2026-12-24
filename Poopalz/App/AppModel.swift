@@ -81,6 +81,15 @@ final class AppModel {
     private var nextBefore: String?
     /// A drop a notification tap asked to show.
     var focusedDrop: String?
+    /// The last drop a notification tap was about. Its "Me too!" stays, however long ago it was.
+    private(set) var tappedDrop: String?
+    /// A pal's live screen you're on.
+    private(set) var visiting: PlayRoom?
+    private var knocking: Task<Void, Never>?
+    /// A drop sent from somewhere other than the wheel, for the wheel to celebrate.
+    var landed: WheelScreen.Celebration?
+    /// Pals' drops you've said "me too" to.
+    private(set) var joinedIn: Set<String> = []
     /// True when the last call couldn't reach the API.
     private(set) var offline = false
 
@@ -321,6 +330,8 @@ final class AppModel {
         (pals, requests, suggestions, waiting, asked, joinedIDs, justJoined) = ([], [], [], [], [], [], nil)
         feed = []
         feedLoaded = false
+        leaveVisit()
+        (landed, tappedDrop, joinedIn) = (nil, nil, [])
         LogDocuments.forget()
         step = .signIn
         tab = .wheel
@@ -539,35 +550,36 @@ final class AppModel {
     }
 
     /// Logs the drop privately first, then tells your pals. If that can't happen now, it waits in the outbox.
-    /// Returns the log entry, so details can be added.
-    func drop(_ type: PooType, to audience: Audience) async -> (entry: UUID, outcome: DropOutcome) {
+    /// Returns the log entry, so details can be added, and the drop's id once it's sent. `live` is the drop whose live
+    /// screen it was sent from.
+    func drop(_ type: PooType, to audience: Audience, live: String? = nil) async -> (entry: UUID, outcome: DropOutcome, dropID: String?) {
         let entry = logPrivately(type)
         let queued = OutboxDrop(type: type, audience: audience, at: entry.at, logEntry: entry.id)
         telemetry.count(.dropLogged)
         let (owner, session) = (owner, session)
         guard account != nil else {
             changeOutbox(of: owner) { $0.add(queued); $0.failed(queued.id, now: now()) }
-            return (entry.id, .queued)
+            return (entry.id, .queued, nil)
         }
         // Saved first, so a drop the app closes on is sent when it opens again. Its key keeps that from making a second one.
         sending.insert(queued.id)
         changeOutbox(of: owner) { $0.add(queued) }
         do {
-            let drop = try await api.sendDrop(type: type, to: audience, clientID: queued.id, at: nil)
+            let drop = try await api.sendDrop(type: type, to: audience, clientID: queued.id, at: nil, live: live)
             settle(queued, for: owner) { $0.remove(queued.id) }
             if account?.id == owner { delivered(drop, logEntry: entry.id) }
             offline = false
-            return (entry.id, .sent(recipients: drop.recipientCount))
+            return (entry.id, .sent(recipients: drop.recipientCount), drop.id)
         } catch {
             noteFailure(error, for: owner, in: session)
             switch Outbox.disposition(for: error) {
             case .retry:
                 // Finding out here that you're signed out, it waits until you're back.
                 settle(queued, for: owner) { $0.failed(queued.id, now: now()) }
-                return (entry.id, .queued)
+                return (entry.id, .queued, nil)
             case .drop:
                 settle(queued, for: owner) { $0.remove(queued.id) }
-                return (entry.id, .loggedOnly("Logged privately. \(error.localizedDescription)"))
+                return (entry.id, .loggedOnly("Logged privately. \(error.localizedDescription)"), nil)
             }
         }
     }
@@ -641,7 +653,7 @@ final class AppModel {
         if !queue.pruneStale(now: now()).isEmpty { saveOutbox() }
         for item in outbox.due(now: now(), force: force) {
             do {
-                let drop = try await api.sendDrop(type: item.type, to: item.audience, clientID: item.id, at: item.at)
+                let drop = try await api.sendDrop(type: item.type, to: item.audience, clientID: item.id, at: item.at, live: nil)
                 // Signed out meanwhile: it's still in their own outbox, and sending it again makes no second drop.
                 guard account?.id == id else { return }
                 queue.remove(item.id)
@@ -993,10 +1005,63 @@ final class AppModel {
 
     /// A notification was tapped: show its drop in the feed.
     func open(push route: PushRoute) {
+        leaveVisit()
         tab = .feed
         focusedDrop = route.dropID
         Task { await refreshFeed() }
+        guard route.kind == .drop, let dropID = route.dropID else { return }
+        tappedDrop = dropID
+        // The feed is already there, so if the sender has gone there's nothing to wait for or explain.
+        let session = session
+        knocking = Task {
+            let room = PlayRoom(api: api, dropID: route.liveDropID ?? dropID, kind: .goodOl, isHost: false)
+            guard await room.knock() else { return }
+            guard !Task.isCancelled, self.session == session, tab == .feed else { return room.leave() }
+            visiting = room
+            tab = .wheel
+        }
     }
+
+    // MARK: A pal's live screen
+
+    /// Off a pal's screen, or no longer trying to get in.
+    func leaveVisit() {
+        knocking?.cancel()
+        visiting?.leave()
+        visiting = nil
+    }
+
+    /// Done there: back to the drop in the feed, where you can still react.
+    func finishVisit() {
+        guard let dropID = visiting?.dropID else { return }
+        leaveVisit()
+        tab = .feed
+        focusedDrop = dropID
+        Task { await refreshFeed() }
+    }
+
+    /// "Me too": an ordinary drop to all your pals. On a live screen it lands there, and you stay.
+    func meToo(_ type: PooType, on dropID: String, live: Bool) async -> WheelScreen.Celebration {
+        let result = await drop(type, to: .all, live: live ? dropID : nil)
+        joinedIn.insert(dropID)
+        return celebration(of: type, result, to: .all, dropID: live ? nil : result.dropID)
+    }
+
+    /// What the wheel shows once a drop is done. With a `dropID`, the pals who were told can come in.
+    func celebration(of type: PooType, _ result: (entry: UUID, outcome: DropOutcome, dropID: String?), to audience: Audience, dropID: String?) -> WheelScreen.Celebration {
+        let sent = if case .sent = result.outcome { true } else { false }
+        let told = result.outcome != .sent(recipients: 0)
+        return WheelScreen.Celebration(type: type, entry: result.entry, message: words(for: result.outcome, to: audience), sent: sent,
+                                       room: PlayRoom(api: api, dropID: told ? dropID : nil, kind: type, isHost: true))
+    }
+
+    #if DEBUG
+    /// Does what tapping the newest pal's drop push does, for a walk on a Mac that no push can reach.
+    func tapNewestDrop() {
+        guard UserDefaults.standard.bool(forKey: "PoopalzTapNewest"), let newest = feed.first(where: { !$0.mine }), newest.id != tappedDrop else { return }
+        open(push: PushRoute(kind: .drop, dropID: newest.id))
+    }
+    #endif
 
     // MARK: Push
 

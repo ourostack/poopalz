@@ -1,7 +1,7 @@
 import PostalMime from "postal-mime";
 import type { Env } from "./env";
 import { newSecret } from "./contact";
-import { authenticate, later, me, missedSince, notify, sendMissed, type Ctx } from "./context";
+import { authenticate, later, me, missedSince, notify, sendMissed, type Account, type Ctx } from "./context";
 import { claimInvites, findPals, hideSuggestion, setFindable } from "./findpals";
 import { assertKind, cleanHandle, suggestHandle } from "./handles";
 import { deleteLog, getLog, putLog } from "./gutlog";
@@ -11,9 +11,11 @@ import { buildDropPush, buildReactionPush } from "./push";
 import { LIMITS, clientIp, enforce } from "./ratelimit";
 import { deleteSession, identityRows, openProof, postSignIn, postSignInCode, postSignInEmail, revokeSignIns } from "./signin";
 import { postDiagnostics, postEvents } from "./telemetry";
-import { isPooType, normalizeEmoji } from "./types";
+import { GUEST, Room, type Guest } from "./room";
+import { isPooType, normalizeEmoji, type PooType } from "./types";
 
 export type { Env };
+export { Room };
 
 const NAME_MAX = 24;
 
@@ -206,7 +208,9 @@ async function createDrop(c: Ctx): Promise<Response> {
   const body = await readJson(c.request);
   // Only the type is ever shared. Anything else (Bristol type, colour, notes...) is refused outright.
   // clientId and at are the app outbox's idempotency key and the time the drop happened.
-  onlyKeys(body, ["type", "to", "clientId", "at"]);
+  // `with` is the drop whose live screen they are on: "me too".
+  onlyKeys(body, ["type", "to", "clientId", "at", "with"]);
+  if (body.with !== undefined && typeof body.with !== "string") throw new ApiError(400, "invalid_with", "with must be a drop's id.");
   if (!isPooType(body.type)) throw new ApiError(400, "invalid_type", "type must be one of the 13 poo types.");
   const type = body.type;
   const db = c.env.DB;
@@ -266,8 +270,61 @@ async function createDrop(c: Ctx): Promise<Response> {
     throw err;
   }
 
-  notify(c, recipients, account.id, buildDropPush(account.name, type, id));
+  if (body.with === undefined || !(await dropTogether(c, account, type, id, body.with as string, recipients))) {
+    notify(c, recipients, account.id, buildDropPush(account.name, type, id));
+  }
   return json({ drop: { id, type, at, recipientCount: recipients.length } }, 201);
+}
+
+/**
+ * "Me too": they sent this from a pal's live screen. The people there see it land, so they get no push. Anybody else told
+ * about both drops gets one that opens that screen, where the sender is. False when they aren't on it any more.
+ */
+async function dropTogether(c: Ctx, account: Account, type: PooType, id: string, liveDropId: string, recipients: string[]): Promise<boolean> {
+  const db = c.env.DB;
+  const host = await canSeeDrop(db, liveDropId, account.id);
+  if (!host || host.from_id === account.id) return false;
+  let here: string[];
+  try {
+    here = await c.env.ROOMS.getByName(liveDropId).too(account.id, type, [...recipients, account.id]);
+  } catch (err) {
+    console.error("room failed", err);
+    return false;
+  }
+  if (here.length === 0) return false;
+  const { results } = await db.prepare("SELECT to_id FROM drop_recipients WHERE drop_id = ?1").bind(liveDropId).all<{ to_id: string }>();
+  const invited = new Set([host.from_id, ...results.map((r) => r.to_id)]);
+  const away = recipients.filter((to) => !here.includes(to));
+  notify(c, away.filter((to) => invited.has(to)), account.id, buildDropPush(account.name, type, id, liveDropId));
+  notify(c, away.filter((to) => !invited.has(to)), account.id, buildDropPush(account.name, type, id));
+  return true;
+}
+
+/** Comes in to a drop's live screen over a WebSocket: its sender, or a pal it was sent to while the sender is there. */
+async function play(c: Ctx): Promise<Response> {
+  const account = await authenticate(c);
+  if (c.request.headers.get("upgrade")?.toLowerCase() !== "websocket") throw new ApiError(426, "websocket_only", "This one is a WebSocket.");
+  const db = c.env.DB;
+  const dropId = decodeURIComponent(c.params[0]);
+  await enforce(db, [
+    [LIMITS.playsPerAccount, account.id],
+    [LIMITS.playsPerIp, clientIp(c.request)],
+  ]);
+  const drop = await canSeeDrop(db, dropId, account.id);
+  if (!drop) throw new ApiError(404, "drop_not_found", "No such drop.");
+  const { results } = await db
+    .prepare("SELECT pal_id FROM pals WHERE account_id = ?1 AND (pal_id = ?2 OR pal_id IN (SELECT to_id FROM drop_recipients WHERE drop_id = ?3))")
+    .bind(account.id, drop.from_id, dropId)
+    .all<{ pal_id: string }>();
+  const guest: Guest = { id: account.id, name: account.name, host: drop.from_id === account.id, kind: drop.type, pals: results.map((r) => r.pal_id) };
+  const res = await c.env.ROOMS.getByName(dropId).fetch("https://room/", { headers: { upgrade: "websocket", [GUEST]: encodeURIComponent(JSON.stringify(guest)) } });
+  if (res.status === 409) throw new ApiError(409, "not_there", "They've finished.");
+  // Unpalled or blocked while the door was opening.
+  if (!guest.host && !(await canSeeDrop(db, dropId, account.id))) {
+    await c.env.ROOMS.getByName(dropId).remove(account.id);
+    throw new ApiError(404, "drop_not_found", "No such drop.");
+  }
+  return res;
 }
 
 interface FeedRow {
@@ -334,14 +391,14 @@ async function feed(c: Ctx): Promise<Response> {
   return json({ items, nextBefore });
 }
 
-async function canSeeDrop(db: D1Database, dropId: string, accountId: string): Promise<{ from_id: string } | null> {
+async function canSeeDrop(db: D1Database, dropId: string, accountId: string): Promise<{ from_id: string; type: string } | null> {
   return db
     .prepare(
-      `SELECT d.from_id FROM drops d WHERE d.id = ?1
+      `SELECT d.from_id, d.type FROM drops d WHERE d.id = ?1
        AND (d.from_id = ?2 OR EXISTS (SELECT 1 FROM drop_recipients WHERE drop_id = ?1 AND to_id = ?2))`,
     )
     .bind(dropId, accountId)
-    .first<{ from_id: string }>();
+    .first<{ from_id: string; type: string }>();
 }
 
 async function react(c: Ctx): Promise<Response> {
@@ -415,6 +472,7 @@ const routes: Array<[string, RegExp, Handler]> = [
   ["DELETE", /^\/v1\/requests\/([^/]+)$/, declineRequest],
   ["POST", /^\/v1\/blocks$/, blockAccount],
   ["POST", /^\/v1\/drops$/, createDrop],
+  ["GET", /^\/v1\/drops\/([^/]+)\/play$/, play],
   ["GET", /^\/v1\/feed$/, feed],
   ["POST", /^\/v1\/drops\/([^/]+)\/reactions$/, react],
   ["DELETE", /^\/v1\/drops\/([^/]+)\/reactions$/, unreact],

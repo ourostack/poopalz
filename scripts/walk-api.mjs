@@ -5,11 +5,14 @@
 //
 //   node scripts/walk-api.mjs        # the API on :8791; GET :8790/ready answers 200 once it's up
 //
+// With WALK_FILMS set to a folder, GET /film/start films every booted simulator of the walk into it, and GET /film/stop
+// finishes the films.
+//
 // A walk gives it ports of its own in OURO_BACKEND_PORT (this helper) and OURO_BACKEND_PORT_2 (the API).
 //
 // APNS_KEY_P8, APNS_KEY_ID and APNS_TEAM_ID in the environment turn pushes on. It never touches production.
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import http2 from "node:http2";
 import { tmpdir } from "node:os";
@@ -35,6 +38,36 @@ export function codeReader() {
         if (code && to) codes.set(to, code);
         if (line.includes("POST /v1/devices 201")) this.device = true;
       }
+    },
+  };
+}
+
+/** Films the walk's simulators, each to its own file. Does nothing without a folder, and a film that fails stops nothing. */
+export function camera(folder, { list = () => spawnSync("xcrun", ["simctl", "list", "devices", "booted", "-j"], { encoding: "utf8" }).stdout, start = spawn } = {}) {
+  let films = [];
+  return {
+    async start() {
+      if (!folder || films.length) return;
+      mkdirSync(folder, { recursive: true });
+      const phones = Object.values(JSON.parse(list()).devices).flat().filter((phone) => phone.name.startsWith("two-phones-"));
+      films = phones.map((phone) => {
+        const file = path.join(folder, `${phone.name.replace(/-\d+$/, "")}.mp4`);
+        const film = start("xcrun", ["simctl", "io", phone.udid, "recordVideo", "--codec=h264", "--force", file], { stdio: ["ignore", "ignore", "pipe"] });
+        const rolling = new Promise((resolve) => {
+          film.stderr.on("data", (text) => { console.log(`film ${phone.name}: ${String(text).trim()}`); if (/started/i.test(String(text))) resolve(); });
+          film.on("exit", resolve);
+          film.on("error", resolve);
+        });
+        return { film, rolling, done: new Promise((resolve) => { film.on("exit", resolve); film.on("error", resolve); }) };
+      });
+      await Promise.race([Promise.all(films.map((one) => one.rolling)), new Promise((resolve) => setTimeout(resolve, 30_000).unref())]);
+    },
+    async stop() {
+      const ending = films;
+      films = [];
+      // Interrupting it is how recordVideo is told to finish the file.
+      for (const { film } of ending) film.kill("SIGINT");
+      await Promise.race([Promise.all(ending.map((one) => one.done)), new Promise((resolve) => setTimeout(resolve, 30_000).unref())]);
     },
   };
 }
@@ -72,6 +105,7 @@ function main() {
   if (migrated.status !== 0) { rmSync(state, { recursive: true, force: true }); process.exit(1); }
 
   const reader = codeReader();
+  const films = camera(process.env.WALK_FILMS);
   const worker = spawn("npx", ["wrangler", "dev", ...local, "--ip", "127.0.0.1", "--port", String(API), "--env-file", secrets], { cwd: api, env, detached: true, stdio: ["ignore", "pipe", "inherit"] });
   worker.stdout.setEncoding("utf8").on("data", (text) => { process.stdout.write(text); reader.read(text); });
 
@@ -83,6 +117,8 @@ function main() {
       const code = reader.codes.get(url.searchParams.get("to"));
       return code ? answer(200, code) : answer(404);
     }
+    if (url.pathname === "/film/start") return films.start().then(() => answer(200), (error) => { console.error(error); answer(500); });
+    if (url.pathname === "/film/stop") return films.stop().then(() => answer(200));
     if (url.pathname === "/device") return answer(reader.device ? 200 : 404);
     const device = /^\/apns\/3\/device\/([0-9a-f]+)$/.exec(url.pathname)?.[1];
     if (request.method !== "POST" || !device) return answer(404);
@@ -99,9 +135,10 @@ function main() {
   }).listen(HELPER, "127.0.0.1");
 
   let stopping = false;
-  const stop = (code) => {
+  const stop = async (code) => {
     if (stopping) return;
     stopping = true;
+    await films.stop();
     helper.close();
     // The whole group: npx starts wrangler, which starts the runtime.
     try { process.kill(-worker.pid, "SIGTERM"); } catch {}

@@ -19,6 +19,9 @@ struct WheelScreen: View {
     @OuroKeptState private var sending = false
     @OuroKeptState private var celebration: Celebration? = nil
     @OuroKeptState private var detailsFor: DetailsTarget? = nil
+    /// The page visit "Me too!" was tapped on, and what your pals were told after it.
+    @OuroKeptState private var pickingToo: Int? = nil
+    @OuroKeptState private var told: String? = nil
 
     struct Celebration: Identifiable, Equatable {
         let id = UUID()
@@ -26,6 +29,9 @@ struct WheelScreen: View {
         let entry: UUID
         let message: String
         let sent: Bool
+        let room: PlayRoom
+
+        static func == (a: Self, b: Self) -> Bool { a.id == b.id }
     }
 
     var body: some View {
@@ -106,20 +112,48 @@ struct WheelScreen: View {
             if let celebration {
                 CelebrationView(celebration: celebration) {
                     let entry = celebration.entry
-                    withAnimation(.smooth) { self.celebration = nil }
+                    finish(celebration)
                     detailsFor = DetailsTarget(id: entry, visit: model.visit)
                 } onDone: {
-                    withAnimation(.smooth) { self.celebration = nil }
+                    finish(celebration)
                     Task { await model.askForPushAfterDrop() }
                 }
+                .id(celebration.id)
+                .onDisappear { celebration.room.disappeared() }
                 .transition(.opacity)
                 .zIndex(1)
             }
+            if let room = model.visiting {
+                VisitView(room: room, told: told) {
+                    pickingToo = model.visit
+                } onDone: {
+                    model.finishVisit()
+                }
+                .id(room.id)
+                .onDisappear { room.disappeared { if model.visiting === room { model.leaveVisit() } } }
+                .transition(.opacity)
+                .zIndex(2)
+            }
         }
+        .animation(.smooth, value: model.visiting?.id)
         .task { await model.refreshPals() }
+        // One live screen at a time: going to a pal's leaves your own.
+        .onChange(of: model.visiting?.id) {
+            told = nil
+            if model.visiting != nil, let celebration { finish(celebration) }
+        }
+        .onChange(of: model.landed, initial: true) { _, landed in
+            guard let landed else { return }
+            // On an open Duo your last one can still be up beside the feed.
+            if let celebration { finish(celebration) }
+            withAnimation(.spring(response: 0.45, dampingFraction: 0.7)) { celebration = landed }
+            model.landed = nil
+        }
         .onChange(of: model.quickPick, initial: true) { _, kind in
             guard let kind else { return }
-            (celebration, detailsFor) = (nil, nil)
+            if let celebration { finish(celebration) }
+            model.leaveVisit()
+            detailsFor = nil
             pick.type = kind
             picking = model.visit
             model.quickPick = nil
@@ -132,6 +166,12 @@ struct WheelScreen: View {
             .presentationDetents([.medium, .large])
             .presentationBackground(Palette.cream)
             .presentationCornerRadius(32)
+        }
+        .ouroFoldSheet(isPresented: model.sheet($pickingToo), surface: Palette.cream) {
+            MeTooSheet(palCount: model.pals.count) { sendToo($0) }
+                .presentationDetents([.medium, .large])
+                .presentationBackground(Palette.cream)
+                .presentationCornerRadius(32)
         }
         .ouroFoldSheet(item: Binding(get: { detailsFor?.visit == model.visit ? detailsFor : nil }, set: { detailsFor = $0 }), surface: Palette.cream, closeLabel: nil,
                        onDismiss: { Task { await model.askForPushAfterDrop() } }) { target in
@@ -159,6 +199,26 @@ struct WheelScreen: View {
         .padding(.top, 4)
     }
 
+    private func finish(_ celebration: Celebration) {
+        celebration.room.leave()
+        withAnimation(.smooth) { self.celebration = nil }
+    }
+
+    /// "Me too", from a pal's live screen: you stay there, and they see it land.
+    private func sendToo(_ kind: PooType) {
+        guard !sending, let room = model.visiting, let dropID = room.dropID else { return }
+        let (sending, told) = ($sending, $told)
+        sending.wrappedValue = true
+        // Out of the way first, so you see it land.
+        pickingToo = nil
+        withAnimation(.smooth) { self.told = "" }
+        Task {
+            let done = await model.meToo(kind, on: dropID, live: true)
+            sending.wrappedValue = false
+            if model.visiting === room { withAnimation(.smooth) { told.wrappedValue = done.message } }
+        }
+    }
+
     private func send(to audience: Audience) {
         guard !sending else { return }
         // Held here, as a fold before the answer comes builds this view again.
@@ -169,10 +229,9 @@ struct WheelScreen: View {
             let result = await model.drop(type, to: audience)
             sending.wrappedValue = false
             picking.wrappedValue = nil
-            let sent = if case .sent = result.outcome { true } else { false }
             try? await Task.sleep(for: .milliseconds(250))
             withAnimation(.spring(response: 0.45, dampingFraction: 0.7)) {
-                celebration.wrappedValue = Celebration(type: type, entry: result.entry, message: model.words(for: result.outcome, to: audience), sent: sent)
+                celebration.wrappedValue = model.celebration(of: type, result, to: audience, dropID: result.dropID)
             }
         }
     }

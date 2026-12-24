@@ -161,6 +161,10 @@ public struct PushRoute: Equatable, Sendable {
     public var kind: Kind
     /// The drop it's about; nil for a new pal.
     public var dropID: String?
+    /// The drop whose live screen the pal is on, when it isn't their own.
+    public var liveDropID: String?
+
+    public init(kind: Kind, dropID: String?) { (self.kind, self.dropID) = (kind, dropID) }
 
     public init?(userInfo: [AnyHashable: Any]) {
         guard let kind = (userInfo["kind"] as? String).flatMap(Kind.init(rawValue:)) else { return nil }
@@ -168,6 +172,7 @@ public struct PushRoute: Equatable, Sendable {
         guard kind == .pal || dropID != nil else { return nil }
         self.kind = kind
         self.dropID = dropID
+        liveDropID = (userInfo["liveDropId"] as? String).flatMap { $0.isEmpty ? nil : $0 }
     }
 }
 
