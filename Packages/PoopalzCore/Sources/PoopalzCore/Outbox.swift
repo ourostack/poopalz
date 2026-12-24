@@ -97,6 +97,12 @@ public struct OutboxFile: Sendable {
         OutboxFile(url: url.deletingLastPathComponent().appendingPathComponent("outbox-\(accountID).json"))
     }
 
+    /// Everyone with a shelf here.
+    public var shelved: [String] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path)) ?? []
+        return names.filter { $0.hasPrefix("outbox-") && $0.hasSuffix(".json") }.map { String($0.dropFirst("outbox-".count).dropLast(".json".count)) }
+    }
+
     public func delete() throws {
         if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
     }

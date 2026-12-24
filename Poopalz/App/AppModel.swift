@@ -12,6 +12,8 @@ final class AppModel {
 
     // Who you are.
     private(set) var account: Account?
+    /// Counts sign-ins, so a late answer to an earlier one isn't taken for this one's.
+    private var session = 0
     /// Your display name, kept even before the API has made you an account (first run while offline).
     private(set) var displayName: String?
     /// Signed in, with the first-run steps behind you.
@@ -215,6 +217,7 @@ final class AppModel {
         case .signedIn(let account):
             // The server folds an account from before sign-in into the one you sign in to, so what it had waiting goes along.
             if let old = self.account, !isSignedIn, old.id != account.id { moveWaiting(from: old.id, to: account.id) }
+            session += 1
             setAccount(account)
             setName(account.name)
             offline = false
@@ -263,6 +266,7 @@ final class AppModel {
             let created = try await api.createAccount(name: name, handle: handle, proof: proof)
             var saved = created
             saved.token = nil
+            session += 1
             setAccount(saved)
         } catch let error as PoopalzServiceError where error.isProofExpired {
             self.proof = nil
@@ -362,9 +366,9 @@ final class AppModel {
                 defaults.removeObject(forKey: Keys.invited)
             }
         }
-        (outbox, invited) = (Outbox(), [:])
+        (queue, invited) = (Outbox(), [:])
         guard let id = account?.id else { return }
-        outbox = outboxFile.shelf(for: id).load()
+        queue = outboxFile.shelf(for: id).load()
         invited = savedInvited(of: id)
     }
 
@@ -383,6 +387,17 @@ final class AppModel {
     private func forgetWaiting(of id: String) {
         try? outboxFile.shelf(for: id).delete()
         defaults.removeObject(forKey: invitedKey(id))
+    }
+
+    /// Forgets what's kept here for accounts deleted on another phone. A 401 can't tell those from a sign-out, so this
+    /// asks, and only a clear no counts.
+    func forgetDeletedAccounts() async {
+        let names = defaults.dictionaryRepresentation().keys.filter { $0.hasPrefix(invitedKey("")) }.map { String($0.dropFirst(invitedKey("").count)) }
+        for id in Set(names + outboxFile.shelved) where id != account?.id {
+            guard (try? await api.accountExists(id: id)) == false else { continue }
+            deleted.insert(id)
+            forgetWaiting(of: id)
+        }
     }
 
     /// Changes who someone has invited, whether or not they're still the one signed in.
@@ -482,8 +497,13 @@ final class AppModel {
 
     static let queuedWords = "Will tell your pals when you're back online."
 
-    /// Drops waiting to be sent. Holds the kind, who to tell and when; never health details.
-    private(set) var outbox = Outbox()
+    /// Every drop your pals haven't been told about yet, as it's saved. Holds the kind, who to tell and when; never
+    /// health details.
+    private var queue = Outbox()
+    /// Drops on their way for the first time. They're saved in case the app closes, but they aren't waiting.
+    private var sending: Set<String> = []
+    /// Drops waiting to be sent.
+    var outbox: Outbox { Outbox(items: queue.items.filter { !sending.contains($0.id) }) }
     /// Whose drops are being sent. One person's slow send doesn't hold up the next one's.
     private var flushing: String?
     private var retry: Task<Void, Never>?
@@ -502,24 +522,29 @@ final class AppModel {
         let entry = logPrivately(type)
         let queued = OutboxDrop(type: type, audience: audience, at: entry.at, logEntry: entry.id)
         telemetry.count(.dropLogged)
-        let owner = owner
+        let (owner, session) = (owner, session)
         guard account != nil else {
-            enqueue(queued, for: owner)
+            changeOutbox(of: owner) { $0.add(queued); $0.failed(queued.id, now: now()) }
             return (entry.id, .queued)
         }
+        // Saved first, so a drop the app closes on is sent when it opens again. Its key keeps that from making a second one.
+        sending.insert(queued.id)
+        changeOutbox(of: owner) { $0.add(queued) }
         do {
             let drop = try await api.sendDrop(type: type, to: audience, clientID: queued.id, at: nil)
+            settle(queued, for: owner) { $0.remove(queued.id) }
             if account?.id == owner { delivered(drop, logEntry: entry.id) }
             offline = false
             return (entry.id, .sent(recipients: drop.recipientCount))
         } catch {
-            noteFailure(error, for: owner)
+            noteFailure(error, for: owner, in: session)
             switch Outbox.disposition(for: error) {
             case .retry:
                 // Finding out here that you're signed out, it waits until you're back.
-                enqueue(queued, for: owner)
+                settle(queued, for: owner) { $0.failed(queued.id, now: now()) }
                 return (entry.id, .queued)
             case .drop:
+                settle(queued, for: owner) { $0.remove(queued.id) }
                 return (entry.id, .loggedOnly("Logged privately. \(error.localizedDescription)"))
             }
         }
@@ -560,51 +585,58 @@ final class AppModel {
         }
     }
 
-    private func enqueue(_ drop: OutboxDrop, for owner: String?) {
-        var drop = drop
-        drop.attempts = 1
-        drop.nextAttempt = now().addingTimeInterval(Outbox.backoff(attempts: 1))
-        guard let id = account?.id, id == owner else {
-            if let owner, deleted.contains(owner) { return }
-            try? addToOutbox([drop], of: owner)
-            return
-        }
-        outbox.add(drop)
-        saveOutbox()
+    /// The first try is over. The drop may have moved meanwhile, if its owner signed in to an account they already had.
+    private func settle(_ drop: OutboxDrop, for owner: String?, _ change: (inout Outbox) -> Void) {
+        sending.remove(drop.id)
+        for id in Set([owner, account?.id].compactMap(\.self)) { changeOutbox(of: id, change) }
         scheduleRetry()
     }
 
+    /// Changes someone's saved drops, whether or not they're still the one signed in.
+    private func changeOutbox(of owner: String?, _ change: (inout Outbox) -> Void) {
+        if let owner, deleted.contains(owner) { return }
+        let file = owner.map(outboxFile.shelf) ?? outboxFile
+        let isHere = owner != nil && owner == account?.id
+        let before = isHere ? queue : file.load()
+        var after = before
+        change(&after)
+        guard after != before else { return }
+        if isHere { queue = after }
+        try? file.save(after)
+    }
+
     private func saveOutbox() {
-        if let id = account?.id { try? outboxFile.shelf(for: id).save(outbox) }
+        if let id = account?.id { try? outboxFile.shelf(for: id).save(queue) }
     }
 
     /// Sends what's waiting: on launch, on foreground, when the network comes back (`force`), and on each backoff.
     /// The client id makes a resend safe: the API answers a repeat with the original drop.
     func flushOutbox(force: Bool = false) async {
         guard !outbox.isEmpty, let id = account?.id, flushing != id else { return }
+        let session = session
         flushing = id
         defer { if flushing == id { flushing = nil } }
-        if !outbox.pruneStale(now: now()).isEmpty { saveOutbox() }
+        if !queue.pruneStale(now: now()).isEmpty { saveOutbox() }
         for item in outbox.due(now: now(), force: force) {
             do {
                 let drop = try await api.sendDrop(type: item.type, to: item.audience, clientID: item.id, at: item.at)
                 // Signed out meanwhile: it's still in their own outbox, and sending it again makes no second drop.
                 guard account?.id == id else { return }
-                outbox.remove(item.id)
+                queue.remove(item.id)
                 delivered(drop, logEntry: item.logEntry)
                 offline = false
             } catch {
                 guard account?.id == id else { return }
-                noteFailure(error, for: id)
+                noteFailure(error, for: id, in: session)
                 // Signed out by the answer: the rest wait for them too.
                 guard account?.id == id else { return }
                 switch Outbox.disposition(for: error) {
-                case .retry: outbox.failed(item.id, now: now())
-                case .drop: outbox.remove(item.id)
+                case .retry: queue.failed(item.id, now: now())
+                case .drop: queue.remove(item.id)
                 }
                 if (error as? PoopalzServiceError) == .unreachable {
                     // Still offline: the rest wait too.
-                    for rest in outbox.due(now: now(), force: true) where rest.id != item.id { outbox.failed(rest.id, now: now()) }
+                    for rest in outbox.due(now: now(), force: true) where rest.id != item.id { queue.failed(rest.id, now: now()) }
                     break
                 }
             }
@@ -621,7 +653,8 @@ final class AppModel {
         retry = Task { [weak self] in
             try? await Task.sleep(for: .seconds(wait))
             guard !Task.isCancelled else { return }
-            await self?.flushOutbox()
+            // Its own task, so setting the next retry can't cut short what this one is sending.
+            Task { await self?.flushOutbox() }
         }
     }
 
@@ -669,6 +702,7 @@ final class AppModel {
 
     func refreshPals() async {
         guard let id = account?.id else { return }
+        let session = session
         do {
             let list = try await api.pals()
             guard account?.id == id else { return }
@@ -682,7 +716,7 @@ final class AppModel {
                 justJoined = pals.first { $0.id == id }
             }
             offline = false
-        } catch { noteFailure(error, for: id) }
+        } catch { noteFailure(error, for: id, in: session) }
     }
 
     /// Everyone you've invited or asked, and where they're at. Someone who said yes stays for a week.
@@ -891,6 +925,7 @@ final class AppModel {
 
     func refreshFeed() async {
         guard let id = account?.id else { feedLoaded = true; return }
+        let session = session
         do {
             let page = try await api.feed(before: nil, limit: Self.pageSize)
             guard account?.id == id else { return }
@@ -898,25 +933,26 @@ final class AppModel {
             nextBefore = page.nextBefore
             feedExhausted = page.nextBefore == nil
             offline = false
-        } catch { noteFailure(error, for: id) }
+        } catch { noteFailure(error, for: id, in: session) }
         feedLoaded = true
     }
 
     func loadMoreFeed() async {
         guard !feedExhausted, let nextBefore, let id = account?.id else { return }
+        let session = session
         do {
             let page = try await api.feed(before: nextBefore, limit: Self.pageSize)
             guard account?.id == id else { return }
             feed += page.items.filter { item in !feed.contains { $0.id == item.id } }
             self.nextBefore = page.nextBefore
             feedExhausted = page.nextBefore == nil
-        } catch { noteFailure(error, for: id) }
+        } catch { noteFailure(error, for: id, in: session) }
     }
 
     /// Your one reaction on a drop: a new emoji replaces your old one, and the same emoji again takes it off.
     func react(to item: FeedItem, with emoji: ReactionEmoji) async throws {
         guard let index = feed.firstIndex(where: { $0.id == item.id }) else { return }
-        let id = account?.id
+        let (id, session) = (account?.id, session)
         let meID = id ?? "me"
         let before = feed[index].reactions
         let removing = before.contains { $0.from.id == meID && $0.emoji == emoji.rawValue }
@@ -928,7 +964,7 @@ final class AppModel {
             if removing { try await api.unreact(dropID: item.id) } else { try await api.react(dropID: item.id, emoji: emoji.rawValue) }
         } catch {
             if let index = feed.firstIndex(where: { $0.id == item.id }) { feed[index].reactions = before }
-            noteFailure(error, for: id)
+            noteFailure(error, for: id, in: session)
             throw error
         }
     }
@@ -985,15 +1021,17 @@ final class AppModel {
 
     // MARK: Errors
 
-    /// `id` is who the call was for: the answer to someone who has since signed out says nothing about whoever is here now.
-    private func noteFailure(_ error: any Error, for id: String?) {
-        guard account?.id == id else { return }
+    /// `id` and `session` are who the call was for: the answer to someone who has since signed out says nothing about
+    /// whoever is here now, even if it's them again.
+    private func noteFailure(_ error: any Error, for id: String?, in session: Int) {
+        guard account?.id == id, self.session == session else { return }
         if let error = error as? PoopalzServiceError {
             if error == .unreachable { offline = true }
             // This phone was signed out, or the account is gone: keep the name and log, and ask to sign in again.
             if case .api(401, _, _) = error {
                 tokens.setToken(nil)
                 forgetAccount()
+                Task { await forgetDeletedAccounts() }
             }
         }
     }

@@ -20,6 +20,7 @@ export const LIMITS = {
   textsPerDay: { bucket: "text-day", max: 300, windowSeconds: 86_400 },
   telemetryPerIp: { bucket: "telemetry-ip", max: 300, windowSeconds: 3600 },
   handleChecksPerIp: { bucket: "handle-ip", max: 600, windowSeconds: 3600 },
+  accountChecksPerIp: { bucket: "exists-ip", max: 600, windowSeconds: 3600 },
   handleChangesPerAccount: { bucket: "handle-acct", max: 10, windowSeconds: 3600 },
   dropsPerAccount: { bucket: "drop-acct", max: 60, windowSeconds: 3600 },
   dropsPerIp: { bucket: "drop-ip", max: 300, windowSeconds: 3600 },

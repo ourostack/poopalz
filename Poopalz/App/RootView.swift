@@ -35,6 +35,7 @@ struct RootView: View {
         }
         .task {
             model.telemetry.start()
+            Task { await model.forgetDeletedAccounts() }
             guard model.isOnboarded else { return }
             await model.flushOutbox(force: true)
             await model.registerForPushIfAllowed()

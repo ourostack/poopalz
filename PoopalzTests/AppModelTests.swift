@@ -849,6 +849,145 @@ struct AppModelTests {
         #expect(!((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).contains { $0.hasPrefix("outbox") })
     }
 
+    /// The app closes before the request leaves the phone.
+    @Test func aDropTheAppClosedOnBeforeItLeftStillGoes() async throws {
+        let fake = service(for: "ari")
+        let model = try await signIn(as: "ari", on: fake)
+        await fake.setFailNextDrops(1)
+        await fake.holdAnswers(true)
+        let dropping = Task { await model.drop(.coffee, to: .pals(["pal-ethan"])) }
+        try await wait { await fake.heldCount == 1 }
+        let relaunched = self.model(fake)
+        #expect(relaunched.outbox.items.map(\.audience) == [.pals(["pal-ethan"])])
+        await fake.holdAnswers(false)
+        _ = await dropping.value
+        await relaunched.flushOutbox(force: true)
+        #expect(relaunched.outbox.isEmpty)
+        #expect(await fake.dropsMade == 1)
+        #expect(relaunched.log.entries.first?.dropID != nil)
+    }
+
+    /// The app closes after your pals were told, before it heard so.
+    @Test func aDropTheAppClosedOnAfterItArrivedIsNotSentTwice() async throws {
+        let fake = service(for: "ari")
+        let model = try await signIn(as: "ari", on: fake)
+        await fake.holdAnswers(true)
+        let dropping = Task { await model.drop(.coffee, to: .all) }
+        try await wait { await fake.heldCount == 1 }
+        let relaunched = self.model(fake)
+        #expect(relaunched.outbox.count == 1)
+        await relaunched.flushOutbox(force: true)
+        #expect(relaunched.outbox.isEmpty)
+        #expect(await fake.dropsMade == 1)
+        #expect(relaunched.log.entries.first?.dropID != nil)
+        await fake.holdAnswers(false)
+        _ = await dropping.value
+    }
+
+    /// A guard: saving a drop before it's sent must not make it look stuck.
+    @Test func aDropOnItsWayIsNotShownAsWaiting() async throws {
+        let fake = service(for: "ari")
+        let model = try await signIn(as: "ari", on: fake)
+        await fake.holdAnswers(true)
+        let dropping = Task { await model.drop(.coffee, to: .all).outcome }
+        try await wait { await fake.heldCount == 1 }
+        #expect(model.outbox.isEmpty)
+        await model.flushOutbox(force: true)
+        await fake.holdAnswers(false)
+        #expect(await dropping.value == .sent(recipients: 3))
+        #expect(model.outbox.isEmpty)
+        #expect(self.model(fake).outbox.isEmpty, "Nothing is left to send again")
+        #expect(await fake.dropsMade == 1)
+    }
+
+    /// A guard: a drop saved before it's sent must go again when the server refuses it.
+    @Test func aDropThatCanNeverGoIsNotKept() async throws {
+        let fake = service(for: "ari")
+        let model = try await signIn(as: "ari", on: fake)
+        await fake.setFailNextDrops(1, with: .api(status: 400, code: "not_a_pal", message: "You can only drop on your pals."))
+        guard case .loggedOnly = await model.drop(.coffee, to: .all).outcome else { Issue.record("It was kept"); return }
+        #expect(self.model(fake).outbox.isEmpty)
+    }
+
+    /// Setting the next retry used to cancel the one still sending, which then looked like being offline.
+    @Test func anotherDropDoesNotInterruptARetry() async throws {
+        let fake = service(for: "ari")
+        let model = try await signIn(as: "ari", on: fake)
+        await fake.setFailNextDrops(1)
+        #expect(await model.drop(.coffee, to: .all).outcome == .queued)
+        let first = try #require(model.outbox.items.first?.id)
+        await fake.holdAnswers(true)
+        // The first retry comes by itself after five seconds.
+        for _ in 0..<150 where await fake.heldCount == 0 { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(await fake.heldCount == 1)
+        await fake.setOffline(true)
+        #expect(await model.drop(.giant, to: .all).outcome == .queued)
+        await fake.setOffline(false)
+        await fake.holdAnswers(false)
+        await until { !model.outbox.items.contains { $0.id == first } }
+        #expect(!model.outbox.items.contains { $0.id == first })
+    }
+
+    /// The old session's "signed out" comes after the same person has signed back in.
+    @Test func aLateSignedOutAnswerLeavesTheNewSignInAlone() async throws {
+        let fake = service(for: "ari")
+        let model = try await signIn(as: "ari", on: fake)
+        let ari = model.account
+        await fake.setFailNextDrops(1, with: .api(status: 401, code: "unauthorized", message: "Unknown token."))
+        await fake.holdAnswers(true)
+        let dropping = Task { await model.drop(.coffee, to: .all).outcome }
+        try await wait { await fake.heldCount == 1 }
+        await model.signOut()
+        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        await fake.holdAnswers(false)
+        #expect(await dropping.value == .queued)
+        #expect(model.account?.id == ari?.id, "Still signed in")
+        await model.flushOutbox(force: true)
+        #expect(await sendsItsDrop(model, fake))
+    }
+
+    /// What's kept on this phone for someone: who they invited, and their unsent drops.
+    private func keeps(_ id: String) -> Bool {
+        defaults.object(forKey: "poopalz.invited.\(id)") != nil || FileManager.default.fileExists(atPath: dir.appendingPathComponent("outbox-\(id).json").path)
+    }
+
+    @Test func anAccountDeletedOnAnotherPhoneLeavesNothingHere() async throws {
+        let fake = service(for: "ari")
+        let model = try await signIn(as: "ari", on: fake)
+        _ = try await model.invite(.init(name: "Kim", contact: "+15550100"))
+        await fake.setFailNextDrops(1)
+        #expect(await model.drop(.coffee, to: .all).outcome == .queued)
+        #expect(keeps("ari"))
+        await fake.deleteElsewhere("ari")
+        await model.refreshFeed()
+        #expect(model.account == nil)
+        await until { !keeps("ari") }
+        #expect(!keeps("ari"))
+    }
+
+    /// Signed out here first, so this phone has no session left to be refused.
+    @Test func anAccountDeletedAfterSigningOutHereLeavesNothingEither() async throws {
+        let fake = service(for: "ari")
+        try await ariLeavesThingsWaiting(fake)
+        #expect(keeps("ari"))
+        await fake.deleteElsewhere("ari")
+        await model(fake).forgetDeletedAccounts()
+        #expect(!keeps("ari"))
+    }
+
+    /// A guard against forgetting too much.
+    @Test func signingOutKeepsThingsUntilTheServerSaysTheAccountIsGone() async throws {
+        let fake = service(for: "ari")
+        try await ariLeavesThingsWaiting(fake)
+        let model = model(fake)
+        await model.forgetDeletedAccounts()
+        #expect(keeps("ari"))
+        await fake.deleteElsewhere("ari")
+        await fake.setOffline(true)
+        await model.forgetDeletedAccounts()
+        #expect(keeps("ari"), "Offline says nothing")
+    }
+
     /// Signing in to an account you already had folds the one from before sign-in into it, unsent drops too.
     @Test func dropsFromBeforeSignInFollowYouIntoYourAccount() async throws {
         defaults.set(try JSONEncoder.poopalz.encode(Account(id: "old", name: "Ari", handle: "ari-7k2", inviteCode: "code1234")), forKey: "poopalz.account")

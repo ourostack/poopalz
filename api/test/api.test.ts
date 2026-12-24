@@ -192,6 +192,14 @@ describe("me", () => {
     expect(bad.status).toBe(400);
   });
 
+  it("says whether an account still exists, without a sign-in", async () => {
+    const a = await account("Ari");
+    const exists = async (id: string) => (await call(`/v1/accounts/${id}`)).body;
+    expect(await exists(a.id)).toEqual({ exists: true });
+    await call("/v1/me", { method: "DELETE", token: a.token });
+    expect(await exists(a.id)).toEqual({ exists: false });
+  });
+
   it("DELETE /v1/me removes the account and every trace of it", async () => {
     const a = await account("Leaver");
     const b = await account("Stayer");
