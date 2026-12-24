@@ -1,19 +1,20 @@
 name: Two phones
 
 # Two people's whole first run, at once, on two iPhone simulators and the real API: one signs up and invites, the other
-# opens the invite and joins, one drops, the other comes to mess about on their screen, then reacts. PoopalzTwoPhones/TwoPhones.swift is the walk, and
-# scripts/walk-api.mjs is the API it runs against.
+# opens the invite and joins, one drops, the other comes to mess about on their screen, then reacts.
+# PoopalzTwoPhones/TwoPhones.swift is the walk, and scripts/walk-api.mjs is the API it runs against.
 #
 # GitHub's Macs can't receive a push, so here each phone looks in the app for what the other did. Real pushes are
 # checked by hand on a Mac of ours, with one simulator: api/README.md, "Two phones".
 on:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: two-phones-${{ github.event.pull_request.number }}
+  group: two-phones-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
