@@ -31,7 +31,7 @@ struct VisitView: View {
     }
 
     private var message: String {
-        if let told { return told }
+        if let told { return room.isOver ? "" : told }
         let others = room.people.filter { $0.seat != 0 }
         return room.isOver || others.isEmpty ? "" : PlayWords.here(others)
     }
@@ -51,7 +51,6 @@ enum PlayWords {
 /// "Me too": tap your kind, and every pal of yours is told. That's all there is to it.
 struct MeTooSheet: View {
     let palCount: Int
-    let sending: Bool
     let onPick: (PooType) -> Void
 
     var body: some View {
@@ -85,7 +84,5 @@ struct MeTooSheet: View {
             .padding(.horizontal, 20)
             .padding(.bottom, 24)
         }
-        .disabled(sending)
-        .opacity(sending ? 0.5 : 1)
     }
 }

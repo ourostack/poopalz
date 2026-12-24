@@ -168,7 +168,7 @@ struct WheelScreen: View {
             .presentationCornerRadius(32)
         }
         .ouroFoldSheet(isPresented: model.sheet($pickingToo), surface: Palette.cream) {
-            MeTooSheet(palCount: model.pals.count, sending: sending) { sendToo($0) }
+            MeTooSheet(palCount: model.pals.count) { sendToo($0) }
                 .presentationDetents([.medium, .large])
                 .presentationBackground(Palette.cream)
                 .presentationCornerRadius(32)
@@ -207,12 +207,14 @@ struct WheelScreen: View {
     /// "Me too", from a pal's live screen: you stay there, and they see it land.
     private func sendToo(_ kind: PooType) {
         guard !sending, let room = model.visiting, let dropID = room.dropID else { return }
-        let (sending, pickingToo, told) = ($sending, $pickingToo, $told)
+        let (sending, told) = ($sending, $told)
         sending.wrappedValue = true
+        // Out of the way first, so you see it land.
+        pickingToo = nil
+        withAnimation(.smooth) { self.told = "" }
         Task {
             let done = await model.meToo(kind, on: dropID, live: true)
             sending.wrappedValue = false
-            pickingToo.wrappedValue = nil
             if model.visiting === room { withAnimation(.smooth) { told.wrappedValue = done.message } }
         }
     }

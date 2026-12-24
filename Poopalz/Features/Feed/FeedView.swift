@@ -46,6 +46,7 @@ struct FeedView: View {
                                     HighFivePop(width: 64)
                                 }
                                 .accessibilityIdentifier("feed.joined")
+                                .accessibilityHidden(reacting != nil)
                             case .drop(let item):
                                 FeedCard(item: item, index: index, me: model.account?.id, open: reacting == item.id, focused: model.focusedDrop == item.id,
                                          highFive: highFive == item.id, onMeToo: canJoin(item) ? { (joining, pickingToo) = (item.id, model.visit) } : nil) {
@@ -53,6 +54,8 @@ struct FeedView: View {
                                 }
                                 .id(item.id)
                                 .zIndex(reacting == item.id ? 1 : 0)
+                                // The ring lies over the rows next to it, and to VoiceOver they'd be on top of it.
+                                .accessibilityHidden(reacting != nil && reacting != item.id)
                                 .onAppear { if item.id == model.feed.last?.id { Task { await model.loadMoreFeed() } } }
                             }
                         }
@@ -96,7 +99,7 @@ struct FeedView: View {
             }
         }
         .ouroFoldSheet(isPresented: model.sheet($pickingToo), surface: Palette.cream) {
-            MeTooSheet(palCount: model.pals.count, sending: sendingToo) { sendToo($0) }
+            MeTooSheet(palCount: model.pals.count) { sendToo($0) }
                 .presentationDetents([.medium, .large])
                 .presentationBackground(Palette.cream)
                 .presentationCornerRadius(32)
@@ -113,13 +116,12 @@ extension FeedView {
     /// They've left their screen, so this is a drop of your own, with a screen of its own.
     private func sendToo(_ kind: PooType) {
         guard !sendingToo, let joining else { return }
-        let (sending, picking) = ($sendingToo, $pickingToo)
+        let sending = $sendingToo
         sending.wrappedValue = true
+        pickingToo = nil
         Task {
             let done = await model.meToo(kind, on: joining, live: false)
             sending.wrappedValue = false
-            picking.wrappedValue = nil
-            try? await Task.sleep(for: .milliseconds(250))
             model.landed = done
             model.tab = .wheel
         }

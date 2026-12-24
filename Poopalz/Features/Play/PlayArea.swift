@@ -160,7 +160,7 @@ struct PlayScreen<Controls: View>: View {
 
     var body: some View {
         ZStack {
-            Palette.cream.opacity(0.97).ignoresSafeArea()
+            Palette.cream.ignoresSafeArea()
             // A whole phone screen has room for a big pal. Half of an open Duo held tall doesn't, and at the largest
             // text sizes that scrolls.
             ViewThatFits(in: .vertical) {
