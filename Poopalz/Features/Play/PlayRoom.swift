@@ -174,8 +174,8 @@ import SwiftUI
         catchUp()
         switch message {
         case .hi(let you, let kind, let people):
-            // Whatever this phone held under a seat it lost, the others have let go of.
-            if you != seat { field.letGo(seat: seat) }
+            // Somebody may have left while the line was down, or this phone may have lost its seat.
+            field.letGo(except: Set(people.map(\.seat) + [you]))
             (seat, self.kind) = (you, kind)
             self.people = people
             lastHostName = hostName

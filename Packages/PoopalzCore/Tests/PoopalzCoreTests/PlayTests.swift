@@ -129,4 +129,13 @@ import Testing
         #expect(PushRoute(userInfo: ["kind": "drop", "dropId": "d2", "liveDropId": "d1"])?.liveDropID == "d1")
         #expect(PushRoute(userInfo: ["kind": "drop", "dropId": "d2"])?.liveDropID == nil)
     }
+
+    @Test func whoeverIsMissingLetsGo() {
+        var field = PlayField()
+        field.put(PlayThing(id: "aaaaaaaa", kind: .goodOl, by: 1, x: 0.5, y: 0.5, held: true))
+        field.put(PlayThing(id: "bbbbbbbb", kind: .goodOl, by: 2, x: 0.5, y: 0.5, held: true))
+        field.letGo(except: [0, 2])
+        #expect(field.thing("aaaaaaaa")?.held == false)
+        #expect(field.thing("bbbbbbbb")?.held == true)
+    }
 }

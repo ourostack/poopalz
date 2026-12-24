@@ -46,7 +46,7 @@ struct FeedView: View {
                                     HighFivePop(width: 64)
                                 }
                                 .accessibilityIdentifier("feed.joined")
-                                .accessibilityHidden(reacting != nil)
+                                .accessibilityHidden(ringIsOpen)
                             case .drop(let item):
                                 FeedCard(item: item, index: index, me: model.account?.id, open: reacting == item.id, focused: model.focusedDrop == item.id,
                                          highFive: highFive == item.id, onMeToo: canJoin(item) ? { (joining, pickingToo) = (item.id, model.visit) } : nil) {
@@ -55,7 +55,7 @@ struct FeedView: View {
                                 .id(item.id)
                                 .zIndex(reacting == item.id ? 1 : 0)
                                 // The ring lies over the rows next to it, and to VoiceOver they'd be on top of it.
-                                .accessibilityHidden(reacting != nil && reacting != item.id)
+                                .accessibilityHidden(ringIsOpen && reacting != item.id)
                                 .onAppear { if item.id == model.feed.last?.id { Task { await model.loadMoreFeed() } } }
                             }
                         }
@@ -110,8 +110,11 @@ struct FeedView: View {
 extension FeedView {
     /// "Me too!" sits on a pal's drop while it's news, and on one you came to from its notification.
     private func canJoin(_ item: FeedItem) -> Bool {
-        !item.mine && !model.joinedIn.contains(item.id) && (item.id == model.tappedDrop || item.at.timeIntervalSinceNow > -3600)
+        !sendingToo && !item.mine && !model.joinedIn.contains(item.id) && (item.id == model.tappedDrop || item.at.timeIntervalSinceNow > -3600)
     }
+
+    /// Its drop can go while it's open, and the ring goes with it.
+    private var ringIsOpen: Bool { model.feed.contains { $0.id == reacting } }
 
     /// They've left their screen, so this is a drop of your own, with a screen of its own.
     private func sendToo(_ kind: PooType) {
@@ -119,9 +122,12 @@ extension FeedView {
         let sending = $sendingToo
         sending.wrappedValue = true
         pickingToo = nil
+        let visit = model.visit
         Task {
             let done = await model.meToo(kind, on: joining, live: false)
             sending.wrappedValue = false
+            // On a slow line you may be somewhere else by now, even signed out. It's sent either way.
+            guard model.visit == visit, model.visiting == nil, model.account != nil else { return }
             model.landed = done
             model.tab = .wheel
         }

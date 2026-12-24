@@ -195,8 +195,13 @@ public struct PlayField: Sendable {
     }
 
     /// Lets go of whatever somebody who has gone was holding.
-    public mutating func letGo(seat: Int) {
-        for index in bodies.indices where bodies[index].thing.held && bodies[index].thing.by == seat {
+    public mutating func letGo(seat: Int) { letGo { $0 == seat } }
+
+    /// Lets go of whatever is held by anybody but these.
+    public mutating func letGo(except seats: Set<Int>) { letGo { !seats.contains($0) } }
+
+    private mutating func letGo(_ gone: (Int) -> Bool) {
+        for index in bodies.indices where bodies[index].thing.held && gone(bodies[index].thing.by) {
             bodies[index].thing.held = false
             bodies[index].thing.age = 0
             bodies[index].touched = now
