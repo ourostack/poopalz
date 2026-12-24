@@ -206,8 +206,7 @@ final class DuoUITests: XCTestCase {
             button.tap()
             sleep(3)
             let feel = OuroFeel(app)
-            feel.expect(feel.clearOfChrome())
-            feel.expect(feel.wordsAreWhole())
+            feel.expect(feel.look())
             assertTheEdgeIsOnePlainColour(app, named: "cover, \(tab)")
             assertTheBarReachesTheTop(app, named: "cover, \(tab)")
             if tab == "Pals" { assertAddCoversNothing(app, named: "cover") }

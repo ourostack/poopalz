@@ -33,10 +33,32 @@ final class FeelUITests: XCTestCase {
     func testEverythingSitsInsideTheWindow() { onEveryScreen { $0.expect($0.insideWindow(poses: [.portrait])) } }
     /// Not the wheel: a drag across it turns it, which is what it is for. Its width is `insideWindow`'s to judge.
     func testNothingPansSideways() { onEveryScreen(except: "wheel") { $0.expect($0.viewportHolds(poses: [.portrait])) } }
-    /// Nothing sits under the clock, the tabs or a floating button, on any iPhone (Ari's phone, 2026-12-22). An
-    /// iPhone Duo starts shut, so feel-duo.yml runs this on its cover; the Duo tour checks the cover again after folding.
-    func testContentKeepsClearOfTheChrome() { onEveryScreen(picture: true) { $0.expect($0.clearOfChrome()) } }
-    func testWordsAreWhole() { onEveryScreen { $0.expect($0.wordsAreWhole()) } }
+    /// Nothing sits under the clock, the tabs or a floating button (Ari's phone, 2026-12-22), and words are whole, keep a
+    /// margin from the sides and are meant for people. An iPhone Duo starts shut, so feel-duo.yml runs this on its
+    /// cover; the Duo tour looks at the cover again after folding.
+    func testEveryScreenReadsWell() { onEveryScreen(picture: true) { $0.expect($0.look()) } }
+    /// The same before you're signed in, up to a sign-in that fails: an error is where a program's own words get out.
+    func testFirstRunReadsWell() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzOffline", "YES"]
+        app.launch()
+        let feel = OuroFeel(app)
+        func look(at landmark: String) {
+            XCTAssertTrue(app.descendants(matching: .any)[landmark].firstMatch.waitForExistence(timeout: 45), "\(landmark) didn't show")
+            sleep(1)
+            continueAfterFailure = true
+            feel.expect(feel.look())
+            continueAfterFailure = false
+        }
+        look(at: "onboarding.start")
+        app.buttons["onboarding.start"].tap()
+        look(at: "signin.contact")
+        app.textFields["signin.contact"].firstMatch.tap()
+        app.textFields["signin.contact"].firstMatch.typeText("ari@example.com")
+        app.buttons["signin.send"].tap()
+        look(at: "signin.failure")
+    }
     func testEveryTargetIsBigEnough() { onEveryScreen { $0.expect($0.targetsBigEnough(poses: [.portrait])) } }
     /// Watches once the app has finished fading in from launch, which a slow simulator can stretch (CI run 51278071219). A
     /// screen that never settles is watched all the same, and fails.

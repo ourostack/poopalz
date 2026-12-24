@@ -21,7 +21,7 @@ struct DropIntent: AppIntent {
     static let authenticationPolicy = IntentAuthenticationPolicy.requiresAuthentication
     static var parameterSummary: some ParameterSummary { Summary("Drop a \(\.$kind) one and tell my pals") }
 
-    @Parameter(title: "Kind", default: .goodOl) var kind: PooKind
+    @Parameter(title: "Kind", description: "Which of the 13 kinds it was, such as Pizza or Perfect.", default: .goodOl) var kind: PooKind
     @Dependency private var model: AppModel
 
     @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
@@ -41,7 +41,7 @@ struct LogPrivatelyIntent: AppIntent {
     static let authenticationPolicy = IntentAuthenticationPolicy.requiresAuthentication
     static var parameterSummary: some ParameterSummary { Summary("Log a \(\.$kind) one privately") }
 
-    @Parameter(title: "Kind", default: .goodOl) var kind: PooKind
+    @Parameter(title: "Kind", description: "Which of the 13 kinds it was, such as Pizza or Perfect.", default: .goodOl) var kind: PooKind
     @Dependency private var model: AppModel
 
     @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
