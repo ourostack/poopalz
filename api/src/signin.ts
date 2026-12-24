@@ -224,8 +224,8 @@ async function sendSignIn(c: Ctx, to: Contact, challenge: unknown, linkOnly = fa
     } catch (err) {
       const why = (err as { code?: string }).code ?? "unknown";
       console.error("sign-in email failed", why);
-      // Cloudflare stops writing to an address that bounced: for good, after one bounce, when it says there's no such mailbox.
-      if (why === "E_RECIPIENT_SUPPRESSED") throw new ApiError(400, "cannot_email", "Our emails to that address bounce. Check it for typos, or sign in another way.");
+      // Cloudflare blocks an address after a spam complaint or a bounce, for good if the mailbox doesn't exist.
+      if (why === "E_RECIPIENT_SUPPRESSED") throw new ApiError(400, "cannot_email", "We can't send email to that address. Check it for typos, or sign in another way.");
       throw new ApiError(502, "email_failed", "That email didn't go out. Try again.");
     }
   }

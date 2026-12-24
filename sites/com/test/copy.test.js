@@ -9,7 +9,7 @@ const root = new URL("../../../", import.meta.url);
 /** People are pals and the app is Poopalz. Nobody is a "poop pal", and "to poopal" isn't a verb. */
 const NOT_OURS = /\bpoo(p[- ]?)?pal(s|ed|ing)?\b/i;
 /** The log is backed up to our server, locked, unless you turn that off. Say who can open it, not that it stays put. */
-const NOT_TRUE = /\b(never|not|n[o']t) leaves? (this|your|the) (i?phone|device)\b|\blog (stays|is|lives) (only )?on (your|the) i?phone\b/i;
+const NOT_TRUE = /(\bnever|\bnot|n['’]t) leaves? (this|your|the) (i?phone|device)\b|\blog (stays|lives|is|is kept) (only )?on (your|the) i?phone\b/i;
 
 for (const [name, wrong] of [["nobody is called a poop pal", NOT_OURS], ["nothing says the private log stays on the phone", NOT_TRUE]]) test(name, () => {
   const files = execFileSync("git", ["ls-files", "Poopalz", "PoopalzWidgets", "Packages", "api/src", "sites/com", "sites/org", "distribution"], { cwd: root, encoding: "utf8" })
