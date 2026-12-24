@@ -70,6 +70,13 @@ public actor FakePoopalzService: PoopalzService {
     private var byClientID: [String: Drop] = [:]
     /// How many drops were actually made (retries excluded).
     public private(set) var dropsMade = 0
+    /// For each drop made, the live screen it was sent from, if any.
+    public private(set) var dropsMadeLive: [String?] = []
+    /// The pals' drops whose senders are on their live screens now.
+    public private(set) var live: Set<String> = []
+    public func setLive(_ ids: Set<String>) { live = ids }
+    /// Every line opened, newest last, for a test to be the other phones on.
+    public private(set) var lines: [FakeLine] = []
     /// Fails this many next drop sends as unreachable, then works.
     public var failNextDrops = 0
 
@@ -356,7 +363,7 @@ public actor FakePoopalzService: PoopalzService {
         try await removePal(id: id)
     }
 
-    public func sendDrop(type: PooType, to audience: Audience, clientID: String?, at: Date?) async throws -> Drop {
+    public func sendDrop(type: PooType, to audience: Audience, clientID: String?, at: Date?, live: String?) async throws -> Drop {
         try check()
         if failNextDrops > 0 {
             failNextDrops -= 1
@@ -369,6 +376,7 @@ public actor FakePoopalzService: PoopalzService {
             throw PoopalzServiceError.api(status: 400, code: "stale_drop", message: "That drop is more than a day old.")
         }
         dropsMade += 1
+        dropsMadeLive.append(live)
         let recipients: Int
         switch audience {
         case .all: recipients = palList.count
@@ -382,6 +390,16 @@ public actor FakePoopalzService: PoopalzService {
         // As URLSession does when the task that's waiting is cancelled.
         if Task.isCancelled { throw PoopalzServiceError.unreachable }
         return drop
+    }
+
+    public func play(dropID: String) async throws -> any PlayLine {
+        try check()
+        guard let item = items.first(where: { $0.id == dropID }) else { throw PoopalzServiceError.api(status: 404, code: "drop_not_found", message: "No such drop.") }
+        guard item.mine || live.contains(dropID) else { throw PoopalzServiceError.api(status: 409, code: "not_there", message: "They've finished.") }
+        let line = FakeLine()
+        lines.append(line)
+        line.hear(.hi(you: item.mine ? 0 : 1, kind: item.type, people: item.mine ? [] : [PlayPerson(seat: 0, name: item.from.name)]))
+        return line
     }
 
     public func feed(before: String?, limit: Int) async throws -> FeedPage {

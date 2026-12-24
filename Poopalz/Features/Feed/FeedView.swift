@@ -12,6 +12,10 @@ struct FeedView: View {
     private var ringScale: CGFloat { min(max(textScale, 1), 1.4) }
     /// The drop you just reacted to: the pals high-five on it for a moment.
     @State private var highFive: String?
+    /// The drop you're saying "me too" to, and the page visit it was tapped on.
+    @OuroKeptState private var joining: String? = nil
+    @OuroKeptState private var pickingToo: Int? = nil
+    @OuroKeptState private var sendingToo = false
 
     var body: some View {
         PoopalzStack {
@@ -44,7 +48,7 @@ struct FeedView: View {
                                 .accessibilityIdentifier("feed.joined")
                             case .drop(let item):
                                 FeedCard(item: item, index: index, me: model.account?.id, open: reacting == item.id, focused: model.focusedDrop == item.id,
-                                         highFive: highFive == item.id) {
+                                         highFive: highFive == item.id, onMeToo: canJoin(item) ? { (joining, pickingToo) = (item.id, model.visit) } : nil) {
                                     withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { reacting = reacting == item.id ? nil : item.id }
                                 }
                                 .id(item.id)
@@ -91,10 +95,36 @@ struct FeedView: View {
             .onChange(of: model.focusedDrop) { focus(proxy) }
             }
         }
+        .ouroFoldSheet(isPresented: model.sheet($pickingToo), surface: Palette.cream) {
+            MeTooSheet(palCount: model.pals.count, sending: sendingToo) { sendToo($0) }
+                .presentationDetents([.medium, .large])
+                .presentationBackground(Palette.cream)
+                .presentationCornerRadius(32)
+        }
     }
 }
 
 extension FeedView {
+    /// "Me too!" sits on a pal's drop while it's news, and on one you came to from its notification.
+    private func canJoin(_ item: FeedItem) -> Bool {
+        !item.mine && !model.joinedIn.contains(item.id) && (item.id == model.tappedDrop || item.at.timeIntervalSinceNow > -3600)
+    }
+
+    /// They've left their screen, so this is a drop of your own, with a screen of its own.
+    private func sendToo(_ kind: PooType) {
+        guard !sendingToo, let joining else { return }
+        let (sending, picking) = ($sendingToo, $pickingToo)
+        sending.wrappedValue = true
+        Task {
+            let done = await model.meToo(kind, on: joining, live: false)
+            sending.wrappedValue = false
+            picking.wrappedValue = nil
+            try? await Task.sleep(for: .milliseconds(250))
+            model.landed = done
+            model.tab = .wheel
+        }
+    }
+
     /// Sends a reaction; the pals high-five on the drop while it goes.
     private func react(to item: FeedItem, with emoji: ReactionEmoji) {
         withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { reacting = nil }
@@ -129,6 +159,8 @@ struct FeedCard: View {
     var focused = false
     /// You just reacted: the pals high-five in the reaction button's place for a moment.
     var highFive = false
+    /// Shown as a "Me too!" button when set.
+    var onMeToo: (() -> Void)?
     let onToggle: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -161,6 +193,19 @@ struct FeedCard: View {
                         .accessibilityIdentifier("feed.subline")
                 }
                 .onRowColour()
+                if let onMeToo {
+                    Button(action: onMeToo) {
+                        Text("Me too!")
+                            .font(.poopalz(.subheadline, weight: .heavy))
+                            .foregroundStyle(Palette.brown)
+                            .padding(.horizontal, 16)
+                            .frame(minHeight: 44)
+                            .background(Color(hex: 0xFCF5EB), in: .capsule)
+                            .contentShape(.capsule)
+                    }
+                    .buttonStyle(.ouroPress)
+                    .accessibilityIdentifier("feed.meToo")
+                }
                 let tally = item.tally(me: me)
                 if !tally.isEmpty {
                     // Side by side, or one under another at the accessibility sizes, where two pills are wider than

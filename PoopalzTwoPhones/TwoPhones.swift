@@ -3,7 +3,8 @@ import XCTest
 
 /// The whole first run, by two people at once on two iPhones, against the real API on this computer
 /// (scripts/walk-api.mjs). Riley signs up and shares a link; Jordan opens it, joins, and Riley hears about it. Riley
-/// drops one, Jordan hears and reacts, and Riley hears that too. Where there are pushes, each "hears" is a real one from
+/// drops one, and Jordan hears and comes to mess about on Riley's screen until Riley leaves. Then Jordan reacts, and Riley
+/// hears that too. Where there are pushes, each "hears" is a real one from
 /// Apple, with the app closed. On GitHub's Macs no push can come, so there it's what the app shows when you come back.
 final class TwoPhones: XCTestCase {
     /// How long to wait for anything on screen. A wait ends as soon as it's met, and GitHub's Macs can be very slow.
@@ -48,13 +49,17 @@ final class TwoPhones: XCTestCase {
 
         try phone.wait(for: "away", timeout: turn)
         try openTab(phone, "Drop")
+        await record(phone, "start")
         try tap(phone, "wheel.drop")
         try tap(phone, "picker.send")
         XCTAssertTrue(app.buttons["celebration.done"].waitForExistence(timeout: patience))
         phone.shot("dropped")
-        try tap(phone, "celebration.done")
-        phone.goHome()
+        // On your own there's already something to do.
+        try chuck(at: 0.3, 0.3)
         try phone.post("dropped")
+        try await messAbout(phone)
+        phone.goHome()
+        try phone.post("left")
 
         try phone.wait(for: "reacted", timeout: turn)
         try hear(phone, "Jordan 🔥 your 💩")
@@ -85,8 +90,10 @@ final class TwoPhones: XCTestCase {
 
         try phone.wait(for: "dropped", timeout: turn)
         try hear(phone, "Riley")
-        try openTab(phone, "Feed")
-        try tap(phone, "feed.react")
+        try await visit(phone)
+        await record(phone, "stop")
+        // Jordan's own is on top now, and Riley's is under it.
+        try phone.tap(app.buttons.matching(identifier: "feed.react").element(boundBy: 1), "Riley's drop", timeout: patience)
         try tap(phone, "react.Fire")
         XCTAssertTrue(app.buttons["react.Fire"].waitForNonExistence(timeout: patience))
         phone.shot("reacted")
@@ -95,11 +102,142 @@ final class TwoPhones: XCTestCase {
         try phone.wait(for: "done", timeout: turn)
     }
 
+    // MARK: Riley's live screen
+
+    /// Riley's side: one comes from Jordan, Riley flings it, Jordan drops one too, and Riley leaves.
+    @MainActor private func messAbout(_ phone: OuroPhone) async throws {
+        try phone.wait(for: "chucked", timeout: turn)
+        try see("Jordan's isn't on Riley's screen") { $0.things.contains { $0.by == 1 } }
+        XCTAssertTrue(app.staticTexts["Jordan is here!"].waitForExistence(timeout: patience))
+        phone.shot("jordan-chucked")
+
+        // Riley flings one of Jordan's, and it goes the same way on both phones.
+        let theirs = try XCTUnwrap(try see("nothing came to rest") { $0.resting }.things.last { $0.by == 1 })
+        let area = app.buttons["play.area"]
+        area.coordinate(withNormalizedOffset: CGVector(dx: theirs.x, dy: theirs.y))
+            .press(forDuration: 0.1, thenDragTo: area.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.1)), withVelocity: .fast, thenHoldForDuration: 0)
+        phone.shot("riley-flings")
+        let flung = try XCTUnwrap(try see("Riley's fling did nothing") { $0.resting && $0.things.last?.by == 0 && ($0.things.last?.n ?? 0) > 1 }.things.last)
+        try phone.post("flung", flung.words)
+        try phone.wait(for: "saw-it", timeout: turn)
+
+        // Jordan's connection dropped and came back: what Riley does next still gets there.
+        try phone.wait(for: "back", timeout: turn)
+        try chuck(at: 0.7, 0.35)
+        let next = try XCTUnwrap(try see("Riley's own didn't land") { $0.resting && $0.things.last?.by == 0 && $0.things.last?.id != flung.id }.things.last)
+        try phone.post("chucked-again", next.words)
+
+        try phone.wait(for: "me-too", timeout: turn)
+        let synced = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Poop synced!'")).firstMatch
+        XCTAssertTrue(synced.waitForExistence(timeout: patience), "Riley never saw Jordan's land")
+        phone.shot("poop-synced")
+        try tap(phone, "celebration.done")
+        XCTAssertTrue(app.buttons["play.area"].waitForNonExistence(timeout: patience))
+    }
+
+    /// Jordan's side, from the push to Riley leaving.
+    @MainActor private func visit(_ phone: OuroPhone) async throws {
+        XCTAssertTrue(app.buttons["visit.meToo"].waitForExistence(timeout: patience), "Jordan never got to Riley's screen")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Riley is in there!'")).firstMatch.exists)
+        // What was there already is there for Jordan too.
+        try see("Riley's things aren't there") { !$0.things.isEmpty }
+        phone.shot("riley-is-in-there")
+        for place in [(0.3, 0.25), (0.7, 0.2), (0.5, 0.4)] { try chuck(at: place.0, place.1) }
+        app.buttons["play.area"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).press(forDuration: 1.5)
+        phone.shot("jordan-pours")
+        try phone.post("chucked")
+
+        let flung = try phone.wait(for: "flung", timeout: turn)
+        try see("Riley's fling isn't the same on Jordan's phone") { state in state.things.contains { $0.isWhere(flung) } }
+        phone.shot("saw-the-fling")
+        try phone.post("saw-it")
+
+        // Off to another app: the line closes. Coming back opens it again, with everything where it was.
+        phone.goHome()
+        app.activate()
+        try see("Jordan came back to an empty screen") { state in state.things.contains { $0.isWhere(flung) } }
+        try phone.post("back")
+        let next = try phone.wait(for: "chucked-again", timeout: turn)
+        try see("Jordan's phone never reconnected") { state in state.things.contains { $0.isWhere(next) } }
+
+        try tap(phone, "visit.meToo")
+        XCTAssertTrue(app.buttons["meToo.pizza"].waitForExistence(timeout: patience))
+        phone.shot("me-too")
+        try tap(phone, "meToo.pizza")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Poop synced!'")).firstMatch.waitForExistence(timeout: patience))
+        phone.shot("poop-synced")
+        try phone.post("me-too")
+
+        try phone.wait(for: "left", timeout: turn)
+        XCTAssertTrue(app.staticTexts["Riley is done!"].waitForExistence(timeout: patience), "Riley left and nothing ended")
+        phone.shot("riley-is-done")
+        try tap(phone, "visit.done")
+        XCTAssertTrue(app.buttons["feed.react"].firstMatch.waitForExistence(timeout: patience))
+    }
+
+    /// What's on the live screen, as `PlayRoom.state` tells it.
+    private struct Screen {
+        struct Thing {
+            var id: String, by: Int, n: Int, x: Double, y: Double
+            var words: String { "\(id) \(by) \(n) \(Int(x * 1000)),\(Int(y * 1000))" }
+
+            init?(_ words: Substring) {
+                let parts = words.split(whereSeparator: { " ,".contains($0) })
+                guard parts.count == 5, let by = Int(parts[1]), let n = Int(parts[2]), let x = Double(parts[3]), let y = Double(parts[4]) else { return nil }
+                (id, self.by, self.n, self.x, self.y) = (String(parts[0]), by, n, x / 1000, y / 1000)
+            }
+
+            /// The same thing after the same touch, in the same place give or take 1% of the screen.
+            func isWhere(_ words: String) -> Bool {
+                guard let other = Thing(words[...]) else { return false }
+                return id == other.id && by == other.by && n == other.n && abs(x - other.x) < 0.01 && abs(y - other.y) < 0.01
+            }
+        }
+
+        var resting: Bool
+        var things: [Thing]
+
+        init(_ value: String) {
+            resting = value.hasPrefix("resting")
+            things = value.split(separator: "|").dropFirst().compactMap(Thing.init)
+        }
+    }
+
+    /// Waits until the live screen shows something, and gives what it showed.
+    @MainActor @discardableResult private func see(_ problem: String, _ ready: (Screen) -> Bool) throws -> Screen {
+        let area = app.buttons["play.area"]
+        XCTAssertTrue(area.waitForExistence(timeout: patience), "there's no live screen")
+        var last = ""
+        let end = Date.now.addingTimeInterval(patience)
+        while Date.now < end {
+            last = area.value as? String ?? ""
+            let screen = Screen(last)
+            if ready(screen) { return screen }
+            Thread.sleep(forTimeInterval: 0.3)
+        }
+        XCTFail("\(problem). It showed: \(last)")
+        throw XCTestError(.timeoutWhileWaiting)
+    }
+
+    @MainActor private func chuck(at x: Double, _ y: Double) throws {
+        let area = app.buttons["play.area"]
+        XCTAssertTrue(area.waitForExistence(timeout: patience), "there's no live screen")
+        area.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
+    }
+
+    /// Films both phones where scripts/walk-api.mjs is told to. A walk is no worse without a film.
+    @MainActor private func record(_ phone: OuroPhone, _ what: String) async {
+        guard let port = phone.backendPort, let address = URL(string: "http://127.0.0.1:\(port)/film/\(what)") else { return }
+        _ = try? await URLSession.shared.data(from: address)
+    }
+
     // MARK: Steps both take
 
     @MainActor private func launch(_ phone: OuroPhone) throws {
         let api = try XCTUnwrap(phone.backendPort2)
-        app.launchArguments = ["-PoopalzAPIBase", "http://127.0.0.1:\(api)", "-PoopalzReset", "YES"]
+        app.launchArguments = ["-PoopalzAPIBase", "http://127.0.0.1:\(api)", "-PoopalzReset", "YES", "-PoopalzPlayState", "YES"]
+        // With no push to tap, coming back to the app does what tapping it does.
+        if !phone.getsPushes { app.launchArguments += ["-PoopalzTapNewest", "YES"] }
         app.launch()
     }
 

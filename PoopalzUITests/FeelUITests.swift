@@ -6,7 +6,7 @@ import XCTest
 @MainActor
 final class FeelUITests: XCTestCase {
     /// What `-PoopalzTab` opens, and what shows once it has.
-    private static let screens = [("wheel", "wheel.drop"), ("feed", "feed.react"), ("pals", "pals.addButton"), ("me", "me.count")]
+    private static let screens = [("wheel", "wheel.drop"), ("dropped", "celebration.done"), ("feed", "feed.react"), ("pals", "pals.addButton"), ("me", "me.count")]
 
     private func onEveryScreen(except skipped: String? = nil, picture: Bool = false, _ check: (OuroFeel) -> Void) {
         continueAfterFailure = true
@@ -14,8 +14,15 @@ final class FeelUITests: XCTestCase {
             XCTContext.runActivity(named: tab) { _ in
                 let app = XCUIApplication()
                 app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES",
-                                       "-PoopalzSeedPals", "YES", "-PoopalzSeedLog", "YES", "-PoopalzTab", tab]
+                                       "-PoopalzSeedPals", "YES", "-PoopalzSeedLog", "YES", "-PoopalzTab", tab == "dropped" ? "wheel" : tab]
                 app.launch()
+                // The live screen, which covers the wheel once you've dropped.
+                if tab == "dropped" {
+                    XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: 45), "the wheel didn't open")
+                    app.buttons["wheel.drop"].tap()
+                    XCTAssertTrue(app.buttons["picker.send"].waitForExistence(timeout: 45), "the picker didn't open")
+                    app.buttons["picker.send"].tap()
+                }
                 XCTAssertTrue(app.descendants(matching: .any)[landmark].firstMatch.waitForExistence(timeout: 45), "\(tab) didn't open")
                 // By name alone: on the iPhone Duo's cover the tabs are plain buttons, with no tab bar around them.
                 XCTAssertTrue(app.buttons["Me"].firstMatch.waitForExistence(timeout: 10), "\(tab) has no tabs")

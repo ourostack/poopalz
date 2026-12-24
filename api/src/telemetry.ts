@@ -10,11 +10,11 @@ const REPORT_KEYS = [
 ];
 const KEEP_DAYS = 90;
 
-/** Adds one to today's count of `name`. The API's own counts go under the build "api". */
-export const addOne = (db: D1Database, name: string, build = "api"): Promise<unknown> =>
+/** Adds one, or `many`, to today's count of `name`. The API's own counts go under the build "api". */
+export const addOne = (db: D1Database, name: string, build = "api", many = 1): Promise<unknown> =>
   db
-    .prepare("INSERT INTO event_counts (day, build, name, count) VALUES (?1, ?2, ?3, 1) ON CONFLICT(day, build, name) DO UPDATE SET count = count + 1")
-    .bind(nowIso().slice(0, 10), build, name)
+    .prepare("INSERT INTO event_counts (day, build, name, count) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(day, build, name) DO UPDATE SET count = count + ?4")
+    .bind(nowIso().slice(0, 10), build, name, many)
     .run();
 
 export async function postEvents(c: Ctx): Promise<Response> {

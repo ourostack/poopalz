@@ -24,7 +24,8 @@ export interface PushMessage {
   collapseId?: string;
 }
 
-export function buildDropPush(senderName: string, type: PooType, dropId: string): PushMessage {
+/** `liveDropId` is the drop whose live screen the sender is on, when that isn't their own: tapping goes there. */
+export function buildDropPush(senderName: string, type: PooType, dropId: string, liveDropId?: string): PushMessage {
   return {
     payload: {
       aps: {
@@ -35,6 +36,7 @@ export function buildDropPush(senderName: string, type: PooType, dropId: string)
       kind: "drop",
       dropId,
       type,
+      ...(liveDropId && { liveDropId }),
     },
   };
 }
