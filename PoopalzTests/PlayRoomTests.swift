@@ -73,6 +73,50 @@ struct PlayRoomTests {
         #expect(!room.isOver)
     }
 
+    /// The clock stops while the screen rests. A chuck from a pal then still has to be seen flying.
+    @Test func aChuckOntoAQuietScreenFlies() async throws {
+        let model = try await model()
+        let done = await model.drop(.pizza, to: .all)
+        let room = model.celebration(of: .pizza, done, to: .all, dropID: done.dropID).room
+        room.appeared()
+        await until { await !fake.lines.isEmpty }
+        _ = room.spots(at: .now)
+        try await Task.sleep(for: .seconds(4))
+        await fake.lines[0].hear(.put(PlayThing(id: "aaaaaaaa", kind: .goodOl, by: 1, x: 0.5, y: 1, vy: -2)))
+        await until { room.count == 1 }
+        #expect(try #require(room.spots(at: .now).first).speed > 0.5)
+        #expect(room.isAwake)
+    }
+
+    /// Folding a Duo can put the new view up before it takes the old one down.
+    @Test func aFoldDoesntEndIt() async throws {
+        let model = try await model()
+        let done = await model.drop(.pizza, to: .all)
+        let room = model.celebration(of: .pizza, done, to: .all, dropID: done.dropID).room
+        room.appeared()
+        await until { await !fake.lines.isEmpty }
+        let line = await fake.lines[0]
+        room.appeared()
+        room.disappeared()
+        try await Task.sleep(for: .seconds(1.3))
+        #expect(!line.said.contains(.bye))
+        room.disappeared()
+        await until { line.said.contains(.bye) }
+    }
+
+    @Test func leavingWithTheLineDownStillSaysGoodbye() async throws {
+        let model = try await model()
+        let done = await model.drop(.pizza, to: .all)
+        let room = model.celebration(of: .pizza, done, to: .all, dropID: done.dropID).room
+        room.appeared()
+        await until { await !fake.lines.isEmpty }
+        await until { room.isAwake }
+        room.hangUp()
+        room.leave()
+        await until { await fake.lines.last?.said == [.bye] }
+        #expect(await fake.lines.count == 2)
+    }
+
     @Test func somebodyElseCanSnatchIt() async throws {
         let model = try await model()
         let done = await model.drop(.pizza, to: .all)

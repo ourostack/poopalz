@@ -30,7 +30,9 @@ export class Room extends DurableObject<Env> {
     if (before) {
       await this.count(before[0]);
       before[0].serializeAttachment(null);
-      before[0].close(1000, "replaced");
+      // Another phone of theirs, if it is still listening: one phone at a time.
+      say(before[0], { t: "over" });
+      shut(before[0]);
     }
 
     const others = this.people();
@@ -47,7 +49,7 @@ export class Room extends DurableObject<Env> {
     if (!guest.host) {
       if (!(await this.ctx.storage.get("visited"))) {
         await this.ctx.storage.put("visited", true);
-        await addOne(this.env.DB, "drop_had_a_pal_in");
+        await this.total("drop_had_a_pal_in");
       }
       await this.ctx.storage.setAlarm(Date.now() + BACK_WITHIN_MS);
     }
@@ -61,7 +63,7 @@ export class Room extends DurableObject<Env> {
     if (!me || !this.host()) return [];
     const watching = people.filter(([, who]) => told.includes(who.id));
     for (const [socket] of watching) say(socket, { t: "too", seat: me.seat, name: me.name, kind });
-    await addOne(this.env.DB, "me_too");
+    await this.total("me_too");
     return watching.map(([, who]) => who.id);
   }
 
@@ -166,7 +168,16 @@ export class Room extends DurableObject<Env> {
     const me = socket.deserializeAttachment() as Person | null;
     if (!me?.chucked) return;
     socket.serializeAttachment({ ...me, chucked: 0 });
-    await addOne(this.env.DB, me.seat === 0 ? "chucked_by_sender" : "chucked_by_pal", "api", me.chucked);
+    await this.total(me.seat === 0 ? "chucked_by_sender" : "chucked_by_pal", me.chucked);
+  }
+
+  /** A lost count is only a lost count: it must never keep somebody in, or a room open. */
+  private async total(name: string, many = 1): Promise<void> {
+    try {
+      await addOne(this.env.DB, name, "api", many);
+    } catch (error) {
+      console.error("count failed", name, error);
+    }
   }
 }
 

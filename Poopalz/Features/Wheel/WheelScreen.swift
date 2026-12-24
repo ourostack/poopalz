@@ -118,6 +118,7 @@ struct WheelScreen: View {
                     finish(celebration)
                     Task { await model.askForPushAfterDrop() }
                 }
+                .id(celebration.id)
                 .onDisappear { celebration.room.disappeared() }
                 .transition(.opacity)
                 .zIndex(1)
@@ -143,6 +144,8 @@ struct WheelScreen: View {
         }
         .onChange(of: model.landed, initial: true) { _, landed in
             guard let landed else { return }
+            // On an open Duo your last one can still be up beside the feed.
+            if let celebration { finish(celebration) }
             withAnimation(.spring(response: 0.45, dampingFraction: 0.7)) { celebration = landed }
             model.landed = nil
         }

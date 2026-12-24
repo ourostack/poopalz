@@ -9,7 +9,6 @@ struct PlayArea: View {
     @GestureState private var isTouching = false
     @State private var flings = 0
     @State private var chucks = 0
-    @State private var ended: Date?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// What your finger is doing.
@@ -24,7 +23,7 @@ struct PlayArea: View {
         GeometryReader { proxy in
             let size = proxy.size
             // Only while something flies: a still screen costs nothing and lets the phone rest.
-            TimelineView(.animation(paused: !room.isAwake && !isFlushing)) { timeline in
+            TimelineView(.animation(paused: !room.isAwake && room.flushing == nil)) { timeline in
                 let spots = room.spots(at: timeline.date)
                 Canvas { context, size in draw(spots, in: context, size, gone: gone(at: timeline.date)) }
             }
@@ -40,7 +39,9 @@ struct PlayArea: View {
         }
         .sensoryFeedback(.impact(weight: .light), trigger: chucks)
         .sensoryFeedback(.impact(weight: .medium), trigger: flings)
-        .onChange(of: room.isOver) { _, over in if over { flush() } }
+        .onChange(of: room.isOver) { drop() }
+        // A fold, or Done with another finger: nobody else will say your finger is up.
+        .onDisappear { drop() }
         .accessibilityElement()
         .accessibilityLabel("Chuck one")
         .accessibilityValue(value)
@@ -108,23 +109,10 @@ struct PlayArea: View {
 
     // MARK: Drawing
 
-    private static let flushTime = 1.4
-    private var isFlushing: Bool { ended != nil && !flushed }
-    @State private var flushed = false
-
-    /// The sender has gone: everything goes down the pan.
-    private func flush() {
-        drop()
-        ended = .now
-        Task {
-            try? await Task.sleep(for: .seconds(Self.flushTime))
-            flushed = true
-        }
-    }
-
+    /// How far everything is down the pan, once the sender has gone: 0 to 1.
     private func gone(at time: Date) -> Double {
-        if flushed { return 1 }
-        return ended.map { min(1, max(0, time.timeIntervalSince($0) / Self.flushTime)) } ?? 0
+        guard room.isOver else { return 0 }
+        return room.flushing.map { min(1, max(0, time.timeIntervalSince($0) / PlayRoom.flushTime)) } ?? 1
     }
 
     private func draw(_ spots: [PlayField.Spot], in context: GraphicsContext, _ size: CGSize, gone: Double) {
@@ -197,7 +185,7 @@ struct PlayScreen<Controls: View>: View {
         }
         .onChange(of: reduceMotion) { _, still in room.still = still }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { room.hangUp() } else if phase == .active { room.appeared() }
+            if phase == .background { room.hangUp() } else if phase == .active { room.resume() }
         }
         .onChange(of: room.bonks) { strike(.oh, then: resting) }
         .onChange(of: room.arrivals) { strike(.wave, then: resting) }

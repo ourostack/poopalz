@@ -319,6 +319,11 @@ async function play(c: Ctx): Promise<Response> {
   const guest: Guest = { id: account.id, name: account.name, host: drop.from_id === account.id, kind: drop.type, pals: results.map((r) => r.pal_id) };
   const res = await c.env.ROOMS.getByName(dropId).fetch("https://room/", { headers: { upgrade: "websocket", [GUEST]: encodeURIComponent(JSON.stringify(guest)) } });
   if (res.status === 409) throw new ApiError(409, "not_there", "They've finished.");
+  // Unpalled or blocked while the door was opening.
+  if (!guest.host && !(await canSeeDrop(db, dropId, account.id))) {
+    await c.env.ROOMS.getByName(dropId).remove(account.id);
+    throw new ApiError(404, "drop_not_found", "No such drop.");
+  }
   return res;
 }
 

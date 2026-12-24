@@ -16,6 +16,9 @@ import SwiftUI
     private(set) var people: [PlayPerson] = []
     /// The sender has left. Never true on their own phone.
     private(set) var isOver = false
+    /// When they left, while everything is still going down the pan. Nil again once it has gone.
+    private(set) var flushing: Date?
+    static let flushTime = 1.4
     /// Somebody here has just dropped one as well.
     private(set) var synced: Synced?
     /// How many times something has flown into the pal in the middle.
@@ -40,6 +43,11 @@ import SwiftUI
     @ObservationIgnored private var line: (any PlayLine)?
     @ObservationIgnored private var connecting: Task<Void, Never>?
     @ObservationIgnored private var leaving: Task<Void, Never>?
+    /// How many views show it. A fold can put up the new one before it takes down the old.
+    @ObservationIgnored private var views = 0
+    @ObservationIgnored private var hasLeft = false
+    /// When the line went, or nil while it's open.
+    @ObservationIgnored private var lost: Double?
     @ObservationIgnored private var lastSaid = 0.0
     @ObservationIgnored private var lastBonk = 0.0
     @ObservationIgnored private var lastAnnounced = 0.0
@@ -71,18 +79,23 @@ import SwiftUI
         return false
     }
 
-    /// The screen shows, or shows again after a fold or a trip to another app.
+    /// The screen shows, or shows again after a fold or another tab.
     func appeared() {
-        leaving?.cancel()
+        views += 1
+        hasLeft = false
         connect()
     }
 
+    /// Back from another app.
+    func resume() { if !hasLeft { connect() } }
+
     /// The screen went. Folding a Duo takes it away and brings it straight back, so this waits a moment before leaving.
     func disappeared(_ gone: @escaping () -> Void = {}) {
+        views -= 1
         leaving?.cancel()
         leaving = Task {
             try? await Task.sleep(for: .seconds(1))
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, views == 0 else { return }
             leave()
             gone()
         }
@@ -93,12 +106,20 @@ import SwiftUI
         connecting?.cancel()
         connecting = nil
         line?.close()
+        if line != nil { lost = Self.now }
         line = nil
     }
 
     /// Gone for good. If it's your drop, that ends it for everybody.
     func leave() {
-        line?.say(.bye)
+        if let line {
+            line.say(.bye)
+        } else if isHost, !hasLeft, let dropID, connecting != nil || lost != nil {
+            // The line is down or not up yet. Without a goodbye the pals would sit there waiting for you.
+            let api = api
+            Task { try? await api.play(dropID: dropID).say(.bye) }
+        }
+        hasLeft = true
         line = nil
         connecting?.cancel()
         connecting = nil
@@ -112,44 +133,55 @@ import SwiftUI
 
     /// Longer than the server waits for a sender, so a pal is never the first to give up.
     private static let givesUpAfter = 25.0
+    /// By now the server has stopped waiting too, so "not there" means they've left.
+    private static let trustsNotThereAfter = 20.0
 
     private func stayConnected(_ dropID: String, open: (any PlayLine)?) async {
-        var (next, wait, lost) = (open, 0.5, Self.now)
+        var (next, wait) = (open, 0.5)
+        // Coming back after an hour, a phone still gets time to find its signal.
+        var trying = Self.now
         while !Task.isCancelled {
             do {
                 let line: any PlayLine = if let next { next } else { try await api.play(dropID: dropID) }
                 next = nil
                 guard !Task.isCancelled else { return line.close() }
                 self.line = line
-                wait = 0.5
+                (wait, lost) = (0.5, nil)
                 for await message in line.heard {
                     guard !Task.isCancelled else { return }
                     hear(message)
                     if isOver { return }
                 }
-                lost = Self.now
+                trying = Self.now
+                lost = trying
             } catch PoopalzServiceError.api(let status, _, _) where status == 404 || status == 401 {
                 // Not theirs to see any more, or signed out.
                 if !isHost, !Task.isCancelled { end() }
                 return
+            } catch PoopalzServiceError.api(409, _, _) where !isHost && Self.now - (lost ?? trying) > Self.trustsNotThereAfter {
+                if !Task.isCancelled { end() }
+                return
             } catch {}
             guard !Task.isCancelled else { return }
             line = nil
-            if !isHost, Self.now - lost > Self.givesUpAfter { return end() }
+            if !isHost, Self.now - trying > Self.givesUpAfter { return end() }
             try? await Task.sleep(for: .seconds(wait))
             wait = min(4, wait * 2)
         }
     }
 
     private func hear(_ message: PlayHeard) {
+        catchUp()
         switch message {
         case .hi(let you, let kind, let people):
-            let again = !self.people.isEmpty
+            // Whatever this phone held under a seat it lost, the others have let go of.
+            if you != seat { field.letGo(seat: seat) }
             (seat, self.kind) = (you, kind)
             self.people = people
             lastHostName = hostName
-            // Back after a dropped connection, or first: whoever is here gets what this phone has.
-            for person in people where isHost || (again && person.seat == 0) { handOver(to: person.seat) }
+            // Back after a dropped connection: whoever is here gets what this phone has.
+            for person in people { handOver(to: person.seat) }
+            wake()
         case .came(let person):
             field.letGo(seat: person.seat)
             if let index = people.firstIndex(where: { $0.seat == person.seat }) {
@@ -183,6 +215,11 @@ import SwiftUI
 
     private func end() {
         isOver = true
+        flushing = .now
+        Task {
+            try? await Task.sleep(for: .seconds(Self.flushTime))
+            flushing = nil
+        }
         line = nil
         announce("\(hostName) is done")
         wake()
@@ -206,10 +243,14 @@ import SwiftUI
     /// The moment you drop: a few tumble in, so there's something to grab.
     func rain() async {
         for index in 0..<9 {
+            catchUp()
             put(PlayField.falling(index.isMultiple(of: 2) ? kind : .goodOl))
             try? await Task.sleep(for: .milliseconds(90))
         }
     }
+
+    /// The clock stands still while the screen rests, so a touch has to bring it up to now, or its flight is already over.
+    private func catchUp() { field.advance(to: Self.now, still: still) }
 
     /// Every thing's place at this moment, for drawing.
     func spots(at time: Date) -> [PlayField.Spot] {
@@ -227,13 +268,14 @@ import SwiftUI
     /// Chucks one at a place on the screen, from 0 to 1 each way.
     func chuck(at x: Double, _ y: Double) {
         guard !isOver else { return }
+        catchUp()
         put(field.chuck(Int.random(in: 0..<4) == 0 ? kind : .goodOl, to: x, y, by: seat), chucked: true)
     }
 
     /// Picks up the thing under a finger, if there is one.
     func grab(at x: Double, _ y: Double, in size: CGSize) -> String? {
         guard !isOver else { return nil }
-        field.advance(to: Self.now, still: still)
+        catchUp()
         guard let id = field.nearest(to: x, y, in: (size.width, size.height), reach: 40), let thing = field.touched(id, by: seat, at: x, y, held: true) else { return nil }
         put(thing)
         return id
@@ -241,6 +283,7 @@ import SwiftUI
 
     /// Carries it. False once somebody else has snatched it, or it has gone.
     func carry(_ id: String, to x: Double, _ y: Double) -> Bool {
+        catchUp()
         guard holds(id), let thing = field.touched(id, by: seat, at: x, y, held: true) else { return false }
         field.put(thing)
         // The others need the way it's going, not every point.
@@ -251,6 +294,7 @@ import SwiftUI
 
     /// Flings it, in screens per second.
     func fling(_ id: String, from x: Double, _ y: Double, vx: Double, vy: Double) {
+        catchUp()
         guard holds(id), let thing = field.touched(id, by: seat, at: x, y, vx: vx, vy: vy, held: false) else { return }
         put(thing)
     }
