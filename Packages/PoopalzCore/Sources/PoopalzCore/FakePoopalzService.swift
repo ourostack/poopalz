@@ -109,7 +109,7 @@ public actor FakePoopalzService: PoopalzService {
     /// How many calls are waiting for their answer.
     public var heldCount: Int { held.count }
 
-    /// Holds the answers to drops, invites and findable until it's turned off, as on a slow connection.
+    /// Holds the answers to failing drops, invites and findable until it's turned off, as on a slow connection.
     public func holdAnswers(_ on: Bool) {
         holding = on
         guard !on else { return }

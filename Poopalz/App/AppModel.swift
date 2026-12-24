@@ -747,6 +747,7 @@ final class AppModel {
         let owner = owner
         let pal = try await api.askPal(handle: handle)
         if let person, pal == nil { changeInvited(of: owner) { $0["@\(handle)"] = person } }
+        guard account?.id == owner else { return pal }
         await refreshPals()
         if let name = pal?.name { await askForPush(.drops(name)) } else { await askForPush(.saysYes("@\(handle)")) }
         return pal
