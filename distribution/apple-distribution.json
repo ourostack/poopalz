@@ -54,7 +54,7 @@
         },
         "betaApp": {
           "description": "Poopalz: tell your pals you're pooping. Turn the poo wheel to pick your kind (13 of them), choose which pals to tell, and collect high-fives and reactions. Underneath, a private gut log (Bristol type, anything worth noticing) is never shared; its backup is encrypted on the phone and we cannot read it. General wellness only; Poopalz never diagnoses. Try it: sign in with Apple, pick a name and handle, turn the wheel or tap a kind, send it, then add details. To try pals, text your invite link to a friend.",
-          "feedbackEmail": "16390116+arimendelow@users.noreply.github.com",
+          "feedbackEmail": "slugger@ouro.bot",
           "marketingUrl": "https://poopalz.com",
           "privacyPolicyUrl": "https://poopalz.org/privacy"
         },
