@@ -53,12 +53,13 @@ async function listing() {
     });
     if (priced.status >= 400) throw new Error(`price: ${JSON.stringify(priced.json.errors)}`);
   }
+  // Everywhere but mainland China, where Chinese law asks some apps for an ICP filing, which we don't have.
   if (!(await maybe(`/v1/apps/${app.id}/appAvailabilityV2`))) {
     const territories = await call("GET", "/v1/territories?limit=200");
     const ids = territories.map((t, i) => ({ local: `\${t${i}}`, id: t.id }));
     const made = await asc("POST", "/v2/appAvailabilities", {
       data: { type: "appAvailabilities", attributes: { availableInNewTerritories: true }, relationships: { app: ref("apps", app.id), territoryAvailabilities: { data: ids.map((t) => ({ type: "territoryAvailabilities", id: t.local })) } } },
-      included: ids.map((t) => ({ type: "territoryAvailabilities", id: t.local, attributes: { available: true }, relationships: { territory: ref("territories", t.id) } })),
+      included: ids.map((t) => ({ type: "territoryAvailabilities", id: t.local, attributes: { available: t.id !== "CHN" }, relationships: { territory: ref("territories", t.id) } })),
     });
     if (made.status >= 400) throw new Error(`availability: ${JSON.stringify(made.json.errors)}`);
   }
