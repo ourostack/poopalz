@@ -75,6 +75,8 @@ import Testing
         try file.shelf(for: "ari").save(ari)
         #expect(file.shelf(for: "guest").load().isEmpty)
         #expect(file.load().isEmpty)
+        try file.save(Outbox())
+        #expect(file.shelved == ["ari"], "The one nobody owns yet isn't anyone's")
         try file.shelf(for: "guest").delete()
         #expect(file.shelf(for: "ari").load() == ari)
         try file.shelf(for: "ari").delete()
