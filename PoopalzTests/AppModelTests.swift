@@ -988,6 +988,115 @@ struct AppModelTests {
         #expect(keeps("ari"), "Offline says nothing")
     }
 
+    private var mainLog: GutLogFile { GutLogFile(url: dir.appendingPathComponent("log.json")) }
+
+    /// Whether anything of someone's private log is on this phone: in the main file, on their shelf, or what the backup
+    /// remembers.
+    private func keepsLog(of id: String) -> Bool {
+        (defaults.string(forKey: "poopalz.logOwner") == id && mainLog.exists) || mainLog.shelf(for: id).exists
+            || defaults.object(forKey: "poopalz.backup.\(id)") != nil
+    }
+
+    /// Ari logs one and it's backed up. Ari has invited nobody and has nothing waiting, so only the log is kept.
+    private func ariLogsOne(_ fake: FakePoopalzService) async throws -> AppModel {
+        let ari = try await signIn(as: "ari", on: fake)
+        ari.logPrivately(.goodOl)
+        await ari.syncLog()
+        await until { defaults.object(forKey: "poopalz.backup.ari") != nil }
+        #expect(keepsLog(of: "ari"))
+        return ari
+    }
+
+    @Test func aLogGoesWhenItsAccountIsDeletedOnAnotherPhone() async throws {
+        let fake = service(for: "ari")
+        let ari = try await ariLogsOne(fake)
+        await fake.deleteElsewhere("ari")
+        await ari.refreshFeed()
+        #expect(ari.account == nil)
+        await until { !keepsLog(of: "ari") }
+        #expect(!keepsLog(of: "ari"))
+        #expect(ari.log.count == 0)
+        #expect(model(fake).log.count == 0, "Nor after opening the app again")
+    }
+
+    @Test func aLogGoesWhenItsAccountIsDeletedAfterSigningOutHere() async throws {
+        let fake = service(for: "ari")
+        await (try await ariLogsOne(fake)).signOut()
+        await fake.deleteElsewhere("ari")
+        let model = model(fake)
+        await model.forgetDeletedAccounts()
+        #expect(!keepsLog(of: "ari"))
+        #expect(model.log.count == 0)
+    }
+
+    @Test func aDeletedAccountsLogGoesFromItsShelfAndTheGuestsStays() async throws {
+        await (try await ariLogsOne(service(for: "ari"))).signOut()
+        let theirs = service(for: "guest")
+        let guest = try await signIn(as: "guest", on: theirs)
+        guest.logPrivately(.coffee)
+        await guest.syncLog()
+        #expect(mainLog.shelf(for: "ari").exists)
+        await theirs.deleteElsewhere("ari")
+        await guest.forgetDeletedAccounts()
+        #expect(!keepsLog(of: "ari"))
+        #expect(guest.log.entries.map(\.type) == [.coffee])
+        #expect(try mainLog.load().count == 1)
+        #expect(keepsLog(of: "guest"))
+        #expect(guest.backup.status == .saved, "The guest's backup still says it's saved")
+    }
+
+    /// Someone signs in between the question and its answer, which moves Ari's log to its shelf.
+    @Test func whoeverSignsInWhileTheAppIsAskingKeepsTheirLog() async throws {
+        let fake = service(for: "ari")
+        let model = try await ariLogsOne(fake)
+        await model.signOut()
+        await fake.deleteElsewhere("ari")
+        await fake.holdAnswers(true)
+        let asking = Task { await model.forgetDeletedAccounts() }
+        await until { model.account == nil }
+        for _ in 0..<200 where await fake.heldCount == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        try await model.createAccount(name: "Sam", handle: "sam_s")
+        model.logPrivately(.coffee)
+        await fake.holdAnswers(false)
+        await asking.value
+        #expect(!keepsLog(of: "ari"))
+        #expect(model.log.entries.map(\.type) == [.coffee])
+        #expect(try mainLog.load().count == 1)
+    }
+
+    /// A guard: signing out, and an answer that never came, keep the log.
+    @Test func aLogStaysUntilTheServerSaysItsAccountIsGone() async throws {
+        let fake = service(for: "ari")
+        await (try await ariLogsOne(fake)).signOut()
+        let model = model(fake)
+        await model.forgetDeletedAccounts()
+        #expect(model.log.count == 1)
+        await fake.deleteElsewhere("ari")
+        await fake.setOffline(true)
+        await model.forgetDeletedAccounts()
+        #expect(model.log.count == 1, "Offline says nothing")
+        #expect(keepsLog(of: "ari"))
+    }
+
+    /// A guard: the server deletes an account from before sign-in once it's folded into another, so its "no" isn't about
+    /// the log, which has no owner yet.
+    @Test func aLogStaysWhenAnAccountFromBeforeSignInIsGone() async throws {
+        defaults.set(try JSONEncoder.poopalz.encode(Account(id: "old", name: "Ari", handle: "ari-7k2", inviteCode: "code1234")), forKey: "poopalz.account")
+        defaults.set(Data("{}".utf8), forKey: "poopalz.invited.old")
+        var log = GutLog()
+        log.add(GutLogEntry(type: .goodOl, at: Date()))
+        try mainLog.save(log)
+        let fake = service(for: "ari")
+        await fake.deleteElsewhere("old")
+        let model = model(fake)
+        await model.signOut()
+        await model.forgetDeletedAccounts()
+        #expect(defaults.object(forKey: "poopalz.invited.old") == nil, "It did ask, and heard no")
+        #expect(model.log.count == 1)
+        #expect(try mainLog.load().count == 1)
+    }
+
     /// Signing in to an account you already had folds the one from before sign-in into it, unsent drops too.
     @Test func dropsFromBeforeSignInFollowYouIntoYourAccount() async throws {
         defaults.set(try JSONEncoder.poopalz.encode(Account(id: "old", name: "Ari", handle: "ari-7k2", inviteCode: "code1234")), forKey: "poopalz.account")
