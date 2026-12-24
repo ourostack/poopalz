@@ -52,7 +52,9 @@ public actor FakePoopalzService: PoopalzService {
         }
     }
 
-    private var account: Account?
+    private var account: Account? { didSet { signedInID.setToken(account?.id) } }
+    /// Who is signed in, for asking without waiting.
+    private nonisolated let signedInID = MemoryTokenStore()
     private var palList: [Pal]
     private var items: [FeedItem]
     private let invites: [String: Pal]
@@ -99,6 +101,7 @@ public actor FakePoopalzService: PoopalzService {
         suggestions = seed.suggestions
         here = seed.here
         self.account = account
+        signedInID.setToken(account?.id)
     }
 
     /// Handles somebody else has.
@@ -150,10 +153,16 @@ public actor FakePoopalzService: PoopalzService {
     private var heldBackups: [CheckedContinuation<Void, Never>] = []
     public var heldBackupCount: Int { heldBackups.count }
 
-    /// Holds the answers to reading and saving the locked log until it's turned off.
+    /// Holds the answers to reading the locked log, and saves on their way in, until it's turned off.
     public func holdBackups(_ on: Bool) {
         holdingBackups = on
-        guard !on else { return }
+        if !on { letBackupsGo() }
+    }
+
+    /// From now on nothing more is held. What already is stays held.
+    public func holdNoMoreBackups() { holdingBackups = false }
+
+    public func letBackupsGo() {
         for answer in heldBackups { answer.resume() }
         heldBackups = []
     }
@@ -284,28 +293,47 @@ public actor FakePoopalzService: PoopalzService {
         return pal
     }
 
-    public func backedUpLog() async throws -> LockedLog? {
-        try check()
-        let log = lockedLog
+    /// Someone's locked log, as their own token reaches it. The token still works once they've signed out, as it does
+    /// when the server never heard.
+    private struct Session: LockedLogService {
+        let api: FakePoopalzService
+        let id: String?
+
+        func backedUpLog() async throws -> LockedLog? { try await api.backedUpLog(of: id) }
+        func backUpLog(_ blob: String, keyID: String, base: Int) async throws -> Int { try await api.backUpLog(blob, keyID: keyID, base: base, of: id) }
+        func deleteBackedUpLog(version: Int) async throws { try await api.deleteBackedUpLog(version: version, of: id) }
+    }
+
+    public nonisolated func lockedLogOfThisSession() -> any LockedLogService { Session(api: self, id: signedInID.token()) }
+    public func backedUpLog() async throws -> LockedLog? { try await backedUpLog(of: account?.id) }
+    public func backUpLog(_ blob: String, keyID: String, base: Int) async throws -> Int { try await backUpLog(blob, keyID: keyID, base: base, of: account?.id) }
+    public func deleteBackedUpLog(version: Int) async throws { try await deleteBackedUpLog(version: version, of: account?.id) }
+
+    private func signedIn(_ id: String?) throws -> String {
+        try check(signedIn: false)
+        guard let id, !gone.contains(id) else { throw PoopalzServiceError.api(status: 401, code: "unauthorized", message: "Sign in first.") }
+        return id
+    }
+
+    private func backedUpLog(of id: String?) async throws -> LockedLog? {
+        let log = try logs[signedIn(id)]
         await answerBackup()
         return log
     }
 
-    public func backUpLog(_ blob: String, keyID: String, base: Int) async throws -> Int {
-        try check()
-        let id = account!.id
+    private func backUpLog(_ blob: String, keyID: String, base: Int, of id: String?) async throws -> Int {
+        let id = try signedIn(id)
+        await answerBackup()
         guard base == logs[id]?.version ?? 0, keyID == logs[id]?.keyId ?? keyID else { throw Self.conflict }
         // As on the server, a first version is one no other log has had.
         if base == 0 { lastVersion += 1000 }
         let version = base == 0 ? lastVersion : base + 1
         logs[id] = LockedLog(version: version, keyId: keyID, blob: blob)
-        await answerBackup()
         return version
     }
 
-    public func deleteBackedUpLog(version: Int) async throws {
-        try check()
-        let id = account!.id
+    private func deleteBackedUpLog(version: Int, of id: String?) async throws {
+        let id = try signedIn(id)
         guard logs[id] == nil || logs[id]?.version == version else { throw Self.conflict }
         logs[id] = nil
     }

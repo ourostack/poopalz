@@ -124,6 +124,22 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
         return (HTTPPoopalzService(base: URL(string: "https://api.test")!, tokens: tokens, session: URLSession(configuration: config)), tokens)
     }
 
+    /// A backup that's still going when the phone changes hands never reads or changes the next person's.
+    @Test func aLockedLogKeepsToTheSessionItWasOpenedIn() async throws {
+        let (api, tokens) = client(token: "ari")
+        StubProtocol.handler = { $0.httpMethod == "PUT" ? (200, Data(#"{"version":2}"#.utf8)) : (200, Data(#"{"log":null}"#.utf8)) }
+        let aris = api.lockedLogOfThisSession()
+        tokens.setToken("guest")
+        _ = try await aris.backedUpLog()
+        _ = try await aris.backUpLog("b", keyID: "k", base: 1)
+        try await aris.deleteBackedUpLog(version: 2)
+        #expect(StubProtocol.requests.map { $0.value(forHTTPHeaderField: "Authorization") } == Array(repeating: "Bearer ari", count: 3))
+        tokens.setToken(nil)
+        let nobodys = api.lockedLogOfThisSession()
+        tokens.setToken("guest")
+        await #expect(throws: PoopalzServiceError.signedOut) { try await nobodys.backedUpLog() }
+    }
+
     @Test func creatingAnAccountKeepsTheToken() async throws {
         let (api, tokens) = client(token: nil)
         StubProtocol.handler = { _ in (200, Data(#"{"id":"u1","token":"secret","name":"Ari","handle":"ari","inviteCode":"ARI1"}"#.utf8)) }

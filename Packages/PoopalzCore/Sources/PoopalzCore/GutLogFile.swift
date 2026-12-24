@@ -18,6 +18,9 @@ public struct GutLogFile: Sendable {
         GutLogFile(url: url.deletingLastPathComponent().appendingPathComponent("gut-log-\(accountID).json"))
     }
 
+    /// Where drops logged by nobody in particular wait, when ``url`` is already someone's.
+    public var loose: GutLogFile { GutLogFile(url: url.deletingLastPathComponent().appendingPathComponent("loose-gut-log.json")) }
+
     /// Everyone with a shelf here.
     public var shelved: [String] {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path)) ?? []
@@ -42,7 +45,31 @@ public struct GutLogFile: Sendable {
         #endif
     }
 
+    /// Saves `log` along with whatever the file already holds, and returns the two together. A damaged file is moved
+    /// aside, never written over. One that can't be read for now, as before the phone's first unlock, makes this throw.
+    public func add(_ log: GutLog) throws -> GutLog {
+        guard exists else {
+            try save(log)
+            return log
+        }
+        let data = try Data(contentsOf: url)
+        var both = log
+        if let saved = try? JSONDecoder.poopalz.decode(GutLog.self, from: data) {
+            both = GutLog.merging(phone: log, server: saved)
+        } else {
+            try FileManager.default.moveItem(at: url, to: url.appendingPathExtension(Self.damaged + UUID().uuidString))
+        }
+        try save(both)
+        return both
+    }
+
+    private static let damaged = "damaged-"
+
+    /// Deletes the log, and any damaged one moved aside from here.
     public func delete() throws {
+        let folder = url.deletingLastPathComponent()
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        for name in names where name.hasPrefix("\(url.lastPathComponent).\(Self.damaged)") { try FileManager.default.removeItem(at: folder.appendingPathComponent(name)) }
         if exists { try FileManager.default.removeItem(at: url) }
     }
 }

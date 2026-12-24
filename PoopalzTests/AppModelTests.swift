@@ -1193,7 +1193,7 @@ struct AppModelTests {
         let fake = service(for: "ari")
         let model = try await ariLogsOne(fake)
         await fake.holdBackups(true)
-        let turningOff = Task { try? await model.backup.turnOff(accountID: "ari") }
+        let turningOff = Task { try? await model.turnOffBackup() }
         try await aGuestLogsOneBeforeTheBackupAnswers(model, fake)
         await turningOff.value
         #expect(await fake.lockedLog(of: "ari") == nil, "Ari asked for the backup to go, and it's still there")
@@ -1209,11 +1209,27 @@ struct AppModelTests {
         await until { model.backup.status == .needsKey }
         #expect(model.backup.status == .needsKey)
         await fake.holdBackups(true)
-        let startingOver = Task { try? await model.backup.turnOn(accountID: "ari", droppingBackup: true) }
+        let startingOver = Task { try? await model.turnOnBackup(droppingBackup: true) }
         try await aGuestLogsOneBeforeTheBackupAnswers(model, fake)
         await startingOver.value
         #expect(await fake.lockedLog(of: "ari") == nil, "Ari's old backup is still there")
         try await expectTheGuestIsBackedUp(model, fake)
+    }
+
+    /// Signing out stops a backup that's going, so signing back in starts another.
+    @Test func signingBackInAsTheSamePersonFinishesTheBackup() async throws {
+        let fake = service(for: "ari")
+        await fake.holdBackups(true)
+        let model = try await signIn(as: "ari", on: fake)
+        model.logPrivately(.goodOl)
+        Task { await model.syncLog() }
+        try await wait { await fake.heldBackupCount > 0 }
+        await model.signOut()
+        try await signsIn("ari", model, fake)
+        await fake.holdBackups(false)
+        await until { model.backup.status == .saved }
+        #expect(model.backup.status == .saved)
+        #expect(await fake.lockedLog(of: "ari") != nil)
     }
 
     /// Nothing in the app's folder can be made, changed or moved, as when the phone is full.
