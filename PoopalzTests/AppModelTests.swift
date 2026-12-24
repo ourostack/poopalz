@@ -1053,7 +1053,6 @@ struct AppModelTests {
         await fake.deleteElsewhere("ari")
         await fake.holdAnswers(true)
         let asking = Task { await model.forgetDeletedAccounts() }
-        await until { model.account == nil }
         for _ in 0..<200 where await fake.heldCount == 0 { try await Task.sleep(for: .milliseconds(10)) }
         try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
         try await model.createAccount(name: "Sam", handle: "sam_s")
@@ -1077,6 +1076,27 @@ struct AppModelTests {
         await model.forgetDeletedAccounts()
         #expect(model.log.count == 1, "Offline says nothing")
         #expect(keepsLog(of: "ari"))
+    }
+
+    /// A developer's own API doesn't know the accounts on this phone.
+    @Test func anotherServersNoErasesNothing() async throws {
+        let fake = service(for: "ari")
+        await (try await ariLogsOne(fake)).signOut()
+        await fake.deleteElsewhere("ari")
+        let model = model(fake)
+        model.knowsEveryAccount = false
+        await model.forgetDeletedAccounts()
+        #expect(model.log.count == 1)
+        #expect(keepsLog(of: "ari"))
+    }
+
+    @Test func signingOutLeavesNoExportBehind() async throws {
+        let ari = try await ariLogsOne(service(for: "ari"))
+        let files = try LogDocuments.write(log: ari.log, name: "Ari")
+        await ari.signOut()
+        #expect(!FileManager.default.fileExists(atPath: files.pdf.path))
+        #expect(!FileManager.default.fileExists(atPath: files.csv.path))
+        #expect(ari.log.count == 1, "The log itself stays")
     }
 
     /// A guard: the server deletes an account from before sign-in once it's folded into another, so its "no" isn't about

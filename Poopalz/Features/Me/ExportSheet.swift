@@ -38,9 +38,13 @@ struct ExportSheet: View {
 }
 
 enum LogDocuments {
+    private static var dir: URL { FileManager.default.temporaryDirectory.appendingPathComponent("export", isDirectory: true) }
+
+    /// Deletes the last export, which holds the whole log. iOS might keep it for days.
+    static func forget() { try? FileManager.default.removeItem(at: dir) }
+
     static func write(log: GutLog, name: String) throws -> (pdf: URL, csv: URL) {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("export", isDirectory: true)
-        try? FileManager.default.removeItem(at: dir)
+        forget()
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let csv = dir.appendingPathComponent("Poopalz gut log.csv")
         try LogExport.csv(log).write(to: csv, atomically: true, encoding: .utf8)

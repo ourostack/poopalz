@@ -200,6 +200,7 @@ final class AppModel {
         let api = HTTPPoopalzService(base: config.apiBase, tokens: tokens)
         let file = (try? GutLogFile.standard()) ?? GutLogFile(url: FileManager.default.temporaryDirectory.appendingPathComponent("gut-log.json"))
         let model = AppModel(api: api, tokens: tokens, logFile: file, defaults: .standard, logKeys: KeychainLogKeyStore())
+        model.knowsEveryAccount = config.apiBase == AppConfig.defaultAPIBase
         if config.reset { model.wipeLocal() }
         model.watchNetwork()
         Task { await model.resumeInvite() }
@@ -319,6 +320,7 @@ final class AppModel {
         (pals, requests, suggestions, waiting, asked, joinedIDs, justJoined) = ([], [], [], [], [], [], nil)
         feed = []
         feedLoaded = false
+        LogDocuments.forget()
         step = .signIn
         tab = .wheel
     }
@@ -389,15 +391,35 @@ final class AppModel {
         defaults.removeObject(forKey: invitedKey(id))
     }
 
-    /// Forgets what's kept here for accounts deleted on another phone. A 401 can't tell those from a sign-out, so this
-    /// asks, and only a clear no counts.
+    /// Whether the API is the one the accounts on this phone were made with. A developer's own doesn't know them, so its
+    /// "no" says nothing, and a log erased for it couldn't be brought back.
+    var knowsEveryAccount = true
+
+    /// Erases what's kept here for accounts deleted on another phone: the private log, invite names and unsent drops. A 401
+    /// can't tell those from a sign-out, so this asks, and only a clear no counts. The server also deletes an account from
+    /// before sign-in once it's folded into another, but such an account never owns a log.
     func forgetDeletedAccounts() async {
+        guard knowsEveryAccount else { return }
         let names = defaults.dictionaryRepresentation().keys.filter { $0.hasPrefix(invitedKey("")) }.map { String($0.dropFirst(invitedKey("").count)) }
-        for id in Set(names + outboxFile.shelved) where id != account?.id {
-            guard (try? await api.accountExists(id: id)) == false else { continue }
-            deleted.insert(id)
-            forgetWaiting(of: id)
+        let owner = [defaults.string(forKey: Keys.logOwner)].compactMap(\.self)
+        for id in Set(names + outboxFile.shelved + logFile.shelved + backup.remembered + owner) where id != account?.id {
+            guard (try? await api.accountExists(id: id)) == false, id != account?.id else { continue }
+            // Looked at again now: if someone signed in while this was asking, the main file is theirs, and the log this is
+            // about is on its shelf.
+            if account == nil, defaults.string(forKey: Keys.logOwner) == id, (try? logFile.delete()) != nil {
+                log = GutLog()
+                defaults.removeObject(forKey: Keys.logOwner)
+            }
+            forgetKept(for: id)
         }
+    }
+
+    /// Erases everything kept under a deleted account's id.
+    private func forgetKept(for id: String) {
+        deleted.insert(id)
+        backup.forget(accountID: id)
+        try? logFile.shelf(for: id).delete()
+        forgetWaiting(of: id)
     }
 
     /// Changes who someone has invited, whether or not they're still the one signed in.
@@ -455,12 +477,7 @@ final class AppModel {
             }
         }
         wipeLocal()
-        if let id {
-            backup.forget(accountID: id)
-            try? logFile.shelf(for: id).delete()
-            deleted.insert(id)
-            forgetWaiting(of: id)
-        }
+        if let id { forgetKept(for: id) }
     }
 
     /// Deletes every entry in the private log, here and on your other phones.
@@ -1027,7 +1044,8 @@ final class AppModel {
         guard account?.id == id, self.session == session else { return }
         if let error = error as? PoopalzServiceError {
             if error == .unreachable { offline = true }
-            // This phone was signed out, or the account is gone: keep the name and log, and ask to sign in again.
+            // This phone was signed out, or the account is gone: keep everything and ask to sign in again, unless the
+            // server says it's gone.
             if case .api(401, _, _) = error {
                 tokens.setToken(nil)
                 forgetAccount()
