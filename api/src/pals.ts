@@ -1,3 +1,4 @@
+import { part } from "./loo";
 import { authenticate, later, me, notify, type Account, type Ctx } from "./context";
 import type { Env } from "./env";
 import { invitedHash, suggestionsFor } from "./findpals";
@@ -183,14 +184,6 @@ const partWays = (db: D1Database, a: string, b: string): D1PreparedStatement[] =
   ).bind(a, b),
 ];
 
-/** Takes each of them off the other's live screen, which only their newest drop can have. */
-async function sendOut(env: Env, a: string, b: string): Promise<void> {
-  for (const [from, other] of [[a, b], [b, a]]) {
-    const drop = await env.DB.prepare("SELECT id FROM drops WHERE from_id = ?1 ORDER BY at DESC LIMIT 1").bind(from).first<{ id: string }>();
-    if (drop) await env.ROOMS.getByName(drop.id).remove(other);
-  }
-}
-
 /** Mutes a pal, or hears from them again. They aren't told. */
 export async function patchPal(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
@@ -207,7 +200,7 @@ export async function removePal(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
   const palId = decodeURIComponent(c.params[0]);
   await c.env.DB.batch(partWays(c.env.DB, account.id, palId));
-  later(c, () => sendOut(c.env, account.id, palId));
+  later(c, () => part(c.env, account.id, palId));
   return json({ ok: true });
 }
 
@@ -228,7 +221,7 @@ export async function blockAccount(c: Ctx): Promise<Response> {
       .bind(account.id, body.id, at, body.report === true ? at : null),
     ...partWays(db, account.id, body.id as string),
   ]);
-  later(c, () => sendOut(c.env, account.id, body.id as string));
+  later(c, () => part(c.env, account.id, body.id as string));
   const { EMAIL, EMAIL_FROM } = c.env;
   if (body.report === true && EMAIL && EMAIL_FROM) {
     later(c, () => EMAIL.send({
