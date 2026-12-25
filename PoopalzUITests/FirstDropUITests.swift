@@ -303,7 +303,7 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(report.waitForExistence(timeout: patience))
         proof("pals-more")
         app.buttons["Mute"].tap()
-        XCTAssertTrue(app.staticTexts["@ethangoldshitz · Muted"].waitForExistence(timeout: patience))
+        XCTAssertTrue(app.staticTexts["@ethangoldshitz · Best 🔥 12 · Muted"].waitForExistence(timeout: patience))
         proof("pals-muted")
         more.tap()
         XCTAssertTrue(app.buttons["Unmute"].waitForExistence(timeout: patience))
@@ -325,13 +325,9 @@ final class FirstDropUITests: XCTestCase {
         proof("onboarding-notifications")
         skip.tap()
 
-        // The wheel.
-        let wheel = app.otherElements["wheel"].firstMatch
+        // The wheel, left where it starts: a spin can land on a 🚨, which is asked about later.
         let drop = app.buttons["wheel.drop"]
         XCTAssertTrue(drop.waitForExistence(timeout: patience))
-        if wheel.exists {
-            wheel.swipeUp()
-        }
         drop.tap()
 
         // Who to tell.
@@ -690,6 +686,12 @@ final class FirstDropUITests: XCTestCase {
         at(0.1, 0.1).press(forDuration: 0.05, thenDragTo: at(0.9, 0.2))
         app.buttons["draw.undo"].tap()
         proof("draw-paper")
+        // Changed your mind? It's still there if you change it back.
+        app.buttons["draw.close"].tap()
+        XCTAssertTrue(paper.waitForNonExistence(timeout: patience))
+        app.buttons["react.draw"].tap()
+        XCTAssertTrue(paper.waitForExistence(timeout: patience))
+        XCTAssertTrue(app.buttons["draw.done"].isEnabled)
         app.buttons["draw.done"].tap()
         XCTAssertTrue(paper.waitForNonExistence(timeout: patience))
         frames("draw-loo", count: 6)

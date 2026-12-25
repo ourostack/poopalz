@@ -167,7 +167,7 @@ extension FeedView {
         }
         Task {
             do {
-                try await model.react(to: item, with: model.pictures.chosen(pick, about: item.id))
+                _ = try await model.pictures.chosen(pick, about: item.id) { try await model.react(to: item, with: $0) }
                 let up = await model.streaksUp()
                 guard !up.isEmpty else { return }
                 model.telemetry.count(.streakUp)

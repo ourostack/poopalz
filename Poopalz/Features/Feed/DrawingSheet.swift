@@ -8,6 +8,7 @@ struct DrawingSheet: View {
     @Binding var drawing: PKDrawing
     let onDone: (Data) -> Void
     @State private var ink = 0
+    @Environment(\.ouroFoldSheetClose) private var close
 
     private static let inks: [(name: String, hex: UInt32)] = [
         ("Brown", 0x71421D), ("Black", 0x1E140E), ("White", 0xFFFFFF), ("Red", 0xE0483B), ("Yellow", 0xF5C33B), ("Green", 0x4EAC63), ("Blue", 0x4A90D9),
@@ -19,6 +20,17 @@ struct DrawingSheet: View {
                 .font(.poopalz(.title2, weight: .heavy))
                 .foregroundStyle(Palette.cocoa)
                 .accessibilityAddTraits(.isHeader)
+                .frame(maxWidth: .infinity)
+                .overlay(alignment: .trailing) {
+                    Button { close() } label: {
+                        Glyph(kind: .close, size: 22, color: Palette.accent)
+                            .frame(width: 44, height: 44)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.ouroPress)
+                    .accessibilityLabel("Close")
+                    .accessibilityIdentifier("draw.close")
+                }
             Paper(drawing: $drawing, ink: UIColor(hex: Self.inks[ink].hex))
                 .aspectRatio(1, contentMode: .fit)
                 .background(Color(hex: 0xE7E0D5))
