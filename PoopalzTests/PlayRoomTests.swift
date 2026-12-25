@@ -41,6 +41,19 @@ struct PlayRoomTests {
         #expect(await fake.lines.isEmpty)
     }
 
+    @Test func goingTogetherIsABadgeForWhoeverIsGoing() async throws {
+        for isPooping in [true, false] {
+            var earned: [Badge] = []
+            let room = PlayRoom(api: fake, dropID: "d", kind: .pizza, isPooping: isPooping, company: .anyone, earn: { earned.append($0) })
+            room.appeared()
+            await until { await fake.lines.count == (isPooping ? 1 : 2) }
+            let line = try #require(await fake.lines.last)
+            line.hear(.who([isPooping ? you : PlayPerson(seat: 0, poo: false, name: "Ari"), pal(poo: true), pal(2, "Eytan", poo: true)]))
+            await until { room.people.count == 3 }
+            #expect(earned == (isPooping ? [.elbowThigh, .hatTrick] : []))
+        }
+    }
+
     @Test func countsEachToyOnceAVisitAndNothingItDidByItself() async throws {
         let model = try await model()
         let done = await model.drop(.pizza, to: .all)

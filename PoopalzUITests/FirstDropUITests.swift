@@ -693,6 +693,19 @@ final class FirstDropUITests: XCTestCase {
         app.buttons["draw.done"].tap()
         XCTAssertTrue(paper.waitForNonExistence(timeout: patience))
         frames("draw-loo", count: 6)
+        app.buttons["celebration.done"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["details.badge.poocasso"].waitForExistence(timeout: patience))
+        proof("badge-new")
+        app.buttons["details.done"].tap()
+        XCTAssertTrue(app.buttons["details.done"].waitForNonExistence(timeout: patience))
+        app.tabBars.buttons["Me"].tap()
+        let badge = app.buttons["badge.poocasso"]
+        for _ in 0..<6 where !badge.isHittable { app.swipeUp() }
+        XCTAssertEqual(badge.label, "Poocasso, got it")
+        XCTAssertEqual(app.buttons["badge.regulars"].label, "Regulars, not yet")
+        app.buttons["badge.regulars"].tap()
+        XCTAssertTrue(app.staticTexts["badge.how"].waitForExistence(timeout: patience))
+        proof("badges")
     }
 
     /// The line your pals get is there before you send. Leave it, roll another, or write your own.

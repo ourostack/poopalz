@@ -668,6 +668,20 @@ struct AppModelTests {
         #expect(again.log.entries[0].notices == [.blood])
     }
 
+    @Test func aBadgeIsEarnedOnceAndShownEvenToSomebodyWhoSkips() async {
+        let model = model()
+        await join(model)
+        for _ in 0..<2 { model.asked(model.logPrivately(.baby).id) }
+        let first = await model.drop(.pizza, to: .all, says: Says(words: "went for it")).entry
+        #expect(model.log.badges == [.poet])
+        #expect(model.asksAbout(first))
+        let second = await model.drop(.pizza, to: .all, says: Says(words: "went again")).entry
+        #expect(!model.asksAbout(second))
+        // One nobody was sent has no words to read.
+        for type in PooType.allCases { _ = await model.drop(type, to: .pals([])) }
+        #expect(model.log.badges.contains(.fullMenu))
+    }
+
     @Test func asksHowItWentUntilSkippedTwiceRunning() async {
         let model = model()
         await join(model)

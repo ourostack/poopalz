@@ -13,6 +13,8 @@ public struct GutLogEntry: Codable, Sendable, Identifiable, Equatable {
     public var dropID: String?
     /// When its details last changed. Nil until they do.
     public var editedAt: Date?
+    /// The ``Badge``s it earned, by name, so a badge from a newer app can't stop an older one reading the log.
+    public internal(set) var badges: Set<String>?
 
     public init(id: UUID = UUID(), type: PooType, at: Date, bristol: BristolType? = nil, notices: Set<GutNotice> = [], dropID: String? = nil) {
         self.id = id
@@ -31,7 +33,7 @@ public struct GutLogEntry: Codable, Sendable, Identifiable, Equatable {
 
 /// The whole private log, newest last, and everything computed from it.
 public struct GutLog: Codable, Sendable, Equatable {
-    public private(set) var entries: [GutLogEntry]
+    public internal(set) var entries: [GutLogEntry]
     /// When each deleted entry went, by id, so another phone's copy can't bring it back.
     public private(set) var deleted: [String: Date]?
 
@@ -69,6 +71,7 @@ public struct GutLog: Codable, Sendable, Equatable {
         let entries = Dictionary(phone.entries.map { ($0.id, $0) }, uniquingKeysWith: { $1 }).merging(server.entries.map { ($0.id, $0) }) { mine, theirs in
             var (kept, other) = (mine.editedAt ?? .distantPast) > (theirs.editedAt ?? .distantPast) ? (mine, theirs) : (theirs, mine)
             kept.dropID = kept.dropID ?? other.dropID
+            if let badges = other.badges { kept.badges = badges.union(kept.badges ?? []) }
             return kept
         }
         var log = GutLog(entries: entries.values.filter { entry in
