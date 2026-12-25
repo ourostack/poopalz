@@ -45,7 +45,7 @@ struct InnerBowlRow: View {
     }
 
     private var words: String {
-        if seers.isEmpty { return "They see all of this page but what you type. Nobody gets a ping." }
+        if seers.isEmpty { return "They see all of this page but what you type." }
         if ShownDetails(entry) == nil { return "There's nothing to see until you fill something in. Tap to take it back." }
         return "If you told them about this poo, it's on it in their feed. Tap to take it back."
     }
