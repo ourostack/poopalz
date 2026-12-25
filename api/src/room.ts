@@ -17,6 +17,9 @@ import { isPooType, normalizeEmoji, type PooType } from "./types";
 export class Room extends DurableObject<Env> {
   /** Messages each socket sent in the current second. Forgotten when the room sleeps, which only happens when it's quiet. */
   private busy = new WeakMap<WebSocket, { second: number; count: number }>();
+  /** When each phone last hit a face, and when the 🚽 last flushed itself, so nobody can keep either going. */
+  private hit = new WeakMap<WebSocket, number>();
+  private filled = 0;
   private loo: Loo = empty();
   /** Pairs who parted while this was awake, so one still on their way in isn't let in to the other. */
   private parted: Array<[string, string]> = [];
@@ -93,7 +96,7 @@ export class Room extends DurableObject<Env> {
     if (me.v === 1) {
       say(server, { t: "hi", you: me.seat, kind: this.loo.people.find((one) => one.seat === 0)?.kind ?? "goodOl", people: this.others(me).map((one) => ({ seat: one.seat, name: this.name(one, me) })) });
     } else {
-      say(server, { t: "hi", you: me.seat, loo: this.loo.name, f: this.loo.f, people: this.look(me), drop: me.drop ?? undefined });
+      say(server, { t: "hi", you: me.seat, loo: this.loo.name, f: this.loo.f, people: this.look(me), drop: me.drop ?? undefined, score: this.loo.score, mine: this.loo.scores[me.id] ?? 0 });
     }
     for (const one of this.others(me)) {
       if (one.v !== 1) continue;
@@ -166,6 +169,12 @@ export class Room extends DurableObject<Env> {
     }
     if (message.t === "bye") {
       await this.remove(me, { flush: me.drop !== null });
+    } else if (message.t === "in") {
+      await this.scored(me, message.mine);
+    } else if (message.t === "splat") {
+      if (Date.now() - (this.hit.get(socket) ?? 0) < HITS_EVERY_MS || !this.others(me).some((one) => one.seat === message.to)) return;
+      this.hit.set(socket, Date.now());
+      this.tellNew({ t: "splat", by: me.seat, to: message.to });
     } else if (message.t === "put") {
       // A build from before loos doesn't say which flush a thing is from.
       const thing = cleanThing(message.thing, this.loo.f, me.v === 1 ? this.loo.f : undefined, me.seat);
@@ -287,6 +296,26 @@ export class Room extends DurableObject<Env> {
     if (socket) say(socket, message);
   }
 
+  private tellNew(message: unknown): void {
+    for (const one of this.loo.people) if (one.v === 2) this.tell(one, message);
+  }
+
+  /** Somebody says how many they've got in the 🚽 so far. Every `FILLS_IT` in all, it flushes itself. */
+  private async scored(me: Person, mine: unknown): Promise<void> {
+    const had = this.loo.scores[me.id] ?? 0;
+    if (typeof mine !== "number" || !Number.isInteger(mine) || mine <= had || mine > 1e6) return;
+    const before = this.loo.score;
+    this.loo.score += Math.min(mine - had, 100);
+    this.loo.scores[me.id] = mine;
+    this.tellNew({ t: "in", score: this.loo.score });
+    const full = Math.floor(this.loo.score / FILLS_IT);
+    if (full > Math.floor(before / FILLS_IT) && Date.now() - this.filled > FILLS_AGAIN_MS) {
+      this.filled = Date.now();
+      this.tellNew({ t: "flush", by: me.seat, f: ++this.loo.f, full: full * FILLS_IT });
+    }
+    await this.save();
+  }
+
   /** Who's here now, to every phone. The whole list each time, so nobody can miss a change. */
   private tellAll(): void {
     for (const one of this.loo.people) if (one.v === 2) this.tell(one, { t: "who", people: this.look(one), drop: one.drop ?? undefined });
@@ -342,7 +371,7 @@ export class Room extends DurableObject<Env> {
 
   /** Nobody pooping is left. */
   private async close(): Promise<void> {
-    const { people, name, most } = this.loo;
+    const { people, name, most, score } = this.loo;
     this.loo = empty();
     this.closed = true;
     const counts = this.lines().map(([socket, { seat }]) => [people.find((one) => one.seat === seat), this.hangUp(socket, { t: "over" })] as const);
@@ -350,6 +379,8 @@ export class Room extends DurableObject<Env> {
     await this.env.DB.prepare("DELETE FROM here WHERE loo = ?1").bind(name).run();
     for (const [one, chucked] of counts) if (one) await this.count(one, chucked);
     for (const one of people) await this.stayed(one);
+    if (score > 0) await this.total("loo_scored");
+    if (score >= FILLS_IT) await this.total("loo_filled");
     if (most > 0) await this.total(`loo_of_${most < 4 ? most : most < 8 ? "4_to_7" : "8_up"}`);
   }
 
@@ -393,6 +424,10 @@ const BACK_WITHIN_MS = 20_000;
 const ON_THE_WAY_MS = 30_000;
 const CHECK_EVERY_MS = 20_000;
 const SILENT_FOR_MS = 35_000;
+/** How many it takes for the 🚽 to flush itself. */
+const FILLS_IT = 25;
+const FILLS_AGAIN_MS = 5000;
+const HITS_EVERY_MS = 300;
 /** Ouro's avatar colours. */
 const HUES = 8;
 
@@ -433,6 +468,10 @@ interface Loo {
   f: number;
   /** The most phones here at once. */
   most: number;
+  /** How many everybody here has got in the 🚽, whoever has left too. */
+  score: number;
+  /** How many of them each account says are theirs. Kept when they go, so coming back never adds them again. */
+  scores: Record<string, number>;
 }
 
 interface Person {
@@ -489,13 +528,15 @@ interface Thing {
   vx: number;
   vy: number;
   held: boolean;
+  /** Let go of by a finger that had it, so it counts if it goes in the 🚽. */
+  thrown?: true;
   /** Seconds since that touch, for somebody who has just come in. */
   age: number;
   /** How many flushes there had been when it was thrown. */
   f: number;
 }
 
-const empty = (): Loo => ({ name: "", people: [], next: 0, f: 0, most: 0 });
+const empty = (): Loo => ({ name: "", people: [], next: 0, f: 0, most: 0, score: 0, scores: {} });
 
 /** Only these fields, each checked, so nothing typed can ever pass through. Null for anything that has been flushed. */
 function cleanThing(value: unknown, flushes: number, from?: number, by?: number): Thing | null {
@@ -508,7 +549,7 @@ function cleanThing(value: unknown, flushes: number, from?: number, by?: number)
   if (!whole(v.n, 1e9) || !whole(seat, 1e6) || !between(v.x, 0, 1) || !between(v.y, 0, 1)) return null;
   if (!between(v.vx, -20, 20) || !between(v.vy, -20, 20) || !between(v.age, 0, 1e6)) return null;
   const emoji = normalizeEmoji(v.emoji);
-  return { id: v.id, kind: v.kind, ...(emoji && { emoji }), n: v.n, by: seat, x: v.x, y: v.y, vx: v.vx, vy: v.vy, held: v.held, age: v.age, f: flushes } as Thing;
+  return { id: v.id, kind: v.kind, ...(emoji && { emoji }), n: v.n, by: seat, x: v.x, y: v.y, vx: v.vx, vy: v.vy, held: v.held, ...(v.thrown === true && { thrown: true }), age: v.age, f: flushes } as Thing;
 }
 
 function say(socket: WebSocket, message: unknown): void {

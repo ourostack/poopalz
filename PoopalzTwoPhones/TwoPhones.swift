@@ -186,11 +186,12 @@ final class TwoPhones: XCTestCase {
         try seeInTheRow("Jordan")
         phone.shot("jordan-chucked")
 
-        // Riley flings one of Jordan's, and it goes the same way on both phones.
-        let theirs = try XCTUnwrap(try see("nothing came to rest") { $0.resting }.things.last { $0.by == 1 })
+        // Riley flings one of Jordan's, and it goes the same way on both phones. Straight up and well to one side, as one
+        // that comes down in the 🚽 is gone.
+        let theirs = try XCTUnwrap(try see("nothing came to rest") { $0.resting }.things.last { $0.by == 1 && abs($0.x - 0.5) > 0.25 })
         let area = app.buttons["play.area"]
         area.coordinate(withNormalizedOffset: CGVector(dx: theirs.x, dy: theirs.y))
-            .press(forDuration: 0.1, thenDragTo: area.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.1)), withVelocity: .fast, thenHoldForDuration: 0)
+            .press(forDuration: 0.1, thenDragTo: area.coordinate(withNormalizedOffset: CGVector(dx: theirs.x, dy: 0.1)), withVelocity: .fast, thenHoldForDuration: 0)
         phone.shot("riley-flings")
         let flung = try XCTUnwrap(try see("Riley's fling did nothing") { $0.resting && $0.things.last?.by == 0 && ($0.things.last?.n ?? 0) > 1 }.things.last)
         try phone.post("flung", flung.words)

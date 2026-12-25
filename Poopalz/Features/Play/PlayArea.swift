@@ -28,7 +28,10 @@ struct PlayArea: View {
                 let spots = room.spots(at: timeline.date)
                 Canvas { context, size in
                     if let start = room.flushing { draw(room.flushed, in: context, size, gone: min(1, max(0, timeline.date.timeIntervalSince(start) / PlayRoom.flushTime))) }
-                    draw(spots, in: context, size)
+                    // What lies about is behind the 🚽, and what's flying is in front.
+                    draw(spots.filter { !$0.held && $0.speed == 0 }, in: context, size)
+                    drawLoo(in: context, size, at: timeline.date)
+                    draw(spots.filter { $0.held || $0.speed > 0 }, in: context, size)
                 }
             }
             .contentShape(.rect)
@@ -51,6 +54,7 @@ struct PlayArea: View {
         .accessibilityValue(value)
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { chuck(at: CGPoint(x: .random(in: 0.2...0.8), y: .random(in: 0.2...0.6))) }
+        .accessibilityAction(named: "Get one in the loo") { room.lob() }
         .accessibilityIdentifier("play.area")
         .accessibilityHidden(room.isOver)
     }
@@ -59,7 +63,7 @@ struct PlayArea: View {
         #if DEBUG
         if PlayRoom.showsState { return room.state }
         #endif
-        return "\(room.count) on the screen"
+        return "\(room.count) on the screen" + (room.score > 0 ? ", \(room.score) in the loo" : "")
     }
 
     // MARK: Touch
@@ -112,6 +116,24 @@ struct PlayArea: View {
     }
 
     // MARK: Drawing
+
+    /// Fling one in. It gulps, and says how many you've all got in.
+    private func drawLoo(in context: GraphicsContext, _ size: CGSize, at time: Date) {
+        guard !room.isOver else { return }
+        let loo = PlayField.loo
+        let height = min((loo.bottom - loo.rim) * size.height * 1.15, size.width * 0.24)
+        let gulp = reduceMotion ? 0 : max(0, 1 - time.timeIntervalSince(room.plopped) / PlayRoom.gulpTime)
+        var one = context
+        one.translateBy(x: loo.x * size.width, y: loo.bottom * size.height)
+        // As wide as what falls in, which on a wide, short screen is wider than a 🚽.
+        let wide = min(1.6, max(1, loo.half * size.width / (height * 0.46)))
+        var bowl = one
+        bowl.scaleBy(x: wide * (1 + 0.2 * gulp), y: 1 - 0.2 * gulp)
+        bowl.draw(Text("🚽").font(.system(size: height * 0.85)), at: .zero, anchor: .bottom)
+        guard room.score > 0 else { return }
+        one.addFilter(.shadow(color: Palette.cream, radius: 3))
+        one.draw(Text("\(room.score)").font(.poopalz(.title2, weight: .heavy)).foregroundStyle(Palette.accent), at: CGPoint(x: height * 0.6 * wide, y: -height * 0.5), anchor: .leading)
+    }
 
     /// `gone` is how far they are down the pan, from 0 to 1.
     private func draw(_ spots: [PlayField.Spot], in context: GraphicsContext, _ size: CGSize, gone: Double = 0) {
@@ -254,7 +276,7 @@ struct PlayScreen<Controls: View>: View {
             // Above where things fly, so a tap on a face is never a throw.
             if room.people.count > 1, !room.isOver {
                 WhosHere(room: room, compact: sideBySide) { (asked, isAsking) = ((person: $0, loo: room.loo ?? "", report: $1), true) }
-                    .padding(.horizontal, 20)
+                    .padding(.horizontal, WhosHere.margin)
                     .padding(.top, sideBySide ? 6 : 12)
             }
             ZStack {

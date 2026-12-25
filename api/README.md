@@ -102,7 +102,8 @@ Pals who go at the same time sit in one loo, the pals they told can come in too,
 - **Unpalling or blocking** somebody moves one of you out.
 - **Pushes:** whoever is looking at that loo and was told gets none. Everybody else does. Its `liveDropId`, for older apps, is the drop that opened the loo, for people who were told about that one.
 - **Older apps** send no `loo`. They hear the messages they know and leave when the first person does.
-- **What's kept:** while a loo is open, who's in it. What people throw is never stored. [Counts](#counts) say how it went, never who.
+- **The 🚽:** the phone that threw one says how many it has got `in` so far, and the room adds everybody's up, so a retry never counts twice. Every 25 it flushes itself. A `splat` is one in somebody's face.
+- **What's kept:** while a loo is open, who's in it and their score. What people throw is never stored. [Counts](#counts) say how it went, never who.
 - **How it holds up:** `node scripts/full-loo.mjs` puts up to 30 fake phones in one.
 
 ## Counts

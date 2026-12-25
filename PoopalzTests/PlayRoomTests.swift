@@ -117,6 +117,64 @@ struct PlayRoomTests {
         #expect(room.count == 2)
     }
 
+    private func dunk(_ room: PlayRoom, _ id: String) {
+        _ = room.grab(at: 0.5, 0.5, in: CGSize(width: 1000, height: 1000))
+        room.fling(id, from: 0.5, 0.9, vx: 0, vy: 0)
+    }
+
+    @Test func whatYouGetInAddsUpWithEverybodys() async throws {
+        let model = try await model()
+        let done = await model.drop(.pizza, to: .all)
+        let room = model.celebration(of: .pizza, done, to: .all, dropID: done.dropID).room
+        room.still = true
+        room.appeared(on: screen)
+        await until { await !fake.lines.isEmpty }
+        let line = await fake.lines[0]
+        line.hear(.who([you, pal()]))
+        for id in ["aaaaaaaa", "bbbbbbbb"] {
+            line.hear(.put(PlayThing(id: id, kind: .goodOl, by: 1, x: 0.5, y: 0.5, held: true)))
+            await until { room.count == 1 }
+            dunk(room, id)
+            room.chuck(at: 0.1, 0.5)
+            line.hear(.flush(by: 1, f: 0))
+            await until { room.count == 0 }
+        }
+        await until { line.said.contains(.scored(2)) }
+        #expect(room.score == 2)
+        line.hear(.score(24))
+        await until { room.score == 24 }
+        line.hear(.flush(by: 1, f: 1, full: 25))
+        await until { room.headline == "25 in the loo! 🚽" }
+        line.hear(.splat(by: 1, to: 0))
+        await until { room.headline == "Jordan got you! 💩" }
+        #expect(room.splats == [0: 1])
+        // Somebody else's goes in on this phone too, and it's theirs to say.
+        line.hear(.put(PlayThing(id: "cccccccc", kind: .goodOl, by: 1, x: 0.5, y: 0.9, thrown: true, f: 1)))
+        // This one hits Jordan, by VoiceOver.
+        room.faces = [1: 0.1...0.2]
+        room.lob(at: 1)
+        room.chuck(at: 0.1, 0.5)
+        await until { line.said.contains(.splat(1)) }
+        #expect(!line.said.contains(.scored(3)))
+        // Back after the line dropped: what the loo missed is said again.
+        line.hear(.hi(you: 0, loo: room.loo!, f: 1, people: [you], score: 24, mine: 1))
+        await until { line.said.count { $0 == .scored(2) } == 2 }
+        room.flush()
+    }
+
+    @Test func itFillsAndFlushesWithNobodyThereToo() async {
+        let room = PlayRoom(api: fake, dropID: nil, kind: .pizza, isPooping: true, company: .anyone)
+        room.still = true
+        for one in 1...25 {
+            room.chuck(at: 0.5, 0.5)
+            let id = room.grab(at: 0.5, 0.9, in: CGSize(width: 10, height: 10))!
+            room.fling(id, from: 0.5, 0.9, vx: 0, vy: 0)
+            room.chuck(at: 0.5, 0.5)
+            await until { room.score == one }
+        }
+        #expect(room.headline == "25 in the loo! 🚽")
+    }
+
     /// Unpalled: the second one's phone finds itself in a loo of its own.
     @Test func anotherLooStartsClean() async throws {
         let model = try await model()
