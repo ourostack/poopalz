@@ -959,6 +959,7 @@ final class AppModel {
 
     func nudged(_ person: Invited) {
         changeInvited(of: owner) { $0[person.id, default: Invitee(name: person.name, contact: "")].nudgedAt = now() }
+        if let invite = person.invite { textWent(for: invite.code) }
     }
 
     /// Makes an invite for one person and remembers who it's for.
@@ -973,16 +974,25 @@ final class AppModel {
         if !waiting.contains(where: { $0.code == invite.code }) { waiting.insert(invite, at: 0) }
         telemetry.count(.inviteSent)
         Task { await askForPush(.joins(invited[invite.code]?.name)) }
-        changeInvited(of: account?.id) { $0[invite.code]?.unsaid = true }
+        textWent(for: invite.code)
+    }
+
+    private func textWent(for code: String) {
+        guard invited[code]?.contact.isEmpty == false else { return }
+        changeInvited(of: account?.id) { $0[code]?.unsaid = true }
         Task { await sayWhereInvitesWent() }
     }
+
+    private var sayingInvites = false
 
     /// Tells the server who your texts went to, so an invite is waiting when they sign up. What doesn't get through goes
     /// again with the next look at your pals.
     private func sayWhereInvitesWent() async {
+        guard !sayingInvites else { return }
+        sayingInvites = true
+        defer { sayingInvites = false }
         let owner = account?.id
-        for (code, person) in invited where person.unsaid == true {
-            guard account?.id == owner else { return }
+        while account?.id == owner, let (code, person) = invited.first(where: { $0.value.unsaid == true }) {
             do { try await api.inviteSent(code: code, number: AccountContact.surelyPlusOne(person.contact), email: person.email) } catch { return }
             changeInvited(of: owner) { $0[code]?.unsaid = nil }
         }

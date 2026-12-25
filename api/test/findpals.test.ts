@@ -106,12 +106,36 @@ describe("an invite texted to a number", () => {
     expect((await list(await signedUp("Sam", "phone", "+15552010137"))).requests).toEqual([]);
   });
 
+  it("is waiting for somebody who joined before the phone could say who the text went to, once", async () => {
+    const [ari, kim] = [await account("Ari"), await account("Kim")];
+    const before = await signedUp("Lee", "phone", "+15552010150");
+    await env.DB.prepare("UPDATE identities SET created_at = '2020-01-01T00:00:00.000Z' WHERE account_id = ?1").bind(before.id).run();
+    const [code, early] = [await start(ari), await start(ari)];
+    await text(kim, "+15552010151");
+    const sam = await signedUp("Sam", "phone", "+15552010151");
+    await call(`/v1/requests/${kim.id}`, { token: sam.token, method: "DELETE" });
+    await gone(ari, code, "+15552010151");
+    expect((await list(sam)).requests).toMatchObject([{ id: ari.id }]);
+    await call(`/v1/requests/${ari.id}`, { token: sam.token, method: "DELETE" });
+    await gone(ari, code, "+15552010151");
+    expect((await list(sam)).requests).toEqual([]);
+    // Somebody who was here all along isn't given away.
+    await gone(ari, early, "+15552010150");
+    expect((await list(before)).requests).toEqual([]);
+  });
+
   it("can't be used to watch a lot of numbers", async () => {
     const ari = await account("Ari");
     const code = await start(ari);
     for (let i = 0; i < 50; i++) await gone(ari, code, `+1555202${1000 + i}`);
     expect((await gone(ari, code, "+15552021999")).status).toBe(429);
-    // The field older builds use is for emails, and never finds a number.
+    // Nor emails, the older way: the invite still works, and only the matching stops.
+    await invite(ari, "sam9@example.com");
+    expect((await list(await withEmail("Sam", "sam9@example.com"))).requests).toEqual([]);
+  });
+
+  it("never finds a number by the field older builds use for emails", async () => {
+    const ari = await account("Ari");
     await invite(ari, "+15552010138");
     expect((await list(await signedUp("Sam", "phone", "+15552010138"))).requests).toEqual([]);
   });

@@ -2,7 +2,7 @@ import { picturesFrom } from "./pictures";
 import { part, sittingAt } from "./loo";
 import { authenticate, later, me, notify, type Account, type Ctx } from "./context";
 import type { Env } from "./env";
-import { invitedHash, suggestionsFor } from "./findpals";
+import { claimLateInvite, invitedHash, suggestionsFor } from "./findpals";
 import { ApiError, INVITE_ALPHABET, json, nowIso, onlyKeys, randomFrom, readJson } from "./http";
 import { buildPalPush } from "./push";
 import { LIMITS, clientIp, enforce } from "./ratelimit";
@@ -57,7 +57,9 @@ export async function createInvite(c: Ctx): Promise<Response> {
   await enforce(c.env.DB, [[LIMITS.palsPerAccount, account.id]]);
   const body = await readJson(c.request);
   onlyKeys(body, ["toHash"]);
-  const toHash = await invitedHash(c.env, body.toHash, "toHash");
+  let toHash = await invitedHash(c.env, body.toHash, "toHash");
+  // Past the day's limit the link still works, and only the matching stops.
+  if (toHash) await enforce(c.env.DB, [[LIMITS.invitesSentPerAccount, account.id]]).catch(() => (toHash = null));
   const code = randomFrom(INVITE_ALPHABET, 10);
   const at = nowIso();
   await c.env.DB.prepare("INSERT INTO invites (code, account_id, created_at, to_hash) VALUES (?1, ?2, ?3, ?4)").bind(code, account.id, at, toHash).run();
@@ -71,8 +73,13 @@ export async function inviteSent(c: Ctx): Promise<Response> {
   const body = await readJson(c.request);
   onlyKeys(body, ["toHash", "toPhoneHash"]);
   const [toHash, toPhoneHash] = [await invitedHash(c.env, body.toHash, "toHash"), await invitedHash(c.env, body.toPhoneHash, "toPhoneHash")];
-  await c.env.DB.prepare("UPDATE invites SET to_hash = ?1, to_phone_hash = ?2 WHERE code = ?3 AND account_id = ?4 AND joined_id IS NULL")
-    .bind(toHash, toPhoneHash, decodeURIComponent(c.params[0]), account.id).run();
+  const code = decodeURIComponent(c.params[0]);
+  // What an invite already says stays, so asking twice changes nothing and can't bring back a request somebody turned down.
+  const { meta } = await c.env.DB.prepare(
+    `UPDATE invites SET to_hash = COALESCE(to_hash, ?1), to_phone_hash = COALESCE(to_phone_hash, ?2)
+     WHERE code = ?3 AND account_id = ?4 AND joined_id IS NULL AND ((?1 IS NOT NULL AND to_hash IS NULL) OR (?2 IS NOT NULL AND to_phone_hash IS NULL))`,
+  ).bind(toHash, toPhoneHash, code, account.id).run();
+  if (meta.changes > 0) await claimLateInvite(c, code, [toHash, toPhoneHash]);
   return json({ ok: true });
 }
 

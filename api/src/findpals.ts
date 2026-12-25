@@ -22,18 +22,27 @@ export async function invitedHash(env: Env, sent: unknown, field: string): Promi
   return env.CONTACT_PEPPER ? keep(env, sent) : null;
 }
 
-/** Every pal who invited this email or number asks to be its account's pal, however the app was installed, and hears they're here. */
-export async function claimInvites(c: Ctx, account: { id: string; name: string }, address: string | null): Promise<void> {
+/** Every pal who invited this email or number asks to be its account's pal, however the app was installed, and hears they're here. `code` is for one invite only. */
+export async function claimInvites(c: Ctx, account: { id: string; name: string }, address: string | null, code: string | null = null): Promise<void> {
   if (!address || !c.env.CONTACT_PEPPER) return;
   const column = address.includes("@") ? "to_hash" : "to_phone_hash";
   const { results } = await c.env.DB.prepare(
     `INSERT OR IGNORE INTO requests (from_id, to_id, created_at, code)
-     SELECT account_id, ?1, ?2, MIN(code) FROM invites WHERE ${column} = ?3 AND joined_id IS NULL AND account_id <> ?1
+     SELECT account_id, ?1, ?2, MIN(code) FROM invites WHERE ${column} = ?3 AND joined_id IS NULL AND account_id <> ?1 AND (?4 IS NULL OR code = ?4)
        AND NOT EXISTS (SELECT 1 FROM pals WHERE account_id = ?1 AND pal_id = invites.account_id)
        AND NOT EXISTS (SELECT 1 FROM blocks WHERE (account_id = ?1 AND blocked_id = invites.account_id) OR (account_id = invites.account_id AND blocked_id = ?1))
      GROUP BY account_id RETURNING from_id AS id`,
-  ).bind(account.id, nowIso(), await keep(c.env, await sha256Hex(address))).all<{ id: string }>();
+  ).bind(account.id, nowIso(), await keep(c.env, await sha256Hex(address)), code).all<{ id: string }>();
   if (results.length > 0) notify(c, results.map((row) => row.id), account.id, { kind: "signup" }, (line) => buildPalPush(account, "signup", line));
+}
+
+/** An invite whose phone was offline when the text went: whoever joined with it in the meantime is asked now. */
+export async function claimLateInvite(c: Ctx, code: string, hashes: (string | null)[]): Promise<void> {
+  const { results } = await c.env.DB.prepare(
+    `SELECT a.id, a.name, i.subject FROM invites v JOIN identities i ON i.created_at >= v.created_at JOIN accounts a ON a.id = i.account_id
+     WHERE v.code = ?1 AND v.created_at > ?2 AND i.kind IN ('email', 'phone')`,
+  ).bind(code, new Date(Date.now() - 7 * 86_400_000).toISOString()).all<{ id: string; name: string; subject: string }>();
+  for (const who of results) if (hashes.includes(await keep(c.env, await sha256Hex(who.subject)))) await claimInvites(c, who, who.subject, code);
 }
 
 /** Turns "Let pals find me" on or off. Off deletes the hashes. */

@@ -282,6 +282,12 @@ struct AppModelTests {
         await model.refreshPals()
         #expect(await fake.invitesSent == [sent.code: ["+15552010123", "sam@example.com"]])
         #expect(model.invited[sent.code]?.unsaid == nil)
+
+        // Online, it's said as the text goes.
+        let kim = try await model.invite(.init(name: "Kim", contact: "+1 555 201 0125"))
+        model.inviteSent(kim)
+        await until { model.invited[kim.code]?.unsaid == nil }
+        #expect(await fake.invitesSent[kim.code] == ["+15552010125", nil])
     }
 
     /// Everyone you invited is on one list until they say yes, and for a week after.
