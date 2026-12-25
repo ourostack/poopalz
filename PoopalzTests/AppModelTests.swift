@@ -500,7 +500,7 @@ struct AppModelTests {
         let room = model.celebration(of: .warning, warned, to: .all, dropID: warned.dropID).room
         #expect(room.isBrewing)
         await model.land(.pizza, in: room)
-        #expect(!room.isBrewing && room.kind == .pizza && room.landed?.hasPrefix("It landed!") == true)
+        #expect(!room.isBrewing && room.kind == .pizza && room.landed == "Whoever answered will hear it landed.")
         #expect(model.log.entries.map(\.type) == [.pizza])
         #expect(model.log.entries.map(\.dropID) == [warned.dropID])
         #expect(model.feed.filter(\.mine).map(\.type) == [.pizza])
