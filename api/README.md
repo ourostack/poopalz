@@ -1,11 +1,11 @@
 # Poopalz API
 
-The social backend: accounts, sign-in, pals, drops, the feed, reactions and push. It runs as the Cloudflare Worker `poopalz-api` on D1 (database `poopalz`), with a Durable Object for each drop whose live screen is open.
+The social backend: accounts, sign-in, pals, drops, the feed, reactions and push. It runs as the Cloudflare Worker `poopalz-api` on D1 (database `poopalz`), with a Durable Object for each loo with somebody in it.
 
 - Live: https://poopalz-api.mendelow-studio.workers.dev
 - Planned: https://api.poopalz.com, once the poopalz.com zone is active (see `wrangler.toml`)
 
-**Privacy rule:** a drop shares only its poo type. The API has no field for health details such as Bristol type, colour, blood or pain. `POST /v1/drops` refuses any field besides `type`, `to`, `with` (the live screen it was sent from) and the outbox's `clientId` and `at`, so a client can't send one by mistake. The gut log itself is stored only as a blob the phones encrypted, whose key the API never sees ([LOG-FORMAT.md](LOG-FORMAT.md)). Never log the blob or its `keyId`.
+**Privacy rule:** a drop shares only its poo type. The API has no field for health details such as Bristol type, colour, blood or pain. `POST /v1/drops` refuses any field besides `type`, `to`, `with` and `loo` (which loo it lands in) and the outbox's `clientId` and `at`, so a client can't send one by mistake. The gut log itself is stored only as a blob the phones encrypted, whose key the API never sees ([LOG-FORMAT.md](LOG-FORMAT.md)). Never log the blob or its `keyId`.
 
 ## Contract
 
@@ -42,11 +42,12 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 | `DELETE /v1/suggestions/:id` | | `200 {ok}`. Hides a suggestion for good. |
 | `PATCH /v1/pals/:id` | `{muted}` | `200 {ok}`. No pushes from them while it's true. Their drops stay in the feed, and they aren't told. |
 | `DELETE /v1/pals/:id` | | `200 {ok:true}`. Removes the link in both directions. |
-| `POST /v1/blocks` | `{id, report?}` | `201 {ok:true}`. For a pal, or someone who asked to be one. Ends the pal link for good, and hides each other's drops. `report: true` sets `reported_at` and emails support. |
+| `POST /v1/blocks` | `{id, report?}` or `{loo, seat, report?}` | `201 {ok:true}`. For a pal, someone who asked to be one, or whoever has that `seat` in the loo you're in. Ends the pal link for good, and hides each other's drops. A seat held by a pal who didn't tell you they were going only keeps the two of you out of one loo: losing them from your pals would say who it was. `report: true` sets `reported_at` and emails support. |
 | `POST /v1/events` (no token) | `{name, build}` | `202 {ok:true}`. Adds one to today's count of `signup_done`, `invite_sent`, `invite_accepted` or `drop_logged`. |
 | `POST /v1/diagnostics` (no token) | a DiagnosticsKit report | `202 {ok:true}`. A crash or hang: where the code stopped, with no account or install ID. Kept 90 days. |
-| `POST /v1/drops` | `{type, to, clientId?, at?, with?}` | `201 {drop:{id, type, at, recipientCount}}`. Adds 1 to `pooCount`. `clientId` (8–64 of `A-Za-z0-9_-`) is the app's idempotency key, unique per account: a retry with the same one returns `200 {drop, duplicate:true}` with the original drop and sends nothing again. `at` is when it happened (an outbox send): up to a day old (`400 stale_drop` beyond), clamped to now if ahead. |
-| `GET /v1/drops/:id/play` | | `101`, a WebSocket to the drop's live screen (below). For whoever dropped it and the pals it went to. `404 drop_not_found` for anyone else, `409 not_there` when the sender isn't on it, `426 websocket_only` without an upgrade. |
+| `POST /v1/drops` | `{type, to, clientId?, at?, with?, loo?}` | `201 {drop:{id, type, at, recipientCount}}`. Adds 1 to `pooCount`. `clientId` (8–64 of `A-Za-z0-9_-`) is the app's idempotency key, unique per account: a retry with the same one returns `200 {drop, duplicate:true}` with the original drop and sends nothing again. `at` is when it happened (an outbox send): up to a day old (`400 stale_drop` beyond), clamped to now if ahead. `loo` and `with` are below (`400 invalid_loo` and `invalid_with` for anything else). |
+| `GET /v1/drops/:id/play` | | `101`, a WebSocket to the loo of whoever dropped it (below), with `?loo=pals` or `?loo=anyone`, and `&back=<loo>` to come back to one. For them and the pals it went to. `404 drop_not_found` for anyone else, `409 not_there` when they've gone, `426 websocket_only` without an upgrade. |
+| `DELETE /v1/drops/:id/play` | | `200 {ok:true}`. You flushed while your line was down. Does nothing unless you're still in a loo with that drop. |
 | `GET /v1/feed?before=<iso>&limit=50` | | `200 {items:[{id, from:{id,name,handle}, type, at, mine, reactions:[{from:{id,name}, emoji, at}]}], nextBefore}` |
 | `POST /v1/drops/:id/reactions` | `{emoji}` | `201 {reaction:{dropId, from:{id,name}, emoji, at}}`. One reaction per person per drop; a new one replaces the old. |
 | `DELETE /v1/drops/:id/reactions` | | `200 {ok:true}`. Removes your reaction. |
@@ -76,7 +77,7 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
   | Counts and crash reports | 300 | |
   | Drops | 300 | 60 |
   | Reactions | 1000 | 300 |
-  | Opening a live screen | 2000 | 600 |
+  | Going in to a loo | 2000 | 600 |
   | Adding pals, reading invites | 200 | 60 |
   | Checking handles | 600 | |
   | Checking an account still exists | 600 | |
@@ -85,15 +86,19 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 
 - **Error codes:** `invalid_json`, `unexpected_field`, `invalid_name`, `invalid_handle`, `handle_taken`, `invalid_email`, `invalid_challenge`, `email_unavailable`, `email_failed`, `proof_expired`, `identity_taken`, `invalid_identity_token`, `invalid_nonce`, `invalid_issuer`, `invalid_audience`, `expired_identity_token`, `apple_unavailable`, `invalid_event`, `invalid_build`, `invalid_report`, `unauthorized`, `invalid_apns_token`, `invalid_environment`, `invalid_invite_code`, `invite_not_found`, `pal_not_found`, `request_not_found`, `cannot_pal_self`, `invalid_type`, `invalid_to`, `invalid_with`, `not_a_pal`, `invalid_before`, `invalid_emoji`, `drop_not_found`, `not_there`, `websocket_only`, `log_conflict`, `log_too_big`, `sign_in_first`, `invalid_base_version`, `invalid_key_id`, `invalid_blob`, `rate_limited`, `not_found`, `method_not_allowed`, `internal`.
 
-## Live screens
+## Loos
 
-While you're on the "Dropped!" screen, the pals you told can come in, and everyone sees the same 💩 fly. `src/room.ts` has one `Room` (a Durable Object) per drop. It passes messages on and never works out where anything is: a touch is the whole thing with a version `(n, by)`, the highest wins on every phone, and each phone works out the flight from there (`Play.swift` in PoopalzCore). The sockets hibernate, so a quiet screen costs nothing.
+Pals who go at the same time sit in one loo, the pals they told can come in too, and everyone sees the same 💩 fly. `src/room.ts` has one `Room` (a Durable Object) per loo, and `src/loo.ts` finds the way there. The room decides who's in. It passes messages on and never works out where anything is: a touch is the whole thing with a version `(n, by)`, the highest wins on every phone, and each phone works out the flight from there (`Play.swift` in PoopalzCore). The sockets hibernate, so a quiet loo costs nothing.
 
-- The sender's screen opens the room, and leaving it (`bye`) closes it for everybody. When their connection drops instead, the room waits about 20 seconds for it to come back.
-- Pals are named only to people who are their pals. Everyone else gets a seat number.
-- Unpalling or blocking someone takes each of you off the other's screen.
-- A drop sent `with` a live screen's drop shows on that screen. Whoever is there and was told sees it instead of getting a push. A pal told about both drops gets a push whose `liveDropId` opens the first screen.
-- Nothing from the play is stored. While a room is open it keeps one flag, that a pal has been in. `event_counts` gets daily totals under build `api`, saying nothing about who: `drop_had_a_pal_in`, `chucked_by_sender`, `chucked_by_pal` and `me_too`.
+- **Which one:** a drop sent with `loo` goes to the loo of a pal who told you and whom you told, if there is one: most people pooping, then the oldest. Otherwise it gets its own. A drop sent `with` a drop lands in the loo you came in to. The table `here` says who is where, but only suggests: the room has the last word, so two people who send at the same moment end up together.
+- **Who never meets:** people who blocked each other, and people who aren't pals unless both apps sent `loo=anyone`, which an app only does once it has said that can happen. A loo holds 30.
+- **How it ends:** somebody pooping is in until they flush (`bye`), which takes everything down the pan on every phone. When their connection goes, they're asleep and their place is kept for 10 minutes; a visitor's for 20 seconds. It closes when nobody pooping is left.
+- **What people see:** a name and a kind only for pals who were told. Anybody else is a seat number and a colour, with the pal they came through, if you know that pal.
+- **Unpalling or blocking** somebody moves one of you out.
+- **Pushes:** whoever is looking at that loo and was told gets none. Everybody else does. Its `liveDropId`, for older apps, is the drop that opened the loo, for people who were told about that one.
+- **Older apps** send no `loo`. They hear the messages they know and leave when the first person does.
+- **What's kept:** while a loo is open, who's in it. What people throw is never stored. `event_counts` gets daily totals under build `api`, saying nothing about who: `drop_had_a_pal_in`, `chucked_by_sender`, `chucked_by_pal` and `me_too`.
+- **How it holds up:** `node scripts/full-loo.mjs` puts up to 30 fake phones in one.
 
 ```sh
 npx wrangler d1 execute poopalz --remote --command "SELECT * FROM event_counts WHERE build = 'api' ORDER BY day DESC LIMIT 20"
@@ -138,7 +143,7 @@ npm run dev       # local worker on :8787
 
 ### Two phones
 
-Every pull request walks two people's first run on two simulators, against this Worker (`.github/workflows/two-phones.yml`). It films both phones on the live screen: the films are in the run's `two-phones-Poopalz` artifact. GitHub's Macs can't receive a push, so there the walk checks what the app shows, and coming back to the app stands in for tapping the push. A change to who is told what, or when, also needs the walk with real pushes from Apple, on a physical Mac with a checkout of [ouro-ui-apple](https://github.com/ourostack/ouro-ui-apple) beside this one:
+Every pull request walks two people's first run on two simulators, against this Worker (`.github/workflows/two-phones.yml`). It films both phones in the loo: the films are in the run's `two-phones-Poopalz` artifact. GitHub's Macs can't receive a push, so there the walk checks what the app shows, and coming back to the app stands in for tapping the push. A change to who is told what, or when, also needs the walk with real pushes from Apple, on a physical Mac with a checkout of [ouro-ui-apple](https://github.com/ourostack/ouro-ui-apple) beside this one:
 
 ```sh
 xcodegen generate && (cd api && npm ci)

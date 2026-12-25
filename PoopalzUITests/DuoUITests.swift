@@ -125,6 +125,30 @@ final class DuoUITests: XCTestCase {
         keep(app, "duo-tabletop-after-drop")
     }
 
+    /// However many are in the loo, everybody is in the row and nothing is pushed off the screen.
+    func testACrowdFitsOnEveryScreen() {
+        for (posture, many) in [("closed", 3), ("closed", 8), ("closed", 30), ("book", 3), ("tall", 30)] {
+            let app = launch(["-PoopalzPosture", posture, "-PoopalzCrowd", "\(many)"])
+            app.buttons["wheel.drop"].firstMatch.tap()
+            let send = app.buttons["picker.send"]
+            XCTAssertTrue(send.waitForExistence(timeout: patience))
+            send.tap()
+            let row = element(app, "play.here")
+            XCTAssertTrue(row.waitForExistence(timeout: patience), "\(posture), \(many): nobody came")
+            XCTAssertTrue(row.label.hasPrefix("Here: you, Jordan"), row.label)
+            let window = app.windows.firstMatch.frame
+            XCTAssertTrue(window.contains(row.frame), "\(posture), \(many): the row is off the screen, \(row.frame)")
+            keep(app, "loo-\(posture)-\(many)-arriving")
+            let flush = app.buttons["celebration.done"]
+            XCTAssertTrue(flush.isHittable, "\(posture), \(many): Flush can't be tapped")
+            sleep(4)
+            keep(app, "loo-\(posture)-\(many)")
+            flush.tap()
+            keep(app, "loo-\(posture)-\(many)-flushing")
+            XCTAssertTrue(flush.waitForNonExistence(timeout: patience))
+        }
+    }
+
     /// Folded shut, the Duo's cover screen is an ordinary phone: the four tabs, and no fold to lay out around.
     func testFoldedShutIsThePhoneLayout() {
         let app = launch(["-PoopalzPosture", "closed"])

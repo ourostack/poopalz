@@ -2,8 +2,8 @@ import OuroHX
 import PoopalzCore
 import SwiftUI
 
-/// "Dropped!": a few 💩 tumble in and you mess about with them, with any pal who taps in from the push. You can still add
-/// private details. Leaving ends it for everybody.
+/// "Dropped!": a few 💩 tumble in and you mess about with them, with any pal who comes in or is going too. You're in until
+/// you flush. You can still add private details.
 struct CelebrationView: View {
     let celebration: WheelScreen.Celebration
     let onDetails: () -> Void
@@ -13,7 +13,7 @@ struct CelebrationView: View {
 
     var body: some View {
         PlayScreen(room: room, title: title, message: message, titleID: "celebration.title") { sideBySide in
-            VStack(spacing: sideBySide ? 4 : 10) {
+            VStack(spacing: 10) {
                 if sideBySide {
                     HStack(spacing: 10) {
                         doneButton
@@ -22,26 +22,26 @@ struct CelebrationView: View {
                 } else {
                     detailsButton(size: .lg)
                     doneButton
+                    Text("Details are private. We can't read them.")
+                        .font(.poopalz(.footnote, weight: .medium))
+                        .foregroundStyle(Palette.muted)
+                        .multilineTextAlignment(.center)
                 }
-                Text("Details are private. We can't read them.")
-                    .font(.poopalz(.footnote, weight: .medium))
-                    .foregroundStyle(Palette.muted)
-                    .multilineTextAlignment(.center)
             }
         }
         .task {
-            guard room.count == 0 else { return }
+            guard !room.hasRained else { return }
             AccessibilityNotification.Announcement("\(celebration.sent ? "Dropped" : "Logged"). \(celebration.message)").post()
             await room.rain()
         }
     }
 
     private var title: String {
-        if let synced = room.synced { return "Poop synced! \(celebration.type.emoji)\(synced.kind.emoji)" }
-        return "\(celebration.sent ? "Dropped" : "Logged")! \(celebration.type.emoji)"
+        if room.isOver { return "Flushed! 🚽" }
+        return PlayWords.now(room.people, you: room.seat) ?? "\(celebration.sent ? "Dropped" : "Logged")! \(celebration.type.emoji)"
     }
 
-    private var message: String { room.people.isEmpty ? celebration.message : PlayWords.here(room.people) }
+    private var message: String { room.others.isEmpty && !room.isOver ? celebration.message : "" }
 
     private func detailsButton(size: OuroButtonSize) -> some View {
         OuroButton("Add private details", systemImage: "lock.fill", size: size, shape: .pill, fullWidth: true, action: onDetails)
@@ -49,7 +49,7 @@ struct CelebrationView: View {
     }
 
     private var doneButton: some View {
-        OuroButton("Done", variant: .plain, fullWidth: true, action: onDone)
+        OuroButton("Flush 🚽", variant: .plain, fullWidth: true, action: onDone)
             .accessibilityIdentifier("celebration.done")
     }
 }

@@ -3,7 +3,7 @@ import XCTest
 
 /// The whole first run, by two people at once on two iPhones, against the real API on this computer
 /// (scripts/walk-api.mjs). Riley signs up and shares a link; Jordan opens it, joins, and Riley hears about it. Riley
-/// drops one, and Jordan hears and comes to mess about on Riley's screen until Riley leaves. Then Jordan reacts, and Riley
+/// drops one, and Jordan hears and comes to mess about in Riley's loo until they've both flushed. Then Jordan reacts, and Riley
 /// hears that too. Where there are pushes, each "hears" is a real one from
 /// Apple, with the app closed. On GitHub's Macs no push can come, so there it's what the app shows when you come back.
 final class TwoPhones: XCTestCase {
@@ -102,13 +102,13 @@ final class TwoPhones: XCTestCase {
         try phone.wait(for: "done", timeout: turn)
     }
 
-    // MARK: Riley's live screen
+    // MARK: Riley's loo
 
     /// Riley's side: one comes from Jordan, Riley flings it, Jordan drops one too, and Riley leaves.
     @MainActor private func messAbout(_ phone: OuroPhone) async throws {
         try phone.wait(for: "chucked", timeout: turn)
         try see("Jordan's isn't on Riley's screen") { $0.things.contains { $0.by == 1 } }
-        XCTAssertTrue(app.staticTexts["Jordan is here!"].waitForExistence(timeout: patience))
+        try seeInTheRow("Jordan")
         phone.shot("jordan-chucked")
 
         // Riley flings one of Jordan's, and it goes the same way on both phones.
@@ -130,6 +130,7 @@ final class TwoPhones: XCTestCase {
         try phone.wait(for: "me-too", timeout: turn)
         let synced = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Poop synced!'")).firstMatch
         XCTAssertTrue(synced.waitForExistence(timeout: patience), "Riley never saw Jordan's land")
+        try seeInTheRow("Jordan, having a pizza one")
         phone.shot("poop-synced")
         try tap(phone, "celebration.done")
         XCTAssertTrue(app.buttons["play.area"].waitForNonExistence(timeout: patience))
@@ -169,13 +170,23 @@ final class TwoPhones: XCTestCase {
         try phone.post("me-too")
 
         try phone.wait(for: "left", timeout: turn)
-        XCTAssertTrue(app.staticTexts["Riley is done!"].waitForExistence(timeout: patience), "Riley left and nothing ended")
-        phone.shot("riley-is-done")
+        // Riley's flush takes everything down the pan on Jordan's phone too, but Jordan isn't done.
+        try see("Riley flushed and nothing went") { $0.things.isEmpty }
+        XCTAssertTrue(app.descendants(matching: .any)["play.here"].waitForNonExistence(timeout: patience), "Riley is still in the row")
+        phone.shot("riley-flushed")
+        try chuck(at: 0.4, 0.3)
+        try see("Jordan can't go on alone") { !$0.things.isEmpty }
         try tap(phone, "visit.done")
         XCTAssertTrue(app.buttons["feed.react"].firstMatch.waitForExistence(timeout: patience))
     }
 
-    /// What's on the live screen, as `PlayRoom.state` tells it.
+    /// The row of faces reads as one line.
+    @MainActor private func seeInTheRow(_ words: String) throws {
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'play.here' AND label CONTAINS %@", words)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: patience), "\(words) isn't in the row")
+    }
+
+    /// What's on the screen, as `PlayRoom.state` tells it.
     private struct Screen {
         struct Thing {
             var id: String, by: Int, n: Int, x: Double, y: Double
@@ -203,10 +214,10 @@ final class TwoPhones: XCTestCase {
         }
     }
 
-    /// Waits until the live screen shows something, and gives what it showed.
+    /// Waits until the screen shows something, and gives what it showed.
     @MainActor @discardableResult private func see(_ problem: String, _ ready: (Screen) -> Bool) throws -> Screen {
         let area = app.buttons["play.area"]
-        XCTAssertTrue(area.waitForExistence(timeout: patience), "there's no live screen")
+        XCTAssertTrue(area.waitForExistence(timeout: patience), "there's no loo")
         var last = ""
         let end = Date.now.addingTimeInterval(patience)
         while Date.now < end {
@@ -221,7 +232,7 @@ final class TwoPhones: XCTestCase {
 
     @MainActor private func chuck(at x: Double, _ y: Double) throws {
         let area = app.buttons["play.area"]
-        XCTAssertTrue(area.waitForExistence(timeout: patience), "there's no live screen")
+        XCTAssertTrue(area.waitForExistence(timeout: patience), "there's no loo")
         area.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
     }
 

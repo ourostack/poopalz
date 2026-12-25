@@ -1,79 +1,151 @@
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./env";
 import { addOne } from "./telemetry";
-import { isPooType } from "./types";
+import { isPooType, type PooType } from "./types";
 
 /**
- * The live screen of one drop: the sender, and any pals they told who tapped in. It only passes messages on. What's on
- * the screen lives on the phones there, and the sender's hands it to whoever comes in, so nothing about the play is
- * stored. The sockets can sleep: between messages this object costs nothing.
+ * One loo: everybody going at the same time, and any pals who came in to keep them company (loo.ts finds the way here).
+ * It decides who's in, and passes on what they throw. What's on the screen lives on the phones there, and one of them
+ * hands it to whoever comes in, so nothing about the play is stored. The sockets can sleep: between messages this object
+ * costs nothing.
  *
- * The sender leaving ends it. If their connection drops instead, everybody waits `BACK_WITHIN_MS` for them.
+ * Somebody pooping is in until they flush. When their phone goes away they fall asleep instead, and their place stays for
+ * `ASLEEP_FOR_MS`. It closes when nobody pooping is left.
+ *
+ * Builds from before loos (`v` 1) hear the messages they know, and end when the first person here leaves.
  */
 export class Room extends DurableObject<Env> {
   /** Messages each socket sent in the current second. Forgotten when the room sleeps, which only happens when it's quiet. */
   private busy = new WeakMap<WebSocket, { second: number; count: number }>();
+  private loo: Loo = empty();
+  /** Pairs who parted while this was awake, so one still on their way in isn't let in to the other. */
+  private parted: Array<[string, string]> = [];
+  /** A loo that has closed never opens again, so nobody walks in while it's being cleared away. */
+  private closed = false;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+    ctx.blockConcurrencyWhile(async () => { this.loo = (await ctx.storage.get<Loo>("loo")) ?? empty(); });
   }
 
-  /** Lets in one phone. The API has already checked who it is and that they may (index.ts, `play`). */
-  async fetch(request: Request): Promise<Response> {
-    const guest = JSON.parse(decodeURIComponent(request.headers.get(GUEST) ?? "")) as Guest;
-    if (!guest.host && !this.host()) return new Response(null, { status: 409 });
-
-    // The same account again is its phone reconnecting: it keeps its seat, and the old socket goes.
-    const before = this.people().find(([, who]) => who.id === guest.id);
-    const seat = guest.host ? 0 : before?.[1].seat ?? Math.max(0, ...this.people().map(([, who]) => who.seat)) + 1;
-    if (before) {
-      await this.count(before[0]);
-      before[0].serializeAttachment(null);
-      // Another phone of theirs, if it is still listening: one phone at a time.
-      say(before[0], { t: "over" });
-      shut(before[0]);
+  /**
+   * Gives somebody a place, or refuses. Their phone comes next (`fetch`). Two people never meet if one has blocked the
+   * other, or if they aren't pals and only one has a build that says strangers can share a loo.
+   */
+  async sit(guest: Guest, name: string): Promise<Seated | null> {
+    this.loo.name = name;
+    const back = this.person(guest.id);
+    if (back && back.drop === guest.drop) {
+      Object.assign(back, { v: guest.v, strangers: guest.strangers });
+      return this.seated(back);
     }
+    for (;;) {
+      const others = [...this.loo.people];
+      const ties = await this.ties(guest, others);
+      if (this.loo.people.some((one) => !others.includes(one))) continue; // Somebody came in meanwhile.
+      if (this.closed || this.person(guest.id)) return null;
+      const people = this.loo.people;
+      if (people.length >= FULL) return null;
+      for (const one of people) {
+        if (ties.blocked.has(one.id) || this.parted.some((pair) => pair.includes(one.id) && pair.includes(guest.id))) return null;
+        if (!ties.pals.has(one.id) && !(guest.strangers && one.strangers) && !(guest.v === 1 && one.v === 1)) return null;
+      }
+      if (guest.visiting) {
+        const pal = people.find((one) => one.drop === guest.visiting && one.arrived);
+        // An old build takes the first person here for the one it came to see.
+        if (!pal || (guest.v === 1 && pal.seat !== 0)) return null;
+      }
+      const seat = this.loo.next++;
+      const me: Person = {
+        id: guest.id, name: guest.name, drop: guest.drop, kind: guest.kind, v: guest.v, strangers: guest.strangers,
+        seat, hue: this.freeHue(), arrived: false, left: Date.now(), pals: [], told: [],
+      };
+      for (const one of people) {
+        if (!ties.pals.has(one.id)) continue;
+        me.pals.push(one.seat);
+        one.pals.push(seat);
+        if (ties.iTold.has(one.id)) me.told.push(one.seat);
+        if (one.drop && ties.toldMe.has(one.drop)) one.told.push(seat);
+      }
+      people.push(me);
+      await this.save();
+      return this.seated(me);
+    }
+  }
 
-    const others = this.people();
+  /** Lets in the phone of somebody who has a place. */
+  async fetch(request: Request): Promise<Response> {
+    const me = this.person(request.headers.get(GUEST) ?? "");
+    if (!me) return new Response(null, { status: 409 });
+    // The same account again is its phone reconnecting, or another phone of theirs: one at a time.
+    const before = this.socket(me.seat);
+    const chucked = before && this.hangUp(before, { t: me.v === 2 ? "moved" : "over" });
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server);
-    const me: Person = { id: guest.id, name: guest.name, seat, since: Date.now(), chucked: 0 };
-    server.serializeAttachment(me);
+    server.serializeAttachment({ seat: me.seat, since: Date.now(), chucked: 0 } satisfies Line);
+    const first = !me.arrived;
+    Object.assign(me, { arrived: true, left: null });
 
-    // Two people here needn't know each other: a name only goes to that person's pals.
-    const knows = (id: string) => guest.pals.includes(id);
-    say(server, { t: "hi", you: seat, kind: guest.kind, people: others.map(([, who]) => ({ seat: who.seat, name: knows(who.id) ? who.name : undefined })) });
-    for (const [socket, who] of others) say(socket, { t: "came", seat, name: knows(who.id) ? me.name : undefined });
-
-    if (!guest.host) {
-      if (!(await this.ctx.storage.get("visited"))) {
-        await this.ctx.storage.put("visited", true);
-        await this.total("drop_had_a_pal_in");
-      }
-      await this.ctx.storage.setAlarm(Date.now() + BACK_WITHIN_MS);
+    if (me.v === 1) {
+      say(server, { t: "hi", you: me.seat, kind: this.loo.people.find((one) => one.seat === 0)?.kind ?? "goodOl", people: this.others(me).map((one) => ({ seat: one.seat, name: this.name(one, me) })) });
+    } else {
+      say(server, { t: "hi", you: me.seat, loo: this.loo.name, f: this.loo.f, people: this.look(me), drop: me.drop ?? undefined });
     }
+    for (const one of this.others(me)) {
+      if (one.v !== 1) continue;
+      this.tell(one, { t: "came", seat: me.seat, name: this.name(me, one) });
+      if (first && me.drop && this.sees(one, me)) this.tell(one, { t: "too", seat: me.seat, name: me.name, kind: me.kind });
+    }
+    this.tellAll();
+    const host = this.others(me).find((one) => one.v === 2 && this.socket(one.seat));
+    if (host) this.tell(host, { t: "hand", to: me.seat });
+
+    if (me.seat !== 0 && !this.loo.visited) {
+      this.loo.visited = true;
+      await this.total("drop_had_a_pal_in");
+    }
+    await this.save();
+    await this.count(me, chucked);
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  /** Somebody here is pooping too. Shown to the people here who were told, and answers who is here and so needs no push. */
-  async too(id: string, kind: string, told: string[]): Promise<string[]> {
-    const people = this.people();
-    const me = people.find(([, who]) => who.id === id)?.[1];
-    if (!me || !this.host()) return [];
-    const watching = people.filter(([, who]) => told.includes(who.id));
-    for (const [socket] of watching) say(socket, { t: "too", seat: me.seat, name: me.name, kind });
+  /** Somebody visiting is pooping too. Null when they aren't here. */
+  async too(id: string, drop: string, kind: PooType, told: string[]): Promise<Seated | null> {
+    const me = this.person(id);
+    if (!me || !this.socket(me.seat)) return null;
+    Object.assign(me, { drop, kind, told: this.loo.people.filter((one) => told.includes(one.id)).map((one) => one.seat) });
+    await this.save();
+    for (const one of this.others(me)) if (one.v === 1 && this.sees(one, me)) this.tell(one, { t: "too", seat: me.seat, name: me.name, kind });
+    if (me.v === 1) this.tell(me, { t: "too", seat: me.seat, name: me.name, kind });
+    this.tellAll();
     await this.total("me_too");
-    return watching.map(([, who]) => who.id);
+    return this.seated(me);
   }
 
-  /** They aren't pals with the sender any more. */
-  async remove(id: string): Promise<void> {
-    for (const [socket, who] of this.people()) if (who.id === id && who.seat !== 0) await this.leave(socket, true);
+  /** They aren't pals any more. The second one goes; somebody pooping gets a loo of their own when their phone comes back. */
+  async part(a: string, b: string): Promise<void> {
+    this.parted.push([a, b]);
+    const [stays, goes] = [this.person(a), this.person(b)];
+    if (stays && goes) await this.remove(goes, { over: goes.drop === null || goes.v === 1 });
+  }
+
+  /** Who has this seat, for somebody else here. */
+  async at(id: string, seat: number): Promise<{ id: string; named: boolean } | null> {
+    const me = this.person(id);
+    const them = me && this.others(me).find((one) => one.seat === seat);
+    return them ? { id: them.id, named: this.sees(me, them) } : null;
+  }
+
+  /** They've gone somewhere else or deleted their account, or they're `done`: they flushed, maybe on another phone of theirs. */
+  async out(id: string, done = false): Promise<void> {
+    const me = this.person(id);
+    if (me) await this.remove(me, { moved: !done, done, flush: me.drop !== null });
   }
 
   async webSocketMessage(socket: WebSocket, data: string | ArrayBuffer): Promise<void> {
-    const me = socket.deserializeAttachment() as Person | null;
+    const line = socket.deserializeAttachment() as Line | null;
+    const me = line && this.loo.people.find((one) => one.seat === line.seat);
     if (!me || typeof data !== "string" || data.length > 16_384 || this.tooBusy(socket)) return;
     let message: Record<string, unknown>;
     try {
@@ -82,16 +154,17 @@ export class Room extends DurableObject<Env> {
       return;
     }
     if (message.t === "bye") {
-      if (me.seat === 0) await this.end();
-      else await this.leave(socket);
+      await this.remove(me, { flush: me.drop !== null });
     } else if (message.t === "put") {
-      const thing = cleanThing(message.thing, me.seat);
+      // A build from before loos doesn't say which flush a thing is from.
+      const thing = cleanThing(message.thing, this.loo.f, me.v === 1 ? this.loo.f : undefined, me.seat);
       if (!thing) return;
-      if (message.chucked === true) socket.serializeAttachment({ ...me, chucked: me.chucked + 1 });
-      for (const [other] of this.people()) if (other !== socket) say(other, { t: "put", thing });
+      if (message.chucked === true) socket.serializeAttachment({ ...line, chucked: line.chucked + 1 } satisfies Line);
+      for (const [other] of this.lines()) if (other !== socket) say(other, { t: "put", thing });
     } else if (message.t === "all" && Array.isArray(message.things)) {
-      const to = this.people().find(([other, who]) => other !== socket && who.seat === message.to);
-      if (to) say(to[0], { t: "all", things: message.things.slice(0, 100).map((thing) => cleanThing(thing)).filter((thing) => thing !== null) });
+      const things = message.things.slice(0, 100).map((thing) => cleanThing(thing, this.loo.f, me.v === 1 ? 0 : undefined)).filter((thing) => thing !== null);
+      if (things.length === 0) return;
+      for (const [other, { seat }] of this.lines()) if (other !== socket && (message.to === undefined || message.to === seat)) say(other, { t: "all", things });
     }
   }
 
@@ -103,26 +176,109 @@ export class Room extends DurableObject<Env> {
     await this.gone(socket);
   }
 
-  /** Is the sender still there? Asked while pals are in, because a phone that loses its signal never says goodbye. */
+  /** Who has stopped answering, and whose place has been kept long enough? A phone that loses its signal never says goodbye. */
   async alarm(): Promise<void> {
-    if (!this.host()) await this.end();
-    else if (this.people().length > 1) await this.ctx.storage.setAlarm(Date.now() + BACK_WITHIN_MS);
+    for (const [socket, { since }] of this.lines()) {
+      // The app pings every 10 seconds.
+      const heard = Math.max(since, this.ctx.getWebSocketAutoResponseTimestamp(socket)?.getTime() ?? 0);
+      if (Date.now() - heard >= SILENT_FOR_MS) await this.gone(socket);
+    }
+    for (const one of [...this.loo.people]) if (one.left !== null && Date.now() >= keptUntil(one)) await this.remove(one);
+    if (this.loo.people.length > 0) await this.save();
   }
 
-  private people(): Array<[WebSocket, Person]> {
+  // Who's here
+
+  private person(id: string): Person | undefined {
+    return this.loo.people.find((one) => one.id === id);
+  }
+
+  /** Everybody else whose phone has got here. */
+  private others(me: Person): Person[] {
+    return this.loo.people.filter((one) => one !== me && one.arrived);
+  }
+
+  /** `them` is a pal of `viewer`, who may know they're here: nobody learns about a poo they were left out of. */
+  private sees(viewer: Person, them: Person): boolean {
+    return viewer === them || (viewer.pals.includes(them.seat) && (them.drop === null || them.told.includes(viewer.seat)));
+  }
+
+  private name(them: Person, viewer: Person): string | undefined {
+    return this.sees(viewer, them) ? them.name : undefined;
+  }
+
+  /** Everybody, as one of them may see it. A name and a kind only go to pals. A stranger is a pal's pal, if that pal is here. */
+  private look(viewer: Person): Face[] {
+    return this.loo.people.filter((one) => one.arrived).map((one) => {
+      const face: Face = { seat: one.seat, hue: one.hue, poo: one.drop !== null, asleep: this.socket(one.seat) === undefined };
+      if (this.sees(viewer, one)) return { ...face, name: one.name, kind: one.kind ?? undefined };
+      // A pal who left you out looks like anybody else you don't know.
+      const pal = this.others(viewer).find((between) => between !== one && this.sees(viewer, between) && between.pals.includes(one.seat));
+      return { ...face, pal: pal?.name };
+    });
+  }
+
+  private seated(me: Person): Seated {
+    return {
+      see: this.others(me).filter((one) => this.sees(one, me) && this.socket(one.seat)).map((one) => one.id),
+      first: this.loo.people.find((one) => one.seat === 0)?.drop ?? null,
+    };
+  }
+
+  private freeHue(): number {
+    const used = this.loo.people.map((one) => one.hue);
+    const often = (hue: number) => used.filter((one) => one === hue).length;
+    return Array.from({ length: HUES }, (_, hue) => hue).sort((a, b) => often(a) - often(b) || a - b)[0];
+  }
+
+  /** How `guest` stands to everybody here. */
+  private async ties(guest: Guest, others: Person[]) {
+    const db = this.env.DB;
+    const ids = JSON.stringify(others.map((one) => one.id));
+    const drops = JSON.stringify(others.flatMap((one) => one.drop ?? []));
+    const [pals, blocked, toldMe, iTold] = await db.batch<{ id: string }>([
+      db.prepare("SELECT pal_id AS id FROM pals WHERE account_id = ?1 AND pal_id IN (SELECT value FROM json_each(?2))").bind(guest.id, ids),
+      db.prepare(
+        `SELECT blocked_id AS id FROM blocks WHERE account_id = ?1 AND blocked_id IN (SELECT value FROM json_each(?2))
+         UNION SELECT account_id FROM blocks WHERE blocked_id = ?1 AND account_id IN (SELECT value FROM json_each(?2))`,
+      ).bind(guest.id, ids),
+      db.prepare("SELECT drop_id AS id FROM drop_recipients WHERE to_id = ?1 AND drop_id IN (SELECT value FROM json_each(?2))").bind(guest.id, drops),
+      db.prepare("SELECT to_id AS id FROM drop_recipients WHERE drop_id = ?1 AND to_id IN (SELECT value FROM json_each(?2))").bind(guest.drop ?? "", ids),
+    ]);
+    const set = ({ results }: D1Result<{ id: string }>) => new Set(results.map((row) => row.id));
+    return { pals: set(pals), blocked: set(blocked), toldMe: set(toldMe), iTold: set(iTold) };
+  }
+
+  // The phones
+
+  private lines(): Array<[WebSocket, Line]> {
     return this.ctx
       .getWebSockets()
-      .map((socket) => [socket, socket.deserializeAttachment()] as [WebSocket, Person | null])
-      .filter((one): one is [WebSocket, Person] => one[1] !== null && one[0].readyState === WebSocket.OPEN)
-      .sort(([, a], [, b]) => a.seat - b.seat);
+      .map((socket) => [socket, socket.deserializeAttachment()] as [WebSocket, Line | null])
+      .filter((one): one is [WebSocket, Line] => one[1] !== null && one[0].readyState === WebSocket.OPEN);
   }
 
-  /** The sender's socket, unless it has stopped answering. The app pings every 10 seconds. */
-  private host(): WebSocket | undefined {
-    return this.people().find(([socket, who]) => {
-      const heard = Math.max(who.since, this.ctx.getWebSocketAutoResponseTimestamp(socket)?.getTime() ?? 0);
-      return who.seat === 0 && Date.now() - heard < SILENT_FOR_MS;
-    })?.[0];
+  private socket(seat: number): WebSocket | undefined {
+    return this.lines().find(([, line]) => line.seat === seat)?.[0];
+  }
+
+  /** Shuts a phone's line, and answers how many it chucked. All at once, so a new line for the same seat is never taken for it. */
+  private hangUp(socket: WebSocket, last?: unknown): number {
+    const line = socket.deserializeAttachment() as Line | null;
+    socket.serializeAttachment(null);
+    if (last) say(socket, last);
+    shut(socket);
+    return line?.chucked ?? 0;
+  }
+
+  private tell(one: Person, message: unknown): void {
+    const socket = this.socket(one.seat);
+    if (socket) say(socket, message);
+  }
+
+  /** Who's here now, to every phone. The whole list each time, so nobody can miss a change. */
+  private tellAll(): void {
+    for (const one of this.loo.people) if (one.v === 2) this.tell(one, { t: "who", people: this.look(one), drop: one.drop ?? undefined });
   }
 
   private tooBusy(socket: WebSocket): boolean {
@@ -133,42 +289,67 @@ export class Room extends DurableObject<Env> {
     return count > 80;
   }
 
-  /** A socket went away by itself. */
+  /** A phone went away by itself. Whoever it was keeps their place for now. */
   private async gone(socket: WebSocket): Promise<void> {
-    const me = socket.deserializeAttachment() as Person | null;
+    const line = socket.deserializeAttachment() as Line | null;
+    const me = line && this.loo.people.find((one) => one.seat === line.seat);
     if (!me) return;
-    if (me.seat !== 0) return this.leave(socket);
-    await this.count(socket);
-    socket.serializeAttachment(null);
-    await this.ctx.storage.setAlarm(Date.now() + BACK_WITHIN_MS);
+    const chucked = this.hangUp(socket);
+    me.left = Date.now();
+    this.tellAll();
+    await this.save();
+    await this.count(me, chucked);
   }
 
-  private async leave(socket: WebSocket, over = false): Promise<void> {
-    const me = socket.deserializeAttachment() as Person;
-    await this.count(socket);
-    socket.serializeAttachment(null);
-    if (over) say(socket, { t: "over" });
-    shut(socket);
-    for (const [other] of this.people()) say(other, { t: "left", seat: me.seat });
-  }
-
-  private async end(): Promise<void> {
-    for (const [socket] of this.people()) {
-      await this.count(socket);
-      socket.serializeAttachment(null);
-      say(socket, { t: "over" });
-      shut(socket);
+  /** Somebody goes for good. A flush takes everything down the pan on every phone. */
+  private async remove(me: Person, { over = false, moved = false, done = false, flush = false } = {}): Promise<void> {
+    if (!this.loo.people.includes(me)) return;
+    const socket = this.socket(me.seat);
+    const { name } = this.loo;
+    this.loo.people = this.loo.people.filter((one) => one !== me);
+    if (flush) this.loo.f++;
+    const chucked = socket && this.hangUp(socket, me.v === 2 && (moved || done) ? { t: moved ? "moved" : "done" } : over || moved || done ? { t: "over" } : undefined);
+    for (const one of [...this.loo.people]) {
+      if (one.v === 2) {
+        if (flush) this.tell(one, { t: "flush", by: me.seat, f: this.loo.f });
+      } else {
+        this.tell(one, { t: "left", seat: me.seat });
+      }
     }
-    await this.ctx.storage.deleteAlarm();
-    await this.ctx.storage.deleteAll();
+    if (this.loo.people.some((one) => one.drop !== null)) {
+      await this.save();
+      this.tellAll();
+      if (me.seat === 0) for (const one of this.loo.people.filter((one) => one.v === 1)) await this.remove(one, { over: true });
+    } else {
+      await this.close();
+    }
+    await this.count(me, chucked);
+    // Unless they've come straight back.
+    if (!this.person(me.id)) await this.env.DB.prepare("DELETE FROM here WHERE account_id = ?1 AND loo = ?2").bind(me.id, name).run();
   }
 
-  /** Adds what this socket chucked to today's totals, never who chucked it. */
-  private async count(socket: WebSocket): Promise<void> {
-    const me = socket.deserializeAttachment() as Person | null;
-    if (!me?.chucked) return;
-    socket.serializeAttachment({ ...me, chucked: 0 });
-    await this.total(me.seat === 0 ? "chucked_by_sender" : "chucked_by_pal", me.chucked);
+  /** Nobody pooping is left. */
+  private async close(): Promise<void> {
+    const { people, name } = this.loo;
+    this.loo = empty();
+    this.closed = true;
+    const counts = this.lines().map(([socket, { seat }]) => [people.find((one) => one.seat === seat), this.hangUp(socket, { t: "over" })] as const);
+    await this.ctx.storage.deleteAll();
+    await this.env.DB.prepare("DELETE FROM here WHERE loo = ?1").bind(name).run();
+    for (const [one, chucked] of counts) if (one) await this.count(one, chucked);
+  }
+
+  private async save(): Promise<void> {
+    await this.ctx.storage.put("loo", this.loo);
+    const soonest = Math.min(...this.loo.people.map((one) => (one.left === null ? Date.now() + CHECK_EVERY_MS : keptUntil(one))));
+    await this.ctx.storage.setAlarm(Math.max(Date.now() + 1000, soonest));
+  }
+
+  // Counts
+
+  /** Adds what a phone chucked to today's totals, never who chucked it. */
+  private async count(me: Person, chucked = 0): Promise<void> {
+    if (chucked > 0) await this.total(me.drop === null ? "chucked_by_pal" : "chucked_by_sender", chucked);
   }
 
   /** A lost count is only a lost count: it must never keep somebody in, or a room open. */
@@ -181,29 +362,93 @@ export class Room extends DurableObject<Env> {
   }
 }
 
-/** Long enough to come back from a lift or a switch from Wi-Fi, and how often a room with pals in checks for the sender. */
+/** How many fit. The next one gets a loo of their own. */
+const FULL = 30;
+/** Somebody pooping put their phone in a pocket, or opened something else. */
+const ASLEEP_FOR_MS = 600_000;
+/** Long enough for a visitor to come back from a lift or a switch from Wi-Fi. */
 const BACK_WITHIN_MS = 20_000;
+/** Long enough for a phone to get to the place it was given, so nobody who never came keeps a loo open. */
+const ON_THE_WAY_MS = 30_000;
+const CHECK_EVERY_MS = 20_000;
 const SILENT_FOR_MS = 35_000;
+/** Ouro's avatar colours. */
+const HUES = 8;
 
-/** The header that carries a `Guest` from the API to the room. */
+const keptUntil = (one: Person) => (one.left ?? 0) + (!one.arrived ? ON_THE_WAY_MS : one.drop === null ? BACK_WITHIN_MS : ASLEEP_FOR_MS);
+
+/** The header that says whose phone it is, from the API to the room. */
 export const GUEST = "x-poopalz-guest";
 
+/** Somebody who wants a place. The API has already checked who they are and what they may see. */
 export interface Guest {
   id: string;
   name: string;
-  host: boolean;
-  /** The kind of poo the drop was. */
-  kind: string;
-  pals: string[];
+  /** The drop they're there with, and its kind. Null when they're visiting. */
+  drop: string | null;
+  kind: PooType | null;
+  /** The drop they tapped, when they're visiting. */
+  visiting?: string;
+  /** 2 for builds that know about loos. */
+  v: 1 | 2;
+  /** Their build has told them that strangers can turn up. */
+  strangers: boolean;
+}
+
+export interface Seated {
+  /** Who is looking at the screen and sees them there by name, so needs no push. */
+  see: string[];
+  /** The drop of the first person here, which is all an old build can join. */
+  first: string | null;
+}
+
+interface Loo {
+  /** Its name in `here`. */
+  name: string;
+  people: Person[];
+  /** The next seat. Never given out again, so nobody is taken for somebody who left. */
+  next: number;
+  /** How many flushes there have been. Anything thrown before the last one is gone. */
+  f: number;
+  visited: boolean;
 }
 
 interface Person {
   id: string;
   name: string;
-  /** 0 is the sender. The only thing about somebody that people who aren't their pals get. */
+  drop: string | null;
+  kind: PooType | null;
+  v: 1 | 2;
+  strangers: boolean;
+  /** All that people who aren't their pals get. */
+  seat: number;
+  hue: number;
+  /** Their phone has been here. Nobody hears about them before that. */
+  arrived: boolean;
+  /** When their phone went, or null while it's here. */
+  left: number | null;
+  /** The seats of their pals, and of the ones who were told about their drop. */
+  pals: number[];
+  told: number[];
+}
+
+/** What a phone's socket carries while the room sleeps. */
+interface Line {
   seat: number;
   since: number;
   chucked: number;
+}
+
+/** Somebody here, as one other person sees them. */
+interface Face {
+  seat: number;
+  hue: number;
+  poo: boolean;
+  asleep: boolean;
+  name?: string;
+  kind?: PooType;
+  /** The pal they came through, for somebody you don't know. */
+  pal?: string;
 }
 
 /** One thing on the screen, as whoever touched it last left it. Places are 0 to 1 across the screen, whatever its size. */
@@ -220,18 +465,23 @@ interface Thing {
   held: boolean;
   /** Seconds since that touch, for somebody who has just come in. */
   age: number;
+  /** How many flushes there had been when it was thrown. */
+  f: number;
 }
 
-/** Only these fields, each checked, so nothing typed can ever pass through. */
-function cleanThing(value: unknown, by?: number): Thing | null {
+const empty = (): Loo => ({ name: "", people: [], next: 0, f: 0, visited: false });
+
+/** Only these fields, each checked, so nothing typed can ever pass through. Null for anything that has been flushed. */
+function cleanThing(value: unknown, flushes: number, from?: number, by?: number): Thing | null {
   const v = (value ?? {}) as Record<string, unknown>;
   const between = (x: unknown, low: number, high: number) => typeof x === "number" && x >= low && x <= high;
   const whole = (x: unknown, high: number) => between(x, 0, high) && Number.isInteger(x);
   const seat = by ?? v.by;
+  if ((from ?? v.f) !== flushes) return null;
   if (typeof v.id !== "string" || !/^[0-9a-f]{8}$/.test(v.id) || !isPooType(v.kind) || typeof v.held !== "boolean") return null;
   if (!whole(v.n, 1e9) || !whole(seat, 1e6) || !between(v.x, 0, 1) || !between(v.y, 0, 1)) return null;
   if (!between(v.vx, -20, 20) || !between(v.vy, -20, 20) || !between(v.age, 0, 1e6)) return null;
-  return { id: v.id, kind: v.kind, n: v.n, by: seat, x: v.x, y: v.y, vx: v.vx, vy: v.vy, held: v.held, age: v.age } as Thing;
+  return { id: v.id, kind: v.kind, n: v.n, by: seat, x: v.x, y: v.y, vx: v.vx, vy: v.vy, held: v.held, age: v.age, f: flushes } as Thing;
 }
 
 function say(socket: WebSocket, message: unknown): void {

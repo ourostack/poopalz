@@ -76,11 +76,14 @@ public actor FakePoopalzService: PoopalzService {
     private var byClientID: [String: Drop] = [:]
     /// How many drops were actually made (retries excluded).
     public private(set) var dropsMade = 0
-    /// For each drop made, the live screen it was sent from, if any.
+    /// For each drop made, the one whose loo it was sent from, if any.
     public private(set) var dropsMadeLive: [String?] = []
-    /// The pals' drops whose senders are on their live screens now.
+    /// The pals' drops whose senders are in their loos now.
     public private(set) var live: Set<String> = []
     public func setLive(_ ids: Set<String>) { live = ids }
+    /// How many are in your loo, for screenshots: people arrive a moment after you do, and each throws a few.
+    public func setCrowd(_ many: Int) { crowd = many }
+    private var crowd = 1
     /// Every line opened, newest last, for a test to be the other phones on.
     public private(set) var lines: [FakeLine] = []
     /// Fails this many next drop sends as unreachable, then works.
@@ -425,7 +428,13 @@ public actor FakePoopalzService: PoopalzService {
         try await removePal(id: id)
     }
 
-    public func sendDrop(type: PooType, to audience: Audience, clientID: String?, at: Date?, live: String?) async throws -> Drop {
+    public private(set) var blockedSeats: [String] = []
+    public func block(seat: Int, loo: String, report: Bool) async throws {
+        try check()
+        blockedSeats.append("\(loo) \(seat)")
+    }
+
+    public func sendDrop(type: PooType, to audience: Audience, clientID: String?, at: Date?, live: String?, loo: Company?) async throws -> Drop {
         try check()
         if failNextDrops > 0 {
             failNextDrops -= 1
@@ -454,14 +463,45 @@ public actor FakePoopalzService: PoopalzService {
         return drop
     }
 
-    public func play(dropID: String) async throws -> any PlayLine {
+    /// Which loo each `play` asked to come back to.
+    public private(set) var backs: [String?] = []
+    public private(set) var stopped: [String] = []
+    public func stopPlaying(dropID: String) async throws {
         try check()
+        stopped.append(dropID)
+    }
+
+    public func play(dropID: String, loo: Company, back: String?) async throws -> any PlayLine {
+        try check()
+        backs.append(back)
         guard let item = items.first(where: { $0.id == dropID }) else { throw PoopalzServiceError.api(status: 404, code: "drop_not_found", message: "No such drop.") }
         guard item.mine || live.contains(dropID) else { throw PoopalzServiceError.api(status: 409, code: "not_there", message: "They've finished.") }
         let line = FakeLine()
         lines.append(line)
-        line.hear(.hi(you: item.mine ? 0 : 1, kind: item.type, people: item.mine ? [] : [PlayPerson(seat: 0, name: item.from.name)]))
+        let pooping = PlayPerson(seat: 0, poo: true, name: item.from.name, kind: item.type)
+        let people = item.mine ? [pooping] : [pooping, PlayPerson(seat: 1, hue: 1, name: account?.name)]
+        line.hear(.hi(you: people.count - 1, loo: "loo-\(dropID)", f: 0, people: people))
+        if item.mine, crowd > 1 { Task { await fill(line, beside: pooping) } }
         return line
+    }
+
+    /// Pals, a pal's pals and strangers, some only watching and one asleep.
+    private func fill(_ line: FakeLine, beside you: PlayPerson) async {
+        let names = ["Jordan", "Riley", "Maya", "Sam", "Noa", "Josh"]
+        let people = [you] + (1..<crowd).map { seat in
+            let poo = seat % 3 != 2
+            return PlayPerson(seat: seat, hue: seat % 8, poo: poo, asleep: seat == 4, name: seat <= names.count ? names[seat - 1] : nil,
+                              kind: poo && seat <= names.count ? PooType.allCases[(seat * 5) % 13] : nil, pal: seat > names.count && seat % 2 == 1 ? "Jordan" : nil)
+        }
+        try? await Task.sleep(for: .seconds(1.5))
+        line.hear(.who(people))
+        for round in 0..<3 {
+            for one in people.dropFirst() where !one.asleep {
+                let id = String(format: "%08x", (one.seat * 0x01A7_35F1 + round * 0x0C39_5B2D) & 0x7FFF_FFFF)
+                line.hear(.put(PlayThing(id: id, kind: one.kind ?? .goodOl, by: one.seat, x: Double(one.seat * 37 % 90) / 100 + 0.05, y: 1, vx: 0.2, vy: -2)))
+                try? await Task.sleep(for: .milliseconds(120))
+            }
+        }
     }
 
     public func feed(before: String?, limit: Int) async throws -> FeedPage {

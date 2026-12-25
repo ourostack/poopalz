@@ -16,7 +16,7 @@ final class FeelUITests: XCTestCase {
                 app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES",
                                        "-PoopalzSeedPals", "YES", "-PoopalzSeedLog", "YES", "-PoopalzTab", tab == "dropped" ? "wheel" : tab]
                 app.launch()
-                // The live screen, which covers the wheel once you've dropped.
+                // The loo, which covers the wheel once you've dropped.
                 if tab == "dropped" {
                     XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: 45), "the wheel didn't open")
                     app.buttons["wheel.drop"].tap()

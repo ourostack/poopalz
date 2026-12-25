@@ -4,7 +4,8 @@ import worker, { type Env } from "../src/index";
 import { resetJwtCache } from "../src/push";
 import { account, call, drop, env, freshIp, makeP8, palUp, type TestAccount } from "./helpers";
 
-// The live screen of a drop: who gets in, what passes between the phones, and how it ends.
+// A loo as builds from before loos see it: who gets in, what passes between the phones, and how it ends. loo.test.ts has
+// the rest.
 
 /** One phone on a drop's live screen, and everything it has heard. */
 class Phone {
@@ -44,6 +45,7 @@ async function enter(who: TestAccount, dropId: string): Promise<Phone> {
   return phone;
 }
 
+const looOf = async (who: TestAccount) => (await env.DB.prepare("SELECT loo FROM here WHERE account_id = ?1").bind(who.id).first<{ loo: string }>())!.loo;
 const refusal = async (res: Response) => [res.status, ((await res.json()) as any).error.code];
 const counted = async (name: string) => (await env.DB.prepare("SELECT SUM(count) AS n FROM event_counts WHERE name = ?1").bind(name).first<{ n: number | null }>())?.n ?? 0;
 
@@ -100,10 +102,10 @@ describe("the play", () => {
     const { id } = await drop(riley);
     const [host, first, second] = [await enter(riley, id), await enter(jordan, id), await enter(sam, id)];
     first.put({ by: 0, x: 0.25 }, true);
-    expect(await host.wait("put")).toEqual({ t: "put", thing: poo({ by: 1, x: 0.25 }) });
+    expect(await host.wait("put")).toEqual({ t: "put", thing: poo({ by: 1, x: 0.25, f: 0 }) });
     await second.wait("put");
     host.put({ n: 2, vx: 3 });
-    expect((await first.wait("put")).thing).toEqual(poo({ n: 2, vx: 3 }));
+    expect((await first.wait("put")).thing).toEqual(poo({ n: 2, vx: 3, f: 0 }));
     expect(host.got("put")).toHaveLength(1);
   });
 
@@ -112,7 +114,7 @@ describe("the play", () => {
     const { id } = await drop(riley);
     const [host, first, second] = [await enter(riley, id), await enter(jordan, id), await enter(sam, id)];
     host.say({ t: "all", to: 2, things: [poo({ by: 1, age: 4.5 }), poo({ id: "<b>hi</b>" })] });
-    expect(await second.wait("all")).toEqual({ t: "all", things: [poo({ by: 1, age: 4.5 })] });
+    expect(await second.wait("all")).toEqual({ t: "all", things: [poo({ by: 1, age: 4.5, f: 0 })] });
     expect(first.got("all")).toEqual([]);
   });
 
@@ -128,7 +130,7 @@ describe("the play", () => {
     pal.put({ x: "hello" });
     pal.put({ x: 7 });
     pal.put({ note: "hello", x: 0.75 });
-    expect((await host.wait("put")).thing).toEqual(poo({ by: 1, x: 0.75 }));
+    expect((await host.wait("put")).thing).toEqual(poo({ by: 1, x: 0.75, f: 0 }));
     expect(host.got("put")).toHaveLength(1);
     expect(JSON.stringify(host.heard)).not.toContain("hello");
   });
@@ -144,14 +146,17 @@ describe("the play", () => {
     host.put({ n: 5 }, true);
     await host.wait("put", 4);
     await pal.wait("put");
-    expect(await runInDurableObject(env.ROOMS.getByName(id), async (_room, state) => [...(await state.storage.list()).keys()])).toEqual(["visited"]);
+    const loo = await looOf(riley);
+    const stored = await runInDurableObject(env.ROOMS.getByName(loo), async (_room, state) => JSON.stringify([...(await state.storage.list()).entries()]));
+    expect(stored).toContain("Riley");
+    expect(stored).not.toContain("0a1b2c3d");
     host.say({ t: "bye" });
     await pal.wait("over");
     await vi.waitFor(async () => {
       const after = await Promise.all(["drop_had_a_pal_in", "chucked_by_pal", "chucked_by_sender"].map(counted));
       expect(after.map((n, i) => n - before[i])).toEqual([1, 3, 1]);
     });
-    expect(await runInDurableObject(env.ROOMS.getByName(id), async (_room, state) => (await state.storage.list()).size)).toBe(0);
+    expect(await runInDurableObject(env.ROOMS.getByName(loo), async (_room, state) => (await state.storage.list()).size)).toBe(0);
   });
 });
 
@@ -181,24 +186,13 @@ describe("how it ends", () => {
     const { id } = await drop(riley);
     const [host, pal] = [await enter(riley, id), await enter(jordan, id)];
     host.socket.close();
-    await vi.waitFor(async () => expect((await knock(jordan, id)).status).toBe(409));
     const back = await enter(riley, id);
     expect(back.got("hi")[0]).toMatchObject({ you: 0, people: [{ seat: 1, name: "Jordan" }] });
     expect(await pal.wait("came")).toEqual({ t: "came", seat: 0, name: "Riley" });
-    await runDurableObjectAlarm(env.ROOMS.getByName(id));
+    await runDurableObjectAlarm(env.ROOMS.getByName(await looOf(riley)));
     expect(pal.got("over")).toEqual([]);
     pal.put();
     await back.wait("put");
-  });
-
-  it("ends cleanly when they don't come back", async () => {
-    const { riley, jordan } = await party();
-    const { id } = await drop(riley);
-    const [host, pal] = [await enter(riley, id), await enter(jordan, id)];
-    host.socket.close();
-    await vi.waitFor(async () => expect((await knock(jordan, id)).status).toBe(409));
-    expect(await runDurableObjectAlarm(env.ROOMS.getByName(id))).toBe(true);
-    await pal.wait("over");
   });
 
   it("gives a pal who reconnects their own seat back", async () => {

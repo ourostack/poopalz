@@ -1,4 +1,4 @@
-// Jordan without a phone, for a walk with one simulator: joins Riley's invite, messes about on Riley's live screen, then reacts to Riley's drop, through the
+// Jordan without a phone, for a walk with one simulator: joins Riley's invite, messes about in Riley's loo, then reacts to Riley's drop, through the
 // same API the app uses. scripts/two-phones.py runs it as phone B, and it talks to Riley's test the way testJoiner does.
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -48,7 +48,7 @@ await hear("dropped");
 const drop = (await api("GET", "/v1/feed")).items.find((item) => !item.mine);
 if (!drop) throw new Error("Riley's drop isn't in Jordan's feed.");
 const heard = [];
-/** Comes in to Riley's live screen, as a pal who taps the push does. */
+/** Comes in to Riley's loo as an app from before loos does, so this walk covers those too. */
 async function play() {
   const line = new WebSocket(`ws://127.0.0.1:${port}/v1/drops/${encodeURIComponent(drop.id)}/play`, { headers: { authorization: `Bearer ${token}` } });
   line.addEventListener("message", (event) => { if (event.data !== "pong") heard.push(JSON.parse(event.data)); });
