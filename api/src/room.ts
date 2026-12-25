@@ -26,7 +26,7 @@ export class Room extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
-    ctx.blockConcurrencyWhile(async () => { this.loo = (await ctx.storage.get<Loo>("loo")) ?? empty(); });
+    ctx.blockConcurrencyWhile(async () => { this.loo = { ...empty(), ...(await ctx.storage.get<Loo>("loo")) }; });
   }
 
   /**
@@ -46,7 +46,10 @@ export class Room extends DurableObject<Env> {
       if (this.loo.people.some((one) => !others.includes(one))) continue; // Somebody came in meanwhile.
       if (this.closed || this.person(guest.id)) return null;
       const people = this.loo.people;
-      if (people.length >= FULL) return null;
+      if (people.length >= FULL) {
+        await this.total("loo_full");
+        return null;
+      }
       for (const one of people) {
         if (ties.blocked.has(one.id) || this.parted.some((pair) => pair.includes(one.id) && pair.includes(guest.id))) return null;
         if (!ties.pals.has(one.id) && !(guest.strangers && one.strangers) && !(guest.v === 1 && one.v === 1)) return null;
@@ -59,7 +62,7 @@ export class Room extends DurableObject<Env> {
       const seat = this.loo.next++;
       const me: Person = {
         id: guest.id, name: guest.name, drop: guest.drop, kind: guest.kind, v: guest.v, strangers: guest.strangers,
-        seat, hue: this.freeHue(), arrived: false, left: Date.now(), pals: [], told: [],
+        seat, hue: this.freeHue(), arrived: false, came: Date.now(), left: Date.now(), pals: [], told: [],
       };
       for (const one of people) {
         if (!ties.pals.has(one.id)) continue;
@@ -85,7 +88,7 @@ export class Room extends DurableObject<Env> {
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment({ seat: me.seat, since: Date.now(), chucked: 0 } satisfies Line);
     const first = !me.arrived;
-    Object.assign(me, { arrived: true, left: null });
+    Object.assign(me, { arrived: true, left: null, ...(first && { came: Date.now() }) });
 
     if (me.v === 1) {
       say(server, { t: "hi", you: me.seat, kind: this.loo.people.find((one) => one.seat === 0)?.kind ?? "goodOl", people: this.others(me).map((one) => ({ seat: one.seat, name: this.name(one, me) })) });
@@ -101,10 +104,7 @@ export class Room extends DurableObject<Env> {
     const host = this.others(me).find((one) => one.v === 2 && this.socket(one.seat));
     if (host) this.tell(host, { t: "hand", to: me.seat });
 
-    if (me.seat !== 0 && !this.loo.visited) {
-      this.loo.visited = true;
-      await this.total("drop_had_a_pal_in");
-    }
+    this.loo.most = Math.max(this.loo.most, this.lines().length);
     await this.save();
     await this.count(me, chucked);
     return new Response(null, { status: 101, webSocket: client });
@@ -326,17 +326,20 @@ export class Room extends DurableObject<Env> {
     await this.count(me, chucked);
     // Unless they've come straight back.
     if (!this.person(me.id)) await this.env.DB.prepare("DELETE FROM here WHERE account_id = ?1 AND loo = ?2").bind(me.id, name).run();
+    await this.stayed(me);
   }
 
   /** Nobody pooping is left. */
   private async close(): Promise<void> {
-    const { people, name } = this.loo;
+    const { people, name, most } = this.loo;
     this.loo = empty();
     this.closed = true;
     const counts = this.lines().map(([socket, { seat }]) => [people.find((one) => one.seat === seat), this.hangUp(socket, { t: "over" })] as const);
     await this.ctx.storage.deleteAll();
     await this.env.DB.prepare("DELETE FROM here WHERE loo = ?1").bind(name).run();
     for (const [one, chucked] of counts) if (one) await this.count(one, chucked);
+    for (const one of people) await this.stayed(one);
+    if (most > 0) await this.total(`loo_of_${most < 4 ? most : most < 8 ? "4_to_7" : "8_up"}`);
   }
 
   private async save(): Promise<void> {
@@ -350,6 +353,13 @@ export class Room extends DurableObject<Env> {
   /** Adds what a phone chucked to today's totals, never who chucked it. */
   private async count(me: Person, chucked = 0): Promise<void> {
     if (chucked > 0) await this.total(me.drop === null ? "chucked_by_pal" : "chucked_by_sender", chucked);
+  }
+
+  /** How long somebody was here, as one of four lengths. */
+  private async stayed({ arrived, came, left, drop }: Person): Promise<void> {
+    if (!arrived) return;
+    const minutes = ((left ?? Date.now()) - came) / 60_000;
+    await this.total(`${drop === null ? "visited" : "sat"}_${minutes < 1 ? "under_1" : minutes < 5 ? "1_to_5" : minutes < 15 ? "5_to_15" : "over_15"}_min`);
   }
 
   /** A lost count is only a lost count: it must never keep somebody in, or a room open. */
@@ -410,7 +420,8 @@ interface Loo {
   next: number;
   /** How many flushes there have been. Anything thrown before the last one is gone. */
   f: number;
-  visited: boolean;
+  /** The most phones here at once. */
+  most: number;
 }
 
 interface Person {
@@ -425,6 +436,8 @@ interface Person {
   hue: number;
   /** Their phone has been here. Nobody hears about them before that. */
   arrived: boolean;
+  /** When it first was. */
+  came: number;
   /** When their phone went, or null while it's here. */
   left: number | null;
   /** The seats of their pals, and of the ones who were told about their drop. */
@@ -469,7 +482,7 @@ interface Thing {
   f: number;
 }
 
-const empty = (): Loo => ({ name: "", people: [], next: 0, f: 0, visited: false });
+const empty = (): Loo => ({ name: "", people: [], next: 0, f: 0, most: 0 });
 
 /** Only these fields, each checked, so nothing typed can ever pass through. Null for anything that has been flushed. */
 function cleanThing(value: unknown, flushes: number, from?: number, by?: number): Thing | null {

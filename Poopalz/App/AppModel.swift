@@ -335,6 +335,7 @@ final class AppModel {
         defaults.set(true, forKey: Keys.onboarded)
         isOnboarded = true
         gotNews()
+        opened()
         Task { await permission.register() }
     }
 
@@ -1087,6 +1088,27 @@ final class AppModel {
         }
     }
 
+    /// Since when the app has been away, or nil while it's up.
+    private var away: Date? = .distantPast
+    func wentAway() { away = now() }
+
+    /// The app came to the front. A quick look at something else in between isn't another visit.
+    func opened() {
+        guard isOnboarded, let away else { return }
+        self.away = nil
+        guard now().timeIntervalSince(away) > 300 else { return }
+        telemetry.count(.opened)
+        telemetry.used(.app)
+    }
+
+    /// The way into a loo. It says what people do in there, and never who.
+    private func room(_ dropID: String?, _ kind: PooType = .goodOl, isPooping: Bool) -> PlayRoom {
+        PlayRoom(api: api, dropID: dropID, kind: kind, isPooping: isPooping, company: company) { [telemetry] event in
+            telemetry.count(event)
+            if event == .hadCompany { telemetry.used(.loo) }
+        }
+    }
+
     /// A notification was tapped: show its drop in the feed.
     func open(push route: PushRoute) {
         knocking?.cancel()
@@ -1098,16 +1120,17 @@ final class AppModel {
             return
         }
         tappedDrop = dropID
+        telemetry.count(.pushTapped)
         // You may well be in the same loo, so this isn't goodbye. If it's another one, the API takes you out of this one.
         visiting?.hangUp()
         // The feed is already there, so if the sender has gone there's nothing to wait for or explain.
         let session = session
         knocking = Task {
             // The pal who sent it. If they've gone, `liveDropID` is somebody else in the loo they were in.
-            var room = PlayRoom(api: api, dropID: dropID, kind: .goodOl, isPooping: false, company: company)
+            var room = room(dropID, isPooping: false)
             var isIn = await room.knock()
             if !isIn, let other = route.liveDropID, other != dropID {
-                room = PlayRoom(api: api, dropID: other, kind: .goodOl, isPooping: false, company: company)
+                room = self.room(other, isPooping: false)
                 isIn = await room.knock()
             }
             guard !Task.isCancelled else { return room.quit() }
@@ -1118,6 +1141,7 @@ final class AppModel {
             }
             visiting?.quit()
             visiting = room
+            telemetry.count(.cameIn)
             tab = .wheel
         }
     }
@@ -1174,7 +1198,7 @@ final class AppModel {
     func celebration(of type: PooType, _ result: (entry: UUID, outcome: DropOutcome, dropID: String?), to audience: Audience, dropID: String?) -> WheelScreen.Celebration {
         let sent = if case .sent = result.outcome { true } else { false }
         let told = result.outcome != .sent(recipients: 0)
-        let room = PlayRoom(api: api, dropID: told ? dropID : nil, kind: type, isPooping: true, company: company)
+        let room = room(told ? dropID : nil, type, isPooping: true)
         if dropID != nil { sitting = room }
         return WheelScreen.Celebration(type: type, entry: result.entry, message: words(for: result.outcome, to: audience), sent: sent, room: room)
     }

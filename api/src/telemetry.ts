@@ -3,7 +3,15 @@ import { ApiError, json, nowIso, onlyKeys, readJson } from "./http";
 import { LIMITS, clientIp, enforce } from "./ratelimit";
 
 /** Everything the app may count. Neither route takes a token, so nothing here can say who. */
-const EVENTS = ["signup_done", "invite_sent", "invite_accepted", "drop_logged"];
+const EVENTS = [
+  "signup_done", "invite_sent", "invite_accepted", "drop_logged",
+  // From opening the app to sending one.
+  "opened", "send_sheet",
+  // In a loo, each once a visit.
+  "push_tapped", "came_in", "had_company", "chucked", "poured", "flung", "never_connected", "never_got_back",
+];
+/** "Somebody used the loo again, two weeks after their first time." The phone works that out, and says it once. */
+const COMING_BACK = /^(first|again_w[1248])_(app|loo)$|^used_this_week$/;
 const REPORT_KEYS = [
   "kind", "diagnosticId", "environment", "platform", "appVersion", "buildNumber", "osVersion", "deviceModel", "timestampBegin", "timestampEnd",
   "exceptionType", "signal", "exceptionCode", "terminationReason", "hangDurationMilliseconds", "frames",
@@ -20,7 +28,7 @@ export const addOne = (db: D1Database, name: string, build = "api", many = 1): P
 export async function postEvents(c: Ctx): Promise<Response> {
   const body = await readJson(c.request);
   onlyKeys(body, ["name", "build"]);
-  if (!EVENTS.includes(body.name as string)) throw new ApiError(400, "invalid_event", `name must be one of ${EVENTS.join(", ")}.`);
+  if (!EVENTS.includes(body.name as string) && !COMING_BACK.test(String(body.name))) throw new ApiError(400, "invalid_event", "The app doesn't count that.");
   if (typeof body.build !== "string" || !/^[0-9.]{1,20}$/.test(body.build)) throw new ApiError(400, "invalid_build", "build must be a build number.");
   await enforce(c.env.DB, [[LIMITS.telemetryPerIp, clientIp(c.request)]]);
   await addOne(c.env.DB, body.name as string, body.build);

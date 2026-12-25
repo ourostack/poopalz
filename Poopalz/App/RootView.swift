@@ -27,7 +27,9 @@ struct RootView: View {
             if hasNews { Task { await PushAskSheet.presentNews(model: model) } }
         }
         .onChange(of: scenePhase) { _, phase in
+            if phase == .background { model.wentAway() }
             guard phase == .active else { return }
+            model.opened()
             Task { await model.forgetDeletedAccounts() }
             guard model.isOnboarded else { return }
             Task {
@@ -43,6 +45,7 @@ struct RootView: View {
         }
         .task {
             model.telemetry.start()
+            model.opened()
             Task { await model.forgetDeletedAccounts() }
             guard model.isOnboarded else { return }
             await model.flushOutbox(force: true)
