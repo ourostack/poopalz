@@ -964,8 +964,8 @@ describe("who gets a push", () => {
   });
 
   it("names nobody who left them out, though they're both in there", async () => {
-    const [riley, jordan, sam] = await people("Riley", "Jordan", "Sam");
-    for (const [a, b] of [[riley, jordan], [riley, sam], [jordan, sam]]) await palUp(a, b);
+    const [riley, jordan, sam, lee] = await people("Riley", "Jordan", "Sam", "Lee");
+    for (const [a, b] of [[riley, jordan], [riley, sam], [jordan, sam], [riley, lee]]) await palUp(a, b);
     const [pushes] = await listen(riley);
     const one = await poop(riley);
     const two = await poop(jordan);
@@ -975,8 +975,6 @@ describe("who gets a push", () => {
     await visit(sam, two.drop);
     expect(said(pushes)).toEqual(["🚪 Sam came to keep you company."]);
     await send(sam, { with: two.drop, to: [jordan.id] }, pushEnv);
-    const lee = await account("Lee");
-    await palUp(riley, lee);
     await visit(lee, one.drop);
     expect(said(pushes).slice(1)).toEqual(["👋 Lee barged in on you! Come and say hi."]);
   });
