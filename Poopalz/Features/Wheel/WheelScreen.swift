@@ -3,7 +3,7 @@ import PoopalzCore
 import SwiftUI
 
 /// Home: the Poo Wheel, a selector. Turn it or tap a kind to pick yours, tap the centre to send it to your pals,
-/// celebrate, and (if you like) add private details. Nothing here is ever picked at random.
+/// mess about, flush, and (if you like) say how it went. Nothing here is ever picked at random.
 struct WheelScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.ouroToast) private var toast
@@ -19,9 +19,13 @@ struct WheelScreen: View {
     @OuroKeptState private var sending = false
     @OuroKeptState private var celebration: Celebration? = nil
     @OuroKeptState private var detailsFor: DetailsTarget? = nil
+    /// The one that opened by itself.
+    @OuroKeptState private var asked: DetailsTarget? = nil
     /// The page visit "Me too!" was tapped on, and what your pals were told after it.
     @OuroKeptState private var pickingToo: Int? = nil
     @OuroKeptState private var told: String? = nil
+    /// Your own poo while you're in a pal's loo.
+    @OuroKeptState private var entryToo: UUID? = nil
     /// This wheel, to the loos on it.
     @State private var id = UUID()
 
@@ -95,6 +99,12 @@ struct WheelScreen: View {
                     }
                         .padding(.horizontal, 4)
                         .frame(maxWidth: Self.wheelWidth(pageHeight: pageHeight, headingHeight: headingHeight))
+                    if let last = model.unasked {
+                        OuroButton("How was the \(last.at.formatted(date: .omitted, time: .shortened)) one?", variant: .plain, size: .sm) {
+                            detailsFor = DetailsTarget(id: last.id, visit: model.visit)
+                        }
+                        .accessibilityIdentifier("wheel.howWasIt")
+                    }
                     if case .closed = posture { CoverStrip().frame(maxWidth: 420) }
                     if !model.outbox.isEmpty {
                         Label(model.outbox.count == 1 ? "1 drop waiting to tell your pals" : "\(model.outbox.count) drops waiting to tell your pals",
@@ -114,10 +124,6 @@ struct WheelScreen: View {
             .scrollBounceBehavior(.basedOnSize)
             if let celebration {
                 CelebrationView(celebration: celebration) {
-                    let entry = celebration.entry
-                    finish(celebration)
-                    detailsFor = DetailsTarget(id: entry, visit: model.visit)
-                } onDone: {
                     flush(celebration)
                 }
                 .id(celebration.id)
@@ -130,11 +136,13 @@ struct WheelScreen: View {
                 VisitView(room: room, told: told) {
                     pickingToo = model.visit
                 } onDone: {
-                    guard room.isPooping, !room.isOver else { return model.finishVisit() }
-                    room.flush()
+                    let flushes = room.isPooping && !room.isOver
+                    if flushes { room.flush() }
+                    let visit = model.visit
                     Task {
-                        try? await Task.sleep(for: .seconds(PlayRoom.flushTime))
-                        if model.visiting === room { model.finishVisit() }
+                        if flushes { try? await Task.sleep(for: .seconds(PlayRoom.flushTime)) }
+                        guard model.visiting === room else { return }
+                        if let entryToo, ask(about: entryToo, on: visit) { model.leaveVisit() } else { model.finishVisit() }
                     }
                 }
                 .id(room.id)
@@ -159,7 +167,9 @@ struct WheelScreen: View {
         // One loo at a time.
         .onChange(of: model.visiting?.id) {
             told = nil
+            if model.visiting == nil { entryToo = nil }
             guard model.visiting != nil, let celebration else { return }
+            entryToo = celebration.entry
             // That screen has your place now. If it's the same loo you haven't flushed, and if not the API has done it for you.
             celebration.room.quit()
             finish(celebration)
@@ -195,15 +205,11 @@ struct WheelScreen: View {
                 .presentationBackground(Palette.cream)
                 .presentationCornerRadius(32)
         }
-        .ouroFoldSheet(item: Binding(get: { detailsFor?.visit == model.visit ? detailsFor : nil }, set: { detailsFor = $0 }), surface: Palette.cream, closeLabel: nil,
-                       onDismiss: { Task { await model.askForPushAfterDrop() } }) { target in
-            DetailsSheet { bristol, notices in
-                model.addDetails(to: target.id, bristol: bristol, notices: notices)
-                detailsFor = nil
-                if model.logUnsaved { toast(AppModel.unsavedWords, tone: .destructive) } else { toast("Saved to your private log", tone: .success, systemImage: "lock.fill") }
-            }
-            .presentationDetents([.large])
-            .presentationBackground(Palette.cream)
+        .detailsSheet($detailsFor, visit: model.visit) {
+            // Taken away by a push or another tab isn't a skip.
+            if let asked, asked.visit == model.visit { model.asked(asked.id) }
+            asked = nil
+            Task { await model.askForPushAfterDrop() }
         }
     }
 
@@ -226,11 +232,20 @@ struct WheelScreen: View {
         // Already, on another phone of yours.
         guard !celebration.room.isOver else { return finish(celebration) }
         celebration.room.flush()
+        let visit = model.visit
         Task {
             try? await Task.sleep(for: .seconds(PlayRoom.flushTime))
             if self.celebration == celebration { withAnimation(.smooth) { self.celebration = nil } }
-            await model.askForPushAfterDrop()
+            if !ask(about: celebration.entry, on: visit) { await model.askForPushAfterDrop() }
         }
+    }
+
+    /// "How'd it go?", now that it has. False when it isn't asked, or they're somewhere else since.
+    private func ask(about entry: UUID, on visit: Int) -> Bool {
+        guard model.visit == visit, model.asksAbout(entry) else { return false }
+        asked = DetailsTarget(id: entry, visit: visit, asking: true)
+        detailsFor = asked
+        return true
     }
 
     private func finish(_ celebration: Celebration) {
@@ -241,7 +256,7 @@ struct WheelScreen: View {
     /// "Me too", from a pal's loo: you stay there, and they see it land.
     private func sendToo(_ kind: PooType) {
         guard !sending, let room = model.visiting, let dropID = room.dropID else { return }
-        let (sending, told) = ($sending, $told)
+        let (sending, told, entryToo) = ($sending, $told, $entryToo)
         sending.wrappedValue = true
         // Out of the way first, so you see it land.
         pickingToo = nil
@@ -249,7 +264,9 @@ struct WheelScreen: View {
         Task {
             let done = await model.meToo(kind, on: dropID, live: true)
             sending.wrappedValue = false
-            if model.visiting === room { withAnimation(.smooth) { told.wrappedValue = done.message } }
+            guard model.visiting === room else { return }
+            entryToo.wrappedValue = done.entry
+            withAnimation(.smooth) { told.wrappedValue = done.message }
         }
     }
 
@@ -271,9 +288,4 @@ struct WheelScreen: View {
             }
         }
     }
-}
-
-private struct DetailsTarget: Identifiable {
-    let id: UUID
-    let visit: Int
 }

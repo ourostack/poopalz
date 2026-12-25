@@ -73,6 +73,13 @@ final class AppModel {
     private(set) var invited: [String: Invitee] = [:]
     /// Who has just joined from your invite, until it's been celebrated.
     var justJoined: Pal?
+    /// The last poo "How'd it go?" was up for.
+    private var skips: Skips {
+        get { defaults.data(forKey: skipsKey).flatMap { try? JSONDecoder().decode(Skips.self, from: $0) } ?? Skips() }
+        set { defaults.set(try? JSONEncoder().encode(newValue), forKey: skipsKey) }
+    }
+    private var skipsKey: String { "\(Keys.detailsSkipped).\(logID ?? "")" }
+    private struct Skips: Codable { var running = 0; var last: UUID? }
     /// The reason to ask for notifications now, while the question is up.
     var pushAsk: PushAsk?
     /// Somebody from an older version hasn't yet been told what changed in what people see and what we keep. New people read
@@ -165,6 +172,7 @@ final class AppModel {
         static let pushAsked = "poopalz.pushAsked"
         static let pushAskedAtDrop = "poopalz.pushAskedAtDrop"
         static let onboarded = "poopalz.onboarded"
+        static let detailsSkipped = "poopalz.detailsSkipped"
         static let toldAboutLoos = "poopalz.toldAboutLoos"
         static let linkSecret = "poopalz.linkSecret"
         static let pendingInvite = "poopalz.pendingInvite"
@@ -758,12 +766,35 @@ final class AppModel {
         }
     }
 
-    /// Adds the private details to a logged drop. They leave this phone only inside the locked backup.
+    // MARK: How it went
+
+    /// Whether "How'd it go?" opens by itself once you've flushed. 🚨 hasn't gone anywhere yet, and somebody who skipped it
+    /// twice running would rather not be asked.
+    func asksAbout(_ id: UUID) -> Bool {
+        guard let entry = log.entries.first(where: { $0.id == id }) else { return false }
+        return entry.type != .warning && !entry.hasDetails && skips.running < 2
+    }
+
+    /// It was up, and they closed it.
+    func asked(_ id: UUID) {
+        let saved = log.entries.first { $0.id == id }?.hasDetails == true
+        if !saved { skips = Skips(running: skips.running + 1, last: id) }
+        telemetry.count(saved ? .detailsSaved : .detailsSkipped)
+    }
+
+    /// Today's last one, if nobody asked how it went: you pocketed your phone, or you don't get asked any more.
+    var unasked: GutLogEntry? {
+        guard let last = log.entries.last, last.type != .warning, !last.hasDetails, last.id != skips.last, Calendar.current.isDate(last.at, inSameDayAs: now()) else { return nil }
+        return last
+    }
+
+    /// Changes how a logged drop went. They leave this phone only inside the locked backup.
     func addDetails(to id: UUID, bristol: BristolType?, notices: Set<GutNotice>) {
         log.edit(id, now: now()) {
             $0.bristol = bristol
             $0.notices = notices
         }
+        if bristol != nil || !notices.isEmpty { skips.running = 0 }
         saveLog()
     }
 

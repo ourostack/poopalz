@@ -322,13 +322,9 @@ final class FirstDropUITests: XCTestCase {
         proof("onboarding-notifications")
         skip.tap()
 
-        // The wheel.
-        let wheel = app.otherElements["wheel"].firstMatch
+        // The wheel, left where it starts: a spin can land on a 🚨, which is asked about later.
         let drop = app.buttons["wheel.drop"]
         XCTAssertTrue(drop.waitForExistence(timeout: patience))
-        if wheel.exists {
-            wheel.swipeUp()
-        }
         drop.tap()
 
         // Who to tell.
@@ -339,18 +335,19 @@ final class FirstDropUITests: XCTestCase {
 
         // The celebration, caught while the pals pop in for the high-five, then at rest.
         frames("celebration-pop", count: 5)
-        let details = app.buttons["celebration.details"]
-        XCTAssertTrue(details.waitForExistence(timeout: patience))
+        let flush = app.buttons["celebration.done"]
+        XCTAssertTrue(flush.waitForExistence(timeout: patience))
         proof("celebration")
-        details.tap()
+        flush.tap()
 
-        // Private details.
+        // How it went, once it has. A tap on a shape is the end of it.
         let bristol = app.buttons["bristol.4"]
         XCTAssertTrue(bristol.waitForExistence(timeout: patience))
-        bristol.tap()
+        proof("how-did-it-go")
         app.buttons["notice.pain"].tap()
         proof("details")
-        app.buttons["details.save"].tap()
+        bristol.tap()
+        XCTAssertTrue(bristol.waitForNonExistence(timeout: patience), "one tap should do")
 
         // Whoever said "not now" is asked once more, after their first drop.
         XCTAssertTrue(app.staticTexts["push.question"].waitForExistence(timeout: patience))
@@ -364,6 +361,47 @@ final class FirstDropUITests: XCTestCase {
         let count = app.otherElements["me.count"].firstMatch
         XCTAssertTrue(count.waitForExistence(timeout: patience))
         XCTAssertTrue(count.label.contains("Poo Count: 1"), count.label)
+
+        // Any poo in the log opens again.
+        app.descendants(matching: .any)["me.log"].firstMatch.tap()
+        let row = app.buttons["log.row"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: patience))
+        XCTAssertTrue(row.label.contains("Bristol 4"), row.label)
+        proof("log")
+        row.tap()
+        XCTAssertTrue(bristol.waitForExistence(timeout: patience))
+        XCTAssertTrue(bristol.isSelected)
+        app.buttons["bristol.5"].tap()
+        proof("log-details")
+        app.buttons["details.done"].tap()
+        XCTAssertTrue(bristol.waitForNonExistence(timeout: patience))
+        XCTAssertTrue(row.label.contains("Bristol 5"), row.label)
+    }
+
+    /// Skipping it twice running stops it opening. The line under the wheel still gets you there.
+    func testHowDidItGoStopsAsking() {
+        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES"])
+        let (drop, send, flush, done) = (app.buttons["wheel.drop"], app.buttons["picker.send"], app.buttons["celebration.done"], app.buttons["details.done"])
+        for time in 1...3 {
+            XCTAssertTrue(drop.waitForExistence(timeout: patience))
+            drop.tap()
+            XCTAssertTrue(send.waitForExistence(timeout: patience))
+            send.tap()
+            XCTAssertTrue(flush.waitForExistence(timeout: patience))
+            flush.tap()
+            XCTAssertTrue(flush.waitForNonExistence(timeout: patience))
+            guard time < 3 else { break }
+            XCTAssertTrue(done.waitForExistence(timeout: patience))
+            XCTAssertEqual(done.label, "Skip")
+            done.tap()
+            XCTAssertTrue(done.waitForNonExistence(timeout: patience))
+        }
+        let line = app.buttons["wheel.howWasIt"]
+        XCTAssertTrue(line.waitForExistence(timeout: patience))
+        XCTAssertFalse(done.exists)
+        proof("how-was-it")
+        line.tap()
+        XCTAssertTrue(app.buttons["bristol.4"].waitForExistence(timeout: patience))
     }
 
     /// Signing in needs the network, and says so.

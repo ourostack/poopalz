@@ -23,6 +23,8 @@ public struct GutLogEntry: Codable, Sendable, Identifiable, Equatable {
         self.dropID = dropID
     }
 
+    public var hasDetails: Bool { bristol != nil || !notices.isEmpty }
+
     /// The form band: the person's Bristol pick, else the wheel pick's hint.
     public var form: StoolForm? { bristol?.form ?? type.hint.form }
 }
