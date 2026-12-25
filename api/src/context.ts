@@ -1,6 +1,6 @@
 import type { Env } from "./env";
 import { ApiError, nowIso, sha256Hex } from "./http";
-import { pushConfigured, sendPush, type Device, type PushMessage } from "./push";
+import { linesIn, pushConfigured, sendPush, type Device, type Lines, type PushMessage } from "./push";
 
 export interface Account {
   id: string;
@@ -41,9 +41,10 @@ const MISSED_FOR_MS = 2 * 86_400_000;
 
 /**
  * Tells people about something `from` did, after the response. Leaves out anyone who muted them. When it reaches none
- * of someone's phones, such as before they allow notifications, it's kept for `sendMissed`.
+ * of someone's phones, such as before they allow notifications, it's kept for `sendMissed`. `lines` is null for
+ * somebody's own words.
  */
-export function notify(c: Ctx, to: string[], from: string, message: PushMessage): void {
+export function notify(c: Ctx, to: string[], from: string, lines: Lines | null, build: (line: number) => PushMessage): void {
   if (!pushConfigured(c.env)) return;
   const db = c.env.DB;
   later(c, async () => {
@@ -54,15 +55,37 @@ export function notify(c: Ctx, to: string[], from: string, message: PushMessage)
       )
       .bind(JSON.stringify(to), from)
       .all<{ account_id: string; apns_token: string | null; environment: Device["environment"] }>();
-    const reached = await sendPush(c.env, results.filter((r): r is typeof r & Device => r.apns_token !== null), message);
-    const told = new Set(results.filter((r) => r.apns_token && reached.has(r.apns_token)).map((r) => r.account_id));
-    const missed = [...new Set(results.map((r) => r.account_id))].filter((id) => !told.has(id));
-    if (missed.length === 0) return;
-    await db
-      .prepare("INSERT OR REPLACE INTO missed (account_id, from_id, kind, payload, created_at) SELECT value, ?2, ?3, ?4, ?5 FROM json_each(?1) WHERE true")
-      .bind(JSON.stringify(missed), from, message.payload.kind, JSON.stringify(message.payload), nowIso())
-      .run();
+    const phones = Map.groupBy(results, (row) => row.account_id);
+    const line = lines ? await nextLines(db, [...phones.keys()], lines) : new Map<string, number>();
+    await Promise.all([...Map.groupBy(phones.keys(), (id) => line.get(id) ?? 0)].map(async ([n, ids]) => {
+      const message = build(n);
+      const devices = ids.flatMap((id) => phones.get(id)!).filter((r): r is typeof r & Device => r.apns_token !== null);
+      const reached = await sendPush(c.env, devices, message);
+      const told = new Set(devices.filter((r) => reached.has(r.apns_token)).map((r) => r.account_id));
+      const missed = ids.filter((id) => !told.has(id));
+      if (missed.length === 0) return;
+      await db
+        .prepare("INSERT OR REPLACE INTO missed (account_id, from_id, kind, payload, created_at) SELECT value, ?2, ?3, ?4, ?5 FROM json_each(?1) WHERE true")
+        .bind(JSON.stringify(missed), from, message.payload.kind, JSON.stringify(message.payload), nowIso())
+        .run();
+    }));
   });
+}
+
+/**
+ * The line each of these people gets, never the one they had last time: the one the sender saw or, when that would be a
+ * repeat or they saw none, the next in the list.
+ */
+async function nextLines(db: D1Database, to: string[], { kind, line }: Lines): Promise<Map<string, number>> {
+  const count = linesIn(kind);
+  const { results } = await db
+    .prepare(
+      `INSERT INTO said (account_id, kind, line) SELECT id, ?2, COALESCE(?3, 0) FROM accounts WHERE id IN (SELECT value FROM json_each(?1))
+       ON CONFLICT DO UPDATE SET line = CASE WHEN ?3 IS NULL OR line = ?3 THEN (line + 1) % ?4 ELSE ?3 END RETURNING account_id, line`,
+    )
+    .bind(JSON.stringify(to), kind, line === undefined ? null : line % count, count)
+    .all<{ account_id: string; line: number }>();
+  return new Map(results.map((row) => [row.account_id, row.line]));
 }
 
 /** A phone can get pushes now: sends it the newest three things it missed, oldest first, and forgets the rest. */
