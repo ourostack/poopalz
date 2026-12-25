@@ -38,6 +38,8 @@ struct MeView: View {
                     HStack(spacing: 24) {
                         Link("Privacy at Poopalz", destination: Links.privacy)
                         Link("Get help", destination: Links.support)
+                        Link("Tell us something", destination: Links.tellUs)
+                            .accessibilityIdentifier("me.tellUs")
                     }
                     .font(.poopalz(.footnote, weight: .semibold))
                     .foregroundStyle(Palette.accent)
@@ -201,6 +203,8 @@ enum Links {
     static let club45 = URL(string: "https://poopalz.org/45")!
     static let privacy = URL(string: "https://poopalz.org/privacy")!
     static let support = URL(string: "https://poopalz.com/support")!
+    /// An email, with the version on it.
+    static let tellUs = URL(string: "mailto:support@poopalz.com?subject=\("Poopalz idea (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"))".addingPercentEncoding(withAllowedCharacters: .alphanumerics)!)")!
 }
 
 /// A count on one of his row colours.

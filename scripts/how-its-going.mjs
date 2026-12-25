@@ -65,7 +65,7 @@ show("Which toy? Visits where somebody", pick({ had_company: "had company", chuc
 show("Loos where", pick({ loo_scored: "at least one went in the 🚽", loo_filled: "they filled it (25)" }));
 show("Poos sent with", pick({ sent_own_words: "their own words", sent_our_line: "one of our lines" }));
 show("Something's brewing 🚨", pick({ brewed: "sent", brewed_landed: "and landed" }));
-show("Reactions sent", pick({ reacted_quick: "one of the eight", reacted_any: "any other emoji", reacted_picture: "a genmoji, sticker or drawing", drew_poo: "(and drew their own poo)" }));
+show("Reactions sent", pick({ reacted_quick: "one of the eight", reacted_any: "any other emoji", reacted_picture: "a genmoji, sticker or drawing", drew_poo: "(and drew their own poo)", reacted_from_push: "(from the notification itself)" }));
 show("How much gets chucked?", pick({ chucked_by_sender: "by poopers", chucked_by_pal: "by visitors" }));
 const weekly = counted.used_this_week;
 known.add("used_this_week");

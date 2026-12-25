@@ -665,6 +665,17 @@ final class FirstDropUITests: XCTestCase {
         frames("picture-loo", count: 6)
     }
 
+    /// With nobody to tell, the thing to do is get somebody.
+    func testDroppedWithNoPalsOffersAnInvite() {
+        let app = launch(["-PoopalzSkipOnboarding", "YES"])
+        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
+        app.buttons["wheel.drop"].tap()
+        XCTAssertTrue(app.buttons["picker.send"].waitForExistence(timeout: patience))
+        app.buttons["picker.send"].tap()
+        XCTAssertTrue(app.buttons["celebration.invite"].waitForExistence(timeout: patience))
+        proof("dropped-alone")
+    }
+
     /// Ethan shows you how his went, and you show him yours.
     func testTheInnerBowl() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzBowl", "YES"])

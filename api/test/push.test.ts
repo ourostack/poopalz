@@ -54,7 +54,7 @@ describe("push payloads", () => {
   it("drop push carries only the type", () => {
     const msg = buildDropPush("Ari", "coffee", "d1", { line: 2 });
     expect(msg.payload).toEqual({
-      aps: { alert: { title: "Poopalz", body: dropLine("Ari", "coffee", 2) }, sound: "default", "thread-id": "drops" },
+      aps: { alert: { title: "Poopalz", body: dropLine("Ari", "coffee", 2) }, sound: "default", "thread-id": "drops", category: "drop" },
       kind: "drop",
       dropId: "d1",
       type: "coffee",

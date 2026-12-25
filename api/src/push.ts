@@ -32,6 +32,8 @@ export function buildDropPush(senderName: string, type: PooType, dropId: string,
         alert: words ? { title: `${senderName} ${DROP_EMOJI[type]}`, body: words } : { title: "Poopalz", body: dropLine(senderName, type, line) },
         sound: "default",
         "thread-id": "drops",
+        // Holding it down offers a few reactions, in an app new enough to know this.
+        category: "drop",
       },
       kind: "drop",
       dropId,

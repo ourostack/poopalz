@@ -115,6 +115,29 @@ struct AppModelTests {
         #expect(model.pushAsk == nil)
     }
 
+    @Test func anInviteFromDroppedAsksOnceThenLeavesItToTheNextDrop() async throws {
+        let model = model(FakePoopalzService(), Phone())
+        await join(model)
+        let done = await model.drop(.pizza, to: .all)
+        _ = model.celebration(of: .pizza, done, to: .all, dropID: done.dropID)
+        model.linkShared()
+        await until { model.pushAsk != nil }
+        model.pushAsk = nil
+        await model.askForPushAfterDrop()
+        #expect(model.pushAsk == nil)
+        _ = model.celebration(of: .pizza, done, to: .all, dropID: done.dropID)
+        await model.askForPushAfterDrop()
+        #expect(model.pushAsk == .pals)
+    }
+
+    @Test func aReactionFromTheNotificationNeedsNoFeed() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        await join(model)
+        await model.react(toPushed: "d3", with: .joy)
+        #expect(model.feed.first { $0.id == "d3" }?.reactions.map(\.emoji) == ["😂"])
+    }
+
     @Test func someoneWhoAnsweredIOSIsNeverAskedAgain() async throws {
         let phone = Phone()
         (phone.answered, phone.says) = (true, false)

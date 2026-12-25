@@ -29,6 +29,9 @@ struct WheelScreen: View {
     /// Your own poo while you're in a pal's loo.
     @OuroKeptState private var entryToo: UUID? = nil
 
+    /// Invites from "Dropped!".
+    @OuroKeptState private var texter = InviteTexter()
+
     struct Celebration: Identifiable, Equatable {
         let id = UUID()
         let type: PooType
@@ -123,7 +126,7 @@ struct WheelScreen: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             if let celebration {
-                CelebrationView(celebration: celebration) {
+                CelebrationView(celebration: celebration, texter: texter) {
                     (pickingToo, isLanding) = (model.visit, brewing != nil)
                 } onDone: {
                     flush(celebration)
@@ -180,6 +183,7 @@ struct WheelScreen: View {
             picking = model.visit
             model.quickPick = nil
         }
+        .pickedPals(texter)
         // Fold sheets: open flat as a book, each rests on the page that opened it instead of across the fold.
         .ouroFoldSheet(isPresented: model.sheet($picking), surface: Palette.cream) {
             PalPickerSheet(type: selection, pals: model.pals, sending: sending) { audience, says in

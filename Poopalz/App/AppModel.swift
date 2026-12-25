@@ -4,6 +4,7 @@ import Observation
 import PoopalzCore
 import SwiftUI
 import UIKit
+import UserNotifications
 
 /// What the app knows and does. Views read it; tests drive it with the fake API.
 @MainActor @Observable
@@ -1298,6 +1299,20 @@ final class AppModel {
         }
     }
 
+    /// Straight from a notification, with the app shut. If it can't go, another one says so.
+    func react(toPushed dropID: String, with emoji: ReactionEmoji) async {
+        do {
+            try await api.react(dropID: dropID, emoji: Chosen(emoji.rawValue), thrown: false)
+            telemetry.count(.reactedFromPush)
+        } catch {
+            let sorry = UNMutableNotificationContent()
+            sorry.body = "Your \(emoji.rawValue) didn't go. Tap to try again."
+            sorry.userInfo = ["kind": PushRoute.Kind.reaction.rawValue, "dropId": dropID]
+            try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: dropID, content: sorry, trigger: nil))
+        }
+        await refreshFeed()
+    }
+
     /// What pals have reacted with since the last ones that fell into your loo, leaving out any you've just seen fall. The
     /// first ones this phone hears of aren't news.
     func newReactions() async -> [Reaction] {
@@ -1432,6 +1447,7 @@ final class AppModel {
 
     /// What the wheel shows once a drop is done. With a `dropID`, the pals who were told can come in.
     func celebration(of type: PooType, _ result: (entry: UUID, outcome: DropOutcome, dropID: String?), to audience: Audience, dropID: String?) -> WheelScreen.Celebration {
+        askedInDrop = false
         let sent = if case .sent = result.outcome { true } else { false }
         let told = result.outcome != .sent(recipients: 0)
         let room = room(told ? dropID : nil, type, isPooping: true)
@@ -1456,15 +1472,19 @@ final class AppModel {
     private func askForPush(_ ask: PushAsk) async {
         guard !pushAsked, pushAsk == nil, isOnboarded || !duoStepAsks, await permission.canAsk() else { return }
         defaults.set(true, forKey: Keys.pushAsked)
+        askedInDrop = true
         pushAsk = ask
     }
+
+    /// An invite from "Dropped!" brought the question up already, so flushing doesn't ask again.
+    @ObservationIgnored private var askedInDrop = false
 
     /// The first-run duo page greets a new pal and asks there, so nothing should come up over it.
     private var duoStepAsks: Bool { !pals.isEmpty }
 
     /// Your first drop: anyone who said "not now", or was never asked, is asked once more.
     func askForPushAfterDrop() async {
-        guard !defaults.bool(forKey: Keys.pushAskedAtDrop), pushAsk == nil else { return }
+        guard !askedInDrop, !defaults.bool(forKey: Keys.pushAskedAtDrop), pushAsk == nil else { return }
         defaults.set(true, forKey: Keys.pushAskedAtDrop)
         guard await permission.canAsk() else { return }
         defaults.set(true, forKey: Keys.pushAsked)

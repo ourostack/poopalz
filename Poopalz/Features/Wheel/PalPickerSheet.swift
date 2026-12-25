@@ -43,7 +43,7 @@ struct PalPickerSheet: View {
                         PoopalzCard {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text("No pals yet").font(.poopalz(.headline))
-                                Text("It still goes in your private log and your feed. Invite pals from the Pals tab.")
+                                Text("It still goes in your private log and your feed. You can invite a pal right after.")
                                     .font(.poopalz(.subheadline, weight: .regular))
                                     .foregroundStyle(Palette.muted)
                             }
