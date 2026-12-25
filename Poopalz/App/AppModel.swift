@@ -1116,7 +1116,7 @@ final class AppModel {
         focusedDrop = route.dropID
         Task { await refreshFeed() }
         guard route.kind == .drop, let dropID = route.dropID else {
-            visiting?.resume()
+            resumeLoo()
             return
         }
         tappedDrop = dropID
@@ -1136,7 +1136,7 @@ final class AppModel {
             guard !Task.isCancelled else { return room.quit() }
             guard isIn, self.session == session, tab == .feed else {
                 room.quit()
-                visiting?.resume()
+                resumeLoo()
                 return
             }
             visiting?.quit()
@@ -1148,9 +1148,18 @@ final class AppModel {
 
     // MARK: A pal's loo
 
-    /// Blocks somebody in the loo, known or not.
-    func block(_ person: PlayPerson, in room: PlayRoom, report: Bool) async throws {
-        try await room.block(person, report: report)
+    /// Your own loo, on the wheel.
+    @ObservationIgnored private weak var sitting: PlayRoom?
+
+    /// Still in there after all, whichever screen that's on.
+    private func resumeLoo() {
+        visiting?.resume()
+        sitting?.resume()
+    }
+
+    /// Blocks somebody in a loo, known or not. They go, and you stay.
+    func block(_ person: PlayPerson, in loo: String, report: Bool) async throws {
+        try await api.block(seat: person.seat, loo: loo, report: report)
         guard person.name != nil else { return }
         await refreshPals()
         await refreshFeed()
@@ -1189,8 +1198,9 @@ final class AppModel {
     func celebration(of type: PooType, _ result: (entry: UUID, outcome: DropOutcome, dropID: String?), to audience: Audience, dropID: String?) -> WheelScreen.Celebration {
         let sent = if case .sent = result.outcome { true } else { false }
         let told = result.outcome != .sent(recipients: 0)
-        return WheelScreen.Celebration(type: type, entry: result.entry, message: words(for: result.outcome, to: audience), sent: sent,
-                                       room: room(told ? dropID : nil, type, isPooping: true))
+        let room = room(told ? dropID : nil, type, isPooping: true)
+        if dropID != nil { sitting = room }
+        return WheelScreen.Celebration(type: type, entry: result.entry, message: words(for: result.outcome, to: audience), sent: sent, room: room)
     }
 
     #if DEBUG
