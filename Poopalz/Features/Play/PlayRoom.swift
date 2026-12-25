@@ -58,8 +58,8 @@ import SwiftUI
     @ObservationIgnored private var cheered: Set<Int> = []
     /// People who have just come in, to be said in one go.
     @ObservationIgnored private var newcomers: [PlayPerson] = []
-    /// How many views show it. A fold can put up the new one before it takes down the old.
-    @ObservationIgnored private var views = 0
+    /// The wheel screens showing it. A fold can put up the new one before it takes down the old.
+    @ObservationIgnored private var screens: Set<UUID> = []
     @ObservationIgnored private var hasLeft = false
     /// When the line went, or nil while it's open.
     @ObservationIgnored private var lost: Double?
@@ -101,24 +101,24 @@ import SwiftUI
         return false
     }
 
-    /// The screen shows, or shows again after a fold or another tab.
-    func appeared() {
-        views += 1
+    /// The screen shows, or shows again after a fold or another tab. Fine to say twice.
+    func appeared(on screen: UUID) {
+        screens.insert(screen)
         hasLeft = false
         connect()
     }
 
     /// Back from another app, or still here after all.
-    func resume() { if !hasLeft, views > 0 { connect() } }
+    func resume() { if !hasLeft, !screens.isEmpty { connect() } }
 
     /// The screen went. Folding a Duo takes it away and brings it straight back, so this waits a moment. Then a visitor
     /// leaves, and is `gone`, and somebody pooping falls asleep.
-    func disappeared(_ gone: @escaping () -> Void = {}) {
-        views -= 1
+    func disappeared(from screen: UUID, _ gone: @escaping () -> Void = {}) {
+        screens.remove(screen)
         leaving?.cancel()
         leaving = Task {
             try? await Task.sleep(for: .seconds(1))
-            guard !Task.isCancelled, views == 0 else { return }
+            guard !Task.isCancelled, screens.isEmpty else { return }
             guard !isPooping else { return hangUp() }
             leave()
             gone()

@@ -206,7 +206,6 @@ struct PlayScreen<Controls: View>: View {
         .sensoryFeedback(.impact(weight: .heavy), trigger: room.bonks)
         .onAppear {
             room.still = reduceMotion
-            room.appeared()
             withAnimation(reduceMotion ? .easeIn(duration: 0.2) : .spring(response: 0.45, dampingFraction: 0.5)) { shown = true }
             strike(.cheer, after: 0.7)
         }
