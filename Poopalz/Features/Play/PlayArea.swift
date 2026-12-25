@@ -116,7 +116,7 @@ struct PlayArea: View {
     /// `gone` is how far they are down the pan, from 0 to 1.
     private func draw(_ spots: [PlayField.Spot], in context: GraphicsContext, _ size: CGSize, gone: Double = 0) {
         guard gone < 1 else { return }
-        let hues: [Int: Color] = room.others.isEmpty || reduceMotion ? [:] : Dictionary(uniqueKeysWithValues: room.people.map { ($0.seat, hues[$0.hue % hues.count]) })
+        let trails: [Int: Color] = room.others.isEmpty || reduceMotion ? [:] : Dictionary(uniqueKeysWithValues: room.people.map { person in (person.seat, self.hues[person.hue % self.hues.count]) })
         let base = min(58, max(38, size.width * 0.12))
         var emoji: [PooType: GraphicsContext.ResolvedText] = [:]
         for spot in spots {
@@ -130,7 +130,7 @@ struct PlayArea: View {
                 y = 0.5 + (dx * sin(swirl) + dy * cos(swirl)) * pull
                 (scale, turn) = (scale * pull, turn + swirl)
             }
-            if gone == 0, let hue = hues[spot.by] { streak(behind: spot, hue, in: context, size, width: base * 0.5) }
+            if gone == 0, let hue = trails[spot.by] { streak(behind: spot, hue, in: context, size, width: base * 0.5) }
             var one = context
             one.translateBy(x: x * size.width, y: y * size.height)
             if spot.squash > 0 { one.scaleBy(x: 1 + 0.3 * spot.squash, y: 1 - 0.3 * spot.squash) }
