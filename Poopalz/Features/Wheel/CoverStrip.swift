@@ -70,7 +70,7 @@ struct CoverStrip: View {
                         .textCase(.uppercase)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
-                    Text("dropped a \(item.type.name.lowercased()) one · \(item.at, format: .relative(presentation: .named))")
+                    TimeAgo(item.at) { Text("dropped a \(item.type.name.lowercased()) one · \($0)") }
                         .font(.poopalz(.footnote, weight: .medium))
                         .opacity(0.92)
                         .multilineTextAlignment(.leading)
