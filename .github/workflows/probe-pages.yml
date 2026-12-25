@@ -1,0 +1,35 @@
+name: Save every page for the too-much report (throwaway)
+on: { push: { branches: [probe/pages] } }
+permissions: { contents: read }
+jobs:
+  probe:
+    strategy: { fail-fast: false, matrix: { ref: [0e609e9a, main] } }
+    name: ${{ matrix.ref }}
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: probe }
+      - uses: actions/checkout@v4
+        with: { ref: "${{ matrix.ref == '0e609e9a' && '0e609e946a81fa387834501f7c639bd2f8c4e09a' || '060c48c429bf35f0249c047dc87975eebbb2ea61' }}", path: app }
+      - uses: ./probe/.github/actions/select-xcode
+      - run: |
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/x.sh" https://raw.githubusercontent.com/ourostack/ouro-ui-apple/c033da3a75dcb42bddb8e678777a69ac922a3212/scripts/install-xcodegen.sh
+          bash "$RUNNER_TEMP/x.sh" --prefix "$RUNNER_TEMP/xcodegen"
+      - working-directory: app
+        run: |
+          set +e
+          git log -1 --oneline
+          cp ../probe/PoopalzUITests/PagesProbe.swift PoopalzUITests/
+          perl -0pi -e 's/minorVersion: 1\.1[89]\.0/branch: arimendelow\/feel-says-when-its-too-much/' project.yml
+          xcodegen generate
+          SIM="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print([v["udid"] for k in sorted(k for k in d if "iOS-26" in k) for v in d[k] if v["name"].startswith("iPhone 17")][0])')"
+          xcrun simctl boot "$SIM"; xcrun simctl bootstatus "$SIM" -b > /dev/null
+          xcodebuild test -project Poopalz.xcodeproj -scheme Poopalz -destination "id=$SIM" -derivedDataPath build/dd -resultBundlePath build/ui.xcresult CODE_SIGNING_ALLOWED=NO \
+            -only-testing PoopalzUITests/PagesProbe/testPages > ../ui.log 2>&1; echo "exit $?"
+          grep -E "error:|Test Case|every page saved|^  - |measured" ../ui.log | cut -c1-300 | head -60 | tee -a "$GITHUB_STEP_SUMMARY"
+          mkdir -p ../out
+          xcrun xcresulttool export attachments --path build/ui.xcresult --output-path ../out/shots
+          cp ../ui.log ../out/; exit 0
+      - uses: actions/upload-artifact@v4
+        with: { name: "pages-${{ strategy.job-index }}", path: out, retention-days: 30 }
