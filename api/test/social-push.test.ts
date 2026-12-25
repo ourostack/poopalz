@@ -121,7 +121,6 @@ describe("somebody you invited", () => {
     await signUp("Kim", "email", "kim@example.com");
     expect(sent).toHaveLength(2);
   });
-  // SCRATCH
 });
 
 describe("the next one of each kind", () => {
