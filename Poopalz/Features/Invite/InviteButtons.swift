@@ -21,7 +21,7 @@ struct InviteButtons: View {
                 texter.share(model, account)
             }
             .accessibilityIdentifier("invite.share")
-            Text("The app only sees the people you pick, and nobody's texted until you send it. Then we keep a scrambled copy of their number and email, so you two find each other if they join with either.")
+            Text("The app only sees the people you pick, and no text goes out until you press Send. After that, we keep a scrambled copy of their number and email, so if they sign up with either, we can connect you two.")
                 .font(.poopalz(.footnote, weight: .regular))
                 .foregroundStyle(Palette.muted)
                 .multilineTextAlignment(.center)
