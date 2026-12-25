@@ -26,27 +26,27 @@ public actor FakePoopalzService: PoopalzService {
 
         /// A friendly crowd for screenshots and previews.
         public static func crowd(now: Date = Date()) -> Seed {
-            let ethan = Pal(id: "pal-ethan", name: "Ethan", handle: "ethangoldshitz", streak: 6, best: 12)
+            let felix = Pal(id: "pal-felix", name: "Felix", handle: "felixflushes", streak: 6, best: 12)
             let maya = Pal(id: "pal-maya", name: "Maya", handle: "mayadays", streak: 0, best: 5)
-            let josh = Pal(id: "pal-josh", name: "Josh", handle: "joshm")
+            let theo = Pal(id: "pal-theo", name: "Theo", handle: "theot")
             let feed = [
-                FeedItem(id: "d1", from: PersonRef(id: ethan.id, name: ethan.name, handle: ethan.handle), type: .stanky,
+                FeedItem(id: "d1", from: PersonRef(id: felix.id, name: felix.name, handle: felix.handle), type: .stanky,
                          at: now.addingTimeInterval(-6 * 60), mine: false,
                          reactions: [Reaction(from: PersonRef(id: maya.id, name: maya.name), emoji: "🤢", at: now.addingTimeInterval(-5 * 60)),
-                                     Reaction(from: PersonRef(id: josh.id, name: josh.name), emoji: "😂", at: now.addingTimeInterval(-4 * 60))]),
+                                     Reaction(from: PersonRef(id: theo.id, name: theo.name), emoji: "😂", at: now.addingTimeInterval(-4 * 60))]),
                 FeedItem(id: "d2", from: PersonRef(id: maya.id, name: maya.name, handle: maya.handle), type: .perfect,
                          at: now.addingTimeInterval(-52 * 60), mine: false,
-                         reactions: [Reaction(from: PersonRef(id: ethan.id, name: ethan.name), emoji: "🙌", at: now.addingTimeInterval(-50 * 60)),
-                                     Reaction(from: PersonRef(id: josh.id, name: josh.name), emoji: "🙌", at: now.addingTimeInterval(-49 * 60)),
-                                     Reaction(from: PersonRef(id: josh.id, name: josh.name), emoji: "💪", at: now.addingTimeInterval(-48 * 60))],
+                         reactions: [Reaction(from: PersonRef(id: felix.id, name: felix.name), emoji: "🙌", at: now.addingTimeInterval(-50 * 60)),
+                                     Reaction(from: PersonRef(id: theo.id, name: theo.name), emoji: "🙌", at: now.addingTimeInterval(-49 * 60)),
+                                     Reaction(from: PersonRef(id: theo.id, name: theo.name), emoji: "💪", at: now.addingTimeInterval(-48 * 60))],
                          words: "Ten out of ten. I'd like to thank the porridge."),
-                FeedItem(id: "d3", from: PersonRef(id: josh.id, name: josh.name, handle: josh.handle), type: .coffee,
+                FeedItem(id: "d3", from: PersonRef(id: theo.id, name: theo.name, handle: theo.handle), type: .coffee,
                          at: now.addingTimeInterval(-3 * 3600), mine: false, reactions: []),
             ]
-            var seed = Seed(pals: [ethan, maya, josh], feed: feed,
-                            invites: ["oren4242": Pal(id: "pal-oren", name: "Oren", handle: "oren")])
+            var seed = Seed(pals: [felix, maya, theo], feed: feed,
+                            invites: ["nina4242": Pal(id: "pal-nina", name: "Nina", handle: "nina")])
             seed.requests = [Pal(id: "pal-dana", name: "Dana", handle: "danaflush")]
-            seed.suggestions = [Suggestion(id: "pal-lee", name: "Lee", handle: "leewhiz", via: "Ethan")]
+            seed.suggestions = [Suggestion(id: "pal-lee", name: "Lee", handle: "leewhiz", via: "Felix")]
             // The simulator's own contact, so a UI test can find someone.
             seed.here = ["kate-bell@mac.com": Pal(id: "pal-kate", name: "Kate", handle: "kateb")]
             return seed
@@ -109,7 +109,7 @@ public actor FakePoopalzService: PoopalzService {
     }
 
     /// Handles somebody else has.
-    public static let takenHandles: Set<String> = ["ari", "ethangoldshitz", "mayadays", "joshm", "oren"]
+    public static let takenHandles: Set<String> = ["ari", "felixflushes", "mayadays", "theot", "nina"]
 
     /// Someone accepts your invite, as when a pal joins from your link.
     public func palJoins(_ pal: Pal) {
@@ -554,7 +554,7 @@ public actor FakePoopalzService: PoopalzService {
 
     /// Pals, a pal's pals and strangers, some only watching and one asleep.
     private func fill(_ line: FakeLine, beside you: PlayPerson) async {
-        let names = ["Jordan", "Riley", "Maya", "Sam", "Noa", "Josh"]
+        let names = ["Jordan", "Riley", "Maya", "Sam", "Noa", "Theo"]
         let people = [you] + (1..<crowd).map { seat in
             let poo = seat % 3 != 2
             return PlayPerson(seat: seat, hue: seat % 8, poo: poo, asleep: seat == 4, name: seat <= names.count ? names[seat - 1] : nil,
