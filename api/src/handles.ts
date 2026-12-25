@@ -18,18 +18,42 @@ const plain = (text: string): string =>
 
 const hateful = (text: string): boolean => HATEFUL.test(plain(text));
 
-/** The same, for a sentence: word by word, as "torpedo" and "spicy" are fine, and with letters spaced out put back together. */
-const HATEFUL_WORD = /(?<!s)nigg(?:er|a)|fagg?ot|^kikes?$|tranny|wetback|^chinks?$|^spics?$|hitler|^nazis?$|^rapists?$|^pedo(?:phile)?s?$|^retard(?:s|ed)?$/;
+// The same, for a sentence. Word by word, as "torpedo" and "spicy" are fine.
+const HATEFUL_WORD = /^(?:nigg(?:er|a|ah)s?|\w*fagg?ots?|kikes?|trann(?:y|ies)|wetbacks?|chinks?|spics?|gooks?|pakis?|coons?|\w*hitler|(?:neo)?nazis?|rapists?|pa?edo(?:phile)?s?|retard(?:s|ed)?|kys)$/;
+/** With the letters spaced out. Only words that two short ones never make by accident, as "go ok" does. */
+const HATEFUL_PIECES = /^(?:nigg(?:er|a)s?|fagg?ots?|kikes?|tranny|wetback|hitler|retard)$/;
+const FINE = /\bspic and span\b|\bchinks? in (?:the|my|his|her|your|their) \w+|\bmaine coons?\b/g;
+const THREAT = /\bkill (?:yo)?ur ?self\b/;
+/** Letters from other alphabets that look like ours. */
+const LOOKALIKES: Record<string, string> = { "а": "a", "е": "e", "ё": "e", "і": "i", "ї": "i", "о": "o", "р": "p", "с": "c", "к": "k", "т": "t", "г": "r", "ѕ": "s", "һ": "h", "ɡ": "g", "α": "a", "ε": "e", "ι": "i", "κ": "k", "ο": "o" };
+/** Nothing to see, though Unicode calls some of them letters. A joiner is part of an emoji. */
+const INVISIBLE = /[\u115F\u1160\u2800\u3164\uFFA0]|(?![\u200D\u{E0020}-\u{E007F}])\p{Cf}/gu;
 
 export const LONGEST_WORDS = 100;
+
+function isHateful(words: string): boolean {
+  const letters = words.normalize("NFKD").toLowerCase().replace(/[\p{M}\p{Cf}]/gu, "").replace(/[^a-z0-9\s]/gu, (c) => LOOKALIKES[c] ?? c).replace(/(?<=[a-z])[!|](?=[a-z])/g, "i");
+  // "k1ke" and "kike1".
+  return [letters.replace(/[0134578@$]/g, (c) => ({ "0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "8": "b", "@": "a", $: "s" })[c]!), letters.replace(/\d/g, " ")].some((text) => {
+    const all = text.split(/[^a-z]+/).filter(Boolean).join(" ").replace(FINE, " ");
+    const each = all.split(" ");
+    if (THREAT.test(all) || each.some((word) => HATEFUL_WORD.test(word))) return true;
+    return each.some((_, start) => {
+      let joined = "";
+      for (let end = start; end < each.length && each[end].length <= 3 && joined.length < 10; end++) {
+        joined += each[end];
+        if (HATEFUL_PIECES.test(joined)) return true;
+      }
+      return false;
+    });
+  });
+}
 
 /** What somebody wrote about their poo, on one line. Null when it isn't fit to send. */
 export function cleanWords(value: unknown): string | null {
   if (typeof value !== "string") return null;
-  const words = value.replace(/[\p{Cc}\p{Zl}\p{Zp}\u202A-\u202E\u2066-\u2069]/gu, " ").replace(/\s+/g, " ").trim();
-  const joined = words.replace(/(?<=(?:^|[\s.*_-])\S)[\s.*_-]+(?=\S(?:[\s.*_-]|$))/g, "");
-  const bad = [...words.split(" "), ...joined.split(" ")].some((word) => HATEFUL_WORD.test(plain(word)));
-  return words === "" || [...words].length > LONGEST_WORDS || bad ? null : words;
+  const words = value.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " ").replace(INVISIBLE, "").replace(/\s+/g, " ").trim();
+  return !/[^\s\u200D\uFE0F]/u.test(words) || [...words].length > LONGEST_WORDS || isHateful(words) ? null : words;
 }
 
 export function assertKind(text: string, code: "invalid_name" | "invalid_handle"): void {

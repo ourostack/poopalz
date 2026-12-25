@@ -19,7 +19,7 @@ struct PalPickerSheet: View {
     private var audience: Audience { everyone ? .all : .pals(pals.filter { chosen.contains($0.id) }.map(\.id)) }
     private var says: Says {
         let own = words.trimmingCharacters(in: .whitespacesAndNewlines)
-        return Says(line: line, words: isWriting && !own.isEmpty ? own : nil)
+        return Says(line: line % max(1, Says.count(for: type)), words: isWriting && !own.isEmpty ? own : nil)
     }
     private var canSend: Bool { everyone || !chosen.isEmpty }
 
@@ -120,7 +120,7 @@ private struct TheLine: View {
                 OuroTextField("Your own words", text: $words, placeholder: "Your plumbing, in your words", clearable: true) { isFocused = false }
                     .focused($isFocused)
                     .onAppear { isFocused = true }
-                    .onChange(of: words) { if words.count > Says.longest { words = String(words.prefix(Says.longest)) } }
+                    .onChange(of: words) { while words.unicodeScalars.count > Says.longest { words.removeLast() } }
                     .accessibilityIdentifier("line.own")
                 ForEach(model.ownWords.filter { $0 != words }, id: \.self) { last in
                     OuroButton(last, variant: .soft, size: .sm, shape: .pill) {

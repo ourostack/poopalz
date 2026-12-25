@@ -2,13 +2,13 @@ import Foundation
 
 /// What your pals get when you send one: a line of ours, or your own words.
 public struct Says: Codable, Sendable, Equatable {
-    /// Which of our lines, so they get the one you saw.
+    /// Which of our lines, so they get the one you saw. Its place in this build's list, as a newer API may know more.
     public var line: Int?
     public var words: String?
 
     public init(line: Int? = nil, words: String? = nil) { (self.line, self.words) = (line, words) }
 
-    /// The API's limit.
+    /// The API's limit. An emoji can be several of these.
     public static let longest = 100
     /// `lines.json`, which the API reads too.
     private static let lines: [String: [String]] = Bundle.module.url(forResource: "lines", withExtension: "json")

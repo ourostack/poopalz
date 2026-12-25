@@ -123,6 +123,17 @@ describe("push delivery", () => {
     expect(calls[0].body).toEqual(buildDropPush("Ari", "goodOl", d.id, { line: 0 }).payload);
   });
 
+  it("says what the sender saw: their line, or their own words", async () => {
+    const [a, b] = [await account("Ari"), await account("Sam")];
+    await palUp(a, b);
+    await call("/v1/devices", { token: b.token, body: { apnsToken: "ab".repeat(32), environment: "sandbox" } });
+    const calls = mockApns();
+    for (const says of [{ line: 3 }, { line: 3, words: "Mum says hi" }, { line: 3, words: "you kike" }]) await call("/v1/drops", { token: a.token, env: pushEnv, body: { type: "coffee", to: "all", ...says } });
+    expect(calls.map((x) => x.body.aps.alert)).toEqual([
+      { title: "Poopalz", body: dropLine("Ari", "coffee", 3) }, { title: "Ari ☕️", body: "Mum says hi" }, { title: "Poopalz", body: dropLine("Ari", "coffee", 3) },
+    ]);
+  });
+
   it("a reaction pushes the dropper, but not when reacting to yourself", async () => {
     const a = await account("Ari");
     const b = await account("Sam");

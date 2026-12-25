@@ -648,7 +648,7 @@ final class AppModel {
             settle(queued, for: owner) { $0.remove(queued.id) }
             if account?.id == owner { delivered(drop, logEntry: entry.id) }
             offline = false
-            if says.words != nil, drop.words == nil { leftBehind = drop.id }
+            if let words = says.words { if drop.words == nil { leftBehind = drop.id } else { remember(words) } }
             return (entry.id, .sent(recipients: drop.recipientCount), drop.id)
         } catch {
             noteFailure(error, for: owner, in: session)
@@ -656,6 +656,7 @@ final class AppModel {
             case .retry:
                 // Finding out here that you're signed out, it waits until you're back.
                 settle(queued, for: owner) { $0.failed(queued.id, now: now()) }
+                if let words = says.words, account?.id == owner { remember(words) }
                 return (entry.id, .queued, nil)
             case .drop:
                 settle(queued, for: owner) { $0.remove(queued.id) }
@@ -1011,8 +1012,8 @@ final class AppModel {
     }
 
     /// Ends it for good, and hides each other's drops. A report also asks us to look at them.
-    func block(_ pal: Pal, report: Bool) async throws {
-        try await api.block(id: pal.id, report: report)
+    func block(_ pal: Pal, report: Bool, drop: String? = nil) async throws {
+        try await api.block(id: pal.id, report: report, drop: drop)
         partWays(pal)
     }
 

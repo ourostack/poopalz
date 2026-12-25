@@ -492,6 +492,16 @@ struct AppModelTests {
         #expect(model.feed.first?.words == "Avada cadabra")
     }
 
+    @Test func saysWhenYourWordsDidntGoAndDoesntOfferThemAgain() async {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        await join(model)
+        await fake.setRefusesWords(true)
+        let result = await model.drop(.goodOl, to: .all, says: Says(line: 1, words: "Something awful"))
+        #expect(model.celebration(of: .goodOl, result, to: .all, dropID: result.dropID).message.contains("Your words didn't fit"))
+        #expect(model.ownWords.isEmpty)
+    }
+
     @Test func keepsTheLastThreeYouWroteAndForgetsThemWithTheAccount() async {
         let model = model(FakePoopalzService(seed: .crowd()))
         await join(model)

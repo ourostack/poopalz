@@ -242,7 +242,16 @@ describe("somebody you'd rather not sit with", () => {
     const three = await enter(sam, two.drop);
     await vi.waitFor(() => expect(one.others).toHaveLength(2));
     const { seat } = one.here.find((face) => face.pal === "Jordan");
-    expect((await call("/v1/blocks", { token: riley.token, body: { loo: one.hi.loo, seat, report: true } })).status).toBe(201);
+    // They were pals once. An email with what Sam wrote then would say who the stranger is.
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO drops (id, from_id, type, at, words) VALUES ('before', ?1, 'pizza', '2026-01-01T00:00:00.000Z', 'Mum says hi')").bind(sam.id),
+      env.DB.prepare("INSERT INTO drop_recipients (drop_id, to_id) VALUES ('before', ?1)").bind(riley.id),
+    ]);
+    const sent: any[] = [];
+    const e = { ...env, EMAIL: { send: async (mail: any) => { sent.push(mail); } }, EMAIL_FROM: "hello@poopalz.com" } as any;
+    expect((await call("/v1/blocks", { env: e, token: riley.token, body: { loo: one.hi.loo, seat, report: true } })).status).toBe(201);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].text).not.toContain("Mum");
     await three.wait("over");
     await vi.waitFor(() => expect(one.others).toEqual(["Jordan goodOl"]));
     const row = await env.DB.prepare("SELECT reported_at FROM blocks WHERE account_id = ?1 AND blocked_id = ?2").bind(riley.id, sam.id).first<{ reported_at: string }>();

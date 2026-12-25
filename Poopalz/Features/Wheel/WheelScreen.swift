@@ -263,7 +263,6 @@ struct WheelScreen: View {
         let (sending, picking, celebration) = ($sending, $picking, $celebration)
         sending.wrappedValue = true
         let type = selection
-        if let words = says.words { model.remember(words) }
         Task {
             let result = await model.drop(type, to: audience, says: says)
             sending.wrappedValue = false

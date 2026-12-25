@@ -1,3 +1,4 @@
+import { cleanWords } from "../src/handles";
 import { describe, expect, it } from "vitest";
 import { POO_TYPES, REACTION_EMOJI } from "../src/types";
 import { account, call, drop, env, freshIp, palUp } from "./helpers";
@@ -553,11 +554,13 @@ describe("own words", () => {
 
   it("go to the pals who were told, on one line", async () => {
     expect(await say("  Oren just\navada\u202E cadabra'd his plumbing 🪄 ")).toBe("Oren just avada cadabra'd his plumbing 🪄");
-    expect(await say("Torpedo away, a spicy one, suspicious, a retardant, snigger, Pakistan")).toContain("Torpedo");
+    for (const fine of ["Torpedo away, a spicy one, suspicious, a retardant, snigger, Pakistan", "It was a go. Ok, no kikis", "Spic and span!", "A chink in the armour", "Our Maine coon watched", "Niggardly portions", "👨‍👩‍👧‍👦", "٩(◕‿◕)۶"]) expect(await say(fine)).toBe(fine);
     expect(await say("💩".repeat(100))).toBe("💩".repeat(100));
   });
 
   it("stay behind when they aren't fit to send, and the poo goes anyway", async () => {
-    for (const words of ["", "   ", 7, "x".repeat(101), "what a f4ggot", "n i g g e r", "n.i.g.g.e.r", "heil h1tler", "those spics"]) expect(await say(words)).toBeUndefined();
+    const bad = ["what a f4ggot", "n i g g e r", "n.i.g.g.e.r", "nig ger", "f a g got", "a k i k e", "neo-nazi", "you-kike", "kike,spic", "n!gger", "sp!c", "kike1", "nіgger", "ni\u200Bgger", "heil h1tler", "those spics", "kill your self"];
+    for (const words of ["", "   ", "\u200B", "\u3164", 7, "x".repeat(101), ...bad]) expect([words, cleanWords(words)]).toEqual([words, null]);
+    expect(await say(bad[0])).toBeUndefined();
   });
 });

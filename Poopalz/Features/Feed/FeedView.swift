@@ -17,7 +17,7 @@ struct FeedView: View {
     @OuroKeptState private var pickingToo: Int? = nil
     @OuroKeptState private var sendingToo = false
     /// Whose words you're about to report.
-    @State private var reported: Pal?
+    @State private var reported: (pal: Pal, drop: String)?
     @State private var isReporting = false
 
     var body: some View {
@@ -56,7 +56,7 @@ struct FeedView: View {
                                 }
                                 .contextMenu {
                                     if item.words != nil, let pal = model.pals.first(where: { $0.id == item.from.id }) {
-                                        Button("Report", systemImage: "flag", role: .destructive) { (reported, isReporting) = (pal, true) }
+                                        Button("Report", systemImage: "flag", role: .destructive) { (reported, isReporting) = ((pal, item.id), true) }
                                     }
                                 }
                                 .id(item.id)
@@ -105,11 +105,11 @@ struct FeedView: View {
             .onChange(of: model.focusedDrop) { focus(proxy) }
             }
         }
-        .poopalzConfirm("Report \(reported?.name ?? "them")?", isPresented: $isReporting,
+        .poopalzConfirm("Report \(reported?.pal.name ?? "them")?", isPresented: $isReporting,
                         description: "We'll look at what they wrote within a day. You'll be blocked from each other too. We won't tell them it was you.",
                         confirmLabel: "Report and block", tone: .destructive) {
             guard let reported else { return }
-            try await model.block(reported, report: true)
+            try await model.block(reported.pal, report: true, drop: reported.drop)
             toast("Thanks. We'll take a look.", tone: .secondary)
         }
         .ouroFoldSheet(isPresented: model.sheet($pickingToo), surface: Palette.cream) {

@@ -143,6 +143,7 @@ To take back what somebody wrote with their poos, and stop them writing more:
 
 ```sh
 npx wrangler d1 execute poopalz --remote --command "UPDATE drops SET words = NULL WHERE from_id = '<reported id>'"
+npx wrangler d1 execute poopalz --remote --command "DELETE FROM missed WHERE from_id = '<reported id>' AND kind = 'drop'"
 npx wrangler d1 execute poopalz --remote --command "UPDATE accounts SET muzzled = 1 WHERE id = '<reported id>'"
 ```
 

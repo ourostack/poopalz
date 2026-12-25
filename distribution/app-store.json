@@ -53,7 +53,7 @@
     "advertising": false, "ageAssurance": false, "alcoholTobaccoOrDrugUseOrReferences": "NONE", "contests": "NONE",
     "gambling": false, "gamblingSimulated": "NONE", "gunsOrOtherWeapons": "NONE", "healthOrWellnessTopics": true,
     "horrorOrFearThemes": "NONE", "kidsAgeBand": null, "lootBox": false, "matureOrSuggestiveThemes": "NONE",
-    "medicalOrTreatmentInformation": "INFREQUENT_OR_MILD", "messagingAndChat": false, "parentalControls": false,
+    "medicalOrTreatmentInformation": "INFREQUENT_OR_MILD", "messagingAndChat": true, "parentalControls": false,
     "profanityOrCrudeHumor": "FREQUENT_OR_INTENSE", "sexualContentGraphicAndNudity": "NONE", "sexualContentOrNudity": "NONE",
     "socialMedia": false, "unrestrictedWebAccess": false, "userGeneratedContent": true,
     "violenceCartoonOrFantasy": "NONE", "violenceRealistic": "NONE", "violenceRealisticProlongedGraphicOrSadistic": "NONE"

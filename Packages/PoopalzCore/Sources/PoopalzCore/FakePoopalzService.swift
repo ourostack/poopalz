@@ -432,7 +432,9 @@ public actor FakePoopalzService: PoopalzService {
         items.removeAll { $0.from.id == id }
     }
 
-    public func block(id: String, report: Bool) async throws {
+    public private(set) var reportedDrops: [String] = []
+    public func block(id: String, report: Bool, drop: String?) async throws {
+        if let drop { reportedDrops.append(drop) }
         try await removePal(id: id)
     }
 
@@ -457,22 +459,25 @@ public actor FakePoopalzService: PoopalzService {
         dropsMade += 1
         dropsMadeLive.append(live)
         if let item = items.first(where: { $0.id == live ?? too }) { answer(item) }
+        let words = refusesWords ? nil : says.words
         let recipients: Int
         switch audience {
         case .all: recipients = palList.count
         case .pals(let ids): recipients = ids.filter { id in palList.contains { $0.id == id } }.count
         }
-        let drop = Drop(id: makeID("drop"), type: type, at: min(at ?? Date(), Date()), recipientCount: recipients, words: says.words)
+        let drop = Drop(id: makeID("drop"), type: type, at: min(at ?? Date(), Date()), recipientCount: recipients, words: words)
         said.append(says)
         if let clientID { byClientID[clientID] = drop }
         let me = account!
-        items.insert(FeedItem(id: drop.id, from: PersonRef(id: me.id, name: me.name, handle: me.handle), type: type, at: drop.at, mine: true, words: says.words), at: 0)
+        items.insert(FeedItem(id: drop.id, from: PersonRef(id: me.id, name: me.name, handle: me.handle), type: type, at: drop.at, mine: true, words: words), at: 0)
         await answer()
         // As URLSession does when the task that's waiting is cancelled.
         if Task.isCancelled { throw PoopalzServiceError.unreachable }
         return drop
     }
 
+    private var refusesWords = false
+    public func setRefusesWords(_ refuses: Bool) { refusesWords = refuses }
     /// What each drop said.
     public private(set) var said: [Says] = []
     /// Which loo each `play` asked to come back to.

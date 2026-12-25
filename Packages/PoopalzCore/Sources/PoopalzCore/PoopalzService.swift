@@ -56,7 +56,8 @@ public protocol PoopalzService: LockedLogService {
     func mutePal(id: String, _ on: Bool) async throws
     func removePal(id: String) async throws
     /// Ends the pal link for good; `report` also flags them to us.
-    func block(id: String, report: Bool) async throws
+    /// `drop` is the one whose words are being reported.
+    func block(id: String, report: Bool, drop: String?) async throws
     /// The same for somebody in your loo, who may be nobody you know.
     func block(seat: Int, loo: String, report: Bool) async throws
     /// Sends a drop. `clientID` makes a retry idempotent (the API answers a repeat with the original drop);
@@ -157,7 +158,7 @@ public struct HTTPPoopalzService: PoopalzService {
     private struct CodeBody: Encodable { var to: String; var challenge: String }
     private struct EventBody: Encodable { var name: ProductEvent; var build: String }
     private struct ProfileBody: Encodable { var name: String; var handle: String?; var proof: String? }
-    private struct BlockBody: Encodable { var id: String?; var loo: String?; var seat: Int?; var report: Bool }
+    private struct BlockBody: Encodable { var id: String?; var loo: String?; var seat: Int?; var report: Bool; var drop: String? }
     private struct InviterBody: Decodable { var from: Inviter }
     private struct DeviceBody: Encodable { var apnsToken: String; var environment: String }
     private struct InviteBody: Encodable { var inviteCode: String }
@@ -319,8 +320,8 @@ public struct HTTPPoopalzService: PoopalzService {
         let _: Empty? = try await sendOptional("DELETE", "/v1/pals/\(id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id)")
     }
 
-    public func block(id: String, report: Bool) async throws {
-        let _: Empty? = try await sendOptional("POST", "/v1/blocks", body: BlockBody(id: id, report: report))
+    public func block(id: String, report: Bool, drop: String?) async throws {
+        let _: Empty? = try await sendOptional("POST", "/v1/blocks", body: BlockBody(id: id, report: report, drop: drop))
     }
 
     public func block(seat: Int, loo: String, report: Bool) async throws {
