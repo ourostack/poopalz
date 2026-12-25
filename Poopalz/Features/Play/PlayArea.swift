@@ -216,6 +216,8 @@ struct PlayScreen<Controls: View>: View {
         .onChange(of: room.arrivals) { strike(.wave, then: resting) }
         .onChange(of: room.syncs) { strike(.highFive) }
         .onChange(of: room.isOver) { strike(.wave) }
+        // A container first, or the trait makes an empty element of its own over everything, and VoiceOver finds nothing.
+        .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
         .modifier(Parting(asked: asked, isAsking: $isAsking))
     }
