@@ -69,8 +69,7 @@ struct PrivatePictureRow: View {
     private func keep(_ image: UIImage?) {
         do {
             guard let image else { throw CocoaError(.fileReadCorruptFile) }
-            try model.privatePictures.keep(image, for: entry)
-            model.telemetry.count(.keptPicture)
+            try model.keepPicture(image, for: entry)
         } catch { toast("That one wouldn't save. Try another?", tone: .destructive) }
     }
 }

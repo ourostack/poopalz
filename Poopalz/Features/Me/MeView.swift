@@ -38,11 +38,9 @@ struct MeView: View {
                     exportCard
                     accountCard
                     dangerZone
-                    HStack(spacing: 24) {
-                        Link("Privacy at Poopalz", destination: Links.privacy)
-                        Link("Get help", destination: Links.support)
-                        Link("Tell us something", destination: Links.tellUs)
-                            .accessibilityIdentifier("me.tellUs")
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 24) { links }
+                        VStack(spacing: 14) { links }
                     }
                     .font(.poopalz(.footnote, weight: .semibold))
                     .foregroundStyle(Palette.accent)
@@ -207,6 +205,13 @@ struct MeView: View {
                     .accessibilityIdentifier("me.signOut")
             }
         }
+    }
+
+    @ViewBuilder private var links: some View {
+        Link("Privacy at Poopalz", destination: Links.privacy)
+        Link("Get help", destination: Links.support)
+        Link("Tell us something", destination: Links.tellUs)
+            .accessibilityIdentifier("me.tellUs")
     }
 
     private var dangerZone: some View {

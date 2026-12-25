@@ -911,20 +911,28 @@ final class AppModel {
 
     /// It was up, and they closed it.
     func asked(_ id: UUID) {
-        let saved = log.entries.first { $0.id == id }?.hasDetails == true
+        let saved = log.entries.first { $0.id == id }?.hasDetails == true || privatePictures.has(id)
         if !saved { skips = Skips(running: skips.running + 1, last: id) }
         telemetry.count(saved ? .detailsSaved : .detailsSkipped)
     }
 
     /// Today's last one, if nobody asked how it went: you pocketed your phone, or you don't get asked any more.
     var unasked: GutLogEntry? {
-        guard let last = log.entries.last, last.type != .warning, !last.hasDetails, last.id != skips.last, Calendar.current.isDate(last.at, inSameDayAs: now()) else { return nil }
+        guard let last = log.entries.last, last.type != .warning, !last.hasDetails, !privatePictures.has(last.id), last.id != skips.last, Calendar.current.isDate(last.at, inSameDayAs: now()) else { return nil }
         return last
     }
 
     /// Changes how a logged drop went. They leave this phone only inside the locked backup.
     func addDetails(to id: UUID, bristol: BristolType?, notices: Set<GutNotice>) {
         changeDetails(of: id) { ($0.bristol, $0.notices) = (bristol, notices) }
+    }
+
+    /// Keeps a private picture with an entry. One that arrives after its entry has gone is dropped, as nothing would ever delete it.
+    func keepPicture(_ image: UIImage, for id: UUID) throws {
+        guard log.entries.contains(where: { $0.id == id }) else { return }
+        try privatePictures.keep(image, for: id)
+        skips.running = 0
+        telemetry.count(.keptPicture)
     }
 
     /// The pals who can see it see the change too.
@@ -1038,7 +1046,7 @@ final class AppModel {
         await backup.sync(accountID: id, log: { self.session == session && self.account?.id == id ? self.log : nil }) { merged in
             guard merged != self.log else { return }
             // Another phone of yours emptied the log.
-            self.privatePictures.delete(self.log.entries.map(\.id).filter { merged.deleted?[$0.uuidString] != nil })
+            self.privatePictures.delete(Set(self.log.entries.map(\.id)).subtracting(merged.entries.map(\.id)))
             self.log = merged
             self.writeLog()
         }
