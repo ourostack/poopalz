@@ -20,7 +20,9 @@ public struct GutLogEntry: Codable, Sendable, Identifiable, Equatable {
     /// The same in their own words. Never shown to a pal.
     public var ateNote: String?
     /// The pals who can see how it went, by account id. Nil until they pick, and empty if they took it back.
-    public var shown: Set<String>?
+    public internal(set) var shown: Set<String>?
+    /// When they last changed `shown`. Its own time, so an edit on a phone that hasn't heard can't undo a take-back.
+    public internal(set) var shownAt: Date?
 
     public init(id: UUID = UUID(), type: PooType, at: Date, bristol: BristolType? = nil, notices: Set<GutNotice> = [], dropID: String? = nil, ate: Set<Food>? = nil) {
         self.id = id
@@ -69,10 +71,17 @@ public struct GutLog: Codable, Sendable, Equatable {
         entries[index].editedAt = max(now.toTheMillisecond, next ?? .distantPast)
     }
 
-    /// Notes the shared drop an entry became. Not an edit.
-    public mutating func setDropID(_ dropID: String, on id: UUID) {
+    /// Notes the shared drop an entry became. Not an edit, unless it was another one before, which older copies still say.
+    public mutating func setDropID(_ dropID: String, on id: UUID, now: Date = Date()) {
+        guard let index = entries.firstIndex(where: { $0.id == id }), entries[index].dropID != dropID else { return }
+        if entries[index].dropID == nil { entries[index].dropID = dropID } else { edit(id, now: now) { $0.dropID = dropID } }
+    }
+
+    /// Changes who can see how an entry went. Not an edit.
+    public mutating func show(_ id: UUID, to pals: Set<String>, now: Date = Date()) {
         guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
-        entries[index].dropID = dropID
+        entries[index].shownAt = max(now.toTheMillisecond, entries[index].shownAt.map { $0.addingTimeInterval(0.0015).toTheMillisecond } ?? .distantPast)
+        entries[index].shown = pals
     }
 
     /// Changes who's in your inner bowl. What they've been shown already stays.
@@ -92,7 +101,8 @@ public struct GutLog: Codable, Sendable, Equatable {
             var (kept, other) = (mine.editedAt ?? .distantPast) > (theirs.editedAt ?? .distantPast) ? (mine, theirs) : (theirs, mine)
             kept.dropID = kept.dropID ?? other.dropID
             if let badges = other.badges { kept.badges = badges.union(kept.badges ?? []) }
-            (kept.ate, kept.ateNote, kept.shown) = (kept.ate ?? other.ate, kept.ateNote ?? other.ateNote, kept.shown ?? other.shown)
+            (kept.ate, kept.ateNote) = (kept.ate ?? other.ate, kept.ateNote ?? other.ateNote)
+            if (other.shownAt ?? .distantPast) > (kept.shownAt ?? .distantPast) { (kept.shown, kept.shownAt) = (other.shown, other.shownAt) }
             return kept
         }
         var log = GutLog(entries: entries.values.filter { entry in
