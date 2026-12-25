@@ -6,12 +6,49 @@ import { DROP_EMOJI, type PooType } from "./types";
 /** What pals get: a few silly lines per poo type, in the spirit of the 2016 app. The app shows the same file's before you send. */
 const LINES: Record<PooType, string[]> = lines;
 
-/** The line the sender saw. */
-export function dropLine(name: string, type: PooType, line: number): string {
-  const all = LINES[type];
-  return all[line % all.length].replaceAll("{name}", () => name);
+/**
+ * What else pals do to each other. Everybody starts at the top of a list and works down it. Keep the emoji in every
+ * reaction, and what to do next in every ask. The app never shows these, so they can change without a build.
+ */
+export const NEWS = {
+  reaction: [
+    "{name} {emoji} your 💩",
+    "{emoji} {name} saw your 💩 and had to say something.",
+    "Your 💩 got a {emoji} from {name}",
+    "{emoji} {name} slid this under the door. It's about your 💩.",
+    "📬 Special delivery for your 💩: {emoji} from {name}",
+  ],
+  picture: [
+    "{name} made you something {emoji}",
+    "{emoji} Your 💩 has inspired {name}. Come and see.",
+    "🖼️ {name} hung a picture by your 💩. Come and look {emoji}",
+    "{emoji} {name} slid a picture under the door. It's about your 💩.",
+  ],
+  pal: [
+    "🙌 {name} said yes! You're a duo now. Somebody has to go first.",
+    "🚪 {name} is in! You're pals now. Who's going first?",
+    "🤝 It's official: you and {name} are poo pals.",
+    "🎉 {name} is your pal now. They'll hear about your next one.",
+  ],
+  ask: [
+    "👋 {name} wants to be your pal. Say yes in My Pals.",
+    "🚪 Knock knock! It's {name}. Say yes in My Pals to be pals.",
+    "🧻 {name} wants to be one of your poo pals. Say yes in My Pals.",
+    "📬 You've got a pal request from {name}. Say yes in My Pals.",
+  ],
+} satisfies Record<string, string[]>;
+
+function fill(all: string[], line: number, blanks: Record<string, string>): string {
+  return all[line % all.length].replace(/\{(name|emoji)\}/g, (_, blank: string) => blanks[blank]);
 }
 
+/** The line the sender saw. */
+export const dropLine = (name: string, type: PooType, line: number) => fill(LINES[type], line, { name });
+
+/** Which list a push takes its line from. `line` is the one its sender saw, when they saw one. */
+export interface Lines { kind: PooType | keyof typeof NEWS; line?: number }
+
+export const linesIn = (kind: Lines["kind"]) => (kind in NEWS ? NEWS[kind as keyof typeof NEWS] : LINES[kind as PooType]).length;
 
 export interface PushMessage {
   payload: Record<string, unknown>;
@@ -41,11 +78,11 @@ export function buildDropPush(senderName: string, type: PooType, dropId: string,
   };
 }
 
-export function buildReactionPush(reactorName: string, emoji: string, dropId: string, isPicture = false): PushMessage {
+export function buildReactionPush(reactorName: string, emoji: string, dropId: string, kind: "reaction" | "picture", line: number): PushMessage {
   return {
     payload: {
       aps: {
-        alert: { title: "Poopalz", body: isPicture ? `${reactorName} made you something ${emoji}` : `${reactorName} ${emoji} your 💩` },
+        alert: { title: "Poopalz", body: fill(NEWS[kind], line, { name: reactorName, emoji }) },
         sound: "default",
         "thread-id": "reactions",
       },
@@ -56,15 +93,10 @@ export function buildReactionPush(reactorName: string, emoji: string, dropId: st
   };
 }
 
-function palPush(body: string): PushMessage {
-  return { payload: { aps: { alert: { title: "Poopalz", body }, sound: "default", "thread-id": "pals" }, kind: "pal" } };
+/** `pal`: your invite worked, or they said yes, and you're pals. `ask`: someone who knows your handle wants in. */
+export function buildPalPush(name: string, kind: "pal" | "ask", line: number): PushMessage {
+  return { payload: { aps: { alert: { title: "Poopalz", body: fill(NEWS[kind], line, { name }) }, sound: "default", "thread-id": "pals" }, kind: "pal" } };
 }
-
-/** Your invite worked: they joined, and you're pals. */
-export const buildPalPush = (name: string) => palPush(`🙌 ${name} said yes! You're a duo now. Somebody has to go first.`);
-
-/** Someone who knows your handle wants in. */
-export const buildAskPush = (name: string) => palPush(`👋 ${name} wants to be your pal. Say yes in My Pals.`);
 
 export interface Device {
   apns_token: string;

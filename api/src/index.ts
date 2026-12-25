@@ -157,6 +157,7 @@ async function deleteMe(c: Ctx): Promise<Response> {
     db.prepare("DELETE FROM hidden WHERE account_id = ?1 OR hidden_id = ?1").bind(account.id),
     db.prepare("DELETE FROM devices WHERE account_id = ?1").bind(account.id),
     db.prepare("DELETE FROM missed WHERE account_id = ?1 OR from_id = ?1").bind(account.id),
+    db.prepare("DELETE FROM said WHERE account_id = ?1").bind(account.id),
     db.prepare("DELETE FROM gut_logs WHERE account_id = ?1").bind(account.id),
     db.prepare("DELETE FROM sessions WHERE account_id = ?1").bind(account.id),
     db.prepare("DELETE FROM proofs WHERE subject IN (SELECT subject FROM identities WHERE account_id = ?1)").bind(account.id),
@@ -361,8 +362,10 @@ async function tell(c: Ctx, account: Account, drop: MyDrop, says: Says, recipien
     ? await c.env.DB.prepare("SELECT to_id AS id FROM drop_recipients WHERE drop_id = ?1 UNION SELECT from_id FROM drops WHERE id = ?1").bind(first).all<{ id: string }>()
     : { results: [] };
   const invited = new Set(results.map((row) => row.id));
-  if (first) notify(c, away.filter((to) => invited.has(to)), account.id, buildDropPush(account.name, drop.type, drop.id, says, first));
-  notify(c, away.filter((to) => !invited.has(to)), account.id, buildDropPush(account.name, drop.type, drop.id, says));
+  const push = (to: string[], live?: string) =>
+    notify(c, to, account.id, says.words ? null : { kind: drop.type, line: says.line }, (line) => buildDropPush(account.name, drop.type, drop.id, { ...says, line }, live));
+  if (first) push(away.filter((to) => invited.has(to)), first);
+  push(away.filter((to) => !invited.has(to)));
 }
 
 /** Comes in to a loo over a WebSocket: on your own drop, or on one a pal sent you, while they're there. */
@@ -506,7 +509,8 @@ async function react(c: Ctx): Promise<Response> {
     const seen = await reacted(c.env, dropId, account.name, emoji, picture, at, body.thrown === true);
     later(c, () => addOne(db, picture ? "reacted_picture" : (REACTION_EMOJI as readonly string[]).includes(emoji) ? "reacted_quick" : "reacted_any"));
     // Changing your mind isn't news.
-    if (!seen && at === now) notify(c, [drop.from_id], account.id, buildReactionPush(account.name, emoji, dropId, picture !== null));
+    const kind = picture ? "picture" : "reaction";
+    if (!seen && at === now) notify(c, [drop.from_id], account.id, { kind }, (line) => buildReactionPush(account.name, emoji, dropId, kind, line));
   }
   return json({ reaction: { dropId, from: { id: account.id, name: account.name }, emoji, ...(picture && { picture }), at } }, 201);
 }

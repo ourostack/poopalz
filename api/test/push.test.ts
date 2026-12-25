@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
-import { buildDropPush, buildReactionPush, dropLine, providerToken, resetJwtCache } from "../src/push";
+import { NEWS, buildDropPush, buildPalPush, buildReactionPush, dropLine, providerToken, resetJwtCache } from "../src/push";
 import { POO_TYPES } from "../src/types";
 import { account, call, drop, env, makeP8, palUp } from "./helpers";
 
@@ -61,10 +61,22 @@ describe("push payloads", () => {
     });
   });
 
-  it("reaction push reads 'Sam 🙌 your 💩'", () => {
-    expect(buildReactionPush("Sam", "👀", "d1", true).payload.aps).toMatchObject({ alert: { body: "Sam made you something 👀" } });
-    const msg = buildReactionPush("Sam", "🙌", "d1");
-    expect((msg.payload.aps as any).alert.body).toBe("Sam 🙌 your 💩");
+  it("says who, which emoji and what to do next in every line", () => {
+    const bodies = (kind: keyof typeof NEWS, build: (line: number) => ReturnType<typeof buildPalPush>) => NEWS[kind].map((_, line) => (build(line).payload.aps as any).alert.body as string);
+    const all = {
+      reaction: bodies("reaction", (line) => buildReactionPush("{emoji} $&", "🦄", "d1", "reaction", line)),
+      picture: bodies("picture", (line) => buildReactionPush("{emoji} $&", "👀", "d1", "picture", line)),
+      pal: bodies("pal", (line) => buildPalPush("{emoji} $&", "pal", line)),
+      ask: bodies("ask", (line) => buildPalPush("{emoji} $&", "ask", line)),
+    };
+    for (const lines of Object.values(all)) {
+      expect(new Set(lines).size).toBe(lines.length);
+      for (const line of lines) expect(line).toContain("{emoji} $&");
+    }
+    for (const line of all.reaction) expect(line).toMatch(/🦄.*💩|💩.*🦄/u);
+    for (const line of all.picture) expect(line).toContain("👀");
+    for (const line of all.ask) expect(line).toContain("Say yes in My Pals");
+    expect(all.reaction[0]).toBe("{emoji} $& 🦄 your 💩");
   });
 
   it("signs a valid ES256 provider token", async () => {
@@ -131,8 +143,31 @@ describe("push delivery", () => {
     const calls = mockApns();
     for (const says of [{ line: 3 }, { line: 3, words: "Mum says hi" }, { line: 3, words: "you kike" }]) await call("/v1/drops", { token: a.token, env: pushEnv, body: { type: "coffee", to: "all", ...says } });
     expect(calls.map((x) => x.body.aps.alert)).toEqual([
-      { title: "Poopalz", body: dropLine("Ari", "coffee", 3) }, { title: "Ari ☕️", body: "Mum says hi" }, { title: "Poopalz", body: dropLine("Ari", "coffee", 3) },
+      { title: "Poopalz", body: dropLine("Ari", "coffee", 3) }, { title: "Ari ☕️", body: "Mum says hi" }, { title: "Poopalz", body: dropLine("Ari", "coffee", 4) },
     ]);
+  });
+
+  it("never says the same thing to somebody twice running, and only changes a poo's line for whoever just had it", async () => {
+    const [a, b, c] = [await account("Ari"), await account("Sam"), await account("Lee")];
+    await palUp(a, b);
+    await palUp(a, c);
+    for (const [who, token] of [[a, "a1"], [b, "b1"], [c, "c1"]] as const) await call("/v1/devices", { token: who.token, body: { apnsToken: token.repeat(32), environment: "sandbox" } });
+    const calls = mockApns();
+    const heard = (token: string) => calls.filter((x) => x.url.endsWith(token.repeat(32))).map((x) => x.body.aps.alert.body);
+    const send = (to: string[], line: number, type = "coffee") => call("/v1/drops", { token: a.token, env: pushEnv, body: { type, to, line } });
+    await send([b.id], 4);
+    await send([b.id], 4, "pizza");
+    await send([b.id, c.id], 4);
+    expect(heard("b1")).toEqual([dropLine("Ari", "coffee", 4), dropLine("Ari", "pizza", 4), dropLine("Ari", "coffee", 0)]);
+    expect(heard("c1")).toEqual([dropLine("Ari", "coffee", 4)]);
+
+    const lines = NEWS.reaction.length;
+    for (let n = 0; n <= lines; n++) {
+      const one = await drop(a, "goodOl", "all");
+      await call(`/v1/drops/${one.id}/reactions`, { token: b.token, body: { emoji: "🙌" }, env: pushEnv });
+    }
+    expect(new Set(heard("a1").slice(0, lines)).size).toBe(lines);
+    expect(heard("a1")[lines]).toBe(heard("a1")[0]);
   });
 
   it("a reaction pushes the dropper, but not when reacting to yourself", async () => {

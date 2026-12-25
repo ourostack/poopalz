@@ -102,6 +102,22 @@ describe("the other person hears about it", () => {
   });
 });
 
+describe("the next one of each kind", () => {
+  it.each(EVENTS.filter((e) => e.route !== "POST /v1/drops"))("says it differently, when somebody else $what", async ({ before, act }) => {
+    const ari = await account("Ari");
+    const next = async () => {
+      const sam = await account("Sam");
+      const ready = await before?.(ari, sam);
+      await act(ari, sam, ready);
+    };
+    await allowPushes(ari);
+    await next();
+    await next();
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).not.toBe(sent[0]);
+  });
+});
+
 describe("what a phone missed", () => {
   it("is kept when Apple turns the push away, and sent next time the phone registers", async () => {
     const [ari, sam] = [await account("Ari"), await account("Sam")];
@@ -120,7 +136,7 @@ describe("what a phone missed", () => {
       await new Promise((r) => setTimeout(r, 2));
     }
     await allowPushes(ari);
-    expect(sent.map((s) => s.split(" ")[1])).toEqual(["Bo", "Cy", "Di"]);
+    expect(sent.map((s) => /\b(Al|Bo|Cy|Di)\b/.exec(s)?.[0])).toEqual(["Bo", "Cy", "Di"]);
   });
 
   it("is dropped after two days, when they part ways, when it's answered, and when they're muted", async () => {
