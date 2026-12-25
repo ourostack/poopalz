@@ -59,6 +59,8 @@ extension View {
             .toolbarBackground(Palette.brown, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
+            // iOS picks the clock's colour from the rows passing behind the brown, so on a shut iPhone Duo it went black.
+            .scrollEdgeEffectHidden(true, for: .top)
     }
 }
 
