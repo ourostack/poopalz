@@ -133,8 +133,12 @@ struct PlayArea: View {
         bowl.scaleBy(x: wide * (1 + 0.2 * gulp), y: 1 - 0.2 * gulp)
         bowl.draw(Text("🚽").font(.system(size: height * 0.85)), at: .zero, anchor: .bottom)
         guard room.score > 0 else { return }
-        one.addFilter(.shadow(color: Palette.cream, radius: 3))
-        one.draw(Text("\(room.score)").font(.poopalz(.title2, weight: .heavy)).foregroundStyle(Palette.accent), at: CGPoint(x: height * 0.6 * wide, y: -height * 0.5), anchor: .leading)
+        // On cream of its own, or it's lost against the pile.
+        let score = one.resolve(Text("\(room.score)").font(.poopalz(.title2, weight: .heavy)).foregroundStyle(Palette.accent))
+        let fits = score.measure(in: size)
+        let tag = CGRect(x: height * 0.5 * wide, y: -height * 0.5 - fits.height / 2, width: max(fits.height, fits.width + 16), height: fits.height)
+        one.fill(Capsule().path(in: tag), with: .color(Palette.cream))
+        one.draw(score, at: CGPoint(x: tag.midX, y: tag.midY))
     }
 
     /// `gone` is how far they are down the pan, from 0 to 1.
