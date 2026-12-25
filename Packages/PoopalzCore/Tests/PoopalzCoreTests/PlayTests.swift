@@ -81,6 +81,45 @@ import Testing
         #expect(hits.count == 1 && hits[0].by == 3 && abs(hits[0].x - 0.3) < 0.01)
     }
 
+    @Test func oneThatWentInStaysInWhateverOthersLastHeard() {
+        var field = PlayField()
+        let held = thing(n: 2, by: 3, x: 0.5, y: 0.85, held: true)
+        field.put(held)
+        field.put(field.touched("0a1b2c3d", by: 3, at: 0.5, 0.85, held: false)!)
+        field.advance(to: 1)
+        #expect(field.news().scored.count == 1)
+        // The others missed it: what they still see held doesn't come back, and they're told.
+        field.put(held)
+        #expect(field.count == 0)
+        #expect(field.all(by: 3).map(\.n) == [3])
+        #expect(field.all().isEmpty)
+        // Somebody who caught it since has it.
+        field.put(thing(n: 4, by: 1, x: 0.5, y: 0.5, held: true))
+        #expect(field.count == 1)
+        field.flush(1)
+        #expect(field.all(by: 3).isEmpty)
+    }
+
+    @Test func anOldThrowDoesntHitAFaceAgain() {
+        var field = PlayField()
+        var old = thing(x: 0.3, y: 0.5, vy: -4)
+        (old.thrown, old.age) = (true, 60)
+        field.advance(to: 100)
+        field.put(old)
+        field.advance(to: 100.1)
+        #expect(field.news().splats.isEmpty)
+    }
+
+    @Test func aLobHitsTheTopWhereItWasAimedAndTheLooTakesOneFromTheMiddle() {
+        var field = PlayField()
+        field.put(field.lob(.goodOl, at: 0.2, by: 0))
+        field.put(field.lob(.goodOl, at: 0.5, by: 0))
+        for frame in 1...240 { field.advance(to: Double(frame) / 60) }
+        let news = field.news()
+        #expect(news.splats.map(\.x).sorted() == [0.2, 0.5])
+        #expect(news.scored.count == 1)
+    }
+
     @Test func theLastTouchWinsWhicheverOrderTheyArriveIn() {
         // Two people let go of the same thing at the same moment.
         let (mine, theirs) = (thing(n: 4, by: 0, vx: 1), thing(n: 4, by: 2, vx: -1))

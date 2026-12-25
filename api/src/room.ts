@@ -17,6 +17,9 @@ import { isPooType, normalizeEmoji, type PooType } from "./types";
 export class Room extends DurableObject<Env> {
   /** Messages each socket sent in the current second. Forgotten when the room sleeps, which only happens when it's quiet. */
   private busy = new WeakMap<WebSocket, { second: number; count: number }>();
+  /** When each phone last hit a face, and when the 🚽 last flushed itself, so nobody can keep either going. */
+  private hit = new WeakMap<WebSocket, number>();
+  private filled = 0;
   private loo: Loo = empty();
   /** Pairs who parted while this was awake, so one still on their way in isn't let in to the other. */
   private parted: Array<[string, string]> = [];
@@ -62,7 +65,7 @@ export class Room extends DurableObject<Env> {
       const seat = this.loo.next++;
       const me: Person = {
         id: guest.id, name: guest.name, drop: guest.drop, kind: guest.kind, v: guest.v, strangers: guest.strangers,
-        seat, hue: this.freeHue(), arrived: false, came: Date.now(), left: Date.now(), pals: [], told: [], score: 0,
+        seat, hue: this.freeHue(), arrived: false, came: Date.now(), left: Date.now(), pals: [], told: [],
       };
       for (const one of people) {
         if (!ties.pals.has(one.id)) continue;
@@ -93,7 +96,7 @@ export class Room extends DurableObject<Env> {
     if (me.v === 1) {
       say(server, { t: "hi", you: me.seat, kind: this.loo.people.find((one) => one.seat === 0)?.kind ?? "goodOl", people: this.others(me).map((one) => ({ seat: one.seat, name: this.name(one, me) })) });
     } else {
-      say(server, { t: "hi", you: me.seat, loo: this.loo.name, f: this.loo.f, people: this.look(me), drop: me.drop ?? undefined, score: this.loo.score, mine: me.score });
+      say(server, { t: "hi", you: me.seat, loo: this.loo.name, f: this.loo.f, people: this.look(me), drop: me.drop ?? undefined, score: this.loo.score, mine: this.loo.scores[me.id] ?? 0 });
     }
     for (const one of this.others(me)) {
       if (one.v !== 1) continue;
@@ -169,7 +172,9 @@ export class Room extends DurableObject<Env> {
     } else if (message.t === "in") {
       await this.scored(me, message.mine);
     } else if (message.t === "splat") {
-      if (this.others(me).some((one) => one.seat === message.to)) this.tellNew({ t: "splat", by: me.seat, to: message.to });
+      if (Date.now() - (this.hit.get(socket) ?? 0) < HITS_EVERY_MS || !this.others(me).some((one) => one.seat === message.to)) return;
+      this.hit.set(socket, Date.now());
+      this.tellNew({ t: "splat", by: me.seat, to: message.to });
     } else if (message.t === "put") {
       // A build from before loos doesn't say which flush a thing is from.
       const thing = cleanThing(message.thing, this.loo.f, me.v === 1 ? this.loo.f : undefined, me.seat);
@@ -297,13 +302,17 @@ export class Room extends DurableObject<Env> {
 
   /** Somebody says how many they've got in the 🚽 so far. Every `FILLS_IT` in all, it flushes itself. */
   private async scored(me: Person, mine: unknown): Promise<void> {
-    if (typeof mine !== "number" || !Number.isInteger(mine) || mine <= me.score || mine > 1e6) return;
+    const had = this.loo.scores[me.id] ?? 0;
+    if (typeof mine !== "number" || !Number.isInteger(mine) || mine <= had || mine > 1e6) return;
     const before = this.loo.score;
-    this.loo.score += Math.min(mine - me.score, 100);
-    me.score = mine;
+    this.loo.score += Math.min(mine - had, 100);
+    this.loo.scores[me.id] = mine;
     this.tellNew({ t: "in", score: this.loo.score });
     const full = Math.floor(this.loo.score / FILLS_IT);
-    if (full > Math.floor(before / FILLS_IT)) this.tellNew({ t: "flush", by: me.seat, f: ++this.loo.f, full: full * FILLS_IT });
+    if (full > Math.floor(before / FILLS_IT) && Date.now() - this.filled > FILLS_AGAIN_MS) {
+      this.filled = Date.now();
+      this.tellNew({ t: "flush", by: me.seat, f: ++this.loo.f, full: full * FILLS_IT });
+    }
     await this.save();
   }
 
@@ -417,6 +426,8 @@ const CHECK_EVERY_MS = 20_000;
 const SILENT_FOR_MS = 35_000;
 /** How many it takes for the 🚽 to flush itself. */
 const FILLS_IT = 25;
+const FILLS_AGAIN_MS = 5000;
+const HITS_EVERY_MS = 300;
 /** Ouro's avatar colours. */
 const HUES = 8;
 
@@ -459,6 +470,8 @@ interface Loo {
   most: number;
   /** How many everybody here has got in the 🚽, whoever has left too. */
   score: number;
+  /** How many of them each account says are theirs. Kept when they go, so coming back never adds them again. */
+  scores: Record<string, number>;
 }
 
 interface Person {
@@ -480,8 +493,6 @@ interface Person {
   /** The seats of their pals, and of the ones who were told about their drop. */
   pals: number[];
   told: number[];
-  /** How many they've got in the 🚽. */
-  score: number;
 }
 
 /** What a phone's socket carries while the room sleeps. */
@@ -525,7 +536,7 @@ interface Thing {
   f: number;
 }
 
-const empty = (): Loo => ({ name: "", people: [], next: 0, f: 0, most: 0, score: 0 });
+const empty = (): Loo => ({ name: "", people: [], next: 0, f: 0, most: 0, score: 0, scores: {} });
 
 /** Only these fields, each checked, so nothing typed can ever pass through. Null for anything that has been flushed. */
 function cleanThing(value: unknown, flushes: number, from?: number, by?: number): Thing | null {

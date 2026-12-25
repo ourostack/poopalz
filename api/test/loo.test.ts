@@ -329,6 +329,51 @@ describe("the 🚽", () => {
     expect((await again.wait("in")).score).toBe(27);
   });
 
+  it("doesn't add yours again when you come back after losing your place", async () => {
+    const [ari, jordan] = await chain("Ari", "Jordan");
+    const a = await poop(ari);
+    const b = await enter(jordan, a.drop);
+    b.say({ t: "in", mine: 5 });
+    await a.wait("in");
+    b.socket.close();
+    await vi.waitFor(() => expect(a.others).toEqual(["Jordan asleep"]));
+    await change(a.hi.loo, async (it) => { it.loo.people[1].left = 0; await it.ctx.storage.setAlarm(Date.now() + 60_000); });
+    await runDurableObjectAlarm(room(a.hi.loo) as any);
+    await vi.waitFor(() => expect(a.others).toEqual([]));
+    expect((await enter(jordan, a.drop)).hi).toMatchObject({ you: 2, score: 5, mine: 5 });
+  });
+
+  it("keeps the score while it sleeps, and counts loos that scored and filled", async () => {
+    const count = async (name: string) => (await env.DB.prepare("SELECT SUM(count) AS n FROM event_counts WHERE name = ?1").bind(name).first<{ n: number | null }>())?.n ?? 0;
+    const before = [await count("loo_scored"), await count("loo_filled")];
+    const [ari] = await chain("Ari", "Jordan");
+    const a = await poop(ari);
+    a.say({ t: "in", mine: 1000 });
+    expect((await a.wait("in")).score).toBe(100);
+    await change(a.hi.loo, async (it) => { expect(await it.ctx.storage.get("loo")).toMatchObject({ score: 100, scores: { [ari.id]: 1000 } }); });
+    a.say({ t: "bye" });
+    await vi.waitFor(async () => expect([await count("loo_scored"), await count("loo_filled")]).toEqual([before[0] + 1, before[1] + 1]));
+  });
+
+  it("can't be kept flushing by one phone", async () => {
+    const [ari, jordan] = await chain("Ari", "Jordan");
+    const [a, b] = [await poop(ari), await poop(jordan)];
+    for (const mine of [100, 200, 300, 400]) b.say({ t: "in", mine });
+    expect((await a.wait("in", 4)).score).toBe(400);
+    expect(a.got("flush")).toHaveLength(1);
+    for (let n = 0; n < 5; n++) b.say({ t: "splat", to: 0 });
+    b.say({ t: "in", mine: 401 });
+    await a.wait("in", 5);
+    expect(a.got("splat")).toHaveLength(1);
+  });
+
+  it("tells the other phones which ones a finger let go of", async () => {
+    const [ari, jordan] = await chain("Ari", "Jordan");
+    const [a, b] = [await poop(ari), await poop(jordan)];
+    a.say({ t: "put", thing: thing({ thrown: true }) });
+    expect((await b.wait("put")).thing.thrown).toBe(true);
+  });
+
   it("tells everybody who got whom in the face, if they're there", async () => {
     const [ari, jordan] = await chain("Ari", "Jordan");
     const [a, b] = [await poop(ari), await poop(jordan)];

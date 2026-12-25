@@ -485,7 +485,7 @@ import SwiftUI
             lastBonk = now
             Task { bonks += 1 }
         }
-        if isAwake, !field.isMoving { Task { if !field.isMoving { isAwake = false } } }
+        if isAwake, !field.isMoving { Task { if !field.isMoving, Date.now.timeIntervalSince(plopped) > Self.gulpTime { isAwake = false } } }
         return spots
     }
 
@@ -494,6 +494,15 @@ import SwiftUI
         guard !isOver else { return }
         once(pouring ? .poured : .chucked)
         toss(at: x, y)
+    }
+
+    /// One into the 🚽 or a face, for VoiceOver.
+    func lob(at face: Int? = nil) {
+        guard !isOver else { return }
+        catchUp()
+        let x = face.flatMap { faces[$0] }.map { ($0.lowerBound + $0.upperBound) / 2 } ?? PlayField.loo.x
+        once(.chucked)
+        put(field.lob(kind, emoji: picked, at: min(0.95, max(0.05, x)), by: seat, among: seats), chucked: true)
     }
 
     private func toss(at x: Double, _ y: Double, emoji: String? = nil, chucked: Bool = true) {
@@ -579,6 +588,8 @@ import SwiftUI
     }
 
     private static let fillsIt = 25
+    /// How long the 🚽 takes to swallow one.
+    static let gulpTime = 0.35
 
     /// It flushes itself.
     private func filled(_ all: Int) {
