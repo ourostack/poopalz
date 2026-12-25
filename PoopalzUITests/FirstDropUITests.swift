@@ -698,6 +698,19 @@ final class FirstDropUITests: XCTestCase {
         proof("own-words-again")
     }
 
+    /// Left open, the feed's times keep up by themselves.
+    func testTheFeedsClockKeepsUp() {
+        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", "feed"])
+        let line = app.staticTexts["feed.subline"].firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: patience))
+        let before = line.label
+        XCTAssertTrue(before.contains("minutes ago"), before)
+        let deadline = Date.now + 60 + patience
+        while line.label == before, Date.now < deadline { sleep(2) }
+        XCTAssertNotEqual(line.label, before)
+        XCTAssertTrue(line.label.contains("minutes ago"), line.label)
+    }
+
     /// Runs first, while a new simulator is still setting itself up and can lose taps (#42), so it launches on each tab.
     func testEmptyStates() {
         var app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzTab", "feed"])
