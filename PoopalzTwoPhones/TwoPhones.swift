@@ -102,7 +102,7 @@ final class TwoPhones: XCTestCase {
         try phone.wait(for: "done", timeout: turn)
     }
 
-    // MARK: Riley's live screen
+    // MARK: Riley's loo
 
     /// Riley's side: one comes from Jordan, Riley flings it, Jordan drops one too, and Riley leaves.
     @MainActor private func messAbout(_ phone: OuroPhone) async throws {
@@ -186,7 +186,7 @@ final class TwoPhones: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: patience), "\(words) isn't in the row")
     }
 
-    /// What's on the live screen, as `PlayRoom.state` tells it.
+    /// What's on the screen, as `PlayRoom.state` tells it.
     private struct Screen {
         struct Thing {
             var id: String, by: Int, n: Int, x: Double, y: Double
@@ -214,10 +214,10 @@ final class TwoPhones: XCTestCase {
         }
     }
 
-    /// Waits until the live screen shows something, and gives what it showed.
+    /// Waits until the screen shows something, and gives what it showed.
     @MainActor @discardableResult private func see(_ problem: String, _ ready: (Screen) -> Bool) throws -> Screen {
         let area = app.buttons["play.area"]
-        XCTAssertTrue(area.waitForExistence(timeout: patience), "there's no live screen")
+        XCTAssertTrue(area.waitForExistence(timeout: patience), "there's no loo")
         var last = ""
         let end = Date.now.addingTimeInterval(patience)
         while Date.now < end {
@@ -232,7 +232,7 @@ final class TwoPhones: XCTestCase {
 
     @MainActor private func chuck(at x: Double, _ y: Double) throws {
         let area = app.buttons["play.area"]
-        XCTAssertTrue(area.waitForExistence(timeout: patience), "there's no live screen")
+        XCTAssertTrue(area.waitForExistence(timeout: patience), "there's no loo")
         area.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
     }
 

@@ -86,7 +86,7 @@ final class AppModel {
     var focusedDrop: String?
     /// The last drop a notification tap was about. Its "Me too!" stays, however long ago it was.
     private(set) var tappedDrop: String?
-    /// A pal's live screen you're on.
+    /// The loo you came in to on a pal's push.
     private(set) var visiting: PlayRoom?
     private var knocking: Task<Void, Never>?
     /// A drop sent from somewhere other than the wheel, for the wheel to celebrate.

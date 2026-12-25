@@ -141,7 +141,7 @@ struct WheelScreen: View {
         }
         .animation(.smooth, value: model.visiting?.id)
         .task { await model.refreshPals() }
-        // One live screen at a time: going to a pal's leaves your own.
+        // One loo at a time.
         .onChange(of: model.visiting?.id) {
             told = nil
             guard let room = model.visiting, let celebration else { return }
@@ -222,7 +222,7 @@ struct WheelScreen: View {
         withAnimation(.smooth) { self.celebration = nil }
     }
 
-    /// "Me too", from a pal's live screen: you stay there, and they see it land.
+    /// "Me too", from a pal's loo: you stay there, and they see it land.
     private func sendToo(_ kind: PooType) {
         guard !sending, let room = model.visiting, let dropID = room.dropID else { return }
         let (sending, told) = ($sending, $told)

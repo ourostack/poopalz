@@ -161,7 +161,7 @@ public struct PushRoute: Equatable, Sendable {
     public var kind: Kind
     /// The drop it's about; nil for a new pal.
     public var dropID: String?
-    /// The drop whose live screen the pal is on, when it isn't their own.
+    /// The drop that opened the loo the pal is in, when it isn't their own.
     public var liveDropID: String?
 
     public init(kind: Kind, dropID: String?) { (self.kind, self.dropID) = (kind, dropID) }

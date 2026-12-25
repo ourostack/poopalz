@@ -70,9 +70,9 @@ public actor FakePoopalzService: PoopalzService {
     private var byClientID: [String: Drop] = [:]
     /// How many drops were actually made (retries excluded).
     public private(set) var dropsMade = 0
-    /// For each drop made, the live screen it was sent from, if any.
+    /// For each drop made, the one whose loo it was sent from, if any.
     public private(set) var dropsMadeLive: [String?] = []
-    /// The pals' drops whose senders are on their live screens now.
+    /// The pals' drops whose senders are in their loos now.
     public private(set) var live: Set<String> = []
     public func setLive(_ ids: Set<String>) { live = ids }
     /// How many are in your loo, for screenshots: people arrive a moment after you do, and each throws a few.
