@@ -566,6 +566,23 @@ final class FirstDropUITests: XCTestCase {
         reactAndCatchHighFive(app, suffix: "-large-text")
     }
 
+    /// On the last row, the ring reaches past the end of the feed.
+    func testEveryReactionCanBeReachedOnTheLastRow() {
+        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", "feed"])
+        let last = app.buttons.matching(identifier: "feed.react").element(boundBy: 2)
+        XCTAssertTrue(last.waitForExistence(timeout: patience))
+        last.tap()
+        let ring = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'react.'"))
+        XCTAssertTrue(app.buttons["react.Fire"].waitForExistence(timeout: patience))
+        let deadline = Date.now + patience
+        var reachable: [String] = []
+        repeat {
+            reachable = ring.allElementsBoundByIndex.filter { $0.isHittable }.map { $0.label }
+        } while reachable.count < 8 && Date.now < deadline
+        XCTAssertEqual(reachable.count, 8, "Only \(reachable) can be reached")
+        XCTAssertTrue(app.buttons["Close reactions"].isHittable)
+    }
+
     /// Runs first, while a new simulator is still setting itself up and can lose taps (#42), so it launches on each tab.
     func testEmptyStates() {
         var app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzTab", "feed"])
