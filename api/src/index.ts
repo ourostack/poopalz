@@ -421,10 +421,11 @@ async function react(c: Ctx): Promise<Response> {
   ]);
   const at = nowIso();
   const before = await db.prepare("SELECT 1 FROM reactions WHERE drop_id = ?1 AND from_id = ?2").bind(dropId, account.id).first();
+  // A new emoji keeps the time of the first: changing your mind isn't another reaction.
   await db
     .prepare(
       `INSERT INTO reactions (drop_id, from_id, emoji, at) VALUES (?1, ?2, ?3, ?4)
-       ON CONFLICT(drop_id, from_id) DO UPDATE SET emoji = excluded.emoji, at = excluded.at`,
+       ON CONFLICT(drop_id, from_id) DO UPDATE SET emoji = excluded.emoji`,
     )
     .bind(dropId, account.id, emoji, at)
     .run();
