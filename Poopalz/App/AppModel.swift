@@ -115,7 +115,14 @@ final class AppModel {
     private var backingUp: Task<Void, Never>?
     private let tokens: any TokenStore
     private let permission: PushPermission
+    /// The main file, which is one person's: see `file(of:)`.
     private let logFile: GutLogFile
+    /// Whose `log` is: whoever is signed in, or the last person here. Nil until someone signs in.
+    private var logID: String? { didSet { defaults.set(logID ?? "", forKey: Keys.lastHere) } }
+    /// Whether `log` has something in it that its file doesn't, as when the phone is full.
+    private(set) var logUnsaved = false
+    /// The same for people who have signed out since, by account.
+    private var unsaved: [String: GutLog] = [:]
     private let outboxFile: OutboxFile
     private let defaults: UserDefaults
     private let now: () -> Date
@@ -134,7 +141,9 @@ final class AppModel {
         pendingInvite = defaults.string(forKey: Keys.pendingInvite)
         if let data = defaults.data(forKey: Keys.account) { account = try? JSONDecoder.poopalz.decode(Account.self, from: data) }
         if let data = defaults.data(forKey: Keys.pals), let saved = try? JSONDecoder.poopalz.decode([Pal].self, from: data) { pals = saved }
-        log = (try? logFile.load()) ?? GutLog()
+        logID = defaults.string(forKey: Keys.lastHere).map { $0.isEmpty ? nil : $0 } ?? defaults.string(forKey: Keys.logOwner)
+        if logID != nil, isSignedIn { logID = account?.id }
+        log = (try? file(of: logID).load()) ?? GutLog()
         loadWaiting()
         isOnboarded = account?.signIns?.isEmpty == false && defaults.bool(forKey: Keys.onboarded)
         hasNews = isOnboarded && !defaults.bool(forKey: Keys.toldAboutLoos)
@@ -149,7 +158,10 @@ final class AppModel {
         static let pals = "poopalz.pals"
         /// Each account's own is this with its id on the end. Builds up to 1.0 kept one for the whole phone.
         static let invited = "poopalz.invited"
+        /// Whose the main log file is.
         static let logOwner = "poopalz.logOwner"
+        /// Whose log was open last, or "" for nobody's.
+        static let lastHere = "poopalz.lastHere"
         static let pushAsked = "poopalz.pushAsked"
         static let pushAskedAtDrop = "poopalz.pushAskedAtDrop"
         static let onboarded = "poopalz.onboarded"
@@ -239,6 +251,8 @@ final class AppModel {
             if let old = self.account, !isSignedIn, old.id != account.id { moveWaiting(from: old.id, to: account.id) }
             session += 1
             setAccount(account)
+            // Signing out stopped any backup that was going, even if it's the same person back.
+            backUpLog()
             setName(account.name)
             offline = false
             if pushAsked { finishOnboarding() } else { step = .notifications }
@@ -383,7 +397,7 @@ final class AppModel {
     }
 
     /// Whose a new drop is. While signed out that's the last person here, as the private log is theirs too.
-    private var owner: String? { account?.id ?? defaults.string(forKey: Keys.logOwner) }
+    private var owner: String? { account?.id ?? logID }
 
     /// Invite names and unsent drops are kept apart for each account, so they're here when it signs back in and nobody
     /// else sees or sends them. Nothing is loaded while signed out.
@@ -433,17 +447,11 @@ final class AppModel {
     func forgetDeletedAccounts() async {
         guard !defaults.bool(forKey: Keys.usedAnotherAPI) else { return }
         let names = defaults.dictionaryRepresentation().keys.filter { $0.hasPrefix(invitedKey("")) }.map { String($0.dropFirst(invitedKey("").count)) }
-        let owner = [defaults.string(forKey: Keys.logOwner)].compactMap(\.self)
-        for id in Set(names + outboxFile.shelved + logFile.shelved + backup.remembered + owner) where id != account?.id {
+        let owners = [defaults.string(forKey: Keys.logOwner), logID].compactMap(\.self)
+        for id in Set(names + outboxFile.shelved + logFile.shelved + backup.remembered + owners) where id != account?.id {
             guard (try? await api.accountExists(id: id)) == false, id != account?.id else { continue }
-            // Looked at again now: if someone signed in while this was asking, the main file is theirs, and the log this is
-            // about is on its shelf.
-            if account == nil, defaults.string(forKey: Keys.logOwner) == id, (try? logFile.delete()) != nil {
-                log = GutLog()
-                defaults.removeObject(forKey: Keys.logOwner)
-                // Builds up to 1.0 left an export behind on signing out.
-                LogDocuments.forget()
-            }
+            // Builds up to 1.0 left an export behind on signing out.
+            if logID == id { LogDocuments.forget() }
             forgetKept(for: id)
         }
     }
@@ -452,8 +460,18 @@ final class AppModel {
     private func forgetKept(for id: String) {
         deleted.insert(id)
         backup.forget(accountID: id)
-        try? logFile.shelf(for: id).delete()
+        eraseLog(of: id)
         forgetWaiting(of: id)
+    }
+
+    private func eraseLog(of id: String?) {
+        if logID == id { (log, logUnsaved) = (GutLog(), false) }
+        if let id { unsaved[id] = nil }
+        let main = defaults.string(forKey: Keys.logOwner) == id
+        // If it can't be deleted it keeps its owner, so it's tried again later and never becomes the next person's.
+        if (try? file(of: id).delete()) != nil, main { defaults.removeObject(forKey: Keys.logOwner) }
+        if let id { try? logFile.shelf(for: id).delete() }
+        if logID == id { logID = nil }
     }
 
     /// Changes who someone has invited, whether or not they're still the one signed in.
@@ -476,23 +494,51 @@ final class AppModel {
         try file.save(saved)
     }
 
-    /// The log belongs to whoever signed in first. Another person's waits on its own shelf until they're back, whether or
-    /// not someone else's is on the phone by then.
+    /// Where someone's log is saved. The main file is for whoever signed in first, and everyone else has a shelf. Neither
+    /// ever moves when someone else signs in, so a full phone can't leave one person's log in another's hands.
+    private func file(of id: String?) -> GutLogFile {
+        if id == defaults.string(forKey: Keys.logOwner) { return logFile }
+        return id.map(logFile.shelf) ?? logFile.loose
+    }
+
+    /// Opens the log of whoever has signed in. One from before anyone had signed in goes to the first who does.
     private func claimLog() {
         guard let id = account?.id, isSignedIn else { return }
-        let owner = defaults.string(forKey: Keys.logOwner)
-        let shelf = logFile.shelf(for: id)
-        guard owner != id || shelf.exists else { return }
-        if let owner, owner != id {
-            guard (try? logFile.shelf(for: owner).save(log)) != nil else { return }
+        let (isNew, shelf) = (logID != id, logFile.shelf(for: id))
+        // Builds up to 27 could leave a log on its shelf and call the main file its owner's.
+        guard isNew || (file(of: id).url == logFile.url && shelf.exists) else { return }
+        var others = [shelf]
+        if let logID, isNew {
+            if logUnsaved { unsaved[logID] = log }
             log = GutLog()
+        } else if logID == nil {
+            if defaults.string(forKey: Keys.logOwner) == nil { defaults.set(id, forKey: Keys.logOwner) }
+            others.append(logFile.loose)
         }
-        // The shelf goes only once its log is safely in the main file.
-        let mine = try? shelf.load()
-        if let mine { log = GutLog.merging(phone: log, server: mine) }
-        if (try? logFile.save(log)) != nil, mine != nil { try? shelf.delete() }
-        defaults.set(id, forKey: Keys.logOwner)
-        backUpLog()
+        if isNew { logUnsaved = false }
+        logID = id
+        let own = file(of: id)
+        let saved = (try? own.load()) ?? GutLog()
+        log = GutLog.merging(phone: log, server: saved)
+        if let mine = unsaved.removeValue(forKey: id) { log = GutLog.merging(phone: mine, server: log) }
+        others = others.filter { other in
+            guard other.url != own.url, other.exists, let found = try? other.load() else { return false }
+            log = GutLog.merging(phone: log, server: found)
+            return true
+        }
+        // The others go only once what they held is safely in this one.
+        if log == saved || writeLog() { for other in others { try? other.delete() } }
+        if isNew { backUpLog() }
+    }
+
+    /// Saves `log` in its own file. What can't be saved stays here, and is tried again whenever the app comes back.
+    @discardableResult private func writeLog() -> Bool {
+        do {
+            let saved = try file(of: logID).add(log)
+            if saved != log { log = saved }
+            logUnsaved = false
+        } catch { logUnsaved = true }
+        return !logUnsaved
     }
 
     func updateProfile(name: String, handle: String) async throws {
@@ -510,7 +556,8 @@ final class AppModel {
                 // Already gone on the server.
             }
         }
-        wipeLocal()
+        // If someone else has signed in meanwhile, the rest of this phone is theirs.
+        if account == nil || account?.id == id { wipeLocal() }
         if let id { forgetKept(for: id) }
     }
 
@@ -528,9 +575,7 @@ final class AppModel {
         defaults.removeObject(forKey: Keys.name)
         defaults.removeObject(forKey: Keys.pushAsked)
         defaults.removeObject(forKey: Keys.pushAskedAtDrop)
-        log = GutLog()
-        // If it can't be deleted it keeps its owner, so it's tried again later and never becomes the next person's.
-        if (try? logFile.delete()) != nil { defaults.removeObject(forKey: Keys.logOwner) }
+        eraseLog(of: logID)
         try? outboxFile.delete()
         step = .hello
     }
@@ -546,6 +591,7 @@ final class AppModel {
         case loggedOnly(String)
     }
 
+    static let unsavedWords = "Your phone couldn't save your log. Free up some space before you close Poopalz."
     static let queuedWords = "Will tell your pals when you're back online."
 
     /// Every drop your pals haven't been told about yet, as it's saved. Holds the kind, who to tell and when; never
@@ -612,6 +658,7 @@ final class AppModel {
 
     /// What to say once a drop is done.
     func words(for outcome: DropOutcome, to audience: Audience) -> String {
+        if logUnsaved { return Self.unsavedWords }
         switch outcome {
         case .queued: return Self.queuedWords
         case .loggedOnly(let words): return words
@@ -720,7 +767,7 @@ final class AppModel {
     }
 
     private func saveLog() {
-        try? logFile.save(log)
+        writeLog()
         backUpLog(after: .seconds(3))
     }
 
@@ -738,12 +785,31 @@ final class AppModel {
     func syncLog() async {
         // Someone who updated while signed in hasn't claimed theirs yet.
         claimLog()
-        guard let id = account?.id, isSignedIn, defaults.string(forKey: Keys.logOwner) == id else { return }
-        await backup.sync(accountID: id, log: { log }) { merged in
-            guard account?.id == id, merged != log else { return }
-            log = merged
-            try? logFile.save(merged)
+        if logUnsaved { writeLog() }
+        for (id, log) in unsaved where (try? file(of: id).add(log)) != nil { unsaved[id] = nil }
+        guard let id = account?.id, isSignedIn, logID == id else { return }
+        let session = session
+        await backup.sync(accountID: id, log: { self.session == session && self.account?.id == id ? self.log : nil }) { merged in
+            guard merged != self.log else { return }
+            self.log = merged
+            self.writeLog()
         }
+    }
+
+    /// Deletes your backup and stops making one.
+    func turnOffBackup() async throws { try await changeBackup { try await backup.turnOff(accountID: $0) } }
+
+    /// Backs up again. `droppingBackup` first deletes one this phone can't open.
+    func turnOnBackup(droppingBackup: Bool = false) async throws {
+        try await changeBackup { try await backup.turnOn(accountID: $0, droppingBackup: droppingBackup) }
+        await syncLog()
+    }
+
+    /// If it fails once you've signed out, whoever is here now isn't told: it wasn't theirs.
+    private func changeBackup(_ change: (String) async throws -> Void) async throws {
+        guard let id = account?.id else { return }
+        let session = session
+        do { try await change(id) } catch where self.session == session && account?.id == id { throw error } catch {}
     }
 
     var streak: Int { log.streak(asOf: now()) }
