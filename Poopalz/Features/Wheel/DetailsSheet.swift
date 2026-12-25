@@ -6,7 +6,7 @@ import SwiftUI
 struct DetailsTarget: Identifiable {
     let id: UUID
     let visit: Int
-    /// It opened by itself after the flush, so one tap on a shape is all it takes.
+    /// From the line under the wheel, so one tap on a shape is all it takes.
     var asking = false
 }
 
@@ -87,7 +87,7 @@ struct DetailsSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(asking && entry?.hasDetails != true ? "Skip" : "Done") { close() }
+                    Button("Done") { close() }
                         .accessibilityIdentifier("details.done")
                 }
             }

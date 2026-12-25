@@ -354,21 +354,27 @@ final class FirstDropUITests: XCTestCase {
         proof("celebration")
         flush.tap()
 
-        // How it went, once it has. A tap on a shape is the end of it.
+        // Whoever said "not now" is asked once more, after their first drop.
+        XCTAssertTrue(app.staticTexts["push.question"].waitForExistence(timeout: patience))
+        proof("first-drop-notifications")
+        assertPushQuestionFits(app)
+        // Nothing opens by itself, not even how it went.
         let bristol = app.buttons["bristol.4"]
+        XCTAssertFalse(bristol.exists)
+        skip.tap()
+        XCTAssertTrue(app.staticTexts["push.question"].waitForNonExistence(timeout: patience))
+
+        // How it went, for whoever taps the line under the wheel. A tap on a shape is the end of it.
+        proof("how-was-it")
+        let line = app.buttons["wheel.howWasIt"]
+        line.tap()
         XCTAssertTrue(bristol.waitForExistence(timeout: patience))
         proof("how-did-it-go")
         app.buttons["notice.pain"].tap()
         proof("details")
         bristol.tap()
         XCTAssertTrue(bristol.waitForNonExistence(timeout: patience), "one tap should do")
-
-        // Whoever said "not now" is asked once more, after their first drop.
-        XCTAssertTrue(app.staticTexts["push.question"].waitForExistence(timeout: patience))
-        proof("first-drop-notifications")
-        assertPushQuestionFits(app)
-        skip.tap()
-        XCTAssertTrue(app.staticTexts["push.question"].waitForNonExistence(timeout: patience))
+        XCTAssertFalse(line.exists, "it's been answered")
 
         // It counts on the Me tab.
         openTab("Me", in: app)
@@ -390,32 +396,6 @@ final class FirstDropUITests: XCTestCase {
         app.buttons["details.done"].tap()
         XCTAssertTrue(bristol.waitForNonExistence(timeout: patience))
         XCTAssertTrue(row.label.contains("Bristol 5"), row.label)
-    }
-
-    /// Skipping it twice running stops it opening. The line under the wheel still gets you there.
-    func testHowDidItGoStopsAsking() {
-        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES"])
-        let (drop, send, flush, done) = (app.buttons["wheel.drop"], app.buttons["picker.send"], app.buttons["celebration.done"], app.buttons["details.done"])
-        for time in 1...3 {
-            XCTAssertTrue(drop.waitForExistence(timeout: patience))
-            drop.tap()
-            XCTAssertTrue(send.waitForExistence(timeout: patience))
-            send.tap()
-            XCTAssertTrue(flush.waitForExistence(timeout: patience))
-            flush.tap()
-            XCTAssertTrue(flush.waitForNonExistence(timeout: patience))
-            guard time < 3 else { break }
-            XCTAssertTrue(done.waitForExistence(timeout: patience))
-            XCTAssertEqual(done.label, "Skip")
-            done.tap()
-            XCTAssertTrue(done.waitForNonExistence(timeout: patience))
-        }
-        let line = app.buttons["wheel.howWasIt"]
-        XCTAssertTrue(line.waitForExistence(timeout: patience))
-        XCTAssertFalse(done.exists)
-        proof("how-was-it")
-        line.tap()
-        XCTAssertTrue(app.buttons["bristol.4"].waitForExistence(timeout: patience))
     }
 
     /// Signing in needs the network, and says so.
@@ -707,7 +687,10 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(paper.waitForNonExistence(timeout: patience))
         frames("draw-loo", count: 6)
         app.buttons["celebration.done"].tap()
+        XCTAssertTrue(app.buttons["celebration.done"].waitForNonExistence(timeout: patience))
         let badges = app.descendants(matching: .any)["details.badges"].firstMatch
+        XCTAssertFalse(badges.exists, "a new badge doesn't open anything either")
+        app.buttons["wheel.howWasIt"].tap()
         XCTAssertTrue(badges.waitForExistence(timeout: patience))
         XCTAssertTrue(badges.label.contains("Poocasso"), badges.label)
         proof("badge-new")
@@ -767,9 +750,7 @@ final class FirstDropUITests: XCTestCase {
         let flush = app.buttons["celebration.done"]
         XCTAssertTrue(flush.waitForExistence(timeout: patience))
         flush.tap()
-        let done = app.buttons["details.done"]
-        XCTAssertTrue(done.waitForExistence(timeout: patience))
-        done.tap()
+        XCTAssertTrue(flush.waitForNonExistence(timeout: patience))
         openTab("Feed", in: app)
         XCTAssertTrue(app.staticTexts["feed.words"].firstMatch.waitForExistence(timeout: patience))
         proof("own-words-feed")

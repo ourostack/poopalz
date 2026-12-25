@@ -491,7 +491,7 @@ struct AppModelTests {
         #expect(model.log.entries.map(\.type) == [.pizza])
         #expect(model.log.entries.map(\.dropID) == [warned.dropID])
         #expect(model.feed.filter(\.mine).map(\.type) == [.pizza])
-        #expect(model.asksAbout(warned.entry))
+        #expect(model.unasked?.id == warned.entry)
         // The next one is another.
         let next = await model.drop(.spicy, to: .all)
         #expect(next.entry != warned.entry && next.dropID != warned.dropID)
@@ -655,47 +655,32 @@ struct AppModelTests {
         #expect(again.log.entries[0].notices == [.blood])
     }
 
-    @Test func aBadgeIsEarnedOnceAndShownEvenToSomebodyWhoSkips() async {
+    @Test func aBadgeIsEarnedOnce() async {
         let model = model()
         await join(model)
-        for _ in 0..<2 { model.asked(model.logPrivately(.baby).id) }
         let first = await model.drop(.pizza, to: .all, says: Says(words: "went for it")).entry
         #expect(model.log.badges == [.poet])
-        #expect(model.asksAbout(first))
         let second = await model.drop(.pizza, to: .all, says: Says(words: "went again")).entry
-        #expect(!model.asksAbout(second))
+        #expect(model.log.entries.filter { !$0.earned.isEmpty }.map(\.id) == [first] && first != second)
         // One nobody was sent has no words to read.
         for type in PooType.allCases { _ = await model.drop(type, to: .pals([])) }
         #expect(model.log.badges.contains(.fullMenu))
     }
 
-    @Test func asksHowItWentUntilSkippedTwiceRunning() async {
+    @Test func theLineUnderTheWheelAsksAboutTheLastOneUntilAnswered() async {
         let model = model()
         await join(model)
         let first = model.logPrivately(.baby).id
         #expect(model.unasked?.id == first)
-        #expect(model.asksAbout(first))
+        // Closed empty, so it isn't offered again. The next one is.
         model.asked(first)
-        // Skipped, so it isn't offered again under the wheel.
         #expect(model.unasked == nil)
         let second = model.logPrivately(.baby).id
-        #expect(model.asksAbout(second))
+        #expect(model.unasked?.id == second)
         model.addDetails(to: second, bristol: .four, notices: [])
-        model.asked(second)
-        for _ in 0..<2 {
-            let skipped = model.logPrivately(.baby).id
-            #expect(model.asksAbout(skipped))
-            model.asked(skipped)
-        }
-        let last = model.logPrivately(.baby).id
-        #expect(!model.asksAbout(last))
-        #expect(model.unasked?.id == last)
-        // Filling one in, from anywhere, means they'd like to be asked again.
-        model.addDetails(to: last, bristol: .four, notices: [])
-        #expect(model.asksAbout(model.logPrivately(.baby).id))
+        #expect(model.unasked == nil)
         // 🚨 hasn't gone anywhere yet.
-        let warning = model.logPrivately(.warning).id
-        #expect(!model.asksAbout(warning))
+        _ = model.logPrivately(.warning)
         #expect(model.unasked == nil)
     }
 

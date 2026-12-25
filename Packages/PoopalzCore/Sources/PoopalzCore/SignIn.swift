@@ -28,7 +28,7 @@ public struct ProductEvent: RawRepresentable, Hashable, Sendable, Codable {
     public static let opened = Self(rawValue: "opened")
     public static let sendSheet = Self(rawValue: "send_sheet")
 
-    // "How'd it go?", when it opened by itself.
+    // "How'd it go?", closed with something in it or empty.
     public static let detailsSaved = Self(rawValue: "details_saved")
     public static let detailsSkipped = Self(rawValue: "details_skipped")
 

@@ -73,13 +73,8 @@ final class AppModel {
     private(set) var invited: [String: Invitee] = [:]
     /// Who has just joined from your invite, until it's been celebrated.
     var justJoined: Pal?
-    /// The last poo "How'd it go?" was up for.
-    private var skips: Skips {
-        get { defaults.data(forKey: skipsKey).flatMap { try? JSONDecoder().decode(Skips.self, from: $0) } ?? Skips() }
-        set { defaults.set(try? JSONEncoder().encode(newValue), forKey: skipsKey) }
-    }
-    private var skipsKey: String { "\(Keys.detailsSkipped).\(logID ?? "")" }
-    private struct Skips: Codable { var running = 0; var last: UUID? }
+    /// Where the last poo whose "How'd it go?" was closed empty is kept.
+    private var skippedKey: String { "\(Keys.detailsSkipped).\(logID ?? "")" }
     /// The reason to ask for notifications now, while the question is up.
     var pushAsk: PushAsk?
     private(set) var feed: [FeedItem] = []
@@ -826,23 +821,17 @@ final class AppModel {
 
     // MARK: How it went
 
-    /// Whether "How'd it go?" opens by itself once you've flushed. 🚨 hasn't gone anywhere yet, and somebody who skipped it
-    /// twice running would rather not be asked.
-    func asksAbout(_ id: UUID) -> Bool {
-        guard let entry = log.entries.first(where: { $0.id == id }) else { return false }
-        return entry.type != .warning && (entry.badges != nil || !entry.hasDetails && skips.running < 2)
-    }
-
-    /// It was up, and they closed it.
+    /// "How'd it go?" was up, and they closed it.
     func asked(_ id: UUID) {
         let saved = log.entries.first { $0.id == id }?.hasDetails == true
-        if !saved { skips = Skips(running: skips.running + 1, last: id) }
+        if !saved { defaults.set(id.uuidString, forKey: skippedKey) }
         telemetry.count(saved ? .detailsSaved : .detailsSkipped)
     }
 
-    /// Today's last one, if nobody asked how it went: you pocketed your phone, or you don't get asked any more.
+    /// Today's last one, for the line under the wheel, until you've said how it went or closed it empty. 🚨 hasn't gone
+    /// anywhere yet.
     var unasked: GutLogEntry? {
-        guard let last = log.entries.last, last.type != .warning, !last.hasDetails, last.id != skips.last, Calendar.current.isDate(last.at, inSameDayAs: now()) else { return nil }
+        guard let last = log.entries.last, last.type != .warning, !last.hasDetails, last.id.uuidString != defaults.string(forKey: skippedKey), Calendar.current.isDate(last.at, inSameDayAs: now()) else { return nil }
         return last
     }
 
@@ -852,7 +841,6 @@ final class AppModel {
             $0.bristol = bristol
             $0.notices = notices
         }
-        if bristol != nil || !notices.isEmpty { skips.running = 0 }
         saveLog()
     }
 
@@ -1346,7 +1334,7 @@ final class AppModel {
         let told = result.outcome != .sent(recipients: 0)
         let room = room(told ? dropID : nil, type, isPooping: true)
         if dropID != nil { sitting = room }
-        return WheelScreen.Celebration(type: type, entry: result.entry, message: words(for: result.outcome, to: audience) + (dropID != nil && leftBehind == dropID ? " Your words didn't fit, so they got one of ours." : "") + (sent && streak > 1 ? " 🔥 \(streak) days in a row!" : ""), sent: sent, room: room)
+        return WheelScreen.Celebration(type: type, message: words(for: result.outcome, to: audience) + (dropID != nil && leftBehind == dropID ? " Your words didn't fit, so they got one of ours." : "") + (sent && streak > 1 ? " 🔥 \(streak) days in a row!" : ""), sent: sent, room: room)
     }
 
     #if DEBUG
