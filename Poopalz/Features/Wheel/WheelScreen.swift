@@ -199,7 +199,8 @@ struct WheelScreen: View {
             PalPickerSheet(type: selection, pals: model.pals, sending: sending) { audience, says in
                 send(to: audience, says)
             }
-            .presentationDetents([.medium, .large])
+            // Tall enough to see who's getting it before you send.
+            .presentationDetents(model.pals.isEmpty ? [.medium, .large] : [.large])
             .presentationBackground(Palette.cream)
             .presentationCornerRadius(32)
         }

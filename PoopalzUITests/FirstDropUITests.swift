@@ -247,9 +247,35 @@ final class FirstDropUITests: XCTestCase {
         proof("sources")
     }
 
+    /// Everything that left Me is one tap away.
+    func testSettingsHasTheSwitchesAndTheWayOut() {
+        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzSeedLog", "YES", "-PoopalzTab", "me"])
+        let settings = app.buttons["me.settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: patience))
+        XCTAssertTrue(settings.isHittable, "Settings is on Me without scrolling")
+        XCTAssertFalse(app.staticTexts["Badges"].exists, "no badges yet, so no card")
+        proof("me")
+        settings.tap()
+        XCTAssertTrue(app.switches["me.backup"].firstMatch.waitForExistence(timeout: patience))
+        for id in ["findable", "me.telemetry"] { XCTAssertTrue(app.switches[id].firstMatch.exists, id) }
+        proof("settings")
+        for id in ["me.signOut", "Delete all log data", "me.deleteAccount"] {
+            for _ in 0..<4 where !app.buttons[id].isHittable { app.swipeUp() }
+            XCTAssertTrue(app.buttons[id].isHittable, id)
+        }
+        proof("settings-end")
+        app.buttons["me.deleteAccount"].tap()
+        XCTAssertTrue(app.staticTexts["Delete your account?"].waitForExistence(timeout: patience))
+    }
+
     /// Remove, block and report, from a pal's row.
     func testAPhoneWithoutTheLogsKey() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedLog", "YES", "-PoopalzLostKey", "YES", "-PoopalzTab", "me"])
+        // Said on Me, put right in Settings.
+        let trouble = app.buttons["me.backupTrouble"]
+        XCTAssertTrue(trouble.waitForExistence(timeout: patience))
+        proof("me-backup-trouble")
+        trouble.tap()
         let startOver = app.buttons["Start over"]
         XCTAssertTrue(startOver.waitForExistence(timeout: patience))
         for _ in 0..<6 where !startOver.isHittable { app.swipeUp(velocity: .slow) }
@@ -495,6 +521,8 @@ final class FirstDropUITests: XCTestCase {
         accept.tap()
         XCTAssertTrue(accept.waitForNonExistence(timeout: patience))
 
+        // Under your pals, so it can start off the screen.
+        for _ in 0..<4 where !app.buttons["pals.myCode"].firstMatch.isHittable { app.swipeUp(velocity: .slow) }
         app.buttons["pals.myCode"].firstMatch.tap()
         app.buttons["Show it as a QR code"].firstMatch.tap()
         XCTAssertTrue(app.images["invite.qr"].firstMatch.waitForExistence(timeout: patience))
@@ -698,12 +726,10 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(app.buttons["details.done"].waitForNonExistence(timeout: patience))
         XCTAssertTrue(app.buttons["wheel.howWasIt"].waitForNonExistence(timeout: patience), "closed empty, so it isn't asked again")
         app.tabBars.buttons["Me"].tap()
-        let badge = app.buttons["badge.poocasso"]
+        let badge = app.descendants(matching: .any)["badge.poocasso"].firstMatch
         for _ in 0..<6 where !badge.isHittable { app.swipeUp() }
-        XCTAssertEqual(badge.label, "Poocasso, got it")
-        XCTAssertEqual(app.buttons["badge.regulars"].label, "Regulars, not yet")
-        app.buttons["badge.regulars"].tap()
-        XCTAssertTrue(app.staticTexts["badge.how"].waitForExistence(timeout: patience))
+        XCTAssertEqual(badge.label, "Poocasso, You drew something while you went.")
+        XCTAssertFalse(app.descendants(matching: .any)["badge.regulars"].exists, "only what you've earned")
         proof("badges")
     }
 

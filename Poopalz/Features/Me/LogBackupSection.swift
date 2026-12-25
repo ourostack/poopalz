@@ -83,3 +83,13 @@ struct LogBackupSection: View {
         }
     }
 }
+
+extension LogBackup.Status {
+    /// Something only you can put right, or a backup that isn't getting through.
+    var needsYou: Bool {
+        switch self {
+        case .idle, .saved, .off: false
+        case .needsKey, .needsUpdate, .failed: true
+        }
+    }
+}

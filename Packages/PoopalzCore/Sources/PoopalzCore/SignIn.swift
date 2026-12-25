@@ -34,7 +34,6 @@ public struct ProductEvent: RawRepresentable, Hashable, Sendable, Codable {
 
     public static let badgeEarned = Self(rawValue: "badge_earned")
     /// Somebody wanted to know what one is for.
-    public static let badgeTapped = Self(rawValue: "badge_tapped")
 
     // In a loo, each once a visit.
     public static let pushTapped = Self(rawValue: "push_tapped")
