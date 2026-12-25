@@ -152,7 +152,13 @@ extension FeedView {
             withAnimation(.easeOut(duration: 0.25)) { if highFive == item.id { highFive = nil } }
         }
         Task {
-            do { try await model.react(to: item, with: emoji) } catch {
+            do {
+                try await model.react(to: item, with: emoji)
+                let up = await model.streaksUp()
+                guard !up.isEmpty else { return }
+                model.telemetry.count(.streakUp)
+                toast(PlayWords.fired(up), tone: .success)
+            } catch {
                 toast("Couldn't send that reaction", description: error.localizedDescription, tone: .warning)
             }
         }

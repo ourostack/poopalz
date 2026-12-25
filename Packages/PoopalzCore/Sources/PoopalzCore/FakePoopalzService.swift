@@ -26,8 +26,8 @@ public actor FakePoopalzService: PoopalzService {
 
         /// A friendly crowd for screenshots and previews.
         public static func crowd(now: Date = Date()) -> Seed {
-            let ethan = Pal(id: "pal-ethan", name: "Ethan", handle: "ethangoldshitz")
-            let maya = Pal(id: "pal-maya", name: "Maya", handle: "mayadays")
+            let ethan = Pal(id: "pal-ethan", name: "Ethan", handle: "ethangoldshitz", streak: 6, best: 12)
+            let maya = Pal(id: "pal-maya", name: "Maya", handle: "mayadays", streak: 0, best: 5)
             let josh = Pal(id: "pal-josh", name: "Josh", handle: "joshm")
             let feed = [
                 FeedItem(id: "d1", from: PersonRef(id: ethan.id, name: ethan.name, handle: ethan.handle), type: .stanky,
@@ -353,7 +353,11 @@ public actor FakePoopalzService: PoopalzService {
 
     public func pals() async throws -> PalList {
         try check()
-        return PalList(pals: palList, requests: requests, invites: made, asked: asked, suggestions: suggestions)
+        return PalList(pals: palList.map { pal in
+            var pal = pal
+            pal.streak = pal.streak ?? 0
+            return pal
+        }, requests: requests, invites: made, asked: asked, suggestions: suggestions)
     }
 
     public func findPals(emails: [String]) async throws -> [FoundPal] {
@@ -437,7 +441,7 @@ public actor FakePoopalzService: PoopalzService {
         blockedSeats.append("\(loo) \(seat)")
     }
 
-    public func sendDrop(type: PooType, to audience: Audience, clientID: String?, at: Date?, live: String?, loo: Company?) async throws -> Drop {
+    public func sendDrop(type: PooType, to audience: Audience, clientID: String?, at: Date?, live: String?, too: String?, loo: Company?) async throws -> Drop {
         try check()
         if failNextDrops > 0 {
             failNextDrops -= 1
@@ -451,6 +455,7 @@ public actor FakePoopalzService: PoopalzService {
         }
         dropsMade += 1
         dropsMadeLive.append(live)
+        if let item = items.first(where: { $0.id == live ?? too }) { answer(item) }
         let recipients: Int
         switch audience {
         case .all: recipients = palList.count
@@ -530,6 +535,15 @@ public actor FakePoopalzService: PoopalzService {
         let me = account!
         items[index].reactions.removeAll { $0.from.id == me.id }
         items[index].reactions.append(Reaction(from: PersonRef(id: me.id, name: me.name), emoji: emoji, at: Date()))
+        answer(items[index])
+    }
+
+    private var answered: Set<String> = []
+    /// Your streak with whoever dropped it goes up. The API does that once a date; here it's once a drop.
+    private func answer(_ item: FeedItem) {
+        guard let index = palList.firstIndex(where: { $0.id == item.from.id }), answered.insert(item.id).inserted else { return }
+        let streak = (palList[index].streak ?? 0) + 1
+        (palList[index].streak, palList[index].best) = (streak, max(streak, palList[index].best ?? 0))
     }
 
     /// A pal's, as if from their phone.

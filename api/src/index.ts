@@ -10,6 +10,7 @@ import { acceptRequest, addPal, areMutualPals, askPal, blockAccount, cancelInvit
 import { buildDropPush, buildReactionPush } from "./push";
 import { LIMITS, clientIp, enforce } from "./ratelimit";
 import { deleteSession, identityRows, openProof, postSignIn, postSignInCode, postSignInEmail, revokeSignIns } from "./signin";
+import { answered, dayOf } from "./streaks";
 import { addOne, postDiagnostics, postEvents } from "./telemetry";
 import { LONGEST_MS, goIn, goToo, leave, reacted, visit, open, type MyDrop } from "./loo";
 import { Room, type Seated } from "./room";
@@ -213,10 +214,12 @@ async function createDrop(c: Ctx): Promise<Response> {
   // Only the type is ever shared. Anything else (Bristol type, colour, notes...) is refused outright.
   // clientId and at are the app outbox's idempotency key and the time the drop happened.
   // `with` is the drop they came in on: "me too".
+  // `too` is a drop they're answering with theirs, from the feed. `day` is the date where they are.
   // `loo` is from builds that can share one: "pals", or "anyone" once they've been told strangers can turn up.
-  onlyKeys(body, ["type", "to", "clientId", "at", "with", "loo"]);
+  onlyKeys(body, ["type", "to", "clientId", "at", "with", "too", "day", "loo"]);
   if (body.loo !== undefined && body.loo !== "pals" && body.loo !== "anyone") throw new ApiError(400, "invalid_loo", 'loo must be "pals" or "anyone".');
   if (body.with !== undefined && typeof body.with !== "string") throw new ApiError(400, "invalid_with", "with must be a drop's id.");
+  if (body.too !== undefined && typeof body.too !== "string") throw new ApiError(400, "invalid_too", "too must be a drop's id.");
   if (!isPooType(body.type)) throw new ApiError(400, "invalid_type", "type must be one of the 13 poo types.");
   const type = body.type;
   const db = c.env.DB;
@@ -263,7 +266,7 @@ async function createDrop(c: Ctx): Promise<Response> {
   const id = crypto.randomUUID();
   try {
     await db.batch([
-      db.prepare("INSERT INTO drops (id, from_id, type, at, client_id) VALUES (?1, ?2, ?3, ?4, ?5)").bind(id, account.id, type, at, clientId),
+      db.prepare("INSERT INTO drops (id, from_id, type, at, client_id, day) VALUES (?1, ?2, ?3, ?4, ?5, ?6)").bind(id, account.id, type, at, clientId, dayOf(body.day, at)),
       ...recipients.map((to) => db.prepare("INSERT INTO drop_recipients (drop_id, to_id) VALUES (?1, ?2)").bind(id, to)),
       db.prepare("UPDATE accounts SET poo_count = poo_count + 1 WHERE id = ?1").bind(account.id),
     ]);
@@ -280,6 +283,8 @@ async function createDrop(c: Ctx): Promise<Response> {
   const mine = { id, type, at };
   let seated: Seated | null = null;
   try {
+    const answering = body.with ?? body.too;
+    if (typeof answering === "string") await answered(db, answering, account.id);
     if (body.with !== undefined) seated = await goToo(c.env, account, mine, recipients);
     // Not in there any more: everybody else has just flushed, or their line is down.
     if (!seated && body.loo !== undefined && body.at === undefined && recipients.length > 0) {
@@ -436,6 +441,7 @@ async function react(c: Ctx): Promise<Response> {
     .bind(dropId, account.id, emoji, now)
     .first<{ at: string }>())!;
   if (drop.from_id !== account.id) {
+    await answered(db, dropId, account.id);
     const seen = await reacted(c.env, dropId, account.name, emoji, at, body.thrown === true);
     later(c, () => addOne(db, (REACTION_EMOJI as readonly string[]).includes(emoji) ? "reacted_quick" : "reacted_any"));
     // Changing your mind isn't news.

@@ -240,6 +240,16 @@ enum PlayWords {
         return words.formatted(.list(type: .and).locale(Locale(identifier: "en_US"))) + " left you " + (names.count == 1 ? "this" : "these")
     }
 
+    /// The numbers that get a party, and what's said.
+    static let parties = [3: "It's a thing now!", 7: "A whole week!", 14: "Two weeks! Very regular.", 30: "A month! Doctors love you.", 100: "100! Call the papers!"]
+
+    /// "You + Riley 🔥 12".
+    static func fired(_ pals: [Pal]) -> String {
+        let words = pals.count == 1 ? "You + \(pals[0].name) 🔥 \(pals[0].streak ?? 0)"
+            : "🔥 " + pals.prefix(3).map { "\($0.name) \($0.streak ?? 0)" }.joined(separator: ", ") + (pals.count > 3 ? " and \(pals.count - 3) more" : "")
+        return [words, pals.lazy.compactMap { parties[$0.streak ?? 0] }.first].compactMap(\.self).joined(separator: " ")
+    }
+
     /// Everybody has gone.
     static func over(_ lastOut: String?) -> String { "\(lastOut ?? "Everybody") is done!" }
 }

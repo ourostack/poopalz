@@ -2,6 +2,7 @@ import type { Account } from "./context";
 import type { Env } from "./env";
 import { nowIso } from "./http";
 import { GUEST, type Guest, type Seated } from "./room";
+import { met } from "./streaks";
 import type { PooType } from "./types";
 
 // The way into a loo. The database only suggests one: the room has the last word (room.ts).
@@ -29,6 +30,7 @@ async function sit(env: Env, loo: string, guest: Guest): Promise<Seated | null> 
   const seated = await room(env, loo).sit(guest, loo);
   const elsewhere = before && before.loo !== loo ? before : null;
   if (seated) {
+    await met(env, loo, guest.id);
     if (elsewhere) await room(env, elsewhere.loo).out(guest.id);
   } else if (elsewhere) {
     await env.DB
@@ -109,7 +111,10 @@ export async function goToo(env: Env, account: Account, drop: MyDrop, told: stri
   const place = await whereIs(env, account.id);
   if (!place || place.drop_id !== null) return null;
   const seated = await room(env, place.loo).too(account.id, drop.id, drop.type, told);
-  if (seated) await env.DB.prepare("UPDATE here SET drop_id = ?1 WHERE account_id = ?2 AND loo = ?3").bind(drop.id, account.id, place.loo).run();
+  if (seated) {
+    await env.DB.prepare("UPDATE here SET drop_id = ?1 WHERE account_id = ?2 AND loo = ?3").bind(drop.id, account.id, place.loo).run();
+    await met(env, place.loo, account.id);
+  }
   return seated;
 }
 

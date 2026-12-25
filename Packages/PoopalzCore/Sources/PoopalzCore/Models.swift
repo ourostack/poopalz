@@ -32,8 +32,12 @@ public struct Pal: Codable, Sendable, Equatable, Identifiable, Hashable {
     public var since: Date?
     /// You don't get pings about them. Nobody else sees that.
     public var muted: Bool?
+    /// On how many dates one of you went and the other answered, since you last lost it, and the most it has been.
+    public var streak: Int?
+    public var best: Int?
 
-    public init(id: String, name: String, handle: String? = nil, since: Date? = nil) {
+    public init(id: String, name: String, handle: String? = nil, since: Date? = nil, streak: Int? = nil, best: Int? = nil) {
+        (self.streak, self.best) = (streak, best)
         self.id = id
         self.name = name
         self.handle = handle

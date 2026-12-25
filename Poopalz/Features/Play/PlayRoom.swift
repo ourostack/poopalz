@@ -26,7 +26,9 @@ import SwiftUI
     private(set) var headline: String?
     /// How many times somebody has started pooping while you were here, and everybody's kinds the last time.
     private(set) var syncs = 0
-    private(set) var syncedKinds: [PooType] = []
+    /// What rains down when there's something to celebrate, and how many times there has been.
+    private(set) var confetti: [String] = []
+    private(set) var parties = 0
     /// The emoji you picked, which is half of what you throw from then on.
     private(set) var picked: String?
     /// Who was the last to flush, on a visitor's phone.
@@ -310,7 +312,7 @@ import SwiftUI
         let started = pooping.filter { !cheered.contains($0.seat) }
         cheered.formUnion(pooping.map(\.seat))
         if pooping.count > 1, !started.isEmpty, !isNew || isPooping {
-            syncedKinds = pooping.map { $0.kind ?? .goodOl }
+            throwParty(pooping.map { ($0.kind ?? .goodOl).emoji } + ["🎉", "🙌"])
             syncs += 1
             show(PlayWords.synced(pooping))
             // Whoever came in with one is about to be said by `welcome`.
@@ -427,6 +429,22 @@ import SwiftUI
         show(words)
         announce(words)
         Task { await toss(reactions.prefix(10).flatMap { [$0.emoji, $0.emoji] }) }
+    }
+
+    /// Your streak with these pals has just gone up. Some numbers deserve a party.
+    func fired(_ pals: [Pal]) {
+        guard !pals.isEmpty, !isOver else { return }
+        once(.streakUp)
+        let words = PlayWords.fired(pals)
+        show(words)
+        announce(words)
+        if pals.contains(where: { PlayWords.parties[$0.streak ?? 0] != nil }) { throwParty(["🔥", "💩", "🧻"]) }
+        Task { await toss(Array(repeating: "🔥", count: min(pals[0].streak ?? 0, 7))) }
+    }
+
+    private func throwParty(_ with: [String]) {
+        confetti = with
+        parties += 1
     }
 
     /// The more people, the slower a finger held down pours, and the fewer points of a drag travel.

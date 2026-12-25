@@ -42,6 +42,7 @@ public struct ProductEvent: RawRepresentable, Hashable, Sendable, Codable {
     public static let flung = Self(rawValue: "flung")
     public static let reacted = Self(rawValue: "reacted")
     /// A pal's reaction waited for your next one.
+    public static let streakUp = Self(rawValue: "streak_up")
     public static let leftSomething = Self(rawValue: "left_something")
     public static let neverConnected = Self(rawValue: "never_connected")
     public static let neverGotBack = Self(rawValue: "never_got_back")

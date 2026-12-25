@@ -566,6 +566,41 @@ struct PlayRoomTests {
         await until { room.count == 2 }
     }
 
+    @Test func aStreakThatWentUpIsShownOnceAndNotTheOnesYouCameWith() async throws {
+        let model = try await model()
+        await model.refreshPals()
+        #expect(await model.streaksUp().isEmpty)
+        let theirs = try #require(model.feed.first { $0.from.name == "Ethan" })
+        try await model.react(to: theirs, with: "🔥")
+        let up = await model.streaksUp()
+        #expect(up.map(\.name) == ["Ethan"])
+        #expect(await model.streaksUp().isEmpty)
+        // Seven is one of the numbers that get a party.
+        let room = PlayRoom(api: fake, dropID: nil, kind: .pizza, isPooping: true, company: .anyone)
+        room.appeared(on: screen)
+        room.fired(up)
+        #expect(room.headline == "You + Ethan 🔥 7 A whole week!")
+        #expect(room.parties == 1)
+        await until { room.count == 7 }
+    }
+
+    /// The first day isn't a streak yet.
+    @Test func goingTooFromTheFeedIsAnAnswer() async throws {
+        let model = try await model()
+        await model.refreshPals()
+        let theirs = try #require(model.feed.first { $0.from.name == "Maya" })
+        _ = await model.meToo(.pizza, on: theirs.id, live: false)
+        #expect(await model.streaksUp().isEmpty)
+        #expect(model.pals.first { $0.name == "Maya" }?.streak == 1)
+    }
+
+    @Test func saysWhoseStreakWentUp() {
+        func pal(_ name: String, _ streak: Int) -> Pal { Pal(id: name, name: name, streak: streak) }
+        #expect(PlayWords.fired([pal("Oren", 12)]) == "You + Oren 🔥 12")
+        #expect(PlayWords.fired([pal("Oren", 12), pal("Eytan", 3)]) == "🔥 Oren 12, Eytan 3 It's a thing now!")
+        #expect(PlayWords.fired(["a", "b", "c", "d"].map { pal($0, 2) }) == "🔥 a 2, b 2, c 2 and 1 more")
+    }
+
     @Test func saysWhoLeftThem() {
         #expect(PlayWords.left(["Oren", "Oren"]) == "Oren left you these")
         #expect(PlayWords.left(["Oren", "Eytan"]) == "Oren and Eytan left you these")
