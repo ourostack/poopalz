@@ -47,7 +47,7 @@ struct PlayRoomTests {
         let done = await model.drop(.pizza, to: .all)
         let room = model.celebration(of: .pizza, done, to: .all, dropID: done.dropID).room
         func toys() async -> [ProductEvent] { await fake.counted.filter { [.hadCompany, .chucked, .poured, .flung, .neverConnected].contains($0) } }
-        room.appeared()
+        room.appeared(on: screen)
         await until { await !fake.lines.isEmpty }
         await room.rain()
         #expect(await toys().isEmpty)
