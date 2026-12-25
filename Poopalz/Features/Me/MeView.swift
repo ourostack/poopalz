@@ -185,7 +185,7 @@ struct MeView: View {
                     })) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Remember where").font(.poopalz(.subheadline, weight: .semibold)).foregroundStyle(Palette.cocoa)
-                            Text("Puts a 💩 on a map for your year in review. Roughly where, in your private log. Only you see it.")
+                            Text("Puts a 💩 on a map for your year in review. Roughly where, in your private log. Pals never get it.")
                                 .font(.poopalz(.footnote, weight: .regular))
                                 .foregroundStyle(Palette.muted)
                         }

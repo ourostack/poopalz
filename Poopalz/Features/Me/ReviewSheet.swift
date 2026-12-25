@@ -81,7 +81,7 @@ struct ReviewSheet: View {
                 }
                 .accessibilityIdentifier("review.share")
             } else {
-                Label("Only you can see this one.", systemImage: "lock.fill")
+                Label("This one stays private.", systemImage: "lock.fill")
                     .font(.poopalz(.subheadline, weight: .semibold))
                     .foregroundStyle(Palette.muted)
                     .frame(minHeight: 52)
