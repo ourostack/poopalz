@@ -283,6 +283,16 @@ final class FirstDropUITests: XCTestCase {
         proof("widget-picker")
     }
 
+    /// Somebody updating from an older version is told what others can now see, once.
+    func testAnOlderVersionIsToldWhatChanged() {
+        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzUpdated", "YES"])
+        XCTAssertTrue(app.staticTexts["news.title"].waitForExistence(timeout: patience))
+        proof("news")
+        app.buttons["news.done"].tap()
+        XCTAssertTrue(app.staticTexts["news.title"].waitForNonExistence(timeout: patience))
+        XCTAssertTrue(app.buttons["wheel.drop"].isHittable)
+    }
+
     func testReportingAPal() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", "pals"])
         let more = app.buttons["More for Ethan"]

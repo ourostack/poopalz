@@ -54,7 +54,7 @@ struct PalPickerSheet: View {
                             }
                         }
                     }
-                    Label("Only the kind of poo is shared. Pals never see your private details, and Poopalz can't read them.", systemImage: "lock.fill")
+                    Label("This sends the poo, not your private details. Poopalz can't read those.", systemImage: "lock.fill")
                         .font(.poopalz(.footnote, weight: .medium))
                         .foregroundStyle(Palette.muted)
                         .padding(.horizontal, 20)

@@ -46,17 +46,45 @@ struct PushAskButtons: View {
     }
 }
 
+/// Tells people from an older version what others can now see, before any of it happens.
+struct NewsView: View {
+    let done: () -> Void
+
+    var body: some View {
+        VStack(spacing: 20) {
+            PalArt(pose: .cheer, height: 150, alive: true)
+            Text("You might meet a pal's pal").stepTitle().accessibilityIdentifier("news.title")
+            Text("Pals who go at the same time can end up in the same loo. So somebody you don't know might be in there too. They won't see your name.\n\nWe also count what gets used, and never store who. [What pals see and what we keep](\(Links.privacy.absoluteString))")
+                .stepWords()
+                .tint(Palette.accent)
+            OuroButton("Got it", size: .lg, shape: .pill, fullWidth: true, action: done)
+                .accessibilityIdentifier("news.done")
+        }
+    }
+}
+
 /// Puts the question over whatever is on screen, such as the list you're texting invites from.
 @MainActor enum PushAskSheet {
     static func present(_ ask: PushAsk, model: AppModel) async {
+        await present(if: { model.pushAsk == ask }, gone: { model.pushAsk = nil }) { PushAskView(model: model, ask: ask, done: $0) }
+    }
+
+    /// What changed, once, for somebody who had an older version. However they close it, they've been told.
+    static func presentNews(model: AppModel) async {
+        // At launch there may be no window yet. Told means shown, so without one it waits for the next launch.
+        while UIViewController.top == nil { try? await Task.sleep(for: .milliseconds(100)) }
+        await present(if: { model.hasNews && UIViewController.top != nil }, gone: { model.gotNews() }) { NewsView(done: $0) }
+    }
+
+    private static func present(if wanted: () -> Bool, gone: @escaping () -> Void, @ViewBuilder _ content: (@escaping () -> Void) -> some View) async {
         // Messages, the share sheet or the page that led here may still be closing, and would take this with it.
         try? await Task.sleep(for: .milliseconds(400))
         await UIViewController.settle()
-        guard model.pushAsk == ask else { return }
-        guard let top = UIViewController.top else { return model.pushAsk = nil }
+        guard wanted() else { return }
+        guard let top = UIViewController.top else { return gone() }
         // A hosting controller starts outside the app's own theme.
         let sheet = UIHostingController(rootView: AnyView(EmptyView()))
-        let question = PushAskView(model: model, ask: ask) { [weak sheet] in sheet?.dismiss(animated: true) }
+        let question = content { [weak sheet] in sheet?.dismiss(animated: true) }
             .padding(24).padding(.top, 12).ouroTheme(.poopalz)
         // As tall as the question, so "Not now" is never cut off; at large text sizes it fills the screen and scrolls.
         let height = UIHostingController(rootView: question).sizeThatFits(in: CGSize(width: top.view.bounds.width, height: .greatestFiniteMagnitude)).height
@@ -64,7 +92,7 @@ struct PushAskButtons: View {
             ScrollView { question }
                 .scrollBounceBehavior(.basedOnSize)
                 .background(Palette.cream.ignoresSafeArea())
-                .onDisappear { model.pushAsk = nil }
+                .onDisappear(perform: gone)
         )
         sheet.sheetPresentationController?.detents = [.custom { min(height, $0.maximumDetentValue) }]
         sheet.sheetPresentationController?.preferredCornerRadius = 32

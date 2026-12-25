@@ -19,7 +19,7 @@ struct LogBackupSection: View {
             Toggle(isOn: Binding(get: { isOn }, set: { $0 ? restart() : (turningOff = true) })) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Back up my log").font(.poopalz(.subheadline, weight: .semibold)).foregroundStyle(Palette.cocoa)
-                    Text("So it's there on your next phone. Your phone locks it first and iCloud Keychain keeps the key. We can't open it, and your pals never see it.")
+                    Text("So it's there on your next phone. Your phone locks it first and iCloud Keychain keeps the key. We can't open it.")
                         .font(.poopalz(.footnote, weight: .regular))
                         .foregroundStyle(Palette.muted)
                 }

@@ -39,6 +39,24 @@ struct AppModelTests {
         for _ in 0..<200 where !ready() { try? await Task.sleep(for: .milliseconds(10)) }
     }
 
+    /// Somebody updating is told once what others can see. Somebody new reads it as they sign in.
+    @Test func onlyPeopleFromAnOlderVersionGetTheNews() async throws {
+        let fake = FakePoopalzService()
+        let new = model(fake)
+        try await new.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        try await new.createAccount(name: "Ari", handle: "poopalz_ari")
+        new.finishOnboarding()
+        #expect(!new.hasNews)
+        #expect(!model(fake).hasNews)
+
+        defaults.removeObject(forKey: "poopalz.toldAboutLoos")
+        let updated = model(fake)
+        #expect(updated.hasNews)
+        updated.gotNews()
+        #expect(!updated.hasNews)
+        #expect(!model(fake).hasNews)
+    }
+
     /// A pal can join minutes after the invite, so the question can't wait for the end of first run.
     @Test func theFirstInviteAsksAboutNotificationsBeforeAnyoneCanJoin() async throws {
         let phone = Phone()
@@ -1346,6 +1364,8 @@ struct AppModelTests {
         await join(model)
         _ = await model.drop(.goodOl, to: .all)
         await model.syncLog()
+        // The one the drop started may still be going.
+        await until { model.backup.status == .saved }
         #expect(model.backup.status == .saved)
         #expect(await fake.lockedLog != nil)
         model.deleteLog()

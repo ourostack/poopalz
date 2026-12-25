@@ -46,7 +46,7 @@ public enum StoolForm: String, CaseIterable, Codable, Sendable {
     }
 }
 
-/// Things worth noticing that are private, never shared with pals. They leave the phone only inside the locked backup.
+/// Things worth noticing that are private. They leave the phone only locked.
 /// Constipation to cramps match Apple Health's symptoms, and go there only if the person turns that on.
 /// `HealthSource` says why blood, black stool and pale stool are worth a doctor's look.
 public enum GutNotice: String, CaseIterable, Codable, Sendable, Identifiable {

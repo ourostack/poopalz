@@ -23,7 +23,7 @@ struct CelebrationView: View {
                     detailsButton(size: .lg)
                     doneButton
                 }
-                Text("Details are for you only. Never shared.")
+                Text("Details are private. We can't read them.")
                     .font(.poopalz(.footnote, weight: .medium))
                     .foregroundStyle(Palette.muted)
                     .multilineTextAlignment(.center)
