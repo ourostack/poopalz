@@ -315,6 +315,20 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
         #expect(tokens.token() == nil)
         #expect(String(decoding: StubProtocol.requests[0].httpBody ?? Data(), as: UTF8.self) == #"{"emoji":"🙌"}"#)
     }
+
+    @Test func aPictureGoesAsItIsAndThenByName() async throws {
+        let (api, _) = client()
+        StubProtocol.handler = { _ in (201, Data(#"{"id":"p1"}"#.utf8)) }
+        let png = Data([0x89, 0x50, 0x4E, 0x47])
+        #expect(try await api.sendPicture(png, about: "d1") == "p1")
+        try await api.react(dropID: "d1", emoji: Chosen(picture: "p1"), thrown: true)
+        let sent = StubProtocol.requests
+        #expect(sent[0].url?.path == "/v1/drops/d1/pictures")
+        #expect(sent[0].httpBody == png)
+        #expect(sent[0].value(forHTTPHeaderField: "Content-Type") == "image/png")
+        let body = try #require(try JSONSerialization.jsonObject(with: sent[1].httpBody ?? Data()) as? NSDictionary)
+        #expect(body == ["picture": "p1", "thrown": true])
+    }
 }
 
 @Suite struct TheFake {

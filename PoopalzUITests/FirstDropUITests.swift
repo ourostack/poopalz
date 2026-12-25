@@ -635,7 +635,7 @@ final class FirstDropUITests: XCTestCase {
             XCTAssertTrue(any.waitForExistence(timeout: patience))
             wait(for: "isHittable == true", on: any)
             any.tap()
-            XCTAssertTrue(app.textFields["react.keyboard"].waitForExistence(timeout: patience))
+            XCTAssertTrue(app.textViews["react.keyboard"].waitForExistence(timeout: patience))
             proof("any-emoji-keyboard-\(name)")
             app.typeText("🦄")
             XCTAssertTrue(any.waitForNonExistence(timeout: patience), "one emoji should do")
@@ -652,6 +652,21 @@ final class FirstDropUITests: XCTestCase {
         app.buttons["picker.send"].tap()
         pick(app.buttons["play.react"], "loo")
         frames("any-emoji-loo", count: 4)
+    }
+
+    /// A picture a pal made shows on the drop, and flies about in the loo.
+    func testPictures() {
+        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", "feed", "-PoopalzPicture", "YES", "-PoopalzCrowd", "5"])
+        let picture = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'feed.reaction' AND label BEGINSWITH 'A picture'")).firstMatch
+        XCTAssertTrue(picture.waitForExistence(timeout: patience))
+        proof("picture-feed")
+        openTab("Drop", in: app)
+        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
+        app.buttons["wheel.drop"].tap()
+        XCTAssertTrue(app.buttons["picker.send"].waitForExistence(timeout: patience))
+        app.buttons["picker.send"].tap()
+        XCTAssertTrue(app.buttons["play.react"].waitForExistence(timeout: patience))
+        frames("picture-loo", count: 6)
     }
 
     /// The line your pals get is there before you send. Leave it, roll another, or write your own.

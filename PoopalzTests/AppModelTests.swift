@@ -753,6 +753,37 @@ struct AppModelTests {
         #expect(model.feed.first { $0.id == "d3" }?.reactions.isEmpty == true)
     }
 
+    @Test func aPictureIsAReactionYouCanTakeBackOrReport() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        await join(model)
+        await model.refreshFeed()
+        let item = try #require(model.feed.first { $0.id == "d3" })
+        let photo = UIGraphicsImageRenderer(size: CGSize(width: 900, height: 300)).image { $0.fill(CGRect(x: 0, y: 0, width: 900, height: 300)) }
+        let png = try #require(Pictures.small(photo))
+        #expect(UIImage(data: png)?.size == CGSize(width: 192, height: 192))
+        let chosen = try await model.pictures.chosen(.picture(png), about: item.id)
+        try await model.react(to: item, with: chosen)
+        #expect(model.feed.first { $0.id == "d3" }?.tally(me: model.account?.id).map(\.emoji) == [chosen])
+        try await model.react(to: item, with: model.pictures.chosen(.chosen(chosen), about: item.id))
+        #expect(model.feed.first { $0.id == "d3" }?.reactions.isEmpty == true)
+
+        // One from a pal is fetched when it's first looked at.
+        await fake.keep(png, as: "theirs")
+        #expect(model.pictures["theirs"] == nil)
+        await until { model.pictures["theirs"] != nil }
+        let josh = try #require(model.pals.first { $0.name == "Josh" })
+        try await model.block(josh, report: true, drop: "d3", picture: "theirs")
+        #expect(await fake.reportedPictures == ["theirs"])
+    }
+
+    /// What the keyboard puts in for a sticker.
+    @Test func theFirstPictureInTextIsFound() {
+        let sticker = NSTextAttachment(image: UIImage(systemName: "star")!)
+        #expect(NSAttributedString(attachment: sticker).firstPicture != nil)
+        #expect(NSAttributedString(string: "🦄").firstPicture == nil)
+    }
+
     @Test func aPushTapOpensItsDrop() {
         let model = model()
         model.open(push: PushRoute(userInfo: ["kind": "reaction", "dropId": "d2", "emoji": "🙌"])!)

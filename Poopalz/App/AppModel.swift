@@ -118,6 +118,7 @@ final class AppModel {
 
     let api: any PoopalzService
     let telemetry: Telemetry
+    let pictures: Pictures
     let backup: LogBackup
     private var backingUp: Task<Void, Never>?
     private let tokens: any TokenStore
@@ -143,6 +144,7 @@ final class AppModel {
         self.defaults = defaults
         self.now = now
         backup = LogBackup(api: api, keys: logKeys, defaults: defaults)
+        pictures = Pictures(api: api)
         telemetry = Telemetry(api: api, defaults: defaults, folder: logFile.url.deletingLastPathComponent())
         displayName = defaults.string(forKey: Keys.name)
         pendingInvite = defaults.string(forKey: Keys.pendingInvite)
@@ -207,6 +209,12 @@ final class AppModel {
             let model = AppModel(api: fake, tokens: MemoryTokenStore("fake-token"), logFile: GutLogFile(url: dir.appendingPathComponent("gut-log.json")), defaults: defaults)
             let crowd = UserDefaults.standard.integer(forKey: "PoopalzCrowd")
             if crowd > 1 { Task { await fake.setCrowd(crowd) } }
+            if UserDefaults.standard.bool(forKey: "PoopalzPicture"), let png = UIImage(named: PalPose.highFive.rawValue).flatMap(Pictures.small) {
+                Task {
+                    await fake.keep(png, as: "a-picture")
+                    await fake.add(Reaction(from: PersonRef(id: "pal-ethan", name: "Ethan"), emoji: Chosen(picture: "a-picture"), at: .now), to: "d3")
+                }
+            }
             if config.offline { Task { await fake.setOffline(true) } }
             model.watchNetwork()
             if config.seedLog { model.seedDemoLog() }
@@ -380,6 +388,7 @@ final class AppModel {
         leaveVisit()
         (landed, tappedDrop, joinedIn) = (nil, nil, [])
         LogDocuments.forget()
+        pictures.forget()
         step = .signIn
         tab = .wheel
     }
@@ -1042,8 +1051,8 @@ final class AppModel {
     }
 
     /// Ends it for good, and hides each other's drops. A report also asks us to look at them.
-    func block(_ pal: Pal, report: Bool, drop: String? = nil) async throws {
-        try await api.block(id: pal.id, report: report, drop: drop)
+    func block(_ pal: Pal, report: Bool, drop: String? = nil, picture: String? = nil) async throws {
+        try await api.block(id: pal.id, report: report, drop: drop, picture: picture)
         partWays(pal)
     }
 
@@ -1149,12 +1158,12 @@ final class AppModel {
     }
 
     /// Your one reaction on a drop: a new emoji replaces your old one, and the same emoji again takes it off.
-    func react(to item: FeedItem, with emoji: String) async throws {
+    func react(to item: FeedItem, with emoji: Chosen) async throws {
         guard let index = feed.firstIndex(where: { $0.id == item.id }) else { return }
         let (id, session) = (account?.id, session)
         let meID = id ?? "me"
         let before = feed[index].reactions
-        let removing = before.contains { $0.from.id == meID && $0.emoji == emoji }
+        let removing = before.contains { $0.from.id == meID && $0.chosen == emoji }
         feed[index].reactions.removeAll { $0.from.id == meID }
         if !removing {
             feed[index].reactions.append(Reaction(from: PersonRef(id: meID, name: displayName ?? "You"), emoji: emoji, at: now()))
@@ -1209,7 +1218,7 @@ final class AppModel {
 
     /// The way into a loo. It says what people do in there, and never who.
     private func room(_ dropID: String?, _ kind: PooType = .goodOl, isPooping: Bool) -> PlayRoom {
-        PlayRoom(api: api, dropID: dropID, kind: kind, isPooping: isPooping, company: company, fell: { [weak self] in self?.fell.insert($0) }) { [telemetry] event in
+        PlayRoom(api: api, dropID: dropID, kind: kind, isPooping: isPooping, company: company, pictures: pictures, fell: { [weak self] in self?.fell.insert($0) }) { [telemetry] event in
             telemetry.count(event)
             if event == .hadCompany { telemetry.used(.loo) }
         }

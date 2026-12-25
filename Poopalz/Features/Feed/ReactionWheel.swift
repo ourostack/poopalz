@@ -37,10 +37,10 @@ struct ReactionWheelButton: View {
 
 /// The ring itself, fanned out over the middle of the card: the eight, and + for any emoji on the keyboard.
 struct ReactionRing: View {
-    let mine: String?
+    let mine: Chosen?
     /// Grows with the text size.
     var scale: CGFloat = 1
-    let onReact: (String) -> Void
+    let onReact: (Pick) -> Void
     let onClose: () -> Void
     @State private var shown = false
     @State private var typing = false
@@ -60,29 +60,31 @@ struct ReactionRing: View {
                 .scaleEffect(shown || reduceMotion ? 1 : 0.3)
             PalArt(pose: .highFive, height: 44 * scale)
             ForEach(Array(ReactionEmoji.allCases.enumerated()), id: \.element) { index, emoji in
-                spot(index, Text(emoji.rawValue), isMine: mine == emoji.rawValue) { onReact(emoji.rawValue) }
+                spot(index, Text(emoji.rawValue), isMine: mine == Chosen(emoji.rawValue)) { onReact(.chosen(Chosen(emoji.rawValue))) }
                     .accessibilityLabel(emoji.name)
                     .accessibilityIdentifier("react.\(emoji.name)")
                     .accessibilityFocused($spoken, equals: emoji)
             }
-            let other = mine.flatMap { ReactionEmoji(rawValue: $0) == nil ? $0 : nil }
-            spot(ReactionEmoji.allCases.count, other.map { Text($0) } ?? Text(Image(systemName: "plus")).foregroundStyle(Palette.brown), isMine: other != nil || typing) {
+            let other = mine.flatMap { ReactionEmoji(rawValue: $0.emoji) == nil ? $0 : nil }
+            spot(ReactionEmoji.allCases.count, Group {
+                if let other { ChosenView(chosen: other, side: 36 * scale) } else { Image(systemName: "plus").foregroundStyle(Palette.brown) }
+            }, isMine: other != nil || typing) {
                 // Yours comes off with a tap, like the eight.
-                if let other { onReact(other) } else { typing.toggle() }
+                if let other { onReact(.chosen(other)) } else { typing.toggle() }
             }
-                .accessibilityLabel(other.map { $0 } ?? "Any emoji")
+                .accessibilityLabel(other.map { $0.picture == nil ? $0.emoji : "Your picture" } ?? "Any emoji")
                 .accessibilityIdentifier("react.any")
                 .background { if typing { EmojiKeyboard(onPick: onReact).frame(width: 1, height: 1).opacity(0.02) } }
         }
         .onAppear { withAnimation(.spring(response: 0.4, dampingFraction: 0.7)) { shown = true } }
         // Moves VoiceOver from the button to the ring it opened.
-        .task { spoken = mine.flatMap(ReactionEmoji.init) ?? .raisedHands }
+        .task { spoken = mine.flatMap { ReactionEmoji(rawValue: $0.emoji) } ?? .raisedHands }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Reactions")
         .accessibilityAction(.escape, onClose)
     }
     /// One of the nine places round the ring.
-    private func spot(_ index: Int, _ face: Text, isMine: Bool, action: @escaping () -> Void) -> some View {
+    private func spot(_ index: Int, _ face: some View, isMine: Bool, action: @escaping () -> Void) -> some View {
         let angle = Double(index) / Double(ReactionEmoji.allCases.count + 1) * 2 * .pi - .pi / 2
         let distance = shown || reduceMotion ? Self.radius * scale : 0
         return Button(action: action) {
@@ -100,37 +102,51 @@ struct ReactionRing: View {
     }
 }
 
-/// The phone's own emoji keyboard, with nothing to type in: the first emoji tapped is the one. iOS has no emoji picker for apps.
+/// The phone's own emoji keyboard, with nothing to type in: the first thing tapped is the one, be it an emoji, a genmoji or
+/// a sticker. iOS has no emoji picker for apps.
 private struct EmojiKeyboard: UIViewRepresentable {
-    let onPick: (String) -> Void
+    let onPick: (Pick) -> Void
 
-    func makeUIView(context: Context) -> UITextField {
+    func makeUIView(context: Context) -> UITextView {
         let field = Field()
         field.delegate = context.coordinator
         field.accessibilityLabel = "Any emoji"
         field.accessibilityIdentifier = "react.keyboard"
         field.tintColor = .clear
         field.autocorrectionType = .no
+        field.supportsAdaptiveImageGlyph = true
+        field.allowsEditingTextAttributes = true
         return field
     }
 
-    func updateUIView(_ field: UITextField, context: Context) { context.coordinator.onPick = onPick }
+    func updateUIView(_ field: UITextView, context: Context) { context.coordinator.onPick = onPick }
     func makeCoordinator() -> Coordinator { Coordinator(onPick: onPick) }
 
-    final class Coordinator: NSObject, UITextFieldDelegate {
-        var onPick: (String) -> Void
-        init(onPick: @escaping (String) -> Void) { self.onPick = onPick }
+    final class Coordinator: NSObject, UITextViewDelegate {
+        var onPick: (Pick) -> Void
+        init(onPick: @escaping (Pick) -> Void) { self.onPick = onPick }
 
-        func textField(_ field: UITextField, shouldChangeCharactersIn range: NSRange, replacementString text: String) -> Bool {
-            if text.isOneEmoji {
-                field.resignFirstResponder()
-                onPick(text)
-            }
+        func textView(_ field: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+            // A picture stands on this one character, and is there to be read once it's in.
+            if text.contains("\u{FFFC}") { return true }
+            if text.isOneEmoji { pick(.chosen(Chosen(text)), from: field) }
             return false
+        }
+
+        func textViewDidChange(_ field: UITextView) {
+            guard field.textStorage.length > 0 else { return }
+            let image = field.textStorage.firstPicture
+            field.text = ""
+            if let png = image.flatMap(Pictures.small) { pick(.picture(png), from: field) }
+        }
+
+        private func pick(_ pick: Pick, from field: UITextView) {
+            field.resignFirstResponder()
+            onPick(pick)
         }
     }
 
-    private final class Field: UITextField {
+    private final class Field: UITextView {
         /// Without a name of its own, iOS keeps whichever keyboard was up last.
         override var textInputContextIdentifier: String? { "emoji" }
         override var textInputMode: UITextInputMode? {
@@ -140,5 +156,21 @@ private struct EmojiKeyboard: UIViewRepresentable {
             super.didMoveToWindow()
             if window != nil { becomeFirstResponder() }
         }
+    }
+}
+
+extension NSAttributedString {
+    /// The first genmoji or sticker in it.
+    var firstPicture: UIImage? {
+        var found: UIImage?
+        enumerateAttributes(in: NSRange(location: 0, length: length)) { attributes, _, stop in
+            if let glyph = attributes[.adaptiveImageGlyph] as? NSAdaptiveImageGlyph {
+                found = UIImage(data: glyph.imageContent)
+            } else if let attachment = attributes[.attachment] as? NSTextAttachment {
+                found = attachment.image ?? (attachment.contents ?? attachment.fileWrapper?.regularFileContents).flatMap(UIImage.init)
+            }
+            if found != nil { stop.pointee = true }
+        }
+        return found
     }
 }

@@ -30,7 +30,7 @@ struct PalsView: View {
             switch way {
             case .remove: "You'll stop seeing each other's drops. You can add them again with their code."
             case .block: "You'll stop being pals, your drops disappear from each other's feeds, and neither of you can add the other again. We won't tell them."
-            case .report: "We'll look at their name, their handle and what they wrote you within a day. You'll be blocked from each other too. We won't tell them it was you."
+            case .report: "We'll look at their name, their handle and what they sent you within a day. You'll be blocked from each other too. We won't tell them it was you."
             }
         }
 

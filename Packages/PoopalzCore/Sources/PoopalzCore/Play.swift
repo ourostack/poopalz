@@ -7,6 +7,8 @@ public struct PlayThing: Codable, Sendable, Equatable, Identifiable {
     public var kind: PooType
     /// What to draw instead of the kind, when somebody picked one.
     public var emoji: String?
+    /// Or a picture. Whoever can't see it sees the kind.
+    public var picture: String?
     /// Counts up each time somebody touches it. The highest wins, so every phone agrees on the last touch.
     public var n: Int
     /// The seat of whoever touched it last.
@@ -25,11 +27,14 @@ public struct PlayThing: Codable, Sendable, Equatable, Identifiable {
     /// How many flushes there had been. After the next one it's gone.
     public var f: Int
 
-    public init(id: String, kind: PooType, emoji: String? = nil, n: Int = 1, by: Int = 0, x: Double, y: Double, vx: Double = 0, vy: Double = 0, held: Bool = false, thrown: Bool? = nil, age: Double = 0, f: Int = 0) {
-        (self.id, self.kind, self.emoji, self.n, self.by, self.held, self.thrown, self.age, self.f) = (id, kind, emoji, n, by, held, thrown, age, f)
+    public init(id: String, kind: PooType, emoji: Chosen? = nil, n: Int = 1, by: Int = 0, x: Double, y: Double, vx: Double = 0, vy: Double = 0, held: Bool = false, thrown: Bool? = nil, age: Double = 0, f: Int = 0) {
+        (self.id, self.kind, self.n, self.by, self.held, self.thrown, self.age, self.f) = (id, kind, n, by, held, thrown, age, f)
+        (self.emoji, picture) = (emoji?.picture == nil ? emoji?.emoji : nil, emoji?.picture)
         (self.x, self.y) = (min(1, max(0, x)), min(1, max(0, y)))
         (self.vx, self.vy) = (min(Self.fastest, max(-Self.fastest, vx)), min(Self.fastest, max(-Self.fastest, vy)))
     }
+
+    public var chosen: Chosen? { picture.map(Chosen.init(picture:)) ?? emoji.map { Chosen($0) } }
 
     static let fastest = 6.0
 
@@ -91,7 +96,7 @@ public enum PlayHeard: Sendable, Equatable {
     case score(Int)
     case splat(by: Int, to: Int)
     /// A pal who isn't here reacted to your poo.
-    case react(name: String, emoji: String, at: Date)
+    case react(name: String, emoji: Chosen, at: Date)
     /// Nobody pooping is left, or this phone has to go.
     case over
     /// Your place is on another phone of yours now, or in another loo.
@@ -127,7 +132,7 @@ extension PlaySaid: Encodable {
 }
 
 extension PlayHeard: Decodable {
-    private enum Key: String, CodingKey { case t, you, loo, f, drop, people, thing, things, to, by, name, emoji, at, full, score, mine }
+    private enum Key: String, CodingKey { case t, you, loo, f, drop, people, thing, things, to, by, name, emoji, picture, at, full, score, mine }
 
     public init(from decoder: any Decoder) throws {
         let body = try decoder.container(keyedBy: Key.self)
@@ -144,7 +149,7 @@ extension PlayHeard: Decodable {
         case "flush": self = .flush(by: try body.decode(Int.self, forKey: .by), f: try body.decode(Int.self, forKey: .f), full: try body.decodeIfPresent(Int.self, forKey: .full))
         case "in": self = .score(try body.decode(Int.self, forKey: .score))
         case "splat": self = .splat(by: try body.decode(Int.self, forKey: .by), to: try body.decode(Int.self, forKey: .to))
-        case "react": self = .react(name: try body.decode(String.self, forKey: .name), emoji: try body.decode(String.self, forKey: .emoji), at: try body.decode(Date.self, forKey: .at))
+        case "react": self = .react(name: try body.decode(String.self, forKey: .name), emoji: try body.decodeIfPresent(String.self, forKey: .picture).map(Chosen.init(picture:)) ?? Chosen(try body.decode(String.self, forKey: .emoji)), at: try body.decode(Date.self, forKey: .at))
         case "over": self = .over
         case "moved": self = .moved
         case "done": self = .done
@@ -169,6 +174,7 @@ public struct PlayField: Sendable {
     public struct Spot: Sendable, Equatable, Identifiable {
         public var id: String
         public var emoji: String
+        public var picture: String?
         public var x: Double
         public var y: Double
         /// In radians.
@@ -249,7 +255,7 @@ public struct PlayField: Sendable {
     }
 
     private func spot(_ body: Body) -> Spot {
-        Spot(id: body.thing.id, emoji: body.thing.emoji ?? body.thing.kind.emoji, x: body.x, y: body.y, turn: body.turn, held: body.thing.held, squash: body.squash,
+        Spot(id: body.thing.id, emoji: body.thing.emoji ?? body.thing.kind.emoji, picture: body.thing.picture, x: body.x, y: body.y, turn: body.turn, held: body.thing.held, squash: body.squash,
              vx: body.vx, vy: body.vy, age: now - body.touched, by: body.thing.by, n: body.thing.n, size: 0.85 + 0.5 * Self.chance(body.thing.id, 1))
     }
 
@@ -303,7 +309,7 @@ public struct PlayField: Sendable {
 
     /// A new thing on its way from the bottom of the screen to where you tapped. Once you've had your share of the
     /// screen, it's your oldest again.
-    public func chuck(_ kind: PooType, emoji: String? = nil, to x: Double, _ y: Double, by seat: Int, among seats: Set<Int> = []) -> PlayThing {
+    public func chuck(_ kind: PooType, emoji: Chosen? = nil, to x: Double, _ y: Double, by seat: Int, among seats: Set<Int> = []) -> PlayThing {
         let from = min(0.95, max(0.05, x + Double.random(in: -0.2...0.2)))
         // Just enough speed to top out where the finger is, so it hangs there for a moment.
         let rise = max(0.15, 1 - y)
@@ -326,7 +332,7 @@ public struct PlayField: Sendable {
     }
 
     /// One that goes straight up where you aim it, and back down, for somebody who can't see to fling one.
-    public func lob(_ kind: PooType, emoji: String? = nil, at x: Double, by seat: Int, among seats: Set<Int> = []) -> PlayThing {
+    public func lob(_ kind: PooType, emoji: Chosen? = nil, at x: Double, by seat: Int, among seats: Set<Int> = []) -> PlayThing {
         var thing = chuck(kind, emoji: emoji, to: x, 0, by: seat, among: seats)
         (thing.x, thing.vx, thing.thrown) = (x, 0, true)
         return thing
@@ -353,7 +359,7 @@ public struct PlayField: Sendable {
     /// Picks it up, carries it or lets it go: the same thing, touched once more.
     public func touched(_ id: String, by seat: Int, at x: Double, _ y: Double, vx: Double = 0, vy: Double = 0, held: Bool) -> PlayThing? {
         guard let last = thing(id) else { return nil }
-        return PlayThing(id: id, kind: last.kind, emoji: last.emoji, n: last.n + 1, by: seat, x: x, y: y, vx: vx, vy: vy, held: held, thrown: held ? nil : true, f: flushes)
+        return PlayThing(id: id, kind: last.kind, emoji: last.chosen, n: last.n + 1, by: seat, x: x, y: y, vx: vx, vy: vy, held: held, thrown: held ? nil : true, f: flushes)
     }
 
     /// Moves everything on to `time`, in seconds on this phone's clock. With `still`, for Reduce Motion, everything goes

@@ -57,7 +57,7 @@ public protocol PoopalzService: LockedLogService {
     func removePal(id: String) async throws
     /// Ends the pal link for good; `report` also flags them to us.
     /// `drop` is the one whose words are being reported.
-    func block(id: String, report: Bool, drop: String?) async throws
+    func block(id: String, report: Bool, drop: String?, picture: String?) async throws
     /// The same for somebody in your loo, who may be nobody you know.
     func block(seat: Int, loo: String, report: Bool) async throws
     /// Sends a drop. `clientID` makes a retry idempotent (the API answers a repeat with the original drop);
@@ -73,7 +73,11 @@ public protocol PoopalzService: LockedLogService {
     /// A page of the feed, newest first. Pass the page's `nextBefore` back as `before` for the next one.
     func feed(before: String?, limit: Int) async throws -> FeedPage
     /// Sets your one reaction on a drop (a new one replaces the old). `thrown` when it's flying in their loo already.
-    func react(dropID: String, emoji: String, thrown: Bool) async throws
+    func react(dropID: String, emoji: Chosen, thrown: Bool) async throws
+    /// Keeps a small PNG about a drop, for your pals who dropped it or were told about it. Gives the name to send it by.
+    func sendPicture(_ png: Data, about dropID: String) async throws -> String
+    /// The PNG, if it's for you.
+    func picture(id: String) async throws -> Data
     /// Takes your reaction off a drop.
     func unreact(dropID: String) async throws
 }
@@ -159,11 +163,12 @@ public struct HTTPPoopalzService: PoopalzService {
     private struct CodeBody: Encodable { var to: String; var challenge: String }
     private struct EventBody: Encodable { var name: ProductEvent; var build: String }
     private struct ProfileBody: Encodable { var name: String; var handle: String?; var proof: String? }
-    private struct BlockBody: Encodable { var id: String?; var loo: String?; var seat: Int?; var report: Bool; var drop: String? }
+    private struct BlockBody: Encodable { var id: String?; var loo: String?; var seat: Int?; var report: Bool; var drop: String?; var picture: String? }
+    private struct PictureAnswer: Decodable { var id: String }
     private struct InviterBody: Decodable { var from: Inviter }
     private struct DeviceBody: Encodable { var apnsToken: String; var environment: String }
     private struct InviteBody: Encodable { var inviteCode: String }
-    private struct ReactionBody: Encodable { var emoji: String; var thrown: Bool? }
+    private struct ReactionBody: Encodable { var emoji: String?; var picture: String?; var thrown: Bool? }
     private struct DropBody: Encodable {
         var type: PooType
         var to: Audience
@@ -322,8 +327,8 @@ public struct HTTPPoopalzService: PoopalzService {
         let _: Empty? = try await sendOptional("DELETE", "/v1/pals/\(id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id)")
     }
 
-    public func block(id: String, report: Bool, drop: String?) async throws {
-        let _: Empty? = try await sendOptional("POST", "/v1/blocks", body: BlockBody(id: id, report: report, drop: drop))
+    public func block(id: String, report: Bool, drop: String?, picture: String?) async throws {
+        let _: Empty? = try await sendOptional("POST", "/v1/blocks", body: BlockBody(id: id, report: report, drop: drop, picture: picture))
     }
 
     public func block(seat: Int, loo: String, report: Bool) async throws {
@@ -359,9 +364,19 @@ public struct HTTPPoopalzService: PoopalzService {
         return try await send("GET", "/v1/feed", query: query)
     }
 
-    public func react(dropID: String, emoji: String, thrown: Bool) async throws {
+    public func react(dropID: String, emoji: Chosen, thrown: Bool) async throws {
         let id = dropID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? dropID
-        let _: Empty? = try await sendOptional("POST", "/v1/drops/\(id)/reactions", body: ReactionBody(emoji: emoji, thrown: thrown ? true : nil))
+        let _: Empty? = try await sendOptional("POST", "/v1/drops/\(id)/reactions", body: ReactionBody(emoji: emoji.picture == nil ? emoji.emoji : nil, picture: emoji.picture, thrown: thrown ? true : nil))
+    }
+
+    public func sendPicture(_ png: Data, about dropID: String) async throws -> String {
+        let id = dropID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? dropID
+        let kept: PictureAnswer = try await send("POST", "/v1/drops/\(id)/pictures", body: png)
+        return kept.id
+    }
+
+    public func picture(id: String) async throws -> Data {
+        try await raw("GET", "/v1/pictures/\(id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id)")
     }
 
     public func unreact(dropID: String) async throws {
@@ -378,7 +393,10 @@ public struct HTTPPoopalzService: PoopalzService {
         request.httpMethod = method
         request.timeoutInterval = 15
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        if let body {
+        if let png = body as? Data {
+            request.httpBody = png
+            request.setValue("image/png", forHTTPHeaderField: "Content-Type")
+        } else if let body {
             request.httpBody = try JSONEncoder.poopalz.encode(body)
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }

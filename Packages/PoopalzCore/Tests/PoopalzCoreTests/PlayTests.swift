@@ -240,6 +240,7 @@ import Testing
         #expect(String(decoding: try JSONEncoder.poopalz.encode(PlaySaid.all([], to: nil)), as: UTF8.self) == #"{"t":"all","things":[]}"#)
         #expect(throws: DecodingError.self) { try heard(#"{"t":"later"}"#) }
         #expect(try heard(#"{"t":"react","name":"Riley","emoji":"🦄","at":"1970-01-01T00:00:00.000Z"}"#) == .react(name: "Riley", emoji: "🦄", at: Date(timeIntervalSince1970: 0)))
+        #expect(try heard(#"{"t":"react","name":"Riley","emoji":"👀","picture":"p1","at":"1970-01-01T00:00:00.000Z"}"#) == .react(name: "Riley", emoji: Chosen(picture: "p1"), at: Date(timeIntervalSince1970: 0)))
         #expect(PlayThing.newID().count == 8)
     }
 
@@ -251,6 +252,11 @@ import Testing
         #expect(field.touched(unicorn.id, by: 1, at: 0.4, 0.4, held: true)?.emoji == "🦄")
         #expect(field.spots.map(\.emoji) == ["🦄"])
         #expect(try JSONDecoder.poopalz.decode(PlayThing.self, from: JSONEncoder.poopalz.encode(unicorn)).emoji == "🦄")
+        let drawn = field.chuck(.goodOl, emoji: Chosen(picture: "p1"), to: 0.5, 0.2, by: 0, among: [0, 1])
+        field.put(drawn)
+        #expect(drawn.emoji == nil)
+        #expect(field.touched(drawn.id, by: 1, at: 0.4, 0.4, held: true)?.picture == "p1")
+        #expect(field.spots.contains { $0.picture == "p1" && $0.emoji == PooType.goodOl.emoji })
         let pizza = field.chuck(.pizza, to: 0.5, 0.2, by: 0, among: [0, 1])
         field.put(pizza)
         #expect(field.spots.contains { $0.id == pizza.id && $0.emoji == PooType.pizza.emoji })

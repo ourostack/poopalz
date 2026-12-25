@@ -1,0 +1,82 @@
+import PoopalzCore
+import SwiftUI
+
+/// Something picked in the ring: an emoji, or a genmoji or sticker as a small PNG. `chosen` can also be a picture that's
+/// already sent, to take it back.
+enum Pick {
+    case chosen(Chosen)
+    case picture(Data)
+}
+
+/// The pictures pals have made for each other, kept while the app is open.
+@MainActor @Observable
+final class Pictures {
+    private(set) var images: [String: UIImage] = [:]
+    @ObservationIgnored private var asked: Set<String> = []
+    @ObservationIgnored private let api: any PoopalzService
+
+    init(api: any PoopalzService) { self.api = api }
+
+    /// Nil until it's here. It stays nil for one that isn't for you, or has been taken back.
+    subscript(id: String?) -> UIImage? {
+        guard let id else { return nil }
+        if let image = images[id] { return image }
+        fetch(id)
+        return nil
+    }
+
+    func fetch(_ id: String) {
+        guard images[id] == nil, asked.insert(id).inserted else { return }
+        Task {
+            do { images[id] = UIImage(data: try await api.picture(id: id)) } catch PoopalzServiceError.unreachable {
+                try? await Task.sleep(for: .seconds(5))
+                asked.remove(id)
+            } catch {}
+        }
+    }
+
+    /// Sends a picture about a drop, so pals can see it wherever it lands.
+    func chosen(_ pick: Pick, about dropID: String) async throws -> Chosen {
+        switch pick {
+        case .chosen(let chosen): return chosen
+        case .picture(let png):
+            let id = try await api.sendPicture(png, about: dropID)
+            images[id] = UIImage(data: png)
+            return Chosen(picture: id)
+        }
+    }
+
+    func forget() { (images, asked) = ([:], []) }
+
+    /// How wide one is, in pixels. Big enough for the biggest thing on the loo's screen.
+    static let width: CGFloat = 192
+
+    /// Drawn afresh, small and square, so nothing else in the file goes with it, such as where a photo was taken.
+    static func small(_ image: UIImage) -> Data? {
+        guard image.size.width > 0, image.size.height > 0 else { return nil }
+        let format = UIGraphicsImageRendererFormat()
+        (format.scale, format.opaque, format.preferredRange) = (1, false, .standard)
+        let scale = width / max(image.size.width, image.size.height)
+        let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+        return UIGraphicsImageRenderer(size: CGSize(width: width, height: width), format: format).pngData { _ in
+            image.draw(in: CGRect(x: (width - size.width) / 2, y: (width - size.height) / 2, width: size.width, height: size.height))
+        }
+    }
+}
+
+/// An emoji, or the picture in its place, as big as the text around it.
+struct ChosenView: View {
+    let chosen: Chosen
+    /// How wide a picture is, when not as wide as body text.
+    var side: CGFloat?
+    @Environment(AppModel.self) private var model
+    @ScaledMetric(relativeTo: .body) private var textSide: CGFloat = 26
+
+    var body: some View {
+        if let image = model.pictures[chosen.picture] {
+            Image(uiImage: image).resizable().scaledToFit().frame(width: side ?? textSide, height: side ?? textSide)
+        } else {
+            Text(chosen.emoji)
+        }
+    }
+}

@@ -17,7 +17,7 @@ struct FeedView: View {
     @OuroKeptState private var pickingToo: Int? = nil
     @OuroKeptState private var sendingToo = false
     /// Whose words you're about to report.
-    @State private var reported: (pal: Pal, drop: String)?
+    @State private var reported: (pal: Pal, drop: String, picture: String?)?
     @State private var isReporting = false
 
     var body: some View {
@@ -56,7 +56,12 @@ struct FeedView: View {
                                 }
                                 .contextMenu {
                                     if item.words != nil, let pal = model.pals.first(where: { $0.id == item.from.id }) {
-                                        Button("Report", systemImage: "flag", role: .destructive) { (reported, isReporting) = ((pal, item.id), true) }
+                                        Button("Report", systemImage: "flag", role: .destructive) { (reported, isReporting) = ((pal, item.id, nil), true) }
+                                    }
+                                    ForEach(item.reactions.filter { $0.picture != nil }, id: \.from.id) { reaction in
+                                        if let pal = model.pals.first(where: { $0.id == reaction.from.id }) {
+                                            Button("Report \(pal.name)'s picture", systemImage: "flag", role: .destructive) { (reported, isReporting) = ((pal, item.id, reaction.picture), true) }
+                                        }
                                     }
                                 }
                                 .id(item.id)
@@ -78,8 +83,8 @@ struct FeedView: View {
                     GeometryReader { proxy in
                         if let anchor, let item = model.feed.first(where: { $0.id == reacting }) {
                             let rect = proxy[anchor]
-                            ReactionRing(mine: item.reactions.first { $0.from.id == model.account?.id }?.emoji, scale: ringScale) { emoji in
-                                react(to: item, with: emoji)
+                            ReactionRing(mine: item.reactions.first { $0.from.id == model.account?.id }?.chosen, scale: ringScale) { pick in
+                                react(to: item, with: pick)
                             } onClose: {
                                 withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { reacting = nil }
                             }
@@ -106,10 +111,10 @@ struct FeedView: View {
             }
         }
         .poopalzConfirm("Report \(reported?.pal.name ?? "them")?", isPresented: $isReporting,
-                        description: "We'll look at what they wrote within a day. You'll be blocked from each other too. We won't tell them it was you.",
+                        description: "We'll look at what they sent within a day. You'll be blocked from each other too. We won't tell them it was you.",
                         confirmLabel: "Report and block", tone: .destructive) {
             guard let reported else { return }
-            try await model.block(reported.pal, report: true, drop: reported.drop)
+            try await model.block(reported.pal, report: true, drop: reported.drop, picture: reported.picture)
             toast("Thanks. We'll take a look.", tone: .secondary)
         }
         .ouroFoldSheet(isPresented: model.sheet($pickingToo), surface: Palette.cream) {
@@ -147,7 +152,7 @@ extension FeedView {
     }
 
     /// Sends a reaction; the pals high-five on the drop while it goes.
-    private func react(to item: FeedItem, with emoji: String) {
+    private func react(to item: FeedItem, with pick: Pick) {
         withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { reacting = nil }
         highFive = item.id
         Task {
@@ -156,7 +161,7 @@ extension FeedView {
         }
         Task {
             do {
-                try await model.react(to: item, with: emoji)
+                try await model.react(to: item, with: model.pictures.chosen(pick, about: item.id))
                 let up = await model.streaksUp()
                 guard !up.isEmpty else { return }
                 model.telemetry.count(.streakUp)
@@ -248,7 +253,7 @@ struct FeedCard: View {
                     pills {
                         ForEach(tally, id: \.emoji) { entry in
                             HStack(spacing: 4) {
-                                Text(entry.emoji)
+                                ChosenView(chosen: entry.emoji)
                                 Text("\(entry.count)").font(.poopalz(.footnote, weight: .bold)).monospacedDigit().foregroundStyle(entry.mine ? Palette.brown : .white)
                             }
                             .padding(.horizontal, 9)
@@ -259,7 +264,7 @@ struct FeedCard: View {
                             .fixedSize(horizontal: dynamicTypeSize.isAccessibilitySize, vertical: true)
                             .background(entry.mine ? Color(hex: 0xFCF5EB) : .white.opacity(0.2), in: .capsule)
                             .accessibilityElement(children: .ignore)
-                            .accessibilityLabel("\(entry.emoji) \(entry.count)\(entry.mine ? ", including you" : "")")
+                            .accessibilityLabel("\(entry.emoji.picture == nil ? entry.emoji.emoji : "A picture") \(entry.count)\(entry.mine ? ", including you" : "")")
                             .accessibilityIdentifier("feed.reaction")
                         }
                     }

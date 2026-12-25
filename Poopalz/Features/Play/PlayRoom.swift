@@ -29,8 +29,9 @@ import SwiftUI
     /// What rains down when there's something to celebrate, and how many times there has been.
     private(set) var confetti: [String] = []
     private(set) var parties = 0
-    /// The emoji you picked, which is half of what you throw from then on.
-    private(set) var picked: String?
+    /// What you picked, which is half of what you throw from then on.
+    private(set) var picked: Chosen?
+    @ObservationIgnored let pictures: Pictures
     /// Who was the last to flush, on a visitor's phone.
     private(set) var lastOut: String?
     /// How many things each seat has thrown, so their face can hop.
@@ -83,8 +84,9 @@ import SwiftUI
     /// Since when the line has been wanted and not there. Nil while it's up, or nobody is looking.
     @ObservationIgnored private var without: Double?
 
-    init(api: any PoopalzService, dropID: String?, kind: PooType, isPooping: Bool, company: Company, fell: @escaping (Date) -> Void = { _ in }, tally: @escaping (ProductEvent) -> Void = { _ in }) {
+    init(api: any PoopalzService, dropID: String?, kind: PooType, isPooping: Bool, company: Company, pictures: Pictures? = nil, fell: @escaping (Date) -> Void = { _ in }, tally: @escaping (ProductEvent) -> Void = { _ in }) {
         (self.api, self.dropID, self.kind, self.isPooping, self.company, self.fell, self.tally) = (api, dropID, kind, isPooping, company, fell, tally)
+        self.pictures = pictures ?? Pictures(api: api)
         field.advance(to: Self.now)
     }
 
@@ -188,7 +190,7 @@ import SwiftUI
         guard isBrewing, !hasLeft else { return }
         (self.kind, landed) = (kind, words)
         announce(words)
-        Task { await toss([kind.emoji, kind.emoji, kind.emoji, kind.emoji, kind.emoji]) }
+        Task { await toss(Array(repeating: Chosen(kind.emoji), count: 5)) }
         if self.dropID == nil, let dropID {
             self.dropID = dropID
             connect()
@@ -309,8 +311,8 @@ import SwiftUI
             announce(words)
         case .react(let name, let emoji, let at):
             fell(at)
-            show("\(name) \(emoji)")
-            announce("\(name) reacted with \(emoji)")
+            show(emoji.picture == nil ? "\(name) \(emoji.emoji)" : "\(name) made you something 👀")
+            announce(emoji.picture == nil ? "\(name) reacted with \(emoji.emoji)" : "\(name) made you a picture")
             Task { await toss([emoji, emoji, emoji, emoji, emoji]) }
         case .over:
             // Somebody pooping is still in: a new line finds them a loo.
@@ -437,7 +439,7 @@ import SwiftUI
     /// Five fly up. A visitor's first moment, which tells everybody they're here and them what this screen is for.
     private func comeIn() async { await toss([nil, nil, nil, nil, nil], chucked: true) }
 
-    private func toss(_ emoji: [String?], chucked: Bool = false) async {
+    private func toss(_ emoji: [Chosen?], chucked: Bool = false) async {
         for one in emoji {
             guard !isOver, !hasLeft else { return }
             toss(at: .random(in: 0.15...0.85), .random(in: 0.1...0.45), emoji: one, chucked: chucked)
@@ -446,9 +448,19 @@ import SwiftUI
     }
 
     /// An emoji for everybody to throw about. If you came in on a pal's drop, it's your reaction to it too.
-    func pick(_ emoji: String) {
+    func pick(_ pick: Pick) {
         guard !isOver else { return }
         once(.reacted)
+        if case .chosen(let emoji) = pick { return throwAbout(emoji) }
+        Task {
+            // Nobody has been told about one that's still on its way.
+            guard let dropID, let chosen = try? await pictures.chosen(pick, about: dropID) else { return show("That one didn't go. Try again?") }
+            throwAbout(chosen)
+        }
+    }
+
+    private func throwAbout(_ emoji: Chosen) {
+        guard !isOver, !hasLeft else { return }
         picked = emoji
         Task { await toss([emoji, emoji, emoji, emoji, emoji], chucked: true) }
         guard !isPooping, let dropID else { return }
@@ -462,7 +474,7 @@ import SwiftUI
         let words = PlayWords.left(reactions.map(\.from.name))
         show(words)
         announce(words)
-        Task { await toss(reactions.prefix(10).flatMap { [$0.emoji, $0.emoji] }) }
+        Task { await toss(reactions.prefix(10).flatMap { [$0.chosen, $0.chosen] }) }
     }
 
     /// Your streak with these pals has just gone up. Some numbers deserve a party.
@@ -522,7 +534,7 @@ import SwiftUI
         put(field.lob(kind, emoji: picked, at: min(0.95, max(0.05, x)), by: seat, among: seats), chucked: true)
     }
 
-    private func toss(at x: Double, _ y: Double, emoji: String? = nil, chucked: Bool = true) {
+    private func toss(at x: Double, _ y: Double, emoji: Chosen? = nil, chucked: Bool = true) {
         catchUp()
         let emoji = emoji ?? (Bool.random() ? picked : nil)
         put(field.chuck(Int.random(in: 0..<4) == 0 ? kind : .goodOl, emoji: emoji, to: x, y, by: seat, among: seats), chucked: chucked)
