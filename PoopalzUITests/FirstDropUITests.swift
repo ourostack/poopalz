@@ -472,7 +472,9 @@ final class FirstDropUITests: XCTestCase {
                 proof("review-\(page)")
             }
             XCTAssertFalse(app.descendants(matching: .any)["review.share"].exists, "the map is only for you")
-            app.staticTexts["review.title"].firstMatch.swipeDown(velocity: .fast)
+            // From the title, because a swipe on the map or a card isn't a pull on the sheet.
+            let title = app.staticTexts["review.title"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            title.press(forDuration: 0.05, thenDragTo: title.withOffset(CGVector(dx: 0, dy: 500)), withVelocity: .fast, thenHoldForDuration: 0)
             wait(for: "isHittable == true", on: review)
         }
         app.swipeUp()

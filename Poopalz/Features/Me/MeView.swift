@@ -71,6 +71,8 @@ struct MeView: View {
             if let review = model.review {
                 ReviewSheet(review: review)
                     .presentationDetents([.large])
+                    // With one height iOS hides the handle, and nothing else here says how to close it.
+                    .presentationDragIndicator(.visible)
                     .presentationBackground(Palette.cream)
             }
         }
