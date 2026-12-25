@@ -1,6 +1,7 @@
-import { authenticate, type Account, type Ctx } from "./context";
+import { authenticate, notify, type Account, type Ctx } from "./context";
 import type { Env } from "./env";
 import { ApiError, hmacHex, json, nowIso, onlyKeys, readJson, sha256Hex } from "./http";
+import { buildPalPush } from "./push";
 import { LIMITS, clientIp, enforce } from "./ratelimit";
 
 const HASH = /^[0-9a-f]{64}$/;
@@ -21,16 +22,17 @@ export async function invitedHash(env: Env, sent: unknown): Promise<string | nul
   return env.CONTACT_PEPPER ? keep(env, sent) : null;
 }
 
-/** Every pal who invited this email asks to be its account's pal, whichever way the app was installed. */
-export async function claimInvites(env: Env, accountId: string, email: string | null): Promise<void> {
-  if (!email || !env.CONTACT_PEPPER) return;
-  await env.DB.prepare(
+/** Every pal who invited this email asks to be its account's pal, whichever way the app was installed, and hears they're here. */
+export async function claimInvites(c: Ctx, account: { id: string; name: string }, email: string | null): Promise<void> {
+  if (!email || !c.env.CONTACT_PEPPER) return;
+  const { results } = await c.env.DB.prepare(
     `INSERT OR IGNORE INTO requests (from_id, to_id, created_at, code)
      SELECT account_id, ?1, ?2, MIN(code) FROM invites WHERE to_hash = ?3 AND joined_id IS NULL AND account_id <> ?1
        AND NOT EXISTS (SELECT 1 FROM pals WHERE account_id = ?1 AND pal_id = invites.account_id)
        AND NOT EXISTS (SELECT 1 FROM blocks WHERE (account_id = ?1 AND blocked_id = invites.account_id) OR (account_id = invites.account_id AND blocked_id = ?1))
-     GROUP BY account_id`,
-  ).bind(accountId, nowIso(), await keep(env, await sha256Hex(email))).run();
+     GROUP BY account_id RETURNING from_id AS id`,
+  ).bind(account.id, nowIso(), await keep(c.env, await sha256Hex(email))).all<{ id: string }>();
+  if (results.length > 0) notify(c, results.map((row) => row.id), account.id, { kind: "signup" }, (line) => buildPalPush(account, "signup", line));
 }
 
 /** Turns "Let pals find me" on or off. Off deletes the hashes. */

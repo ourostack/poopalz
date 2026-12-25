@@ -8,12 +8,12 @@ import { deleteLog, getLog, putLog } from "./gutlog";
 import { ApiError, INVITE_ALPHABET, errorResponse, json, nowIso, onlyKeys, randomFrom, readJson, sha256Hex } from "./http";
 import { acceptRequest, addPal, areMutualPals, askPal, blockAccount, cancelInvite, createInvite, declineRequest, getInvite, listPals, newInviteCode, patchPal, removePal } from "./pals";
 import { PICTURE_EMOJI, getPicture, isTheirPicture, postPicture } from "./pictures";
-import { buildDropPush, buildReactionPush, type Says } from "./push";
+import { buildCompanyPush, buildDropPush, buildReactionPush, type Says } from "./push";
 import { LIMITS, clientIp, enforce } from "./ratelimit";
 import { deleteSession, identityRows, openProof, postSignIn, postSignInCode, postSignInEmail, revokeSignIns } from "./signin";
-import { answered, dayOf } from "./streaks";
+import { answered, dayOf, rise } from "./streaks";
 import { addOne, postDiagnostics, postEvents } from "./telemetry";
-import { LONGEST_MS, goIn, goToo, leave, reacted, visit, open, type MyDrop } from "./loo";
+import { LONGEST_MS, company, goIn, goToo, leave, reacted, visit, open, type MyDrop } from "./loo";
 import { Room, type Seated } from "./room";
 import { REACTION_EMOJI, isPooType, normalizeEmoji, type PooType } from "./types";
 
@@ -75,7 +75,7 @@ async function createAccount(c: Ctx): Promise<Response> {
         ).bind(id, tokenHash, name, handle, inviteCode, nowIso()),
         ...(proof ? identityRows(c.env.DB, proof, id) : []),
       ]);
-      if (proof) await claimInvites(c.env, id, proof.kind === "email" ? proof.subject : proof.email);
+      if (proof) await claimInvites(c, { id, name }, proof.kind === "email" ? proof.subject : proof.email);
       return json({ id, token, name, handle, inviteCode, signIns: proof ? [proof.kind] : [] }, 201);
     } catch (err) {
       if (chosen && handleTaken(err)) throw takenError(chosen);
@@ -309,18 +309,26 @@ async function createDrop(c: Ctx): Promise<Response> {
   const toTell = landed?.now ? [...new Set([...picked, ...landed.answered])].filter((one) => palIds.has(one)) : recipients;
   const told = landed?.now ? landed.told : recipients;
   let seated: Seated | null = null;
-  try {
-    const answering = body.with ?? body.too;
+  let because: Because | null = null;
+  const sitDown = async () => {
     if (typeof answering === "string") await answered(db, answering, account.id);
     if (body.with !== undefined || landed?.now) seated = await goToo(c.env, account, mine, told, body.at !== undefined);
     // Not in there any more: everybody else has just flushed, or their line is down.
     if (!seated && body.loo !== undefined && body.at === undefined && told.length > 0) {
       seated = await goIn(c.env, account, mine, { v: 2, strangers: body.loo === "anyone" });
     }
+  };
+  const answering = body.with ?? body.too;
+  try {
+    // Whose poo they're answering, if they were told about it.
+    const theirs = typeof answering === "string" ? await canSeeDrop(db, answering, account.id).catch(() => null) : null;
+    if (theirs) because = { of: theirs.from_id, streak: (await rise(db, theirs.from_id, account.id, sitDown))[1] };
+    else await sitDown();
   } catch (err) {
     console.error("loo failed", err);
   }
-  await tell(c, account, mine, says, toTell, seated);
+  // Somebody whose 🚨 has landed was in there already.
+  await tell(c, account, mine, says, toTell, seated, because, landed?.now === true);
   if (landed?.now) {
     later(c, () => addOne(db, "brewed_landed"));
     return json({ drop: answer(landed) }, 201);
@@ -353,8 +361,11 @@ async function land(db: D1Database, accountId: string, id: string, type: PooType
   return drop && { ...drop, now, added, told: [...told, ...added], answered: answered.results.map((row) => row.id) };
 }
 
-/** Pushes a drop to everybody told who isn't there to see it land. */
-async function tell(c: Ctx, account: Account, drop: MyDrop, says: Says, recipients: string[], seated: Seated | null): Promise<void> {
+/** The pal they went because of, and what that made their streak. */
+interface Because { of: string; streak: number }
+
+/** Pushes a drop to everybody told who isn't there to see it land. It says "going too" to whoever they went because of, or are sat with. */
+async function tell(c: Ctx, account: Account, drop: MyDrop, says: Says, recipients: string[], seated: Seated | null, because: Because | null, landed: boolean): Promise<void> {
   const away = recipients.filter((to) => !seated?.see.includes(to));
   // Builds from before loos can only join the first person there, if they were told about that drop.
   const first = seated?.first && seated.first !== drop.id ? seated.first : null;
@@ -362,10 +373,15 @@ async function tell(c: Ctx, account: Account, drop: MyDrop, says: Says, recipien
     ? await c.env.DB.prepare("SELECT to_id AS id FROM drop_recipients WHERE drop_id = ?1 UNION SELECT from_id FROM drops WHERE id = ?1").bind(first).all<{ id: string }>()
     : { results: [] };
   const invited = new Set(results.map((row) => row.id));
-  const push = (to: string[], live?: string) =>
-    notify(c, to, account.id, says.words ? null : { kind: drop.type, line: says.line }, (line) => buildDropPush(account.name, drop.type, drop.id, { ...says, line }, live));
-  if (first) push(away.filter((to) => invited.has(to)), first);
-  push(away.filter((to) => !invited.has(to)));
+  const push = (to: string[], more: { liveDropId?: string; too?: boolean; streak?: number } = {}) => {
+    if (to.length > 0) notify(c, to, account.id, says.words ? null : { kind: drop.type, line: says.line }, (line) => buildDropPush(account.name, drop.type, drop.id, { ...says, line }, more));
+  };
+  const sat = new Set(landed ? [] : [...(because ? [because.of] : []), ...(seated?.asleep ?? [])]);
+  const live = (to: string) => (first && invited.has(to) ? first : undefined);
+  for (const to of away.filter((one) => sat.has(one))) push([to], { liveDropId: live(to), too: true, streak: to === because?.of ? because.streak : 0 });
+  const rest = away.filter((one) => !sat.has(one));
+  if (first) push(rest.filter((to) => invited.has(to)), { liveDropId: first });
+  push(rest.filter((to) => !invited.has(to)));
 }
 
 /** Comes in to a loo over a WebSocket: on your own drop, or on one a pal sent you, while they're there. */
@@ -380,12 +396,26 @@ async function play(c: Ctx): Promise<Response> {
   if (!drop) throw new ApiError(404, "drop_not_found", "No such drop.");
   const loo = c.url.searchParams.get("loo");
   const build = { v: loo === null ? 1 : 2, strangers: loo === "anyone" } as const;
-  const seated = drop.from_id === account.id
-    ? await goIn(c.env, account, drop, build)
-    : await visit(c.env, account, drop.id, build, c.url.searchParams.get("back"));
+  if (drop.from_id === account.id) return letIn(c, account, await goIn(c.env, account, drop, build));
+  const [seated, streak] = await rise(c.env.DB, drop.from_id, account.id, () => visit(c.env, account, drop.id, build, c.url.searchParams.get("back")));
+  const line = await letIn(c, account, seated);
+  later(c, () => tellCompany(c, account, { of: drop.from_id, streak }));
+  return line;
+}
+
+async function letIn(c: Ctx, account: Account, seated: Seated | null): Promise<Response> {
   const line = seated && (await open(c.env, account.id));
   if (!line) throw new ApiError(409, "not_there", "They've finished.");
   return line;
+}
+
+/** Tells whoever is sat there with their phone away that a pal has come in. Pals they muted aren't named. */
+async function tellCompany(c: Ctx, account: Account, because: Because): Promise<void> {
+  for (const { id, drop, who } of await company(c.env, account.id)) {
+    const { results } = await c.env.DB.prepare("SELECT pal_id AS id FROM pals WHERE account_id = ?1 AND muted = 1").bind(id).all<{ id: string }>();
+    const names = who.filter((one) => !results.some((muted) => muted.id === one.id)).map((one) => one.name);
+    if (names.length > 0) notify(c, [id], account.id, { kind: "company" }, (line) => buildCompanyPush(names, drop, line, id === because.of ? because.streak : 0));
+  }
 }
 
 /** They flushed while their line was down. */
@@ -505,12 +535,12 @@ async function react(c: Ctx): Promise<Response> {
     .bind(dropId, account.id, emoji, now, picture)
     .first<{ at: string }>())!;
   if (drop.from_id !== account.id) {
-    await answered(db, dropId, account.id);
+    const [, streak] = await rise(db, drop.from_id, account.id, () => answered(db, dropId, account.id));
     const seen = await reacted(c.env, dropId, account.name, emoji, picture, at, body.thrown === true);
     later(c, () => addOne(db, picture ? "reacted_picture" : (REACTION_EMOJI as readonly string[]).includes(emoji) ? "reacted_quick" : "reacted_any"));
     // Changing your mind isn't news.
     const kind = picture ? "picture" : "reaction";
-    if (!seen && at === now) notify(c, [drop.from_id], account.id, { kind }, (line) => buildReactionPush(account.name, emoji, dropId, kind, line));
+    if (!seen && at === now) notify(c, [drop.from_id], account.id, { kind }, (line) => buildReactionPush(account.name, emoji, dropId, kind, line, streak));
   }
   return json({ reaction: { dropId, from: { id: account.id, name: account.name }, emoji, ...(picture && { picture }), at } }, 201);
 }

@@ -39,7 +39,7 @@ async function pairUp(c: Ctx, account: Account, pal: Person, code: string | null
     db.prepare("DELETE FROM missed WHERE account_id = ?1 AND from_id = ?2 AND kind = 'pal'").bind(account.id, pal.id),
   ]);
   const created = (first.meta.changes ?? 0) > 0;
-  if (created) notify(c, [pal.id], account.id, { kind: "pal" }, (line) => buildPalPush(account.name, "pal", line));
+  if (created) notify(c, [pal.id], account.id, { kind: "pal" }, (line) => buildPalPush(account, "pal", line));
   return json({ pal: { id: pal.id, name: pal.name, handle: pal.handle, since: at }, created }, 201);
 }
 
@@ -115,7 +115,7 @@ export async function askPal(c: Ctx): Promise<Response> {
   // Blocked, or asked before and turned down: it looks the same as any other ask, here and in your list, and they hear nothing.
   const at = nowIso();
   const asked = await db.prepare("INSERT OR IGNORE INTO requests (from_id, to_id, created_at, declined_at) VALUES (?1, ?2, ?3, ?4)").bind(account.id, pal.id, at, blocked ? at : null).run();
-  if (asked.meta.changes && !blocked) notify(c, [pal.id], account.id, { kind: "ask" }, (line) => buildPalPush(account.name, "ask", line));
+  if (asked.meta.changes && !blocked) notify(c, [pal.id], account.id, { kind: "ask" }, (line) => buildPalPush(account, "ask", line));
   return json({ asked: { name: pal.name, handle: pal.handle } }, 202);
 }
 

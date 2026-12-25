@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
-import { NEWS, buildDropPush, buildPalPush, buildReactionPush, dropLine, providerToken, resetJwtCache } from "../src/push";
+import { NEWS, buildCompanyPush, buildDropPush, buildPalPush, buildReactionPush, dropLine, providerToken, resetJwtCache } from "../src/push";
 import { POO_TYPES } from "../src/types";
 import { account, call, drop, env, makeP8, palUp } from "./helpers";
 
@@ -66,8 +66,9 @@ describe("push payloads", () => {
     const all = {
       reaction: bodies("reaction", (line) => buildReactionPush("{emoji} $&", "🦄", "d1", "reaction", line)),
       picture: bodies("picture", (line) => buildReactionPush("{emoji} $&", "👀", "d1", "picture", line)),
-      pal: bodies("pal", (line) => buildPalPush("{emoji} $&", "pal", line)),
-      ask: bodies("ask", (line) => buildPalPush("{emoji} $&", "ask", line)),
+      pal: bodies("pal", (line) => buildPalPush({ id: "a1", name: "{emoji} $&" }, "pal", line)),
+      ask: bodies("ask", (line) => buildPalPush({ id: "a1", name: "{emoji} $&" }, "ask", line)),
+      company: bodies("company", (line) => buildCompanyPush(["{emoji} $&"], "d1", line)),
     };
     for (const lines of Object.values(all)) {
       expect(new Set(lines).size).toBe(lines.length);
@@ -77,6 +78,14 @@ describe("push payloads", () => {
     for (const line of all.picture) expect(line).toContain("👀");
     for (const line of all.ask) expect(line).toContain("Say yes in My Pals");
     expect(all.reaction[0]).toBe("{emoji} $& 🦄 your 💩");
+  });
+
+  it("says who came in, and what it made your streak, in one go", () => {
+    const body = (names: string[], streak = 0) => (buildCompanyPush(names, "d1", 0, streak).payload.aps as any).alert.body;
+    expect(body(["Sam"])).toBe("🚪 Sam came to keep you company.");
+    expect(body(["Sam", "Lee"], 7)).toBe("🚪 Sam and Lee came to keep you company.\n🔥 7-day streak with Sam! A whole week!");
+    expect(body(["Sam", "Lee", "Cal"], 1)).toBe("🚪 Sam and 2 more came to keep you company.");
+    expect(buildDropPush("Sam", "coffee", "d1", { line: 0, words: "Mum says hi" }, { too: true, streak: 8 }).payload.aps).toMatchObject({ alert: { title: "Sam is going too ☕️", body: "Mum says hi\n🔥 8-day streak with Sam!" } });
   });
 
   it("signs a valid ES256 provider token", async () => {
