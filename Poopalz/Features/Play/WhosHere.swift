@@ -100,15 +100,19 @@ private struct Face: View {
     @Environment(\.playHues) private var hues
 
     var body: some View {
-        if isYou {
-            face
-        } else {
-            Menu {
-                Button("Block", systemImage: "hand.raised", role: .destructive) { onAsk(false) }
-                Button("Report", systemImage: "flag", role: .destructive) { onAsk(true) }
-            } label: { face }
-            .buttonStyle(.plain)
+        Group {
+            if isYou {
+                face
+            } else {
+                Menu {
+                    Button("Block", systemImage: "hand.raised", role: .destructive) { onAsk(false) }
+                    Button("Report", systemImage: "flag", role: .destructive) { onAsk(true) }
+                } label: { face }
+                .buttonStyle(.plain)
+            }
         }
+        // Its name goes over its neighbours.
+        .zIndex(justHopped ? 1 : 0)
     }
 
     private var face: some View {
@@ -165,9 +169,14 @@ private struct Face: View {
                     SpringKeyframe(0, duration: 0.3, spring: .bouncy)
                 }
             }
-            .overlay(alignment: .bottom) {
+            .overlay(alignment: .top) {
                 // Too many for names, so a name shows while its owner is throwing.
-                if nameWidth == nil, justHopped { name.fixedSize().alignmentGuide(.bottom) { $0[.top] - 2 } }
+                if nameWidth == nil, justHopped {
+                    name.fixedSize()
+                        .padding(.horizontal, 6)
+                        .background(Palette.cream, in: .capsule)
+                        .offset(y: side - 8)
+                }
             }
     }
 }
