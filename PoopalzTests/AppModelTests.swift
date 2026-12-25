@@ -66,10 +66,10 @@ struct AppModelTests {
         try await model.createAccount(name: "Ari", handle: "poopalz_ari")
         #expect(model.pushAsk == nil)
         model.step = .duo
-        model.inviteSent(try await model.invite(.init(name: "Oren", contact: "+15550100")))
+        model.inviteSent(try await model.invite(.init(name: "Nina", contact: "+15550100")))
         await until { model.pushAsk != nil }
         #expect(model.step == .duo)
-        #expect(model.pushAsk == .joins("Oren"))
+        #expect(model.pushAsk == .joins("Nina"))
         await model.enableNotifications()
         #expect((phone.asked, phone.registered) == (1, 1))
         model.pushAsk = nil
@@ -94,7 +94,7 @@ struct AppModelTests {
 
     @Test func joiningFromAnInviteLeavesTheQuestionToTheDuoPage() async throws {
         let model = model(FakePoopalzService(seed: .init(invites: FakePoopalzService.Seed.crowd().invites)), Phone())
-        model.pendingInvite = "oren4242"
+        model.pendingInvite = "nina4242"
         try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
         try await model.createAccount(name: "Ari", handle: "poopalz_ari")
         #expect(model.pals.count == 1)
@@ -196,26 +196,26 @@ struct AppModelTests {
 
     @Test func anInviteBringsItsPal() async throws {
         let model = model(FakePoopalzService(seed: .init(invites: FakePoopalzService.Seed.crowd().invites)))
-        model.open(URL(string: "https://poopalz.com/p/oren4242")!)
-        try await wait { model.inviter?.name == "Oren" }
+        model.open(URL(string: "https://poopalz.com/p/nina4242")!)
+        try await wait { model.inviter?.name == "Nina" }
         try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
         try await model.createAccount(name: "Ari", handle: "turd_ferguson")
-        #expect(model.pals.map(\.name) == ["Oren"])
+        #expect(model.pals.map(\.name) == ["Nina"])
         #expect(model.pendingInvite == nil)
         #expect(model.step == .duo, "nobody asks who invited you when the invite came along")
-        guard case .joined(let pal, _)? = model.feedEntries.first else { return #expect(Bool(false), "the feed should say Oren joined") }
-        #expect(pal.name == "Oren")
+        guard case .joined(let pal, _)? = model.feedEntries.first else { return #expect(Bool(false), "the feed should say Nina joined") }
+        #expect(pal.name == "Nina")
     }
 
     @Test func anInviteOpenedOfflineSaysWhoSentItOnceTheNetworkIsBack() async throws {
         let fake = FakePoopalzService(seed: .init(invites: FakePoopalzService.Seed.crowd().invites))
         await fake.setOffline(true)
         let model = model(fake)
-        model.open(URL(string: "https://poopalz.com/p/oren4242")!)
+        model.open(URL(string: "https://poopalz.com/p/nina4242")!)
         try await Task.sleep(for: .milliseconds(100))
         #expect(model.inviter == nil)
         await fake.setOffline(false)
-        try await wait { model.inviter?.name == "Oren" }
+        try await wait { model.inviter?.name == "Nina" }
     }
 
     /// Hide My Email, and nothing on the clipboard: you're asked, and the link in the text still works.
@@ -224,21 +224,21 @@ struct AppModelTests {
         try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
         try await model.createAccount(name: "Lee", handle: "lee_test")
         #expect(model.step == .whoInvited)
-        model.open(URL(string: "https://poopalz.com/p/oren4242")!)
+        model.open(URL(string: "https://poopalz.com/p/nina4242")!)
         try await wait { model.step == .duo }
-        #expect(model.pals.map(\.name) == ["Oren"])
+        #expect(model.pals.map(\.name) == ["Nina"])
         #expect(model.pendingInvite == nil)
     }
 
     @Test func anInviteOutlivesTheAppBeingClosed() async throws {
         let fake = FakePoopalzService(seed: .init(invites: FakePoopalzService.Seed.crowd().invites))
-        model(fake).open(URL(string: "https://poopalz.com/p/oren4242")!)
+        model(fake).open(URL(string: "https://poopalz.com/p/nina4242")!)
         let relaunched = model(fake)
         await relaunched.resumeInvite()
-        #expect(relaunched.inviter?.name == "Oren")
+        #expect(relaunched.inviter?.name == "Nina")
         try await relaunched.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
         try await relaunched.createAccount(name: "Ari", handle: "turd_ferguson")
-        #expect(relaunched.pals.map(\.name) == ["Oren"])
+        #expect(relaunched.pals.map(\.name) == ["Nina"])
         #expect(relaunched.step == .duo)
         #expect(model(fake).pendingInvite == nil)
     }
@@ -247,9 +247,9 @@ struct AppModelTests {
         let model = model(FakePoopalzService(seed: .init(invites: FakePoopalzService.Seed.crowd().invites)))
         #expect(await !model.claimInvite("groceries"))
         #expect(model.pendingInvite == nil)
-        #expect(await model.claimInvite("https://poopalz.com/p/oren4242"))
-        #expect(model.inviter?.name == "Oren")
-        #expect(model.pendingInvite == "oren4242")
+        #expect(await model.claimInvite("https://poopalz.com/p/nina4242"))
+        #expect(model.inviter?.name == "Nina")
+        #expect(model.pendingInvite == "nina4242")
         try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
         try await model.createAccount(name: "Ari", handle: "turd_ferguson")
         #expect(model.step == .duo)
@@ -285,10 +285,10 @@ struct AppModelTests {
         await join(model)
         // Sam got a text, then joined and added you by handle, so the invite itself never heard.
         model.inviteSent(try await model.invite(.init(name: "Sam", contact: "+15550100")))
-        try await model.ask(handle: "joshm", person: .init(name: "Josh", contact: "+15550101"))
+        try await model.ask(handle: "theot", person: .init(name: "Theo", contact: "+15550101"))
         await model.refreshPals()
         #expect(model.inviteList.contains { $0.id == "noa1" && $0.status == .here })
-        #expect(model.inviteList.contains { $0.id == "@joshm" && $0.status == .here && $0.invite == nil })
+        #expect(model.inviteList.contains { $0.id == "@theot" && $0.status == .here && $0.invite == nil })
         #expect(model.inviteList.filter { $0.status == .pals }.map(\.name) == ["Maya"], "Sam's invite is newer than Sam here, so it isn't his")
 
         let kim = try #require(model.inviteList.first { $0.id == "kim1" })
@@ -315,10 +315,10 @@ struct AppModelTests {
         let model = model(FakePoopalzService(seed: seed))
         await join(model)
         await model.refreshPals()
-        #expect(try await model.addPal(byAny: "oren4242")?.name == "Oren")
-        #expect(try await model.addPal(byAny: "joshm") == nil, "Josh has to say yes")
+        #expect(try await model.addPal(byAny: "nina4242")?.name == "Nina")
+        #expect(try await model.addPal(byAny: "theot") == nil, "Theo has to say yes")
         #expect(try await model.addPal(byAny: "@DanaFlush")?.name == "Dana", "Dana had already asked")
-        #expect(model.pals.map(\.name).sorted() == ["Dana", "Oren"])
+        #expect(model.pals.map(\.name).sorted() == ["Dana", "Nina"])
         try await model.answer(try #require(model.requests.first), yes: false)
         #expect(model.requests.isEmpty)
         #expect(model.pals.count == 2)
@@ -345,10 +345,10 @@ struct AppModelTests {
         await join(model)
         await model.refreshPals()
         await model.refreshFeed()
-        let ethan = try #require(model.pals.first { $0.name == "Ethan" })
-        try await model.block(ethan, report: true)
-        #expect(!model.pals.contains(ethan))
-        #expect(!model.feed.contains { $0.from.id == ethan.id })
+        let felix = try #require(model.pals.first { $0.name == "Felix" })
+        try await model.block(felix, report: true)
+        #expect(!model.pals.contains(felix))
+        #expect(!model.feed.contains { $0.from.id == felix.id })
     }
 
     @Test func signingOutKeepsTheLog() async {
@@ -379,10 +379,10 @@ struct AppModelTests {
         try? await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
         try? await model.createAccount(name: "Ari", handle: "poopalz_ari")
         await fake.setOffline(true)
-        model.open(URL(string: "https://poopalz.com/p/oren4242")!)
+        model.open(URL(string: "https://poopalz.com/p/nina4242")!)
         for _ in 0..<100 where model.stepError == nil { try? await Task.sleep(for: .milliseconds(20)) }
         #expect(model.stepError != nil)
-        #expect(model.pendingInvite == "oren4242")
+        #expect(model.pendingInvite == "nina4242")
     }
 
     @Test func theProfileChanges() async throws {
@@ -608,9 +608,9 @@ struct AppModelTests {
         let model = model(fake)
         await join(model)
         await fake.setOffline(true)
-        _ = await model.drop(.coffee, to: .pals(["pal-ethan"]))
+        _ = await model.drop(.coffee, to: .pals(["pal-felix"]))
         let relaunched = self.model(fake)
-        #expect(relaunched.outbox.items.map(\.audience) == [.pals(["pal-ethan"])])
+        #expect(relaunched.outbox.items.map(\.audience) == [.pals(["pal-felix"])])
         await fake.setOffline(false)
         await relaunched.flushOutbox(force: true)
         #expect(relaunched.outbox.isEmpty)
@@ -633,7 +633,7 @@ struct AppModelTests {
         // As an earlier build left it: an account with no sign-in, and its pals.
         let old = Account(id: "old", name: "Ari", handle: "ari-hth", inviteCode: "k3x9qa2m")
         defaults.set(try JSONEncoder.poopalz.encode(old), forKey: "poopalz.account")
-        defaults.set(try JSONEncoder.poopalz.encode([Pal(id: "pal-ethan", name: "Ethan")]), forKey: "poopalz.pals")
+        defaults.set(try JSONEncoder.poopalz.encode([Pal(id: "pal-felix", name: "Felix")]), forKey: "poopalz.pals")
         let model = model(FakePoopalzService())
         #expect(model.pals.count == 1)
         try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
@@ -667,6 +667,20 @@ struct AppModelTests {
         // A fresh model reads the same log back from disk.
         let again = self.model()
         #expect(again.log.entries[0].notices == [.blood])
+    }
+
+    @Test func aBadgeIsEarnedOnceAndShownEvenToSomebodyWhoSkips() async {
+        let model = model()
+        await join(model)
+        for _ in 0..<2 { model.asked(model.logPrivately(.baby).id) }
+        let first = await model.drop(.pizza, to: .all, says: Says(words: "went for it")).entry
+        #expect(model.log.badges == [.poet])
+        #expect(model.asksAbout(first))
+        let second = await model.drop(.pizza, to: .all, says: Says(words: "went again")).entry
+        #expect(!model.asksAbout(second))
+        // One nobody was sent has no words to read.
+        for type in PooType.allCases { _ = await model.drop(type, to: .pals([])) }
+        #expect(model.log.badges.contains(.fullMenu))
     }
 
     @Test func asksHowItWentUntilSkippedTwiceRunning() async {
@@ -721,13 +735,13 @@ struct AppModelTests {
         await join(model)
         await model.refreshPals()
         #expect(model.pals.count == 3)
-        let oren = try await model.addPal(code: "https://poopalz.com/p/OREN4242")
-        #expect(oren.name == "Oren")
+        let nina = try await model.addPal(code: "https://poopalz.com/p/NINA4242")
+        #expect(nina.name == "Nina")
         #expect(model.pals.count == 4)
-        try await model.mute(oren, true)
+        try await model.mute(nina, true)
         await model.refreshPals()
-        #expect(model.pals.filter { $0.muted == true }.map(\.name) == ["Oren"])
-        try await model.removePal(oren)
+        #expect(model.pals.filter { $0.muted == true }.map(\.name) == ["Nina"])
+        try await model.removePal(nina)
         #expect(model.pals.count == 3)
         await #expect(throws: PoopalzServiceError.self) { _ = try await model.addPal(code: "nope nope") }
     }
@@ -771,11 +785,11 @@ struct AppModelTests {
     @Test func anInviteLinkWaitsForYes() async {
         let model = model()
         await join(model)
-        model.open(URL(string: "https://poopalz.com/p/oren4242")!)
-        #expect(model.pendingInvite == "oren4242")
+        model.open(URL(string: "https://poopalz.com/p/nina4242")!)
+        #expect(model.pendingInvite == "nina4242")
         #expect(model.tab == .pals)
         model.pendingInvite = nil
-        model.open(URL(string: "https://example.com/p/oren4242")!)
+        model.open(URL(string: "https://example.com/p/nina4242")!)
         #expect(model.pendingInvite == nil)
     }
 
@@ -823,8 +837,8 @@ struct AppModelTests {
         await fake.keep(png, as: "theirs")
         #expect(model.pictures["theirs"] == nil)
         await until { model.pictures["theirs"] != nil }
-        let josh = try #require(model.pals.first { $0.name == "Josh" })
-        try await model.block(josh, report: true, drop: "d3", picture: "theirs")
+        let theo = try #require(model.pals.first { $0.name == "Theo" })
+        try await model.block(theo, report: true, drop: "d3", picture: "theirs")
         #expect(await fake.reportedPictures == ["theirs"])
     }
 
@@ -1083,10 +1097,10 @@ struct AppModelTests {
         let model = try await signIn(as: "ari", on: fake)
         await fake.setFailNextDrops(1)
         await fake.holdAnswers(true)
-        let dropping = Task { await model.drop(.coffee, to: .pals(["pal-ethan"])) }
+        let dropping = Task { await model.drop(.coffee, to: .pals(["pal-felix"])) }
         try await wait { await fake.heldCount == 1 }
         let relaunched = self.model(fake)
-        #expect(relaunched.outbox.items.map(\.audience) == [.pals(["pal-ethan"])])
+        #expect(relaunched.outbox.items.map(\.audience) == [.pals(["pal-felix"])])
         await fake.holdAnswers(false)
         _ = await dropping.value
         await relaunched.flushOutbox(force: true)

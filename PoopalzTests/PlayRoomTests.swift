@@ -44,6 +44,22 @@ struct PlayRoomTests {
         #expect(await fake.lines.isEmpty)
     }
 
+    @Test func goingTogetherIsABadgeForWhoeverIsGoing() async throws {
+        let drop = try await model().drop(.pizza, to: .all).dropID
+        // Going, only looking, and one that hasn't landed yet.
+        for (kind, isPooping, me) in [(PooType.pizza, true, you), (.pizza, false, PlayPerson(seat: 0, poo: false, name: "Ari")), (.warning, true, PlayPerson(seat: 0, poo: false, name: "Ari", kind: .warning))] {
+            let before = await fake.lines.count
+            var earned: [Badge] = []
+            let room = PlayRoom(api: fake, dropID: drop, kind: kind, isPooping: isPooping, company: .anyone, earn: { earned.append($0) })
+            room.appeared(on: screen)
+            await until { await fake.lines.count == before + 1 }
+            let line = try #require(await fake.lines.last)
+            line.hear(.who([me, pal(poo: true), pal(2, "Dana", poo: true)]))
+            await until { room.people.count == 3 }
+            #expect(earned == (me.poo ? [.elbowThigh, .hatTrick] : []))
+        }
+    }
+
     @Test func countsEachToyOnceAVisitAndNothingItDidByItself() async throws {
         let model = try await model()
         let done = await model.drop(.pizza, to: .all)
@@ -638,9 +654,9 @@ struct PlayRoomTests {
         let mine = model.celebration(of: .pizza, done, to: .all, dropID: done.dropID).room
         mine.appeared(on: screen)
         await until { await !fake.lines.isEmpty }
-        await fake.lines[0].hear(.react(name: "Oren", emoji: "🦖", at: start + 120))
-        await until { mine.headline == "Oren 🦖" }
-        await fake.add(from("Oren", "🦖", 2), to: "mine")
+        await fake.lines[0].hear(.react(name: "Nina", emoji: "🦖", at: start + 120))
+        await until { mine.headline == "Nina 🦖" }
+        await fake.add(from("Nina", "🦖", 2), to: "mine")
         await fake.add(from("Kim", "🐸", 3), to: "mine")
         #expect(await model.newReactions().map(\.emoji) == ["🐸"])
         let room = PlayRoom(api: fake, dropID: nil, kind: .pizza, isPooping: true, company: .anyone)
@@ -659,18 +675,21 @@ struct PlayRoomTests {
         let model = try await model()
         await model.refreshPals()
         #expect(await model.streaksUp().isEmpty)
-        let theirs = try #require(model.feed.first { $0.from.name == "Ethan" })
+        let theirs = try #require(model.feed.first { $0.from.name == "Felix" })
         try await model.react(to: theirs, with: "🔥")
         let up = await model.streaksUp()
-        #expect(up.map(\.name) == ["Ethan"])
+        #expect(up.map(\.name) == ["Felix"])
         #expect(await model.streaksUp().isEmpty)
         // Seven is one of the numbers that get a party.
         let room = PlayRoom(api: fake, dropID: nil, kind: .pizza, isPooping: true, company: .anyone)
         room.appeared(on: screen)
         room.fired(up)
-        #expect(room.headline == "You + Ethan 🔥 7 A whole week!")
+        #expect(room.headline == "You + Felix 🔥 7 A whole week!")
         #expect(room.parties == 1)
         await until { room.count == 7 }
+        // However it got there, your next poo has the badge for it.
+        _ = await model.drop(.pizza, to: .all)
+        #expect(model.log.badges == [.regulars])
     }
 
     /// The first day isn't a streak yet.
@@ -685,15 +704,15 @@ struct PlayRoomTests {
 
     @Test func saysWhoseStreakWentUp() {
         func pal(_ name: String, _ streak: Int) -> Pal { Pal(id: name, name: name, streak: streak) }
-        #expect(PlayWords.fired([pal("Oren", 12)]) == "You + Oren 🔥 12")
-        #expect(PlayWords.fired([pal("Oren", 12), pal("Eytan", 3)]) == "🔥 Oren 12, Eytan 3 It's a thing now!")
+        #expect(PlayWords.fired([pal("Nina", 12)]) == "You + Nina 🔥 12")
+        #expect(PlayWords.fired([pal("Nina", 12), pal("Dana", 3)]) == "🔥 Nina 12, Dana 3 It's a thing now!")
         #expect(PlayWords.fired(["a", "b", "c", "d"].map { pal($0, 2) }) == "🔥 a 2, b 2, c 2 and 1 more")
     }
 
     @Test func saysWhoLeftThem() {
-        #expect(PlayWords.left(["Oren", "Oren"]) == "Oren left you these")
-        #expect(PlayWords.left(["Oren", "Eytan"]) == "Oren and Eytan left you these")
-        #expect(PlayWords.left(["Oren", "Eytan", "Riley", "Sam"]) == "Oren, Eytan, and 2 others left you these")
+        #expect(PlayWords.left(["Nina", "Nina"]) == "Nina left you these")
+        #expect(PlayWords.left(["Nina", "Dana"]) == "Nina and Dana left you these")
+        #expect(PlayWords.left(["Nina", "Dana", "Riley", "Sam"]) == "Nina, Dana, and 2 others left you these")
     }
 
     @Test func saysWhoIsHere() {
