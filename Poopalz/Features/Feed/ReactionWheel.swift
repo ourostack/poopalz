@@ -66,8 +66,11 @@ struct ReactionRing: View {
                     .accessibilityFocused($spoken, equals: emoji)
             }
             let other = mine.flatMap { ReactionEmoji(rawValue: $0) == nil ? $0 : nil }
-            spot(ReactionEmoji.allCases.count, other.map { Text($0) } ?? Text(Image(systemName: "plus")).foregroundStyle(Palette.brown), isMine: other != nil || typing) { typing.toggle() }
-                .accessibilityLabel(other.map { "\($0), or any emoji" } ?? "Any emoji")
+            spot(ReactionEmoji.allCases.count, other.map { Text($0) } ?? Text(Image(systemName: "plus")).foregroundStyle(Palette.brown), isMine: other != nil || typing) {
+                // Yours comes off with a tap, like the eight.
+                if let other { onReact(other) } else { typing.toggle() }
+            }
+                .accessibilityLabel(other.map { $0 } ?? "Any emoji")
                 .accessibilityIdentifier("react.any")
                 .background { if typing { EmojiKeyboard(onPick: onReact).frame(width: 1, height: 1).opacity(0.02) } }
         }

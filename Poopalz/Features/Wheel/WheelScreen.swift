@@ -134,10 +134,7 @@ struct WheelScreen: View {
                     pickingToo = model.visit
                 } onDone: {
                     let flushes = room.isPooping && !room.isOver
-                    if flushes {
-                        room.flush()
-                        model.sawReactions()
-                    }
+                    if flushes { room.flush() }
                     let visit = model.visit
                     Task {
                         if flushes { try? await Task.sleep(for: .seconds(PlayRoom.flushTime)) }
@@ -221,7 +218,6 @@ struct WheelScreen: View {
         // Already, on another phone of yours.
         guard !celebration.room.isOver else { return finish(celebration) }
         celebration.room.flush()
-        model.sawReactions()
         let visit = model.visit
         Task {
             try? await Task.sleep(for: .seconds(PlayRoom.flushTime))

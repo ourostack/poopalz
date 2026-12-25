@@ -1075,18 +1075,20 @@ final class AppModel {
         return (feed.map(FeedEntry.drop) + joins).sorted { $0.at > $1.at }
     }
 
-    func refreshFeed() async {
-        guard let id = account?.id else { feedLoaded = true; return }
+    @discardableResult func refreshFeed() async -> Bool {
+        guard let id = account?.id else { feedLoaded = true; return false }
         let session = session
+        defer { feedLoaded = true }
         do {
             let page = try await api.feed(before: nil, limit: Self.pageSize)
-            guard account?.id == id else { return }
+            guard account?.id == id else { return false }
             feed = page.items
             nextBefore = page.nextBefore
             feedExhausted = page.nextBefore == nil
             offline = false
+            return true
         } catch { noteFailure(error, for: id, in: session) }
-        feedLoaded = true
+        return false
     }
 
     func loadMoreFeed() async {
@@ -1121,16 +1123,19 @@ final class AppModel {
         }
     }
 
-    /// What pals have reacted with since you last looked at your loo.
+    /// What pals have reacted with since the last ones that fell into your loo, leaving out any you've just seen fall. The
+    /// first ones this phone hears of aren't news.
     func newReactions() async -> [Reaction] {
-        await refreshFeed()
-        let since = defaults.object(forKey: Keys.sawReactions) as? Date ?? .distantPast
-        sawReactions()
-        return feed.filter(\.mine).flatMap(\.reactions).filter { $0.from.id != account?.id && $0.at > since }.sorted { $0.at > $1.at }
+        guard await refreshFeed() else { return [] }
+        let theirs = feed.filter(\.mine).flatMap(\.reactions).filter { $0.from.id != account?.id }.sorted { $0.at > $1.at }
+        let since = defaults.object(forKey: Keys.sawReactions) as? Date
+        defaults.set(max(theirs.first?.at ?? .distantPast, since ?? .distantPast), forKey: Keys.sawReactions)
+        defer { fell = [] }
+        return since.map { since in theirs.filter { $0.at > since && !fell.contains($0.at) } } ?? []
     }
 
-    /// Whatever has come so far fell into your loo, so it won't again.
-    func sawReactions() { defaults.set(now(), forKey: Keys.sawReactions) }
+    /// When the reactions were made that fell in while you were there.
+    @ObservationIgnored private var fell: Set<Date> = []
 
     /// Since when the app has been away, or nil while it's up.
     private var away: Date? = .distantPast
@@ -1147,7 +1152,7 @@ final class AppModel {
 
     /// The way into a loo. It says what people do in there, and never who.
     private func room(_ dropID: String?, _ kind: PooType = .goodOl, isPooping: Bool) -> PlayRoom {
-        PlayRoom(api: api, dropID: dropID, kind: kind, isPooping: isPooping, company: company) { [telemetry] event in
+        PlayRoom(api: api, dropID: dropID, kind: kind, isPooping: isPooping, company: company, fell: { [weak self] in self?.fell.insert($0) }) { [telemetry] event in
             telemetry.count(event)
             if event == .hadCompany { telemetry.used(.loo) }
         }

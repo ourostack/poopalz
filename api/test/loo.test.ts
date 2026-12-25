@@ -614,7 +614,7 @@ describe("who gets a push", () => {
 
     const one = await poop(riley);
     await react(one.drop, "🦄");
-    expect(await one.wait("react")).toEqual({ t: "react", name: "Jordan", emoji: "🦄" });
+    expect(await one.wait("react")).toEqual({ t: "react", name: "Jordan", emoji: "🦄", at: expect.any(String) });
     // From in there it's flying already.
     await react(one.drop, "🔥", { thrown: true });
     expect(pushes).toEqual([]);

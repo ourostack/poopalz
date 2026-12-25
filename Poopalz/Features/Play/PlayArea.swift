@@ -193,7 +193,7 @@ struct PlayScreen<Controls: View>: View {
             }
             if isPicking, !room.isOver {
                 Color.clear.contentShape(.rect).onTapGesture { pick(nil) }.accessibilityHidden(true)
-                ReactionRing(mine: room.picked, scale: min(max(textScale, 1), 1.4)) { pick($0) } onClose: { pick(nil) }
+                ReactionRing(mine: nil, scale: min(max(textScale, 1), 1.4)) { pick($0) } onClose: { pick(nil) }
                     .transition(.opacity)
             }
         }

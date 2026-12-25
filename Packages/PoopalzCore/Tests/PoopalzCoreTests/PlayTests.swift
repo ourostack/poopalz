@@ -167,7 +167,7 @@ import Testing
         #expect(try heard(#"{"t":"flush","by":1,"f":4}"#) == .flush(by: 1, f: 4))
         #expect(String(decoding: try JSONEncoder.poopalz.encode(PlaySaid.all([], to: nil)), as: UTF8.self) == #"{"t":"all","things":[]}"#)
         #expect(throws: DecodingError.self) { try heard(#"{"t":"later"}"#) }
-        #expect(try heard(#"{"t":"react","name":"Riley","emoji":"🦄"}"#) == .react(name: "Riley", emoji: "🦄"))
+        #expect(try heard(#"{"t":"react","name":"Riley","emoji":"🦄","at":"1970-01-01T00:00:00.000Z"}"#) == .react(name: "Riley", emoji: "🦄", at: Date(timeIntervalSince1970: 0)))
         #expect(PlayThing.newID().count == 8)
     }
 

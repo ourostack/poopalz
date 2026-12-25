@@ -502,7 +502,7 @@ describe("reactions", () => {
     for (const emoji of ["🦄", "❤️", "🇳🇿", "🏴\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}", "7️⃣", "👍🏽", "👩🏽‍❤️‍💋‍👨🏿", "\u{1FAE9}"]) {
       expect((await call(`/v1/drops/${d.id}/reactions`, { token: b.token, body: { emoji } })).body.reaction?.emoji, emoji).toBe(emoji);
     }
-    for (const emoji of ["x", "", 1, "7", "🔥🔥", "🔥x", "🔥 ", "🔥\u0301", "🇳", "\u200D", "👍🏽🏽", "🔥\u200D".repeat(5) + "🔥"]) {
+    for (const emoji of ["x", "", 1, "7", "🔥🔥", "🔥x", "🔥 ", "🔥\u0301", "🇳", "🇫🇺", "™", "🖕\u200D🍆\u200D💦", "🔥\u{E006B}\u{E0069}\u{E007F}", "\u200D", "👍🏽🏽", "🔥\u200D".repeat(5) + "🔥"]) {
       const res = await call(`/v1/drops/${d.id}/reactions`, { token: b.token, body: { emoji } });
       expect(res.status).toBe(400);
       expect(res.body.error.code).toBe("invalid_emoji");

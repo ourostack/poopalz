@@ -523,6 +523,11 @@ public actor FakePoopalzService: PoopalzService {
         items[index].reactions.append(Reaction(from: PersonRef(id: me.id, name: me.name), emoji: emoji, at: Date()))
     }
 
+    /// A pal's, as if from their phone.
+    public func add(_ reaction: Reaction, to dropID: String) {
+        if let index = items.firstIndex(where: { $0.id == dropID }) { items[index].reactions.append(reaction) }
+    }
+
     public func unreact(dropID: String) async throws {
         try check()
         let me = account!
