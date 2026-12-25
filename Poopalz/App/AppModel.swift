@@ -122,6 +122,7 @@ final class AppModel {
     let pictures: Pictures
     let backup: LogBackup
     let bowl: InnerBowl
+    let privatePictures: PrivatePictures
     private var showing: Task<Void, Never>?
     /// Who could see each drop you've shown since the app opened, by the server's answer.
     private(set) var seenBy: [String: Set<String>] = [:]
@@ -149,6 +150,7 @@ final class AppModel {
         self.defaults = defaults
         self.now = now
         backup = LogBackup(api: api, keys: logKeys, defaults: defaults)
+        privatePictures = PrivatePictures(beside: logFile.url)
         bowl = InnerBowl(keys: logKeys, defaults: defaults)
         telemetry = Telemetry(api: api, defaults: defaults, folder: logFile.url.deletingLastPathComponent())
         pictures = Pictures(api: api)
@@ -510,6 +512,8 @@ final class AppModel {
     }
 
     private func eraseLog(of id: String?) {
+        let theirs = logID == id ? log : (try? file(of: id).load()) ?? GutLog()
+        privatePictures.delete(theirs.entries.map(\.id))
         if logID == id { (log, logUnsaved) = (GutLog(), false) }
         if let id { unsaved[id] = nil }
         let main = defaults.string(forKey: Keys.logOwner) == id
@@ -609,6 +613,7 @@ final class AppModel {
     /// Deletes every entry in the private log, here and on your other phones.
     func deleteLog() {
         for entry in log.entries where entry.shown?.isEmpty == false { showAgain(entry) }
+        privatePictures.delete(log.entries.map(\.id))
         log.removeAll(now: now())
         saveLog()
     }
@@ -994,6 +999,8 @@ final class AppModel {
         let session = session
         await backup.sync(accountID: id, log: { self.session == session && self.account?.id == id ? self.log : nil }) { merged in
             guard merged != self.log else { return }
+            // Another phone of yours emptied the log.
+            self.privatePictures.delete(self.log.entries.map(\.id).filter { merged.deleted?[$0.uuidString] != nil })
             self.log = merged
             self.writeLog()
         }

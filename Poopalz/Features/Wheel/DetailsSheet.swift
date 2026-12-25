@@ -89,6 +89,7 @@ struct DetailsSheet: View {
                             .onChange(of: isTyping) { if isTyping { closing?.cancel() } else { saveNote() } }
                             .accessibilityIdentifier("ate.note")
                     }
+                    PrivatePictureRow(entry: id)
                     if let entry, entry.dropID != nil, !model.pals.isEmpty { InnerBowlRow(entry: entry, isPicking: $isPicking) }
                     VStack(alignment: .leading, spacing: 6) {
                         Label("Private, and Poopalz can't read it.", systemImage: "lock.fill")
@@ -111,7 +112,7 @@ struct DetailsSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(asking && entry?.hasDetails != true && ateNote.isEmpty ? "Skip" : "Done") {
+                    Button(asking && entry?.hasDetails != true && ateNote.isEmpty && !model.privatePictures.has(id) ? "Skip" : "Done") {
                         saveNote()
                         close()
                     }

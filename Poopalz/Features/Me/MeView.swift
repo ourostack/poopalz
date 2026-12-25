@@ -79,7 +79,7 @@ struct MeView: View {
             try await model.turnOnBackup(droppingBackup: true)
         }
         .ouroConfirmDialog("Delete your whole log?", isPresented: $confirmDeleteLog,
-                           description: "Every drop and detail goes, on all your phones. Your pals and account stay.",
+                           description: "Every drop, detail and picture goes, on all your phones. Your pals and account stay.",
                            confirmLabel: "Delete log", tone: .destructive) {
             model.deleteLog()
             if model.logUnsaved { toast(AppModel.unsavedWords, tone: .destructive) } else { toast("Your log is gone. Fresh start!", tone: .secondary) }

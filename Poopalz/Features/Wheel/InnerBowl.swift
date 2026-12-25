@@ -45,7 +45,7 @@ struct InnerBowlRow: View {
     }
 
     private var words: String {
-        if seers.isEmpty { return "They see all of this page but what you type. Nobody gets a ping." }
+        if seers.isEmpty { return "They see all of this page but what you type and your picture. Nobody gets a ping." }
         if let drop = entry.dropID, let seen = model.seenBy[drop], entry.hasDetails {
             // The others were picked, but the drop never went to them.
             let missed = seers.filter { !seen.contains($0.id) && model.bowl.pals[$0.id] != nil }
