@@ -116,7 +116,7 @@ struct PlayArea: View {
     /// `gone` is how far they are down the pan, from 0 to 1.
     private func draw(_ spots: [PlayField.Spot], in context: GraphicsContext, _ size: CGSize, gone: Double = 0) {
         guard gone < 1 else { return }
-        let hues = room.others.isEmpty || reduceMotion ? [:] : Dictionary(uniqueKeysWithValues: room.people.map { ($0.seat, hues[$0.hue % hues.count]) })
+        let hues: [Int: Color] = room.others.isEmpty || reduceMotion ? [:] : Dictionary(uniqueKeysWithValues: room.people.map { ($0.seat, hues[$0.hue % hues.count]) })
         let base = min(58, max(38, size.width * 0.12))
         var emoji: [PooType: GraphicsContext.ResolvedText] = [:]
         for spot in spots {

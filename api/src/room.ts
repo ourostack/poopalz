@@ -34,7 +34,6 @@ export class Room extends DurableObject<Env> {
    * other, or if they aren't pals and only one has a build that says strangers can share a loo.
    */
   async sit(guest: Guest, name: string): Promise<Seated | null> {
-    if (this.closed) return null;
     this.loo.name = name;
     const back = this.person(guest.id);
     if (back && back.drop === guest.drop) {
@@ -335,7 +334,6 @@ export class Room extends DurableObject<Env> {
     this.loo = empty();
     this.closed = true;
     const counts = this.lines().map(([socket, { seat }]) => [people.find((one) => one.seat === seat), this.hangUp(socket, { t: "over" })] as const);
-    await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
     await this.env.DB.prepare("DELETE FROM here WHERE loo = ?1").bind(name).run();
     for (const [one, chucked] of counts) if (one) await this.count(one, chucked);

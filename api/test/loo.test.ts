@@ -107,10 +107,10 @@ describe("who ends up where", () => {
   it("picks the oldest of two just as full", async () => {
     const [ari, one, two] = await people("Ari", "One", "Two");
     for (const pal of [one, two]) await palUp(ari, pal);
+    await poop(two);
     const first = await send(one);
     await env.DB.prepare("UPDATE drops SET at = ?1 WHERE id = ?2").bind(new Date(Date.now() - 60_000).toISOString(), first).run();
     await enter(one, first);
-    await poop(two);
     expect((await poop(ari)).others).toEqual(["One goodOl"]);
   });
 
@@ -483,6 +483,7 @@ describe("falling asleep and leaving", () => {
     one.say({ t: "bye" });
     await two.wait("over");
     const mine = await send(jordan, { with: one.drop });
+    expect(await looOf(jordan)).toBeDefined();
     const again = await enter(jordan, mine);
     expect(again.here).toMatchObject([{ poo: true, name: "Jordan" }]);
     expect(again.hi.loo).not.toBe(two.hi.loo);
@@ -509,7 +510,7 @@ describe("falling asleep and leaving", () => {
     });
     await runDurableObjectAlarm(room(loo));
     await vi.waitFor(() => expect(one.others).toEqual(["Jordan asleep"]));
-    await change(loo, (it) => { it.loo.people[1].left -= 30_000; });
+    await change(loo, (it) => { expect(it.loo.people[1].left).not.toBeNull(); it.loo.people[1].left -= 30_000; });
     await runDurableObjectAlarm(room(loo));
     await vi.waitFor(() => expect(one.others).toEqual([]));
   });
