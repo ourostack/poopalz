@@ -76,7 +76,8 @@ describe("an invite texted to a number", () => {
     await text(ari, "+15552010132");
     expect((await list(await signedUp("Lee", "phone", "+15552010133"))).requests).toEqual([]);
     // Sam's account is from before sign-in, so it can block Ari before the number is known to be Sam's.
-    await call("/v1/blocks", { token: sam.token, body: { id: ari.id } });
+    await palUp(ari, sam);
+    expect((await call("/v1/blocks", { token: sam.token, body: { id: ari.id } })).status).toBeLessThan(300);
     await env.DB.prepare("INSERT INTO proofs (token_hash, kind, subject, expires_at, challenge) VALUES (?1, 'phone', '+15552010132', '2999-01-01T00:00:00.000Z', ?2)").bind(await sha256Hex("sam-link"), await sha256Hex("v")).run();
     expect((await call("/v1/signin", { token: sam.token, body: { link: "sam-link", verifier: "v" } })).body.me).toMatchObject({ id: sam.id, signIns: ["phone"] });
     expect((await list(sam)).requests).toEqual([]);
