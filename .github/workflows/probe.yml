@@ -5,8 +5,9 @@ jobs:
   picker:
     name: ${{ matrix.code }}
     runs-on: macos-26
-    timeout-minutes: 85
-    strategy: { fail-fast: false, matrix: { code: [old-1, old-2, now-1] } }
+    timeout-minutes: 110
+    continue-on-error: true
+    strategy: { fail-fast: false, matrix: { code: [old-1, old-2, now-1, now-2] } }
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
@@ -29,7 +30,7 @@ jobs:
           xcrun simctl boot "$udid"
           xcodebuild build-for-testing -project Poopalz.xcodeproj -scheme Poopalz -destination "id=$udid" -derivedDataPath dd CODE_SIGNING_ALLOWED=NO > out/build.log 2>&1 || { grep error: out/build.log; exit 1; }
           for n in 1 2 3; do
-            for stall in "cold 0" "0 12" "0.5 12" "1.5 12" "0 22"; do
+            for stall in "0 32" "0 36" "0 40" "0 44"; do
               name="${stall// /-}-$n"
               if [[ "$stall" == "cold 0" ]]; then xcrun simctl shutdown "$udid"; xcrun simctl boot "$udid"; fi
               xcrun simctl bootstatus "$udid" -b >/dev/null
@@ -41,8 +42,10 @@ jobs:
               kill -INT $video; wait $video
               kill $logpid 2>/dev/null; [[ -n "$stallpid" ]] && kill -- -$stallpid 2>/dev/null
               pkill -CONT -f ContactsViewService; pkill -9 -f ContactsViewService
-              echo "PROBE ${{ matrix.code }} stall=[$stall] $n $r timeouts=$(grep -c 'timed out' "out/$name.cn.log") $(grep -hoE 'error: .*' "out/$name.log" | head -1 | cut -c1-700)" | tee -a "$GITHUB_STEP_SUMMARY"
-              [[ $r == PASS ]] && rm -rf "out/$name.mov" "out/$name.xcresult"
+              copies=$(sed -n '/label == "Anna Haro"/,/label == "Kate/p' "out/$name.log" | grep -oE "Element at index [0-9]+" | sort -u | wc -l | tr -d " ")
+              echo "PROBE ${{ matrix.code }} stall=[$stall] $n $r copies=$copies timeouts=$(grep -c 'timed out' "out/$name.cn.log") $(grep -hoE '[A-Za-z]+\.swift:[0-9]+: error: .*' "out/$name.log" | head -1 | cut -c1-700)" | tee -a "$GITHUB_STEP_SUMMARY"
+              if [[ $r == PASS ]]; then rm -f "out/$name.mov"; else xcrun xcresulttool export attachments --path "out/$name.xcresult" --output-path "out/$name-shots" > /dev/null; fi
+              rm -rf "out/$name.xcresult"
             done
           done
           true
