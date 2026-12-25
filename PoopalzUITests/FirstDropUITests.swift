@@ -614,6 +614,21 @@ final class FirstDropUITests: XCTestCase {
         proof("onboarding-invited")
     }
 
+    /// Send stays on screen however big the words are.
+    func testSendIsInReachAtTheLargestText() {
+        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES",
+                          "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        let drop = app.buttons["wheel.drop"]
+        XCTAssertTrue(drop.waitForExistence(timeout: patience))
+        drop.tap()
+        let send = app.buttons["picker.send"]
+        XCTAssertTrue(send.waitForExistence(timeout: patience))
+        sleep(1)
+        proof("picker-largest-text")
+        XCTAssertTrue(send.isHittable)
+        XCTAssertLessThanOrEqual(send.frame.maxY, app.windows.firstMatch.frame.maxY, "Send is cut off")
+    }
+
     /// The feed at a large accessibility text size: the rows grow, and the high-five still never covers their text.
     func testFeedHighFiveAtLargeText() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzHighFiveSeconds", "600", "-PoopalzTab", "feed",
