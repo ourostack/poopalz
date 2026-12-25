@@ -157,13 +157,13 @@ final class TwoPhones: XCTestCase {
         phone.shot("me-too-from-the-feed")
         try tap(phone, "celebration.done")
         XCTAssertTrue(app.buttons["play.area"].waitForNonExistence(timeout: patience))
-        try expectLog(phone, "See your 2 drops", "logged-from-the-feed")
+        try expectLog(phone, "See all 2 drops", "logged-from-the-feed")
         try phone.post("done")
     }
 
     @MainActor private func isOnRileysScreen(_ phone: OuroPhone, _ shot: String) throws {
         XCTAssertTrue(app.buttons["visit.meToo"].waitForExistence(timeout: patience), "the push didn't open Riley's screen")
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Riley is in there!'")).firstMatch.exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Riley is in there!'")).firstMatch.waitForExistence(timeout: patience))
         XCTAssertFalse(app.buttons["visit.meToo"].waitForNonExistence(timeout: 30), "Riley's screen closed by itself")
         phone.shot(shot)
     }
