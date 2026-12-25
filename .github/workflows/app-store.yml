@@ -1,14 +1,11 @@
 name: App Store
 
 # Once Apple has approved a first version, every TestFlight build of main goes on to App Review and goes live by itself.
-# A rejection opens an issue here. How it decides: apple-distribution-kit's docs/manual.md.
-#
-# Paused: it sends the build and What's New, but not the description or the age rating, so 1.1 would go live under 1.0's.
-# Before turning it back on, both have to go with the build, and Apple's privacy answers have to cover what the newest
-# build shares. Then put these back under `on:`
-#   workflow_run: { workflows: [TestFlight], types: [completed] }
-#   schedule: [{ cron: "23 * * * *" }]
+# A rejection opens an issue here, and so does a build that shares more than Apple's privacy answers say. How it decides:
+# apple-distribution-kit's docs/manual.md.
 on:
+  workflow_run: { workflows: [TestFlight], types: [completed] }
+  schedule: [{ cron: "23 * * * *" }]
   workflow_dispatch:
 
 permissions: { contents: read, issues: write, pull-requests: read, statuses: read }
@@ -24,6 +21,9 @@ jobs:
       - name: Add the build tags GitHub refused
         env: { GH_TOKEN: "${{ github.token }}" }
         run: python3 -I .github/scripts/testflight/tags.py "$GITHUB_REPOSITORY"
+      # Builds before this commit open a sheet by themselves. The kit then never sees them; the tags on GitHub stay.
+      - name: Leave out builds with pop-ups
+        run: git tag --no-contains 129a396715d987a774f835f3754f80287ade6929 --list 'testflight/*' | xargs -r git tag -d
       - uses: ourostack/apple-distribution-kit/app-store@main
         with:
           bundle-id: com.poopalz.app
