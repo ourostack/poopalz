@@ -62,6 +62,7 @@ describe("push payloads", () => {
   });
 
   it("reaction push reads 'Sam 🙌 your 💩'", () => {
+    expect(buildReactionPush("Sam", "👀", "d1", true).payload.aps).toMatchObject({ alert: { body: "Sam made you something 👀" } });
     const msg = buildReactionPush("Sam", "🙌", "d1");
     expect((msg.payload.aps as any).alert.body).toBe("Sam 🙌 your 💩");
   });

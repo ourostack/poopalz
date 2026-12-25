@@ -14,7 +14,7 @@ export interface Env {
   APPLE_KEY_ID?: string;
   APPLE_KEY_P8?: string;
   /** Sends sign-in codes and links. Email sign-in answers 503 when absent. */
-  EMAIL?: { send(mail: { from: { email: string; name: string }; to: string; replyTo?: string; subject: string; text: string; html?: string }): Promise<unknown> };
+  EMAIL?: { send(mail: { from: { email: string; name: string }; to: string; replyTo?: string; subject: string; text: string; html?: string; attachments?: { disposition: "attachment"; filename: string; type: string; content: Uint8Array }[] }): Promise<unknown> };
   EMAIL_FROM?: string;
   /** Texts sign-in codes through Twilio Verify. Signing in by phone answers 503 when any is absent. */
   TWILIO_KEY_SID?: string;

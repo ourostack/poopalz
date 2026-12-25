@@ -7,6 +7,7 @@ import { assertKind, cleanHandle, suggestHandle, cleanWords } from "./handles";
 import { deleteLog, getLog, putLog } from "./gutlog";
 import { ApiError, INVITE_ALPHABET, errorResponse, json, nowIso, onlyKeys, randomFrom, readJson, sha256Hex } from "./http";
 import { acceptRequest, addPal, areMutualPals, askPal, blockAccount, cancelInvite, createInvite, declineRequest, getInvite, listPals, newInviteCode, patchPal, removePal } from "./pals";
+import { PICTURE_EMOJI, getPicture, isTheirPicture, postPicture } from "./pictures";
 import { buildDropPush, buildReactionPush, type Says } from "./push";
 import { LIMITS, clientIp, enforce } from "./ratelimit";
 import { deleteSession, identityRows, openProof, postSignIn, postSignInCode, postSignInEmail, revokeSignIns } from "./signin";
@@ -144,6 +145,7 @@ async function deleteMe(c: Ctx): Promise<Response> {
   // Foreign keys cascade too; the explicit deletes make it independent of PRAGMA state.
   await db.batch([
     db.prepare("DELETE FROM here WHERE account_id = ?1").bind(account.id),
+    db.prepare("DELETE FROM pictures WHERE from_id = ?1 OR drop_id IN (SELECT id FROM drops WHERE from_id = ?1)").bind(account.id),
     db.prepare("DELETE FROM reactions WHERE from_id = ?1 OR drop_id IN (SELECT id FROM drops WHERE from_id = ?1)").bind(account.id),
     db.prepare("DELETE FROM drop_recipients WHERE to_id = ?1 OR drop_id IN (SELECT id FROM drops WHERE from_id = ?1)").bind(account.id),
     db.prepare("DELETE FROM drops WHERE from_id = ?1").bind(account.id),
@@ -425,14 +427,14 @@ async function feed(c: Ctx): Promise<Response> {
     .bind(account.id, beforeIso, limit, new Date(Date.now() - LONGEST_MS).toISOString())
     .all<FeedRow>();
 
-  const reactionsByDrop = new Map<string, Array<{ from: { id: string; name: string }; emoji: string; at: string }>>();
+  const reactionsByDrop = new Map<string, Array<{ from: { id: string; name: string }; emoji: string; picture?: string; at: string }>>();
   if (rows.length > 0) {
     const ids = rows.map((r) => r.id);
     const placeholders = ids.map((_, i) => `?${i + 2}`).join(",");
     // Show a reaction to me if I sent the drop, I reacted, or the reactor is the dropper or my pal.
     const { results } = await db
       .prepare(
-        `SELECT r.drop_id, r.emoji, r.at, a.id AS from_id, a.name AS from_name, d.from_id AS dropper
+        `SELECT r.drop_id, r.emoji, r.picture, r.at, a.id AS from_id, a.name AS from_name, d.from_id AS dropper
          FROM reactions r JOIN accounts a ON a.id = r.from_id JOIN drops d ON d.id = r.drop_id
          WHERE r.drop_id IN (${placeholders})
            AND (d.from_id = ?1 OR r.from_id = ?1 OR r.from_id = d.from_id
@@ -440,10 +442,10 @@ async function feed(c: Ctx): Promise<Response> {
          ORDER BY r.at ASC`,
       )
       .bind(account.id, ...ids)
-      .all<{ drop_id: string; emoji: string; at: string; from_id: string; from_name: string }>();
+      .all<{ drop_id: string; emoji: string; picture: string | null; at: string; from_id: string; from_name: string }>();
     for (const r of results) {
       const list = reactionsByDrop.get(r.drop_id) ?? [];
-      list.push({ from: { id: r.from_id, name: r.from_name }, emoji: r.emoji, at: r.at });
+      list.push({ from: { id: r.from_id, name: r.from_name }, emoji: r.emoji, ...(r.picture && { picture: r.picture }), at: r.at });
       reactionsByDrop.set(r.drop_id, list);
     }
   }
@@ -477,7 +479,7 @@ async function react(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
   const dropId = decodeURIComponent(c.params[0]);
   const body = await readJson(c.request);
-  const emoji = normalizeEmoji(body.emoji);
+  const emoji = body.picture === undefined ? normalizeEmoji(body.emoji) : PICTURE_EMOJI;
   if (!emoji) throw new ApiError(400, "invalid_emoji", "emoji must be one emoji.");
   const db = c.env.DB;
   const drop = await canSeeDrop(db, dropId, account.id);
@@ -486,23 +488,25 @@ async function react(c: Ctx): Promise<Response> {
     [LIMITS.reactionsPerAccount, account.id],
     [LIMITS.reactionsPerIp, clientIp(c.request)],
   ]);
+  if (body.picture !== undefined && !(await isTheirPicture(db, body.picture, dropId, account.id))) throw new ApiError(400, "invalid_picture", "No such picture.");
+  const picture = (body.picture as string | undefined) ?? null;
   const now = nowIso();
-  // A new emoji keeps the time of the first: changing your mind isn't another reaction.
+  // A new one keeps the time of the first: changing your mind isn't another reaction.
   const { at } = (await db
     .prepare(
-      `INSERT INTO reactions (drop_id, from_id, emoji, at) VALUES (?1, ?2, ?3, ?4)
-       ON CONFLICT(drop_id, from_id) DO UPDATE SET emoji = excluded.emoji RETURNING at`,
+      `INSERT INTO reactions (drop_id, from_id, emoji, at, picture) VALUES (?1, ?2, ?3, ?4, ?5)
+       ON CONFLICT(drop_id, from_id) DO UPDATE SET emoji = excluded.emoji, picture = excluded.picture RETURNING at`,
     )
-    .bind(dropId, account.id, emoji, now)
+    .bind(dropId, account.id, emoji, now, picture)
     .first<{ at: string }>())!;
   if (drop.from_id !== account.id) {
     await answered(db, dropId, account.id);
-    const seen = await reacted(c.env, dropId, account.name, emoji, at, body.thrown === true);
-    later(c, () => addOne(db, (REACTION_EMOJI as readonly string[]).includes(emoji) ? "reacted_quick" : "reacted_any"));
+    const seen = await reacted(c.env, dropId, account.name, emoji, picture, at, body.thrown === true);
+    later(c, () => addOne(db, picture ? "reacted_picture" : (REACTION_EMOJI as readonly string[]).includes(emoji) ? "reacted_quick" : "reacted_any"));
     // Changing your mind isn't news.
-    if (!seen && at === now) notify(c, [drop.from_id], account.id, buildReactionPush(account.name, emoji, dropId));
+    if (!seen && at === now) notify(c, [drop.from_id], account.id, buildReactionPush(account.name, emoji, dropId, picture !== null));
   }
-  return json({ reaction: { dropId, from: { id: account.id, name: account.name }, emoji, at } }, 201);
+  return json({ reaction: { dropId, from: { id: account.id, name: account.name }, emoji, ...(picture && { picture }), at } }, 201);
 }
 
 async function unreact(c: Ctx): Promise<Response> {
@@ -554,6 +558,8 @@ const routes: Array<[string, RegExp, Handler]> = [
   ["GET", /^\/v1\/feed$/, feed],
   ["POST", /^\/v1\/drops\/([^/]+)\/reactions$/, react],
   ["DELETE", /^\/v1\/drops\/([^/]+)\/reactions$/, unreact],
+  ["POST", /^\/v1\/drops\/([^/]+)\/pictures$/, postPicture],
+  ["GET", /^\/v1\/pictures\/([^/]+)$/, getPicture],
 ];
 
 export default {
@@ -577,11 +583,13 @@ export default {
     if (failed) throw failed.reason;
   },
 
-  /** Clears out what has expired: sign-in proofs, rate-limit counts with their IP addresses, and the emails on old invites. */
+  /** Clears out what has expired: sign-in proofs, pictures that were only thrown or have been taken back, rate-limit counts with their IP addresses, and the emails on old invites. */
   async scheduled(_event: ScheduledController, env: Env): Promise<void> {
     await env.DB.batch([
       env.DB.prepare("DELETE FROM proofs WHERE expires_at < ?1").bind(nowIso()),
       env.DB.prepare("DELETE FROM here WHERE at < ?1").bind(new Date(Date.now() - LONGEST_MS).toISOString()),
+      // A day is long enough for a loo, and for somebody to report one that was taken back.
+      env.DB.prepare("DELETE FROM pictures WHERE at < ?1 AND id NOT IN (SELECT picture FROM reactions WHERE picture IS NOT NULL)").bind(new Date(Date.now() - 86_400_000).toISOString()),
       env.DB.prepare("DELETE FROM missed WHERE created_at < ?1").bind(missedSince()),
       env.DB.prepare("DELETE FROM rate_limits WHERE expires_at < ?1").bind(Math.floor(Date.now() / 1000)),
       env.DB.prepare("UPDATE invites SET to_hash = NULL WHERE to_hash IS NOT NULL AND (joined_id IS NOT NULL OR created_at < ?1)").bind(new Date(Date.now() - 90 * 86_400_000).toISOString()),

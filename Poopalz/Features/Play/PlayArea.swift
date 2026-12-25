@@ -26,6 +26,8 @@ struct PlayArea: View {
             // Only while something flies: a still screen costs nothing and lets the phone rest.
             TimelineView(.animation(paused: !room.isAwake && room.flushing == nil)) { timeline in
                 let spots = room.spots(at: timeline.date)
+                // One that has just been fetched is drawn even when nothing moves.
+                let _ = room.pictures.images.count
                 Canvas { context, size in
                     if let start = room.flushing { draw(room.flushed, in: context, size, gone: min(1, max(0, timeline.date.timeIntervalSince(start) / PlayRoom.flushTime))) }
                     // What lies about is behind the 🚽, and what's flying is in front.
@@ -146,6 +148,7 @@ struct PlayArea: View {
         let base = min(58, max(38, size.width * 0.12))
         var emoji: [String: GraphicsContext.ResolvedText] = [:]
         for spot in spots {
+            let picture = room.pictures[spot.picture]
             let text = emoji[spot.emoji] ?? context.resolve(Text(spot.emoji).font(.system(size: base * 1.35)))
             emoji[spot.emoji] = text
             var (x, y, scale, turn) = (spot.x, spot.y, spot.size / 1.35 * (spot.held ? 1.25 : 1), spot.turn)
@@ -164,7 +167,12 @@ struct PlayArea: View {
             one.scaleBy(x: scale, y: scale)
             if gone > 0, reduceMotion { one.opacity = 1 - gone }
             if spot.held { one.addFilter(.shadow(color: .black.opacity(0.3), radius: 8, y: 6)) }
-            one.draw(text, at: .zero)
+            if let picture {
+                let side = base * 1.35
+                one.draw(Image(uiImage: picture), in: CGRect(x: -side / 2, y: -side / 2, width: side, height: side))
+            } else {
+                one.draw(text, at: .zero)
+            }
         }
     }
 
@@ -256,9 +264,9 @@ struct PlayScreen<Controls: View>: View {
 
     private var resting: PalPose { room.people.filter { $0.poo && !$0.asleep }.count < 2 ? .cheer : .highFive }
 
-    private func pick(_ emoji: String?) {
+    private func pick(_ picked: Pick?) {
         withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { isPicking = false }
-        if let emoji { room.pick(emoji) }
+        if let picked { room.pick(picked) }
     }
 
     /// Strikes a pose, and goes back to another one a moment later.

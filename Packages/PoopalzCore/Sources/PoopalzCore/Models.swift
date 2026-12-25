@@ -233,13 +233,14 @@ public struct PersonRef: Codable, Sendable, Equatable, Hashable {
 public struct Reaction: Codable, Sendable, Equatable {
     public var from: PersonRef
     public var emoji: String
+    public var picture: String?
     public var at: Date
 
-    public init(from: PersonRef, emoji: String, at: Date) {
-        self.from = from
-        self.emoji = emoji
-        self.at = at
+    public init(from: PersonRef, emoji: Chosen, at: Date) {
+        (self.from, self.emoji, picture, self.at) = (from, emoji.emoji, emoji.picture, at)
     }
+
+    public var chosen: Chosen { picture.map(Chosen.init(picture:)) ?? Chosen(emoji) }
 }
 
 /// One drop in the feed, yours or a pal's.
@@ -266,12 +267,12 @@ public struct FeedItem: Codable, Sendable, Equatable, Identifiable {
         self.here = here
     }
 
-    /// Each emoji with its count and whether you sent one, in reaction-wheel order, then any others.
-    public func tally(me: String?) -> [(emoji: String, count: Int, mine: Bool)] {
-        var order = ReactionEmoji.allCases.map(\.rawValue)
-        for reaction in reactions where !order.contains(reaction.emoji) { order.append(reaction.emoji) }
+    /// Each emoji or picture with its count and whether you sent one, in reaction-wheel order, then any others.
+    public func tally(me: String?) -> [(emoji: Chosen, count: Int, mine: Bool)] {
+        var order = ReactionEmoji.allCases.map { Chosen($0.rawValue) }
+        for reaction in reactions where !order.contains(reaction.chosen) { order.append(reaction.chosen) }
         return order.compactMap { emoji in
-            let matching = reactions.filter { $0.emoji == emoji }
+            let matching = reactions.filter { $0.chosen == emoji }
             guard !matching.isEmpty else { return nil }
             return (emoji, matching.count, matching.contains { $0.from.id == me })
         }

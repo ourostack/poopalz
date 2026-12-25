@@ -2,6 +2,7 @@ import Foundation
 import OuroHX
 import SwiftUI
 import Testing
+import UIKit
 @testable import Poopalz
 import PoopalzCore
 
@@ -575,7 +576,7 @@ struct PlayRoomTests {
         await until { !room.others.isEmpty }
         // Coming in throws five by itself.
         await until { room.count == 5 }
-        room.pick("🦄")
+        room.pick(.chosen("🦄"))
         await until { room.count == 10 }
         let line = await fake.lines[0]
         #expect(line.said.count { if case .put(let thing, _) = $0 { thing.emoji == "🦄" } else { false } } == 5)
@@ -585,15 +586,40 @@ struct PlayRoomTests {
         let done = await model.drop(.pizza, to: .all)
         let mine = model.celebration(of: .pizza, done, to: .all, dropID: done.dropID).room
         mine.appeared(on: screen)
-        mine.pick("🦄")
+        mine.pick(.chosen("🦄"))
         await until { mine.count == 5 }
         await model.refreshFeed()
         #expect(model.feed.first { $0.id == done.dropID }?.reactions.isEmpty == true)
     }
 
+    /// A picture is sent once, and everything thrown after names it. Whoever can't see it sees a 💩.
+    @Test func aPictureFliesAndIsYourReaction() async throws {
+        let model = try await model()
+        let theirs = try #require(model.feed.first { !$0.mine })
+        await fake.setLive([theirs.id])
+        model.open(push: PushRoute(kind: .drop, dropID: theirs.id))
+        await until { model.visiting != nil }
+        let room = try #require(model.visiting)
+        room.appeared(on: screen)
+        await until { room.count == 5 }
+        let png = try #require(Pictures.small(UIImage(systemName: "star")!))
+        room.pick(.picture(png))
+        await until { room.count == 10 }
+        let name = try #require(room.picked?.picture)
+        #expect(model.pictures[name] != nil)
+        let line = await fake.lines[0]
+        #expect(line.said.count { if case .put(let thing, _) = $0 { thing.picture == name && thing.emoji == nil } else { false } } == 5)
+        await until { await (try? fake.feed(before: nil, limit: 50))?.items.contains { $0.reactions.contains { $0.picture == name } } == true }
+        // One that won't go says so, and nothing flies.
+        await fake.setOffline(true)
+        room.pick(.picture(png))
+        await until { room.headline == "That one didn't go. Try again?" }
+        #expect(room.picked?.picture == name)
+    }
+
     @Test func whatPalsLeftFallsInOnce() async throws {
         let start = Date(timeIntervalSince1970: 1_000_000)
-        func from(_ name: String, _ emoji: String, _ minute: Double) -> Reaction { Reaction(from: PersonRef(id: name, name: name), emoji: emoji, at: start + minute * 60) }
+        func from(_ name: String, _ emoji: Chosen, _ minute: Double) -> Reaction { Reaction(from: PersonRef(id: name, name: name), emoji: emoji, at: start + minute * 60) }
         var seed = FakePoopalzService.Seed.crowd()
         seed.feed.append(FeedItem(id: "mine", from: PersonRef(id: "me", name: "Ari"), type: .pizza, at: .now, mine: true, reactions: [from("Sam", "👏", 0)]))
         let fake = FakePoopalzService(seed: seed)
@@ -619,9 +645,14 @@ struct PlayRoomTests {
         #expect(await model.newReactions().map(\.emoji) == ["🐸"])
         let room = PlayRoom(api: fake, dropID: nil, kind: .pizza, isPooping: true, company: .anyone)
         room.appeared(on: screen)
-        room.left([Reaction(from: PersonRef(id: "a", name: "Riley"), emoji: "🦄", at: .now)])
+        room.left([Reaction(from: PersonRef(id: "a", name: "Riley"), emoji: Chosen(picture: "rileys"), at: .now)])
         #expect(room.headline == "Riley left you this")
         await until { room.count == 2 }
+        // It's from an earlier poo, and would say whose this is to somebody who wasn't told about this one.
+        #expect(room.spots(at: .now).allSatisfy { $0.picture == nil })
+        // Nobody has been told about this poo, so a picture of yours stays here.
+        room.pick(.picture(Data([0x89])))
+        await until { room.picked?.picture != nil }
     }
 
     @Test func aStreakThatWentUpIsShownOnceAndNotTheOnesYouCameWith() async throws {

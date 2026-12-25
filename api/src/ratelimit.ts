@@ -26,6 +26,8 @@ export const LIMITS = {
   dropsPerIp: { bucket: "drop-ip", max: 300, windowSeconds: 3600 },
   reactionsPerAccount: { bucket: "react-acct", max: 300, windowSeconds: 3600 },
   reactionsPerIp: { bucket: "react-ip", max: 1000, windowSeconds: 3600 },
+  picturesPerAccount: { bucket: "pic-acct", max: 60, windowSeconds: 3600 },
+  picturesPerIp: { bucket: "pic-ip", max: 300, windowSeconds: 3600 },
   /** Going in to a loo, reconnecting included. */
   playsPerAccount: { bucket: "play-acct", max: 600, windowSeconds: 3600 },
   playsPerIp: { bucket: "play-ip", max: 2000, windowSeconds: 3600 },

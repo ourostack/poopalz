@@ -433,7 +433,9 @@ public actor FakePoopalzService: PoopalzService {
     }
 
     public private(set) var reportedDrops: [String] = []
-    public func block(id: String, report: Bool, drop: String?) async throws {
+    public private(set) var reportedPictures: [String] = []
+    public func block(id: String, report: Bool, drop: String?, picture: String?) async throws {
+        if let picture { reportedPictures.append(picture) }
         if let drop { reportedDrops.append(drop) }
         try await removePal(id: id)
     }
@@ -525,7 +527,7 @@ public actor FakePoopalzService: PoopalzService {
         for round in 0..<3 {
             for one in people.dropFirst() where !one.asleep {
                 let id = String(format: "%08x", (one.seat * 0x01A7_35F1 + round * 0x0C39_5B2D) & 0x7FFF_FFFF)
-                line.hear(.put(PlayThing(id: id, kind: one.kind ?? .goodOl, by: one.seat, x: Double(one.seat * 37 % 90) / 100 + 0.05, y: 1, vx: 0.2, vy: -2)))
+                line.hear(.put(PlayThing(id: id, kind: one.kind ?? .goodOl, emoji: pictures.keys.first.map(Chosen.init(picture:)), by: one.seat, x: Double(one.seat * 37 % 90) / 100 + 0.05, y: 1, vx: 0.2, vy: -2)))
                 try? await Task.sleep(for: .milliseconds(120))
             }
         }
@@ -546,7 +548,24 @@ public actor FakePoopalzService: PoopalzService {
         return FeedPage(items: page, nextBefore: page.count == limit ? page.last.map { ISO8601Format.string($0.at) } : nil)
     }
 
-    public func react(dropID: String, emoji: String, thrown: Bool) async throws {
+    private var pictures: [String: Data] = [:]
+    public func sendPicture(_ png: Data, about dropID: String) async throws -> String {
+        try check()
+        let id = UUID().uuidString.lowercased()
+        pictures[id] = png
+        return id
+    }
+
+    /// Puts a picture there, as if a pal had sent it. The crowd throws it about.
+    public func keep(_ png: Data, as id: String) { pictures[id] = png }
+
+    public func picture(id: String) async throws -> Data {
+        try check()
+        guard let png = pictures[id] else { throw PoopalzServiceError.api(status: 404, code: "picture_not_found", message: "That picture is gone.") }
+        return png
+    }
+
+    public func react(dropID: String, emoji: Chosen, thrown: Bool) async throws {
         try check()
         guard let index = items.firstIndex(where: { $0.id == dropID }) else {
             throw PoopalzServiceError.api(status: 404, code: "not_found", message: "That drop is gone.")
