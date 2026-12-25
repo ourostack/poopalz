@@ -650,7 +650,7 @@ import SwiftUI
     #if DEBUG
     /// Every thing as "id by n x,y", for the two-phone walk to compare the phones and to know where to put a finger.
     var state: String {
-        "\(isAwake ? "moving" : "resting") \(count)|" + field.spots.map { "\($0.id) \($0.by) \($0.n) \(Int(($0.x * 1000).rounded())),\(Int(($0.y * 1000).rounded()))" }.joined(separator: "|")
+        "\(isAwake ? "moving" : "resting") \(count) \(score)|" + field.spots.map { "\($0.id) \($0.by) \($0.n) \(Int(($0.x * 1000).rounded())),\(Int(($0.y * 1000).rounded()))" }.joined(separator: "|")
     }
     static let showsState = UserDefaults.standard.bool(forKey: "PoopalzPlayState")
     #endif
