@@ -35,7 +35,7 @@ struct PlayRoomTests {
     }
 
     @Test func playsWithNobodyThereAndNoLine() async {
-        let room = PlayRoom(api: fake, dropID: nil, kind: .pizza, isPooping: true, company: .anyone)
+        let room = PlayRoom(api: fake, dropID: nil, kind: .pizza, isPooping: true)
         room.appeared(on: screen)
         await room.rain()
         #expect(room.count == 9)
@@ -50,7 +50,7 @@ struct PlayRoomTests {
         for (kind, isPooping, me) in [(PooType.pizza, true, you), (.pizza, false, PlayPerson(seat: 0, poo: false, name: "Ari")), (.warning, true, PlayPerson(seat: 0, poo: false, name: "Ari", kind: .warning))] {
             let before = await fake.lines.count
             var earned: [Badge] = []
-            let room = PlayRoom(api: fake, dropID: drop, kind: kind, isPooping: isPooping, company: .anyone, earn: { earned.append($0) })
+            let room = PlayRoom(api: fake, dropID: drop, kind: kind, isPooping: isPooping, earn: { earned.append($0) })
             room.appeared(on: screen)
             await until { await fake.lines.count == before + 1 }
             let line = try #require(await fake.lines.last)
@@ -180,7 +180,7 @@ struct PlayRoomTests {
     }
 
     @Test func itFillsAndFlushesWithNobodyThereToo() async {
-        let room = PlayRoom(api: fake, dropID: nil, kind: .pizza, isPooping: true, company: .anyone)
+        let room = PlayRoom(api: fake, dropID: nil, kind: .pizza, isPooping: true)
         room.still = true
         for one in 1...25 {
             room.chuck(at: 0.5, 0.5)
@@ -659,7 +659,7 @@ struct PlayRoomTests {
         await fake.add(from("Nina", "🦖", 2), to: "mine")
         await fake.add(from("Kim", "🐸", 3), to: "mine")
         #expect(await model.newReactions().map(\.emoji) == ["🐸"])
-        let room = PlayRoom(api: fake, dropID: nil, kind: .pizza, isPooping: true, company: .anyone)
+        let room = PlayRoom(api: fake, dropID: nil, kind: .pizza, isPooping: true)
         room.appeared(on: screen)
         room.left([Reaction(from: PersonRef(id: "a", name: "Riley"), emoji: Chosen(picture: "rileys"), at: .now)])
         #expect(room.headline == "Riley left you this")
@@ -681,7 +681,7 @@ struct PlayRoomTests {
         #expect(up.map(\.name) == ["Felix"])
         #expect(await model.streaksUp().isEmpty)
         // Seven is one of the numbers that get a party.
-        let room = PlayRoom(api: fake, dropID: nil, kind: .pizza, isPooping: true, company: .anyone)
+        let room = PlayRoom(api: fake, dropID: nil, kind: .pizza, isPooping: true)
         room.appeared(on: screen)
         room.fired(up)
         #expect(room.headline == "You + Felix 🔥 7 A whole week!")

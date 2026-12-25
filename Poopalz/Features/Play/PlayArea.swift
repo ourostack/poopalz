@@ -205,8 +205,6 @@ struct PlayScreen<Controls: View>: View {
     @State private var asked: (person: PlayPerson, loo: String, report: Bool)?
     @State private var isAsking = false
     @State private var isPicking = false
-    /// This is the first loo since an update that lets pals' pals in. It has only pals in it.
-    @State private var isTelling = false
     @Environment(AppModel.self) private var model
     @ScaledMetric(relativeTo: .title) private var textScale: CGFloat = 1
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -251,13 +249,6 @@ struct PlayScreen<Controls: View>: View {
         }
         .onChange(of: room.bonks) { strike(.oh, then: resting) }
         .onChange(of: room.arrivals) { strike(.wave, then: resting) }
-        // Told means they had time to read it.
-        .task(id: model.hasNews && scenePhase == .active) {
-            guard model.hasNews, scenePhase == .active else { return }
-            isTelling = true
-            try? await Task.sleep(for: .seconds(4))
-            if !Task.isCancelled, !room.isOver { model.gotNews() }
-        }
         // When whoever has just come in has been said, and whatever pals left has landed.
         .task(id: room.arrivals + room.syncs) {
             try? await Task.sleep(for: .seconds(6))
@@ -271,11 +262,10 @@ struct PlayScreen<Controls: View>: View {
         .modifier(Parting(asked: asked, isAsking: $isAsking))
     }
 
-    /// Said when somebody you don't know is really there, and once before any can be.
+    /// Said for as long as somebody you don't know is there.
     private var strangers: String? {
-        if room.isOver { return nil }
-        if room.others.contains(where: { $0.name == nil }) { return "You don't know everyone in here. They can't see your name." }
-        return isTelling ? "Next time, your pals' friends might come in too. They won't see your name." : nil
+        guard !room.isOver, room.others.contains(where: { $0.name == nil }) else { return nil }
+        return "You don't know everyone in here. They can't see your name."
     }
 
     private var resting: PalPose { room.people.filter { $0.poo && !$0.asleep }.count < 2 ? .cheer : .highFive }

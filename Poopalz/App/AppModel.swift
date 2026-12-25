@@ -82,9 +82,6 @@ final class AppModel {
     private struct Skips: Codable { var running = 0; var last: UUID? }
     /// The reason to ask for notifications now, while the question is up.
     var pushAsk: PushAsk?
-    /// Somebody from an older version hasn't yet been told what changed in what people see and what we keep. New people read
-    /// it as they sign in.
-    private(set) var hasNews = false
     private(set) var feed: [FeedItem] = []
     private(set) var feedLoaded = false
     private(set) var feedExhausted = false
@@ -155,7 +152,6 @@ final class AppModel {
         log = (try? file(of: logID).load()) ?? GutLog()
         loadWaiting()
         isOnboarded = account?.signIns?.isEmpty == false && defaults.bool(forKey: Keys.onboarded)
-        hasNews = isOnboarded && !defaults.bool(forKey: Keys.toldAboutLoos)
         if account != nil, !isOnboarded { step = isSignedIn ? .duo : .signIn }
         pictures.drew = { [weak self] in
             self?.telemetry.used(.drawing)
@@ -182,7 +178,6 @@ final class AppModel {
         static let pushAskedAtDrop = "poopalz.pushAskedAtDrop"
         static let onboarded = "poopalz.onboarded"
         static let detailsSkipped = "poopalz.detailsSkipped"
-        static let toldAboutLoos = "poopalz.toldAboutLoos"
         static let linkSecret = "poopalz.linkSecret"
         static let pendingInvite = "poopalz.pendingInvite"
         static let usedAnotherAPI = "poopalz.usedAnotherAPI"
@@ -243,8 +238,6 @@ final class AppModel {
                         for (code, name) in ["invitekim": "Kim", "invitesam": "Sam", "invitenoa": "Noa"] { model.invited[code] = Invitee(name: name, contact: "+15550100") }
                     }
                     if config.skipOnboarding { model.finishOnboarding() }
-                    // Stands in for updating from a version before the news.
-                    if UserDefaults.standard.bool(forKey: "PoopalzUpdated") { model.hasNews = true }
                 }
             }
             if let tab = config.tab.flatMap(Tab.init(rawValue:)) { model.tab = tab }
@@ -357,17 +350,8 @@ final class AppModel {
     func finishOnboarding() {
         defaults.set(true, forKey: Keys.onboarded)
         isOnboarded = true
-        gotNews()
         opened()
         Task { await permission.register() }
-    }
-
-    /// Nobody meets a stranger in the loo before this app has said that can happen. The first loo they're in says so.
-    private var company: Company { hasNews ? .pals : .anyone }
-
-    func gotNews() {
-        defaults.set(true, forKey: Keys.toldAboutLoos)
-        hasNews = false
     }
 
     /// Signs this phone out. Your account, pals and the private log stay.
@@ -677,7 +661,7 @@ final class AppModel {
         sending.insert(queued.id)
         changeOutbox(of: owner) { $0.add(queued) }
         do {
-            let drop = try await api.sendDrop(type: type, to: queued.audience, clientID: queued.id, at: nil, live: live, too: too, loo: company, says: says, brewed: queued.brewed)
+            let drop = try await api.sendDrop(type: type, to: queued.audience, clientID: queued.id, at: nil, live: live, too: too, loo: .anyone, says: says, brewed: queued.brewed)
             settle(queued, for: owner) { $0.remove(queued.id) }
             if account?.id == owner { delivered(drop, logEntry: entry.id) }
             offline = false
@@ -1249,7 +1233,7 @@ final class AppModel {
 
     /// The way into a loo. It says what people do in there, and never who.
     private func room(_ dropID: String?, _ kind: PooType = .goodOl, isPooping: Bool) -> PlayRoom {
-        PlayRoom(api: api, dropID: dropID, kind: kind, isPooping: isPooping, company: company, pictures: pictures, fell: { [weak self] in self?.fell.insert($0) }, earn: { [weak self] in self?.earn($0) }) { [telemetry] event in
+        PlayRoom(api: api, dropID: dropID, kind: kind, isPooping: isPooping, pictures: pictures, fell: { [weak self] in self?.fell.insert($0) }, earn: { [weak self] in self?.earn($0) }) { [telemetry] event in
             telemetry.count(event)
             if event == .hadCompany { telemetry.used(.loo) }
         }

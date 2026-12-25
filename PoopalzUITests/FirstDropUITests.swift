@@ -282,30 +282,26 @@ final class FirstDropUITests: XCTestCase {
         proof("widget-picker")
     }
 
-    /// Somebody updating from an older version reads about pals' pals in their first loo. Nothing opens at launch.
-    func testAnOlderVersionIsToldInTheLoo() {
-        var app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzUpdated", "YES"])
-        func sit() {
+    /// The loo says when somebody you don't know is there, and nothing about it when they're all pals.
+    func testTheLooSaysWhenSomebodyIsAStranger() {
+        for (many, stranger) in [(3, false), (8, true)] {
+            let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzCrowd", "\(many)"])
             XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
             app.buttons["wheel.drop"].tap()
             XCTAssertTrue(app.buttons["picker.send"].waitForExistence(timeout: patience))
             app.buttons["picker.send"].tap()
-            XCTAssertTrue(app.buttons["celebration.done"].waitForExistence(timeout: patience))
+            let here = app.descendants(matching: .any).matching(identifier: "play.here").firstMatch
+            XCTAssertTrue(here.waitForExistence(timeout: patience))
+            let words = app.staticTexts["play.strangers"]
+            // They all come in at once, so whoever it's about and the words are there together.
+            if stranger {
+                XCTAssertTrue(words.waitForExistence(timeout: 2))
+                XCTAssertEqual(words.label, "You don't know everyone in here. They can't see your name.")
+            } else {
+                XCTAssertFalse(words.exists)
+            }
+            proof("loo-\(many)")
         }
-        sleep(3)
-        XCTAssertTrue(app.buttons["wheel.drop"].isHittable, "something opened over the wheel")
-        sit()
-        let words = app.staticTexts["play.strangers"]
-        XCTAssertTrue(words.waitForExistence(timeout: patience))
-        XCTAssertEqual(words.label, "Next time, your pals' friends might come in too. They won't see your name.")
-        proof("loo-told")
-
-        // Somebody you don't know is really there.
-        app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzCrowd", "5"])
-        sit()
-        XCTAssertTrue(words.waitForExistence(timeout: patience))
-        XCTAssertEqual(words.label, "You don't know everyone in here. They can't see your name.")
-        proof("loo-strangers")
     }
 
     func testReportingAPal() {
