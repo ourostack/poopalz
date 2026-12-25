@@ -362,7 +362,7 @@ final class AppModel {
         Task { await permission.register() }
     }
 
-    /// Nobody meets a stranger in the loo before this app has said that can happen.
+    /// Nobody meets a stranger in the loo before this app has said that can happen. The first loo they're in says so.
     private var company: Company { hasNews ? .pals : .anyone }
 
     func gotNews() {
@@ -390,7 +390,7 @@ final class AppModel {
         feed = []
         feedLoaded = false
         leaveVisit()
-        (landed, tappedDrop, joinedIn) = (nil, nil, [])
+        (landed, tappedDrop, joinedIn, pushAsk) = (nil, nil, [], nil)
         LogDocuments.forget()
         pictures.forget()
         step = .signIn
@@ -1376,15 +1376,14 @@ final class AppModel {
 
     var pushAsked: Bool { defaults.bool(forKey: Keys.pushAsked) }
 
-    /// Brings the question up the first time there's something to hear about: right after your first invite, or when you
-    /// become pals. The duo step has its own, on the page.
+    /// Puts the question on the page when there's something to hear about: right after an invite, or when you become pals.
+    /// It stays until it's answered. The duo step has its own.
     private func askForPush(_ ask: PushAsk) async {
-        guard !pushAsked, pushAsk == nil, isOnboarded || !duoStepAsks, await permission.canAsk() else { return }
-        defaults.set(true, forKey: Keys.pushAsked)
+        guard !pushAsked, isOnboarded || !duoStepAsks, await permission.canAsk() else { return }
         pushAsk = ask
     }
 
-    /// The first-run duo page greets a new pal and asks there, so nothing should come up over it.
+    /// The first-run duo page greets a new pal and asks there.
     private var duoStepAsks: Bool { !pals.isEmpty }
 
     /// Your first drop: anyone who said "not now", or was never asked, is asked once more.
@@ -1392,17 +1391,20 @@ final class AppModel {
         guard !defaults.bool(forKey: Keys.pushAskedAtDrop), pushAsk == nil else { return }
         defaults.set(true, forKey: Keys.pushAskedAtDrop)
         guard await permission.canAsk() else { return }
-        defaults.set(true, forKey: Keys.pushAsked)
         pushAsk = .pals
     }
 
     /// iOS's own question, after ours. The token goes to the API as soon as it's a yes.
     func enableNotifications() async {
-        defaults.set(true, forKey: Keys.pushAsked)
+        skipNotifications()
         if await permission.ask() { await permission.register() }
     }
 
-    func skipNotifications() { defaults.set(true, forKey: Keys.pushAsked) }
+    /// Answered, either way.
+    func skipNotifications() {
+        defaults.set(true, forKey: Keys.pushAsked)
+        pushAsk = nil
+    }
 
     /// Registers again on launch and on coming back, so a new token, or a yes in Settings, reaches the API.
     func registerForPushIfAllowed() async { await permission.register() }

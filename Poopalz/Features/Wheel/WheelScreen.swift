@@ -89,7 +89,10 @@ struct WheelScreen: View {
                 .accessibilityHidden(true)
             ScrollView {
                 VStack(spacing: Self.spacing) {
-                    if pageHeight >= Self.shortPage {
+                    if model.pushAsk != nil {
+                        PushAskCard()
+                            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { headingHeight = $0 }
+                    } else if pageHeight >= Self.shortPage {
                         header
                             .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { headingHeight = $0 }
                     }

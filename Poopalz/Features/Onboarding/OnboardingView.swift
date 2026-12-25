@@ -180,6 +180,7 @@ private struct DuoStep: View {
             } else {
                 PalArt(pose: .stand, height: model.requests.isEmpty && !waiting ? 130 : 90, alive: true)
                 Text(waiting ? "Your invites are out" : "Who's your number two?").stepTitle().accessibilityIdentifier("duo.title")
+                PushAskCard()
                 ForEach(model.requests) { person in
                     PoopalzCard {
                         HStack {

@@ -282,14 +282,30 @@ final class FirstDropUITests: XCTestCase {
         proof("widget-picker")
     }
 
-    /// Somebody updating from an older version is told what others can now see, once.
-    func testAnOlderVersionIsToldWhatChanged() {
-        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzUpdated", "YES"])
-        XCTAssertTrue(app.staticTexts["news.title"].waitForExistence(timeout: patience))
-        proof("news")
-        app.buttons["news.done"].tap()
-        XCTAssertTrue(app.staticTexts["news.title"].waitForNonExistence(timeout: patience))
-        XCTAssertTrue(app.buttons["wheel.drop"].isHittable)
+    /// Somebody updating from an older version reads about pals' pals in their first loo. Nothing opens at launch.
+    func testAnOlderVersionIsToldInTheLoo() {
+        var app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzUpdated", "YES"])
+        func sit() {
+            XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
+            app.buttons["wheel.drop"].tap()
+            XCTAssertTrue(app.buttons["picker.send"].waitForExistence(timeout: patience))
+            app.buttons["picker.send"].tap()
+            XCTAssertTrue(app.buttons["celebration.done"].waitForExistence(timeout: patience))
+        }
+        sleep(3)
+        XCTAssertTrue(app.buttons["wheel.drop"].isHittable, "something opened over the wheel")
+        sit()
+        let words = app.staticTexts["play.strangers"]
+        XCTAssertTrue(words.waitForExistence(timeout: patience))
+        XCTAssertEqual(words.label, "Next time, your pals' friends might come in too. They won't see your name.")
+        proof("loo-told")
+
+        // Somebody you don't know is really there.
+        app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzCrowd", "5"])
+        sit()
+        XCTAssertTrue(words.waitForExistence(timeout: patience))
+        XCTAssertEqual(words.label, "You don't know everyone in here. They can't see your name.")
+        proof("loo-strangers")
     }
 
     func testReportingAPal() {
