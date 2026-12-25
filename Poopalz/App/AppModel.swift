@@ -350,6 +350,7 @@ final class AppModel {
     func finishOnboarding() {
         defaults.set(true, forKey: Keys.onboarded)
         isOnboarded = true
+        if pushAsk != nil { pushAsk = .pals }
         opened()
         Task { await permission.register() }
     }
@@ -1361,10 +1362,10 @@ final class AppModel {
     var pushAsked: Bool { defaults.bool(forKey: Keys.pushAsked) }
 
     /// Puts the question on the page when there's something to hear about: right after an invite, or when you become pals.
-    /// It stays until it's answered. The duo step has its own.
+    /// First run names who. After that it waits under the wheel, maybe for a while, so it only says "your pals".
     private func askForPush(_ ask: PushAsk) async {
         guard !pushAsked, isOnboarded || !duoStepAsks, await permission.canAsk() else { return }
-        pushAsk = ask
+        pushAsk = isOnboarded ? .pals : ask
     }
 
     /// The first-run duo page greets a new pal and asks there.
@@ -1373,7 +1374,6 @@ final class AppModel {
     /// Your first drop: anyone who said "not now", or was never asked, is asked once more.
     func askForPushAfterDrop() async {
         guard !defaults.bool(forKey: Keys.pushAskedAtDrop), pushAsk == nil else { return }
-        defaults.set(true, forKey: Keys.pushAskedAtDrop)
         guard await permission.canAsk() else { return }
         pushAsk = .pals
     }
@@ -1384,14 +1384,17 @@ final class AppModel {
         if await permission.ask() { await permission.register() }
     }
 
-    /// Answered, either way.
+    /// Answered, either way. The second answer is the last time it's asked.
     func skipNotifications() {
-        defaults.set(true, forKey: Keys.pushAsked)
+        defaults.set(true, forKey: pushAsked ? Keys.pushAskedAtDrop : Keys.pushAsked)
         pushAsk = nil
     }
 
     /// Registers again on launch and on coming back, so a new token, or a yes in Settings, reaches the API.
-    func registerForPushIfAllowed() async { await permission.register() }
+    func registerForPushIfAllowed() async {
+        if pushAsk != nil, await !permission.canAsk() { pushAsk = nil }
+        await permission.register()
+    }
 
     /// Sends the APNs token to the API. Without the aps-environment entitlement this is never called, and that's fine.
     func didRegister(deviceToken: Data) async {

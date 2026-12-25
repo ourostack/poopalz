@@ -47,7 +47,6 @@ struct PalsView: View {
         PoopalzStack {
             ScrollView {
                 VStack(spacing: 0) {
-                    if model.pushAsk != nil { PushAskCard().padding(.horizontal, 20).padding(.top, 16) }
                     requests
                     inviteCard
                         .padding(.horizontal, 20)

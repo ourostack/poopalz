@@ -262,10 +262,11 @@ struct PlayScreen<Controls: View>: View {
         .modifier(Parting(asked: asked, isAsking: $isAsking))
     }
 
-    /// Said for as long as somebody you don't know is there.
+    /// Said for as long as somebody whose name you can't see is there. That can be a pal who didn't tell you about their
+    /// poo, so it never says they're a stranger, or that they can't see you.
     private var strangers: String? {
         guard !room.isOver, room.others.contains(where: { $0.name == nil }) else { return nil }
-        return "You don't know everyone in here. They can't see your name."
+        return "Somebody here is a friend of a friend. Only your pals can see your name."
     }
 
     private var resting: PalPose { room.people.filter { $0.poo && !$0.asleep }.count < 2 ? .cheer : .highFive }

@@ -89,10 +89,7 @@ struct WheelScreen: View {
                 .accessibilityHidden(true)
             ScrollView {
                 VStack(spacing: Self.spacing) {
-                    if model.pushAsk != nil {
-                        PushAskCard()
-                            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { headingHeight = $0 }
-                    } else if pageHeight >= Self.shortPage {
+                    if pageHeight >= Self.shortPage {
                         header
                             .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { headingHeight = $0 }
                     }
@@ -104,6 +101,8 @@ struct WheelScreen: View {
                     }
                         .padding(.horizontal, 4)
                         .frame(maxWidth: Self.wheelWidth(pageHeight: pageHeight, headingHeight: headingHeight))
+                    // Under the wheel, so it never moves Send.
+                    PushAskCard().frame(maxWidth: 420)
                     if let last = model.unasked {
                         OuroButton("How was the \(last.at.formatted(date: .omitted, time: .shortened)) one?", variant: .plain, size: .sm) {
                             detailsFor = DetailsTarget(id: last.id, visit: model.visit)

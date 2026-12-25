@@ -296,7 +296,7 @@ final class FirstDropUITests: XCTestCase {
             // They all come in at once, so whoever it's about and the words are there together.
             if stranger {
                 XCTAssertTrue(words.waitForExistence(timeout: 2))
-                XCTAssertEqual(words.label, "You don't know everyone in here. They can't see your name.")
+                XCTAssertEqual(words.label, "Somebody here is a friend of a friend. Only your pals can see your name.")
             } else {
                 XCTAssertFalse(words.exists)
             }

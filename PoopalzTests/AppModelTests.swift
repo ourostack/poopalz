@@ -66,12 +66,12 @@ struct AppModelTests {
         await join(link)
         link.linkShared()
         await until { link.pushAsk != nil }
-        #expect(link.pushAsk == .joins(nil))
+        #expect(link.pushAsk == .pals)
         link.wipeLocal()
-        link.pushAsk = nil
+        #expect(link.pushAsk == nil)
         await join(link)
         try await link.ask(handle: "ari")
-        #expect(link.pushAsk == .saysYes("@ari"))
+        #expect(link.pushAsk == .pals)
     }
 
     @Test func joiningFromAnInviteLeavesTheQuestionToTheDuoPage() async throws {
@@ -92,7 +92,11 @@ struct AppModelTests {
         model.skipNotifications()
         await model.askForPushAfterDrop()
         #expect(model.pushAsk == .pals)
+        // Left alone and closed, it's asked again. Answered, it isn't.
         model.pushAsk = nil
+        await model.askForPushAfterDrop()
+        #expect(model.pushAsk == .pals)
+        model.skipNotifications()
         await model.askForPushAfterDrop()
         #expect(model.pushAsk == nil)
     }
