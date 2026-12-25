@@ -144,8 +144,9 @@ final class AppModel {
         self.defaults = defaults
         self.now = now
         backup = LogBackup(api: api, keys: logKeys, defaults: defaults)
-        pictures = Pictures(api: api) { [telemetry] in telemetry.used(.drawing) }
-        telemetry = Telemetry(api: api, defaults: defaults, folder: logFile.url.deletingLastPathComponent())
+        let telemetry = Telemetry(api: api, defaults: defaults, folder: logFile.url.deletingLastPathComponent())
+        self.telemetry = telemetry
+        pictures = Pictures(api: api) { telemetry.used(.drawing) }
         displayName = defaults.string(forKey: Keys.name)
         pendingInvite = defaults.string(forKey: Keys.pendingInvite)
         if let data = defaults.data(forKey: Keys.account) { account = try? JSONDecoder.poopalz.decode(Account.self, from: data) }

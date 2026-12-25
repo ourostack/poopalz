@@ -1,5 +1,5 @@
 /** The small pictures pals make for each other: genmoji, stickers and drawings. */
-import { authenticate, type Ctx } from "./context";
+import { authenticate, later, type Ctx } from "./context";
 import { ApiError, json, nowIso } from "./http";
 import { drew } from "./loo";
 import { LIMITS, clientIp, enforce } from "./ratelimit";
@@ -40,7 +40,8 @@ export async function postPicture(c: Ctx): Promise<Response> {
     [LIMITS.picturesPerIp, clientIp(c.request)],
   ]);
   const tooBig = () => new ApiError(413, "picture_too_big", "That picture is too big.");
-  if (Number(c.request.headers.get("content-length") ?? 0) > PICTURE_MAX) throw tooBig();
+  // One that won't say how long it is could be any length.
+  if (!(Number(c.request.headers.get("content-length") ?? NaN) <= PICTURE_MAX)) throw tooBig();
   const png = new Uint8Array(await c.request.arrayBuffer());
   if (png.length > PICTURE_MAX) throw tooBig();
   if (!isSmallPng(png)) throw new ApiError(400, "invalid_picture", `A picture is a PNG, at most ${WIDEST} across.`);
@@ -54,13 +55,10 @@ export async function postPicture(c: Ctx): Promise<Response> {
   ).bind(id, drop, account.id, png, nowIso()).run();
   if (!meta.changes) throw new ApiError(404, "drop_not_found", "No such drop.");
   if (c.url.searchParams.has("drawn")) {
-    const [, { meta: mine }] = await db.batch([
-      db.prepare("DELETE FROM pictures WHERE id = (SELECT picture FROM drops WHERE id = ?1 AND from_id = ?2)").bind(drop, account.id),
-      db.prepare("UPDATE drops SET picture = ?3 WHERE id = ?1 AND from_id = ?2").bind(drop, account.id, id),
-    ]);
+    const { meta: mine } = await db.prepare("UPDATE drops SET picture = ?3 WHERE id = ?1 AND from_id = ?2").bind(drop, account.id, id).run();
     if (mine.changes) {
       await drew(c.env, account.id, drop, id);
-      c.ctx.waitUntil(addOne(db, "drew_poo"));
+      later(c, () => addOne(db, "drew_poo"));
     }
   }
   return json({ id }, 201);
@@ -82,8 +80,8 @@ export const isTheirPicture = async (db: D1Database, id: unknown, dropId: string
   typeof id === "string" && (await db.prepare("SELECT 1 FROM pictures WHERE id = ?1 AND drop_id = ?2 AND from_id = ?3").bind(id, dropId, accountId).first()) !== null;
 
 /** The last few `from` sent that `viewer` could see, for a report. The one reported, if any, comes first. */
-export async function picturesFrom(db: D1Database, viewer: string, from: string, reported: unknown): Promise<Uint8Array[]> {
-  const { results } = await db.prepare(`SELECT p.png FROM pictures p WHERE p.from_id = ?2 AND ${SEES} ORDER BY p.id = ?3 DESC, p.at DESC LIMIT 5`)
-    .bind(viewer, from, typeof reported === "string" ? reported : "").all<{ png: ArrayLike<number> }>();
-  return results.map((one) => new Uint8Array(one.png));
+export async function picturesFrom(db: D1Database, viewer: string, from: string, reported: unknown): Promise<{ id: string; png: Uint8Array }[]> {
+  const { results } = await db.prepare(`SELECT p.id, p.png FROM pictures p WHERE p.from_id = ?2 AND ${SEES} ORDER BY p.id = ?3 DESC, p.at DESC LIMIT 5`)
+    .bind(viewer, from, typeof reported === "string" ? reported : "").all<{ id: string; png: ArrayLike<number> }>();
+  return results.map(({ id, png }) => ({ id, png: new Uint8Array(png) }));
 }

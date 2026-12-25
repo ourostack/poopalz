@@ -45,7 +45,7 @@ struct DrawingSheet: View {
                 }
             }
             HStack(spacing: 12) {
-                OuroButton("Undo", systemImage: "arrow.uturn.backward", variant: .secondary, shape: .pill) { drawing.strokes.removeLast() }
+                OuroButton("Undo", systemImage: "arrow.uturn.backward", variant: .soft, shape: .pill) { drawing.strokes.removeLast() }
                     .accessibilityIdentifier("draw.undo")
                 OuroButton("Done", shape: .pill) { if let png = drawing.png { onDone(png) } }
                     .accessibilityIdentifier("draw.done")
@@ -59,7 +59,7 @@ struct DrawingSheet: View {
     }
 }
 
-private extension PKDrawing {
+@MainActor private extension PKDrawing {
     /// Only what was drawn, with nothing behind it.
     var png: Data? {
         guard !bounds.isEmpty else { return nil }

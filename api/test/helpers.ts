@@ -30,6 +30,7 @@ export async function call<T = any>(path: string, opts: CallOptions = {}): Promi
   const headers: Record<string, string> = { "cf-connecting-ip": opts.ip ?? freshIp() };
   if (opts.token) headers.authorization = `Bearer ${opts.token}`;
   let body: string | Uint8Array | undefined = opts.rawBody;
+  if (body) headers["content-length"] = String(body.length);
   if (opts.body !== undefined) {
     headers["content-type"] = "application/json";
     body = JSON.stringify(opts.body);

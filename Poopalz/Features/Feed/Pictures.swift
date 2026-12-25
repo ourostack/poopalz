@@ -34,28 +34,30 @@ final class Pictures {
     func fetch(_ id: String) {
         guard images[id] == nil, asked.insert(id).inserted else { return }
         Task {
-            do { images[id] = UIImage(data: try await api.picture(id: id)) } catch PoopalzServiceError.unreachable {
-                try? await Task.sleep(for: .seconds(5))
-                asked.remove(id)
-            } catch {}
+            for wait in [5.0, 30, 120, 600] {
+                do { return images[id] = UIImage(data: try await api.picture(id: id)) } catch PoopalzServiceError.api(status: 404, _, _) { return } catch {
+                    try? await Task.sleep(for: .seconds(wait))
+                }
+            }
+            asked.remove(id)
         }
     }
 
-    /// Sends a picture about a drop, so pals can see it wherever it lands.
-    func chosen(_ pick: Pick, about dropID: String) async throws -> Chosen {
+    /// Sends a picture about a drop, so pals can see it wherever it lands. About one nobody has been told of, it stays here.
+    func chosen(_ pick: Pick, about dropID: String?) async throws -> Chosen {
         switch pick {
         case .chosen(let chosen): return chosen
         case .picture(let png): return try await send(png, about: dropID, drawn: false)
         case .drawing(let png):
             let chosen = try await send(png, about: dropID, drawn: true)
-            unsent = PKDrawing()
+            if dropID != nil { unsent = PKDrawing() }
             drew()
             return chosen
         }
     }
 
-    private func send(_ png: Data, about dropID: String, drawn: Bool) async throws -> Chosen {
-        let id = try await api.sendPicture(png, about: dropID, drawn: drawn)
+    private func send(_ png: Data, about dropID: String?, drawn: Bool) async throws -> Chosen {
+        let id = if let dropID { try await api.sendPicture(png, about: dropID, drawn: drawn) } else { UUID().uuidString.lowercased() }
         images[id] = UIImage(data: png)
         return Chosen(picture: id)
     }

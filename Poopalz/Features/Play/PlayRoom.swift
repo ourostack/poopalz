@@ -456,8 +456,7 @@ import SwiftUI
         once(.reacted)
         if case .chosen(let emoji) = pick { return throwAbout(emoji) }
         Task {
-            // Nobody has been told about one that's still on its way.
-            guard let dropID, let chosen = try? await pictures.chosen(pick, about: dropID) else { return show("That one didn't go. Try again?") }
+            guard let chosen = try? await pictures.chosen(pick, about: dropID) else { return show("That one didn't go. Try again?") }
             throwAbout(chosen)
         }
     }
@@ -477,7 +476,8 @@ import SwiftUI
         let words = PlayWords.left(reactions.map(\.from.name))
         show(words)
         announce(words)
-        Task { await toss(reactions.prefix(10).flatMap { [$0.chosen, $0.chosen] }) }
+        // Never the picture itself. It's from an earlier poo, and would tell somebody who wasn't told about this one whose it is.
+        Task { await toss(reactions.prefix(10).flatMap { [Chosen($0.emoji), Chosen($0.emoji)] }) }
     }
 
     /// Your streak with these pals has just gone up. Some numbers deserve a party.
