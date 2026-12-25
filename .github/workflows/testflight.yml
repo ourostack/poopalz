@@ -70,10 +70,28 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state=pending -f context=TestFlight -f description="Publishing to TestFlight" \
             -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --silent
 
-  publish:
-    name: Publish to TestFlight
+  # On the very commit that goes out. The kit sends no iPhone build without it, not even one started by hand.
+  feel:
+    name: Ouro Feel
     needs: pick
     if: needs.pick.outputs.publish == 'true'
+    uses: ourostack/ouro-ui-apple/.github/workflows/feel-phones.yml@main
+    with:
+      name: Poopalz
+      app-ref: ${{ needs.pick.outputs.sha }}
+      project: Poopalz.xcodeproj
+      scheme: Poopalz
+      only-testing: PoopalzUITests/FeelUITests PoopalzUITests/DuoUITests/testAddAPalCoversNothing
+      phones: '["iPhone Duo"]'
+      runner: xcode-27
+      prepare: |
+        xcodegen generate
+
+  publish:
+    name: Publish to TestFlight
+    needs: [pick, feel]
+    if: needs.pick.outputs.publish == 'true'
+    permissions: { contents: write, checks: read, actions: read }
     # Xcode 27.1 is the first with the iPhone Duo's hinge APIs: an older one builds the app without its Duo layout.
     runs-on: xcode-27
     timeout-minutes: 100
@@ -103,7 +121,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ourostack/apple-distribution-kit
-          ref: ee1f90babecb5aadbea4abe97c0fa30ddeb6d9f2
+          ref: 8d6da2fb3b464759d5bcacf2b5ff2d883ebcaa29
           path: .ci/apple-distribution-kit
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -165,6 +183,7 @@ jobs:
       - name: Archive, upload and publish
         id: publish
         env:
+          GH_TOKEN: ${{ github.token }}
           POOPALZ_BUILD_NUMBER: ${{ inputs.build_number }}
           POOPALZ_ARTIFACT_DIR: ${{ runner.temp }}/ci-testflight
           APP_REVIEW_CONTACT_PHONE: ${{ secrets.APP_REVIEW_CONTACT_PHONE }}
@@ -208,7 +227,7 @@ jobs:
 
   outcome:
     name: How it went, on the commit
-    needs: [pick, publish]
+    needs: [pick, feel, publish]
     if: always() && needs.pick.outputs.publish == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -219,8 +238,10 @@ jobs:
           SHA: ${{ needs.pick.outputs.sha }}
           OUT: ${{ needs.publish.outputs.out }}
           BUILD: ${{ needs.publish.outputs.build }}
+          FEEL: ${{ needs.feel.result }}
         run: |
           # tags.py reads these words back.
-          if [[ "$OUT" == success ]]; then state=success; says="Build $BUILD is on TestFlight"; else state=failure; says="Publishing to TestFlight failed"; fi
+          if [[ "$OUT" == success ]]; then state=success; says="Build $BUILD is on TestFlight"
+          elif [[ "$FEEL" != success ]]; then state=failure; says="Not sent: Ouro Feel didn't pass"; else state=failure; says="Publishing to TestFlight failed"; fi
           gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state="$state" -f context=TestFlight -f description="$says" \
             -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --silent
