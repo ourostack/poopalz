@@ -89,6 +89,22 @@ describe("pictures", () => {
     expect((await send(sam, (await drop(sam)).id)).body.error.code).toBe("muzzled");
   });
 
+  it("becomes what your own poo looks like when you drew it, and only yours", async () => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    await palUp(ari, sam);
+    const d = await drop(ari);
+    const draw = async (who: TestAccount) => (await call(`/v1/drops/${d.id}/pictures?drawn=1`, { token: who.token, rawBody: png() })).body.id;
+    const shown = async () => (await call("/v1/feed", { token: sam.token })).body.items[0].picture;
+    const theirs = await draw(sam);
+    expect(await shown()).toBeUndefined();
+    const first = await draw(ari);
+    expect([await shown(), await see(sam, first)]).toEqual([first, 200]);
+    const second = await draw(ari);
+    await env.DB.prepare("UPDATE pictures SET at = '2026-01-01T00:00:00.000Z' WHERE id <> ?1").bind(theirs).run();
+    await worker.scheduled({} as ScheduledController, env);
+    expect([await shown(), await see(sam, first), await see(sam, second), await see(ari, theirs)]).toEqual([second, 404, 200, 200]);
+  });
+
   it("goes with either account", async () => {
     const [ari, sam] = [await account("Ari"), await account("Sam")];
     await palUp(ari, sam);

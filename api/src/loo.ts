@@ -27,7 +27,8 @@ async function sit(env: Env, loo: string, guest: Guest): Promise<Seated | null> 
     .prepare("INSERT OR REPLACE INTO here (account_id, loo, drop_id, at) VALUES (?1, ?2, ?3, ?4)")
     .bind(guest.id, loo, guest.drop, nowIso())
     .run();
-  const seated = await room(env, loo).sit(guest, loo);
+  const drew = guest.drop && (await env.DB.prepare("SELECT picture FROM drops WHERE id = ?1").bind(guest.drop).first<string>("picture"));
+  const seated = await room(env, loo).sit({ ...guest, picture: drew || undefined }, loo);
   const elsewhere = before && before.loo !== loo ? before : null;
   if (seated) {
     await met(env, loo, guest.id);
@@ -126,6 +127,16 @@ export async function reacted(env: Env, dropId: string, name: string, emoji: str
   } catch (error) {
     console.error("reaction missed the loo", error);
     return false;
+  }
+}
+
+/** Somebody has drawn the poo they're having, and their face shows it to the pals who were told. A loo that fails only costs that. */
+export async function drew(env: Env, accountId: string, dropId: string, picture: string): Promise<void> {
+  try {
+    const place = await whereIs(env, accountId);
+    if (place?.drop_id === dropId) await room(env, place.loo).drew(accountId, picture);
+  } catch (error) {
+    console.error("drawing missed the loo", error);
   }
 }
 

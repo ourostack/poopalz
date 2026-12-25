@@ -64,7 +64,7 @@ export class Room extends DurableObject<Env> {
       }
       const seat = this.loo.next++;
       const me: Person = {
-        id: guest.id, name: guest.name, drop: guest.drop, kind: guest.kind, v: guest.v, strangers: guest.strangers,
+        id: guest.id, name: guest.name, drop: guest.drop, kind: guest.kind, picture: guest.picture, v: guest.v, strangers: guest.strangers,
         seat, hue: this.freeHue(), arrived: false, came: Date.now(), left: Date.now(), pals: [], told: [],
       };
       for (const one of people) {
@@ -137,6 +137,15 @@ export class Room extends DurableObject<Env> {
     if (!them || !this.socket(them.seat) || them.v === 1) return false;
     if (!thrown) this.tell(them, { t: "react", name, emoji, ...(picture && { picture }), at });
     return true;
+  }
+
+  /** What somebody's poo looks like: they drew it. */
+  async drew(id: string, picture: string): Promise<void> {
+    const me = this.person(id);
+    if (!me) return;
+    me.picture = picture;
+    await this.save();
+    this.tellAll();
   }
 
   /** They aren't pals any more. The second one goes; somebody pooping gets a loo of their own when their phone comes back. */
@@ -233,7 +242,7 @@ export class Room extends DurableObject<Env> {
   private look(viewer: Person): Face[] {
     return this.loo.people.filter((one) => one.arrived).map((one) => {
       const face: Face = { seat: one.seat, hue: one.hue, poo: isPooping(one), asleep: this.socket(one.seat) === undefined };
-      if (this.sees(viewer, one)) return { ...face, name: one.name, kind: one.kind ?? undefined };
+      if (this.sees(viewer, one)) return { ...face, name: one.name, kind: one.kind ?? undefined, picture: one.picture };
       // A pal who left you out looks like anybody else you don't know.
       const pal = this.others(viewer).find((between) => between !== one && this.sees(viewer, between) && between.pals.includes(one.seat));
       return { ...face, pal: pal?.name };
@@ -448,6 +457,8 @@ export interface Guest {
   /** The drop they're there with, and its kind. Null when they're visiting. */
   drop: string | null;
   kind: PooType | null;
+  /** What they drew it as (pictures.ts). */
+  picture?: string;
   /** The drop they tapped, when they're visiting. */
   visiting?: string;
   /** 2 for builds that know about loos. */
@@ -484,6 +495,8 @@ interface Person {
   name: string;
   drop: string | null;
   kind: PooType | null;
+  /** What they drew it as (pictures.ts). */
+  picture?: string;
   v: 1 | 2;
   strangers: boolean;
   /** All that people who aren't their pals get. */
@@ -515,6 +528,8 @@ interface Face {
   asleep: boolean;
   name?: string;
   kind?: PooType;
+  /** What they drew their poo as. Phones that can't get it draw the kind. */
+  picture?: string;
   /** The pal they came through, for somebody you don't know. */
   pal?: string;
 }

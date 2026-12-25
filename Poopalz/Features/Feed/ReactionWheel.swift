@@ -35,7 +35,7 @@ struct ReactionWheelButton: View {
     }
 }
 
-/// The ring itself, fanned out over the middle of the card: the eight, and + for any emoji on the keyboard.
+/// The ring itself, fanned out over the middle of the card: the eight, + for any emoji on the keyboard, and ✏️ to draw one.
 struct ReactionRing: View {
     let mine: Chosen?
     /// Grows with the text size.
@@ -44,10 +44,12 @@ struct ReactionRing: View {
     let onClose: () -> Void
     @State private var shown = false
     @State private var typing = false
+    @OuroKeptState private var drawing: Int? = nil
+    @Environment(AppModel.self) private var model
     @AccessibilityFocusState private var spoken: ReactionEmoji?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    static let radius: CGFloat = 76
+    static let radius: CGFloat = 82
 
     var body: some View {
         ZStack {
@@ -75,6 +77,9 @@ struct ReactionRing: View {
                 .accessibilityLabel(other.map { $0.picture == nil ? $0.emoji : "Your picture" } ?? "Any emoji")
                 .accessibilityIdentifier("react.any")
                 .background { if typing { EmojiKeyboard(onPick: onReact).frame(width: 1, height: 1).opacity(0.02) } }
+            spot(ReactionEmoji.allCases.count + 1, Text("✏️"), isMine: false) { drawing = model.visit }
+                .accessibilityLabel("Draw your own")
+                .accessibilityIdentifier("react.draw")
         }
         .onAppear { withAnimation(.spring(response: 0.4, dampingFraction: 0.7)) { shown = true } }
         // Moves VoiceOver from the button to the ring it opened.
@@ -82,10 +87,20 @@ struct ReactionRing: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Reactions")
         .accessibilityAction(.escape, onClose)
+        .ouroFoldSheet(isPresented: model.sheet($drawing), surface: Palette.cream, closeLabel: nil) {
+            DrawingSheet(drawing: Bindable(model.pictures).unsent) { png in
+                drawing = nil
+                onReact(.drawing(png))
+            }
+            .presentationDetents([.large])
+            .presentationBackground(Palette.cream)
+            .presentationCornerRadius(32)
+        }
     }
-    /// One of the nine places round the ring.
+
+    /// One of the ten places round the ring.
     private func spot(_ index: Int, _ face: some View, isMine: Bool, action: @escaping () -> Void) -> some View {
-        let angle = Double(index) / Double(ReactionEmoji.allCases.count + 1) * 2 * .pi - .pi / 2
+        let angle = Double(index) / Double(ReactionEmoji.allCases.count + 2) * 2 * .pi - .pi / 2
         let distance = shown || reduceMotion ? Self.radius * scale : 0
         return Button(action: action) {
             face

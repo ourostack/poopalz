@@ -75,7 +75,7 @@ public protocol PoopalzService: LockedLogService {
     /// Sets your one reaction on a drop (a new one replaces the old). `thrown` when it's flying in their loo already.
     func react(dropID: String, emoji: Chosen, thrown: Bool) async throws
     /// Keeps a small PNG about a drop, for your pals who dropped it or were told about it. Gives the name to send it by.
-    func sendPicture(_ png: Data, about dropID: String) async throws -> String
+    func sendPicture(_ png: Data, about dropID: String, drawn: Bool) async throws -> String
     /// The PNG, if it's for you.
     func picture(id: String) async throws -> Data
     /// Takes your reaction off a drop.
@@ -369,9 +369,9 @@ public struct HTTPPoopalzService: PoopalzService {
         let _: Empty? = try await sendOptional("POST", "/v1/drops/\(id)/reactions", body: ReactionBody(emoji: emoji.picture == nil ? emoji.emoji : nil, picture: emoji.picture, thrown: thrown ? true : nil))
     }
 
-    public func sendPicture(_ png: Data, about dropID: String) async throws -> String {
+    public func sendPicture(_ png: Data, about dropID: String, drawn: Bool) async throws -> String {
         let id = dropID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? dropID
-        let kept: PictureAnswer = try await send("POST", "/v1/drops/\(id)/pictures", body: png)
+        let kept: PictureAnswer = try await send("POST", "/v1/drops/\(id)/pictures", query: drawn ? [URLQueryItem(name: "drawn", value: "1")] : [], body: png)
         return kept.id
     }
 

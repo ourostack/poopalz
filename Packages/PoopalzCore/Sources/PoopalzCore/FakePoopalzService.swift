@@ -549,10 +549,11 @@ public actor FakePoopalzService: PoopalzService {
     }
 
     private var pictures: [String: Data] = [:]
-    public func sendPicture(_ png: Data, about dropID: String) async throws -> String {
+    public func sendPicture(_ png: Data, about dropID: String, drawn: Bool) async throws -> String {
         try check()
         let id = UUID().uuidString.lowercased()
         pictures[id] = png
+        if drawn, let index = items.firstIndex(where: { $0.id == dropID && $0.mine }) { items[index].picture = id }
         return id
     }
 

@@ -397,6 +397,7 @@ interface FeedRow {
   type: string;
   at: string;
   words: string | null;
+  picture: string | null;
   from_id: string;
   from_name: string;
   from_handle: string;
@@ -414,7 +415,7 @@ async function feed(c: Ctx): Promise<Response> {
 
   const { results: rows } = await db
     .prepare(
-      `SELECT d.id, d.type, d.at, d.words, a.id AS from_id, a.name AS from_name, a.handle AS from_handle,
+      `SELECT d.id, d.type, d.at, d.words, d.picture, a.id AS from_id, a.name AS from_name, a.handle AS from_handle,
               EXISTS (SELECT 1 FROM here h WHERE h.drop_id = d.id AND h.at > ?4 AND NOT EXISTS (
                 SELECT 1 FROM here x JOIN blocks b
                   ON (b.account_id = ?1 AND b.blocked_id = x.account_id) OR (b.account_id = x.account_id AND b.blocked_id = ?1)
@@ -457,6 +458,7 @@ async function feed(c: Ctx): Promise<Response> {
     at: r.at,
     mine: r.from_id === account.id,
     ...(r.words !== null && { words: r.words }),
+    ...(r.picture !== null && { picture: r.picture }),
     // Still in their loo, so a pal can go in. Where a block keeps you out it looks like they've gone, so it gives nobody away.
     here: r.here === 1,
     reactions: reactionsByDrop.get(r.id) ?? [],
@@ -589,7 +591,7 @@ export default {
       env.DB.prepare("DELETE FROM proofs WHERE expires_at < ?1").bind(nowIso()),
       env.DB.prepare("DELETE FROM here WHERE at < ?1").bind(new Date(Date.now() - LONGEST_MS).toISOString()),
       // A day is long enough for a loo, and for somebody to report one that was taken back.
-      env.DB.prepare("DELETE FROM pictures WHERE at < ?1 AND id NOT IN (SELECT picture FROM reactions WHERE picture IS NOT NULL)").bind(new Date(Date.now() - 86_400_000).toISOString()),
+      env.DB.prepare("DELETE FROM pictures WHERE at < ?1 AND id NOT IN (SELECT picture FROM reactions WHERE picture IS NOT NULL UNION SELECT picture FROM drops WHERE picture IS NOT NULL)").bind(new Date(Date.now() - 86_400_000).toISOString()),
       env.DB.prepare("DELETE FROM missed WHERE created_at < ?1").bind(missedSince()),
       env.DB.prepare("DELETE FROM rate_limits WHERE expires_at < ?1").bind(Math.floor(Date.now() / 1000)),
       env.DB.prepare("UPDATE invites SET to_hash = NULL WHERE to_hash IS NOT NULL AND (joined_id IS NOT NULL OR created_at < ?1)").bind(new Date(Date.now() - 90 * 86_400_000).toISOString()),

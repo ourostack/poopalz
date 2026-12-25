@@ -65,7 +65,7 @@ show("Which toy? Visits where somebody", pick({ had_company: "had company", chuc
 show("Loos where", pick({ loo_scored: "at least one went in the 🚽", loo_filled: "they filled it (25)" }));
 show("Poos sent with", pick({ sent_own_words: "their own words", sent_our_line: "one of our lines" }));
 show("Something's brewing 🚨", pick({ brewed: "sent", brewed_landed: "and landed" }));
-show("Reactions sent", pick({ reacted_quick: "one of the eight", reacted_any: "any other emoji", reacted_picture: "a genmoji, sticker or drawing" }));
+show("Reactions sent", pick({ reacted_quick: "one of the eight", reacted_any: "any other emoji", reacted_picture: "a genmoji, sticker or drawing", drew_poo: "(and drew their own poo)" }));
 show("How much gets chucked?", pick({ chucked_by_sender: "by poopers", chucked_by_pal: "by visitors" }));
 const weekly = counted.used_this_week;
 known.add("used_this_week");
@@ -73,6 +73,7 @@ show("How many phones open it in a week, on average?", [["phones", weekly && { n
 show("Do they come back? Phones that", pick({
   first_app: "started being counted", again_w1_app: "again a week later", again_w2_app: "two weeks later", again_w4_app: "four", again_w8_app: "eight",
   first_loo: "first had company in a loo", again_w1_loo: "again a week later", again_w2_loo: "two weeks later", again_w4_loo: "four", again_w8_loo: "eight",
+  first_drawing: "first drew something", again_w1_drawing: "again a week later", again_w2_drawing: "two weeks later", again_w4_drawing: "four", again_w8_drawing: "eight",
 }));
 show("Where do they drop off?", pick({ opened: "opened the app", send_sheet: "picked a poo", drop_logged: "sent or logged it", push_tapped: "tapped a pal's push", came_in: "and got in", barged_in: "got in from the feed" }));
 show("\"How'd it go?\", asked after a flush", pick({ details_saved: "answered", details_skipped: "skipped" }));

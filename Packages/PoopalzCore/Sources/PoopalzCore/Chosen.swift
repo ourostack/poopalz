@@ -9,4 +9,6 @@ public struct Chosen: Sendable, Hashable, ExpressibleByStringLiteral {
     public init(_ emoji: String) { self.emoji = emoji }
     public init(stringLiteral emoji: String) { self.emoji = emoji }
     public init(picture: String) { (emoji, self.picture) = ("👀", picture) }
+    /// `emoji`, unless there's a picture of it.
+    public init(_ emoji: String, picture: String?) { (self.emoji, self.picture) = (emoji, picture) }
 }

@@ -253,11 +253,15 @@ public struct FeedItem: Codable, Sendable, Equatable, Identifiable {
     public var reactions: [Reaction]
     /// What they wrote about it.
     public var words: String?
+    /// The picture they drew of it.
+    public var picture: String?
+    /// What to show it as.
+    public var chosen: Chosen { Chosen(type.emoji, picture: picture) }
     /// Whoever dropped it is still in their loo, so you can go in. Nil from an API that doesn't say.
     public var here: Bool?
 
-    public init(id: String, from: PersonRef, type: PooType, at: Date, mine: Bool, reactions: [Reaction] = [], words: String? = nil, here: Bool? = nil) {
-        self.words = words
+    public init(id: String, from: PersonRef, type: PooType, at: Date, mine: Bool, reactions: [Reaction] = [], words: String? = nil, picture: String? = nil, here: Bool? = nil) {
+        (self.words, self.picture) = (words, picture)
         self.id = id
         self.from = from
         self.type = type

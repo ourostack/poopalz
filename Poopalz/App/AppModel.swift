@@ -144,8 +144,9 @@ final class AppModel {
         self.defaults = defaults
         self.now = now
         backup = LogBackup(api: api, keys: logKeys, defaults: defaults)
-        pictures = Pictures(api: api)
-        telemetry = Telemetry(api: api, defaults: defaults, folder: logFile.url.deletingLastPathComponent())
+        let telemetry = Telemetry(api: api, defaults: defaults, folder: logFile.url.deletingLastPathComponent())
+        self.telemetry = telemetry
+        pictures = Pictures(api: api) { telemetry.used(.drawing) }
         displayName = defaults.string(forKey: Keys.name)
         pendingInvite = defaults.string(forKey: Keys.pendingInvite)
         if let data = defaults.data(forKey: Keys.account) { account = try? JSONDecoder.poopalz.decode(Account.self, from: data) }
@@ -1165,6 +1166,12 @@ final class AppModel {
             self.nextBefore = page.nextBefore
             feedExhausted = page.nextBefore == nil
         } catch { noteFailure(error, for: id, in: session) }
+    }
+
+    /// Your own poo, as you drew it.
+    func draw(_ drawing: Pick, for item: FeedItem) async throws {
+        let drawn = try await pictures.chosen(drawing, about: item.id)
+        if let index = feed.firstIndex(where: { $0.id == item.id }) { feed[index].picture = drawn.picture }
     }
 
     /// Your one reaction on a drop: a new emoji replaces your old one, and the same emoji again takes it off.

@@ -331,6 +331,26 @@ describe("the play", () => {
   });
 });
 
+describe("a poo somebody drew", () => {
+  it("is their face to the pals who were told, and nobody else", async () => {
+    const [ari, jordan, sam] = await people("Ari", "Jordan", "Sam");
+    await palUp(ari, jordan);
+    await palUp(jordan, sam);
+    const [a, b, c] = [await poop(ari), await poop(jordan), await poop(sam)];
+    const png = new Uint8Array(60);
+    png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 9, 0, 0, 0, 9]);
+    const { id } = (await call(`/v1/drops/${a.hi.drop}/pictures?drawn=1`, { token: ari.token, rawBody: png })).body;
+    await vi.waitFor(() => expect(b.here.find((one) => one.seat === a.hi.you)).toMatchObject({ name: "Ari", picture: id }));
+    expect(c.here.find((one) => one.seat === a.hi.you)).toBeTruthy();
+    expect(JSON.stringify(c.here)).not.toContain(id);
+    // Still, once they've been gone so long that they come back to a new place.
+    await room((await looOf(ari))!).out(ari.id);
+    const back = await enter(ari, a.drop);
+    expect([back.hi.loo, back.hi.you]).not.toEqual([a.hi.loo, a.hi.you]);
+    expect(back.here.find((one) => one.seat === back.hi.you)).toMatchObject({ picture: id });
+  });
+});
+
 describe("something's brewing", () => {
   it("lands as the same drop, in the same loo, and only then is it a poo", async () => {
     const [ari, jordan, sam, kim] = await people("Ari", "Jordan", "Sam", "Kim");

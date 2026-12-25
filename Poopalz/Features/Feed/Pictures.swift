@@ -1,3 +1,4 @@
+import PencilKit
 import PoopalzCore
 import SwiftUI
 
@@ -6,6 +7,8 @@ import SwiftUI
 enum Pick {
     case chosen(Chosen)
     case picture(Data)
+    /// One you drew, which is what your poo looks like from then on if it's about your own.
+    case drawing(Data)
 }
 
 /// The pictures pals have made for each other, kept while the app is open.
@@ -13,9 +16,12 @@ enum Pick {
 final class Pictures {
     private(set) var images: [String: UIImage] = [:]
     @ObservationIgnored private var asked: Set<String> = []
+    /// A drawing that hasn't gone yet.
+    var unsent = PKDrawing()
     @ObservationIgnored private let api: any PoopalzService
+    @ObservationIgnored private let drew: () -> Void
 
-    init(api: any PoopalzService) { self.api = api }
+    init(api: any PoopalzService, drew: @escaping () -> Void = {}) { (self.api, self.drew) = (api, drew) }
 
     /// Nil until it's here. It stays nil for one that isn't for you, or has been taken back.
     subscript(id: String?) -> UIImage? {
@@ -38,17 +44,39 @@ final class Pictures {
     }
 
     /// Sends a picture about a drop, so pals can see it wherever it lands. About one nobody has been told of, it stays here.
-    func chosen(_ pick: Pick, about dropID: String?) async throws -> Chosen {
+    /// If that or what you then `use` it for fails, a drawing is there to send again.
+    func chosen(_ pick: Pick, about dropID: String?, use: (Chosen) async throws -> Void = { _ in }) async throws -> Chosen {
         switch pick {
-        case .chosen(let chosen): return chosen
+        case .chosen(let chosen):
+            try await use(chosen)
+            return chosen
         case .picture(let png):
-            let id = if let dropID { try await api.sendPicture(png, about: dropID) } else { UUID().uuidString.lowercased() }
-            images[id] = UIImage(data: png)
-            return Chosen(picture: id)
+            let chosen = try await send(png, about: dropID, drawn: false)
+            try await use(chosen)
+            return chosen
+        case .drawing(let png):
+            // Off the paper at once, so you can start another while it goes.
+            let going = unsent
+            if dropID != nil { unsent = PKDrawing() }
+            do {
+                let chosen = try await send(png, about: dropID, drawn: true)
+                drew()
+                try await use(chosen)
+                return chosen
+            } catch {
+                if unsent.strokes.isEmpty { unsent = going }
+                throw error
+            }
         }
     }
 
-    func forget() { (images, asked) = ([:], []) }
+    private func send(_ png: Data, about dropID: String?, drawn: Bool) async throws -> Chosen {
+        let id = if let dropID { try await api.sendPicture(png, about: dropID, drawn: drawn) } else { UUID().uuidString.lowercased() }
+        images[id] = UIImage(data: png)
+        return Chosen(picture: id)
+    }
+
+    func forget() { (images, asked, unsent) = ([:], [], PKDrawing()) }
 
     /// How wide one is, in pixels. Big enough for the biggest thing on the loo's screen.
     static let width: CGFloat = 192

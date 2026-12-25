@@ -613,8 +613,8 @@ final class FirstDropUITests: XCTestCase {
         var reachable: [String] = []
         repeat {
             reachable = ring.allElementsBoundByIndex.filter { $0.isHittable }.map { $0.label }
-        } while reachable.count < 9 && Date.now < deadline
-        XCTAssertEqual(reachable.count, 9, "Only \(reachable) can be reached")
+        } while reachable.count < 10 && Date.now < deadline
+        XCTAssertEqual(reachable.count, 10, "Only \(reachable) can be reached")
         XCTAssertTrue(app.buttons["Close reactions"].isHittable)
     }
 
@@ -660,6 +660,38 @@ final class FirstDropUITests: XCTestCase {
         app.buttons["picker.send"].tap()
         XCTAssertTrue(app.buttons["play.react"].waitForExistence(timeout: patience))
         frames("picture-loo", count: 6)
+    }
+
+    /// Drawn while you're sat there, thrown about, and what your poo looks like in the feed.
+    func testDrawYourOwn() {
+        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzCrowd", "5"])
+        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
+        app.buttons["wheel.drop"].tap()
+        XCTAssertTrue(app.buttons["picker.send"].waitForExistence(timeout: patience))
+        app.buttons["picker.send"].tap()
+        XCTAssertTrue(app.buttons["play.react"].waitForExistence(timeout: patience))
+        app.buttons["play.react"].tap()
+        XCTAssertTrue(app.buttons["react.draw"].waitForExistence(timeout: patience))
+        proof("draw-ring")
+        app.buttons["react.draw"].tap()
+        let paper = app.descendants(matching: .any)["draw.paper"]
+        XCTAssertTrue(paper.waitForExistence(timeout: patience))
+        XCTAssertFalse(app.buttons["draw.done"].isEnabled)
+        func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate { paper.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
+        for (from, to) in [(at(0.2, 0.8), at(0.8, 0.8)), (at(0.3, 0.62), at(0.7, 0.62)), (at(0.4, 0.44), at(0.6, 0.44))] { from.press(forDuration: 0.05, thenDragTo: to) }
+        app.buttons["Red"].tap()
+        at(0.1, 0.1).press(forDuration: 0.05, thenDragTo: at(0.9, 0.2))
+        app.buttons["draw.undo"].tap()
+        proof("draw-paper")
+        // Changed your mind? It's still there if you change it back.
+        app.buttons["draw.close"].tap()
+        XCTAssertTrue(paper.waitForNonExistence(timeout: patience))
+        app.buttons["react.draw"].tap()
+        XCTAssertTrue(paper.waitForExistence(timeout: patience))
+        XCTAssertTrue(app.buttons["draw.done"].isEnabled)
+        app.buttons["draw.done"].tap()
+        XCTAssertTrue(paper.waitForNonExistence(timeout: patience))
+        frames("draw-loo", count: 6)
     }
 
     /// The line your pals get is there before you send. Leave it, roll another, or write your own.
