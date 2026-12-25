@@ -38,9 +38,9 @@ public protocol PoopalzService: LockedLogService {
     func registerDevice(apnsToken: String, environment: String) async throws
     func addPal(inviteCode: String) async throws -> Pal
     func pals() async throws -> PalList
-    /// A code for one person, so you can see when they join. `email` is where it goes, when it goes to one: if they sign
-    /// up with it, your invite is waiting for them.
-    func createInvite(email: String?) async throws -> Invite
+    /// A code for one person, so you can see when they join. `contact` is the number or email it goes to, and `email` one
+    /// your contacts has for them: if they sign up with either, your invite is waiting for them.
+    func createInvite(contact: String, email: String?) async throws -> Invite
     /// Which of these emails belong to people who let pals find them.
     func findPals(emails: [String]) async throws -> [FoundPal]
     func setFindable(_ on: Bool) async throws -> Account
@@ -185,7 +185,7 @@ public struct HTTPPoopalzService: PoopalzService {
     private struct PalBody: Decodable { var pal: Pal }
     private struct AskBody: Encodable { var handle: String }
     private struct AskAnswer: Decodable { var pal: Pal? }
-    private struct NewInvite: Encodable { var toHash: String? }
+    private struct NewInvite: Encodable { var toHash: String?; var toPhoneHash: String? }
     private struct FindBody: Encodable { var hashes: [String] }
     private struct FoundBody: Decodable { var found: [FoundPal] }
     private struct MuteBody: Encodable { var muted: Bool }
@@ -294,8 +294,8 @@ public struct HTTPPoopalzService: PoopalzService {
 
     public func pals() async throws -> PalList { try await send("GET", "/v1/pals") }
 
-    public func createInvite(email: String?) async throws -> Invite {
-        let made: MadeInvite = try await send("POST", "/v1/invites", body: NewInvite(toHash: email.map(EmailHash.of)))
+    public func createInvite(contact: String, email: String?) async throws -> Invite {
+        let made: MadeInvite = try await send("POST", "/v1/invites", body: NewInvite(toHash: email.map(EmailHash.of), toPhoneHash: PhoneHash.of(contact)))
         return made.invite
     }
 

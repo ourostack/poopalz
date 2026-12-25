@@ -7,31 +7,31 @@ import { LIMITS, clientIp, enforce } from "./ratelimit";
 const HASH = /^[0-9a-f]{64}$/;
 
 /**
- * What we keep for an email: an HMAC, under a secret that isn't in the database, of the SHA-256 the app sends. A leaked
- * database alone can't be checked against a list of addresses. It's still not anonymous, so never call it that.
+ * What we keep for an email or a number: an HMAC, under a secret that isn't in the database, of the SHA-256 the app sends.
+ * A leaked database alone can't be checked against a list of addresses, or against every number there is. It's still not anonymous, so never call it that.
  */
 async function keep(env: Env, sha256: string): Promise<string> {
   if (!env.CONTACT_PEPPER) throw new ApiError(503, "find_unavailable", "Finding pals is taking a break. Send them your link instead.");
   return hmacHex(env.CONTACT_PEPPER, sha256);
 }
 
-/** The hash to keep on an invite, or null when it didn't go to an email. */
-export async function invitedHash(env: Env, sent: unknown): Promise<string | null> {
+/** The hash to keep on an invite, or null when there's none in `field`. */
+export async function invitedHash(env: Env, sent: unknown, field: string): Promise<string | null> {
   if (sent === undefined) return null;
-  if (typeof sent !== "string" || !HASH.test(sent)) throw new ApiError(400, "invalid_hash", "toHash must be a SHA-256 in hex.");
+  if (typeof sent !== "string" || !HASH.test(sent)) throw new ApiError(400, "invalid_hash", `${field} must be a SHA-256 in hex.`);
   return env.CONTACT_PEPPER ? keep(env, sent) : null;
 }
 
-/** Every pal who invited this email asks to be its account's pal, whichever way the app was installed, and hears they're here. */
-export async function claimInvites(c: Ctx, account: { id: string; name: string }, email: string | null): Promise<void> {
-  if (!email || !c.env.CONTACT_PEPPER) return;
+/** Every pal who invited this email or number asks to be its account's pal, however the app was installed, and hears they're here. */
+export async function claimInvites(c: Ctx, account: { id: string; name: string }, address: string | null): Promise<void> {
+  if (!address || !c.env.CONTACT_PEPPER) return;
   const { results } = await c.env.DB.prepare(
     `INSERT OR IGNORE INTO requests (from_id, to_id, created_at, code)
-     SELECT account_id, ?1, ?2, MIN(code) FROM invites WHERE to_hash = ?3 AND joined_id IS NULL AND account_id <> ?1
+     SELECT account_id, ?1, ?2, MIN(code) FROM invites WHERE (to_hash = ?3 OR to_phone_hash = ?3) AND joined_id IS NULL AND account_id <> ?1
        AND NOT EXISTS (SELECT 1 FROM pals WHERE account_id = ?1 AND pal_id = invites.account_id)
        AND NOT EXISTS (SELECT 1 FROM blocks WHERE (account_id = ?1 AND blocked_id = invites.account_id) OR (account_id = invites.account_id AND blocked_id = ?1))
      GROUP BY account_id RETURNING from_id AS id`,
-  ).bind(account.id, nowIso(), await keep(c.env, await sha256Hex(email))).all<{ id: string }>();
+  ).bind(account.id, nowIso(), await keep(c.env, await sha256Hex(address))).all<{ id: string }>();
   if (results.length > 0) notify(c, results.map((row) => row.id), account.id, { kind: "signup" }, (line) => buildPalPush(account, "signup", line));
 }
 

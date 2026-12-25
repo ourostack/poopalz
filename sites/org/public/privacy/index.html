@@ -64,7 +64,7 @@
 <ul>
   <li>Your name and handle</li>
   <li>Who your pals are, who you've asked to be one, and the invites you send or accept</li>
-  <li>When a pal invites you: that you tapped "Get Poopalz" on their invite or joined the Android list from it, and when. They can see that it was opened, and that you've signed up if they invited the email address you use</li>
+  <li>When a pal invites you: that you tapped "Get Poopalz" on their invite or joined the Android list from it, and when. They can see that it was opened, and that you've signed up if they invited the number or email address you use</li>
   <li>What you drop: the kind, when, the date where you were, any words of your own, and which pals it went to. We get it even if you have no pals yet</li>
   <li>What you send your pals: reactions, and pictures you make or pick for them, like a drawing, a genmoji or a sticker. A sticker can be made from a photo. We can read all of these</li>
   <li>Which pals reacted to a drop, came in or went too. From that we work out streaks, which you and that pal both see</li>
@@ -83,7 +83,8 @@
 <h2>Finding pals</h2>
 <p>You pick people in Apple's contact picker, and the app gets only the ones you pick. It turns their email addresses into hashes, which are scrambled versions, and asks our server whether any belong to a pal who's already here. We don't store that question. Phone numbers aren't sent for this at all.</p>
 <p>"Let pals find me" is off until you turn it on, when you sign up or under Me. While it's on, people who have your email address, and your pals' pals, can see your name and handle. Turn it off and we delete the hash we kept for it. Hashing isn't magic: someone who already has your address could work out that a hash is yours, so we lock ours with a key kept outside the database.</p>
-<p>When you text an invite to someone who has an email address in your contacts, we keep its hash for up to 90 days, so your invite is waiting if they sign up with that address. Their name stays on your phone. Their number or email is tucked into the link you text them, so that they don't have to type it on our waitlist. We get it only if they join the list.</p>
+<p>When you text somebody an invite, we keep a hash of the number you picked, and of their email address if your contacts has one, for up to 90 days. If they sign up with either, your invite is waiting for them, and we tell you somebody you invited is here. It would be easy to try every phone number there is against a plain hash, so these are locked with the same key.</p>
+<p>Their name stays on your phone. Their number or email itself is tucked into the link you text them, so that they don't have to type it on our waitlist. We get it only if they join the list.</p>
 
 <h2>Crash reports and counts</h2>
 <p>The app sends us two things so we can fix it, and you can turn both off under Me, Help fix Poopalz:</p>

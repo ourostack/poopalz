@@ -35,7 +35,7 @@ final class AppModel {
         var name: String
         /// The phone number or email it went to.
         var contact: String
-        /// Their email, when your contacts has one, so the invite is waiting if they sign up with it.
+        /// Their email, when your contacts has one, so the invite is waiting if they sign up with that instead.
         var email: String?
         var nudgedAt: Date?
     }
@@ -983,7 +983,7 @@ final class AppModel {
     /// Makes an invite for one person and remembers who it's for.
     func invite(_ person: Invitee) async throws -> Invite {
         let owner = owner
-        let invite = try await api.createInvite(email: person.email)
+        let invite = try await api.createInvite(contact: person.contact, email: person.email)
         changeInvited(of: owner) { $0[invite.code] = person }
         return invite
     }

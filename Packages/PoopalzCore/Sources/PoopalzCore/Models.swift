@@ -106,6 +106,31 @@ public enum EmailHash {
     }
 }
 
+/// The number an invite is texted to goes to the API as a hash only, of the one spelling accounts are matched by, such as
+/// +15550100123 (`normalizePhone` in api/src/contact.ts).
+public enum PhoneHash {
+    /// Where a number saved without its country code is a +1 number. Anywhere else ten digits can look just like one, and
+    /// the invite would find a stranger.
+    private static let plusOne: Set<String> = ["US", "CA", "PR", "GU", "VI", "AS", "MP"]
+
+    /// Nil when it isn't a number, or we can't tell which country it's in. Then the invite's link still works.
+    public static func of(_ typed: String, region: String? = Locale.current.region?.identifier) -> String? {
+        number(typed, region: region).map(EmailHash.of)
+    }
+
+    static func number(_ typed: String, region: String?) -> String? {
+        // Contacts apps can wrap a number in invisible direction marks, and write "+44 (0)20" for +44 20.
+        let text = typed.replacing(/\p{Cf}/, with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.wholeMatch(of: /\+?[0-9\s().\-\u{2010}-\u{2015}]+/) != nil else { return nil }
+        let abroad = text.hasPrefix("+") || text.hasPrefix("00")
+        var digits = (abroad ? text.replacing("(0)", with: "", maxReplacements: 1) : text).filter { ("0"..."9").contains($0) }
+        if abroad, digits.hasPrefix("00") { digits.removeFirst(2) }
+        if abroad, !digits.hasPrefix("1") { return digits.wholeMatch(of: /[2-9][0-9]{7,14}/) == nil ? nil : "+" + digits }
+        guard abroad || region.map(plusOne.contains) == true, let match = digits.wholeMatch(of: /1?([2-9][0-9]{2}[2-9][0-9]{6})/) else { return nil }
+        return "+1" + match.1
+    }
+}
+
 /// Everything My Pals shows.
 public struct PalList: Codable, Sendable, Equatable {
     public var pals: [Pal]

@@ -51,16 +51,17 @@ export async function getInvite(c: Ctx): Promise<Response> {
   return json({ from: { name: from.name, handle: from.handle } });
 }
 
-/** A code for one person, so you can see when they join. `toHash` is the email it goes to, when it goes to one. */
+/** A code for one person, so you can see when they join. `toPhoneHash` is the number it's texted to, and `toHash` their email. */
 export async function createInvite(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
   await enforce(c.env.DB, [[LIMITS.palsPerAccount, account.id]]);
   const body = await readJson(c.request);
-  onlyKeys(body, ["toHash"]);
-  const toHash = await invitedHash(c.env, body.toHash);
+  onlyKeys(body, ["toHash", "toPhoneHash"]);
+  const toHash = await invitedHash(c.env, body.toHash, "toHash");
+  const toPhoneHash = await invitedHash(c.env, body.toPhoneHash, "toPhoneHash");
   const code = randomFrom(INVITE_ALPHABET, 10);
   const at = nowIso();
-  await c.env.DB.prepare("INSERT INTO invites (code, account_id, created_at, to_hash) VALUES (?1, ?2, ?3, ?4)").bind(code, account.id, at, toHash).run();
+  await c.env.DB.prepare("INSERT INTO invites (code, account_id, created_at, to_hash, to_phone_hash) VALUES (?1, ?2, ?3, ?4, ?5)").bind(code, account.id, at, toHash, toPhoneHash).run();
   return json({ invite: { code, at, openedAt: null, joinedId: null, here: false } }, 201);
 }
 
@@ -141,7 +142,7 @@ export async function declineRequest(c: Ctx): Promise<Response> {
 
 /**
  * Everything My Pals shows: your pals, who has asked you, the invites you made, who you asked in the last 30 days, and
- * who you might know. An invite is `here` once the person it was emailed to has signed up but not said yes. A no looks
+ * who you might know. An invite is `here` once the person it went to has signed up but not said yes. A no looks
  * the same as no answer yet.
  */
 export async function listPals(c: Ctx): Promise<Response> {

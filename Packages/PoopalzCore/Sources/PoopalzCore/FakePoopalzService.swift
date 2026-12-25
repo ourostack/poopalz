@@ -381,7 +381,7 @@ public actor FakePoopalzService: PoopalzService {
         suggestions.removeAll { $0.id == id }
     }
 
-    public func createInvite(email: String?) async throws -> Invite {
+    public func createInvite(contact: String, email: String?) async throws -> Invite {
         try check()
         made.insert(Invite(code: makeID("invite").replacingOccurrences(of: "-", with: ""), at: Date()), at: 0)
         let invite = made[0]
