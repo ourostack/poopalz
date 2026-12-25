@@ -150,19 +150,20 @@ export class Room extends DurableObject<Env> {
 
   /**
    * Somebody has come in to keep people company. Which of them are pooping with their phone away, may know who came, and
-   * haven't heard it before, with everybody they'd find: whoever has come in since, the newest first.
+   * haven't heard it before, with everybody who has come in since: this one first, then the newest.
    */
   async company(id: string): Promise<Company[]> {
     const me = this.person(id);
     if (!me || me.drop !== null) return [];
-    const asleep = this.others(me).filter((one) => isPooping(one) && !this.socket(one.seat) && this.sees(one, me) && !one.heard?.includes(id));
+    // A visitor whose line only blinked was there before their phone went.
+    const asleep = this.others(me).filter((one) => isPooping(one) && !this.socket(one.seat) && this.sees(one, me) && me.came > (one.left ?? 0) && !one.heard?.includes(id));
     if (asleep.length === 0) return [];
     for (const one of asleep) one.heard = [...(one.heard ?? []), id];
     await this.save();
     return asleep.map((one) => ({
       id: one.id, drop: one.drop!,
-      who: this.others(one).filter((pal) => pal.drop === null && pal.came > (one.left ?? 0) && this.socket(pal.seat) && this.sees(one, pal))
-        .sort((a, b) => b.seat - a.seat).map(({ id, name }) => ({ id, name })),
+      who: [me, ...this.others(one).filter((pal) => pal !== me && pal.drop === null && pal.came > (one.left ?? 0) && this.socket(pal.seat) && this.sees(one, pal)).sort((a, b) => b.seat - a.seat)]
+        .map(({ id, name }) => ({ id, name })),
     }));
   }
 

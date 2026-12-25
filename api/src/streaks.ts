@@ -48,13 +48,20 @@ export async function met(env: Env, loo: string, accountId: string): Promise<voi
   ]);
 }
 
-/** Runs something a pal does to `accountId`, and answers what it made their streak, or 0 when it didn't go up. */
+/** Runs something a pal does to `accountId`, and answers what it made their streak, or 0 when it didn't go up or we can't tell. */
 export async function rise<T>(db: D1Database, accountId: string, pal: string, what: () => Promise<T>): Promise<[T, number]> {
-  const now = async () => (await streaks(db, accountId, pal)).get(pal)?.streak ?? 0;
+  const now = async () => {
+    try {
+      return (await streaks(db, accountId, pal)).get(pal)?.streak ?? 0;
+    } catch (err) {
+      console.error("streak failed", err);
+      return null;
+    }
+  };
   const before = await now();
   const done = await what();
   const after = await now();
-  return [done, after > before ? after : 0];
+  return [done, before !== null && after !== null && after > before ? after : 0];
 }
 
 export interface Streak { streak: number; best: number }

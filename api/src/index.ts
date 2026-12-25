@@ -321,14 +321,14 @@ async function createDrop(c: Ctx): Promise<Response> {
   const answering = body.with ?? body.too;
   try {
     // Whose poo they're answering, if they were told about it.
-    const theirs = typeof answering === "string" ? await canSeeDrop(db, answering, account.id) : null;
-    if (theirs && told.includes(theirs.from_id)) because = { of: theirs.from_id, streak: (await rise(db, theirs.from_id, account.id, sitDown))[1] };
+    const theirs = typeof answering === "string" ? await canSeeDrop(db, answering, account.id).catch(() => null) : null;
+    if (theirs) because = { of: theirs.from_id, streak: (await rise(db, theirs.from_id, account.id, sitDown))[1] };
     else await sitDown();
   } catch (err) {
     console.error("loo failed", err);
   }
   // Somebody whose 🚨 has landed was in there already.
-  await tell(c, account, mine, says, toTell, seated, landed?.now ? null : because, landed?.now === true);
+  await tell(c, account, mine, says, toTell, seated, because, landed?.now === true);
   if (landed?.now) {
     later(c, () => addOne(db, "brewed_landed"));
     return json({ drop: answer(landed) }, 201);

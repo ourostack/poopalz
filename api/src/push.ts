@@ -126,7 +126,7 @@ export function buildPalPush({ id, name }: { id: string; name: string }, kind: "
 }
 
 /**
- * Pals came into your loo while your phone was away, the newest first. The app doesn't know this kind, so a tap opens it
+ * Pals came into your loo while your phone was away. The one who has just done so is first, and the streak is with them. The app doesn't know this kind, so a tap opens it
  * where you left it, which is the loo. The next one in takes this one's place.
  */
 export function buildCompanyPush(names: string[], dropId: string, line: number, streak = 0): PushMessage {
