@@ -316,6 +316,8 @@ struct PlayScreen<Controls: View>: View {
                 .padding(.top, sideBySide ? 10 : 24)
                 .frame(maxWidth: .infinity)
                 PlayArea(room: room)
+                    // It fills the screen, so VoiceOver would find it where the ring's buttons are.
+                    .accessibilityHidden(isPicking)
             }
             HStack(alignment: .top, spacing: 12) {
                 controls(sideBySide).frame(maxWidth: .infinity)
