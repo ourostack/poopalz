@@ -30,7 +30,8 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 | `DELETE /v1/log?version=<version>` | | `200 {ok:true}`. Deletes the backup only. `409 log_conflict` when a newer version is there. |
 | `POST /v1/devices` | `{apnsToken, environment: "sandbox"\|"production"}` | `201 {device:{apnsToken, environment}}`. Upserts; an account can have several devices. Sends the pushes the account missed. |
 | `DELETE /v1/devices/:apnsToken` | | `200 {ok:true}` |
-| `POST /v1/invites` | `{toHash?, toPhoneHash?}` | `201 {invite:{code,at,openedAt,joinedId,here}}`. A code for one person, used like `inviteCode`, so you can see when they open it and join. `toPhoneHash` is the SHA-256 (hex) of the number it's texted to, written like `+15550100123`, and `toHash` that of their trimmed, lower-case email: when that person signs up with either, your invite is waiting as a request. We keep an HMAC of each for 90 days at most. |
+| `POST /v1/invites` | `{toHash?}` | `201 {invite:{code,at,openedAt,joinedId,here}}`. A code for one person, used like `inviteCode`, so you can see when they open it and join. Only builds from before `/sent` send `toHash` here. |
+| `POST /v1/invites/{code}/sent` | `{toHash?, toPhoneHash?}` | `{ok:true}`. Say it once the text has gone. `toPhoneHash` is the SHA-256 (hex) of the number, written like `+15550100123`, and `toHash` that of their trimmed, lower-case email: when that person signs up with either, your invite is waiting as a request. We keep an HMAC of each for 90 days at most. |
 | `DELETE /v1/invites/:code` | | `200 {ok}`. That invite stops working. |
 | `POST /v1/me/invite-code` | | `200` as `GET /v1/me`, with a new `inviteCode`. The old link stops working. |
 | `POST /v1/requests` | `{handle}` | Asks someone to be your pal: `202 {asked:{name,handle}}`, or `201 {pal, created}` when they had asked you. They get a push. Someone blocked, or turned down before, gets the same `202` and nothing is sent. |

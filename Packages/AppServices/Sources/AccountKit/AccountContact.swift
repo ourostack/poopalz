@@ -32,6 +32,19 @@ public enum AccountContact: Equatable, Sendable {
         self = .phone("+1\(number)")
     }
 
+    /// Where a number saved without its country code is a +1 one.
+    private static let plusOne: Set<String> = ["US", "CA", "PR", "GU", "VI", "AS", "MP"]
+
+    /// A number out of somebody's contacts, as `+15552010123`, when it's certain to be a +1 number: those are the only ones
+    /// we can text a code to. Without a country code that takes a phone from there, since ten digits in India can be a
+    /// stranger's American number. Nil otherwise.
+    public static func surelyPlusOne(_ typed: String, region: String? = Locale.current.region?.identifier) -> String? {
+        let digits = typed.filter { $0 == "+" || ($0.isASCII && $0.isNumber) }
+        guard digits.hasPrefix("+1") || (!digits.hasPrefix("+") && !digits.hasPrefix("0") && region.map(plusOne.contains) == true),
+              case .phone(let number) = AccountContact(typed), number.hasPrefix("+1") else { return nil }
+        return number
+    }
+
     /// What to send the server.
     public var address: String {
         switch self {

@@ -6,7 +6,7 @@ import { claimInvites, findPals, hideSuggestion, setFindable } from "./findpals"
 import { assertKind, cleanHandle, suggestHandle, cleanWords } from "./handles";
 import { deleteLog, getLog, putLog } from "./gutlog";
 import { ApiError, INVITE_ALPHABET, errorResponse, json, nowIso, onlyKeys, randomFrom, readJson, sha256Hex } from "./http";
-import { acceptRequest, addPal, areMutualPals, askPal, blockAccount, cancelInvite, createInvite, declineRequest, getInvite, listPals, newInviteCode, patchPal, removePal } from "./pals";
+import { acceptRequest, addPal, areMutualPals, askPal, blockAccount, cancelInvite, createInvite, declineRequest, getInvite, inviteSent, listPals, newInviteCode, patchPal, removePal } from "./pals";
 import { PICTURE_EMOJI, getPicture, isTheirPicture, postPicture } from "./pictures";
 import { buildCompanyPush, buildDropPush, buildReactionPush, type Says } from "./push";
 import { LIMITS, clientIp, enforce } from "./ratelimit";
@@ -568,6 +568,7 @@ const routes: Array<[string, RegExp, Handler]> = [
   ["GET", /^\/v1\/handles\/([^/]+)$/, checkHandle],
   ["GET", /^\/v1\/invites\/([^/]+)$/, getInvite],
   ["POST", /^\/v1\/invites$/, createInvite],
+  ["POST", /^\/v1\/invites\/([^/]+)\/sent$/, inviteSent],
   ["DELETE", /^\/v1\/invites\/([^/]+)$/, cancelInvite],
   ["POST", /^\/v1\/me\/invite-code$/, newInviteCode],
   ["GET", /^\/v1\/me$/, getMe],

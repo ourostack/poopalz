@@ -25,9 +25,10 @@ export async function invitedHash(env: Env, sent: unknown, field: string): Promi
 /** Every pal who invited this email or number asks to be its account's pal, however the app was installed, and hears they're here. */
 export async function claimInvites(c: Ctx, account: { id: string; name: string }, address: string | null): Promise<void> {
   if (!address || !c.env.CONTACT_PEPPER) return;
+  const column = address.includes("@") ? "to_hash" : "to_phone_hash";
   const { results } = await c.env.DB.prepare(
     `INSERT OR IGNORE INTO requests (from_id, to_id, created_at, code)
-     SELECT account_id, ?1, ?2, MIN(code) FROM invites WHERE (to_hash = ?3 OR to_phone_hash = ?3) AND joined_id IS NULL AND account_id <> ?1
+     SELECT account_id, ?1, ?2, MIN(code) FROM invites WHERE ${column} = ?3 AND joined_id IS NULL AND account_id <> ?1
        AND NOT EXISTS (SELECT 1 FROM pals WHERE account_id = ?1 AND pal_id = invites.account_id)
        AND NOT EXISTS (SELECT 1 FROM blocks WHERE (account_id = ?1 AND blocked_id = invites.account_id) OR (account_id = invites.account_id AND blocked_id = ?1))
      GROUP BY account_id RETURNING from_id AS id`,

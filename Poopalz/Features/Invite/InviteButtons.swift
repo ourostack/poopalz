@@ -21,7 +21,7 @@ struct InviteButtons: View {
                 texter.share(model, account)
             }
             .accessibilityIdentifier("invite.share")
-            Text("You choose who from your contacts. We never see the rest, and nothing is sent until you send it.")
+            Text("The app only sees the people you pick, and nobody's texted until you send it. Then we keep a scrambled copy of their number and email, so you two find each other when they join.")
                 .font(.poopalz(.footnote, weight: .regular))
                 .foregroundStyle(Palette.muted)
                 .multilineTextAlignment(.center)
@@ -65,7 +65,7 @@ private struct PickedPalsSheet: View {
     }
 
     private func isPal(_ handle: String) -> Bool { model.pals.contains { $0.handle == handle } }
-    private func invited(_ person: AppModel.Invitee) -> Bool { model.waiting.contains { model.invited[$0.code] == person } }
+    private func invited(_ person: AppModel.Invitee) -> Bool { model.waiting.contains { model.invited[$0.code]?.contact == person.contact } }
 
     private func subtitle(_ pick: InviteTexter.Picked) -> String {
         guard let handle = pick.handle else { return invited(pick.person) ? "Invited" : pick.person.contact }

@@ -56,7 +56,6 @@ import SwiftUI
     @ObservationIgnored var still = false
     @ObservationIgnored private var field = PlayField()
     @ObservationIgnored private let api: any PoopalzService
-    @ObservationIgnored private let company: Company
     /// Which loo this phone is in, once it has been in one.
     @ObservationIgnored private(set) var loo: String?
     @ObservationIgnored private var line: (any PlayLine)?
@@ -85,8 +84,8 @@ import SwiftUI
     /// Since when the line has been wanted and not there. Nil while it's up, or nobody is looking.
     @ObservationIgnored private var without: Double?
 
-    init(api: any PoopalzService, dropID: String?, kind: PooType, isPooping: Bool, company: Company, pictures: Pictures? = nil, fell: @escaping (Date) -> Void = { _ in }, earn: @escaping (Badge) -> Void = { _ in }, tally: @escaping (ProductEvent) -> Void = { _ in }) {
-        (self.api, self.dropID, self.kind, self.isPooping, self.company, self.fell, self.earn, self.tally) = (api, dropID, kind, isPooping, company, fell, earn, tally)
+    init(api: any PoopalzService, dropID: String?, kind: PooType, isPooping: Bool, pictures: Pictures? = nil, fell: @escaping (Date) -> Void = { _ in }, earn: @escaping (Badge) -> Void = { _ in }, tally: @escaping (ProductEvent) -> Void = { _ in }) {
+        (self.api, self.dropID, self.kind, self.isPooping, self.fell, self.earn, self.tally) = (api, dropID, kind, isPooping, fell, earn, tally)
         self.pictures = pictures ?? Pictures(api: api)
         field.advance(to: Self.now)
     }
@@ -103,7 +102,7 @@ import SwiftUI
         guard let dropID else { return false }
         for wait in [0.5, 1.5, 0] {
             do {
-                connect(with: try await api.play(dropID: dropID, loo: company, back: nil))
+                connect(with: try await api.play(dropID: dropID, loo: .anyone, back: nil))
                 return true
             } catch PoopalzServiceError.unreachable {
                 try? await Task.sleep(for: .seconds(wait))
@@ -232,7 +231,7 @@ import SwiftUI
         var trying = Self.now
         while !Task.isCancelled {
             do {
-                let line: any PlayLine = if let next { next } else { try await api.play(dropID: self.dropID ?? dropID, loo: company, back: loo) }
+                let line: any PlayLine = if let next { next } else { try await api.play(dropID: self.dropID ?? dropID, loo: .anyone, back: loo) }
                 next = nil
                 guard !Task.isCancelled else { return line.close() }
                 self.line = line

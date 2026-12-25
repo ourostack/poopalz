@@ -27,31 +27,6 @@ import Testing
         #expect(EmailHash.of(" Sam@Example.com ") == "cd25a6171969f2a3c6e35c7667e3908ef1bd2424241db04411a0eec454ca6c16")
     }
 
-    @Test(arguments: [
-        // With and without the country code, however your contacts writes it.
-        ("(555) 201-0123", "US", "+15552010123"), ("+1 (555) 201-0123", "US", "+15552010123"),
-        ("1-555-201-0123", "CA", "+15552010123"), ("\u{202A}+1 555\u{2011}201\u{2011}0123\u{202C}", "US", "+15552010123"),
-        ("+1 555 201 0123", "GB", "+15552010123"), ("001 555 201 0123", "DE", "+15552010123"),
-        ("+44 (0)20 7946 0123", "US", "+442079460123"), ("0044 20 7946 0123", "GB", "+442079460123"),
-    ])
-    func aNumberHasOneSpelling(typed: String, region: String, number: String) {
-        #expect(PhoneHash.number(typed, region: region) == number)
-    }
-
-    @Test(arguments: [
-        // Ten digits in India can be somebody else's American number.
-        ("98765 43210", "IN"), ("(555) 201-0123", nil), ("020 7946 0123", "GB"), ("020 7946 0123", "US"),
-        ("201-0123", "US"), ("(555) 201-0123 x12", "US"), ("sam@example.com", "US"), ("", "US"),
-    ] as [(String, String?)])
-    func aNumberWeCannotPlaceIsLeftOut(typed: String, region: String?) {
-        #expect(PhoneHash.of(typed, region: region) == nil)
-    }
-
-    @Test func numbersGoOutAsTheHashTheAPIExpects() {
-        // printf +15552010123 | shasum -a 256
-        #expect(PhoneHash.of("(555) 201-0123", region: "US") == "e750eed1c888959d65020d4712f0ec01e2606556fc7b7f5becc144cd8555d1fe")
-    }
-
     @Test func aTextedLinkCarriesWhoItWentTo() {
         let link = InviteLink.url(for: "k7qp2xwmab", contact: "+1 (555) 010-0?")
         #expect(link.absoluteString == "https://poopalz.com/p/k7qp2xwmab#KzEgKDU1NSkgMDEwLTA_")
@@ -163,6 +138,19 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
         let nobodys = api.lockedLogOfThisSession()
         tokens.setToken("guest")
         await #expect(throws: PoopalzServiceError.signedOut) { try await nobodys.backedUpLog() }
+    }
+
+    @Test func aTextedInviteSaysWhoItWentToAsHashesOnly() async throws {
+        let (api, _) = client()
+        StubProtocol.handler = { _ in (200, Data(#"{"ok":true}"#.utf8)) }
+        try await api.inviteSent(code: "k7qp2xwmab", number: "+15552010123", email: "Sam@example.com")
+        let request = try #require(StubProtocol.requests.first)
+        #expect(request.url?.path == "/v1/invites/k7qp2xwmab/sent")
+        // printf +15552010123 | shasum -a 256
+        #expect(try JSONDecoder().decode([String: String].self, from: request.httpBody ?? Data()) == [
+            "toPhoneHash": "e750eed1c888959d65020d4712f0ec01e2606556fc7b7f5becc144cd8555d1fe",
+            "toHash": "cd25a6171969f2a3c6e35c7667e3908ef1bd2424241db04411a0eec454ca6c16",
+        ])
     }
 
     @Test func creatingAnAccountKeepsTheToken() async throws {

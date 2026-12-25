@@ -51,18 +51,29 @@ export async function getInvite(c: Ctx): Promise<Response> {
   return json({ from: { name: from.name, handle: from.handle } });
 }
 
-/** A code for one person, so you can see when they join. `toPhoneHash` is the number it's texted to, and `toHash` their email. */
+/** A code for one person, so you can see when they join. `toHash` is the email it goes to, which only builds from before `/sent` say here. */
 export async function createInvite(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
   await enforce(c.env.DB, [[LIMITS.palsPerAccount, account.id]]);
   const body = await readJson(c.request);
-  onlyKeys(body, ["toHash", "toPhoneHash"]);
+  onlyKeys(body, ["toHash"]);
   const toHash = await invitedHash(c.env, body.toHash, "toHash");
-  const toPhoneHash = await invitedHash(c.env, body.toPhoneHash, "toPhoneHash");
   const code = randomFrom(INVITE_ALPHABET, 10);
   const at = nowIso();
-  await c.env.DB.prepare("INSERT INTO invites (code, account_id, created_at, to_hash, to_phone_hash) VALUES (?1, ?2, ?3, ?4, ?5)").bind(code, account.id, at, toHash, toPhoneHash).run();
+  await c.env.DB.prepare("INSERT INTO invites (code, account_id, created_at, to_hash) VALUES (?1, ?2, ?3, ?4)").bind(code, account.id, at, toHash).run();
   return json({ invite: { code, at, openedAt: null, joinedId: null, here: false } }, 201);
+}
+
+/** The invite went out: to the number behind `toPhoneHash`, and `toHash` is their email. Whoever signs up with either finds it waiting. */
+export async function inviteSent(c: Ctx): Promise<Response> {
+  const account = await authenticate(c);
+  await enforce(c.env.DB, [[LIMITS.invitesSentPerAccount, account.id]]);
+  const body = await readJson(c.request);
+  onlyKeys(body, ["toHash", "toPhoneHash"]);
+  const [toHash, toPhoneHash] = [await invitedHash(c.env, body.toHash, "toHash"), await invitedHash(c.env, body.toPhoneHash, "toPhoneHash")];
+  await c.env.DB.prepare("UPDATE invites SET to_hash = ?1, to_phone_hash = ?2 WHERE code = ?3 AND account_id = ?4 AND joined_id IS NULL")
+    .bind(toHash, toPhoneHash, decodeURIComponent(c.params[0]), account.id).run();
+  return json({ ok: true });
 }
 
 export async function cancelInvite(c: Ctx): Promise<Response> {

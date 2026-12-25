@@ -57,8 +57,19 @@ describe("an invite sent to an email", () => {
 });
 
 describe("an invite texted to a number", () => {
-  const text = async (from: TestAccount, number: string, email?: string) =>
-    (await call("/v1/invites", { token: from.token, body: { toPhoneHash: await sha256Hex(number), ...(email && { toHash: await sha256Hex(email) }) } })).body.invite.code as string;
+  const start = async (from: TestAccount) => (await call("/v1/invites", { token: from.token, body: {} })).body.invite.code as string;
+  const gone = async (from: TestAccount, code: string, number: string, email?: string) =>
+    call(`/v1/invites/${code}/sent`, { token: from.token, body: { toPhoneHash: await sha256Hex(number), ...(email && { toHash: await sha256Hex(email) }) } });
+  const text = async (from: TestAccount, number: string, email?: string) => {
+    const code = await start(from);
+    expect((await gone(from, code, number, email)).status).toBe(200);
+    return code;
+  };
+  /** Adds a number to an account from before sign-in. */
+  const addNumber = async (who: TestAccount, number: string) => {
+    await env.DB.prepare("INSERT INTO proofs (token_hash, kind, subject, expires_at, challenge) VALUES (?1, 'phone', ?2, '2999-01-01T00:00:00.000Z', ?3)").bind(await sha256Hex(number), number, await sha256Hex("v")).run();
+    expect((await call("/v1/signin", { token: who.token, body: { link: number, verifier: "v" } })).body.me).toMatchObject({ id: who.id, signIns: ["phone"] });
+  };
 
   it("is waiting when that person signs up with the number, or with the email it also went by", async () => {
     const ari = await account("Ari");
@@ -78,9 +89,31 @@ describe("an invite texted to a number", () => {
     // Sam's account is from before sign-in, so it can block Ari before the number is known to be Sam's.
     await palUp(ari, sam);
     expect((await call("/v1/blocks", { token: sam.token, body: { id: ari.id } })).status).toBeLessThan(300);
-    await env.DB.prepare("INSERT INTO proofs (token_hash, kind, subject, expires_at, challenge) VALUES (?1, 'phone', '+15552010132', '2999-01-01T00:00:00.000Z', ?2)").bind(await sha256Hex("sam-link"), await sha256Hex("v")).run();
-    expect((await call("/v1/signin", { token: sam.token, body: { link: "sam-link", verifier: "v" } })).body.me).toMatchObject({ id: sam.id, signIns: ["phone"] });
+    await addNumber(sam, "+15552010132");
     expect((await list(sam)).requests).toEqual([]);
+  });
+
+  it("is waiting for an account from before sign-in that adds the number", async () => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    await text(ari, "+15552010136");
+    await addNumber(sam, "+15552010136");
+    expect((await list(sam)).requests).toMatchObject([{ id: ari.id }]);
+  });
+
+  it("only counts once the text has gone, and only from whoever made the invite", async () => {
+    const [ari, kim] = [await account("Ari"), await account("Kim")];
+    await gone(kim, await start(ari), "+15552010137");
+    expect((await list(await signedUp("Sam", "phone", "+15552010137"))).requests).toEqual([]);
+  });
+
+  it("can't be used to watch a lot of numbers", async () => {
+    const ari = await account("Ari");
+    const code = await start(ari);
+    for (let i = 0; i < 50; i++) await gone(ari, code, `+1555202${1000 + i}`);
+    expect((await gone(ari, code, "+15552021999")).status).toBe(429);
+    // The field older builds use is for emails, and never finds a number.
+    await invite(ari, "+15552010138");
+    expect((await list(await signedUp("Sam", "phone", "+15552010138"))).requests).toEqual([]);
   });
 
   it("keeps the number's hash for 90 days at most, and never as it was sent", async () => {
@@ -98,7 +131,7 @@ describe("an invite texted to a number", () => {
 
   it("takes a hash only, never the number itself", async () => {
     const ari = await account("Ari");
-    expect((await call("/v1/invites", { token: ari.token, body: { toPhoneHash: "+15552010135" } })).status).toBe(400);
+    expect((await call(`/v1/invites/${await start(ari)}/sent`, { token: ari.token, body: { toPhoneHash: "+15552010135" } })).status).toBe(400);
   });
 });
 

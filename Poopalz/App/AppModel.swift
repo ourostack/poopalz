@@ -38,6 +38,8 @@ final class AppModel {
         /// Their email, when your contacts has one, so the invite is waiting if they sign up with that instead.
         var email: String?
         var nudgedAt: Date?
+        /// True from when the text went until the server knows who it went to.
+        var unsaid: Bool?
     }
 
     /// Someone you invited, and how far they've got.
@@ -73,18 +75,12 @@ final class AppModel {
     private(set) var invited: [String: Invitee] = [:]
     /// Who has just joined from your invite, until it's been celebrated.
     var justJoined: Pal?
-    /// The last poo "How'd it go?" was up for.
-    private var skips: Skips {
-        get { defaults.data(forKey: skipsKey).flatMap { try? JSONDecoder().decode(Skips.self, from: $0) } ?? Skips() }
-        set { defaults.set(try? JSONEncoder().encode(newValue), forKey: skipsKey) }
-    }
-    private var skipsKey: String { "\(Keys.detailsSkipped).\(logID ?? "")" }
-    private struct Skips: Codable { var running = 0; var last: UUID? }
+    /// Where the last poo whose "How'd it go?" was closed empty is kept.
+    private var skippedKey: String { "\(Keys.detailsSkipped).\(logID ?? "")" }
+    /// The same one, here so the line under the wheel goes as soon as you've closed it.
+    private var skipped: UUID?
     /// The reason to ask for notifications now, while the question is up.
     var pushAsk: PushAsk?
-    /// Somebody from an older version hasn't yet been told what changed in what people see and what we keep. New people read
-    /// it as they sign in.
-    private(set) var hasNews = false
     private(set) var feed: [FeedItem] = []
     private(set) var feedLoaded = false
     private(set) var feedExhausted = false
@@ -155,7 +151,6 @@ final class AppModel {
         log = (try? file(of: logID).load()) ?? GutLog()
         loadWaiting()
         isOnboarded = account?.signIns?.isEmpty == false && defaults.bool(forKey: Keys.onboarded)
-        hasNews = isOnboarded && !defaults.bool(forKey: Keys.toldAboutLoos)
         if account != nil, !isOnboarded { step = isSignedIn ? .duo : .signIn }
         pictures.drew = { [weak self] in
             self?.telemetry.used(.drawing)
@@ -182,7 +177,6 @@ final class AppModel {
         static let pushAskedAtDrop = "poopalz.pushAskedAtDrop"
         static let onboarded = "poopalz.onboarded"
         static let detailsSkipped = "poopalz.detailsSkipped"
-        static let toldAboutLoos = "poopalz.toldAboutLoos"
         static let linkSecret = "poopalz.linkSecret"
         static let pendingInvite = "poopalz.pendingInvite"
         static let usedAnotherAPI = "poopalz.usedAnotherAPI"
@@ -243,8 +237,6 @@ final class AppModel {
                         for (code, name) in ["invitekim": "Kim", "invitesam": "Sam", "invitenoa": "Noa"] { model.invited[code] = Invitee(name: name, contact: "+15550100") }
                     }
                     if config.skipOnboarding { model.finishOnboarding() }
-                    // Stands in for updating from a version before the news.
-                    if UserDefaults.standard.bool(forKey: "PoopalzUpdated") { model.hasNews = true }
                 }
             }
             if let tab = config.tab.flatMap(Tab.init(rawValue:)) { model.tab = tab }
@@ -357,17 +349,9 @@ final class AppModel {
     func finishOnboarding() {
         defaults.set(true, forKey: Keys.onboarded)
         isOnboarded = true
-        gotNews()
+        if pushAsk != nil { pushAsk = .pals }
         opened()
         Task { await permission.register() }
-    }
-
-    /// Nobody meets a stranger in the loo before this app has said that can happen.
-    private var company: Company { hasNews ? .pals : .anyone }
-
-    func gotNews() {
-        defaults.set(true, forKey: Keys.toldAboutLoos)
-        hasNews = false
     }
 
     /// Signs this phone out. Your account, pals and the private log stay.
@@ -390,7 +374,7 @@ final class AppModel {
         feed = []
         feedLoaded = false
         leaveVisit()
-        (landed, tappedDrop, joinedIn) = (nil, nil, [])
+        (landed, tappedDrop, joinedIn, pushAsk) = (nil, nil, [], nil)
         LogDocuments.forget()
         pictures.forget()
         step = .signIn
@@ -677,7 +661,7 @@ final class AppModel {
         sending.insert(queued.id)
         changeOutbox(of: owner) { $0.add(queued) }
         do {
-            let drop = try await api.sendDrop(type: type, to: queued.audience, clientID: queued.id, at: nil, live: live, too: too, loo: company, says: says, brewed: queued.brewed)
+            let drop = try await api.sendDrop(type: type, to: queued.audience, clientID: queued.id, at: nil, live: live, too: too, loo: .anyone, says: says, brewed: queued.brewed)
             settle(queued, for: owner) { $0.remove(queued.id) }
             if account?.id == owner { delivered(drop, logEntry: entry.id) }
             offline = false
@@ -841,23 +825,20 @@ final class AppModel {
 
     // MARK: How it went
 
-    /// Whether "How'd it go?" opens by itself once you've flushed. 🚨 hasn't gone anywhere yet, and somebody who skipped it
-    /// twice running would rather not be asked.
-    func asksAbout(_ id: UUID) -> Bool {
-        guard let entry = log.entries.first(where: { $0.id == id }) else { return false }
-        return entry.type != .warning && (entry.badges != nil || !entry.hasDetails && skips.running < 2)
-    }
-
-    /// It was up, and they closed it.
+    /// "How'd it go?" was up, and they closed it.
     func asked(_ id: UUID) {
         let saved = log.entries.first { $0.id == id }?.hasDetails == true
-        if !saved { skips = Skips(running: skips.running + 1, last: id) }
+        if !saved {
+            skipped = id
+            defaults.set(id.uuidString, forKey: skippedKey)
+        }
         telemetry.count(saved ? .detailsSaved : .detailsSkipped)
     }
 
-    /// Today's last one, if nobody asked how it went: you pocketed your phone, or you don't get asked any more.
+    /// Your last one, for the line under the wheel, until you've said how it went, closed it empty or half a day has gone.
+    /// 🚨 hasn't gone anywhere yet.
     var unasked: GutLogEntry? {
-        guard let last = log.entries.last, last.type != .warning, !last.hasDetails, last.id != skips.last, Calendar.current.isDate(last.at, inSameDayAs: now()) else { return nil }
+        guard let last = log.entries.last, last.type != .warning, !last.hasDetails, last.id != skipped, last.id.uuidString != defaults.string(forKey: skippedKey), now().timeIntervalSince(last.at) < 12 * 3600 else { return nil }
         return last
     }
 
@@ -867,7 +848,6 @@ final class AppModel {
             $0.bristol = bristol
             $0.notices = notices
         }
-        if bristol != nil || !notices.isEmpty { skips.running = 0 }
         saveLog()
     }
 
@@ -947,6 +927,7 @@ final class AppModel {
                 justJoined = pals.first { $0.id == id }
             }
             offline = false
+            await sayWhereInvitesWent()
         } catch { noteFailure(error, for: id, in: session) }
     }
 
@@ -983,7 +964,7 @@ final class AppModel {
     /// Makes an invite for one person and remembers who it's for.
     func invite(_ person: Invitee) async throws -> Invite {
         let owner = owner
-        let invite = try await api.createInvite(contact: person.contact, email: person.email)
+        let invite = try await api.createInvite()
         changeInvited(of: owner) { $0[invite.code] = person }
         return invite
     }
@@ -992,6 +973,19 @@ final class AppModel {
         if !waiting.contains(where: { $0.code == invite.code }) { waiting.insert(invite, at: 0) }
         telemetry.count(.inviteSent)
         Task { await askForPush(.joins(invited[invite.code]?.name)) }
+        changeInvited(of: account?.id) { $0[invite.code]?.unsaid = true }
+        Task { await sayWhereInvitesWent() }
+    }
+
+    /// Tells the server who your texts went to, so an invite is waiting when they sign up. What doesn't get through goes
+    /// again with the next look at your pals.
+    private func sayWhereInvitesWent() async {
+        let owner = account?.id
+        for (code, person) in invited where person.unsaid == true {
+            guard account?.id == owner else { return }
+            do { try await api.inviteSent(code: code, number: AccountContact.surelyPlusOne(person.contact), email: person.email) } catch { return }
+            changeInvited(of: owner) { $0[code]?.unsaid = nil }
+        }
     }
 
     /// Your link went out to someone, but only they and you know who.
@@ -1249,7 +1243,7 @@ final class AppModel {
 
     /// The way into a loo. It says what people do in there, and never who.
     private func room(_ dropID: String?, _ kind: PooType = .goodOl, isPooping: Bool) -> PlayRoom {
-        PlayRoom(api: api, dropID: dropID, kind: kind, isPooping: isPooping, company: company, pictures: pictures, fell: { [weak self] in self?.fell.insert($0) }, earn: { [weak self] in self?.earn($0) }) { [telemetry] event in
+        PlayRoom(api: api, dropID: dropID, kind: kind, isPooping: isPooping, pictures: pictures, fell: { [weak self] in self?.fell.insert($0) }, earn: { [weak self] in self?.earn($0) }) { [telemetry] event in
             telemetry.count(event)
             if event == .hadCompany { telemetry.used(.loo) }
         }
@@ -1341,7 +1335,6 @@ final class AppModel {
         guard let dropID = visiting?.dropID else { return }
         leaveVisit()
         tab = .feed
-        // Theirs, even when you went too.
         focusedDrop = tappedDrop ?? dropID
         Task { await refreshFeed() }
     }
@@ -1361,7 +1354,7 @@ final class AppModel {
         let told = result.outcome != .sent(recipients: 0)
         let room = room(told ? dropID : nil, type, isPooping: true)
         if dropID != nil { sitting = room }
-        return WheelScreen.Celebration(type: type, entry: result.entry, message: words(for: result.outcome, to: audience) + (dropID != nil && leftBehind == dropID ? " Your words didn't fit, so they got one of ours." : "") + (sent && streak > 1 ? " 🔥 \(streak) days in a row!" : ""), sent: sent, room: room)
+        return WheelScreen.Celebration(type: type, message: words(for: result.outcome, to: audience) + (dropID != nil && leftBehind == dropID ? " Your words didn't fit, so they got one of ours." : "") + (sent && streak > 1 ? " 🔥 \(streak) days in a row!" : ""), sent: sent, room: room)
     }
 
     #if DEBUG
@@ -1376,36 +1369,40 @@ final class AppModel {
 
     var pushAsked: Bool { defaults.bool(forKey: Keys.pushAsked) }
 
-    /// Brings the question up the first time there's something to hear about: right after your first invite, or when you
-    /// become pals. The duo step has its own, on the page.
+    /// Puts the question on the page when there's something to hear about: right after an invite, or when you become pals.
+    /// First run names who. After that it waits under the wheel, maybe for a while, so it only says "your pals".
     private func askForPush(_ ask: PushAsk) async {
-        guard !pushAsked, pushAsk == nil, isOnboarded || !duoStepAsks, await permission.canAsk() else { return }
-        defaults.set(true, forKey: Keys.pushAsked)
-        pushAsk = ask
+        guard !pushAsked, isOnboarded || !duoStepAsks, await permission.canAsk() else { return }
+        pushAsk = isOnboarded ? .pals : ask
     }
 
-    /// The first-run duo page greets a new pal and asks there, so nothing should come up over it.
+    /// The first-run duo page greets a new pal and asks there.
     private var duoStepAsks: Bool { !pals.isEmpty }
 
     /// Your first drop: anyone who said "not now", or was never asked, is asked once more.
     func askForPushAfterDrop() async {
         guard !defaults.bool(forKey: Keys.pushAskedAtDrop), pushAsk == nil else { return }
-        defaults.set(true, forKey: Keys.pushAskedAtDrop)
         guard await permission.canAsk() else { return }
-        defaults.set(true, forKey: Keys.pushAsked)
         pushAsk = .pals
     }
 
     /// iOS's own question, after ours. The token goes to the API as soon as it's a yes.
     func enableNotifications() async {
-        defaults.set(true, forKey: Keys.pushAsked)
+        skipNotifications()
         if await permission.ask() { await permission.register() }
     }
 
-    func skipNotifications() { defaults.set(true, forKey: Keys.pushAsked) }
+    /// Answered, either way. The second answer is the last time it's asked.
+    func skipNotifications() {
+        defaults.set(true, forKey: pushAsked ? Keys.pushAskedAtDrop : Keys.pushAsked)
+        pushAsk = nil
+    }
 
     /// Registers again on launch and on coming back, so a new token, or a yes in Settings, reaches the API.
-    func registerForPushIfAllowed() async { await permission.register() }
+    func registerForPushIfAllowed() async {
+        if pushAsk != nil, await !permission.canAsk() { pushAsk = nil }
+        await permission.register()
+    }
 
     /// Sends the APNs token to the API. Without the aps-environment entitlement this is never called, and that's fine.
     func didRegister(deviceToken: Data) async {
