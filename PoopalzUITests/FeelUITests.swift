@@ -67,6 +67,8 @@ final class FeelUITests: XCTestCase {
         look(at: "signin.failure")
     }
     func testEveryTargetIsBigEnough() { onEveryScreen { $0.expect($0.targetsBigEnough(poses: [.portrait])) } }
+    /// The clock and battery stand out from the brown while a page scrolls (Ari's phone, 2026-12-24).
+    func testTheClockStaysReadable() { onEveryScreen(except: "wheel") { $0.expect($0.clockStaysReadable()) } }
     /// Watches once the app has finished fading in from launch, which a slow simulator can stretch (CI run 51278071219). A
     /// screen that never settles is watched all the same, and fails.
     func testNothingMovesAtRest() {
