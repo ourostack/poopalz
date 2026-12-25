@@ -28,7 +28,6 @@ import Testing
         entries[0].spot = [51.51, -0.13]
         entries[1].spot = [51.51, -0.13]
         entries[2].spot = [48.86, 2.35]
-        entries[3].spot = []
         entries.append(GutLogEntry(type: .warning, at: day("2026-12-04T08")))
         let review = try #require(Review.due(GutLog(entries: entries), asOf: day("2026-12-20T12"), calendar: calendar))
         #expect((review.count, review.favourite, review.favouriteCount) == (5, .pizza, 3))

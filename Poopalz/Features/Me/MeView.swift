@@ -178,19 +178,21 @@ struct MeView: View {
                 Text("Your log, your business").font(.poopalz(.headline)).foregroundStyle(Palette.cocoa).accessibilityAddTraits(.isHeader)
                 if model.isSignedIn { LogBackupSection(turningOff: $stoppingBackup, startingOver: $restartingBackup) }
                 if model.account != nil { FindableToggle() }
-                Toggle(isOn: Binding(get: { model.remembersWhere }, set: { on in
-                    guard on else { return forgettingWhere = true }
-                    Task { if await !model.rememberWhere() { toast("Turn on Location for Poopalz in Settings first.", tone: .destructive) } }
-                })) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Remember where").font(.poopalz(.subheadline, weight: .semibold)).foregroundStyle(Palette.cocoa)
-                        Text("Puts a 💩 on a map for your year in review. Roughly where, in your private log. Only you see it.")
-                            .font(.poopalz(.footnote, weight: .regular))
-                            .foregroundStyle(Palette.muted)
+                if model.account != nil {
+                    Toggle(isOn: Binding(get: { model.remembersWhere }, set: { on in
+                        guard on else { return forgettingWhere = true }
+                        Task { if await !model.rememberWhere() { toast("Turn on Location for Poopalz in Settings first.", tone: .destructive) } }
+                    })) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Remember where").font(.poopalz(.subheadline, weight: .semibold)).foregroundStyle(Palette.cocoa)
+                            Text("Puts a 💩 on a map for your year in review. Roughly where, in your private log. Only you see it.")
+                                .font(.poopalz(.footnote, weight: .regular))
+                                .foregroundStyle(Palette.muted)
+                        }
                     }
+                    .tint(Palette.teal)
+                    .accessibilityIdentifier("me.where")
                 }
-                .tint(Palette.teal)
-                .accessibilityIdentifier("me.where")
                 Toggle(isOn: $telemetry.isOn) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Help fix Poopalz").font(.poopalz(.subheadline, weight: .semibold)).foregroundStyle(Palette.cocoa)

@@ -756,7 +756,7 @@ struct AppModelTests {
         var answer = Whereabouts.notAllowed
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let model = AppModel(api: FakePoopalzService(seed: .crowd()), tokens: MemoryTokenStore(), logFile: GutLogFile(url: folder.appendingPathComponent("log.json")), defaults: defaults,
-                             whereabouts: { answer })
+                             whereabouts: { _ in answer })
         await join(model)
         #expect(await !model.rememberWhere())
         #expect(!model.remembersWhere)
@@ -764,11 +764,17 @@ struct AppModelTests {
         model.logPrivately(.baby)
         #expect(await model.rememberWhere())
         model.logPrivately(.pizza)
-        await until { model.log.entries.last?.place != nil }
-        #expect(model.log.entries.map(\.place) == [nil, [51.51, -0.13]])
+        await until { model.log.entries.last?.spot != nil }
+        #expect(model.log.entries.map(\.spot) == [nil, [51.51, -0.13]])
         model.forgetWhere()
-        #expect(model.log.entries.allSatisfy { $0.place == nil })
+        #expect(model.log.entries.allSatisfy { $0.spot == nil })
         #expect(!model.remembersWhere)
+        // On again, until it's turned off in Settings.
+        #expect(await model.rememberWhere())
+        #expect(model.remembersWhere)
+        answer = .notAllowed
+        model.logPrivately(.pizza)
+        await until { !model.remembersWhere }
     }
 
     @Test func aBadgeIsEarnedOnceAndShownEvenToSomebodyWhoSkips() async {

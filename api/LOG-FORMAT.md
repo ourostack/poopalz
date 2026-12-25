@@ -13,7 +13,7 @@ The iPhone and Android apps both read and write this, so a person can move betwe
 
 Parts 2 to 4 are what CryptoKit calls `combined`. The additional authenticated data is `poopalz.log.v1:<account id>`, so one account's blob never opens as another's.
 
-**Any new field, `type` or notice needs a new first byte.** An older app would drop a field it doesn't know, or fail to read the log. `badges`, `ate`, `ateNote`, `shown`, `spot` and `bowl` are the exceptions: merging puts back what an older app dropped. An app never replaces a blob it can't open and read: it leaves the backup alone and asks the person to update.
+**Any new field, `type` or notice needs a new first byte.** An older app would drop a field it doesn't know, or fail to read the log. `badges`, `ate`, `ateNote`, `shown`, `spot`, `bowl` and `forgot` are the exceptions: merging puts back what an older app dropped. An app never replaces a blob it can't open and read: it leaves the backup alone and asks the person to update.
 
 ## The key
 
@@ -24,14 +24,15 @@ Keep it under both the account id and the `keyId`, save it before the first back
 ## The log
 
 ```json
-{"deleted": {"<entry id>": "…"}, "bowl": {"at": "…", "pals": ["<account id>"]}, "entries": [{"at": "…", "ate": ["spicy"], "ateNote": "…", "badges": ["elbowThigh"], "bristol": 4, "dropID": "…", "editedAt": "…", "id": "…", "notices": ["bloating"], "shown": ["<account id>"], "spot": [51.51, -0.13], "type": "perfect"}]}
+{"deleted": {"<entry id>": "…"}, "bowl": {"at": "…", "pals": ["<account id>"]}, "forgot": "…", "entries": [{"at": "…", "ate": ["spicy"], "ateNote": "…", "badges": ["elbowThigh"], "bristol": 4, "dropID": "…", "editedAt": "…", "id": "…", "notices": ["bloating"], "shown": ["<account id>"], "spot": [51.51, -0.13], "type": "perfect"}]}
 ```
 
-- `deleted`, `bowl`, `badges`, `bristol`, `dropID` and `editedAt` are left out when empty. `entries` are sorted by `at`, then `id`.
+- `deleted`, `bowl`, `forgot`, `badges`, `bristol`, `dropID` and `editedAt` are left out when empty. `entries` are sorted by `at`, then `id`.
 - `bristol` is 1 to 7. `type` is one of the API's poo types. `notices` are any of `blood black pale pain constipation diarrhea bloating cramps`; their order means nothing.
 - `badges` are the names of badges that entry earned. Keep the ones you don't know. Their order means nothing, and adding one changes nothing else.
 - `ate` is any of `spicy greasy dairy meat beans veg bread sweet coffee booze`, plus names you don't know, which you keep. `ateNote` is the same in the person's own words, and `shown` is the pals who can see the entry's details. Each is left out until the person says, and empty (`[]` or `""`) once they take it back, so a copy without one says nothing about it.
-- `spot` is roughly where, as latitude and longitude to two decimals, for people who turned that on. Leave it out when they haven't. Forgetting it leaves `[]` and is an edit. Adding one isn't.
+- `spot` is roughly where, as latitude and longitude to two decimals, for people who turned that on. Leave it out when they haven't. Adding one isn't an edit.
+- `forgot` is when they last had every place forgotten. No entry with an `at` up to then keeps a `spot`. Forgetting edits no entry. Remembering where stays on only on a phone where it was turned on after `forgot`.
 - `bowl` is the pals the person last picked for their inner bowl, and when.
 - Ids are uppercase UUIDs. Dates are UTC with exactly three decimals, such as `2026-12-22T14:05:09.120Z`. Cut a time to milliseconds when you make it.
 - Changing an entry's details sets `editedAt` to now, or to 1 ms after its last `editedAt` if that is later. Setting `dropID` changes nothing else.
@@ -40,7 +41,7 @@ Keep it under both the account id and the `keyId`, save it before the first back
 ## Merging two copies
 
 1. `deleted`: every id from both. For an id in both, the later time.
-2. Entries: every id from both. For an id in both, the later `editedAt`; a missing one is oldest, and on a tie the server's copy stays. If the copy that stays has no `dropID` and the other does, take it. Its `badges` are both copies' put together. If it has no `ate`, `ateNote`, `shown` or `spot` and the other does, take that too. For `bowl`, the later `at`, and the server's on a tie.
+2. Entries: every id from both. For an id in both, the later `editedAt`; a missing one is oldest, and on a tie the server's copy stays. If the copy that stays has no `dropID` and the other does, take it. Its `badges` are both copies' put together. If it has no `ate`, `ateNote`, `shown` or `spot` and the other does, take that too. For `bowl`, the later `at`, and the server's on a tie. For `forgot`, the later one; then take `spot` off every entry with an `at` up to it.
 3. Drop an entry whose id is in `deleted`, unless its `editedAt` is later than that time.
 
 ## Saving

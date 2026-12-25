@@ -54,7 +54,7 @@ public struct Review: Equatable, Sendable {
             longest = max(longest, running)
         }
         run = longest
-        spots = Dictionary(grouping: entries.compactMap(\.place)) { $0 }.map { Spot(latitude: $0[0], longitude: $0[1], count: $1.count) }
+        spots = Dictionary(grouping: entries.compactMap(\.spot).filter { $0.count == 2 }) { $0 }.map { Spot(latitude: $0[0], longitude: $0[1], count: $1.count) }
             .sorted { ($0.count, $0.id) > ($1.count, $1.id) }
     }
 
