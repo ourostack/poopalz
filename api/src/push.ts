@@ -24,7 +24,7 @@ export interface PushMessage {
   collapseId?: string;
 }
 
-/** `liveDropId` is the drop whose live screen the sender is on, when that isn't their own: tapping goes there. */
+/** `liveDropId` is the drop that opened the sender's loo, when that isn't their own. Older apps go there. */
 export function buildDropPush(senderName: string, type: PooType, dropId: string, liveDropId?: string): PushMessage {
   return {
     payload: {

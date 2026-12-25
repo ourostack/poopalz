@@ -212,7 +212,7 @@ async function createDrop(c: Ctx): Promise<Response> {
   const body = await readJson(c.request);
   // Only the type is ever shared. Anything else (Bristol type, colour, notes...) is refused outright.
   // clientId and at are the app outbox's idempotency key and the time the drop happened.
-  // `with` is the drop whose live screen they are on: "me too".
+  // `with` is the drop they came in on: "me too".
   // `loo` is from builds that can share one: "pals", or "anyone" once they've been told strangers can turn up.
   onlyKeys(body, ["type", "to", "clientId", "at", "with", "loo"]);
   if (body.loo !== undefined && body.loo !== "pals" && body.loo !== "anyone") throw new ApiError(400, "invalid_loo", 'loo must be "pals" or "anyone".');

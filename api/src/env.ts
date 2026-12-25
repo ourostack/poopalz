@@ -2,7 +2,7 @@ import type { Room } from "./room";
 
 export interface Env {
   DB: D1Database;
-  /** The live screen of each drop, by the drop's id. */
+  /** The loos, by name. */
   ROOMS: DurableObjectNamespace<Room>;
   APNS_TEAM_ID?: string;
   APNS_TOPIC?: string;
