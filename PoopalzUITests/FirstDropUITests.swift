@@ -462,6 +462,21 @@ final class FirstDropUITests: XCTestCase {
         openTab("Me", in: app)
         XCTAssertTrue(app.otherElements["me.count"].firstMatch.waitForExistence(timeout: patience))
         proof("me")
+        // Only up around New Year, and for the first days of a month.
+        let review = app.buttons["me.review"]
+        if review.exists {
+            review.tap()
+            XCTAssertTrue(app.descendants(matching: .any)["review.share"].firstMatch.waitForExistence(timeout: patience))
+            sleep(1)
+            proof("review-1")
+            for page in 2...4 {
+                app.swipeLeft()
+                sleep(1)
+                proof("review-\(page)")
+            }
+            app.swipeDown(velocity: .fast)
+            XCTAssertTrue(app.descendants(matching: .any)["review.share"].firstMatch.waitForNonExistence(timeout: patience))
+        }
         app.swipeUp()
         proof("me-scrolled")
     }
