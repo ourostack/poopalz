@@ -48,7 +48,7 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 | `POST /v1/drops` | `{type, to, clientId?, at?, with?, loo?}` | `201 {drop:{id, type, at, recipientCount}}`. Adds 1 to `pooCount`. `clientId` (8–64 of `A-Za-z0-9_-`) is the app's idempotency key, unique per account: a retry with the same one returns `200 {drop, duplicate:true}` with the original drop and sends nothing again. `at` is when it happened (an outbox send): up to a day old (`400 stale_drop` beyond), clamped to now if ahead. `loo` and `with` are below (`400 invalid_loo` and `invalid_with` for anything else). |
 | `GET /v1/drops/:id/play` | | `101`, a WebSocket to the loo of whoever dropped it (below), with `?loo=pals` or `?loo=anyone`, and `&back=<loo>` to come back to one. For them and the pals it went to. `404 drop_not_found` for anyone else, `409 not_there` when they've gone, `426 websocket_only` without an upgrade. |
 | `DELETE /v1/drops/:id/play` | | `200 {ok:true}`. You flushed, whether or not your line got to say so. Does nothing unless you're still in a loo with that drop. |
-| `GET /v1/feed?before=<iso>&limit=50` | | `200 {items:[{id, from:{id,name,handle}, type, at, mine, reactions:[{from:{id,name}, emoji, at}]}], nextBefore}` |
+| `GET /v1/feed?before=<iso>&limit=50` | | `200 {items:[{id, from:{id,name,handle}, type, at, mine, here, reactions:[{from:{id,name}, emoji, at}]}], nextBefore}`. `here`: whoever dropped it is still in their loo, and no block keeps you out of it. |
 | `POST /v1/drops/:id/reactions` | `{emoji}` | `201 {reaction:{dropId, from:{id,name}, emoji, at}}`. One reaction per person per drop; a new one replaces the old. |
 | `DELETE /v1/drops/:id/reactions` | | `200 {ok:true}`. Removes your reaction. |
 

@@ -448,6 +448,29 @@ struct PlayRoomTests {
         await until { model.visiting == nil }
     }
 
+    @Test func bargesInFromTheFeed() async throws {
+        let model = try await model()
+        let theirs = try #require(model.feed.first { !$0.mine })
+        #expect(theirs.here == false)
+        await fake.setLive([theirs.id])
+        await model.refreshFeed()
+        #expect(model.feed.filter { $0.here == true }.map(\.id) == [theirs.id])
+        // Beside the feed on an open Duo, another page may be up.
+        model.tab = .pals
+        model.goIn(on: theirs.id) { Issue.record("they're there") }
+        await until { model.visiting != nil }
+        #expect(model.tab == .wheel)
+        model.finishVisit()
+        #expect(model.focusedDrop == theirs.id)
+
+        await fake.setLive([])
+        var missed = false
+        model.goIn(on: theirs.id) { missed = true }
+        await until { missed }
+        #expect(model.visiting == nil)
+        #expect(model.tab == .feed)
+    }
+
     @Test func aDropFromTheFeedStaysAwake() async throws {
         let model = try await model()
         let window = try await show(model)

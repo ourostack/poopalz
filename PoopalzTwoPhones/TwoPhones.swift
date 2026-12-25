@@ -235,6 +235,13 @@ final class TwoPhones: XCTestCase {
         let next = try phone.wait(for: "chucked-again", timeout: turn)
         try see("Jordan's phone never reconnected") { state in state.things.contains { $0.isWhere(next) } }
 
+        // Off, and back in from the feed, because Riley is still there.
+        try tap(phone, "visit.done")
+        XCTAssertTrue(app.buttons["feed.bargeIn"].firstMatch.waitForExistence(timeout: patience), "the feed has no way in")
+        phone.shot("barge-in")
+        try tap(phone, "feed.bargeIn")
+        try see("Jordan barged in to an empty screen") { state in state.things.contains { $0.isWhere(next) } }
+
         try tap(phone, "visit.meToo")
         XCTAssertTrue(app.buttons["meToo.pizza"].waitForExistence(timeout: patience))
         phone.shot("me-too")

@@ -1119,24 +1119,31 @@ final class AppModel {
             resumeLoo()
             return
         }
-        tappedDrop = dropID
         telemetry.count(.pushTapped)
+        // The pal who sent it. If they've gone, `liveDropID` is somebody else in the loo they were in. The feed is already
+        // there, so if nobody is there's nothing to wait for or explain.
+        goIn(on: dropID, or: route.liveDropID)
+    }
+
+    /// To a pal's loo, from their push or their drop in the feed. Stays where you are if they've gone, and says `missed`.
+    func goIn(on dropID: String, or other: String? = nil, missed: @escaping () -> Void = {}) {
+        knocking?.cancel()
+        tappedDrop = dropID
         // You may well be in the same loo, so this isn't goodbye. If it's another one, the API takes you out of this one.
         visiting?.hangUp()
-        // The feed is already there, so if the sender has gone there's nothing to wait for or explain.
-        let session = session
+        let (session, page) = (session, tab)
         knocking = Task {
-            // The pal who sent it. If they've gone, `liveDropID` is somebody else in the loo they were in.
             var room = room(dropID, isPooping: false)
             var isIn = await room.knock()
-            if !isIn, let other = route.liveDropID, other != dropID {
+            if !isIn, let other, other != dropID {
                 room = self.room(other, isPooping: false)
                 isIn = await room.knock()
             }
             guard !Task.isCancelled else { return room.quit() }
-            guard isIn, self.session == session, tab == .feed else {
+            guard isIn, self.session == session, tab == page else {
                 room.quit()
                 resumeLoo()
+                if !isIn { missed() }
                 return
             }
             visiting?.quit()
