@@ -67,8 +67,7 @@ struct LogBackupSection: View {
         Task {
             defer { working = false }
             do {
-                try await model.backup.turnOn(accountID: id)
-                await model.syncLog()
+                try await model.turnOnBackup()
             } catch { toast(error.localizedDescription, tone: .destructive) }
         }
     }

@@ -75,8 +75,8 @@ public final class LogBackup {
     private let defaults: UserDefaults
     /// Whose backup `status` is about.
     private var current: String?
-    private var running = false
-    private var again = false
+    /// The one going now.
+    private var run: Run?
 
     public init(api: any PoopalzService, keys: any LogKeyStore, defaults: UserDefaults) {
         self.api = api
@@ -86,31 +86,59 @@ public final class LogBackup {
 
     public func isOff(accountID: String) -> Bool { memory(accountID).off }
 
-    /// Brings this phone's log and the backup together. `log` is read again after the network, since you may have logged
-    /// a drop meanwhile.
-    public func sync(accountID: String, log: () -> GutLog, adopt: (GutLog) -> Void) async {
-        current = accountID
-        guard !memory(accountID).off else { return status = .off }
-        guard !running else { return again = true }
-        running = true
-        defer { running = false }
-        repeat {
-            again = false
-            do { status = try await syncOnce(accountID, log, adopt) } catch { status = .failed(error.localizedDescription) }
-        } while again && status == .saved
+    /// One go at bringing a log and its backup together. It keeps to the account it started with, whoever signs in later.
+    @MainActor private final class Run {
+        let accountID: String
+        let api: any LockedLogService
+        /// The log as it is now, or nil once the person has signed out.
+        let log: () -> GutLog?
+        let adopt: (GutLog) -> Void
+        var again = false
+
+        init(_ accountID: String, _ api: any LockedLogService, log: @escaping () -> GutLog?, adopt: @escaping (GutLog) -> Void) {
+            (self.accountID, self.api, self.log, self.adopt) = (accountID, api, log, adopt)
+        }
     }
 
-    private func syncOnce(_ accountID: String, _ log: () -> GutLog, _ adopt: (GutLog) -> Void) async throws -> Status {
+    /// Brings this phone's log and the backup together. `log` is read again after the network, since you may have logged
+    /// a drop meanwhile. It gives nil once `accountID` has signed out, even if they're back since: then this stops.
+    public func sync(accountID: String, log: @escaping () -> GutLog?, adopt: @escaping (GutLog) -> Void) async {
+        show(accountID)
+        guard !memory(accountID).off else { return status = .off }
+        if let run, run.accountID == accountID, run.log() != nil { return run.again = true }
+        let mine = Run(accountID, api.lockedLogOfThisSession(), log: log, adopt: adopt)
+        run = mine
+        defer { if run === mine { run = nil } }
+        repeat {
+            mine.again = false
+            let result: Status?
+            do { result = try await syncOnce(mine) } catch { result = .failed(error.localizedDescription) }
+            guard let result, run === mine, mine.log() != nil else { return }
+            status = result
+        } while mine.again && status == .saved
+    }
+
+    /// Makes `status` about this account.
+    private func show(_ accountID: String) {
+        if current != accountID { status = .idle }
+        current = accountID
+    }
+
+    /// Nil when the person signed out on the way.
+    private func syncOnce(_ run: Run) async throws -> Status? {
+        let accountID = run.accountID
         for _ in 0..<5 {
+            let remote = try await run.api.backedUpLog()
+            guard var toSave = run.log() else { return nil }
+            // Read after the answer: it may have been turned off meanwhile.
             var memory = memory(accountID)
-            let remote = try await api.backedUpLog()
+            guard !memory.off else { return .off }
             if remote == nil, memory.version != nil {
                 // Another phone turned backup off. It stays off until you turn it on again.
                 remember(Memory(off: true), accountID)
                 return .off
             }
             let key: SymmetricKey
-            var toSave = log()
             if let remote {
                 guard let held = try keys.key(remote.keyId, accountID: accountID) else { return .needsKey }
                 key = SymmetricKey(data: held)
@@ -120,7 +148,7 @@ public final class LogBackup {
                 (memory.keyID, memory.version) = (remote.keyId, remote.version)
                 if toSave == server {
                     remember(memory, accountID)
-                    adopt(toSave)
+                    run.adopt(toSave)
                     return .saved
                 }
             } else {
@@ -128,12 +156,20 @@ public final class LogBackup {
             }
             let blob = try LogSeal.lock(toSave, key: key, accountID: accountID)
             do {
-                memory.version = try await api.backUpLog(blob, keyID: LogSeal.keyID(key), base: remote?.version ?? 0)
+                memory.version = try await run.api.backUpLog(blob, keyID: LogSeal.keyID(key), base: remote?.version ?? 0)
             } catch PoopalzServiceError.api(409, _, _) { continue }
-            remember(memory, accountID)
-            let now = GutLog.merging(phone: log(), server: toSave)
-            adopt(now)
-            if now != toSave { again = true }
+            let latest = run.log()
+            // It was turned off while this was on its way, so what just landed goes too.
+            if self.memory(accountID).off {
+                try await run.api.deleteBackedUpLog(version: memory.version!)
+                return .off
+            }
+            // Saved for them even if they've signed out since, unless what this phone knew has been erased.
+            if latest != nil || self.memory(accountID).keyID == memory.keyID { remember(memory, accountID) }
+            guard let latest else { return nil }
+            let now = GutLog.merging(phone: latest, server: toSave)
+            run.adopt(now)
+            if now != toSave { run.again = true }
             return .saved
         }
         return .failed("Your other phone keeps saving. We'll try again soon.")
@@ -149,18 +185,25 @@ public final class LogBackup {
         return key
     }
 
-    /// Deletes the backup and stops. Your phones keep their logs.
+    /// Deletes the backup and stops. Your phones keep their logs. Like a sync, it keeps to the account it started with.
     public func turnOff(accountID: String) async throws {
-        if let remote = try await api.backedUpLog() { try await api.deleteBackedUpLog(version: remote.version) }
+        show(accountID)
+        try await deleteBackup()
         remember(Memory(off: true), accountID)
-        status = .off
+        if current == accountID { status = .off }
     }
 
     /// Forgets what came before, so the next sync starts afresh. `droppingBackup` deletes a backup this phone can't open.
     public func turnOn(accountID: String, droppingBackup: Bool = false) async throws {
-        if droppingBackup, let remote = try await api.backedUpLog() { try await api.deleteBackedUpLog(version: remote.version) }
+        show(accountID)
+        if droppingBackup { try await deleteBackup() }
         remember(Memory(), accountID)
-        status = .idle
+        if current == accountID { status = .idle }
+    }
+
+    private func deleteBackup() async throws {
+        let api = api.lockedLogOfThisSession()
+        if let remote = try await api.backedUpLog() { try await api.deleteBackedUpLog(version: remote.version) }
     }
 
     /// This account's key, to carry to a phone that iCloud Keychain doesn't reach.

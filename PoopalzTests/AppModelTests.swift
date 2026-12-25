@@ -654,8 +654,7 @@ struct AppModelTests {
         let second = self.model(FakePoopalzService(seed: .crowd(), account: sam))
         try await second.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
         #expect(second.log.count == 0)
-        let shelf = GutLogFile(url: dir.appendingPathComponent("log.json")).shelf(for: first)
-        #expect(try shelf.load().count == 1)
+        #expect(try savedLog(of: first).count == 1)
     }
 
     private func service(for id: String) -> FakePoopalzService {
@@ -1008,6 +1007,11 @@ struct AppModelTests {
 
     private var mainLog: GutLogFile { GutLogFile(url: dir.appendingPathComponent("log.json")) }
 
+    /// Someone's log as it's saved: the main file is its owner's, and everyone else's is on a shelf.
+    private func savedLog(of id: String) throws -> GutLog {
+        try (defaults.string(forKey: "poopalz.logOwner") == id ? mainLog : mainLog.shelf(for: id)).load()
+    }
+
     /// Whether anything of someone's private log is on this phone: in the main file, on their shelf, or what the backup
     /// remembers.
     private func keepsLog(of id: String) -> Bool {
@@ -1055,12 +1059,12 @@ struct AppModelTests {
         let guest = try await signIn(as: "guest", on: theirs)
         guest.logPrivately(.coffee)
         await guest.syncLog()
-        #expect(mainLog.shelf(for: "ari").exists)
+        #expect(try savedLog(of: "ari").count == 1)
         await theirs.deleteElsewhere("ari")
         await guest.forgetDeletedAccounts()
         #expect(!keepsLog(of: "ari"))
         #expect(guest.log.entries.map(\.type) == [.coffee])
-        #expect(try mainLog.load().count == 1)
+        #expect(try savedLog(of: "guest").count == 1)
         #expect(keepsLog(of: "guest"))
         #expect(guest.backup.status == .saved, "The guest's backup still says it's saved")
     }
@@ -1081,7 +1085,7 @@ struct AppModelTests {
         await asking.value
         #expect(!keepsLog(of: "ari"))
         #expect(model.log.entries.map(\.type) == [.coffee])
-        #expect(try mainLog.load().count == 1)
+        #expect(try savedLog(of: #require(model.account?.id)).count == 1)
     }
 
     /// A guard: signing out, and an answer that never came, keep the log.
@@ -1136,6 +1140,201 @@ struct AppModelTests {
         #expect(defaults.object(forKey: "poopalz.invited.old") == nil, "It did ask, and heard no")
         #expect(model.log.count == 1)
         #expect(try mainLog.load().count == 1)
+    }
+
+    // MARK: One phone, two people
+
+    private func signsIn(_ id: String, _ model: AppModel, _ fake: FakePoopalzService) async throws {
+        await fake.setAccount(Account(id: id, name: id, handle: id, inviteCode: "code\(id)", signIns: ["apple"]))
+        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        #expect(model.account?.id == id)
+    }
+
+    /// Ari leaves while the server is still answering about Ari's backup. A guest signs in and logs a coffee before it does.
+    private func aGuestLogsOneBeforeTheBackupAnswers(_ model: AppModel, _ fake: FakePoopalzService) async throws {
+        try await wait { await fake.heldBackupCount > 0 }
+        await model.signOut()
+        try await signsIn("guest", model, fake)
+        model.logPrivately(.coffee)
+        // Not waited for: the answers are still held.
+        Task { await model.syncLog() }
+        try await Task.sleep(for: .milliseconds(50))
+        await fake.holdBackups(false)
+    }
+
+    /// The guest's own backup started, with a key this phone has, and holds only the guest's log.
+    private func expectTheGuestIsBackedUp(_ model: AppModel, _ fake: FakePoopalzService) async throws {
+        await until { model.backup.status == .saved }
+        await model.syncLog()
+        #expect(model.backup.status == .saved)
+        #expect(model.log.entries.map(\.type) == [.coffee])
+        let key = model.backup.keyToCopy(accountID: "guest")
+        #expect(key != nil, "The guest has no key of their own")
+        #expect(await fake.lockedLog(of: "guest") != nil)
+        #expect(key != model.backup.keyToCopy(accountID: "ari"), "The guest's log is locked with Ari's key")
+    }
+
+    @Test func aFirstBackupNeverTakesTheNextPersonsLog() async throws {
+        let fake = service(for: "ari")
+        await fake.holdBackups(true)
+        let model = try await signIn(as: "ari", on: fake)
+        model.logPrivately(.goodOl)
+        Task { await model.syncLog() }
+        try await aGuestLogsOneBeforeTheBackupAnswers(model, fake)
+        try await expectTheGuestIsBackedUp(model, fake)
+    }
+
+    /// The save goes out as the guest, who has no backup, so the server says no. Reading again finds none, which isn't Ari
+    /// turning it off.
+    @Test func aBackupStaysOnWhenSomeoneElseSignsInWhileItSaves() async throws {
+        let fake = service(for: "ari")
+        let model = try await ariLogsOne(fake)
+        let before = await fake.lockedLog(of: "ari")
+        #expect(before != nil)
+        await fake.holdBackups(true)
+        model.logPrivately(.pizza)
+        Task { await model.syncLog() }
+        try await aGuestLogsOneBeforeTheBackupAnswers(model, fake)
+        try await expectTheGuestIsBackedUp(model, fake)
+        #expect(!model.backup.isOff(accountID: "ari"), "Ari's backup was turned off")
+        await model.signOut()
+        try await signsIn("ari", model, fake)
+        await until { model.backup.status == .saved }
+        await model.syncLog()
+        #expect(model.backup.status == .saved)
+        #expect(model.log.entries.map(\.type) == [.goodOl, .pizza])
+        #expect(await fake.lockedLog(of: "ari")?.keyId == before?.keyId)
+    }
+
+    /// Ari said yes to deleting it, so Ari's goes and the guest's stays.
+    @Test func turningABackupOffIsOnlyEverForWhoeverAsked() async throws {
+        let fake = service(for: "ari")
+        let model = try await ariLogsOne(fake)
+        await fake.holdBackups(true)
+        let turningOff = Task { try? await model.turnOffBackup() }
+        try await aGuestLogsOneBeforeTheBackupAnswers(model, fake)
+        await turningOff.value
+        #expect(await fake.lockedLog(of: "ari") == nil, "Ari asked for the backup to go, and it's still there")
+        #expect(model.backup.isOff(accountID: "ari"))
+        #expect(model.backup.status != .off, "The guest's backup says it's off")
+        try await expectTheGuestIsBackedUp(model, fake)
+    }
+
+    @Test func startingABackupOverIsOnlyEverForWhoeverAsked() async throws {
+        let fake = service(for: "ari")
+        await fake.setLockedLog(LockedLog(version: 1, keyId: "0123456789abcdef", blob: "AQ"))
+        let model = try await signIn(as: "ari", on: fake)
+        await until { model.backup.status == .needsKey }
+        #expect(model.backup.status == .needsKey)
+        await fake.holdBackups(true)
+        let startingOver = Task { try? await model.turnOnBackup(droppingBackup: true) }
+        try await aGuestLogsOneBeforeTheBackupAnswers(model, fake)
+        await startingOver.value
+        #expect(await fake.lockedLog(of: "ari") == nil, "Ari's old backup is still there")
+        try await expectTheGuestIsBackedUp(model, fake)
+    }
+
+    /// Signing out stops a backup that's going, so signing back in starts another.
+    @Test func signingBackInAsTheSamePersonFinishesTheBackup() async throws {
+        let fake = service(for: "ari")
+        await fake.holdBackups(true)
+        let model = try await signIn(as: "ari", on: fake)
+        model.logPrivately(.goodOl)
+        Task { await model.syncLog() }
+        try await wait { await fake.heldBackupCount > 0 }
+        await model.signOut()
+        try await signsIn("ari", model, fake)
+        await fake.holdBackups(false)
+        await until { model.backup.status == .saved }
+        #expect(model.backup.status == .saved)
+        #expect(await fake.lockedLog(of: "ari") != nil)
+    }
+
+    /// Nothing in the app's folder can be made, changed or moved, as when the phone is full.
+    private func whileNothingCanBeSaved(_ work: () async throws -> Void) async throws {
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: dir.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path) }
+        #expect(throws: (any Error).self) { try Data().write(to: dir.appendingPathComponent("probe")) }
+        try await work()
+    }
+
+    @Test func aFullPhoneNeverShowsYourLogToTheNextPerson() async throws {
+        let fake = service(for: "ari")
+        let model = try await ariLogsOne(fake)
+        await model.signOut()
+        try await whileNothingCanBeSaved {
+            try await signsIn("guest", model, fake)
+            #expect(model.log.count == 0, "The guest sees Ari's log")
+            model.logPrivately(.coffee)
+            #expect(model.log.entries.map(\.type) == [.coffee])
+            await model.signOut()
+            try await signsIn("ari", model, fake)
+            #expect(model.log.entries.map(\.type) == [.goodOl], "Ari's log has the guest's drop in it")
+            await model.signOut()
+            try await signsIn("guest", model, fake)
+            #expect(model.log.entries.map(\.type) == [.coffee], "The guest's drop is gone")
+        }
+        // Coming back to the app once there's room again.
+        await model.syncLog()
+        #expect(try savedLog(of: "guest").entries.map(\.type) == [.coffee])
+        #expect(try savedLog(of: "ari").entries.map(\.type) == [.goodOl])
+    }
+
+    @Test func openingAFullPhoneAgainShowsOnlyYourOwnLog() async throws {
+        let fake = service(for: "ari")
+        await (try await ariLogsOne(fake)).signOut()
+        try await whileNothingCanBeSaved {
+            try await signsIn("guest", model(fake), fake)
+            let opened = model(fake)
+            #expect(opened.account?.id == "guest")
+            #expect(opened.log.count == 0, "The guest sees Ari's log")
+            await opened.syncLog()
+            #expect(opened.log.count == 0)
+        }
+        let later = model(fake)
+        await later.signOut()
+        try await signsIn("ari", later, fake)
+        #expect(later.log.entries.map(\.type) == [.goodOl])
+    }
+
+    @Test func aDropThatCannotBeSavedSaysSo() async throws {
+        let fake = service(for: "ari")
+        let model = try await ariLogsOne(fake)
+        try await whileNothingCanBeSaved {
+            let outcome = await model.drop(.pizza, to: .all).outcome
+            #expect(model.words(for: outcome, to: .all).contains("couldn't save"))
+        }
+        await model.syncLog()
+        #expect(try savedLog(of: "ari").count == 2)
+        #expect(!model.words(for: .queued, to: .all).contains("couldn't save"))
+    }
+
+    /// A log that can't be read, damaged or not, may still be worth something to someone.
+    @Test func aLogThatCannotBeReadIsNeverWrittenOver() async throws {
+        let fake = service(for: "ari")
+        await (try await ariLogsOne(fake)).signOut()
+        let broken = Data("{\"entries\": [{\"bro".utf8)
+        try broken.write(to: mainLog.url)
+        let ari = try await signIn(as: "ari", on: fake)
+        ari.logPrivately(.pizza)
+        #expect(try savedLog(of: "ari").entries.map(\.type).contains(.pizza))
+        let files = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+        #expect(files.contains { (try? Data(contentsOf: $0)) == broken })
+    }
+
+    /// A guard: a guest who deletes their account takes only their own log.
+    @Test func aGuestDeletingTheirAccountLeavesYourLog() async throws {
+        let fake = service(for: "ari")
+        let model = try await ariLogsOne(fake)
+        await model.signOut()
+        try await signsIn("guest", model, fake)
+        model.logPrivately(.coffee)
+        try await model.deleteAccount()
+        #expect(model.log.count == 0)
+        #expect(!keepsLog(of: "guest"))
+        #expect(self.model(fake).log.count == 0, "Nobody is here, so nobody's log is")
+        try await signsIn("ari", model, fake)
+        #expect(model.log.entries.map(\.type) == [.goodOl])
     }
 
     /// Signing in to an account you already had folds the one from before sign-in into it, unsent drops too.

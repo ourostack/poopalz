@@ -178,7 +178,7 @@ struct WheelScreen: View {
             DetailsSheet { bristol, notices in
                 model.addDetails(to: target.id, bristol: bristol, notices: notices)
                 detailsFor = nil
-                toast("Saved to your private log", tone: .success, systemImage: "lock.fill")
+                if model.logUnsaved { toast(AppModel.unsavedWords, tone: .destructive) } else { toast("Saved to your private log", tone: .success, systemImage: "lock.fill") }
             }
             .presentationDetents([.large])
             .presentationBackground(Palette.cream)
