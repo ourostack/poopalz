@@ -178,6 +178,8 @@ APNS_KEY_ID=HR6Z29AZ4T"
 
 That uses one simulator: `scripts/walk-joiner.mjs` plays the pal who joins, through the API, because two simulators at once can bring a Mac to a crawl. The result goes on the commit as "One phone, real pushes". `--boot-command` names a program to boot the simulator with, for a Mac that has its own; it must leave `com.apple.apsd` running, or no push can arrive.
 
+A change to what a tapped push opens needs the pal's side with real pushes too: `--a PoopalzTwoPhones/TwoPhones/testPalComesInByPush --b-command "node scripts/walk-sender.mjs"`. A script plays the sender, and the pal taps in while the sender is there, again with the app closed, and once after they've gone.
+
 `scripts/walk-api.mjs` is the backend: this Worker with an empty database, the sign-in codes it emails, and a relay to Apple's sandbox. The local runtime can't speak HTTP/2, so `APNS_RELAY` points pushes at that relay. It's never set in production.
 
 ## Deploy
