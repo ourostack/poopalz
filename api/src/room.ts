@@ -101,7 +101,7 @@ export class Room extends DurableObject<Env> {
     for (const one of this.others(me)) {
       if (one.v !== 1) continue;
       this.tell(one, { t: "came", seat: me.seat, name: this.name(me, one) });
-      if (first && me.drop && this.sees(one, me)) this.tell(one, { t: "too", seat: me.seat, name: me.name, kind: me.kind });
+      if (first && isPooping(me) && this.sees(one, me)) this.tell(one, { t: "too", seat: me.seat, name: me.name, kind: me.kind });
     }
     this.tellAll();
     const host = this.others(me).find((one) => one.v === 2 && this.socket(one.seat));
@@ -113,16 +113,17 @@ export class Room extends DurableObject<Env> {
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  /** Somebody visiting is pooping too. Null when they aren't here. */
+  /** Somebody visiting is pooping too, or what somebody had brewing has landed. Null when they aren't here. */
   async too(id: string, drop: string, kind: PooType, told: string[]): Promise<Seated | null> {
     const me = this.person(id);
-    if (!me || !this.socket(me.seat)) return null;
+    const landed = me?.drop === drop;
+    if (!me || (!landed && !this.socket(me.seat))) return null;
     Object.assign(me, { drop, kind, told: this.loo.people.filter((one) => told.includes(one.id)).map((one) => one.seat) });
     await this.save();
     for (const one of this.others(me)) if (one.v === 1 && this.sees(one, me)) this.tell(one, { t: "too", seat: me.seat, name: me.name, kind });
     if (me.v === 1) this.tell(me, { t: "too", seat: me.seat, name: me.name, kind });
     this.tellAll();
-    await this.total("me_too");
+    if (!landed) await this.total("me_too");
     return this.seated(me);
   }
 
@@ -154,7 +155,7 @@ export class Room extends DurableObject<Env> {
   /** They've gone somewhere else or deleted their account, or they're `done`: they flushed, maybe on another phone of theirs. */
   async out(id: string, done = false): Promise<void> {
     const me = this.person(id);
-    if (me) await this.remove(me, { moved: !done, done, flush: me.drop !== null });
+    if (me) await this.remove(me, { moved: !done, done, flush: isPooping(me) });
   }
 
   async webSocketMessage(socket: WebSocket, data: string | ArrayBuffer): Promise<void> {
@@ -168,7 +169,7 @@ export class Room extends DurableObject<Env> {
       return;
     }
     if (message.t === "bye") {
-      await this.remove(me, { flush: me.drop !== null });
+      await this.remove(me, { flush: isPooping(me) });
     } else if (message.t === "in") {
       await this.scored(me, message.mine);
     } else if (message.t === "splat") {
@@ -230,7 +231,7 @@ export class Room extends DurableObject<Env> {
   /** Everybody, as one of them may see it. A name and a kind only go to pals. A stranger is a pal's pal, if that pal is here. */
   private look(viewer: Person): Face[] {
     return this.loo.people.filter((one) => one.arrived).map((one) => {
-      const face: Face = { seat: one.seat, hue: one.hue, poo: one.drop !== null, asleep: this.socket(one.seat) === undefined };
+      const face: Face = { seat: one.seat, hue: one.hue, poo: isPooping(one), asleep: this.socket(one.seat) === undefined };
       if (this.sees(viewer, one)) return { ...face, name: one.name, kind: one.kind ?? undefined };
       // A pal who left you out looks like anybody else you don't know.
       const pal = this.others(viewer).find((between) => between !== one && this.sees(viewer, between) && between.pals.includes(one.seat));
@@ -430,6 +431,9 @@ const FILLS_AGAIN_MS = 5000;
 const HITS_EVERY_MS = 300;
 /** Ouro's avatar colours. */
 const HUES = 8;
+
+/** Somebody with one brewing 🚨 keeps the loo open too, but hasn't started, and has nothing to flush. */
+const isPooping = (one: Person) => one.drop !== null && one.kind !== "warning";
 
 const keptUntil = (one: Person) => (one.left ?? 0) + (!one.arrived ? ON_THE_WAY_MS : one.drop === null ? BACK_WITHIN_MS : ASLEEP_FOR_MS);
 

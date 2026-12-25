@@ -310,6 +310,57 @@ describe("the play", () => {
   });
 });
 
+describe("something's brewing", () => {
+  it("lands as the same drop, in the same loo, and only then is it a poo", async () => {
+    const [ari, jordan, sam, kim] = await people("Ari", "Jordan", "Sam", "Kim");
+    for (const pal of [jordan, sam, kim]) await palUp(ari, pal);
+    const e = { ...env, APNS_KEY_P8: (await makeP8()).pem, APNS_KEY_ID: "HR6Z29AZ4T", APNS_TEAM_ID: "743GT2AJ24" };
+    const a = await poop(ari, { type: "warning", to: [jordan.id, sam.id], words: "Pray for me" });
+    expect(a.here[0]).toMatchObject({ poo: false, kind: "warning" });
+    const b = await enter(jordan, a.drop);
+    expect(b.others).toEqual(["Ari warning"]);
+    await call(`/v1/drops/${a.drop}/reactions`, { token: sam.token, body: { emoji: "🫡" } });
+    for (const [i, who] of [jordan, sam, kim].entries()) await call("/v1/devices", { token: who.token, body: { apnsToken: `ab${i}`.padStart(64, "0"), environment: "sandbox" } });
+    const pushed: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => { pushed.push(String(input instanceof Request ? input.url : input)); return new Response(null, { status: 200 }); });
+
+    const landing = { type: "pizza", to: [], brewed: a.drop, clientId: "landing-1", loo: "anyone" };
+    const done = await call("/v1/drops", { token: ari.token, env: e, body: landing });
+    expect(done.body.drop).toMatchObject({ id: a.drop, type: "pizza", recipientCount: 2, words: "Pray for me" });
+    await vi.waitFor(() => expect(b.here.find((one) => one.name === "Ari")).toMatchObject({ poo: true, kind: "pizza" }));
+    // Sam answered and isn't here. Jordan saw it land, and Kim was never told.
+    expect(pushed).toEqual([expect.stringContaining("ab1")]);
+    // Again, and from another phone of theirs, changes nothing.
+    expect((await call("/v1/drops", { token: ari.token, body: landing })).status).toBe(200);
+    expect((await call("/v1/drops", { token: ari.token, body: { ...landing, type: "spicy", clientId: "landing-2" } })).body).toMatchObject({ duplicate: true, drop: { type: "pizza" } });
+    const { results } = await env.DB.prepare("SELECT type, (SELECT poo_count FROM accounts WHERE id = ?1) AS poos FROM drops WHERE from_id = ?1").bind(ari.id).all();
+    expect(results).toEqual([{ type: "pizza", poos: 1 }]);
+    a.say({ t: "bye" });
+    expect(await b.wait("over")).toBeTruthy();
+  });
+
+  it("goes out with nothing flushed if it was a false alarm", async () => {
+    const [ari, jordan] = await chain("Ari", "Jordan");
+    const [a, b] = [await poop(ari, { type: "warning" }), await poop(jordan)];
+    expect(b.others).toEqual(["Ari warning"]);
+    a.say({ t: "bye" });
+    await vi.waitFor(() => expect(b.others).toEqual([]));
+    expect(b.got("flush")).toEqual([]);
+    // It lands later: it joins the pal who has been going meanwhile.
+    await send(ari, { brewed: a.drop });
+    expect((await enter(ari, a.drop)).hi.loo).toBe(b.hi.loo);
+  });
+
+  it("knows a 🚨 whose answer never reached the phone, and only ever takes your own", async () => {
+    const [ari, jordan] = await chain("Ari", "Jordan");
+    const drop = await send(ari, { type: "warning", clientId: "warning-1" });
+    expect((await call("/v1/drops", { token: ari.token, body: { type: "pizza", to: "all", clientId: "warning-1" } })).body.drop).toMatchObject({ id: drop, type: "pizza" });
+    const theirs = await send(jordan, { type: "warning" });
+    expect(await send(ari, { type: "spicy", brewed: theirs })).not.toBe(theirs);
+    expect(await env.DB.prepare("SELECT type FROM drops WHERE id = ?1").bind(theirs).first("type")).toBe("warning");
+  });
+});
+
 describe("the 🚽", () => {
   it("adds up what everybody says they got in, once, and flushes itself every 25", async () => {
     const [ari, jordan] = await chain("Ari", "Jordan");

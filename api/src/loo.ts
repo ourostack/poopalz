@@ -106,10 +106,10 @@ export async function open(env: Env, accountId: string): Promise<Response | null
   return res.status === 101 ? res : null;
 }
 
-/** "Me too", from the loo they're visiting. Null when they aren't in one. */
+/** "Me too", from the loo they're visiting, or their 🚨 has landed. Null when they aren't in one. */
 export async function goToo(env: Env, account: Account, drop: MyDrop, told: string[]): Promise<Seated | null> {
   const place = await whereIs(env, account.id);
-  if (!place || place.drop_id !== null) return null;
+  if (!place || (place.drop_id !== null && place.drop_id !== drop.id)) return null;
   const seated = await room(env, place.loo).too(account.id, drop.id, drop.type, told);
   if (seated) {
     await env.DB.prepare("UPDATE here SET drop_id = ?1 WHERE account_id = ?2 AND loo = ?3").bind(drop.id, account.id, place.loo).run();

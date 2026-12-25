@@ -178,6 +178,23 @@ import SwiftUI
         connecting = nil
     }
 
+    /// You've had a feeling 🚨, and nothing yet.
+    var isBrewing: Bool { isPooping && kind == .warning }
+    /// What to say once it has landed.
+    private(set) var landed: String?
+
+    /// It has. `dropID` is nil while it waits to be sent.
+    func land(_ kind: PooType, dropID: String?, saying words: String) {
+        guard isBrewing, !hasLeft else { return }
+        (self.kind, landed) = (kind, words)
+        announce(words)
+        Task { await toss([kind.emoji, kind.emoji, kind.emoji, kind.emoji, kind.emoji]) }
+        if self.dropID == nil, let dropID {
+            self.dropID = dropID
+            connect()
+        }
+    }
+
     /// "Me too!" from here: this is your drop now, and you're in until you flush.
     func went(_ kind: PooType, dropID: String) {
         guard !hasLeft else { return }
@@ -314,10 +331,10 @@ import SwiftUI
         people = now
         field.letGo(except: seats)
         wake()
-        if let me = now.first(where: { $0.seat == seat }), me.poo, !isPooping {
-            // Somebody pooping who tapped a pal's push: it's the loo they're in.
+        if let me = now.first(where: { $0.seat == seat }), let mine = me.kind {
+            // Somebody pooping who tapped a pal's push: it's the loo they're in. Or it has landed, on another phone of yours.
+            if !isPooping || (isBrewing && mine != .warning) { kind = mine }
             isPooping = true
-            kind = me.kind ?? kind
         }
         let known = Set(before.map(\.seat))
         let came = others.filter { !known.contains($0.seat) }
@@ -378,7 +395,7 @@ import SwiftUI
         field.flush(field.flushes)
         count = 0
         line = nil
-        if !isPooping { announce(PlayWords.over(lastOut)) }
+        if !isPooping { announce(PlayWords.over(lastOut, people)) }
     }
 
     /// Everything that's there goes down the pan.

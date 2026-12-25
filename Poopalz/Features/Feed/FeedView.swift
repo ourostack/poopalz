@@ -113,7 +113,7 @@ struct FeedView: View {
             toast("Thanks. We'll take a look.", tone: .secondary)
         }
         .ouroFoldSheet(isPresented: model.sheet($pickingToo), surface: Palette.cream) {
-            MeTooSheet(palCount: model.pals.count) { sendToo($0) }
+            MeTooSheet(title: MeTooSheet.telling(model.pals.count)) { sendToo($0) }
                 .presentationDetents([.medium, .large])
                 .presentationBackground(Palette.cream)
                 .presentationCornerRadius(32)

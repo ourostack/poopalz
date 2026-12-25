@@ -122,6 +122,8 @@ struct WheelScreen: View {
             .scrollBounceBehavior(.basedOnSize)
             if let celebration {
                 CelebrationView(celebration: celebration) {
+                    pickingToo = model.visit
+                } onDone: {
                     flush(celebration)
                 }
                 .id(celebration.id)
@@ -186,7 +188,9 @@ struct WheelScreen: View {
             .presentationCornerRadius(32)
         }
         .ouroFoldSheet(isPresented: model.sheet($pickingToo), surface: Palette.cream) {
-            MeTooSheet(palCount: model.pals.count) { sendToo($0) }
+            MeTooSheet(title: brewing == nil ? MeTooSheet.telling(model.pals.count) : "What is it?") { kind in
+                if let brewing { land(kind, in: brewing) } else { sendToo(kind) }
+            }
                 .presentationDetents([.medium, .large])
                 .presentationBackground(Palette.cream)
                 .presentationCornerRadius(32)
@@ -237,6 +241,20 @@ struct WheelScreen: View {
     private func finish(_ celebration: Celebration) {
         celebration.room.leave()
         withAnimation(.smooth) { self.celebration = nil }
+    }
+
+    /// The loo on the screen, if you're waiting in it.
+    private var brewing: PlayRoom? { (model.visiting ?? celebration?.room).flatMap { $0.isBrewing ? $0 : nil } }
+
+    private func land(_ kind: PooType, in room: PlayRoom) {
+        guard !sending else { return }
+        let sending = $sending
+        sending.wrappedValue = true
+        pickingToo = nil
+        Task {
+            await model.land(kind, in: room)
+            sending.wrappedValue = false
+        }
     }
 
     /// "Me too", from a pal's loo: you stay there, and they see it land.

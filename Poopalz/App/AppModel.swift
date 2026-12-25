@@ -630,12 +630,21 @@ final class AppModel {
 
     /// Logs the drop privately first, then tells your pals. If that can't happen now, it waits in the outbox.
     /// Returns the log entry, so details can be added, and the drop's id once it's sent. `live` is the drop whose live
-    /// screen it was sent from.
-    func drop(_ type: PooType, to audience: Audience, live: String? = nil, too: String? = nil, says: Says = Says()) async -> (entry: UUID, outcome: DropOutcome, dropID: String?) {
-        let entry = logPrivately(type)
-        let queued = OutboxDrop(type: type, audience: audience, at: entry.at, logEntry: entry.id, too: live ?? too, says: says)
-        telemetry.count(.dropLogged)
+    /// screen it was sent from. If you've had one brewing 🚨, that one becomes this. `brewed` says which, from its screen.
+    func drop(_ type: PooType, to audience: Audience, live: String? = nil, too: String? = nil, says: Says = Says(), brewed: String? = nil) async -> (entry: UUID, outcome: DropOutcome, dropID: String?) {
+        let isLanding = brewing(brewed) != nil && type != .warning
+        let entry = logPrivately(type, brewed: brewed)
+        var queued = OutboxDrop(type: type, audience: audience, at: entry.at, logEntry: entry.id, too: live ?? too, says: says, brewed: isLanding ? entry.dropID : brewed)
+        if !isLanding { telemetry.count(.dropLogged) }
         let (owner, session) = (owner, session)
+        if isLanding, let waiting = outbox.items.first(where: { $0.logEntry == entry.id }) {
+            // The 🚨 never went, or not that we heard. The same key tells the API which it was.
+            changeOutbox(of: owner) { $0.remove(waiting.id) }
+            queued.id = waiting.id
+            if audience == .pals([]) { queued.audience = waiting.audience }
+        } else if audience == .pals([]), queued.brewed == nil {
+            return (entry.id, .loggedOnly("Logged privately."), nil)
+        }
         guard account != nil else {
             changeOutbox(of: owner) { $0.add(queued); $0.failed(queued.id, now: now()) }
             return (entry.id, .queued, nil)
@@ -644,7 +653,7 @@ final class AppModel {
         sending.insert(queued.id)
         changeOutbox(of: owner) { $0.add(queued) }
         do {
-            let drop = try await api.sendDrop(type: type, to: audience, clientID: queued.id, at: nil, live: live, too: too, loo: company, says: says)
+            let drop = try await api.sendDrop(type: type, to: queued.audience, clientID: queued.id, at: nil, live: live, too: too, loo: company, says: says, brewed: queued.brewed)
             settle(queued, for: owner) { $0.remove(queued.id) }
             if account?.id == owner { delivered(drop, logEntry: entry.id) }
             offline = false
@@ -673,8 +682,27 @@ final class AppModel {
 
     func remember(_ words: String) { defaults.set(Array(([words] + ownWords.filter { $0 != words }).prefix(3)), forKey: Keys.ownWords) }
 
-    /// Adds a drop to the log and tells nobody.
-    @discardableResult func logPrivately(_ type: PooType) -> GutLogEntry {
+    /// The 🚨 in your log that hasn't turned into anything yet: the one a screen is about, or one from the last hour.
+    private func brewing(_ dropID: String? = nil) -> GutLogEntry? {
+        if let dropID, let one = log.entries.last(where: { $0.dropID == dropID }) { return one.type == .warning ? one : nil }
+        return log.entries.last.flatMap { $0.type == .warning && now().timeIntervalSince($0.at) < 3600 ? $0 : nil }
+    }
+
+    /// "It's happening!", from the loo you were waiting in. Your pals hear if they answered the 🚨, and see it land if they're there.
+    func land(_ type: PooType, in room: PlayRoom) async {
+        let result = await drop(type, to: .pals([]), brewed: room.dropID)
+        let words = if case .sent = result.outcome { "It landed! Whoever answered will hear." } else { words(for: result.outcome, to: .pals([])) }
+        room.land(type, dropID: result.dropID, saying: words)
+    }
+
+    /// Adds a drop to the log and tells nobody. One you had brewing becomes this one.
+    @discardableResult func logPrivately(_ type: PooType, brewed: String? = nil) -> GutLogEntry {
+        if type != .warning, var landing = brewing(brewed) {
+            log.edit(landing.id, now: now()) { $0.type = type }
+            saveLog()
+            landing.type = type
+            return landing
+        }
         let entry = GutLogEntry(type: type, at: now())
         log.add(entry)
         saveLog()
@@ -703,7 +731,9 @@ final class AppModel {
             saveLog()
         }
         let me = account.map { PersonRef(id: $0.id, name: $0.name, handle: $0.handle) } ?? PersonRef(id: "me", name: displayName ?? "You")
-        if !feed.contains(where: { $0.id == drop.id }) {
+        if let index = feed.firstIndex(where: { $0.id == drop.id }) {
+            (feed[index].type, feed[index].words) = (drop.type, drop.words)
+        } else {
             feed.insert(FeedItem(id: drop.id, from: me, type: drop.type, at: drop.at, mine: true, words: drop.words), at: 0)
             feed.sort { $0.at > $1.at }
         }
@@ -743,7 +773,7 @@ final class AppModel {
         if !queue.pruneStale(now: now()).isEmpty { saveOutbox() }
         for item in outbox.due(now: now(), force: force) {
             do {
-                let drop = try await api.sendDrop(type: item.type, to: item.audience, clientID: item.id, at: item.at, live: nil, too: item.too, loo: nil, says: item.says ?? Says())
+                let drop = try await api.sendDrop(type: item.type, to: item.audience, clientID: item.id, at: item.at, live: nil, too: item.too, loo: nil, says: item.says ?? Says(), brewed: item.brewed)
                 // Signed out meanwhile: it's still in their own outbox, and sending it again makes no second drop.
                 guard account?.id == id else { return }
                 queue.remove(item.id)

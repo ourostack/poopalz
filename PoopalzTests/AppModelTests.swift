@@ -492,6 +492,47 @@ struct AppModelTests {
         #expect(model.feed.first?.words == "Avada cadabra")
     }
 
+    @Test func whatWasBrewingBecomesWhatItTurnedOutToBe() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        await join(model)
+        let warned = await model.drop(.warning, to: .all)
+        let room = model.celebration(of: .warning, warned, to: .all, dropID: warned.dropID).room
+        #expect(room.isBrewing)
+        await model.land(.pizza, in: room)
+        #expect(!room.isBrewing && room.kind == .pizza && room.landed?.hasPrefix("It landed!") == true)
+        #expect(model.log.entries.map(\.type) == [.pizza])
+        #expect(model.log.entries.map(\.dropID) == [warned.dropID])
+        #expect(model.feed.filter(\.mine).map(\.type) == [.pizza])
+        #expect(model.asksAbout(warned.entry))
+        // The next one is another.
+        let next = await model.drop(.spicy, to: .all)
+        #expect(next.entry != warned.entry && next.dropID != warned.dropID)
+        // From the wheel, after leaving.
+        let again = await model.drop(.warning, to: .all)
+        #expect(await model.drop(.baby, to: .all).dropID == again.dropID)
+        #expect(model.log.entries.map(\.type) == [.pizza, .spicy, .baby])
+        // Two feelings are two.
+        _ = await model.drop(.warning, to: .all)
+        _ = await model.drop(.warning, to: .all)
+        #expect(model.log.count == 5)
+    }
+
+    @Test func oneThatNeverWentGoesAsWhatItTurnedOutToBe() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        await join(model)
+        await fake.setFailNextDrops(1)
+        let warned = await model.drop(.warning, to: .all)
+        #expect(warned.outcome == .queued)
+        let room = model.celebration(of: .warning, warned, to: .all, dropID: warned.dropID).room
+        await model.land(.pizza, in: room)
+        #expect(model.outbox.isEmpty)
+        #expect(model.log.entries.map(\.type) == [.pizza])
+        #expect(room.dropID == model.log.entries[0].dropID && room.dropID != nil)
+        #expect(await fake.dropsMade == 1)
+    }
+
     @Test func saysWhenYourWordsDidntGoAndDoesntOfferThemAgain() async {
         let fake = FakePoopalzService(seed: .crowd())
         let model = model(fake)
