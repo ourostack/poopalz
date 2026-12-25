@@ -19,7 +19,7 @@ struct CelebrationView: View {
             let buttons = sideBySide ? AnyLayout(HStackLayout(spacing: 10)) : AnyLayout(VStackLayout(spacing: 10))
             buttons {
                 if isBrewing { LandingButton(size: sideBySide ? .md : .lg, action: onLand) }
-                let isAlone = model.pals.isEmpty && !room.isOver
+                let isAlone = model.pals.isEmpty && !room.isOver && !isBrewing
                 if isAlone, let account = model.account { InviteAPal(account: account, size: sideBySide ? .md : .lg, texter: texter) }
                 OuroButton(isBrewing ? "False alarm" : "Flush 🚽", variant: isBrewing ? .plain : isAlone ? .soft : .solid, size: .lg, shape: .pill, fullWidth: true, action: onDone)
                     .accessibilityIdentifier("celebration.done")
