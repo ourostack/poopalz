@@ -412,6 +412,8 @@ describe("feed", () => {
     const b = await account("Sam");
     await palUp(a, b);
     const d1 = await drop(a, "coffee");
+    // Two from the same millisecond have no newest.
+    await new Promise((later) => setTimeout(later, 5));
     const d2 = await drop(b, "pizza", [a.id]);
     const res = await call("/v1/feed", { token: a.token });
     expect(res.status).toBe(200);
@@ -422,11 +424,12 @@ describe("feed", () => {
       type: "pizza",
       at: d2.at,
       mine: false,
+      here: false,
       reactions: [],
     });
     expect(res.body.items[1].mine).toBe(true);
     // No health field anywhere in a feed item.
-    expect(Object.keys(res.body.items[0]).sort()).toEqual(["at", "from", "id", "mine", "reactions", "type"]);
+    expect(Object.keys(res.body.items[0]).sort()).toEqual(["at", "from", "here", "id", "mine", "reactions", "type"]);
   });
 
   it("a non-pal never sees a drop", async () => {
@@ -442,8 +445,8 @@ describe("feed", () => {
     // Eve can't react to it either.
     const peek = await call(`/v1/drops/${toB.id}/reactions`, { token: c.token, body: { emoji: "😂" } });
     expect(peek.status).toBe(404);
-    // B sees both.
-    expect((await call("/v1/feed", { token: b.token })).body.items.map((i: any) => i.id)).toEqual([toAll.id, toB.id]);
+    // B sees both, in either order: they can be from the same millisecond.
+    expect((await call("/v1/feed", { token: b.token })).body.items.map((i: any) => i.id).sort()).toEqual([toAll.id, toB.id].sort());
   });
 
   it("a pal added later does not see earlier drops", async () => {
