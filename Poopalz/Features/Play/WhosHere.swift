@@ -200,7 +200,7 @@ struct PlayHues: ViewModifier {
 
 /// What the loo says about who's in it. A name and a kind only ever come from the server for pals who were told.
 enum PlayWords {
-    /// "Jordan", "Eytan's pal" or "Somebody".
+    /// "Jordan", "Dana's pal" or "Somebody".
     static func name(_ person: PlayPerson) -> String { person.name ?? person.pal.map { "\($0)'s pal" } ?? "Somebody" }
 
     /// What's on their face: what they dropped, a plain one if you weren't told, 🚨 for one that's brewing, or eyes if they only came to look.
@@ -214,7 +214,7 @@ enum PlayWords {
         return people.sorted { (rank($0), $0.seat) < (rank($1), $1.seat) }
     }
 
-    /// "Jordan is here!", "Jordan, 2 of Eytan's pals and somebody are here!".
+    /// "Jordan is here!", "Jordan, 2 of Dana's pals and somebody are here!".
     static func here(_ people: [PlayPerson]) -> String {
         let words = list(people) { $0.name ?? "" }
         return "\(words.prefix(1).uppercased())\(words.dropFirst()) \(people.count == 1 ? "is" : "are") here!"
@@ -261,7 +261,7 @@ enum PlayWords {
         return "\(pooping.count) pooping" + (watching == 0 ? "" : ", \(watching) watching")
     }
 
-    /// "Nina and Eytan left you these".
+    /// "Nina and Dana left you these".
     static func left(_ names: [String]) -> String {
         let each = names.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
         let words = each.count > 3 ? Array(each.prefix(2)) + ["\(each.count - 2) others"] : each
