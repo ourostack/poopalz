@@ -1,0 +1,17 @@
+name: Notification pictures
+on: { push: { branches: ["probe/**"] } }
+permissions: { contents: read }
+jobs:
+  pictures:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/select-xcode
+      - run: |
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/install-xcodegen.sh" https://raw.githubusercontent.com/ourostack/ouro-ui-apple/c033da3a75dcb42bddb8e678777a69ac922a3212/scripts/install-xcodegen.sh
+          bash "$RUNNER_TEMP/install-xcodegen.sh" --prefix "$RUNNER_TEMP/xcodegen"
+      - run: bash .github/probe-notes.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: notes, path: notes, retention-days: 7 }
