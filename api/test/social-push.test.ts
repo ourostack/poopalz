@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
+import { sha256Hex } from "../src/http";
 import { resetJwtCache } from "../src/push";
 import source from "../src/index.ts?raw";
 import { account, call, drop, env, makeP8, palUp, type TestAccount } from "./helpers";
@@ -100,6 +101,27 @@ describe("the other person hears about it", () => {
     const covered = new Set([...EVENTS.map((e) => e.route), ...QUIET]);
     expect(routes.filter((r) => !covered.has(r))).toEqual([]);
   });
+});
+
+describe("somebody you invited", () => {
+  const signUp = async (name: string, kind: "email" | "phone", subject: string) => {
+    const proof = `proof-${subject}`;
+    await env.DB.prepare("INSERT INTO proofs (token_hash, kind, subject, expires_at) VALUES (?1, ?2, ?3, '2999-01-01T00:00:00.000Z')").bind(await sha256Hex(proof), kind, subject).run();
+    return (await call<TestAccount>("/v1/accounts", { body: { name, proof }, env: pushEnv })).body;
+  };
+
+  it("has signed up: you hear so, and not who until they say yes", async () => {
+    const ari = await account("Ari");
+    await allowPushes(ari);
+    await post(ari, "/v1/invites", { toHash: await sha256Hex("sam@example.com") });
+    const sam = await signUp("Sam", "email", "sam@example.com");
+    expect(sent).toEqual([expect.stringContaining("Somebody you invited")]);
+    await post(sam, `/v1/requests/${ari.id}/accept`);
+    expect(sent.slice(1)).toEqual([expect.stringContaining("Sam said yes")]);
+    await signUp("Kim", "email", "kim@example.com");
+    expect(sent).toHaveLength(2);
+  });
+  // SCRATCH
 });
 
 describe("the next one of each kind", () => {
