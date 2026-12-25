@@ -16,7 +16,7 @@ export const NEWS = {
     "{emoji} {name} saw your 💩 and had to say something.",
     "Your 💩 got a {emoji} from {name}",
     "{emoji} {name} slid this under the door. It's about your 💩.",
-    "The reviews are in for your 💩. {name} says {emoji}",
+    "📬 Special delivery for your 💩: {emoji} from {name}",
   ],
   picture: [
     "{name} made you something {emoji}",
@@ -33,7 +33,7 @@ export const NEWS = {
   ask: [
     "👋 {name} wants to be your pal. Say yes in My Pals.",
     "🚪 Knock knock! It's {name}. Say yes in My Pals to be pals.",
-    "🙋 {name} wants to be pals and hear about your next one. Say yes in My Pals.",
+    "🧻 {name} wants to be one of your poo pals. Say yes in My Pals.",
     "📬 You've got a pal request from {name}. Say yes in My Pals.",
   ],
 } satisfies Record<string, string[]>;
