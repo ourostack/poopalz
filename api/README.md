@@ -115,7 +115,7 @@ Pals who go at the same time sit in one loo, the pals they told can come in too,
 
 ## Push
 
-On a drop, each recipient's devices get a silly line for that poo type. For example, a stanky drop sends "Bada-Bing, Bada-Boom, Ari has cleared the room 😷💩". When someone reacts, the dropper gets "Sam 🙌 your 💩", once per person per drop, and not while they're in the loo to see it fall in. The lines are in `src/push.ts`.
+On a drop, each recipient's devices get a silly line for that poo type. For example, a stanky drop sends "Bada-Bing, Bada-Boom, Ari has cleared the room 😷💩". When someone reacts, the dropper gets "Sam 🙌 your 💩", once however often they change it, and not while they're in the loo to see it fall in. The lines are in `src/push.ts`.
 
 Each push goes to the APNs environment stored with its device token (`api.sandbox.push.apple.com` or `api.push.apple.com`). It uses HTTP/2 with an ES256 provider token signed with WebCrypto and reused for 40 minutes, `apns-topic: com.poopalz.app` and `apns-push-type: alert`. The payload carries `kind` (`drop`, `reaction` or `pal`) and, except for `pal`, `dropId` and `type` or `emoji`, so the app can route a tap.
 

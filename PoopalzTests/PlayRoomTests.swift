@@ -440,10 +440,12 @@ struct PlayRoomTests {
         let room = try #require(model.visiting)
         room.appeared()
         await until { !room.others.isEmpty }
-        room.pick("🦄")
+        // Coming in throws five by itself.
         await until { room.count == 5 }
+        room.pick("🦄")
+        await until { room.count == 10 }
         let line = await fake.lines[0]
-        #expect(line.said.allSatisfy { if case .put(let thing, _) = $0 { thing.emoji == "🦄" } else { true } })
+        #expect(line.said.count { if case .put(let thing, _) = $0 { thing.emoji == "🦄" } else { false } } == 5)
         await model.refreshFeed()
         #expect(model.feed.first { $0.id == theirs.id }?.reactions.contains { $0.emoji == "🦄" && $0.from.id == model.account?.id } == true)
 
@@ -457,12 +459,31 @@ struct PlayRoomTests {
     }
 
     @Test func whatPalsLeftFallsInOnce() async throws {
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        func from(_ name: String, _ emoji: String, _ minute: Double) -> Reaction { Reaction(from: PersonRef(id: name, name: name), emoji: emoji, at: start + minute * 60) }
         var seed = FakePoopalzService.Seed.crowd()
-        seed.feed.append(FeedItem(id: "mine", from: PersonRef(id: "me", name: "Ari"), type: .pizza, at: .now, mine: true,
-                                  reactions: [Reaction(from: PersonRef(id: "a", name: "Riley"), emoji: "🦄", at: .now)]))
-        let model = try await model(FakePoopalzService(seed: seed))
+        seed.feed.append(FeedItem(id: "mine", from: PersonRef(id: "me", name: "Ari"), type: .pizza, at: .now, mine: true, reactions: [from("Sam", "👏", 0)]))
+        let fake = FakePoopalzService(seed: seed)
+        let model = try await model(fake)
+        // What was there before this phone looked isn't news.
+        #expect(await model.newReactions().isEmpty)
+        await fake.add(from("Riley", "🦄", 1), to: "mine")
+        // Not lost when the feed won't load.
+        await fake.setOffline(true)
+        #expect(await model.newReactions().isEmpty)
+        await fake.setOffline(false)
         #expect(await model.newReactions().map(\.emoji) == ["🦄"])
         #expect(await model.newReactions().isEmpty)
+        // One you saw fall doesn't fall again.
+        let done = await model.drop(.pizza, to: .all)
+        let mine = model.celebration(of: .pizza, done, to: .all, dropID: done.dropID).room
+        mine.appeared()
+        await until { await !fake.lines.isEmpty }
+        await fake.lines[0].hear(.react(name: "Oren", emoji: "🦖", at: start + 120))
+        await until { mine.headline == "Oren 🦖" }
+        await fake.add(from("Oren", "🦖", 2), to: "mine")
+        await fake.add(from("Kim", "🐸", 3), to: "mine")
+        #expect(await model.newReactions().map(\.emoji) == ["🐸"])
         let room = PlayRoom(api: fake, dropID: nil, kind: .pizza, isPooping: true, company: .anyone)
         room.appeared()
         room.left([Reaction(from: PersonRef(id: "a", name: "Riley"), emoji: "🦄", at: .now)])

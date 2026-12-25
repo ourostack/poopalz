@@ -424,22 +424,21 @@ async function react(c: Ctx): Promise<Response> {
     [LIMITS.reactionsPerAccount, account.id],
     [LIMITS.reactionsPerIp, clientIp(c.request)],
   ]);
-  const at = nowIso();
-  const before = await db.prepare("SELECT 1 FROM reactions WHERE drop_id = ?1 AND from_id = ?2").bind(dropId, account.id).first();
+  const now = nowIso();
   // A new emoji keeps the time of the first: changing your mind isn't another reaction.
-  await db
+  const { at } = (await db
     .prepare(
       `INSERT INTO reactions (drop_id, from_id, emoji, at) VALUES (?1, ?2, ?3, ?4)
-       ON CONFLICT(drop_id, from_id) DO UPDATE SET emoji = excluded.emoji`,
+       ON CONFLICT(drop_id, from_id) DO UPDATE SET emoji = excluded.emoji RETURNING at`,
     )
-    .bind(dropId, account.id, emoji, at)
-    .run();
+    .bind(dropId, account.id, emoji, now)
+    .first<{ at: string }>())!;
   if (drop.from_id !== account.id) {
     await answered(db, dropId, account.id);
-    const seen = await reacted(c.env, dropId, account.name, emoji, body.thrown === true);
+    const seen = await reacted(c.env, dropId, account.name, emoji, at, body.thrown === true);
     later(c, () => addOne(db, (REACTION_EMOJI as readonly string[]).includes(emoji) ? "reacted_quick" : "reacted_any"));
     // Changing your mind isn't news.
-    if (!seen && !before) notify(c, [drop.from_id], account.id, buildReactionPush(account.name, emoji, dropId));
+    if (!seen && at === now) notify(c, [drop.from_id], account.id, buildReactionPush(account.name, emoji, dropId));
   }
   return json({ reaction: { dropId, from: { id: account.id, name: account.name }, emoji, at } }, 201);
 }

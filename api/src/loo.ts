@@ -119,10 +119,10 @@ export async function goToo(env: Env, account: Account, drop: MyDrop, told: stri
 }
 
 /** A reaction to somebody's poo falls into the loo they're in. True when they saw it there. A loo that fails only costs that. */
-export async function reacted(env: Env, dropId: string, name: string, emoji: string, thrown: boolean): Promise<boolean> {
+export async function reacted(env: Env, dropId: string, name: string, emoji: string, at: string, thrown: boolean): Promise<boolean> {
   try {
     const place = await env.DB.prepare("SELECT loo FROM here WHERE drop_id = ?1").bind(dropId).first<{ loo: string }>();
-    return place !== null && (await room(env, place.loo).reacted(dropId, name, emoji, thrown));
+    return place !== null && (await room(env, place.loo).reacted(dropId, name, emoji, at, thrown));
   } catch (error) {
     console.error("reaction missed the loo", error);
     return false;

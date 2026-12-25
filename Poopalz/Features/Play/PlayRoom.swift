@@ -69,12 +69,14 @@ import SwiftUI
 
     /// Adds one to a count.
     @ObservationIgnored private let tally: (ProductEvent) -> Void
+    /// Told when each reaction that falls in here was made.
+    @ObservationIgnored private let fell: (Date) -> Void
     @ObservationIgnored private var tallied: Set<ProductEvent> = []
     /// Since when the line has been wanted and not there. Nil while it's up, or nobody is looking.
     @ObservationIgnored private var without: Double?
 
-    init(api: any PoopalzService, dropID: String?, kind: PooType, isPooping: Bool, company: Company, tally: @escaping (ProductEvent) -> Void = { _ in }) {
-        (self.api, self.dropID, self.kind, self.isPooping, self.company, self.tally) = (api, dropID, kind, isPooping, company, tally)
+    init(api: any PoopalzService, dropID: String?, kind: PooType, isPooping: Bool, company: Company, fell: @escaping (Date) -> Void = { _ in }, tally: @escaping (ProductEvent) -> Void = { _ in }) {
+        (self.api, self.dropID, self.kind, self.isPooping, self.company, self.fell, self.tally) = (api, dropID, kind, isPooping, company, fell, tally)
         field.advance(to: Self.now)
     }
 
@@ -271,7 +273,8 @@ import SwiftUI
             let words = "\(people.first { $0.seat == by }.map(PlayWords.name) ?? "Somebody") flushed!"
             show("\(words) 🚽")
             announce(words)
-        case .react(let name, let emoji):
+        case .react(let name, let emoji, let at):
+            fell(at)
             show("\(name) \(emoji)")
             announce("\(name) reacted with \(emoji)")
             Task { await toss([emoji, emoji, emoji, emoji, emoji]) }
@@ -415,7 +418,7 @@ import SwiftUI
         picked = emoji
         Task { await toss([emoji, emoji, emoji, emoji, emoji], chucked: true) }
         guard !isPooping, let dropID else { return }
-        Task { [api, thrown = loo != nil] in try? await api.react(dropID: dropID, emoji: emoji, thrown: thrown) }
+        Task { [api] in try? await api.react(dropID: dropID, emoji: emoji, thrown: true) }
     }
 
     /// What pals reacted with after your last one, which has waited for this one.

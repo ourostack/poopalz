@@ -81,7 +81,7 @@ public enum PlayHeard: Sendable, Equatable {
     /// Somebody pooping is done, and everything goes down the pan.
     case flush(by: Int, f: Int)
     /// A pal who isn't here reacted to your poo.
-    case react(name: String, emoji: String)
+    case react(name: String, emoji: String, at: Date)
     /// Nobody pooping is left, or this phone has to go.
     case over
     /// Your place is on another phone of yours now, or in another loo.
@@ -111,7 +111,7 @@ extension PlaySaid: Encodable {
 }
 
 extension PlayHeard: Decodable {
-    private enum Key: String, CodingKey { case t, you, loo, f, drop, people, thing, things, to, by, name, emoji }
+    private enum Key: String, CodingKey { case t, you, loo, f, drop, people, thing, things, to, by, name, emoji, at }
 
     public init(from decoder: any Decoder) throws {
         let body = try decoder.container(keyedBy: Key.self)
@@ -125,7 +125,7 @@ extension PlayHeard: Decodable {
         case "all": self = .all(try body.decode([PlayThing].self, forKey: .things))
         case "hand": self = .hand(to: try body.decode(Int.self, forKey: .to))
         case "flush": self = .flush(by: try body.decode(Int.self, forKey: .by), f: try body.decode(Int.self, forKey: .f))
-        case "react": self = .react(name: try body.decode(String.self, forKey: .name), emoji: try body.decode(String.self, forKey: .emoji))
+        case "react": self = .react(name: try body.decode(String.self, forKey: .name), emoji: try body.decode(String.self, forKey: .emoji), at: try body.decode(Date.self, forKey: .at))
         case "over": self = .over
         case "moved": self = .moved
         case "done": self = .done

@@ -533,6 +533,11 @@ public actor FakePoopalzService: PoopalzService {
         (palList[index].streak, palList[index].best) = (streak, max(streak, palList[index].best ?? 0))
     }
 
+    /// A pal's, as if from their phone.
+    public func add(_ reaction: Reaction, to dropID: String) {
+        if let index = items.firstIndex(where: { $0.id == dropID }) { items[index].reactions.append(reaction) }
+    }
+
     public func unreact(dropID: String) async throws {
         try check()
         let me = account!

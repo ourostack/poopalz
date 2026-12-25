@@ -127,10 +127,10 @@ export class Room extends DurableObject<Env> {
    * Somebody reacted to a poo that's still going. It falls in on the pooper's phone, which shows everybody, unless it's
    * `thrown` from in here and flying already. True when the pooper is looking, so needs no push.
    */
-  async reacted(drop: string, name: string, emoji: string, thrown: boolean): Promise<boolean> {
+  async reacted(drop: string, name: string, emoji: string, at: string, thrown: boolean): Promise<boolean> {
     const them = this.loo.people.find((one) => one.drop === drop);
     if (!them || !this.socket(them.seat) || them.v === 1) return false;
-    if (!thrown) this.tell(them, { t: "react", name, emoji });
+    if (!thrown) this.tell(them, { t: "react", name, emoji, at });
     return true;
   }
 
