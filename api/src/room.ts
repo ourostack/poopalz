@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./env";
 import { addOne } from "./telemetry";
-import { isPooType, type PooType } from "./types";
+import { isPooType, normalizeEmoji, type PooType } from "./types";
 
 /**
  * One loo: everybody going at the same time, and any pals who came in to keep them company (loo.ts finds the way here).
@@ -121,6 +121,17 @@ export class Room extends DurableObject<Env> {
     this.tellAll();
     await this.total("me_too");
     return this.seated(me);
+  }
+
+  /**
+   * Somebody reacted to a poo that's still going. It falls in on the pooper's phone, which shows everybody, unless it's
+   * `thrown` from in here and flying already. True when the pooper is looking, so needs no push.
+   */
+  async reacted(drop: string, name: string, emoji: string, thrown: boolean): Promise<boolean> {
+    const them = this.loo.people.find((one) => one.drop === drop);
+    if (!them || !this.socket(them.seat) || them.v === 1) return false;
+    if (!thrown) this.tell(them, { t: "react", name, emoji });
+    return true;
   }
 
   /** They aren't pals any more. The second one goes; somebody pooping gets a loo of their own when their phone comes back. */
@@ -466,6 +477,8 @@ interface Face {
 interface Thing {
   id: string;
   kind: string;
+  /** What to draw instead of the kind. Builds that don't know it draw the kind. */
+  emoji?: string;
   /** Counts up each time somebody touches it, so every phone agrees which touch was last. */
   n: number;
   by: number;
@@ -492,7 +505,8 @@ function cleanThing(value: unknown, flushes: number, from?: number, by?: number)
   if (typeof v.id !== "string" || !/^[0-9a-f]{8}$/.test(v.id) || !isPooType(v.kind) || typeof v.held !== "boolean") return null;
   if (!whole(v.n, 1e9) || !whole(seat, 1e6) || !between(v.x, 0, 1) || !between(v.y, 0, 1)) return null;
   if (!between(v.vx, -20, 20) || !between(v.vy, -20, 20) || !between(v.age, 0, 1e6)) return null;
-  return { id: v.id, kind: v.kind, n: v.n, by: seat, x: v.x, y: v.y, vx: v.vx, vy: v.vy, held: v.held, age: v.age, f: flushes } as Thing;
+  const emoji = normalizeEmoji(v.emoji);
+  return { id: v.id, kind: v.kind, ...(emoji && { emoji }), n: v.n, by: seat, x: v.x, y: v.y, vx: v.vx, vy: v.vy, held: v.held, age: v.age, f: flushes } as Thing;
 }
 
 function say(socket: WebSocket, message: unknown): void {

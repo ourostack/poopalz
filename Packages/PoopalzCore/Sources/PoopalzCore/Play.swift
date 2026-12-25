@@ -5,6 +5,8 @@ import Foundation
 public struct PlayThing: Codable, Sendable, Equatable, Identifiable {
     public var id: String
     public var kind: PooType
+    /// What to draw instead of the kind, when somebody picked one.
+    public var emoji: String?
     /// Counts up each time somebody touches it. The highest wins, so every phone agrees on the last touch.
     public var n: Int
     /// The seat of whoever touched it last.
@@ -21,8 +23,8 @@ public struct PlayThing: Codable, Sendable, Equatable, Identifiable {
     /// How many flushes there had been. After the next one it's gone.
     public var f: Int
 
-    public init(id: String, kind: PooType, n: Int = 1, by: Int = 0, x: Double, y: Double, vx: Double = 0, vy: Double = 0, held: Bool = false, age: Double = 0, f: Int = 0) {
-        (self.id, self.kind, self.n, self.by, self.held, self.age, self.f) = (id, kind, n, by, held, age, f)
+    public init(id: String, kind: PooType, emoji: String? = nil, n: Int = 1, by: Int = 0, x: Double, y: Double, vx: Double = 0, vy: Double = 0, held: Bool = false, age: Double = 0, f: Int = 0) {
+        (self.id, self.kind, self.emoji, self.n, self.by, self.held, self.age, self.f) = (id, kind, emoji, n, by, held, age, f)
         (self.x, self.y) = (min(1, max(0, x)), min(1, max(0, y)))
         (self.vx, self.vy) = (min(Self.fastest, max(-Self.fastest, vx)), min(Self.fastest, max(-Self.fastest, vy)))
     }
@@ -78,6 +80,8 @@ public enum PlayHeard: Sendable, Equatable {
     case hand(to: Int)
     /// Somebody pooping is done, and everything goes down the pan.
     case flush(by: Int, f: Int)
+    /// A pal who isn't here reacted to your poo.
+    case react(name: String, emoji: String)
     /// Nobody pooping is left, or this phone has to go.
     case over
     /// Your place is on another phone of yours now, or in another loo.
@@ -105,7 +109,7 @@ extension PlaySaid: Encodable {
 }
 
 extension PlayHeard: Decodable {
-    private enum Key: String, CodingKey { case t, you, loo, f, drop, people, thing, things, to, by }
+    private enum Key: String, CodingKey { case t, you, loo, f, drop, people, thing, things, to, by, name, emoji }
 
     public init(from decoder: any Decoder) throws {
         let body = try decoder.container(keyedBy: Key.self)
@@ -119,6 +123,7 @@ extension PlayHeard: Decodable {
         case "all": self = .all(try body.decode([PlayThing].self, forKey: .things))
         case "hand": self = .hand(to: try body.decode(Int.self, forKey: .to))
         case "flush": self = .flush(by: try body.decode(Int.self, forKey: .by), f: try body.decode(Int.self, forKey: .f))
+        case "react": self = .react(name: try body.decode(String.self, forKey: .name), emoji: try body.decode(String.self, forKey: .emoji))
         case "over": self = .over
         case "moved": self = .moved
         case let other: throw DecodingError.dataCorruptedError(forKey: .t, in: body, debugDescription: "Unknown message \(other)")
@@ -141,7 +146,7 @@ public struct PlayField: Sendable {
     /// Where a thing is now.
     public struct Spot: Sendable, Equatable, Identifiable {
         public var id: String
-        public var kind: PooType
+        public var emoji: String
         public var x: Double
         public var y: Double
         /// In radians.
@@ -200,7 +205,7 @@ public struct PlayField: Sendable {
     /// In the order they're drawn: whatever was touched last is on top.
     public var spots: [Spot] {
         bodies.map { body in
-            Spot(id: body.thing.id, kind: body.thing.kind, x: body.x, y: body.y, turn: body.turn, held: body.thing.held, squash: body.squash,
+            Spot(id: body.thing.id, emoji: body.thing.emoji ?? body.thing.kind.emoji, x: body.x, y: body.y, turn: body.turn, held: body.thing.held, squash: body.squash,
                  vx: body.vx, vy: body.vy, age: now - body.touched, by: body.thing.by, n: body.thing.n, size: 0.85 + 0.5 * Self.chance(body.thing.id, 1))
         }
     }
@@ -249,14 +254,14 @@ public struct PlayField: Sendable {
 
     /// A new thing on its way from the bottom of the screen to where you tapped. Once you've had your share of the
     /// screen, it's your oldest again.
-    public func chuck(_ kind: PooType, to x: Double, _ y: Double, by seat: Int, among seats: Set<Int> = []) -> PlayThing {
+    public func chuck(_ kind: PooType, emoji: String? = nil, to x: Double, _ y: Double, by seat: Int, among seats: Set<Int> = []) -> PlayThing {
         let from = min(0.95, max(0.05, x + Double.random(in: -0.2...0.2)))
         // Just enough speed to top out where the finger is, so it hangs there for a moment.
         let rise = max(0.15, 1 - y)
         let up = (2 * Self.gravity * rise).squareRoot()
         let sideways = (x - from) / (up / Self.gravity)
         let again = toChuckAgain(by: seat, among: seats.union([seat]))
-        return PlayThing(id: again?.id ?? PlayThing.newID(), kind: kind, n: (again?.n ?? 0) + 1, by: seat, x: from, y: 1, vx: sideways, vy: -up, f: flushes)
+        return PlayThing(id: again?.id ?? PlayThing.newID(), kind: kind, emoji: emoji, n: (again?.n ?? 0) + 1, by: seat, x: from, y: 1, vx: sideways, vy: -up, f: flushes)
     }
 
     /// Nil while there's room for another.
@@ -292,7 +297,7 @@ public struct PlayField: Sendable {
     /// Picks it up, carries it or lets it go: the same thing, touched once more.
     public func touched(_ id: String, by seat: Int, at x: Double, _ y: Double, vx: Double = 0, vy: Double = 0, held: Bool) -> PlayThing? {
         guard let last = thing(id) else { return nil }
-        return PlayThing(id: id, kind: last.kind, n: last.n + 1, by: seat, x: x, y: y, vx: vx, vy: vy, held: held, f: flushes)
+        return PlayThing(id: id, kind: last.kind, emoji: last.emoji, n: last.n + 1, by: seat, x: x, y: y, vx: vx, vy: vy, held: held, f: flushes)
     }
 
     /// Moves everything on to `time`, in seconds on this phone's clock. With `still`, for Reduce Motion, everything goes

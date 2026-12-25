@@ -134,6 +134,7 @@ struct WheelScreen: View {
                 } onDone: {
                     guard room.isPooping, !room.isOver else { return model.finishVisit() }
                     room.flush()
+                    model.sawReactions()
                     Task {
                         try? await Task.sleep(for: .seconds(PlayRoom.flushTime))
                         guard model.visiting === room else { return }
@@ -212,6 +213,7 @@ struct WheelScreen: View {
     private func flush(_ celebration: Celebration) {
         guard !celebration.room.isOver else { return }
         celebration.room.flush()
+        model.sawReactions()
         Task {
             try? await Task.sleep(for: .seconds(PlayRoom.flushTime))
             if self.celebration == celebration { withAnimation(.smooth) { self.celebration = nil } }
@@ -246,6 +248,7 @@ struct WheelScreen: View {
             guard model.visiting === room else { return }
             entryToo.wrappedValue = done.entry
             withAnimation(.smooth) { told.wrappedValue = done.message }
+            room.left(await model.newReactions())
         }
     }
 

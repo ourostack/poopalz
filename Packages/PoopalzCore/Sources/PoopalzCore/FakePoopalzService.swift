@@ -510,7 +510,7 @@ public actor FakePoopalzService: PoopalzService {
         return FeedPage(items: page, nextBefore: page.count == limit ? page.last.map { ISO8601Format.string($0.at) } : nil)
     }
 
-    public func react(dropID: String, emoji: String) async throws {
+    public func react(dropID: String, emoji: String, thrown: Bool) async throws {
         try check()
         guard let index = items.firstIndex(where: { $0.id == dropID }) else {
             throw PoopalzServiceError.api(status: 404, code: "not_found", message: "That drop is gone.")

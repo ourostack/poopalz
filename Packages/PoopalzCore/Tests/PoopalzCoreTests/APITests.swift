@@ -304,7 +304,7 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
     @Test func emptyBodiesAreFine() async throws {
         let (api, tokens) = client()
         StubProtocol.handler = { _ in (200, Data(#"{"ok":true}"#.utf8)) }
-        try await api.react(dropID: "d1", emoji: "🙌")
+        try await api.react(dropID: "d1", emoji: "🙌", thrown: false)
         try await api.unreact(dropID: "d1")
         #expect(StubProtocol.requests[1].httpMethod == "DELETE")
         #expect(StubProtocol.requests[1].url?.path == "/v1/drops/d1/reactions")
@@ -326,8 +326,8 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
         #expect(feed.first?.id == drop.id)
         #expect(feed.first?.mine == true)
         #expect(drop.recipientCount == 4)
-        try await fake.react(dropID: "d1", emoji: "🔥")
-        try await fake.react(dropID: "d1", emoji: "🙌")
+        try await fake.react(dropID: "d1", emoji: "🔥", thrown: false)
+        try await fake.react(dropID: "d1", emoji: "🙌", thrown: false)
         let reactions = try await fake.feed(before: nil, limit: 50).items.first { $0.id == "d1" }?.reactions
         #expect(reactions?.count == 3)
         #expect(reactions?.last?.emoji == "🙌")

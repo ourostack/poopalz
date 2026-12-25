@@ -7,6 +7,7 @@ import SwiftUI
 struct CelebrationView: View {
     let celebration: WheelScreen.Celebration
     let onDone: () -> Void
+    @Environment(AppModel.self) private var model
 
     private var room: PlayRoom { celebration.room }
 
@@ -19,6 +20,7 @@ struct CelebrationView: View {
             guard !room.hasRained else { return }
             AccessibilityNotification.Announcement("\(celebration.sent ? "Dropped" : "Logged"). \(celebration.message)").post()
             await room.rain()
+            room.left(await model.newReactions())
         }
     }
 

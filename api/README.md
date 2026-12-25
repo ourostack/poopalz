@@ -49,7 +49,7 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 | `GET /v1/drops/:id/play` | | `101`, a WebSocket to the loo of whoever dropped it (below), with `?loo=pals` or `?loo=anyone`, and `&back=<loo>` to come back to one. For them and the pals it went to. `404 drop_not_found` for anyone else, `409 not_there` when they've gone, `426 websocket_only` without an upgrade. |
 | `DELETE /v1/drops/:id/play` | | `200 {ok:true}`. You flushed while your line was down. Does nothing unless you're still in a loo with that drop. |
 | `GET /v1/feed?before=<iso>&limit=50` | | `200 {items:[{id, from:{id,name,handle}, type, at, mine, reactions:[{from:{id,name}, emoji, at}]}], nextBefore}` |
-| `POST /v1/drops/:id/reactions` | `{emoji}` | `201 {reaction:{dropId, from:{id,name}, emoji, at}}`. One reaction per person per drop; a new one replaces the old. |
+| `POST /v1/drops/:id/reactions` | `{emoji, thrown?}` | `201 {reaction:{dropId, from:{id,name}, emoji, at}}`. One reaction per person per drop; a new one replaces the old. It falls into the loo the dropper is in; `thrown: true` says it has already been thrown from inside it. |
 | `DELETE /v1/drops/:id/reactions` | | `200 {ok:true}`. Removes your reaction. |
 
 ### Details
@@ -66,7 +66,7 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 - **`to`:** either `"all"` (every current pal) or a non-empty array of pal ids. Any id that isn't your pal gets `400 not_a_pal`. `"all"` with no pals still logs the drop, with `recipientCount: 0`.
 - **Feed:** shows your own drops plus drops sent to you, newest first. Someone who isn't a recipient never sees a drop, and a pal added later doesn't see earlier drops. The default `limit` is 50 and the maximum is 90. To get the next page, pass the response's `nextBefore` as `before`. It is `null` on the last page.
 - **Reactions shown:** the dropper sees every reaction. A recipient sees reactions from the dropper, from themselves and from their own pals.
-- **Reaction emoji:** 🙌 👏 😂 🤢 🫡 🔥 💪 🧻. A trailing U+FE0F is accepted and removed. You can react only to drops you can see; any other drop gets `404 drop_not_found`.
+- **Reaction emoji:** any one emoji. The app offers 🙌 👏 😂 🤢 🫡 🔥 💪 🧻 first; on those a trailing U+FE0F is removed. You can react only to drops you can see; any other drop gets `404 drop_not_found`.
 - **Rate limits (per hour, 429 `rate_limited` with `Retry-After`):**
 
   | Action | Per IP | Per account |
@@ -110,7 +110,7 @@ Pals who go at the same time sit in one loo, the pals they told can come in too,
 
 ## Push
 
-On a drop, each recipient's devices get a silly line for that poo type. For example, a stanky drop sends "Bada-Bing, Bada-Boom, Ari has cleared the room 😷💩". When someone reacts, the dropper gets "Sam 🙌 your 💩". The lines are in `src/push.ts`.
+On a drop, each recipient's devices get a silly line for that poo type. For example, a stanky drop sends "Bada-Bing, Bada-Boom, Ari has cleared the room 😷💩". When someone reacts, the dropper gets "Sam 🙌 your 💩", once per person per drop, and not while they're in the loo to see it fall in. The lines are in `src/push.ts`.
 
 Each push goes to the APNs environment stored with its device token (`api.sandbox.push.apple.com` or `api.push.apple.com`). It uses HTTP/2 with an ES256 provider token signed with WebCrypto and reused for 40 minutes, `apns-topic: com.poopalz.app` and `apns-push-type: alert`. The payload carries `kind` (`drop`, `reaction` or `pal`) and, except for `pal`, `dropId` and `type` or `emoji`, so the app can route a tap.
 

@@ -224,6 +224,13 @@ enum PlayWords {
         return pooping.isEmpty ? nil : "\(pooping.count) pooping" + (watching == 0 ? "" : ", \(watching) watching")
     }
 
+    /// "Oren and Eytan left you these".
+    static func left(_ names: [String]) -> String {
+        let each = names.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+        let words = each.count > 3 ? Array(each.prefix(2)) + ["\(each.count - 2) others"] : each
+        return words.formatted(.list(type: .and).locale(Locale(identifier: "en_US"))) + " left you " + (names.count == 1 ? "this" : "these")
+    }
+
     /// Everybody has gone.
     static func over(_ lastOut: String?) -> String { "\(lastOut ?? "Everybody") is done!" }
 }

@@ -302,6 +302,16 @@ describe("the play", () => {
 });
 
 describe("me too", () => {
+  it("carries an emoji on a thing, and nothing else in its place", async () => {
+    const [riley, jordan] = await chain("Riley", "Jordan");
+    const one = await poop(riley);
+    const two = await enter(jordan, one.drop);
+    two.say({ t: "put", thing: thing({ emoji: "🦄" }) });
+    two.say({ t: "put", thing: thing({ id: "0a1b2c3e", emoji: "hello" }) });
+    expect((await one.wait("put")).thing).toEqual(thing({ by: 1, emoji: "🦄" }));
+    expect((await one.wait("put", 2)).thing).toEqual(thing({ id: "0a1b2c3e", by: 1 }));
+  });
+
   it("only says what it was to the pals it went to", async () => {
     const [riley, jordan, sam] = await people("Riley", "Jordan", "Sam");
     for (const [a, b] of [[riley, jordan], [riley, sam], [jordan, sam]]) await palUp(a, b);
@@ -540,6 +550,34 @@ describe("who gets a push", () => {
   let pushEnv: Env;
   beforeAll(async () => { pushEnv = { ...env, APNS_KEY_P8: (await makeP8()).pem, APNS_KEY_ID: "HR6Z29AZ4T", APNS_TEAM_ID: "743GT2AJ24" }; });
   afterEach(() => { vi.restoreAllMocks(); resetJwtCache(); });
+
+  it("drops a reaction in on whoever is still going, and only pushes when they aren't there to see it", async () => {
+    const [riley, jordan] = await chain("Riley", "Jordan");
+    await call("/v1/devices", { token: riley.token, body: { apnsToken: "dd".repeat(32), environment: "sandbox" } });
+    const pushes: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_, init) => {
+      pushes.push(JSON.parse(String(init?.body)).aps.alert.body);
+      return new Response(null, { status: 200 });
+    });
+    const react = (drop: string, emoji: string, more = {}) => call(`/v1/drops/${drop}/reactions`, { token: jordan.token, body: { emoji, ...more }, env: pushEnv });
+
+    const one = await poop(riley);
+    await react(one.drop, "🦄");
+    expect(await one.wait("react")).toEqual({ t: "react", name: "Jordan", emoji: "🦄" });
+    // From in there it's flying already.
+    await react(one.drop, "🔥", { thrown: true });
+    expect(pushes).toEqual([]);
+    one.say({ t: "bye" });
+    await vi.waitFor(async () => expect(await looOf(riley)).toBeUndefined());
+    await react(one.drop, "💪");
+    expect(pushes).toEqual([]); // They saw the first one.
+
+    const next = await send(riley);
+    await react(next, "👏");
+    await react(next, "😂");
+    expect(pushes).toEqual(["Jordan 👏 your 💩"]);
+    expect(one.got("react")).toHaveLength(1);
+  });
 
   it("is everybody told who isn't looking at that loo", async () => {
     const [riley, jordan, sam, kim] = await people("Riley", "Jordan", "Sam", "Kim");

@@ -70,8 +70,8 @@ public protocol PoopalzService: LockedLogService {
     func stopPlaying(dropID: String) async throws
     /// A page of the feed, newest first. Pass the page's `nextBefore` back as `before` for the next one.
     func feed(before: String?, limit: Int) async throws -> FeedPage
-    /// Sets your one reaction on a drop (a new one replaces the old).
-    func react(dropID: String, emoji: String) async throws
+    /// Sets your one reaction on a drop (a new one replaces the old). `thrown` when it's flying in their loo already.
+    func react(dropID: String, emoji: String, thrown: Bool) async throws
     /// Takes your reaction off a drop.
     func unreact(dropID: String) async throws
 }
@@ -161,7 +161,7 @@ public struct HTTPPoopalzService: PoopalzService {
     private struct InviterBody: Decodable { var from: Inviter }
     private struct DeviceBody: Encodable { var apnsToken: String; var environment: String }
     private struct InviteBody: Encodable { var inviteCode: String }
-    private struct ReactionBody: Encodable { var emoji: String }
+    private struct ReactionBody: Encodable { var emoji: String; var thrown: Bool? }
     private struct DropBody: Encodable {
         var type: PooType
         var to: Audience
@@ -352,9 +352,9 @@ public struct HTTPPoopalzService: PoopalzService {
         return try await send("GET", "/v1/feed", query: query)
     }
 
-    public func react(dropID: String, emoji: String) async throws {
+    public func react(dropID: String, emoji: String, thrown: Bool) async throws {
         let id = dropID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? dropID
-        let _: Empty? = try await sendOptional("POST", "/v1/drops/\(id)/reactions", body: ReactionBody(emoji: emoji))
+        let _: Empty? = try await sendOptional("POST", "/v1/drops/\(id)/reactions", body: ReactionBody(emoji: emoji, thrown: thrown ? true : nil))
     }
 
     public func unreact(dropID: String) async throws {

@@ -158,6 +158,7 @@ final class AppModel {
         static let name = "poopalz.name"
         static let account = "poopalz.account"
         static let pals = "poopalz.pals"
+        static let sawReactions = "poopalz.sawReactions"
         /// Each account's own is this with its id on the end. Builds up to 1.0 kept one for the whole phone.
         static let invited = "poopalz.invited"
         /// Whose the main log file is.
@@ -361,6 +362,7 @@ final class AppModel {
         setAccount(nil)
         isOnboarded = false
         defaults.removeObject(forKey: Keys.onboarded)
+        defaults.removeObject(forKey: Keys.sawReactions)
         defaults.removeObject(forKey: Keys.pals)
         (pals, requests, suggestions, waiting, asked, joinedIDs, justJoined) = ([], [], [], [], [], [], nil)
         feed = []
@@ -1094,24 +1096,35 @@ final class AppModel {
     }
 
     /// Your one reaction on a drop: a new emoji replaces your old one, and the same emoji again takes it off.
-    func react(to item: FeedItem, with emoji: ReactionEmoji) async throws {
+    func react(to item: FeedItem, with emoji: String) async throws {
         guard let index = feed.firstIndex(where: { $0.id == item.id }) else { return }
         let (id, session) = (account?.id, session)
         let meID = id ?? "me"
         let before = feed[index].reactions
-        let removing = before.contains { $0.from.id == meID && $0.emoji == emoji.rawValue }
+        let removing = before.contains { $0.from.id == meID && $0.emoji == emoji }
         feed[index].reactions.removeAll { $0.from.id == meID }
         if !removing {
-            feed[index].reactions.append(Reaction(from: PersonRef(id: meID, name: displayName ?? "You"), emoji: emoji.rawValue, at: now()))
+            feed[index].reactions.append(Reaction(from: PersonRef(id: meID, name: displayName ?? "You"), emoji: emoji, at: now()))
         }
         do {
-            if removing { try await api.unreact(dropID: item.id) } else { try await api.react(dropID: item.id, emoji: emoji.rawValue) }
+            if removing { try await api.unreact(dropID: item.id) } else { try await api.react(dropID: item.id, emoji: emoji, thrown: false) }
         } catch {
             if let index = feed.firstIndex(where: { $0.id == item.id }) { feed[index].reactions = before }
             noteFailure(error, for: id, in: session)
             throw error
         }
     }
+
+    /// What pals have reacted with since you last looked at your loo.
+    func newReactions() async -> [Reaction] {
+        await refreshFeed()
+        let since = defaults.object(forKey: Keys.sawReactions) as? Date ?? .distantPast
+        sawReactions()
+        return feed.filter(\.mine).flatMap(\.reactions).filter { $0.from.id != account?.id && $0.at > since }.sorted { $0.at > $1.at }
+    }
+
+    /// Whatever has come so far fell into your loo, so it won't again.
+    func sawReactions() { defaults.set(now(), forKey: Keys.sawReactions) }
 
     /// When it was last counted.
     private var lastOpened = Date.distantPast
