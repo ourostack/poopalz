@@ -102,6 +102,78 @@ final class TwoPhones: XCTestCase {
         try phone.wait(for: "done", timeout: turn)
     }
 
+    /// A pal comes in from the push itself, on a Mac that gets real ones. scripts/walk-sender.mjs plays Riley, the sender:
+    /// first while Riley is still there, then the same with the app closed for good, then after Riley has left.
+    @MainActor func testPalComesInByPush() async throws {
+        let phone = try OuroPhone(self)
+        try XCTSkipUnless(phone.getsPushes, "Only a real push shows this.")
+        let code = try phone.wait(for: "invite", timeout: turn)
+        try launch(phone)
+        app.open(try XCTUnwrap(URL(string: "poopalz://p/\(code)")))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Riley (@'")).firstMatch.waitForExistence(timeout: patience))
+        try await signUp(phone, as: "Jordan")
+        XCTAssertTrue(app.staticTexts["You and Riley are a duo!"].waitForExistence(timeout: patience))
+        try sayYesToPushes(phone, asked: "Want to know when Riley drops one?")
+        _ = try await Self.ask("device", port: XCTUnwrap(phone.backendPort), or: "this phone never registered for pushes")
+        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
+
+        // Riley is there: the push opens Riley's screen, and "Me too!" lands on it.
+        phone.goHome()
+        try phone.post("away")
+        try hear(phone, "Riley dropped a good ol' poo")
+        try isOnRileysScreen(phone, "in-by-push")
+        try chuck(at: 0.4, 0.3)
+        try phone.post("chucked")
+        try tap(phone, "visit.meToo")
+        try tap(phone, "meToo.pizza")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Poop synced!'")).firstMatch.waitForExistence(timeout: patience))
+        phone.shot("poop-synced")
+        try phone.post("me-too")
+        try phone.wait(for: "left", timeout: turn)
+        XCTAssertTrue(app.staticTexts["Riley is done!"].waitForExistence(timeout: patience))
+        try tap(phone, "visit.done")
+        try expectLog(phone, rows: 1, "logged-from-the-screen")
+
+        // The app isn't running at all: the push starts it, straight onto Riley's screen.
+        app.terminate()
+        try phone.post("closed")
+        try hear(phone, "The coffee kicked in. Riley")
+        try isOnRileysScreen(phone, "in-by-push-from-closed")
+        try tap(phone, "visit.done")
+        phone.goHome()
+        try phone.post("away-again")
+
+        // Riley has gone: the push lands on Riley's drop in the feed, with "Me too!" on it.
+        try phone.wait(for: "gone", timeout: turn)
+        try hear(phone, "Ring of fire! Riley")
+        let line = app.staticTexts["feed.subline"].firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: patience))
+        XCTAssertTrue(line.label.contains("spicy"), line.label)
+        XCTAssertFalse(app.buttons["visit.done"].exists, "Riley has gone, so there's no screen to be on")
+        phone.shot("after-riley-left")
+        try tap(phone, "feed.meToo")
+        try tap(phone, "meToo.gassy")
+        XCTAssertTrue(app.buttons["celebration.done"].waitForExistence(timeout: patience))
+        phone.shot("me-too-from-the-feed")
+        try tap(phone, "celebration.done")
+        try expectLog(phone, rows: 2, "logged-from-the-feed")
+        try phone.post("done")
+    }
+
+    @MainActor private func isOnRileysScreen(_ phone: OuroPhone, _ shot: String) throws {
+        XCTAssertTrue(app.buttons["visit.meToo"].waitForExistence(timeout: patience), "the push didn't open Riley's screen")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Riley is in there!'")).firstMatch.exists)
+        phone.shot(shot)
+    }
+
+    @MainActor private func expectLog(_ phone: OuroPhone, rows: Int, _ shot: String) throws {
+        try openTab(phone, "Me")
+        let logged = app.descendants(matching: .any).matching(identifier: "log.row")
+        XCTAssertTrue(logged.firstMatch.waitForExistence(timeout: patience), "nothing was logged")
+        phone.shot(shot)
+        XCTAssertEqual(logged.count, rows)
+    }
+
     // MARK: Riley's loo
 
     /// Riley's side: one comes from Jordan, Riley flings it, Jordan drops one too, and Riley leaves.
