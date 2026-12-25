@@ -63,7 +63,7 @@ struct LogList: View {
         let days = LogDay.days(of: entries)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: []) {
-                Label("Private: only you see it.", systemImage: "lock.fill")
+                Label("Private, and Poopalz can't read it.", systemImage: "lock.fill")
                     .font(.poopalz(.footnote, weight: .semibold))
                     .foregroundStyle(Palette.muted)
                     .padding(.horizontal, 20)

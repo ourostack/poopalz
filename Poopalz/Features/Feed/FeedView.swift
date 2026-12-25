@@ -42,8 +42,8 @@ struct FeedView: View {
                         ForEach(Array(model.feedEntries.enumerated()), id: \.element.id) { index, entry in
                             switch entry {
                             case .joined(let pal, let at):
-                                PalRow(index: index, title: "You and \(pal.name)", subtitle: "A duo since \(at.formatted(.relative(presentation: .named)))") {
-                                    HighFivePop(width: 64)
+                                TimeAgo(at) { ago in
+                                    PalRow(index: index, title: "You and \(pal.name)", subtitle: "A duo since \(ago)") { HighFivePop(width: 64) }
                                 }
                                 .accessibilityIdentifier("feed.joined")
                             case .drop(let item):
@@ -118,6 +118,8 @@ extension FeedView {
         let sending = $sendingToo
         sending.wrappedValue = true
         pickingToo = nil
+        // On an open Duo you may be in a loo beside this.
+        model.leaveVisit()
         let visit = model.visit
         Task {
             let done = await model.meToo(kind, on: joining, live: false)
@@ -191,7 +193,7 @@ struct FeedCard: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                         .accessibilityIdentifier("feed.name")
-                    Text("dropped a \(item.type.name.lowercased()) one · \(item.at, format: .relative(presentation: .named))")
+                    TimeAgo(item.at) { Text("dropped a \(item.type.name.lowercased()) one · \($0)") }
                         .font(.poopalz(.footnote, weight: .medium))
                         .opacity(0.92)
                         .accessibilityIdentifier("feed.subline")

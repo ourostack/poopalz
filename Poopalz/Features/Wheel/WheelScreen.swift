@@ -22,6 +22,8 @@ struct WheelScreen: View {
     /// The page visit "Me too!" was tapped on, and what your pals were told after it.
     @OuroKeptState private var pickingToo: Int? = nil
     @OuroKeptState private var told: String? = nil
+    /// This wheel, to the loos on it.
+    @State private var id = UUID()
 
     struct Celebration: Identifiable, Equatable {
         let id = UUID()
@@ -89,6 +91,7 @@ struct WheelScreen: View {
                         // On the Feed tab an open Duo shows this wheel too; shut, only the Drop tab does.
                         model.tab = .wheel
                         picking = model.visit
+                        model.telemetry.count(.sendSheet)
                     }
                         .padding(.horizontal, 4)
                         .frame(maxWidth: Self.wheelWidth(pageHeight: pageHeight, headingHeight: headingHeight))
@@ -115,11 +118,11 @@ struct WheelScreen: View {
                     finish(celebration)
                     detailsFor = DetailsTarget(id: entry, visit: model.visit)
                 } onDone: {
-                    finish(celebration)
-                    Task { await model.askForPushAfterDrop() }
+                    flush(celebration)
                 }
                 .id(celebration.id)
-                .onDisappear { celebration.room.disappeared() }
+                .onAppear { celebration.room.appeared(on: id) }
+                .onDisappear { celebration.room.disappeared(from: id) }
                 .transition(.opacity)
                 .zIndex(1)
             }
@@ -127,20 +130,39 @@ struct WheelScreen: View {
                 VisitView(room: room, told: told) {
                     pickingToo = model.visit
                 } onDone: {
-                    model.finishVisit()
+                    guard room.isPooping, !room.isOver else { return model.finishVisit() }
+                    room.flush()
+                    Task {
+                        try? await Task.sleep(for: .seconds(PlayRoom.flushTime))
+                        if model.visiting === room { model.finishVisit() }
+                    }
                 }
                 .id(room.id)
-                .onDisappear { room.disappeared { if model.visiting === room { model.leaveVisit() } } }
+                .onAppear { room.appeared(on: id) }
+                .onDisappear { room.disappeared(from: id) { model.wandered(from: room) } }
                 .transition(.opacity)
                 .zIndex(2)
             }
         }
         .animation(.smooth, value: model.visiting?.id)
+        // A loo put up while another tab is still in front is told it appeared and went in one go, and never that it's
+        // back. This screen is told.
+        .onAppear {
+            celebration?.room.appeared(on: id)
+            model.visiting?.appeared(on: id)
+        }
+        .onDisappear {
+            celebration?.room.disappeared(from: id)
+            if let room = model.visiting { room.disappeared(from: id) { model.wandered(from: room) } }
+        }
         .task { await model.refreshPals() }
-        // One live screen at a time: going to a pal's leaves your own.
+        // One loo at a time.
         .onChange(of: model.visiting?.id) {
             told = nil
-            if model.visiting != nil, let celebration { finish(celebration) }
+            guard model.visiting != nil, let celebration else { return }
+            // That screen has your place now. If it's the same loo you haven't flushed, and if not the API has done it for you.
+            celebration.room.quit()
+            finish(celebration)
         }
         .onChange(of: model.landed, initial: true) { _, landed in
             guard let landed else { return }
@@ -199,12 +221,24 @@ struct WheelScreen: View {
         .padding(.top, 4)
     }
 
+    /// Down it goes, and then you're out.
+    private func flush(_ celebration: Celebration) {
+        // Already, on another phone of yours.
+        guard !celebration.room.isOver else { return finish(celebration) }
+        celebration.room.flush()
+        Task {
+            try? await Task.sleep(for: .seconds(PlayRoom.flushTime))
+            if self.celebration == celebration { withAnimation(.smooth) { self.celebration = nil } }
+            await model.askForPushAfterDrop()
+        }
+    }
+
     private func finish(_ celebration: Celebration) {
         celebration.room.leave()
         withAnimation(.smooth) { self.celebration = nil }
     }
 
-    /// "Me too", from a pal's live screen: you stay there, and they see it land.
+    /// "Me too", from a pal's loo: you stay there, and they see it land.
     private func sendToo(_ kind: PooType) {
         guard !sending, let room = model.visiting, let dropID = room.dropID else { return }
         let (sending, told) = ($sending, $told)
@@ -230,6 +264,8 @@ struct WheelScreen: View {
             sending.wrappedValue = false
             picking.wrappedValue = nil
             try? await Task.sleep(for: .milliseconds(250))
+            // A push tapped meanwhile may have put you in a pal's. This is the one you're in now.
+            model.leaveVisit()
             withAnimation(.spring(response: 0.45, dampingFraction: 0.7)) {
                 celebration.wrappedValue = model.celebration(of: type, result, to: audience, dropID: result.dropID)
             }

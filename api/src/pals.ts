@@ -1,3 +1,4 @@
+import { part, sittingAt } from "./loo";
 import { authenticate, later, me, notify, type Account, type Ctx } from "./context";
 import type { Env } from "./env";
 import { invitedHash, suggestionsFor } from "./findpals";
@@ -183,14 +184,6 @@ const partWays = (db: D1Database, a: string, b: string): D1PreparedStatement[] =
   ).bind(a, b),
 ];
 
-/** Takes each of them off the other's live screen, which only their newest drop can have. */
-async function sendOut(env: Env, a: string, b: string): Promise<void> {
-  for (const [from, other] of [[a, b], [b, a]]) {
-    const drop = await env.DB.prepare("SELECT id FROM drops WHERE from_id = ?1 ORDER BY at DESC LIMIT 1").bind(from).first<{ id: string }>();
-    if (drop) await env.ROOMS.getByName(drop.id).remove(other);
-  }
-}
-
 /** Mutes a pal, or hears from them again. They aren't told. */
 export async function patchPal(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
@@ -207,33 +200,40 @@ export async function removePal(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
   const palId = decodeURIComponent(c.params[0]);
   await c.env.DB.batch(partWays(c.env.DB, account.id, palId));
-  later(c, () => sendOut(c.env, account.id, palId));
+  later(c, () => part(c.env, account.id, palId));
   return json({ ok: true });
 }
 
-/** Blocks someone: you stop being pals and can't be again. `report: true` also flags them for us to look at. */
+/**
+ * Blocks someone: you stop being pals and can't be again. `report: true` also flags them for us to look at. Somebody in
+ * your loo is known by their `seat`, as you may not know who they are. If it's a pal who didn't tell you they were going,
+ * you stay pals and only never share a loo again: losing them from your list would say who it was.
+ */
 export async function blockAccount(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
   const body = await readJson(c.request);
-  onlyKeys(body, ["id", "report"]);
+  onlyKeys(body, ["id", "loo", "seat", "report"]);
   const db = c.env.DB;
-  const known = typeof body.id === "string" && (await db.prepare(
+  const there = typeof body.seat === "number" ? await sittingAt(c.env, account.id, body.loo, body.seat) : null;
+  const id = there?.id ?? body.id;
+  const isSecret = there !== null && !there.named && (await db.prepare("SELECT 1 AS ok FROM pals WHERE account_id = ?1 AND pal_id = ?2").bind(account.id, id).first()) !== null;
+  const known = there !== null || (typeof id === "string" && (await db.prepare(
     `SELECT 1 AS ok FROM pals WHERE account_id = ?1 AND pal_id = ?2
      UNION SELECT 1 FROM requests WHERE from_id = ?2 AND to_id = ?1`,
-  ).bind(account.id, body.id).first());
-  if (!known) throw new ApiError(400, "not_a_pal", "You can only block a pal, or someone who asked to be one.");
+  ).bind(account.id, id).first()));
+  if (!known) throw new ApiError(400, "not_a_pal", "You can only block a pal, someone who asked to be one, or somebody in your loo.");
   const at = nowIso();
   await db.batch([
     db.prepare("INSERT OR REPLACE INTO blocks (account_id, blocked_id, created_at, reported_at) VALUES (?1, ?2, ?3, ?4)")
-      .bind(account.id, body.id, at, body.report === true ? at : null),
-    ...partWays(db, account.id, body.id as string),
+      .bind(account.id, id, at, body.report === true ? at : null),
+    ...(isSecret ? [] : partWays(db, account.id, id as string)),
   ]);
-  later(c, () => sendOut(c.env, account.id, body.id as string));
+  later(c, () => part(c.env, account.id, id as string));
   const { EMAIL, EMAIL_FROM } = c.env;
   if (body.report === true && EMAIL && EMAIL_FROM) {
     later(c, () => EMAIL.send({
-      from: { email: EMAIL_FROM, name: "Poopalz" }, to: EMAIL_FROM, subject: "A pal was reported",
-      text: `Account ${account.id} reported account ${body.id} at ${at}. Look at their name and handle within a day.`,
+      from: { email: EMAIL_FROM, name: "Poopalz" }, to: EMAIL_FROM, subject: "Somebody was reported",
+      text: `Account ${account.id} reported account ${id} at ${at}. Look at their name and handle within a day.`,
     }));
   }
   return json({ ok: true }, 201);

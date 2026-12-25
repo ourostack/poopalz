@@ -2,9 +2,6 @@ import XCTest
 
 /// First run → the wheel → a drop → private details, against the in-memory fake API.
 final class FirstDropUITests: XCTestCase {
-    /// How long to wait for anything. A busy CI runner can take seconds over one lookup, and a wait ends as soon as it's met.
-    private let patience: TimeInterval = 45
-
     override func setUp() {
         continueAfterFailure = false
     }
@@ -281,6 +278,16 @@ final class FirstDropUITests: XCTestCase {
         app.open(URL(string: "poopalz://drop/coffee")!)
         XCTAssertTrue(app.buttons["picker.all"].firstMatch.waitForExistence(timeout: patience))
         proof("widget-picker")
+    }
+
+    /// Somebody updating from an older version is told what others can now see, once.
+    func testAnOlderVersionIsToldWhatChanged() {
+        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzUpdated", "YES"])
+        XCTAssertTrue(app.staticTexts["news.title"].waitForExistence(timeout: patience))
+        proof("news")
+        app.buttons["news.done"].tap()
+        XCTAssertTrue(app.staticTexts["news.title"].waitForNonExistence(timeout: patience))
+        XCTAssertTrue(app.buttons["wheel.drop"].isHittable)
     }
 
     func testReportingAPal() {
@@ -571,6 +578,19 @@ final class FirstDropUITests: XCTestCase {
         } while reachable.count < 8 && Date.now < deadline
         XCTAssertEqual(reachable.count, 8, "Only \(reachable) can be reached")
         XCTAssertTrue(app.buttons["Close reactions"].isHittable)
+    }
+
+    /// Left open, the feed's times keep up by themselves.
+    func testTheFeedsClockKeepsUp() {
+        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", "feed"])
+        let line = app.staticTexts["feed.subline"].firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: patience))
+        let before = line.label
+        XCTAssertTrue(before.contains("minutes ago"), before)
+        let deadline = Date.now + 60 + patience
+        while line.label == before, Date.now < deadline { sleep(2) }
+        XCTAssertNotEqual(line.label, before)
+        XCTAssertTrue(line.label.contains("minutes ago"), line.label)
     }
 
     /// Runs first, while a new simulator is still setting itself up and can lose taps (#42), so it launches on each tab.

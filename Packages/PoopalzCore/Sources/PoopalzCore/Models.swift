@@ -30,7 +30,7 @@ public struct Pal: Codable, Sendable, Equatable, Identifiable, Hashable {
     public var handle: String?
     /// When you became pals.
     public var since: Date?
-    /// You don't get pings about them. Only you can see it.
+    /// You don't get pings about them. Nobody else sees that.
     public var muted: Bool?
 
     public init(id: String, name: String, handle: String? = nil, since: Date? = nil) {
@@ -161,7 +161,7 @@ public struct PushRoute: Equatable, Sendable {
     public var kind: Kind
     /// The drop it's about; nil for a new pal.
     public var dropID: String?
-    /// The drop whose live screen the pal is on, when it isn't their own.
+    /// The drop that opened the loo the pal is in, when it isn't their own.
     public var liveDropID: String?
 
     public init(kind: Kind, dropID: String?) { (self.kind, self.dropID) = (kind, dropID) }

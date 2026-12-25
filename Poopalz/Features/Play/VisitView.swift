@@ -2,7 +2,7 @@ import OuroHX
 import PoopalzCore
 import SwiftUI
 
-/// A pal's live screen, from a tap on their push. Mess about, say "me too", or go.
+/// The loo of a pal, from a tap on their push. Mess about, say "me too", or go.
 struct VisitView: View {
     let room: PlayRoom
     /// What your pals were told, once you've said "me too".
@@ -14,38 +14,22 @@ struct VisitView: View {
         PlayScreen(room: room, title: title, message: message, titleID: "visit.title") { sideBySide in
             let buttons = sideBySide ? AnyLayout(HStackLayout(spacing: 10)) : AnyLayout(VStackLayout(spacing: 10))
             buttons {
-                if told == nil {
+                if !room.isPooping, !room.isOver, told == nil {
                     OuroButton("Me too!", size: sideBySide ? .md : .lg, shape: .pill, fullWidth: true, action: onMeToo)
                         .accessibilityIdentifier("visit.meToo")
                 }
-                OuroButton("Done", variant: .plain, fullWidth: true, action: onDone)
+                OuroButton(room.isPooping ? "Flush 🚽" : room.isOver ? "Done" : "Bye!", variant: .plain, fullWidth: true, action: onDone)
                     .accessibilityIdentifier("visit.done")
             }
         }
     }
 
     private var title: String {
-        if room.isOver { return "\(room.hostName) is done!" }
-        if let synced = room.synced { return "Poop synced! \(room.kind.emoji)\(synced.kind.emoji)" }
-        return "\(room.hostName) is in there! \(room.kind.emoji)"
+        if room.isOver { return room.isPooping ? "Flushed! 🚽" : PlayWords.over(room.lastOut) }
+        return PlayWords.now(room.people, you: room.seat) ?? "All yours! \(room.kind.emoji)"
     }
 
-    private var message: String {
-        if let told { return room.isOver ? "" : told }
-        let others = room.people.filter { $0.seat != 0 }
-        return room.isOver || others.isEmpty ? "" : PlayWords.here(others)
-    }
-}
-
-enum PlayWords {
-    /// Who's here, by name where they're your pal: "Jordan is here!", "Jordan and somebody are here!".
-    static func here(_ people: [PlayPerson]) -> String {
-        let names = people.compactMap(\.name)
-        let strangers = people.count - names.count
-        let all = names + (strangers == 0 ? [] : [strangers == 1 ? "somebody" : "\(strangers) others"])
-        let words = all.formatted(.list(type: .and).locale(Locale(identifier: "en_US")))
-        return "\(words.prefix(1).uppercased())\(words.dropFirst()) \(people.count == 1 ? "is" : "are") here!"
-    }
+    private var message: String { room.isOver ? "" : told ?? "" }
 }
 
 /// "Me too": tap your kind, and every pal of yours is told. That's all there is to it.

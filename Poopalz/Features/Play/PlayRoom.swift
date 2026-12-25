@@ -3,48 +3,59 @@ import Observation
 import PoopalzCore
 import SwiftUI
 
-/// The live screen of a drop, as this phone has it: the things on it, who is here, and the line to the other phones.
-/// The sender's works just as well with nobody there, or no connection at all. It lives from the moment the screen
-/// shows until it's left, and none of it is kept.
+/// The loo, as this phone has it: the things on the screen, who is here, and the line to the other phones. Yours works
+/// just as well with nobody there, or no connection at all. It lives from the moment the screen shows until it's left,
+/// and none of it is kept.
 @MainActor @Observable final class PlayRoom: Identifiable {
-    /// The drop whose screen this is. Nil for a drop nobody was told about, which has no line.
-    let dropID: String?
-    /// This is your own drop.
-    let isHost: Bool
+    /// Your own drop, or the pal's you came in on. Nil for a drop nobody was told about, which has no line.
+    private(set) var dropID: String?
+    /// You're pooping, so you're in until you flush. If not, you came to keep somebody company.
+    private(set) var isPooping: Bool
+    /// What you dropped, or what you throw.
     private(set) var kind: PooType
-    /// Everybody else who's here.
+    /// Everybody here, you too. Empty until the line is up.
     private(set) var people: [PlayPerson] = []
-    /// The sender has left. Never true on their own phone.
+    private(set) var seat = 0
+    /// You've flushed, or everybody pooping has.
     private(set) var isOver = false
-    /// When they left, while everything is still going down the pan. Nil again once it has gone.
+    /// When the last flush was, while it's still going down the pan, and what's in it.
     private(set) var flushing: Date?
+    @ObservationIgnored private(set) var flushed: [PlayField.Spot] = []
     static let flushTime = 1.4
-    /// Somebody here has just dropped one as well.
-    private(set) var synced: Synced?
+    /// What has just happened, for a few seconds: "TRIPLE POOP!", "Jordan flushed! 🚽".
+    private(set) var headline: String?
+    /// How many times somebody has started pooping while you were here, and everybody's kinds the last time.
+    private(set) var syncs = 0
+    private(set) var syncedKinds: [PooType] = []
+    /// Who was the last to flush, on a visitor's phone.
+    private(set) var lastOut: String?
+    /// How many things each seat has thrown, so their face can hop.
+    private(set) var hops: [Int: Int] = [:]
     /// How many times something has flown into the pal in the middle.
     private(set) var bonks = 0
     private(set) var arrivals = 0
     /// Something is still flying, so the screen needs drawing again. False lets it rest.
     private(set) var isAwake = true
     private(set) var count = 0
-    /// The last thing touched, for a walk to compare two phones by.
-    private(set) var lastTouched: String?
-
-    struct Synced: Equatable {
-        var person: PlayPerson
-        var kind: PooType
-    }
+    @ObservationIgnored private(set) var hasRained = false
 
     /// Reduce Motion: things go straight to where they come to rest.
     @ObservationIgnored var still = false
     @ObservationIgnored private var field = PlayField()
-    @ObservationIgnored private var seat = 0
     @ObservationIgnored private let api: any PoopalzService
+    @ObservationIgnored private let company: Company
+    /// Which loo this phone is in, once it has been in one.
+    @ObservationIgnored private(set) var loo: String?
     @ObservationIgnored private var line: (any PlayLine)?
     @ObservationIgnored private var connecting: Task<Void, Never>?
     @ObservationIgnored private var leaving: Task<Void, Never>?
-    /// How many views show it. A fold can put up the new one before it takes down the old.
-    @ObservationIgnored private var views = 0
+    @ObservationIgnored private var showing: Task<Void, Never>?
+    /// Whose start has been cheered, so waking up isn't one.
+    @ObservationIgnored private var cheered: Set<Int> = []
+    /// People who have just come in, to be said in one go.
+    @ObservationIgnored private var newcomers: [PlayPerson] = []
+    /// The wheel screens showing it. A fold can put up the new one before it takes down the old.
+    @ObservationIgnored private var screens: Set<UUID> = []
     @ObservationIgnored private var hasLeft = false
     /// When the line went, or nil while it's open.
     @ObservationIgnored private var lost: Double?
@@ -52,25 +63,30 @@ import SwiftUI
     @ObservationIgnored private var lastBonk = 0.0
     @ObservationIgnored private var lastAnnounced = 0.0
 
-    init(api: any PoopalzService, dropID: String?, kind: PooType, isHost: Bool) {
-        (self.api, self.dropID, self.kind, self.isHost) = (api, dropID, kind, isHost)
+    /// Adds one to a count.
+    @ObservationIgnored private let tally: (ProductEvent) -> Void
+    @ObservationIgnored private var tallied: Set<ProductEvent> = []
+    /// Since when the line has been wanted and not there. Nil while it's up, or nobody is looking.
+    @ObservationIgnored private var without: Double?
+
+    init(api: any PoopalzService, dropID: String?, kind: PooType, isPooping: Bool, company: Company, tally: @escaping (ProductEvent) -> Void = { _ in }) {
+        (self.api, self.dropID, self.kind, self.isPooping, self.company, self.tally) = (api, dropID, kind, isPooping, company, tally)
         field.advance(to: Self.now)
     }
 
-    /// The sender's name, on a pal's phone.
-    var hostName: String { people.first { $0.seat == 0 }?.name ?? lastHostName }
-    @ObservationIgnored private var lastHostName = "Your pal"
+    var others: [PlayPerson] { people.filter { $0.seat != seat } }
+    private var seats: Set<Int> { Set(people.map(\.seat)) }
 
     private static var now: Double { Date.now.timeIntervalSinceReferenceDate }
 
     // MARK: The line
 
-    /// A pal tapping in: true once they're there, and false when the sender has gone.
+    /// Tapping in on a pal: true once you're there, and false when they've gone.
     func knock() async -> Bool {
         guard let dropID else { return false }
         for wait in [0.5, 1.5, 0] {
             do {
-                connect(with: try await api.play(dropID: dropID))
+                connect(with: try await api.play(dropID: dropID, loo: company, back: nil))
                 return true
             } catch PoopalzServiceError.unreachable {
                 try? await Task.sleep(for: .seconds(wait))
@@ -79,61 +95,98 @@ import SwiftUI
         return false
     }
 
-    /// The screen shows, or shows again after a fold or another tab.
-    func appeared() {
-        views += 1
+    /// The screen shows, or shows again after a fold or another tab. Fine to say twice.
+    func appeared(on screen: UUID) {
+        screens.insert(screen)
         hasLeft = false
         connect()
     }
 
-    /// Back from another app.
-    func resume() { if !hasLeft { connect() } }
+    /// Back from another app, or still here after all.
+    func resume() { if !hasLeft, !screens.isEmpty { connect() } }
 
-    /// The screen went. Folding a Duo takes it away and brings it straight back, so this waits a moment before leaving.
-    func disappeared(_ gone: @escaping () -> Void = {}) {
-        views -= 1
+    /// The screen went. Folding a Duo takes it away and brings it straight back, so this waits a moment. Then a visitor
+    /// leaves, and is `gone`, and somebody pooping falls asleep.
+    func disappeared(from screen: UUID, _ gone: @escaping () -> Void = {}) {
+        screens.remove(screen)
         leaving?.cancel()
         leaving = Task {
             try? await Task.sleep(for: .seconds(1))
-            guard !Task.isCancelled, views == 0 else { return }
+            guard !Task.isCancelled, screens.isEmpty else { return }
+            guard !isPooping else { return hangUp() }
             leave()
             gone()
         }
     }
 
-    /// The app went to the background: the others wait a little for you.
+    /// The app went to the background: your place is kept for a while.
     func hangUp() {
         connecting?.cancel()
         connecting = nil
+        gaveUp()
         line?.close()
         if line != nil { lost = Self.now }
         line = nil
     }
 
-    /// Gone for good. If it's your drop, that ends it for everybody.
+    /// You're done: everything goes down the pan, here and on everybody's phone.
+    func flush() {
+        guard !isOver else { return }
+        leave()
+        end()
+    }
+
+    /// Gone for good. If you were pooping, that's a flush for whoever is left.
     func leave() {
-        if let line {
-            line.say(.bye)
-        } else if isHost, !hasLeft, let dropID, connecting != nil || lost != nil {
-            // The line is down or not up yet. Without a goodbye the pals would sit there waiting for you.
-            let api = api
-            Task { try? await api.play(dropID: dropID).say(.bye) }
+        if isPooping, !hasLeft, let dropID, line != nil || connecting != nil || lost != nil {
+            // The line may be down, and take half a minute to notice. Without a goodbye the others would think you're asleep.
+            let (api, opening) = (api, line == nil ? connecting : nil)
+            Task {
+                await opening?.value
+                for wait in [2.0, 10, 30, 60] {
+                    do { return try await api.stopPlaying(dropID: dropID) } catch PoopalzServiceError.unreachable { try? await Task.sleep(for: .seconds(wait)) } catch { return }
+                }
+            }
         }
+        // Hangs up by itself once that's gone.
+        line?.say(.bye)
+        line = nil
+        quit()
+    }
+
+    /// Off this screen without a word, because another one has your place now.
+    func quit() {
+        gaveUp()
         hasLeft = true
+        line?.close()
         line = nil
         connecting?.cancel()
         connecting = nil
     }
 
+    /// "Me too!" from here: this is your drop now, and you're in until you flush.
+    func went(_ kind: PooType, dropID: String) {
+        guard !hasLeft else { return }
+        (self.kind, self.dropID, isPooping) = (kind, dropID, true)
+        guard isOver else { return }
+        // They all flushed while it was on its way, so it has a loo of its own.
+        isOver = false
+        people = []
+        connecting?.cancel()
+        connecting = nil
+        connect()
+    }
+
     private func connect(with open: (any PlayLine)? = nil) {
         guard let dropID, !isOver, connecting == nil else { return }
+        without = Self.now
         line = open
         connecting = Task { [weak self] in await self?.stayConnected(dropID, open: open) }
     }
 
-    /// Longer than the server waits for a sender, so a pal is never the first to give up.
+    /// Longer than the server keeps a visitor's place, so this phone is never the first to give up.
     private static let givesUpAfter = 25.0
-    /// By now the server has stopped waiting too, so "not there" means they've left.
+    /// By now the server has noticed whoever has gone, so "not there" is true.
     private static let trustsNotThereAfter = 20.0
 
     private func stayConnected(_ dropID: String, open: (any PlayLine)?) async {
@@ -142,29 +195,32 @@ import SwiftUI
         var trying = Self.now
         while !Task.isCancelled {
             do {
-                let line: any PlayLine = if let next { next } else { try await api.play(dropID: dropID) }
+                let line: any PlayLine = if let next { next } else { try await api.play(dropID: self.dropID ?? dropID, loo: company, back: loo) }
                 next = nil
                 guard !Task.isCancelled else { return line.close() }
                 self.line = line
-                (wait, lost) = (0.5, nil)
+                (wait, lost, without) = (0.5, nil, nil)
                 for await message in line.heard {
                     guard !Task.isCancelled else { return }
                     hear(message)
                     if isOver { return }
                 }
                 trying = Self.now
-                lost = trying
+                (lost, without) = (trying, trying)
             } catch PoopalzServiceError.api(let status, _, _) where status == 404 || status == 401 {
                 // Not theirs to see any more, or signed out.
-                if !isHost, !Task.isCancelled { end() }
+                without = nil
+                if !isPooping, !Task.isCancelled { end() }
                 return
-            } catch PoopalzServiceError.api(409, _, _) where !isHost && Self.now - (lost ?? trying) > Self.trustsNotThereAfter {
-                if !Task.isCancelled { end() }
+            } catch PoopalzServiceError.api(409, _, _) where Self.now - (lost ?? trying) > Self.trustsNotThereAfter {
+                without = nil
+                guard !Task.isCancelled else { return }
+                if isPooping { hangUp() } else { end() }
                 return
             } catch {}
             guard !Task.isCancelled else { return }
             line = nil
-            if !isHost, Self.now - trying > Self.givesUpAfter { return end() }
+            if !isPooping, Self.now - trying > Self.givesUpAfter { return end() }
             try? await Task.sleep(for: .seconds(wait))
             wait = min(4, wait * 2)
         }
@@ -173,60 +229,145 @@ import SwiftUI
     private func hear(_ message: PlayHeard) {
         catchUp()
         switch message {
-        case .hi(let you, let kind, let people):
-            // Somebody may have left while the line was down, or this phone may have lost its seat.
-            field.letGo(except: Set(people.map(\.seat) + [you]))
-            (seat, self.kind) = (you, kind)
-            self.people = people
-            lastHostName = hostName
-            // Back after a dropped connection: whoever is here gets what this phone has.
-            for person in people { handOver(to: person.seat) }
-            wake()
-        case .came(let person):
-            field.letGo(seat: person.seat)
-            if let index = people.firstIndex(where: { $0.seat == person.seat }) {
-                people[index] = person
-            } else {
-                people.append(person)
-                arrivals += 1
-                announce("\(Self.name(person)) is here")
+        case .hi(let you, let loo, let f, let people, let drop):
+            let isNew = self.loo == nil
+            seat = you
+            // The way back in, whoever's push you tapped.
+            if let drop { dropID = drop }
+            if isNew {
+                field.sit(at: you, among: people.count, flushes: f)
+            } else if loo != self.loo || f != field.flushes {
+                // It was flushed while the line was down, or this is another loo.
+                field.flush(f)
+                count = 0
+                if loo != self.loo { (self.people, cheered) = ([], []) }
             }
-            if isHost || person.seat == 0 { handOver(to: person.seat) }
-            wake()
-        case .left(let seat):
-            field.letGo(seat: seat)
-            people.removeAll { $0.seat == seat }
-            wake()
+            self.loo = loo
+            meet(people, isNew: isNew)
+            if !others.isEmpty { tell(field.all(by: seat), to: nil) }
+            if isNew, !isPooping { Task { await comeIn() } }
+        case .who(let people, let drop):
+            if let drop { dropID = drop }
+            meet(people)
+        case .hand(let seat):
+            tell(field.all(), to: seat)
         case .put(let thing):
             field.put(thing)
             touched(thing)
-            if thing.n == 1, Self.now - lastAnnounced > 4, let who = people.first(where: { $0.seat == thing.by }) { announce("\(Self.name(who)) chucked one") }
+            if !thing.held { hops[thing.by, default: 0] += 1 }
+            if thing.n == 1, Self.now - lastAnnounced > 4, let who = people.first(where: { $0.seat == thing.by }) { announce("\(PlayWords.name(who)) chucked one") }
         case .all(let things):
             things.forEach { field.put($0) }
             if let last = things.last { touched(last) }
-        case .too(let person, let kind):
-            synced = Synced(person: person, kind: kind)
-            announce("Poop synced!")
+        case .flush(let by, let f):
+            lastOut = people.first { $0.seat == by }?.name
+            swirl()
+            field.flush(f)
+            count = 0
+            let words = "\(people.first { $0.seat == by }.map(PlayWords.name) ?? "Somebody") flushed!"
+            show("\(words) 🚽")
+            announce(words)
         case .over:
-            // The server lost sight of this phone: its own drop isn't over until it leaves.
-            if !isHost { end() }
+            // Somebody pooping is still in: a new line finds them a loo.
+            if !isPooping { end() }
+        case .done:
+            end()
+        case .moved:
+            // Coming back to this phone asks for the place again.
+            guard isPooping else { return end() }
+            hangUp()
+            people = []
         }
+    }
+
+    /// Who's here now.
+    private func meet(_ now: [PlayPerson], isNew: Bool = false) {
+        let before = people
+        people = now
+        field.letGo(except: seats)
+        wake()
+        if let me = now.first(where: { $0.seat == seat }), me.poo, !isPooping {
+            // Somebody pooping who tapped a pal's push: it's the loo they're in.
+            isPooping = true
+            kind = me.kind ?? kind
+        }
+        let known = Set(before.map(\.seat))
+        let came = others.filter { !known.contains($0.seat) }
+        if !isNew, !came.isEmpty { arrivals += 1 }
+        if !others.isEmpty { once(.hadCompany) }
+        // Whoever was already there is on the screen to see. To somebody who can't see it, they're as new.
+        welcome(came)
+        let pooping = now.filter { $0.poo && !$0.asleep }
+        let started = pooping.filter { !cheered.contains($0.seat) }
+        cheered.formUnion(pooping.map(\.seat))
+        if pooping.count > 1, !started.isEmpty, !isNew || isPooping {
+            syncedKinds = pooping.map { $0.kind ?? .goodOl }
+            syncs += 1
+            show(PlayWords.synced(pooping))
+            // Whoever came in with one is about to be said by `welcome`.
+            if !started.contains(where: { one in came.contains { $0.seat == one.seat } }) { announce(PlayWords.synced(pooping)) }
+        }
+    }
+
+    /// Says who has come in, all of them in one go.
+    private func welcome(_ came: [PlayPerson]) {
+        guard !came.isEmpty else { return }
+        newcomers += came
+        guard newcomers.count == came.count else { return }
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            let here = newcomers.map { one in people.first { $0.seat == one.seat } ?? one }
+            newcomers = []
+            guard !isOver else { return }
+            let pooping = people.filter(\.poo).count
+            announce(PlayWords.here(here) + (pooping > 1 && here.contains(where: \.poo) ? " \(pooping) of you are pooping!" : ""))
+        }
+    }
+
+    private func show(_ words: String) {
+        headline = words
+        showing?.cancel()
+        showing = Task {
+            try? await Task.sleep(for: .seconds(4))
+            if !Task.isCancelled { headline = nil }
+        }
+    }
+
+    /// Each at most once a visit.
+    private func once(_ event: ProductEvent) { if tallied.insert(event).inserted { tally(event) } }
+
+    /// Leaving, when the line has been down for a while.
+    private func gaveUp() {
+        if let without, Self.now - without > 10 { once(loo == nil ? .neverConnected : .neverGotBack) }
+        without = nil
     }
 
     private func end() {
+        gaveUp()
         isOver = true
-        flushing = .now
-        Task {
-            try? await Task.sleep(for: .seconds(Self.flushTime))
-            flushing = nil
-        }
+        headline = nil
+        swirl()
+        field.flush(field.flushes)
+        count = 0
         line = nil
-        announce("\(hostName) is done")
-        wake()
+        if !isPooping { announce(PlayWords.over(lastOut)) }
     }
 
-    private func handOver(to seat: Int) {
-        let things = field.all()
+    /// Everything that's there goes down the pan.
+    private func swirl() {
+        let spots = field.spots
+        guard !spots.isEmpty else { return }
+        flushed = spots
+        let start = Date.now
+        flushing = start
+        Task {
+            try? await Task.sleep(for: .seconds(Self.flushTime))
+            if flushing == start { (flushing, flushed) = (nil, []) }
+        }
+    }
+
+    /// To one seat, or to everybody.
+    private func tell(_ things: [PlayThing], to seat: Int?) {
         // In parts, because the server takes 16 KB at most.
         for start in stride(from: 0, to: things.count, by: 30) { line?.say(.all(Array(things[start..<min(start + 30, things.count)]), to: seat)) }
     }
@@ -236,18 +377,30 @@ import SwiftUI
         AccessibilityNotification.Announcement(words).post()
     }
 
-    static func name(_ person: PlayPerson) -> String { person.name ?? "Somebody" }
-
     // MARK: The things
 
     /// The moment you drop: a few tumble in, so there's something to grab.
     func rain() async {
+        hasRained = true
         for index in 0..<9 {
             catchUp()
-            put(PlayField.falling(index.isMultiple(of: 2) ? kind : .goodOl))
+            put(field.falling(index.isMultiple(of: 2) ? kind : .goodOl, by: seat))
             try? await Task.sleep(for: .milliseconds(90))
         }
     }
+
+    /// A visitor's first moment: five fly up, which tells everybody they're here and them what this screen is for.
+    private func comeIn() async {
+        for _ in 0..<5 {
+            guard !isOver, !hasLeft else { return }
+            toss(at: .random(in: 0.15...0.85), .random(in: 0.1...0.45))
+            try? await Task.sleep(for: .milliseconds(140))
+        }
+    }
+
+    /// The more people, the slower a finger held down pours, and the fewer points of a drag travel.
+    var pourEvery: Double { max(0.11, 0.025 * Double(people.count)) }
+    private var tellEvery: Double { max(0.06, 0.015 * Double(people.count)) }
 
     /// The clock stands still while the screen rests, so a touch has to bring it up to now, or its flight is already over.
     private func catchUp() { field.advance(to: Self.now, still: still) }
@@ -265,11 +418,16 @@ import SwiftUI
         return spots
     }
 
-    /// Chucks one at a place on the screen, from 0 to 1 each way.
-    func chuck(at x: Double, _ y: Double) {
+    /// Chucks one at a place on the screen, from 0 to 1 each way. `pouring` is a finger held down.
+    func chuck(at x: Double, _ y: Double, pouring: Bool = false) {
         guard !isOver else { return }
+        once(pouring ? .poured : .chucked)
+        toss(at: x, y)
+    }
+
+    private func toss(at x: Double, _ y: Double) {
         catchUp()
-        put(field.chuck(Int.random(in: 0..<4) == 0 ? kind : .goodOl, to: x, y, by: seat), chucked: true)
+        put(field.chuck(Int.random(in: 0..<4) == 0 ? kind : .goodOl, to: x, y, by: seat, among: seats), chucked: true)
     }
 
     /// Picks up the thing under a finger, if there is one.
@@ -287,7 +445,7 @@ import SwiftUI
         guard holds(id), let thing = field.touched(id, by: seat, at: x, y, held: true) else { return false }
         field.put(thing)
         // The others need the way it's going, not every point.
-        if Self.now - lastSaid > 0.06 { say(thing) }
+        if Self.now - lastSaid > tellEvery { say(thing) }
         touched(thing)
         return true
     }
@@ -296,6 +454,7 @@ import SwiftUI
     func fling(_ id: String, from x: Double, _ y: Double, vx: Double, vy: Double) {
         catchUp()
         guard holds(id), let thing = field.touched(id, by: seat, at: x, y, vx: vx, vy: vy, held: false) else { return }
+        if hypot(vx, vy) > 0.5 { once(.flung) }
         put(thing)
     }
 
@@ -305,6 +464,7 @@ import SwiftUI
         field.put(thing)
         say(thing, chucked: chucked)
         touched(thing)
+        if !thing.held { hops[thing.by, default: 0] += 1 }
     }
 
     private func say(_ thing: PlayThing, chucked: Bool = false) {
@@ -314,7 +474,6 @@ import SwiftUI
 
     private func touched(_ thing: PlayThing) {
         count = field.count
-        lastTouched = thing.id
         wake()
     }
 

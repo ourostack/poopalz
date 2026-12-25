@@ -11,7 +11,8 @@ import { buildDropPush, buildReactionPush } from "./push";
 import { LIMITS, clientIp, enforce } from "./ratelimit";
 import { deleteSession, identityRows, openProof, postSignIn, postSignInCode, postSignInEmail, revokeSignIns } from "./signin";
 import { postDiagnostics, postEvents } from "./telemetry";
-import { GUEST, Room, type Guest } from "./room";
+import { LONGEST_MS, goIn, goToo, leave, visit, open, type MyDrop } from "./loo";
+import { Room, type Seated } from "./room";
 import { isPooType, normalizeEmoji, type PooType } from "./types";
 
 export type { Env };
@@ -135,8 +136,11 @@ async function deleteMe(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
   const db = c.env.DB;
   await revokeSignIns(c, account.id);
+  // Before their place goes, which is how the room is found.
+  await leave(c.env, account.id).catch((err) => console.error("loo failed", err));
   // Foreign keys cascade too; the explicit deletes make it independent of PRAGMA state.
   await db.batch([
+    db.prepare("DELETE FROM here WHERE account_id = ?1").bind(account.id),
     db.prepare("DELETE FROM reactions WHERE from_id = ?1 OR drop_id IN (SELECT id FROM drops WHERE from_id = ?1)").bind(account.id),
     db.prepare("DELETE FROM drop_recipients WHERE to_id = ?1 OR drop_id IN (SELECT id FROM drops WHERE from_id = ?1)").bind(account.id),
     db.prepare("DELETE FROM drops WHERE from_id = ?1").bind(account.id),
@@ -208,8 +212,10 @@ async function createDrop(c: Ctx): Promise<Response> {
   const body = await readJson(c.request);
   // Only the type is ever shared. Anything else (Bristol type, colour, notes...) is refused outright.
   // clientId and at are the app outbox's idempotency key and the time the drop happened.
-  // `with` is the drop whose live screen they are on: "me too".
-  onlyKeys(body, ["type", "to", "clientId", "at", "with"]);
+  // `with` is the drop they came in on: "me too".
+  // `loo` is from builds that can share one: "pals", or "anyone" once they've been told strangers can turn up.
+  onlyKeys(body, ["type", "to", "clientId", "at", "with", "loo"]);
+  if (body.loo !== undefined && body.loo !== "pals" && body.loo !== "anyone") throw new ApiError(400, "invalid_loo", 'loo must be "pals" or "anyone".');
   if (body.with !== undefined && typeof body.with !== "string") throw new ApiError(400, "invalid_with", "with must be a drop's id.");
   if (!isPooType(body.type)) throw new ApiError(400, "invalid_type", "type must be one of the 13 poo types.");
   const type = body.type;
@@ -270,61 +276,60 @@ async function createDrop(c: Ctx): Promise<Response> {
     throw err;
   }
 
-  if (body.with === undefined || !(await dropTogether(c, account, type, id, body.with as string, recipients))) {
-    notify(c, recipients, account.id, buildDropPush(account.name, type, id));
+  // One sent late has no loo. If the loo fails, the pals are still told, and the phone asks again when it opens its line.
+  const mine = { id, type, at };
+  let seated: Seated | null = null;
+  try {
+    if (body.with !== undefined) seated = await goToo(c.env, account, mine, recipients);
+    // Not in there any more: everybody else has just flushed, or their line is down.
+    if (!seated && body.loo !== undefined && body.at === undefined && recipients.length > 0) {
+      seated = await goIn(c.env, account, mine, { v: 2, strangers: body.loo === "anyone" });
+    }
+  } catch (err) {
+    console.error("loo failed", err);
   }
+  await tell(c, account, mine, recipients, seated);
   return json({ drop: { id, type, at, recipientCount: recipients.length } }, 201);
 }
 
-/**
- * "Me too": they sent this from a pal's live screen. The people there see it land, so they get no push. Anybody else told
- * about both drops gets one that opens that screen, where the sender is. False when they aren't on it any more.
- */
-async function dropTogether(c: Ctx, account: Account, type: PooType, id: string, liveDropId: string, recipients: string[]): Promise<boolean> {
-  const db = c.env.DB;
-  const host = await canSeeDrop(db, liveDropId, account.id);
-  if (!host || host.from_id === account.id) return false;
-  let here: string[];
-  try {
-    here = await c.env.ROOMS.getByName(liveDropId).too(account.id, type, [...recipients, account.id]);
-  } catch (err) {
-    console.error("room failed", err);
-    return false;
-  }
-  if (here.length === 0) return false;
-  const { results } = await db.prepare("SELECT to_id FROM drop_recipients WHERE drop_id = ?1").bind(liveDropId).all<{ to_id: string }>();
-  const invited = new Set([host.from_id, ...results.map((r) => r.to_id)]);
-  const away = recipients.filter((to) => !here.includes(to));
-  notify(c, away.filter((to) => invited.has(to)), account.id, buildDropPush(account.name, type, id, liveDropId));
-  notify(c, away.filter((to) => !invited.has(to)), account.id, buildDropPush(account.name, type, id));
-  return true;
+/** Pushes a drop to everybody told who isn't there to see it land. */
+async function tell(c: Ctx, account: Account, drop: MyDrop, recipients: string[], seated: Seated | null): Promise<void> {
+  const away = recipients.filter((to) => !seated?.see.includes(to));
+  // Builds from before loos can only join the first person there, if they were told about that drop.
+  const first = seated?.first && seated.first !== drop.id ? seated.first : null;
+  const { results } = first
+    ? await c.env.DB.prepare("SELECT to_id AS id FROM drop_recipients WHERE drop_id = ?1 UNION SELECT from_id FROM drops WHERE id = ?1").bind(first).all<{ id: string }>()
+    : { results: [] };
+  const invited = new Set(results.map((row) => row.id));
+  if (first) notify(c, away.filter((to) => invited.has(to)), account.id, buildDropPush(account.name, drop.type, drop.id, first));
+  notify(c, away.filter((to) => !invited.has(to)), account.id, buildDropPush(account.name, drop.type, drop.id));
 }
 
-/** Comes in to a drop's live screen over a WebSocket: its sender, or a pal it was sent to while the sender is there. */
+/** Comes in to a loo over a WebSocket: on your own drop, or on one a pal sent you, while they're there. */
 async function play(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
   if (c.request.headers.get("upgrade")?.toLowerCase() !== "websocket") throw new ApiError(426, "websocket_only", "This one is a WebSocket.");
-  const db = c.env.DB;
-  const dropId = decodeURIComponent(c.params[0]);
-  await enforce(db, [
+  await enforce(c.env.DB, [
     [LIMITS.playsPerAccount, account.id],
     [LIMITS.playsPerIp, clientIp(c.request)],
   ]);
-  const drop = await canSeeDrop(db, dropId, account.id);
+  const drop = await canSeeDrop(c.env.DB, decodeURIComponent(c.params[0]), account.id);
   if (!drop) throw new ApiError(404, "drop_not_found", "No such drop.");
-  const { results } = await db
-    .prepare("SELECT pal_id FROM pals WHERE account_id = ?1 AND (pal_id = ?2 OR pal_id IN (SELECT to_id FROM drop_recipients WHERE drop_id = ?3))")
-    .bind(account.id, drop.from_id, dropId)
-    .all<{ pal_id: string }>();
-  const guest: Guest = { id: account.id, name: account.name, host: drop.from_id === account.id, kind: drop.type, pals: results.map((r) => r.pal_id) };
-  const res = await c.env.ROOMS.getByName(dropId).fetch("https://room/", { headers: { upgrade: "websocket", [GUEST]: encodeURIComponent(JSON.stringify(guest)) } });
-  if (res.status === 409) throw new ApiError(409, "not_there", "They've finished.");
-  // Unpalled or blocked while the door was opening.
-  if (!guest.host && !(await canSeeDrop(db, dropId, account.id))) {
-    await c.env.ROOMS.getByName(dropId).remove(account.id);
-    throw new ApiError(404, "drop_not_found", "No such drop.");
-  }
-  return res;
+  const loo = c.url.searchParams.get("loo");
+  const build = { v: loo === null ? 1 : 2, strangers: loo === "anyone" } as const;
+  const seated = drop.from_id === account.id
+    ? await goIn(c.env, account, drop, build)
+    : await visit(c.env, account, drop.id, build, c.url.searchParams.get("back"));
+  const line = seated && (await open(c.env, account.id));
+  if (!line) throw new ApiError(409, "not_there", "They've finished.");
+  return line;
+}
+
+/** They flushed while their line was down. */
+async function stopPlaying(c: Ctx): Promise<Response> {
+  const account = await authenticate(c);
+  await leave(c.env, account.id, decodeURIComponent(c.params[0]));
+  return json({ ok: true });
 }
 
 interface FeedRow {
@@ -391,14 +396,14 @@ async function feed(c: Ctx): Promise<Response> {
   return json({ items, nextBefore });
 }
 
-async function canSeeDrop(db: D1Database, dropId: string, accountId: string): Promise<{ from_id: string; type: string } | null> {
+async function canSeeDrop(db: D1Database, dropId: string, accountId: string): Promise<(MyDrop & { from_id: string }) | null> {
   return db
     .prepare(
-      `SELECT d.from_id, d.type FROM drops d WHERE d.id = ?1
+      `SELECT d.id, d.at, d.from_id, d.type FROM drops d WHERE d.id = ?1
        AND (d.from_id = ?2 OR EXISTS (SELECT 1 FROM drop_recipients WHERE drop_id = ?1 AND to_id = ?2))`,
     )
     .bind(dropId, accountId)
-    .first<{ from_id: string; type: string }>();
+    .first<MyDrop & { from_id: string }>();
 }
 
 async function react(c: Ctx): Promise<Response> {
@@ -415,10 +420,11 @@ async function react(c: Ctx): Promise<Response> {
     [LIMITS.reactionsPerIp, clientIp(c.request)],
   ]);
   const at = nowIso();
+  // A new emoji keeps the time of the first: changing your mind isn't another reaction.
   await db
     .prepare(
       `INSERT INTO reactions (drop_id, from_id, emoji, at) VALUES (?1, ?2, ?3, ?4)
-       ON CONFLICT(drop_id, from_id) DO UPDATE SET emoji = excluded.emoji, at = excluded.at`,
+       ON CONFLICT(drop_id, from_id) DO UPDATE SET emoji = excluded.emoji`,
     )
     .bind(dropId, account.id, emoji, at)
     .run();
@@ -473,6 +479,7 @@ const routes: Array<[string, RegExp, Handler]> = [
   ["POST", /^\/v1\/blocks$/, blockAccount],
   ["POST", /^\/v1\/drops$/, createDrop],
   ["GET", /^\/v1\/drops\/([^/]+)\/play$/, play],
+  ["DELETE", /^\/v1\/drops\/([^/]+)\/play$/, stopPlaying],
   ["GET", /^\/v1\/feed$/, feed],
   ["POST", /^\/v1\/drops\/([^/]+)\/reactions$/, react],
   ["DELETE", /^\/v1\/drops\/([^/]+)\/reactions$/, unreact],
@@ -503,6 +510,7 @@ export default {
   async scheduled(_event: ScheduledController, env: Env): Promise<void> {
     await env.DB.batch([
       env.DB.prepare("DELETE FROM proofs WHERE expires_at < ?1").bind(nowIso()),
+      env.DB.prepare("DELETE FROM here WHERE at < ?1").bind(new Date(Date.now() - LONGEST_MS).toISOString()),
       env.DB.prepare("DELETE FROM missed WHERE created_at < ?1").bind(missedSince()),
       env.DB.prepare("DELETE FROM rate_limits WHERE expires_at < ?1").bind(Math.floor(Date.now() / 1000)),
       env.DB.prepare("UPDATE invites SET to_hash = NULL WHERE to_hash IS NOT NULL AND (joined_id IS NOT NULL OR created_at < ?1)").bind(new Date(Date.now() - 90 * 86_400_000).toISOString()),
