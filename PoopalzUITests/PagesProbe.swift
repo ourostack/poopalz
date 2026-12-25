@@ -30,7 +30,7 @@ final class PagesProbe: XCTestCase {
         app.buttons["celebration.done"].tap()
         sleep(3)
         // The newer build waits to be asked.
-        let ask = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'it go'")).firstMatch
+        let ask = app.buttons["wheel.howWasIt"]
         if ask.exists, ask.isHittable { ask.tap(); sleep(3) }
         feel.expect(feel.savePage("Details"))
     }
