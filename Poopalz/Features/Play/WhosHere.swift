@@ -134,7 +134,7 @@ private struct Face: View {
 
     private var circle: some View {
         let hue = hues[person.hue % hues.count]
-        return Text(PlayWords.emoji(person))
+        return ChosenView(chosen: Chosen(PlayWords.emoji(person), picture: person.picture), side: side * 0.72)
             .font(.system(size: side * 0.52))
             .frame(width: side, height: side)
             .background(hue.opacity(0.2), in: .circle)

@@ -129,6 +129,16 @@ export async function reacted(env: Env, dropId: string, name: string, emoji: str
   }
 }
 
+/** Somebody has drawn the poo they're having, and their face shows it to the pals who were told. A loo that fails only costs that. */
+export async function drew(env: Env, accountId: string, dropId: string, picture: string): Promise<void> {
+  try {
+    const place = await whereIs(env, accountId);
+    if (place?.drop_id === dropId) await room(env, place.loo).drew(accountId, picture);
+  } catch (error) {
+    console.error("drawing missed the loo", error);
+  }
+}
+
 /** Two people who aren't pals any more don't stay in one loo. The second one goes. */
 export async function part(env: Env, a: string, b: string): Promise<void> {
   const { results } = await env.DB.prepare("SELECT DISTINCT loo FROM here WHERE account_id IN (?1, ?2)").bind(a, b).all<{ loo: string }>();

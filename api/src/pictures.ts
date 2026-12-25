@@ -1,7 +1,9 @@
 /** The small pictures pals make for each other: genmoji, stickers and drawings. */
 import { authenticate, type Ctx } from "./context";
 import { ApiError, json, nowIso } from "./http";
+import { drew } from "./loo";
 import { LIMITS, clientIp, enforce } from "./ratelimit";
+import { addOne } from "./telemetry";
 
 /** A phone draws them 192 across. */
 const WIDEST = 256;
@@ -25,7 +27,10 @@ function isSmallPng(png: Uint8Array): boolean {
   return [16, 20].every((at) => view.getUint32(at) >= 1 && view.getUint32(at) <= WIDEST);
 }
 
-/** Keeps a picture about a drop of yours, or one you were told about. Reactions and things thrown then name it. */
+/**
+ * Keeps a picture about a drop of yours, or one you were told about. Reactions and things thrown then name it. With
+ * `?drawn`, on a drop of yours, it's what that poo looks like from now on.
+ */
 export async function postPicture(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
   const db = c.env.DB;
@@ -48,6 +53,16 @@ export async function postPicture(c: Ctx): Promise<Response> {
      WHERE d.id = ?2 AND (d.from_id = ?3 OR EXISTS (SELECT 1 FROM drop_recipients WHERE drop_id = d.id AND to_id = ?3))`,
   ).bind(id, drop, account.id, png, nowIso()).run();
   if (!meta.changes) throw new ApiError(404, "drop_not_found", "No such drop.");
+  if (c.url.searchParams.has("drawn")) {
+    const [, { meta: mine }] = await db.batch([
+      db.prepare("DELETE FROM pictures WHERE id = (SELECT picture FROM drops WHERE id = ?1 AND from_id = ?2)").bind(drop, account.id),
+      db.prepare("UPDATE drops SET picture = ?3 WHERE id = ?1 AND from_id = ?2").bind(drop, account.id, id),
+    ]);
+    if (mine.changes) {
+      await drew(c.env, account.id, drop, id);
+      c.ctx.waitUntil(addOne(db, "drew_poo"));
+    }
+  }
   return json({ id }, 201);
 }
 

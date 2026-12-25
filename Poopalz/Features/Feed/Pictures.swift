@@ -1,3 +1,4 @@
+import PencilKit
 import PoopalzCore
 import SwiftUI
 
@@ -6,6 +7,8 @@ import SwiftUI
 enum Pick {
     case chosen(Chosen)
     case picture(Data)
+    /// One you drew, which is what your poo looks like from then on if it's about your own.
+    case drawing(Data)
 }
 
 /// The pictures pals have made for each other, kept while the app is open.
@@ -13,9 +16,12 @@ enum Pick {
 final class Pictures {
     private(set) var images: [String: UIImage] = [:]
     @ObservationIgnored private var asked: Set<String> = []
+    /// A drawing that hasn't gone yet.
+    var unsent = PKDrawing()
     @ObservationIgnored private let api: any PoopalzService
+    @ObservationIgnored private let drew: () -> Void
 
-    init(api: any PoopalzService) { self.api = api }
+    init(api: any PoopalzService, drew: @escaping () -> Void = {}) { (self.api, self.drew) = (api, drew) }
 
     /// Nil until it's here. It stays nil for one that isn't for you, or has been taken back.
     subscript(id: String?) -> UIImage? {
@@ -39,14 +45,22 @@ final class Pictures {
     func chosen(_ pick: Pick, about dropID: String) async throws -> Chosen {
         switch pick {
         case .chosen(let chosen): return chosen
-        case .picture(let png):
-            let id = try await api.sendPicture(png, about: dropID)
-            images[id] = UIImage(data: png)
-            return Chosen(picture: id)
+        case .picture(let png): return try await send(png, about: dropID, drawn: false)
+        case .drawing(let png):
+            let chosen = try await send(png, about: dropID, drawn: true)
+            unsent = PKDrawing()
+            drew()
+            return chosen
         }
     }
 
-    func forget() { (images, asked) = ([:], []) }
+    private func send(_ png: Data, about dropID: String, drawn: Bool) async throws -> Chosen {
+        let id = try await api.sendPicture(png, about: dropID, drawn: drawn)
+        images[id] = UIImage(data: png)
+        return Chosen(picture: id)
+    }
+
+    func forget() { (images, asked, unsent) = ([:], [], PKDrawing()) }
 
     /// How wide one is, in pixels. Big enough for the biggest thing on the loo's screen.
     static let width: CGFloat = 192

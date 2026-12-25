@@ -144,7 +144,7 @@ final class AppModel {
         self.defaults = defaults
         self.now = now
         backup = LogBackup(api: api, keys: logKeys, defaults: defaults)
-        pictures = Pictures(api: api)
+        pictures = Pictures(api: api) { [telemetry] in telemetry.used(.drawing) }
         telemetry = Telemetry(api: api, defaults: defaults, folder: logFile.url.deletingLastPathComponent())
         displayName = defaults.string(forKey: Keys.name)
         pendingInvite = defaults.string(forKey: Keys.pendingInvite)
@@ -1165,6 +1165,12 @@ final class AppModel {
             self.nextBefore = page.nextBefore
             feedExhausted = page.nextBefore == nil
         } catch { noteFailure(error, for: id, in: session) }
+    }
+
+    /// Your own poo, as you drew it.
+    func draw(_ drawing: Pick, for item: FeedItem) async throws {
+        let drawn = try await pictures.chosen(drawing, about: item.id)
+        if let index = feed.firstIndex(where: { $0.id == item.id }) { feed[index].picture = drawn.picture }
     }
 
     /// Your one reaction on a drop: a new emoji replaces your old one, and the same emoji again takes it off.

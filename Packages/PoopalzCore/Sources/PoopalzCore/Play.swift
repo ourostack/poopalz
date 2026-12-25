@@ -54,12 +54,14 @@ public struct PlayPerson: Codable, Sendable, Equatable, Identifiable {
     public var name: String?
     /// What they dropped, if you were told.
     public var kind: PooType?
+    /// The picture they drew of it.
+    public var picture: String?
     /// The pal of yours they came through, for somebody you don't know.
     public var pal: String?
     public var id: Int { seat }
 
-    public init(seat: Int, hue: Int = 0, poo: Bool = false, asleep: Bool = false, name: String? = nil, kind: PooType? = nil, pal: String? = nil) {
-        (self.seat, self.hue, self.poo, self.asleep, self.name, self.kind, self.pal) = (seat, hue, poo, asleep, name, kind, pal)
+    public init(seat: Int, hue: Int = 0, poo: Bool = false, asleep: Bool = false, name: String? = nil, kind: PooType? = nil, picture: String? = nil, pal: String? = nil) {
+        (self.seat, self.hue, self.poo, self.asleep, self.name, self.kind, self.picture, self.pal) = (seat, hue, poo, asleep, name, kind, picture, pal)
     }
 }
 

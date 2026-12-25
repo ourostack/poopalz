@@ -1,7 +1,7 @@
 import Foundation
 
 /// Something we want to know whether people come back to.
-public enum Toy: String, CaseIterable, Sendable { case app, loo }
+public enum Toy: String, CaseIterable, Sendable { case app, loo, drawing }
 
 /// Whether this phone came back to something, worked out here so the server never has to know which phone it is. It keeps
 /// the first day of each thing. What it tells is only "somebody used the loo again in week 2", once, and at another time

@@ -55,8 +55,8 @@ struct FeedView: View {
                                     withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { reacting = reacting == item.id ? nil : item.id }
                                 }
                                 .contextMenu {
-                                    if item.words != nil, let pal = model.pals.first(where: { $0.id == item.from.id }) {
-                                        Button("Report", systemImage: "flag", role: .destructive) { (reported, isReporting) = ((pal, item.id, nil), true) }
+                                    if item.words != nil || item.picture != nil, let pal = model.pals.first(where: { $0.id == item.from.id }) {
+                                        Button("Report", systemImage: "flag", role: .destructive) { (reported, isReporting) = ((pal, item.id, item.picture), true) }
                                     }
                                     ForEach(item.reactions.filter { $0.picture != nil }, id: \.from.id) { reaction in
                                         if let pal = model.pals.first(where: { $0.id == reaction.from.id }) {
@@ -154,6 +154,12 @@ extension FeedView {
     /// Sends a reaction; the pals high-five on the drop while it goes.
     private func react(to item: FeedItem, with pick: Pick) {
         withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { reacting = nil }
+        if item.mine, case .drawing = pick {
+            Task {
+                do { try await model.draw(pick, for: item) } catch { toast("Couldn't send your drawing", description: "It's still there when you tap ✏️ again.", tone: .warning) }
+            }
+            return
+        }
         highFive = item.id
         Task {
             try? await Task.sleep(for: .seconds(HighFivePop.seconds))
@@ -206,7 +212,7 @@ struct FeedCard: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
-            Text(item.type.emoji)
+            ChosenView(chosen: item.chosen, side: 42)
                 .font(.system(size: 32))
                 .frame(width: 52, height: 52)
                 .background(.white.opacity(0.2), in: .circle)

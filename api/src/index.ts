@@ -397,6 +397,7 @@ interface FeedRow {
   type: string;
   at: string;
   words: string | null;
+  picture: string | null;
   from_id: string;
   from_name: string;
   from_handle: string;
@@ -413,7 +414,7 @@ async function feed(c: Ctx): Promise<Response> {
 
   const { results: rows } = await db
     .prepare(
-      `SELECT d.id, d.type, d.at, d.words, a.id AS from_id, a.name AS from_name, a.handle AS from_handle
+      `SELECT d.id, d.type, d.at, d.words, d.picture, a.id AS from_id, a.name AS from_name, a.handle AS from_handle
        FROM drops d JOIN accounts a ON a.id = d.from_id
        WHERE d.at < ?2 AND (d.from_id = ?1 OR d.id IN (SELECT drop_id FROM drop_recipients WHERE to_id = ?1))
        ORDER BY d.at DESC, d.id DESC
@@ -452,6 +453,7 @@ async function feed(c: Ctx): Promise<Response> {
     at: r.at,
     mine: r.from_id === account.id,
     ...(r.words !== null && { words: r.words }),
+    ...(r.picture !== null && { picture: r.picture }),
     reactions: reactionsByDrop.get(r.id) ?? [],
   }));
   const nextBefore = rows.length === limit ? rows[rows.length - 1].at : null;
