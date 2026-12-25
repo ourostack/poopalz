@@ -253,7 +253,7 @@ struct AskButton: View {
     }
 }
 
-/// "Let pals find me", off until you turn it on. First run and Me both show it.
+/// "Let pals find me", off until you turn it on.
 struct FindableToggle: View {
     @Environment(AppModel.self) private var model
     @Environment(\.ouroToast) private var toast

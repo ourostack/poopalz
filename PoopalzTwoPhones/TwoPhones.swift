@@ -20,8 +20,7 @@ final class TwoPhones: XCTestCase {
         try launch(phone)
         try await signUp(phone, as: "Riley")
 
-        // Riley came with no invite, so the app asks. Jordan comes with one and must not be asked.
-        try tap(phone, "whoInvited.skip")
+        try tap(phone, "duo.another")
         // Sharing the first invite is when Riley is asked, before anyone can join.
         try tap(phone, "invite.share")
         let copy = app.descendants(matching: .any)["Copy"].firstMatch
