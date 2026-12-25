@@ -51,7 +51,7 @@ struct DetailsSheet: View {
                     if model.logUnsaved {
                         OuroBanner("Not saved", description: AppModel.unsavedWords, tone: .warning) { EmptyView() }
                     }
-                    if asking { ForEach(entry?.earned ?? []) { NewBadge(badge: $0) } }
+                    if asking, let earned = entry?.earned, !earned.isEmpty { NewBadges(badges: earned) }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: tile), spacing: 4)], spacing: 8) {
                         ForEach(BristolType.allCases) { shape($0) }
                     }

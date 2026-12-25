@@ -742,7 +742,9 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(paper.waitForNonExistence(timeout: patience))
         frames("draw-loo", count: 6)
         app.buttons["celebration.done"].tap()
-        XCTAssertTrue(app.descendants(matching: .any)["details.badge.poocasso"].waitForExistence(timeout: patience))
+        let badges = app.descendants(matching: .any)["details.badges"].firstMatch
+        XCTAssertTrue(badges.waitForExistence(timeout: patience))
+        XCTAssertTrue(badges.label.contains("Poocasso"), badges.label)
         proof("badge-new")
         app.buttons["details.done"].tap()
         XCTAssertTrue(app.buttons["details.done"].waitForNonExistence(timeout: patience))
