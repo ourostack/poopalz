@@ -398,6 +398,7 @@ interface FeedRow {
   from_id: string;
   from_name: string;
   from_handle: string;
+  here: number;
 }
 
 async function feed(c: Ctx): Promise<Response> {
@@ -411,13 +412,17 @@ async function feed(c: Ctx): Promise<Response> {
 
   const { results: rows } = await db
     .prepare(
-      `SELECT d.id, d.type, d.at, d.words, a.id AS from_id, a.name AS from_name, a.handle AS from_handle
+      `SELECT d.id, d.type, d.at, d.words, a.id AS from_id, a.name AS from_name, a.handle AS from_handle,
+              EXISTS (SELECT 1 FROM here h WHERE h.drop_id = d.id AND h.at > ?4 AND NOT EXISTS (
+                SELECT 1 FROM here x JOIN blocks b
+                  ON (b.account_id = ?1 AND b.blocked_id = x.account_id) OR (b.account_id = x.account_id AND b.blocked_id = ?1)
+                WHERE x.loo = h.loo)) AS here
        FROM drops d JOIN accounts a ON a.id = d.from_id
        WHERE d.at < ?2 AND (d.from_id = ?1 OR d.id IN (SELECT drop_id FROM drop_recipients WHERE to_id = ?1))
        ORDER BY d.at DESC, d.id DESC
        LIMIT ?3`,
     )
-    .bind(account.id, beforeIso, limit)
+    .bind(account.id, beforeIso, limit, new Date(Date.now() - LONGEST_MS).toISOString())
     .all<FeedRow>();
 
   const reactionsByDrop = new Map<string, Array<{ from: { id: string; name: string }; emoji: string; at: string }>>();
@@ -450,6 +455,8 @@ async function feed(c: Ctx): Promise<Response> {
     at: r.at,
     mine: r.from_id === account.id,
     ...(r.words !== null && { words: r.words }),
+    // Still in their loo, so a pal can go in. Where a block keeps you out it looks like they've gone, so it gives nobody away.
+    here: r.here === 1,
     reactions: reactionsByDrop.get(r.id) ?? [],
   }));
   const nextBefore = rows.length === limit ? rows[rows.length - 1].at : null;

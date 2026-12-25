@@ -252,8 +252,10 @@ public struct FeedItem: Codable, Sendable, Equatable, Identifiable {
     public var reactions: [Reaction]
     /// What they wrote about it.
     public var words: String?
+    /// Whoever dropped it is still in their loo, so you can go in. Nil from an API that doesn't say.
+    public var here: Bool?
 
-    public init(id: String, from: PersonRef, type: PooType, at: Date, mine: Bool, reactions: [Reaction] = [], words: String? = nil) {
+    public init(id: String, from: PersonRef, type: PooType, at: Date, mine: Bool, reactions: [Reaction] = [], words: String? = nil, here: Bool? = nil) {
         self.words = words
         self.id = id
         self.from = from
@@ -261,6 +263,7 @@ public struct FeedItem: Codable, Sendable, Equatable, Identifiable {
         self.at = at
         self.mine = mine
         self.reactions = reactions
+        self.here = here
     }
 
     /// Each emoji with its count and whether you sent one, in reaction-wheel order, then any others.

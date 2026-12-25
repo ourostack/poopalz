@@ -66,6 +66,27 @@ async function chain(...names: string[]) {
 }
 
 describe("who ends up where", () => {
+  it("says in the feed who is still in there", async () => {
+    const [riley, jordan] = await chain("Riley", "Jordan");
+    const here = async (who: TestAccount) => (await call("/v1/feed", { token: who.token })).body.items.map((item: any) => item.here);
+    const one = await poop(riley);
+    expect(await here(jordan)).toEqual([true]);
+    one.say({ t: "bye" });
+    await vi.waitFor(async () => expect(await here(jordan)).toEqual([false]));
+  });
+
+  it("never lets the feed hint at a block", async () => {
+    const [sam, riley, jordan] = await chain("Sam", "Riley", "Jordan");
+    const drop = await send(riley);
+    await enter(riley, drop);
+    await enter(sam, drop);
+    const here = async () => (await call("/v1/feed", { token: jordan.token })).body.items[0].here;
+    expect(await here()).toBe(true);
+    await env.DB.prepare("INSERT INTO blocks (account_id, blocked_id, created_at) VALUES (?1, ?2, ?3)").bind(sam.id, jordan.id, new Date().toISOString()).run();
+    expect(await here()).toBe(false);
+    expect((await knock(jordan, drop)).status).toBe(409);
+  });
+
   it("puts pals who go at the same time in one loo", async () => {
     const [riley, jordan] = await chain("Riley", "Jordan");
     const one = await poop(riley, { type: "pizza" });
