@@ -444,7 +444,8 @@ public actor FakePoopalzService: PoopalzService {
         blockedSeats.append("\(loo) \(seat)")
     }
 
-    public func sendDrop(type: PooType, to audience: Audience, clientID: String?, at: Date?, live: String?, too: String?, loo: Company?, says: Says) async throws -> Drop {
+    public private(set) var sentTo: [Audience] = []
+    public func sendDrop(type: PooType, to audience: Audience, clientID: String?, at: Date?, live: String?, too: String?, loo: Company?, says: Says, brewed: String?) async throws -> Drop {
         try check()
         if failNextDrops > 0 {
             failNextDrops -= 1
@@ -458,12 +459,21 @@ public actor FakePoopalzService: PoopalzService {
         }
         dropsMade += 1
         dropsMadeLive.append(live)
+        sentTo.append(audience)
         if let item = items.first(where: { $0.id == live ?? too }) { answer(item) }
         let words = refusesWords ? nil : says.words
         let recipients: Int
         switch audience {
         case .all: recipients = palList.count
         case .pals(let ids): recipients = ids.filter { id in palList.contains { $0.id == id } }.count
+        }
+        if let brewed, let index = items.firstIndex(where: { $0.id == brewed && $0.mine && $0.type == .warning }) {
+            items[index].type = type
+            items[index].words = words ?? items[index].words
+            let drop = Drop(id: brewed, type: type, at: items[index].at, recipientCount: recipients, words: items[index].words)
+            if let clientID { byClientID[clientID] = drop }
+            await answer()
+            return drop
         }
         let drop = Drop(id: makeID("drop"), type: type, at: min(at ?? Date(), Date()), recipientCount: recipients, words: words)
         said.append(says)

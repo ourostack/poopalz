@@ -203,8 +203,10 @@ enum PlayWords {
     /// "Jordan", "Eytan's pal" or "Somebody".
     static func name(_ person: PlayPerson) -> String { person.name ?? person.pal.map { "\($0)'s pal" } ?? "Somebody" }
 
-    /// What's on their face: what they dropped, a plain one if you weren't told, or eyes if they only came to look.
-    static func emoji(_ person: PlayPerson) -> String { person.poo ? (person.kind ?? .goodOl).emoji : "👀" }
+    /// What's on their face: what they dropped, a plain one if you weren't told, 🚨 for one that's brewing, or eyes if they only came to look.
+    static func emoji(_ person: PlayPerson) -> String { person.poo ? (person.kind ?? .goodOl).emoji : isBrewing(person) ? PooType.warning.emoji : "👀" }
+
+    static func isBrewing(_ person: PlayPerson) -> Bool { !person.poo && person.kind == .warning }
 
     /// You, then people you know, then the rest.
     static func inOrder(_ people: [PlayPerson], you: Int) -> [PlayPerson] {
@@ -221,7 +223,7 @@ enum PlayWords {
     /// The whole row, for VoiceOver.
     static func row(_ people: [PlayPerson], you: Int) -> String {
         "Here: " + list(people.filter { $0.seat != you }, after: ["you"]) { one in
-            (one.name ?? "") + (one.kind.map { ", having a \($0.name.lowercased()) one" } ?? "") + (one.asleep ? ", asleep" : "")
+            (one.name ?? "") + (isBrewing(one) ? ", with one brewing" : one.kind.map { ", having a \($0.name.lowercased()) one" } ?? "") + (one.asleep ? ", asleep" : "")
         }
     }
 
@@ -255,7 +257,8 @@ enum PlayWords {
             return one.seat == you ? nil : "\(name(one)) is in there! \(emoji(one))"
         }
         if pooping.count == 2, watching == 0 { return synced(pooping) }
-        return pooping.isEmpty ? nil : "\(pooping.count) pooping" + (watching == 0 ? "" : ", \(watching) watching")
+        if pooping.isEmpty { return people.first(where: isBrewing).map { $0.seat == you ? "Something's brewing… 🚨" : "\(name($0)) has one brewing 🚨" } }
+        return "\(pooping.count) pooping" + (watching == 0 ? "" : ", \(watching) watching")
     }
 
     /// "Oren and Eytan left you these".
@@ -276,5 +279,9 @@ enum PlayWords {
     }
 
     /// Everybody has gone.
-    static func over(_ lastOut: String?) -> String { "\(lastOut ?? "Everybody") is done!" }
+    static func over(_ lastOut: String?, _ people: [PlayPerson] = []) -> String {
+        lastOut == nil && !people.isEmpty && !people.contains(where: \.poo) ? falseAlarm : "\(lastOut ?? "Everybody") is done!"
+    }
+
+    static let falseAlarm = "False alarm! 🚨"
 }

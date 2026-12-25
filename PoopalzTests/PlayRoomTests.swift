@@ -690,5 +690,11 @@ struct PlayRoomTests {
         // Nobody's kind is given away.
         #expect(PlayWords.emoji(pal(2, nil, poo: true)) == "💩")
         #expect(PlayWords.emoji(pal(2)) == "👀")
+        var brewing = jordan
+        (brewing.poo, brewing.kind) = (false, .warning)
+        #expect(PlayWords.emoji(brewing) == "🚨")
+        #expect(PlayWords.now([brewing, pal(2)], you: 2) == "Jordan has one brewing 🚨")
+        #expect(PlayWords.now([you, brewing], you: 0) == nil)
+        #expect(PlayWords.over(nil, [brewing, pal(2)]) == "False alarm! 🚨")
     }
 }

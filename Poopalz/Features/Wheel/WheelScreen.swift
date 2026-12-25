@@ -23,6 +23,8 @@ struct WheelScreen: View {
     @OuroKeptState private var asked: DetailsTarget? = nil
     /// The page visit "Me too!" was tapped on, and what your pals were told after it.
     @OuroKeptState private var pickingToo: Int? = nil
+    /// It's asking what the 🚨 turned out to be.
+    @OuroKeptState private var isLanding = false
     @OuroKeptState private var told: String? = nil
     /// Your own poo while you're in a pal's loo.
     @OuroKeptState private var entryToo: UUID? = nil
@@ -124,6 +126,8 @@ struct WheelScreen: View {
             .scrollBounceBehavior(.basedOnSize)
             if let celebration {
                 CelebrationView(celebration: celebration) {
+                    (pickingToo, isLanding) = (model.visit, brewing != nil)
+                } onDone: {
                     flush(celebration)
                 }
                 .id(celebration.id)
@@ -134,7 +138,7 @@ struct WheelScreen: View {
             }
             if let room = model.visiting {
                 VisitView(room: room, told: told) {
-                    pickingToo = model.visit
+                    (pickingToo, isLanding) = (model.visit, brewing != nil)
                 } onDone: {
                     let flushes = room.isPooping && !room.isOver
                     if flushes { room.flush() }
@@ -199,8 +203,12 @@ struct WheelScreen: View {
             .presentationBackground(Palette.cream)
             .presentationCornerRadius(32)
         }
+        // It landed from another phone, or Siri.
+        .onChange(of: brewing == nil) { _, landed in if landed, isLanding { pickingToo = nil } }
         .ouroFoldSheet(isPresented: model.sheet($pickingToo), surface: Palette.cream) {
-            MeTooSheet(palCount: model.pals.count) { sendToo($0) }
+            MeTooSheet(title: isLanding ? "What is it?" : MeTooSheet.telling(model.pals.count)) { kind in
+                if !isLanding { sendToo(kind) } else if let brewing { land(kind, in: brewing) }
+            }
                 .presentationDetents([.medium, .large])
                 .presentationBackground(Palette.cream)
                 .presentationCornerRadius(32)
@@ -251,6 +259,20 @@ struct WheelScreen: View {
     private func finish(_ celebration: Celebration) {
         celebration.room.leave()
         withAnimation(.smooth) { self.celebration = nil }
+    }
+
+    /// The loo on the screen, if you're waiting in it.
+    private var brewing: PlayRoom? { (model.visiting ?? celebration?.room).flatMap { $0.isBrewing ? $0 : nil } }
+
+    private func land(_ kind: PooType, in room: PlayRoom) {
+        guard !sending else { return }
+        let sending = $sending
+        sending.wrappedValue = true
+        pickingToo = nil
+        Task {
+            await model.land(kind, in: room)
+            sending.wrappedValue = false
+        }
     }
 
     /// "Me too", from a pal's loo: you stay there, and they see it land.

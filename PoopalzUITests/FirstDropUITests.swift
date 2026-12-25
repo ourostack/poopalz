@@ -648,6 +648,25 @@ final class FirstDropUITests: XCTestCase {
     }
 
     /// The line your pals get is there before you send. Leave it, roll another, or write your own.
+    func testSomethingsBrewing() {
+        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES"])
+        app.open(URL(string: "poopalz://drop/warning")!)
+        XCTAssertTrue(app.buttons["picker.send"].waitForExistence(timeout: patience))
+        app.buttons["picker.send"].tap()
+        let landed = app.buttons["brewing.landed"]
+        XCTAssertTrue(landed.waitForExistence(timeout: patience))
+        proof("brewing-waiting")
+        landed.tap()
+        let pizza = app.buttons["meToo.pizza"]
+        XCTAssertTrue(pizza.waitForExistence(timeout: patience))
+        XCTAssertFalse(app.buttons["meToo.warning"].exists)
+        proof("brewing-what-is-it")
+        pizza.tap()
+        wait(for: "label == 'Flush 🚽'", on: app.buttons["celebration.done"])
+        XCTAssertFalse(landed.exists)
+        proof("brewing-landed")
+    }
+
     func testYourOwnWords() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES"])
         func open() {
