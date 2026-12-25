@@ -1364,6 +1364,8 @@ struct AppModelTests {
         await join(model)
         _ = await model.drop(.goodOl, to: .all)
         await model.syncLog()
+        // The one the drop started may still be going.
+        await until { model.backup.status == .saved }
         #expect(model.backup.status == .saved)
         #expect(await fake.lockedLog != nil)
         model.deleteLog()
