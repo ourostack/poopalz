@@ -46,7 +46,6 @@ struct FeedView: View {
                                     HighFivePop(width: 64)
                                 }
                                 .accessibilityIdentifier("feed.joined")
-                                .accessibilityHidden(ringIsOpen)
                             case .drop(let item):
                                 FeedCard(item: item, index: index, me: model.account?.id, open: reacting == item.id, focused: model.focusedDrop == item.id,
                                          highFive: highFive == item.id, onMeToo: canJoin(item) ? { (joining, pickingToo) = (item.id, model.visit) } : nil) {
@@ -54,8 +53,6 @@ struct FeedView: View {
                                 }
                                 .id(item.id)
                                 .zIndex(reacting == item.id ? 1 : 0)
-                                // The ring lies over the rows next to it, and to VoiceOver they'd be on top of it.
-                                .accessibilityHidden(ringIsOpen && reacting != item.id)
                                 .onAppear { if item.id == model.feed.last?.id { Task { await model.loadMoreFeed() } } }
                             }
                         }
@@ -78,6 +75,8 @@ struct FeedView: View {
                             } onClose: {
                                 withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { reacting = nil }
                             }
+                            // Near the end of the feed, accessibility can otherwise put the rows in front of it.
+                            .accessibilitySortPriority(1)
                             .position(x: rect.midX, y: max(rect.midY, (ReactionRing.radius + 34) * ringScale))
                             .transition(.opacity)
                         }
@@ -112,9 +111,6 @@ extension FeedView {
     private func canJoin(_ item: FeedItem) -> Bool {
         !sendingToo && !item.mine && !model.joinedIn.contains(item.id) && (item.id == model.tappedDrop || item.at.timeIntervalSinceNow > -3600)
     }
-
-    /// Its drop can go while it's open, and the ring goes with it.
-    private var ringIsOpen: Bool { model.feed.contains { $0.id == reacting } }
 
     /// They've left their screen, so this is a drop of your own, with a screen of its own.
     private func sendToo(_ kind: PooType) {
