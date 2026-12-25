@@ -76,7 +76,7 @@ struct ReactionRing: View {
             }
         }
         .onAppear { withAnimation(.spring(response: 0.4, dampingFraction: 0.7)) { shown = true } }
-        // The ring is drawn after every row, so VoiceOver goes straight to it instead of through the whole feed.
+        // Moves VoiceOver from the button to the ring it opened.
         .task { spoken = mine.flatMap(ReactionEmoji.init) ?? .raisedHands }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Reactions")
