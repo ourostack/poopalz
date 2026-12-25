@@ -708,7 +708,7 @@ final class AppModel {
     /// "It's happening!", from the loo you were waiting in. Your pals hear if they answered the 🚨, and see it land if they're there.
     func land(_ type: PooType, in room: PlayRoom) async {
         let result = await drop(type, to: .pals([]), brewed: room.dropID)
-        let words = if case .sent = result.outcome { "It landed! Whoever answered will hear." } else { words(for: result.outcome, to: .pals([])) }
+        let words = if case .sent = result.outcome { "Whoever answered will hear it landed." } else { words(for: result.outcome, to: .pals([])) }
         room.land(type, dropID: result.dropID, saying: words)
     }
 
