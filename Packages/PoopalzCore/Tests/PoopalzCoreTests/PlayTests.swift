@@ -48,6 +48,39 @@ import Testing
         #expect(here.spots.map { [$0.x, $0.y, $0.turn, $0.speed] } == late.spots.map { [$0.x, $0.y, $0.turn, $0.speed] })
     }
 
+    @Test func onlyWhatAFingerLetGoOfGoesInTheLooAndOnEveryPhone() {
+        var (here, there) = (PlayField(), PlayField())
+        // One rains into it, one is picked up and flung in off the wall, one is let go of right over it.
+        here.put(thing("11111111", x: 0.5, y: 0.1))
+        here.put(thing("22222222", x: 0.2, y: 0.9))
+        here.put(here.touched("22222222", by: 1, at: 0.45, 0.5, vx: 0.02, vy: -2, held: false)!)
+        here.put(thing("33333333", x: 0.2, y: 0.9))
+        here.put(here.touched("33333333", by: 2, at: 0.5, 0.85, held: true)!)
+        here.advance(to: 0.3)
+        #expect(here.count == 3)
+        here.put(here.touched("33333333", by: 2, at: 0.5, 0.85, held: false)!)
+        for one in here.all() { there.put(one) }
+        for frame in 1...300 { here.advance(to: 0.3 + Double(frame) / 60) }
+        there.advance(to: 9)
+        let news = here.news()
+        #expect(Set(news.scored.map(\.id)) == ["22222222", "33333333"])
+        #expect(Set(news.scored.map(\.by)) == [1, 2])
+        #expect(here.spots.map(\.id) == ["11111111"])
+        #expect(there.spots.map(\.id) == ["11111111"])
+        #expect(!here.hasNews)
+    }
+
+    @Test func oneFlungAtTheTopSaysWhereItHit() {
+        var field = PlayField()
+        field.put(thing(x: 0.3, y: 0.5, vy: -4))
+        field.advance(to: 0.5)
+        #expect(!field.hasNews)
+        field.put(field.touched("0a1b2c3d", by: 3, at: 0.3, 0.5, vy: -4, held: false)!)
+        field.advance(to: 1)
+        let hits = field.news().splats
+        #expect(hits.count == 1 && hits[0].by == 3 && abs(hits[0].x - 0.3) < 0.01)
+    }
+
     @Test func theLastTouchWinsWhicheverOrderTheyArriveIn() {
         // Two people let go of the same thing at the same moment.
         let (mine, theirs) = (thing(n: 4, by: 0, vx: 1), thing(n: 4, by: 2, vx: -1))

@@ -10,6 +10,8 @@ struct WhosHere: View {
     let compact: Bool
     let onAsk: (_ person: PlayPerson, _ report: Bool) -> Void
     @State private var width: CGFloat = 320
+    /// On each side, so a face knows where it is over the play area.
+    static let margin: CGFloat = 20
 
     var body: some View {
         let all = PlayWords.inOrder(room.people, you: room.seat)
@@ -22,8 +24,13 @@ struct WhosHere: View {
         let shown = named || all.count <= fits ? all : Array(all.prefix(fits - 1))
         HStack(alignment: .top, spacing: gap) {
             ForEach(shown) { person in
-                Face(person: person, isYou: person.seat == room.seat, side: side, nameWidth: named ? cell : nil, hops: room.hops[person.seat] ?? 0) { onAsk(person, $0) }
+                Face(person: person, isYou: person.seat == room.seat, side: side, nameWidth: named ? cell : nil, hops: room.hops[person.seat] ?? 0, splats: room.splats[person.seat] ?? 0) { onAsk(person, $0) }
                     .transition(.scale.combined(with: .opacity))
+                    .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named("faces")) }) { face in
+                        let across = width + 2 * Self.margin
+                        room.faces[person.seat] = (face.minX + Self.margin) / across ... (face.maxX + Self.margin) / across
+                    }
+                    .onDisappear { room.faces[person.seat] = nil }
             }
             if shown.count < all.count {
                 Text("+\(all.count - shown.count)")
@@ -34,6 +41,7 @@ struct WhosHere: View {
             }
         }
         .frame(maxWidth: .infinity)
+        .coordinateSpace(.named("faces"))
         .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
         .animation(.spring(response: 0.4, dampingFraction: 0.6), value: all.map(\.seat))
         // One line to hear, not thirty. The faces' menus are its actions.
@@ -79,8 +87,11 @@ private struct Face: View {
     /// How much room there is for a name under the face. Nil when there are too many people for names.
     let nameWidth: CGFloat?
     let hops: Int
+    /// How many times it's had one in the face.
+    let splats: Int
     let onAsk: (_ report: Bool) -> Void
     @State private var justHopped = false
+    @State private var isSplatted = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.playHues) private var hues
 
@@ -131,6 +142,16 @@ private struct Face: View {
             .overlay(alignment: .topTrailing) {
                 if person.asleep { Text("💤").font(.system(size: side * 0.34)).offset(x: side * 0.12, y: -side * 0.1) }
             }
+            .overlay {
+                if isSplatted { Text("💩").font(.system(size: side * 0.95)).transition(reduceMotion ? .opacity : .scale(scale: 2.2).combined(with: .opacity)) }
+            }
+            .task(id: splats) {
+                guard splats > 0 else { return }
+                withAnimation(.spring(response: 0.2, dampingFraction: 0.5)) { isSplatted = true }
+                try? await Task.sleep(for: .seconds(2))
+                if !Task.isCancelled { withAnimation { isSplatted = false } }
+            }
+            .sensoryFeedback(trigger: splats) { _, _ in isYou ? .impact(weight: .heavy) : nil }
             .keyframeAnimator(initialValue: 0.0, trigger: reduceMotion ? 0 : hops) { face, height in
                 face.offset(y: -height)
             } keyframes: { _ in

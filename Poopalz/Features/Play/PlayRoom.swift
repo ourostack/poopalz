@@ -37,6 +37,14 @@ import SwiftUI
     private(set) var hops: [Int: Int] = [:]
     /// How many times something has flown into the pal in the middle.
     private(set) var bonks = 0
+    /// How many you've all got in the 🚽, and when the last one went in.
+    private(set) var score = 0
+    @ObservationIgnored private(set) var plopped = Date.distantPast
+    @ObservationIgnored private var mine = 0
+    /// How many times each seat has had one in the face.
+    private(set) var splats: [Int: Int] = [:]
+    /// Where the faces on this phone are, across the play area from 0 to 1.
+    @ObservationIgnored var faces: [Int: ClosedRange<Double>] = [:]
     private(set) var arrivals = 0
     /// Something is still flying, so the screen needs drawing again. False lets it rest.
     private(set) var isAwake = true
@@ -235,7 +243,7 @@ import SwiftUI
     private func hear(_ message: PlayHeard) {
         catchUp()
         switch message {
-        case .hi(let you, let loo, let f, let people, let drop):
+        case .hi(let you, let loo, let f, let people, let drop, let score, let mine):
             let isNew = self.loo == nil
             seat = you
             // The way back in, whoever's push you tapped.
@@ -248,6 +256,10 @@ import SwiftUI
                 count = 0
                 if loo != self.loo { (self.people, cheered) = ([], []) }
             }
+            // What went in before the line was up still counts, and so does what went in while it was down.
+            self.mine = isNew ? mine + self.mine : loo == self.loo ? max(mine, self.mine) : mine
+            self.score = score
+            if self.mine > mine { line?.say(.scored(self.mine)) }
             self.loo = loo
             meet(people, isNew: isNew)
             if !others.isEmpty { tell(field.all(by: seat), to: nil) }
@@ -265,11 +277,16 @@ import SwiftUI
         case .all(let things):
             things.forEach { field.put($0) }
             if let last = things.last { touched(last) }
-        case .flush(let by, let f):
-            lastOut = people.first { $0.seat == by }?.name
+        case .score(let all):
+            score = all
+        case .splat(let by, let to):
+            splat(by: by, to: to)
+        case .flush(let by, let f, let full):
             swirl()
             field.flush(f)
             count = 0
+            if let full { return filled(full) }
+            lastOut = people.first { $0.seat == by }?.name
             let words = "\(people.first { $0.seat == by }.map(PlayWords.name) ?? "Somebody") flushed!"
             show("\(words) 🚽")
             announce(words)
@@ -452,12 +469,17 @@ import SwiftUI
     private var tellEvery: Double { max(0.06, 0.015 * Double(people.count)) }
 
     /// The clock stands still while the screen rests, so a touch has to bring it up to now, or its flight is already over.
-    private func catchUp() { field.advance(to: Self.now, still: still) }
+    private func catchUp() {
+        field.advance(to: Self.now, still: still)
+        lookUp()
+    }
 
     /// Every thing's place at this moment, for drawing.
     func spots(at time: Date) -> [PlayField.Spot] {
         field.advance(to: time.timeIntervalSinceReferenceDate, still: still)
         let spots = field.spots
+        // Drawing mustn't change what's drawn.
+        if field.hasNews { Task { lookUp() } }
         let now = time.timeIntervalSinceReferenceDate
         if now - lastBonk > 0.7, spots.contains(where: { !$0.held && $0.speed > 1.1 && abs($0.x - 0.5) < 0.14 && abs($0.y - 0.5) < 0.12 }) {
             lastBonk = now
@@ -525,6 +547,52 @@ import SwiftUI
     private func touched(_ thing: PlayThing) {
         count = field.count
         wake()
+    }
+
+    /// What has got somewhere since the last look. Only the phone that threw it says so, so everybody agrees.
+    private func lookUp() {
+        let news = field.news()
+        if !news.scored.isEmpty {
+            (plopped, count) = (.now, field.count)
+            wake()
+        }
+        let new = news.scored.count { $0.by == seat }
+        if new > 0, !isOver {
+            once(.gotOneIn)
+            mine += new
+            let before = score
+            score += new
+            announce("\(score) in the loo")
+            if let line { line.say(.scored(mine)) } else if score / Self.fillsIt > before / Self.fillsIt {
+                // Nobody else to agree with.
+                swirl()
+                field.flush(field.flushes)
+                count = 0
+                filled(score / Self.fillsIt * Self.fillsIt)
+            }
+        }
+        for hit in news.splats where hit.by == seat {
+            guard let face = faces.first(where: { $0.value.contains(hit.x) })?.key, face != seat, seats.contains(face) else { continue }
+            once(.splatted)
+            line?.say(.splat(face))
+        }
+    }
+
+    private static let fillsIt = 25
+
+    /// It flushes itself.
+    private func filled(_ all: Int) {
+        let words = "\(all) in the loo!"
+        show("\(words) 🚽")
+        announce(words)
+        throwParty(["🚽", "💩", "🧻"])
+    }
+
+    private func splat(by: Int, to: Int) {
+        splats[to, default: 0] += 1
+        guard to == seat, let who = people.first(where: { $0.seat == by }) else { return }
+        show("\(PlayWords.name(who)) got you! 💩")
+        announce("\(PlayWords.name(who)) got you!")
     }
 
     private func wake() { if !isAwake { isAwake = true } }

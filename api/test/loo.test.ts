@@ -301,6 +301,36 @@ describe("the play", () => {
   });
 });
 
+describe("the 🚽", () => {
+  it("adds up what everybody says they got in, once, and flushes itself every 25", async () => {
+    const [ari, jordan] = await chain("Ari", "Jordan");
+    const [a, b] = [await poop(ari), await poop(jordan)];
+    a.say({ t: "in", mine: 20 });
+    expect((await b.wait("in")).score).toBe(20);
+    for (const mine of [20, 3, -1, 1.5, "9", null]) a.say({ t: "in", mine });
+    b.say({ t: "in", mine: 6 });
+    expect((await a.wait("in", 2)).score).toBe(26);
+    expect(await b.wait("flush")).toEqual({ t: "flush", by: 1, f: 1, full: 25 });
+    // Their share stays when they go, and coming back doesn't add it again.
+    b.say({ t: "bye" });
+    await a.wait("flush", 2);
+    const again = await enter(ari, a.hi.drop);
+    expect(again.hi).toMatchObject({ score: 26, mine: 20 });
+    again.say({ t: "in", mine: 21 });
+    expect((await again.wait("in")).score).toBe(27);
+  });
+
+  it("tells everybody who got whom in the face, if they're there", async () => {
+    const [ari, jordan] = await chain("Ari", "Jordan");
+    const [a, b] = [await poop(ari), await poop(jordan)];
+    a.say({ t: "splat", to: 9 });
+    a.say({ t: "splat", to: 0 });
+    a.say({ t: "splat", to: 1 });
+    expect(await b.wait("splat")).toEqual({ t: "splat", by: 0, to: 1 });
+    expect(b.heard.filter((one: any) => one.t === "splat")).toHaveLength(1);
+  });
+});
+
 describe("me too", () => {
   it("carries an emoji on a thing, and nothing else in its place", async () => {
     const [riley, jordan] = await chain("Riley", "Jordan");

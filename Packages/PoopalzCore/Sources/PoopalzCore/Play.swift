@@ -18,13 +18,15 @@ public struct PlayThing: Codable, Sendable, Equatable, Identifiable {
     public var vy: Double
     /// In somebody's fingers, so it doesn't fall.
     public var held: Bool
+    /// Let go of by a finger that had it, so it counts if it goes in the 🚽. Nil for one that's only been chucked.
+    public var thrown: Bool?
     /// Seconds since that touch.
     public var age: Double
     /// How many flushes there had been. After the next one it's gone.
     public var f: Int
 
-    public init(id: String, kind: PooType, emoji: String? = nil, n: Int = 1, by: Int = 0, x: Double, y: Double, vx: Double = 0, vy: Double = 0, held: Bool = false, age: Double = 0, f: Int = 0) {
-        (self.id, self.kind, self.emoji, self.n, self.by, self.held, self.age, self.f) = (id, kind, emoji, n, by, held, age, f)
+    public init(id: String, kind: PooType, emoji: String? = nil, n: Int = 1, by: Int = 0, x: Double, y: Double, vx: Double = 0, vy: Double = 0, held: Bool = false, thrown: Bool? = nil, age: Double = 0, f: Int = 0) {
+        (self.id, self.kind, self.emoji, self.n, self.by, self.held, self.thrown, self.age, self.f) = (id, kind, emoji, n, by, held, thrown, age, f)
         (self.x, self.y) = (min(1, max(0, x)), min(1, max(0, y)))
         (self.vx, self.vy) = (min(Self.fastest, max(-Self.fastest, vx)), min(Self.fastest, max(-Self.fastest, vy)))
     }
@@ -65,21 +67,29 @@ public enum PlaySaid: Sendable, Equatable {
     case put(PlayThing, chucked: Bool)
     /// Things that are there, for one seat, or for everybody.
     case all([PlayThing], to: Int?)
+    /// How many you've got in the 🚽 so far. The loo adds everybody's up, so saying it twice changes nothing.
+    case scored(Int)
+    /// You got somebody in the face.
+    case splat(Int)
     case bye
 }
 
 /// What a phone in the loo hears.
 public enum PlayHeard: Sendable, Equatable {
-    /// You're in: your seat, which loo, how many flushes it has had, everybody here, you too, and your own drop if you're pooping.
-    case hi(you: Int, loo: String, f: Int, people: [PlayPerson], drop: String? = nil)
+    /// You're in: your seat, which loo, how many flushes it has had, everybody here, you too, your own drop if you're
+    /// pooping, how many you've all got in the 🚽, and how many of those were yours.
+    case hi(you: Int, loo: String, f: Int, people: [PlayPerson], drop: String? = nil, score: Int = 0, mine: Int = 0)
     /// Everybody here, whenever that changes, and your own drop if you're pooping.
     case who([PlayPerson], drop: String? = nil)
     case put(PlayThing)
     case all([PlayThing])
     /// Somebody has just come in, and this phone is the one to show them what's there.
     case hand(to: Int)
-    /// Somebody pooping is done, and everything goes down the pan.
-    case flush(by: Int, f: Int)
+    /// Somebody pooping is done, or got the one in that filled the 🚽, and everything goes down the pan.
+    case flush(by: Int, f: Int, full: Int? = nil)
+    /// How many you've all got in the 🚽.
+    case score(Int)
+    case splat(by: Int, to: Int)
     /// A pal who isn't here reacted to your poo.
     case react(name: String, emoji: String, at: Date)
     /// Nobody pooping is left, or this phone has to go.
@@ -91,7 +101,7 @@ public enum PlayHeard: Sendable, Equatable {
 }
 
 extension PlaySaid: Encodable {
-    private enum Key: String, CodingKey { case t, thing, things, to, chucked }
+    private enum Key: String, CodingKey { case t, thing, things, to, chucked, mine }
 
     public func encode(to encoder: any Encoder) throws {
         var body = encoder.container(keyedBy: Key.self)
@@ -104,6 +114,12 @@ extension PlaySaid: Encodable {
             try body.encode("all", forKey: .t)
             try body.encode(things, forKey: .things)
             try body.encodeIfPresent(to, forKey: .to)
+        case .scored(let mine):
+            try body.encode("in", forKey: .t)
+            try body.encode(mine, forKey: .mine)
+        case .splat(let to):
+            try body.encode("splat", forKey: .t)
+            try body.encode(to, forKey: .to)
         case .bye:
             try body.encode("bye", forKey: .t)
         }
@@ -111,7 +127,7 @@ extension PlaySaid: Encodable {
 }
 
 extension PlayHeard: Decodable {
-    private enum Key: String, CodingKey { case t, you, loo, f, drop, people, thing, things, to, by, name, emoji, at }
+    private enum Key: String, CodingKey { case t, you, loo, f, drop, people, thing, things, to, by, name, emoji, at, full, score, mine }
 
     public init(from decoder: any Decoder) throws {
         let body = try decoder.container(keyedBy: Key.self)
@@ -119,12 +135,15 @@ extension PlayHeard: Decodable {
         case "hi":
             let (you, f) = (try body.decode(Int.self, forKey: .you), try body.decode(Int.self, forKey: .f))
             let people = try body.decode([PlayPerson].self, forKey: .people)
-            self = .hi(you: you, loo: try body.decode(String.self, forKey: .loo), f: f, people: people, drop: try body.decodeIfPresent(String.self, forKey: .drop))
+            self = .hi(you: you, loo: try body.decode(String.self, forKey: .loo), f: f, people: people, drop: try body.decodeIfPresent(String.self, forKey: .drop),
+                       score: try body.decodeIfPresent(Int.self, forKey: .score) ?? 0, mine: try body.decodeIfPresent(Int.self, forKey: .mine) ?? 0)
         case "who": self = .who(try body.decode([PlayPerson].self, forKey: .people), drop: try body.decodeIfPresent(String.self, forKey: .drop))
         case "put": self = .put(try body.decode(PlayThing.self, forKey: .thing))
         case "all": self = .all(try body.decode([PlayThing].self, forKey: .things))
         case "hand": self = .hand(to: try body.decode(Int.self, forKey: .to))
-        case "flush": self = .flush(by: try body.decode(Int.self, forKey: .by), f: try body.decode(Int.self, forKey: .f))
+        case "flush": self = .flush(by: try body.decode(Int.self, forKey: .by), f: try body.decode(Int.self, forKey: .f), full: try body.decodeIfPresent(Int.self, forKey: .full))
+        case "in": self = .score(try body.decode(Int.self, forKey: .score))
+        case "splat": self = .splat(by: try body.decode(Int.self, forKey: .by), to: try body.decode(Int.self, forKey: .to))
         case "react": self = .react(name: try body.decode(String.self, forKey: .name), emoji: try body.decode(String.self, forKey: .emoji), at: try body.decode(Date.self, forKey: .at))
         case "over": self = .over
         case "moved": self = .moved
@@ -198,6 +217,23 @@ public struct PlayField: Sendable {
     private var now = 0.0
     /// How many flushes there have been. Things from before the last one never come back.
     public private(set) var flushes = 0
+    /// Where the 🚽 is: its middle, half its opening, its rim and its bottom.
+    public static let loo = (x: 0.5, half: 0.11, rim: 0.8, bottom: 0.97)
+    /// What has gone in, or hit the top of the screen, since `news` was last taken.
+    private var fresh = News()
+
+    /// What was thrown and got somewhere, each once.
+    public struct News: Sendable, Equatable {
+        public var scored: [Spot] = []
+        public var splats: [Spot] = []
+    }
+
+    public var hasNews: Bool { fresh != News() }
+
+    public mutating func news() -> News {
+        defer { fresh = News() }
+        return fresh
+    }
 
     public init() {}
 
@@ -207,10 +243,12 @@ public struct PlayField: Sendable {
 
     /// In the order they're drawn: whatever was touched last is on top.
     public var spots: [Spot] {
-        bodies.map { body in
-            Spot(id: body.thing.id, emoji: body.thing.emoji ?? body.thing.kind.emoji, x: body.x, y: body.y, turn: body.turn, held: body.thing.held, squash: body.squash,
-                 vx: body.vx, vy: body.vy, age: now - body.touched, by: body.thing.by, n: body.thing.n, size: 0.85 + 0.5 * Self.chance(body.thing.id, 1))
-        }
+        bodies.map(spot)
+    }
+
+    private func spot(_ body: Body) -> Spot {
+        Spot(id: body.thing.id, emoji: body.thing.emoji ?? body.thing.kind.emoji, x: body.x, y: body.y, turn: body.turn, held: body.thing.held, squash: body.squash,
+             vx: body.vx, vy: body.vy, age: now - body.touched, by: body.thing.by, n: body.thing.n, size: 0.85 + 0.5 * Self.chance(body.thing.id, 1))
     }
 
     public func thing(_ id: String) -> PlayThing? { bodies.first { $0.thing.id == id }?.thing }
@@ -300,7 +338,7 @@ public struct PlayField: Sendable {
     /// Picks it up, carries it or lets it go: the same thing, touched once more.
     public func touched(_ id: String, by seat: Int, at x: Double, _ y: Double, vx: Double = 0, vy: Double = 0, held: Bool) -> PlayThing? {
         guard let last = thing(id) else { return nil }
-        return PlayThing(id: id, kind: last.kind, emoji: last.emoji, n: last.n + 1, by: seat, x: x, y: y, vx: vx, vy: vy, held: held, f: flushes)
+        return PlayThing(id: id, kind: last.kind, emoji: last.emoji, n: last.n + 1, by: seat, x: x, y: y, vx: vx, vy: vy, held: held, thrown: held ? nil : true, f: flushes)
     }
 
     /// Moves everything on to `time`, in seconds on this phone's clock. With `still`, for Reduce Motion, everything goes
@@ -309,10 +347,23 @@ public struct PlayField: Sendable {
         now = max(now, time)
         for index in bodies.indices where !bodies[index].resting && !bodies[index].thing.held {
             let due = still ? Int.max : Int((now - bodies[index].touched) / Self.step)
-            while bodies[index].steps < due, !bodies[index].resting { Self.move(&bodies[index]) }
+            while bodies[index].steps < due, !bodies[index].resting, !Self.isIn(bodies[index]) {
+                let up = bodies[index].vy < 0
+                Self.move(&bodies[index])
+                if up, bodies[index].y == Self.top, bodies[index].thing.thrown == true { fresh.splats.append(spot(bodies[index])) }
+            }
             if still { bodies[index].squash = 0 }
         }
+        fresh.scored += bodies.filter(Self.isIn).map(spot)
+        bodies.removeAll(where: Self.isIn)
     }
+
+    /// On its way down inside the 🚽, thrown there by somebody.
+    private static func isIn(_ body: Body) -> Bool {
+        body.thing.thrown == true && !body.thing.held && !body.resting && body.vy >= 0 && body.y >= loo.rim && abs(body.x - loo.x) < loo.half
+    }
+
+    private static let top = 0.04
 
     private static func move(_ body: inout Body) {
         body.steps += 1
@@ -328,8 +379,8 @@ public struct PlayField: Sendable {
             body.squash = max(body.squash, min(1, body.vx.magnitude / 3))
             body.vx *= -0.72
         }
-        if body.y < 0.04, body.vy < 0 {
-            body.y = 0.04
+        if body.y < top, body.vy < 0 {
+            body.y = top
             body.squash = max(body.squash, min(1, body.vy.magnitude / 3))
             body.vy *= -0.6
         }
