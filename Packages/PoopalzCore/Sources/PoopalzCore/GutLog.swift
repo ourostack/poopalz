@@ -19,6 +19,8 @@ public struct GutLogEntry: Codable, Sendable, Identifiable, Equatable {
     public var ate: Set<String>?
     /// The same in their own words. Never shown to a pal.
     public var ateNote: String?
+    /// Roughly where: latitude and longitude. Nil unless they've turned it on, and empty once they've had it forgotten.
+    public var spot: [Double]?
     /// The pals who can see how it went, by account id. Nil until they pick, and empty if they took it back.
     public var shown: Set<String>?
 
@@ -31,6 +33,8 @@ public struct GutLogEntry: Codable, Sendable, Identifiable, Equatable {
         self.dropID = dropID
         self.ate = ate.map { Set($0.map(\.rawValue)) }
     }
+
+    public var place: [Double]? { spot?.count == 2 ? spot : nil }
 
     public var hasDetails: Bool { bristol != nil || !notices.isEmpty || ate?.isEmpty == false || ateNote?.isEmpty == false }
 
@@ -75,6 +79,17 @@ public struct GutLog: Codable, Sendable, Equatable {
         entries[index].dropID = dropID
     }
 
+    /// Notes where an entry was. Not an edit.
+    public mutating func setSpot(_ spot: [Double], on id: UUID) {
+        guard let index = entries.firstIndex(where: { $0.id == id }), entries[index].spot == nil else { return }
+        entries[index].spot = spot
+    }
+
+    /// Forgets where every one was. Each is an edit, so another phone's copy can't bring one back.
+    public mutating func forgetSpots(now: Date = Date()) {
+        for entry in entries where entry.place != nil { edit(entry.id, now: now) { $0.spot = [] } }
+    }
+
     /// Changes who's in your inner bowl. What they've been shown already stays.
     public mutating func setBowl(_ pals: Set<String>, now: Date = Date()) {
         bowl = Bowl(pals: pals, at: max(now.toTheMillisecond, bowl.map { $0.at.addingTimeInterval(0.0015).toTheMillisecond } ?? .distantPast))
@@ -92,7 +107,7 @@ public struct GutLog: Codable, Sendable, Equatable {
             var (kept, other) = (mine.editedAt ?? .distantPast) > (theirs.editedAt ?? .distantPast) ? (mine, theirs) : (theirs, mine)
             kept.dropID = kept.dropID ?? other.dropID
             if let badges = other.badges { kept.badges = badges.union(kept.badges ?? []) }
-            (kept.ate, kept.ateNote, kept.shown) = (kept.ate ?? other.ate, kept.ateNote ?? other.ateNote, kept.shown ?? other.shown)
+            (kept.ate, kept.ateNote, kept.shown, kept.spot) = (kept.ate ?? other.ate, kept.ateNote ?? other.ateNote, kept.shown ?? other.shown, kept.spot ?? other.spot)
             return kept
         }
         var log = GutLog(entries: entries.values.filter { entry in

@@ -747,6 +747,25 @@ struct AppModelTests {
         #expect(!model.privatePictures.has(second))
     }
 
+    @Test func whereIsKeptOnlyOnceYouTurnItOnAndForgottenWhenYouTurnItOff() async throws {
+        var answer = Whereabouts.notAllowed
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let model = AppModel(api: FakePoopalzService(seed: .crowd()), tokens: MemoryTokenStore(), logFile: GutLogFile(url: folder.appendingPathComponent("log.json")), defaults: defaults,
+                             whereabouts: { answer })
+        await join(model)
+        #expect(await !model.rememberWhere())
+        #expect(!model.remembersWhere)
+        answer = .here([51.51, -0.13])
+        model.logPrivately(.baby)
+        #expect(await model.rememberWhere())
+        model.logPrivately(.pizza)
+        await until { model.log.entries.last?.place != nil }
+        #expect(model.log.entries.map(\.place) == [nil, [51.51, -0.13]])
+        model.forgetWhere()
+        #expect(model.log.entries.allSatisfy { $0.place == nil })
+        #expect(!model.remembersWhere)
+    }
+
     @Test func aBadgeIsEarnedOnceAndShownEvenToSomebodyWhoSkips() async {
         let model = model()
         await join(model)

@@ -78,6 +78,7 @@ show("Do they come back? Phones that", pick({
 show("Where do they drop off?", pick({ opened: "opened the app", send_sheet: "picked a poo", drop_logged: "sent or logged it", push_tapped: "tapped a pal's push", came_in: "and got in" }));
 show("\"How'd it go?\", asked after a flush", pick({ details_saved: "answered", details_skipped: "skipped", shown_details: "(poos shown to an inner bowl)", kept_picture: "(private pictures added)" }));
 show("Badges", pick({ badge_earned: "earned", badge_tapped: "tapped, to see what it's for" }));
+show("Your year, or month", pick({ saw_review: "opened" }));
 show("What failed?", pick({ never_connected: "gave up without a line", never_got_back: "lost it, and gave up", loo_full: "loo was full" }));
 show("Is it growing?", pick({
   email_code_sent: "codes emailed", email_code_used: "and used", phone_code_sent: "codes texted", phone_code_used: "and used", signup_done: "signed up", invite_sent: "invites sent", invite_accepted: "invites accepted",

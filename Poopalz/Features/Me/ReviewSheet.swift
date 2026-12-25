@@ -1,0 +1,138 @@
+import MapKit
+import OuroHX
+import PoopalzCore
+import SwiftUI
+
+/// On Me while there's one to open.
+struct ReviewCard: View {
+    let review: Review
+    let onOpen: () -> Void
+
+    var body: some View {
+        Button(action: onOpen) {
+            HStack(spacing: 14) {
+                PalArt(pose: .cheer, height: 72, alive: true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Your \(review.name)").font(.poopalz(.title3, weight: .heavy))
+                    Text("In poo. Tap to see it.").font(.poopalz(.subheadline, weight: .semibold))
+                }
+                .onRowColour()
+                Spacer(minLength: 0)
+                Glyph(kind: .chevronRight, size: 20, color: .white)
+            }
+            .padding(18)
+            .background(Palette.row(1), in: .rect(cornerRadius: 26, style: .continuous))
+            .contentShape(.rect(cornerRadius: 26, style: .continuous))
+        }
+        .buttonStyle(.ouroPress)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("me.review")
+    }
+}
+
+/// A few cards to swipe through. You can share any of them but the map, which is only for you.
+struct ReviewSheet: View {
+    let review: Review
+    @Environment(AppModel.self) private var model
+    @OuroKeptState private var page = 0
+
+    struct Page: Equatable {
+        var emoji: String
+        var title: String
+        var words: String
+    }
+
+    static func pages(_ review: Review, pals: [Pal]) -> [Page] {
+        let hour = Calendar.current.date(bySettingHour: review.hour, minute: 0, second: 0, of: .now)?.formatted(date: .omitted, time: .shortened) ?? ""
+        let pal = pals.filter { ($0.best ?? 0) > 1 }.max { ($0.best ?? 0) < ($1.best ?? 0) }
+        return [
+            Page(emoji: "💩", title: "\(review.count) poos", words: review.weight),
+            Page(emoji: review.favourite.emoji, title: review.favourite.name, words: "Your kind of poo. \(review.favouriteCount) of them."),
+            Page(emoji: "⏰", title: hour, words: "The hour you're most likely to be on the loo."),
+            Page(emoji: "🔥", title: review.run == 1 ? "Free spirit" : "\(review.run) days running",
+                 words: pal.map { "And \($0.best ?? 0) in sync with \($0.name), your best streak yet." } ?? (review.run == 1 ? "Never two days running. Unpredictable." : "Your longest run.")),
+        ]
+    }
+
+    var body: some View {
+        let pages = Self.pages(review, pals: model.pals)
+        VStack(spacing: 16) {
+            Text("Your \(review.name)").font(.poopalz(.title2, weight: .heavy)).foregroundStyle(Palette.cocoa).accessibilityAddTraits(.isHeader)
+            TabView(selection: $page) {
+                ForEach(pages.indices, id: \.self) { index in
+                    ReviewPage(page: pages[index], index: index, name: review.name)
+                        .clipShape(.rect(cornerRadius: 32, style: .continuous))
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 44)
+                        .tag(index)
+                }
+                if !review.spots.isEmpty { map.padding(.horizontal, 20).padding(.bottom, 44).tag(pages.count) }
+            }
+            .tabViewStyle(.page)
+            .indexViewStyle(.page(backgroundDisplayMode: .always))
+            if pages.indices.contains(page), let image = picture(pages[page], index: page) {
+                ShareLink(item: image, preview: SharePreview("My \(review.name) on Poopalz", image: image)) {
+                    Label("Share this one", systemImage: "square.and.arrow.up")
+                        .font(.poopalz(.headline))
+                        .foregroundStyle(Palette.cream)
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .background(Palette.accent, in: .capsule)
+                }
+                .accessibilityIdentifier("review.share")
+            } else {
+                Label("Only you can see this one.", systemImage: "lock.fill")
+                    .font(.poopalz(.subheadline, weight: .semibold))
+                    .foregroundStyle(Palette.muted)
+                    .frame(minHeight: 52)
+            }
+        }
+        .padding(.vertical, 24)
+        .padding(.horizontal, 4)
+        .task { model.telemetry.count(.sawReview) }
+    }
+
+    private var map: some View {
+        VStack(spacing: 10) {
+            Map(interactionModes: [.pan, .zoom]) {
+                ForEach(review.spots) { spot in
+                    Annotation(spot.count == 1 ? "" : "\(spot.count)", coordinate: CLLocationCoordinate2D(latitude: spot.latitude, longitude: spot.longitude)) {
+                        Text("💩").font(.system(size: 30)).accessibilityLabel("\(spot.count) here")
+                    }
+                }
+            }
+            .clipShape(.rect(cornerRadius: 32, style: .continuous))
+            Text(review.spots.count == 1 ? "All in one place" : "\(review.spots.count) places").font(.poopalz(.title3, weight: .heavy)).foregroundStyle(Palette.cocoa)
+        }
+        .accessibilityIdentifier("review.map")
+    }
+
+    private func picture(_ page: Page, index: Int) -> Image? {
+        let renderer = ImageRenderer(content: ReviewPage(page: page, index: index, name: review.name).frame(width: 360, height: 450).dynamicTypeSize(.large))
+        renderer.scale = 3
+        return renderer.uiImage.map(Image.init(uiImage:))
+    }
+}
+
+private struct ReviewPage: View {
+    let page: ReviewSheet.Page
+    let index: Int
+    let name: String
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Spacer(minLength: 0)
+            Text(page.emoji).font(.system(size: 96)).accessibilityHidden(true)
+            Text(page.title).font(.poopalz(.largeTitle, weight: .heavy)).minimumScaleFactor(0.5).lineLimit(2)
+            Text(page.words).font(.poopalz(.title3, weight: .semibold)).minimumScaleFactor(0.6)
+            Spacer(minLength: 0)
+            Text("\(name) on Poopalz").font(.poopalz(.footnote, weight: .heavy))
+        }
+        .multilineTextAlignment(.center)
+        .onRowColour()
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Palette.row(index))
+        .accessibilityElement(children: .combine)
+    }
+}

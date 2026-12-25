@@ -129,6 +129,7 @@ final class AppModel {
     private var backingUp: Task<Void, Never>?
     private let tokens: any TokenStore
     private let permission: PushPermission
+    private let whereabouts: @MainActor () async -> Whereabouts
     /// The main file, which is one person's: see `file(of:)`.
     private let logFile: GutLogFile
     /// Whose `log` is: whoever is signed in, or the last person here. Nil until someone signs in.
@@ -141,10 +142,12 @@ final class AppModel {
     private let defaults: UserDefaults
     private let now: () -> Date
 
-    init(api: any PoopalzService, tokens: any TokenStore, logFile: GutLogFile, defaults: UserDefaults, logKeys: any LogKeyStore = MemoryLogKeyStore(), permission: PushPermission = .system, now: @escaping () -> Date = Date.init) {
+    init(api: any PoopalzService, tokens: any TokenStore, logFile: GutLogFile, defaults: UserDefaults, logKeys: any LogKeyStore = MemoryLogKeyStore(), permission: PushPermission = .system, whereabouts: @escaping @MainActor () async -> Whereabouts = Whereabouts.now, now: @escaping () -> Date = Date.init) {
         self.api = api
         self.tokens = tokens
         self.permission = permission
+        self.whereabouts = whereabouts
+        rememberingWhere = Set(defaults.stringArray(forKey: Keys.rememberWhere) ?? [])
         self.logFile = logFile
         outboxFile = OutboxFile(url: logFile.url.deletingLastPathComponent().appendingPathComponent("outbox.json"))
         self.defaults = defaults
@@ -192,6 +195,7 @@ final class AppModel {
         static let detailsSkipped = "poopalz.detailsSkipped"
         static let toldAboutLoos = "poopalz.toldAboutLoos"
         static let linkSecret = "poopalz.linkSecret"
+        static let rememberWhere = "poopalz.rememberWhere"
         /// Each account's own is this with its id on the end.
         static let toShow = "poopalz.toShow"
         static let pendingInvite = "poopalz.pendingInvite"
@@ -506,6 +510,7 @@ final class AppModel {
         deleted.insert(id)
         backup.forget(accountID: id)
         bowl.forget(accountID: id)
+        rememberingWhere.remove(id)
         defaults.removeObject(forKey: toShowKey(id))
         eraseLog(of: id)
         forgetWaiting(of: id)
@@ -743,6 +748,38 @@ final class AppModel {
     }
 
     /// Adds a drop to the log and tells nobody. One you had brewing becomes this one.
+    /// Whether your log keeps roughly where each one was. Off until you turn it on, for each account.
+    var remembersWhere: Bool { rememberingWhere.contains(logID ?? "") }
+    private(set) var rememberingWhere: Set<String> { didSet { defaults.set(Array(rememberingWhere), forKey: Keys.rememberWhere) } }
+
+    /// False when iOS says no.
+    func rememberWhere() async -> Bool {
+        guard let id = logID else { return false }
+        rememberingWhere.insert(id)
+        guard await whereabouts() == .notAllowed else { return true }
+        rememberingWhere.remove(id)
+        return false
+    }
+
+    /// Stops, and forgets where all the others were.
+    func forgetWhere() {
+        rememberingWhere.remove(logID ?? "")
+        log.forgetSpots(now: now())
+        saveLog()
+    }
+
+    private func noteWhere(_ entry: UUID) {
+        guard remembersWhere else { return }
+        Task {
+            guard case .here(let spot) = await whereabouts(), remembersWhere, log.entries.contains(where: { $0.id == entry }) else { return }
+            log.setSpot(spot, on: entry)
+            saveLog()
+        }
+    }
+
+    /// Your year, or your month, when it's time for one.
+    var review: Review? { Review.due(log, asOf: now()) }
+
     @discardableResult func logPrivately(_ type: PooType, brewed: String? = nil) -> GutLogEntry {
         if type != .warning, var landing = brewing(brewed) {
             log.edit(landing.id, now: now()) { $0.type = type }
@@ -753,6 +790,7 @@ final class AppModel {
         let entry = GutLogEntry(type: type, at: now())
         log.add(entry)
         saveLog()
+        noteWhere(entry.id)
         return entry
     }
 
@@ -1547,6 +1585,8 @@ final class AppModel {
             let bristol: BristolType? = day % 3 == 0 ? (day % 2 == 0 ? .four : .three) : nil
             log.add(GutLogEntry(type: type, at: start.addingTimeInterval(-Double(day) * 86_400 + 3600), bristol: bristol))
         }
+        // London, mostly, and a trip to Paris.
+        for (index, entry) in log.entries.enumerated() { log.setSpot(index % 6 == 0 ? [48.86, 2.35] : index % 3 == 0 ? [51.45, -0.10] : [51.51, -0.13], on: entry.id) }
         log.add(GutLogEntry(type: .watery, at: start.addingTimeInterval(-3 * 3600), bristol: .six))
         saveLog()
     }

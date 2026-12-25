@@ -13,6 +13,8 @@ struct MeView: View {
     @OuroKeptState private var exporting: Int? = nil
     @OuroKeptState private var editing: Int? = nil
     @OuroKeptState private var showingSources: Int? = nil
+    @OuroKeptState private var reviewing: Int? = nil
+    @State private var forgettingWhere = false
     @State private var confirmSignOut = false
     /// True on the open Duo's Me spread, where the log is the facing page and needs no link.
     var besideTheLog = false
@@ -26,6 +28,7 @@ struct MeView: View {
             ScrollView {
                 VStack(spacing: 16) {
                     profile
+                    if let review = model.review { ReviewCard(review: review) { reviewing = model.visit } }
                     stats
                     if model.log.count > 0, !besideTheLog { logLink }
                     if !model.redFlags.isEmpty { RedFlagCard(flags: model.redFlags) }
@@ -66,6 +69,15 @@ struct MeView: View {
         .ouroFoldSheet(isPresented: model.sheet($editing), surface: Palette.cream) {
             if let account = model.account { EditProfileSheet(account: account) }
         }
+        .ouroFoldSheet(isPresented: model.sheet($reviewing), surface: Palette.cream) {
+            if let review = model.review {
+                ReviewSheet(review: review)
+                    .presentationDetents([.large])
+                    .presentationBackground(Palette.cream)
+            }
+        }
+        .poopalzConfirm("Forget where you've been?", isPresented: $forgettingWhere, description: "It takes every place out of your log and stops keeping new ones.",
+                        confirmLabel: "Forget", tone: .destructive) { model.forgetWhere() }
         .ouroFoldSheet(isPresented: model.sheet($showingSources), surface: Palette.cream) { SourcesSheet() }
         .ouroConfirmDialog("Sign out?", isPresented: $confirmSignOut,
                            description: "Your pals and handle will be here when you sign back in. Your log will be too.",
@@ -168,6 +180,19 @@ struct MeView: View {
                 Text("Your log, your business").font(.poopalz(.headline)).foregroundStyle(Palette.cocoa).accessibilityAddTraits(.isHeader)
                 if model.isSignedIn { LogBackupSection(turningOff: $stoppingBackup, startingOver: $restartingBackup) }
                 if model.account != nil { FindableToggle() }
+                Toggle(isOn: Binding(get: { model.remembersWhere }, set: { on in
+                    guard on else { return forgettingWhere = true }
+                    Task { if await !model.rememberWhere() { toast("Turn on Location for Poopalz in Settings first.", tone: .destructive) } }
+                })) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Remember where").font(.poopalz(.subheadline, weight: .semibold)).foregroundStyle(Palette.cocoa)
+                        Text("Puts a 💩 on a map for your year in review. Roughly where, in your private log. Only you see it.")
+                            .font(.poopalz(.footnote, weight: .regular))
+                            .foregroundStyle(Palette.muted)
+                    }
+                }
+                .tint(Palette.teal)
+                .accessibilityIdentifier("me.where")
                 Toggle(isOn: $telemetry.isOn) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Help fix Poopalz").font(.poopalz(.subheadline, weight: .semibold)).foregroundStyle(Palette.cocoa)
