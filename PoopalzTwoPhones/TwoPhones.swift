@@ -132,7 +132,7 @@ final class TwoPhones: XCTestCase {
         try phone.wait(for: "left", timeout: turn)
         XCTAssertTrue(app.descendants(matching: .any)["play.here"].waitForNonExistence(timeout: patience), "Riley is still in the row")
         try tap(phone, "visit.done")
-        XCTAssertTrue(app.buttons["feed.react"].firstMatch.waitForExistence(timeout: patience))
+        try tap(phone, "details.done")
         try expectLog(phone, "See your 1 drop", "logged-from-the-screen")
 
         // The app isn't running at all: the push starts it, straight onto Riley's screen.
@@ -157,6 +157,7 @@ final class TwoPhones: XCTestCase {
         phone.shot("me-too-from-the-feed")
         try tap(phone, "celebration.done")
         XCTAssertTrue(app.buttons["play.area"].waitForNonExistence(timeout: patience))
+        try tap(phone, "details.done")
         try expectLog(phone, "See all 2 drops", "logged-from-the-feed")
         try phone.post("done")
     }
