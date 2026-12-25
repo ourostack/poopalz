@@ -1119,17 +1119,30 @@ final class AppModel {
             resumeLoo()
             return
         }
-        tappedDrop = dropID
         telemetry.count(.pushTapped)
+        tappedDrop = dropID
+        // The pal who sent it. If they've gone, `liveDropID` is somebody else in the loo they were in. The feed is already
+        // there, so if nobody is there's nothing to wait for or explain.
+        goIn(on: dropID, or: route.liveDropID, counting: .cameIn)
+    }
+
+    /// To a pal's loo from their drop in the feed. An open Duo may have another page beside it, so this turns to the feed
+    /// first, as a push does: the wheel has to be there to give up your own loo, and closes whatever sheet was on it.
+    func bargeIn(on dropID: String, missed: @escaping () -> Void) {
+        tab = .feed
+        goIn(on: dropID, counting: .bargedIn, missed: missed)
+    }
+
+    /// From the feed to a pal's loo. Stays there if they've gone, and says `missed`.
+    private func goIn(on dropID: String, or other: String? = nil, counting event: ProductEvent, missed: @escaping () -> Void = {}) {
+        knocking?.cancel()
         // You may well be in the same loo, so this isn't goodbye. If it's another one, the API takes you out of this one.
         visiting?.hangUp()
-        // The feed is already there, so if the sender has gone there's nothing to wait for or explain.
         let session = session
         knocking = Task {
-            // The pal who sent it. If they've gone, `liveDropID` is somebody else in the loo they were in.
             var room = room(dropID, isPooping: false)
             var isIn = await room.knock()
-            if !isIn, let other = route.liveDropID, other != dropID {
+            if !isIn, let other, other != dropID {
                 room = self.room(other, isPooping: false)
                 isIn = await room.knock()
             }
@@ -1137,11 +1150,13 @@ final class AppModel {
             guard isIn, self.session == session, tab == .feed else {
                 room.quit()
                 resumeLoo()
+                if !isIn { missed() }
                 return
             }
             visiting?.quit()
             visiting = room
-            telemetry.count(.cameIn)
+            tappedDrop = dropID
+            telemetry.count(event)
             tab = .wheel
         }
     }

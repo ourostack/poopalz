@@ -8,7 +8,7 @@ const EVENTS = [
   // From opening the app to sending one.
   "opened", "send_sheet",
   // In a loo, each once a visit.
-  "push_tapped", "came_in", "had_company", "chucked", "poured", "flung", "never_connected", "never_got_back",
+  "push_tapped", "came_in", "barged_in", "had_company", "chucked", "poured", "flung", "never_connected", "never_got_back",
 ];
 /** "Somebody used the loo again, two weeks after their first time." The phone works that out, and says it once. */
 const COMING_BACK = /^(first|again_w[1248])_(app|loo)$|^used_this_week$/;
