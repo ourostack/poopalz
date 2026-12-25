@@ -106,6 +106,8 @@ struct LogRow: View {
         var parts: [String] = []
         if let bristol = entry.bristol { parts.append("Bristol \(bristol.rawValue): \(bristol.summary.lowercased())") }
         parts.append(contentsOf: entry.notices.sorted { $0.rawValue < $1.rawValue }.map(\.label))
+        if !entry.foods.isEmpty { parts.append(entry.foods.map(\.emoji).joined()) }
+        if let note = entry.ateNote, !note.isEmpty { parts.append(note) }
         return parts.joined(separator: " · ")
     }
 
@@ -131,6 +133,9 @@ struct LogRow: View {
                 }
             }
             Spacer(minLength: 0)
+            if entry.shown?.isEmpty == false {
+                Text("🥣").font(.footnote).accessibilityLabel("Shown to your inner bowl")
+            }
             if entry.dropID != nil {
                 Image(systemName: "person.2.fill")
                     .font(.footnote)

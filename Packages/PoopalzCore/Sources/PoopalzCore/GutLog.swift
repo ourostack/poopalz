@@ -7,7 +7,7 @@ public struct GutLogEntry: Codable, Sendable, Identifiable, Equatable {
     public var at: Date
     /// The person's own Bristol pick, if they added details.
     public var bristol: BristolType?
-    /// Anything they noticed. Private, never shareable.
+    /// Anything they noticed. Private, but for the pals in `shown`.
     public var notices: Set<GutNotice>
     /// The shared drop's server id, when it was sent to pals.
     public var dropID: String?
@@ -15,17 +15,24 @@ public struct GutLogEntry: Codable, Sendable, Identifiable, Equatable {
     public var editedAt: Date?
     /// The ``Badge``s it earned, by name, so a badge from a newer app can't stop an older one reading the log.
     public internal(set) var badges: Set<String>?
+    /// What they'd eaten: ``Food``s by name. Nil until they say, and empty if they took it back.
+    public var ate: Set<String>?
+    /// The same in their own words. Never shown to a pal.
+    public var ateNote: String?
+    /// The pals who can see how it went, by account id. Nil until they pick, and empty if they took it back.
+    public var shown: Set<String>?
 
-    public init(id: UUID = UUID(), type: PooType, at: Date, bristol: BristolType? = nil, notices: Set<GutNotice> = [], dropID: String? = nil) {
+    public init(id: UUID = UUID(), type: PooType, at: Date, bristol: BristolType? = nil, notices: Set<GutNotice> = [], dropID: String? = nil, ate: Set<Food>? = nil) {
         self.id = id
         self.type = type
         self.at = at.toTheMillisecond
         self.bristol = bristol
         self.notices = notices
         self.dropID = dropID
+        self.ate = ate.map { Set($0.map(\.rawValue)) }
     }
 
-    public var hasDetails: Bool { bristol != nil || !notices.isEmpty }
+    public var hasDetails: Bool { bristol != nil || !notices.isEmpty || ate?.isEmpty == false || ateNote?.isEmpty == false }
 
     /// The form band: the person's Bristol pick, else the wheel pick's hint.
     public var form: StoolForm? { bristol?.form ?? type.hint.form }
@@ -36,6 +43,14 @@ public struct GutLog: Codable, Sendable, Equatable {
     public internal(set) var entries: [GutLogEntry]
     /// When each deleted entry went, by id, so another phone's copy can't bring it back.
     public private(set) var deleted: [String: Date]?
+    /// Who's in your inner bowl.
+    public private(set) var bowl: Bowl?
+
+    public struct Bowl: Codable, Sendable, Equatable {
+        /// Account ids.
+        public var pals: Set<String>
+        public var at: Date
+    }
 
     public init(entries: [GutLogEntry] = []) { self.entries = entries.sorted(by: Self.inOrder) }
 
@@ -60,6 +75,11 @@ public struct GutLog: Codable, Sendable, Equatable {
         entries[index].dropID = dropID
     }
 
+    /// Changes who's in your inner bowl. What they've been shown already stays.
+    public mutating func setBowl(_ pals: Set<String>, now: Date = Date()) {
+        bowl = Bowl(pals: pals, at: max(now.toTheMillisecond, bowl.map { $0.at.addingTimeInterval(0.0015).toTheMillisecond } ?? .distantPast))
+    }
+
     public mutating func removeAll(now: Date = Date()) {
         for entry in entries { deleted = (deleted ?? [:]).merging([entry.id.uuidString: max(now.toTheMillisecond, entry.editedAt ?? .distantPast)], uniquingKeysWith: max) }
         entries.removeAll()
@@ -72,6 +92,7 @@ public struct GutLog: Codable, Sendable, Equatable {
             var (kept, other) = (mine.editedAt ?? .distantPast) > (theirs.editedAt ?? .distantPast) ? (mine, theirs) : (theirs, mine)
             kept.dropID = kept.dropID ?? other.dropID
             if let badges = other.badges { kept.badges = badges.union(kept.badges ?? []) }
+            (kept.ate, kept.ateNote, kept.shown) = (kept.ate ?? other.ate, kept.ateNote ?? other.ateNote, kept.shown ?? other.shown)
             return kept
         }
         var log = GutLog(entries: entries.values.filter { entry in
@@ -79,6 +100,7 @@ public struct GutLog: Codable, Sendable, Equatable {
             return (entry.editedAt ?? .distantPast) > gone
         })
         log.deleted = deleted.isEmpty ? nil : deleted
+        log.bowl = [server.bowl, phone.bowl].compactMap(\.self).max { $0.at < $1.at }
         return log
     }
 

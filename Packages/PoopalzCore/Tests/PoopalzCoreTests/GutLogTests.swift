@@ -161,9 +161,17 @@ import Testing
         let rows = csv.split(separator: "\n").map(String.init)
         #expect(rows == [
             LogExport.header,
-            "2026-12-19,18:00,Good ol',4,middle,\"Blood; Pain\"",
-            "2026-12-20,18:00,Baby,,hard,",
+            "2026-12-19,18:00,Good ol',4,middle,\"Blood; Pain\",",
+            "2026-12-20,18:00,Baby,,hard,,",
         ])
+    }
+
+    @Test func whatYouAteGoesAlongAndIsNeverASum() {
+        var entry = GutLogEntry(type: .baby, at: Clock.now, ate: [.beans, .spicy])
+        entry.ateNote = "=2+2"
+        #expect(LogExport.csv(GutLog(entries: [entry])).contains("\"Spicy; Beans; =2+2\""))
+        entry.ate = []
+        #expect(LogExport.csv(GutLog(entries: [entry])).contains(",'=2+2\n"))
     }
 
     @Test func quotesAreEscaped() {

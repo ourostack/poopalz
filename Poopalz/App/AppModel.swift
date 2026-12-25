@@ -120,6 +120,10 @@ final class AppModel {
     let telemetry: Telemetry
     let pictures: Pictures
     let backup: LogBackup
+    let bowl: InnerBowl
+    private var showing: Task<Void, Never>?
+    /// Who could see each drop you've shown since the app opened, by the server's answer.
+    private(set) var seenBy: [String: Set<String>] = [:]
     private var backingUp: Task<Void, Never>?
     private let tokens: any TokenStore
     private let permission: PushPermission
@@ -144,6 +148,7 @@ final class AppModel {
         self.defaults = defaults
         self.now = now
         backup = LogBackup(api: api, keys: logKeys, defaults: defaults)
+        bowl = InnerBowl(keys: logKeys, defaults: defaults)
         telemetry = Telemetry(api: api, defaults: defaults, folder: logFile.url.deletingLastPathComponent())
         pictures = Pictures(api: api)
         displayName = defaults.string(forKey: Keys.name)
@@ -184,6 +189,8 @@ final class AppModel {
         static let detailsSkipped = "poopalz.detailsSkipped"
         static let toldAboutLoos = "poopalz.toldAboutLoos"
         static let linkSecret = "poopalz.linkSecret"
+        /// Each account's own is this with its id on the end.
+        static let toShow = "poopalz.toShow"
         static let pendingInvite = "poopalz.pendingInvite"
         static let usedAnotherAPI = "poopalz.usedAnotherAPI"
     }
@@ -217,6 +224,13 @@ final class AppModel {
                 Task {
                     await fake.keep(png, as: "a-picture")
                     await fake.add(Reaction(from: PersonRef(id: "pal-ethan", name: "Ethan"), emoji: Chosen(picture: "a-picture"), at: .now), to: "d3")
+                }
+            }
+            // Ethan shows you how his went. Josh hasn't updated.
+            if UserDefaults.standard.bool(forKey: "PoopalzBowl"), let his = ShownDetails(GutLogEntry(type: .stanky, at: .now, bristol: .six, notices: [.bloating], ate: [.spicy, .booze])) {
+                Task {
+                    await fake.setBowl(["pal-ethan", "pal-maya"])
+                    await fake.palShows(his, of: "d1")
                 }
             }
             if config.offline { Task { await fake.setOffline(true) } }
@@ -390,7 +404,7 @@ final class AppModel {
         feed = []
         feedLoaded = false
         leaveVisit()
-        (landed, tappedDrop, joinedIn) = (nil, nil, [])
+        (landed, tappedDrop, joinedIn, seenBy) = (nil, nil, [], [:])
         LogDocuments.forget()
         pictures.forget()
         step = .signIn
@@ -488,6 +502,8 @@ final class AppModel {
     private func forgetKept(for id: String) {
         deleted.insert(id)
         backup.forget(accountID: id)
+        bowl.forget(accountID: id)
+        defaults.removeObject(forKey: toShowKey(id))
         eraseLog(of: id)
         forgetWaiting(of: id)
     }
@@ -591,6 +607,7 @@ final class AppModel {
 
     /// Deletes every entry in the private log, here and on your other phones.
     func deleteLog() {
+        for entry in log.entries where entry.shown?.isEmpty == false { showAgain(entry) }
         log.removeAll(now: now())
         saveLog()
     }
@@ -863,12 +880,85 @@ final class AppModel {
 
     /// Changes how a logged drop went. They leave this phone only inside the locked backup.
     func addDetails(to id: UUID, bristol: BristolType?, notices: Set<GutNotice>) {
-        log.edit(id, now: now()) {
-            $0.bristol = bristol
-            $0.notices = notices
-        }
-        if bristol != nil || !notices.isEmpty { skips.running = 0 }
+        changeDetails(of: id) { ($0.bristol, $0.notices) = (bristol, notices) }
+    }
+
+    /// The pals who can see it see the change too.
+    func changeDetails(of id: UUID, _ change: (inout GutLogEntry) -> Void) {
+        log.edit(id, now: now(), change)
+        guard let entry = log.entries.first(where: { $0.id == id }) else { return }
+        if entry.hasDetails { skips.running = 0 }
+        if entry.shown?.isEmpty == false { showAgain(entry) }
         saveLog()
+    }
+
+    // MARK: The inner bowl
+
+    /// The pals you show how it went, the last ones you picked.
+    var innerBowl: [Pal] { pals.filter { log.bowl?.pals.contains($0.id) == true } }
+
+    /// Shows one of your drops to exactly these pals, now or next week. Nobody is pinged.
+    func show(_ id: UUID, to ids: Set<String>) {
+        if !ids.isEmpty, log.bowl?.pals != ids { log.setBowl(ids, now: now()) }
+        log.edit(id, now: now()) { $0.shown = ids }
+        if let entry = log.entries.first(where: { $0.id == id }) { showAgain(entry) }
+        saveLog()
+    }
+
+    /// The drops whose pals haven't got the newest details yet, kept until they have.
+    private var toShow: Set<String> {
+        get { Set(defaults.stringArray(forKey: toShowKey(owner)) ?? []) }
+        set { defaults.set(Array(newValue), forKey: toShowKey(owner)) }
+    }
+    private func toShowKey(_ owner: String?) -> String { "\(Keys.toShow).\(owner ?? "")" }
+
+    private func showAgain(_ entry: GutLogEntry) {
+        guard let drop = entry.dropID, account != nil else { return }
+        toShow.insert(drop)
+        guard showing == nil else { return }
+        showing = Task {
+            // In case there's another tap coming.
+            try? await Task.sleep(for: .seconds(1))
+            await sendDetails()
+            showing = nil
+        }
+    }
+
+    /// Gets your key to the inner bowl and your pals', and sends what's waiting to be shown.
+    func syncBowl() async {
+        guard showing == nil else { return }
+        showing = Task {
+            await sendDetails()
+            showing = nil
+        }
+        await showing?.value
+    }
+
+    /// One at a time, so an older answer never lands on a newer one.
+    private func sendDetails() async {
+        guard let id = account?.id, isSignedIn, logID == id else { return }
+        let session = session
+        let api = api.lockedLogOfThisSession()
+        let isHere = { self.session == session && self.account?.id == id }
+        do {
+            try await bowl.refresh(accountID: id, api: api, isHere: isHere)
+            while isHere(), let drop = toShow.first {
+                // Gone from the log, so nobody sees it any more.
+                let entry = log.entries.first { $0.dropID == drop }
+                let locked = try entry.flatMap(ShownDetails.init).map { try bowl.lock($0, for: entry?.shown ?? [], drop: drop) } ?? [:]
+                do {
+                    let seen = try await api.show(locked, of: drop)
+                    guard isHere() else { return }
+                    seenBy[drop] = Set(seen)
+                } catch PoopalzServiceError.api(let status, _, _) where (400..<500).contains(status) && ![401, 429].contains(status) {
+                    // The drop is gone too.
+                    guard isHere() else { return }
+                }
+                if log.entries.first(where: { $0.dropID == drop }) == entry { toShow.remove(drop) }
+            }
+        } catch {
+            // It's kept, and tried again the next time the feed is.
+        }
     }
 
     /// On the poo you're having, so a badge goes wherever your log does.

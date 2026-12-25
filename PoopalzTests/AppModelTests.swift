@@ -669,6 +669,39 @@ struct AppModelTests {
         #expect(again.log.entries[0].notices == [.blood])
     }
 
+    @Test func onlyWhoYouPickSeesHowItWentUntilYouTakeItBack() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        await fake.setBowl(["pal-ethan", "pal-maya"])
+        let model = model(fake)
+        await join(model)
+        await model.refreshPals()
+        let id = await model.drop(.spicy, to: .all).entry
+        let drop = try #require(model.log.entries[0].dropID)
+        model.addDetails(to: id, bristol: .six, notices: [])
+        await model.syncBowl()
+        #expect(await fake.shown.isEmpty)
+        /// Waits for what the last change sent.
+        func seen() async -> [String: String]? {
+            for _ in 0..<50 where defaults.stringArray(forKey: "poopalz.toShow.\(model.account!.id)")?.isEmpty == false { try? await Task.sleep(for: .milliseconds(100)) }
+            return await fake.shown[drop]?.mapValues(\.words)
+        }
+        model.show(id, to: ["pal-ethan"])
+        #expect(await seen() == ["pal-ethan": "Type 6: mushy, fluffy pieces"])
+        #expect(model.innerBowl.map(\.id) == ["pal-ethan"])
+        model.changeDetails(of: id) { ($0.ate, $0.ateNote) = (["spicy"], "Vindaloo") }
+        #expect(await seen() == ["pal-ethan": "Type 6: mushy, fluffy pieces · 🌶️"])
+        // Offline it waits, and goes next time.
+        await fake.setOffline(true)
+        model.show(id, to: ["pal-maya"])
+        try await Task.sleep(for: .seconds(1.5))
+        await fake.setOffline(false)
+        await model.syncBowl()
+        #expect(await seen()?.keys.sorted() == ["pal-maya"])
+        // Emptying your log takes it back too.
+        model.deleteLog()
+        #expect(await seen() == [:])
+    }
+
     @Test func aBadgeIsEarnedOnceAndShownEvenToSomebodyWhoSkips() async {
         let model = model()
         await join(model)

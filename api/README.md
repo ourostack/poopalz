@@ -52,6 +52,9 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 | `POST /v1/drops/:id/reactions` | `{emoji, thrown?}` or `{picture, thrown?}` | `201 {reaction:{dropId, from:{id,name}, emoji, at}}`. One reaction per person per drop; a new one replaces the old. A `picture` shows as 👀 on builds that don't know it. It falls into the loo the dropper is in; `thrown: true` says it has already been thrown from inside it. |
 | `DELETE /v1/drops/:id/reactions` | | `200 {ok:true}`. Removes your reaction, and its picture. |
 | `POST /v1/drops/:id/pictures` | a PNG, at most 256 by 256 and 200 KB | `201 {id}`. A genmoji, sticker or drawing about a drop you can see. Send the id as `picture` with a reaction, or on a thing thrown in the loo. One that is on no reaction goes after a day. |
+| `GET /v1/bowl` | | `{mine: [key], pals: {<pal id>: [key]}}`: the public keys that details are locked for (`src/bowl.ts`). |
+| `PUT /v1/bowl/key` | `{key}`, an X25519 public key | `{ok}`. We keep your newest five. |
+| `PUT /v1/drops/:id/details` | `{to: {<pal id>: {<key id>: blob}}}` | `{shown: [<pal id>]}`. Your private details of a drop of yours, locked on your phone for each pal who may see them. It replaces what was there, so `{}` takes them all back. Pals who weren't told about the drop are left out. A pal's feed gives them theirs as `details`. |
 | `GET /v1/pictures/:id` | | The PNG, for whoever sent it, and for their pals who dropped or were told about that drop. Anyone else gets `404 picture_not_found`. |
 
 ### Details

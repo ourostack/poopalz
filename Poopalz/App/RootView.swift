@@ -41,6 +41,7 @@ struct RootView: View {
                 #endif
                 await model.refreshPals()
                 await model.syncLog()
+                await model.syncBowl()
             }
         }
         .task {

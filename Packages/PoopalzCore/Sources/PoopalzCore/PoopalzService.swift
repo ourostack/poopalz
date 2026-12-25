@@ -1,12 +1,25 @@
 import Foundation
 
-/// One account's locked gut log on the server.
+/// What one account has on the server that only its phones can open: the gut log, and what's shown to its inner bowl.
 public protocol LockedLogService: Sendable {
     /// The locked gut log, or nil when there's none.
     func backedUpLog() async throws -> LockedLog?
     /// Saves it if nobody has since `base`, the version last read (0 for none). Returns the new version.
     func backUpLog(_ blob: String, keyID: String, base: Int) async throws -> Int
     func deleteBackedUpLog(version: Int) async throws
+    /// Your public keys and your pals', by account id.
+    func bowlKeys() async throws -> BowlKeys
+    func addBowlKey(_ key: String) async throws
+    /// Shows how a drop of yours went to exactly these pals: a blob for each of their keys, by account id and key id.
+    /// Gives the ones who can see it now, which leaves out anybody who wasn't told about the drop.
+    func show(_ locked: [String: [String: String]], of dropID: String) async throws -> [String]
+}
+
+public struct BowlKeys: Codable, Sendable, Equatable {
+    public var mine: [String]
+    public var pals: [String: [String]]
+
+    public init(mine: [String] = [], pals: [String: [String]] = [:]) { (self.mine, self.pals) = (mine, pals) }
 }
 
 /// Everything the app asks the Poopalz API. The live client speaks HTTP; tests and previews use ``FakePoopalzService``.
@@ -290,6 +303,16 @@ public struct HTTPPoopalzService: PoopalzService {
 
     public func deleteBackedUpLog(version: Int) async throws {
         _ = try await raw("DELETE", "/v1/log", query: [URLQueryItem(name: "version", value: String(version))])
+    }
+
+    public func bowlKeys() async throws -> BowlKeys { try await send("GET", "/v1/bowl") }
+
+    public func addBowlKey(_ key: String) async throws { _ = try await raw("PUT", "/v1/bowl/key", body: ["key": key]) }
+
+    public func show(_ locked: [String: [String: String]], of dropID: String) async throws -> [String] {
+        let id = dropID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? dropID
+        let answer: [String: [String]] = try await send("PUT", "/v1/drops/\(id)/details", body: ["to": locked])
+        return answer["shown"] ?? []
     }
 
     public func pals() async throws -> PalList { try await send("GET", "/v1/pals") }

@@ -51,13 +51,13 @@ struct PalPickerSheet: View {
                         .padding(.horizontal, 20)
                     } else {
                         VStack(spacing: 0) {
-                            row(index: 0, title: "All pals", subtitle: "\(pals.count) \(pals.count == 1 ? "pal" : "pals")", on: everyone) {
+                            PickRow(index: 0, title: "All pals", subtitle: "\(pals.count) \(pals.count == 1 ? "pal" : "pals")", on: everyone) {
                                 everyone = true
                                 chosen = []
                             }
                             .accessibilityIdentifier("picker.all")
                             ForEach(Array(pals.enumerated()), id: \.element.id) { index, pal in
-                                row(index: index + 1, title: pal.name, subtitle: pal.handle.map { "@\($0)" }, on: !everyone && chosen.contains(pal.id)) {
+                                PickRow(index: index + 1, title: pal.name, subtitle: pal.handle.map { "@\($0)" }, on: !everyone && chosen.contains(pal.id)) {
                                     everyone = false
                                     if chosen.contains(pal.id) { chosen.remove(pal.id) } else { chosen.insert(pal.id) }
                                 }
@@ -79,8 +79,17 @@ struct PalPickerSheet: View {
             .accessibilityIdentifier("picker.send")
         }
     }
+}
 
-    private func row(index: Int, title: String, subtitle: String?, on: Bool, action: @escaping () -> Void) -> some View {
+/// Somebody you can pick, with a tick when you have.
+struct PickRow: View {
+    let index: Int
+    let title: String
+    let subtitle: String?
+    let on: Bool
+    let action: () -> Void
+
+    var body: some View {
         Button(action: action) {
             PalRow(index: index, title: title, subtitle: subtitle) {
                 ZStack {

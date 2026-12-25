@@ -67,6 +67,7 @@ const QUIET = [
   "POST /v1/pals/find", "DELETE /v1/suggestions/:id",
   "PATCH /v1/pals/:id", "DELETE /v1/pals/:id", "POST /v1/blocks", // muting, removing and blocking
   "POST /v1/events", "POST /v1/diagnostics", "DELETE /v1/drops/:id/reactions", "DELETE /v1/drops/:id/play",
+  "PUT /v1/bowl/key", "PUT /v1/drops/:id/details", // nobody is told they're in an inner bowl, or shown something
   "POST /v1/drops/:id/pictures", // the reaction it goes on is what they hear about
 ];
 

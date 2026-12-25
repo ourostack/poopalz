@@ -665,6 +665,41 @@ final class FirstDropUITests: XCTestCase {
         frames("picture-loo", count: 6)
     }
 
+    /// Ethan shows you how his went, and you show him yours.
+    func testTheInnerBowl() {
+        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzBowl", "YES"])
+        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
+        app.buttons["wheel.drop"].tap()
+        XCTAssertTrue(app.buttons["picker.send"].waitForExistence(timeout: patience))
+        app.buttons["picker.send"].tap()
+        XCTAssertTrue(app.buttons["celebration.done"].waitForExistence(timeout: patience))
+        app.buttons["celebration.done"].tap()
+        XCTAssertTrue(app.buttons["notice.bloating"].waitForExistence(timeout: patience))
+        app.buttons["notice.bloating"].tap()
+        let spicy = app.buttons["ate.spicy"]
+        for _ in 0..<4 where !spicy.isHittable { app.swipeUp() }
+        spicy.tap()
+        let pick = app.buttons["bowl.pick"]
+        for _ in 0..<4 where !pick.isHittable { app.swipeUp() }
+        proof("bowl-details")
+        pick.tap()
+        let ethan = app.buttons.matching(identifier: "bowl.pal").element(boundBy: 0)
+        XCTAssertTrue(ethan.waitForExistence(timeout: patience))
+        XCTAssertFalse(app.buttons.matching(identifier: "bowl.pal").element(boundBy: 2).isEnabled)
+        ethan.tap()
+        proof("bowl-picker")
+        app.buttons["bowl.done"].tap()
+        XCTAssertTrue(app.buttons["bowl.shown"].waitForExistence(timeout: patience))
+        proof("bowl-shown")
+        app.buttons["details.done"].tap()
+        XCTAssertTrue(app.buttons["details.done"].waitForNonExistence(timeout: patience))
+        app.tabBars.buttons["Feed"].tap()
+        let his = app.descendants(matching: .any)["feed.shown"]
+        XCTAssertTrue(his.waitForExistence(timeout: patience))
+        XCTAssertTrue(his.label.contains("Type 6"))
+        proof("bowl-feed")
+    }
+
     /// Drawn while you're sat there, thrown about, and what your poo looks like in the feed.
     func testDrawYourOwn() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzCrowd", "5"])

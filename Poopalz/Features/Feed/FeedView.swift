@@ -51,7 +51,8 @@ struct FeedView: View {
                                 .accessibilityIdentifier("feed.joined")
                             case .drop(let item):
                                 FeedCard(item: item, index: index, me: model.account?.id, open: reacting == item.id, focused: model.focusedDrop == item.id,
-                                         highFive: highFive == item.id, onMeToo: canJoin(item) ? { (joining, pickingToo) = (item.id, model.visit) } : nil) {
+                                         highFive: highFive == item.id, onMeToo: canJoin(item) ? { (joining, pickingToo) = (item.id, model.visit) } : nil,
+                                         shown: model.bowl.details(of: item)?.words) {
                                     withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { reacting = reacting == item.id ? nil : item.id }
                                 }
                                 .contextMenu {
@@ -199,6 +200,8 @@ struct FeedCard: View {
     var highFive = false
     /// Shown as a "Me too!" button when set.
     var onMeToo: (() -> Void)?
+    /// How it went, when they've shown you.
+    var shown: String?
     let onToggle: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -216,6 +219,8 @@ struct FeedCard: View {
                 .font(.system(size: 32))
                 .frame(width: 52, height: 52)
                 .background(.white.opacity(0.2), in: .circle)
+                // The rim of the bowl.
+                .overlay(Circle().strokeBorder(.white, lineWidth: shown == nil ? 0 : 3))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 6) {
                 VStack(alignment: .leading, spacing: 1) {
@@ -237,6 +242,15 @@ struct FeedCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .onRowColour()
                         .accessibilityIdentifier("feed.words")
+                }
+                if let shown {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("🥣 Inner bowl").font(.poopalz(.footnote, weight: .heavy))
+                        Text(shown).font(.poopalz(.footnote, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .onRowColour()
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("feed.shown")
                 }
                 if let onMeToo {
                     Button(action: onMeToo) {

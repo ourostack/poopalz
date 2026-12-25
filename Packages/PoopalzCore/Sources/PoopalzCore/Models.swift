@@ -255,6 +255,8 @@ public struct FeedItem: Codable, Sendable, Equatable, Identifiable {
     public var words: String?
     /// The picture they drew of it.
     public var picture: String?
+    /// How it went, if you're in their inner bowl: locked for each of your phones' keys, by key id.
+    public var details: [String: String]?
     /// What to show it as.
     public var chosen: Chosen { Chosen(type.emoji, picture: picture) }
 
