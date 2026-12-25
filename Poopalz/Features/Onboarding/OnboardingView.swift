@@ -10,6 +10,7 @@ struct OnboardingView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var arrived = false
     @State private var highFive = 0
+    @State private var codeSent = false
 
     var body: some View {
         GeometryReader { screen in
@@ -19,7 +20,6 @@ struct OnboardingView: View {
                     case .hello: hello
                     case .signIn: signIn
                     case .profile: profile
-                    case .whoInvited: whoInvited
                     case .duo: DuoStep()
                     case .notifications: notifications
                     }
@@ -83,16 +83,19 @@ struct OnboardingView: View {
 
     private var signIn: some View {
         VStack(spacing: 20) {
-            PalArt(pose: .point, height: 130, alive: true)
-            VStack(spacing: 8) {
-                Text(model.account == nil ? "Who goes there?" : "Keep your pals for good").stepTitle()
-                Text(model.account == nil
-                    ? "Sign in so your handle and pals follow you to your next phone. Been here before? Sign in the same way as last time."
-                    : "Sign in once and your handle and pals follow you to your next phone. Nothing here changes.")
-                    .stepWords()
+            if !codeSent {
+                PalArt(pose: .point, height: 130, alive: true)
+                VStack(spacing: 8) {
+                    Text(model.account == nil ? "Who goes there?" : "Keep your pals for good").stepTitle()
+                    Text(model.account == nil
+                        ? "Sign in so your handle and pals follow you to your next phone. Been here before? Sign in the same way as last time."
+                        : "Sign in once and your handle and pals follow you to your next phone. Nothing here changes.")
+                        .stepWords()
+                }
             }
             if let error = model.stepError { OuroBanner(error, tone: .destructive) }
             SignInOptions(
+                codeSent: $codeSent,
                 apple: { try await model.signIn(.apple(identityToken: $0.identityToken, nonce: $0.rawNonce, code: $0.authorizationCode), name: $0.fullName) },
                 sendCode: { try await model.sendSignInCode(to: $0.address) },
                 useCode: { try await model.signIn(code: $0) }
@@ -114,22 +117,6 @@ struct OnboardingView: View {
             ProfileForm(name: model.appleName, handle: Handle.suggestion(from: model.appleName), saveLabel: "That's me") { name, handle in
                 try await model.createAccount(name: name, handle: handle)
             }
-        }
-    }
-
-    // MARK: Who invited you
-
-    /// Asked once, of someone who got here without their invite: the App Store and TestFlight don't pass it on, and an
-    /// email Apple hides can't be matched to one.
-    private var whoInvited: some View {
-        VStack(spacing: 20) {
-            PalArt(pose: .point, height: 130, alive: true)
-            Text("Did a pal invite you?").stepTitle().accessibilityIdentifier("whoInvited.title")
-            Text("Tap the link in their text again and you're pals. Or type their handle or code here.").stepWords()
-            if let error = model.stepError { OuroBanner(error, tone: .destructive) }
-            AddPalForm { model.step = .duo }
-            OuroButton("Nobody did", variant: .plain, fullWidth: true) { model.step = .duo }
-                .accessibilityIdentifier("whoInvited.skip")
         }
     }
 
@@ -171,6 +158,7 @@ private struct DuoStep: View {
     @Environment(AppModel.self) private var model
     @Environment(\.ouroToast) private var toast
     @State private var addingByCode = false
+    @OuroKeptState private var anotherWay = false
 
     var body: some View {
         VStack(spacing: 20) {
@@ -205,17 +193,24 @@ private struct DuoStep: View {
                         small("Your invites stay open. You'll find them in My Pals.")
                     }
                 }
-                if let account = model.account { InviteButtons(account: account, more: waiting) }
+                if let account = model.account { InviteButtons(account: account, more: waiting, link: false) }
                 VStack(spacing: 0) {
-                    OuroButton("Add them by handle or code", variant: .plain) { addingByCode = true }
-                        .accessibilityIdentifier("duo.code")
+                    if anotherWay, let account = model.account {
+                        ShareMyLink(account: account)
+                        OuroButton("Type their handle or code", variant: .plain) { addingByCode = true }
+                            .accessibilityIdentifier("duo.code")
+                    } else {
+                        OuroButton("Another way", variant: .plain) { anotherWay = true }
+                            .accessibilityIdentifier("duo.another")
+                    }
                     if !waiting {
                         OuroButton("Go solo for now", variant: .plain) { model.finishOnboarding() }
                             .accessibilityIdentifier("duo.solo")
                         small("You can invite pals any time.")
                     }
                 }
-                PoopalzCard { FindableToggle() }
+                // The App Store and TestFlight don't pass an invite on, and one can't always be matched to who signed up.
+                if !waiting, model.requests.isEmpty { small("Did a pal invite you? Tap the link in their text again and you're pals.") }
             }
         }
         .animation(.spring(response: 0.5, dampingFraction: 0.6), value: model.pals.isEmpty)

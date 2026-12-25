@@ -124,7 +124,9 @@ final class FirstDropUITests: XCTestCase {
         send.tap()
         XCTAssertTrue(app.descendants(matching: .any)["signin.sent"].firstMatch.waitForExistence(timeout: patience))
         XCTAssertTrue(app.textFields["signin.code"].firstMatch.waitForExistence(timeout: patience))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: patience))
         proof("onboarding-code-\(shot)")
+        XCTAssertTrue(app.buttons["signin.back"].isHittable, "the number pad shouldn't cover the way out")
     }
 
     /// Signs in by email. The fake's link opens itself when you come back to the app.
@@ -170,14 +172,12 @@ final class FirstDropUITests: XCTestCase {
         let app = launch()
         signIn(app)
         pickHandle(app)
-        let nobody = app.buttons["whoInvited.skip"]
-        XCTAssertTrue(nobody.waitForExistence(timeout: patience))
-        proof("onboarding-who-invited")
-        nobody.tap()
         XCTAssertTrue(app.buttons["invite.text"].waitForExistence(timeout: patience))
-        XCTAssertTrue(app.buttons["invite.share"].exists)
-        XCTAssertTrue(app.buttons["duo.solo"].exists)
+        XCTAssertTrue(app.buttons["duo.solo"].isHittable)
         proof("onboarding-duo")
+        app.buttons["duo.another"].tap()
+        XCTAssertTrue(app.buttons["invite.share"].waitForExistence(timeout: patience))
+        proof("onboarding-duo-another-way")
         app.buttons["duo.code"].tap()
         let code = app.textFields["pals.code"].firstMatch
         XCTAssertTrue(code.waitForExistence(timeout: patience))
@@ -201,9 +201,9 @@ final class FirstDropUITests: XCTestCase {
         let app = launch()
         signIn(app)
         pickHandle(app)
-        let nobody = app.buttons["whoInvited.skip"]
-        XCTAssertTrue(nobody.waitForExistence(timeout: patience))
-        nobody.tap()
+        let another = app.buttons["duo.another"]
+        XCTAssertTrue(another.waitForExistence(timeout: patience))
+        another.tap()
         let share = app.buttons["invite.share"]
         XCTAssertTrue(share.waitForExistence(timeout: patience))
         share.tap()
@@ -538,6 +538,9 @@ final class FirstDropUITests: XCTestCase {
         app.buttons["Nudge Kim"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Nudged Kim. You can nudge again tomorrow."].firstMatch.waitForExistence(timeout: patience))
         proof("onboarding-invites-nudged")
+        let another = app.buttons["duo.another"]
+        for _ in 0..<4 where !another.isHittable { app.swipeUp() }
+        another.tap()
         for _ in 0..<4 where !app.buttons["duo.code"].isHittable { app.swipeUp() }
         proof("onboarding-invites-out-end")
         app.buttons["duo.code"].tap()
@@ -565,7 +568,6 @@ final class FirstDropUITests: XCTestCase {
         let accept = app.buttons["duo.accept"].firstMatch
         XCTAssertTrue(accept.waitForExistence(timeout: patience))
         proof("onboarding-invited-by-email")
-        XCTAssertTrue(app.switches["findable"].firstMatch.exists)
         app.swipeUp()
         proof("onboarding-invited-by-email-end")
         app.swipeDown()

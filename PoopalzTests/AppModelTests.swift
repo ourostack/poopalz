@@ -127,7 +127,7 @@ struct AppModelTests {
         await #expect(throws: PoopalzServiceError.self) { try await model.createAccount(name: "Ari", handle: "ari") }
         #expect(model.step == .profile)
         try await model.createAccount(name: "Ari", handle: "turd_ferguson")
-        #expect(model.step == .whoInvited)
+        #expect(model.step == .duo)
         #expect(model.account?.handle == "turd_ferguson")
         #expect(!model.isOnboarded)
         model.finishOnboarding()
@@ -204,14 +204,14 @@ struct AppModelTests {
         try await wait { model.inviter?.name == "Nina" }
     }
 
-    /// Hide My Email, and nothing on the clipboard: you're asked, and the link in the text still works.
-    @Test func someoneWhoLostTheirInviteIsAskedWhoSentIt() async throws {
+    /// Hide My Email, and nothing on the clipboard: the link in the text still works.
+    @Test func someoneWhoLostTheirInviteCanTapItAgain() async throws {
         let model = model(FakePoopalzService(seed: .init(invites: FakePoopalzService.Seed.crowd().invites)))
         try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
         try await model.createAccount(name: "Lee", handle: "lee_test")
-        #expect(model.step == .whoInvited)
+        #expect(model.step == .duo)
         model.open(URL(string: "https://poopalz.com/p/nina4242")!)
-        try await wait { model.step == .duo }
+        try await wait { !model.pals.isEmpty }
         #expect(model.pals.map(\.name) == ["Nina"])
         #expect(model.pendingInvite == nil)
     }
@@ -655,7 +655,7 @@ struct AppModelTests {
         #expect(model.account == nil)
         #expect(model.pals.isEmpty)
         try await model.createAccount(name: "Ari", handle: "poopalz_ari")
-        #expect(model.step == .whoInvited)
+        #expect(model.step == .duo)
         #expect(model.pals.isEmpty)
     }
 

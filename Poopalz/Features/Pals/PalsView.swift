@@ -367,7 +367,7 @@ struct AddPalSheet: View {
     }
 }
 
-/// The box for a handle, code or link, and its button. First run asks with it too.
+/// The box for a handle, code or link, and its button.
 struct AddPalForm: View {
     @Environment(AppModel.self) private var model
     @Environment(\.ouroToast) private var toast
