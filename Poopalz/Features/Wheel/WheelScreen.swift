@@ -208,7 +208,8 @@ struct WheelScreen: View {
 
     /// Down it goes, and then you're out.
     private func flush(_ celebration: Celebration) {
-        guard !celebration.room.isOver else { return }
+        // Already, on another phone of yours.
+        guard !celebration.room.isOver else { return finish(celebration) }
         celebration.room.flush()
         Task {
             try? await Task.sleep(for: .seconds(PlayRoom.flushTime))
@@ -248,6 +249,8 @@ struct WheelScreen: View {
             sending.wrappedValue = false
             picking.wrappedValue = nil
             try? await Task.sleep(for: .milliseconds(250))
+            // A push tapped meanwhile may have put you in a pal's. This is the one you're in now.
+            model.leaveVisit()
             withAnimation(.spring(response: 0.45, dampingFraction: 0.7)) {
                 celebration.wrappedValue = model.celebration(of: type, result, to: audience, dropID: result.dropID)
             }

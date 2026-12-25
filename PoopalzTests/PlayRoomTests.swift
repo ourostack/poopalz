@@ -191,6 +191,48 @@ struct PlayRoomTests {
         await until { await fake.lines.count == 2 }
     }
 
+    @Test func flushingOnAnotherPhoneOfYoursEndsItHereToo() async throws {
+        let model = try await model()
+        let done = await model.drop(.pizza, to: .all)
+        let room = model.celebration(of: .pizza, done, to: .all, dropID: done.dropID).room
+        room.appeared()
+        await until { await !fake.lines.isEmpty }
+        await fake.lines[0].hear(.done)
+        await until { room.isOver }
+        room.resume()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(await fake.lines.count == 1)
+    }
+
+    /// A line that's down can take half a minute to say so.
+    @Test func aFlushIsSaidBothWays() async throws {
+        let model = try await model()
+        let done = await model.drop(.pizza, to: .all)
+        let room = model.celebration(of: .pizza, done, to: .all, dropID: done.dropID).room
+        room.appeared()
+        await until { await !fake.lines.isEmpty }
+        await until { !room.people.isEmpty }
+        room.flush()
+        await until { await fake.stopped == [done.dropID] }
+        #expect(await fake.lines[0].said.contains(.bye))
+    }
+
+    /// You tapped a push from your own loo and went straight back to it.
+    @Test func aPushThatLeadsNowherePutsYouBackInYourOwn() async throws {
+        let model = try await model()
+        let theirs = try #require(model.feed.first { !$0.mine })
+        let done = await model.drop(.pizza, to: .all)
+        let celebration = model.celebration(of: .pizza, done, to: .all, dropID: done.dropID)
+        celebration.room.appeared()
+        await until { await fake.lines.count == 1 }
+        await fake.lines[0].hear(.moved)
+        await until { celebration.room.people.isEmpty }
+        // They've finished.
+        model.open(push: PushRoute(kind: .drop, dropID: theirs.id))
+        await until { await fake.lines.count == 2 }
+        #expect(!celebration.room.isOver)
+    }
+
     /// The last one flushes while your "me too" is on its way.
     @Test func meTooAfterTheyFlushedIsALooOfYourOwn() async throws {
         let model = try await model()
@@ -359,8 +401,9 @@ struct PlayRoomTests {
         let room = model.celebration(of: .pizza, done, to: .all, dropID: done.dropID).room
         room.appeared()
         await until { !room.people.isEmpty }
-        try await model.block(pal(3, nil), in: room, report: true)
         let mine = try #require(done.dropID)
+        #expect(room.loo == "loo-\(mine)")
+        try await model.block(pal(3, nil), in: "loo-\(mine)", report: true)
         #expect(await fake.blockedSeats == ["loo-\(mine) 3"])
     }
 
