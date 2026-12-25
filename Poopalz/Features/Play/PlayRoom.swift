@@ -42,6 +42,10 @@ import SwiftUI
     private(set) var score = 0
     @ObservationIgnored private(set) var plopped = Date.distantPast
     @ObservationIgnored private var mine = 0
+    /// How many you've tapped out, and whether one has gone in by itself to show what the 🚽 is for.
+    @ObservationIgnored private var taps = 0
+    @ObservationIgnored private var wasShown = false
+    private static let showsHow = 5
     /// How many times each seat has had one in the face.
     private(set) var splats: [Int: Int] = [:]
     /// Where the faces on this phone are, across the play area from 0 to 1.
@@ -531,6 +535,12 @@ import SwiftUI
     func chuck(at x: Double, _ y: Double, pouring: Bool = false) {
         guard !isOver else { return }
         once(pouring ? .poured : .chucked)
+        // A tap never scores, and nothing says so. If none has gone in by now, this one does, to show what the 🚽 is for.
+        if !pouring { taps += 1 }
+        if taps == Self.showsHow, mine == 0, !wasShown {
+            wasShown = true
+            return lob()
+        }
         toss(at: x, y)
     }
 
@@ -605,8 +615,9 @@ import SwiftUI
         }
         let new = news.scored.count { $0.by == seat }
         if new > 0, !isOver {
-            once(.gotOneIn)
             mine += new
+            // Not the one that only showed how.
+            if mine > (wasShown ? 1 : 0) { once(.gotOneIn) }
             let before = score
             score += new
             announce("\(score) in the loo")
