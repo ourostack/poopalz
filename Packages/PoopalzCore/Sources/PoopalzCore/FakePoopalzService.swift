@@ -582,6 +582,7 @@ public actor FakePoopalzService: PoopalzService {
         let mine = (myBowlKeys[me] ?? []).compactMap { Data(base64URL: $0) }.compactMap { try? BowlSeal.Public(rawRepresentation: $0) }
         let page = sorted.filter { cutoff == nil || ISO8601Format.string($0.at) < cutoff! }.prefix(limit).map { item in
             var item = item
+            item.here = live.contains(item.id)
             for key in mine {
                 guard let details = showing[item.id], let blob = try? BowlSeal.lock(details, for: key, from: item.from.id, to: me, drop: item.id) else { continue }
                 item.details = (item.details ?? [:]).merging([BowlSeal.keyID(key): blob]) { $1 }

@@ -11,7 +11,7 @@ const EVENTS = [
   "details_saved", "details_skipped",
   "badge_earned", "badge_tapped",
   // In a loo, each once a visit.
-  "push_tapped", "came_in", "had_company", "chucked", "poured", "flung", "reacted", "left_something", "streak_up", "got_one_in", "splatted", "never_connected", "never_got_back",
+  "push_tapped", "came_in", "barged_in", "had_company", "chucked", "poured", "flung", "reacted", "left_something", "streak_up", "got_one_in", "splatted", "never_connected", "never_got_back",
 ];
 /** "Somebody used the loo again, two weeks after their first time." The phone works that out, and says it once. */
 const COMING_BACK = /^(first|again_w[1248])_(app|loo|drawing)$|^used_this_week$/;
