@@ -377,7 +377,8 @@ describe("telemetry", () => {
     for (let i = 0; i < 2; i++) expect((await post({ name: "drop_logged", build: "12" })).status).toBe(202);
     const { results } = await env.DB.prepare("SELECT * FROM event_counts").all();
     expect(results).toEqual([{ day: new Date().toISOString().slice(0, 10), build: "12", name: "drop_logged", count: 2 }]);
-    expect((await post({ name: "bristol_4", build: "12" })).body.error.code).toBe("invalid_event");
+    for (const name of ["bristol_4", "again_w3_loo", "again_w2_details"]) expect((await post({ name, build: "12" })).body.error.code).toBe("invalid_event");
+    expect((await post({ name: "again_w2_loo", build: "0" })).status).toBe(202);
     expect((await post({ name: "drop_logged", build: "12", type: "spicy" })).body.error.code).toBe("unexpected_field");
   });
 

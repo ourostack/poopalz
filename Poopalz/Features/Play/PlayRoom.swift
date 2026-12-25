@@ -61,8 +61,14 @@ import SwiftUI
     @ObservationIgnored private var lastBonk = 0.0
     @ObservationIgnored private var lastAnnounced = 0.0
 
-    init(api: any PoopalzService, dropID: String?, kind: PooType, isPooping: Bool, company: Company) {
-        (self.api, self.dropID, self.kind, self.isPooping, self.company) = (api, dropID, kind, isPooping, company)
+    /// Adds one to a count.
+    @ObservationIgnored private let tally: (ProductEvent) -> Void
+    @ObservationIgnored private var tallied: Set<ProductEvent> = []
+    /// Since when the line has been wanted and not there. Nil while it's up, or nobody is looking.
+    @ObservationIgnored private var without: Double?
+
+    init(api: any PoopalzService, dropID: String?, kind: PooType, isPooping: Bool, company: Company, tally: @escaping (ProductEvent) -> Void = { _ in }) {
+        (self.api, self.dropID, self.kind, self.isPooping, self.company, self.tally) = (api, dropID, kind, isPooping, company, tally)
         field.advance(to: Self.now)
     }
 
@@ -114,6 +120,7 @@ import SwiftUI
     func hangUp() {
         connecting?.cancel()
         connecting = nil
+        without = nil
         line?.close()
         if line != nil { lost = Self.now }
         line = nil
@@ -142,6 +149,7 @@ import SwiftUI
 
     /// Off this screen without a word, because another one has your place now.
     func quit() {
+        gaveUp()
         hasLeft = true
         line?.close()
         line = nil
@@ -157,6 +165,7 @@ import SwiftUI
 
     private func connect(with open: (any PlayLine)? = nil) {
         guard let dropID, !isOver, connecting == nil else { return }
+        without = Self.now
         line = open
         connecting = Task { [weak self] in await self?.stayConnected(dropID, open: open) }
     }
@@ -176,19 +185,21 @@ import SwiftUI
                 next = nil
                 guard !Task.isCancelled else { return line.close() }
                 self.line = line
-                (wait, lost) = (0.5, nil)
+                (wait, lost, without) = (0.5, nil, nil)
                 for await message in line.heard {
                     guard !Task.isCancelled else { return }
                     hear(message)
                     if isOver { return }
                 }
                 trying = Self.now
-                lost = trying
+                (lost, without) = (trying, trying)
             } catch PoopalzServiceError.api(let status, _, _) where status == 404 || status == 401 {
                 // Not theirs to see any more, or signed out.
+                without = nil
                 if !isPooping, !Task.isCancelled { end() }
                 return
             } catch PoopalzServiceError.api(409, _, _) where !isPooping && Self.now - (lost ?? trying) > Self.trustsNotThereAfter {
+                without = nil
                 if !Task.isCancelled { end() }
                 return
             } catch {}
@@ -258,6 +269,7 @@ import SwiftUI
         let known = Set(before.map(\.seat))
         let came = others.filter { !known.contains($0.seat) }
         if !isNew, !came.isEmpty { arrivals += 1 }
+        if !others.isEmpty { once(.hadCompany) }
         // Whoever was already there is on the screen to see. To somebody who can't see it, they're as new.
         welcome(came)
         let (pooping, were) = (now.filter(\.poo), before.filter(\.poo))
@@ -292,7 +304,17 @@ import SwiftUI
         }
     }
 
+    /// Each at most once a visit.
+    private func once(_ event: ProductEvent) { if tallied.insert(event).inserted { tally(event) } }
+
+    /// Leaving, when the line has been down for a while.
+    private func gaveUp() {
+        if let without, Self.now - without > 10 { once(loo == nil ? .neverConnected : .neverGotBack) }
+        without = nil
+    }
+
     private func end() {
+        gaveUp()
         isOver = true
         headline = nil
         swirl()
@@ -342,7 +364,7 @@ import SwiftUI
     private func comeIn() async {
         for _ in 0..<5 {
             guard !isOver, !hasLeft else { return }
-            chuck(at: .random(in: 0.15...0.85), .random(in: 0.1...0.45))
+            toss(at: .random(in: 0.15...0.85), .random(in: 0.1...0.45))
             try? await Task.sleep(for: .milliseconds(140))
         }
     }
@@ -370,9 +392,14 @@ import SwiftUI
         return spots
     }
 
-    /// Chucks one at a place on the screen, from 0 to 1 each way.
-    func chuck(at x: Double, _ y: Double) {
+    /// Chucks one at a place on the screen, from 0 to 1 each way. `pouring` is a finger held down.
+    func chuck(at x: Double, _ y: Double, pouring: Bool = false) {
         guard !isOver else { return }
+        once(pouring ? .poured : .chucked)
+        toss(at: x, y)
+    }
+
+    private func toss(at x: Double, _ y: Double) {
         catchUp()
         put(field.chuck(Int.random(in: 0..<4) == 0 ? kind : .goodOl, to: x, y, by: seat, among: seats), chucked: true)
     }
@@ -401,6 +428,7 @@ import SwiftUI
     func fling(_ id: String, from x: Double, _ y: Double, vx: Double, vy: Double) {
         catchUp()
         guard holds(id), let thing = field.touched(id, by: seat, at: x, y, vx: vx, vy: vy, held: false) else { return }
+        if hypot(vx, vy) > 0.5 { once(.flung) }
         put(thing)
     }
 

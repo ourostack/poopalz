@@ -137,7 +137,8 @@ describe("the play", () => {
 
   it("is never stored, and counts how much without who", async () => {
     const { riley, jordan, sam } = await party();
-    const before = await Promise.all(["drop_had_a_pal_in", "chucked_by_pal", "chucked_by_sender"].map(counted));
+    const names = ["loo_of_3", "loo_of_2", "sat_under_1_min", "visited_under_1_min", "chucked_by_pal", "chucked_by_sender"];
+    const before = await Promise.all(names.map(counted));
     const { id } = await drop(riley);
     const [host, pal] = [await enter(riley, id), await enter(jordan, id)];
     await enter(sam, id);
@@ -153,8 +154,8 @@ describe("the play", () => {
     host.say({ t: "bye" });
     await pal.wait("over");
     await vi.waitFor(async () => {
-      const after = await Promise.all(["drop_had_a_pal_in", "chucked_by_pal", "chucked_by_sender"].map(counted));
-      expect(after.map((n, i) => n - before[i])).toEqual([1, 3, 1]);
+      const after = await Promise.all(names.map(counted));
+      expect(after.map((n, i) => n - before[i])).toEqual([1, 0, 1, 2, 3, 1]);
     });
     expect(await runInDurableObject(env.ROOMS.getByName(loo), async (_room, state) => (await state.storage.list()).size)).toBe(0);
   });

@@ -8,10 +8,12 @@ import PoopalzCore
 @MainActor @Observable
 final class Telemetry {
     private static let offKey = "poopalz.telemetryOff"
+    private static let comingBackKey = "poopalz.comingBack"
 
     var isOn: Bool {
         didSet {
             defaults.set(!isOn, forKey: Self.offKey)
+            if !isOn { defaults.removeObject(forKey: Self.comingBackKey) }
             Task { await reporter.flush() }
         }
     }
@@ -42,5 +44,17 @@ final class Telemetry {
         guard isOn else { return }
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
         Task { try? await api.count(event, build: build) }
+    }
+
+    /// The app or a toy was used, and maybe not for the first time. That's told between ten minutes and ten hours later,
+    /// whenever the app is next open, and without which version it is.
+    func used(_ toy: Toy) {
+        guard isOn else { return }
+        let saved = defaults.data(forKey: Self.comingBackKey)
+        var comingBack = saved.flatMap { try? JSONDecoder().decode(ComingBack.self, from: $0) } ?? ComingBack()
+        comingBack.used(toy, at: .now, wait: .random(in: 600...36_000))
+        let due = comingBack.due(at: .now)
+        defaults.set(try? JSONEncoder().encode(comingBack), forKey: Self.comingBackKey)
+        for event in due { Task { try? await api.count(event, build: "0") } }
     }
 }

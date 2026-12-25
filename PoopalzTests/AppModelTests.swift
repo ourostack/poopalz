@@ -393,6 +393,16 @@ struct AppModelTests {
         #expect(model.isSignedIn)
     }
 
+    @Test func countsAVisitOnceAndOnlyWhenItsOn() async throws {
+        let fake = FakePoopalzService()
+        let model = model(fake)
+        await join(model)
+        for _ in 0..<3 { model.opened() }
+        try await wait { await fake.counted.contains(.opened) }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(await fake.counted.count { $0 == .opened } == 1)
+    }
+
     @Test func countsStopWhenTurnedOff() async throws {
         let fake = FakePoopalzService()
         let model = model(fake)

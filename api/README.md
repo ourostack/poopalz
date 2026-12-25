@@ -43,7 +43,7 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 | `PATCH /v1/pals/:id` | `{muted}` | `200 {ok}`. No pushes from them while it's true. Their drops stay in the feed, and they aren't told. |
 | `DELETE /v1/pals/:id` | | `200 {ok:true}`. Removes the link in both directions. |
 | `POST /v1/blocks` | `{id, report?}` or `{seat, report?}` | `201 {ok:true}`. For a pal, someone who asked to be one, or whoever has that `seat` in your loo. Ends the pal link for good, and hides each other's drops. `report: true` sets `reported_at` and emails support. |
-| `POST /v1/events` (no token) | `{name, build}` | `202 {ok:true}`. Adds one to today's count of `signup_done`, `invite_sent`, `invite_accepted` or `drop_logged`. |
+| `POST /v1/events` (no token) | `{name, build}` | `202 {ok:true}`. Adds one to today's count of `name`, one of those in `src/telemetry.ts`. |
 | `POST /v1/diagnostics` (no token) | a DiagnosticsKit report | `202 {ok:true}`. A crash or hang: where the code stopped, with no account or install ID. Kept 90 days. |
 | `POST /v1/drops` | `{type, to, clientId?, at?, with?, loo?}` | `201 {drop:{id, type, at, recipientCount}}`. Adds 1 to `pooCount`. `clientId` (8–64 of `A-Za-z0-9_-`) is the app's idempotency key, unique per account: a retry with the same one returns `200 {drop, duplicate:true}` with the original drop and sends nothing again. `at` is when it happened (an outbox send): up to a day old (`400 stale_drop` beyond), clamped to now if ahead. `loo` and `with` are below. |
 | `GET /v1/drops/:id/play` | | `101`, a WebSocket to the loo of whoever dropped it (below), with `?loo=pals` or `?loo=anyone`, and `&back=<loo>` to come back to one. For them and the pals it went to. `404 drop_not_found` for anyone else, `409 not_there` when they've gone, `426 websocket_only` without an upgrade. |
@@ -96,12 +96,16 @@ Pals who go at the same time sit in one loo, the pals they told can come in too,
 - **Unpalling or blocking** somebody moves one of you out.
 - **Pushes:** whoever is looking at that loo and was told gets none. Everybody else does. Its `liveDropId`, for older apps, is the drop that opened the loo, for people who were told about that one.
 - **Older apps** send no `loo`. They hear the messages they know and leave when the first person does.
-- **What's kept:** while a loo is open, who's in it. What people throw is never stored. `event_counts` gets daily totals under build `api`, saying nothing about who: `drop_had_a_pal_in`, `chucked_by_sender`, `chucked_by_pal` and `me_too`.
+- **What's kept:** while a loo is open, who's in it. What people throw is never stored. [Counts](#counts) say how it went, never who.
 - **How it holds up:** `node scripts/full-loo.mjs` puts up to 30 fake phones in one.
 
-```sh
-npx wrangler d1 execute poopalz --remote --command "SELECT * FROM event_counts WHERE build = 'api' ORDER BY day DESC LIMIT 20"
-```
+## Counts
+
+`node scripts/how-its-going.mjs` answers: does anybody come, is it fun, which toy, do they come back, where do they drop off, and what failed. It needs a `CLOUDFLARE_API_TOKEN` that can read the database.
+
+`event_counts` holds a total for each day, build and name, and nothing about who. The room counts its own under build `api`: how many were in at once, how long people stayed and how much they chucked. The app sends the rest, unless that's turned off in Me.
+
+**Coming back, without who:** the phone remembers the first day it used something (`ComingBack` in PoopalzCore). When that's used again in week 1, 2, 4 or 8, it says "somebody used the loo again in week 2", once, at least ten minutes later and without its version. So a week's `again_w2_loo` compares with `first_loo` two weeks before.
 
 ## Push
 

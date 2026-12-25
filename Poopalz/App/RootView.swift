@@ -28,6 +28,7 @@ struct RootView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
+            model.opened()
             Task { await model.forgetDeletedAccounts() }
             guard model.isOnboarded else { return }
             Task {
@@ -43,6 +44,7 @@ struct RootView: View {
         }
         .task {
             model.telemetry.start()
+            model.opened()
             Task { await model.forgetDeletedAccounts() }
             guard model.isOnboarded else { return }
             await model.flushOutbox(force: true)
