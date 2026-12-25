@@ -52,22 +52,22 @@ struct BadgesCard: View {
     }
 }
 
-/// On "How'd it go?", when this one earned something.
-struct NewBadge: View {
-    let badge: Badge
+/// On "How'd it go?", when this one earned something. One card however many, so the shapes stay in reach.
+struct NewBadges: View {
+    let badges: [Badge]
 
     var body: some View {
         PoopalzCard(tint: Palette.caramel.opacity(0.28)) {
             HStack(spacing: 12) {
-                Text(badge.emoji).font(.largeTitle).accessibilityHidden(true)
+                Text(badges.map(\.emoji).joined()).font(badges.count == 1 ? .largeTitle : .title).fixedSize().accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("New badge!").font(.poopalz(.footnote, weight: .semibold))
-                    Text(badge.name).font(.poopalz(.title3))
+                    Text(badges.count == 1 ? "New badge!" : "\(badges.count) new badges!").font(.poopalz(.footnote, weight: .semibold))
+                    Text(badges.map(\.name).joined(separator: ", ")).font(.poopalz(badges.count == 1 ? .title3 : .subheadline))
                 }
                 .foregroundStyle(Palette.cocoa)
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("details.badge.\(badge.rawValue)")
+        .accessibilityIdentifier("details.badges")
     }
 }
