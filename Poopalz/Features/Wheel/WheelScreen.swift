@@ -91,6 +91,7 @@ struct WheelScreen: View {
                         // On the Feed tab an open Duo shows this wheel too; shut, only the Drop tab does.
                         model.tab = .wheel
                         picking = model.visit
+                        model.telemetry.count(.sendSheet)
                     }
                         .padding(.horizontal, 4)
                         .frame(maxWidth: Self.wheelWidth(pageHeight: pageHeight, headingHeight: headingHeight))

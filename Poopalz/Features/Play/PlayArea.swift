@@ -84,14 +84,14 @@ struct PlayArea: View {
         hand.pouring = Task {
             try? await Task.sleep(for: .milliseconds(280))
             while !Task.isCancelled, !room.isOver {
-                chuck(at: hand.at)
+                chuck(at: hand.at, pouring: true)
                 try? await Task.sleep(for: .seconds(room.pourEvery))
             }
         }
     }
 
-    private func chuck(at place: CGPoint) {
-        room.chuck(at: place.x, place.y)
+    private func chuck(at place: CGPoint, pouring: Bool = false) {
+        room.chuck(at: place.x, place.y, pouring: pouring)
         chucks += 1
     }
 

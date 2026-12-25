@@ -42,6 +42,28 @@ struct PlayRoomTests {
         #expect(await fake.lines.isEmpty)
     }
 
+    @Test func countsEachToyOnceAVisitAndNothingItDidByItself() async throws {
+        let model = try await model()
+        let done = await model.drop(.pizza, to: .all)
+        let room = model.celebration(of: .pizza, done, to: .all, dropID: done.dropID).room
+        func toys() async -> [ProductEvent] { await fake.counted.filter { [.hadCompany, .chucked, .poured, .flung, .neverConnected].contains($0) } }
+        room.appeared()
+        await until { await !fake.lines.isEmpty }
+        await room.rain()
+        #expect(await toys().isEmpty)
+        let line = await fake.lines[0]
+        for _ in 0..<2 {
+            line.hear(.who([you, pal()]))
+            room.chuck(at: 0.5, 0.2)
+            room.chuck(at: 0.5, 0.2, pouring: true)
+        }
+        await until { await toys().count == 3 }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(Set(await toys()) == [.hadCompany, .chucked, .poured])
+        #expect(await toys().count == 3)
+        room.flush()
+    }
+
     @Test func aPalWhoComesInGetsWhatIsThere() async throws {
         let model = try await model()
         let done = await model.drop(.pizza, to: .all)

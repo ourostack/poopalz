@@ -15,9 +15,26 @@ public enum SignInResult: Sendable, Equatable {
 }
 
 /// Everything Poopalz counts. The server adds one to today's total, so it never learns who did it.
-public enum ProductEvent: String, Sendable, Codable {
-    case signupDone = "signup_done"
-    case inviteSent = "invite_sent"
-    case inviteAccepted = "invite_accepted"
-    case dropLogged = "drop_logged"
+public struct ProductEvent: RawRepresentable, Hashable, Sendable, Codable {
+    public let rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+
+    public static let signupDone = Self(rawValue: "signup_done")
+    public static let inviteSent = Self(rawValue: "invite_sent")
+    public static let inviteAccepted = Self(rawValue: "invite_accepted")
+    public static let dropLogged = Self(rawValue: "drop_logged")
+
+    // From opening the app to sending one.
+    public static let opened = Self(rawValue: "opened")
+    public static let sendSheet = Self(rawValue: "send_sheet")
+
+    // In a loo, each once a visit.
+    public static let pushTapped = Self(rawValue: "push_tapped")
+    public static let cameIn = Self(rawValue: "came_in")
+    public static let hadCompany = Self(rawValue: "had_company")
+    public static let chucked = Self(rawValue: "chucked")
+    public static let poured = Self(rawValue: "poured")
+    public static let flung = Self(rawValue: "flung")
+    public static let neverConnected = Self(rawValue: "never_connected")
+    public static let neverGotBack = Self(rawValue: "never_got_back")
 }
