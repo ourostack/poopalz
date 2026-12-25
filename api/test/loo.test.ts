@@ -32,15 +32,15 @@ class Phone {
 
 const thing = (over: object = {}) => ({ id: "0a1b2c3d", kind: "goodOl", n: 1, by: 0, x: 0.5, y: 0.5, vx: 0, vy: -1, held: false, age: 0, f: 0, ...over });
 
-async function knock(who: TestAccount, dropId: string, query = "loo=anyone"): Promise<Response> {
+async function knock(who: TestAccount, dropId: string, query = "loo=anyone", e: Env = env): Promise<Response> {
   const exec = createExecutionContext();
   const headers = { upgrade: "websocket", "cf-connecting-ip": freshIp(), authorization: `Bearer ${who.token}` };
-  const res = await worker.fetch(new Request(`https://api.poopalz.test/v1/drops/${dropId}/play?${query}`, { headers }), env, exec);
+  const res = await worker.fetch(new Request(`https://api.poopalz.test/v1/drops/${dropId}/play?${query}`, { headers }), e, exec);
   await waitOnExecutionContext(exec);
   return res;
 }
-async function enter(who: TestAccount, dropId: string, query?: string): Promise<Phone> {
-  const res = await knock(who, dropId, query);
+async function enter(who: TestAccount, dropId: string, query?: string, e?: Env): Promise<Phone> {
+  const res = await knock(who, dropId, query, e);
   expect(res.status).toBe(101);
   const phone = new Phone(who, dropId, res.webSocket!);
   await phone.wait("hi");
@@ -901,6 +901,89 @@ describe("who gets a push", () => {
   let pushEnv: Env;
   beforeAll(async () => { pushEnv = { ...env, APNS_KEY_P8: (await makeP8()).pem, APNS_KEY_ID: "HR6Z29AZ4T", APNS_TEAM_ID: "743GT2AJ24" }; });
   afterEach(() => { vi.restoreAllMocks(); resetJwtCache(); });
+
+  /** Everybody's pushes from here on, as `[title, body]`. */
+  async function listen(...who: TestAccount[]) {
+    const tokens = new Map<string, any[]>();
+    for (const [n, one] of who.entries()) {
+      const token = (n + 10).toString(16).padStart(2, "0").repeat(32);
+      tokens.set(token, []);
+      await call("/v1/devices", { token: one.token, body: { apnsToken: token, environment: "sandbox" } });
+    }
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      tokens.get(String(url).split("/").pop()!)?.push({ ...JSON.parse(String(init?.body)), replaces: new Headers(init?.headers).get("apns-collapse-id") });
+      return new Response(null, { status: 200 });
+    });
+    return [...tokens.values()];
+  }
+  const said = (pushes: any[]) => pushes.map((push) => push.aps.alert.body);
+  const visit = async (who: TestAccount, drop: string) => enter(who, drop, "loo=anyone", pushEnv);
+  const away = async (phone: Phone) => {
+    phone.socket.close();
+    const loo = (await looOf(phone.who))!;
+    await vi.waitFor(() => change(loo, (it) => expect(it.loo.people.find((one: any) => one.id === phone.who.id).left).not.toBeNull()));
+  };
+
+  it("tells somebody whose phone is away who came to keep them company, once each, and only who they can see there", async () => {
+    const [riley, jordan, sam, lee] = await people("Riley", "Jordan", "Sam", "Lee");
+    for (const pal of [jordan, sam, lee]) await palUp(riley, pal);
+    await call(`/v1/pals/${lee.id}`, { method: "PATCH", token: riley.token, body: { muted: true } });
+    const [pushes] = await listen(riley);
+    const one = await poop(riley);
+    const two = await visit(jordan, one.drop);
+    expect(pushes).toEqual([]); // Riley saw that.
+    two.say({ t: "bye" });
+    await away(one);
+    const three = await visit(jordan, one.drop);
+    await visit(lee, one.drop);
+    await visit(sam, one.drop);
+    expect(said(pushes)).toEqual(["🚪 Jordan came to keep you company.", "👋 Sam and Jordan barged in on you! Come and say hi."]);
+    expect(new Set(pushes.map((push) => push.replaces)).size).toBe(1);
+    expect(pushes[0].kind).toBe("company");
+    three.say({ t: "bye" });
+    await visit(jordan, one.drop);
+    expect(pushes).toHaveLength(2);
+  });
+
+  it("says a pal is going too, once, and never to somebody they left out", async () => {
+    const [riley, jordan, sam] = await people("Riley", "Jordan", "Sam");
+    await palUp(riley, jordan);
+    await palUp(riley, sam);
+    const [pushes] = await listen(riley);
+    const one = await poop(riley);
+    await away(one);
+    const two = await visit(jordan, one.drop);
+    await send(jordan, { with: one.drop, line: 0 }, pushEnv);
+    expect(pushes.map((push) => push.aps.alert.title)).toEqual(["Poopalz", "Jordan is going too 💩"]);
+    expect(two.closed).toBe(false);
+    // Sam has another pal, and tells only them.
+    const ari = await account("Ari");
+    await palUp(sam, ari);
+    await send(sam, { too: one.drop, to: [ari.id] }, pushEnv);
+    expect(pushes).toHaveLength(2);
+    // From the feed, hours later.
+    await call(`/v1/drops/${one.drop}/play`, { method: "DELETE", token: riley.token });
+    const next = await send(riley);
+    await call(`/v1/drops/${next}/play`, { method: "DELETE", token: riley.token });
+    await call("/v1/drops", { token: sam.token, body: { type: "coffee", to: "all", too: next, line: 1 }, env: pushEnv });
+    expect(pushes.at(-1).aps.alert.title).toBe("Sam is going too ☕️");
+  });
+
+  it("puts a streak that went up on the push for what did it, once a day", async () => {
+    const [riley, jordan] = await chain("Riley", "Jordan");
+    const old = await send(riley);
+    await call(`/v1/drops/${old}/reactions`, { token: jordan.token, body: { emoji: "🔥" } });
+    const yesterday = new Date(Date.now() - 86_400_000).toISOString();
+    await env.DB.prepare("UPDATE drops SET at = ?1, day = ?2 WHERE id = ?3").bind(yesterday, yesterday.slice(0, 10), old).run();
+    await call(`/v1/drops/${old}/play`, { method: "DELETE", token: riley.token });
+    const [pushes] = await listen(riley);
+    for (const emoji of ["🙌", "👏"]) {
+      const drop = await send(riley);
+      await call(`/v1/drops/${drop}/reactions`, { token: jordan.token, body: { emoji }, env: pushEnv });
+    }
+    expect(said(pushes)[0]).toBe("Jordan 🙌 your 💩\nYou + Jordan 🔥 2");
+    expect(said(pushes)[1]).not.toContain("🔥");
+  });
 
   it("drops a reaction in on whoever is still going, and only pushes when they aren't there to see it", async () => {
     const [riley, jordan] = await chain("Riley", "Jordan");

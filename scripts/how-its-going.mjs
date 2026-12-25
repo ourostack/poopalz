@@ -67,6 +67,10 @@ show("Poos sent with", pick({ sent_own_words: "their own words", sent_our_line: 
 show("Something's brewing 🚨", pick({ brewed: "sent", brewed_landed: "and landed" }));
 show("Reactions sent", pick({ reacted_quick: "one of the eight", reacted_any: "any other emoji", reacted_picture: "a genmoji, sticker or drawing", drew_poo: "(and drew their own poo)" }));
 show("How much gets chucked?", pick({ chucked_by_sender: "by poopers", chucked_by_pal: "by visitors" }));
+show("Phones' owners told that", pick({
+  pushed_drop: "a pal went", pushed_drop_too: "a pal is going too", pushed_company: "company came in", pushed_reaction: "a pal reacted", pushed_picture: "a pal made them something",
+  pushed_pal: "they've a new pal", pushed_ask: "somebody asked", pushed_signup: "an invite signed up", pushed_streak: "(and their streak went up)",
+}));
 const weekly = counted.used_this_week;
 known.add("used_this_week");
 show("How many phones open it in a week, on average?", [["phones", weekly && { now: Math.round((weekly.now * 7) / days), before: Math.round((weekly.before * 7) / days) }]]);

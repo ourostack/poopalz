@@ -48,6 +48,15 @@ export async function met(env: Env, loo: string, accountId: string): Promise<voi
   ]);
 }
 
+/** Runs something a pal does to `accountId`, and answers what it made their streak, or 0 when it didn't go up. */
+export async function rise<T>(db: D1Database, accountId: string, pal: string, what: () => Promise<T>): Promise<[T, number]> {
+  const now = async () => (await streaks(db, accountId, pal)).get(pal)?.streak ?? 0;
+  const before = await now();
+  const done = await what();
+  const after = await now();
+  return [done, after > before ? after : 0];
+}
+
 export interface Streak { streak: number; best: number }
 
 /** Dates in order, each answered or not. Two dates running with no answer end it, once it's too late to answer them. */
@@ -66,8 +75,8 @@ export function count(days: { day: string; answered: boolean }[], now = Date.now
   return { streak, best };
 }
 
-/** Somebody's streak with each pal. */
-export async function streaks(db: D1Database, accountId: string): Promise<Map<string, Streak>> {
+/** Somebody's streak with each pal, or only with `pal`. */
+export async function streaks(db: D1Database, accountId: string, pal?: string): Promise<Map<string, Streak>> {
   const { results } = await db
     .prepare(
       `SELECT pal, day, MAX(answered) AS answered FROM (
@@ -77,10 +86,10 @@ export async function streaks(db: D1Database, accountId: string): Promise<Map<st
          UNION ALL
          SELECT d.from_id, COALESCE(d.day, substr(d.at, 1, 10)), EXISTS (SELECT 1 FROM answers a WHERE a.drop_id = d.id AND a.account_id = ?1)
          FROM drop_recipients r JOIN drops d ON d.id = r.drop_id WHERE r.to_id = ?1)
-       WHERE pal IN (SELECT pal_id FROM pals WHERE account_id = ?1)
+       WHERE pal IN (SELECT pal_id FROM pals WHERE account_id = ?1) AND (?2 IS NULL OR pal = ?2)
        GROUP BY pal, day ORDER BY pal, day`,
     )
-    .bind(accountId)
+    .bind(accountId, pal ?? null)
     .all<{ pal: string; day: string; answered: number }>();
   const days = new Map<string, { day: string; answered: boolean }[]>();
   for (const { pal, day, answered } of results) {

@@ -1,5 +1,6 @@
 import type { Env } from "./env";
 import { ApiError, nowIso, sha256Hex } from "./http";
+import { addOne } from "./telemetry";
 import { linesIn, pushConfigured, sendPush, type Device, type Lines, type PushMessage } from "./push";
 
 export interface Account {
@@ -62,8 +63,10 @@ export function notify(c: Ctx, to: string[], from: string, lines: Lines | null, 
       const devices = ids.flatMap((id) => phones.get(id)!).filter((r): r is typeof r & Device => r.apns_token !== null);
       const reached = await sendPush(c.env, devices, message);
       const told = new Set(devices.filter((r) => reached.has(r.apns_token)).map((r) => r.account_id));
+      if (told.size > 0) for (const what of message.counts) later(c, () => addOne(db, `pushed_${what}`, "api", told.size));
       const missed = ids.filter((id) => !told.has(id));
-      if (missed.length === 0) return;
+      // Company is only news while they're there.
+      if (missed.length === 0 || message.payload.kind === "company") return;
       await db
         .prepare("INSERT OR REPLACE INTO missed (account_id, from_id, kind, payload, created_at) SELECT value, ?2, ?3, ?4, ?5 FROM json_each(?1) WHERE true")
         .bind(JSON.stringify(missed), from, message.payload.kind, JSON.stringify(message.payload), nowIso())
@@ -93,7 +96,7 @@ export async function sendMissed(env: Env, accountId: string, device: Device): P
   if (!pushConfigured(env)) return;
   const { results } = await env.DB.prepare("DELETE FROM missed WHERE account_id = ?1 RETURNING payload, created_at").bind(accountId).all<{ payload: string; created_at: string }>();
   const fresh = results.filter((r) => r.created_at > missedSince()).sort((a, b) => a.created_at.localeCompare(b.created_at));
-  for (const row of fresh.slice(-3)) await sendPush(env, [device], { payload: JSON.parse(row.payload) });
+  for (const row of fresh.slice(-3)) await sendPush(env, [device], { payload: JSON.parse(row.payload), counts: [] });
 }
 
 /** Anything missed before this is too old to push. */
