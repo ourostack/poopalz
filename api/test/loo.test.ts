@@ -918,6 +918,10 @@ describe("who gets a push", () => {
   }
   const said = (pushes: any[]) => pushes.map((push) => push.aps.alert.body);
   const visit = async (who: TestAccount, drop: string) => enter(who, drop, "loo=anyone", pushEnv);
+  const leave = async (phone: Phone) => {
+    phone.say({ t: "bye" });
+    await vi.waitFor(async () => expect(await looOf(phone.who)).toBeUndefined());
+  };
   const away = async (phone: Phone) => {
     phone.socket.close();
     const loo = (await looOf(phone.who))!;
@@ -932,7 +936,7 @@ describe("who gets a push", () => {
     const one = await poop(riley);
     const two = await visit(jordan, one.drop);
     expect(pushes).toEqual([]); // Riley saw that.
-    two.say({ t: "bye" });
+    await leave(two);
     await away(one);
     const three = await visit(jordan, one.drop);
     await visit(lee, one.drop);
@@ -940,7 +944,7 @@ describe("who gets a push", () => {
     expect(said(pushes)).toEqual(["🚪 Jordan came to keep you company.", "👋 Sam and Jordan barged in on you! Come and say hi."]);
     expect(new Set(pushes.map((push) => push.replaces)).size).toBe(1);
     expect(pushes[0].kind).toBe("company");
-    three.say({ t: "bye" });
+    await leave(three);
     await visit(jordan, one.drop);
     expect(pushes).toHaveLength(2);
   });
