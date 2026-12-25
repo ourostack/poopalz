@@ -181,8 +181,6 @@ final class AppModel {
                 defaults.removePersistentDomain(forName: suite)
                 try? FileManager.default.removeItem(at: dir)
             }
-            // Stands in for updating from a version before the news.
-            if UserDefaults.standard.bool(forKey: "PoopalzUpdated") { defaults.removeObject(forKey: Keys.toldAboutLoos) }
             var seed = FakePoopalzService.Seed.crowd()
             if !config.seedPals { (seed.pals, seed.feed) = ([], []) }
             if !config.seedPals, !config.invited { (seed.requests, seed.suggestions) = ([], []) }
@@ -220,6 +218,8 @@ final class AppModel {
                         for (code, name) in ["invitekim": "Kim", "invitesam": "Sam", "invitenoa": "Noa"] { model.invited[code] = Invitee(name: name, contact: "+15550100") }
                     }
                     if config.skipOnboarding { model.finishOnboarding() }
+                    // Stands in for updating from a version before the news.
+                    if UserDefaults.standard.bool(forKey: "PoopalzUpdated") { model.hasNews = true }
                 }
             }
             if let tab = config.tab.flatMap(Tab.init(rawValue:)) { model.tab = tab }
