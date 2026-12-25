@@ -165,6 +165,7 @@ final class TwoPhones: XCTestCase {
     @MainActor private func isOnRileysScreen(_ phone: OuroPhone, _ shot: String) throws {
         XCTAssertTrue(app.buttons["visit.meToo"].waitForExistence(timeout: patience), "the push didn't open Riley's screen")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Riley is in there!'")).firstMatch.exists)
+        XCTAssertFalse(app.buttons["visit.meToo"].waitForNonExistence(timeout: 30), "Riley's screen closed by itself")
         phone.shot(shot)
     }
 
