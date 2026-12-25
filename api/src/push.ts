@@ -61,7 +61,7 @@ export interface Lines { kind: PooType | keyof typeof NEWS; line?: number }
 
 export const linesIn = (kind: Lines["kind"]) => (kind in NEWS ? NEWS[kind as keyof typeof NEWS] : LINES[kind as PooType]).length;
 
-const PARTIES: Record<number, string> = { 3: "It's a thing now!", 7: "A whole week!", 14: "Two weeks! Very regular.", 30: "A month! Doctors love you.", 100: "100! Call the papers!" };
+const PARTIES: Record<number, string> = { 3: "It's a thing now!", 7: "A whole week!", 14: "Two weeks! Very regular.", 30: "A month! Doctors love you.", 100: "Call the papers!" };
 
 export interface PushMessage {
   payload: Record<string, unknown>;
@@ -71,8 +71,8 @@ export interface PushMessage {
   counts: string[];
 }
 
-/** Your streak has just gone up with whoever this is about. The app says it the same way. */
-const fired = (name: string, streak: number) => (streak > 1 ? `\nYou + ${name} 🔥 ${streak}${PARTIES[streak] ? ` ${PARTIES[streak]}` : ""}` : "");
+/** Your streak has just gone up with whoever this is about. In words, because "You + Sam 🔥 7" means little off its screen. */
+const fired = (name: string, streak: number) => (streak > 1 ? `\n🔥 ${streak}-day streak with ${name}!${PARTIES[streak] ? ` ${PARTIES[streak]}` : ""}` : "");
 const counted = (what: string, streak: number) => (streak > 1 ? [what, "streak"] : [what]);
 
 /** What a drop says: one of our lines, or the sender's own words. */

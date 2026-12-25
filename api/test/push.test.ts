@@ -83,9 +83,9 @@ describe("push payloads", () => {
   it("says who came in, and what it made your streak, in one go", () => {
     const body = (names: string[], streak = 0) => (buildCompanyPush(names, "d1", 0, streak).payload.aps as any).alert.body;
     expect(body(["Sam"])).toBe("🚪 Sam came to keep you company.");
-    expect(body(["Sam", "Lee"], 7)).toBe("🚪 Sam and Lee came to keep you company.\nYou + Sam 🔥 7 A whole week!");
+    expect(body(["Sam", "Lee"], 7)).toBe("🚪 Sam and Lee came to keep you company.\n🔥 7-day streak with Sam! A whole week!");
     expect(body(["Sam", "Lee", "Cal"], 1)).toBe("🚪 Sam and 2 more came to keep you company.");
-    expect(buildDropPush("Sam", "coffee", "d1", { line: 0, words: "Mum says hi" }, { too: true, streak: 8 }).payload.aps).toMatchObject({ alert: { title: "Sam is going too ☕️", body: "Mum says hi\nYou + Sam 🔥 8" } });
+    expect(buildDropPush("Sam", "coffee", "d1", { line: 0, words: "Mum says hi" }, { too: true, streak: 8 }).payload.aps).toMatchObject({ alert: { title: "Sam is going too ☕️", body: "Mum says hi\n🔥 8-day streak with Sam!" } });
   });
 
   it("signs a valid ES256 provider token", async () => {

@@ -998,7 +998,7 @@ describe("who gets a push", () => {
     const one = await poop(riley);
     await away(one);
     await leave(await visit(jordan, one.drop));
-    expect(said(pushes)).toEqual(["🚪 Jordan came to keep you company.\nYou + Jordan 🔥 2"]);
+    expect(said(pushes)).toEqual(["🚪 Jordan came to keep you company.\n🔥 2-day streak with Jordan!"]);
     const broken = { ...pushEnv, DB: new Proxy(env.DB, { get: (db, key) => key === "prepare" ? (sql: string) => { if (sql.includes("MAX(answered)")) throw new Error("no streaks"); return db.prepare(sql); } : (db as any)[key].bind(db) }) } as Env;
     expect((await call(`/v1/drops/${one.drop}/reactions`, { token: jordan.token, body: { emoji: "🙌" }, env: broken })).status).toBe(201);
     expect(said(pushes)[1]).toBe("Jordan 🙌 your 💩");
@@ -1040,7 +1040,7 @@ describe("who gets a push", () => {
       const drop = await send(riley);
       await call(`/v1/drops/${drop}/reactions`, { token: jordan.token, body: { emoji }, env: pushEnv });
     }
-    expect(said(pushes)[0]).toBe("Jordan 🙌 your 💩\nYou + Jordan 🔥 2");
+    expect(said(pushes)[0]).toBe("Jordan 🙌 your 💩\n🔥 2-day streak with Jordan!");
     expect(said(pushes)[1]).not.toContain("🔥");
   });
 
