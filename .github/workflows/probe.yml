@@ -1,0 +1,26 @@
+name: Probe
+on: { push: { branches: ['probe/any-emoji'] } }
+permissions: { contents: read, actions: read }
+jobs:
+  read:
+    name: read the failure
+    runs-on: macos-26
+    timeout-minutes: 20
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/select-xcode
+      - env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          set +e
+          gh run download 51855188396 -R ${{ github.repository }} -n test-results -D r.xcresult
+          mkdir -p out
+          xcrun xcresulttool get test-results summary --path r.xcresult | jq -r '.testFailures[]? | "FAILURE \(.testIdentifierString): \(.failureText)"'
+          xcrun xcresulttool get test-results test-details --test-id 'FirstDropUITests/testAnyEmoji()' --path r.xcresult > out/details.json
+          xcrun xcresulttool get test-results activities --test-id 'FirstDropUITests/testAnyEmoji()' --path r.xcresult > out/activities.json
+          jq -r '.. | objects | select(.title? and .startTime?) | "\(.startTime) \(.title)"' out/activities.json | cut -c1-220 | sed 's/^/STEP /'
+          xcrun xcresulttool export attachments --test-id 'FirstDropUITests/testAnyEmoji()' --path r.xcresult --output-path out/shots
+          ls -la out/shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: any-emoji, path: out, retention-days: 7 }
