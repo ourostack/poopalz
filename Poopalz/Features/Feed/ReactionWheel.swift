@@ -87,7 +87,7 @@ struct ReactionRing: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Reactions")
         .accessibilityAction(.escape, onClose)
-        .ouroFoldSheet(isPresented: model.sheet($drawing), surface: Palette.cream) {
+        .ouroFoldSheet(isPresented: model.sheet($drawing), surface: Palette.cream, closeLabel: nil) {
             DrawingSheet(drawing: Bindable(model.pictures).unsent) { png in
                 drawing = nil
                 onReact(.drawing(png))

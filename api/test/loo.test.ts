@@ -322,6 +322,11 @@ describe("a poo somebody drew", () => {
     await vi.waitFor(() => expect(b.here.find((one) => one.seat === a.hi.you)).toMatchObject({ name: "Ari", picture: id }));
     expect(c.here.find((one) => one.seat === a.hi.you)).toBeTruthy();
     expect(JSON.stringify(c.here)).not.toContain(id);
+    // Still, once they've been gone so long that they come back to a new place.
+    await room((await looOf(ari))!).out(ari.id);
+    const back = await enter(ari, a.drop);
+    expect([back.hi.loo, back.hi.you]).not.toEqual([a.hi.loo, a.hi.you]);
+    expect(back.here.find((one) => one.seat === back.hi.you)).toMatchObject({ picture: id });
   });
 });
 

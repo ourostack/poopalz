@@ -1,4 +1,5 @@
 import Foundation
+import PencilKit
 import SwiftUI
 import Testing
 @testable import Poopalz
@@ -804,6 +805,19 @@ struct AppModelTests {
         #expect(model.feed.first { $0.id == "d3" }?.tally(me: model.account?.id).map(\.emoji) == [chosen])
         try await model.react(to: item, with: model.pictures.chosen(.chosen(chosen), about: item.id))
         #expect(model.feed.first { $0.id == "d3" }?.reactions.isEmpty == true)
+
+        // A drawing that couldn't be sent, or couldn't be reacted with, is still there. Once it has gone, the paper is empty.
+        let point = PKStrokePoint(location: CGPoint(x: 9, y: 9), timeOffset: 0, size: CGSize(width: 16, height: 16), opacity: 1, force: 1, azimuth: 0, altitude: 0)
+        let drawing = PKDrawing(strokes: [PKStroke(ink: PKInk(.monoline), path: PKStrokePath(controlPoints: [point], creationDate: .now))])
+        model.pictures.unsent = drawing
+        await fake.setOffline(true)
+        await #expect(throws: (any Error).self) { try await model.pictures.chosen(.drawing(png), about: item.id) }
+        #expect(model.pictures.unsent == drawing)
+        await fake.setOffline(false)
+        await #expect(throws: (any Error).self) { try await model.pictures.chosen(.drawing(png), about: item.id) { _ in throw PoopalzServiceError.unreachable } }
+        #expect(model.pictures.unsent == drawing)
+        _ = try await model.pictures.chosen(.drawing(png), about: item.id)
+        #expect(model.pictures.unsent.strokes.isEmpty)
 
         // One from a pal is fetched when it's first looked at.
         await fake.keep(png, as: "theirs")

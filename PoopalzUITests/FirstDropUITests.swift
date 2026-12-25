@@ -690,6 +690,12 @@ final class FirstDropUITests: XCTestCase {
         at(0.1, 0.1).press(forDuration: 0.05, thenDragTo: at(0.9, 0.2))
         app.buttons["draw.undo"].tap()
         proof("draw-paper")
+        // Changed your mind? It's still there if you change it back.
+        app.buttons["draw.close"].tap()
+        XCTAssertTrue(paper.waitForNonExistence(timeout: patience))
+        app.buttons["react.draw"].tap()
+        XCTAssertTrue(paper.waitForExistence(timeout: patience))
+        XCTAssertTrue(app.buttons["draw.done"].isEnabled)
         app.buttons["draw.done"].tap()
         XCTAssertTrue(paper.waitForNonExistence(timeout: patience))
         frames("draw-loo", count: 6)

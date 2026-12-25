@@ -44,15 +44,29 @@ final class Pictures {
     }
 
     /// Sends a picture about a drop, so pals can see it wherever it lands. About one nobody has been told of, it stays here.
-    func chosen(_ pick: Pick, about dropID: String?) async throws -> Chosen {
+    /// If that or what you then `use` it for fails, a drawing is there to send again.
+    func chosen(_ pick: Pick, about dropID: String?, use: (Chosen) async throws -> Void = { _ in }) async throws -> Chosen {
         switch pick {
-        case .chosen(let chosen): return chosen
-        case .picture(let png): return try await send(png, about: dropID, drawn: false)
-        case .drawing(let png):
-            let chosen = try await send(png, about: dropID, drawn: true)
-            if dropID != nil { unsent = PKDrawing() }
-            drew()
+        case .chosen(let chosen):
+            try await use(chosen)
             return chosen
+        case .picture(let png):
+            let chosen = try await send(png, about: dropID, drawn: false)
+            try await use(chosen)
+            return chosen
+        case .drawing(let png):
+            // Off the paper at once, so you can start another while it goes.
+            let going = unsent
+            if dropID != nil { unsent = PKDrawing() }
+            do {
+                let chosen = try await send(png, about: dropID, drawn: true)
+                drew()
+                try await use(chosen)
+                return chosen
+            } catch {
+                if unsent.strokes.isEmpty { unsent = going }
+                throw error
+            }
         }
     }
 

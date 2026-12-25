@@ -64,7 +64,7 @@ export class Room extends DurableObject<Env> {
       }
       const seat = this.loo.next++;
       const me: Person = {
-        id: guest.id, name: guest.name, drop: guest.drop, kind: guest.kind, v: guest.v, strangers: guest.strangers,
+        id: guest.id, name: guest.name, drop: guest.drop, kind: guest.kind, picture: guest.picture, v: guest.v, strangers: guest.strangers,
         seat, hue: this.freeHue(), arrived: false, came: Date.now(), left: Date.now(), pals: [], told: [],
       };
       for (const one of people) {
@@ -457,6 +457,8 @@ export interface Guest {
   /** The drop they're there with, and its kind. Null when they're visiting. */
   drop: string | null;
   kind: PooType | null;
+  /** What they drew it as (pictures.ts). */
+  picture?: string;
   /** The drop they tapped, when they're visiting. */
   visiting?: string;
   /** 2 for builds that know about loos. */
