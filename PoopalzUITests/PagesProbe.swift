@@ -48,11 +48,15 @@ final class PagesProbe: XCTestCase {
         let save = app.buttons["profile.save"]
         XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 20), "the handle was never free")
         save.tap()
-        XCTAssertTrue(app.buttons["whoInvited.skip"].waitForExistence(timeout: 20))
-        sleep(1)
-        feel.expect(feel.savePage("First run 5: Who invited you"))
-        press(app.buttons["whoInvited.skip"], "who invited you")
-        XCTAssertTrue(app.buttons["duo.solo"].waitForExistence(timeout: 20))
+        // Older builds ask who invited you first; newer ones have one step about pals.
+        let nobody = app.buttons["whoInvited.skip"], solo = app.buttons["duo.solo"]
+        for _ in 0..<40 where !nobody.exists && !solo.exists { usleep(500_000) }
+        if nobody.exists {
+            sleep(1)
+            feel.expect(feel.savePage("First run 5: Who invited you"))
+            nobody.tap()
+        }
+        XCTAssertTrue(solo.waitForExistence(timeout: 20))
         sleep(1)
         feel.expect(feel.savePage("First run 6: First pal"))
         press(app.buttons["duo.solo"], "go solo")
