@@ -262,6 +262,8 @@ final class FirstDropUITests: XCTestCase {
         confirm.tap()
         XCTAssertTrue(app.buttons["me.backedUp"].waitForExistence(timeout: patience))
         proof("backup-on")
+        // The note above it went, so the switch may be under the title.
+        app.swipeDown(velocity: .slow)
         app.switches["me.backup"].firstMatch.switches.firstMatch.tap()
         let stop = app.buttons["Stop"]
         XCTAssertTrue(stop.waitForExistence(timeout: patience))
