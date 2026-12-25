@@ -1,0 +1,51 @@
+name: Probe
+on: { push: { branches: ['probe/picker-copies'] } }
+permissions: { contents: read }
+jobs:
+  picker:
+    name: ${{ matrix.code }}
+    runs-on: macos-26
+    timeout-minutes: 85
+    strategy: { fail-fast: false, matrix: { code: [old-1, old-2, now-1] } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: ./.github/actions/select-xcode
+      - run: |
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/i.sh" https://raw.githubusercontent.com/ourostack/ouro-ui-apple/c033da3a75dcb42bddb8e678777a69ac922a3212/scripts/install-xcodegen.sh
+          bash "$RUNNER_TEMP/i.sh" --prefix "$RUNNER_TEMP/xcodegen"
+          cp -R probe "$RUNNER_TEMP/probe"
+      - if: startsWith(matrix.code, 'old')
+        run: git fetch -q origin 137401f5ebb25293cdf5ce26399ae2c7f9ca6e10 && git checkout -q 137401f5ebb25293cdf5ce26399ae2c7f9ca6e10
+      - run: python3 "$RUNNER_TEMP/probe/patch.py" && git diff --stat && xcodegen generate
+      - name: Run
+        run: |
+          set +e; mkdir -p out
+          udid="$(xcrun simctl list devices available -j | python3 -c '
+          import json,sys
+          d=json.load(sys.stdin)["devices"]
+          rt=sorted([k for k in d if "iOS" in k], key=lambda k: [int(x) for x in k.split("iOS-")[-1].split("-")])
+          print([v["udid"] for k in reversed(rt) for v in d[k] if v["name"].startswith("iPhone")][0])')"
+          xcrun simctl boot "$udid"
+          xcodebuild build-for-testing -project Poopalz.xcodeproj -scheme Poopalz -destination "id=$udid" -derivedDataPath dd CODE_SIGNING_ALLOWED=NO > out/build.log 2>&1 || { grep error: out/build.log; exit 1; }
+          for n in 1 2 3; do
+            for stall in "cold 0" "0 12" "0.5 12" "1.5 12" "0 22"; do
+              name="${stall// /-}-$n"
+              if [[ "$stall" == "cold 0" ]]; then xcrun simctl shutdown "$udid"; xcrun simctl boot "$udid"; fi
+              xcrun simctl bootstatus "$udid" -b >/dev/null
+              xcrun simctl spawn "$udid" log stream --predicate 'eventMessage CONTAINS "delayed appearance"' > "out/$name.cn.log" 2>/dev/null & logpid=$!
+              xcrun simctl io "$udid" recordVideo --codec h264 --force "out/$name.mov" > /dev/null 2>&1 & video=$!
+              stallpid=""
+              if [[ "$stall" != "cold 0" ]]; then set -m; bash "$RUNNER_TEMP/probe/stall.sh" $stall > "out/$name.stall.log" 2>&1 & stallpid=$!; set +m; fi
+              perl -e 'alarm shift; exec @ARGV' 300 xcodebuild test-without-building -project Poopalz.xcodeproj -scheme Poopalz -destination "id=$udid" -derivedDataPath dd -only-testing:PoopalzUITests/FirstDropUITests/testPalsAskingAndWaiting -resultBundlePath "out/$name.xcresult" > "out/$name.log" 2>&1 && r=PASS || r=FAIL
+              kill -INT $video; wait $video
+              kill $logpid 2>/dev/null; [[ -n "$stallpid" ]] && kill -- -$stallpid 2>/dev/null
+              pkill -CONT -f ContactsViewService; pkill -9 -f ContactsViewService
+              echo "PROBE ${{ matrix.code }} stall=[$stall] $n $r timeouts=$(grep -c 'timed out' "out/$name.cn.log") $(grep -hoE 'error: .*' "out/$name.log" | head -1 | cut -c1-700)" | tee -a "$GITHUB_STEP_SUMMARY"
+              [[ $r == PASS ]] && rm -rf "out/$name.mov" "out/$name.xcresult"
+            done
+          done
+          true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "copies-${{ matrix.code }}", path: out, retention-days: 7 }
