@@ -208,6 +208,15 @@ final class TwoPhones: XCTestCase {
         XCTAssertTrue(synced.waitForExistence(timeout: patience), "Riley never saw Jordan's land")
         try seeInTheRow("Jordan, having a pizza one")
         phone.shot("poop-synced")
+
+        // Riley lets one go over the 🚽, and both phones show the same score.
+        let one = try XCTUnwrap(try see("nothing to throw") { $0.resting && !$0.things.isEmpty }.things.last)
+        area.coordinate(withNormalizedOffset: CGVector(dx: one.x, dy: one.y))
+            .press(forDuration: 0.1, thenDragTo: area.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)), withVelocity: .slow, thenHoldForDuration: 0.5)
+        let score = try see("Riley's didn't go in") { $0.score > 0 }.score
+        phone.shot("riley-scored")
+        try phone.post("scored", String(score))
+        try phone.wait(for: "saw-the-score", timeout: turn)
         try tap(phone, "celebration.done")
         XCTAssertTrue(app.buttons["play.area"].waitForNonExistence(timeout: patience))
         try tap(phone, "details.done")
@@ -253,6 +262,11 @@ final class TwoPhones: XCTestCase {
         phone.shot("poop-synced")
         try phone.post("me-too")
 
+        let score = try phone.wait(for: "scored", timeout: turn)
+        try see("Jordan's phone has another score than \(score)") { String($0.score) == score }
+        phone.shot("same-score")
+        try phone.post("saw-the-score")
+
         try phone.wait(for: "left", timeout: turn)
         // Riley's flush takes everything down the pan on Jordan's phone too, but Jordan isn't done.
         try see("Riley flushed and nothing went") { $0.things.isEmpty }
@@ -294,10 +308,12 @@ final class TwoPhones: XCTestCase {
         }
 
         var resting: Bool
+        var score: Int
         var things: [Thing]
 
         init(_ value: String) {
             resting = value.hasPrefix("resting")
+            score = value.split(separator: "|").first?.split(separator: " ").last.flatMap { Int($0) } ?? 0
             things = value.split(separator: "|").dropFirst().compactMap(Thing.init)
         }
     }
