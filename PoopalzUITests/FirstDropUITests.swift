@@ -620,9 +620,38 @@ final class FirstDropUITests: XCTestCase {
         var reachable: [String] = []
         repeat {
             reachable = ring.allElementsBoundByIndex.filter { $0.isHittable }.map { $0.label }
-        } while reachable.count < 8 && Date.now < deadline
-        XCTAssertEqual(reachable.count, 8, "Only \(reachable) can be reached")
+        } while reachable.count < 9 && Date.now < deadline
+        XCTAssertEqual(reachable.count, 9, "Only \(reachable) can be reached")
         XCTAssertTrue(app.buttons["Close reactions"].isHittable)
+    }
+
+    /// + brings up the emoji keyboard, on a drop in the feed and in the loo.
+    func testAnyEmoji() {
+        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", "feed"])
+        func pick(_ opener: XCUIElement, _ name: String) {
+            XCTAssertTrue(opener.waitForExistence(timeout: patience))
+            opener.tap()
+            let any = app.buttons["react.any"]
+            XCTAssertTrue(any.waitForExistence(timeout: patience))
+            wait(for: "isHittable == true", on: any)
+            any.tap()
+            XCTAssertTrue(app.textFields["react.keyboard"].waitForExistence(timeout: patience))
+            proof("any-emoji-keyboard-\(name)")
+            app.typeText("🦄")
+            XCTAssertTrue(any.waitForNonExistence(timeout: patience), "one emoji should do")
+        }
+        pick(app.buttons["feed.react"].firstMatch, "feed")
+        let unicorn = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '🦄'")).firstMatch
+        XCTAssertTrue(unicorn.waitForExistence(timeout: patience))
+        proof("any-emoji-feed")
+
+        openTab("Drop", in: app)
+        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
+        app.buttons["wheel.drop"].tap()
+        XCTAssertTrue(app.buttons["picker.send"].waitForExistence(timeout: patience))
+        app.buttons["picker.send"].tap()
+        pick(app.buttons["play.react"], "loo")
+        frames("any-emoji-loo", count: 4)
     }
 
     /// Runs first, while a new simulator is still setting itself up and can lose taps (#42), so it launches on each tab.
