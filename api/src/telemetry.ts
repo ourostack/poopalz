@@ -9,6 +9,7 @@ const EVENTS = [
   "opened", "send_sheet",
   // "How'd it go?", when it opened by itself.
   "details_saved", "details_skipped",
+  "badge_earned", "badge_tapped",
   // In a loo, each once a visit.
   "push_tapped", "came_in", "barged_in", "had_company", "chucked", "poured", "flung", "reacted", "left_something", "streak_up", "got_one_in", "splatted", "never_connected", "never_got_back",
 ];

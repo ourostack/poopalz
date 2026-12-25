@@ -76,6 +76,7 @@ import SwiftUI
     @ObservationIgnored private var lastBonk = 0.0
     @ObservationIgnored private var lastAnnounced = 0.0
 
+    @ObservationIgnored private let earn: (Badge) -> Void
     /// Adds one to a count.
     @ObservationIgnored private let tally: (ProductEvent) -> Void
     /// Told when each reaction that falls in here was made.
@@ -84,8 +85,8 @@ import SwiftUI
     /// Since when the line has been wanted and not there. Nil while it's up, or nobody is looking.
     @ObservationIgnored private var without: Double?
 
-    init(api: any PoopalzService, dropID: String?, kind: PooType, isPooping: Bool, company: Company, pictures: Pictures? = nil, fell: @escaping (Date) -> Void = { _ in }, tally: @escaping (ProductEvent) -> Void = { _ in }) {
-        (self.api, self.dropID, self.kind, self.isPooping, self.company, self.fell, self.tally) = (api, dropID, kind, isPooping, company, fell, tally)
+    init(api: any PoopalzService, dropID: String?, kind: PooType, isPooping: Bool, company: Company, pictures: Pictures? = nil, fell: @escaping (Date) -> Void = { _ in }, earn: @escaping (Badge) -> Void = { _ in }, tally: @escaping (ProductEvent) -> Void = { _ in }) {
+        (self.api, self.dropID, self.kind, self.isPooping, self.company, self.fell, self.earn, self.tally) = (api, dropID, kind, isPooping, company, fell, earn, tally)
         self.pictures = pictures ?? Pictures(api: api)
         field.advance(to: Self.now)
     }
@@ -353,6 +354,11 @@ import SwiftUI
         if pooping.count > 1, !started.isEmpty, !isNew || isPooping {
             throwParty(pooping.map { ($0.kind ?? .goodOl).emoji } + ["🎉", "🙌"])
             syncs += 1
+            // Not while it's only brewing.
+            if pooping.contains(where: { $0.seat == seat }) {
+                earn(.elbowThigh)
+                if pooping.count > 2 { earn(.hatTrick) }
+            }
             show(PlayWords.synced(pooping))
             // Whoever came in with one is about to be said by `welcome`.
             if !started.contains(where: { one in came.contains { $0.seat == one.seat } }) { announce(PlayWords.synced(pooping)) }
@@ -625,6 +631,7 @@ import SwiftUI
 
     /// It flushes itself.
     private func filled(_ all: Int) {
+        if isPooping { earn(.overflow) }
         let words = "\(all) in the loo!"
         show("\(words) 🚽")
         announce(words)

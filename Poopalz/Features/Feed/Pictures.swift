@@ -19,9 +19,9 @@ final class Pictures {
     /// A drawing that hasn't gone yet.
     var unsent = PKDrawing()
     @ObservationIgnored private let api: any PoopalzService
-    @ObservationIgnored private let drew: () -> Void
+    @ObservationIgnored var drew: () -> Void = {}
 
-    init(api: any PoopalzService, drew: @escaping () -> Void = {}) { (self.api, self.drew) = (api, drew) }
+    init(api: any PoopalzService) { self.api = api }
 
     /// Nil until it's here. It stays nil for one that isn't for you, or has been taken back.
     subscript(id: String?) -> UIImage? {

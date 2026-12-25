@@ -182,12 +182,12 @@ final class FirstDropUITests: XCTestCase {
         let code = app.textFields["pals.code"].firstMatch
         XCTAssertTrue(code.waitForExistence(timeout: patience))
         code.tap()
-        type("oren4242", into: code)
+        type("nina4242", into: code)
         app.buttons["pals.add"].tap()
         // The duo moment is when someone who joined is asked about notifications, with their pal's name.
         XCTAssertTrue(app.buttons["onboarding.notify"].waitForExistence(timeout: patience))
-        XCTAssertEqual(app.staticTexts["duo.title"].label, "You and Oren are a duo!")
-        XCTAssertEqual(app.staticTexts["push.question"].label, "Want to know when Oren drops one?")
+        XCTAssertEqual(app.staticTexts["duo.title"].label, "You and Nina are a duo!")
+        XCTAssertEqual(app.staticTexts["push.question"].label, "Want to know when Nina drops one?")
         proof("onboarding-duo-joined")
         app.buttons["onboarding.skipNotify"].tap()
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
@@ -262,6 +262,8 @@ final class FirstDropUITests: XCTestCase {
         confirm.tap()
         XCTAssertTrue(app.buttons["me.backedUp"].waitForExistence(timeout: patience))
         proof("backup-on")
+        // The note above it went, so the switch may be under the title.
+        app.swipeDown(velocity: .slow)
         app.switches["me.backup"].firstMatch.switches.firstMatch.tap()
         let stop = app.buttons["Stop"]
         XCTAssertTrue(stop.waitForExistence(timeout: patience))
@@ -292,7 +294,7 @@ final class FirstDropUITests: XCTestCase {
 
     func testReportingAPal() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", "pals"])
-        let more = app.buttons["More for Ethan"]
+        let more = app.buttons["More for Felix"]
         XCTAssertTrue(more.waitForExistence(timeout: patience))
         if !more.isHittable { app.swipeUp() }
         more.tap()
@@ -300,7 +302,7 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(report.waitForExistence(timeout: patience))
         proof("pals-more")
         app.buttons["Mute"].tap()
-        XCTAssertTrue(app.staticTexts["@ethangoldshitz · Best 🔥 12 · Muted"].waitForExistence(timeout: patience))
+        XCTAssertTrue(app.staticTexts["@felixflushes · Best 🔥 12 · Muted"].waitForExistence(timeout: patience))
         proof("pals-muted")
         more.tap()
         XCTAssertTrue(app.buttons["Unmute"].waitForExistence(timeout: patience))
@@ -530,7 +532,7 @@ final class FirstDropUITests: XCTestCase {
         for _ in 0..<4 where !waiting.isHittable { app.swipeUp() }
         XCTAssertTrue(waiting.waitForExistence(timeout: patience))
         proof("pals-waiting")
-        XCTAssertTrue(app.buttons["Add Lee"].firstMatch.exists, "Lee is Ethan's pal, so you might know him")
+        XCTAssertTrue(app.buttons["Add Lee"].firstMatch.exists, "Lee is Felix's pal, so you might know him")
     }
 
     /// Invites are out: first run says where each person is, going on doesn't cancel them, and My Pals has the same list.
@@ -550,7 +552,7 @@ final class FirstDropUITests: XCTestCase {
         let code = app.textFields["pals.code"].firstMatch
         XCTAssertTrue(code.waitForExistence(timeout: patience))
         code.tap()
-        type("oren4242", into: code)
+        type("nina4242", into: code)
         app.buttons["pals.add"].tap()
         XCTAssertTrue(app.buttons["onboarding.notify"].waitForExistence(timeout: patience))
         proof("onboarding-one-joined")
@@ -582,13 +584,13 @@ final class FirstDropUITests: XCTestCase {
 
     /// Invited before having the app: the invite page left the link on the clipboard, and first run says who it's from.
     func testAnInviteSurvivesTheInstall() {
-        UIPasteboard.general.string = "https://poopalz.com/p/oren4242"
+        UIPasteboard.general.string = "https://poopalz.com/p/nina4242"
         let app = launch()
         let paste = app.buttons["onboarding.paste"].firstMatch
         XCTAssertTrue(paste.waitForExistence(timeout: patience))
         proof("onboarding-paste")
         paste.tap()
-        XCTAssertTrue(app.staticTexts["Oren (@oren) wants to be your pal. You'll each know when the other one goes."].waitForExistence(timeout: patience))
+        XCTAssertTrue(app.staticTexts["Nina (@nina) wants to be your pal. You'll each know when the other one goes."].waitForExistence(timeout: patience))
         proof("onboarding-invited")
     }
 
@@ -692,6 +694,21 @@ final class FirstDropUITests: XCTestCase {
         app.buttons["draw.done"].tap()
         XCTAssertTrue(paper.waitForNonExistence(timeout: patience))
         frames("draw-loo", count: 6)
+        app.buttons["celebration.done"].tap()
+        let badges = app.descendants(matching: .any)["details.badges"].firstMatch
+        XCTAssertTrue(badges.waitForExistence(timeout: patience))
+        XCTAssertTrue(badges.label.contains("Poocasso"), badges.label)
+        proof("badge-new")
+        app.buttons["details.done"].tap()
+        XCTAssertTrue(app.buttons["details.done"].waitForNonExistence(timeout: patience))
+        app.tabBars.buttons["Me"].tap()
+        let badge = app.buttons["badge.poocasso"]
+        for _ in 0..<6 where !badge.isHittable { app.swipeUp() }
+        XCTAssertEqual(badge.label, "Poocasso, got it")
+        XCTAssertEqual(app.buttons["badge.regulars"].label, "Regulars, not yet")
+        app.buttons["badge.regulars"].tap()
+        XCTAssertTrue(app.staticTexts["badge.how"].waitForExistence(timeout: patience))
+        proof("badges")
     }
 
     /// The line your pals get is there before you send. Leave it, roll another, or write your own.

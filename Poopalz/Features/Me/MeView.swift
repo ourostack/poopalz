@@ -30,6 +30,7 @@ struct MeView: View {
                     if model.log.count > 0, !besideTheLog { logLink }
                     if !model.redFlags.isEmpty { RedFlagCard(flags: model.redFlags) }
                     GutReportCard(report: model.report, hasLog: model.log.count > 0)
+                    BadgesCard()
                     ClubCard()
                     exportCard
                     accountCard

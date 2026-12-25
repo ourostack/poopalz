@@ -144,9 +144,8 @@ final class AppModel {
         self.defaults = defaults
         self.now = now
         backup = LogBackup(api: api, keys: logKeys, defaults: defaults)
-        let telemetry = Telemetry(api: api, defaults: defaults, folder: logFile.url.deletingLastPathComponent())
-        self.telemetry = telemetry
-        pictures = Pictures(api: api) { telemetry.used(.drawing) }
+        telemetry = Telemetry(api: api, defaults: defaults, folder: logFile.url.deletingLastPathComponent())
+        pictures = Pictures(api: api)
         displayName = defaults.string(forKey: Keys.name)
         pendingInvite = defaults.string(forKey: Keys.pendingInvite)
         if let data = defaults.data(forKey: Keys.account) { account = try? JSONDecoder.poopalz.decode(Account.self, from: data) }
@@ -158,6 +157,10 @@ final class AppModel {
         isOnboarded = account?.signIns?.isEmpty == false && defaults.bool(forKey: Keys.onboarded)
         hasNews = isOnboarded && !defaults.bool(forKey: Keys.toldAboutLoos)
         if account != nil, !isOnboarded { step = isSignedIn ? .duo : .signIn }
+        pictures.drew = { [weak self] in
+            self?.telemetry.used(.drawing)
+            self?.earn(.poocasso)
+        }
     }
 
     var isSignedIn: Bool { account?.signIns?.isEmpty == false }
@@ -203,7 +206,7 @@ final class AppModel {
                 seed.made = [Invite(code: "invitekim", at: soon), Invite(code: "invitesam", at: soon, openedAt: soon), Invite(code: "invitenoa", at: soon, here: true)]
                 if config.seedPals {
                     seed.pals[0].since = soon
-                    seed.made.append(Invite(code: "inviteethan", at: soon, joinedId: seed.pals[0].id))
+                    seed.made.append(Invite(code: "invitefelix", at: soon, joinedId: seed.pals[0].id))
                 }
             }
             let fake = FakePoopalzService(seed: seed)
@@ -213,7 +216,7 @@ final class AppModel {
             if UserDefaults.standard.bool(forKey: "PoopalzPicture"), let png = UIImage(named: PalPose.highFive.rawValue).flatMap(Pictures.small) {
                 Task {
                     await fake.keep(png, as: "a-picture")
-                    await fake.add(Reaction(from: PersonRef(id: "pal-ethan", name: "Ethan"), emoji: Chosen(picture: "a-picture"), at: .now), to: "d3")
+                    await fake.add(Reaction(from: PersonRef(id: "pal-felix", name: "Felix"), emoji: Chosen(picture: "a-picture"), at: .now), to: "d3")
                 }
             }
             if config.offline { Task { await fake.setOffline(true) } }
@@ -645,6 +648,10 @@ final class AppModel {
         let isLanding = brewing(brewed) != nil && type != .warning
         var says = says
         let entry = logPrivately(type, brewed: brewed)
+        if isLanding { earn(.calledIt) }
+        if says.words != nil, audience != .pals([]) { earn(.poet) }
+        if log.hasHadEveryKind { earn(.fullMenu) }
+        if pals.contains(where: { ($0.streak ?? 0) >= 7 }) { earn(.regulars) }
         var queued = OutboxDrop(type: type, audience: audience, at: entry.at, logEntry: entry.id, too: live ?? too, says: says, brewed: isLanding ? entry.dropID : brewed)
         if !isLanding { telemetry.count(.dropLogged) }
         let (owner, session) = (owner, session)
@@ -838,7 +845,7 @@ final class AppModel {
     /// twice running would rather not be asked.
     func asksAbout(_ id: UUID) -> Bool {
         guard let entry = log.entries.first(where: { $0.id == id }) else { return false }
-        return entry.type != .warning && !entry.hasDetails && skips.running < 2
+        return entry.type != .warning && (entry.badges != nil || !entry.hasDetails && skips.running < 2)
     }
 
     /// It was up, and they closed it.
@@ -861,6 +868,13 @@ final class AppModel {
             $0.notices = notices
         }
         if bristol != nil || !notices.isEmpty { skips.running = 0 }
+        saveLog()
+    }
+
+    /// On the poo you're having, so a badge goes wherever your log does.
+    private func earn(_ badge: Badge) {
+        guard let last = log.entries.last, now().timeIntervalSince(last.at) < 7200, log.earn(badge, on: last.id) else { return }
+        telemetry.count(.badgeEarned)
         saveLog()
     }
 
@@ -1235,7 +1249,7 @@ final class AppModel {
 
     /// The way into a loo. It says what people do in there, and never who.
     private func room(_ dropID: String?, _ kind: PooType = .goodOl, isPooping: Bool) -> PlayRoom {
-        PlayRoom(api: api, dropID: dropID, kind: kind, isPooping: isPooping, company: company, pictures: pictures, fell: { [weak self] in self?.fell.insert($0) }) { [telemetry] event in
+        PlayRoom(api: api, dropID: dropID, kind: kind, isPooping: isPooping, company: company, pictures: pictures, fell: { [weak self] in self?.fell.insert($0) }, earn: { [weak self] in self?.earn($0) }) { [telemetry] event in
             telemetry.count(event)
             if event == .hadCompany { telemetry.used(.loo) }
         }

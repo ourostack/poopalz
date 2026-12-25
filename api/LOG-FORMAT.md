@@ -13,7 +13,7 @@ The iPhone and Android apps both read and write this, so a person can move betwe
 
 Parts 2 to 4 are what CryptoKit calls `combined`. The additional authenticated data is `poopalz.log.v1:<account id>`, so one account's blob never opens as another's.
 
-**Any new field, `type` or notice needs a new first byte.** An older app would drop a field it doesn't know, or fail to read the log. An app never replaces a blob it can't open and read: it leaves the backup alone and asks the person to update.
+**Any new field, `type` or notice needs a new first byte.** An older app would drop a field it doesn't know, or fail to read the log. `badges` is the one exception: merging puts back what an older app dropped. An app never replaces a blob it can't open and read: it leaves the backup alone and asks the person to update.
 
 ## The key
 
@@ -24,11 +24,12 @@ Keep it under both the account id and the `keyId`, save it before the first back
 ## The log
 
 ```json
-{"deleted": {"<entry id>": "…"}, "entries": [{"at": "…", "bristol": 4, "dropID": "…", "editedAt": "…", "id": "…", "notices": ["bloating"], "type": "perfect"}]}
+{"deleted": {"<entry id>": "…"}, "entries": [{"at": "…", "badges": ["elbowThigh"], "bristol": 4, "dropID": "…", "editedAt": "…", "id": "…", "notices": ["bloating"], "type": "perfect"}]}
 ```
 
-- `deleted`, `bristol`, `dropID` and `editedAt` are left out when empty. `entries` are sorted by `at`, then `id`.
+- `deleted`, `badges`, `bristol`, `dropID` and `editedAt` are left out when empty. `entries` are sorted by `at`, then `id`.
 - `bristol` is 1 to 7. `type` is one of the API's poo types. `notices` are any of `blood black pale pain constipation diarrhea bloating cramps`; their order means nothing.
+- `badges` are the names of badges that entry earned. Keep the ones you don't know. Their order means nothing, and adding one changes nothing else.
 - Ids are uppercase UUIDs. Dates are UTC with exactly three decimals, such as `2026-12-22T14:05:09.120Z`. Cut a time to milliseconds when you make it.
 - Changing an entry's details sets `editedAt` to now, or to 1 ms after its last `editedAt` if that is later. Setting `dropID` changes nothing else.
 - Deleting an entry removes it and puts its id in `deleted` with the time: now, or its `editedAt` if that is later. Clearing the log does this to every entry.
@@ -36,7 +37,7 @@ Keep it under both the account id and the `keyId`, save it before the first back
 ## Merging two copies
 
 1. `deleted`: every id from both. For an id in both, the later time.
-2. Entries: every id from both. For an id in both, the later `editedAt`; a missing one is oldest, and on a tie the server's copy stays. If the copy that stays has no `dropID` and the other does, take it.
+2. Entries: every id from both. For an id in both, the later `editedAt`; a missing one is oldest, and on a tie the server's copy stays. If the copy that stays has no `dropID` and the other does, take it. Its `badges` are both copies' put together.
 3. Drop an entry whose id is in `deleted`, unless its `editedAt` is later than that time.
 
 ## Saving
