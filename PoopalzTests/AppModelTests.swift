@@ -720,6 +720,11 @@ struct AppModelTests {
         await fake.setOffline(false)
         await model.syncBowl()
         #expect(await seen()?.keys.sorted() == ["pal-maya"])
+        // As does filling it in again after it's been taken back.
+        model.show(id, to: [])
+        #expect(await seen() == [:])
+        model.show(id, to: ["pal-maya"])
+        #expect(await seen()?.keys.sorted() == ["pal-maya"])
         // Emptying your log takes it back too.
         model.deleteLog()
         #expect(await seen() == [:])
@@ -775,6 +780,39 @@ struct AppModelTests {
         answer = .notAllowed
         model.logPrivately(.pizza)
         await until { !model.remembersWhere }
+    }
+
+    /// Your other phone empties the log, or changes a poo, before it hears that a pal can see one.
+    @Test func whatYourOtherPhoneChangesReachesPalsToo() async throws {
+        let (fake, keys) = (service(for: "ari"), MemoryLogKeyStore())
+        await fake.setBowl(["pal-ethan"])
+        func phone(_ name: String) async throws -> AppModel {
+            let defaults = UserDefaults(suiteName: "poopalz.tests.\(UUID().uuidString)")!
+            let model = AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("\(name)/log.json")), defaults: defaults, logKeys: keys)
+            try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+            await model.syncLog()
+            return model
+        }
+        let one = try await phone("one")
+        let id = await one.drop(.spicy, to: .all).entry
+        one.addDetails(to: id, bristol: .six, notices: [.blood])
+        await one.syncLog()
+        let two = try await phone("two")
+        let drop = try #require(two.log.entries.first?.dropID)
+        func sees(_ ready: ([String: ShownDetails]?) -> Bool) async -> Bool {
+            for _ in 0..<50 where !ready(await fake.shown[drop]) { try? await Task.sleep(for: .milliseconds(100)) }
+            return ready(await fake.shown[drop])
+        }
+        one.show(id, to: ["pal-ethan"])
+        #expect(await sees { $0?["pal-ethan"]?.notices == ["blood"] })
+        two.addDetails(to: id, bristol: .six, notices: [])
+        await one.syncLog()
+        await two.syncLog()
+        #expect(await sees { $0?["pal-ethan"].map { $0.notices == nil } == true })
+        two.deleteLog()
+        await two.syncLog()
+        await one.syncLog()
+        #expect(await sees { $0 == [:] })
     }
 
     @Test func aBadgeIsEarnedOnceAndShownEvenToSomebodyWhoSkips() async {
