@@ -423,10 +423,10 @@ public actor FakePoopalzService: PoopalzService {
         try await removePal(id: id)
     }
 
-    public private(set) var blockedSeats: [Int] = []
-    public func block(seat: Int, report: Bool) async throws {
+    public private(set) var blockedSeats: [String] = []
+    public func block(seat: Int, loo: String, report: Bool) async throws {
         try check()
-        blockedSeats.append(seat)
+        blockedSeats.append("\(loo) \(seat)")
     }
 
     public func sendDrop(type: PooType, to audience: Audience, clientID: String?, at: Date?, live: String?, loo: Company?) async throws -> Drop {
@@ -458,8 +458,17 @@ public actor FakePoopalzService: PoopalzService {
         return drop
     }
 
+    /// Which loo each `play` asked to come back to.
+    public private(set) var backs: [String?] = []
+    public private(set) var stopped: [String] = []
+    public func stopPlaying(dropID: String) async throws {
+        try check()
+        stopped.append(dropID)
+    }
+
     public func play(dropID: String, loo: Company, back: String?) async throws -> any PlayLine {
         try check()
+        backs.append(back)
         guard let item = items.first(where: { $0.id == dropID }) else { throw PoopalzServiceError.api(status: 404, code: "drop_not_found", message: "No such drop.") }
         guard item.mine || live.contains(dropID) else { throw PoopalzServiceError.api(status: 409, code: "not_there", message: "They've finished.") }
         let line = FakeLine()

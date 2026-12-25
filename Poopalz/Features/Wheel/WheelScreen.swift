@@ -141,7 +141,7 @@ struct WheelScreen: View {
                     }
                 }
                 .id(room.id)
-                .onDisappear { room.disappeared { if model.visiting === room { model.leaveVisit() } } }
+                .onDisappear { room.disappeared { model.wandered(from: room) } }
                 .transition(.opacity)
                 .zIndex(2)
             }
@@ -151,9 +151,9 @@ struct WheelScreen: View {
         // One loo at a time.
         .onChange(of: model.visiting?.id) {
             (told, entryToo) = (nil, nil)
-            guard let room = model.visiting, let celebration else { return }
-            // A pal who's in the same loo as you: that screen has your place now, and you haven't flushed.
-            if room.isPooping { celebration.room.quit() }
+            guard model.visiting != nil, let celebration else { return }
+            // That screen has your place now. If it's the same loo you haven't flushed, and if not the API has done it for you.
+            celebration.room.quit()
             finish(celebration)
         }
         .onChange(of: model.landed, initial: true) { _, landed in

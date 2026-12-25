@@ -189,8 +189,93 @@ struct PlayRoomTests {
         await until { room.isAwake }
         room.hangUp()
         room.leave()
-        await until { await fake.lines.last?.said == [.bye] }
-        #expect(await fake.lines.count == 2)
+        await until { await fake.stopped == [done.dropID] }
+        // Opening a line to say it could sit you down in somebody else's loo.
+        #expect(await fake.lines.count == 1)
+    }
+
+    /// Two phones of yours don't fight over the place.
+    @Test func anotherPhoneOfYoursTakesThePlace() async throws {
+        let model = try await model()
+        let done = await model.drop(.pizza, to: .all)
+        let room = model.celebration(of: .pizza, done, to: .all, dropID: done.dropID).room
+        room.appeared()
+        await until { await !fake.lines.isEmpty }
+        await fake.lines[0].hear(.who([you, pal()]))
+        await until { room.others.count == 1 }
+        await fake.lines[0].hear(.moved)
+        await until { room.people.isEmpty }
+        try await Task.sleep(for: .milliseconds(700))
+        #expect(await fake.lines.count == 1)
+        #expect(!room.isOver)
+        // Picking this one up again does take it back.
+        room.resume()
+        await until { await fake.lines.count == 2 }
+    }
+
+    /// The last one flushes while your "me too" is on its way.
+    @Test func meTooAfterTheyFlushedIsALooOfYourOwn() async throws {
+        let model = try await model()
+        let theirs = try #require(model.feed.first { !$0.mine })
+        await fake.setLive([theirs.id])
+        model.open(push: PushRoute(kind: .drop, dropID: theirs.id))
+        await until { model.visiting != nil }
+        let room = try #require(model.visiting)
+        room.appeared()
+        await until { !room.others.isEmpty }
+        await fake.lines[0].hear(.over)
+        await until { room.isOver }
+        _ = await model.meToo(.pizza, on: theirs.id, live: true)
+        #expect(!room.isOver)
+        #expect(room.isPooping)
+        await until { await fake.lines.count == 2 }
+        await until { room.people.count == 1 }
+    }
+
+    /// Whoever is asleep hasn't just started, and neither has somebody waking up again.
+    @Test func onlyCheersForSomebodyStarting() async throws {
+        let model = try await model()
+        let done = await model.drop(.pizza, to: .all)
+        let room = model.celebration(of: .pizza, done, to: .all, dropID: done.dropID).room
+        room.appeared()
+        await until { await !fake.lines.isEmpty }
+        let line = await fake.lines[0]
+        var asleep = pal(poo: true)
+        asleep.asleep = true
+        line.hear(.who([you, asleep]))
+        await until { room.others.count == 1 }
+        #expect(room.syncs == 0)
+        line.hear(.who([you, pal(poo: true)]))
+        await until { room.syncs == 1 }
+        line.hear(.who([you, asleep]))
+        line.hear(.who([you, pal(poo: true)]))
+        line.hear(.who([you, pal(poo: true), pal(2)]))
+        await until { room.others.count == 2 }
+        #expect(room.syncs == 1)
+    }
+
+    /// The wheel beside the feed on an open Duo: a push that isn't about a loo leaves you where you are.
+    @Test func otherPushesDontTakeYouOut() async throws {
+        let model = try await model()
+        let theirs = try #require(model.feed.first { !$0.mine })
+        await fake.setLive([theirs.id])
+        model.open(push: PushRoute(kind: .drop, dropID: theirs.id))
+        await until { model.visiting != nil }
+        let room = try #require(model.visiting)
+        room.appeared()
+        await until { !room.others.isEmpty }
+        model.open(push: PushRoute(kind: .reaction, dropID: theirs.id))
+        #expect(model.visiting === room)
+        #expect(await !fake.lines[0].isClosed)
+        // A pal who has already gone: back to the one you were in.
+        await fake.setLive([])
+        let other = try #require(model.feed.first { !$0.mine && $0.id != theirs.id })
+        model.open(push: PushRoute(kind: .drop, dropID: other.id))
+        await until { await fake.lines[0].isClosed }
+        await fake.setLive([theirs.id])
+        await until { await fake.lines.count == 2 }
+        #expect(model.visiting === room)
+        #expect(await fake.backs.last == "loo-\(theirs.id)")
     }
 
     @Test func somebodyElseCanSnatchIt() async throws {
@@ -278,20 +363,27 @@ struct PlayRoomTests {
         await until { model.visiting != nil }
         let room = try #require(model.visiting)
         await until { !room.others.isEmpty }
-        await fake.lines[0].hear(.who([pal(0, poo: true), PlayPerson(seat: 1, hue: 1, poo: true, name: "Ari", kind: .beer)]))
+        await fake.lines[0].hear(.hi(you: 1, loo: "loo-\(theirs.id)", f: 0, people: [pal(0, poo: true), PlayPerson(seat: 1, hue: 1, poo: true, name: "Ari", kind: .beer)], drop: "mine"))
         await until { room.isPooping }
+        // Its own way back in, for when that pal has flushed.
+        #expect(room.dropID == "mine")
         #expect(room.kind == .beer)
         model.open(push: PushRoute(kind: .drop, dropID: theirs.id))
         await until { await fake.lines.count == 2 }
+        await until { model.visiting !== room }
         #expect(await !fake.lines[0].said.contains(.bye))
+        #expect(await fake.stopped.isEmpty)
     }
 
     @Test func blocksSomebodyByWhereTheySit() async throws {
         let model = try await model()
         let done = await model.drop(.pizza, to: .all)
         let room = model.celebration(of: .pizza, done, to: .all, dropID: done.dropID).room
+        room.appeared()
+        await until { !room.people.isEmpty }
         try await model.block(pal(3, nil), in: room, report: true)
-        #expect(await fake.blockedSeats == [3])
+        let mine = try #require(done.dropID)
+        #expect(await fake.blockedSeats == ["loo-\(mine) 3"])
     }
 
     @Test func saysWhoIsHere() {
@@ -311,6 +403,9 @@ struct PlayRoomTests {
         #expect(PlayWords.now([jordan, pal(2)], you: 2) == "Jordan is in there! 🔥")
         #expect(PlayWords.now([you, jordan], you: 0) == "Poop synced! 🍕🔥")
         #expect(PlayWords.now([you, jordan, pal(2)], you: 0) == "2 pooping, 1 watching")
+        let asleep = PlayPerson(seat: 1, poo: true, asleep: true, name: "Jordan", kind: .spicy)
+        #expect(PlayWords.now([you, asleep], you: 0) == nil)
+        #expect(PlayWords.now([asleep, pal(2)], you: 2) == "Jordan is in there! 🔥")
         #expect(PlayWords.synced([you, jordan, jordan]) == "TRIPLE POOP!")
         #expect(PlayWords.synced([you, jordan, jordan, jordan]) == "FOUR ON THE THRONE!")
         // Nobody's kind is given away.

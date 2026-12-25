@@ -20,6 +20,8 @@ export class Room extends DurableObject<Env> {
   private loo: Loo = empty();
   /** Pairs who parted while this was awake, so one still on their way in isn't let in to the other. */
   private parted: Array<[string, string]> = [];
+  /** A loo that has closed never opens again, so nobody walks in while it's being cleared away. */
+  private closed = false;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -42,7 +44,7 @@ export class Room extends DurableObject<Env> {
       const others = [...this.loo.people];
       const ties = await this.ties(guest, others);
       if (this.loo.people.some((one) => !others.includes(one))) continue; // Somebody came in meanwhile.
-      if (this.person(guest.id)) return null;
+      if (this.closed || this.person(guest.id)) return null;
       const people = this.loo.people;
       if (people.length >= FULL) {
         await this.total("loo_full");
@@ -81,12 +83,7 @@ export class Room extends DurableObject<Env> {
     if (!me) return new Response(null, { status: 409 });
     // The same account again is its phone reconnecting, or another phone of theirs: one at a time.
     const before = this.socket(me.seat);
-    if (before) {
-      await this.count(before, me);
-      before.serializeAttachment(null);
-      say(before, { t: "over" });
-      shut(before);
-    }
+    const chucked = before && this.hangUp(before, { t: me.v === 2 ? "moved" : "over" });
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment({ seat: me.seat, since: Date.now(), chucked: 0 } satisfies Line);
@@ -96,7 +93,7 @@ export class Room extends DurableObject<Env> {
     if (me.v === 1) {
       say(server, { t: "hi", you: me.seat, kind: this.loo.people.find((one) => one.seat === 0)?.kind ?? "goodOl", people: this.others(me).map((one) => ({ seat: one.seat, name: this.name(one, me) })) });
     } else {
-      say(server, { t: "hi", you: me.seat, loo: this.loo.name, f: this.loo.f, people: this.look(me) });
+      say(server, { t: "hi", you: me.seat, loo: this.loo.name, f: this.loo.f, people: this.look(me), drop: me.drop ?? undefined });
     }
     for (const one of this.others(me)) {
       if (one.v !== 1) continue;
@@ -109,6 +106,7 @@ export class Room extends DurableObject<Env> {
 
     this.loo.most = Math.max(this.loo.most, this.lines().length);
     await this.save();
+    await this.count(me, chucked);
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -116,7 +114,7 @@ export class Room extends DurableObject<Env> {
   async too(id: string, drop: string, kind: PooType, told: string[]): Promise<Seated | null> {
     const me = this.person(id);
     if (!me || !this.socket(me.seat)) return null;
-    Object.assign(me, { drop, kind, told: this.others(me).filter((one) => told.includes(one.id)).map((one) => one.seat) });
+    Object.assign(me, { drop, kind, told: this.loo.people.filter((one) => told.includes(one.id)).map((one) => one.seat) });
     await this.save();
     for (const one of this.others(me)) if (one.v === 1 && this.sees(one, me)) this.tell(one, { t: "too", seat: me.seat, name: me.name, kind });
     if (me.v === 1) this.tell(me, { t: "too", seat: me.seat, name: me.name, kind });
@@ -133,15 +131,16 @@ export class Room extends DurableObject<Env> {
   }
 
   /** Who has this seat, for somebody else here. */
-  async at(id: string, seat: number): Promise<string | null> {
+  async at(id: string, seat: number): Promise<{ id: string; named: boolean } | null> {
     const me = this.person(id);
-    return (me && this.others(me).find((one) => one.seat === seat)?.id) ?? null;
+    const them = me && this.others(me).find((one) => one.seat === seat);
+    return them ? { id: them.id, named: this.sees(me, them) } : null;
   }
 
   /** They've gone somewhere else, or deleted their account. */
   async out(id: string): Promise<void> {
     const me = this.person(id);
-    if (me) await this.remove(me, { over: true, flush: me.drop !== null });
+    if (me) await this.remove(me, { moved: true, flush: me.drop !== null });
   }
 
   async webSocketMessage(socket: WebSocket, data: string | ArrayBuffer): Promise<void> {
@@ -213,7 +212,7 @@ export class Room extends DurableObject<Env> {
     return this.loo.people.filter((one) => one.arrived).map((one) => {
       const face: Face = { seat: one.seat, hue: one.hue, poo: one.drop !== null, asleep: this.socket(one.seat) === undefined };
       if (this.sees(viewer, one)) return { ...face, name: one.name, kind: one.kind ?? undefined };
-      if (viewer.pals.includes(one.seat)) return face;
+      // A pal who left you out looks like anybody else you don't know.
       const pal = this.others(viewer).find((between) => between !== one && this.sees(viewer, between) && between.pals.includes(one.seat));
       return { ...face, pal: pal?.name };
     });
@@ -263,6 +262,15 @@ export class Room extends DurableObject<Env> {
     return this.lines().find(([, line]) => line.seat === seat)?.[0];
   }
 
+  /** Shuts a phone's line, and answers how many it chucked. All at once, so a new line for the same seat is never taken for it. */
+  private hangUp(socket: WebSocket, last?: unknown): number {
+    const line = socket.deserializeAttachment() as Line | null;
+    socket.serializeAttachment(null);
+    if (last) say(socket, last);
+    shut(socket);
+    return line?.chucked ?? 0;
+  }
+
   private tell(one: Person, message: unknown): void {
     const socket = this.socket(one.seat);
     if (socket) say(socket, message);
@@ -286,27 +294,21 @@ export class Room extends DurableObject<Env> {
     const line = socket.deserializeAttachment() as Line | null;
     const me = line && this.loo.people.find((one) => one.seat === line.seat);
     if (!me) return;
-    await this.count(socket, me);
-    socket.serializeAttachment(null);
-    shut(socket);
+    const chucked = this.hangUp(socket);
     me.left = Date.now();
-    await this.save();
     this.tellAll();
+    await this.save();
+    await this.count(me, chucked);
   }
 
   /** Somebody goes for good. A flush takes everything down the pan on every phone. */
-  private async remove(me: Person, { over = false, flush = false } = {}): Promise<void> {
+  private async remove(me: Person, { over = false, moved = false, flush = false } = {}): Promise<void> {
     if (!this.loo.people.includes(me)) return;
     const socket = this.socket(me.seat);
     const { name } = this.loo;
     this.loo.people = this.loo.people.filter((one) => one !== me);
     if (flush) this.loo.f++;
-    if (socket) {
-      await this.count(socket, me);
-      socket.serializeAttachment(null);
-      if (over) say(socket, { t: "over" });
-      shut(socket);
-    }
+    const chucked = socket && this.hangUp(socket, moved && me.v === 2 ? { t: "moved" } : over || moved ? { t: "over" } : undefined);
     for (const one of [...this.loo.people]) {
       if (one.v === 2) {
         if (flush) this.tell(one, { t: "flush", by: me.seat, f: this.loo.f });
@@ -321,7 +323,9 @@ export class Room extends DurableObject<Env> {
     } else {
       await this.close();
     }
-    await this.env.DB.prepare("DELETE FROM here WHERE account_id = ?1 AND loo = ?2").bind(me.id, name).run();
+    await this.count(me, chucked);
+    // Unless they've come straight back.
+    if (!this.person(me.id)) await this.env.DB.prepare("DELETE FROM here WHERE account_id = ?1 AND loo = ?2").bind(me.id, name).run();
     await this.stayed(me);
   }
 
@@ -329,16 +333,11 @@ export class Room extends DurableObject<Env> {
   private async close(): Promise<void> {
     const { people, name, most } = this.loo;
     this.loo = empty();
-    for (const [socket, line] of this.lines()) {
-      const one = people.find((one) => one.seat === line.seat);
-      if (one) await this.count(socket, one);
-      socket.serializeAttachment(null);
-      say(socket, { t: "over" });
-      shut(socket);
-    }
-    await this.ctx.storage.deleteAlarm();
+    this.closed = true;
+    const counts = this.lines().map(([socket, { seat }]) => [people.find((one) => one.seat === seat), this.hangUp(socket, { t: "over" })] as const);
     await this.ctx.storage.deleteAll();
     await this.env.DB.prepare("DELETE FROM here WHERE loo = ?1").bind(name).run();
+    for (const [one, chucked] of counts) if (one) await this.count(one, chucked);
     for (const one of people) await this.stayed(one);
     if (most > 0) await this.total(`loo_of_${most < 4 ? most : most < 8 ? "4_to_7" : "8_up"}`);
   }
@@ -351,12 +350,9 @@ export class Room extends DurableObject<Env> {
 
   // Counts
 
-  /** Adds what this phone chucked to today's totals, never who chucked it. */
-  private async count(socket: WebSocket, me: Person): Promise<void> {
-    const line = socket.deserializeAttachment() as Line | null;
-    if (!line?.chucked) return;
-    socket.serializeAttachment({ ...line, chucked: 0 } satisfies Line);
-    await this.total(me.drop === null ? "chucked_by_pal" : "chucked_by_sender", line.chucked);
+  /** Adds what a phone chucked to today's totals, never who chucked it. */
+  private async count(me: Person, chucked = 0): Promise<void> {
+    if (chucked > 0) await this.total(me.drop === null ? "chucked_by_pal" : "chucked_by_sender", chucked);
   }
 
   /** How long somebody was here, as one of four lengths. */
