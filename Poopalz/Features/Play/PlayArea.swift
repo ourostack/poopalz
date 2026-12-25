@@ -219,6 +219,7 @@ struct PlayScreen<Controls: View>: View {
                 page(palHeight: 170, pile: 96, sideBySide: false)
                 page(palHeight: 84, pile: 44, sideBySide: true)
                 page(palHeight: 56, pile: 20, sideBySide: true)
+                page(palHeight: 32, pile: 8, sideBySide: true)
                 ScrollView { page(palHeight: 84, pile: 90, sideBySide: true) }
             }
             .opacity(shown ? 1 : 0)
@@ -266,7 +267,7 @@ struct PlayScreen<Controls: View>: View {
     /// poo, so it never says they're a stranger, or that they can't see you.
     private var strangers: String? {
         guard !room.isOver, room.others.contains(where: { $0.name == nil }) else { return nil }
-        return "Somebody here is a friend of a friend. Only your pals can see your name."
+        return "Somebody new is here. Only your pals see your name."
     }
 
     private var resting: PalPose { room.people.filter { $0.poo && !$0.asleep }.count < 2 ? .cheer : .highFive }
