@@ -5,7 +5,7 @@ The social backend: accounts, sign-in, pals, drops, the feed, reactions and push
 - Live: https://poopalz-api.mendelow-studio.workers.dev
 - Planned: https://api.poopalz.com, once the poopalz.com zone is active (see `wrangler.toml`)
 
-**Privacy rule:** a drop shares its poo type and, if they wrote any, the sender's own words. The API has no field for health details such as Bristol type, colour, blood or pain. `POST /v1/drops` refuses any field besides `type`, `to`, `with`, `too` and `loo` (which loo it lands in, or which drop it answers), `line` and `words` (what the push says), `brewed` (the 🚨 this turned out to be), `day` (the date where you are) and the outbox's `clientId` and `at`, so a client can't send one by mistake. The gut log itself is stored only as a blob the phones encrypted, whose key the API never sees ([LOG-FORMAT.md](LOG-FORMAT.md)). Never log the blob or its `keyId`.
+**Privacy rule:** a drop shares its poo type and, if they wrote any, the sender's own words. The API has no field it can read for health details such as Bristol type, colour, blood or pain. The ones somebody shows a pal arrive locked for that pal's phone (`PUT /v1/drops/:id/details`). `POST /v1/drops` refuses any field besides `type`, `to`, `with`, `too` and `loo` (which loo it lands in, or which drop it answers), `line` and `words` (what the push says), `brewed` (the 🚨 this turned out to be), `day` (the date where you are) and the outbox's `clientId` and `at`, so a client can't send one by mistake. The gut log itself is stored only as a blob the phones encrypted, whose key the API never sees ([LOG-FORMAT.md](LOG-FORMAT.md)). Never log the blob or its `keyId`.
 
 ## Contract
 

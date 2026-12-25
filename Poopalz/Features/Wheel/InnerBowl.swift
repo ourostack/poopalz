@@ -46,12 +46,8 @@ struct InnerBowlRow: View {
 
     private var words: String {
         if seers.isEmpty { return "They see all of this page but what you type. Nobody gets a ping." }
-        if let drop = entry.dropID, let seen = model.seenBy[drop], entry.hasDetails {
-            // The others were picked, but the drop never went to them.
-            let missed = seers.filter { !seen.contains($0.id) && model.bowl.pals[$0.id] != nil }
-            if !missed.isEmpty { return "\(names(missed)) can't see this one. You didn't tell them about the poo." }
-        }
-        return "It's on this poo in their feed. Tap to take it back."
+        if ShownDetails(entry) == nil { return "There's nothing to see until you fill something in. Tap to take it back." }
+        return "If you told them about this poo, it's on it in their feed. Tap to take it back."
     }
 }
 
@@ -61,6 +57,7 @@ struct InnerBowlPicker: View {
     @Binding var isUp: Bool
     @Environment(AppModel.self) private var model
     @State private var picked: Set<String> = []
+    @State private var hasChecked = false
 
     /// A pal on an older app has no key to lock it for.
     private func canSee(_ pal: Pal) -> Bool { model.bowl.pals[pal.id] != nil }
@@ -77,7 +74,7 @@ struct InnerBowlPicker: View {
                         .accessibilityIdentifier("bowl.pal")
                     }
                 }
-                Text("They won't know who else is in it.")
+                Text(hasChecked && !model.bowl.isReady(for: model.account?.id ?? "") ? "Couldn't check whose phones can open it. Try again when you're online." : "They won't know who else is in it.")
                     .font(.poopalz(.footnote, weight: .medium))
                     .foregroundStyle(Palette.muted)
                     .padding(.horizontal, 20)
@@ -97,9 +94,12 @@ struct InnerBowlPicker: View {
             .accessibilityIdentifier("bowl.done")
         }
         .task {
-            await model.syncBowl()
             let now = entry.shown?.isEmpty == false ? entry.shown ?? [] : Set(model.innerBowl.map(\.id))
-            picked.formUnion(now.intersection(model.pals.filter(canSee).map(\.id)))
+            picked = now.intersection(model.pals.map(\.id))
+            await model.syncBowl()
+            // Whatever you've ticked meanwhile stays.
+            picked.formIntersection(model.pals.filter(canSee).map(\.id))
+            hasChecked = true
         }
     }
 }

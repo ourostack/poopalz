@@ -489,7 +489,7 @@
       }
     },
     {
-      "name": "what they ate and who's shown it survive an older app's edit, taking one back sticks, and the later bowl wins",
+      "name": "what they ate and who's shown it survive an older app's edit, a take-back beats a later edit elsewhere, and the later bowl wins",
       "phone": {
         "entries": [
           {
@@ -505,7 +505,8 @@
             "shown": [
               "sam"
             ],
-            "editedAt": "2026-12-22T12:00:00.000Z"
+            "editedAt": "2026-12-22T12:00:00.000Z",
+            "shownAt": "2026-12-22T12:00:00.000Z"
           },
           {
             "at": "2026-12-22T08:00:00.000Z",
@@ -515,7 +516,8 @@
             "ate": [],
             "ateNote": "",
             "shown": [],
-            "editedAt": "2026-12-22T13:00:00.000Z"
+            "editedAt": "2026-12-22T12:00:00.000Z",
+            "shownAt": "2026-12-22T13:00:00.000Z"
           }
         ],
         "bowl": {
@@ -547,7 +549,8 @@
             "shown": [
               "sam"
             ],
-            "editedAt": "2026-12-22T12:00:00.000Z"
+            "editedAt": "2026-12-22T13:00:00.000Z",
+            "shownAt": "2026-12-22T12:00:00.000Z"
           }
         ],
         "bowl": {
@@ -573,17 +576,21 @@
             "shown": [
               "sam"
             ],
-            "editedAt": "2026-12-22T13:00:00.000Z"
+            "editedAt": "2026-12-22T13:00:00.000Z",
+            "shownAt": "2026-12-22T12:00:00.000Z"
           },
           {
             "at": "2026-12-22T08:00:00.000Z",
             "id": "00000000-0000-4000-8000-000000000002",
             "notices": [],
             "type": "perfect",
-            "ate": [],
-            "ateNote": "",
+            "ate": [
+              "beans"
+            ],
+            "ateNote": "Chilli",
             "shown": [],
-            "editedAt": "2026-12-22T13:00:00.000Z"
+            "editedAt": "2026-12-22T13:00:00.000Z",
+            "shownAt": "2026-12-22T13:00:00.000Z"
           }
         ],
         "bowl": {
