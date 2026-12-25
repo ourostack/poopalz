@@ -1,3 +1,4 @@
+import { picturesFrom } from "./pictures";
 import { part, sittingAt } from "./loo";
 import { authenticate, later, me, notify, type Account, type Ctx } from "./context";
 import type { Env } from "./env";
@@ -209,12 +210,12 @@ export async function removePal(c: Ctx): Promise<Response> {
  * Blocks someone: you stop being pals and can't be again. `report: true` also flags them for us to look at. Somebody in
  * your loo is known by their `seat`, as you may not know who they are. If it's a pal who didn't tell you they were going,
  * you stay pals and only never share a loo again: losing them from your list would say who it was. `drop` is the one whose
- * words are being reported.
+ * words are being reported, and `picture` the picture.
  */
 export async function blockAccount(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
   const body = await readJson(c.request);
-  onlyKeys(body, ["id", "loo", "seat", "report", "drop"]);
+  onlyKeys(body, ["id", "loo", "seat", "report", "drop", "picture"]);
   const db = c.env.DB;
   const there = typeof body.seat === "number" ? await sittingAt(c.env, account.id, body.loo, body.seat) : null;
   const id = there?.id ?? body.id;
@@ -231,6 +232,7 @@ export async function blockAccount(c: Ctx): Promise<Response> {
      WHERE d.from_id = ?1 AND r.to_id = ?2 AND d.words IS NOT NULL ORDER BY d.id = ?3 DESC, d.at DESC LIMIT 10`,
   ).bind(id, account.id, typeof body.drop === "string" ? body.drop : "").all<{ id: string; at: string; words: string }>();
   const wrote = there && !there.named ? "" : results.map((one) => `\n${one.id === body.drop ? "REPORTED  " : ""}${one.at}  ${one.words}`).join("");
+  const drew = body.report !== true || (there && !there.named) ? [] : await picturesFrom(db, account.id, id as string, body.picture);
   await db.batch([
     db.prepare("INSERT OR REPLACE INTO blocks (account_id, blocked_id, created_at, reported_at) VALUES (?1, ?2, ?3, ?4)")
       .bind(account.id, id, at, body.report === true ? at : null),
@@ -241,7 +243,8 @@ export async function blockAccount(c: Ctx): Promise<Response> {
   if (body.report === true && EMAIL && EMAIL_FROM) {
     later(c, () => EMAIL.send({
       from: { email: EMAIL_FROM, name: "Poopalz" }, to: EMAIL_FROM, subject: "Somebody was reported",
-      text: `Account ${account.id} reported account ${id} at ${at}. Look at their name and handle within a day.${wrote && `\n\nThe last things they wrote to them:${wrote}`}`,
+      text: `Account ${account.id} reported account ${id} at ${at}. Look at their name and handle within a day.${wrote && `\n\nThe last things they wrote to them:${wrote}`}${drew.length ? `\n\nThe last pictures they sent them are attached${body.picture ? ", the reported one first" : ""}.` : ""}`,
+      attachments: drew.map((content, i) => ({ disposition: "attachment", filename: `${i + 1}.png`, type: "image/png", content })),
     }));
   }
   return json({ ok: true }, 201);

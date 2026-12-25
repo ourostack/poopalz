@@ -131,10 +131,10 @@ export class Room extends DurableObject<Env> {
    * Somebody reacted to a poo that's still going. It falls in on the pooper's phone, which shows everybody, unless it's
    * `thrown` from in here and flying already. True when the pooper is looking, so needs no push.
    */
-  async reacted(drop: string, name: string, emoji: string, at: string, thrown: boolean): Promise<boolean> {
+  async reacted(drop: string, name: string, emoji: string, picture: string | null, at: string, thrown: boolean): Promise<boolean> {
     const them = this.loo.people.find((one) => one.drop === drop);
     if (!them || !this.socket(them.seat) || them.v === 1) return false;
-    if (!thrown) this.tell(them, { t: "react", name, emoji, at });
+    if (!thrown) this.tell(them, { t: "react", name, emoji, ...(picture && { picture }), at });
     return true;
   }
 
@@ -524,6 +524,8 @@ interface Thing {
   kind: string;
   /** What to draw instead of the kind. Builds that don't know it draw the kind. */
   emoji?: string;
+  /** The picture to draw instead (pictures.ts). Phones that may not see it draw the emoji or the kind. */
+  picture?: string;
   /** Counts up each time somebody touches it, so every phone agrees which touch was last. */
   n: number;
   by: number;
@@ -540,6 +542,8 @@ interface Thing {
   f: number;
 }
 
+const PICTURE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
 const empty = (): Loo => ({ name: "", people: [], next: 0, f: 0, most: 0, score: 0, scores: {} });
 
 /** Only these fields, each checked, so nothing typed can ever pass through. Null for anything that has been flushed. */
@@ -553,7 +557,7 @@ function cleanThing(value: unknown, flushes: number, from?: number, by?: number)
   if (!whole(v.n, 1e9) || !whole(seat, 1e6) || !between(v.x, 0, 1) || !between(v.y, 0, 1)) return null;
   if (!between(v.vx, -20, 20) || !between(v.vy, -20, 20) || !between(v.age, 0, 1e6)) return null;
   const emoji = normalizeEmoji(v.emoji);
-  return { id: v.id, kind: v.kind, ...(emoji && { emoji }), n: v.n, by: seat, x: v.x, y: v.y, vx: v.vx, vy: v.vy, held: v.held, ...(v.thrown === true && { thrown: true }), age: v.age, f: flushes } as Thing;
+  return { id: v.id, kind: v.kind, ...(emoji && { emoji }), ...(typeof v.picture === "string" && PICTURE.test(v.picture) && { picture: v.picture }), n: v.n, by: seat, x: v.x, y: v.y, vx: v.vx, vy: v.vy, held: v.held, ...(v.thrown === true && { thrown: true }), age: v.age, f: flushes } as Thing;
 }
 
 function say(socket: WebSocket, message: unknown): void {

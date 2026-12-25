@@ -67,6 +67,7 @@ const QUIET = [
   "POST /v1/pals/find", "DELETE /v1/suggestions/:id",
   "PATCH /v1/pals/:id", "DELETE /v1/pals/:id", "POST /v1/blocks", // muting, removing and blocking
   "POST /v1/events", "POST /v1/diagnostics", "DELETE /v1/drops/:id/reactions", "DELETE /v1/drops/:id/play",
+  "POST /v1/drops/:id/pictures", // the reaction it goes on is what they hear about
 ];
 
 describe("the other person hears about it", () => {

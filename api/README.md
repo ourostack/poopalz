@@ -48,9 +48,11 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 | `POST /v1/drops` | `{type, to, clientId?, at?, with?, too?, day?, loo?, line?, words?, brewed?}` | `201 {drop:{id, type, at, recipientCount, words?}}`. Adds 1 to `pooCount`. `clientId` (8–64 of `A-Za-z0-9_-`) is the app's idempotency key, unique per account: a retry with the same one returns `200 {drop, duplicate:true}` with the original drop and sends nothing again. `at` is when it happened (an outbox send): up to a day old (`400 stale_drop` beyond), clamped to now if ahead. `loo` and `with` are below (`400 invalid_loo` and `invalid_with` for anything else). `too` is a drop in the feed you're answering with yours. `day` is the date where you are, `YYYY-MM-DD`, for streaks; one over a day from ours is ignored. `line` is which of our lines the sender saw; without it, any. `words` are their own instead, up to 100 characters: they go out under the sender's name and show in the feed. Slurs and longer ones are left behind, and the answer has no `words`; the poo always goes. `brewed` is your own 🚨 from the last day that this turned out to be: that drop changes kind and keeps its id, time, reactions and place in the loo, `to` may be empty, and only whoever answered it, or is in `to`, gets a push. If it isn't there, this is a new drop. |
 | `GET /v1/drops/:id/play` | | `101`, a WebSocket to the loo of whoever dropped it (below), with `?loo=pals` or `?loo=anyone`, and `&back=<loo>` to come back to one. For them and the pals it went to. `404 drop_not_found` for anyone else, `409 not_there` when they've gone, `426 websocket_only` without an upgrade. |
 | `DELETE /v1/drops/:id/play` | | `200 {ok:true}`. You flushed, whether or not your line got to say so. Does nothing unless you're still in a loo with that drop. |
-| `GET /v1/feed?before=<iso>&limit=50` | | `200 {items:[{id, from:{id,name,handle}, type, at, mine, reactions:[{from:{id,name}, emoji, at}]}], nextBefore}` |
-| `POST /v1/drops/:id/reactions` | `{emoji, thrown?}` | `201 {reaction:{dropId, from:{id,name}, emoji, at}}`. One reaction per person per drop; a new one replaces the old. It falls into the loo the dropper is in; `thrown: true` says it has already been thrown from inside it. |
-| `DELETE /v1/drops/:id/reactions` | | `200 {ok:true}`. Removes your reaction. |
+| `GET /v1/feed?before=<iso>&limit=50` | | `200 {items:[{id, from:{id,name,handle}, type, at, mine, reactions:[{from:{id,name}, emoji, picture?, at}]}], nextBefore}` |
+| `POST /v1/drops/:id/reactions` | `{emoji, thrown?}` or `{picture, thrown?}` | `201 {reaction:{dropId, from:{id,name}, emoji, at}}`. One reaction per person per drop; a new one replaces the old. A `picture` shows as 👀 on builds that don't know it. It falls into the loo the dropper is in; `thrown: true` says it has already been thrown from inside it. |
+| `DELETE /v1/drops/:id/reactions` | | `200 {ok:true}`. Removes your reaction, and its picture. |
+| `POST /v1/drops/:id/pictures` | a PNG, at most 256 by 256 and 200 KB | `201 {id}`. A genmoji, sticker or drawing about a drop you can see. Send the id as `picture` with a reaction, or on a thing thrown in the loo. |
+| `GET /v1/pictures/:id` | | The PNG, for whoever sent it, and for their pals who dropped or were told about that drop. Anyone else gets `404 picture_not_found`. |
 
 ### Details
 
@@ -144,10 +146,11 @@ To take back what somebody wrote with their poos, and stop them writing more:
 ```sh
 npx wrangler d1 execute poopalz --remote --command "UPDATE drops SET words = NULL WHERE from_id = '<reported id>'"
 npx wrangler d1 execute poopalz --remote --command "DELETE FROM missed WHERE from_id = '<reported id>' AND kind = 'drop'"
+npx wrangler d1 execute poopalz --remote --command "DELETE FROM pictures WHERE from_id = '<reported id>'"
 npx wrangler d1 execute poopalz --remote --command "UPDATE accounts SET muzzled = 1 WHERE id = '<reported id>'"
 ```
 
-The person keeps their account and pals. While `muzzled` is 1 their poos go out with our lines, and picking another name says to write to support. Set it back to 0 once they've asked for a decent one.
+The person keeps their account and pals. While `muzzled` is 1 their poos go out with our lines, they can't send pictures, and picking another name says to write to support. Set it back to 0 once they've asked for a decent one.
 
 ## Develop
 

@@ -41,11 +41,11 @@ export function buildDropPush(senderName: string, type: PooType, dropId: string,
   };
 }
 
-export function buildReactionPush(reactorName: string, emoji: string, dropId: string): PushMessage {
+export function buildReactionPush(reactorName: string, emoji: string, dropId: string, isPicture = false): PushMessage {
   return {
     payload: {
       aps: {
-        alert: { title: "Poopalz", body: `${reactorName} ${emoji} your 💩` },
+        alert: { title: "Poopalz", body: isPicture ? `${reactorName} made you something ${emoji}` : `${reactorName} ${emoji} your 💩` },
         sound: "default",
         "thread-id": "reactions",
       },

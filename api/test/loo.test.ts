@@ -450,7 +450,7 @@ describe("an answer, for the streaks", () => {
 });
 
 describe("me too", () => {
-  it("carries an emoji on a thing, and nothing else in its place", async () => {
+  it("carries an emoji or a picture's name on a thing, and nothing else in their place", async () => {
     const [riley, jordan] = await chain("Riley", "Jordan");
     const one = await poop(riley);
     const two = await enter(jordan, one.drop);
@@ -458,6 +458,11 @@ describe("me too", () => {
     two.say({ t: "put", thing: thing({ id: "0a1b2c3e", emoji: "hello" }) });
     expect((await one.wait("put")).thing).toEqual(thing({ by: 1, emoji: "🦄" }));
     expect((await one.wait("put", 2)).thing).toEqual(thing({ id: "0a1b2c3e", by: 1 }));
+    const picture = crypto.randomUUID();
+    two.say({ t: "put", thing: thing({ id: "0a1b2c3f", picture }) });
+    two.say({ t: "put", thing: thing({ id: "0a1b2c40", picture: "https://example.com" }) });
+    expect((await one.wait("put", 3)).thing).toEqual(thing({ id: "0a1b2c3f", by: 1, picture }));
+    expect((await one.wait("put", 4)).thing).toEqual(thing({ id: "0a1b2c40", by: 1 }));
   });
 
   it("only says what it was to the pals it went to", async () => {

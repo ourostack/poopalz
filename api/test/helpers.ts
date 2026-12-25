@@ -10,7 +10,7 @@ export interface CallOptions {
   body?: unknown;
   ip?: string;
   env?: Env;
-  rawBody?: string;
+  rawBody?: string | Uint8Array;
 }
 
 export interface CallResult<T = any> {
@@ -29,7 +29,7 @@ export function freshIp(): string {
 export async function call<T = any>(path: string, opts: CallOptions = {}): Promise<CallResult<T>> {
   const headers: Record<string, string> = { "cf-connecting-ip": opts.ip ?? freshIp() };
   if (opts.token) headers.authorization = `Bearer ${opts.token}`;
-  let body: string | undefined = opts.rawBody;
+  let body: string | Uint8Array | undefined = opts.rawBody;
   if (opts.body !== undefined) {
     headers["content-type"] = "application/json";
     body = JSON.stringify(opts.body);
@@ -42,6 +42,7 @@ export async function call<T = any>(path: string, opts: CallOptions = {}): Promi
   const ctx = createExecutionContext();
   const res = await worker.fetch(request, opts.env ?? env, ctx);
   await waitOnExecutionContext(ctx);
+  if (res.headers.get("content-type") === "image/png") return { status: res.status, body: new Uint8Array(await res.arrayBuffer()) as T, headers: res.headers };
   const text = await res.text();
   return { status: res.status, body: text ? JSON.parse(text) : undefined, headers: res.headers };
 }
