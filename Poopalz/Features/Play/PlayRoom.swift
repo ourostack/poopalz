@@ -157,9 +157,9 @@ import SwiftUI
         if isPooping, !hasLeft, let dropID, line != nil || connecting != nil || lost != nil {
             // The line may be down, and take half a minute to notice. Without a goodbye the others would think you're asleep.
             let (api, opening) = (api, line == nil ? connecting : nil)
-            Task {
+            Self.goodbyes[dropID] = Task {
                 await opening?.value
-                for wait in [2.0, 10, 30, 60] {
+                for wait in [2.0, 10, 30, 60] where !Task.isCancelled {
                     do { return try await api.stopPlaying(dropID: dropID) } catch PoopalzServiceError.unreachable { try? await Task.sleep(for: .seconds(wait)) } catch { return }
                 }
             }
@@ -169,6 +169,9 @@ import SwiftUI
         line = nil
         quit()
     }
+
+    /// What's still being said about each drop you've left, for when it lands after all.
+    static var goodbyes: [String: Task<Void, Never>] = [:]
 
     /// Off this screen without a word, because another one has your place now.
     func quit() {

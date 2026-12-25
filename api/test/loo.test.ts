@@ -339,6 +339,112 @@ describe("something's brewing", () => {
     expect(await b.wait("over")).toBeTruthy();
   });
 
+  /** Pushes that reach Apple, as "who: what they read". Everybody named has a phone. */
+  async function phones(...who: TestAccount[]) {
+    const e = { ...env, APNS_KEY_P8: (await makeP8()).pem, APNS_KEY_ID: "HR6Z29AZ4T", APNS_TEAM_ID: "743GT2AJ24" };
+    for (const [i, one] of who.entries()) await call("/v1/devices", { token: one.token, body: { apnsToken: `cd${i}`.padStart(64, "0"), environment: "sandbox" } });
+    const pushed: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input instanceof Request ? input.url : input);
+      const said = JSON.parse(String(init?.body ?? "{}")).aps?.alert;
+      pushed.push(`${who[Number(/cd(\d)$/.exec(url)![1])].name}: ${said?.body}`);
+      return new Response(null, { status: 200 });
+    });
+    const landing = async (from: TestAccount, body: object) => (await call("/v1/drops", { token: from.token, env: e, body })).body;
+    return { pushed, landing };
+  }
+  const read = async (who: TestAccount) => (await call("/v1/feed", { token: who.token })).body.items.map((one: any) => `${one.type} ${one.words ?? ""}`.trim());
+
+  it("is another poo when somebody who heard the 🚨 is left out of it", async () => {
+    const [ari, jordan, sam] = await people("Ari", "Jordan", "Sam");
+    for (const pal of [jordan, sam]) await palUp(ari, pal);
+    const { pushed, landing } = await phones(jordan, sam);
+    for (const more of [{ clientId: "warning-1" }, {}]) {
+      const { drop } = await landing(ari, { type: "warning", to: "all", clientId: "warning-1" });
+      await call(`/v1/drops/${drop.id}/reactions`, { token: jordan.token, body: { emoji: "🫡" } });
+      pushed.length = 0;
+      // The second time round, under the 🚨's own key, as if its answer was lost.
+      const body = { type: "pizza", to: [sam.id], words: "Only for Sam", brewed: drop.id, clientId: "landing-1", ...more };
+      const { drop: landed } = await landing(ari, body);
+      expect(landed.id).not.toBe(drop.id);
+      expect(await landing(ari, body)).toMatchObject({ duplicate: true, drop: { id: landed.id } });
+      expect(pushed).toEqual(["Sam: Only for Sam"]);
+      expect(await read(jordan)).toEqual(["warning"]);
+      await env.DB.prepare("DELETE FROM drops WHERE from_id = ?1").bind(ari.id).run();
+    }
+  });
+
+  it("tells whoever is picked as well, and never the words from before", async () => {
+    const [ari, jordan, sam] = await people("Ari", "Jordan", "Sam");
+    for (const pal of [jordan, sam]) await palUp(ari, pal);
+    const { pushed, landing } = await phones(jordan, sam);
+    const { drop } = await landing(ari, { type: "warning", to: [sam.id], words: "Not a word to Jordan" });
+    pushed.length = 0;
+    expect((await landing(ari, { type: "pizza", to: "all", brewed: drop.id })).drop).toMatchObject({ id: drop.id, recipientCount: 2 });
+    expect(pushed.map((one) => one.split(":")[0]).sort()).toEqual(["Jordan", "Sam"]);
+    expect(pushed.join()).not.toContain("Not a word");
+    expect([await read(jordan), await read(sam)]).toEqual([["pizza"], ["pizza"]]);
+  });
+
+  it("takes new words, and says so when they can't go", async () => {
+    const [ari] = await chain("Ari", "Jordan");
+    const { landing } = await phones();
+    for (const [words, left] of [["It was a big one", "It was a big one"], ["x".repeat(101), undefined]]) {
+      const { drop } = await landing(ari, { type: "warning", to: "all", words: "Pray for me" });
+      expect((await landing(ari, { type: "pizza", to: "all", brewed: drop.id, words })).drop.words).toBe(left);
+    }
+  });
+
+  it("pushes nobody twice when the first answer got lost, and only pals", async () => {
+    const [ari, jordan, sam] = await people("Ari", "Jordan", "Sam");
+    for (const pal of [jordan, sam]) await palUp(ari, pal);
+    const { pushed, landing } = await phones(jordan, sam);
+    const warning = { type: "warning", to: "all", clientId: "warning-1" };
+    const { drop } = await landing(ari, warning);
+    await call(`/v1/drops/${drop.id}/reactions`, { token: jordan.token, body: { emoji: "🫡" } });
+    pushed.length = 0;
+    await landing(ari, { ...warning, type: "pizza" });
+    expect(pushed.map((one) => one.split(":")[0])).toEqual(["Jordan"]);
+    // The 🚨 tries once more, from a phone that never heard.
+    expect(await landing(ari, warning)).toMatchObject({ duplicate: true, drop: { id: drop.id, type: "pizza" } });
+
+    const next = (await landing(ari, { type: "warning", to: "all" })).drop;
+    await call(`/v1/drops/${next.id}/reactions`, { token: jordan.token, body: { emoji: "🫡" } });
+    await call(`/v1/pals/${jordan.id}`, { method: "DELETE", token: ari.token });
+    pushed.length = 0;
+    await landing(ari, { type: "pizza", to: [], brewed: next.id });
+    expect(pushed).toEqual([]);
+  });
+
+  it("finds the 🚨 by either key once it has landed, and lands when the two cross", async () => {
+    const [ari, jordan] = await chain("Ari", "Jordan");
+    const warning = { type: "warning", to: "all", clientId: "warning-1" };
+    const { landing } = await phones(jordan);
+    const { drop } = await landing(ari, warning);
+    await landing(ari, { type: "pizza", to: [], brewed: drop.id, clientId: "landing-1" });
+    for (const clientId of ["warning-1", "landing-1"]) expect(await landing(ari, { ...warning, clientId })).toMatchObject({ duplicate: true, drop: { id: drop.id, type: "pizza" } });
+    for (let n = 0; n < 5; n++) {
+      const both = { to: "all", clientId: `crossing-${n}` };
+      await Promise.all([landing(ari, { ...both, type: "warning" }), landing(ari, { ...both, type: "pizza" })]);
+    }
+    expect(await read(jordan)).toEqual(Array(6).fill("pizza"));
+  });
+
+  it("is too late after a day, or for a throne in a loo they're only visiting", async () => {
+    const [ari, jordan] = await chain("Ari", "Jordan");
+    // With no `loo`, so Ari has no place anywhere.
+    const post = async (body: object) => (await call("/v1/drops", { token: ari.token, body: { to: "all", ...body } })).body.drop.id;
+    const old = await post({ type: "warning" });
+    await env.DB.prepare("UPDATE drops SET at = ?2 WHERE id = ?1").bind(old, new Date(Date.now() - 25 * 3_600_000).toISOString()).run();
+    expect(await post({ type: "pizza", brewed: old })).not.toBe(old);
+    const drop = await post({ type: "warning" });
+    const b = await poop(jordan);
+    await enter(ari, b.drop);
+    await vi.waitFor(() => expect(b.others).toEqual(["Ari"]));
+    expect(await post({ type: "pizza", to: [], brewed: drop, at: new Date(Date.now() - 1000).toISOString() })).toBe(drop);
+    expect(b.others).toEqual(["Ari"]);
+  });
+
   it("goes out with nothing flushed if it was a false alarm", async () => {
     const [ari, jordan] = await chain("Ari", "Jordan");
     const [a, b] = [await poop(ari, { type: "warning" }), await poop(jordan)];

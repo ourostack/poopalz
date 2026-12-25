@@ -120,7 +120,8 @@ export class Room extends DurableObject<Env> {
     if (!me || (!landed && !this.socket(me.seat))) return null;
     Object.assign(me, { drop, kind, told: this.loo.people.filter((one) => told.includes(one.id)).map((one) => one.seat) });
     await this.save();
-    for (const one of this.others(me)) if (one.v === 1 && this.sees(one, me)) this.tell(one, { t: "too", seat: me.seat, name: me.name, kind });
+    // To an older build that says the two of them are pooping. It only knows the first person's as theirs to answer.
+    for (const one of this.others(me)) if (one.v === 1 && !(landed && me.seat === 0) && this.sees(one, me)) this.tell(one, { t: "too", seat: me.seat, name: me.name, kind });
     if (me.v === 1) this.tell(me, { t: "too", seat: me.seat, name: me.name, kind });
     this.tellAll();
     if (!landed) await this.total("me_too");
@@ -432,8 +433,8 @@ const HITS_EVERY_MS = 300;
 /** Ouro's avatar colours. */
 const HUES = 8;
 
-/** Somebody with one brewing 🚨 keeps the loo open too, but hasn't started, and has nothing to flush. */
-const isPooping = (one: Person) => one.drop !== null && one.kind !== "warning";
+/** Somebody with one brewing 🚨 keeps the loo open too, but hasn't started, and has nothing to flush. On an older build it's a poo like any other. */
+const isPooping = (one: Person) => one.drop !== null && (one.kind !== "warning" || one.v === 1);
 
 const keptUntil = (one: Person) => (one.left ?? 0) + (!one.arrived ? ON_THE_WAY_MS : one.drop === null ? BACK_WITHIN_MS : ASLEEP_FOR_MS);
 

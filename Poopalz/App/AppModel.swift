@@ -642,6 +642,7 @@ final class AppModel {
     /// screen it was sent from. If you've had one brewing 🚨, that one becomes this. `brewed` says which, from its screen.
     func drop(_ type: PooType, to audience: Audience, live: String? = nil, too: String? = nil, says: Says = Says(), brewed: String? = nil) async -> (entry: UUID, outcome: DropOutcome, dropID: String?) {
         let isLanding = brewing(brewed) != nil && type != .warning
+        var says = says
         let entry = logPrivately(type, brewed: brewed)
         var queued = OutboxDrop(type: type, audience: audience, at: entry.at, logEntry: entry.id, too: live ?? too, says: says, brewed: isLanding ? entry.dropID : brewed)
         if !isLanding { telemetry.count(.dropLogged) }
@@ -650,10 +651,16 @@ final class AppModel {
             // The 🚨 never went, or not that we heard. The same key tells the API which it was.
             changeOutbox(of: owner) { $0.remove(waiting.id) }
             queued.id = waiting.id
-            if audience == .pals([]) { queued.audience = waiting.audience }
+            if audience == .pals([]) {
+                queued.audience = waiting.audience
+                if says.words == nil { says = waiting.says ?? says }
+                queued.says = says
+            }
         } else if audience == .pals([]), queued.brewed == nil {
             return (entry.id, .loggedOnly("Logged privately."), nil)
         }
+        // A goodbye that's still trying would flush the loo this lands in.
+        if let landing = queued.brewed { PlayRoom.goodbyes.removeValue(forKey: landing)?.cancel() }
         guard account != nil else {
             changeOutbox(of: owner) { $0.add(queued); $0.failed(queued.id, now: now()) }
             return (entry.id, .queued, nil)
@@ -691,9 +698,9 @@ final class AppModel {
 
     func remember(_ words: String) { defaults.set(Array(([words] + ownWords.filter { $0 != words }).prefix(3)), forKey: Keys.ownWords) }
 
-    /// The 🚨 in your log that hasn't turned into anything yet: the one a screen is about, or one from the last hour.
+    /// The 🚨 in your log to turn into something: the one a screen is about, even if another phone or a shortcut got there first, or one from the last hour.
     private func brewing(_ dropID: String? = nil) -> GutLogEntry? {
-        if let dropID, let one = log.entries.last(where: { $0.dropID == dropID }) { return one.type == .warning ? one : nil }
+        if let dropID, let one = log.entries.last(where: { $0.dropID == dropID }) { return one }
         return log.entries.last.flatMap { $0.type == .warning && now().timeIntervalSince($0.at) < 3600 ? $0 : nil }
     }
 
@@ -785,11 +792,14 @@ final class AppModel {
                 let drop = try await api.sendDrop(type: item.type, to: item.audience, clientID: item.id, at: item.at, live: nil, too: item.too, loo: nil, says: item.says ?? Says(), brewed: item.brewed)
                 // Signed out meanwhile: it's still in their own outbox, and sending it again makes no second drop.
                 guard account?.id == id else { return }
+                offline = false
+                // A 🚨 that turned into something on the way: that goes under the same key, and is still to be sent.
+                guard queue.items.contains(item) else { continue }
                 queue.remove(item.id)
                 delivered(drop, logEntry: item.logEntry)
-                offline = false
             } catch {
                 guard account?.id == id else { return }
+                guard queue.items.contains(item) else { continue }
                 noteFailure(error, for: id, in: session)
                 // Signed out by the answer: the rest wait for them too.
                 guard account?.id == id else { return }
