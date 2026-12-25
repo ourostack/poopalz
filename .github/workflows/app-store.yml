@@ -2,9 +2,13 @@ name: App Store
 
 # Once Apple has approved a first version, every TestFlight build of main goes on to App Review and goes live by itself.
 # A rejection opens an issue here. How it decides: apple-distribution-kit's docs/manual.md.
+#
+# Paused: it sends the build and What's New, but not the description or the age rating, so 1.1 would go live under 1.0's.
+# Before turning it back on, both have to go with the build, and Apple's privacy answers have to cover what the newest
+# build shares. Then put these back under `on:`
+#   workflow_run: { workflows: [TestFlight], types: [completed] }
+#   schedule: [{ cron: "23 * * * *" }]
 on:
-  workflow_run: { workflows: [TestFlight], types: [completed] }
-  schedule: [{ cron: "23 * * * *" }]
   workflow_dispatch:
 
 permissions: { contents: read, issues: write, pull-requests: read, statuses: read }
