@@ -84,7 +84,7 @@ struct DetailsSheet: View {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: tile + 8), spacing: 6)], spacing: 6) {
                             ForEach(Food.allCases) { food($0) }
                         }
-                        OuroTextField("What you ate", text: $ateNote, placeholder: "Or type it, just for you") { isTyping = false }
+                        OuroTextField("What you ate", text: $ateNote, placeholder: "Or type it. Pals never get this") { isTyping = false }
                             .focused($isTyping)
                             .onChange(of: isTyping) { if isTyping { closing?.cancel() } else { saveNote() } }
                             .onChange(of: ateNote) { if ateNote.count > 200 { ateNote = String(ateNote.prefix(200)) } }
