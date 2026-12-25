@@ -75,6 +75,9 @@ post("back");
 await hears("Riley after coming back", isTouch(await hear("chucked-again")));
 await api("POST", "/v1/drops", { type: "pizza", to: "all", with: drop.id });
 post("me-too");
+// An app from before loos hears no score.
+await hear("scored");
+post("saw-the-score");
 await hears("that Riley left", (message) => message.t === "over");
 await hear("left");
 await api("POST", `/v1/drops/${encodeURIComponent(drop.id)}/reactions`, { emoji: "🔥" });
