@@ -540,7 +540,11 @@ public actor FakePoopalzService: PoopalzService {
         // the cursor's text about once in a hundred runs, and the next page began with that drop again.
         let cutoff = before.flatMap(ISO8601Format.parse).map(ISO8601Format.string)
         let sorted = items.sorted { $0.at > $1.at }
-        let page = Array(sorted.filter { cutoff == nil || ISO8601Format.string($0.at) < cutoff! }.prefix(limit))
+        let page = sorted.filter { cutoff == nil || ISO8601Format.string($0.at) < cutoff! }.prefix(limit).map { item in
+            var item = item
+            item.here = live.contains(item.id)
+            return item
+        }
         return FeedPage(items: page, nextBefore: page.count == limit ? page.last.map { ISO8601Format.string($0.at) } : nil)
     }
 
