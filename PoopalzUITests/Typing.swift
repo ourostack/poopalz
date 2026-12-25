@@ -2,9 +2,10 @@ import XCTest
 
 extension XCTestCase {
     /// Types, then waits for the field to have it: on a slow runner the next tap can beat the last letters, or all of them.
+    /// Two minutes, because the letters wait for iOS's keyboard process: a simulator once took 49 seconds to restart it.
     func type(_ text: String, into field: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         field.typeText(text)
         let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", text), object: field)
-        XCTAssertEqual(XCTWaiter().wait(for: [typed], timeout: 45), .completed, "\"\(text)\" never reached the field", file: file, line: line)
+        XCTAssertEqual(XCTWaiter().wait(for: [typed], timeout: 120), .completed, "\"\(text)\" never reached the field", file: file, line: line)
     }
 }
