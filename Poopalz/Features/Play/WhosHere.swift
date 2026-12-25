@@ -185,16 +185,16 @@ enum PlayWords {
 
     /// The whole row, for VoiceOver.
     static func row(_ people: [PlayPerson], you: Int) -> String {
-        "Here: you, " + list(people.filter { $0.seat != you }) { one in
+        "Here: " + list(people.filter { $0.seat != you }, after: ["you"]) { one in
             (one.name ?? "") + (one.kind.map { ", having a \($0.name.lowercased()) one" } ?? "") + (one.asleep ? ", asleep" : "")
         }
     }
 
-    private static func list(_ people: [PlayPerson], _ known: (PlayPerson) -> String) -> String {
+    private static func list(_ people: [PlayPerson], after first: [String] = [], _ known: (PlayPerson) -> String) -> String {
         let strangers = Dictionary(grouping: people.filter { $0.name == nil }, by: \.pal)
         let through = strangers.keys.compactMap(\.self).sorted().map { pal in strangers[pal]!.count == 1 ? "\(pal)'s pal" : "\(strangers[pal]!.count) of \(pal)'s pals" }
         let rest = strangers[nil]?.count ?? 0
-        let all = people.filter { $0.name != nil }.map(known) + through + (rest == 0 ? [] : [rest == 1 ? "somebody" : "\(rest) others"])
+        let all = first + people.filter { $0.name != nil }.map(known) + through + (rest == 0 ? [] : [rest == 1 ? "somebody" : "\(rest) others"])
         return all.formatted(.list(type: .and).locale(Locale(identifier: "en_US")))
     }
 
