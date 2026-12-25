@@ -10,6 +10,7 @@ struct PlayArea: View {
     @State private var flings = 0
     @State private var chucks = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.playHues) private var hues
 
     /// What your finger is doing.
     private struct Hand {
@@ -25,7 +26,10 @@ struct PlayArea: View {
             // Only while something flies: a still screen costs nothing and lets the phone rest.
             TimelineView(.animation(paused: !room.isAwake && room.flushing == nil)) { timeline in
                 let spots = room.spots(at: timeline.date)
-                Canvas { context, size in draw(spots, in: context, size, gone: gone(at: timeline.date)) }
+                Canvas { context, size in
+                    if let start = room.flushing { draw(room.flushed, in: context, size, gone: min(1, max(0, timeline.date.timeIntervalSince(start) / PlayRoom.flushTime))) }
+                    draw(spots, in: context, size)
+                }
             }
             .contentShape(.rect)
             .gesture(
@@ -81,7 +85,7 @@ struct PlayArea: View {
             try? await Task.sleep(for: .milliseconds(280))
             while !Task.isCancelled, !room.isOver {
                 chuck(at: hand.at)
-                try? await Task.sleep(for: .milliseconds(110))
+                try? await Task.sleep(for: .seconds(room.pourEvery))
             }
         }
     }
@@ -109,14 +113,10 @@ struct PlayArea: View {
 
     // MARK: Drawing
 
-    /// How far everything is down the pan, once the sender has gone: 0 to 1.
-    private func gone(at time: Date) -> Double {
-        guard room.isOver else { return 0 }
-        return room.flushing.map { min(1, max(0, time.timeIntervalSince($0) / PlayRoom.flushTime)) } ?? 1
-    }
-
-    private func draw(_ spots: [PlayField.Spot], in context: GraphicsContext, _ size: CGSize, gone: Double) {
+    /// `gone` is how far they are down the pan, from 0 to 1.
+    private func draw(_ spots: [PlayField.Spot], in context: GraphicsContext, _ size: CGSize, gone: Double = 0) {
         guard gone < 1 else { return }
+        let hues = room.others.isEmpty || reduceMotion ? [:] : Dictionary(uniqueKeysWithValues: room.people.map { ($0.seat, hues[$0.hue % hues.count]) })
         let base = min(58, max(38, size.width * 0.12))
         var emoji: [PooType: GraphicsContext.ResolvedText] = [:]
         for spot in spots {
@@ -130,6 +130,7 @@ struct PlayArea: View {
                 y = 0.5 + (dx * sin(swirl) + dy * cos(swirl)) * pull
                 (scale, turn) = (scale * pull, turn + swirl)
             }
+            if gone == 0, let hue = hues[spot.by] { streak(behind: spot, hue, in: context, size, width: base * 0.5) }
             var one = context
             one.translateBy(x: x * size.width, y: y * size.height)
             if spot.squash > 0 { one.scaleBy(x: 1 + 0.3 * spot.squash, y: 1 - 0.3 * spot.squash) }
@@ -140,10 +141,20 @@ struct PlayArea: View {
             one.draw(text, at: .zero)
         }
     }
+
+    /// Whose throw it was, for the first moment of it.
+    private func streak(behind spot: PlayField.Spot, _ hue: Color, in context: GraphicsContext, _ size: CGSize, width: CGFloat) {
+        let left = 1 - spot.age / 0.7
+        guard left > 0, spot.speed > 0.3, !spot.held else { return }
+        let head = CGPoint(x: spot.x * size.width, y: spot.y * size.height)
+        let tail = CGPoint(x: head.x - spot.vx * 0.09 * size.width, y: head.y - spot.vy * 0.09 * size.height)
+        let path = Path { $0.move(to: tail); $0.addLine(to: head) }
+        context.stroke(path, with: .linearGradient(Gradient(colors: [hue.opacity(0), hue.opacity(0.8 * left)]), startPoint: tail, endPoint: head),
+                       style: StrokeStyle(lineWidth: width, lineCap: .round))
+    }
 }
 
-/// The live screen of a drop, on the sender's phone and on a pal's: the words, a pal to throw things at, and the
-/// buttons under it all. What's on it flies over the words, and lands on top of the buttons.
+/// The loo, on everybody's phone: who's here, the words, a pal to throw things at, and the buttons under it all. What's on it flies over the words, and lands on top of the buttons.
 struct PlayScreen<Controls: View>: View {
     let room: PlayRoom
     let title: String
@@ -169,13 +180,14 @@ struct PlayScreen<Controls: View>: View {
                 ScrollView { page(palHeight: 84, pile: 90, sideBySide: true) }
             }
             .opacity(shown ? 1 : 0)
-            if let synced = room.synced, !reduceMotion {
-                EmojiConfetti(symbols: [room.kind.emoji, synced.kind.emoji, "🎉", "🙌"]).id(synced.person.seat).ignoresSafeArea()
+            if room.syncs > 0, !reduceMotion {
+                EmojiConfetti(symbols: room.syncedKinds.map(\.emoji) + ["🎉", "🙌"]).id(room.syncs).ignoresSafeArea()
             }
         }
+        .modifier(PlayHues())
         .sensoryFeedback(.success, trigger: shown)
         .sensoryFeedback(.success, trigger: room.arrivals)
-        .sensoryFeedback(.success, trigger: room.synced)
+        .sensoryFeedback(.success, trigger: room.syncs)
         .sensoryFeedback(.impact(weight: .heavy), trigger: room.bonks)
         .onAppear {
             room.still = reduceMotion
@@ -189,12 +201,12 @@ struct PlayScreen<Controls: View>: View {
         }
         .onChange(of: room.bonks) { strike(.oh, then: resting) }
         .onChange(of: room.arrivals) { strike(.wave, then: resting) }
-        .onChange(of: room.synced) { strike(.highFive) }
+        .onChange(of: room.syncs) { strike(.highFive) }
         .onChange(of: room.isOver) { strike(.wave) }
         .accessibilityAddTraits(.isModal)
     }
 
-    private var resting: PalPose { room.synced == nil ? .cheer : .highFive }
+    private var resting: PalPose { room.people.filter(\.poo).count < 2 ? .cheer : .highFive }
 
     /// Strikes a pose, and goes back to another one a moment later.
     private func strike(_ next: PalPose, after wait: Double = 0, then back: PalPose? = nil) {
@@ -212,9 +224,15 @@ struct PlayScreen<Controls: View>: View {
 
     private func page(palHeight: CGFloat, pile: CGFloat, sideBySide: Bool) -> some View {
         VStack(spacing: 0) {
+            // Above where things fly, so a tap on a face is never a throw.
+            if room.people.count > 1, !room.isOver {
+                WhosHere(room: room, compact: sideBySide)
+                    .padding(.horizontal, 20)
+                    .padding(.top, sideBySide ? 6 : 12)
+            }
             ZStack {
                 VStack(spacing: sideBySide ? 4 : 10) {
-                    Text(title)
+                    Text(room.headline ?? title)
                         .font(.poopalz(sideBySide ? .title2 : .largeTitle, weight: .heavy))
                         .foregroundStyle(Palette.accent)
                         .accessibilityIdentifier(titleID)

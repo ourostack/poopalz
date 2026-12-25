@@ -184,6 +184,8 @@ final class AppModel {
             }
             let fake = FakePoopalzService(seed: seed)
             let model = AppModel(api: fake, tokens: MemoryTokenStore("fake-token"), logFile: GutLogFile(url: dir.appendingPathComponent("gut-log.json")), defaults: defaults)
+            let crowd = UserDefaults.standard.integer(forKey: "PoopalzCrowd")
+            if crowd > 1 { Task { await fake.setCrowd(crowd) } }
             if config.offline { Task { await fake.setOffline(true) } }
             model.watchNetwork()
             if config.seedLog { model.seedDemoLog() }
@@ -321,6 +323,9 @@ final class AppModel {
         gotNews()
         Task { await permission.register() }
     }
+
+    /// Nobody meets a stranger in the loo before this app has said that can happen.
+    private var company: Company { hasNews ? .pals : .anyone }
 
     func gotNews() {
         defaults.set(true, forKey: Keys.toldAboutLoos)
@@ -578,7 +583,7 @@ final class AppModel {
         sending.insert(queued.id)
         changeOutbox(of: owner) { $0.add(queued) }
         do {
-            let drop = try await api.sendDrop(type: type, to: audience, clientID: queued.id, at: nil, live: live)
+            let drop = try await api.sendDrop(type: type, to: audience, clientID: queued.id, at: nil, live: live, loo: company)
             settle(queued, for: owner) { $0.remove(queued.id) }
             if account?.id == owner { delivered(drop, logEntry: entry.id) }
             offline = false
@@ -666,7 +671,7 @@ final class AppModel {
         if !queue.pruneStale(now: now()).isEmpty { saveOutbox() }
         for item in outbox.due(now: now(), force: force) {
             do {
-                let drop = try await api.sendDrop(type: item.type, to: item.audience, clientID: item.id, at: item.at, live: nil)
+                let drop = try await api.sendDrop(type: item.type, to: item.audience, clientID: item.id, at: item.at, live: nil, loo: nil)
                 // Signed out meanwhile: it's still in their own outbox, and sending it again makes no second drop.
                 guard account?.id == id else { return }
                 queue.remove(item.id)
@@ -1018,7 +1023,8 @@ final class AppModel {
 
     /// A notification was tapped: show its drop in the feed.
     func open(push route: PushRoute) {
-        leaveVisit()
+        // Pooping already, after a "me too": you may well be in the same loo, so that isn't a flush yet.
+        if let visiting, visiting.isPooping { knocking?.cancel(); visiting.hangUp() } else { leaveVisit() }
         tab = .feed
         focusedDrop = route.dropID
         Task { await refreshFeed() }
@@ -1027,15 +1033,29 @@ final class AppModel {
         // The feed is already there, so if the sender has gone there's nothing to wait for or explain.
         let session = session
         knocking = Task {
-            let room = PlayRoom(api: api, dropID: route.liveDropID ?? dropID, kind: .goodOl, isHost: false)
-            guard await room.knock() else { return }
+            // The pal who sent it. If they've gone, `liveDropID` is somebody else in the loo they were in.
+            var room = PlayRoom(api: api, dropID: dropID, kind: .goodOl, isPooping: false, company: company)
+            if await !room.knock() {
+                guard let other = route.liveDropID, other != dropID else { return }
+                room = PlayRoom(api: api, dropID: other, kind: .goodOl, isPooping: false, company: company)
+                guard await room.knock() else { return }
+            }
             guard !Task.isCancelled, self.session == session, tab == .feed else { return room.leave() }
+            if room.isPooping { visiting?.quit() } else { visiting?.leave() }
             visiting = room
             tab = .wheel
         }
     }
 
-    // MARK: A pal's live screen
+    // MARK: A pal's loo
+
+    /// Blocks somebody in the loo, known or not.
+    func block(_ person: PlayPerson, in room: PlayRoom, report: Bool) async throws {
+        try await room.block(person, report: report)
+        guard person.name != nil else { return }
+        await refreshPals()
+        await refreshFeed()
+    }
 
     /// Off a pal's screen, or no longer trying to get in.
     func leaveVisit() {
@@ -1049,14 +1069,17 @@ final class AppModel {
         guard let dropID = visiting?.dropID else { return }
         leaveVisit()
         tab = .feed
-        focusedDrop = dropID
+        // Theirs, even when you went too.
+        focusedDrop = tappedDrop ?? dropID
         Task { await refreshFeed() }
     }
 
-    /// "Me too": an ordinary drop to all your pals. On a live screen it lands there, and you stay.
+    /// "Me too": an ordinary drop to all your pals. In a loo it lands there, and you're in until you flush.
     func meToo(_ type: PooType, on dropID: String, live: Bool) async -> WheelScreen.Celebration {
+        let room = live ? visiting : nil
         let result = await drop(type, to: .all, live: live ? dropID : nil)
         joinedIn.insert(dropID)
+        if let mine = result.dropID { room?.went(type, dropID: mine) }
         return celebration(of: type, result, to: .all, dropID: live ? nil : result.dropID)
     }
 
@@ -1065,7 +1088,7 @@ final class AppModel {
         let sent = if case .sent = result.outcome { true } else { false }
         let told = result.outcome != .sent(recipients: 0)
         return WheelScreen.Celebration(type: type, entry: result.entry, message: words(for: result.outcome, to: audience), sent: sent,
-                                       room: PlayRoom(api: api, dropID: told ? dropID : nil, kind: type, isHost: true))
+                                       room: PlayRoom(api: api, dropID: told ? dropID : nil, kind: type, isPooping: true, company: company))
     }
 
     #if DEBUG

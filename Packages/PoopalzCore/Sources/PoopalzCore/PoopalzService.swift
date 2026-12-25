@@ -51,12 +51,15 @@ public protocol PoopalzService: Sendable {
     func removePal(id: String) async throws
     /// Ends the pal link for good; `report` also flags them to us.
     func block(id: String, report: Bool) async throws
+    /// The same for somebody in your loo, who may be nobody you know.
+    func block(seat: Int, report: Bool) async throws
     /// Sends a drop. `clientID` makes a retry idempotent (the API answers a repeat with the original drop);
     /// `at` is when it happened, for a drop sent late from the outbox.
-    /// `live` is the drop whose live screen you're on: everybody told who's there sees yours land instead of getting a push.
-    func sendDrop(type: PooType, to audience: Audience, clientID: String?, at: Date?, live: String?) async throws -> Drop
-    /// Comes in to a drop's live screen. Throws `not_there` when the sender has gone, and `drop_not_found` when it wasn't sent to you.
-    func play(dropID: String) async throws -> any PlayLine
+    /// `live` is the drop whose loo you're in: it lands there. `loo` finds you one otherwise. Nil for a drop sent late.
+    func sendDrop(type: PooType, to audience: Audience, clientID: String?, at: Date?, live: String?, loo: Company?) async throws -> Drop
+    /// Goes in to the loo of whoever dropped this, or back to the one called `back`. Throws `not_there` when they've
+    /// gone, and `drop_not_found` when it wasn't sent to you.
+    func play(dropID: String, loo: Company, back: String?) async throws -> any PlayLine
     /// A page of the feed, newest first. Pass the page's `nextBefore` back as `before` for the next one.
     func feed(before: String?, limit: Int) async throws -> FeedPage
     /// Sets your one reaction on a drop (a new one replaces the old).
@@ -146,7 +149,7 @@ public struct HTTPPoopalzService: PoopalzService {
     private struct CodeBody: Encodable { var to: String; var challenge: String }
     private struct EventBody: Encodable { var name: ProductEvent; var build: String }
     private struct ProfileBody: Encodable { var name: String; var handle: String?; var proof: String? }
-    private struct BlockBody: Encodable { var id: String; var report: Bool }
+    private struct BlockBody: Encodable { var id: String?; var seat: Int?; var report: Bool }
     private struct InviterBody: Decodable { var from: Inviter }
     private struct DeviceBody: Encodable { var apnsToken: String; var environment: String }
     private struct InviteBody: Encodable { var inviteCode: String }
@@ -157,6 +160,7 @@ public struct HTTPPoopalzService: PoopalzService {
         var clientId: String?
         var at: Date?
         var with: String?
+        var loo: Company?
     }
     private struct PalBody: Decodable { var pal: Pal }
     private struct AskBody: Encodable { var handle: String }
@@ -303,16 +307,21 @@ public struct HTTPPoopalzService: PoopalzService {
         let _: Empty? = try await sendOptional("POST", "/v1/blocks", body: BlockBody(id: id, report: report))
     }
 
-    public func sendDrop(type: PooType, to audience: Audience, clientID: String?, at: Date?, live: String?) async throws -> Drop {
-        let body: DropResponse = try await send("POST", "/v1/drops", body: DropBody(type: type, to: audience, clientId: clientID, at: at, with: live), repeatable: clientID != nil)
+    public func block(seat: Int, report: Bool) async throws {
+        let _: Empty? = try await sendOptional("POST", "/v1/blocks", body: BlockBody(seat: seat, report: report))
+    }
+
+    public func sendDrop(type: PooType, to audience: Audience, clientID: String?, at: Date?, live: String?, loo: Company?) async throws -> Drop {
+        let body: DropResponse = try await send("POST", "/v1/drops", body: DropBody(type: type, to: audience, clientId: clientID, at: at, with: live, loo: loo), repeatable: clientID != nil)
         return body.drop
     }
 
-    public func play(dropID: String) async throws -> any PlayLine {
+    public func play(dropID: String, loo: Company, back: String?) async throws -> any PlayLine {
         let id = dropID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? dropID
         var request = try request("GET", "/v1/drops/\(id)/play", body: Optional<Int>.none, authorized: true)
         var parts = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!
         parts.scheme = parts.scheme == "http" ? "ws" : "wss"
+        parts.queryItems = [URLQueryItem(name: "loo", value: loo.rawValue)] + (back.map { [URLQueryItem(name: "back", value: $0)] } ?? [])
         request.url = parts.url
         return try await SocketLine.open(session.webSocketTask(with: request))
     }
@@ -397,7 +406,7 @@ public struct HTTPPoopalzService: PoopalzService {
 extension PoopalzService {
     /// A drop sent now, with no outbox key.
     public func sendDrop(type: PooType, to audience: Audience) async throws -> Drop {
-        try await sendDrop(type: type, to: audience, clientID: nil, at: nil, live: nil)
+        try await sendDrop(type: type, to: audience, clientID: nil, at: nil, live: nil, loo: nil)
     }
 }
 

@@ -45,7 +45,7 @@ import Testing
         #expect(abs(a.x - b.x) < 0.05 && abs(a.y - b.y) < 0.05)
         here.advance(to: 120)
         late.advance(to: 27)
-        #expect(here.spots == late.spots)
+        #expect(here.spots.map { [$0.x, $0.y, $0.turn, $0.speed] } == late.spots.map { [$0.x, $0.y, $0.turn, $0.speed] })
     }
 
     @Test func theLastTouchWinsWhicheverOrderTheyArriveIn() {
@@ -65,9 +65,9 @@ import Testing
         field.advance(to: 5)
         #expect(field.spots[0].y == 0.2)
         #expect(!field.isMoving)
-        field.letGo(seat: 2)
+        field.letGo(except: Set(0..<9).subtracting([2]))
         #expect(field.spots[0].held)
-        field.letGo(seat: 3)
+        field.letGo(except: [0])
         field.advance(to: 15)
         #expect(field.spots[0].y > 0.8)
     }
@@ -86,11 +86,50 @@ import Testing
         #expect(nearest < 0.08)
     }
 
-    @Test func aFullScreenChucksTheOldestAgain() {
+    @Test func onceYouHaveHadYourShareItsYourOwnOldestAgain() {
         var field = PlayField()
-        for _ in 0..<(PlayField.most + 25) { field.put(field.chuck(.goodOl, to: 0.5, 0.3, by: 0)) }
-        #expect(field.count == PlayField.most)
-        #expect(field.all().filter { $0.n == 2 }.count == 25)
+        field.put(PlayThing(id: "0000000a", kind: .goodOl, by: 1, x: 0.5, y: 0.5))
+        let seats: Set = [0, 1, 2, 3, 4, 5, 6, 7]
+        #expect(PlayField.share(of: 8) == 15)
+        var first: String?
+        for _ in 0..<25 {
+            let thing = field.chuck(.goodOl, to: 0.5, 0.3, by: 0, among: seats)
+            first = first ?? thing.id
+            field.put(thing)
+        }
+        #expect(field.count == 16)
+        #expect(field.thing("0000000a")?.n == 1)
+        #expect(field.thing(first!)?.n == 2)
+    }
+
+    @Test func thirtyPeopleNeverFillItPastTheMostAndNewcomersGetRoom() {
+        var field = PlayField()
+        for seat in 0..<30 { for _ in 0..<70 { field.put(field.chuck(.goodOl, to: 0.5, 0.3, by: seat, among: Set(0...seat))) } }
+        #expect(field.count <= PlayField.most)
+        #expect(field.all(by: 29).count >= 4)
+        // What people who have gone left behind goes first.
+        let (here, before) = (Set(20..<30), field.all().filter { $0.by < 20 }.count)
+        field.put(field.chuck(.goodOl, to: 0.5, 0.3, by: 40, among: here.union([40])))
+        #expect(field.all().filter { $0.by < 20 }.count == before - 1)
+    }
+
+    @Test func nothingComesBackAfterAFlush() {
+        var field = PlayField()
+        let old = thing()
+        field.put(old)
+        field.flush(1)
+        field.put(old)
+        #expect(field.isEmpty)
+        field.put(field.chuck(.goodOl, to: 0.5, 0.3, by: 0))
+        #expect(field.all().map(\.f) == [1])
+    }
+
+    @Test func whatYouThrewBeforeYouHadASeatIsYours() {
+        var field = PlayField()
+        for _ in 0..<9 { field.put(field.falling(.pizza, by: 0)) }
+        field.sit(at: 4, among: 30, flushes: 2)
+        #expect(field.all(by: 4).count == 4)
+        #expect(field.all().allSatisfy { $0.f == 2 })
     }
 
     @Test func youGrabTheNearestOneInReach() {
@@ -115,12 +154,16 @@ import Testing
     /// The same shapes as api/src/room.ts, which refuses anything else.
     @Test func theWordsOnTheLine() throws {
         let put = String(decoding: try JSONEncoder.poopalz.encode(PlaySaid.put(thing(), chucked: true)), as: UTF8.self)
-        #expect(put == #"{"chucked":true,"t":"put","thing":{"age":0,"by":0,"held":false,"id":"0a1b2c3d","kind":"goodOl","n":1,"vx":0,"vy":0,"x":0.5,"y":0.5}}"#)
+        #expect(put == #"{"chucked":true,"t":"put","thing":{"age":0,"by":0,"f":0,"held":false,"id":"0a1b2c3d","kind":"goodOl","n":1,"vx":0,"vy":0,"x":0.5,"y":0.5}}"#)
         #expect(String(decoding: try JSONEncoder.poopalz.encode(PlaySaid.bye), as: UTF8.self) == #"{"t":"bye"}"#)
         func heard(_ text: String) throws -> PlayHeard { try JSONDecoder.poopalz.decode(PlayHeard.self, from: Data(text.utf8)) }
-        #expect(try heard(#"{"t":"hi","you":1,"kind":"pizza","people":[{"seat":0,"name":"Riley"},{"seat":2}]}"#) == .hi(you: 1, kind: .pizza, people: [PlayPerson(seat: 0, name: "Riley"), PlayPerson(seat: 2)]))
-        #expect(try heard(#"{"t":"too","seat":1,"name":"Jordan","kind":"spicy"}"#) == .too(PlayPerson(seat: 1, name: "Jordan"), .spicy))
-        #expect(try heard(#"{"t":"left","seat":1}"#) == .left(seat: 1))
+        let people = #"[{"seat":0,"hue":0,"poo":true,"asleep":false,"name":"Riley","kind":"pizza"},{"seat":2,"hue":1,"poo":false,"asleep":true,"pal":"Riley"}]"#
+        let here = [PlayPerson(seat: 0, poo: true, name: "Riley", kind: .pizza), PlayPerson(seat: 2, hue: 1, asleep: true, pal: "Riley")]
+        #expect(try heard(#"{"t":"hi","you":2,"loo":"l1","f":3,"people":\#(people)}"#) == .hi(you: 2, loo: "l1", f: 3, people: here))
+        #expect(try heard(#"{"t":"who","people":\#(people)}"#) == .who(here))
+        #expect(try heard(#"{"t":"hand","to":1}"#) == .hand(to: 1))
+        #expect(try heard(#"{"t":"flush","by":1,"f":4}"#) == .flush(by: 1, f: 4))
+        #expect(String(decoding: try JSONEncoder.poopalz.encode(PlaySaid.all([], to: nil)), as: UTF8.self) == #"{"t":"all","things":[]}"#)
         #expect(throws: DecodingError.self) { try heard(#"{"t":"later"}"#) }
         #expect(PlayThing.newID().count == 8)
     }

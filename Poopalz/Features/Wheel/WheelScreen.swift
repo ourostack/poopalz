@@ -115,8 +115,7 @@ struct WheelScreen: View {
                     finish(celebration)
                     detailsFor = DetailsTarget(id: entry, visit: model.visit)
                 } onDone: {
-                    finish(celebration)
-                    Task { await model.askForPushAfterDrop() }
+                    flush(celebration)
                 }
                 .id(celebration.id)
                 .onDisappear { celebration.room.disappeared() }
@@ -127,7 +126,12 @@ struct WheelScreen: View {
                 VisitView(room: room, told: told) {
                     pickingToo = model.visit
                 } onDone: {
-                    model.finishVisit()
+                    guard room.isPooping, !room.isOver else { return model.finishVisit() }
+                    room.flush()
+                    Task {
+                        try? await Task.sleep(for: .seconds(PlayRoom.flushTime))
+                        if model.visiting === room { model.finishVisit() }
+                    }
                 }
                 .id(room.id)
                 .onDisappear { room.disappeared { if model.visiting === room { model.leaveVisit() } } }
@@ -140,7 +144,10 @@ struct WheelScreen: View {
         // One live screen at a time: going to a pal's leaves your own.
         .onChange(of: model.visiting?.id) {
             told = nil
-            if model.visiting != nil, let celebration { finish(celebration) }
+            guard let room = model.visiting, let celebration else { return }
+            // A pal who's in the same loo as you: that screen has your place now, and you haven't flushed.
+            if room.isPooping { celebration.room.quit() }
+            finish(celebration)
         }
         .onChange(of: model.landed, initial: true) { _, landed in
             guard let landed else { return }
@@ -197,6 +204,17 @@ struct WheelScreen: View {
                 .foregroundStyle(Palette.muted)
         }
         .padding(.top, 4)
+    }
+
+    /// Down it goes, and then you're out.
+    private func flush(_ celebration: Celebration) {
+        guard !celebration.room.isOver else { return }
+        celebration.room.flush()
+        Task {
+            try? await Task.sleep(for: .seconds(PlayRoom.flushTime))
+            if self.celebration == celebration { withAnimation(.smooth) { self.celebration = nil } }
+            await model.askForPushAfterDrop()
+        }
     }
 
     private func finish(_ celebration: Celebration) {

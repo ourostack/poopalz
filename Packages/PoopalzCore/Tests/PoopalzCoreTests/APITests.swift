@@ -181,7 +181,7 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
         let (api, _) = client()
         StubProtocol.handler = { _ in (201, Data(#"{"drop":{"id":"d1","type":4,"at":"2026-12-23T21:33:09.000Z","recipientCount":1}}"#.utf8)) }
         StubProtocol.failures = [.networkConnectionLost]
-        _ = try? await api.sendDrop(type: PooType.allCases[0], to: .all, clientID: "outbox-1", at: nil, live: nil)
+        _ = try? await api.sendDrop(type: PooType.allCases[0], to: .all, clientID: "outbox-1", at: nil, live: nil, loo: nil)
         #expect(StubProtocol.requests.count == 2)
         StubProtocol.requests = []
         StubProtocol.failures = [.networkConnectionLost]
@@ -242,7 +242,7 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
         let request = try #require(StubProtocol.requests.first)
         #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer t0k")
         #expect(String(decoding: request.httpBody ?? Data(), as: UTF8.self) == #"{"to":"all","type":"spicy"}"#)
-        _ = try await api.sendDrop(type: .spicy, to: .pals(["p1"]), clientID: "outbox-1", at: Date(timeIntervalSince1970: 0), live: nil)
+        _ = try await api.sendDrop(type: .spicy, to: .pals(["p1"]), clientID: "outbox-1", at: Date(timeIntervalSince1970: 0), live: nil, loo: nil)
         #expect(String(decoding: StubProtocol.requests[1].httpBody ?? Data(), as: UTF8.self)
             == #"{"at":"1970-01-01T00:00:00.000Z","clientId":"outbox-1","to":["p1"],"type":"spicy"}"#)
     }

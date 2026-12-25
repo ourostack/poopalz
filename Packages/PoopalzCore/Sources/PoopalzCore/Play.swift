@@ -1,13 +1,13 @@
 import Foundation
 
-/// One thing on a drop's live screen, as whoever touched it last left it. Everything after that touch is worked out the
+/// One thing on a loo's screen, as whoever touched it last left it. Everything after that touch is worked out the
 /// same way on every phone (``PlayField``), so only touches travel. Places run 0 to 1 across the screen, whatever its size.
 public struct PlayThing: Codable, Sendable, Equatable, Identifiable {
     public var id: String
     public var kind: PooType
     /// Counts up each time somebody touches it. The highest wins, so every phone agrees on the last touch.
     public var n: Int
-    /// The seat of whoever touched it last. The sender's is 0.
+    /// The seat of whoever touched it last.
     public var by: Int
     public var x: Double
     public var y: Double
@@ -18,9 +18,11 @@ public struct PlayThing: Codable, Sendable, Equatable, Identifiable {
     public var held: Bool
     /// Seconds since that touch.
     public var age: Double
+    /// How many flushes there had been. After the next one it's gone.
+    public var f: Int
 
-    public init(id: String, kind: PooType, n: Int = 1, by: Int = 0, x: Double, y: Double, vx: Double = 0, vy: Double = 0, held: Bool = false, age: Double = 0) {
-        (self.id, self.kind, self.n, self.by, self.held, self.age) = (id, kind, n, by, held, age)
+    public init(id: String, kind: PooType, n: Int = 1, by: Int = 0, x: Double, y: Double, vx: Double = 0, vy: Double = 0, held: Bool = false, age: Double = 0, f: Int = 0) {
+        (self.id, self.kind, self.n, self.by, self.held, self.age, self.f) = (id, kind, n, by, held, age, f)
         (self.x, self.y) = (min(1, max(0, x)), min(1, max(0, y)))
         (self.vx, self.vy) = (min(Self.fastest, max(-Self.fastest, vx)), min(Self.fastest, max(-Self.fastest, vy)))
     }
@@ -30,35 +32,53 @@ public struct PlayThing: Codable, Sendable, Equatable, Identifiable {
     static func newID() -> String { String(format: "%08x", UInt32.random(in: .min ... .max)) }
 }
 
-/// Somebody on the live screen. They have a name only if they're your pal.
+/// Somebody in the loo, as this phone may see them.
 public struct PlayPerson: Codable, Sendable, Equatable, Identifiable {
     public var seat: Int
+    /// 0 to 7, one of Ouro's avatar colours.
+    public var hue: Int
+    /// They're pooping. If not, they came in to keep somebody company.
+    public var poo: Bool
+    /// Their phone has gone, but their place is kept.
+    public var asleep: Bool
+    /// Only if they're your pal.
     public var name: String?
+    /// What they dropped, if you were told.
+    public var kind: PooType?
+    /// The pal of yours they came through, for somebody you don't know.
+    public var pal: String?
     public var id: Int { seat }
 
-    public init(seat: Int, name: String? = nil) { (self.seat, self.name) = (seat, name) }
+    public init(seat: Int, hue: Int = 0, poo: Bool = false, asleep: Bool = false, name: String? = nil, kind: PooType? = nil, pal: String? = nil) {
+        (self.seat, self.hue, self.poo, self.asleep, self.name, self.kind, self.pal) = (seat, hue, poo, asleep, name, kind, pal)
+    }
 }
 
-/// What a phone on the live screen tells the others.
+/// Who you can share a loo with: only pals until this app has told you that a pal's pal can turn up.
+public enum Company: String, Codable, Sendable { case pals, anyone }
+
+/// What a phone in the loo tells the others.
 public enum PlaySaid: Sendable, Equatable {
     /// A thing was touched. `chucked` when it's a new one, which is all the server counts.
     case put(PlayThing, chucked: Bool)
-    /// Everything that's there, for somebody who has just come in.
-    case all([PlayThing], to: Int)
+    /// Things that are there, for one seat, or for everybody.
+    case all([PlayThing], to: Int?)
     case bye
 }
 
-/// What a phone on the live screen hears.
+/// What a phone in the loo hears.
 public enum PlayHeard: Sendable, Equatable {
-    /// You're in: your seat, what the drop was, and who else is here.
-    case hi(you: Int, kind: PooType, people: [PlayPerson])
-    case came(PlayPerson)
-    case left(seat: Int)
+    /// You're in: your seat, which loo, how many flushes it has had, and everybody here, you too.
+    case hi(you: Int, loo: String, f: Int, people: [PlayPerson])
+    /// Everybody here, whenever that changes.
+    case who([PlayPerson])
     case put(PlayThing)
     case all([PlayThing])
-    /// Somebody here has just dropped one as well.
-    case too(PlayPerson, PooType)
-    /// The sender has gone.
+    /// Somebody has just come in, and this phone is the one to show them what's there.
+    case hand(to: Int)
+    /// Somebody pooping is done, and everything goes down the pan.
+    case flush(by: Int, f: Int)
+    /// Nobody pooping is left, or this phone has to go.
     case over
 }
 
@@ -75,7 +95,7 @@ extension PlaySaid: Encodable {
         case .all(let things, let to):
             try body.encode("all", forKey: .t)
             try body.encode(things, forKey: .things)
-            try body.encode(to, forKey: .to)
+            try body.encodeIfPresent(to, forKey: .to)
         case .bye:
             try body.encode("bye", forKey: .t)
         }
@@ -83,25 +103,24 @@ extension PlaySaid: Encodable {
 }
 
 extension PlayHeard: Decodable {
-    private enum Key: String, CodingKey { case t, you, kind, people, seat, name, thing, things }
+    private enum Key: String, CodingKey { case t, you, loo, f, people, thing, things, to, by }
 
     public init(from decoder: any Decoder) throws {
         let body = try decoder.container(keyedBy: Key.self)
-        func person() throws -> PlayPerson { PlayPerson(seat: try body.decode(Int.self, forKey: .seat), name: try body.decodeIfPresent(String.self, forKey: .name)) }
         switch try body.decode(String.self, forKey: .t) {
-        case "hi": self = .hi(you: try body.decode(Int.self, forKey: .you), kind: try body.decode(PooType.self, forKey: .kind), people: try body.decode([PlayPerson].self, forKey: .people))
-        case "came": self = .came(try person())
-        case "left": self = .left(seat: try body.decode(Int.self, forKey: .seat))
+        case "hi": self = .hi(you: try body.decode(Int.self, forKey: .you), loo: try body.decode(String.self, forKey: .loo), f: try body.decode(Int.self, forKey: .f), people: try body.decode([PlayPerson].self, forKey: .people))
+        case "who": self = .who(try body.decode([PlayPerson].self, forKey: .people))
         case "put": self = .put(try body.decode(PlayThing.self, forKey: .thing))
         case "all": self = .all(try body.decode([PlayThing].self, forKey: .things))
-        case "too": self = .too(try person(), try body.decode(PooType.self, forKey: .kind))
+        case "hand": self = .hand(to: try body.decode(Int.self, forKey: .to))
+        case "flush": self = .flush(by: try body.decode(Int.self, forKey: .by), f: try body.decode(Int.self, forKey: .f))
         case "over": self = .over
         case let other: throw DecodingError.dataCorruptedError(forKey: .t, in: body, debugDescription: "Unknown message \(other)")
         }
     }
 }
 
-/// A phone's open line to a drop's live screen. `heard` ends when the line drops or closes.
+/// A phone's open line to a loo. `heard` ends when the line drops or closes.
 public protocol PlayLine: Sendable {
     var heard: AsyncStream<PlayHeard> { get }
     /// Lost quietly if the line has dropped. After `bye` it closes.
@@ -125,7 +144,11 @@ public struct PlayField: Sendable {
         /// How hard it has just landed, fading to 0, to squash it with.
         public var squash: Double
         /// Screens per second.
-        public var speed: Double
+        public var vx: Double
+        public var vy: Double
+        public var speed: Double { (vx * vx + vy * vy).squareRoot() }
+        /// Seconds since somebody touched it.
+        public var age: Double
         public var by: Int
         public var n: Int
         /// How big to draw it against the usual size.
@@ -150,13 +173,17 @@ public struct PlayField: Sendable {
         }
     }
 
-    /// More than this and the oldest gets chucked again, which fills the screen without slowing anybody's phone.
-    public static let most = 60
+    /// The most there can be before somebody's gets chucked again. It fills the screen without slowing anybody's phone.
+    public static let most = 120
+    /// How many of them are yours. Everybody only ever takes back their own, so two phones never grab the same one.
+    static func share(of people: Int) -> Int { min(60, max(4, most / max(1, people))) }
     static let step = 1.0 / 120
     private static let gravity = 3.2
     private var bodies: [Body] = []
     /// This phone's clock, in seconds.
     private var now = 0.0
+    /// How many flushes there have been. Things from before the last one never come back.
+    public private(set) var flushes = 0
 
     public init() {}
 
@@ -169,23 +196,34 @@ public struct PlayField: Sendable {
     public var spots: [Spot] {
         bodies.map { body in
             Spot(id: body.thing.id, kind: body.thing.kind, x: body.x, y: body.y, turn: body.turn, held: body.thing.held, squash: body.squash,
-                 speed: (body.vx * body.vx + body.vy * body.vy).squareRoot(), by: body.thing.by, n: body.thing.n, size: 0.85 + 0.5 * Self.chance(body.thing.id, 1))
+                 vx: body.vx, vy: body.vy, age: now - body.touched, by: body.thing.by, n: body.thing.n, size: 0.85 + 0.5 * Self.chance(body.thing.id, 1))
         }
     }
 
     public func thing(_ id: String) -> PlayThing? { bodies.first { $0.thing.id == id }?.thing }
 
-    /// Everything there, with how long ago each was touched, for somebody who has just come in.
-    public func all() -> [PlayThing] {
-        bodies.map { body in
+    /// Everything there, with how long ago each was touched, for another phone. With a seat, only what they touched last.
+    public func all(by seat: Int? = nil) -> [PlayThing] {
+        bodies.filter { seat == nil || $0.thing.by == seat }.map { body in
             var thing = body.thing
             thing.age = min(1000, max(0, now - body.touched))
             return thing
         }
     }
 
-    /// Takes a touch, this phone's or another's. An older one than it has is ignored.
+    /// Everything goes down the pan.
+    public mutating func flush(_ flushes: Int) { (bodies, self.flushes) = ([], flushes) }
+
+    /// This phone has just been given a seat: what it threw while it waited is from there, and no more than its share.
+    public mutating func sit(at seat: Int, among people: Int, flushes: Int) {
+        self.flushes = flushes
+        bodies = bodies.suffix(Self.share(of: people))
+        for index in bodies.indices { (bodies[index].thing.by, bodies[index].thing.f) = (seat, flushes) }
+    }
+
+    /// Takes a touch, this phone's or another's. One older than it has, or from before a flush, is ignored.
     public mutating func put(_ thing: PlayThing) {
+        guard thing.f == flushes else { return }
         if let index = bodies.firstIndex(where: { $0.thing.id == thing.id }) {
             let last = bodies[index].thing
             guard (thing.n, thing.by) > (last.n, last.by) else { return }
@@ -194,14 +232,9 @@ public struct PlayField: Sendable {
         bodies.append(Body(thing, now: now))
     }
 
-    /// Lets go of whatever somebody who has gone was holding.
-    public mutating func letGo(seat: Int) { letGo { $0 == seat } }
-
     /// Lets go of whatever is held by anybody but these.
-    public mutating func letGo(except seats: Set<Int>) { letGo { !seats.contains($0) } }
-
-    private mutating func letGo(_ gone: (Int) -> Bool) {
-        for index in bodies.indices where bodies[index].thing.held && gone(bodies[index].thing.by) {
+    public mutating func letGo(except seats: Set<Int>) {
+        for index in bodies.indices where bodies[index].thing.held && !seats.contains(bodies[index].thing.by) {
             bodies[index].thing.held = false
             bodies[index].thing.age = 0
             bodies[index].touched = now
@@ -209,20 +242,33 @@ public struct PlayField: Sendable {
         }
     }
 
-    /// A new thing on its way from the bottom of the screen to where you tapped. When the screen is full, it's the oldest again.
-    public func chuck(_ kind: PooType, to x: Double, _ y: Double, by seat: Int) -> PlayThing {
+    /// A new thing on its way from the bottom of the screen to where you tapped. Once you've had your share of the
+    /// screen, it's your oldest again.
+    public func chuck(_ kind: PooType, to x: Double, _ y: Double, by seat: Int, among seats: Set<Int> = []) -> PlayThing {
         let from = min(0.95, max(0.05, x + Double.random(in: -0.2...0.2)))
         // Just enough speed to top out where the finger is, so it hangs there for a moment.
         let rise = max(0.15, 1 - y)
         let up = (2 * Self.gravity * rise).squareRoot()
         let sideways = (x - from) / (up / Self.gravity)
-        let recycled = bodies.count >= Self.most ? bodies.first { !$0.thing.held }?.thing : nil
-        return PlayThing(id: recycled?.id ?? PlayThing.newID(), kind: kind, n: (recycled?.n ?? 0) + 1, by: seat, x: from, y: 1, vx: sideways, vy: -up)
+        let again = toChuckAgain(by: seat, among: seats.union([seat]))
+        return PlayThing(id: again?.id ?? PlayThing.newID(), kind: kind, n: (again?.n ?? 0) + 1, by: seat, x: from, y: 1, vx: sideways, vy: -up, f: flushes)
+    }
+
+    /// Nil while there's room for another.
+    private func toChuckAgain(by seat: Int, among seats: Set<Int>) -> PlayThing? {
+        let free = bodies.map(\.thing).filter { !$0.held }
+        let mine = free.filter { $0.by == seat }
+        if mine.count >= Self.share(of: seats.count) { return mine.first }
+        guard bodies.count >= Self.most else { return nil }
+        // Somebody has just come in to a full screen. Any of what people who have gone left behind, or else of whoever
+        // has the most, picked at random so two phones rarely pick the same.
+        if let left = free.filter({ !seats.contains($0.by) }).randomElement() { return left }
+        return Dictionary(grouping: free, by: \.by).max { $0.value.count < $1.value.count }?.value.randomElement()
     }
 
     /// Something falling in from the top, for the moment you drop.
-    public static func falling(_ kind: PooType, by seat: Int = 0) -> PlayThing {
-        PlayThing(id: PlayThing.newID(), kind: kind, by: seat, x: .random(in: 0.08...0.92), y: 0, vx: .random(in: -0.5...0.5), vy: .random(in: 0...0.8))
+    public func falling(_ kind: PooType, by seat: Int) -> PlayThing {
+        PlayThing(id: PlayThing.newID(), kind: kind, by: seat, x: .random(in: 0.08...0.92), y: 0, vx: .random(in: -0.5...0.5), vy: .random(in: 0...0.8), f: flushes)
     }
 
     /// The nearest thing to a point, if it's within `reach`, measured in points on a screen of this size.
@@ -241,7 +287,7 @@ public struct PlayField: Sendable {
     /// Picks it up, carries it or lets it go: the same thing, touched once more.
     public func touched(_ id: String, by seat: Int, at x: Double, _ y: Double, vx: Double = 0, vy: Double = 0, held: Bool) -> PlayThing? {
         guard let last = thing(id) else { return nil }
-        return PlayThing(id: id, kind: last.kind, n: last.n + 1, by: seat, x: x, y: y, vx: vx, vy: vy, held: held)
+        return PlayThing(id: id, kind: last.kind, n: last.n + 1, by: seat, x: x, y: y, vx: vx, vy: vy, held: held, f: flushes)
     }
 
     /// Moves everything on to `time`, in seconds on this phone's clock. With `still`, for Reduce Motion, everything goes
