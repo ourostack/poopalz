@@ -34,23 +34,28 @@ final class InviteTexter: NSObject, CNContactPickerDelegate, MFMessageComposeVie
 
     /// Opens Apple's picker. When it isn't up within 10 seconds, as can happen on a phone that just started, iOS gives up
     /// waiting. Then it either never shows (#131), or loads a second time in the same sheet, where Done can hand over the
-    /// copy nobody touched: no one, whoever you picked. So a picker that late is swapped for a new one, shown or not. Its
-    /// process runs by then, so the new one opens at once.
-    private func pick(animated: Bool) {
+    /// copy nobody touched: no one, whoever you picked. So a picker that late is swapped for a new one, shown or not, which
+    /// mostly opens at once because its process runs by then. Each new one gets 5 seconds longer to show, so a slow start
+    /// gets there too. None opens once you've turned the page or opened something else.
+    private func pick(animated: Bool, patience: Duration = .seconds(9.5)) {
+        let visit = model?.visit
         let picker = CNContactPickerViewController()
         picker.delegate = self
         picker.displayedPropertyKeys = [CNContactPhoneNumbersKey, CNContactEmailAddressesKey]
         picker.predicateForEnablingContact = NSPredicate(format: "phoneNumbers.@count + emailAddresses.@count > 0")
         UIViewController.top?.present(picker, animated: animated)
-        let late = ContinuousClock.now + .seconds(9.5)
+        let asked = ContinuousClock.now
         Task { [weak self, weak picker] in
-            while let picker, picker.viewIfLoaded?.window == nil, ContinuousClock.now < late { try? await Task.sleep(for: .milliseconds(50)) }
-            guard let picker, ContinuousClock.now >= late else { return }
+            while let picker, picker.viewIfLoaded?.window == nil, asked.duration(to: .now) < patience { try? await Task.sleep(for: .milliseconds(50)) }
+            guard let picker, asked.duration(to: .now) >= .seconds(9.5) else { return }
             picker.delegate = nil
             picker.viewIfLoaded?.isHidden = true
             // One that never showed is still on its way in, and waiting for that to end would take as long as it does.
             if picker.viewIfLoaded?.window != nil { await UIViewController.settle() }
-            picker.dismiss(animated: false) { self?.pick(animated: false) }
+            picker.dismiss(animated: false) {
+                guard let self, self.model?.visit == visit, let page = self.page, UIViewController.top === page else { return }
+                self.pick(animated: false, patience: patience + .seconds(5))
+            }
         }
     }
 
