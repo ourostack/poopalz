@@ -348,7 +348,11 @@ public actor FakePoopalzService: PoopalzService {
 
     public func pals() async throws -> PalList {
         try check()
-        return PalList(pals: palList, requests: requests, invites: made, asked: asked, suggestions: suggestions)
+        return PalList(pals: palList.map { pal in
+            var pal = pal
+            pal.streak = pal.streak ?? 0
+            return pal
+        }, requests: requests, invites: made, asked: asked, suggestions: suggestions)
     }
 
     public func findPals(emails: [String]) async throws -> [FoundPal] {

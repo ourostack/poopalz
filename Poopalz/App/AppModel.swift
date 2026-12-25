@@ -631,7 +631,7 @@ final class AppModel {
     /// screen it was sent from.
     func drop(_ type: PooType, to audience: Audience, live: String? = nil, too: String? = nil) async -> (entry: UUID, outcome: DropOutcome, dropID: String?) {
         let entry = logPrivately(type)
-        let queued = OutboxDrop(type: type, audience: audience, at: entry.at, logEntry: entry.id)
+        let queued = OutboxDrop(type: type, audience: audience, at: entry.at, logEntry: entry.id, too: live ?? too)
         telemetry.count(.dropLogged)
         let (owner, session) = (owner, session)
         guard account != nil else {
@@ -731,7 +731,7 @@ final class AppModel {
         if !queue.pruneStale(now: now()).isEmpty { saveOutbox() }
         for item in outbox.due(now: now(), force: force) {
             do {
-                let drop = try await api.sendDrop(type: item.type, to: item.audience, clientID: item.id, at: item.at, live: nil, too: nil, loo: nil)
+                let drop = try await api.sendDrop(type: item.type, to: item.audience, clientID: item.id, at: item.at, live: nil, too: item.too, loo: nil)
                 // Signed out meanwhile: it's still in their own outbox, and sending it again makes no second drop.
                 guard account?.id == id else { return }
                 queue.remove(item.id)
@@ -864,7 +864,7 @@ final class AppModel {
             asked = list.asked ?? []
             joinedIDs = Set(list.invites.compactMap(\.joinedId))
             savePals()
-            if defaults.dictionary(forKey: Keys.sawStreaks) == nil { sawStreaks() }
+            if defaults.dictionary(forKey: Keys.sawStreaks) == nil, pals.allSatisfy({ $0.streak != nil }) { sawStreaks() }
             for invite in list.invites where invited[invite.code] != nil {
                 guard let id = invite.joinedId else { continue }
                 forget(invite.code)
@@ -1141,6 +1141,8 @@ final class AppModel {
     func streaksUp() async -> [Pal] {
         await refreshPals()
         guard let saw = defaults.dictionary(forKey: Keys.sawStreaks) as? [String: Int] else { return [] }
+        // The API leaves them out when it couldn't work them out.
+        guard pals.allSatisfy({ $0.streak != nil }) else { return [] }
         sawStreaks()
         return pals.filter { ($0.streak ?? 0) > max(1, saw[$0.id] ?? 0) }.sorted { $0.streak! > $1.streak! }
     }

@@ -72,9 +72,24 @@ describe("streaks", () => {
     await went(sam, 0, { loo: "anyone", to: [riley.id] });
     expect((await between(riley, jordan)).streak).toBe(1);
     expect((await between(riley, sam)).streak).toBe(1);
-    expect((await between(jordan, sam)).streak).toBe(1);
+    // Sam left Jordan out, and this must not say they are here.
+    expect((await between(jordan, sam)).streak).toBe(0);
     await react(riley, two);
     expect((await between(riley, jordan)).streak).toBe(1);
+  });
+
+  it("doesn't count an answer from somebody who wasn't told", async () => {
+    const [riley, jordan, sam] = await trio();
+    await went(sam, 0, { too: await went(riley, 0, { to: [jordan.id] }) });
+    expect((await between(riley, sam)).streak).toBe(0);
+  });
+
+  it("goes by the date where they are", async () => {
+    const [riley, jordan] = await trio();
+    const tomorrow = new Date(Date.now() + DAY).toISOString().slice(0, 10);
+    await react(jordan, await went(riley, 0));
+    await react(jordan, await went(riley, 0, { day: tomorrow }));
+    expect((await between(riley, jordan)).streak).toBe(2);
   });
 
   it("waits when nobody goes, and ends after two dates nobody answered", () => {
