@@ -87,6 +87,7 @@ struct DetailsSheet: View {
                         OuroTextField("What you ate", text: $ateNote, placeholder: "Or type it, just for you") { isTyping = false }
                             .focused($isTyping)
                             .onChange(of: isTyping) { if isTyping { closing?.cancel() } else { saveNote() } }
+                            .onChange(of: ateNote) { if ateNote.count > 200 { ateNote = String(ateNote.prefix(200)) } }
                             .accessibilityIdentifier("ate.note")
                     }
                     if let entry, entry.dropID != nil, !model.pals.isEmpty { InnerBowlRow(entry: entry, isPicking: $isPicking) }
@@ -103,6 +104,7 @@ struct DetailsSheet: View {
             .scrollDismissesKeyboard(.interactively)
             .onAppear { ateNote = entry?.ateNote ?? "" }
             .onDisappear(perform: saveNote)
+            .onChange(of: isPicking) { closing?.cancel() }
             .navigationDestination(isPresented: $isPicking) {
                 if let entry { InnerBowlPicker(entry: entry, isUp: $isPicking) }
             }

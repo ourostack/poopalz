@@ -99,17 +99,20 @@ public final class InnerBowl {
             guard let bytes = try? keys.key(name(id), accountID: accountID), let key = try? BowlSeal.Private(rawRepresentation: bytes) else { continue }
             found = try? BowlSeal.open(blob, with: key, from: item.from.id, to: accountID, drop: item.id)
         }
+        // All of it from a newer app.
+        if found?.words.isEmpty == true { found = nil }
         opened[memory] = .some(found)
         return found
     }
 
-    /// Locked for every phone of every one of these pals.
-    public func lock(_ details: ShownDetails, for ids: Set<String>, drop: String) throws -> [String: [String: String]] {
+    /// Locked for every phone of every one of these pals. A key that doesn't work is skipped, so it can't hold up the others.
+    public func lock(_ details: ShownDetails, for ids: Set<String>, drop: String) -> [String: [String: String]] {
         guard let accountID else { return [:] }
         var all: [String: [String: String]] = [:]
         for id in ids {
             for key in (pals[id] ?? []).compactMap(publicKey) {
-                all[id, default: [:]][BowlSeal.keyID(key)] = try BowlSeal.lock(details, for: key, from: accountID, to: id, drop: drop)
+                guard let blob = try? BowlSeal.lock(details, for: key, from: accountID, to: id, drop: drop) else { continue }
+                all[id, default: [:]][BowlSeal.keyID(key)] = blob
             }
         }
         return all
