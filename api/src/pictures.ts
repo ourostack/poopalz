@@ -35,7 +35,8 @@ export async function postPicture(c: Ctx): Promise<Response> {
     [LIMITS.picturesPerIp, clientIp(c.request)],
   ]);
   const tooBig = () => new ApiError(413, "picture_too_big", "That picture is too big.");
-  if (Number(c.request.headers.get("content-length") ?? 0) > PICTURE_MAX) throw tooBig();
+  // One that won't say how long it is could be any length.
+  if (!(Number(c.request.headers.get("content-length") ?? NaN) <= PICTURE_MAX)) throw tooBig();
   const png = new Uint8Array(await c.request.arrayBuffer());
   if (png.length > PICTURE_MAX) throw tooBig();
   if (!isSmallPng(png)) throw new ApiError(400, "invalid_picture", `A picture is a PNG, at most ${WIDEST} across.`);
@@ -67,8 +68,8 @@ export const isTheirPicture = async (db: D1Database, id: unknown, dropId: string
   typeof id === "string" && (await db.prepare("SELECT 1 FROM pictures WHERE id = ?1 AND drop_id = ?2 AND from_id = ?3").bind(id, dropId, accountId).first()) !== null;
 
 /** The last few `from` sent that `viewer` could see, for a report. The one reported, if any, comes first. */
-export async function picturesFrom(db: D1Database, viewer: string, from: string, reported: unknown): Promise<Uint8Array[]> {
-  const { results } = await db.prepare(`SELECT p.png FROM pictures p WHERE p.from_id = ?2 AND ${SEES} ORDER BY p.id = ?3 DESC, p.at DESC LIMIT 5`)
-    .bind(viewer, from, typeof reported === "string" ? reported : "").all<{ png: ArrayLike<number> }>();
-  return results.map((one) => new Uint8Array(one.png));
+export async function picturesFrom(db: D1Database, viewer: string, from: string, reported: unknown): Promise<{ id: string; png: Uint8Array }[]> {
+  const { results } = await db.prepare(`SELECT p.id, p.png FROM pictures p WHERE p.from_id = ?2 AND ${SEES} ORDER BY p.id = ?3 DESC, p.at DESC LIMIT 5`)
+    .bind(viewer, from, typeof reported === "string" ? reported : "").all<{ id: string; png: ArrayLike<number> }>();
+  return results.map(({ id, png }) => ({ id, png: new Uint8Array(png) }));
 }

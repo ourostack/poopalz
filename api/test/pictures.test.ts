@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PICTURE_MAX } from "../src/pictures";
+import worker from "../src/index";
 import { account, call, drop, env, palUp, type TestAccount } from "./helpers";
 
 /** The head of a PNG `size` across, then `length` bytes in all. The API reads no more of it than that. */
@@ -33,7 +34,7 @@ describe("pictures", () => {
     expect(await see(ari, id)).toBe(404);
   });
 
-  it("rides on a reaction, and goes when the reaction does", async () => {
+  it("rides on a reaction, and goes a day after the reaction does", async () => {
     const [ari, sam] = [await account("Ari"), await account("Sam")];
     await palUp(ari, sam);
     const d = await drop(ari);
@@ -43,13 +44,17 @@ describe("pictures", () => {
     expect((await call("/v1/feed", { token: ari.token })).body.items[0].reactions).toMatchObject([{ emoji: "👀", picture: first }]);
     const second = (await send(sam, d.id)).body.id;
     await react(sam, d.id, { picture: second });
-    expect([await see(ari, first), await see(ari, second)]).toEqual([404, 200]);
     await react(sam, d.id, { emoji: "🔥" });
     expect((await call("/v1/feed", { token: ari.token })).body.items[0].reactions[0]).not.toHaveProperty("picture");
-    expect(await see(ari, second)).toBe(404);
     const third = (await send(sam, d.id)).body.id;
     await react(sam, d.id, { picture: third });
+    await env.DB.prepare("UPDATE pictures SET at = ?2 WHERE id = ?1").bind(first, "2026-01-01T00:00:00.000Z").run();
+    await env.DB.prepare("UPDATE pictures SET at = ?2 WHERE id = ?1").bind(third, "2026-01-01T00:00:00.000Z").run();
+    const sweep = () => worker.scheduled({} as ScheduledController, env);
+    await sweep();
+    expect([await see(ari, first), await see(ari, second), await see(ari, third)]).toEqual([404, 200, 200]);
     await call(`/v1/drops/${d.id}/reactions`, { method: "DELETE", token: sam.token });
+    await sweep();
     expect(await see(ari, third)).toBe(404);
   });
 
@@ -76,6 +81,10 @@ describe("pictures", () => {
     expect(sent[0].text).toContain("the reported one first");
     expect(sent[0].attachments).toHaveLength(5);
     expect(sent[0].attachments[0].content).toEqual(png(10));
+    const cal = await account("Cal");
+    await palUp(cal, sam);
+    await call("/v1/blocks", { token: cal.token, env: { ...env, EMAIL, EMAIL_FROM: "hello@poopalz.com" } as never, body: { id: sam.id, report: true, picture: id } });
+    expect(sent[1].text).toContain("The reported picture had already gone.");
     await env.DB.prepare("UPDATE accounts SET muzzled = 1 WHERE id = ?1").bind(sam.id).run();
     expect((await send(sam, (await drop(sam)).id)).body.error.code).toBe("muzzled");
   });

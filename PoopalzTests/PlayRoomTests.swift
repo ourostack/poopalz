@@ -570,9 +570,14 @@ struct PlayRoomTests {
         #expect(await model.newReactions().map(\.emoji) == ["🐸"])
         let room = PlayRoom(api: fake, dropID: nil, kind: .pizza, isPooping: true, company: .anyone)
         room.appeared()
-        room.left([Reaction(from: PersonRef(id: "a", name: "Riley"), emoji: "🦄", at: .now)])
+        room.left([Reaction(from: PersonRef(id: "a", name: "Riley"), emoji: Chosen(picture: "rileys"), at: .now)])
         #expect(room.headline == "Riley left you this")
         await until { room.count == 2 }
+        // It's from an earlier poo, and would say whose this is to somebody who wasn't told about this one.
+        #expect(room.spots(at: .now).allSatisfy { $0.picture == nil })
+        // Nobody has been told about this poo, so a picture of yours stays here.
+        room.pick(.picture(Data([0x89])))
+        await until { room.picked?.picture != nil }
     }
 
     @Test func aStreakThatWentUpIsShownOnceAndNotTheOnesYouCameWith() async throws {

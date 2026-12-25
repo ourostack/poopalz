@@ -243,8 +243,8 @@ export async function blockAccount(c: Ctx): Promise<Response> {
   if (body.report === true && EMAIL && EMAIL_FROM) {
     later(c, () => EMAIL.send({
       from: { email: EMAIL_FROM, name: "Poopalz" }, to: EMAIL_FROM, subject: "Somebody was reported",
-      text: `Account ${account.id} reported account ${id} at ${at}. Look at their name and handle within a day.${wrote && `\n\nThe last things they wrote to them:${wrote}`}${drew.length ? `\n\nThe last pictures they sent them are attached${body.picture ? ", the reported one first" : ""}.` : ""}`,
-      attachments: drew.map((content, i) => ({ disposition: "attachment", filename: `${i + 1}.png`, type: "image/png", content })),
+      text: `Account ${account.id} reported account ${id} at ${at}. Look at their name and handle within a day.${wrote && `\n\nThe last things they wrote to them:${wrote}`}${drew.length ? `\n\nThe last pictures they sent them are attached${drew[0].id === body.picture ? ", the reported one first" : ""}.` : ""}${body.picture && drew[0]?.id !== body.picture ? "\n\nThe reported picture had already gone." : ""}`,
+      attachments: drew.map(({ png }, i) => ({ disposition: "attachment", filename: `${i + 1}.png`, type: "image/png", content: png })),
     }));
   }
   return json({ ok: true }, 201);

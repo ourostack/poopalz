@@ -485,15 +485,13 @@ async function react(c: Ctx): Promise<Response> {
   const picture = (body.picture as string | undefined) ?? null;
   const now = nowIso();
   // A new one keeps the time of the first: changing your mind isn't another reaction.
-  const [, { results: [{ at }] }] = await db.batch<{ at: string }>([
-    db.prepare("DELETE FROM pictures WHERE id = (SELECT picture FROM reactions WHERE drop_id = ?1 AND from_id = ?2) AND id IS NOT ?3").bind(dropId, account.id, picture),
-    db
-      .prepare(
-        `INSERT INTO reactions (drop_id, from_id, emoji, at, picture) VALUES (?1, ?2, ?3, ?4, ?5)
-         ON CONFLICT(drop_id, from_id) DO UPDATE SET emoji = excluded.emoji, picture = excluded.picture RETURNING at`,
-      )
-      .bind(dropId, account.id, emoji, now, picture),
-  ]);
+  const { at } = (await db
+    .prepare(
+      `INSERT INTO reactions (drop_id, from_id, emoji, at, picture) VALUES (?1, ?2, ?3, ?4, ?5)
+       ON CONFLICT(drop_id, from_id) DO UPDATE SET emoji = excluded.emoji, picture = excluded.picture RETURNING at`,
+    )
+    .bind(dropId, account.id, emoji, now, picture)
+    .first<{ at: string }>())!;
   if (drop.from_id !== account.id) {
     await answered(db, dropId, account.id);
     const seen = await reacted(c.env, dropId, account.name, emoji, picture, at, body.thrown === true);
@@ -507,11 +505,7 @@ async function react(c: Ctx): Promise<Response> {
 async function unreact(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
   const dropId = decodeURIComponent(c.params[0]);
-  const db = c.env.DB;
-  await db.batch([
-    db.prepare("DELETE FROM pictures WHERE id = (SELECT picture FROM reactions WHERE drop_id = ?1 AND from_id = ?2)").bind(dropId, account.id),
-    db.prepare("DELETE FROM reactions WHERE drop_id = ?1 AND from_id = ?2").bind(dropId, account.id),
-  ]);
+  await c.env.DB.prepare("DELETE FROM reactions WHERE drop_id = ?1 AND from_id = ?2").bind(dropId, account.id).run();
   return json({ ok: true });
 }
 
@@ -582,11 +576,13 @@ export default {
     if (failed) throw failed.reason;
   },
 
-  /** Clears out what has expired: sign-in proofs, rate-limit counts with their IP addresses, and the emails on old invites. */
+  /** Clears out what has expired: sign-in proofs, pictures that were only thrown or have been taken back, rate-limit counts with their IP addresses, and the emails on old invites. */
   async scheduled(_event: ScheduledController, env: Env): Promise<void> {
     await env.DB.batch([
       env.DB.prepare("DELETE FROM proofs WHERE expires_at < ?1").bind(nowIso()),
       env.DB.prepare("DELETE FROM here WHERE at < ?1").bind(new Date(Date.now() - LONGEST_MS).toISOString()),
+      // A day is long enough for a loo, and for somebody to report one that was taken back.
+      env.DB.prepare("DELETE FROM pictures WHERE at < ?1 AND id NOT IN (SELECT picture FROM reactions WHERE picture IS NOT NULL)").bind(new Date(Date.now() - 86_400_000).toISOString()),
       env.DB.prepare("DELETE FROM missed WHERE created_at < ?1").bind(missedSince()),
       env.DB.prepare("DELETE FROM rate_limits WHERE expires_at < ?1").bind(Math.floor(Date.now() / 1000)),
       env.DB.prepare("UPDATE invites SET to_hash = NULL WHERE to_hash IS NOT NULL AND (joined_id IS NOT NULL OR created_at < ?1)").bind(new Date(Date.now() - 90 * 86_400_000).toISOString()),
