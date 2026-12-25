@@ -476,6 +476,57 @@ describe("falling asleep and leaving", () => {
     expect(one.others).toEqual(["Jordan goodOl"]);
   });
 
+  it("stays put when the loo of the push they tapped won't have them", async () => {
+    const [riley, jordan, kim, zed] = await people("Riley", "Jordan", "Kim", "Zed");
+    for (const [a, b] of [[riley, jordan], [kim, zed], [riley, kim], [riley, zed]]) await palUp(a, b);
+    await call("/v1/blocks", { token: riley.token, body: { id: zed.id } });
+    const [one, two] = [await poop(jordan), await poop(riley, { to: [jordan.id] })];
+    const three = await poop(kim);
+    await poop(zed);
+    expect((await knock(riley, three.drop)).status).toBe(409);
+    expect(await looOf(riley)).toBe(two.hi.loo);
+    expect(two.closed).toBe(false);
+    expect(one.others).toEqual(["Riley goodOl"]);
+    expect(one.got("flush")).toEqual([]);
+  });
+
+  it("is done on every phone of theirs when one of them flushes", async () => {
+    const [riley, jordan] = await chain("Riley", "Jordan");
+    const [one, two] = [await poop(riley), await poop(jordan)];
+    await call(`/v1/drops/${two.drop}/play`, { method: "DELETE", token: jordan.token });
+    await two.wait("done");
+    await one.wait("flush");
+  });
+
+  it("finds its way back when the answer to its me too got lost", async () => {
+    const [riley, jordan, sam] = await people("Riley", "Jordan", "Sam");
+    for (const [a, b] of [[riley, jordan], [riley, sam], [jordan, sam]]) await palUp(a, b);
+    const one = await poop(riley);
+    await poop(sam);
+    const two = await enter(jordan, one.drop);
+    const mine = await send(jordan, { with: one.drop });
+    await vi.waitFor(() => expect(two.got("who").at(-1).drop).toBe(mine));
+    expect(one.got("who").at(-1).drop).toBe(one.drop);
+    two.socket.close();
+    one.say({ t: "bye" });
+    await vi.waitFor(async () => expect(await looOf(riley)).toBeUndefined());
+    expect((await enter(jordan, one.drop, `loo=anyone&back=${two.hi.loo}`)).hi.drop).toBe(mine);
+  });
+
+  it("isn't kept open by somebody whose phone never came", async () => {
+    const [riley, jordan, sam] = await people("Riley", "Jordan", "Sam");
+    for (const [a, b] of [[riley, jordan], [riley, sam], [jordan, sam]]) await palUp(a, b);
+    const one = await poop(riley);
+    const two = await enter(sam, one.drop);
+    await send(jordan);
+    one.say({ t: "bye" });
+    await two.wait("flush");
+    expect(two.closed).toBe(false);
+    await change(two.hi.loo, (it) => { it.loo.people.find((who: any) => !who.arrived).left -= 30_000; });
+    await runDurableObjectAlarm(room(two.hi.loo));
+    await two.wait("over");
+  });
+
   it("gives a me too its own loo when everybody has just flushed", async () => {
     const [riley, jordan] = await chain("Riley", "Jordan");
     const one = await poop(riley);
