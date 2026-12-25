@@ -38,7 +38,8 @@ public actor FakePoopalzService: PoopalzService {
                          at: now.addingTimeInterval(-52 * 60), mine: false,
                          reactions: [Reaction(from: PersonRef(id: ethan.id, name: ethan.name), emoji: "🙌", at: now.addingTimeInterval(-50 * 60)),
                                      Reaction(from: PersonRef(id: josh.id, name: josh.name), emoji: "🙌", at: now.addingTimeInterval(-49 * 60)),
-                                     Reaction(from: PersonRef(id: josh.id, name: josh.name), emoji: "💪", at: now.addingTimeInterval(-48 * 60))]),
+                                     Reaction(from: PersonRef(id: josh.id, name: josh.name), emoji: "💪", at: now.addingTimeInterval(-48 * 60))],
+                         words: "Ten out of ten. I'd like to thank the porridge."),
                 FeedItem(id: "d3", from: PersonRef(id: josh.id, name: josh.name, handle: josh.handle), type: .coffee,
                          at: now.addingTimeInterval(-3 * 3600), mine: false, reactions: []),
             ]
@@ -431,7 +432,9 @@ public actor FakePoopalzService: PoopalzService {
         items.removeAll { $0.from.id == id }
     }
 
-    public func block(id: String, report: Bool) async throws {
+    public private(set) var reportedDrops: [String] = []
+    public func block(id: String, report: Bool, drop: String?) async throws {
+        if let drop { reportedDrops.append(drop) }
         try await removePal(id: id)
     }
 
@@ -441,7 +444,7 @@ public actor FakePoopalzService: PoopalzService {
         blockedSeats.append("\(loo) \(seat)")
     }
 
-    public func sendDrop(type: PooType, to audience: Audience, clientID: String?, at: Date?, live: String?, too: String?, loo: Company?) async throws -> Drop {
+    public func sendDrop(type: PooType, to audience: Audience, clientID: String?, at: Date?, live: String?, too: String?, loo: Company?, says: Says) async throws -> Drop {
         try check()
         if failNextDrops > 0 {
             failNextDrops -= 1
@@ -456,21 +459,27 @@ public actor FakePoopalzService: PoopalzService {
         dropsMade += 1
         dropsMadeLive.append(live)
         if let item = items.first(where: { $0.id == live ?? too }) { answer(item) }
+        let words = refusesWords ? nil : says.words
         let recipients: Int
         switch audience {
         case .all: recipients = palList.count
         case .pals(let ids): recipients = ids.filter { id in palList.contains { $0.id == id } }.count
         }
-        let drop = Drop(id: makeID("drop"), type: type, at: min(at ?? Date(), Date()), recipientCount: recipients)
+        let drop = Drop(id: makeID("drop"), type: type, at: min(at ?? Date(), Date()), recipientCount: recipients, words: words)
+        said.append(says)
         if let clientID { byClientID[clientID] = drop }
         let me = account!
-        items.insert(FeedItem(id: drop.id, from: PersonRef(id: me.id, name: me.name, handle: me.handle), type: type, at: drop.at, mine: true), at: 0)
+        items.insert(FeedItem(id: drop.id, from: PersonRef(id: me.id, name: me.name, handle: me.handle), type: type, at: drop.at, mine: true, words: words), at: 0)
         await answer()
         // As URLSession does when the task that's waiting is cancelled.
         if Task.isCancelled { throw PoopalzServiceError.unreachable }
         return drop
     }
 
+    private var refusesWords = false
+    public func setRefusesWords(_ refuses: Bool) { refusesWords = refuses }
+    /// What each drop said.
+    public private(set) var said: [Says] = []
     /// Which loo each `play` asked to come back to.
     public private(set) var backs: [String?] = []
     public private(set) var stopped: [String] = []

@@ -7,7 +7,7 @@ let package = Package(
     platforms: [.iOS(.v26), .macOS(.v26)],
     products: [.library(name: "PoopalzCore", targets: ["PoopalzCore"])],
     targets: [
-        .target(name: "PoopalzCore"),
+        .target(name: "PoopalzCore", resources: [.process("Resources")]),
         .testTarget(name: "PoopalzCoreTests", dependencies: ["PoopalzCore"]),
     ]
 )

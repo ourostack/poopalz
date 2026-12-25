@@ -1,3 +1,4 @@
+import { cleanWords } from "../src/handles";
 import { describe, expect, it } from "vitest";
 import { POO_TYPES, REACTION_EMOJI } from "../src/types";
 import { account, call, drop, env, freshIp, palUp } from "./helpers";
@@ -136,6 +137,18 @@ describe("invites and blocks", () => {
     }
     const row = await env.DB.prepare("SELECT reported_at FROM blocks WHERE account_id = ?1").bind(a.id).first<{ reported_at: string }>();
     expect(row!.reported_at).toBeTruthy();
+  });
+
+  it("somebody we've had to rename can't pick another name or write, but still goes", async () => {
+    const [a, b] = [await account("Ari"), await account("Sam")];
+    await palUp(a, b);
+    await env.DB.prepare("UPDATE accounts SET name = 'Pal', muzzled = 1 WHERE id = ?1").bind(b.id).run();
+    for (const body of [{ name: "Worse" }, { handle: "worse_one" }]) {
+      expect((await call("/v1/me", { method: "PATCH", token: b.token, body })).body.error.code).toBe("muzzled");
+    }
+    expect((await call("/v1/me", { method: "PATCH", token: b.token, body: { name: "Pal", findable: false } })).status).toBe(200);
+    const sent = await call("/v1/drops", { token: b.token, body: { type: "pizza", to: "all", words: "Hello" } });
+    expect([sent.status, sent.body.drop.words]).toEqual([201, undefined]);
   });
 
   it("only a pal can be blocked", async () => {
@@ -526,5 +539,31 @@ describe("reactions", () => {
     expect(bFeed.body.items[0].reactions.map((r: any) => r.from.id)).toEqual([a.id]);
     const aFeed = await call("/v1/feed", { token: a.token });
     expect(aFeed.body.items[0].reactions).toHaveLength(2);
+  });
+});
+
+describe("own words", () => {
+  const say = async (words: unknown) => {
+    const [a, b] = [await account("Ari"), await account("Sam")];
+    await palUp(a, b);
+    const res = await call("/v1/drops", { token: a.token, body: { type: "spicy", to: "all", words, clientId: "outbox-words" } });
+    expect(res.status).toBe(201);
+    const [item] = (await call("/v1/feed", { token: b.token })).body.items;
+    expect(item.words).toBe(res.body.drop.words);
+    const again = await call("/v1/drops", { token: a.token, body: { type: "spicy", to: "all", words, clientId: "outbox-words" } });
+    expect(again.body.drop.words).toBe(item.words);
+    return item.words;
+  };
+
+  it("go to the pals who were told, on one line", async () => {
+    expect(await say("  Oren just\navada\u202E cadabra'd his plumbing 🪄 ")).toBe("Oren just avada cadabra'd his plumbing 🪄");
+    for (const fine of ["Torpedo away, a spicy one, suspicious, a retardant, snigger, Pakistan", "It was a go. Ok, no kikis", "Spic and span!", "A chink in the armour", "Our Maine coon watched", "Niggardly portions", "👨‍👩‍👧‍👦", "٩(◕‿◕)۶"]) expect(await say(fine)).toBe(fine);
+    expect(await say("💩".repeat(100))).toBe("💩".repeat(100));
+  });
+
+  it("stay behind when they aren't fit to send, and the poo goes anyway", async () => {
+    const bad = ["what a f4ggot", "n i g g e r", "n.i.g.g.e.r", "nig ger", "f a g got", "a k i k e", "neo-nazi", "you-kike", "kike,spic", "n!gger", "sp!c", "kike1", "nіgger", "ni\u200Bgger", "heil h1tler", "those spics", "kill your self"];
+    for (const words of ["", "   ", "\u200B", "\u3164", 7, "x".repeat(101), ...bad]) expect([words, cleanWords(words)]).toEqual([words, null]);
+    expect(await say(bad[0])).toBeUndefined();
   });
 });

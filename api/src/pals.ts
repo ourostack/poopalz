@@ -208,12 +208,13 @@ export async function removePal(c: Ctx): Promise<Response> {
 /**
  * Blocks someone: you stop being pals and can't be again. `report: true` also flags them for us to look at. Somebody in
  * your loo is known by their `seat`, as you may not know who they are. If it's a pal who didn't tell you they were going,
- * you stay pals and only never share a loo again: losing them from your list would say who it was.
+ * you stay pals and only never share a loo again: losing them from your list would say who it was. `drop` is the one whose
+ * words are being reported.
  */
 export async function blockAccount(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
   const body = await readJson(c.request);
-  onlyKeys(body, ["id", "loo", "seat", "report"]);
+  onlyKeys(body, ["id", "loo", "seat", "report", "drop"]);
   const db = c.env.DB;
   const there = typeof body.seat === "number" ? await sittingAt(c.env, account.id, body.loo, body.seat) : null;
   const id = there?.id ?? body.id;
@@ -224,6 +225,12 @@ export async function blockAccount(c: Ctx): Promise<Response> {
   ).bind(account.id, id).first()));
   if (!known) throw new ApiError(400, "not_a_pal", "You can only block a pal, someone who asked to be one, or somebody in your loo.");
   const at = nowIso();
+  // What they've written to this pal lately, which may be what it's about. Read before they part.
+  const { results } = await db.prepare(
+    `SELECT d.id, d.at, d.words FROM drops d JOIN drop_recipients r ON r.drop_id = d.id
+     WHERE d.from_id = ?1 AND r.to_id = ?2 AND d.words IS NOT NULL ORDER BY d.id = ?3 DESC, d.at DESC LIMIT 10`,
+  ).bind(id, account.id, typeof body.drop === "string" ? body.drop : "").all<{ id: string; at: string; words: string }>();
+  const wrote = there && !there.named ? "" : results.map((one) => `\n${one.id === body.drop ? "REPORTED  " : ""}${one.at}  ${one.words}`).join("");
   await db.batch([
     db.prepare("INSERT OR REPLACE INTO blocks (account_id, blocked_id, created_at, reported_at) VALUES (?1, ?2, ?3, ?4)")
       .bind(account.id, id, at, body.report === true ? at : null),
@@ -234,7 +241,7 @@ export async function blockAccount(c: Ctx): Promise<Response> {
   if (body.report === true && EMAIL && EMAIL_FROM) {
     later(c, () => EMAIL.send({
       from: { email: EMAIL_FROM, name: "Poopalz" }, to: EMAIL_FROM, subject: "Somebody was reported",
-      text: `Account ${account.id} reported account ${id} at ${at}. Look at their name and handle within a day.`,
+      text: `Account ${account.id} reported account ${id} at ${at}. Look at their name and handle within a day.${wrote && `\n\nThe last things they wrote to them:${wrote}`}`,
     }));
   }
   return json({ ok: true }, 201);

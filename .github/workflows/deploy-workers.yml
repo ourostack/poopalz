@@ -8,7 +8,7 @@ name: Deploy Workers
 on:
   push:
     branches: [main]
-    paths: ["sites/**", "api/**", ".github/workflows/deploy-workers.yml"]
+    paths: ["sites/**", "api/**", "Packages/PoopalzCore/Sources/PoopalzCore/Resources/lines.json", ".github/workflows/deploy-workers.yml"]
   workflow_dispatch:
 
 permissions:

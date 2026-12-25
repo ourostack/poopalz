@@ -1,0 +1,93 @@
+{
+  "warning": [
+    "🚨 Code brown! {name} just issued a poo warning. Evacuate the area! 🚨",
+    "⚠️ {name} has issued a poo warning. This is not a drill. 💩",
+    "🚨 {name} is running. You know why. 🏃",
+    "📢 Attention, pals! {name} needs that bathroom right now. 💩",
+    "🚧 Clear the hallway! {name} is coming through. 💩"
+  ],
+  "gassy": [
+    "💨 Toot toot! {name} dropped a gassy one. Hold your breath, pals! 💩",
+    "🎺 {name} brought the brass section. 💨",
+    "🎈 {name} is a little lighter now. 💨",
+    "🌬️ Strong winds reported near {name}. 💩",
+    "🚂 Choo choo! {name} has left the station. 💨"
+  ],
+  "baby": [
+    "👶 Aww, {name} made a teeny baby poo. We're all so proud. 💩",
+    "🐣 {name} just hatched a little one. 💩",
+    "🔍 {name} went. You'll need a magnifying glass. 💩",
+    "🤏 {name} did a small one. It counts! 💩",
+    "🍼 It's a poo! {name} and baby are doing great. 💩"
+  ],
+  "perfect": [
+    "👌 Chef's kiss! {name} just landed the perfect poo. 💩",
+    "🏆 {name} has nothing left to prove. 💩",
+    "🎯 One and done. {name} is having a great day. 💩",
+    "✨ No wiping. {name} walks among legends. 💩",
+    "🧘 {name} is at peace. 💩"
+  ],
+  "watery": [
+    "💦 Splash zone! {name} had a watery one. Send thoughts and toilet paper. 🧻",
+    "🌊 Surf's up! {name} is riding it out. 💩",
+    "☔️ {name} needs an umbrella. 💩",
+    "🚿 Not a shower. Just {name}. 💩",
+    "🛟 Somebody throw {name} a line. 💦"
+  ],
+  "coffee": [
+    "☕️ The coffee kicked in. {name} has taken the throne. 💩",
+    "⏰ One sip. That's all it took. {name} is in there. ☕️",
+    "☕️ {name} ordered it to go. 💩",
+    "🏎️ From cup to throne in record time. Nice one, {name}. ☕️",
+    "☕️ {name} had the dark roast. 💩"
+  ],
+  "pizza": [
+    "🍕 Last night's pizza says hi. {name} just delivered a large. 💩",
+    "🛵 Delivery! {name} dropped it off in 30 minutes or less. 🍕",
+    "🍕 Extra cheese, no regrets. {name} is in there. 💩",
+    "📦 {name} has returned the pizza. 🍕",
+    "🍕 Eight slices in, one poo out. Well done, {name}. 💩"
+  ],
+  "beer": [
+    "🍺 Cheers! {name} broke the seal. 💩",
+    "🍻 Last night was fun. {name} is paying the tab. 💩",
+    "🍺 {name} is on tap. 💩",
+    "🥴 {name} and last night's beers are saying goodbye. 💩",
+    "🍺 This round's on {name}. 💩"
+  ],
+  "stanky": [
+    "Bada-Bing, Bada-Boom, {name} has cleared the room 😷💩",
+    "🕯️ {name} needs a candle. Maybe two. 😷",
+    "🦨 A skunk just complimented {name}. 😷",
+    "🪟 Open a window! {name} is in there. 😷",
+    "🌲 The air freshener quit. Thanks, {name}. 😷"
+  ],
+  "giant": [
+    "🐘 Call a plumber! {name} just dropped a whopper. 💩",
+    "🚢 {name} has launched a ship. 💩",
+    "🦕 Scientists would like a word with {name}. 💩",
+    "📏 {name} is looking for a longer ruler. 💩",
+    "🏔️ {name} did it! The view from up there is lovely. 💩"
+  ],
+  "spicy": [
+    "🔥 Ring of fire! {name} is paying for that hot sauce. 💩",
+    "🌶️ It burned going in, too. Stay strong, {name}. 🔥",
+    "🧯 Somebody bring {name} a fire extinguisher. 💩",
+    "🐉 {name} has woken the dragon. 🔥",
+    "🌋 {name} said extra hot. {name} meant it. 🔥"
+  ],
+  "explosive": [
+    "💥 KABOOM! {name} had an explosive one. Stand back! 💩",
+    "🎆 Happy New Year from {name}! 💥",
+    "🚀 3, 2, 1… {name} has lift-off! 💥",
+    "🧨 {name} lit the fuse. 💩",
+    "🌪️ It was over in seconds. {name} is fine. The bathroom isn't. 💥"
+  ],
+  "goodOl": [
+    "💩 {name} dropped a good ol' poo. A classic. 💩",
+    "💩 {name} went. Tale as old as time. 💩",
+    "🪑 {name} has a seat. The best seat in the house. 💩",
+    "📰 {name} is in there with something to read. 💩",
+    "💩 Another day, another poo from {name}. 💩"
+  ]
+}

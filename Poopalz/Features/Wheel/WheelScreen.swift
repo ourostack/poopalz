@@ -192,8 +192,8 @@ struct WheelScreen: View {
         }
         // Fold sheets: open flat as a book, each rests on the page that opened it instead of across the fold.
         .ouroFoldSheet(isPresented: model.sheet($picking), surface: Palette.cream) {
-            PalPickerSheet(type: selection, pals: model.pals, sending: sending) { audience in
-                send(to: audience)
+            PalPickerSheet(type: selection, pals: model.pals, sending: sending) { audience, says in
+                send(to: audience, says)
             }
             .presentationDetents([.medium, .large])
             .presentationBackground(Palette.cream)
@@ -271,14 +271,14 @@ struct WheelScreen: View {
         }
     }
 
-    private func send(to audience: Audience) {
+    private func send(to audience: Audience, _ says: Says) {
         guard !sending else { return }
         // Held here, as a fold before the answer comes builds this view again.
         let (sending, picking, celebration) = ($sending, $picking, $celebration)
         sending.wrappedValue = true
         let type = selection
         Task {
-            let result = await model.drop(type, to: audience)
+            let result = await model.drop(type, to: audience, says: says)
             sending.wrappedValue = false
             picking.wrappedValue = nil
             try? await Task.sleep(for: .milliseconds(250))

@@ -138,8 +138,11 @@ public struct Drop: Codable, Sendable, Equatable {
     public var at: Date
     /// How many pals it went to.
     public var recipientCount: Int?
+    /// Your own words, if they went with it.
+    public var words: String?
 
-    public init(id: String, type: PooType, at: Date, recipientCount: Int? = nil) {
+    public init(id: String, type: PooType, at: Date, recipientCount: Int? = nil, words: String? = nil) {
+        self.words = words
         self.id = id
         self.type = type
         self.at = at
@@ -247,10 +250,13 @@ public struct FeedItem: Codable, Sendable, Equatable, Identifiable {
     public var at: Date
     public var mine: Bool
     public var reactions: [Reaction]
+    /// What they wrote about it.
+    public var words: String?
     /// Whoever dropped it is still in their loo, so you can go in. Nil from an API that doesn't say.
     public var here: Bool?
 
-    public init(id: String, from: PersonRef, type: PooType, at: Date, mine: Bool, reactions: [Reaction] = [], here: Bool? = nil) {
+    public init(id: String, from: PersonRef, type: PooType, at: Date, mine: Bool, reactions: [Reaction] = [], words: String? = nil, here: Bool? = nil) {
+        self.words = words
         self.id = id
         self.from = from
         self.type = type
