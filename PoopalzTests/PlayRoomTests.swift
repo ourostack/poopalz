@@ -548,7 +548,7 @@ struct PlayRoomTests {
         #expect(await model.streaksUp().isEmpty)
         // Seven is one of the numbers that get a party.
         let room = PlayRoom(api: fake, dropID: nil, kind: .pizza, isPooping: true, company: .anyone)
-        room.appeared()
+        room.appeared(on: screen)
         room.fired(up)
         #expect(room.headline == "You + Ethan 🔥 7 A whole week!")
         #expect(room.parties == 1)
