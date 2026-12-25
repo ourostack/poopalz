@@ -58,7 +58,7 @@ public protocol PoopalzService: LockedLogService {
     /// Ends the pal link for good; `report` also flags them to us.
     func block(id: String, report: Bool) async throws
     /// The same for somebody in your loo, who may be nobody you know.
-    func block(seat: Int, report: Bool) async throws
+    func block(seat: Int, loo: String, report: Bool) async throws
     /// Sends a drop. `clientID` makes a retry idempotent (the API answers a repeat with the original drop);
     /// `at` is when it happened, for a drop sent late from the outbox.
     /// `live` is the drop whose loo you're in: it lands there. `loo` finds you one otherwise. Nil for a drop sent late.
@@ -66,6 +66,8 @@ public protocol PoopalzService: LockedLogService {
     /// Goes in to the loo of whoever dropped this, or back to the one called `back`. Throws `not_there` when they've
     /// gone, and `drop_not_found` when it wasn't sent to you.
     func play(dropID: String, loo: Company, back: String?) async throws -> any PlayLine
+    /// You flushed while the line was down. Does nothing unless you're still in a loo with this drop.
+    func stopPlaying(dropID: String) async throws
     /// A page of the feed, newest first. Pass the page's `nextBefore` back as `before` for the next one.
     func feed(before: String?, limit: Int) async throws -> FeedPage
     /// Sets your one reaction on a drop (a new one replaces the old).
@@ -155,7 +157,7 @@ public struct HTTPPoopalzService: PoopalzService {
     private struct CodeBody: Encodable { var to: String; var challenge: String }
     private struct EventBody: Encodable { var name: ProductEvent; var build: String }
     private struct ProfileBody: Encodable { var name: String; var handle: String?; var proof: String? }
-    private struct BlockBody: Encodable { var id: String?; var seat: Int?; var report: Bool }
+    private struct BlockBody: Encodable { var id: String?; var loo: String?; var seat: Int?; var report: Bool }
     private struct InviterBody: Decodable { var from: Inviter }
     private struct DeviceBody: Encodable { var apnsToken: String; var environment: String }
     private struct InviteBody: Encodable { var inviteCode: String }
@@ -317,8 +319,8 @@ public struct HTTPPoopalzService: PoopalzService {
         let _: Empty? = try await sendOptional("POST", "/v1/blocks", body: BlockBody(id: id, report: report))
     }
 
-    public func block(seat: Int, report: Bool) async throws {
-        let _: Empty? = try await sendOptional("POST", "/v1/blocks", body: BlockBody(seat: seat, report: report))
+    public func block(seat: Int, loo: String, report: Bool) async throws {
+        let _: Empty? = try await sendOptional("POST", "/v1/blocks", body: BlockBody(loo: loo, seat: seat, report: report))
     }
 
     public func sendDrop(type: PooType, to audience: Audience, clientID: String?, at: Date?, live: String?, loo: Company?) async throws -> Drop {
@@ -334,6 +336,11 @@ public struct HTTPPoopalzService: PoopalzService {
         parts.queryItems = [URLQueryItem(name: "loo", value: loo.rawValue)] + (back.map { [URLQueryItem(name: "back", value: $0)] } ?? [])
         request.url = parts.url
         return try await SocketLine.open(session.webSocketTask(with: request))
+    }
+
+    public func stopPlaying(dropID: String) async throws {
+        let id = dropID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? dropID
+        _ = try await raw("DELETE", "/v1/drops/\(id)/play", repeatable: true)
     }
 
     /// The API's largest page.

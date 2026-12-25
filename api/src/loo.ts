@@ -37,6 +37,7 @@ async function sit(env: Env, loo: string, guest: Guest): Promise<Seated | null> 
  * so exactly one of them moves.
  */
 export async function goIn(env: Env, account: Account, drop: MyDrop, build: Build): Promise<Seated | null> {
+  if (Date.now() - Date.parse(drop.at) > LONGEST_MS) return null;
   const guest: Guest = { id: account.id, name: account.name, drop: drop.id, kind: drop.type, ...build };
   const back = await whereIs(env, account.id);
   if (back?.drop_id === drop.id) {
@@ -108,16 +109,16 @@ export async function part(env: Env, a: string, b: string): Promise<void> {
   await Promise.all(results.map(({ loo }) => room(env, loo).part(a, b)));
 }
 
-/** Who has this seat in the loo somebody is in, or null. */
-export async function sittingAt(env: Env, accountId: string, seat: number): Promise<string | null> {
+/** Who has this seat in the loo somebody is in, and whether they can see who it is. Null if they've moved to another loo since. */
+export async function sittingAt(env: Env, accountId: string, loo: unknown, seat: number): Promise<{ id: string; named: boolean } | null> {
   const place = await whereIs(env, accountId);
-  return place && room(env, place.loo).at(accountId, seat);
+  return place?.loo === loo ? room(env, place!.loo).at(accountId, seat) : null;
 }
 
-/** Somebody deleting their account leaves first. */
-export async function leave(env: Env, accountId: string): Promise<void> {
+/** Gone, wherever they are: they flushed while their line was down (only if they're still in on `dropId`), or are deleting their account. */
+export async function leave(env: Env, accountId: string, dropId?: string): Promise<void> {
   const place = await whereIs(env, accountId);
-  if (place) await room(env, place.loo).out(accountId);
+  if (place && (dropId === undefined || place.drop_id === dropId)) await room(env, place.loo).out(accountId);
 }
 
 /** Nobody sits this long. Past it, a place is one whose room never heard about it. */

@@ -1089,25 +1089,34 @@ final class AppModel {
 
     /// A notification was tapped: show its drop in the feed.
     func open(push route: PushRoute) {
-        // Pooping already, after a "me too": you may well be in the same loo, so that isn't a flush yet.
-        if let visiting, visiting.isPooping { knocking?.cancel(); visiting.hangUp() } else { leaveVisit() }
+        knocking?.cancel()
         tab = .feed
         focusedDrop = route.dropID
         Task { await refreshFeed() }
-        guard route.kind == .drop, let dropID = route.dropID else { return }
+        guard route.kind == .drop, let dropID = route.dropID else {
+            visiting?.resume()
+            return
+        }
         tappedDrop = dropID
+        // You may well be in the same loo, so this isn't goodbye. If it's another one, the API takes you out of this one.
+        visiting?.hangUp()
         // The feed is already there, so if the sender has gone there's nothing to wait for or explain.
         let session = session
         knocking = Task {
             // The pal who sent it. If they've gone, `liveDropID` is somebody else in the loo they were in.
             var room = PlayRoom(api: api, dropID: dropID, kind: .goodOl, isPooping: false, company: company)
-            if await !room.knock() {
-                guard let other = route.liveDropID, other != dropID else { return }
+            var isIn = await room.knock()
+            if !isIn, let other = route.liveDropID, other != dropID {
                 room = PlayRoom(api: api, dropID: other, kind: .goodOl, isPooping: false, company: company)
-                guard await room.knock() else { return }
+                isIn = await room.knock()
             }
-            guard !Task.isCancelled, self.session == session, tab == .feed else { return room.leave() }
-            if room.isPooping { visiting?.quit() } else { visiting?.leave() }
+            guard !Task.isCancelled else { return room.quit() }
+            guard isIn, self.session == session, tab == .feed else {
+                room.quit()
+                visiting?.resume()
+                return
+            }
+            visiting?.quit()
             visiting = room
             tab = .wheel
         }
@@ -1129,6 +1138,9 @@ final class AppModel {
         visiting?.leave()
         visiting = nil
     }
+
+    /// A visitor went to look at something else, which may be on the way in to another loo.
+    func wandered(from room: PlayRoom) { if visiting === room { visiting = nil } }
 
     /// Done there: back to the drop in the feed, where you can still react.
     func finishVisit() {

@@ -8,21 +8,21 @@ struct WhosHere: View {
     let room: PlayRoom
     /// Little room, so smaller faces and no names.
     let compact: Bool
-    @Environment(AppModel.self) private var model
+    let onAsk: (_ person: PlayPerson, _ report: Bool) -> Void
     @State private var width: CGFloat = 320
-    @State private var asking = false
-    @State private var parting: (who: PlayPerson, report: Bool)?
 
     var body: some View {
         let all = PlayWords.inOrder(room.people, you: room.seat)
         let named = all.count <= 5 && !compact
         let side: CGFloat = compact || all.count > 8 ? 34 : named ? 46 : 38
-        let gap: CGFloat = named ? 14 : 6
-        let fits = max(2, Int((width + gap) / (side + gap)))
-        let shown = all.count <= fits ? all : Array(all.prefix(fits - 1))
+        let gap: CGFloat = 6
+        // A few share the whole row, so there's room for their names.
+        let cell = named ? min(110, (width + gap) / CGFloat(max(1, all.count)) - gap) : side
+        let fits = max(2, Int((width + gap) / (cell + gap)))
+        let shown = named || all.count <= fits ? all : Array(all.prefix(fits - 1))
         HStack(alignment: .top, spacing: gap) {
             ForEach(shown) { person in
-                Face(person: person, isYou: person.seat == room.seat, side: side, named: named, hops: room.hops[person.seat] ?? 0) { ask(person, report: $0) }
+                Face(person: person, isYou: person.seat == room.seat, side: side, nameWidth: named ? cell : nil, hops: room.hops[person.seat] ?? 0) { onAsk(person, $0) }
                     .transition(.scale.combined(with: .opacity))
             }
             if shown.count < all.count {
@@ -41,32 +41,35 @@ struct WhosHere: View {
         .accessibilityLabel(PlayWords.row(all, you: room.seat))
         .accessibilityActions {
             ForEach(all.filter { $0.seat != room.seat }) { person in
-                Button("Block \(PlayWords.name(person))") { ask(person, report: false) }
-                Button("Report \(PlayWords.name(person))") { ask(person, report: true) }
+                Button("Block \(PlayWords.name(person))") { onAsk(person, false) }
+                Button("Report \(PlayWords.name(person))") { onAsk(person, true) }
             }
         }
         .accessibilityIdentifier("play.here")
-        .poopalzConfirm(question, isPresented: $asking, description: words, confirmLabel: parting?.report == true ? "Report and block" : "Block", tone: .destructive) {
-            guard let parting else { return }
-            try await model.block(parting.who, in: room, report: parting.report)
+    }
+}
+
+/// "Block Jordan?", over the whole loo.
+struct Parting: ViewModifier {
+    let room: PlayRoom
+    let asked: (person: PlayPerson, report: Bool)?
+    @Binding var isAsking: Bool
+    @Environment(AppModel.self) private var model
+
+    func body(content: Content) -> some View {
+        content.poopalzConfirm(question, isPresented: $isAsking, description: words, confirmLabel: asked?.report == true ? "Report and block" : "Block", tone: .destructive) {
+            guard let asked else { return }
+            try await model.block(asked.person, in: room, report: asked.report)
         }
     }
 
-    private func ask(_ person: PlayPerson, report: Bool) {
-        parting = (person, report)
-        asking = true
-    }
-
-    private var question: String {
-        guard let parting else { return "Block them?" }
-        return "\(parting.report ? "Report" : "Block") \(parting.who.name ?? "them")?"
-    }
+    private var question: String { asked.map { "\($0.report ? "Report" : "Block") \($0.person.name ?? "them")?" } ?? "Block them?" }
 
     private var words: String {
-        guard let parting else { return "" }
-        let look = parting.report ? "We'll look at their name and handle within a day. " : ""
-        let end = parting.who.name == nil ? "You won't end up in the same loo again." : "You'll stop being pals, and neither of you can add the other again."
-        return look + end + (parting.report ? " We won't tell them it was you." : " We won't tell them.")
+        guard let asked else { return "" }
+        let look = asked.report ? "We'll look at their name and handle within a day. " : ""
+        let end = asked.person.name == nil ? "You won't end up in the same loo again." : "You'll stop being pals, and neither of you can add the other again."
+        return look + end + (asked.report ? " We won't tell them it was you." : " We won't tell them.")
     }
 }
 
@@ -74,7 +77,8 @@ private struct Face: View {
     let person: PlayPerson
     let isYou: Bool
     let side: CGFloat
-    let named: Bool
+    /// How much room there is for a name under the face. Nil when there are too many people for names.
+    let nameWidth: CGFloat?
     let hops: Int
     let onAsk: (_ report: Bool) -> Void
     @State private var justHopped = false
@@ -94,6 +98,27 @@ private struct Face: View {
     }
 
     private var face: some View {
+        VStack(spacing: 2) {
+            circle
+            if let nameWidth { name.minimumScaleFactor(0.6).frame(width: nameWidth) }
+        }
+        .contentShape(.rect)
+        .onChange(of: hops) { justHopped = true }
+        .task(id: hops) {
+            guard hops > 0 else { return }
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled { justHopped = false }
+        }
+    }
+
+    private var name: some View {
+        Text(isYou ? "You" : PlayWords.name(person))
+            .font(.poopalz(.caption, weight: .bold))
+            .foregroundStyle(Palette.cocoa)
+            .lineLimit(1)
+    }
+
+    private var circle: some View {
         let hue = hues[person.hue % hues.count]
         return Text(PlayWords.emoji(person))
             .font(.system(size: side * 0.52))
@@ -116,23 +141,8 @@ private struct Face: View {
                 }
             }
             .overlay(alignment: .bottom) {
-                if named || justHopped {
-                    Text(isYou ? "You" : PlayWords.name(person))
-                        .font(.poopalz(.caption, weight: .bold))
-                        .foregroundStyle(Palette.cocoa)
-                        .lineLimit(1)
-                        .fixedSize(horizontal: !named, vertical: true)
-                        .frame(width: named ? side + 14 : nil)
-                        .alignmentGuide(.bottom) { $0[.top] - 2 }
-                }
-            }
-            .padding(.bottom, named ? 18 : 0)
-            .contentShape(.rect)
-            .onChange(of: hops) { justHopped = true }
-            .task(id: hops) {
-                guard hops > 0 else { return }
-                try? await Task.sleep(for: .seconds(1))
-                if !Task.isCancelled { justHopped = false }
+                // Too many for names, so a name shows while its owner is throwing.
+                if nameWidth == nil, justHopped { name.fixedSize().alignmentGuide(.bottom) { $0[.top] - 2 } }
             }
     }
 }
@@ -203,8 +213,10 @@ enum PlayWords {
 
     /// What it says the rest of the time, or nil when it's just you.
     static func now(_ people: [PlayPerson], you: Int) -> String? {
-        let pooping = people.filter(\.poo)
-        let watching = people.count - pooping.count
+        let awake = people.filter { !$0.asleep }
+        // Somebody else's phone is in their pocket, but it's still their loo.
+        let pooping = awake.contains(where: \.poo) ? awake.filter(\.poo) : people.filter(\.poo)
+        let watching = awake.filter { !$0.poo }.count
         if pooping.count == 1, let one = pooping.first {
             return one.seat == you ? nil : "\(name(one)) is in there! \(emoji(one))"
         }

@@ -119,7 +119,7 @@ import Testing
         field.put(old)
         field.flush(1)
         field.put(old)
-        #expect(field.isEmpty)
+        #expect(field.count == 0)
         field.put(field.chuck(.goodOl, to: 0.5, 0.3, by: 0))
         #expect(field.all().map(\.f) == [1])
     }
@@ -160,6 +160,8 @@ import Testing
         let people = #"[{"seat":0,"hue":0,"poo":true,"asleep":false,"name":"Riley","kind":"pizza"},{"seat":2,"hue":1,"poo":false,"asleep":true,"pal":"Riley"}]"#
         let here = [PlayPerson(seat: 0, poo: true, name: "Riley", kind: .pizza), PlayPerson(seat: 2, hue: 1, asleep: true, pal: "Riley")]
         #expect(try heard(#"{"t":"hi","you":2,"loo":"l1","f":3,"people":\#(people)}"#) == .hi(you: 2, loo: "l1", f: 3, people: here))
+        #expect(try heard(#"{"t":"hi","you":2,"loo":"l1","f":3,"people":\#(people),"drop":"d1"}"#) == .hi(you: 2, loo: "l1", f: 3, people: here, drop: "d1"))
+        #expect(try heard(#"{"t":"moved"}"#) == .moved)
         #expect(try heard(#"{"t":"who","people":\#(people)}"#) == .who(here))
         #expect(try heard(#"{"t":"hand","to":1}"#) == .hand(to: 1))
         #expect(try heard(#"{"t":"flush","by":1,"f":4}"#) == .flush(by: 1, f: 4))

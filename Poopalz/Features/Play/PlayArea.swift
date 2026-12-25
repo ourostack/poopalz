@@ -166,6 +166,9 @@ struct PlayScreen<Controls: View>: View {
     @State private var shown = false
     @State private var pose = PalPose.send
     @State private var posing: Task<Void, Never>?
+    /// Who you're about to block or report. Asked here, so it stays up when the faces change.
+    @State private var asked: (person: PlayPerson, report: Bool)?
+    @State private var isAsking = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
 
@@ -204,9 +207,10 @@ struct PlayScreen<Controls: View>: View {
         .onChange(of: room.syncs) { strike(.highFive) }
         .onChange(of: room.isOver) { strike(.wave) }
         .accessibilityAddTraits(.isModal)
+        .modifier(Parting(room: room, asked: asked, isAsking: $isAsking))
     }
 
-    private var resting: PalPose { room.people.filter(\.poo).count < 2 ? .cheer : .highFive }
+    private var resting: PalPose { room.people.filter { $0.poo && !$0.asleep }.count < 2 ? .cheer : .highFive }
 
     /// Strikes a pose, and goes back to another one a moment later.
     private func strike(_ next: PalPose, after wait: Double = 0, then back: PalPose? = nil) {
@@ -226,7 +230,7 @@ struct PlayScreen<Controls: View>: View {
         VStack(spacing: 0) {
             // Above where things fly, so a tap on a face is never a throw.
             if room.people.count > 1, !room.isOver {
-                WhosHere(room: room, compact: sideBySide)
+                WhosHere(room: room, compact: sideBySide) { (asked, isAsking) = ((person: $0, report: $1), true) }
                     .padding(.horizontal, 20)
                     .padding(.top, sideBySide ? 6 : 12)
             }
