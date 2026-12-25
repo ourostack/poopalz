@@ -11,11 +11,13 @@ public struct OutboxDrop: Codable, Sendable, Equatable, Identifiable {
     public var logEntry: UUID?
     /// What your pals get. Nil in one saved by an older build.
     public var says: Says?
+    /// The pal's drop this one answers.
+    public var too: String?
     public var attempts: Int
     public var nextAttempt: Date
 
-    public init(id: String = UUID().uuidString, type: PooType, audience: Audience, at: Date, logEntry: UUID? = nil, says: Says? = nil) {
-        self.says = says
+    public init(id: String = UUID().uuidString, type: PooType, audience: Audience, at: Date, logEntry: UUID? = nil, too: String? = nil, says: Says? = nil) {
+        (self.too, self.says) = (too, says)
         self.id = id
         self.type = type
         self.audience = audience

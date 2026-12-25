@@ -145,7 +145,7 @@ export async function declineRequest(c: Ctx): Promise<Response> {
  */
 export async function listPals(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
-  const [fires, [pals, requests, invites, asked, suggestions]] = await Promise.all([streaks(c.env.DB, account.id), c.env.DB.batch<Record<string, unknown>>([
+  const [fires, [pals, requests, invites, asked, suggestions]] = await Promise.all([streaks(c.env.DB, account.id).catch((error) => { console.error("streaks failed", error); return null; }), c.env.DB.batch<Record<string, unknown>>([
     c.env.DB.prepare(
       `SELECT a.id, a.name, a.handle, p.created_at AS since, p.muted FROM pals p JOIN accounts a ON a.id = p.pal_id
        WHERE p.account_id = ?1 ORDER BY a.name COLLATE NOCASE, a.handle`,
@@ -166,7 +166,7 @@ export async function listPals(c: Ctx): Promise<Response> {
     suggestionsFor(c.env.DB, account.id),
   ])]);
   return json({
-    pals: pals.results.map((pal) => ({ ...pal, muted: pal.muted === 1, ...(fires.get(pal.id as string) ?? { streak: 0, best: 0 }) })),
+    pals: pals.results.map((pal) => ({ ...pal, muted: pal.muted === 1, ...(fires && (fires.get(pal.id as string) ?? { streak: 0, best: 0 })) })),
     requests: requests.results,
     invites: invites.results.map((invite) => ({ ...invite, here: invite.here === 1 })),
     asked: asked.results,

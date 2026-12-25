@@ -654,6 +654,54 @@ final class FirstDropUITests: XCTestCase {
         frames("any-emoji-loo", count: 4)
     }
 
+    /// The line your pals get is there before you send. Leave it, roll another, or write your own.
+    func testYourOwnWords() {
+        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES"])
+        func open() {
+            openTab("Drop", in: app)
+            XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
+            app.buttons["wheel.drop"].tap()
+            XCTAssertTrue(app.buttons["line.text"].waitForExistence(timeout: patience))
+        }
+        open()
+        let first = app.buttons["line.text"].label
+        proof("own-words-ours")
+        app.buttons["line.another"].tap()
+        wait(for: "label != '\(first.replacingOccurrences(of: "'", with: "\\'"))'", on: app.buttons["line.text"])
+        app.buttons["line.text"].tap()
+        let field = app.textFields["line.own"]
+        XCTAssertTrue(field.waitForExistence(timeout: patience))
+        type("Avada cadabra", into: field)
+        proof("own-words-writing")
+        app.typeText("\n")
+        wait(for: "isHittable == true", on: app.buttons["picker.send"])
+        app.buttons["picker.send"].tap()
+        let flush = app.buttons["celebration.done"]
+        XCTAssertTrue(flush.waitForExistence(timeout: patience))
+        flush.tap()
+        let done = app.buttons["details.done"]
+        XCTAssertTrue(done.waitForExistence(timeout: patience))
+        done.tap()
+        openTab("Feed", in: app)
+        XCTAssertTrue(app.staticTexts["feed.words"].firstMatch.waitForExistence(timeout: patience))
+        proof("own-words-feed")
+        // A pal's can be reported from where you read them.
+        let theirs = app.staticTexts.matching(identifier: "feed.words").element(boundBy: 1)
+        XCTAssertTrue(theirs.waitForExistence(timeout: patience))
+        theirs.press(forDuration: 1.2)
+        let report = app.buttons["Report"]
+        XCTAssertTrue(report.waitForExistence(timeout: patience))
+        proof("own-words-report")
+        report.tap()
+        XCTAssertTrue(app.buttons["Report and block"].waitForExistence(timeout: patience))
+        proof("own-words-report-ask")
+        app.buttons["Cancel"].firstMatch.tap()
+        open()
+        app.buttons["line.text"].tap()
+        XCTAssertTrue(app.buttons["line.last"].firstMatch.waitForExistence(timeout: patience))
+        proof("own-words-again")
+    }
+
     /// Runs first, while a new simulator is still setting itself up and can lose taps (#42), so it launches on each tab.
     func testEmptyStates() {
         var app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzTab", "feed"])

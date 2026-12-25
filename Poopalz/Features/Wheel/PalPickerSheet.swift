@@ -119,6 +119,7 @@ private struct TheLine: View {
             if isWriting {
                 OuroTextField("Your own words", text: $words, placeholder: "Your plumbing, in your words", clearable: true) { isFocused = false }
                     .focused($isFocused)
+                    .onAppear { isFocused = true }
                     .onChange(of: words) { if words.count > Says.longest { words = String(words.prefix(Says.longest)) } }
                     .accessibilityIdentifier("line.own")
                 ForEach(model.ownWords.filter { $0 != words }, id: \.self) { last in
@@ -134,7 +135,6 @@ private struct TheLine: View {
                 HStack(spacing: 8) {
                     Button {
                         isWriting = true
-                        isFocused = true
                     } label: {
                         HStack(spacing: 8) {
                             Text(Says.line(line, for: type, name: model.displayName ?? "You"))

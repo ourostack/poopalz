@@ -323,7 +323,7 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
         let me = try await fake.createAccount(name: "Ari", handle: "ari_m", proof: "p")
         #expect(me.name == "Ari")
         let oren = try await fake.addPal(inviteCode: "OREN4242")
-        #expect(try await fake.pals().pals.contains(oren))
+        #expect(try await fake.pals().pals.contains { $0.id == oren.id })
         let drop = try await fake.sendDrop(type: .goodOl, to: .all)
         let feed = try await fake.feed(before: nil, limit: 50).items
         #expect(feed.first?.id == drop.id)

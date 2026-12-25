@@ -87,7 +87,8 @@ describe("signing in with Apple", () => {
     await palUp(one, two);
     await drop(one);
     await drop(two);
-    await drop(cy);
+    const news = await drop(cy);
+    await call(`/v1/drops/${news.id}/reactions`, { token: two.token, body: { emoji: "🔥" } });
     await palUp(one, dee);
     await call("/v1/blocks", { token: one.token, body: { id: dee.id } });
     await apple("merge-1", { token: one.token });
@@ -96,6 +97,7 @@ describe("signing in with Apple", () => {
     expect(res.body.me).toMatchObject({ id: one.id, pooCount: 2, palCount: 2 });
     expect(await myPals(res.body.token)).toEqual([bo.id, cy.id].sort());
     expect(await myPals(cy.token)).toEqual([one.id]);
+    expect((await call("/v1/pals", { token: cy.token })).body.pals[0].streak).toBe(1);
     expect(await myPals(dee.token)).toEqual([]);
     const { items } = (await call("/v1/feed", { token: res.body.token })).body;
     expect(items.map((i: { from: { id: string } }) => i.from.id).sort()).toEqual([one.id, one.id, cy.id].sort());

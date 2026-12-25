@@ -38,7 +38,8 @@ public actor FakePoopalzService: PoopalzService {
                          at: now.addingTimeInterval(-52 * 60), mine: false,
                          reactions: [Reaction(from: PersonRef(id: ethan.id, name: ethan.name), emoji: "🙌", at: now.addingTimeInterval(-50 * 60)),
                                      Reaction(from: PersonRef(id: josh.id, name: josh.name), emoji: "🙌", at: now.addingTimeInterval(-49 * 60)),
-                                     Reaction(from: PersonRef(id: josh.id, name: josh.name), emoji: "💪", at: now.addingTimeInterval(-48 * 60))]),
+                                     Reaction(from: PersonRef(id: josh.id, name: josh.name), emoji: "💪", at: now.addingTimeInterval(-48 * 60))],
+                         words: "Ten out of ten. I'd like to thank the porridge."),
                 FeedItem(id: "d3", from: PersonRef(id: josh.id, name: josh.name, handle: josh.handle), type: .coffee,
                          at: now.addingTimeInterval(-3 * 3600), mine: false, reactions: []),
             ]
@@ -348,7 +349,11 @@ public actor FakePoopalzService: PoopalzService {
 
     public func pals() async throws -> PalList {
         try check()
-        return PalList(pals: palList, requests: requests, invites: made, asked: asked, suggestions: suggestions)
+        return PalList(pals: palList.map { pal in
+            var pal = pal
+            pal.streak = pal.streak ?? 0
+            return pal
+        }, requests: requests, invites: made, asked: asked, suggestions: suggestions)
     }
 
     public func findPals(emails: [String]) async throws -> [FoundPal] {

@@ -34,7 +34,9 @@ export async function met(env: Env, loo: string, accountId: string): Promise<voi
         `INSERT OR IGNORE INTO answers (drop_id, account_id)
          SELECT theirs.drop_id, other.account_id FROM here theirs JOIN here other ON other.loo = theirs.loo
          JOIN drop_recipients r ON r.drop_id = theirs.drop_id AND r.to_id = other.account_id
-         WHERE theirs.loo = ?1 AND ?2 IN (theirs.account_id, other.account_id)`,
+         WHERE theirs.loo = ?1 AND ?2 IN (theirs.account_id, other.account_id)
+           -- Somebody they left out of their own poo must not learn from this that they're here.
+           AND (other.drop_id IS NULL OR EXISTS (SELECT 1 FROM drop_recipients b WHERE b.drop_id = other.drop_id AND b.to_id = theirs.account_id))`,
       )
       .bind(loo, accountId),
     env.DB
@@ -50,7 +52,8 @@ export interface Streak { streak: number; best: number }
 
 /** Dates in order, each answered or not. Two dates running with no answer end it, once it's too late to answer them. */
 export function count(days: { day: string; answered: boolean }[], now = Date.now()): Streak {
-  const settled = new Date(now - ANSWER_WITHIN_MS).toISOString().slice(0, 10);
+  // A date can be a day behind ours where they are.
+  const settled = new Date(now - ANSWER_WITHIN_MS - DAY_MS).toISOString().slice(0, 10);
   let [streak, best, missed] = [0, 0, 0];
   for (const { day, answered } of days) {
     if (answered) {
