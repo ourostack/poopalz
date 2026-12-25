@@ -145,6 +145,14 @@ struct PlayRoomTests {
         line.hear(.splat(by: 1, to: 0))
         await until { room.headline == "Jordan got you! 💩" }
         #expect(room.splats == [0: 1])
+        // Somebody else's goes in on this phone too, and it's theirs to say.
+        line.hear(.put(PlayThing(id: "cccccccc", kind: .goodOl, by: 1, x: 0.5, y: 0.9, thrown: true, f: 1)))
+        // This one hits Jordan, by VoiceOver.
+        room.faces = [1: 0.1...0.2]
+        room.lob(at: 1)
+        room.chuck(at: 0.1, 0.5)
+        await until { line.said.contains(.splat(1)) }
+        #expect(!line.said.contains(.scored(3)))
         // Back after the line dropped: what the loo missed is said again.
         line.hear(.hi(you: 0, loo: room.loo!, f: 1, people: [you], score: 24, mine: 1))
         await until { line.said.count { $0 == .scored(2) } == 2 }

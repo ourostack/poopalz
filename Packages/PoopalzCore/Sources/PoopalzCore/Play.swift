@@ -213,6 +213,8 @@ public struct PlayField: Sendable {
     static let step = 1.0 / 120
     private static let gravity = 3.2
     private var bodies: [Body] = []
+    /// The last touch of each that has gone in since the last flush, so it doesn't come back when somebody hasn't heard.
+    private var landed: [String: Body] = [:]
     /// This phone's clock, in seconds.
     private var now = 0.0
     /// How many flushes there have been. Things from before the last one never come back.
@@ -255,7 +257,8 @@ public struct PlayField: Sendable {
 
     /// Everything there, with how long ago each was touched, for another phone. With a seat, only what they touched last.
     public func all(by seat: Int? = nil) -> [PlayThing] {
-        bodies.filter { seat == nil || $0.thing.by == seat }.map { body in
+        // What you got in while your line was down is still in the others' air.
+        (bodies.filter { seat == nil || $0.thing.by == seat } + (seat == nil ? [] : landed.values.filter { $0.thing.by == seat })).map { body in
             var thing = body.thing
             thing.age = min(1000, max(0, now - body.touched))
             return thing
@@ -263,11 +266,12 @@ public struct PlayField: Sendable {
     }
 
     /// Everything goes down the pan.
-    public mutating func flush(_ flushes: Int) { (bodies, self.flushes) = ([], flushes) }
+    public mutating func flush(_ flushes: Int) { (bodies, landed, self.flushes) = ([], [:], flushes) }
 
     /// This phone has just been given a seat: what it threw while it waited is from there, and no more than its share.
     public mutating func sit(at seat: Int, among people: Int, flushes: Int) {
         self.flushes = flushes
+        landed = [:]
         bodies = bodies.suffix(Self.share(of: people))
         for index in bodies.indices { (bodies[index].thing.by, bodies[index].thing.f) = (seat, flushes) }
     }
@@ -275,6 +279,10 @@ public struct PlayField: Sendable {
     /// Takes a touch, this phone's or another's. One older than it has, or from before a flush, is ignored.
     public mutating func put(_ thing: PlayThing) {
         guard thing.f == flushes else { return }
+        if let last = landed[thing.id]?.thing {
+            guard (thing.n, thing.by) > (last.n, last.by) else { return }
+            landed[thing.id] = nil
+        }
         if let index = bodies.firstIndex(where: { $0.thing.id == thing.id }) {
             let last = bodies[index].thing
             guard (thing.n, thing.by) > (last.n, last.by) else { return }
@@ -317,6 +325,13 @@ public struct PlayField: Sendable {
         return Dictionary(grouping: free, by: \.by).max { $0.value.count < $1.value.count }?.value.randomElement()
     }
 
+    /// One that goes straight up where you aim it, and back down, for somebody who can't see to fling one.
+    public func lob(_ kind: PooType, emoji: String? = nil, at x: Double, by seat: Int, among seats: Set<Int> = []) -> PlayThing {
+        var thing = chuck(kind, emoji: emoji, to: x, 0, by: seat, among: seats)
+        (thing.x, thing.vx, thing.thrown) = (x, 0, true)
+        return thing
+    }
+
     /// Something falling in from the top, for the moment you drop.
     public func falling(_ kind: PooType, by seat: Int) -> PlayThing {
         PlayThing(id: PlayThing.newID(), kind: kind, by: seat, x: .random(in: 0.08...0.92), y: 0, vx: .random(in: -0.5...0.5), vy: .random(in: 0...0.8), f: flushes)
@@ -350,11 +365,15 @@ public struct PlayField: Sendable {
             while bodies[index].steps < due, !bodies[index].resting, !Self.isIn(bodies[index]) {
                 let up = bodies[index].vy < 0
                 Self.move(&bodies[index])
-                if up, bodies[index].y == Self.top, bodies[index].thing.thrown == true { fresh.splats.append(spot(bodies[index])) }
+                // One from before this phone looked has had its moment.
+                if up, bodies[index].y == Self.top, bodies[index].thing.thrown == true, now - bodies[index].touched - Double(bodies[index].steps) * Self.step < 1 { fresh.splats.append(spot(bodies[index])) }
             }
             if still { bodies[index].squash = 0 }
         }
-        fresh.scored += bodies.filter(Self.isIn).map(spot)
+        for body in bodies where Self.isIn(body) {
+            fresh.scored.append(spot(body))
+            landed[body.thing.id] = body
+        }
         bodies.removeAll(where: Self.isIn)
     }
 

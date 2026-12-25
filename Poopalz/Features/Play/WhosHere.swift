@@ -30,7 +30,6 @@ struct WhosHere: View {
                         let across = width + 2 * Self.margin
                         room.faces[person.seat] = (face.minX + Self.margin) / across ... (face.maxX + Self.margin) / across
                     }
-                    .onDisappear { room.faces[person.seat] = nil }
             }
             if shown.count < all.count {
                 Text("+\(all.count - shown.count)")
@@ -43,11 +42,16 @@ struct WhosHere: View {
         .frame(maxWidth: .infinity)
         .coordinateSpace(.named("faces"))
         .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
+        // Not when a face disappears: on a fold, the row it was in goes after the new one has said where they are.
+        .onChange(of: shown.map(\.seat), initial: true) { _, seats in room.faces = room.faces.filter { seats.contains($0.key) } }
         .animation(.spring(response: 0.4, dampingFraction: 0.6), value: all.map(\.seat))
         // One line to hear, not thirty. The faces' menus are its actions.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(PlayWords.row(all, you: room.seat))
         .accessibilityActions {
+            ForEach(shown.filter { $0.seat != room.seat }) { person in
+                Button("Chuck one at \(PlayWords.name(person))") { room.lob(at: person.seat) }
+            }
             ForEach(all.filter { $0.seat != room.seat }) { person in
                 Button("Block \(PlayWords.name(person))") { onAsk(person, false) }
                 Button("Report \(PlayWords.name(person))") { onAsk(person, true) }

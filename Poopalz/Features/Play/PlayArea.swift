@@ -54,6 +54,7 @@ struct PlayArea: View {
         .accessibilityValue(value)
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { chuck(at: CGPoint(x: .random(in: 0.2...0.8), y: .random(in: 0.2...0.6))) }
+        .accessibilityAction(named: "Get one in the loo") { room.lob() }
         .accessibilityIdentifier("play.area")
         .accessibilityHidden(room.isOver)
     }
@@ -121,14 +122,17 @@ struct PlayArea: View {
         guard !room.isOver else { return }
         let loo = PlayField.loo
         let height = min((loo.bottom - loo.rim) * size.height * 1.15, size.width * 0.24)
-        let gulp = reduceMotion ? 0 : max(0, 1 - time.timeIntervalSince(room.plopped) / 0.35)
+        let gulp = reduceMotion ? 0 : max(0, 1 - time.timeIntervalSince(room.plopped) / PlayRoom.gulpTime)
         var one = context
         one.translateBy(x: loo.x * size.width, y: loo.bottom * size.height)
-        one.scaleBy(x: 1 + 0.2 * gulp, y: 1 - 0.2 * gulp)
-        one.draw(Text("🚽").font(.system(size: height * 0.85)), at: .zero, anchor: .bottom)
+        // As wide as what falls in, which on a wide, short screen is wider than a 🚽.
+        let wide = min(1.6, max(1, loo.half * size.width / (height * 0.46)))
+        var bowl = one
+        bowl.scaleBy(x: wide * (1 + 0.2 * gulp), y: 1 - 0.2 * gulp)
+        bowl.draw(Text("🚽").font(.system(size: height * 0.85)), at: .zero, anchor: .bottom)
         guard room.score > 0 else { return }
         one.addFilter(.shadow(color: Palette.cream, radius: 3))
-        one.draw(Text("\(room.score)").font(.poopalz(.title2, weight: .heavy)).foregroundStyle(Palette.accent), at: CGPoint(x: height * 0.6, y: -height * 0.5), anchor: .leading)
+        one.draw(Text("\(room.score)").font(.poopalz(.title2, weight: .heavy)).foregroundStyle(Palette.accent), at: CGPoint(x: height * 0.6 * wide, y: -height * 0.5), anchor: .leading)
     }
 
     /// `gone` is how far they are down the pan, from 0 to 1.
