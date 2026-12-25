@@ -115,11 +115,11 @@ extension FeedView {
 
     /// Into the loo they're still in, as their push would take you.
     private func bargeIn(on item: FeedItem) {
-        model.goIn(on: item.id) {
+        model.bargeIn(on: item.id) {
             Task {
                 await model.refreshFeed()
                 guard model.account != nil else { return }
-                toast("No answer! \(item.from.name) may be done.", tone: .warning)
+                toast(model.offline ? "You're offline. Try again in a bit." : "Couldn't get in! \(item.from.name) may be done.", tone: .warning)
             }
         }
     }
