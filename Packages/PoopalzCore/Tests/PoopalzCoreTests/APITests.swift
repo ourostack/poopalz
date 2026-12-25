@@ -261,9 +261,9 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
         // The date where you are, not in London.
         let parts = Calendar.current.dateComponents([.year, .month, .day], from: Date(timeIntervalSince1970: 0))
         let day = String(format: "%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)
-        _ = try await api.sendDrop(type: .spicy, to: .pals(["p1"]), clientID: "outbox-1", at: Date(timeIntervalSince1970: 0), live: nil, too: nil, loo: nil, says: Says(), brewed: nil)
+        _ = try await api.sendDrop(type: .spicy, to: .pals(["p1"]), clientID: "outbox-1", at: Date(timeIntervalSince1970: 0), live: nil, too: nil, loo: nil, says: Says(), brewed: "warning-1")
         #expect(String(decoding: StubProtocol.requests[1].httpBody ?? Data(), as: UTF8.self)
-            == #"{"at":"1970-01-01T00:00:00.000Z","clientId":"outbox-1","day":"\#(day)","to":["p1"],"type":"spicy"}"#)
+            == #"{"at":"1970-01-01T00:00:00.000Z","brewed":"warning-1","clientId":"outbox-1","day":"\#(day)","to":["p1"],"type":"spicy"}"#)
     }
 
     @Test func errorsCarryTheMessage() async throws {

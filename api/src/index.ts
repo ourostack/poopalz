@@ -206,7 +206,7 @@ interface DropRow { id: string; type: PooType; at: string; words: string | null;
 const A_DROP = "SELECT d.id, d.type, d.at, d.words, (SELECT COUNT(*) FROM drop_recipients r WHERE r.drop_id = d.id) AS recipient_count FROM drops d";
 
 const existingDrop = (db: D1Database, accountId: string, clientId: string) =>
-  db.prepare(`${A_DROP} WHERE d.from_id = ?1 AND d.client_id = ?2`).bind(accountId, clientId).first<DropRow>();
+  db.prepare(`${A_DROP} WHERE d.from_id = ?1 AND (d.client_id = ?2 OR d.landed_id = ?2) ORDER BY d.landed_id IS ?2 DESC LIMIT 1`).bind(accountId, clientId).first<DropRow>();
 
 const answer = ({ id, type, at, words, recipient_count }: DropRow) => ({ id, type, at, recipientCount: recipient_count, ...(words !== null && { words }) });
 const already = (drop: DropRow): Response => json({ drop: answer(drop), duplicate: true }, 200);
@@ -232,6 +232,8 @@ async function createDrop(c: Ctx): Promise<Response> {
 
   let clientId: string | null = null;
   let brewed = body.brewed as string | undefined;
+  /** It has the key of a 🚨 that did arrive, though their phone never heard. */
+  let sameKey = false;
   if (body.clientId !== undefined) {
     if (typeof body.clientId !== "string" || !CLIENT_ID.test(body.clientId)) {
       throw new ApiError(400, "invalid_client_id", "clientId must be 8 to 64 letters, digits, - or _.");
@@ -239,8 +241,7 @@ async function createDrop(c: Ctx): Promise<Response> {
     clientId = body.clientId;
     // A retry of a drop we already have: answer with the original, send nothing again.
     const again = await existingDrop(db, account.id, clientId);
-    // Their 🚨 did arrive, though their phone never heard, and it has landed since.
-    if (again?.type === "warning" && type !== "warning") brewed = again.id;
+    if (again?.type === "warning" && type !== "warning") [brewed, sameKey] = [again.id, true];
     else if (again) return already(again);
   }
 
@@ -275,35 +276,40 @@ async function createDrop(c: Ctx): Promise<Response> {
   // A poo always goes out. Words that can't go with it are left behind, and the answer says so.
   const words = body.words === undefined || (await isMuzzled(db, account.id)) ? null : cleanWords(body.words);
   const says: Says = { line: (body.line as number | undefined) ?? Math.floor(Math.random() * 100), ...(words && { words }) };
-  const landed = brewed && type !== "warning" ? await land(db, account.id, brewed, type, clientId, words, recipients) : null;
+  const landing = () => (brewed && type !== "warning" ? land(db, account.id, brewed, type, clientId, body.words === undefined ? undefined : words, recipients) : null);
+  let landed = await landing();
   // It landed already, on another phone of theirs.
   if (landed && !landed.now && recipients.length === 0) return already(landed);
-  const id = landed?.now ? landed.id : crypto.randomUUID();
-  if (!landed?.now) try {
+  let id: string = crypto.randomUUID();
+  while (!landed?.now) try {
     await db.batch([
-      db.prepare("INSERT INTO drops (id, from_id, type, at, client_id, day, words) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)").bind(id, account.id, type, at, clientId, dayOf(body.day, at), words),
+      db.prepare("INSERT INTO drops (id, from_id, type, at, client_id, landed_id, day, words) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")
+        .bind(id, account.id, type, at, sameKey ? null : clientId, sameKey ? clientId : null, dayOf(body.day, at), words),
       ...recipients.map((to) => db.prepare("INSERT INTO drop_recipients (drop_id, to_id) VALUES (?1, ?2)").bind(id, to)),
       db.prepare("UPDATE accounts SET poo_count = poo_count + 1 WHERE id = ?1").bind(account.id),
     ]);
+    break;
   } catch (err) {
-    // Two retries raced: the unique index let one in; answer the other with it.
-    if (clientId) {
-      const again = await existingDrop(db, account.id, clientId);
-      if (again) return already(again);
-    }
-    throw err;
+    // Two with one key raced, and the unique index let one in. A retry is answered with it. A 🚨 lands.
+    const again = clientId && (await existingDrop(db, account.id, clientId));
+    if (!again) throw err;
+    if (sameKey || again.type !== "warning" || type === "warning") return already(again);
+    [brewed, sameKey] = [again.id, true];
+    landed = await landing();
   }
+  if (landed?.now) id = landed.id;
 
   // One sent late has no loo. If the loo fails, the pals are still told, and the phone asks again when it opens its line.
   const mine = { id, type, at };
-  // Whoever answered the 🚨 hears how it ended, and anybody they picked this time.
-  const toTell = landed?.now ? [...new Set([...recipients, ...landed.answered])].filter((one) => palIds.has(one)) : recipients;
+  // Whoever answered the 🚨 hears how it ended, and anybody they picked this time. With its key, they only picked once.
+  const picked = landed?.now && sameKey ? landed.added : recipients;
+  const toTell = landed?.now ? [...new Set([...picked, ...landed.answered])].filter((one) => palIds.has(one)) : recipients;
   const told = landed?.now ? landed.told : recipients;
   let seated: Seated | null = null;
   try {
     const answering = body.with ?? body.too;
     if (typeof answering === "string") await answered(db, answering, account.id);
-    if (body.with !== undefined || landed?.now) seated = await goToo(c.env, account, mine, told);
+    if (body.with !== undefined || landed?.now) seated = await goToo(c.env, account, mine, told, body.at !== undefined);
     // Not in there any more: everybody else has just flushed, or their line is down.
     if (!seated && body.loo !== undefined && body.at === undefined && told.length > 0) {
       seated = await goIn(c.env, account, mine, { v: 2, strangers: body.loo === "anyone" });
@@ -323,21 +329,25 @@ async function createDrop(c: Ctx): Promise<Response> {
 
 /**
  * Turns somebody's 🚨 into what it turned out to be: the same drop, at the same time, with the same reactions. `now` is
- * false when it had already landed. Null when it isn't one of theirs, and then this is a poo like any other.
+ * false when it had already landed. Null when this is a poo like any other: the 🚨 isn't one of theirs, or somebody who
+ * heard it is being left out this time. `words` stay as they were when undefined, and never reach anybody new.
  */
-async function land(db: D1Database, accountId: string, id: string, type: PooType, clientId: string | null, words: string | null, more: string[]) {
+async function land(db: D1Database, accountId: string, id: string, type: PooType, clientId: string | null, words: string | null | undefined, to: string[]) {
+  const { results } = await db.prepare("SELECT to_id AS id FROM drop_recipients WHERE drop_id = ?1").bind(id).all<{ id: string }>();
+  const told = results.map((row) => row.id);
+  if (to.length > 0 && !told.every((one) => to.includes(one))) return null;
+  const added = to.filter((one) => !told.includes(one));
   const { meta } = await db
-    .prepare("UPDATE drops SET type = ?3, client_id = COALESCE(?4, client_id), words = COALESCE(?5, words) WHERE id = ?1 AND from_id = ?2 AND type = 'warning' AND at > ?6")
-    .bind(id, accountId, type, clientId, words, new Date(Date.now() - MAX_DROP_AGE_MS).toISOString())
+    .prepare("UPDATE drops SET type = ?3, landed_id = ?4, words = CASE WHEN ?5 THEN words ELSE ?6 END WHERE id = ?1 AND from_id = ?2 AND type = 'warning' AND at > ?7")
+    .bind(id, accountId, type, clientId, words === undefined && added.length === 0 ? 1 : 0, words ?? null, new Date(Date.now() - MAX_DROP_AGE_MS).toISOString())
     .run();
   const now = meta.changes === 1;
-  if (now && more.length > 0) await db.batch(more.map((to) => db.prepare("INSERT OR IGNORE INTO drop_recipients (drop_id, to_id) VALUES (?1, ?2)").bind(id, to)));
-  const [drop, told, answered] = await Promise.all([
+  if (now && added.length > 0) await db.batch(added.map((one) => db.prepare("INSERT OR IGNORE INTO drop_recipients (drop_id, to_id) VALUES (?1, ?2)").bind(id, one)));
+  const [drop, answered] = await Promise.all([
     db.prepare(`${A_DROP} WHERE d.from_id = ?1 AND d.id = ?2`).bind(accountId, id).first<DropRow>(),
-    db.prepare("SELECT to_id AS id FROM drop_recipients WHERE drop_id = ?1").bind(id).all<{ id: string }>(),
     db.prepare("SELECT account_id AS id FROM answers WHERE drop_id = ?1").bind(id).all<{ id: string }>(),
   ]);
-  return drop && { ...drop, now, told: told.results.map((row) => row.id), answered: answered.results.map((row) => row.id) };
+  return drop && { ...drop, now, added, told: [...told, ...added], answered: answered.results.map((row) => row.id) };
 }
 
 /** Pushes a drop to everybody told who isn't there to see it land. */

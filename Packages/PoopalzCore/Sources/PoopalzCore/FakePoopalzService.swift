@@ -444,6 +444,7 @@ public actor FakePoopalzService: PoopalzService {
         blockedSeats.append("\(loo) \(seat)")
     }
 
+    public private(set) var sentTo: [Audience] = []
     public func sendDrop(type: PooType, to audience: Audience, clientID: String?, at: Date?, live: String?, too: String?, loo: Company?, says: Says, brewed: String?) async throws -> Drop {
         try check()
         if failNextDrops > 0 {
@@ -458,6 +459,7 @@ public actor FakePoopalzService: PoopalzService {
         }
         dropsMade += 1
         dropsMadeLive.append(live)
+        sentTo.append(audience)
         if let item = items.first(where: { $0.id == live ?? too }) { answer(item) }
         let words = refusesWords ? nil : says.words
         let recipients: Int
