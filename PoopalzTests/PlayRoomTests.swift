@@ -42,11 +42,12 @@ struct PlayRoomTests {
     }
 
     @Test func goingTogetherIsABadgeForWhoeverIsGoing() async throws {
+        let drop = try await model().drop(.pizza, to: .all).dropID
         // Going, only looking, and one that hasn't landed yet.
         for (kind, isPooping, me) in [(PooType.pizza, true, you), (.pizza, false, PlayPerson(seat: 0, poo: false, name: "Ari")), (.warning, true, PlayPerson(seat: 0, poo: false, name: "Ari", kind: .warning))] {
             let before = await fake.lines.count
             var earned: [Badge] = []
-            let room = PlayRoom(api: fake, dropID: "d", kind: kind, isPooping: isPooping, company: .anyone, earn: { earned.append($0) })
+            let room = PlayRoom(api: fake, dropID: drop, kind: kind, isPooping: isPooping, company: .anyone, earn: { earned.append($0) })
             room.appeared()
             await until { await fake.lines.count == before + 1 }
             let line = try #require(await fake.lines.last)

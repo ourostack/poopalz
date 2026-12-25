@@ -616,8 +616,8 @@ final class FirstDropUITests: XCTestCase {
         var reachable: [String] = []
         repeat {
             reachable = ring.allElementsBoundByIndex.filter { $0.isHittable }.map { $0.label }
-        } while reachable.count < 9 && Date.now < deadline
-        XCTAssertEqual(reachable.count, 9, "Only \(reachable) can be reached")
+        } while reachable.count < 10 && Date.now < deadline
+        XCTAssertEqual(reachable.count, 10, "Only \(reachable) can be reached")
         XCTAssertTrue(app.buttons["Close reactions"].isHittable)
     }
 
