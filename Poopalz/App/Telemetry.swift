@@ -9,11 +9,12 @@ import PoopalzCore
 final class Telemetry {
     private static let offKey = "poopalz.telemetryOff"
     private static let comingBackKey = "poopalz.comingBack"
+    private static let unsentKey = "poopalz.unsentCounts"
 
     var isOn: Bool {
         didSet {
             defaults.set(!isOn, forKey: Self.offKey)
-            if !isOn { defaults.removeObject(forKey: Self.comingBackKey) }
+            if !isOn { [Self.comingBackKey, Self.unsentKey].forEach(defaults.removeObject) }
             Task { await reporter.flush() }
         }
     }
@@ -39,22 +40,41 @@ final class Telemetry {
 
     func start() { reporter.start() }
 
-    /// Adds one to today's count. A count lost while offline stays lost.
+    /// Adds one to today's count. A count lost while offline stays lost, except of the line failing, which waits for the
+    /// app to be opened again. Only those say which version it was: one that only one person still uses would say who.
     func count(_ event: ProductEvent) {
         guard isOn else { return }
-        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
-        Task { try? await api.count(event, build: build) }
+        guard [.neverConnected, .neverGotBack].contains(event) else { return tell(event) }
+        defaults.set((defaults.stringArray(forKey: Self.unsentKey) ?? []) + [event.rawValue], forKey: Self.unsentKey)
+        tellUnsent()
     }
 
-    /// The app or a toy was used, and maybe not for the first time. That's told between ten minutes and ten hours later,
-    /// whenever the app is next open, and without which version it is.
+    private func tell(_ event: ProductEvent) { Task { try? await api.count(event, build: "0") } }
+
+    private func tellUnsent() {
+        let unsent = defaults.stringArray(forKey: Self.unsentKey) ?? []
+        guard isOn, !unsent.isEmpty else { return }
+        defaults.removeObject(forKey: Self.unsentKey)
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
+        Task {
+            for name in unsent.suffix(20) {
+                do { try await api.count(ProductEvent(rawValue: name), build: build) } catch PoopalzServiceError.unreachable where isOn {
+                    defaults.set((defaults.stringArray(forKey: Self.unsentKey) ?? []) + [name], forKey: Self.unsentKey)
+                } catch {}
+            }
+        }
+    }
+
+    /// The app or a toy was used, and maybe not for the first time. Coming back is told between ten minutes and ten hours
+    /// later, whenever the app is next open.
     func used(_ toy: Toy) {
         guard isOn else { return }
+        if toy == .app { tellUnsent() }
         let saved = defaults.data(forKey: Self.comingBackKey)
         var comingBack = saved.flatMap { try? JSONDecoder().decode(ComingBack.self, from: $0) } ?? ComingBack()
         comingBack.used(toy, at: .now, wait: .random(in: 600...36_000))
         let due = comingBack.due(at: .now)
         defaults.set(try? JSONEncoder().encode(comingBack), forKey: Self.comingBackKey)
-        for event in due { Task { try? await api.count(event, build: "0") } }
+        due.forEach(tell)
     }
 }

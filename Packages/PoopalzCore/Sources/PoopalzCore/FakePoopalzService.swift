@@ -220,7 +220,10 @@ public actor FakePoopalzService: PoopalzService {
 
     public func signOut(apnsToken: String?) async throws { try check() }
 
-    public func count(_ event: ProductEvent, build: String) async throws { counted.append(event) }
+    public func count(_ event: ProductEvent, build: String) async throws {
+        if offline { throw PoopalzServiceError.unreachable }
+        counted.append(event)
+    }
 
     public func sendDiagnostic(_ report: Data) async -> Int? { offline ? nil : 202 }
 

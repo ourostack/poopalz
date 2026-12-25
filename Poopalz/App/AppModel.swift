@@ -335,6 +335,7 @@ final class AppModel {
         defaults.set(true, forKey: Keys.onboarded)
         isOnboarded = true
         gotNews()
+        opened()
         Task { await permission.register() }
     }
 
@@ -1087,13 +1088,15 @@ final class AppModel {
         }
     }
 
-    /// When it was last counted.
-    private var lastOpened = Date.distantPast
+    /// Since when the app has been away, or nil while it's up.
+    private var away: Date? = .distantPast
+    func wentAway() { away = now() }
 
     /// The app came to the front. A quick look at something else in between isn't another visit.
     func opened() {
-        guard isOnboarded, now().timeIntervalSince(lastOpened) > 300 else { return }
-        lastOpened = now()
+        guard isOnboarded, let away else { return }
+        self.away = nil
+        guard now().timeIntervalSince(away) > 300 else { return }
         telemetry.count(.opened)
         telemetry.used(.app)
     }
