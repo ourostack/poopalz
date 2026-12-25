@@ -75,7 +75,7 @@ show("Do they come back? Phones that", pick({
   first_loo: "first had company in a loo", again_w1_loo: "again a week later", again_w2_loo: "two weeks later", again_w4_loo: "four", again_w8_loo: "eight",
   first_drawing: "first drew something", again_w1_drawing: "again a week later", again_w2_drawing: "two weeks later", again_w4_drawing: "four", again_w8_drawing: "eight",
 }));
-show("Where do they drop off?", pick({ opened: "opened the app", send_sheet: "picked a poo", drop_logged: "sent or logged it", push_tapped: "tapped a pal's push", came_in: "and got in" }));
+show("Where do they drop off?", pick({ opened: "opened the app", send_sheet: "picked a poo", drop_logged: "sent or logged it", push_tapped: "tapped a pal's push", came_in: "and got in", barged_in: "got in from the feed" }));
 show("\"How'd it go?\", asked after a flush", pick({ details_saved: "answered", details_skipped: "skipped", shown_details: "(poos shown to an inner bowl)", kept_picture: "(private pictures added)" }));
 show("Badges", pick({ badge_earned: "earned", badge_tapped: "tapped, to see what it's for" }));
 show("Your year, or month", pick({ saw_review: "opened" }));

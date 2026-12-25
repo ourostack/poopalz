@@ -52,7 +52,8 @@ struct FeedView: View {
                             case .drop(let item):
                                 FeedCard(item: item, index: index, me: model.account?.id, open: reacting == item.id, focused: model.focusedDrop == item.id,
                                          highFive: highFive == item.id, onMeToo: canJoin(item) ? { (joining, pickingToo) = (item.id, model.visit) } : nil,
-                                         shown: model.bowl.details(of: item)?.words) {
+                                         shown: model.bowl.details(of: item)?.words,
+                                         onBargeIn: item.here == true && !item.mine && model.visiting == nil ? { bargeIn(on: item) } : nil) {
                                     withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { reacting = reacting == item.id ? nil : item.id }
                                 }
                                 .contextMenu {
@@ -133,6 +134,17 @@ extension FeedView {
         !sendingToo && !item.mine && !model.joinedIn.contains(item.id) && (item.id == model.tappedDrop || item.at.timeIntervalSinceNow > -3600)
     }
 
+    /// Into the loo they're still in, as their push would take you.
+    private func bargeIn(on item: FeedItem) {
+        model.bargeIn(on: item.id) {
+            Task {
+                await model.refreshFeed()
+                guard model.account != nil else { return }
+                toast(model.offline ? "You're offline. Try again in a bit." : "Couldn't get in! \(item.from.name) may be done.", tone: .warning)
+            }
+        }
+    }
+
     /// They've left their screen, so this is a drop of your own, with a screen of its own.
     private func sendToo(_ kind: PooType) {
         guard !sendingToo, let joining else { return }
@@ -202,6 +214,8 @@ struct FeedCard: View {
     var onMeToo: (() -> Void)?
     /// How it went, when they've shown you.
     var shown: String?
+    /// Shown as a "Barge in" button when set.
+    var onBargeIn: (() -> Void)?
     let onToggle: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -252,18 +266,11 @@ struct FeedCard: View {
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("feed.shown")
                 }
-                if let onMeToo {
-                    Button(action: onMeToo) {
-                        Text("Me too!")
-                            .font(.poopalz(.subheadline, weight: .heavy))
-                            .foregroundStyle(Palette.brown)
-                            .padding(.horizontal, 16)
-                            .frame(minHeight: 44)
-                            .background(Color(hex: 0xFCF5EB), in: .capsule)
-                            .contentShape(.capsule)
+                if onMeToo != nil || onBargeIn != nil {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { buttons }
+                        VStack(alignment: .leading, spacing: 8) { buttons }
                     }
-                    .buttonStyle(.ouroPress)
-                    .accessibilityIdentifier("feed.meToo")
                 }
                 let tally = item.tally(me: me)
                 if !tally.isEmpty {
@@ -313,6 +320,28 @@ struct FeedCard: View {
         .anchorPreference(key: ReactingCard.self, value: .bounds) { open ? $0 : nil }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(headline), \(item.type.emoji)")
+    }
+
+    @ViewBuilder private var buttons: some View {
+        if let onMeToo { pill("Me too!", action: onMeToo).accessibilityIdentifier("feed.meToo") }
+        if let onBargeIn {
+            pill("Barge in", action: onBargeIn)
+                .accessibilityLabel("Barge in on \(item.from.name)")
+                .accessibilityIdentifier("feed.bargeIn")
+        }
+    }
+
+    private func pill(_ words: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(words)
+                .font(.poopalz(.subheadline, weight: .heavy))
+                .foregroundStyle(Palette.brown)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 44)
+                .background(Color(hex: 0xFCF5EB), in: .capsule)
+                .contentShape(.capsule)
+        }
+        .buttonStyle(.ouroPress)
     }
 }
 
