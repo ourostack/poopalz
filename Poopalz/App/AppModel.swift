@@ -214,7 +214,7 @@ final class AppModel {
                 seed.made = [Invite(code: "invitekim", at: soon), Invite(code: "invitesam", at: soon, openedAt: soon), Invite(code: "invitenoa", at: soon, here: true)]
                 if config.seedPals {
                     seed.pals[0].since = soon
-                    seed.made.append(Invite(code: "inviteethan", at: soon, joinedId: seed.pals[0].id))
+                    seed.made.append(Invite(code: "invitefelix", at: soon, joinedId: seed.pals[0].id))
                 }
             }
             let fake = FakePoopalzService(seed: seed)
@@ -224,13 +224,13 @@ final class AppModel {
             if UserDefaults.standard.bool(forKey: "PoopalzPicture"), let png = UIImage(named: PalPose.highFive.rawValue).flatMap(Pictures.small) {
                 Task {
                     await fake.keep(png, as: "a-picture")
-                    await fake.add(Reaction(from: PersonRef(id: "pal-ethan", name: "Ethan"), emoji: Chosen(picture: "a-picture"), at: .now), to: "d3")
+                    await fake.add(Reaction(from: PersonRef(id: "pal-felix", name: "Felix"), emoji: Chosen(picture: "a-picture"), at: .now), to: "d3")
                 }
             }
-            // Ethan shows you how his went. Josh hasn't updated.
+            // Felix shows you how his went. Theo hasn't updated.
             if UserDefaults.standard.bool(forKey: "PoopalzBowl"), let his = ShownDetails(GutLogEntry(type: .stanky, at: .now, bristol: .six, notices: [.bloating], ate: [.spicy, .booze])) {
                 Task {
-                    await fake.setBowl(["pal-ethan", "pal-maya"])
+                    await fake.setBowl(["pal-felix", "pal-maya"])
                     await fake.palShows(his, of: "d1")
                 }
             }

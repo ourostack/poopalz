@@ -6,10 +6,10 @@ import Testing
 /// What the Duo's cover screen says under the wheel, and what the app remembers about the lid.
 struct CoverNoteTests {
     let noon = Date(timeIntervalSince1970: 1_800_000_000)
-    var ethan: FeedItem { FeedItem(id: "d1", from: PersonRef(id: "p1", name: "Ethan"), type: .goodOl, at: noon.addingTimeInterval(-360), mine: false) }
+    var felix: FeedItem { FeedItem(id: "d1", from: PersonRef(id: "p1", name: "Felix"), type: .goodOl, at: noon.addingTimeInterval(-360), mine: false) }
 
     @Test func itShowsTheNewestDrop() {
-        #expect(CoverNote.resolve(newest: ethan, loaded: true, lastDrop: nil, shut: nil, now: noon) == .drop(ethan))
+        #expect(CoverNote.resolve(newest: felix, loaded: true, lastDrop: nil, shut: nil, now: noon) == .drop(felix))
     }
 
     @Test func itSaysNothingUntilTheFeedHasLoaded() {
@@ -17,7 +17,7 @@ struct CoverNoteTests {
     }
 
     @Test func itShowsWhatItHadWhileTheFeedLoadsAgain() {
-        #expect(CoverNote.resolve(newest: ethan, loaded: false, lastDrop: nil, shut: nil, now: noon) == .drop(ethan))
+        #expect(CoverNote.resolve(newest: felix, loaded: false, lastDrop: nil, shut: nil, now: noon) == .drop(felix))
     }
 
     @Test func anEmptyFeedIsQuiet() {
@@ -27,25 +27,25 @@ struct CoverNoteTests {
     @Test func shuttingTheLidJustAfterADropSaysLidDown() {
         let dropped = noon.addingTimeInterval(-40)
         let shut = noon.addingTimeInterval(-2)
-        #expect(CoverNote.resolve(newest: ethan, loaded: true, lastDrop: dropped, shut: shut, now: noon) == .lidDown)
+        #expect(CoverNote.resolve(newest: felix, loaded: true, lastDrop: dropped, shut: shut, now: noon) == .lidDown)
     }
 
     @Test func lidDownStepsAsideAfterAMoment() {
         let dropped = noon.addingTimeInterval(-40)
         let shut = noon.addingTimeInterval(-CoverNote.lidDownStay)
-        #expect(CoverNote.resolve(newest: ethan, loaded: true, lastDrop: dropped, shut: shut, now: noon) == .drop(ethan))
+        #expect(CoverNote.resolve(newest: felix, loaded: true, lastDrop: dropped, shut: shut, now: noon) == .drop(felix))
     }
 
     @Test func shuttingTheLidLongAfterADropIsNotCelebrated() {
         let dropped = noon.addingTimeInterval(-CoverNote.lidDownWindow - 30)
         let shut = noon.addingTimeInterval(-2)
-        #expect(CoverNote.resolve(newest: ethan, loaded: true, lastDrop: dropped, shut: shut, now: noon) == .drop(ethan))
+        #expect(CoverNote.resolve(newest: felix, loaded: true, lastDrop: dropped, shut: shut, now: noon) == .drop(felix))
     }
 
     @Test func aDropMadeOnTheCoverAfterShuttingIsNotLidDown() {
         let shut = noon.addingTimeInterval(-3)
         let dropped = noon.addingTimeInterval(-1)
-        #expect(CoverNote.resolve(newest: ethan, loaded: true, lastDrop: dropped, shut: shut, now: noon) == .drop(ethan))
+        #expect(CoverNote.resolve(newest: felix, loaded: true, lastDrop: dropped, shut: shut, now: noon) == .drop(felix))
     }
 
     @Test func theLidRemembersBeingOpenedAndWhenItShut() {

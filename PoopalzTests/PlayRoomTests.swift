@@ -672,9 +672,9 @@ struct PlayRoomTests {
         let mine = model.celebration(of: .pizza, done, to: .all, dropID: done.dropID).room
         mine.appeared(on: screen)
         await until { await !fake.lines.isEmpty }
-        await fake.lines[0].hear(.react(name: "Oren", emoji: "🦖", at: start + 120))
-        await until { mine.headline == "Oren 🦖" }
-        await fake.add(from("Oren", "🦖", 2), to: "mine")
+        await fake.lines[0].hear(.react(name: "Nina", emoji: "🦖", at: start + 120))
+        await until { mine.headline == "Nina 🦖" }
+        await fake.add(from("Nina", "🦖", 2), to: "mine")
         await fake.add(from("Kim", "🐸", 3), to: "mine")
         #expect(await model.newReactions().map(\.emoji) == ["🐸"])
         let room = PlayRoom(api: fake, dropID: nil, kind: .pizza, isPooping: true, company: .anyone)
@@ -693,16 +693,16 @@ struct PlayRoomTests {
         let model = try await model()
         await model.refreshPals()
         #expect(await model.streaksUp().isEmpty)
-        let theirs = try #require(model.feed.first { $0.from.name == "Ethan" })
+        let theirs = try #require(model.feed.first { $0.from.name == "Felix" })
         try await model.react(to: theirs, with: "🔥")
         let up = await model.streaksUp()
-        #expect(up.map(\.name) == ["Ethan"])
+        #expect(up.map(\.name) == ["Felix"])
         #expect(await model.streaksUp().isEmpty)
         // Seven is one of the numbers that get a party.
         let room = PlayRoom(api: fake, dropID: nil, kind: .pizza, isPooping: true, company: .anyone)
         room.appeared(on: screen)
         room.fired(up)
-        #expect(room.headline == "You + Ethan 🔥 7 A whole week!")
+        #expect(room.headline == "You + Felix 🔥 7 A whole week!")
         #expect(room.parties == 1)
         await until { room.count == 7 }
         // However it got there, your next poo has the badge for it.
@@ -722,15 +722,15 @@ struct PlayRoomTests {
 
     @Test func saysWhoseStreakWentUp() {
         func pal(_ name: String, _ streak: Int) -> Pal { Pal(id: name, name: name, streak: streak) }
-        #expect(PlayWords.fired([pal("Oren", 12)]) == "You + Oren 🔥 12")
-        #expect(PlayWords.fired([pal("Oren", 12), pal("Eytan", 3)]) == "🔥 Oren 12, Eytan 3 It's a thing now!")
+        #expect(PlayWords.fired([pal("Nina", 12)]) == "You + Nina 🔥 12")
+        #expect(PlayWords.fired([pal("Nina", 12), pal("Eytan", 3)]) == "🔥 Nina 12, Eytan 3 It's a thing now!")
         #expect(PlayWords.fired(["a", "b", "c", "d"].map { pal($0, 2) }) == "🔥 a 2, b 2, c 2 and 1 more")
     }
 
     @Test func saysWhoLeftThem() {
-        #expect(PlayWords.left(["Oren", "Oren"]) == "Oren left you these")
-        #expect(PlayWords.left(["Oren", "Eytan"]) == "Oren and Eytan left you these")
-        #expect(PlayWords.left(["Oren", "Eytan", "Riley", "Sam"]) == "Oren, Eytan, and 2 others left you these")
+        #expect(PlayWords.left(["Nina", "Nina"]) == "Nina left you these")
+        #expect(PlayWords.left(["Nina", "Eytan"]) == "Nina and Eytan left you these")
+        #expect(PlayWords.left(["Nina", "Eytan", "Riley", "Sam"]) == "Nina, Eytan, and 2 others left you these")
     }
 
     @Test func saysWhoIsHere() {

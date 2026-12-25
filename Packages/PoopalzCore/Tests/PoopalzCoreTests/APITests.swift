@@ -46,7 +46,7 @@ import Testing
 @Suite struct Decoding {
     @Test func feedDecodesFromTheContract() throws {
         let json = """
-        {"items":[{"id":"d1","from":{"id":"u1","name":"Ethan","handle":"ethan"},"type":"goodOl","at":"2026-12-20T17:00:00.123Z","mine":false,
+        {"items":[{"id":"d1","from":{"id":"u1","name":"Felix","handle":"felix"},"type":"goodOl","at":"2026-12-20T17:00:00.123Z","mine":false,
           "reactions":[{"from":{"id":"u2","name":"Maya"},"emoji":"🙌","at":"2026-12-20T17:01:00Z"}]}]}
         """
         struct Body: Decodable { var items: [FeedItem] }
@@ -276,9 +276,9 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
 
     @Test func addingAPalReadsTheWrappedPal() async throws {
         let (api, _) = client()
-        StubProtocol.handler = { _ in (201, Data(#"{"pal":{"id":"u9","name":"Oren","handle":"oren"},"created":false}"#.utf8)) }
-        let pal = try await api.addPal(inviteCode: "oren4242")
-        #expect(pal == Pal(id: "u9", name: "Oren", handle: "oren"))
+        StubProtocol.handler = { _ in (201, Data(#"{"pal":{"id":"u9","name":"Nina","handle":"nina"},"created":false}"#.utf8)) }
+        let pal = try await api.addPal(inviteCode: "nina4242")
+        #expect(pal == Pal(id: "u9", name: "Nina", handle: "nina"))
     }
 
     @Test func serverTroubleReadsAsUnreachable() async throws {
@@ -338,8 +338,8 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
         let fake = FakePoopalzService(seed: .crowd())
         let me = try await fake.createAccount(name: "Ari", handle: "ari_m", proof: "p")
         #expect(me.name == "Ari")
-        let oren = try await fake.addPal(inviteCode: "OREN4242")
-        #expect(try await fake.pals().pals.contains { $0.id == oren.id })
+        let nina = try await fake.addPal(inviteCode: "NINA4242")
+        #expect(try await fake.pals().pals.contains { $0.id == nina.id })
         let drop = try await fake.sendDrop(type: .goodOl, to: .all)
         let feed = try await fake.feed(before: nil, limit: 50).items
         #expect(feed.first?.id == drop.id)
@@ -352,8 +352,8 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
         #expect(reactions?.last?.emoji == "🙌")
         try await fake.unreact(dropID: "d1")
         #expect(try await fake.feed(before: nil, limit: 50).items.first { $0.id == "d1" }?.reactions.count == 2)
-        try await fake.removePal(id: oren.id)
-        #expect(try await !fake.pals().pals.contains(oren))
+        try await fake.removePal(id: nina.id)
+        #expect(try await !fake.pals().pals.contains(nina))
     }
 
     /// A drop's time can fall anywhere inside a millisecond; wherever it falls, the next page starts after it.
