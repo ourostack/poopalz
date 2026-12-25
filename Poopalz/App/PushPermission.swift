@@ -36,7 +36,7 @@ enum PushAsk: Equatable {
         case .joins(let name): "Want to know when \(name ?? "your pal") joins?"
         case .saysYes(let name): "Want to know when \(name) says yes?"
         case .drops(let name): "Want to know when \(name) drops one?"
-        case .pals: "Want a heads-up when your pals go?"
+        case .pals: "Want to know when your pals poo?"
         }
     }
 }
