@@ -13,7 +13,7 @@ struct CelebrationView: View {
 
     var body: some View {
         PlayScreen(room: room, title: title, message: message, titleID: "celebration.title") { sideBySide in
-            VStack(spacing: sideBySide ? 4 : 10) {
+            VStack(spacing: 10) {
                 if sideBySide {
                     HStack(spacing: 10) {
                         doneButton
@@ -22,11 +22,11 @@ struct CelebrationView: View {
                 } else {
                     detailsButton(size: .lg)
                     doneButton
+                    Text("Details are private. We can't read them.")
+                        .font(.poopalz(.footnote, weight: .medium))
+                        .foregroundStyle(Palette.muted)
+                        .multilineTextAlignment(.center)
                 }
-                Text("Details are private. We can't read them.")
-                    .font(.poopalz(.footnote, weight: .medium))
-                    .foregroundStyle(Palette.muted)
-                    .multilineTextAlignment(.center)
             }
         }
         .task {
