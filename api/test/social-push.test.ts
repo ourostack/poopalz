@@ -121,6 +121,16 @@ describe("somebody you invited", () => {
     await signUp("Kim", "email", "kim@example.com");
     expect(sent).toHaveLength(2);
   });
+
+  it("with the number you texted: you hear so just the same", async () => {
+    const ari = await account("Ari");
+    await allowPushes(ari);
+    await post(ari, "/v1/invites", { toPhoneHash: await sha256Hex("+15552010140") });
+    await signUp("Lee", "phone", "+15552010141");
+    expect(sent).toEqual([]);
+    await signUp("Sam", "phone", "+15552010140");
+    expect(sent).toEqual([expect.stringContaining("Somebody you invited")]);
+  });
 });
 
 describe("the next one of each kind", () => {
