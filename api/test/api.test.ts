@@ -412,6 +412,8 @@ describe("feed", () => {
     const b = await account("Sam");
     await palUp(a, b);
     const d1 = await drop(a, "coffee");
+    // Two from the same millisecond have no newest.
+    await new Promise((later) => setTimeout(later, 5));
     const d2 = await drop(b, "pizza", [a.id]);
     const res = await call("/v1/feed", { token: a.token });
     expect(res.status).toBe(200);
