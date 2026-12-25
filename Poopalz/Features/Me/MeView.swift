@@ -8,7 +8,8 @@ struct MeView: View {
     @OuroKeptState private var exporting: Int? = nil
     @OuroKeptState private var editing: Int? = nil
     @OuroKeptState private var showingSources: Int? = nil
-    @State private var inSettings = false
+    @OuroKeptState private var inSettings: Int? = nil
+    @State private var asking: SettingsQuestion?
     /// True on the open Duo's Me spread, where the log is the facing page and needs no link.
     var besideTheLog = false
 
@@ -23,7 +24,7 @@ struct MeView: View {
                     profile
                     stats
                     if model.log.count > 0, !besideTheLog { logLink }
-                    if model.isSignedIn, model.backup.status.needsYou { backupTrouble }
+                    if model.isSignedIn, let id = model.account?.id, let trouble = model.backup.trouble(accountID: id) { backupTrouble(trouble) }
                     if !model.redFlags.isEmpty { RedFlagCard(flags: model.redFlags) }
                     GutReportCard(report: model.report, hasLog: model.log.count > 0)
                     VStack(spacing: 0) {
@@ -43,8 +44,9 @@ struct MeView: View {
             }
             .background(Palette.cream)
             .poopalzTopBar("Me")
-            .navigationDestination(isPresented: $inSettings) { SettingsView() }
+            .navigationDestination(isPresented: model.sheet($inSettings)) { SettingsView(asking: $asking) }
         }
+        .settingsQuestions($asking)
         .ouroFoldSheet(isPresented: model.sheet($exporting), surface: Palette.cream) {
             ExportSheet(log: model.log, name: model.displayName ?? "Me")
                 .presentationDetents([.medium])
@@ -73,7 +75,7 @@ struct MeView: View {
             FlowLayout(spacing: 8) {
                 OuroButton("Edit profile", systemImage: "pencil", variant: .soft, size: .sm, shape: .pill) { editing = model.visit }
                     .accessibilityIdentifier("me.edit")
-                OuroButton("Settings", systemImage: "gearshape.fill", variant: .soft, size: .sm, shape: .pill) { inSettings = true }
+                OuroButton("Settings", systemImage: "gearshape.fill", variant: .soft, size: .sm, shape: .pill) { inSettings = model.visit }
                     .accessibilityIdentifier("me.settings")
             }
             .padding(.top, 6)
@@ -103,9 +105,13 @@ struct MeView: View {
     }
 
     /// A backup that has stopped, or can't be opened here, is said on Me. The words and the way out are in Settings.
-    private var backupTrouble: some View {
-        Button { inSettings = true } label: {
-            MeRow("Your backup needs a look", systemImage: "exclamationmark.triangle.fill")
+    private func backupTrouble(_ trouble: LogBackup.Trouble) -> some View {
+        Button { inSettings = model.visit } label: {
+            switch trouble {
+            case .needsKey: MeRow("Your old log isn't here yet", systemImage: "key.fill")
+            case .needsUpdate: MeRow("Your log needs a newer Poopalz", systemImage: "arrow.down.circle.fill")
+            case .notSaving: MeRow("Your log isn't being backed up", systemImage: "exclamationmark.triangle.fill")
+            }
         }
         .buttonStyle(.ouroPress)
         .accessibilityHint("Opens Settings")

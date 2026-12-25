@@ -6,9 +6,7 @@ import SwiftUI
 struct LogBackupSection: View {
     @Environment(AppModel.self) private var model
     @Environment(\.ouroToast) private var toast
-    /// The screen asks these, because a confirmation covers only the view it's on.
-    @Binding var turningOff: Bool
-    @Binding var startingOver: Bool
+    @Binding var asking: SettingsQuestion?
     @State private var working = false
 
     private var id: String { model.account?.id ?? "" }
@@ -16,7 +14,7 @@ struct LogBackupSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Toggle(isOn: Binding(get: { isOn }, set: { $0 ? restart() : (turningOff = true) })) {
+            Toggle(isOn: Binding(get: { isOn }, set: { $0 ? restart() : (asking = .stopBackup) })) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Back up my log").font(.poopalz(.subheadline, weight: .semibold)).foregroundStyle(Palette.cocoa)
                     Text("So it's there on your next phone. Your phone locks it first and iCloud Keychain keeps the key. We can't open it.")
@@ -51,7 +49,7 @@ struct LogBackupSection: View {
                     PasteButton(payloadType: String.self) { pasted in Task { @MainActor in paste(pasted.first ?? "") } }
                         .buttonBorderShape(.capsule)
                         .tint(Palette.accent)
-                    OuroButton("Start over", variant: .plain) { startingOver = true }
+                    OuroButton("Start over", variant: .plain) { asking = .startBackupOver }
                 }
                 .accessibilityIdentifier("me.needsKey")
             case .needsUpdate:
@@ -80,16 +78,6 @@ struct LogBackupSection: View {
         Task {
             await model.syncLog()
             if model.backup.status == .needsKey { toast("That key is for a different log.", tone: .destructive) }
-        }
-    }
-}
-
-extension LogBackup.Status {
-    /// Something only you can put right, or a backup that isn't getting through.
-    var needsYou: Bool {
-        switch self {
-        case .idle, .saved, .off: false
-        case .needsKey, .needsUpdate, .failed: true
         }
     }
 }

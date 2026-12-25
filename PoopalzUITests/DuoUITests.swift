@@ -517,6 +517,15 @@ final class DuoUITests: XCTestCase {
         XCTAssertTrue(edit.waitForExistence(timeout: 15))
         XCTAssertFalse(profileName.waitForExistence(timeout: 3), "Edit profile should stay closed when you come back to Me")
         try hinge.shot("journey-11-book-me-again")
+
+        // Settings is a page on Me's, and shutting the phone keeps your place in it.
+        app.buttons["me.settings"].tap()
+        let telemetry = app.switches["me.telemetry"].firstMatch
+        XCTAssertTrue(telemetry.waitForExistence(timeout: 15), "Settings should open")
+        try hinge.shot("journey-12-book-settings")
+        try hinge.set(.closed)
+        XCTAssertTrue(telemetry.waitForExistence(timeout: patience), "shutting the Duo should keep Settings open")
+        try hinge.shot("journey-13-cover-settings")
     }
 
     /// Every identifier on screen, in the order VoiceOver reads.

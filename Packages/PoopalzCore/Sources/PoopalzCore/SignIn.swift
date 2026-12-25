@@ -33,7 +33,6 @@ public struct ProductEvent: RawRepresentable, Hashable, Sendable, Codable {
     public static let detailsSkipped = Self(rawValue: "details_skipped")
 
     public static let badgeEarned = Self(rawValue: "badge_earned")
-    /// Somebody wanted to know what one is for.
 
     // In a loo, each once a visit.
     public static let pushTapped = Self(rawValue: "push_tapped")
