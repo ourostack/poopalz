@@ -36,6 +36,9 @@ jobs:
             sleep 1; kill $logpid 2>/dev/null
             echo "PROBE ${{ matrix.load }} $n $r $(grep -hoE '[A-Za-z]+\.swift:[0-9]+: error: .*' "out/$n.log" | head -1 | cut -c1-200)" | tee -a "$GITHUB_STEP_SUMMARY"
             if [[ $r == FAIL || $n == 1 ]]; then grep -oE '[0-9:.]+ .*RINGLOG.*' "out/$n.ring" | sed "s/^/RING ${{ matrix.load }} $n /" | cut -c1-240; fi
+            [[ $r == FAIL ]] && xcrun xcresulttool get test-results tests --path "out/$n.xcresult" | jq -r '.. | objects
+              | select(.nodeType? == "Test Case" and .result? == "Failed") | .name as $test
+              | .. | objects | select(.nodeType? == "Failure Message") | "WHY \($test) \(.name)"' | sort -u
             [[ $r == PASS ]] && rm -rf "out/$n.xcresult"
           done
           true
