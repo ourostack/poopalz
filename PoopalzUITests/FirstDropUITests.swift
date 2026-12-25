@@ -325,13 +325,9 @@ final class FirstDropUITests: XCTestCase {
         proof("onboarding-notifications")
         skip.tap()
 
-        // The wheel.
-        let wheel = app.otherElements["wheel"].firstMatch
+        // The wheel, left where it starts: a spin can land on a 🚨, which is asked about later.
         let drop = app.buttons["wheel.drop"]
         XCTAssertTrue(drop.waitForExistence(timeout: patience))
-        if wheel.exists {
-            wheel.swipeUp()
-        }
         drop.tap()
 
         // Who to tell.
