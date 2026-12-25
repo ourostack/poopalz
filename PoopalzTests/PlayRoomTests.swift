@@ -127,7 +127,7 @@ struct PlayRoomTests {
         let done = await model.drop(.pizza, to: .all)
         let room = model.celebration(of: .pizza, done, to: .all, dropID: done.dropID).room
         room.still = true
-        room.appeared()
+        room.appeared(on: screen)
         await until { await !fake.lines.isEmpty }
         let line = await fake.lines[0]
         line.hear(.who([you, pal()]))
