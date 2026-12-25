@@ -133,7 +133,7 @@ final class TwoPhones: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["play.here"].waitForNonExistence(timeout: patience), "Riley is still in the row")
         try tap(phone, "visit.done")
         XCTAssertTrue(app.buttons["feed.react"].firstMatch.waitForExistence(timeout: patience))
-        try expectLog(phone, rows: 1, "logged-from-the-screen")
+        try expectLog(phone, "See your 1 drop", "logged-from-the-screen")
 
         // The app isn't running at all: the push starts it, straight onto Riley's screen.
         app.terminate()
@@ -157,7 +157,7 @@ final class TwoPhones: XCTestCase {
         phone.shot("me-too-from-the-feed")
         try tap(phone, "celebration.done")
         XCTAssertTrue(app.buttons["play.area"].waitForNonExistence(timeout: patience))
-        try expectLog(phone, rows: 2, "logged-from-the-feed")
+        try expectLog(phone, "See your 2 drops", "logged-from-the-feed")
         try phone.post("done")
     }
 
@@ -168,12 +168,12 @@ final class TwoPhones: XCTestCase {
         phone.shot(shot)
     }
 
-    @MainActor private func expectLog(_ phone: OuroPhone, rows: Int, _ shot: String) throws {
+    /// What your own log holds, on this phone.
+    @MainActor private func expectLog(_ phone: OuroPhone, _ words: String, _ shot: String) throws {
         try openTab(phone, "Me")
-        let logged = app.descendants(matching: .any).matching(identifier: "log.row")
-        XCTAssertTrue(logged.firstMatch.waitForExistence(timeout: patience), "nothing was logged")
+        let log = app.buttons.matching(NSPredicate(format: "identifier == 'me.log' AND label == %@", words)).firstMatch
+        XCTAssertTrue(log.waitForExistence(timeout: patience), "the log doesn't say \(words)")
         phone.shot(shot)
-        XCTAssertEqual(logged.count, rows)
     }
 
     // MARK: Riley's loo
