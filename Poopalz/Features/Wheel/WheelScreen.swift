@@ -19,11 +19,12 @@ struct WheelScreen: View {
     @OuroKeptState private var sending = false
     @OuroKeptState private var celebration: Celebration? = nil
     @OuroKeptState private var detailsFor: DetailsTarget? = nil
-    /// The poo "How'd it go?" opened for by itself.
-    @OuroKeptState private var asked: UUID? = nil
+    /// The one that opened by itself.
+    @OuroKeptState private var asked: DetailsTarget? = nil
     /// The page visit "Me too!" was tapped on, and what your pals were told after it.
     @OuroKeptState private var pickingToo: Int? = nil
     @OuroKeptState private var told: String? = nil
+    /// Your own poo while you're in a pal's loo.
     @OuroKeptState private var entryToo: UUID? = nil
 
     struct Celebration: Identifiable, Equatable {
@@ -132,12 +133,13 @@ struct WheelScreen: View {
                 VisitView(room: room, told: told) {
                     pickingToo = model.visit
                 } onDone: {
-                    guard room.isPooping, !room.isOver else { return model.finishVisit() }
-                    room.flush()
+                    let flushes = room.isPooping && !room.isOver
+                    if flushes { room.flush() }
+                    let visit = model.visit
                     Task {
-                        try? await Task.sleep(for: .seconds(PlayRoom.flushTime))
+                        if flushes { try? await Task.sleep(for: .seconds(PlayRoom.flushTime)) }
                         guard model.visiting === room else { return }
-                        if let entryToo, ask(about: entryToo) { model.leaveVisit() } else { model.finishVisit() }
+                        if let entryToo, ask(about: entryToo, on: visit) { model.leaveVisit() } else { model.finishVisit() }
                     }
                 }
                 .id(room.id)
@@ -150,8 +152,10 @@ struct WheelScreen: View {
         .task { await model.refreshPals() }
         // One loo at a time.
         .onChange(of: model.visiting?.id) {
-            (told, entryToo) = (nil, nil)
+            told = nil
+            if model.visiting == nil { entryToo = nil }
             guard model.visiting != nil, let celebration else { return }
+            entryToo = celebration.entry
             // That screen has your place now. If it's the same loo you haven't flushed, and if not the API has done it for you.
             celebration.room.quit()
             finish(celebration)
@@ -188,7 +192,8 @@ struct WheelScreen: View {
                 .presentationCornerRadius(32)
         }
         .detailsSheet($detailsFor, visit: model.visit) {
-            if let asked { model.asked(asked) }
+            // Taken away by a push or another tab isn't a skip.
+            if let asked, asked.visit == model.visit { model.asked(asked.id) }
             asked = nil
             Task { await model.askForPushAfterDrop() }
         }
@@ -212,18 +217,19 @@ struct WheelScreen: View {
     private func flush(_ celebration: Celebration) {
         guard !celebration.room.isOver else { return }
         celebration.room.flush()
+        let visit = model.visit
         Task {
             try? await Task.sleep(for: .seconds(PlayRoom.flushTime))
             if self.celebration == celebration { withAnimation(.smooth) { self.celebration = nil } }
-            if !ask(about: celebration.entry) { await model.askForPushAfterDrop() }
+            if !ask(about: celebration.entry, on: visit) { await model.askForPushAfterDrop() }
         }
     }
 
-    /// "How'd it go?", now that it has. False when it isn't asked.
-    private func ask(about entry: UUID) -> Bool {
-        guard model.asksAbout(entry) else { return false }
-        asked = entry
-        detailsFor = DetailsTarget(id: entry, visit: model.visit, asking: true)
+    /// "How'd it go?", now that it has. False when it isn't asked, or they're somewhere else since.
+    private func ask(about entry: UUID, on visit: Int) -> Bool {
+        guard model.visit == visit, model.asksAbout(entry) else { return false }
+        asked = DetailsTarget(id: entry, visit: visit, asking: true)
+        detailsFor = asked
         return true
     }
 

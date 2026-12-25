@@ -30,6 +30,9 @@ struct DetailsSheet: View {
     @Environment(AppModel.self) private var model
     // Not `dismiss`: on a book's page the sheet is not a presentation of its own.
     @Environment(\.ouroFoldSheetClose) private var close
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
+    @State private var closing: Task<Void, Never>?
     /// Seven in a row on a phone. They wrap when the text is large.
     @ScaledMetric(relativeTo: .headline) private var tile = 42.0
 
@@ -41,6 +44,9 @@ struct DetailsSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
+                    if model.logUnsaved {
+                        OuroBanner("Not saved", description: AppModel.unsavedWords, tone: .warning) { EmptyView() }
+                    }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: tile), spacing: 4)], spacing: 8) {
                         ForEach(BristolType.allCases) { shape($0) }
                     }
@@ -96,12 +102,13 @@ struct DetailsSheet: View {
         let selected = bristol == type
         return Button {
             model.addDetails(to: id, bristol: selected ? nil : type, notices: notices)
-            // Unless there's something to read first.
-            guard asking, !selected, !notices.contains(where: \.isRedFlag) else { return }
-            Task {
-                // Long enough to see which one you hit.
+            closing?.cancel()
+            // Unless there's something to read first, or the rest of the page takes longer to get to.
+            guard asking, !selected, !model.logUnsaved, !notices.contains(where: \.isRedFlag), !voiceOver, !switchControl else { return }
+            closing = Task {
+                // Long enough to see which one you hit, and any other tap keeps it up.
                 try? await Task.sleep(for: .seconds(0.7))
-                if bristol == type { close() }
+                if !Task.isCancelled { close() }
             }
         } label: {
             VStack(spacing: 4) {
@@ -124,6 +131,7 @@ struct DetailsSheet: View {
     private func noticeChip(_ notice: GutNotice) -> some View {
         let on = notices.contains(notice)
         return Button {
+            closing?.cancel()
             model.addDetails(to: id, bristol: bristol, notices: notices.symmetricDifference([notice]))
         } label: {
             Label(notice.label, systemImage: on ? "checkmark" : "plus")

@@ -74,7 +74,12 @@ final class AppModel {
     /// Who has just joined from your invite, until it's been celebrated.
     var justJoined: Pal?
     /// The last poo "How'd it go?" was up for.
-    private var askedAbout: UUID?
+    private var skips: Skips {
+        get { defaults.data(forKey: skipsKey).flatMap { try? JSONDecoder().decode(Skips.self, from: $0) } ?? Skips() }
+        set { defaults.set(try? JSONEncoder().encode(newValue), forKey: skipsKey) }
+    }
+    private var skipsKey: String { "\(Keys.detailsSkipped).\(logID ?? "")" }
+    private struct Skips: Codable { var running = 0; var last: UUID? }
     /// The reason to ask for notifications now, while the question is up.
     var pushAsk: PushAsk?
     /// Somebody from an older version hasn't yet been told what changed in what people see and what we keep. New people read
@@ -766,20 +771,19 @@ final class AppModel {
     /// twice running would rather not be asked.
     func asksAbout(_ id: UUID) -> Bool {
         guard let entry = log.entries.first(where: { $0.id == id }) else { return false }
-        return entry.type != .warning && !entry.hasDetails && defaults.integer(forKey: Keys.detailsSkipped) < 2
+        return entry.type != .warning && !entry.hasDetails && skips.running < 2
     }
 
-    /// It was up, and it's gone.
+    /// It was up, and they closed it.
     func asked(_ id: UUID) {
         let saved = log.entries.first { $0.id == id }?.hasDetails == true
-        askedAbout = id
-        defaults.set(saved ? 0 : defaults.integer(forKey: Keys.detailsSkipped) + 1, forKey: Keys.detailsSkipped)
+        if !saved { skips = Skips(running: skips.running + 1, last: id) }
         telemetry.count(saved ? .detailsSaved : .detailsSkipped)
     }
 
     /// Today's last one, if nobody asked how it went: you pocketed your phone, or you don't get asked any more.
     var unasked: GutLogEntry? {
-        guard let last = log.entries.last, last.type != .warning, !last.hasDetails, last.id != askedAbout, Calendar.current.isDate(last.at, inSameDayAs: now()) else { return nil }
+        guard let last = log.entries.last, last.type != .warning, !last.hasDetails, last.id != skips.last, Calendar.current.isDate(last.at, inSameDayAs: now()) else { return nil }
         return last
     }
 
@@ -789,6 +793,7 @@ final class AppModel {
             $0.bristol = bristol
             $0.notices = notices
         }
+        if bristol != nil || !notices.isEmpty { skips.running = 0 }
         saveLog()
     }
 

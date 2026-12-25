@@ -563,6 +563,9 @@ struct AppModelTests {
         let last = model.logPrivately(.baby).id
         #expect(!model.asksAbout(last))
         #expect(model.unasked?.id == last)
+        // Filling one in, from anywhere, means they'd like to be asked again.
+        model.addDetails(to: last, bristol: .four, notices: [])
+        #expect(model.asksAbout(model.logPrivately(.baby).id))
         // 🚨 hasn't gone anywhere yet.
         let warning = model.logPrivately(.warning).id
         #expect(!model.asksAbout(warning))
