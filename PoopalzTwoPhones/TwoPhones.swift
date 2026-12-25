@@ -147,9 +147,8 @@ final class TwoPhones: XCTestCase {
         // Riley has gone: the push lands on Riley's drop in the feed, with "Me too!" on it.
         try phone.wait(for: "gone", timeout: turn)
         try hear(phone, "Ring of fire! Riley")
-        let line = app.staticTexts["feed.subline"].firstMatch
-        XCTAssertTrue(line.waitForExistence(timeout: patience))
-        XCTAssertTrue(line.label.contains("spicy"), line.label)
+        let line = app.staticTexts.matching(NSPredicate(format: "identifier == 'feed.subline' AND label CONTAINS 'spicy'")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: patience), "Riley's drop isn't in the feed")
         XCTAssertFalse(app.buttons["visit.done"].exists, "Riley has gone, so there's no screen to be on")
         phone.shot("after-riley-left")
         try tap(phone, "feed.meToo")
