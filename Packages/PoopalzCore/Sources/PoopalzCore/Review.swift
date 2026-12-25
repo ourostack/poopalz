@@ -58,7 +58,7 @@ public struct Review: Equatable, Sendable {
             .sorted { ($0.count, $0.id) > ($1.count, $1.id) }
     }
 
-    /// Oren's scales: every poo weighs a penny, which is 2.5 grams.
+    /// Nina's scales: every poo weighs a penny, which is 2.5 grams.
     public var weight: String {
         let grams = Double(count) * 2.5
         let like = switch grams {
