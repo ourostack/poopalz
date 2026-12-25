@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
-import { DROP_LINES, buildDropPush, buildReactionPush, providerToken, resetJwtCache } from "../src/push";
+import { buildDropPush, buildReactionPush, dropLine, providerToken, resetJwtCache } from "../src/push";
 import { POO_TYPES } from "../src/types";
 import { account, call, drop, env, makeP8, palUp } from "./helpers";
 
@@ -39,17 +39,22 @@ function mockApns(respond: (url: string) => Response = () => new Response(null, 
 }
 
 describe("push payloads", () => {
-  it("every poo type has its own silly line naming the dropper", () => {
-    const lines = POO_TYPES.map((t) => DROP_LINES[t]("Ari"));
-    expect(new Set(lines).size).toBe(POO_TYPES.length);
-    for (const line of lines) expect(line).toContain("Ari");
-    expect(DROP_LINES.stanky("Ari")).toBe("Bada-Bing, Bada-Boom, Ari has cleared the room 😷💩");
+  it("every poo type has five silly lines of its own, each naming the dropper", () => {
+    const lines = POO_TYPES.flatMap((t) => [0, 1, 2, 3, 4].map((n) => dropLine("Ari $&", t, n)));
+    expect(new Set(lines).size).toBe(POO_TYPES.length * 5);
+    for (const line of lines) expect(line).toContain("Ari $&");
+    expect(dropLine("Ari", "stanky", 0)).toBe("Bada-Bing, Bada-Boom, Ari has cleared the room 😷💩");
+    expect(dropLine("Ari", "stanky", 5)).toBe(dropLine("Ari", "stanky", 0));
+  });
+
+  it("puts somebody's own words under their name", () => {
+    expect(buildDropPush("Ari", "coffee", "d1", { line: 1, words: "Mum says hi" }).payload.aps).toMatchObject({ alert: { title: "Ari ☕️", body: "Mum says hi" } });
   });
 
   it("drop push carries only the type", () => {
-    const msg = buildDropPush("Ari", "coffee", "d1");
+    const msg = buildDropPush("Ari", "coffee", "d1", { line: 2 });
     expect(msg.payload).toEqual({
-      aps: { alert: { title: "Poopalz", body: DROP_LINES.coffee("Ari") }, sound: "default", "thread-id": "drops" },
+      aps: { alert: { title: "Poopalz", body: dropLine("Ari", "coffee", 2) }, sound: "default", "thread-id": "drops" },
       kind: "drop",
       dropId: "d1",
       type: "coffee",
@@ -102,7 +107,7 @@ describe("push delivery", () => {
       expect(x.headers["apns-topic"]).toBe("com.poopalz.app");
       expect(x.headers["apns-push-type"]).toBe("alert");
       expect(x.headers.authorization).toMatch(/^bearer [\w-]+\.[\w-]+\.[\w-]+$/);
-      expect(x.body).toEqual(buildDropPush("Ari", "stanky", d.id).payload);
+      expect(x.body).toEqual(buildDropPush("Ari", "stanky", d.id, { line: 0 }).payload);
     }
   });
 
@@ -115,7 +120,7 @@ describe("push delivery", () => {
     const d = await drop(a, "goodOl", "all", { ...pushEnv, APNS_RELAY: "http://127.0.0.1:8790/apns" });
     expect(calls.map((x) => x.url)).toEqual([`http://127.0.0.1:8790/apns/3/device/${"ee".repeat(32)}`]);
     expect(calls[0].headers.authorization).toMatch(/^bearer /);
-    expect(calls[0].body).toEqual(buildDropPush("Ari", "goodOl", d.id).payload);
+    expect(calls[0].body).toEqual(buildDropPush("Ari", "goodOl", d.id, { line: 0 }).payload);
   });
 
   it("a reaction pushes the dropper, but not when reacting to yourself", async () => {

@@ -5,7 +5,7 @@ The social backend: accounts, sign-in, pals, drops, the feed, reactions and push
 - Live: https://poopalz-api.mendelow-studio.workers.dev
 - Planned: https://api.poopalz.com, once the poopalz.com zone is active (see `wrangler.toml`)
 
-**Privacy rule:** a drop shares only its poo type. The API has no field for health details such as Bristol type, colour, blood or pain. `POST /v1/drops` refuses any field besides `type`, `to`, `with`, `too` and `loo` (which loo it lands in, or which drop it answers), `day` (the date where you are) and the outbox's `clientId` and `at`, so a client can't send one by mistake. The gut log itself is stored only as a blob the phones encrypted, whose key the API never sees ([LOG-FORMAT.md](LOG-FORMAT.md)). Never log the blob or its `keyId`.
+**Privacy rule:** a drop shares its poo type and, if they wrote any, the sender's own words. The API has no field for health details such as Bristol type, colour, blood or pain. `POST /v1/drops` refuses any field besides `type`, `to`, `with`, `too` and `loo` (which loo it lands in, or which drop it answers), `line` and `words` (what the push says), `day` (the date where you are) and the outbox's `clientId` and `at`, so a client can't send one by mistake. The gut log itself is stored only as a blob the phones encrypted, whose key the API never sees ([LOG-FORMAT.md](LOG-FORMAT.md)). Never log the blob or its `keyId`.
 
 ## Contract
 
@@ -45,7 +45,7 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 | `POST /v1/blocks` | `{id, report?}` or `{loo, seat, report?}` | `201 {ok:true}`. For a pal, someone who asked to be one, or whoever has that `seat` in the loo you're in. Ends the pal link for good, and hides each other's drops. A seat held by a pal who didn't tell you they were going only keeps the two of you out of one loo: losing them from your pals would say who it was. `report: true` sets `reported_at` and emails support. |
 | `POST /v1/events` (no token) | `{name, build}` | `202 {ok:true}`. Adds one to today's count of `name`, one of those in `src/telemetry.ts`. |
 | `POST /v1/diagnostics` (no token) | a DiagnosticsKit report | `202 {ok:true}`. A crash or hang: where the code stopped, with no account or install ID. Kept 90 days. |
-| `POST /v1/drops` | `{type, to, clientId?, at?, with?, too?, day?, loo?}` | `201 {drop:{id, type, at, recipientCount}}`. Adds 1 to `pooCount`. `clientId` (8–64 of `A-Za-z0-9_-`) is the app's idempotency key, unique per account: a retry with the same one returns `200 {drop, duplicate:true}` with the original drop and sends nothing again. `at` is when it happened (an outbox send): up to a day old (`400 stale_drop` beyond), clamped to now if ahead. `loo` and `with` are below (`400 invalid_loo` and `invalid_with` for anything else). `too` is a drop in the feed you're answering with yours. `day` is the date where you are, `YYYY-MM-DD`, for streaks; one over a day from ours is ignored. |
+| `POST /v1/drops` | `{type, to, clientId?, at?, with?, too?, day?, loo?, line?, words?}` | `201 {drop:{id, type, at, recipientCount, words?}}`. Adds 1 to `pooCount`. `clientId` (8–64 of `A-Za-z0-9_-`) is the app's idempotency key, unique per account: a retry with the same one returns `200 {drop, duplicate:true}` with the original drop and sends nothing again. `at` is when it happened (an outbox send): up to a day old (`400 stale_drop` beyond), clamped to now if ahead. `loo` and `with` are below (`400 invalid_loo` and `invalid_with` for anything else). `too` is a drop in the feed you're answering with yours. `day` is the date where you are, `YYYY-MM-DD`, for streaks; one over a day from ours is ignored. `line` is which of our lines the sender saw; without it, any. `words` are their own instead, up to 100 characters: they go out under the sender's name and show in the feed. Slurs and longer ones are left behind, and the answer has no `words`; the poo always goes. |
 | `GET /v1/drops/:id/play` | | `101`, a WebSocket to the loo of whoever dropped it (below), with `?loo=pals` or `?loo=anyone`, and `&back=<loo>` to come back to one. For them and the pals it went to. `404 drop_not_found` for anyone else, `409 not_there` when they've gone, `426 websocket_only` without an upgrade. |
 | `DELETE /v1/drops/:id/play` | | `200 {ok:true}`. You flushed, whether or not your line got to say so. Does nothing unless you're still in a loo with that drop. |
 | `GET /v1/feed?before=<iso>&limit=50` | | `200 {items:[{id, from:{id,name,handle}, type, at, mine, reactions:[{from:{id,name}, emoji, at}]}], nextBefore}` |
@@ -116,7 +116,7 @@ Pals who go at the same time sit in one loo, the pals they told can come in too,
 
 ## Push
 
-On a drop, each recipient's devices get a silly line for that poo type. For example, a stanky drop sends "Bada-Bing, Bada-Boom, Ari has cleared the room 😷💩". When someone reacts, the dropper gets "Sam 🙌 your 💩", once however often they change it, and not while they're in the loo to see it fall in. The lines are in `src/push.ts`.
+On a drop, each recipient's devices get a silly line for that poo type. For example, a stanky drop sends "Bada-Bing, Bada-Boom, Ari has cleared the room 😷💩". When someone reacts, the dropper gets "Sam 🙌 your 💩", once however often they change it, and not while they're in the loo to see it fall in. The lines are in `lines.json` in PoopalzCore, which the app shows before you send: add to the end of a list, never in the middle. Somebody's own words come under their name instead.
 
 Each push goes to the APNs environment stored with its device token (`api.sandbox.push.apple.com` or `api.push.apple.com`). It uses HTTP/2 with an ES256 provider token signed with WebCrypto and reused for 40 minutes, `apns-topic: com.poopalz.app` and `apns-push-type: alert`. The payload carries `kind` (`drop`, `reaction` or `pal`) and, except for `pal`, `dropId` and `type` or `emoji`, so the app can route a tap.
 
@@ -136,10 +136,17 @@ To look at a reported account, and to replace a name or handle that breaks the r
 
 ```sh
 npx wrangler d1 execute poopalz --remote --command "SELECT name, handle FROM accounts WHERE id = '<reported id>'"
-npx wrangler d1 execute poopalz --remote --command "UPDATE accounts SET name = 'Pal', handle = 'pal-' || lower(hex(randomblob(4))) WHERE id = '<reported id>'"
+npx wrangler d1 execute poopalz --remote --command "UPDATE accounts SET name = 'Pal', handle = 'pal-' || lower(hex(randomblob(4))), muzzled = 1 WHERE id = '<reported id>'"
 ```
 
-The person keeps their account and pals, isn't told, and can pick another name under Me.
+To take back what somebody wrote with their poos, and stop them writing more:
+
+```sh
+npx wrangler d1 execute poopalz --remote --command "UPDATE drops SET words = NULL WHERE from_id = '<reported id>'"
+npx wrangler d1 execute poopalz --remote --command "UPDATE accounts SET muzzled = 1 WHERE id = '<reported id>'"
+```
+
+The person keeps their account and pals. While `muzzled` is 1 their poos go out with our lines, and picking another name says to write to support. Set it back to 0 once they've asked for a decent one.
 
 ## Develop
 

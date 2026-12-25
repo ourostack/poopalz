@@ -165,6 +165,7 @@ final class AppModel {
         static let pals = "poopalz.pals"
         static let sawReactions = "poopalz.sawReactions"
         static let sawStreaks = "poopalz.sawStreaks"
+        static let ownWords = "poopalz.ownWords"
         /// Each account's own is this with its id on the end. Builds up to 1.0 kept one for the whole phone.
         static let invited = "poopalz.invited"
         /// Whose the main log file is.
@@ -371,6 +372,7 @@ final class AppModel {
         defaults.removeObject(forKey: Keys.onboarded)
         defaults.removeObject(forKey: Keys.sawReactions)
         defaults.removeObject(forKey: Keys.sawStreaks)
+        defaults.removeObject(forKey: Keys.ownWords)
         defaults.removeObject(forKey: Keys.pals)
         (pals, requests, suggestions, waiting, asked, joinedIDs, justJoined) = ([], [], [], [], [], [], nil)
         feed = []
@@ -629,9 +631,9 @@ final class AppModel {
     /// Logs the drop privately first, then tells your pals. If that can't happen now, it waits in the outbox.
     /// Returns the log entry, so details can be added, and the drop's id once it's sent. `live` is the drop whose live
     /// screen it was sent from.
-    func drop(_ type: PooType, to audience: Audience, live: String? = nil, too: String? = nil) async -> (entry: UUID, outcome: DropOutcome, dropID: String?) {
+    func drop(_ type: PooType, to audience: Audience, live: String? = nil, too: String? = nil, says: Says = Says()) async -> (entry: UUID, outcome: DropOutcome, dropID: String?) {
         let entry = logPrivately(type)
-        let queued = OutboxDrop(type: type, audience: audience, at: entry.at, logEntry: entry.id)
+        let queued = OutboxDrop(type: type, audience: audience, at: entry.at, logEntry: entry.id, says: says)
         telemetry.count(.dropLogged)
         let (owner, session) = (owner, session)
         guard account != nil else {
@@ -642,10 +644,11 @@ final class AppModel {
         sending.insert(queued.id)
         changeOutbox(of: owner) { $0.add(queued) }
         do {
-            let drop = try await api.sendDrop(type: type, to: audience, clientID: queued.id, at: nil, live: live, too: too, loo: company)
+            let drop = try await api.sendDrop(type: type, to: audience, clientID: queued.id, at: nil, live: live, too: too, loo: company, says: says)
             settle(queued, for: owner) { $0.remove(queued.id) }
             if account?.id == owner { delivered(drop, logEntry: entry.id) }
             offline = false
+            if says.words != nil, drop.words == nil { leftBehind = drop.id }
             return (entry.id, .sent(recipients: drop.recipientCount), drop.id)
         } catch {
             noteFailure(error, for: owner, in: session)
@@ -660,6 +663,14 @@ final class AppModel {
             }
         }
     }
+
+    /// The drop whose words didn't go with it.
+    @ObservationIgnored private var leftBehind: String?
+
+    /// The last three you wrote, newest first.
+    var ownWords: [String] { defaults.stringArray(forKey: Keys.ownWords) ?? [] }
+
+    func remember(_ words: String) { defaults.set(Array(([words] + ownWords.filter { $0 != words }).prefix(3)), forKey: Keys.ownWords) }
 
     /// Adds a drop to the log and tells nobody.
     @discardableResult func logPrivately(_ type: PooType) -> GutLogEntry {
@@ -692,7 +703,7 @@ final class AppModel {
         }
         let me = account.map { PersonRef(id: $0.id, name: $0.name, handle: $0.handle) } ?? PersonRef(id: "me", name: displayName ?? "You")
         if !feed.contains(where: { $0.id == drop.id }) {
-            feed.insert(FeedItem(id: drop.id, from: me, type: drop.type, at: drop.at, mine: true), at: 0)
+            feed.insert(FeedItem(id: drop.id, from: me, type: drop.type, at: drop.at, mine: true, words: drop.words), at: 0)
             feed.sort { $0.at > $1.at }
         }
     }
@@ -731,7 +742,7 @@ final class AppModel {
         if !queue.pruneStale(now: now()).isEmpty { saveOutbox() }
         for item in outbox.due(now: now(), force: force) {
             do {
-                let drop = try await api.sendDrop(type: item.type, to: item.audience, clientID: item.id, at: item.at, live: nil, too: nil, loo: nil)
+                let drop = try await api.sendDrop(type: item.type, to: item.audience, clientID: item.id, at: item.at, live: nil, too: nil, loo: nil, says: item.says ?? Says())
                 // Signed out meanwhile: it's still in their own outbox, and sending it again makes no second drop.
                 guard account?.id == id else { return }
                 queue.remove(item.id)
@@ -1262,7 +1273,7 @@ final class AppModel {
         let told = result.outcome != .sent(recipients: 0)
         let room = room(told ? dropID : nil, type, isPooping: true)
         if dropID != nil { sitting = room }
-        return WheelScreen.Celebration(type: type, entry: result.entry, message: words(for: result.outcome, to: audience) + (sent && streak > 1 ? " 🔥 \(streak) days in a row!" : ""), sent: sent, room: room)
+        return WheelScreen.Celebration(type: type, entry: result.entry, message: words(for: result.outcome, to: audience) + (dropID != nil && leftBehind == dropID ? " Your words didn't fit, so they got one of ours." : "") + (sent && streak > 1 ? " 🔥 \(streak) days in a row!" : ""), sent: sent, room: room)
     }
 
     #if DEBUG

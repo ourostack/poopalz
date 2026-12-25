@@ -16,6 +16,9 @@ struct FeedView: View {
     @OuroKeptState private var joining: String? = nil
     @OuroKeptState private var pickingToo: Int? = nil
     @OuroKeptState private var sendingToo = false
+    /// Whose words you're about to report.
+    @State private var reported: Pal?
+    @State private var isReporting = false
 
     var body: some View {
         PoopalzStack {
@@ -50,6 +53,11 @@ struct FeedView: View {
                                 FeedCard(item: item, index: index, me: model.account?.id, open: reacting == item.id, focused: model.focusedDrop == item.id,
                                          highFive: highFive == item.id, onMeToo: canJoin(item) ? { (joining, pickingToo) = (item.id, model.visit) } : nil) {
                                     withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { reacting = reacting == item.id ? nil : item.id }
+                                }
+                                .contextMenu {
+                                    if item.words != nil, let pal = model.pals.first(where: { $0.id == item.from.id }) {
+                                        Button("Report", systemImage: "flag", role: .destructive) { (reported, isReporting) = (pal, true) }
+                                    }
                                 }
                                 .id(item.id)
                                 .zIndex(reacting == item.id ? 1 : 0)
@@ -96,6 +104,13 @@ struct FeedView: View {
             .onChange(of: model.feed.map(\.id)) { focus(proxy) }
             .onChange(of: model.focusedDrop) { focus(proxy) }
             }
+        }
+        .poopalzConfirm("Report \(reported?.name ?? "them")?", isPresented: $isReporting,
+                        description: "We'll look at what they wrote within a day. You'll be blocked from each other too. We won't tell them it was you.",
+                        confirmLabel: "Report and block", tone: .destructive) {
+            guard let reported else { return }
+            try await model.block(reported, report: true)
+            toast("Thanks. We'll take a look.", tone: .secondary)
         }
         .ouroFoldSheet(isPresented: model.sheet($pickingToo), surface: Palette.cream) {
             MeTooSheet(palCount: model.pals.count) { sendToo($0) }
@@ -205,6 +220,13 @@ struct FeedCard: View {
                         .accessibilityIdentifier("feed.subline")
                 }
                 .onRowColour()
+                if let words = item.words {
+                    Text(verbatim: "“\(words)”")
+                        .font(.poopalz(.body, weight: .bold))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .onRowColour()
+                        .accessibilityIdentifier("feed.words")
+                }
                 if let onMeToo {
                     Button(action: onMeToo) {
                         Text("Me too!")

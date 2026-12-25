@@ -9,13 +9,27 @@ const RESERVED = new Set([
 // Slurs and abuse, matched after undoing the usual digit swaps. Potty humour is the point of the app and stays.
 const HATEFUL = /nigg(?:er|a)|fagg?ot|kike|tranny|wetback|chink|spic$|^spic|hitler|nazi|rapist|pedo(?:phile)?$|retard/;
 
-function hateful(text: string): boolean {
-  const plain = text
+const plain = (text: string): string =>
+  text
     .normalize("NFKD")
     .toLowerCase()
     .replace(/[0134578@$]/g, (c) => ({ "0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "8": "b", "@": "a", $: "s" })[c]!)
     .replace(/[^a-z]/g, "");
-  return HATEFUL.test(plain);
+
+const hateful = (text: string): boolean => HATEFUL.test(plain(text));
+
+/** The same, for a sentence: word by word, as "torpedo" and "spicy" are fine, and with letters spaced out put back together. */
+const HATEFUL_WORD = /(?<!s)nigg(?:er|a)|fagg?ot|^kikes?$|tranny|wetback|^chinks?$|^spics?$|hitler|^nazis?$|^rapists?$|^pedo(?:phile)?s?$|^retard(?:s|ed)?$/;
+
+export const LONGEST_WORDS = 100;
+
+/** What somebody wrote about their poo, on one line. Null when it isn't fit to send. */
+export function cleanWords(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const words = value.replace(/[\p{Cc}\p{Zl}\p{Zp}\u202A-\u202E\u2066-\u2069]/gu, " ").replace(/\s+/g, " ").trim();
+  const joined = words.replace(/(?<=(?:^|[\s.*_-])\S)[\s.*_-]+(?=\S(?:[\s.*_-]|$))/g, "");
+  const bad = [...words.split(" "), ...joined.split(" ")].some((word) => HATEFUL_WORD.test(plain(word)));
+  return words === "" || [...words].length > LONGEST_WORDS || bad ? null : words;
 }
 
 export function assertKind(text: string, code: "invalid_name" | "invalid_handle"): void {

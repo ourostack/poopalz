@@ -398,10 +398,11 @@ it("a report emails whoever looks after reports, and a plain block doesn't", asy
   await palUp(a, b);
   await palUp(a, d);
   const box = mailbox();
+  await call("/v1/drops", { token: b.token, body: { type: "pizza", to: "all", words: "Mum says hi" } });
   await call("/v1/blocks", { token: a.token, env: box.env, body: { id: d.id } });
   expect(box.sent).toHaveLength(0);
   await call("/v1/blocks", { token: a.token, env: box.env, body: { id: b.id, report: true } });
-  expect(box.sent).toMatchObject([{ to: "hello@poopalz.com" }]);
+  expect(box.sent).toMatchObject([{ to: "hello@poopalz.com", text: expect.stringContaining("Mum says hi") }]);
 });
 
 it("a report whose email fails is still in the table", async () => {

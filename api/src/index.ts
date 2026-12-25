@@ -3,11 +3,11 @@ import type { Env } from "./env";
 import { newSecret } from "./contact";
 import { authenticate, later, me, missedSince, notify, sendMissed, type Account, type Ctx } from "./context";
 import { claimInvites, findPals, hideSuggestion, setFindable } from "./findpals";
-import { assertKind, cleanHandle, suggestHandle } from "./handles";
+import { assertKind, cleanHandle, suggestHandle, cleanWords } from "./handles";
 import { deleteLog, getLog, putLog } from "./gutlog";
 import { ApiError, INVITE_ALPHABET, errorResponse, json, nowIso, onlyKeys, randomFrom, readJson, sha256Hex } from "./http";
 import { acceptRequest, addPal, areMutualPals, askPal, blockAccount, cancelInvite, createInvite, declineRequest, getInvite, listPals, newInviteCode, patchPal, removePal } from "./pals";
-import { buildDropPush, buildReactionPush } from "./push";
+import { buildDropPush, buildReactionPush, type Says } from "./push";
 import { LIMITS, clientIp, enforce } from "./ratelimit";
 import { deleteSession, identityRows, openProof, postSignIn, postSignInCode, postSignInEmail, revokeSignIns } from "./signin";
 import { answered, dayOf } from "./streaks";
@@ -93,6 +93,8 @@ async function patchMe(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
   const body = await readJson(c.request);
   onlyKeys(body, ["name", "handle", "findable"]);
+  const changes = (body.name !== undefined && body.name !== account.name) || (body.handle !== undefined && body.handle !== account.handle);
+  if (changes && (await isMuzzled(c.env.DB, account.id))) throw new ApiError(403, "muzzled", "We had to change yours after a report. Write to support@poopalz.com to pick another.");
   if (body.name !== undefined) account.name = cleanName(body.name);
   // Sending back the handle you already have is always fine, whatever today's rules say.
   if (body.handle !== undefined && body.handle !== account.handle) {
@@ -196,16 +198,20 @@ async function deleteDevice(c: Ctx): Promise<Response> {
 const MAX_DROP_AGE_MS = 24 * 60 * 60 * 1000;
 const CLIENT_ID = /^[A-Za-z0-9_-]{8,64}$/;
 
+/** We changed their name, handle or words after a report. */
+const isMuzzled = async (db: D1Database, id: string): Promise<boolean> =>
+  (await db.prepare("SELECT 1 FROM accounts WHERE id = ?1 AND muzzled = 1").bind(id).first()) !== null;
+
 async function existingDrop(db: D1Database, accountId: string, clientId: string): Promise<Response | null> {
   const row = await db
     .prepare(
-      `SELECT d.id, d.type, d.at, (SELECT COUNT(*) FROM drop_recipients r WHERE r.drop_id = d.id) AS recipient_count
+      `SELECT d.id, d.type, d.at, d.words, (SELECT COUNT(*) FROM drop_recipients r WHERE r.drop_id = d.id) AS recipient_count
        FROM drops d WHERE d.from_id = ?1 AND d.client_id = ?2`,
     )
     .bind(accountId, clientId)
-    .first<{ id: string; type: string; at: string; recipient_count: number }>();
+    .first<{ id: string; type: string; at: string; words: string | null; recipient_count: number }>();
   if (!row) return null;
-  return json({ drop: { id: row.id, type: row.type, at: row.at, recipientCount: row.recipient_count }, duplicate: true }, 200);
+  return json({ drop: { id: row.id, type: row.type, at: row.at, recipientCount: row.recipient_count, ...(row.words !== null && { words: row.words }) }, duplicate: true }, 200);
 }
 
 async function createDrop(c: Ctx): Promise<Response> {
@@ -216,7 +222,8 @@ async function createDrop(c: Ctx): Promise<Response> {
   // `with` is the drop they came in on: "me too".
   // `too` is a drop they're answering with theirs, from the feed. `day` is the date where they are.
   // `loo` is from builds that can share one: "pals", or "anyone" once they've been told strangers can turn up.
-  onlyKeys(body, ["type", "to", "clientId", "at", "with", "too", "day", "loo"]);
+  onlyKeys(body, ["type", "to", "clientId", "at", "with", "too", "day", "loo", "line", "words"]);
+  if (body.line !== undefined && !(Number.isInteger(body.line) && (body.line as number) >= 0)) throw new ApiError(400, "invalid_line", "line must be a whole number.");
   if (body.loo !== undefined && body.loo !== "pals" && body.loo !== "anyone") throw new ApiError(400, "invalid_loo", 'loo must be "pals" or "anyone".');
   if (body.with !== undefined && typeof body.with !== "string") throw new ApiError(400, "invalid_with", "with must be a drop's id.");
   if (body.too !== undefined && typeof body.too !== "string") throw new ApiError(400, "invalid_too", "too must be a drop's id.");
@@ -263,10 +270,13 @@ async function createDrop(c: Ctx): Promise<Response> {
     [LIMITS.dropsPerIp, clientIp(c.request)],
   ]);
 
+  // A poo always goes out. Words that can't go with it are left behind, and the answer says so.
+  const words = body.words === undefined || (await isMuzzled(db, account.id)) ? null : cleanWords(body.words);
+  const says: Says = { line: (body.line as number | undefined) ?? Math.floor(Math.random() * 100), ...(words && { words }) };
   const id = crypto.randomUUID();
   try {
     await db.batch([
-      db.prepare("INSERT INTO drops (id, from_id, type, at, client_id, day) VALUES (?1, ?2, ?3, ?4, ?5, ?6)").bind(id, account.id, type, at, clientId, dayOf(body.day, at)),
+      db.prepare("INSERT INTO drops (id, from_id, type, at, client_id, day, words) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)").bind(id, account.id, type, at, clientId, dayOf(body.day, at), words),
       ...recipients.map((to) => db.prepare("INSERT INTO drop_recipients (drop_id, to_id) VALUES (?1, ?2)").bind(id, to)),
       db.prepare("UPDATE accounts SET poo_count = poo_count + 1 WHERE id = ?1").bind(account.id),
     ]);
@@ -293,12 +303,13 @@ async function createDrop(c: Ctx): Promise<Response> {
   } catch (err) {
     console.error("loo failed", err);
   }
-  await tell(c, account, mine, recipients, seated);
-  return json({ drop: { id, type, at, recipientCount: recipients.length } }, 201);
+  await tell(c, account, mine, says, recipients, seated);
+  later(c, () => addOne(db, words ? "sent_own_words" : "sent_our_line"));
+  return json({ drop: { id, type, at, recipientCount: recipients.length, ...(words && { words }) } }, 201);
 }
 
 /** Pushes a drop to everybody told who isn't there to see it land. */
-async function tell(c: Ctx, account: Account, drop: MyDrop, recipients: string[], seated: Seated | null): Promise<void> {
+async function tell(c: Ctx, account: Account, drop: MyDrop, says: Says, recipients: string[], seated: Seated | null): Promise<void> {
   const away = recipients.filter((to) => !seated?.see.includes(to));
   // Builds from before loos can only join the first person there, if they were told about that drop.
   const first = seated?.first && seated.first !== drop.id ? seated.first : null;
@@ -306,8 +317,8 @@ async function tell(c: Ctx, account: Account, drop: MyDrop, recipients: string[]
     ? await c.env.DB.prepare("SELECT to_id AS id FROM drop_recipients WHERE drop_id = ?1 UNION SELECT from_id FROM drops WHERE id = ?1").bind(first).all<{ id: string }>()
     : { results: [] };
   const invited = new Set(results.map((row) => row.id));
-  if (first) notify(c, away.filter((to) => invited.has(to)), account.id, buildDropPush(account.name, drop.type, drop.id, first));
-  notify(c, away.filter((to) => !invited.has(to)), account.id, buildDropPush(account.name, drop.type, drop.id));
+  if (first) notify(c, away.filter((to) => invited.has(to)), account.id, buildDropPush(account.name, drop.type, drop.id, says, first));
+  notify(c, away.filter((to) => !invited.has(to)), account.id, buildDropPush(account.name, drop.type, drop.id, says));
 }
 
 /** Comes in to a loo over a WebSocket: on your own drop, or on one a pal sent you, while they're there. */
@@ -341,6 +352,7 @@ interface FeedRow {
   id: string;
   type: string;
   at: string;
+  words: string | null;
   from_id: string;
   from_name: string;
   from_handle: string;
@@ -357,7 +369,7 @@ async function feed(c: Ctx): Promise<Response> {
 
   const { results: rows } = await db
     .prepare(
-      `SELECT d.id, d.type, d.at, a.id AS from_id, a.name AS from_name, a.handle AS from_handle
+      `SELECT d.id, d.type, d.at, d.words, a.id AS from_id, a.name AS from_name, a.handle AS from_handle
        FROM drops d JOIN accounts a ON a.id = d.from_id
        WHERE d.at < ?2 AND (d.from_id = ?1 OR d.id IN (SELECT drop_id FROM drop_recipients WHERE to_id = ?1))
        ORDER BY d.at DESC, d.id DESC
@@ -395,6 +407,7 @@ async function feed(c: Ctx): Promise<Response> {
     type: r.type,
     at: r.at,
     mine: r.from_id === account.id,
+    ...(r.words !== null && { words: r.words }),
     reactions: reactionsByDrop.get(r.id) ?? [],
   }));
   const nextBefore = rows.length === limit ? rows[rows.length - 1].at : null;

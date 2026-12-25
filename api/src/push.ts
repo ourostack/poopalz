@@ -1,35 +1,35 @@
 import { base64url } from "./http";
 import type { Env } from "./env";
-import type { PooType } from "./types";
+import lines from "../../Packages/PoopalzCore/Sources/PoopalzCore/Resources/lines.json";
+import { DROP_EMOJI, type PooType } from "./types";
 
-/** One silly line per poo type, in the spirit of the 2016 app. */
-export const DROP_LINES: Record<PooType, (name: string) => string> = {
-  warning: (n) => `🚨 Code brown! ${n} just issued a poo warning. Evacuate the area! 🚨`,
-  gassy: (n) => `💨 Toot toot! ${n} dropped a gassy one. Hold your breath, pals! 💩`,
-  baby: (n) => `👶 Aww, ${n} made a teeny baby poo. We're all so proud. 💩`,
-  perfect: (n) => `👌 Chef's kiss! ${n} just landed the perfect poo. 💩`,
-  watery: (n) => `💦 Splash zone! ${n} had a watery one. Send thoughts and toilet paper. 🧻`,
-  coffee: (n) => `☕️ The coffee kicked in. ${n} has taken the throne. 💩`,
-  pizza: (n) => `🍕 Last night's pizza says hi. ${n} just delivered a large. 💩`,
-  beer: (n) => `🍺 Cheers! ${n} broke the seal. 💩`,
-  stanky: (n) => `Bada-Bing, Bada-Boom, ${n} has cleared the room 😷💩`,
-  giant: (n) => `🐘 Call a plumber! ${n} just dropped a whopper. 💩`,
-  spicy: (n) => `🔥 Ring of fire! ${n} is paying for that hot sauce. 💩`,
-  explosive: (n) => `💥 KABOOM! ${n} had an explosive one. Stand back! 💩`,
-  goodOl: (n) => `💩 ${n} dropped a good ol' poo. A classic. 💩`,
-};
+/** What pals get: a few silly lines per poo type, in the spirit of the 2016 app. The app shows the same file's before you send. */
+const LINES: Record<PooType, string[]> = lines;
+
+/** The line the sender saw. */
+export function dropLine(name: string, type: PooType, line: number): string {
+  const all = LINES[type];
+  return all[line % all.length].replaceAll("{name}", () => name);
+}
+
 
 export interface PushMessage {
   payload: Record<string, unknown>;
   collapseId?: string;
 }
 
-/** `liveDropId` is the drop that opened the sender's loo, when that isn't their own. Older apps go there. */
-export function buildDropPush(senderName: string, type: PooType, dropId: string, liveDropId?: string): PushMessage {
+/** What a drop says: one of our lines, or the sender's own words. */
+export interface Says { line: number; words?: string }
+
+/**
+ * `liveDropId` is the drop that opened the sender's loo, when that isn't their own. Older apps go there. Somebody's own
+ * words always come under their name, so nobody can speak for somebody else.
+ */
+export function buildDropPush(senderName: string, type: PooType, dropId: string, { line, words }: Says, liveDropId?: string): PushMessage {
   return {
     payload: {
       aps: {
-        alert: { title: "Poopalz", body: DROP_LINES[type](senderName) },
+        alert: words ? { title: `${senderName} ${DROP_EMOJI[type]}`, body: words } : { title: "Poopalz", body: dropLine(senderName, type, line) },
         sound: "default",
         "thread-id": "drops",
       },

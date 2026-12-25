@@ -62,7 +62,7 @@ public protocol PoopalzService: LockedLogService {
     /// Sends a drop. `clientID` makes a retry idempotent (the API answers a repeat with the original drop);
     /// `at` is when it happened, for a drop sent late from the outbox.
     /// `live` is the drop whose loo you're in: it lands there. `too` is one in the feed you're answering with yours. `loo` finds you one otherwise. Nil for a drop sent late.
-    func sendDrop(type: PooType, to audience: Audience, clientID: String?, at: Date?, live: String?, too: String?, loo: Company?) async throws -> Drop
+    func sendDrop(type: PooType, to audience: Audience, clientID: String?, at: Date?, live: String?, too: String?, loo: Company?, says: Says) async throws -> Drop
     /// Goes in to the loo of whoever dropped this, or back to the one called `back`. Throws `not_there` when they've
     /// gone, and `drop_not_found` when it wasn't sent to you.
     func play(dropID: String, loo: Company, back: String?) async throws -> any PlayLine
@@ -171,6 +171,8 @@ public struct HTTPPoopalzService: PoopalzService {
         var too: String?
         var day: String
         var loo: Company?
+        var line: Int?
+        var words: String?
     }
     private struct PalBody: Decodable { var pal: Pal }
     private struct AskBody: Encodable { var handle: String }
@@ -325,8 +327,8 @@ public struct HTTPPoopalzService: PoopalzService {
         let _: Empty? = try await sendOptional("POST", "/v1/blocks", body: BlockBody(loo: loo, seat: seat, report: report))
     }
 
-    public func sendDrop(type: PooType, to audience: Audience, clientID: String?, at: Date?, live: String?, too: String?, loo: Company?) async throws -> Drop {
-        let body: DropResponse = try await send("POST", "/v1/drops", body: DropBody(type: type, to: audience, clientId: clientID, at: at, with: live, too: too, day: Date.ISO8601FormatStyle(timeZone: .current).year().month().day().format(at ?? .now), loo: loo), repeatable: clientID != nil)
+    public func sendDrop(type: PooType, to audience: Audience, clientID: String?, at: Date?, live: String?, too: String?, loo: Company?, says: Says) async throws -> Drop {
+        let body: DropResponse = try await send("POST", "/v1/drops", body: DropBody(type: type, to: audience, clientId: clientID, at: at, with: live, too: too, day: Date.ISO8601FormatStyle(timeZone: .current).year().month().day().format(at ?? .now), loo: loo, line: says.line, words: says.words), repeatable: clientID != nil)
         return body.drop
     }
 
@@ -425,7 +427,7 @@ public struct HTTPPoopalzService: PoopalzService {
 extension PoopalzService {
     /// A drop sent now, with no outbox key.
     public func sendDrop(type: PooType, to audience: Audience) async throws -> Drop {
-        try await sendDrop(type: type, to: audience, clientID: nil, at: nil, live: nil, too: nil, loo: nil)
+        try await sendDrop(type: type, to: audience, clientID: nil, at: nil, live: nil, too: nil, loo: nil, says: Says())
     }
 }
 

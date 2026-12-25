@@ -432,7 +432,7 @@ public actor FakePoopalzService: PoopalzService {
         blockedSeats.append("\(loo) \(seat)")
     }
 
-    public func sendDrop(type: PooType, to audience: Audience, clientID: String?, at: Date?, live: String?, too: String?, loo: Company?) async throws -> Drop {
+    public func sendDrop(type: PooType, to audience: Audience, clientID: String?, at: Date?, live: String?, too: String?, loo: Company?, says: Says) async throws -> Drop {
         try check()
         if failNextDrops > 0 {
             failNextDrops -= 1
@@ -452,16 +452,19 @@ public actor FakePoopalzService: PoopalzService {
         case .all: recipients = palList.count
         case .pals(let ids): recipients = ids.filter { id in palList.contains { $0.id == id } }.count
         }
-        let drop = Drop(id: makeID("drop"), type: type, at: min(at ?? Date(), Date()), recipientCount: recipients)
+        let drop = Drop(id: makeID("drop"), type: type, at: min(at ?? Date(), Date()), recipientCount: recipients, words: says.words)
+        said.append(says)
         if let clientID { byClientID[clientID] = drop }
         let me = account!
-        items.insert(FeedItem(id: drop.id, from: PersonRef(id: me.id, name: me.name, handle: me.handle), type: type, at: drop.at, mine: true), at: 0)
+        items.insert(FeedItem(id: drop.id, from: PersonRef(id: me.id, name: me.name, handle: me.handle), type: type, at: drop.at, mine: true, words: says.words), at: 0)
         await answer()
         // As URLSession does when the task that's waiting is cancelled.
         if Task.isCancelled { throw PoopalzServiceError.unreachable }
         return drop
     }
 
+    /// What each drop said.
+    public private(set) var said: [Says] = []
     /// Which loo each `play` asked to come back to.
     public private(set) var backs: [String?] = []
     public private(set) var stopped: [String] = []

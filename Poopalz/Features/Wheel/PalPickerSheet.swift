@@ -7,12 +7,20 @@ struct PalPickerSheet: View {
     let type: PooType
     let pals: [Pal]
     let sending: Bool
-    let onSend: (Audience) -> Void
+    let onSend: (Audience, Says) -> Void
 
     @OuroKeptState private var everyone = true
     @OuroKeptState private var chosen: Set<String> = []
+    /// Which of our lines they'll get. A new one each time you come here.
+    @OuroKeptState private var line = Int.random(in: 0..<100)
+    @OuroKeptState private var words = ""
+    @OuroKeptState private var isWriting = false
 
     private var audience: Audience { everyone ? .all : .pals(pals.filter { chosen.contains($0.id) }.map(\.id)) }
+    private var says: Says {
+        let own = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        return Says(line: line, words: isWriting && !own.isEmpty ? own : nil)
+    }
     private var canSend: Bool { everyone || !chosen.isEmpty }
 
     var body: some View {
@@ -28,6 +36,9 @@ struct PalPickerSheet: View {
                     }
                     .padding(.top, 24)
                     .padding(.horizontal, 20)
+                    if !pals.isEmpty {
+                        TheLine(type: type, line: $line, words: $words, isWriting: $isWriting).padding(.horizontal, 20)
+                    }
                     if pals.isEmpty {
                         PoopalzCard {
                             VStack(alignment: .leading, spacing: 6) {
@@ -61,7 +72,7 @@ struct PalPickerSheet: View {
                 }
             }
             OuroButton("Send it", systemImage: "paperplane.fill", size: .lg, shape: .pill, fullWidth: true, loading: sending, haptic: .finished) {
-                onSend(audience)
+                onSend(audience, says)
             }
             .disabled(!canSend)
             .padding(20)
@@ -91,5 +102,65 @@ struct PalPickerSheet: View {
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? .isSelected : [])
         .sensoryFeedback(.selection, trigger: on)
+    }
+}
+
+/// What your pals are about to get. Leave it, tap it to write your own, or roll another.
+private struct TheLine: View {
+    let type: PooType
+    @Binding var line: Int
+    @Binding var words: String
+    @Binding var isWriting: Bool
+    @FocusState private var isFocused: Bool
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if isWriting {
+                OuroTextField("Your own words", text: $words, placeholder: "Your plumbing, in your words", clearable: true) { isFocused = false }
+                    .focused($isFocused)
+                    .onChange(of: words) { if words.count > Says.longest { words = String(words.prefix(Says.longest)) } }
+                    .accessibilityIdentifier("line.own")
+                ForEach(model.ownWords.filter { $0 != words }, id: \.self) { last in
+                    OuroButton(last, variant: .soft, size: .sm, shape: .pill) {
+                        words = last
+                        isFocused = false
+                    }
+                    .accessibilityIdentifier("line.last")
+                }
+                OuroButton("Use one of yours", variant: .plain, size: .sm) { isWriting = false }
+                    .accessibilityIdentifier("line.ours")
+            } else {
+                HStack(spacing: 8) {
+                    Button {
+                        isWriting = true
+                        isFocused = true
+                    } label: {
+                        HStack(spacing: 8) {
+                            Text(Says.line(line, for: type, name: model.displayName ?? "You"))
+                                .font(.poopalz(.body, weight: .semibold))
+                                .foregroundStyle(Palette.cocoa)
+                                .multilineTextAlignment(.leading)
+                                .contentTransition(.opacity)
+                            Spacer(minLength: 0)
+                            Image(systemName: "pencil").foregroundStyle(Palette.muted)
+                        }
+                        .padding(14)
+                        .background(Palette.card, in: .rect(cornerRadius: 18, style: .continuous))
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.ouroPress)
+                    .accessibilityHint("Write your own")
+                    .accessibilityIdentifier("line.text")
+                    Button { withAnimation(.snappy) { line += 1 } } label: {
+                        Text("🎲").font(.title2).frame(width: 44, height: 44).contentShape(.rect)
+                    }
+                    .buttonStyle(.ouroPress)
+                    .accessibilityLabel("Another line")
+                    .accessibilityIdentifier("line.another")
+                }
+                .sensoryFeedback(.selection, trigger: line)
+            }
+        }
     }
 }
