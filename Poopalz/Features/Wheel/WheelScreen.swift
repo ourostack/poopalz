@@ -22,6 +22,8 @@ struct WheelScreen: View {
     /// The page visit "Me too!" was tapped on, and what your pals were told after it.
     @OuroKeptState private var pickingToo: Int? = nil
     @OuroKeptState private var told: String? = nil
+    /// This wheel, to the loos on it.
+    @State private var id = UUID()
 
     struct Celebration: Identifiable, Equatable {
         let id = UUID()
@@ -119,7 +121,8 @@ struct WheelScreen: View {
                     flush(celebration)
                 }
                 .id(celebration.id)
-                .onDisappear { celebration.room.disappeared() }
+                .onAppear { celebration.room.appeared(on: id) }
+                .onDisappear { celebration.room.disappeared(from: id) }
                 .transition(.opacity)
                 .zIndex(1)
             }
@@ -135,12 +138,23 @@ struct WheelScreen: View {
                     }
                 }
                 .id(room.id)
-                .onDisappear { room.disappeared { model.wandered(from: room) } }
+                .onAppear { room.appeared(on: id) }
+                .onDisappear { room.disappeared(from: id) { model.wandered(from: room) } }
                 .transition(.opacity)
                 .zIndex(2)
             }
         }
         .animation(.smooth, value: model.visiting?.id)
+        // A loo put up while another tab is still in front is told it appeared and went in one go, and never that it's
+        // back. This screen is told.
+        .onAppear {
+            celebration?.room.appeared(on: id)
+            model.visiting?.appeared(on: id)
+        }
+        .onDisappear {
+            celebration?.room.disappeared(from: id)
+            if let room = model.visiting { room.disappeared(from: id) { model.wandered(from: room) } }
+        }
         .task { await model.refreshPals() }
         // One loo at a time.
         .onChange(of: model.visiting?.id) {
