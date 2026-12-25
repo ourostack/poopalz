@@ -32,7 +32,7 @@ jobs:
   app:
     name: App tests (simulator)
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 90 # The tests take about 30, and get a second go when the simulator fails.
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/select-xcode
@@ -69,6 +69,9 @@ jobs:
               -resultBundlePath build/Test.xcresult CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$RUNNER_TEMP/test.log"
           }
           tests && exit
+          # The log has no word of why a test failed (-quiet), so the script reads it from the results.
+          xcrun xcresulttool get test-results summary --path build/Test.xcresult | jq -r '.testFailures[]? |
+            "\(.targetName): error: -[\(.testIdentifierString)] : \(.failureText)"' >> "$RUNNER_TEMP/test.log"
           # Ouro UI's script, at a fixed commit, says whether only the machine failed, such as a simulator that never
           # loaded its test runner (#124). Then the simulator is rebooted and the tests get one more go.
           curl -fsSL --retry 5 -o "$RUNNER_TEMP/ci-ui-infra.sh" \
@@ -119,7 +122,7 @@ jobs:
             echo "::endgroup::"
           done
           [[ $found == 1 ]] || echo "No Workers yet."
-      - run: node --test scripts/walk-api.test.mjs
+      - run: node --test scripts/walk-api.test.mjs scripts/ci-app-tests.test.mjs
 
   # Ouro check (Ouro UI's screen check) on poopalz.com and poopalz.org, served as Cloudflare serves them: wrangler dev
   # runs each Worker with its _headers (the CSP), redirects and routes, so a page is checked as people get it. Every
