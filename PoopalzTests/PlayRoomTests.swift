@@ -484,7 +484,7 @@ struct PlayRoomTests {
         model.open(push: PushRoute(kind: .drop, dropID: theirs.id))
         await until { model.visiting != nil }
         let room = try #require(model.visiting)
-        room.appeared()
+        room.appeared(on: screen)
         await until { !room.others.isEmpty }
         // Coming in throws five by itself.
         await until { room.count == 5 }
@@ -497,7 +497,7 @@ struct PlayRoomTests {
 
         let done = await model.drop(.pizza, to: .all)
         let mine = model.celebration(of: .pizza, done, to: .all, dropID: done.dropID).room
-        mine.appeared()
+        mine.appeared(on: screen)
         mine.pick("🦄")
         await until { mine.count == 5 }
         await model.refreshFeed()
@@ -523,7 +523,7 @@ struct PlayRoomTests {
         // One you saw fall doesn't fall again.
         let done = await model.drop(.pizza, to: .all)
         let mine = model.celebration(of: .pizza, done, to: .all, dropID: done.dropID).room
-        mine.appeared()
+        mine.appeared(on: screen)
         await until { await !fake.lines.isEmpty }
         await fake.lines[0].hear(.react(name: "Oren", emoji: "🦖", at: start + 120))
         await until { mine.headline == "Oren 🦖" }
@@ -531,7 +531,7 @@ struct PlayRoomTests {
         await fake.add(from("Kim", "🐸", 3), to: "mine")
         #expect(await model.newReactions().map(\.emoji) == ["🐸"])
         let room = PlayRoom(api: fake, dropID: nil, kind: .pizza, isPooping: true, company: .anyone)
-        room.appeared()
+        room.appeared(on: screen)
         room.left([Reaction(from: PersonRef(id: "a", name: "Riley"), emoji: "🦄", at: .now)])
         #expect(room.headline == "Riley left you this")
         await until { room.count == 2 }
