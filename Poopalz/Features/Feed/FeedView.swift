@@ -144,7 +144,7 @@ extension FeedView {
     }
 
     /// Sends a reaction; the pals high-five on the drop while it goes.
-    private func react(to item: FeedItem, with emoji: ReactionEmoji) {
+    private func react(to item: FeedItem, with emoji: String) {
         withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { reacting = nil }
         highFive = item.id
         Task {

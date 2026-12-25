@@ -167,8 +167,25 @@ import Testing
         #expect(try heard(#"{"t":"flush","by":1,"f":4}"#) == .flush(by: 1, f: 4))
         #expect(String(decoding: try JSONEncoder.poopalz.encode(PlaySaid.all([], to: nil)), as: UTF8.self) == #"{"t":"all","things":[]}"#)
         #expect(throws: DecodingError.self) { try heard(#"{"t":"later"}"#) }
+        #expect(try heard(#"{"t":"react","name":"Riley","emoji":"🦄","at":"1970-01-01T00:00:00.000Z"}"#) == .react(name: "Riley", emoji: "🦄", at: Date(timeIntervalSince1970: 0)))
         #expect(PlayThing.newID().count == 8)
     }
+
+    /// Everybody can throw it about, and it stays what it is.
+    @Test func anEmojiStaysTheSameInEveryHand() throws {
+        var field = PlayField()
+        let unicorn = field.chuck(.goodOl, emoji: "🦄", to: 0.5, 0.2, by: 0, among: [0, 1])
+        field.put(unicorn)
+        #expect(field.touched(unicorn.id, by: 1, at: 0.4, 0.4, held: true)?.emoji == "🦄")
+        #expect(field.spots.map(\.emoji) == ["🦄"])
+        #expect(try JSONDecoder.poopalz.decode(PlayThing.self, from: JSONEncoder.poopalz.encode(unicorn)).emoji == "🦄")
+        let pizza = field.chuck(.pizza, to: 0.5, 0.2, by: 0, among: [0, 1])
+        field.put(pizza)
+        #expect(field.spots.contains { $0.id == pizza.id && $0.emoji == PooType.pizza.emoji })
+    }
+
+    @Test(arguments: ["🦄", "❤️", "👍🏽", "👨‍👩‍👧", "🇬🇧", "1️⃣"]) func isOneEmoji(_ text: String) { #expect(text.isOneEmoji) }
+    @Test(arguments: ["", "a", "1", "🦄🦄", "🦄 ", "hi 🦄", "™"]) func isNotOneEmoji(_ text: String) { #expect(!text.isOneEmoji) }
 
     @Test func aPushCanPointAtSomebodyElsesScreen() {
         #expect(PushRoute(userInfo: ["kind": "drop", "dropId": "d2", "liveDropId": "d1"])?.liveDropID == "d1")

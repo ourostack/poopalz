@@ -10,10 +10,10 @@ import { acceptRequest, addPal, areMutualPals, askPal, blockAccount, cancelInvit
 import { buildDropPush, buildReactionPush } from "./push";
 import { LIMITS, clientIp, enforce } from "./ratelimit";
 import { deleteSession, identityRows, openProof, postSignIn, postSignInCode, postSignInEmail, revokeSignIns } from "./signin";
-import { postDiagnostics, postEvents } from "./telemetry";
-import { LONGEST_MS, goIn, goToo, leave, visit, open, type MyDrop } from "./loo";
+import { addOne, postDiagnostics, postEvents } from "./telemetry";
+import { LONGEST_MS, goIn, goToo, leave, reacted, visit, open, type MyDrop } from "./loo";
 import { Room, type Seated } from "./room";
-import { isPooType, normalizeEmoji, type PooType } from "./types";
+import { REACTION_EMOJI, isPooType, normalizeEmoji, type PooType } from "./types";
 
 export type { Env };
 export { Room };
@@ -418,7 +418,7 @@ async function react(c: Ctx): Promise<Response> {
   const dropId = decodeURIComponent(c.params[0]);
   const body = await readJson(c.request);
   const emoji = normalizeEmoji(body.emoji);
-  if (!emoji) throw new ApiError(400, "invalid_emoji", "emoji must be one of 🙌 👏 😂 🤢 🫡 🔥 💪 🧻.");
+  if (!emoji) throw new ApiError(400, "invalid_emoji", "emoji must be one emoji.");
   const db = c.env.DB;
   const drop = await canSeeDrop(db, dropId, account.id);
   if (!drop) throw new ApiError(404, "drop_not_found", "No such drop.");
@@ -426,17 +426,20 @@ async function react(c: Ctx): Promise<Response> {
     [LIMITS.reactionsPerAccount, account.id],
     [LIMITS.reactionsPerIp, clientIp(c.request)],
   ]);
-  const at = nowIso();
+  const now = nowIso();
   // A new emoji keeps the time of the first: changing your mind isn't another reaction.
-  await db
+  const { at } = (await db
     .prepare(
       `INSERT INTO reactions (drop_id, from_id, emoji, at) VALUES (?1, ?2, ?3, ?4)
-       ON CONFLICT(drop_id, from_id) DO UPDATE SET emoji = excluded.emoji`,
+       ON CONFLICT(drop_id, from_id) DO UPDATE SET emoji = excluded.emoji RETURNING at`,
     )
-    .bind(dropId, account.id, emoji, at)
-    .run();
+    .bind(dropId, account.id, emoji, now)
+    .first<{ at: string }>())!;
   if (drop.from_id !== account.id) {
-    notify(c, [drop.from_id], account.id, buildReactionPush(account.name, emoji, dropId));
+    const seen = await reacted(c.env, dropId, account.name, emoji, at, body.thrown === true);
+    later(c, () => addOne(db, (REACTION_EMOJI as readonly string[]).includes(emoji) ? "reacted_quick" : "reacted_any"));
+    // Changing your mind isn't news.
+    if (!seen && at === now) notify(c, [drop.from_id], account.id, buildReactionPush(account.name, emoji, dropId));
   }
   return json({ reaction: { dropId, from: { id: account.id, name: account.name }, emoji, at } }, 201);
 }

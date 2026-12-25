@@ -163,6 +163,7 @@ final class AppModel {
         static let name = "poopalz.name"
         static let account = "poopalz.account"
         static let pals = "poopalz.pals"
+        static let sawReactions = "poopalz.sawReactions"
         /// Each account's own is this with its id on the end. Builds up to 1.0 kept one for the whole phone.
         static let invited = "poopalz.invited"
         /// Whose the main log file is.
@@ -367,6 +368,7 @@ final class AppModel {
         setAccount(nil)
         isOnboarded = false
         defaults.removeObject(forKey: Keys.onboarded)
+        defaults.removeObject(forKey: Keys.sawReactions)
         defaults.removeObject(forKey: Keys.pals)
         (pals, requests, suggestions, waiting, asked, joinedIDs, justJoined) = ([], [], [], [], [], [], nil)
         feed = []
@@ -1073,18 +1075,20 @@ final class AppModel {
         return (feed.map(FeedEntry.drop) + joins).sorted { $0.at > $1.at }
     }
 
-    func refreshFeed() async {
-        guard let id = account?.id else { feedLoaded = true; return }
+    @discardableResult func refreshFeed() async -> Bool {
+        guard let id = account?.id else { feedLoaded = true; return false }
         let session = session
+        defer { feedLoaded = true }
         do {
             let page = try await api.feed(before: nil, limit: Self.pageSize)
-            guard account?.id == id else { return }
+            guard account?.id == id else { return false }
             feed = page.items
             nextBefore = page.nextBefore
             feedExhausted = page.nextBefore == nil
             offline = false
+            return true
         } catch { noteFailure(error, for: id, in: session) }
-        feedLoaded = true
+        return false
     }
 
     func loadMoreFeed() async {
@@ -1100,24 +1104,38 @@ final class AppModel {
     }
 
     /// Your one reaction on a drop: a new emoji replaces your old one, and the same emoji again takes it off.
-    func react(to item: FeedItem, with emoji: ReactionEmoji) async throws {
+    func react(to item: FeedItem, with emoji: String) async throws {
         guard let index = feed.firstIndex(where: { $0.id == item.id }) else { return }
         let (id, session) = (account?.id, session)
         let meID = id ?? "me"
         let before = feed[index].reactions
-        let removing = before.contains { $0.from.id == meID && $0.emoji == emoji.rawValue }
+        let removing = before.contains { $0.from.id == meID && $0.emoji == emoji }
         feed[index].reactions.removeAll { $0.from.id == meID }
         if !removing {
-            feed[index].reactions.append(Reaction(from: PersonRef(id: meID, name: displayName ?? "You"), emoji: emoji.rawValue, at: now()))
+            feed[index].reactions.append(Reaction(from: PersonRef(id: meID, name: displayName ?? "You"), emoji: emoji, at: now()))
         }
         do {
-            if removing { try await api.unreact(dropID: item.id) } else { try await api.react(dropID: item.id, emoji: emoji.rawValue) }
+            if removing { try await api.unreact(dropID: item.id) } else { try await api.react(dropID: item.id, emoji: emoji, thrown: false) }
         } catch {
             if let index = feed.firstIndex(where: { $0.id == item.id }) { feed[index].reactions = before }
             noteFailure(error, for: id, in: session)
             throw error
         }
     }
+
+    /// What pals have reacted with since the last ones that fell into your loo, leaving out any you've just seen fall. The
+    /// first ones this phone hears of aren't news.
+    func newReactions() async -> [Reaction] {
+        guard await refreshFeed() else { return [] }
+        let theirs = feed.filter(\.mine).flatMap(\.reactions).filter { $0.from.id != account?.id }.sorted { $0.at > $1.at }
+        let since = defaults.object(forKey: Keys.sawReactions) as? Date
+        defaults.set(max(theirs.first?.at ?? .distantPast, since ?? .distantPast), forKey: Keys.sawReactions)
+        defer { fell = [] }
+        return since.map { since in theirs.filter { $0.at > since && !fell.contains($0.at) } } ?? []
+    }
+
+    /// When the reactions were made that fell in while you were there.
+    @ObservationIgnored private var fell: Set<Date> = []
 
     /// Since when the app has been away, or nil while it's up.
     private var away: Date? = .distantPast
@@ -1134,7 +1152,7 @@ final class AppModel {
 
     /// The way into a loo. It says what people do in there, and never who.
     private func room(_ dropID: String?, _ kind: PooType = .goodOl, isPooping: Bool) -> PlayRoom {
-        PlayRoom(api: api, dropID: dropID, kind: kind, isPooping: isPooping, company: company) { [telemetry] event in
+        PlayRoom(api: api, dropID: dropID, kind: kind, isPooping: isPooping, company: company, fell: { [weak self] in self?.fell.insert($0) }) { [telemetry] event in
             telemetry.count(event)
             if event == .hadCompany { telemetry.used(.loo) }
         }

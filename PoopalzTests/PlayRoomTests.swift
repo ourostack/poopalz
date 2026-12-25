@@ -15,7 +15,8 @@ struct PlayRoomTests {
         Issue.record("waited three seconds")
     }
 
-    private func model() async throws -> AppModel {
+    private func model(_ fake: FakePoopalzService? = nil) async throws -> AppModel {
+        let fake = fake ?? self.fake
         let suite = "poopalz.tests.\(UUID().uuidString)"
         let model = AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: FileManager.default.temporaryDirectory.appendingPathComponent(suite)), defaults: UserDefaults(suiteName: suite)!)
         try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
@@ -502,6 +503,73 @@ struct PlayRoomTests {
         #expect(room.loo == "loo-\(mine)")
         try await model.block(pal(3, nil), in: "loo-\(mine)", report: true)
         #expect(await fake.blockedSeats == ["loo-\(mine) 3"])
+    }
+
+    /// In a pal's loo what you pick is your reaction to theirs as well. In your own there's nobody to react to.
+    @Test func whatYouPickFliesAndIsYourReaction() async throws {
+        let model = try await model()
+        let theirs = try #require(model.feed.first { !$0.mine })
+        await fake.setLive([theirs.id])
+        model.open(push: PushRoute(kind: .drop, dropID: theirs.id))
+        await until { model.visiting != nil }
+        let room = try #require(model.visiting)
+        room.appeared(on: screen)
+        await until { !room.others.isEmpty }
+        // Coming in throws five by itself.
+        await until { room.count == 5 }
+        room.pick("🦄")
+        await until { room.count == 10 }
+        let line = await fake.lines[0]
+        #expect(line.said.count { if case .put(let thing, _) = $0 { thing.emoji == "🦄" } else { false } } == 5)
+        await model.refreshFeed()
+        #expect(model.feed.first { $0.id == theirs.id }?.reactions.contains { $0.emoji == "🦄" && $0.from.id == model.account?.id } == true)
+
+        let done = await model.drop(.pizza, to: .all)
+        let mine = model.celebration(of: .pizza, done, to: .all, dropID: done.dropID).room
+        mine.appeared(on: screen)
+        mine.pick("🦄")
+        await until { mine.count == 5 }
+        await model.refreshFeed()
+        #expect(model.feed.first { $0.id == done.dropID }?.reactions.isEmpty == true)
+    }
+
+    @Test func whatPalsLeftFallsInOnce() async throws {
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        func from(_ name: String, _ emoji: String, _ minute: Double) -> Reaction { Reaction(from: PersonRef(id: name, name: name), emoji: emoji, at: start + minute * 60) }
+        var seed = FakePoopalzService.Seed.crowd()
+        seed.feed.append(FeedItem(id: "mine", from: PersonRef(id: "me", name: "Ari"), type: .pizza, at: .now, mine: true, reactions: [from("Sam", "👏", 0)]))
+        let fake = FakePoopalzService(seed: seed)
+        let model = try await model(fake)
+        // What was there before this phone looked isn't news.
+        #expect(await model.newReactions().isEmpty)
+        await fake.add(from("Riley", "🦄", 1), to: "mine")
+        // Not lost when the feed won't load.
+        await fake.setOffline(true)
+        #expect(await model.newReactions().isEmpty)
+        await fake.setOffline(false)
+        #expect(await model.newReactions().map(\.emoji) == ["🦄"])
+        #expect(await model.newReactions().isEmpty)
+        // One you saw fall doesn't fall again.
+        let done = await model.drop(.pizza, to: .all)
+        let mine = model.celebration(of: .pizza, done, to: .all, dropID: done.dropID).room
+        mine.appeared(on: screen)
+        await until { await !fake.lines.isEmpty }
+        await fake.lines[0].hear(.react(name: "Oren", emoji: "🦖", at: start + 120))
+        await until { mine.headline == "Oren 🦖" }
+        await fake.add(from("Oren", "🦖", 2), to: "mine")
+        await fake.add(from("Kim", "🐸", 3), to: "mine")
+        #expect(await model.newReactions().map(\.emoji) == ["🐸"])
+        let room = PlayRoom(api: fake, dropID: nil, kind: .pizza, isPooping: true, company: .anyone)
+        room.appeared(on: screen)
+        room.left([Reaction(from: PersonRef(id: "a", name: "Riley"), emoji: "🦄", at: .now)])
+        #expect(room.headline == "Riley left you this")
+        await until { room.count == 2 }
+    }
+
+    @Test func saysWhoLeftThem() {
+        #expect(PlayWords.left(["Oren", "Oren"]) == "Oren left you these")
+        #expect(PlayWords.left(["Oren", "Eytan"]) == "Oren and Eytan left you these")
+        #expect(PlayWords.left(["Oren", "Eytan", "Riley", "Sam"]) == "Oren, Eytan, and 2 others left you these")
     }
 
     @Test func saysWhoIsHere() {

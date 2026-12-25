@@ -118,10 +118,10 @@ struct PlayArea: View {
         guard gone < 1 else { return }
         let trails: [Int: Color] = room.others.isEmpty || reduceMotion ? [:] : Dictionary(uniqueKeysWithValues: room.people.map { person in (person.seat, self.hues[person.hue % self.hues.count]) })
         let base = min(58, max(38, size.width * 0.12))
-        var emoji: [PooType: GraphicsContext.ResolvedText] = [:]
+        var emoji: [String: GraphicsContext.ResolvedText] = [:]
         for spot in spots {
-            let text = emoji[spot.kind] ?? context.resolve(Text(spot.kind.emoji).font(.system(size: base * 1.35)))
-            emoji[spot.kind] = text
+            let text = emoji[spot.emoji] ?? context.resolve(Text(spot.emoji).font(.system(size: base * 1.35)))
+            emoji[spot.emoji] = text
             var (x, y, scale, turn) = (spot.x, spot.y, spot.size / 1.35 * (spot.held ? 1.25 : 1), spot.turn)
             if gone > 0, !reduceMotion {
                 // Round and round, and down.
@@ -170,6 +170,8 @@ struct PlayScreen<Controls: View>: View {
     /// stays up when the faces change.
     @State private var asked: (person: PlayPerson, loo: String, report: Bool)?
     @State private var isAsking = false
+    @State private var isPicking = false
+    @ScaledMetric(relativeTo: .title) private var textScale: CGFloat = 1
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
 
@@ -185,8 +187,15 @@ struct PlayScreen<Controls: View>: View {
                 ScrollView { page(palHeight: 84, pile: 90, sideBySide: true) }
             }
             .opacity(shown ? 1 : 0)
+            // The keyboard for "any emoji" comes up over the buttons, and nothing jumps.
+            .ignoresSafeArea(.keyboard)
             if room.syncs > 0, !reduceMotion {
                 EmojiConfetti(symbols: room.syncedKinds.map(\.emoji) + ["🎉", "🙌"]).id(room.syncs).ignoresSafeArea()
+            }
+            if isPicking, !room.isOver {
+                Color.clear.contentShape(.rect).onTapGesture { pick(nil) }.accessibilityHidden(true)
+                ReactionRing(mine: nil, scale: min(max(textScale, 1), 1.4)) { pick($0) } onClose: { pick(nil) }
+                    .transition(.opacity)
             }
         }
         .modifier(PlayHues())
@@ -214,6 +223,11 @@ struct PlayScreen<Controls: View>: View {
     }
 
     private var resting: PalPose { room.people.filter { $0.poo && !$0.asleep }.count < 2 ? .cheer : .highFive }
+
+    private func pick(_ emoji: String?) {
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { isPicking = false }
+        if let emoji { room.pick(emoji) }
+    }
 
     /// Strikes a pose, and goes back to another one a moment later.
     private func strike(_ next: PalPose, after wait: Double = 0, then back: PalPose? = nil) {
@@ -263,7 +277,14 @@ struct PlayScreen<Controls: View>: View {
                 .frame(maxWidth: .infinity)
                 PlayArea(room: room)
             }
-            controls(sideBySide)
+            HStack(alignment: .top, spacing: 12) {
+                controls(sideBySide).frame(maxWidth: .infinity)
+                if !room.isOver {
+                    ReactionWheelButton(open: isPicking, color: Palette.brown, id: "play.react") {
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { isPicking.toggle() }
+                    }
+                }
+            }
                 .padding(.horizontal, 24)
                 .padding(.vertical, sideBySide ? 8 : 16)
                 .frame(maxWidth: 520)

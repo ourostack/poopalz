@@ -267,6 +267,7 @@ struct WheelScreen: View {
             guard model.visiting === room else { return }
             entryToo.wrappedValue = done.entry
             withAnimation(.smooth) { told.wrappedValue = done.message }
+            room.left(await model.newReactions())
         }
     }
 

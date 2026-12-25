@@ -27,6 +27,8 @@ import SwiftUI
     /// How many times somebody has started pooping while you were here, and everybody's kinds the last time.
     private(set) var syncs = 0
     private(set) var syncedKinds: [PooType] = []
+    /// The emoji you picked, which is half of what you throw from then on.
+    private(set) var picked: String?
     /// Who was the last to flush, on a visitor's phone.
     private(set) var lastOut: String?
     /// How many things each seat has thrown, so their face can hop.
@@ -65,12 +67,14 @@ import SwiftUI
 
     /// Adds one to a count.
     @ObservationIgnored private let tally: (ProductEvent) -> Void
+    /// Told when each reaction that falls in here was made.
+    @ObservationIgnored private let fell: (Date) -> Void
     @ObservationIgnored private var tallied: Set<ProductEvent> = []
     /// Since when the line has been wanted and not there. Nil while it's up, or nobody is looking.
     @ObservationIgnored private var without: Double?
 
-    init(api: any PoopalzService, dropID: String?, kind: PooType, isPooping: Bool, company: Company, tally: @escaping (ProductEvent) -> Void = { _ in }) {
-        (self.api, self.dropID, self.kind, self.isPooping, self.company, self.tally) = (api, dropID, kind, isPooping, company, tally)
+    init(api: any PoopalzService, dropID: String?, kind: PooType, isPooping: Bool, company: Company, fell: @escaping (Date) -> Void = { _ in }, tally: @escaping (ProductEvent) -> Void = { _ in }) {
+        (self.api, self.dropID, self.kind, self.isPooping, self.company, self.fell, self.tally) = (api, dropID, kind, isPooping, company, fell, tally)
         field.advance(to: Self.now)
     }
 
@@ -267,6 +271,11 @@ import SwiftUI
             let words = "\(people.first { $0.seat == by }.map(PlayWords.name) ?? "Somebody") flushed!"
             show("\(words) 🚽")
             announce(words)
+        case .react(let name, let emoji, let at):
+            fell(at)
+            show("\(name) \(emoji)")
+            announce("\(name) reacted with \(emoji)")
+            Task { await toss([emoji, emoji, emoji, emoji, emoji]) }
         case .over:
             // Somebody pooping is still in: a new line finds them a loo.
             if !isPooping { end() }
@@ -389,13 +398,35 @@ import SwiftUI
         }
     }
 
-    /// A visitor's first moment: five fly up, which tells everybody they're here and them what this screen is for.
-    private func comeIn() async {
-        for _ in 0..<5 {
+    /// Five fly up. A visitor's first moment, which tells everybody they're here and them what this screen is for.
+    private func comeIn() async { await toss([nil, nil, nil, nil, nil], chucked: true) }
+
+    private func toss(_ emoji: [String?], chucked: Bool = false) async {
+        for one in emoji {
             guard !isOver, !hasLeft else { return }
-            toss(at: .random(in: 0.15...0.85), .random(in: 0.1...0.45))
+            toss(at: .random(in: 0.15...0.85), .random(in: 0.1...0.45), emoji: one, chucked: chucked)
             try? await Task.sleep(for: .milliseconds(140))
         }
+    }
+
+    /// An emoji for everybody to throw about. If you came in on a pal's drop, it's your reaction to it too.
+    func pick(_ emoji: String) {
+        guard !isOver else { return }
+        once(.reacted)
+        picked = emoji
+        Task { await toss([emoji, emoji, emoji, emoji, emoji], chucked: true) }
+        guard !isPooping, let dropID else { return }
+        Task { [api] in try? await api.react(dropID: dropID, emoji: emoji, thrown: true) }
+    }
+
+    /// What pals reacted with after your last one, which has waited for this one.
+    func left(_ reactions: [Reaction]) {
+        guard !reactions.isEmpty, !isOver else { return }
+        once(.leftSomething)
+        let words = PlayWords.left(reactions.map(\.from.name))
+        show(words)
+        announce(words)
+        Task { await toss(reactions.prefix(10).flatMap { [$0.emoji, $0.emoji] }) }
     }
 
     /// The more people, the slower a finger held down pours, and the fewer points of a drag travel.
@@ -425,9 +456,10 @@ import SwiftUI
         toss(at: x, y)
     }
 
-    private func toss(at x: Double, _ y: Double) {
+    private func toss(at x: Double, _ y: Double, emoji: String? = nil, chucked: Bool = true) {
         catchUp()
-        put(field.chuck(Int.random(in: 0..<4) == 0 ? kind : .goodOl, to: x, y, by: seat, among: seats), chucked: true)
+        let emoji = emoji ?? (Bool.random() ? picked : nil)
+        put(field.chuck(Int.random(in: 0..<4) == 0 ? kind : .goodOl, emoji: emoji, to: x, y, by: seat, among: seats), chucked: chucked)
     }
 
     /// Picks up the thing under a finger, if there is one.

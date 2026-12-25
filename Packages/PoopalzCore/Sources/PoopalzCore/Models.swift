@@ -203,6 +203,14 @@ public enum ReactionEmoji: String, CaseIterable, Sendable, Codable, Identifiable
     }
 }
 
+extension String {
+    /// Whether it's one emoji and nothing else. The API has the last word.
+    public var isOneEmoji: Bool {
+        guard count == 1, let first = unicodeScalars.first?.properties else { return false }
+        return first.isEmojiPresentation || (first.isEmoji && unicodeScalars.contains { $0.value == 0xFE0F })
+    }
+}
+
 public struct PersonRef: Codable, Sendable, Equatable, Hashable {
     public var id: String
     public var name: String

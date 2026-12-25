@@ -672,10 +672,10 @@ struct AppModelTests {
         await join(model)
         await model.refreshFeed()
         let item = try #require(model.feed.first { $0.id == "d3" })
-        try await model.react(to: item, with: .fire)
-        try await model.react(to: item, with: .clap)
+        try await model.react(to: item, with: "🔥")
+        try await model.react(to: item, with: "👏")
         #expect(model.feed.first { $0.id == "d3" }?.reactions.map(\.emoji) == ["👏"])
-        try await model.react(to: item, with: .clap)
+        try await model.react(to: item, with: "👏")
         #expect(model.feed.first { $0.id == "d3" }?.reactions.isEmpty == true)
     }
 
