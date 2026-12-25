@@ -1,26 +1,44 @@
 name: Probe
 on: { push: { branches: ['probe/any-emoji'] } }
-permissions: { contents: read, actions: read }
+permissions: { contents: read }
 jobs:
-  read:
-    name: read the failure
+  ring:
+    name: ${{ matrix.load }}
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 100
     continue-on-error: true
+    strategy: { fail-fast: false, matrix: { load: [calm, busy] } }
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/select-xcode
-      - env: { GH_TOKEN: '${{ github.token }}' }
+      - run: |
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/i.sh" https://raw.githubusercontent.com/ourostack/ouro-ui-apple/c033da3a75dcb42bddb8e678777a69ac922a3212/scripts/install-xcodegen.sh
+          bash "$RUNNER_TEMP/i.sh" --prefix "$RUNNER_TEMP/xcodegen"
+      - run: python3 probe/patch.py && git diff --stat && xcodegen generate
+      - name: Run
         run: |
-          set +e
-          gh run download 51855188396 -R ${{ github.repository }} -n test-results -D r.xcresult
-          mkdir -p out
-          xcrun xcresulttool get test-results summary --path r.xcresult | jq -r '.testFailures[]? | "FAILURE \(.testIdentifierString): \(.failureText)"'
-          xcrun xcresulttool get test-results test-details --test-id 'FirstDropUITests/testAnyEmoji()' --path r.xcresult > out/details.json
-          xcrun xcresulttool get test-results activities --test-id 'FirstDropUITests/testAnyEmoji()' --path r.xcresult > out/activities.json
-          jq -r '.. | objects | select(.title? and .startTime?) | "\(.startTime) \(.title)"' out/activities.json | cut -c1-220 | sed 's/^/STEP /'
-          xcrun xcresulttool export attachments --test-id 'FirstDropUITests/testAnyEmoji()' --path r.xcresult --output-path out/shots
-          ls -la out/shots
+          set +e; mkdir -p out
+          udid="$(xcrun simctl list devices available -j | python3 -c '
+          import json,sys
+          d=json.load(sys.stdin)["devices"]
+          rt=sorted([k for k in d if "iOS" in k], key=lambda k: [int(x) for x in k.split("iOS-")[-1].split("-")])
+          print([v["udid"] for k in reversed(rt) for v in d[k] if v["name"].startswith("iPhone")][0])')"
+          xcrun simctl boot "$udid"
+          xcodebuild build-for-testing -project Poopalz.xcodeproj -scheme Poopalz -destination "id=$udid" -derivedDataPath dd CODE_SIGNING_ALLOWED=NO > out/build.log 2>&1 || { grep error: out/build.log; exit 0; }
+          xcrun simctl bootstatus "$udid" -b > /dev/null
+          [[ ${{ matrix.load }} == busy ]] && for i in 1 2 3 4 5 6; do yes > /dev/null & done
+          end=$((SECONDS + 4200)); n=0
+          while (( SECONDS < end && n < 40 )); do
+            n=$((n + 1))
+            xcrun simctl spawn "$udid" log stream --style compact --predicate 'eventMessage CONTAINS "RINGLOG"' > "out/$n.ring" 2>/dev/null & logpid=$!
+            sleep 1
+            perl -e 'alarm shift; exec @ARGV' 400 xcodebuild test-without-building -project Poopalz.xcodeproj -scheme Poopalz -destination "id=$udid" -derivedDataPath dd -only-testing:PoopalzUITests/FirstDropUITests/testAnyEmoji -resultBundlePath "out/$n.xcresult" > "out/$n.log" 2>&1 && r=PASS || r=FAIL
+            sleep 1; kill $logpid 2>/dev/null
+            echo "PROBE ${{ matrix.load }} $n $r $(grep -hoE '[A-Za-z]+\.swift:[0-9]+: error: .*' "out/$n.log" | head -1 | cut -c1-200)" | tee -a "$GITHUB_STEP_SUMMARY"
+            if [[ $r == FAIL || $n == 1 ]]; then grep -oE '[0-9:.]+ .*RINGLOG.*' "out/$n.ring" | sed "s/^/RING ${{ matrix.load }} $n /" | cut -c1-240; fi
+            [[ $r == PASS ]] && rm -rf "out/$n.xcresult"
+          done
+          true
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: any-emoji, path: out, retention-days: 7 }
+        with: { name: "ring-${{ matrix.load }}", path: out, retention-days: 7 }
