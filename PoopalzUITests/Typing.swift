@@ -1,6 +1,10 @@
 import XCTest
 
 extension XCTestCase {
+    /// How long to wait for anything. A wait ends as soon as it's met, and GitHub's Macs can be very slow: screens that
+    /// came up in the end have taken 27 seconds.
+    var patience: TimeInterval { 180 }
+
     /// Types, then waits for the field to have it: on a slow runner the next tap can beat the last letters, or all of them.
     /// Two minutes, because the letters wait for iOS's keyboard process: a simulator once took 49 seconds to restart it.
     func type(_ text: String, into field: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
