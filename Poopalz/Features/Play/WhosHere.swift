@@ -99,7 +99,8 @@ private struct Face: View {
     private var face: some View {
         VStack(spacing: 2) {
             circle
-            if let nameWidth { name.minimumScaleFactor(0.6).frame(width: nameWidth) }
+            // Gone at once when the row fills up, or it fades across its neighbours.
+            if let nameWidth { name.minimumScaleFactor(0.6).frame(width: nameWidth).transition(.identity) }
         }
         .contentShape(.rect)
         .onChange(of: hops) { justHopped = true }
