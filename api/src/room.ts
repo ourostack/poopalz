@@ -148,10 +148,10 @@ export class Room extends DurableObject<Env> {
     return them ? { id: them.id, named: this.sees(me, them) } : null;
   }
 
-  /** They've gone somewhere else, or deleted their account. */
-  async out(id: string): Promise<void> {
+  /** They've gone somewhere else or deleted their account, or they're `done`: they flushed, maybe on another phone of theirs. */
+  async out(id: string, done = false): Promise<void> {
     const me = this.person(id);
-    if (me) await this.remove(me, { moved: true, flush: me.drop !== null });
+    if (me) await this.remove(me, { moved: !done, done, flush: me.drop !== null });
   }
 
   async webSocketMessage(socket: WebSocket, data: string | ArrayBuffer): Promise<void> {
@@ -289,7 +289,7 @@ export class Room extends DurableObject<Env> {
 
   /** Who's here now, to every phone. The whole list each time, so nobody can miss a change. */
   private tellAll(): void {
-    for (const one of this.loo.people) if (one.v === 2) this.tell(one, { t: "who", people: this.look(one) });
+    for (const one of this.loo.people) if (one.v === 2) this.tell(one, { t: "who", people: this.look(one), drop: one.drop ?? undefined });
   }
 
   private tooBusy(socket: WebSocket): boolean {
@@ -313,13 +313,13 @@ export class Room extends DurableObject<Env> {
   }
 
   /** Somebody goes for good. A flush takes everything down the pan on every phone. */
-  private async remove(me: Person, { over = false, moved = false, flush = false } = {}): Promise<void> {
+  private async remove(me: Person, { over = false, moved = false, done = false, flush = false } = {}): Promise<void> {
     if (!this.loo.people.includes(me)) return;
     const socket = this.socket(me.seat);
     const { name } = this.loo;
     this.loo.people = this.loo.people.filter((one) => one !== me);
     if (flush) this.loo.f++;
-    const chucked = socket && this.hangUp(socket, moved && me.v === 2 ? { t: "moved" } : over || moved ? { t: "over" } : undefined);
+    const chucked = socket && this.hangUp(socket, me.v === 2 && (moved || done) ? { t: moved ? "moved" : "done" } : over || moved || done ? { t: "over" } : undefined);
     for (const one of [...this.loo.people]) {
       if (one.v === 2) {
         if (flush) this.tell(one, { t: "flush", by: me.seat, f: this.loo.f });
@@ -389,12 +389,14 @@ const FULL = 30;
 const ASLEEP_FOR_MS = 600_000;
 /** Long enough for a visitor to come back from a lift or a switch from Wi-Fi. */
 const BACK_WITHIN_MS = 20_000;
+/** Long enough for a phone to get to the place it was given, so nobody who never came keeps a loo open. */
+const ON_THE_WAY_MS = 30_000;
 const CHECK_EVERY_MS = 20_000;
 const SILENT_FOR_MS = 35_000;
 /** Ouro's avatar colours. */
 const HUES = 8;
 
-const keptUntil = (one: Person) => (one.left ?? 0) + (one.drop === null ? BACK_WITHIN_MS : ASLEEP_FOR_MS);
+const keptUntil = (one: Person) => (one.left ?? 0) + (!one.arrived ? ON_THE_WAY_MS : one.drop === null ? BACK_WITHIN_MS : ASLEEP_FOR_MS);
 
 /** The header that says whose phone it is, from the API to the room. */
 export const GUEST = "x-poopalz-guest";

@@ -47,7 +47,7 @@ import SwiftUI
     @ObservationIgnored private let api: any PoopalzService
     @ObservationIgnored private let company: Company
     /// Which loo this phone is in, once it has been in one.
-    @ObservationIgnored private var loo: String?
+    @ObservationIgnored private(set) var loo: String?
     @ObservationIgnored private var line: (any PlayLine)?
     @ObservationIgnored private var connecting: Task<Void, Never>?
     @ObservationIgnored private var leaving: Task<Void, Never>?
@@ -140,20 +140,19 @@ import SwiftUI
 
     /// Gone for good. If you were pooping, that's a flush for whoever is left.
     func leave() {
-        if let line {
-            // Hangs up by itself once that's gone.
-            line.say(.bye)
-            self.line = nil
-        } else if isPooping, !hasLeft, let dropID, connecting != nil || lost != nil {
-            // The line is down or not up yet. Without a goodbye the others would think you're asleep.
-            let (api, opening) = (api, connecting)
+        if isPooping, !hasLeft, let dropID, line != nil || connecting != nil || lost != nil {
+            // The line may be down, and take half a minute to notice. Without a goodbye the others would think you're asleep.
+            let (api, opening) = (api, line == nil ? connecting : nil)
             Task {
                 await opening?.value
-                for wait in [2.0, 10, 30] {
+                for wait in [2.0, 10, 30, 60] {
                     do { return try await api.stopPlaying(dropID: dropID) } catch PoopalzServiceError.unreachable { try? await Task.sleep(for: .seconds(wait)) } catch { return }
                 }
             }
         }
+        // Hangs up by itself once that's gone.
+        line?.say(.bye)
+        line = nil
         quit()
     }
 
@@ -198,7 +197,7 @@ import SwiftUI
         var trying = Self.now
         while !Task.isCancelled {
             do {
-                let line: any PlayLine = if let next { next } else { try await api.play(dropID: self.dropID ?? dropID, loo: company, back: isPooping ? nil : loo) }
+                let line: any PlayLine = if let next { next } else { try await api.play(dropID: self.dropID ?? dropID, loo: company, back: loo) }
                 next = nil
                 guard !Task.isCancelled else { return line.close() }
                 self.line = line
@@ -249,7 +248,8 @@ import SwiftUI
             meet(people, isNew: isNew)
             if !others.isEmpty { tell(field.all(by: seat), to: nil) }
             if isNew, !isPooping { Task { await comeIn() } }
-        case .who(let people):
+        case .who(let people, let drop):
+            if let drop { dropID = drop }
             meet(people)
         case .hand(let seat):
             tell(field.all(), to: seat)
@@ -276,6 +276,8 @@ import SwiftUI
         case .over:
             // Somebody pooping is still in: a new line finds them a loo.
             if !isPooping { end() }
+        case .done:
+            end()
         case .moved:
             // Coming back to this phone asks for the place again.
             guard isPooping else { return end() }
@@ -430,12 +432,6 @@ import SwiftUI
 
     /// The clock stands still while the screen rests, so a touch has to bring it up to now, or its flight is already over.
     private func catchUp() { field.advance(to: Self.now, still: still) }
-
-    /// Blocks somebody here, who may be nobody you know. They go, and you stay.
-    func block(_ person: PlayPerson, report: Bool) async throws {
-        guard let loo else { return }
-        try await api.block(seat: person.seat, loo: loo, report: report)
-    }
 
     /// Every thing's place at this moment, for drawing.
     func spots(at time: Date) -> [PlayField.Spot] {

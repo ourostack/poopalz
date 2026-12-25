@@ -118,6 +118,8 @@ extension FeedView {
         let sending = $sendingToo
         sending.wrappedValue = true
         pickingToo = nil
+        // On an open Duo you may be in a loo beside this.
+        model.leaveVisit()
         let visit = model.visit
         Task {
             let done = await model.meToo(kind, on: joining, live: false)

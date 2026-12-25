@@ -51,15 +51,14 @@ struct WhosHere: View {
 
 /// "Block Jordan?", over the whole loo.
 struct Parting: ViewModifier {
-    let room: PlayRoom
-    let asked: (person: PlayPerson, report: Bool)?
+    let asked: (person: PlayPerson, loo: String, report: Bool)?
     @Binding var isAsking: Bool
     @Environment(AppModel.self) private var model
 
     func body(content: Content) -> some View {
         content.poopalzConfirm(question, isPresented: $isAsking, description: words, confirmLabel: asked?.report == true ? "Report and block" : "Block", tone: .destructive) {
             guard let asked else { return }
-            try await model.block(asked.person, in: room, report: asked.report)
+            try await model.block(asked.person, in: asked.loo, report: asked.report)
         }
     }
 

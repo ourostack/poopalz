@@ -13,21 +13,31 @@ const room = (env: Env, loo: string) => env.ROOMS.getByName(loo);
 
 /** Which loo somebody is in. */
 const whereIs = (env: Env, accountId: string) =>
-  env.DB.prepare("SELECT loo, drop_id FROM here WHERE account_id = ?1").bind(accountId).first<{ loo: string; drop_id: string | null }>();
+  env.DB.prepare("SELECT loo, drop_id, at FROM here WHERE account_id = ?1").bind(accountId).first<{ loo: string; drop_id: string | null; at: string }>();
 
 /**
- * One loo at a time: they leave the one they were in. Said in the database before the room is asked, so a block made
- * meanwhile finds them (`part`).
+ * One loo at a time: they leave the one they were in, but only once this one has let them in. Said in the database before
+ * the room is asked, so a block made meanwhile finds them (`part`).
  */
 async function sit(env: Env, loo: string, guest: Guest): Promise<Seated | null> {
   const before = await whereIs(env, guest.id);
-  if (before && (before.loo !== loo || before.drop_id !== guest.drop)) await room(env, before.loo).out(guest.id);
+  if (before?.loo === loo && before.drop_id !== guest.drop) await room(env, loo).out(guest.id);
   await env.DB
     .prepare("INSERT OR REPLACE INTO here (account_id, loo, drop_id, at) VALUES (?1, ?2, ?3, ?4)")
     .bind(guest.id, loo, guest.drop, nowIso())
     .run();
   const seated = await room(env, loo).sit(guest, loo);
-  if (!seated) await env.DB.prepare("DELETE FROM here WHERE account_id = ?1 AND loo = ?2").bind(guest.id, loo).run();
+  const elsewhere = before && before.loo !== loo ? before : null;
+  if (seated) {
+    if (elsewhere) await room(env, elsewhere.loo).out(guest.id);
+  } else if (elsewhere) {
+    await env.DB
+      .prepare("UPDATE here SET loo = ?3, drop_id = ?4, at = ?5 WHERE account_id = ?1 AND loo = ?2")
+      .bind(guest.id, loo, elsewhere.loo, elsewhere.drop_id, elsewhere.at)
+      .run();
+  } else {
+    await env.DB.prepare("DELETE FROM here WHERE account_id = ?1 AND loo = ?2").bind(guest.id, loo).run();
+  }
   return seated;
 }
 
@@ -126,10 +136,10 @@ export async function sittingAt(env: Env, accountId: string, loo: unknown, seat:
   return place?.loo === loo ? room(env, place!.loo).at(accountId, seat) : null;
 }
 
-/** Gone, wherever they are: they flushed while their line was down (only if they're still in on `dropId`), or are deleting their account. */
+/** Gone, wherever they are: they flushed, whether or not their line got to say so (only if they're still in on `dropId`), or are deleting their account. */
 export async function leave(env: Env, accountId: string, dropId?: string): Promise<void> {
   const place = await whereIs(env, accountId);
-  if (place && (dropId === undefined || place.drop_id === dropId)) await room(env, place.loo).out(accountId);
+  if (place && (dropId === undefined || place.drop_id === dropId)) await room(env, place.loo).out(accountId, dropId !== undefined);
 }
 
 /** Nobody sits this long. Past it, a place is one whose room never heard about it. */

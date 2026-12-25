@@ -166,8 +166,9 @@ struct PlayScreen<Controls: View>: View {
     @State private var shown = false
     @State private var pose = PalPose.send
     @State private var posing: Task<Void, Never>?
-    /// Who you're about to block or report. Asked here, so it stays up when the faces change.
-    @State private var asked: (person: PlayPerson, report: Bool)?
+    /// Who you're about to block or report, and in which loo: a seat in the next one is somebody else. Asked here, so it
+    /// stays up when the faces change.
+    @State private var asked: (person: PlayPerson, loo: String, report: Bool)?
     @State private var isAsking = false
     @State private var isPicking = false
     @ScaledMetric(relativeTo: .title) private var textScale: CGFloat = 1
@@ -216,7 +217,7 @@ struct PlayScreen<Controls: View>: View {
         .onChange(of: room.syncs) { strike(.highFive) }
         .onChange(of: room.isOver) { strike(.wave) }
         .accessibilityAddTraits(.isModal)
-        .modifier(Parting(room: room, asked: asked, isAsking: $isAsking))
+        .modifier(Parting(asked: asked, isAsking: $isAsking))
     }
 
     private var resting: PalPose { room.people.filter { $0.poo && !$0.asleep }.count < 2 ? .cheer : .highFive }
@@ -244,7 +245,7 @@ struct PlayScreen<Controls: View>: View {
         VStack(spacing: 0) {
             // Above where things fly, so a tap on a face is never a throw.
             if room.people.count > 1, !room.isOver {
-                WhosHere(room: room, compact: sideBySide) { (asked, isAsking) = ((person: $0, report: $1), true) }
+                WhosHere(room: room, compact: sideBySide) { (asked, isAsking) = ((person: $0, loo: room.loo ?? "", report: $1), true) }
                     .padding(.horizontal, 20)
                     .padding(.top, sideBySide ? 6 : 12)
             }

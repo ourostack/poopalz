@@ -72,8 +72,8 @@ public enum PlaySaid: Sendable, Equatable {
 public enum PlayHeard: Sendable, Equatable {
     /// You're in: your seat, which loo, how many flushes it has had, everybody here, you too, and your own drop if you're pooping.
     case hi(you: Int, loo: String, f: Int, people: [PlayPerson], drop: String? = nil)
-    /// Everybody here, whenever that changes.
-    case who([PlayPerson])
+    /// Everybody here, whenever that changes, and your own drop if you're pooping.
+    case who([PlayPerson], drop: String? = nil)
     case put(PlayThing)
     case all([PlayThing])
     /// Somebody has just come in, and this phone is the one to show them what's there.
@@ -86,6 +86,8 @@ public enum PlayHeard: Sendable, Equatable {
     case over
     /// Your place is on another phone of yours now, or in another loo.
     case moved
+    /// You flushed, on another phone of yours.
+    case done
 }
 
 extension PlaySaid: Encodable {
@@ -118,7 +120,7 @@ extension PlayHeard: Decodable {
             let (you, f) = (try body.decode(Int.self, forKey: .you), try body.decode(Int.self, forKey: .f))
             let people = try body.decode([PlayPerson].self, forKey: .people)
             self = .hi(you: you, loo: try body.decode(String.self, forKey: .loo), f: f, people: people, drop: try body.decodeIfPresent(String.self, forKey: .drop))
-        case "who": self = .who(try body.decode([PlayPerson].self, forKey: .people))
+        case "who": self = .who(try body.decode([PlayPerson].self, forKey: .people), drop: try body.decodeIfPresent(String.self, forKey: .drop))
         case "put": self = .put(try body.decode(PlayThing.self, forKey: .thing))
         case "all": self = .all(try body.decode([PlayThing].self, forKey: .things))
         case "hand": self = .hand(to: try body.decode(Int.self, forKey: .to))
@@ -126,6 +128,7 @@ extension PlayHeard: Decodable {
         case "react": self = .react(name: try body.decode(String.self, forKey: .name), emoji: try body.decode(String.self, forKey: .emoji))
         case "over": self = .over
         case "moved": self = .moved
+        case "done": self = .done
         case let other: throw DecodingError.dataCorruptedError(forKey: .t, in: body, debugDescription: "Unknown message \(other)")
         }
     }
