@@ -219,6 +219,7 @@ struct PlayScreen<Controls: View>: View {
                 page(palHeight: 170, pile: 96, sideBySide: false)
                 page(palHeight: 84, pile: 44, sideBySide: true)
                 page(palHeight: 56, pile: 20, sideBySide: true)
+                page(palHeight: 32, pile: 8, sideBySide: true)
                 ScrollView { page(palHeight: 84, pile: 90, sideBySide: true) }
             }
             .opacity(shown ? 1 : 0)
@@ -262,6 +263,13 @@ struct PlayScreen<Controls: View>: View {
         .modifier(Parting(asked: asked, isAsking: $isAsking))
     }
 
+    /// Said for as long as somebody whose name you can't see is there. That can be a pal who didn't tell you about their
+    /// poo, so it never says they're new, a stranger, or can't see you.
+    private var strangers: String? {
+        guard !room.isOver, room.others.contains(where: { $0.name == nil }) else { return nil }
+        return "Some names are hidden. Only your pals see your name."
+    }
+
     private var resting: PalPose { room.people.filter { $0.poo && !$0.asleep }.count < 2 ? .cheer : .highFive }
 
     private func pick(_ picked: Pick?) {
@@ -302,6 +310,12 @@ struct PlayScreen<Controls: View>: View {
                             .font(.poopalz(.body, weight: .medium))
                             .foregroundStyle(Palette.cocoa)
                             .accessibilityIdentifier("play.message")
+                    }
+                    if let strangers {
+                        Text(strangers)
+                            .font(.poopalz(.footnote, weight: .medium))
+                            .foregroundStyle(Palette.muted)
+                            .accessibilityIdentifier("play.strangers")
                     }
                     Spacer(minLength: 0)
                     PalArt(pose: pose, height: pose == .highFive ? palHeight * 0.8 : palHeight, alive: shown && room.isAwake)

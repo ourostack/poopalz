@@ -7,7 +7,7 @@ const EVENTS = [
   "signup_done", "invite_sent", "invite_accepted", "drop_logged",
   // From opening the app to sending one.
   "opened", "send_sheet",
-  // "How'd it go?", when it opened by itself.
+  // "How'd it go?", opened from the line under the wheel.
   "details_saved", "details_skipped",
   "badge_earned", "badge_tapped",
   // In a loo, each once a visit.

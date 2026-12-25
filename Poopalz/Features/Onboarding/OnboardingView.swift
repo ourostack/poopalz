@@ -97,7 +97,7 @@ struct OnboardingView: View {
                 sendCode: { try await model.sendSignInCode(to: $0.address) },
                 useCode: { try await model.signIn(code: $0) }
             )
-            Text("Your gut log is private. In the loo, a pal's pal might turn up, but they won't see your name. [How we handle your data](\(Links.privacy.absoluteString))")
+            Text("Your gut log is private. [How we handle your data](\(Links.privacy.absoluteString))")
                 .font(.poopalz(.footnote, weight: .regular))
                 .foregroundStyle(Palette.muted)
                 .tint(Palette.accent)
@@ -180,6 +180,7 @@ private struct DuoStep: View {
             } else {
                 PalArt(pose: .stand, height: model.requests.isEmpty && !waiting ? 130 : 90, alive: true)
                 Text(waiting ? "Your invites are out" : "Who's your number two?").stepTitle().accessibilityIdentifier("duo.title")
+                PushAskCard()
                 ForEach(model.requests) { person in
                     PoopalzCard {
                         HStack {
