@@ -42,15 +42,17 @@ struct PlayRoomTests {
     }
 
     @Test func goingTogetherIsABadgeForWhoeverIsGoing() async throws {
-        for isPooping in [true, false] {
+        // Going, only looking, and one that hasn't landed yet.
+        for (kind, isPooping, me) in [(PooType.pizza, true, you), (.pizza, false, PlayPerson(seat: 0, poo: false, name: "Ari")), (.warning, true, PlayPerson(seat: 0, poo: false, name: "Ari", kind: .warning))] {
+            let before = await fake.lines.count
             var earned: [Badge] = []
-            let room = PlayRoom(api: fake, dropID: "d", kind: .pizza, isPooping: isPooping, company: .anyone, earn: { earned.append($0) })
+            let room = PlayRoom(api: fake, dropID: "d", kind: kind, isPooping: isPooping, company: .anyone, earn: { earned.append($0) })
             room.appeared()
-            await until { await fake.lines.count == (isPooping ? 1 : 2) }
+            await until { await fake.lines.count == before + 1 }
             let line = try #require(await fake.lines.last)
-            line.hear(.who([isPooping ? you : PlayPerson(seat: 0, poo: false, name: "Ari"), pal(poo: true), pal(2, "Eytan", poo: true)]))
+            line.hear(.who([me, pal(poo: true), pal(2, "Eytan", poo: true)]))
             await until { room.people.count == 3 }
-            #expect(earned == (isPooping ? [.elbowThigh, .hatTrick] : []))
+            #expect(earned == (me.poo ? [.elbowThigh, .hatTrick] : []))
         }
     }
 
@@ -609,6 +611,9 @@ struct PlayRoomTests {
         #expect(room.headline == "You + Ethan 🔥 7 A whole week!")
         #expect(room.parties == 1)
         await until { room.count == 7 }
+        // However it got there, your next poo has the badge for it.
+        _ = await model.drop(.pizza, to: .all)
+        #expect(model.log.badges == [.regulars])
     }
 
     /// The first day isn't a streak yet.

@@ -651,6 +651,7 @@ final class AppModel {
         if isLanding { earn(.calledIt) }
         if says.words != nil, audience != .pals([]) { earn(.poet) }
         if log.hasHadEveryKind { earn(.fullMenu) }
+        if pals.contains(where: { ($0.streak ?? 0) >= 7 }) { earn(.regulars) }
         var queued = OutboxDrop(type: type, audience: audience, at: entry.at, logEntry: entry.id, too: live ?? too, says: says, brewed: isLanding ? entry.dropID : brewed)
         if !isLanding { telemetry.count(.dropLogged) }
         let (owner, session) = (owner, session)

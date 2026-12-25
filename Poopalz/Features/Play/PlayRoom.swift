@@ -354,7 +354,8 @@ import SwiftUI
         if pooping.count > 1, !started.isEmpty, !isNew || isPooping {
             throwParty(pooping.map { ($0.kind ?? .goodOl).emoji } + ["🎉", "🙌"])
             syncs += 1
-            if isPooping {
+            // Not while it's only brewing.
+            if pooping.contains(where: { $0.seat == seat }) {
                 earn(.elbowThigh)
                 if pooping.count > 2 { earn(.hatTrick) }
             }
@@ -489,7 +490,6 @@ import SwiftUI
     func fired(_ pals: [Pal]) {
         guard !pals.isEmpty, !isOver else { return }
         once(.streakUp)
-        if pals.contains(where: { ($0.streak ?? 0) >= 7 }) { earn(.regulars) }
         let words = PlayWords.fired(pals)
         show(words)
         announce(words)
