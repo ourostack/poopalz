@@ -27,6 +27,7 @@ struct RootView: View {
             if hasNews { Task { await PushAskSheet.presentNews(model: model) } }
         }
         .onChange(of: scenePhase) { _, phase in
+            if phase == .background { model.wentAway() }
             guard phase == .active else { return }
             model.opened()
             Task { await model.forgetDeletedAccounts() }

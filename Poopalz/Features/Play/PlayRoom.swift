@@ -123,7 +123,7 @@ import SwiftUI
     func hangUp() {
         connecting?.cancel()
         connecting = nil
-        without = nil
+        gaveUp()
         line?.close()
         if line != nil { lost = Self.now }
         line = nil

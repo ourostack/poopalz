@@ -21,16 +21,16 @@ const [from, before] = [back(days - 1).slice(0, 10), back(2 * days - 1).slice(0,
 const windows = `WITH spans(span, start, stop) AS (VALUES ('now', '${from}', '9999'), ('before', '${before}', '${from}'))`;
 // How soon the first pal reacted, for poos somebody was told about at least a day ago.
 const answers = `${windows}, first AS (
-    SELECT s.span, (julianday((SELECT MIN(at) FROM reactions WHERE drop_id = d.id)) - julianday(d.at)) * 1440 AS minutes
+    SELECT s.span, (julianday((SELECT MIN(at) FROM reactions WHERE drop_id = d.id AND from_id <> d.from_id)) - julianday(d.at)) * 1440 AS minutes
     FROM drops d JOIN spans s ON d.at >= s.start AND d.at < s.stop
     WHERE d.at < '${back(1)}' AND EXISTS (SELECT 1 FROM drop_recipients WHERE drop_id = d.id))
   SELECT span, CASE WHEN minutes IS NULL THEN 'never' WHEN minutes < 5 THEN 'under 5 min' WHEN minutes < 60 THEN 'under an hour'
     WHEN minutes < 1440 THEN 'under a day' ELSE 'later' END AS name, COUNT(*) AS count FROM first GROUP BY 1, 2`;
 const people = `${windows}, each AS (
-    SELECT s.span, d.from_id, COUNT(*) AS poos, COUNT(DISTINCT substr(d.at, 1, 10)) AS days
+    SELECT s.span, d.from_id, COUNT(*) AS poos, julianday(MAX(d.at)) - julianday(MIN(d.at)) AS apart
     FROM drops d JOIN spans s ON d.at >= s.start AND d.at < s.stop GROUP BY 1, 2)
   SELECT span, 'people who sent one' AS name, COUNT(*) AS count FROM each GROUP BY 1
-  UNION ALL SELECT span, 'on two days or more', SUM(days > 1) FROM each GROUP BY 1
+  UNION ALL SELECT span, 'and another over 20 hours later', SUM(apart * 24 > 20) FROM each GROUP BY 1
   UNION ALL SELECT span, 'poos', SUM(poos) FROM each GROUP BY 1`;
 const counts = `${windows} SELECT s.span, e.name, SUM(e.count) AS count FROM event_counts e JOIN spans s ON e.day >= s.start AND e.day < s.stop GROUP BY 1, 2`;
 
@@ -56,20 +56,23 @@ const show = (title, rows) => {
 const all = (table, names) => names.map((name) => [name, table[name]]);
 
 console.log(`${"".padEnd(36)}${`${days} d`.padStart(6)}${"before".padStart(8)}`);
-show("How many poos?", all(ask(people), ["poos", "people who sent one", "on two days or more"]));
+show("How many poos?", all(ask(people), ["poos", "people who sent one", "and another over 20 hours later"]));
 show("How soon does a pal react?", all(ask(answers), ["under 5 min", "under an hour", "under a day", "later", "never"]));
 show("Does anybody come? The most in a loo at once", pick({ loo_of_1: "1", loo_of_2: "2", loo_of_3: "3", loo_of_4_to_7: "4 to 7", loo_of_8_up: "8 or more", me_too: "went too, once there" }));
 show("Is it fun? How long the pooper stayed", pick(lengths("sat")));
 show("And how long a visitor stayed", pick(lengths("visited")));
 show("Which toy? Visits where somebody", pick({ had_company: "had company", chucked: "chucked", poured: "poured", flung: "flung" }));
 show("How much gets chucked?", pick({ chucked_by_sender: "by poopers", chucked_by_pal: "by visitors" }));
+const weekly = counted.used_this_week;
+known.add("used_this_week");
+show("How many phones open it in a week, on average?", [["phones", weekly && { now: Math.round((weekly.now * 7) / days), before: Math.round((weekly.before * 7) / days) }]]);
 show("Do they come back? Phones that", pick({
-  used_this_week: "opened it that week", first_app: "opened it for the first time", again_w1_app: "again a week later", again_w2_app: "two weeks later", again_w4_app: "four", again_w8_app: "eight",
+  first_app: "started being counted", again_w1_app: "again a week later", again_w2_app: "two weeks later", again_w4_app: "four", again_w8_app: "eight",
   first_loo: "first had company in a loo", again_w1_loo: "again a week later", again_w2_loo: "two weeks later", again_w4_loo: "four", again_w8_loo: "eight",
 }));
 show("Where do they drop off?", pick({ opened: "opened the app", send_sheet: "picked a poo", drop_logged: "sent or logged it", push_tapped: "tapped a pal's push", came_in: "and got in" }));
 show("\"How'd it go?\", asked after a flush", pick({ details_saved: "answered", details_skipped: "skipped" }));
-show("What failed?", pick({ never_connected: "never got a line", never_got_back: "lost it, never got it back", loo_full: "loo was full" }));
+show("What failed?", pick({ never_connected: "gave up without a line", never_got_back: "lost it, and gave up", loo_full: "loo was full" }));
 show("Is it growing?", pick({
   email_code_sent: "codes emailed", email_code_used: "and used", phone_code_sent: "codes texted", phone_code_used: "and used", signup_done: "signed up", invite_sent: "invites sent", invite_accepted: "invites accepted",
 }));

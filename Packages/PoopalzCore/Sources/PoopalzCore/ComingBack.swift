@@ -18,14 +18,16 @@ public struct ComingBack: Codable, Equatable, Sendable {
 
     /// The app or a toy was used. `wait` is how long to sit on the news.
     public mutating func used(_ toy: Toy, at now: Date, wait: TimeInterval) {
-        if let start = first[toy.rawValue] {
+        // A clock that was wrong and has been put right starts again.
+        if let start = first[toy.rawValue], start <= now {
             let weeks = Int(now.timeIntervalSince(start) / Self.weekLong)
             if [1, 2, 4, 8].contains(weeks) { say("again_w\(weeks)_\(toy.rawValue)", from: now + wait) }
         } else {
             first[toy.rawValue] = now
-            say("first_\(toy.rawValue)", from: now + wait)
+            // At once, or somebody who never comes back is never counted.
+            say("first_\(toy.rawValue)", from: now)
         }
-        if toy == .app, now.timeIntervalSince(week ?? .distantPast) >= Self.weekLong {
+        if toy == .app, abs(now.timeIntervalSince(week ?? .distantPast)) >= Self.weekLong {
             week = now
             waiting["used_this_week"] = now + wait
         }

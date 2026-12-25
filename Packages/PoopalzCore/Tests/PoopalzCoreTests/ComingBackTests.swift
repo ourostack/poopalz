@@ -30,9 +30,22 @@ struct ComingBackTests {
     @Test func waitsBeforeSayingSoAndKeepsWaitingWhileTheAppIsShut() throws {
         var phone = ComingBack()
         phone.used(.loo, at: start, wait: 3600)
-        #expect(phone.due(at: start + 3599).isEmpty)
+        // Somebody who never comes back is counted too.
+        #expect(phone.due(at: start).map(\.rawValue) == ["first_loo"])
+        phone.used(.loo, at: day(7), wait: 3600)
+        #expect(phone.due(at: day(7) + 3599).isEmpty)
         phone = try JSONDecoder().decode(ComingBack.self, from: JSONEncoder().encode(phone))
-        #expect(phone.due(at: day(3)).map(\.rawValue) == ["first_loo"])
-        #expect(phone.due(at: day(3)).isEmpty)
+        #expect(phone.due(at: day(9)).map(\.rawValue) == ["again_w1_loo"])
+        #expect(phone.due(at: day(9)).isEmpty)
+    }
+
+    @Test func startsAgainOnceAWrongClockIsRight() {
+        var phone = ComingBack()
+        phone.used(.app, at: day(900), wait: 0)
+        _ = phone.due(at: day(900))
+        phone.used(.app, at: day(0), wait: 0)
+        #expect(phone.due(at: day(0)).map(\.rawValue) == ["used_this_week"])
+        phone.used(.app, at: day(7), wait: 0)
+        #expect(phone.due(at: day(7)).map(\.rawValue) == ["again_w1_app", "used_this_week"])
     }
 }

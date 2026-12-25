@@ -408,12 +408,27 @@ struct AppModelTests {
         let model = model(fake)
         await join(model)
         _ = await model.drop(.goodOl, to: .all)
-        try await wait { await fake.counted.sorted { $0.rawValue < $1.rawValue } == [.dropLogged, .signupDone] }
+        try await wait { await fake.counted.sorted { $0.rawValue < $1.rawValue } == [.dropLogged, ProductEvent(rawValue: "first_app"), .opened, .signupDone] }
         model.telemetry.isOn = false
         _ = await model.drop(.goodOl, to: .all)
         try await Task.sleep(for: .milliseconds(100))
-        #expect(await fake.counted.count == 2)
+        #expect(await fake.counted.count == 4)
         #expect(!self.model(fake).telemetry.isOn)
+    }
+
+    @Test func aLostLineIsCountedOnceThereIsOneAgain() async throws {
+        let fake = FakePoopalzService()
+        let model = model(fake)
+        await join(model)
+        await fake.setOffline(true)
+        model.telemetry.count(.neverGotBack)
+        try await Task.sleep(for: .milliseconds(100))
+        await fake.setOffline(false)
+        model.telemetry.used(.app)
+        try await wait { await fake.counted.contains(.neverGotBack) }
+        model.telemetry.used(.app)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(await fake.counted.count { $0 == .neverGotBack } == 1)
     }
 
     private func wait(_ done: @MainActor () async -> Bool) async throws {
