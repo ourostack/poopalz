@@ -17,9 +17,12 @@ struct LogPage: View {
 /// The log list under its own top bar: a page of its own in a book, or pushed from Me on a phone.
 struct LogScreen: View {
     let entries: [GutLogEntry]
+    @Environment(AppModel.self) private var model
+    @OuroKeptState private var details: DetailsTarget? = nil
 
     var body: some View {
-        LogList(entries: entries)
+        LogList(entries: entries) { details = DetailsTarget(id: $0.id, visit: model.visit) }
+            .detailsSheet($details, visit: model.visit)
             .background(Palette.cream)
             .poopalzTopBar("Your log")
     }
@@ -58,12 +61,13 @@ struct LogDay: Identifiable, Equatable {
 
 struct LogList: View {
     let entries: [GutLogEntry]
+    let onOpen: (GutLogEntry) -> Void
 
     var body: some View {
         let days = LogDay.days(of: entries)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: []) {
-                Label("Private, and Poopalz can't read it.", systemImage: "lock.fill")
+                Label(days.isEmpty ? "Private, and Poopalz can't read it." : "Private, and Poopalz can't read it. Tap one to say how it went.", systemImage: "lock.fill")
                     .font(.poopalz(.footnote, weight: .semibold))
                     .foregroundStyle(Palette.muted)
                     .padding(.horizontal, 20)
@@ -83,7 +87,9 @@ struct LogList: View {
                             .padding(.bottom, 6)
                             .accessibilityAddTraits(.isHeader)
                         ForEach(day.entries) { entry in
-                            LogRow(entry: entry)
+                            Button { onOpen(entry) } label: { LogRow(entry: entry) }
+                                .buttonStyle(.ouroPress)
+                                .accessibilityIdentifier("log.row")
                         }
                     }
                 }
@@ -136,6 +142,6 @@ struct LogRow: View {
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("log.row")
+        .contentShape(.rect)
     }
 }

@@ -542,6 +542,33 @@ struct AppModelTests {
         #expect(again.log.entries[0].notices == [.blood])
     }
 
+    @Test func asksHowItWentUntilSkippedTwiceRunning() async {
+        let model = model()
+        await join(model)
+        let first = model.logPrivately(.baby).id
+        #expect(model.unasked?.id == first)
+        #expect(model.asksAbout(first))
+        model.asked(first)
+        // Skipped, so it isn't offered again under the wheel.
+        #expect(model.unasked == nil)
+        let second = model.logPrivately(.baby).id
+        #expect(model.asksAbout(second))
+        model.addDetails(to: second, bristol: .four, notices: [])
+        model.asked(second)
+        for _ in 0..<2 {
+            let skipped = model.logPrivately(.baby).id
+            #expect(model.asksAbout(skipped))
+            model.asked(skipped)
+        }
+        let last = model.logPrivately(.baby).id
+        #expect(!model.asksAbout(last))
+        #expect(model.unasked?.id == last)
+        // 🚨 hasn't gone anywhere yet.
+        let warning = model.logPrivately(.warning).id
+        #expect(!model.asksAbout(warning))
+        #expect(model.unasked == nil)
+    }
+
     /// Siri and Shortcuts offer every kind on the wheel, by its own name.
     @Test func siriKnowsEveryKind() {
         #expect(PooKind.allCases.map(\.rawValue) == PooType.allCases.map(\.rawValue))

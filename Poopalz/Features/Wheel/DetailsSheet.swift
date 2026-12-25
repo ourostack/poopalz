@@ -2,44 +2,53 @@ import OuroHX
 import PoopalzCore
 import SwiftUI
 
-/// The optional private step after a drop: the Bristol type and "Notice anything?". Yours only.
-struct DetailsSheet: View {
-    let onSave: (BristolType?, Set<GutNotice>) -> Void
+/// A poo whose details are up, and the page visit they were opened on.
+struct DetailsTarget: Identifiable {
+    let id: UUID
+    let visit: Int
+    /// It opened by itself after the flush, so one tap on a shape is all it takes.
+    var asking = false
+}
 
-    @OuroKeptState private var bristol: BristolType? = nil
-    @OuroKeptState private var notices: Set<GutNotice> = []
+extension View {
+    /// The details of one poo, over the page that opened them.
+    func detailsSheet(_ target: Binding<DetailsTarget?>, visit: Int, onDismiss: @escaping () -> Void = {}) -> some View {
+        ouroFoldSheet(item: Binding(get: { target.wrappedValue?.visit == visit ? target.wrappedValue : nil }, set: { target.wrappedValue = $0 }),
+                      surface: Palette.cream, closeLabel: nil, onDismiss: onDismiss) { target in
+            DetailsSheet(id: target.id, asking: target.asking)
+                .presentationDetents(target.asking ? [.medium, .large] : [.large])
+                .presentationBackground(Palette.cream)
+        }
+    }
+}
+
+/// How one poo went: which shape, and "Notice anything?". Every tap is saved as you make it, in your private log.
+struct DetailsSheet: View {
+    let id: UUID
+    let asking: Bool
+
+    @Environment(AppModel.self) private var model
     // Not `dismiss`: on a book's page the sheet is not a presentation of its own.
     @Environment(\.ouroFoldSheetClose) private var close
+    /// Seven in a row on a phone. They wrap when the text is large.
+    @ScaledMetric(relativeTo: .headline) private var tile = 42.0
 
-    private let columns = [GridItem(.adaptive(minimum: 150), spacing: 10)]
+    private var entry: GutLogEntry? { model.log.entries.first { $0.id == id } }
+    private var bristol: BristolType? { entry?.bristol }
+    private var notices: Set<GutNotice> { entry?.notices ?? [] }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    Label("Private, and Poopalz can't read it.", systemImage: "lock.fill")
-                        .font(.poopalz(.footnote, weight: .semibold))
-                        .foregroundStyle(Palette.accent)
-                        .padding(12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Palette.caramel.opacity(0.18), in: .rect(cornerRadius: 16, style: .continuous))
-
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Which looks most like it?")
-                            .font(.poopalz(.title3))
-                            .foregroundStyle(Palette.cocoa)
-                            .accessibilityAddTraits(.isHeader)
-                        Text("The Bristol scale, 1 (hard) to 7 (watery). Pick one, or skip it.")
-                            .font(.poopalz(.subheadline, weight: .regular))
-                            .foregroundStyle(Palette.muted)
-                        SourceLink(source: .bristol)
-                        LazyVGrid(columns: columns, spacing: 10) {
-                            ForEach(BristolType.allCases) { type in
-                                bristolTile(type)
-                            }
-                        }
+                VStack(alignment: .leading, spacing: 18) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: tile), spacing: 4)], spacing: 8) {
+                        ForEach(BristolType.allCases) { shape($0) }
                     }
-
+                    Text(bristol.map { "Type \($0.rawValue): \($0.summary.lowercased())" } ?? "From hard (1) to watery (7). Tap the closest.")
+                        .font(.poopalz(.subheadline, weight: .semibold))
+                        .foregroundStyle(Palette.cocoa)
+                        .frame(maxWidth: .infinity)
+                        .multilineTextAlignment(.center)
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Notice anything?")
                             .font(.poopalz(.title3))
@@ -56,27 +65,24 @@ struct DetailsSheet: View {
                             ForEach(sources, id: \.self) { SourceLink(source: $0) }
                         }
                     }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label("Private, and Poopalz can't read it.", systemImage: "lock.fill")
+                            .font(.poopalz(.footnote, weight: .semibold))
+                            .foregroundStyle(Palette.muted)
+                        SourceLink(source: .bristol)
+                    }
                 }
                 .padding(20)
                 .animation(.smooth, value: notices)
             }
             .background(Palette.cream)
-            .navigationTitle("Private details")
+            .navigationTitle(asking ? "How'd it go?" : entry.map { "\($0.type.emoji) \($0.at.formatted(date: .omitted, time: .shortened))" } ?? "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Skip") { close() }
-                        .accessibilityIdentifier("details.skip")
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(asking && entry?.hasDetails != true ? "Skip" : "Done") { close() }
+                        .accessibilityIdentifier("details.done")
                 }
-            }
-            .safeAreaInset(edge: .bottom) {
-                OuroButton("Save privately", systemImage: "lock.fill", size: .lg, shape: .pill, fullWidth: true, haptic: .finished) {
-                    onSave(bristol, notices)
-                }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 12)
-                .background(Palette.cream)
-                .accessibilityIdentifier("details.save")
             }
         }
     }
@@ -86,29 +92,27 @@ struct DetailsSheet: View {
         return GutNotice.allCases.filter { notices.contains($0) && $0.isRedFlag }.map { RedFlag.noticed($0).source }.filter { seen.insert($0).inserted }
     }
 
-    private func bristolTile(_ type: BristolType) -> some View {
+    private func shape(_ type: BristolType) -> some View {
         let selected = bristol == type
         return Button {
-            bristol = selected ? nil : type
-        } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("Type \(type.rawValue)").font(.poopalz(.caption, weight: .heavy)).foregroundStyle(Palette.accent)
-                    Spacer()
-                    if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.accent) }
-                }
-                BristolShape(type: type)
-                    .frame(height: 44)
-                Text(type.summary)
-                    .font(.poopalz(.footnote, weight: .regular))
-                    .foregroundStyle(Palette.cocoa)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
+            model.addDetails(to: id, bristol: selected ? nil : type, notices: notices)
+            // Unless there's something to read first.
+            guard asking, !selected, !notices.contains(where: \.isRedFlag) else { return }
+            Task {
+                // Long enough to see which one you hit.
+                try? await Task.sleep(for: .seconds(0.7))
+                if bristol == type { close() }
             }
-            .padding(12)
-            .frame(maxWidth: .infinity, minHeight: 120, alignment: .topLeading)
-            .background(selected ? Palette.caramel.opacity(0.28) : Palette.card, in: .rect(cornerRadius: 20, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(selected ? Palette.accent : Palette.line, lineWidth: selected ? 2 : 1))
+        } label: {
+            VStack(spacing: 4) {
+                BristolShape(type: type).frame(height: 32)
+                Text("\(type.rawValue)").font(.poopalz(.headline, weight: .heavy)).foregroundStyle(Palette.cocoa)
+            }
+            .padding(.vertical, 10)
+            .padding(.horizontal, 3)
+            .frame(maxWidth: .infinity)
+            .background(selected ? Palette.caramel.opacity(0.28) : Palette.card, in: .rect(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(selected ? Palette.accent : Palette.line, lineWidth: selected ? 2 : 1))
         }
         .buttonStyle(.ouroPress)
         .accessibilityLabel("Type \(type.rawValue): \(type.summary)")
@@ -120,7 +124,7 @@ struct DetailsSheet: View {
     private func noticeChip(_ notice: GutNotice) -> some View {
         let on = notices.contains(notice)
         return Button {
-            if on { notices.remove(notice) } else { notices.insert(notice) }
+            model.addDetails(to: id, bristol: bristol, notices: notices.symmetricDifference([notice]))
         } label: {
             Label(notice.label, systemImage: on ? "checkmark" : "plus")
                 .font(.poopalz(.subheadline, weight: .semibold))

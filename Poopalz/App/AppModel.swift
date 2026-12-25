@@ -73,6 +73,8 @@ final class AppModel {
     private(set) var invited: [String: Invitee] = [:]
     /// Who has just joined from your invite, until it's been celebrated.
     var justJoined: Pal?
+    /// The last poo "How'd it go?" was up for.
+    private var askedAbout: UUID?
     /// The reason to ask for notifications now, while the question is up.
     var pushAsk: PushAsk?
     /// Somebody from an older version hasn't yet been told what changed in what people see and what we keep. New people read
@@ -165,6 +167,7 @@ final class AppModel {
         static let pushAsked = "poopalz.pushAsked"
         static let pushAskedAtDrop = "poopalz.pushAskedAtDrop"
         static let onboarded = "poopalz.onboarded"
+        static let detailsSkipped = "poopalz.detailsSkipped"
         static let toldAboutLoos = "poopalz.toldAboutLoos"
         static let linkSecret = "poopalz.linkSecret"
         static let pendingInvite = "poopalz.pendingInvite"
@@ -757,7 +760,30 @@ final class AppModel {
         }
     }
 
-    /// Adds the private details to a logged drop. They leave this phone only inside the locked backup.
+    // MARK: How it went
+
+    /// Whether "How'd it go?" opens by itself once you've flushed. 🚨 hasn't gone anywhere yet, and somebody who skipped it
+    /// twice running would rather not be asked.
+    func asksAbout(_ id: UUID) -> Bool {
+        guard let entry = log.entries.first(where: { $0.id == id }) else { return false }
+        return entry.type != .warning && !entry.hasDetails && defaults.integer(forKey: Keys.detailsSkipped) < 2
+    }
+
+    /// It was up, and it's gone.
+    func asked(_ id: UUID) {
+        let saved = log.entries.first { $0.id == id }?.hasDetails == true
+        askedAbout = id
+        defaults.set(saved ? 0 : defaults.integer(forKey: Keys.detailsSkipped) + 1, forKey: Keys.detailsSkipped)
+        telemetry.count(saved ? .detailsSaved : .detailsSkipped)
+    }
+
+    /// Today's last one, if nobody asked how it went: you pocketed your phone, or you don't get asked any more.
+    var unasked: GutLogEntry? {
+        guard let last = log.entries.last, last.type != .warning, !last.hasDetails, last.id != askedAbout, Calendar.current.isDate(last.at, inSameDayAs: now()) else { return nil }
+        return last
+    }
+
+    /// Changes how a logged drop went. They leave this phone only inside the locked backup.
     func addDetails(to id: UUID, bristol: BristolType?, notices: Set<GutNotice>) {
         log.edit(id, now: now()) {
             $0.bristol = bristol

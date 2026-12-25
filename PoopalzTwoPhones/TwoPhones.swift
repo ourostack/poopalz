@@ -134,6 +134,7 @@ final class TwoPhones: XCTestCase {
         phone.shot("poop-synced")
         try tap(phone, "celebration.done")
         XCTAssertTrue(app.buttons["play.area"].waitForNonExistence(timeout: patience))
+        try tap(phone, "details.done")
     }
 
     /// Jordan's side, from the push to Riley leaving.
@@ -177,6 +178,10 @@ final class TwoPhones: XCTestCase {
         try chuck(at: 0.4, 0.3)
         try see("Jordan can't go on alone") { !$0.things.isEmpty }
         try tap(phone, "visit.done")
+        // Jordan went too, so gets asked as well.
+        phone.shot("how-did-it-go")
+        try tap(phone, "details.done")
+        try openTab(phone, "Feed")
         XCTAssertTrue(app.buttons["feed.react"].firstMatch.waitForExistence(timeout: patience))
     }
 

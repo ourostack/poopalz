@@ -68,6 +68,7 @@ show("Do they come back? Phones that", pick({
   first_loo: "first had company in a loo", again_w1_loo: "again a week later", again_w2_loo: "two weeks later", again_w4_loo: "four", again_w8_loo: "eight",
 }));
 show("Where do they drop off?", pick({ opened: "opened the app", send_sheet: "picked a poo", drop_logged: "sent or logged it", push_tapped: "tapped a pal's push", came_in: "and got in" }));
+show("\"How'd it go?\", asked after a flush", pick({ details_saved: "answered", details_skipped: "skipped" }));
 show("What failed?", pick({ never_connected: "never got a line", never_got_back: "lost it, never got it back", loo_full: "loo was full" }));
 show("Is it growing?", pick({
   email_code_sent: "codes emailed", email_code_used: "and used", phone_code_sent: "codes texted", phone_code_used: "and used", signup_done: "signed up", invite_sent: "invites sent", invite_accepted: "invites accepted",
