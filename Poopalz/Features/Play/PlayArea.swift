@@ -183,6 +183,7 @@ struct PlayScreen<Controls: View>: View {
             ViewThatFits(in: .vertical) {
                 page(palHeight: 170, pile: 96, sideBySide: false)
                 page(palHeight: 84, pile: 44, sideBySide: true)
+                page(palHeight: 56, pile: 20, sideBySide: true)
                 ScrollView { page(palHeight: 84, pile: 90, sideBySide: true) }
             }
             .opacity(shown ? 1 : 0)
