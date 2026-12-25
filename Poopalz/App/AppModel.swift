@@ -164,6 +164,7 @@ final class AppModel {
         static let account = "poopalz.account"
         static let pals = "poopalz.pals"
         static let sawReactions = "poopalz.sawReactions"
+        static let sawStreaks = "poopalz.sawStreaks"
         /// Each account's own is this with its id on the end. Builds up to 1.0 kept one for the whole phone.
         static let invited = "poopalz.invited"
         /// Whose the main log file is.
@@ -369,6 +370,7 @@ final class AppModel {
         isOnboarded = false
         defaults.removeObject(forKey: Keys.onboarded)
         defaults.removeObject(forKey: Keys.sawReactions)
+        defaults.removeObject(forKey: Keys.sawStreaks)
         defaults.removeObject(forKey: Keys.pals)
         (pals, requests, suggestions, waiting, asked, joinedIDs, justJoined) = ([], [], [], [], [], [], nil)
         feed = []
@@ -627,7 +629,7 @@ final class AppModel {
     /// Logs the drop privately first, then tells your pals. If that can't happen now, it waits in the outbox.
     /// Returns the log entry, so details can be added, and the drop's id once it's sent. `live` is the drop whose live
     /// screen it was sent from.
-    func drop(_ type: PooType, to audience: Audience, live: String? = nil) async -> (entry: UUID, outcome: DropOutcome, dropID: String?) {
+    func drop(_ type: PooType, to audience: Audience, live: String? = nil, too: String? = nil) async -> (entry: UUID, outcome: DropOutcome, dropID: String?) {
         let entry = logPrivately(type)
         let queued = OutboxDrop(type: type, audience: audience, at: entry.at, logEntry: entry.id)
         telemetry.count(.dropLogged)
@@ -640,7 +642,7 @@ final class AppModel {
         sending.insert(queued.id)
         changeOutbox(of: owner) { $0.add(queued) }
         do {
-            let drop = try await api.sendDrop(type: type, to: audience, clientID: queued.id, at: nil, live: live, loo: company)
+            let drop = try await api.sendDrop(type: type, to: audience, clientID: queued.id, at: nil, live: live, too: too, loo: company)
             settle(queued, for: owner) { $0.remove(queued.id) }
             if account?.id == owner { delivered(drop, logEntry: entry.id) }
             offline = false
@@ -729,7 +731,7 @@ final class AppModel {
         if !queue.pruneStale(now: now()).isEmpty { saveOutbox() }
         for item in outbox.due(now: now(), force: force) {
             do {
-                let drop = try await api.sendDrop(type: item.type, to: item.audience, clientID: item.id, at: item.at, live: nil, loo: nil)
+                let drop = try await api.sendDrop(type: item.type, to: item.audience, clientID: item.id, at: item.at, live: nil, too: nil, loo: nil)
                 // Signed out meanwhile: it's still in their own outbox, and sending it again makes no second drop.
                 guard account?.id == id else { return }
                 queue.remove(item.id)
@@ -862,6 +864,7 @@ final class AppModel {
             asked = list.asked ?? []
             joinedIDs = Set(list.invites.compactMap(\.joinedId))
             savePals()
+            if defaults.dictionary(forKey: Keys.sawStreaks) == nil { sawStreaks() }
             for invite in list.invites where invited[invite.code] != nil {
                 guard let id = invite.joinedId else { continue }
                 forget(invite.code)
@@ -1129,6 +1132,16 @@ final class AppModel {
         return feed.filter(\.mine).flatMap(\.reactions).filter { $0.from.id != account?.id && $0.at > since }.sorted { $0.at > $1.at }
     }
 
+    /// Pals whose streak with you has gone up since you were last shown it. The first ones this phone hears of aren't news.
+    func streaksUp() async -> [Pal] {
+        await refreshPals()
+        guard let saw = defaults.dictionary(forKey: Keys.sawStreaks) as? [String: Int] else { return [] }
+        sawStreaks()
+        return pals.filter { ($0.streak ?? 0) > max(1, saw[$0.id] ?? 0) }.sorted { $0.streak! > $1.streak! }
+    }
+
+    private func sawStreaks() { defaults.set(pals.reduce(into: [String: Int]()) { $0[$1.id] = $1.streak ?? 0 }, forKey: Keys.sawStreaks) }
+
     /// Whatever has come so far fell into your loo, so it won't again.
     func sawReactions() { defaults.set(now(), forKey: Keys.sawReactions) }
 
@@ -1232,7 +1245,7 @@ final class AppModel {
     /// "Me too": an ordinary drop to all your pals. In a loo it lands there, and you're in until you flush.
     func meToo(_ type: PooType, on dropID: String, live: Bool) async -> WheelScreen.Celebration {
         let room = live ? visiting : nil
-        let result = await drop(type, to: .all, live: live ? dropID : nil)
+        let result = await drop(type, to: .all, live: live ? dropID : nil, too: live ? nil : dropID)
         joinedIn.insert(dropID)
         if let mine = result.dropID { room?.went(type, dropID: mine) }
         return celebration(of: type, result, to: .all, dropID: live ? nil : result.dropID)
@@ -1244,7 +1257,7 @@ final class AppModel {
         let told = result.outcome != .sent(recipients: 0)
         let room = room(told ? dropID : nil, type, isPooping: true)
         if dropID != nil { sitting = room }
-        return WheelScreen.Celebration(type: type, entry: result.entry, message: words(for: result.outcome, to: audience), sent: sent, room: room)
+        return WheelScreen.Celebration(type: type, entry: result.entry, message: words(for: result.outcome, to: audience) + (sent && streak > 1 ? " 🔥 \(streak) days in a row!" : ""), sent: sent, room: room)
     }
 
     #if DEBUG

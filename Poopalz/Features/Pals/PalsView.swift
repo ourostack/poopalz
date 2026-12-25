@@ -139,7 +139,8 @@ struct PalsView: View {
             VStack(alignment: .leading, spacing: 0) {
                 header("Your pals (\(model.pals.count))")
                 ForEach(Array(model.pals.enumerated()), id: \.element.id) { index, pal in
-                    PalRow(index: index, title: pal.name, subtitle: [pal.handle.map { "@\($0)" }, pal.muted == true ? "Muted" : nil].compactMap(\.self).joined(separator: " · ")) {
+                    PalRow(index: index, title: pal.name + (streak(pal) > 1 ? " 🔥 \(streak(pal))" : ""),
+                           subtitle: [pal.handle.map { "@\($0)" }, (pal.best ?? 0) > max(1, streak(pal)) ? "Best 🔥 \(pal.best ?? 0)" : nil, pal.muted == true ? "Muted" : nil].compactMap(\.self).joined(separator: " · ")) {
                         RowMenu(name: pal.name, id: "pals.more") {
                             Button(pal.muted == true ? "Unmute" : "Mute", systemImage: pal.muted == true ? "bell" : "bell.slash") { mute(pal, pal.muted != true) }
                             Button("Remove", systemImage: "person.badge.minus") { ask(.remove, pal) }
@@ -151,6 +152,8 @@ struct PalsView: View {
             }
         }
     }
+
+    private func streak(_ pal: Pal) -> Int { pal.streak ?? 0 }
 
     private func header(_ words: String) -> some View {
         Text(words)

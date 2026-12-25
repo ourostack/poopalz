@@ -295,8 +295,8 @@ describe("pals", () => {
     const reverse = await call("/v1/pals", { token: b.token, body: { inviteCode: a.inviteCode } });
     expect(reverse.status).toBe(201);
 
-    expect((await call("/v1/pals", { token: a.token })).body).toEqual({ pals: [{ id: b.id, name: "Sam", handle: b.handle, since: res.body.pal.since, muted: false }], requests: [], invites: [], asked: [], suggestions: [] });
-    expect((await call("/v1/pals", { token: b.token })).body).toEqual({ pals: [{ id: a.id, name: "Ari", handle: a.handle, since: res.body.pal.since, muted: false }], requests: [], invites: [], asked: [], suggestions: [] });
+    expect((await call("/v1/pals", { token: a.token })).body).toEqual({ pals: [{ id: b.id, name: "Sam", handle: b.handle, since: res.body.pal.since, muted: false, streak: 0, best: 0 }], requests: [], invites: [], asked: [], suggestions: [] });
+    expect((await call("/v1/pals", { token: b.token })).body).toEqual({ pals: [{ id: a.id, name: "Ari", handle: a.handle, since: res.body.pal.since, muted: false, streak: 0, best: 0 }], requests: [], invites: [], asked: [], suggestions: [] });
   });
 
   it("can't add yourself or an unknown code", async () => {

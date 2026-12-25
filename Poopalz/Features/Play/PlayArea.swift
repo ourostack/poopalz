@@ -171,6 +171,7 @@ struct PlayScreen<Controls: View>: View {
     @State private var asked: (person: PlayPerson, loo: String, report: Bool)?
     @State private var isAsking = false
     @State private var isPicking = false
+    @Environment(AppModel.self) private var model
     @ScaledMetric(relativeTo: .title) private var textScale: CGFloat = 1
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -188,8 +189,8 @@ struct PlayScreen<Controls: View>: View {
             .opacity(shown ? 1 : 0)
             // The keyboard for "any emoji" comes up over the buttons, and nothing jumps.
             .ignoresSafeArea(.keyboard)
-            if room.syncs > 0, !reduceMotion {
-                EmojiConfetti(symbols: room.syncedKinds.map(\.emoji) + ["🎉", "🙌"]).id(room.syncs).ignoresSafeArea()
+            if room.parties > 0, !reduceMotion {
+                EmojiConfetti(symbols: room.confetti).id(room.parties).ignoresSafeArea()
             }
             if isPicking, !room.isOver {
                 Color.clear.contentShape(.rect).onTapGesture { pick(nil) }.accessibilityHidden(true)
@@ -214,6 +215,11 @@ struct PlayScreen<Controls: View>: View {
         }
         .onChange(of: room.bonks) { strike(.oh, then: resting) }
         .onChange(of: room.arrivals) { strike(.wave, then: resting) }
+        // When whoever has just come in has been said, and whatever pals left has landed.
+        .task(id: room.arrivals) {
+            try? await Task.sleep(for: .seconds(6))
+            if !Task.isCancelled, !room.isOver { room.fired(await model.streaksUp()) }
+        }
         .onChange(of: room.syncs) { strike(.highFive) }
         .onChange(of: room.isOver) { strike(.wave) }
         .accessibilityAddTraits(.isModal)

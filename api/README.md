@@ -5,7 +5,7 @@ The social backend: accounts, sign-in, pals, drops, the feed, reactions and push
 - Live: https://poopalz-api.mendelow-studio.workers.dev
 - Planned: https://api.poopalz.com, once the poopalz.com zone is active (see `wrangler.toml`)
 
-**Privacy rule:** a drop shares only its poo type. The API has no field for health details such as Bristol type, colour, blood or pain. `POST /v1/drops` refuses any field besides `type`, `to`, `with` and `loo` (which loo it lands in) and the outbox's `clientId` and `at`, so a client can't send one by mistake. The gut log itself is stored only as a blob the phones encrypted, whose key the API never sees ([LOG-FORMAT.md](LOG-FORMAT.md)). Never log the blob or its `keyId`.
+**Privacy rule:** a drop shares only its poo type. The API has no field for health details such as Bristol type, colour, blood or pain. `POST /v1/drops` refuses any field besides `type`, `to`, `with`, `too` and `loo` (which loo it lands in, or which drop it answers), `day` (the date where you are) and the outbox's `clientId` and `at`, so a client can't send one by mistake. The gut log itself is stored only as a blob the phones encrypted, whose key the API never sees ([LOG-FORMAT.md](LOG-FORMAT.md)). Never log the blob or its `keyId`.
 
 ## Contract
 
@@ -37,7 +37,7 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 | `POST /v1/requests/:id/accept` | | `201 {pal, created}` (`:id` is who asked) |
 | `DELETE /v1/requests/:id` | | `200 {ok}`. Turns them down. They aren't told, and asking again does nothing. |
 | `POST /v1/pals` | `{inviteCode}` (any case) | `201 {pal:{id,name,handle,since}, created}`. Pals are mutual at once. Repeating it still returns 201, with `created:false`. The invite's owner gets a push. |
-| `GET /v1/pals` | | `200 {pals:[{id,name,handle,since,muted}], requests:[{id,name,handle}], invites:[{code,at,openedAt,joinedId,here}], asked:[{id,name,handle,since}], suggestions:[{id,name,handle,via}]}` (`here`: whoever it was emailed to has signed up and not said yes. `asked`: who you asked by handle in the last 30 days, `since` being when; a no or a block looks the same as no answer): your pals and when you became pals, who has asked you, the invites you made for one person, and up to 5 findable pals of your pals (`via` is a pal you share). |
+| `GET /v1/pals` | | `200 {pals:[{id,name,handle,since,muted,streak,best}], requests:[{id,name,handle}], invites:[{code,at,openedAt,joinedId,here}], asked:[{id,name,handle,since}], suggestions:[{id,name,handle,via}]}` (`here`: whoever it was emailed to has signed up and not said yes. `asked`: who you asked by handle in the last 30 days, `since` being when; a no or a block looks the same as no answer): your pals, when you became pals and your streak with each (below), who has asked you, the invites you made for one person, and up to 5 findable pals of your pals (`via` is a pal you share). |
 | `POST /v1/pals/find` | `{hashes}` | `200 {found:[{hash,id,name,handle}]}`: which of up to 50 emails (SHA-256, as above) belong to findable people. What you send is never stored. |
 | `DELETE /v1/suggestions/:id` | | `200 {ok}`. Hides a suggestion for good. |
 | `PATCH /v1/pals/:id` | `{muted}` | `200 {ok}`. No pushes from them while it's true. Their drops stay in the feed, and they aren't told. |
@@ -45,7 +45,7 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 | `POST /v1/blocks` | `{id, report?}` or `{loo, seat, report?}` | `201 {ok:true}`. For a pal, someone who asked to be one, or whoever has that `seat` in the loo you're in. Ends the pal link for good, and hides each other's drops. A seat held by a pal who didn't tell you they were going only keeps the two of you out of one loo: losing them from your pals would say who it was. `report: true` sets `reported_at` and emails support. |
 | `POST /v1/events` (no token) | `{name, build}` | `202 {ok:true}`. Adds one to today's count of `name`, one of those in `src/telemetry.ts`. |
 | `POST /v1/diagnostics` (no token) | a DiagnosticsKit report | `202 {ok:true}`. A crash or hang: where the code stopped, with no account or install ID. Kept 90 days. |
-| `POST /v1/drops` | `{type, to, clientId?, at?, with?, loo?}` | `201 {drop:{id, type, at, recipientCount}}`. Adds 1 to `pooCount`. `clientId` (8–64 of `A-Za-z0-9_-`) is the app's idempotency key, unique per account: a retry with the same one returns `200 {drop, duplicate:true}` with the original drop and sends nothing again. `at` is when it happened (an outbox send): up to a day old (`400 stale_drop` beyond), clamped to now if ahead. `loo` and `with` are below (`400 invalid_loo` and `invalid_with` for anything else). |
+| `POST /v1/drops` | `{type, to, clientId?, at?, with?, too?, day?, loo?}` | `201 {drop:{id, type, at, recipientCount}}`. Adds 1 to `pooCount`. `clientId` (8–64 of `A-Za-z0-9_-`) is the app's idempotency key, unique per account: a retry with the same one returns `200 {drop, duplicate:true}` with the original drop and sends nothing again. `at` is when it happened (an outbox send): up to a day old (`400 stale_drop` beyond), clamped to now if ahead. `loo` and `with` are below (`400 invalid_loo` and `invalid_with` for anything else). `too` is a drop in the feed you're answering with yours. `day` is the date where you are, `YYYY-MM-DD`, for streaks; one over a day from ours is ignored. |
 | `GET /v1/drops/:id/play` | | `101`, a WebSocket to the loo of whoever dropped it (below), with `?loo=pals` or `?loo=anyone`, and `&back=<loo>` to come back to one. For them and the pals it went to. `404 drop_not_found` for anyone else, `409 not_there` when they've gone, `426 websocket_only` without an upgrade. |
 | `DELETE /v1/drops/:id/play` | | `200 {ok:true}`. You flushed, whether or not your line got to say so. Does nothing unless you're still in a loo with that drop. |
 | `GET /v1/feed?before=<iso>&limit=50` | | `200 {items:[{id, from:{id,name,handle}, type, at, mine, reactions:[{from:{id,name}, emoji, at}]}], nextBefore}` |
@@ -85,6 +85,11 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
   | Backing up the log | 1000 | 300 |
 
 - **Error codes:** `invalid_json`, `unexpected_field`, `invalid_name`, `invalid_handle`, `handle_taken`, `invalid_email`, `invalid_challenge`, `email_unavailable`, `email_failed`, `proof_expired`, `identity_taken`, `invalid_identity_token`, `invalid_nonce`, `invalid_issuer`, `invalid_audience`, `expired_identity_token`, `apple_unavailable`, `invalid_event`, `invalid_build`, `invalid_report`, `unauthorized`, `invalid_apns_token`, `invalid_environment`, `invalid_invite_code`, `invite_not_found`, `pal_not_found`, `request_not_found`, `cannot_pal_self`, `invalid_type`, `invalid_to`, `invalid_with`, `not_a_pal`, `invalid_before`, `invalid_emoji`, `drop_not_found`, `not_there`, `websocket_only`, `log_conflict`, `log_too_big`, `sign_in_first`, `invalid_base_version`, `invalid_key_id`, `invalid_blob`, `rate_limited`, `not_found`, `method_not_allowed`, `internal`.
+
+
+### Streaks
+
+A streak belongs to two pals. It goes up once for each date one of them went and the other answered within two days: reacted, came in, or went too. If neither goes, it waits. Two dates running that nobody answered end it. Only who answered which drop is stored (`answers`); the number is worked out on every read, so both phones get the same one. Everybody pooping in one loo shares the date of whoever opened it.
 
 ## Loos
 

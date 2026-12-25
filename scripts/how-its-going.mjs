@@ -61,7 +61,7 @@ show("How soon does a pal react?", all(ask(answers), ["under 5 min", "under an h
 show("Does anybody come? The most in a loo at once", pick({ loo_of_1: "1", loo_of_2: "2", loo_of_3: "3", loo_of_4_to_7: "4 to 7", loo_of_8_up: "8 or more", me_too: "went too, once there" }));
 show("Is it fun? How long the pooper stayed", pick(lengths("sat")));
 show("And how long a visitor stayed", pick(lengths("visited")));
-show("Which toy? Visits where somebody", pick({ had_company: "had company", chucked: "chucked", poured: "poured", flung: "flung", reacted: "picked an emoji", left_something: "found what a pal left" }));
+show("Which toy? Visits where somebody", pick({ had_company: "had company", chucked: "chucked", poured: "poured", flung: "flung", reacted: "picked an emoji", left_something: "found what a pal left", streak_up: "saw a streak go up" }));
 show("Reactions sent", pick({ reacted_quick: "one of the eight", reacted_any: "any other emoji" }));
 show("How much gets chucked?", pick({ chucked_by_sender: "by poopers", chucked_by_pal: "by visitors" }));
 const weekly = counted.used_this_week;
