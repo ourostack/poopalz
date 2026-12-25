@@ -118,6 +118,7 @@ async function merge(db: D1Database, from: string, into: string): Promise<void> 
     move("UPDATE OR IGNORE drops SET from_id = ?2 WHERE from_id = ?1"),
     move("UPDATE OR IGNORE drop_recipients SET to_id = ?2 WHERE to_id = ?1"),
     move("UPDATE OR IGNORE reactions SET from_id = ?2 WHERE from_id = ?1"),
+    move("UPDATE OR IGNORE answers SET account_id = ?2 WHERE account_id = ?1"),
     move("UPDATE devices SET account_id = ?2 WHERE account_id = ?1"),
     move("UPDATE OR REPLACE missed SET account_id = ?2 WHERE account_id = ?1 AND from_id <> ?2"),
     move("UPDATE OR REPLACE missed SET from_id = ?2 WHERE from_id = ?1 AND account_id <> ?2"),

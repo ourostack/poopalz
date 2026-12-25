@@ -301,6 +301,19 @@ describe("the play", () => {
   });
 });
 
+describe("an answer, for the streaks", () => {
+  it("is coming in to look, and going too once there", async () => {
+    const [riley, jordan] = await chain("Riley", "Jordan");
+    const answers = async () => (await env.DB.prepare("SELECT drop_id, account_id FROM answers WHERE account_id IN (?1, ?2)").bind(riley.id, jordan.id).all()).results;
+    const one = await poop(riley);
+    expect(await answers()).toEqual([]);
+    await enter(jordan, one.drop);
+    expect(await answers()).toEqual([{ drop_id: one.drop, account_id: jordan.id }]);
+    const mine = await send(jordan, { with: one.drop });
+    expect(await answers()).toContainEqual({ drop_id: mine, account_id: riley.id });
+  });
+});
+
 describe("me too", () => {
   it("carries an emoji on a thing, and nothing else in its place", async () => {
     const [riley, jordan] = await chain("Riley", "Jordan");

@@ -89,7 +89,7 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 
 ### Streaks
 
-A streak belongs to two pals. It goes up once for each date one of them went and the other answered within two days: reacted, came in, or went too. If neither goes, it waits. Two dates running that nobody answered end it. Only who answered which drop is stored (`answers`); the number is worked out on every read, so both phones get the same one. Everybody pooping in one loo shares the date of whoever opened it.
+A streak belongs to two pals. It goes up once for each date one of them went and the other answered within two days: reacted, came in, or went too. If neither goes, it waits. Two dates running that nobody answered end it. Only who answered which drop is stored (`answers`); the number is worked out on every read, so both phones get the same one. Everybody pooping in one loo shares the date of whoever opened it, so around midnight a pal outside that loo can miss a day. Two people in a loo count only if each told the other: a streak must never say that somebody who left you out is there.
 
 ## Loos
 

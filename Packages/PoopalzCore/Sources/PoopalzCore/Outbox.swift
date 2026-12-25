@@ -9,10 +9,13 @@ public struct OutboxDrop: Codable, Sendable, Equatable, Identifiable {
     public var at: Date
     /// The private log entry this drop came from, so it can be linked once sent.
     public var logEntry: UUID?
+    /// The pal's drop this one answers.
+    public var too: String?
     public var attempts: Int
     public var nextAttempt: Date
 
-    public init(id: String = UUID().uuidString, type: PooType, audience: Audience, at: Date, logEntry: UUID? = nil) {
+    public init(id: String = UUID().uuidString, type: PooType, audience: Audience, at: Date, logEntry: UUID? = nil, too: String? = nil) {
+        self.too = too
         self.id = id
         self.type = type
         self.audience = audience

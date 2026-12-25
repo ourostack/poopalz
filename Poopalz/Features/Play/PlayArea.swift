@@ -216,7 +216,7 @@ struct PlayScreen<Controls: View>: View {
         .onChange(of: room.bonks) { strike(.oh, then: resting) }
         .onChange(of: room.arrivals) { strike(.wave, then: resting) }
         // When whoever has just come in has been said, and whatever pals left has landed.
-        .task(id: room.arrivals) {
+        .task(id: room.arrivals + room.syncs) {
             try? await Task.sleep(for: .seconds(6))
             if !Task.isCancelled, !room.isOver { room.fired(await model.streaksUp()) }
         }
