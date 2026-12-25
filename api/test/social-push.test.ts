@@ -120,7 +120,7 @@ describe("what a phone missed", () => {
       await new Promise((r) => setTimeout(r, 2));
     }
     await allowPushes(ari);
-    expect(sent.map((s) => s.split(" ")[1])).toEqual(["Bo", "Cy", "Di"]);
+    expect(sent.map((s) => /\b(Al|Bo|Cy|Di)\b/.exec(s)?.[0])).toEqual(["Bo", "Cy", "Di"]);
   });
 
   it("is dropped after two days, when they part ways, when it's answered, and when they're muted", async () => {
