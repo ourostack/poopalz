@@ -153,10 +153,15 @@ public actor FakePoopalzService: PoopalzService {
     private var heldBackups: [CheckedContinuation<Void, Never>] = []
     public var heldBackupCount: Int { heldBackups.count }
 
-    /// Holds the answers to reading the locked log, and saves on their way in, until it's turned off.
-    public func holdBackups(_ on: Bool) {
+    /// Holds the answers to reading the locked log, and saves on their way in, until it's turned off or `limit` is up, so a test
+    /// that waits for one fails instead of hanging.
+    public func holdBackups(_ on: Bool, limit: Duration = .seconds(20)) {
         holdingBackups = on
-        if !on { letBackupsGo() }
+        guard on else { return letBackupsGo() }
+        Task {
+            try? await Task.sleep(for: limit)
+            holdBackups(false)
+        }
     }
 
     /// From now on nothing more is held. What already is stays held.

@@ -135,12 +135,21 @@ private struct Vectors: Decodable {
         #expect(two.backup.status == .saved)
     }
 
+    @Test func aHeldAnswerIsLetGoByItself() async throws {
+        let api = FakePoopalzService(account: Account(id: "acct-1", name: "Ari", handle: "ari_g", inviteCode: "x"))
+        await api.holdBackups(true, limit: .milliseconds(50))
+        #expect(try await api.backedUpLog() == nil)
+    }
+
     /// The first save is still on its way when backup is turned off. It lands after there was nothing to delete.
     @Test func turningItOffDuringTheFirstSaveLeavesNoBackup() async throws {
         let api = FakePoopalzService(account: Account(id: "acct-1", name: "Ari", handle: "ari_g", inviteCode: "x"))
         let phone = Phone(api, MemoryLogKeyStore())
         phone.drop()
-        func held(_ count: Int) async throws { while await api.heldBackupCount != count { try await Task.sleep(for: .milliseconds(1)) } }
+        func held(_ count: Int) async throws {
+            for _ in 0..<2000 where await api.heldBackupCount != count { try await Task.sleep(for: .milliseconds(1)) }
+            #expect(await api.heldBackupCount == count)
+        }
         await api.holdBackups(true)
         let saving = Task { await phone.sync() }
         try await held(1)
