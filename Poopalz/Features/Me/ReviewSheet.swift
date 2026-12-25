@@ -58,19 +58,24 @@ struct ReviewSheet: View {
     var body: some View {
         let pages = Self.pages(review, pals: model.pals)
         VStack(spacing: 16) {
-            Text("Your \(review.name)").font(.poopalz(.title2, weight: .heavy)).foregroundStyle(Palette.cocoa).accessibilityAddTraits(.isHeader)
+            Text("Your \(review.name)").font(.poopalz(.title2, weight: .heavy)).foregroundStyle(Palette.cocoa).accessibilityAddTraits(.isHeader).accessibilityIdentifier("review.title")
             TabView(selection: $page) {
                 ForEach(pages.indices, id: \.self) { index in
                     ReviewPage(page: pages[index], index: index, name: review.name)
                         .clipShape(.rect(cornerRadius: 32, style: .continuous))
                         .padding(.horizontal, 20)
-                        .padding(.bottom, 44)
                         .tag(index)
                 }
-                if !review.spots.isEmpty { map.padding(.horizontal, 20).padding(.bottom, 44).tag(pages.count) }
+                if !review.spots.isEmpty { map.padding(.horizontal, 20).tag(pages.count) }
             }
-            .tabViewStyle(.page)
-            .indexViewStyle(.page(backgroundDisplayMode: .always))
+            // iOS draws its dots white, which don't show on cream.
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            HStack(spacing: 8) {
+                ForEach(0..<pages.count + (review.spots.isEmpty ? 0 : 1), id: \.self) { dot in
+                    Circle().fill(dot == page ? Palette.accent : Palette.accent.opacity(0.25)).frame(width: 8, height: 8)
+                }
+            }
+            .accessibilityHidden(true)
             if pages.indices.contains(page), let image = picture(pages[page], index: page) {
                 ShareLink(item: image, preview: SharePreview("My \(review.name) on Poopalz", image: image)) {
                     Label("Share this one", systemImage: "square.and.arrow.up")
@@ -80,6 +85,7 @@ struct ReviewSheet: View {
                         .background(Palette.accent, in: .capsule)
                 }
                 .accessibilityIdentifier("review.share")
+                .padding(.horizontal, 20)
             } else {
                 Label("This one stays private.", systemImage: "lock.fill")
                     .font(.poopalz(.subheadline, weight: .semibold))

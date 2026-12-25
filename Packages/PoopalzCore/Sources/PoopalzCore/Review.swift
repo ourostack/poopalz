@@ -69,6 +69,8 @@ public struct Review: Equatable, Sendable {
         case ..<800: "a football"
         default: "a pineapple"
         }
-        return "At a penny each, that weighs \(Measurement(value: grams, unit: UnitMass.grams).formatted(.measurement(width: .abbreviated, usage: .asProvided, numberFormatStyle: .number.precision(.fractionLength(0))))). About \(like)."
+        let much = Measurement(value: grams, unit: UnitMass.grams).formatted(.measurement(width: .abbreviated, usage: .asProvided, numberFormatStyle: .number.precision(.fractionLength(0))))
+        // The number and its unit stay on one line.
+        return "At a penny each, that weighs \(much.replacingOccurrences(of: " ", with: "\u{A0}")). About \(like)."
     }
 }

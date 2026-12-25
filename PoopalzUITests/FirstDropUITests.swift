@@ -466,13 +466,14 @@ final class FirstDropUITests: XCTestCase {
             XCTAssertTrue(app.descendants(matching: .any)["review.share"].firstMatch.waitForExistence(timeout: patience))
             sleep(1)
             proof("review-1")
-            for page in 2...4 {
+            for page in 2...5 {
                 app.swipeLeft()
                 sleep(1)
                 proof("review-\(page)")
             }
-            app.swipeDown(velocity: .fast)
-            XCTAssertTrue(app.descendants(matching: .any)["review.share"].firstMatch.waitForNonExistence(timeout: patience))
+            XCTAssertFalse(app.descendants(matching: .any)["review.share"].exists, "the map is only for you")
+            app.staticTexts["review.title"].firstMatch.swipeDown(velocity: .fast)
+            wait(for: "isHittable == true", on: review)
         }
         app.swipeUp()
         proof("me-scrolled")
