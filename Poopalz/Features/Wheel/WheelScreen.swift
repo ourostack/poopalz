@@ -145,8 +145,8 @@ struct WheelScreen: View {
                     Task {
                         if flushes { try? await Task.sleep(for: .seconds(PlayRoom.flushTime)) }
                         guard model.visiting === room else { return }
-                        // Went too? Then you're back at the wheel, where it asks how that was.
-                        guard room.isPooping else { return model.finishVisit() }
+                        // Went too, even with no signal? Then you're back at the wheel, where it asks how that was.
+                        guard room.isPooping || told != nil else { return model.finishVisit() }
                         model.leaveVisit()
                         await model.askForPushAfterDrop()
                     }

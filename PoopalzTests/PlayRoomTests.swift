@@ -440,10 +440,11 @@ struct PlayRoomTests {
         #expect(await fake.lines[0].said.last == .bye)
         room.chuck(at: 0.5, 0.5)
         #expect(room.count == 0)
-        model.finishVisit()
+        // Back at the wheel, where it asks how that was.
+        model.leaveVisit()
         #expect(model.visiting == nil)
-        #expect(model.tab == .feed)
-        #expect(model.focusedDrop == theirs.id)
+        #expect(model.tab == .wheel)
+        #expect(model.unasked?.type == .pizza)
     }
 
     @Test func aTapAfterTheyLeftStaysOnTheFeed() async throws {

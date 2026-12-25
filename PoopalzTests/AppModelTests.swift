@@ -672,8 +672,11 @@ struct AppModelTests {
         await join(model)
         let first = model.logPrivately(.baby).id
         #expect(model.unasked?.id == first)
-        // Closed empty, so it isn't offered again. The next one is.
-        model.asked(first)
+        // Closed empty, so it isn't offered again, and the line goes there and then. The next one is.
+        await confirmation { redrawn in
+            withObservationTracking { _ = model.unasked } onChange: { redrawn() }
+            model.asked(first)
+        }
         #expect(model.unasked == nil)
         let second = model.logPrivately(.baby).id
         #expect(model.unasked?.id == second)
@@ -681,6 +684,17 @@ struct AppModelTests {
         #expect(model.unasked == nil)
         // 🚨 hasn't gone anywhere yet.
         _ = model.logPrivately(.warning)
+        #expect(model.unasked == nil)
+    }
+
+    @Test func onePastMidnightIsStillAskedAbout() async {
+        var now = Calendar.current.startOfDay(for: .now).addingTimeInterval(-120)
+        let model = AppModel(api: FakePoopalzService(seed: .crowd()), tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, now: { now })
+        await join(model)
+        let late = model.logPrivately(.baby).id
+        now += 300
+        #expect(model.unasked?.id == late)
+        now += 12 * 3600
         #expect(model.unasked == nil)
     }
 

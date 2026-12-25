@@ -264,10 +264,10 @@ struct PlayScreen<Controls: View>: View {
     }
 
     /// Said for as long as somebody whose name you can't see is there. That can be a pal who didn't tell you about their
-    /// poo, so it never says they're a stranger, or that they can't see you.
+    /// poo, so it never says they're new, a stranger, or can't see you.
     private var strangers: String? {
         guard !room.isOver, room.others.contains(where: { $0.name == nil }) else { return nil }
-        return "Somebody new is here. Only your pals see your name."
+        return "Some names are hidden. Only your pals see your name."
     }
 
     private var resting: PalPose { room.people.filter { $0.poo && !$0.asleep }.count < 2 ? .cheer : .highFive }

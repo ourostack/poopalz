@@ -296,7 +296,7 @@ final class FirstDropUITests: XCTestCase {
             // They all come in at once, so whoever it's about and the words are there together.
             if stranger {
                 XCTAssertTrue(words.waitForExistence(timeout: 2))
-                XCTAssertEqual(words.label, "Somebody new is here. Only your pals see your name.")
+                XCTAssertEqual(words.label, "Some names are hidden. Only your pals see your name.")
             } else {
                 XCTAssertFalse(words.exists)
             }
@@ -689,13 +689,14 @@ final class FirstDropUITests: XCTestCase {
         app.buttons["celebration.done"].tap()
         XCTAssertTrue(app.buttons["celebration.done"].waitForNonExistence(timeout: patience))
         let badges = app.descendants(matching: .any)["details.badges"].firstMatch
-        XCTAssertFalse(badges.exists, "a new badge doesn't open anything either")
+        XCTAssertFalse(badges.waitForExistence(timeout: 2), "a new badge doesn't open anything either")
         app.buttons["wheel.howWasIt"].tap()
         XCTAssertTrue(badges.waitForExistence(timeout: patience))
         XCTAssertTrue(badges.label.contains("Poocasso"), badges.label)
         proof("badge-new")
         app.buttons["details.done"].tap()
         XCTAssertTrue(app.buttons["details.done"].waitForNonExistence(timeout: patience))
+        XCTAssertTrue(app.buttons["wheel.howWasIt"].waitForNonExistence(timeout: patience), "closed empty, so it isn't asked again")
         app.tabBars.buttons["Me"].tap()
         let badge = app.buttons["badge.poocasso"]
         for _ in 0..<6 where !badge.isHittable { app.swipeUp() }

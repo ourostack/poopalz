@@ -75,6 +75,8 @@ final class AppModel {
     var justJoined: Pal?
     /// Where the last poo whose "How'd it go?" was closed empty is kept.
     private var skippedKey: String { "\(Keys.detailsSkipped).\(logID ?? "")" }
+    /// The same one, here so the line under the wheel goes as soon as you've closed it.
+    private var skipped: UUID?
     /// The reason to ask for notifications now, while the question is up.
     var pushAsk: PushAsk?
     private(set) var feed: [FeedItem] = []
@@ -824,14 +826,17 @@ final class AppModel {
     /// "How'd it go?" was up, and they closed it.
     func asked(_ id: UUID) {
         let saved = log.entries.first { $0.id == id }?.hasDetails == true
-        if !saved { defaults.set(id.uuidString, forKey: skippedKey) }
+        if !saved {
+            skipped = id
+            defaults.set(id.uuidString, forKey: skippedKey)
+        }
         telemetry.count(saved ? .detailsSaved : .detailsSkipped)
     }
 
-    /// Today's last one, for the line under the wheel, until you've said how it went or closed it empty. 🚨 hasn't gone
-    /// anywhere yet.
+    /// Your last one, for the line under the wheel, until you've said how it went, closed it empty or half a day has gone.
+    /// 🚨 hasn't gone anywhere yet.
     var unasked: GutLogEntry? {
-        guard let last = log.entries.last, last.type != .warning, !last.hasDetails, last.id.uuidString != defaults.string(forKey: skippedKey), Calendar.current.isDate(last.at, inSameDayAs: now()) else { return nil }
+        guard let last = log.entries.last, last.type != .warning, !last.hasDetails, last.id != skipped, last.id.uuidString != defaults.string(forKey: skippedKey), now().timeIntervalSince(last.at) < 12 * 3600 else { return nil }
         return last
     }
 
@@ -1314,7 +1319,6 @@ final class AppModel {
         guard let dropID = visiting?.dropID else { return }
         leaveVisit()
         tab = .feed
-        // Theirs, even when you went too.
         focusedDrop = tappedDrop ?? dropID
         Task { await refreshFeed() }
     }
