@@ -54,7 +54,7 @@ struct PlayRoomTests {
             room.appeared(on: screen)
             await until { await fake.lines.count == before + 1 }
             let line = try #require(await fake.lines.last)
-            line.hear(.who([me, pal(poo: true), pal(2, "Eytan", poo: true)]))
+            line.hear(.who([me, pal(poo: true), pal(2, "Dana", poo: true)]))
             await until { room.people.count == 3 }
             #expect(earned == (me.poo ? [.elbowThigh, .hatTrick] : []))
         }
@@ -723,14 +723,14 @@ struct PlayRoomTests {
     @Test func saysWhoseStreakWentUp() {
         func pal(_ name: String, _ streak: Int) -> Pal { Pal(id: name, name: name, streak: streak) }
         #expect(PlayWords.fired([pal("Nina", 12)]) == "You + Nina 🔥 12")
-        #expect(PlayWords.fired([pal("Nina", 12), pal("Eytan", 3)]) == "🔥 Nina 12, Eytan 3 It's a thing now!")
+        #expect(PlayWords.fired([pal("Nina", 12), pal("Dana", 3)]) == "🔥 Nina 12, Dana 3 It's a thing now!")
         #expect(PlayWords.fired(["a", "b", "c", "d"].map { pal($0, 2) }) == "🔥 a 2, b 2, c 2 and 1 more")
     }
 
     @Test func saysWhoLeftThem() {
         #expect(PlayWords.left(["Nina", "Nina"]) == "Nina left you these")
-        #expect(PlayWords.left(["Nina", "Eytan"]) == "Nina and Eytan left you these")
-        #expect(PlayWords.left(["Nina", "Eytan", "Riley", "Sam"]) == "Nina, Eytan, and 2 others left you these")
+        #expect(PlayWords.left(["Nina", "Dana"]) == "Nina and Dana left you these")
+        #expect(PlayWords.left(["Nina", "Dana", "Riley", "Sam"]) == "Nina, Dana, and 2 others left you these")
     }
 
     @Test func saysWhoIsHere() {
