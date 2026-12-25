@@ -68,8 +68,8 @@ public enum PlaySaid: Sendable, Equatable {
 
 /// What a phone in the loo hears.
 public enum PlayHeard: Sendable, Equatable {
-    /// You're in: your seat, which loo, how many flushes it has had, and everybody here, you too.
-    case hi(you: Int, loo: String, f: Int, people: [PlayPerson])
+    /// You're in: your seat, which loo, how many flushes it has had, everybody here, you too, and your own drop if you're pooping.
+    case hi(you: Int, loo: String, f: Int, people: [PlayPerson], drop: String? = nil)
     /// Everybody here, whenever that changes.
     case who([PlayPerson])
     case put(PlayThing)
@@ -80,6 +80,8 @@ public enum PlayHeard: Sendable, Equatable {
     case flush(by: Int, f: Int)
     /// Nobody pooping is left, or this phone has to go.
     case over
+    /// Your place is on another phone of yours now, or in another loo.
+    case moved
 }
 
 extension PlaySaid: Encodable {
@@ -103,18 +105,22 @@ extension PlaySaid: Encodable {
 }
 
 extension PlayHeard: Decodable {
-    private enum Key: String, CodingKey { case t, you, loo, f, people, thing, things, to, by }
+    private enum Key: String, CodingKey { case t, you, loo, f, drop, people, thing, things, to, by }
 
     public init(from decoder: any Decoder) throws {
         let body = try decoder.container(keyedBy: Key.self)
         switch try body.decode(String.self, forKey: .t) {
-        case "hi": self = .hi(you: try body.decode(Int.self, forKey: .you), loo: try body.decode(String.self, forKey: .loo), f: try body.decode(Int.self, forKey: .f), people: try body.decode([PlayPerson].self, forKey: .people))
+        case "hi":
+            let (you, f) = (try body.decode(Int.self, forKey: .you), try body.decode(Int.self, forKey: .f))
+            let people = try body.decode([PlayPerson].self, forKey: .people)
+            self = .hi(you: you, loo: try body.decode(String.self, forKey: .loo), f: f, people: people, drop: try body.decodeIfPresent(String.self, forKey: .drop))
         case "who": self = .who(try body.decode([PlayPerson].self, forKey: .people))
         case "put": self = .put(try body.decode(PlayThing.self, forKey: .thing))
         case "all": self = .all(try body.decode([PlayThing].self, forKey: .things))
         case "hand": self = .hand(to: try body.decode(Int.self, forKey: .to))
         case "flush": self = .flush(by: try body.decode(Int.self, forKey: .by), f: try body.decode(Int.self, forKey: .f))
         case "over": self = .over
+        case "moved": self = .moved
         case let other: throw DecodingError.dataCorruptedError(forKey: .t, in: body, debugDescription: "Unknown message \(other)")
         }
     }
@@ -187,7 +193,6 @@ public struct PlayField: Sendable {
 
     public init() {}
 
-    public var isEmpty: Bool { bodies.isEmpty }
     public var count: Int { bodies.count }
     /// Whether anything still has somewhere to go. Something held only moves when its holder does.
     public var isMoving: Bool { bodies.contains { !$0.resting && !$0.thing.held } }

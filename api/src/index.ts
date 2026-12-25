@@ -281,7 +281,8 @@ async function createDrop(c: Ctx): Promise<Response> {
   let seated: Seated | null = null;
   try {
     if (body.with !== undefined) seated = await goToo(c.env, account, mine, recipients);
-    else if (body.loo !== undefined && body.at === undefined && recipients.length > 0) {
+    // Not in there any more: everybody else has just flushed, or their line is down.
+    if (!seated && body.loo !== undefined && body.at === undefined && recipients.length > 0) {
       seated = await goIn(c.env, account, mine, { v: 2, strangers: body.loo === "anyone" });
     }
   } catch (err) {
@@ -322,6 +323,13 @@ async function play(c: Ctx): Promise<Response> {
   const line = seated && (await open(c.env, account.id));
   if (!line) throw new ApiError(409, "not_there", "They've finished.");
   return line;
+}
+
+/** They flushed while their line was down. */
+async function stopPlaying(c: Ctx): Promise<Response> {
+  const account = await authenticate(c);
+  await leave(c.env, account.id, decodeURIComponent(c.params[0]));
+  return json({ ok: true });
 }
 
 interface FeedRow {
@@ -470,6 +478,7 @@ const routes: Array<[string, RegExp, Handler]> = [
   ["POST", /^\/v1\/blocks$/, blockAccount],
   ["POST", /^\/v1\/drops$/, createDrop],
   ["GET", /^\/v1\/drops\/([^/]+)\/play$/, play],
+  ["DELETE", /^\/v1\/drops\/([^/]+)\/play$/, stopPlaying],
   ["GET", /^\/v1\/feed$/, feed],
   ["POST", /^\/v1\/drops\/([^/]+)\/reactions$/, react],
   ["DELETE", /^\/v1\/drops\/([^/]+)\/reactions$/, unreact],

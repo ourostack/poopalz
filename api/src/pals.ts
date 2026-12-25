@@ -206,15 +206,17 @@ export async function removePal(c: Ctx): Promise<Response> {
 
 /**
  * Blocks someone: you stop being pals and can't be again. `report: true` also flags them for us to look at. Somebody in
- * your loo is known by their `seat`, as you may not know who they are.
+ * your loo is known by their `seat`, as you may not know who they are. If it's a pal who didn't tell you they were going,
+ * you stay pals and only never share a loo again: losing them from your list would say who it was.
  */
 export async function blockAccount(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
   const body = await readJson(c.request);
-  onlyKeys(body, ["id", "seat", "report"]);
+  onlyKeys(body, ["id", "loo", "seat", "report"]);
   const db = c.env.DB;
-  const there = typeof body.seat === "number" ? await sittingAt(c.env, account.id, body.seat) : null;
-  const id = there ?? body.id;
+  const there = typeof body.seat === "number" ? await sittingAt(c.env, account.id, body.loo, body.seat) : null;
+  const id = there?.id ?? body.id;
+  const isSecret = there !== null && !there.named && (await db.prepare("SELECT 1 AS ok FROM pals WHERE account_id = ?1 AND pal_id = ?2").bind(account.id, id).first()) !== null;
   const known = there !== null || (typeof id === "string" && (await db.prepare(
     `SELECT 1 AS ok FROM pals WHERE account_id = ?1 AND pal_id = ?2
      UNION SELECT 1 FROM requests WHERE from_id = ?2 AND to_id = ?1`,
@@ -224,7 +226,7 @@ export async function blockAccount(c: Ctx): Promise<Response> {
   await db.batch([
     db.prepare("INSERT OR REPLACE INTO blocks (account_id, blocked_id, created_at, reported_at) VALUES (?1, ?2, ?3, ?4)")
       .bind(account.id, id, at, body.report === true ? at : null),
-    ...partWays(db, account.id, id as string),
+    ...(isSecret ? [] : partWays(db, account.id, id as string)),
   ]);
   later(c, () => part(c.env, account.id, id as string));
   const { EMAIL, EMAIL_FROM } = c.env;

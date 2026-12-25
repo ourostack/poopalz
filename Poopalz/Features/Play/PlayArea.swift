@@ -116,7 +116,7 @@ struct PlayArea: View {
     /// `gone` is how far they are down the pan, from 0 to 1.
     private func draw(_ spots: [PlayField.Spot], in context: GraphicsContext, _ size: CGSize, gone: Double = 0) {
         guard gone < 1 else { return }
-        let hues = room.others.isEmpty || reduceMotion ? [:] : Dictionary(uniqueKeysWithValues: room.people.map { ($0.seat, hues[$0.hue % hues.count]) })
+        let hues: [Int: Color] = room.others.isEmpty || reduceMotion ? [:] : Dictionary(uniqueKeysWithValues: room.people.map { ($0.seat, hues[$0.hue % hues.count]) })
         let base = min(58, max(38, size.width * 0.12))
         var emoji: [PooType: GraphicsContext.ResolvedText] = [:]
         for spot in spots {
@@ -166,6 +166,9 @@ struct PlayScreen<Controls: View>: View {
     @State private var shown = false
     @State private var pose = PalPose.send
     @State private var posing: Task<Void, Never>?
+    /// Who you're about to block or report. Asked here, so it stays up when the faces change.
+    @State private var asked: (person: PlayPerson, report: Bool)?
+    @State private var isAsking = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
 
@@ -204,9 +207,10 @@ struct PlayScreen<Controls: View>: View {
         .onChange(of: room.syncs) { strike(.highFive) }
         .onChange(of: room.isOver) { strike(.wave) }
         .accessibilityAddTraits(.isModal)
+        .modifier(Parting(room: room, asked: asked, isAsking: $isAsking))
     }
 
-    private var resting: PalPose { room.people.filter(\.poo).count < 2 ? .cheer : .highFive }
+    private var resting: PalPose { room.people.filter { $0.poo && !$0.asleep }.count < 2 ? .cheer : .highFive }
 
     /// Strikes a pose, and goes back to another one a moment later.
     private func strike(_ next: PalPose, after wait: Double = 0, then back: PalPose? = nil) {
@@ -226,7 +230,7 @@ struct PlayScreen<Controls: View>: View {
         VStack(spacing: 0) {
             // Above where things fly, so a tap on a face is never a throw.
             if room.people.count > 1, !room.isOver {
-                WhosHere(room: room, compact: sideBySide)
+                WhosHere(room: room, compact: sideBySide) { (asked, isAsking) = ((person: $0, report: $1), true) }
                     .padding(.horizontal, 20)
                     .padding(.top, sideBySide ? 6 : 12)
             }

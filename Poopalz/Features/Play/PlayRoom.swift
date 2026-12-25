@@ -50,6 +50,8 @@ import SwiftUI
     @ObservationIgnored private var connecting: Task<Void, Never>?
     @ObservationIgnored private var leaving: Task<Void, Never>?
     @ObservationIgnored private var showing: Task<Void, Never>?
+    /// Whose start has been cheered, so waking up isn't one.
+    @ObservationIgnored private var cheered: Set<Int> = []
     /// People who have just come in, to be said in one go.
     @ObservationIgnored private var newcomers: [PlayPerson] = []
     /// How many views show it. A fold can put up the new one before it takes down the old.
@@ -100,18 +102,19 @@ import SwiftUI
         connect()
     }
 
-    /// Back from another app.
-    func resume() { if !hasLeft { connect() } }
+    /// Back from another app, or still here after all.
+    func resume() { if !hasLeft, views > 0 { connect() } }
 
     /// The screen went. Folding a Duo takes it away and brings it straight back, so this waits a moment. Then a visitor
-    /// leaves, and somebody pooping falls asleep.
+    /// leaves, and is `gone`, and somebody pooping falls asleep.
     func disappeared(_ gone: @escaping () -> Void = {}) {
         views -= 1
         leaving?.cancel()
         leaving = Task {
             try? await Task.sleep(for: .seconds(1))
             guard !Task.isCancelled, views == 0 else { return }
-            if isPooping { hangUp() } else { leave() }
+            guard !isPooping else { return hangUp() }
+            leave()
             gone()
         }
     }
@@ -141,8 +144,13 @@ import SwiftUI
             self.line = nil
         } else if isPooping, !hasLeft, let dropID, connecting != nil || lost != nil {
             // The line is down or not up yet. Without a goodbye the others would think you're asleep.
-            let (api, company) = (api, company)
-            Task { try? await api.play(dropID: dropID, loo: company, back: nil).say(.bye) }
+            let (api, opening) = (api, connecting)
+            Task {
+                await opening?.value
+                for wait in [2.0, 10, 30] {
+                    do { return try await api.stopPlaying(dropID: dropID) } catch PoopalzServiceError.unreachable { try? await Task.sleep(for: .seconds(wait)) } catch { return }
+                }
+            }
         }
         quit()
     }
@@ -159,8 +167,15 @@ import SwiftUI
 
     /// "Me too!" from here: this is your drop now, and you're in until you flush.
     func went(_ kind: PooType, dropID: String) {
-        guard !isOver else { return }
+        guard !hasLeft else { return }
         (self.kind, self.dropID, isPooping) = (kind, dropID, true)
+        guard isOver else { return }
+        // They all flushed while it was on its way, so it has a loo of its own.
+        isOver = false
+        people = []
+        connecting?.cancel()
+        connecting = nil
+        connect()
     }
 
     private func connect(with open: (any PlayLine)? = nil) {
@@ -198,9 +213,10 @@ import SwiftUI
                 without = nil
                 if !isPooping, !Task.isCancelled { end() }
                 return
-            } catch PoopalzServiceError.api(409, _, _) where !isPooping && Self.now - (lost ?? trying) > Self.trustsNotThereAfter {
+            } catch PoopalzServiceError.api(409, _, _) where Self.now - (lost ?? trying) > Self.trustsNotThereAfter {
                 without = nil
-                if !Task.isCancelled { end() }
+                guard !Task.isCancelled else { return }
+                if isPooping { hangUp() } else { end() }
                 return
             } catch {}
             guard !Task.isCancelled else { return }
@@ -214,16 +230,18 @@ import SwiftUI
     private func hear(_ message: PlayHeard) {
         catchUp()
         switch message {
-        case .hi(let you, let loo, let f, let people):
+        case .hi(let you, let loo, let f, let people, let drop):
             let isNew = self.loo == nil
             seat = you
+            // The way back in, whoever's push you tapped.
+            if let drop { dropID = drop }
             if isNew {
                 field.sit(at: you, among: people.count, flushes: f)
             } else if loo != self.loo || f != field.flushes {
                 // It was flushed while the line was down, or this is another loo.
                 field.flush(f)
                 count = 0
-                if loo != self.loo { self.people = [] }
+                if loo != self.loo { (self.people, cheered) = ([], []) }
             }
             self.loo = loo
             meet(people, isNew: isNew)
@@ -252,6 +270,11 @@ import SwiftUI
         case .over:
             // Somebody pooping is still in: a new line finds them a loo.
             if !isPooping { end() }
+        case .moved:
+            // Coming back to this phone asks for the place again.
+            guard isPooping else { return end() }
+            hangUp()
+            people = []
         }
     }
 
@@ -272,11 +295,15 @@ import SwiftUI
         if !others.isEmpty { once(.hadCompany) }
         // Whoever was already there is on the screen to see. To somebody who can't see it, they're as new.
         welcome(came)
-        let (pooping, were) = (now.filter(\.poo), before.filter(\.poo))
-        if pooping.count > max(1, were.count), !isNew || isPooping {
+        let pooping = now.filter { $0.poo && !$0.asleep }
+        let started = pooping.filter { !cheered.contains($0.seat) }
+        cheered.formUnion(pooping.map(\.seat))
+        if pooping.count > 1, !started.isEmpty, !isNew || isPooping {
             syncedKinds = pooping.map { $0.kind ?? .goodOl }
             syncs += 1
             show(PlayWords.synced(pooping))
+            // Whoever came in with one is about to be said by `welcome`.
+            if !started.contains(where: { one in came.contains { $0.seat == one.seat } }) { announce(PlayWords.synced(pooping)) }
         }
     }
 
@@ -377,7 +404,10 @@ import SwiftUI
     private func catchUp() { field.advance(to: Self.now, still: still) }
 
     /// Blocks somebody here, who may be nobody you know. They go, and you stay.
-    func block(_ person: PlayPerson, report: Bool) async throws { try await api.block(seat: person.seat, report: report) }
+    func block(_ person: PlayPerson, report: Bool) async throws {
+        guard let loo else { return }
+        try await api.block(seat: person.seat, loo: loo, report: report)
+    }
 
     /// Every thing's place at this moment, for drawing.
     func spots(at time: Date) -> [PlayField.Spot] {

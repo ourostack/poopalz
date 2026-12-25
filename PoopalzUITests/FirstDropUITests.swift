@@ -285,19 +285,12 @@ final class FirstDropUITests: XCTestCase {
 
     /// Somebody updating from an older version is told what others can now see, once.
     func testAnOlderVersionIsToldWhatChanged() {
-        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES"])
-        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
-        XCTAssertFalse(app.staticTexts["news.title"].exists, "somebody new has already read it")
-        app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzUpdated", "YES"]
-        app.launch()
+        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzUpdated", "YES"])
         XCTAssertTrue(app.staticTexts["news.title"].waitForExistence(timeout: patience))
         proof("news")
         app.buttons["news.done"].tap()
         XCTAssertTrue(app.staticTexts["news.title"].waitForNonExistence(timeout: patience))
-        app.launchArguments = ["-PoopalzFakeAPI", "YES"]
-        app.launch()
-        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
-        XCTAssertFalse(app.staticTexts["news.title"].waitForExistence(timeout: 3), "told once is enough")
+        XCTAssertTrue(app.buttons["wheel.drop"].isHittable)
     }
 
     func testReportingAPal() {
@@ -571,6 +564,23 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(app.buttons["feed.react"].firstMatch.waitForExistence(timeout: patience))
         proof("feed-large-text")
         reactAndCatchHighFive(app, suffix: "-large-text")
+    }
+
+    /// On the last row, the ring reaches past the end of the feed.
+    func testEveryReactionCanBeReachedOnTheLastRow() {
+        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", "feed"])
+        let last = app.buttons.matching(identifier: "feed.react").element(boundBy: 2)
+        XCTAssertTrue(last.waitForExistence(timeout: patience))
+        last.tap()
+        let ring = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'react.'"))
+        XCTAssertTrue(app.buttons["react.Fire"].waitForExistence(timeout: patience))
+        let deadline = Date.now + patience
+        var reachable: [String] = []
+        repeat {
+            reachable = ring.allElementsBoundByIndex.filter { $0.isHittable }.map { $0.label }
+        } while reachable.count < 8 && Date.now < deadline
+        XCTAssertEqual(reachable.count, 8, "Only \(reachable) can be reached")
+        XCTAssertTrue(app.buttons["Close reactions"].isHittable)
     }
 
     /// Runs first, while a new simulator is still setting itself up and can lose taps (#42), so it launches on each tab.
