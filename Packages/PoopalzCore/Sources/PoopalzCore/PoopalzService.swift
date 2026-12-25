@@ -1,8 +1,19 @@
 import Foundation
 
+/// One account's locked gut log on the server.
+public protocol LockedLogService: Sendable {
+    /// The locked gut log, or nil when there's none.
+    func backedUpLog() async throws -> LockedLog?
+    /// Saves it if nobody has since `base`, the version last read (0 for none). Returns the new version.
+    func backUpLog(_ blob: String, keyID: String, base: Int) async throws -> Int
+    func deleteBackedUpLog(version: Int) async throws
+}
+
 /// Everything the app asks the Poopalz API. The live client speaks HTTP; tests and previews use ``FakePoopalzService``.
 /// The private gut log only goes through here locked, as its backup.
-public protocol PoopalzService: Sendable {
+public protocol PoopalzService: LockedLogService {
+    /// The locked log of whoever is signed in now, and only ever theirs: someone else signing in doesn't change it.
+    func lockedLogOfThisSession() -> any LockedLogService
     /// Signs in. The token already on this phone goes along, so an account from before sign-in is kept.
     func signIn(_ signIn: SignIn) async throws -> SignInResult
     /// Texts a sign-in code to a phone number, or emails a code and a link to an address. `challenge` is the SHA-256 of
@@ -26,11 +37,6 @@ public protocol PoopalzService: Sendable {
     func deleteMe() async throws
     func registerDevice(apnsToken: String, environment: String) async throws
     func addPal(inviteCode: String) async throws -> Pal
-    /// The locked gut log, or nil when there's none.
-    func backedUpLog() async throws -> LockedLog?
-    /// Saves it if nobody has since `base`, the version last read (0 for none). Returns the new version.
-    func backUpLog(_ blob: String, keyID: String, base: Int) async throws -> Int
-    func deleteBackedUpLog(version: Int) async throws
     func pals() async throws -> PalList
     /// A code for one person, so you can see when they join. `email` is where it goes, when it goes to one: if they sign
     /// up with it, your invite is waiting for them.
@@ -249,6 +255,10 @@ public struct HTTPPoopalzService: PoopalzService {
     private struct LogBody: Decodable { var log: LockedLog? }
     private struct NewLog: Encodable { var baseVersion: Int; var keyId: String; var blob: String }
     private struct SavedLog: Decodable { var version: Int }
+
+    public func lockedLogOfThisSession() -> any LockedLogService {
+        HTTPPoopalzService(base: base, tokens: MemoryTokenStore(tokens.token()), session: session)
+    }
 
     public func backedUpLog() async throws -> LockedLog? {
         let body: LogBody = try await send("GET", "/v1/log")

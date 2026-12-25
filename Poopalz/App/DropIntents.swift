@@ -49,7 +49,7 @@ struct LogPrivatelyIntent: AppIntent {
     @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
         guard model.isOnboarded else { throw DropIntentError.signedOut }
         model.logPrivately(kind.type)
-        return .result(dialog: "Logged. Just between us.")
+        return .result(dialog: "\(model.logUnsaved ? AppModel.unsavedWords : "Logged. Just between us.")")
     }
 }
 

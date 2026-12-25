@@ -70,17 +70,16 @@ struct MeView: View {
             await model.signOut()
         }
         .poopalzConfirm("Stop backing up?", isPresented: $stoppingBackup, description: "We'll delete the backup. Your log stays on this phone, but a new phone won't get it.",
-                        confirmLabel: "Stop", tone: .destructive) { try await model.backup.turnOff(accountID: model.account?.id ?? "") }
+                        confirmLabel: "Stop", tone: .destructive) { try await model.turnOffBackup() }
         .poopalzConfirm("Start over?", isPresented: $restartingBackup, description: "This deletes the backup you can't open and backs up this phone's log instead. If your old phone still works, copy its key first.",
                         confirmLabel: "Delete the old backup", tone: .destructive) {
-            try await model.backup.turnOn(accountID: model.account?.id ?? "", droppingBackup: true)
-            await model.syncLog()
+            try await model.turnOnBackup(droppingBackup: true)
         }
         .ouroConfirmDialog("Delete your whole log?", isPresented: $confirmDeleteLog,
                            description: "Every drop and detail goes, on all your phones. Your pals and account stay.",
                            confirmLabel: "Delete log", tone: .destructive) {
             model.deleteLog()
-            toast("Your log is gone. Fresh start!", tone: .secondary)
+            if model.logUnsaved { toast(AppModel.unsavedWords, tone: .destructive) } else { toast("Your log is gone. Fresh start!", tone: .secondary) }
         }
         .poopalzConfirm("Delete your account?", isPresented: $confirmDeleteAccount,
                            description: "This removes your account, your pals and your drops from Poopalz, and wipes your log from this phone. To wipe it from your other phones too, open the latest Poopalz there while they're online. It can't be undone.",

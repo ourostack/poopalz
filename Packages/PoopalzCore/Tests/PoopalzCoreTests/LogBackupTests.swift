@@ -135,6 +135,27 @@ private struct Vectors: Decodable {
         #expect(two.backup.status == .saved)
     }
 
+    /// The first save is still on its way when backup is turned off. It lands after there was nothing to delete.
+    @Test func turningItOffDuringTheFirstSaveLeavesNoBackup() async throws {
+        let api = FakePoopalzService(account: Account(id: "acct-1", name: "Ari", handle: "ari_g", inviteCode: "x"))
+        let phone = Phone(api, MemoryLogKeyStore())
+        phone.drop()
+        func held(_ count: Int) async throws { while await api.heldBackupCount != count { try await Task.sleep(for: .milliseconds(1)) } }
+        await api.holdBackups(true)
+        let saving = Task { await phone.sync() }
+        try await held(1)
+        await api.letBackupsGo()
+        try await held(1)
+        await api.holdNoMoreBackups()
+        try await phone.backup.turnOff(accountID: account)
+        await api.letBackupsGo()
+        await saving.value
+        #expect(await api.lockedLog == nil)
+        #expect(phone.backup.status == .off)
+        #expect(phone.backup.isOff(accountID: account))
+        #expect(phone.log.count == 1)
+    }
+
     @Test func aBackupFromANewerAppIsNeverReplaced() async throws {
         let (api, keys) = (FakePoopalzService(account: Account(id: "acct-1", name: "Ari", handle: "ari_g", inviteCode: "x")), MemoryLogKeyStore())
         let phone = Phone(api, keys)
