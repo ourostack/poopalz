@@ -8,7 +8,6 @@ import XCTest
 /// needs Xcode 27.1 and `ouro-devicehub serve`, which the Duo tour workflow provides, and skips everywhere else.
 @MainActor
 final class DuoUITests: XCTestCase {
-    private let patience: TimeInterval = 45
     private let seeded = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES",
                           "-PoopalzSeedLog", "YES"]
 

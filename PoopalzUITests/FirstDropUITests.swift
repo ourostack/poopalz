@@ -2,9 +2,6 @@ import XCTest
 
 /// First run → the wheel → a drop → private details, against the in-memory fake API.
 final class FirstDropUITests: XCTestCase {
-    /// How long to wait for anything. A busy CI runner can take seconds over one lookup, and a wait ends as soon as it's met.
-    private let patience: TimeInterval = 45
-
     override func setUp() {
         continueAfterFailure = false
     }

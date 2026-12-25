@@ -18,12 +18,12 @@ final class FeelUITests: XCTestCase {
                 app.launch()
                 // The live screen, which covers the wheel once you've dropped.
                 if tab == "dropped" {
-                    XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: 45), "the wheel didn't open")
+                    XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience), "the wheel didn't open")
                     app.buttons["wheel.drop"].tap()
-                    XCTAssertTrue(app.buttons["picker.send"].waitForExistence(timeout: 45), "the picker didn't open")
+                    XCTAssertTrue(app.buttons["picker.send"].waitForExistence(timeout: patience), "the picker didn't open")
                     app.buttons["picker.send"].tap()
                 }
-                XCTAssertTrue(app.descendants(matching: .any)[landmark].firstMatch.waitForExistence(timeout: 45), "\(tab) didn't open")
+                XCTAssertTrue(app.descendants(matching: .any)[landmark].firstMatch.waitForExistence(timeout: patience), "\(tab) didn't open")
                 // By name alone: on the iPhone Duo's cover the tabs are plain buttons, with no tab bar around them.
                 XCTAssertTrue(app.buttons["Me"].firstMatch.waitForExistence(timeout: 10), "\(tab) has no tabs")
                 if picture {
@@ -52,7 +52,7 @@ final class FeelUITests: XCTestCase {
         app.launch()
         let feel = OuroFeel(app)
         func look(at landmark: String) {
-            XCTAssertTrue(app.descendants(matching: .any)[landmark].firstMatch.waitForExistence(timeout: 45), "\(landmark) didn't show")
+            XCTAssertTrue(app.descendants(matching: .any)[landmark].firstMatch.waitForExistence(timeout: patience), "\(landmark) didn't show")
             sleep(1)
             continueAfterFailure = true
             feel.expect(feel.look())
