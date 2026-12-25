@@ -41,11 +41,11 @@ async function api(method, path, body) {
   return text ? JSON.parse(text) : undefined;
 }
 
-/** Drops one and stays on its live screen, as the app does. */
+/** Drops one and stays in its loo, as the app does. */
 async function drop(type) {
-  const { drop: { id } } = await api("POST", "/v1/drops", { type, to: "all" });
+  const { drop: { id } } = await api("POST", "/v1/drops", { type, to: "all", loo: "anyone" });
   const heard = [];
-  const line = new WebSocket(`ws://127.0.0.1:${port}/v1/drops/${encodeURIComponent(id)}/play`, { headers: { authorization: `Bearer ${token}` } });
+  const line = new WebSocket(`ws://127.0.0.1:${port}/v1/drops/${encodeURIComponent(id)}/play?loo=anyone`, { headers: { authorization: `Bearer ${token}` } });
   line.addEventListener("message", (event) => { if (event.data !== "pong") heard.push(JSON.parse(event.data)); });
   await new Promise((resolve, reject) => { line.addEventListener("open", resolve); line.addEventListener("error", reject); });
   const pinging = setInterval(() => line.send("ping"), 10_000);
@@ -63,6 +63,9 @@ async function drop(type) {
     },
   };
 }
+
+/** Jordan, in a message that says who is here. */
+const jordan = (message) => message.people?.find((one) => one.name === "Jordan");
 
 async function jordans(type) {
   const { items } = await api("GET", "/v1/feed");
@@ -87,10 +90,10 @@ post("invite", me.inviteCode);
 
 await hear("away");
 let screen = await drop("goodOl");
-await screen.hears("Jordan come in", (message) => message.t === "came" && message.name === "Jordan", 600);
+await screen.hears("Jordan come in", (message) => jordan(message), 600);
 await hear("chucked");
-await screen.hears("Jordan's chuck", (message) => message.t === "put" && message.thing.by === 1);
-await screen.hears("Jordan's pizza", (message) => message.t === "too" && message.kind === "pizza");
+await screen.hears("Jordan's chuck", (message) => message.t === "put" && message.thing.by !== 0);
+await screen.hears("Jordan's pizza", (message) => jordan(message)?.kind === "pizza");
 await hear("me-too");
 await jordans("pizza");
 screen.leave();
@@ -99,7 +102,7 @@ post("left");
 await hear("closed");
 rememberTheAPI();
 screen = await drop("coffee");
-await screen.hears("Jordan come in from a closed app", (message) => message.t === "came" && message.name === "Jordan", 600);
+await screen.hears("Jordan come in from a closed app", (message) => jordan(message), 600);
 await hear("away-again");
 screen.leave();
 
