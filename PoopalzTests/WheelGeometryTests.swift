@@ -13,7 +13,7 @@ struct WheelGeometryTests {
     @Test(arguments: sizes) func theRingIsCentredInItsRect(size: CGSize) {
         let rect = CGRect(origin: .zero, size: size)
         var bounds = CGRect.null
-        for index in PooType.allCases.indices {
+        for index in PooWheel.types.indices {
             let angle = Double(index) * PooWheel.segment
             let slice = RingSlice(start: .degrees(angle - PooWheel.segment / 2 - 90), end: .degrees(angle + PooWheel.segment / 2 - 90),
                                   innerRatio: PooWheel.innerRatio)
@@ -47,7 +47,7 @@ struct WheelGeometryTests {
     }
 
     @Test func everyKindHasOneOfAriSColours() {
-        #expect(Palette.wheel.count == PooType.allCases.count)
+        #expect(Palette.wheel.count == PooWheel.types.count)
         #expect(Palette.wheel.first == 0x9C9A1E)
         #expect(Palette.wheel.last == 0x704221)
     }

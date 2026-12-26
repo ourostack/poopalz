@@ -2,15 +2,19 @@ import OuroHX
 import PoopalzCore
 import SwiftUI
 
-/// The 13 kinds of poo on a selector wheel: turn it with a finger or tap a kind, and the one you chose snaps under
+/// The 12 kinds of poo on a selector wheel: turn it with a finger or tap a kind, and the one you chose snaps under
 /// the pointer. Never random. It carries momentum, clicks a detent (with a haptic) at each
 /// segment, and settles with a little bounce so one kind sits under the pointer.
 struct PooWheel: View {
     @Binding var selection: PooType
+    /// What the middle says, and what tapping it does.
+    var action = "Next"
+    /// What tests call it: this, and this with ".drop" for the middle.
+    var id = "wheel"
     var onDrop: () -> Void
 
-    static let types = PooType.allCases
-    static let segment = 360.0 / Double(PooType.allCases.count)
+    static let types = PooType.onTheWheel
+    static let segment = 360.0 / Double(types.count)
 
     @State private var rotation: Double = 0
     @State private var dragLast: Double?
@@ -63,7 +67,7 @@ struct PooWheel: View {
                         @unknown default: break
                         }
                     }
-                    .accessibilityIdentifier("wheel")
+                    .accessibilityIdentifier(id)
                 centre(radius: radius)
             }
             .frame(width: side, height: side)
@@ -82,7 +86,7 @@ struct PooWheel: View {
 
     // MARK: Drawing
 
-    /// His ring: 13 slices in his greens running to brown, cream gaps between them, each kind's emoji as text.
+    /// His ring: 12 slices in his greens running to brown, cream gaps between them, each kind's emoji as text.
     private func ring(radius: CGFloat) -> some View {
         let inner = radius * Self.innerRatio
         let middle = (radius + inner) / 2
@@ -117,7 +121,7 @@ struct PooWheel: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
                     .contentTransition(.opacity)
-                Text("Next")
+                Text(action)
                     .font(.poopalz(size: radius * 0.09, weight: .heavy, relativeTo: .headline))
                     .textCase(.uppercase)
                     .kerning(1)
@@ -140,8 +144,8 @@ struct PooWheel: View {
             .animation(.snappy, value: selection)
         }
         .buttonStyle(.ouroPress)
-        .accessibilityLabel("Next, with \(selection.hashtag)")
-        .accessibilityIdentifier("wheel.drop")
+        .accessibilityLabel("\(action), with \(selection.hashtag)")
+        .accessibilityIdentifier("\(id).drop")
     }
 
     // MARK: Turning

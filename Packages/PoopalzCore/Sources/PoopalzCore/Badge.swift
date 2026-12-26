@@ -62,8 +62,8 @@ extension GutLog {
         return true
     }
 
-    /// Every kind on the wheel. A 🚨 that landed is logged as what it became, and still counts.
+    /// Every kind on the wheel.
     public var hasHadEveryKind: Bool {
-        Set(entries.map(\.type)).union(badges.contains(.calledIt) ? [.warning] : []).count == PooType.allCases.count
+        Set(entries.map(\.type)).isSuperset(of: PooType.onTheWheel)
     }
 }

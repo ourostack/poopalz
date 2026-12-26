@@ -45,10 +45,12 @@ struct LandingButton: View {
     }
 }
 
-/// "Me too", or "it's happening": tap your kind. That's all there is to it.
+/// "Me too", or "it's happening": the wheel again, and its middle sends it.
 struct MeTooSheet: View {
     let title: String
+    var action = "Send it"
     let onPick: (PooType) -> Void
+    @OuroKeptState private var kind = PooType.goodOl
 
     /// "Me too" tells every pal of yours.
     static func telling(_ pals: Int) -> String { pals == 1 ? "Tell your pal" : "Tell all your pals" }
@@ -60,29 +62,11 @@ struct MeTooSheet: View {
                     .font(.poopalz(.title2, weight: .heavy))
                     .foregroundStyle(Palette.cocoa)
                     .accessibilityAddTraits(.isHeader)
-                    .padding(.top, 24)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 10)], spacing: 10) {
-                    ForEach(PooType.allCases.filter { $0 != .warning }) { kind in
-                        Button { onPick(kind) } label: {
-                            VStack(spacing: 4) {
-                                Text(kind.emoji).font(.system(size: 36)).accessibilityHidden(true)
-                                Text(kind.name)
-                                    .font(.poopalz(.footnote, weight: .bold))
-                                    .foregroundStyle(Palette.cocoa)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.6)
-                            }
-                            .frame(maxWidth: .infinity, minHeight: 78)
-                            .background(Palette.card, in: .rect(cornerRadius: 18, style: .continuous))
-                            .contentShape(.rect)
-                        }
-                        .buttonStyle(.ouroPress)
-                        .accessibilityIdentifier("meToo.\(kind.rawValue)")
-                    }
-                }
+                PooWheel(selection: $kind, action: action, id: "meToo") { onPick(kind) }
+                    .frame(maxWidth: 420)
             }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 24)
+            .padding(24)
         }
+        .scrollBounceBehavior(.basedOnSize)
     }
 }
