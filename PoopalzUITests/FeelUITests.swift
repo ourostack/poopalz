@@ -71,6 +71,18 @@ final class FeelUITests: XCTestCase {
         look(at: "signin.failure")
     }
     func testEveryTargetIsBigEnough() { onEveryScreen { $0.expect($0.targetsBigEnough(poses: [.portrait])) } }
+    /// The clock and battery stand out from the brown while a page scrolls (Ari's phone, 2026-12-24).
+    func testTheClockStaysReadable() { onEveryScreen(except: "wheel") { $0.expect($0.clockStaysReadable()) } }
+    /// Ari never wants a popup: nothing opens over the first screen, before signing up or with pals.
+    func testNothingOpensUnasked() {
+        for signedUp in [[], ["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzSeedLog", "YES"]] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES"] + signedUp
+            app.launch()
+            let feel = OuroFeel(app)
+            feel.expect(feel.nothingOpensUnasked())
+        }
+    }
     /// Watches once the app has finished fading in from launch, which a slow simulator can stretch (CI run 51278071219). A
     /// screen that never settles is watched all the same, and fails.
     func testNothingMovesAtRest() {
