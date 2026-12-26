@@ -41,19 +41,44 @@ final class CloseCheck: XCTestCase {
         sleep(3)
     }
 
-    func testPicker() {
+    /// Drags down from the sheet's top, as a person puts a sheet away.
+    private func swipeDown(_ app: XCUIApplication, _ id: String, _ name: String) {
+        let close = app.buttons[id].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: patience))
+        sleep(4)
+        var before = keep("\(name)-0-before")
+        let page = app.windows.firstMatch.frame, top = app.coordinate(withNormalizedOffset: .zero)
+        for go in 1...2 {
+            print("[close-check] \(name): swipe \(go) from (\(page.width * 0.4), 34) down \(page.height * 0.7)")
+            top.withOffset(CGVector(dx: page.width * 0.4, dy: 34))
+                .press(forDuration: 0.05, thenDragTo: top.withOffset(CGVector(dx: page.width * 0.4, dy: 34 + page.height * 0.7)))
+            sleep(3)
+            let after = keep("\(name)-\(go)-after")
+            print("[close-check] \(name): after swipe \(go) the sheet is still there \(close.exists), the screen changed \(after != before)")
+            if after != before || !close.exists { break }
+            before = after
+        }
+        sleep(3)
+    }
+
+    private func openPicker() -> XCUIApplication {
         let app = launch()
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
         app.buttons["wheel.drop"].tap()
-        tapTheX(app, "picker.close", "picker")
+        return app
     }
 
-    func testDrawing() {
+    private func openDrawing() -> XCUIApplication {
         let app = launch()
         for id in ["wheel.drop", "picker.send", "play.react", "react.draw"] {
             XCTAssertTrue(app.buttons[id].waitForExistence(timeout: patience), id)
             app.buttons[id].tap()
         }
-        tapTheX(app, "draw.close", "drawing")
+        return app
     }
+
+    func testPicker() { tapTheX(openPicker(), "picker.close", "picker") }
+    func testDrawing() { tapTheX(openDrawing(), "draw.close", "drawing") }
+    func testPickerSwipe() { swipeDown(openPicker(), "picker.close", "picker-swipe") }
+    func testDrawingSwipe() { swipeDown(openDrawing(), "draw.close", "drawing-swipe") }
 }

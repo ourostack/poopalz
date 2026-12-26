@@ -15,7 +15,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: ["testflight/55"]
+        include:
+          # ui: the Ouro UI version each build's own archive log names. The app's pin is loose, so a rebuild could pick another.
+          - { ref: testflight/56, ui: 1.21.1 }
     env:
       OURO_SIM_DEVICE: iPhone Duo
     steps:
@@ -38,6 +40,7 @@ jobs:
           echo "App commit: $(git rev-parse HEAD)"
           cp ../check/PoopalzUITests/CloseCheck.swift PoopalzUITests/
           git status --short
+          sed -i '' -E '/ouro-ui-apple$/{n;s/(minorVersion|exactVersion): .*/exactVersion: ${{ matrix.ui }}/;}' project.yml; grep -A1 'ouro-ui-apple$' project.yml
           xcodegen generate
           xcodebuild build-for-testing -project Poopalz.xcodeproj -scheme Poopalz -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/build" CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/build.log" 2>&1 || { grep error: "$RUNNER_TEMP/build.log" | sort -u | head -20; exit 1; }
@@ -51,7 +54,7 @@ jobs:
           echo "iOS $(xcrun simctl getenv "$UDID" SIMULATOR_RUNTIME_VERSION)"
           xcrun simctl io "$UDID" enumerate | grep -iE "display|size" | head -20 || true
           run="$(find "$RUNNER_TEMP/build/Build/Products" -maxdepth 1 -name '*.xctestrun' | head -1)"
-          for which in Picker Drawing; do
+          for which in Picker Drawing PickerSwipe DrawingSwipe; do
             for try in 1 2; do
               xcrun simctl io "$UDID" recordVideo --display=1 --codec=h264 --force "$RUNNER_TEMP/$which-$try.mov" > "$RUNNER_TEMP/film.log" 2>&1 &
               film=$!; began=$(date +%s)
@@ -60,13 +63,13 @@ jobs:
               kill -INT $film; wait $film || true
               cat "$RUNNER_TEMP/film.log"
               grep -E "close-check|error:|Test Case.*(passed|failed)" "$RUNNER_TEMP/$which-$try.log" | cut -c1-300 || true
-              grep -q "close-check.*after tap" "$RUNNER_TEMP/$which-$try.log" && break
+              grep -q "close-check.*after " "$RUNNER_TEMP/$which-$try.log" && break
             done
-            tapped="$(grep -oE 'at [0-9]{10} tap 1' "$RUNNER_TEMP/$which-$try.log" | head -1 | cut -d' ' -f2)"
-            avconvert --source "$RUNNER_TEMP/$which-$try.mov" --preset Preset640x480 --start $(( ${tapped:-$began} - began > 12 ? tapped - began - 12 : 0 )) --duration 45 --output "out/$which.mov" --replace ||
-              avconvert --source "$RUNNER_TEMP/$which-$try.mov" --preset Preset640x480 --output "out/$which.mov" --replace || true
+            # The tap is near the end, and the film's clock isn't the wall's: keep its last 40 seconds.
+            start="$(python3 -I check/.github/film-length.py "$RUNNER_TEMP/$which-$try.mov" 40)"; echo "film kept from $start s"
+            avconvert --source "$RUNNER_TEMP/$which-$try.mov" --preset Preset640x480 --start "$start" --duration 40 --output "out/$which.mov" --replace || true
             xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$which-$try.xcresult" --output-path "$RUNNER_TEMP/$which-all" || true
-            jq -r '.[].attachments[] | "\(.exportedFileName) \(.suggestedHumanReadableName)"' "$RUNNER_TEMP/$which-all/manifest.json" | grep -E "(picker|drawing)-[0123]" |
+            jq -r '.[].attachments[] | "\(.exportedFileName) \(.suggestedHumanReadableName)"' "$RUNNER_TEMP/$which-all/manifest.json" | grep -E "(picker|drawing)(-swipe)?-[0123]" |
             while read -r file name; do
               sips -s format jpeg -s formatOptions 80 --resampleWidth 700 "$RUNNER_TEMP/$which-all/$file" --out "out/$(echo "$name" | sed -E 's/_[0-9]+_.*//').jpg" > /dev/null
             done
