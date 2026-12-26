@@ -148,6 +148,25 @@ export class Room extends DurableObject<Env> {
     this.tellAll();
   }
 
+  /**
+   * Somebody has come in to keep people company. Which of them are pooping with their phone away, may know who came, and
+   * haven't heard it before, with everybody who has come in since: this one first, then the newest.
+   */
+  async company(id: string): Promise<Company[]> {
+    const me = this.person(id);
+    if (!me || me.drop !== null) return [];
+    // A visitor whose line only blinked was there before their phone went.
+    const asleep = this.others(me).filter((one) => isPooping(one) && !this.socket(one.seat) && this.sees(one, me) && me.came > (one.left ?? 0) && !one.heard?.includes(id));
+    if (asleep.length === 0) return [];
+    for (const one of asleep) one.heard = [...(one.heard ?? []), id];
+    await this.save();
+    return asleep.map((one) => ({
+      id: one.id, drop: one.drop!,
+      who: [me, ...this.others(one).filter((pal) => pal !== me && pal.drop === null && pal.came > (one.left ?? 0) && this.socket(pal.seat) && this.sees(one, pal)).sort((a, b) => b.seat - a.seat)]
+        .map(({ id, name }) => ({ id, name })),
+    }));
+  }
+
   /** They aren't pals any more. The second one goes; somebody pooping gets a loo of their own when their phone comes back. */
   async part(a: string, b: string): Promise<void> {
     this.parted.push([a, b]);
@@ -252,6 +271,7 @@ export class Room extends DurableObject<Env> {
   private seated(me: Person): Seated {
     return {
       see: this.others(me).filter((one) => this.sees(one, me) && this.socket(one.seat)).map((one) => one.id),
+      asleep: this.others(me).filter((one) => isPooping(one) && this.sees(one, me) && !this.socket(one.seat)).map((one) => one.id),
       first: this.loo.people.find((one) => one.seat === 0)?.drop ?? null,
     };
   }
@@ -390,7 +410,6 @@ export class Room extends DurableObject<Env> {
     await this.env.DB.prepare("DELETE FROM here WHERE loo = ?1").bind(name).run();
     for (const [one, chucked] of counts) if (one) await this.count(one, chucked);
     for (const one of people) await this.stayed(one);
-    if (score > 0) await this.total("loo_scored");
     if (score >= FILLS_IT) await this.total("loo_filled");
     if (most > 0) await this.total(`loo_of_${most < 4 ? most : most < 8 ? "4_to_7" : "8_up"}`);
   }
@@ -470,9 +489,14 @@ export interface Guest {
 export interface Seated {
   /** Who is looking at the screen and sees them there by name, so needs no push. */
   see: string[];
+  /** Who is pooping in here with their phone away, and may know they're here. */
+  asleep: string[];
   /** The drop of the first person here, which is all an old build can join. */
   first: string | null;
 }
+
+/** Somebody whose phone is away, and the pals who have come to keep them company. */
+export interface Company { id: string; drop: string; who: { id: string; name: string }[] }
 
 interface Loo {
   /** Its name in `here`. */
@@ -511,6 +535,8 @@ interface Person {
   /** The seats of their pals, and of the ones who were told about their drop. */
   pals: number[];
   told: number[];
+  /** Who has come in while their phone was away, so nobody coming and going tells them twice. */
+  heard?: string[];
 }
 
 /** What a phone's socket carries while the room sleeps. */

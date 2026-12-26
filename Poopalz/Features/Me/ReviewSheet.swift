@@ -58,7 +58,12 @@ struct ReviewSheet: View {
     var body: some View {
         let pages = Self.pages(review, pals: model.pals)
         VStack(spacing: 16) {
-            Text("Your \(review.name)").font(.poopalz(.title2, weight: .heavy)).foregroundStyle(Palette.cocoa).accessibilityAddTraits(.isHeader).accessibilityIdentifier("review.title")
+            HStack {
+                Text("Your \(review.name)").font(.poopalz(.title2, weight: .heavy)).foregroundStyle(Palette.cocoa).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                SheetCloseButton(id: "review.close")
+            }
+            .padding(.horizontal, 20)
             TabView(selection: $page) {
                 ForEach(pages.indices, id: \.self) { index in
                     ReviewPage(page: pages[index], index: index, name: review.name)

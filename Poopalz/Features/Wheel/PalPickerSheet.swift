@@ -33,6 +33,8 @@ struct PalPickerSheet: View {
                             .font(.poopalz(.title3, weight: .heavy))
                             .foregroundStyle(Palette.cocoa)
                             .accessibilityAddTraits(.isHeader)
+                        Spacer(minLength: 0)
+                        SheetCloseButton(id: "picker.close")
                     }
                     .padding(.top, 24)
                     .padding(.horizontal, 20)
@@ -43,7 +45,7 @@ struct PalPickerSheet: View {
                         PoopalzCard {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text("No pals yet").font(.poopalz(.headline))
-                                Text("It still goes in your private log and your feed. You can invite a pal right after.")
+                                Text("It still goes in your private log and your feed. Once it's dropped, you can invite a pal.")
                                     .font(.poopalz(.subheadline, weight: .regular))
                                     .foregroundStyle(Palette.muted)
                             }

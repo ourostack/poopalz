@@ -50,6 +50,17 @@ struct AccountTests {
         #expect(AccountContact(typed) == nil)
     }
 
+    @Test("a number from contacts counts only when it's surely a +1 one", arguments: [
+        ("(555) 201-0123", "US", "+15552010123"), ("1-555-201-0123", "CA", "+15552010123"), ("+1 555 201 0123", "GB", "+15552010123"),
+        ("\u{202A}+1 (555) 201\u{2011}0123\u{202C}", nil, "+15552010123"),
+        // Ten digits in India can be a stranger's American number, and 001 is how Singapore dials out.
+        ("98765 43210", "IN", nil), ("001 65 9234 5678", "SG", nil), ("001 65 9234 5678", "US", nil), ("(555) 201-0123", nil, nil),
+        ("+44 20 7946 0123", "US", nil), ("+5552010123", "US", nil), ("201-0123", "US", nil), ("sam@example.com", "US", nil),
+    ] as [(String, String?, String?)])
+    func plusOne(typed: String, region: String?, number: String?) {
+        #expect(AccountContact.surelyPlusOne(typed, region: region) == number)
+    }
+
     @Test("a number is shown back the way people write it")
     func formatted() {
         #expect(AccountContact("5552010123")?.formatted == "(555) 201-0123")

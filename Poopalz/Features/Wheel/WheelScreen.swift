@@ -19,15 +19,13 @@ struct WheelScreen: View {
     @OuroKeptState private var sending = false
     @OuroKeptState private var celebration: Celebration? = nil
     @OuroKeptState private var detailsFor: DetailsTarget? = nil
-    /// The one that opened by itself.
+    /// The same, until it's closed.
     @OuroKeptState private var asked: DetailsTarget? = nil
     /// The page visit "Me too!" was tapped on, and what your pals were told after it.
     @OuroKeptState private var pickingToo: Int? = nil
     /// It's asking what the 🚨 turned out to be.
     @OuroKeptState private var isLanding = false
     @OuroKeptState private var told: String? = nil
-    /// Your own poo while you're in a pal's loo.
-    @OuroKeptState private var entryToo: UUID? = nil
     /// This wheel, to the loos on it.
     @State private var id = UUID()
 
@@ -37,7 +35,6 @@ struct WheelScreen: View {
     struct Celebration: Identifiable, Equatable {
         let id = UUID()
         let type: PooType
-        let entry: UUID
         let message: String
         let sent: Bool
         let room: PlayRoom
@@ -104,9 +101,12 @@ struct WheelScreen: View {
                     }
                         .padding(.horizontal, 4)
                         .frame(maxWidth: Self.wheelWidth(pageHeight: pageHeight, headingHeight: headingHeight))
+                    // Under the wheel, so it never moves Send.
+                    PushAskCard().frame(maxWidth: 420)
                     if let last = model.unasked {
                         OuroButton("How was the \(last.at.formatted(date: .omitted, time: .shortened)) one?", variant: .plain, size: .sm) {
-                            detailsFor = DetailsTarget(id: last.id, visit: model.visit)
+                            asked = DetailsTarget(id: last.id, visit: model.visit, asking: true)
+                            detailsFor = asked
                         }
                         .accessibilityIdentifier("wheel.howWasIt")
                     }
@@ -145,11 +145,13 @@ struct WheelScreen: View {
                 } onDone: {
                     let flushes = room.isPooping && !room.isOver
                     if flushes { room.flush() }
-                    let visit = model.visit
                     Task {
                         if flushes { try? await Task.sleep(for: .seconds(PlayRoom.flushTime)) }
                         guard model.visiting === room else { return }
-                        if let entryToo, ask(about: entryToo, on: visit) { model.leaveVisit() } else { model.finishVisit() }
+                        // Went too, even with no signal? Then you're back at the wheel, where it asks how that was.
+                        guard room.isPooping || told != nil else { return model.finishVisit() }
+                        model.leaveVisit()
+                        await model.askForPushAfterDrop()
                     }
                 }
                 .id(room.id)
@@ -174,9 +176,7 @@ struct WheelScreen: View {
         // One loo at a time.
         .onChange(of: model.visiting?.id) {
             told = nil
-            if model.visiting == nil { entryToo = nil }
             guard model.visiting != nil, let celebration else { return }
-            entryToo = celebration.entry
             // That screen has your place now. If it's the same loo you haven't flushed, and if not the API has done it for you.
             celebration.room.quit()
             finish(celebration)
@@ -199,11 +199,12 @@ struct WheelScreen: View {
         }
         .pickedPals(texter)
         // Fold sheets: open flat as a book, each rests on the page that opened it instead of across the fold.
-        .ouroFoldSheet(isPresented: model.sheet($picking), surface: Palette.cream) {
+        .ouroFoldSheet(isPresented: model.sheet($picking), surface: Palette.cream, closeLabel: nil) {
             PalPickerSheet(type: selection, pals: model.pals, sending: sending) { audience, says in
                 send(to: audience, says)
             }
-            .presentationDetents([.medium, .large])
+            // Tall enough to see who's getting it before you send.
+            .presentationDetents(model.pals.isEmpty ? [.medium, .large] : [.large])
             .presentationBackground(Palette.cream)
             .presentationCornerRadius(32)
         }
@@ -221,7 +222,6 @@ struct WheelScreen: View {
             // Taken away by a push or another tab isn't a skip.
             if let asked, asked.visit == model.visit { model.asked(asked.id) }
             asked = nil
-            Task { await model.askForPushAfterDrop() }
         }
     }
 
@@ -244,20 +244,11 @@ struct WheelScreen: View {
         // Already, on another phone of yours.
         guard !celebration.room.isOver else { return finish(celebration) }
         celebration.room.flush()
-        let visit = model.visit
         Task {
             try? await Task.sleep(for: .seconds(PlayRoom.flushTime))
             if self.celebration == celebration { withAnimation(.smooth) { self.celebration = nil } }
-            if !ask(about: celebration.entry, on: visit) { await model.askForPushAfterDrop() }
+            await model.askForPushAfterDrop()
         }
-    }
-
-    /// "How'd it go?", now that it has. False when it isn't asked, or they're somewhere else since.
-    private func ask(about entry: UUID, on visit: Int) -> Bool {
-        guard model.visit == visit, model.asksAbout(entry) else { return false }
-        asked = DetailsTarget(id: entry, visit: visit, asking: true)
-        detailsFor = asked
-        return true
     }
 
     private func finish(_ celebration: Celebration) {
@@ -282,7 +273,7 @@ struct WheelScreen: View {
     /// "Me too", from a pal's loo: you stay there, and they see it land.
     private func sendToo(_ kind: PooType) {
         guard !sending, let room = model.visiting, let dropID = room.dropID else { return }
-        let (sending, told, entryToo) = ($sending, $told, $entryToo)
+        let (sending, told) = ($sending, $told)
         sending.wrappedValue = true
         // Out of the way first, so you see it land.
         pickingToo = nil
@@ -291,7 +282,6 @@ struct WheelScreen: View {
             let done = await model.meToo(kind, on: dropID, live: true)
             sending.wrappedValue = false
             guard model.visiting === room else { return }
-            entryToo.wrappedValue = done.entry
             withAnimation(.smooth) { told.wrappedValue = done.message }
             room.left(await model.newReactions())
         }

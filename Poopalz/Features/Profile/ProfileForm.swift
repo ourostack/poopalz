@@ -40,12 +40,12 @@ struct ProfileForm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            OuroTextField("Name", text: $name, placeholder: "Ari", error: nameProblem) { focused = .handle }
+            OuroTextField("Name", text: $name, placeholder: "What your pals call you", error: nameProblem) { focused = .handle }
                 .focused($focused, equals: .name)
                 .textInputAutocapitalization(.words)
                 .accessibilityIdentifier("profile.name")
             VStack(alignment: .leading, spacing: 8) {
-                OuroTextField("Handle", text: $handle, placeholder: "turd_ferguson", error: handleProblem, onSubmit: submit)
+                OuroTextField("Handle", text: $handle, placeholder: "Like turd_ferguson", error: handleProblem, onSubmit: submit)
                     .focused($focused, equals: .handle)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()

@@ -1,36 +1,44 @@
 import OuroHX
 import SwiftUI
+import UIKit
 
 // Ari's 2019 chrome: the brown top bar, his "+" and his line glyphs
 // (brand/original/svg: add-button, chevron, magnifier, close).
 
-/// A main screen: its own navigation stack, with his brown carried down any side iOS keeps for itself.
-///
-/// The iPhone Duo puts the clock and the tab rail down the right side, on the cover and on the open right page. A
-/// scroll view's colours reach under them, so the top bar ended halfway down the clock and every row ran under the
-/// tabs. The brown meets the top bar there and reads as one frame. An ordinary iPhone, upright, has no such side and
-/// is drawn as it was.
+/// A main screen: its own navigation stack. Each page in it wears ``SwiftUICore/View/poopalzTopBar(_:)``.
 struct PoopalzStack<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
         NavigationStack { content }
-            .overlay {
-                GeometryReader { proxy in
-                    let safe = proxy.safeAreaInsets
-                    let height = proxy.size.height + safe.top + safe.bottom
-                    if safe.leading > 0 || safe.trailing > 0 {
-                        ZStack(alignment: .topLeading) {
-                            Palette.brown.frame(width: safe.leading, height: height)
-                                .offset(x: -safe.leading, y: -safe.top)
-                            Palette.brown.frame(width: safe.trailing, height: height)
-                                .offset(x: proxy.size.width, y: -safe.top)
-                        }
-                    }
+    }
+}
+
+/// His brown, carried down any side iOS keeps for itself.
+///
+/// The iPhone Duo puts the clock and the tab rail down the right side, on the cover and on the open right page. A
+/// scroll view's colours reach under them, so the top bar ended halfway down the clock and every row ran under the
+/// tabs. The brown meets the top bar there and reads as one frame. An ordinary iPhone, upright, has no such side and
+/// is drawn as it was.
+///
+/// It's drawn on the page, not over the stack: with the Duo open the right page's Back button is in that side, and the
+/// brown hid it.
+private struct BrownSides: View {
+    var body: some View {
+        GeometryReader { proxy in
+            let safe = proxy.safeAreaInsets
+            let height = proxy.size.height + safe.top + safe.bottom
+            if safe.leading > 0 || safe.trailing > 0 {
+                ZStack(alignment: .topLeading) {
+                    Palette.brown.frame(width: safe.leading, height: height)
+                        .offset(x: -safe.leading, y: -safe.top)
+                    Palette.brown.frame(width: safe.trailing, height: height)
+                        .offset(x: proxy.size.width, y: -safe.top)
                 }
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
             }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -39,13 +47,15 @@ extension View {
     ///
     /// The brown also fills everything above the page, under the bar: on the iPhone Duo's cover the bar hangs 14 points
     /// below the screen's top edge, and the page showed through above it.
-    func poopalzTopBar(_ title: String) -> some View {
+    /// A page that was pushed says `pushed`, and gets his chevron to go back.
+    func poopalzTopBar(_ title: String, pushed: Bool = false) -> some View {
         overlay(alignment: .top) {
             Color.clear.frame(height: 0)
                 .background(Palette.brown, ignoresSafeAreaEdges: [.top, .horizontal])
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
+            .overlay { BrownSides() }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -56,11 +66,70 @@ extension View {
                         .accessibilityAddTraits(.isHeader)
                 }
             }
+            .modifier(HisBack(pushed: pushed))
             .toolbarBackground(Palette.brown, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
             // iOS picks the clock's colour from the rows passing behind the brown, so on a shut iPhone Duo it went black.
             .scrollEdgeEffectHidden(true, for: .top)
+    }
+}
+
+/// His chevron in place of iOS's Back button. iOS 26 draws its own on glass, and over his brown the glass comes out
+/// peach with a pale arrow you can't make out, whatever the tint.
+private struct HisBack: ViewModifier {
+    let pushed: Bool
+    @Environment(\.dismiss) private var dismiss
+
+    func body(content: Content) -> some View {
+        content
+            .navigationBarBackButtonHidden(pushed)
+            .background { if pushed { SwipeBack().accessibilityHidden(true) } }
+            .toolbar {
+                if pushed {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { dismiss() } label: {
+                            Glyph(kind: .chevronLeft, size: 28, color: Color(hex: 0xFCF5EB))
+                                .frame(width: 44, height: 44)
+                                .contentShape(.rect)
+                        }
+                        .buttonStyle(.ouroPress)
+                        .accessibilityLabel("Back")
+                        .accessibilityIdentifier("bar.back")
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+                }
+            }
+    }
+}
+
+/// Keeps the swipe from the left edge, which iOS turns off along with its Back button.
+private struct SwipeBack: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> Page { Page() }
+    func updateUIViewController(_ page: Page, context: Context) {}
+
+    final class Page: UIViewController, UIGestureRecognizerDelegate {
+        private weak var swipe: UIGestureRecognizer?
+        private weak var iOSDelegate: (any UIGestureRecognizerDelegate)?
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            guard let swipe = navigationController?.interactivePopGestureRecognizer, swipe.delegate !== self else { return }
+            self.swipe = swipe
+            iOSDelegate = swipe.delegate
+            swipe.isEnabled = true
+            swipe.delegate = self
+        }
+
+        /// Hands the swipe back, or one on the first page would start going back from nowhere and freeze it.
+        override func viewDidDisappear(_ animated: Bool) {
+            super.viewDidDisappear(animated)
+            if swipe?.delegate === self { swipe?.delegate = iOSDelegate }
+        }
+
+        func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+            (navigationController?.viewControllers.count ?? 0) > 1
+        }
     }
 }
 
@@ -99,6 +168,23 @@ struct AddButton: View {
         .buttonStyle(.ouroPress)
         .accessibilityLabel(label)
         .sensoryFeedback(.impact(weight: .medium), trigger: pressed)
+    }
+}
+
+/// His close mark in a sheet's top corner. Pass the sheet `closeLabel: nil`, or a book's page draws a second one.
+struct SheetCloseButton: View {
+    let id: String
+    @Environment(\.ouroFoldSheetClose) private var close
+
+    var body: some View {
+        Button { close() } label: {
+            Glyph(kind: .close, size: 22, color: Palette.accent)
+                .frame(width: 44, height: 44)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.ouroPress)
+        .accessibilityLabel("Close")
+        .accessibilityIdentifier(id)
     }
 }
 

@@ -6,7 +6,7 @@ import SwiftUI
 struct DetailsTarget: Identifiable {
     let id: UUID
     let visit: Int
-    /// It opened by itself after the flush, so one tap on a shape is all it takes.
+    /// From the line under the wheel, so one tap on a shape is all it takes.
     var asking = false
 }
 
@@ -55,7 +55,7 @@ struct DetailsSheet: View {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: tile), spacing: 4)], spacing: 8) {
                         ForEach(BristolType.allCases) { shape($0) }
                     }
-                    Text(bristol.map { "Type \($0.rawValue): \($0.summary.lowercased())" } ?? "From hard (1) to watery (7). Tap the closest.")
+                    Text(bristol.map { "Type \($0.rawValue): \($0.summary.lowercased())" } ?? "1 is hard, 4 is smooth, 7 is watery. Tap the closest.")
                         .font(.poopalz(.subheadline, weight: .semibold))
                         .foregroundStyle(Palette.cocoa)
                         .frame(maxWidth: .infinity)
@@ -114,7 +114,7 @@ struct DetailsSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(asking && entry?.hasDetails != true && ateNote.isEmpty && !model.privatePictures.has(id) ? "Skip" : "Done") {
+                    Button("Done") {
                         saveNote()
                         close()
                     }
