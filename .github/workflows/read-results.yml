@@ -40,6 +40,6 @@ jobs:
           done
       - if: matrix.run == '51948388206'
         run: |
-          mkdir -p t/scripts t/.github/workflows; cp .github/ci-ui-infra.sh .github/test-ci-ui-infra.sh .github/ci-lost-taps.py t/scripts/
+          mkdir -p t/scripts t/.github/workflows; cp .github/ci-ui-infra.sh .github/test-ci-ui-infra.sh t/scripts/
           for f in scripts/ci-quiet-watch.sh scripts/ci-broken-runner.sh .github/workflows/feel-phones.yml; do gh api "repos/ourostack/ouro-ui-apple/contents/$f" --jq .content | base64 -d > "t/$f"; done
           cd t; sh scripts/test-ci-ui-infra.sh 2>&1 | sed 's/^/case: /'; echo "case: exit ${PIPESTATUS[0]}"
