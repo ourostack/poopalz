@@ -688,6 +688,24 @@ final class FirstDropUITests: XCTestCase {
         frames("any-emoji-loo", count: 4)
     }
 
+    /// THROWAWAY: does the first screen's privacy link open the page?
+    func testBackGlassLink() {
+        let app = launch()
+        let start = app.buttons["onboarding.start"]
+        XCTAssertTrue(start.waitForExistence(timeout: patience))
+        start.tap()
+        let link = app.links.firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: patience))
+        let words = XCTAttachment(string: app.links.allElementsBoundByIndex.map { "\($0.identifier) | \($0.label) | \($0.frame) | \($0.value ?? "")" }.joined(separator: "\n"))
+        words.name = "links"
+        words.lifetime = .keepAlways
+        add(words)
+        proof("link-before")
+        link.tap()
+        sleep(12)
+        proof("link-after")
+    }
+
     /// THROWAWAY
     func testBackGlass() {
         for n in 0...5 {

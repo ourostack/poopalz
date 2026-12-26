@@ -57,7 +57,7 @@ jobs:
           tests() {
             xcrun simctl bootstatus "$SIM" -b > /dev/null
             xcodebuild test -quiet -project Poopalz.xcodeproj -scheme Poopalz -destination "id=$SIM" \
-              -only-testing:PoopalzUITests/FirstDropUITests/testBackGlass -resultBundlePath build/Test.xcresult CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$RUNNER_TEMP/test.log"
+              -only-testing:PoopalzUITests/FirstDropUITests/testBackGlass -only-testing:PoopalzUITests/FirstDropUITests/testBackGlassLink -resultBundlePath build/Test.xcresult CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$RUNNER_TEMP/test.log"
           }
           tests && exit
           # The log has no word of why a test failed (-quiet), so the script reads it from the results.
