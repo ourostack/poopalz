@@ -85,6 +85,10 @@ public actor FakePoopalzService: PoopalzService {
     /// How many are in your loo, for screenshots: people arrive a moment after you do, and each throws a few.
     public func setCrowd(_ many: Int) { crowd = many }
     private var crowd = 1
+    /// What another phone of yours does a moment after you sit down with a 🚨, for a walk with only one phone.
+    public enum Elsewhere: String, Sendable { case lands, falseAlarm }
+    public func setElsewhere(_ what: Elsewhere) { elsewhere = what }
+    private var elsewhere: Elsewhere?
     /// Every line opened, newest last, for a test to be the other phones on.
     public private(set) var lines: [FakeLine] = []
     /// Fails this many next drop sends as unreachable, then works.
@@ -560,6 +564,12 @@ public actor FakePoopalzService: PoopalzService {
         let people = item.mine ? [pooping] : [pooping, PlayPerson(seat: 1, hue: 1, name: account?.name)]
         line.hear(.hi(you: people.count - 1, loo: "loo-\(dropID)", f: 0, people: people))
         if item.mine, crowd > 1 { Task { await fill(line, beside: pooping) } }
+        if item.mine, item.type == .warning, let elsewhere {
+            Task {
+                try? await Task.sleep(for: .seconds(6))
+                line.hear(elsewhere == .lands ? .who([PlayPerson(seat: 0, poo: true, name: item.from.name, kind: .pizza)]) : .done)
+            }
+        }
         return line
     }
 

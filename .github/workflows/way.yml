@@ -18,7 +18,7 @@ jobs:
         xcodegen generate
       after: |
         run="$(find "$DERIVED/Build/Products" -maxdepth 1 -name '*.xctestrun' | head -1)"
-        bash .github/film.sh "$run" "$DUO_DIR/shots/film" largest
+        WIDE=900 bash .github/film.sh "$run" "$DUO_DIR/shots/film" largest
   few:
     name: Only the films
     needs: open

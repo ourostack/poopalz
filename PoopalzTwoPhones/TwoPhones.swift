@@ -63,8 +63,8 @@ final class TwoPhones: XCTestCase {
         try phone.wait(for: "reacted", timeout: turn)
         try hear(phone, "Jordan 🔥 your 💩")
         try openTab(phone, "Feed")
-        let fire = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH '🔥 1'")).firstMatch
-        XCTAssertTrue(fire.waitForExistence(timeout: patience), "Jordan's reaction isn't in Riley's feed")
+        let fire = app.descendants(matching: .any).matching(NSPredicate(format: "label == '🔥 from Jordan'")).firstMatch
+        XCTAssertTrue(fire.waitForExistence(timeout: patience), "Riley's feed doesn't say Jordan reacted")
         phone.shot("jordan-reacted")
         try phone.post("done")
     }
@@ -238,6 +238,10 @@ final class TwoPhones: XCTestCase {
 
         // Off to another app: the line closes. Coming back opens it again, with everything where it was.
         phone.goHome()
+        // Opened before iOS has put it away, it goes away after all, and stays there.
+        let end = Date.now.addingTimeInterval(patience)
+        while !app.wait(for: .runningBackground, timeout: 1), app.state == .runningForeground, Date.now < end {}
+        XCTAssertNotEqual(app.state, .runningForeground, "iOS never put Poopalz away")
         app.activate()
         try see("Jordan came back to an empty screen") { state in state.things.contains { $0.isWhere(flung) } }
         try phone.post("back")

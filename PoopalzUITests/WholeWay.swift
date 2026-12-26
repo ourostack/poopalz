@@ -61,4 +61,14 @@ final class WholeWay: XCTestCase {
         app.buttons["celebration.done"].tap()
         Thread.sleep(forTimeInterval: 4)
     }
+
+    /// It lands on another phone of yours, and then the next one is a false alarm there.
+    func testElsewhere() {
+        for (what, wait) in [("lands", 8.0), ("falseAlarm", 6.0)] {
+            let app = launch(["-PoopalzElsewhere", what])
+            tap("wheel.brewing", app, then: 2)
+            tap("picker.send", app, then: wait)
+            tap("celebration.done", app, then: 4)
+        }
+    }
 }

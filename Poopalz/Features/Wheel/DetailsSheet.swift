@@ -6,7 +6,7 @@ import SwiftUI
 struct DetailsTarget: Identifiable {
     let id: UUID
     let visit: Int
-    /// From the line under the wheel, so one tap on a shape is all it takes.
+    /// From the line under the wheel.
     var asking = false
 }
 
@@ -22,7 +22,8 @@ extension View {
     }
 }
 
-/// How one poo went: which shape, and "Notice anything?". Every tap is saved as you make it, in your private log.
+/// How one poo went: which shape, and "Notice anything?". Every tap is saved as you make it, in your private log, and it
+/// stays up until you close it.
 struct DetailsSheet: View {
     let id: UUID
     let asking: Bool
@@ -30,9 +31,6 @@ struct DetailsSheet: View {
     @Environment(AppModel.self) private var model
     // Not `dismiss`: on a book's page the sheet is not a presentation of its own.
     @Environment(\.ouroFoldSheetClose) private var close
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
-    @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
-    @State private var closing: Task<Void, Never>?
     @State private var isPicking = false
     /// What you ate, as you type it. Saved when you stop.
     @State private var ateNote = ""
@@ -86,7 +84,7 @@ struct DetailsSheet: View {
                         }
                         OuroTextField("What you ate", text: $ateNote, placeholder: "Or type it. Pals never get this") { isTyping = false }
                             .focused($isTyping)
-                            .onChange(of: isTyping) { if isTyping { closing?.cancel() } else { saveNote() } }
+                            .onChange(of: isTyping) { if !isTyping { saveNote() } }
                             .onChange(of: ateNote) { if ateNote.count > 200 { ateNote = String(ateNote.prefix(200)) } }
                             .accessibilityIdentifier("ate.note")
                     }
@@ -104,7 +102,6 @@ struct DetailsSheet: View {
             .scrollDismissesKeyboard(.interactively)
             .onAppear { ateNote = entry?.ateNote ?? "" }
             .onDisappear(perform: saveNote)
-            .onChange(of: isPicking) { closing?.cancel() }
             .navigationDestination(isPresented: $isPicking) {
                 if let entry { InnerBowlPicker(entry: entry, isUp: $isPicking) }
             }
@@ -132,14 +129,6 @@ struct DetailsSheet: View {
         let selected = bristol == type
         return Button {
             model.addDetails(to: id, bristol: selected ? nil : type, notices: notices)
-            closing?.cancel()
-            // Unless there's something to read first, or the rest of the page takes longer to get to.
-            guard asking, !selected, !isTyping, model.innerBowl.isEmpty, !model.logUnsaved, !notices.contains(where: \.isRedFlag), !voiceOver, !switchControl else { return }
-            closing = Task {
-                // Long enough to see which one you hit, and any other tap keeps it up.
-                try? await Task.sleep(for: .seconds(0.7))
-                if !Task.isCancelled { close() }
-            }
         } label: {
             VStack(spacing: 4) {
                 BristolShape(type: type).frame(height: 32)
@@ -161,7 +150,6 @@ struct DetailsSheet: View {
     private func food(_ food: Food) -> some View {
         let on = entry?.foods.contains(food) == true
         return Button {
-            closing?.cancel()
             model.changeDetails(of: id) { $0.ate = ($0.ate ?? []).symmetricDifference([food.rawValue]) }
         } label: {
             Text(food.emoji)
@@ -186,7 +174,6 @@ struct DetailsSheet: View {
     private func noticeChip(_ notice: GutNotice) -> some View {
         let on = notices.contains(notice)
         return Button {
-            closing?.cancel()
             model.addDetails(to: id, bristol: bristol, notices: notices.symmetricDifference([notice]))
         } label: {
             Label(notice.label, systemImage: on ? "checkmark" : "plus")
@@ -223,11 +210,17 @@ struct FlowRow<Item: Identifiable, Content: View>: View {
 struct FlowLayout: Layout {
     var spacing: CGFloat = 8
 
+    /// Its natural size, or as tall as it needs when that's wider than a whole row.
+    private func size(of subview: LayoutSubview, in width: CGFloat) -> CGSize {
+        let size = subview.sizeThatFits(.unspecified)
+        return size.width > width ? subview.sizeThatFits(ProposedViewSize(width: width, height: nil)) : size
+    }
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? .infinity
         var x: CGFloat = 0, y: CGFloat = 0, row: CGFloat = 0, widest: CGFloat = 0
         for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
+            let size = size(of: subview, in: width)
             if x > 0, x + size.width > width {
                 y += row + spacing
                 x = 0
@@ -243,7 +236,7 @@ struct FlowLayout: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var x = bounds.minX, y = bounds.minY, row: CGFloat = 0
         for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
+            let size = size(of: subview, in: bounds.width)
             if x > bounds.minX, x + size.width > bounds.maxX {
                 y += row + spacing
                 x = bounds.minX

@@ -17,7 +17,7 @@ if [ "$3" = largest ]; then
   done
   echo "filming with: ${show:-no screen named}"
 fi
-for which in Pals Brewing Alone BigText; do
+for which in Pals Brewing Alone BigText Elsewhere; do
  # simctl sometimes stops filming early, so a film that's too short is made once more.
  for go in 1 2; do
   film="$T/$which.mov"
@@ -31,7 +31,7 @@ for which in Pals Brewing Alone BigText; do
   [ "${secs:-0}" -ge 30 ] && break
  done
   grep -E "whole-way|error:|Test Case.*(passed|failed)" "$T/$which.log" | cut -c1-250 | tee "$out/$which.txt"
-  "$ff" -loglevel error -sseof -48 -i "$film" -vf "fps=12,scale=300:-2" -c:v libx264 -crf 32 -pix_fmt yuv420p "$out/$which.mp4"
+  "$ff" -loglevel error -sseof -48 -i "$film" -vf "fps=12,scale=${WIDE:-300}:-2" -c:v libx264 -crf 32 -pix_fmt yuv420p "$out/$which.mp4"
   "$ff" -loglevel error -i "$out/$which.mp4" -vf "fps=6,mpdecimate=hi=1500:lo=600:frac=0.02,scale=180:-2,drawtext=text='%{pts}':x=3:y=3:fontsize=12:box=1,tile=10x5" -fps_mode vfr -q:v 6 "$out/$which-%d.jpg"
 done
 ls -l "$out"

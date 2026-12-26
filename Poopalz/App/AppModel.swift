@@ -201,6 +201,13 @@ final class AppModel {
             var seed = FakePoopalzService.Seed.crowd()
             if !config.seedPals { (seed.pals, seed.feed) = ([], []) }
             if !config.seedPals, !config.invited { (seed.requests, seed.suggestions) = ([], []) }
+            // A drop of your own that everybody reacted to, with the longest name there can be.
+            if UserDefaults.standard.bool(forKey: "PoopalzReactions") {
+                let names = [("Felix", "🙌"), ("Bartholomew Featherstone", "🙌"), ("Maya", "🙌"), ("Dana", "🙌"), ("Theo", "🔥"), ("Oren", "😂")]
+                seed.feed.insert(FeedItem(id: "d0", from: PersonRef(id: "me", name: "Ari"), type: .explosive, at: .now, mine: true, reactions: names.map {
+                    Reaction(from: PersonRef(id: "pal-\($0.0)", name: $0.0), emoji: Chosen($0.1), at: .now)
+                }), at: 0)
+            }
             if config.seedInvites {
                 let soon = Date().addingTimeInterval(-3 * 3600)
                 seed.made = [Invite(code: "invitekim", at: soon), Invite(code: "invitesam", at: soon, openedAt: soon), Invite(code: "invitenoa", at: soon, here: true)]
@@ -213,6 +220,7 @@ final class AppModel {
             let model = AppModel(api: fake, tokens: MemoryTokenStore("fake-token"), logFile: GutLogFile(url: dir.appendingPathComponent("gut-log.json")), defaults: defaults)
             let crowd = UserDefaults.standard.integer(forKey: "PoopalzCrowd")
             if crowd > 1 { Task { await fake.setCrowd(crowd) } }
+            if let elsewhere = UserDefaults.standard.string(forKey: "PoopalzElsewhere").flatMap(FakePoopalzService.Elsewhere.init) { Task { await fake.setElsewhere(elsewhere) } }
             if UserDefaults.standard.bool(forKey: "PoopalzPicture"), let png = UIImage(named: PalPose.highFive.rawValue).flatMap(Pictures.small) {
                 Task {
                     await fake.keep(png, as: "a-picture")

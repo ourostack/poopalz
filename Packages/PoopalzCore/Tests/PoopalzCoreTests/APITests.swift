@@ -67,15 +67,16 @@ import Testing
         #expect(String(decoding: try JSONEncoder.poopalz.encode(Audience.pals(["a", "b"])), as: UTF8.self) == "[\"a\",\"b\"]")
     }
 
-    @Test func tallyKeepsWheelOrderAndMarksMine() {
+    @Test func tallySaysWhoInWheelOrder() {
         let item = FeedItem(id: "d", from: PersonRef(id: "u", name: "U"), type: .goodOl, at: .now, mine: false, reactions: [
             Reaction(from: PersonRef(id: "me", name: "Me"), emoji: "🧻", at: .now),
             Reaction(from: PersonRef(id: "x", name: "X"), emoji: "🙌", at: .now),
             Reaction(from: PersonRef(id: "y", name: "Y"), emoji: "🙌", at: .now),
+            Reaction(from: PersonRef(id: "z", name: "Z"), emoji: "🧻", at: .now.addingTimeInterval(-9)),
         ])
         let tally = item.tally(me: "me")
         #expect(tally.map(\.emoji) == ["🙌", "🧻"])
-        #expect(tally.map(\.count) == [2, 1])
+        #expect(tally.map(\.names) == [["X", "Y"], ["You", "Z"]])
         #expect(tally.map(\.mine) == [false, true])
     }
 }

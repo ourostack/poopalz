@@ -190,6 +190,9 @@ import SwiftUI
         connecting = nil
     }
 
+    /// It ended, and not from here: another phone of yours did it, or everybody else has gone. There's nothing left to do but go.
+    var endedElsewhere: Bool { isOver && !hasFlushed }
+
     /// You've had a feeling 🚨, and nothing yet.
     var isBrewing: Bool { isPooping && kind == .warning }
     /// What to say once it has landed.
