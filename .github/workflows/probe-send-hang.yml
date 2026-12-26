@@ -35,12 +35,13 @@ jobs:
       - run: python3 -I tooling/scripts/ci-simulator.py wait send-hang 240
       - name: Press Send over and over
         run: |
-          python3 -I app/scripts/probe-hang-sampler.py > "$RUNNER_TEMP/samples.txt" 2>&1 &
+          : > "$RUNNER_TEMP/test.log"
+          python3 -I app/scripts/probe-hang-sampler.py "$RUNNER_TEMP/test.log" > "$RUNNER_TEMP/samples.txt" 2>&1 &
           run=$(ls "$RUNNER_TEMP"/build/Build/Products/*.xctestrun | head -1)
           code=0
-          xcodebuild test-without-building -xctestrun "$run" -destination "id=$UDID" -only-testing:PoopalzUITests/SendHangProbe -parallel-testing-enabled NO > "$RUNNER_TEMP/test.log" 2>&1 || code=$?
+          xcodebuild test-without-building -xctestrun "$run" -destination "id=$UDID" -only-testing:PoopalzUITests/SendHangProbe -parallel-testing-enabled NO -test-iterations 40 > "$RUNNER_TEMP/test.log" 2>&1 || code=$?
           kill %1 || true
           echo "xcodebuild ended with $code"
-          grep -E "PROBE|error:|Test Case" "$RUNNER_TEMP/test.log" | cut -c1-240
+          grep -E "PROBE answered|error:" "$RUNNER_TEMP/test.log" | cut -c1-240
           echo "=== samples"
           head -c 60000 "$RUNNER_TEMP/samples.txt"
