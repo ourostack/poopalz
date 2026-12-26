@@ -9,11 +9,11 @@ import notes
 
 class Notes(unittest.TestCase):
     def test_a_plain_note_is_fine(self):
-        self.assertEqual(notes.problems("n", "Draw your own poo. After a drop, tap the smiley beside Flush, then ✏️."), [])
+        self.assertEqual(notes.problems("n", "Draw your own poo. After a drop, tap the smiley beside Flush, then the pencil."), [])
         self.assertEqual(notes.problems("n", "Nothing to see.\n"), [])
 
     def test_commit_titles_are_refused(self):
-        for title in ("Update to Ouro UI v1.3.1379 (#223). Look at Me.", "Tidy the API. Nobody will see it.", "It reads better. See https://poopalz.com now."):
+        for title in ("Update to Ouro UI v1.3.1379 (#223). Look at Me.", "Tidy the API. Nobody will see it.", "It reads better. See https://poopalz.com now.", "Draw one. Tap ✏️.", "Have a 💩. It's on Drop."):
             self.assertTrue(notes.problems("n", title), title)
         self.assertIn("where to find it", notes.problems("n", "Draw your own poo.")[0])
 
