@@ -4,12 +4,7 @@ import SwiftUI
 // Ari's 2019 chrome: the brown top bar, his "+" and his line glyphs
 // (brand/original/svg: add-button, chevron, magnifier, close).
 
-/// A main screen: its own navigation stack, with his brown carried down any side iOS keeps for itself.
-///
-/// The iPhone Duo puts the clock and the tab rail down the right side, on the cover and on the open right page. A
-/// scroll view's colours reach under them, so the top bar ended halfway down the clock and every row ran under the
-/// tabs. The brown meets the top bar there and reads as one frame. An ordinary iPhone, upright, has no such side and
-/// is drawn as it was.
+/// A main screen: its own navigation stack. Each page in it wears ``SwiftUICore/View/poopalzTopBar(_:)``.
 struct PoopalzStack<Content: View>: View {
     @ViewBuilder var content: Content
 
@@ -17,22 +12,34 @@ struct PoopalzStack<Content: View>: View {
         NavigationStack { content }
             // iOS fills the Back button with this. The bar is always dark, where the accent is orange and hid the arrow.
             .tint(Palette.brown)
-            .overlay {
-                GeometryReader { proxy in
-                    let safe = proxy.safeAreaInsets
-                    let height = proxy.size.height + safe.top + safe.bottom
-                    if safe.leading > 0 || safe.trailing > 0 {
-                        ZStack(alignment: .topLeading) {
-                            Palette.brown.frame(width: safe.leading, height: height)
-                                .offset(x: -safe.leading, y: -safe.top)
-                            Palette.brown.frame(width: safe.trailing, height: height)
-                                .offset(x: proxy.size.width, y: -safe.top)
-                        }
-                    }
+    }
+}
+
+/// His brown, carried down any side iOS keeps for itself.
+///
+/// The iPhone Duo puts the clock and the tab rail down the right side, on the cover and on the open right page. A
+/// scroll view's colours reach under them, so the top bar ended halfway down the clock and every row ran under the
+/// tabs. The brown meets the top bar there and reads as one frame. An ordinary iPhone, upright, has no such side and
+/// is drawn as it was.
+///
+/// It's drawn on the page, not over the stack: with the Duo open the right page's Back button is in that side, and the
+/// brown hid it.
+private struct BrownSides: View {
+    var body: some View {
+        GeometryReader { proxy in
+            let safe = proxy.safeAreaInsets
+            let height = proxy.size.height + safe.top + safe.bottom
+            if safe.leading > 0 || safe.trailing > 0 {
+                ZStack(alignment: .topLeading) {
+                    Palette.brown.frame(width: safe.leading, height: height)
+                        .offset(x: -safe.leading, y: -safe.top)
+                    Palette.brown.frame(width: safe.trailing, height: height)
+                        .offset(x: proxy.size.width, y: -safe.top)
                 }
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
             }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -48,6 +55,7 @@ extension View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
+            .overlay { BrownSides() }
             .tint(Palette.accent)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)

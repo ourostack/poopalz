@@ -523,6 +523,10 @@ final class DuoUITests: XCTestCase {
         let telemetry = app.switches["me.telemetry"].firstMatch
         XCTAssertTrue(telemetry.waitForExistence(timeout: 15), "Settings should open")
         try hinge.shot("journey-12-book-settings")
+        app.buttons.matching(NSPredicate(format: "identifier == 'BackButton' OR label == 'Back'")).firstMatch.tap()
+        XCTAssertTrue(telemetry.waitForNonExistence(timeout: 15), "in a book, Back should leave Settings")
+        app.buttons["me.settings"].tap()
+        XCTAssertTrue(telemetry.waitForExistence(timeout: 15), "Settings should open again")
         try hinge.set(.closed)
         XCTAssertTrue(telemetry.waitForExistence(timeout: patience), "shutting the Duo should keep Settings open")
         try hinge.shot("journey-13-cover-settings")
