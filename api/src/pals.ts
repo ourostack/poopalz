@@ -2,7 +2,7 @@ import { picturesFrom } from "./pictures";
 import { part, sittingAt } from "./loo";
 import { authenticate, later, me, notify, type Account, type Ctx } from "./context";
 import type { Env } from "./env";
-import { invitedHash, suggestionsFor } from "./findpals";
+import { claimLateInvite, invitedHash, suggestionsFor } from "./findpals";
 import { ApiError, INVITE_ALPHABET, json, nowIso, onlyKeys, randomFrom, readJson } from "./http";
 import { buildPalPush } from "./push";
 import { LIMITS, clientIp, enforce } from "./ratelimit";
@@ -51,17 +51,36 @@ export async function getInvite(c: Ctx): Promise<Response> {
   return json({ from: { name: from.name, handle: from.handle } });
 }
 
-/** A code for one person, so you can see when they join. `toHash` is the email it goes to, when it goes to one. */
+/** A code for one person, so you can see when they join. `toHash` is the email it goes to, which only builds from before `/sent` say here. */
 export async function createInvite(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
   await enforce(c.env.DB, [[LIMITS.palsPerAccount, account.id]]);
   const body = await readJson(c.request);
   onlyKeys(body, ["toHash"]);
-  const toHash = await invitedHash(c.env, body.toHash);
+  let toHash = await invitedHash(c.env, body.toHash, "toHash");
+  // Past the day's limit the link still works, and only the matching stops.
+  if (toHash) await enforce(c.env.DB, [[LIMITS.invitesSentPerAccount, account.id]]).catch(() => (toHash = null));
   const code = randomFrom(INVITE_ALPHABET, 10);
   const at = nowIso();
   await c.env.DB.prepare("INSERT INTO invites (code, account_id, created_at, to_hash) VALUES (?1, ?2, ?3, ?4)").bind(code, account.id, at, toHash).run();
   return json({ invite: { code, at, openedAt: null, joinedId: null, here: false } }, 201);
+}
+
+/** The invite went out: to the number behind `toPhoneHash`, and `toHash` is their email. Whoever signs up with either finds it waiting. */
+export async function inviteSent(c: Ctx): Promise<Response> {
+  const account = await authenticate(c);
+  await enforce(c.env.DB, [[LIMITS.invitesSentPerAccount, account.id]]);
+  const body = await readJson(c.request);
+  onlyKeys(body, ["toHash", "toPhoneHash"]);
+  const [toHash, toPhoneHash] = [await invitedHash(c.env, body.toHash, "toHash"), await invitedHash(c.env, body.toPhoneHash, "toPhoneHash")];
+  const code = decodeURIComponent(c.params[0]);
+  // What an invite already says stays, so asking twice changes nothing and can't bring back a request somebody turned down.
+  const { meta } = await c.env.DB.prepare(
+    `UPDATE invites SET to_hash = COALESCE(to_hash, ?1), to_phone_hash = COALESCE(to_phone_hash, ?2)
+     WHERE code = ?3 AND account_id = ?4 AND joined_id IS NULL AND ((?1 IS NOT NULL AND to_hash IS NULL) OR (?2 IS NOT NULL AND to_phone_hash IS NULL))`,
+  ).bind(toHash, toPhoneHash, code, account.id).run();
+  if (meta.changes > 0) await claimLateInvite(c, code, [toHash, toPhoneHash]);
+  return json({ ok: true });
 }
 
 export async function cancelInvite(c: Ctx): Promise<Response> {
@@ -141,7 +160,7 @@ export async function declineRequest(c: Ctx): Promise<Response> {
 
 /**
  * Everything My Pals shows: your pals, who has asked you, the invites you made, who you asked in the last 30 days, and
- * who you might know. An invite is `here` once the person it was emailed to has signed up but not said yes. A no looks
+ * who you might know. An invite is `here` once the person it went to has signed up but not said yes. A no looks
  * the same as no answer yet.
  */
 export async function listPals(c: Ctx): Promise<Response> {

@@ -35,9 +35,11 @@ final class AppModel {
         var name: String
         /// The phone number or email it went to.
         var contact: String
-        /// Their email, when your contacts has one, so the invite is waiting if they sign up with it.
+        /// Their email, when your contacts has one, so the invite is waiting if they sign up with that instead.
         var email: String?
         var nudgedAt: Date?
+        /// True from when the text went until the server knows who it went to.
+        var unsaid: Bool?
     }
 
     /// Someone you invited, and how far they've got.
@@ -925,6 +927,7 @@ final class AppModel {
                 justJoined = pals.first { $0.id == id }
             }
             offline = false
+            await sayWhereInvitesWent()
         } catch { noteFailure(error, for: id, in: session) }
     }
 
@@ -956,12 +959,13 @@ final class AppModel {
 
     func nudged(_ person: Invited) {
         changeInvited(of: owner) { $0[person.id, default: Invitee(name: person.name, contact: "")].nudgedAt = now() }
+        if let invite = person.invite { textWent(for: invite.code) }
     }
 
     /// Makes an invite for one person and remembers who it's for.
     func invite(_ person: Invitee) async throws -> Invite {
         let owner = owner
-        let invite = try await api.createInvite(email: person.email)
+        let invite = try await api.createInvite()
         changeInvited(of: owner) { $0[invite.code] = person }
         return invite
     }
@@ -970,6 +974,28 @@ final class AppModel {
         if !waiting.contains(where: { $0.code == invite.code }) { waiting.insert(invite, at: 0) }
         telemetry.count(.inviteSent)
         Task { await askForPush(.joins(invited[invite.code]?.name)) }
+        textWent(for: invite.code)
+    }
+
+    private func textWent(for code: String) {
+        guard invited[code]?.contact.isEmpty == false else { return }
+        changeInvited(of: account?.id) { $0[code]?.unsaid = true }
+        Task { await sayWhereInvitesWent() }
+    }
+
+    private var sayingInvites = false
+
+    /// Tells the server who your texts went to, so an invite is waiting when they sign up. What doesn't get through goes
+    /// again with the next look at your pals.
+    private func sayWhereInvitesWent() async {
+        guard !sayingInvites else { return }
+        sayingInvites = true
+        defer { sayingInvites = false }
+        let owner = account?.id
+        while account?.id == owner, let (code, person) = invited.first(where: { $0.value.unsaid == true }) {
+            do { try await api.inviteSent(code: code, number: AccountContact.surelyPlusOne(person.contact), email: person.email) } catch { return }
+            changeInvited(of: owner) { $0[code]?.unsaid = nil }
+        }
     }
 
     /// Your link went out to someone, but only they and you know who.

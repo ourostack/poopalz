@@ -99,7 +99,7 @@ public struct FoundPal: Codable, Sendable, Equatable {
     }
 }
 
-/// Emails go to the API as hashes only.
+/// Emails, and the numbers invites are texted to, go to the API as hashes only.
 public enum EmailHash {
     public static func of(_ email: String) -> String {
         SHA256.hash(data: Data(email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().utf8)).map { String(format: "%02x", $0) }.joined()

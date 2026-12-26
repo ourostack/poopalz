@@ -140,6 +140,19 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
         await #expect(throws: PoopalzServiceError.signedOut) { try await nobodys.backedUpLog() }
     }
 
+    @Test func aTextedInviteSaysWhoItWentToAsHashesOnly() async throws {
+        let (api, _) = client()
+        StubProtocol.handler = { _ in (200, Data(#"{"ok":true}"#.utf8)) }
+        try await api.inviteSent(code: "k7qp2xwmab", number: "+15552010123", email: "Sam@example.com")
+        let request = try #require(StubProtocol.requests.first)
+        #expect(request.url?.path == "/v1/invites/k7qp2xwmab/sent")
+        // printf +15552010123 | shasum -a 256
+        #expect(try JSONDecoder().decode([String: String].self, from: request.httpBody ?? Data()) == [
+            "toPhoneHash": "e750eed1c888959d65020d4712f0ec01e2606556fc7b7f5becc144cd8555d1fe",
+            "toHash": "cd25a6171969f2a3c6e35c7667e3908ef1bd2424241db04411a0eec454ca6c16",
+        ])
+    }
+
     @Test func creatingAnAccountKeepsTheToken() async throws {
         let (api, tokens) = client(token: nil)
         StubProtocol.handler = { _ in (200, Data(#"{"id":"u1","token":"secret","name":"Ari","handle":"ari","inviteCode":"ARI1"}"#.utf8)) }
