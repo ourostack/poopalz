@@ -7,6 +7,7 @@ find d -name '*.logarchive' > out/archives.txt; cp out/archives.txt out/archives
 n=0; while read -r a; do n=$((n+1))
   TZ=UTC log show --archive "$a" --style compact --info --debug --start "$(date -u -r 1798326034 '+%Y-%m-%d %H:%M:%S+0000')" --end "$(date -u -r 1798326038 '+%Y-%m-%d %H:%M:%S+0000')" > all$n.txt 2>&1
   wc -l all$n.txt >> out/archives.txt
-  grep -iE "digitizer|cancel|touch|gesture|Poopalz\[.*(pop|transition)|hang|systemGesture|edge" all$n.txt | cut -c1-330 | head -220 > out/touch$n.txt
+  grep -E " (backboardd|Poopalz|SpringBoard)\[" all$n.txt | grep -iE "TouchEvents|digitizer|gesture|cancel.*(touch|path|event)|touching|hang|unresponsive|presence:|appear" | cut -c1-420 | head -150 > out/touch$n.txt
+  grep " Poopalz\[" all$n.txt | cut -c1-260 | head -80 > out/app$n.txt
 done < out/archives.txt.copy 2>/dev/null || true
 ls -l out
