@@ -6,19 +6,22 @@ def walk(n):
     if n.get("nodeType") == "Test Case": cases.append((n["nodeIdentifier"], n.get("result")))
     for c in n.get("children", []): walk(c)
 for n in x("tests")["testNodes"]: walk(n)
-spans = []
+spans, asked = [], []
 for ident, result in cases:
     if "UITests" not in ident and not re.search(r"UI|Feel|Phones", ident): continue
     try: acts = x("activities", "--test-id", ident)
     except Exception: continue
     for run in acts.get("testRuns", []):
         flat = []
-        def dig(a):
+        def dig(a, above=""):
             if a.get("startTime"): flat.append(a["startTime"])
-            for c in a.get("childActivities", []): dig(c)
+            title = a.get("title", "")
+            if title.startswith("Synthesize event"): asked.append((a["startTime"], re.split(r"[ '\"]", above)[0]))
+            for c in a.get("childActivities", []): dig(c, above if title.startswith(("Wait", "Synth")) else title)
         for a in run.get("activities", []): dig(a)
         if flat: spans.append((min(flat), max(flat) + 1, ident, result))
-spans.sort()
+spans.sort(); asked.sort()
+print(collections.Counter(v for _, v in asked).most_common(12))
 print(len(cases), "tests,", len(spans), "with times,", sum(s[3] == "Failed" for s in spans), "failed")
 table, examples = collections.Counter(), collections.defaultdict(list)
 for a in archives:
@@ -49,7 +52,8 @@ for a in archives:
         for k, n in kinds.most_common(25): print("  ", n, k)
     for sender, tap in taps.items():
         where = next(((i, r) for lo, hi, i, r in spans if lo <= tap["t"] <= hi), ("-", "no test"))
-        key = (where[1],) + tuple(f"{k}={min(v, 3)}" for k, v in tap.items() if k != "t" and v)
+        verb = next((v for t, v in reversed(asked) if t <= tap["t"] + 0.05), "?")
+        key = (verb, where[1]) + tuple(f"{k}={min(v, 3)}" for k, v in tap.items() if k != "t" and v)
         table[key] += 1
         if len(examples[key]) < 4: examples[key].append((datetime.datetime.fromtimestamp(tap["t"], datetime.timezone.utc).strftime("%H:%M:%S.%f")[:-3], where[0][-60:]))
 for key, n in table.most_common(): print(n, " ".join(key), examples[key] if n < 40 else "")

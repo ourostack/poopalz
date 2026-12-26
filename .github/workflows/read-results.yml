@@ -16,10 +16,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { run: "51906739089", name: two-phones-Poopalz }
           - { run: "51948388206", name: test-results }
           - { run: "51970032227", name: test-results }
           - { run: "51962607515", name: test-results }
+          - { run: "51906739089", name: two-phones-Poopalz }
+          - { run: "51966115880", name: "feel-Poopalz Duo-iPhone-Duo" }
+          - { run: "51963283978", name: "feel-Poopalz Duo-iPhone-Duo" }
     env:
       GH_TOKEN: ${{ github.token }}
       RUN: ${{ matrix.run }}
