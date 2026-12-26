@@ -58,7 +58,6 @@ struct PlayArea: View {
         .accessibilityAction { chuck(at: CGPoint(x: .random(in: 0.2...0.8), y: .random(in: 0.2...0.6))) }
         .accessibilityAction(named: "Get one in the loo") { room.lob() }
         .accessibilityIdentifier("play.area")
-        .accessibilityHidden(room.isOver)
     }
 
     private var value: String {
@@ -329,10 +328,11 @@ struct PlayScreen<Controls: View>: View {
                 .padding(.horizontal, 24)
                 .padding(.top, sideBySide ? 10 : 24)
                 .frame(maxWidth: .infinity)
+                .accessibilityHidden(isPicking)
+                // It fills the screen, so with the ring up VoiceOver would find it where the ring's buttons are.
                 PlayArea(room: room)
+                    .accessibilityHidden(isPicking || room.isOver)
             }
-            // It fills the screen, so VoiceOver would find it where the ring's buttons are.
-            .accessibilityHidden(isPicking)
             HStack(alignment: .top, spacing: 12) {
                 controls(sideBySide).frame(maxWidth: .infinity)
                 if !room.isOver {
