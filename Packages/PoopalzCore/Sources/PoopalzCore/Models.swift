@@ -99,7 +99,7 @@ public struct FoundPal: Codable, Sendable, Equatable {
     }
 }
 
-/// Emails go to the API as hashes only.
+/// Emails, and the numbers invites are texted to, go to the API as hashes only.
 public enum EmailHash {
     public static func of(_ email: String) -> String {
         SHA256.hash(data: Data(email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().utf8)).map { String(format: "%02x", $0) }.joined()
@@ -164,7 +164,7 @@ public struct FeedPage: Codable, Sendable, Equatable {
 
 /// What a push notification is about, from its payload's `kind`, `dropId`, and `type` or `emoji`.
 public struct PushRoute: Equatable, Sendable {
-    public enum Kind: String, Sendable { case drop, reaction, pal }
+    public enum Kind: String, Sendable { case drop, reaction, pal, details }
     public var kind: Kind
     /// The drop it's about; nil for a new pal.
     public var dropID: String?

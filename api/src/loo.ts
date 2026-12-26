@@ -1,7 +1,7 @@
 import type { Account } from "./context";
 import type { Env } from "./env";
 import { nowIso } from "./http";
-import { GUEST, type Guest, type Seated } from "./room";
+import { GUEST, type Company, type Guest, type Seated } from "./room";
 import { met } from "./streaks";
 import type { PooType } from "./types";
 
@@ -105,6 +105,12 @@ export async function open(env: Env, accountId: string): Promise<Response | null
   if (!place) return null;
   const res = await room(env, place.loo).fetch("https://room/", { headers: { upgrade: "websocket", [GUEST]: accountId } });
   return res.status === 101 ? res : null;
+}
+
+/** Who should hear that somebody has just come in, because their phone is away. */
+export async function company(env: Env, accountId: string): Promise<Company[]> {
+  const place = await whereIs(env, accountId);
+  return place && place.drop_id === null ? room(env, place.loo).company(accountId) : [];
 }
 
 /** "Me too", from the loo they're visiting, or their 🚨 has landed. Null when they aren't in one, or are only visiting by the time a `late` one gets here. */

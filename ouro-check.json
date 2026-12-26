@@ -1,0 +1,95 @@
+{
+  "walks": [
+    {
+      "surface": "app",
+      "flow": "One person signs up and invites a pal, the pal joins, they share a loo, and one reacts",
+      "seats": {
+        "someone new, with no invite": "The first screen says what the app is in one line and has one main button. Someone who was invited but came through TestFlight can paste the link there.",
+        "the pal who was invited": "The first screen names who invited them and by which handle, the button says hi to that person, and they're a duo as soon as they've signed up.",
+        "someone embarrassed": "Only the pals ticked before Send it are told, and the push question says health details never go in a notification.",
+        "someone who reads at a large text size": "At accessibility size L the feed's rows grow and nothing is cut off, but only one drop and part of the next fit on the screen."
+      },
+      "copy": [
+        {
+          "where": "the first screen, under the name",
+          "candidates": [
+            "Take a 💩. Tell a pal. High-five about it. And keep a private log of your gut.",
+            "Let your pals know when you go, and keep a private log.",
+            "The app for telling your friends you're on the toilet."
+          ],
+          "chosen": "Take a 💩. Tell a pal. High-five about it. And keep a private log of your gut."
+        },
+        {
+          "where": "the question before iOS asks about notifications, for the pal who was invited",
+          "candidates": ["Want to know when Riley drops one?", "Turn on notifications", "Don't miss your pals' poos"],
+          "chosen": "Want to know when Riley drops one?"
+        }
+      ],
+      "walked": [
+        "walks/app/01-opened-without-an-invite.jpg",
+        "walks/app/02-invited-by-a-pal.jpg",
+        "walks/app/03-asked-about-pushes.jpg",
+        "walks/app/04-on-a-pals-screen.jpg",
+        "walks/app/05-poop-synced.jpg",
+        "walks/app/06-a-pal-reacted.jpg",
+        "walks/app/07-large-text.jpg",
+        "walks/app/08-who-hears.jpg"
+      ]
+    },
+    {
+      "surface": "site",
+      "flow": "Find out what Poopalz is and get it, or open an invite or sign-in link that can't work here",
+      "seats": {
+        "someone new, on an iPhone": "What it does and Get Poopalz are both on the first screen, and the button goes straight to TestFlight.",
+        "someone whose invite has died": "The page says the link is old or was changed, and to ask the pal for a fresh one from the app.",
+        "someone on Android": "They're told there's no app before they're asked for anything. A mistyped address stays in the box with what to fix under it. A dead invite shows this same page without saying the invite is dead.",
+        "someone who zooms to 200%": "Nothing is cut off, but the menu's three links stack with wide gaps and push the headline to the bottom of the screen.",
+        "someone using a screen reader": "Read from the accessibility tree, not heard: headings run in order, Skip to content comes first, the wheel is a named slider, and the Android form's box has its label.",
+        "someone worried about a symptom": "The checkup page puts when to get help right away before everything else, and says the page can't tell them what's wrong."
+      },
+      "copy": [
+        {
+          "where": "poopalz.com's headline",
+          "candidates": ["Tell your pals you're pooping.", "The social network for number two.", "Pooping is better with pals."],
+          "chosen": "Tell your pals you're pooping."
+        },
+        {
+          "where": "the page for an invite that no longer works",
+          "candidates": ["This invite has gone down the drain", "This invite has expired", "We can't find that invite"],
+          "chosen": "This invite has gone down the drain"
+        }
+      ],
+      "walked": [
+        "walks/site/01-home.jpg",
+        "walks/site/02-dead-invite.jpg",
+        "walks/site/03-android.jpg",
+        "walks/site/04-android-typo.jpg",
+        "walks/site/05-home-200-percent.jpg",
+        "walks/site/06-checkup.jpg",
+        "walks/site/07-signin-link-on-the-wrong-device.jpg"
+      ]
+    },
+    {
+      "surface": "email",
+      "flow": "Ask for a sign-in code and use the email that comes",
+      "seats": {
+        "someone signing in": "It arrived about 2 seconds after it was asked for. The code is in the subject, so a notification is enough, and it's the biggest thing in the email.",
+        "someone who didn't ask for it": "The email says to ignore it and nothing happens, and never to share the code.",
+        "someone who opens the link on a computer": "The page says to open the email on the iPhone that asked, and that a six-digit code can be typed into the app instead.",
+        "someone who reads at a large text size": "At 200% the code stays on one line and nothing runs off the side."
+      },
+      "copy": [
+        {
+          "where": "the subject",
+          "candidates": ["405410 is your Poopalz code", "Your Poopalz sign-in code", "Sign in to Poopalz: 405410"],
+          "chosen": "405410 is your Poopalz code"
+        }
+      ],
+      "walked": [
+        "walks/email/01-code-email.jpg",
+        "walks/email/02-code-email-200-percent.jpg",
+        "walks/site/07-signin-link-on-the-wrong-device.jpg"
+      ]
+    }
+  ]
+}

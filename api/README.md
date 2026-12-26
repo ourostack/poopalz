@@ -30,7 +30,8 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 | `DELETE /v1/log?version=<version>` | | `200 {ok:true}`. Deletes the backup only. `409 log_conflict` when a newer version is there. |
 | `POST /v1/devices` | `{apnsToken, environment: "sandbox"\|"production"}` | `201 {device:{apnsToken, environment}}`. Upserts; an account can have several devices. Sends the pushes the account missed. |
 | `DELETE /v1/devices/:apnsToken` | | `200 {ok:true}` |
-| `POST /v1/invites` | `{toHash?}` | `201 {invite:{code,at,openedAt,joinedId,here}}`. A code for one person, used like `inviteCode`, so you can see when they open it and join. `toHash` is the SHA-256 (hex) of the trimmed, lower-case email it goes to: when that person signs up with it, your invite is waiting as a request. We keep an HMAC of it for 90 days at most. |
+| `POST /v1/invites` | `{toHash?}` | `201 {invite:{code,at,openedAt,joinedId,here}}`. A code for one person, used like `inviteCode`, so you can see when they open it and join. Only builds from before `/sent` send `toHash` here. |
+| `POST /v1/invites/{code}/sent` | `{toHash?, toPhoneHash?}` | `{ok:true}`. Say it once the text has gone. `toPhoneHash` is the SHA-256 (hex) of the number, written like `+15550100123`, and `toHash` that of their trimmed, lower-case email: when that person signs up with either, your invite is waiting as a request. We keep an HMAC of each for 90 days at most. |
 | `DELETE /v1/invites/:code` | | `200 {ok}`. That invite stops working. |
 | `POST /v1/me/invite-code` | | `200` as `GET /v1/me`, with a new `inviteCode`. The old link stops working. |
 | `POST /v1/requests` | `{handle}` | Asks someone to be your pal: `202 {asked:{name,handle}}`, or `201 {pal, created}` when they had asked you. They get a push. Someone blocked, or turned down before, gets the same `202` and nothing is sent. |
@@ -54,7 +55,7 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 | `POST /v1/drops/:id/pictures` | a PNG, at most 256 by 256 and 200 KB | `201 {id}`. A genmoji, sticker or drawing about a drop you can see. Send the id as `picture` with a reaction, or on a thing thrown in the loo. One that is on no reaction goes after a day. |
 | `GET /v1/bowl` | | `{mine: [key], pals: {<pal id>: [key]}}`: the public keys that details are locked for (`src/bowl.ts`). |
 | `PUT /v1/bowl/key` | `{key}`, an X25519 public key | `{ok}`. We keep your newest five. |
-| `PUT /v1/drops/:id/details` | `{to: {<pal id>: {<key id>: blob}}}` | `{shown: [<pal id>]}`. Your private details of a drop of yours, locked on your phone for each pal who may see them. It replaces what was there, so `{}` takes them all back. Pals who weren't told about the drop are left out. A pal's feed gives them theirs as `details`. |
+| `PUT /v1/drops/:id/details` | `{to: {<pal id>: {<key id>: blob}}}` | `{shown: [<pal id>]}`. Your private details of a drop of yours, locked on your phone for each pal who may see them. It replaces what was there, so `{}` takes them all back. Each pal gets one push for each drop, which says you shared some and never what. Pals who weren't told about the drop are left out. A pal's feed gives them theirs as `details`. |
 | `GET /v1/pictures/:id` | | The PNG, for whoever sent it, and for their pals who dropped or were told about that drop. Anyone else gets `404 picture_not_found`. |
 
 ### Details
@@ -115,13 +116,15 @@ Pals who go at the same time sit in one loo, the pals they told can come in too,
 
 `node scripts/how-its-going.mjs` answers: does anybody come, is it fun, which toy, do they come back, where do they drop off, and what failed. It needs a `CLOUDFLARE_API_TOKEN` that can read the database.
 
-`event_counts` holds a total for each day, build and name, and nothing about who. The room counts its own under build `api`: how many were in at once, how long people stayed and how much they chucked. The app sends the rest, unless that's turned off in Me.
+`event_counts` holds a total for each day, build and name, and nothing about who. The room counts its own under build `api`: how many were in at once, how long people stayed and how much they chucked. The app sends the rest, unless that's turned off in Settings, on Me.
 
 **Coming back, without who:** the phone remembers the first day it used something (`ComingBack` in PoopalzCore). When that's used again in week 1, 2, 4 or 8, it says "somebody used the loo again in week 2", once, at least ten minutes later. Only a failing line is counted with the app's version: one that a single person still uses would say who. So a week's `again_w2_loo` compares with `first_loo` two weeks before.
 
 ## Push
 
-On a drop, each recipient's devices get a silly line for that poo type. For example, a stanky drop sends "Bada-Bing, Bada-Boom, Ari has cleared the room 😷💩". When someone reacts, the dropper gets "Sam 🙌 your 💩", once however often they change it, and not while they're in the loo to see it fall in. The lines are in `lines.json` in PoopalzCore, which the app shows before you send: add to the end of a list, never in the middle. Somebody's own words come under their name instead.
+On a drop, each recipient's devices get a silly line for that poo type. For example, a stanky drop sends "Bada-Bing, Bada-Boom, Ari has cleared the room 😷💩". When someone reacts, the dropper gets "Sam 🙌 your 💩", once however often they change it, and not while they're in the loo to see it fall in. The lines are in `lines.json` in PoopalzCore, which the app shows before you send: add to the end of a list, never in the middle. Somebody's own words come under their name instead. The lines for reactions, pictures, new pals and asks are `NEWS` in `push.ts`, and can change without a build. `said` keeps the number of the last line somebody got of each kind, so the same one never comes twice running: they work down the list, and a pal who just had the line a sender picked gets the next one.
+
+One thing that happened makes one push. When a pal goes because you did, or sits down in the loo your phone has left, the title of their poo's push says they're going too. A pal who only comes to keep you company while your phone is away makes a `company` push, which the next one in replaces; nobody is named who you muted or can't see there, and nobody makes a second one by popping in and out. When a reaction, a visit to your poo or a poo that answers yours puts your streak up, the same push says so on a second line. When somebody signs up with an email address you invited, `signup` tells you without saying who, until they say yes. `pushed_…` counts how many people each kind reached.
 
 Each push goes to the APNs environment stored with its device token (`api.sandbox.push.apple.com` or `api.push.apple.com`). It uses HTTP/2 with an ES256 provider token signed with WebCrypto and reused for 40 minutes, `apns-topic: com.poopalz.app` and `apns-push-type: alert`. The payload carries `kind` (`drop`, `reaction` or `pal`) and, except for `pal`, `dropId` and `type` or `emoji`, so the app can route a tap.
 

@@ -1,6 +1,7 @@
 /** The inner bowl: private details of a drop, locked on one phone for the pals its owner picked. Nothing here can open them. */
-import { authenticate, later, type Ctx } from "./context";
+import { authenticate, later, notify, type Ctx } from "./context";
 import { ApiError, json, nowIso, onlyKeys, readJson } from "./http";
+import { buildDetailsPush } from "./push";
 import { LIMITS, clientIp, enforce } from "./ratelimit";
 import { addOne } from "./telemetry";
 
@@ -42,7 +43,7 @@ export async function putBowlKey(c: Ctx): Promise<Response> {
   return json({ ok: true });
 }
 
-/** Who can see how a drop of yours went: exactly the pals in `to`, of those who were told about it. Nobody is told. */
+/** Who can see how a drop of yours went: exactly the pals in `to`, of those who were told about it. Each hears once that you did, never what. */
 export async function putDetails(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
   const db = c.env.DB;
@@ -63,11 +64,22 @@ export async function putDetails(c: Ctx): Promise<Response> {
   const mine = await db.prepare("SELECT EXISTS (SELECT 1 FROM drop_recipients WHERE drop_id = d.id AND details IS NOT NULL) AS shown FROM drops d WHERE d.id = ?1 AND d.from_id = ?2")
     .bind(drop, account.id).first<{ shown: number }>();
   if (!mine) throw new ApiError(404, "drop_not_found", "No such drop.");
-  const { results } = await db
-    .prepare("UPDATE drop_recipients SET details = (SELECT value FROM json_each(?2) WHERE key = to_id) WHERE drop_id = ?1 RETURNING to_id AS id, details IS NOT NULL AS shown")
-    .bind(drop, JSON.stringify(body.to))
-    .all<{ id: string; shown: number }>();
-  const shown = results.filter((one) => one.shown).map((one) => one.id);
+  const [now, , told] = await db.batch<{ id: string; shown: number }>([
+    db.prepare("UPDATE drop_recipients SET details = (SELECT value FROM json_each(?2) WHERE key = to_id) WHERE drop_id = ?1 RETURNING to_id AS id, details IS NOT NULL AS shown").bind(drop, JSON.stringify(body.to)),
+    // Taken back before their phone could hear, so they can still hear another time.
+    db.prepare(
+      `UPDATE drop_recipients SET details_told = 0 WHERE drop_id = ?2 AND details IS NULL AND to_id IN
+         (SELECT account_id FROM missed WHERE from_id = ?1 AND kind = 'details' AND json_extract(payload, '$.dropId') = ?2)`,
+    ).bind(account.id, drop),
+    db.prepare("UPDATE drop_recipients SET details_told = 1 WHERE drop_id = ?1 AND details IS NOT NULL AND details_told = 0 RETURNING to_id AS id, 1 AS shown").bind(drop),
+    db.prepare(
+      `DELETE FROM missed WHERE from_id = ?1 AND kind = 'details' AND json_extract(payload, '$.dropId') = ?2
+         AND account_id NOT IN (SELECT to_id FROM drop_recipients WHERE drop_id = ?2 AND details IS NOT NULL)`,
+    ).bind(account.id, drop),
+  ]);
+  const shown = now.results.filter((one) => one.shown).map((one) => one.id);
   if (!mine.shown && shown.length > 0) later(c, () => addOne(db, "shown_details"));
+  const news = told.results.map((one) => one.id);
+  if (news.length > 0) notify(c, news, account.id, { kind: "details" }, (line) => buildDetailsPush(account.name, drop, line));
   return json({ shown });
 }

@@ -50,10 +50,11 @@ private struct Vectors: Decodable {
     /// A phone: its own log and what it remembers, sharing the server and maybe the keychain.
     @MainActor final class Phone {
         var log = GutLog()
-        let backup: LogBackup
+        var now = Date()
+        private(set) var backup: LogBackup!
         init(_ api: FakePoopalzService, _ keys: any LogKeyStore) {
             let name = "poopalz.test.\(UUID())"
-            backup = LogBackup(api: api, keys: keys, defaults: UserDefaults(suiteName: name)!)
+            backup = LogBackup(api: api, keys: keys, defaults: UserDefaults(suiteName: name)!, now: { [unowned self] in now })
         }
         func drop(_ type: PooType = .perfect) { log.add(GutLogEntry(type: type, at: Date())) }
         func sync() async { await backup.sync(accountID: "acct-1", log: { self.log }, adopt: { self.log = $0 }) }
@@ -84,6 +85,23 @@ private struct Vectors: Decodable {
         await new.sync()
         await old.sync()
         #expect(old.log.count == 0)
+    }
+
+    @Test func aFailedSaveIsOnlyTroubleOnceItLasts() async {
+        let api = FakePoopalzService(account: Account(id: "acct-1", name: "Ari", handle: "ari_g", inviteCode: "x"))
+        let phone = Phone(api, MemoryLogKeyStore())
+        await api.setOffline(true)
+        await phone.sync()
+        #expect(phone.backup.trouble(accountID: account) == nil, "No signal for a moment is nothing to say")
+        phone.now += 90_000
+        await phone.sync()
+        #expect(phone.backup.trouble(accountID: account) == .notSaving)
+        await api.setOffline(false)
+        await phone.sync()
+        #expect(phone.backup.trouble(accountID: account) == nil)
+        await api.setOffline(true)
+        await phone.sync()
+        #expect(phone.backup.trouble(accountID: account) == nil, "It worked in between, so the day starts again")
     }
 
     @Test func withoutTheKeyTheBackupIsLeftAlone() async throws {

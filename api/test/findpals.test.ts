@@ -3,12 +3,13 @@ import { sha256Hex } from "../src/http";
 import worker from "../src/index";
 import { account, call, env, palUp, type TestAccount } from "./helpers";
 
-/** Signs up with an email link that was already opened. */
-async function withEmail(name: string, email: string): Promise<TestAccount> {
-  const proof = `proof-${email}`;
-  await env.DB.prepare("INSERT INTO proofs (token_hash, kind, subject, expires_at) VALUES (?1, 'email', ?2, '2999-01-01T00:00:00.000Z')").bind(await sha256Hex(proof), email).run();
+/** Signs up with an email link that was already opened, or a texted code that was already typed. */
+async function signedUp(name: string, kind: "email" | "phone", subject: string): Promise<TestAccount> {
+  const proof = `proof-${subject}`;
+  await env.DB.prepare("INSERT INTO proofs (token_hash, kind, subject, expires_at) VALUES (?1, ?2, ?3, '2999-01-01T00:00:00.000Z')").bind(await sha256Hex(proof), kind, subject).run();
   return (await call<TestAccount>("/v1/accounts", { body: { name, proof } })).body;
 }
+const withEmail = (name: string, email: string) => signedUp(name, "email", email);
 const list = async (who: TestAccount) => (await call("/v1/pals", { token: who.token })).body;
 const find = async (who: TestAccount, ...emails: string[]) =>
   (await call("/v1/pals/find", { token: who.token, body: { hashes: await Promise.all(emails.map(sha256Hex)) } })).body.found;
@@ -52,6 +53,109 @@ describe("an invite sent to an email", () => {
     await env.DB.prepare("UPDATE invites SET created_at = '2020-01-01T00:00:00.000Z' WHERE code = ?1").bind(code).run();
     await worker.scheduled({} as ScheduledController, env);
     expect(await kept()).toBeNull();
+  });
+});
+
+describe("an invite texted to a number", () => {
+  const start = async (from: TestAccount) => (await call("/v1/invites", { token: from.token, body: {} })).body.invite.code as string;
+  const gone = async (from: TestAccount, code: string, number: string, email?: string) =>
+    call(`/v1/invites/${code}/sent`, { token: from.token, body: { toPhoneHash: await sha256Hex(number), ...(email && { toHash: await sha256Hex(email) }) } });
+  const text = async (from: TestAccount, number: string, email?: string) => {
+    const code = await start(from);
+    expect((await gone(from, code, number, email)).status).toBe(200);
+    return code;
+  };
+  /** Adds a number to an account from before sign-in. */
+  const addNumber = async (who: TestAccount, number: string) => {
+    await env.DB.prepare("INSERT INTO proofs (token_hash, kind, subject, expires_at, challenge) VALUES (?1, 'phone', ?2, '2999-01-01T00:00:00.000Z', ?3)").bind(await sha256Hex(number), number, await sha256Hex("v")).run();
+    expect((await call("/v1/signin", { token: who.token, body: { link: number, verifier: "v" } })).body.me).toMatchObject({ id: who.id, signIns: ["phone"] });
+  };
+
+  it("is waiting when that person signs up with the number, or with the email it also went by", async () => {
+    const ari = await account("Ari");
+    await text(ari, "+15552010130", "sam4@example.com");
+    await text(ari, "+15552010131", "kim4@example.com");
+    const [sam, kim] = [await signedUp("Sam", "phone", "+15552010130"), await withEmail("Kim", "kim4@example.com")];
+    for (const who of [sam, kim]) expect((await list(who)).requests).toMatchObject([{ id: ari.id }]);
+    expect((await list(ari)).invites).toMatchObject([{ here: true, joinedId: null }, { here: true, joinedId: null }]);
+    await call(`/v1/requests/${ari.id}/accept`, { token: sam.token, method: "POST" });
+    expect((await list(ari)).invites).toContainEqual(expect.objectContaining({ joinedId: sam.id }));
+  });
+
+  it("finds nobody who wasn't invited, and nobody who blocked you", async () => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    await text(ari, "+15552010132");
+    expect((await list(await signedUp("Lee", "phone", "+15552010133"))).requests).toEqual([]);
+    // Sam's account is from before sign-in, so it can block Ari before the number is known to be Sam's.
+    await palUp(ari, sam);
+    expect((await call("/v1/blocks", { token: sam.token, body: { id: ari.id } })).status).toBeLessThan(300);
+    await addNumber(sam, "+15552010132");
+    expect((await list(sam)).requests).toEqual([]);
+  });
+
+  it("is waiting for an account from before sign-in that adds the number", async () => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    await text(ari, "+15552010136");
+    await addNumber(sam, "+15552010136");
+    expect((await list(sam)).requests).toMatchObject([{ id: ari.id }]);
+  });
+
+  it("only counts once the text has gone, and only from whoever made the invite", async () => {
+    const [ari, kim] = [await account("Ari"), await account("Kim")];
+    await gone(kim, await start(ari), "+15552010137");
+    expect((await list(await signedUp("Sam", "phone", "+15552010137"))).requests).toEqual([]);
+  });
+
+  it("is waiting for somebody who joined before the phone could say who the text went to, once", async () => {
+    const [ari, kim] = [await account("Ari"), await account("Kim")];
+    const before = await signedUp("Lee", "phone", "+15552010150");
+    await env.DB.prepare("UPDATE identities SET created_at = '2020-01-01T00:00:00.000Z' WHERE account_id = ?1").bind(before.id).run();
+    const [code, early] = [await start(ari), await start(ari)];
+    await text(kim, "+15552010151");
+    const sam = await signedUp("Sam", "phone", "+15552010151");
+    await call(`/v1/requests/${kim.id}`, { token: sam.token, method: "DELETE" });
+    await gone(ari, code, "+15552010151");
+    expect((await list(sam)).requests).toMatchObject([{ id: ari.id }]);
+    await call(`/v1/requests/${ari.id}`, { token: sam.token, method: "DELETE" });
+    await gone(ari, code, "+15552010151");
+    expect((await list(sam)).requests).toEqual([]);
+    // Somebody who was here all along isn't given away.
+    await gone(ari, early, "+15552010150");
+    expect((await list(before)).requests).toEqual([]);
+  });
+
+  it("can't be used to watch a lot of numbers", async () => {
+    const ari = await account("Ari");
+    const code = await start(ari);
+    for (let i = 0; i < 50; i++) await gone(ari, code, `+1555202${1000 + i}`);
+    expect((await gone(ari, code, "+15552021999")).status).toBe(429);
+    // Nor emails, the older way: the invite still works, and only the matching stops.
+    await invite(ari, "sam9@example.com");
+    expect((await list(await withEmail("Sam", "sam9@example.com"))).requests).toEqual([]);
+  });
+
+  it("never finds a number by the field older builds use for emails", async () => {
+    const ari = await account("Ari");
+    await invite(ari, "+15552010138");
+    expect((await list(await signedUp("Sam", "phone", "+15552010138"))).requests).toEqual([]);
+  });
+
+  it("keeps the number's hash for 90 days at most, and never as it was sent", async () => {
+    const ari = await account("Ari");
+    const [code, number] = [await text(ari, "+15552010134"), await sha256Hex("+15552010134")];
+    const kept = () => env.DB.prepare("SELECT to_phone_hash FROM invites WHERE code = ?1").bind(code).first<string | null>("to_phone_hash");
+    expect(await kept()).toMatch(/^[0-9a-f]{64}$/);
+    expect(await kept()).not.toBe(number);
+    await worker.scheduled({} as ScheduledController, env);
+    expect(await kept()).not.toBeNull();
+    await env.DB.prepare("UPDATE invites SET created_at = '2020-01-01T00:00:00.000Z' WHERE code = ?1").bind(code).run();
+    await worker.scheduled({} as ScheduledController, env);
+    expect(await kept()).toBeNull();
+  });
+
+  it("takes a hash only, never the number itself", async () => {
+    const ari = await account("Ari");
+    expect((await call(`/v1/invites/${await start(ari)}/sent`, { token: ari.token, body: { toPhoneHash: "+15552010135" } })).status).toBe(400);
   });
 });
 

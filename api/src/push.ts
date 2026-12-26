@@ -6,17 +6,81 @@ import { DROP_EMOJI, type PooType } from "./types";
 /** What pals get: a few silly lines per poo type, in the spirit of the 2016 app. The app shows the same file's before you send. */
 const LINES: Record<PooType, string[]> = lines;
 
-/** The line the sender saw. */
-export function dropLine(name: string, type: PooType, line: number): string {
-  const all = LINES[type];
-  return all[line % all.length].replaceAll("{name}", () => name);
+/**
+ * What else pals do to each other. Everybody starts at the top of a list and works down it. Keep the emoji in every
+ * reaction, and what to do next in every ask. The app never shows these, so they can change without a build.
+ */
+export const NEWS = {
+  reaction: [
+    "{name} {emoji} your 💩",
+    "{emoji} {name} saw your 💩 and had to say something.",
+    "Your 💩 got a {emoji} from {name}",
+    "{emoji} {name} slid this under the door. It's about your 💩.",
+    "📬 Special delivery for your 💩: {emoji} from {name}",
+  ],
+  picture: [
+    "{name} made you something {emoji}",
+    "{emoji} Your 💩 has inspired {name}. Come and see.",
+    "🖼️ {name} hung a picture by your 💩. Come and look {emoji}",
+    "{emoji} {name} slid a picture under the door. It's about your 💩.",
+  ],
+  pal: [
+    "🙌 {name} said yes! You're a duo now. Somebody has to go first.",
+    "🚪 {name} is in! You're pals now. Who's going first?",
+    "🤝 It's official: you and {name} are poo pals.",
+    "🎉 {name} is your pal now. They'll hear about your next one.",
+  ],
+  ask: [
+    "👋 {name} wants to be your pal. Say yes in My Pals.",
+    "🚪 Knock knock! It's {name}. Say yes in My Pals to be pals.",
+    "🧻 {name} wants to be one of your poo pals. Say yes in My Pals.",
+    "📬 You've got a pal request from {name}. Say yes in My Pals.",
+  ],
+  // Never what the details are: we can't read them, and this shows on a lock screen.
+  details: [
+    "🥣 {name} shared some details about their 💩 with you. Come and see.",
+    "🤫 {name} wants you to know how it went. It's on their 💩 in your feed.",
+    "🥣 You're in {name}'s inner bowl! See how their 💩 went.",
+    "📖 {name} is telling you how it really went. Come and see.",
+  ],
+  // One name or several.
+  company: [
+    "🚪 {name} came to keep you company.",
+    "👋 {name} barged in on you! Come and say hi.",
+    "🧻 {name} popped in to your loo.",
+    "🪑 {name} pulled up a seat in your loo.",
+  ],
+  signup: [
+    "👋 Somebody you invited just signed up! You're pals once they say yes.",
+    "🚪 Somebody you invited is here! You're pals once they say yes.",
+  ],
+} satisfies Record<string, string[]>;
+
+function fill(all: string[], line: number, blanks: Record<string, string>): string {
+  return all[line % all.length].replace(/\{(name|emoji)\}/g, (_, blank: string) => blanks[blank]);
 }
 
+/** The line the sender saw. */
+export const dropLine = (name: string, type: PooType, line: number) => fill(LINES[type], line, { name });
+
+/** Which list a push takes its line from. `line` is the one its sender saw, when they saw one. */
+export interface Lines { kind: PooType | keyof typeof NEWS; line?: number }
+
+export const linesIn = (kind: Lines["kind"]) => (kind in NEWS ? NEWS[kind as keyof typeof NEWS] : LINES[kind as PooType]).length;
+
+const PARTIES: Record<number, string> = { 3: "It's a thing now!", 7: "A whole week!", 14: "Two weeks! Very regular.", 30: "A month! Doctors love you.", 100: "Call the papers!" };
 
 export interface PushMessage {
   payload: Record<string, unknown>;
+  /** A newer push with the same one takes its place. */
   collapseId?: string;
+  /** What to count it as, each under `pushed_`. */
+  counts: string[];
 }
+
+/** Your streak has just gone up with whoever this is about. In words, because "You + Sam 🔥 7" means little off its screen. */
+const fired = (name: string, streak: number) => (streak > 1 ? `\n🔥 ${streak}-day streak with ${name}!${PARTIES[streak] ? ` ${PARTIES[streak]}` : ""}` : "");
+const counted = (what: string, streak: number) => (streak > 1 ? [what, "streak"] : [what]);
 
 /** What a drop says: one of our lines, or the sender's own words. */
 export interface Says { line: number; words?: string }
@@ -24,12 +88,15 @@ export interface Says { line: number; words?: string }
 /**
  * `liveDropId` is the drop that opened the sender's loo, when that isn't their own. Older apps go there. Somebody's own
  * words always come under their name, so nobody can speak for somebody else.
+ * `too`: they went because you did, or came to sit with you, and `streak` is what that made it.
  */
-export function buildDropPush(senderName: string, type: PooType, dropId: string, { line, words }: Says, liveDropId?: string): PushMessage {
+export function buildDropPush(senderName: string, type: PooType, dropId: string, { line, words }: Says, { liveDropId, too = false, streak = 0 }: { liveDropId?: string; too?: boolean; streak?: number } = {}): PushMessage {
+  const title = too ? `${senderName} is going too ${DROP_EMOJI[type]}` : words ? `${senderName} ${DROP_EMOJI[type]}` : "Poopalz";
   return {
+    counts: counted(too ? "drop_too" : "drop", streak),
     payload: {
       aps: {
-        alert: words ? { title: `${senderName} ${DROP_EMOJI[type]}`, body: words } : { title: "Poopalz", body: dropLine(senderName, type, line) },
+        alert: { title, body: (words ?? dropLine(senderName, type, line)) + fired(senderName, streak) },
         sound: "default",
         "thread-id": "drops",
         // Holding it down offers a few reactions, in an app new enough to know this.
@@ -43,11 +110,12 @@ export function buildDropPush(senderName: string, type: PooType, dropId: string,
   };
 }
 
-export function buildReactionPush(reactorName: string, emoji: string, dropId: string, isPicture = false): PushMessage {
+export function buildReactionPush(reactorName: string, emoji: string, dropId: string, kind: "reaction" | "picture", line: number, streak = 0): PushMessage {
   return {
+    counts: counted(kind, streak),
     payload: {
       aps: {
-        alert: { title: "Poopalz", body: isPicture ? `${reactorName} made you something ${emoji}` : `${reactorName} ${emoji} your 💩` },
+        alert: { title: "Poopalz", body: fill(NEWS[kind], line, { name: reactorName, emoji }) + fired(reactorName, streak) },
         sound: "default",
         "thread-id": "reactions",
       },
@@ -58,15 +126,39 @@ export function buildReactionPush(reactorName: string, emoji: string, dropId: st
   };
 }
 
-function palPush(body: string): PushMessage {
-  return { payload: { aps: { alert: { title: "Poopalz", body }, sound: "default", "thread-id": "pals" }, kind: "pal" } };
+/** A pal has shown you how a drop of theirs went. A tap opens it in the feed. */
+export function buildDetailsPush(name: string, dropId: string, line: number): PushMessage {
+  return {
+    counts: ["details"],
+    collapseId: `details-${dropId}`,
+    payload: { aps: { alert: { title: "Poopalz", body: fill(NEWS.details, line, { name }) }, sound: "default", "thread-id": "drops" }, kind: "details", dropId },
+  };
 }
 
-/** Your invite worked: they joined, and you're pals. */
-export const buildPalPush = (name: string) => palPush(`🙌 ${name} said yes! You're a duo now. Somebody has to go first.`);
+/**
+ * `pal`: your invite worked, or they said yes, and you're pals. `ask`: someone who knows your handle wants in. `signup`:
+ * somebody you invited has an account. It never says who, and their yes takes its place.
+ */
+export function buildPalPush({ id, name }: { id: string; name: string }, kind: "pal" | "ask" | "signup", line: number): PushMessage {
+  return { counts: [kind], collapseId: `pal-${id}`, payload: { aps: { alert: { title: "Poopalz", body: fill(NEWS[kind], line, { name }) }, sound: "default", "thread-id": "pals" }, kind: "pal" } };
+}
 
-/** Someone who knows your handle wants in. */
-export const buildAskPush = (name: string) => palPush(`👋 ${name} wants to be your pal. Say yes in My Pals.`);
+/**
+ * Pals came into your loo while your phone was away. The one who has just done so is first, and the streak is with them. The app doesn't know this kind, so a tap opens it
+ * where you left it, which is the loo. The next one in takes this one's place.
+ */
+export function buildCompanyPush(names: string[], dropId: string, line: number, streak = 0): PushMessage {
+  const who = names.length < 3 ? names.join(" and ") : `${names[0]} and ${names.length - 1} more`;
+  return {
+    counts: counted("company", streak),
+    collapseId: `company-${dropId}`,
+    payload: {
+      aps: { alert: { title: "Poopalz", body: fill(NEWS.company, line, { name: who }) + fired(names[0], streak) }, sound: "default", "thread-id": "drops" },
+      kind: "company",
+      dropId,
+    },
+  };
+}
 
 export interface Device {
   apns_token: string;

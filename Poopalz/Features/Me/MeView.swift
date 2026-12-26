@@ -2,18 +2,14 @@ import OuroHX
 import PoopalzCore
 import SwiftUI
 
-/// Your stats, your private Gut Report, gentle nudges, export and the delete buttons.
+/// Your stats, your private Gut Report, gentle nudges and export. The switches and the way out are behind Settings.
 struct MeView: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.ouroToast) private var toast
-    @State private var stoppingBackup = false
-    @State private var restartingBackup = false
-    @State private var confirmDeleteLog = false
-    @State private var confirmDeleteAccount = false
     @OuroKeptState private var exporting: Int? = nil
     @OuroKeptState private var editing: Int? = nil
     @OuroKeptState private var showingSources: Int? = nil
-    @State private var confirmSignOut = false
+    @OuroKeptState private var inSettings: Int? = nil
+    @State private var asking: SettingsQuestion?
     /// True on the open Duo's Me spread, where the log is the facing page and needs no link.
     var besideTheLog = false
 
@@ -28,34 +24,29 @@ struct MeView: View {
                     profile
                     stats
                     if model.log.count > 0, !besideTheLog { logLink }
+                    if model.isSignedIn, let id = model.account?.id, let trouble = model.backup.trouble(accountID: id) { backupTrouble(trouble) }
                     if !model.redFlags.isEmpty { RedFlagCard(flags: model.redFlags) }
                     GutReportCard(report: model.report, hasLog: model.log.count > 0)
-                    BadgesCard()
-                    ClubCard()
-                    exportCard
-                    accountCard
-                    dangerZone
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 24) { links }
-                        VStack(spacing: 14) { links }
+                    VStack(spacing: 0) {
+                        Text("Poopalz helps you notice and nudges you to check. It doesn't diagnose anything.")
+                            .font(.poopalz(.caption, weight: .regular))
+                            .foregroundStyle(Palette.muted)
+                            .multilineTextAlignment(.center)
+                        OuroButton("Where our health facts come from", variant: .plain) { showingSources = model.visit }
+                            .accessibilityIdentifier("me.sources")
                     }
-                    .font(.poopalz(.footnote, weight: .semibold))
-                    .foregroundStyle(Palette.accent)
-                    .padding(.top, 4)
-                    Text("Poopalz helps you notice and nudges you to check. It doesn't diagnose anything.")
-                        .font(.poopalz(.caption, weight: .regular))
-                        .foregroundStyle(Palette.muted)
-                        .multilineTextAlignment(.center)
-                    OuroButton("Where our health facts come from", variant: .plain) { showingSources = model.visit }
-                        .accessibilityIdentifier("me.sources")
-                        .padding(.bottom, 24)
+                    exportCard
+                    BadgesCard()
+                    ClubCard().padding(.bottom, 24)
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 8)
             }
             .background(Palette.cream)
             .poopalzTopBar("Me")
+            .navigationDestination(isPresented: model.sheet($inSettings)) { SettingsView(asking: $asking) }
         }
+        .settingsQuestions($asking)
         .ouroFoldSheet(isPresented: model.sheet($exporting), surface: Palette.cream) {
             ExportSheet(log: model.log, name: model.displayName ?? "Me")
                 .presentationDetents([.medium])
@@ -65,28 +56,6 @@ struct MeView: View {
             if let account = model.account { EditProfileSheet(account: account) }
         }
         .ouroFoldSheet(isPresented: model.sheet($showingSources), surface: Palette.cream) { SourcesSheet() }
-        .ouroConfirmDialog("Sign out?", isPresented: $confirmSignOut,
-                           description: "Your pals and handle will be here when you sign back in. Your log will be too.",
-                           confirmLabel: "Sign out") {
-            await model.signOut()
-        }
-        .poopalzConfirm("Stop backing up?", isPresented: $stoppingBackup, description: "We'll delete the backup. Your log stays on this phone, but a new phone won't get it.",
-                        confirmLabel: "Stop", tone: .destructive) { try await model.turnOffBackup() }
-        .poopalzConfirm("Start over?", isPresented: $restartingBackup, description: "This deletes the backup you can't open and backs up this phone's log instead. If your old phone still works, copy its key first.",
-                        confirmLabel: "Delete the old backup", tone: .destructive) {
-            try await model.turnOnBackup(droppingBackup: true)
-        }
-        .ouroConfirmDialog("Delete your whole log?", isPresented: $confirmDeleteLog,
-                           description: "Every drop and detail goes, on all your phones. Your pals and account stay.",
-                           confirmLabel: "Delete log", tone: .destructive) {
-            model.deleteLog()
-            if model.logUnsaved { toast(AppModel.unsavedWords, tone: .destructive) } else { toast("Your log is gone. Fresh start!", tone: .secondary) }
-        }
-        .poopalzConfirm("Delete your account?", isPresented: $confirmDeleteAccount,
-                           description: "This removes your account, your pals and your drops from Poopalz, and wipes your log from this phone. To wipe it from your other phones too, open the latest Poopalz there while they're online. It can't be undone.",
-                           confirmLabel: "Delete account", tone: .destructive) {
-            try await model.deleteAccount()
-        }
     }
 
     /// His 2019 profile: your pal, your name and your handle.
@@ -103,9 +72,13 @@ struct MeView: View {
                     .foregroundStyle(Palette.muted)
                     .accessibilityIdentifier("me.handle")
             }
-            OuroButton("Edit profile", systemImage: "pencil", variant: .soft, size: .sm, shape: .pill) { editing = model.visit }
-                .padding(.top, 6)
-                .accessibilityIdentifier("me.edit")
+            FlowLayout(spacing: 8) {
+                OuroButton("Edit profile", systemImage: "pencil", variant: .soft, size: .sm, shape: .pill) { editing = model.visit }
+                    .accessibilityIdentifier("me.edit")
+                OuroButton("Settings", systemImage: "gearshape.fill", variant: .soft, size: .sm, shape: .pill) { inSettings = model.visit }
+                    .accessibilityIdentifier("me.settings")
+            }
+            .padding(.top, 6)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 8)
@@ -122,25 +95,27 @@ struct MeView: View {
     /// To the whole log, a day to a heading. Private, like the counts above it.
     private var logLink: some View {
         NavigationLink {
-            LogScreen(entries: model.log.entries)
+            LogScreen(entries: model.log.entries, pushed: true)
         } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "lock.fill").accessibilityHidden(true)
-                Text(LogDay.linkTitle(count: model.log.count))
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.footnote.weight(.bold)).accessibilityHidden(true)
-            }
-            .font(.poopalz(.headline))
-            .foregroundStyle(Palette.cocoa)
-            .padding(.horizontal, 18)
-            .frame(maxWidth: .infinity, minHeight: 52)
-            .background(Palette.card, in: .rect(cornerRadius: 22, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
-            .contentShape(.rect(cornerRadius: 22, style: .continuous))
+            MeRow(LogDay.linkTitle(count: model.log.count), systemImage: "lock.fill")
         }
         .buttonStyle(.ouroPress)
         .accessibilityHint("Your private log")
         .accessibilityIdentifier("me.log")
+    }
+
+    /// A backup that has stopped, or can't be opened here, is said on Me. The words and the way out are in Settings.
+    private func backupTrouble(_ trouble: LogBackup.Trouble) -> some View {
+        Button { inSettings = model.visit } label: {
+            switch trouble {
+            case .needsKey: MeRow("Your old log isn't here yet", systemImage: "key.fill")
+            case .needsUpdate: MeRow("Your log needs a newer Poopalz", systemImage: "arrow.down.circle.fill")
+            case .notSaving: MeRow("Your log isn't being backed up", systemImage: "exclamationmark.triangle.fill")
+            }
+        }
+        .buttonStyle(.ouroPress)
+        .accessibilityHint("Opens Settings")
+        .accessibilityIdentifier("me.backupTrouble")
     }
 
     private var exportCard: some View {
@@ -157,59 +132,42 @@ struct MeView: View {
             }
         }
     }
-
-    /// Where your things live, and what Poopalz counts.
-    private var accountCard: some View {
-        @Bindable var telemetry = model.telemetry
-        return PoopalzCard {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("Your log, your business").font(.poopalz(.headline)).foregroundStyle(Palette.cocoa).accessibilityAddTraits(.isHeader)
-                if model.isSignedIn { LogBackupSection(turningOff: $stoppingBackup, startingOver: $restartingBackup) }
-                if model.account != nil { FindableToggle() }
-                Toggle(isOn: $telemetry.isOn) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Help fix Poopalz").font(.poopalz(.subheadline, weight: .semibold)).foregroundStyle(Palette.cocoa)
-                        Text("Sends us crash reports, and counts like how many drops there were today. We don't store who, and nothing from your log is sent.")
-                            .font(.poopalz(.footnote, weight: .regular))
-                            .foregroundStyle(Palette.muted)
-                    }
-                }
-                .tint(Palette.teal)
-                .accessibilityIdentifier("me.telemetry")
-                OuroButton("Sign out", systemImage: "rectangle.portrait.and.arrow.right", variant: .soft, shape: .pill) { confirmSignOut = true }
-                    .accessibilityIdentifier("me.signOut")
-            }
-        }
-    }
-
-    @ViewBuilder private var links: some View {
-        Link("Privacy at Poopalz", destination: Links.privacy)
-        Link("Get help", destination: Links.support)
-        Link("Tell us something", destination: Links.tellUs)
-            .accessibilityIdentifier("me.tellUs")
-    }
-
-    private var dangerZone: some View {
-        VStack(spacing: 8) {
-            OuroButton("Delete all log data", systemImage: "trash", tone: .destructive, variant: .outline, shape: .pill, fullWidth: true) {
-                confirmDeleteLog = true
-            }
-            OuroButton("Delete account", systemImage: "person.crop.circle.badge.xmark", tone: .destructive, variant: .plain, fullWidth: true) {
-                confirmDeleteAccount = true
-            }
-            .accessibilityIdentifier("me.deleteAccount")
-        }
-        .padding(.top, 8)
-    }
 }
 
 enum Links {
     static let checkup = URL(string: "https://poopalz.org/checkup")!
     static let club45 = URL(string: "https://poopalz.org/45")!
     static let privacy = URL(string: "https://poopalz.org/privacy")!
+    static let findingPals = URL(string: "https://poopalz.org/privacy#finding-pals")!
     static let support = URL(string: "https://poopalz.com/support")!
     /// An email, with the version on it.
     static let tellUs = URL(string: "mailto:support@poopalz.com?subject=\("Poopalz idea (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"))".addingPercentEncoding(withAllowedCharacters: .alphanumerics)!)")!
+}
+
+/// A row on Me that goes somewhere.
+private struct MeRow: View {
+    let title: String
+    let systemImage: String
+
+    init(_ title: String, systemImage: String) {
+        (self.title, self.systemImage) = (title, systemImage)
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: systemImage).accessibilityHidden(true)
+            Text(title).multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.footnote.weight(.bold)).accessibilityHidden(true)
+        }
+        .font(.poopalz(.headline))
+        .foregroundStyle(Palette.cocoa)
+        .padding(.horizontal, 18)
+        .frame(maxWidth: .infinity, minHeight: 52)
+        .background(Palette.card, in: .rect(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
+        .contentShape(.rect(cornerRadius: 22, style: .continuous))
+    }
 }
 
 /// A count on one of his row colours.

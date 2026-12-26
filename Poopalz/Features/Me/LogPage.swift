@@ -17,6 +17,7 @@ struct LogPage: View {
 /// The log list under its own top bar: a page of its own in a book, or pushed from Me on a phone.
 struct LogScreen: View {
     let entries: [GutLogEntry]
+    var pushed = false
     @Environment(AppModel.self) private var model
     @OuroKeptState private var details: DetailsTarget? = nil
 
@@ -24,7 +25,7 @@ struct LogScreen: View {
         LogList(entries: entries) { details = DetailsTarget(id: $0.id, visit: model.visit) }
             .detailsSheet($details, visit: model.visit)
             .background(Palette.cream)
-            .poopalzTopBar("Your log")
+            .poopalzTopBar("Your log", pushed: pushed)
     }
 }
 

@@ -7,3 +7,5 @@ CREATE TABLE bowl_keys (
 );
 -- Somebody's private details, locked for one pal who was told about the drop: {"<key id>": "<blob>"}. We can't open them.
 ALTER TABLE drop_recipients ADD COLUMN details TEXT;
+-- Whether they've had a push about it. They get one for each drop, however often it changes or comes back.
+ALTER TABLE drop_recipients ADD COLUMN details_told INTEGER NOT NULL DEFAULT 0;

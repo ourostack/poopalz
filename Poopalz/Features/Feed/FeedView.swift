@@ -259,7 +259,7 @@ struct FeedCard: View {
                 }
                 if let shown {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("🥣 Inner bowl").font(.poopalz(.footnote, weight: .heavy))
+                        Text("🥣 Only for pals \(item.from.name) picked").font(.poopalz(.footnote, weight: .heavy))
                         Text(shown).font(.poopalz(.footnote, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
                     }
                     .onRowColour()
