@@ -752,6 +752,26 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(loo.waitForExistence(timeout: patience), "and back once the ring closes")
     }
 
+    /// Every reaction says who sent it, however many there are, and yours says you.
+    func testReactionsSayWho() {
+        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", "feed", "-PoopalzReactions", "YES", "-PoopalzPicture", "YES"])
+        func pill(_ label: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'feed.reaction' AND label == %@", label)).firstMatch
+        }
+        XCTAssertTrue(pill("🙌 from Felix, Bartholomew Featherstone, Maya, and Dana").waitForExistence(timeout: patience))
+        XCTAssertTrue(pill("😂 from Oren").exists)
+        XCTAssertTrue(pill("A picture from Felix").exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'dropped an explosive one'")).firstMatch.exists)
+        proof("who-reacted")
+        app.buttons["feed.react"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["react.Fire"].waitForExistence(timeout: patience))
+        wait(for: "isHittable == true", on: app.buttons["react.Fire"])
+        app.buttons["react.Fire"].tap()
+        XCTAssertTrue(pill("🔥 from You and Theo").waitForExistence(timeout: patience))
+        XCTAssertTrue(app.buttons["react.Fire"].waitForNonExistence(timeout: patience))
+        proof("who-reacted-you")
+    }
+
     /// A picture a pal made shows on the drop, and flies about in the loo.
     func testPictures() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", "feed", "-PoopalzPicture", "YES", "-PoopalzCrowd", "5"])
