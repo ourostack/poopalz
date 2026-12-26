@@ -202,6 +202,8 @@ import SwiftUI
     func land(_ kind: PooType, dropID: String?, saying words: String) {
         guard isBrewing, !hasLeft else { return }
         (self.kind, landed) = (kind, words)
+        // Your face too, without waiting to hear it back.
+        if let me = people.firstIndex(where: { $0.seat == seat }) { people[me].kind = kind }
         announce(words)
         Task { await toss(Array(repeating: Chosen(kind.emoji), count: 5)) }
         if self.dropID == nil, let dropID {

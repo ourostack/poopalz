@@ -522,8 +522,12 @@ struct AppModelTests {
         let warned = await model.drop(.warning, to: .all)
         let room = model.celebration(of: .warning, warned, to: .all, dropID: warned.dropID).room
         #expect(room.isBrewing)
+        room.appeared(on: UUID())
+        await until { !room.people.isEmpty }
         await model.land(.pizza, in: room)
         #expect(!room.isBrewing && room.kind == .pizza && room.landed == "Whoever answered will hear it landed.")
+        // Your face too: this stand-in never says it back.
+        #expect(room.people.map(\.kind) == [.pizza])
         #expect(model.log.entries.map(\.type) == [.pizza])
         #expect(model.log.entries.map(\.dropID) == [warned.dropID])
         #expect(model.feed.filter(\.mine).map(\.type) == [.pizza])

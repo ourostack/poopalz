@@ -567,6 +567,7 @@ public actor FakePoopalzService: PoopalzService {
         if item.mine, item.type == .warning, let elsewhere {
             Task {
                 try? await Task.sleep(for: .seconds(6))
+                if elsewhere == .lands, let index = items.firstIndex(where: { $0.id == dropID }) { items[index].type = .pizza }
                 line.hear(elsewhere == .lands ? .who([PlayPerson(seat: 0, poo: true, name: item.from.name, kind: .pizza)]) : .done)
             }
         }

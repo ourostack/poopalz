@@ -235,8 +235,12 @@ struct WheelScreen: View {
             .presentationBackground(Palette.cream)
             .presentationCornerRadius(32)
         }
-        // It landed from another phone, or Siri.
-        .onChange(of: brewing == nil) { _, landed in if landed, isLanding { pickingToo = nil } }
+        // It landed, maybe from another phone, or Siri. The strip under the wheel says what it was.
+        .onChange(of: brewing == nil) { _, landed in
+            guard landed else { return }
+            if isLanding { pickingToo = nil }
+            Task { await model.refreshFeed() }
+        }
         .ouroFoldSheet(isPresented: model.sheet($pickingToo), surface: Palette.cream) {
             MeTooSheet(title: isLanding ? "What is it?" : MeTooSheet.telling(model.pals.count), action: isLanding ? "That's it" : "Send it") { kind in
                 if !isLanding { sendToo(kind) } else if let brewing { land(kind, in: brewing) }
@@ -343,11 +347,12 @@ struct WheelScreen: View {
             let new = model.celebration(of: type, result, to: audience, dropID: result.dropID)
             let isUp = model.sheet(picking).wrappedValue
             arriving.wrappedValue = new
-            // Behind the page, when that's over all of the wheel: it goes, and you're in. With no pals it's only half as tall.
-            if isUp, !new.isAlone { celebration.wrappedValue = new }
+            // Behind the page, when that's over all of the wheel: it goes, and you're in. With no pals it's only half as
+            // tall, so the loo comes up as it goes down.
+            if isUp { withAnimation(new.isAlone ? .smooth : nil) { celebration.wrappedValue = new } }
             picking.wrappedValue = nil
-            // A fold can take the page away without a word.
-            if isUp { try? await Task.sleep(for: .seconds(1.5)) }
+            // A fold can take the page away without a word, and half a page can be out of sight a second before it says so.
+            if isUp { try? await Task.sleep(for: .seconds(new.isAlone ? 0.6 : 1.5)) }
             arrive(arriving, in: celebration)
         }
     }
