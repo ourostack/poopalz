@@ -11,35 +11,32 @@ permissions:
 jobs:
   read:
     runs-on: macos-26
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { run: "51948388206", name: test-results }
-          - { run: "51970032227", name: test-results }
-          - { run: "51962607515", name: test-results }
-          - { run: "51906739089", name: two-phones-Poopalz }
-          - { run: "51966115880", name: "feel-Poopalz Duo-iPhone-Duo" }
-          - { run: "51963283978", name: "feel-Poopalz Duo-iPhone-Duo" }
+    timeout-minutes: 30
     env:
       GH_TOKEN: ${{ github.token }}
-      RUN: ${{ matrix.run }}
+      RUN: "51983490863"
+      TEST: FirstDropUITests/testDrawYourOwn()
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
       - run: |
-          mkdir -p res
-          i=0
-          for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/artifacts" --jq '.artifacts[]|select(.name=="${{ matrix.name }}")|.id'); do
-            i=$((i+1)); mkdir -p res/$i; gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > res/$i.zip; ditto -x -k res/$i.zip res/$i
-            [ -f res/$i/Info.plist ] && mv res/$i res/$i.xcresult
-          done
-          find res -maxdepth 4 -name '*.xcresult' -prune | while read -r R; do
-            echo "=== $R"; bash .github/real.sh "$R" 2>&1 | cut -c1-330
-          done
-      - if: matrix.run == '51948388206'
-        run: |
-          mkdir -p t/scripts t/.github/workflows; cp .github/ci-ui-infra.sh .github/test-ci-ui-infra.sh t/scripts/
-          for f in scripts/ci-quiet-watch.sh scripts/ci-broken-runner.sh .github/workflows/feel-phones.yml; do gh api "repos/ourostack/ouro-ui-apple/contents/$f" --jq .content | base64 -d > "t/$f"; done
-          cd t; sh scripts/test-ci-ui-infra.sh 2>&1 | sed 's/^/case: /'; echo "case: exit ${PIPESTATUS[0]}"
+          mkdir -p res out
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/artifacts" --jq '.artifacts[]|select(.name=="test-results")|.id' | head -1)
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > res/1.zip; ditto -x -k res/1.zip res/1.xcresult
+          echo "=== verdict"; bash .github/real.sh res/1.xcresult 2>&1 | cut -c1-330
+          echo "=== steps"
+          xcrun xcresulttool get test-results activities --test-id "$TEST" --path res/1.xcresult > acts.json
+          python3 -I - <<'P'
+          import json
+          def walk(a, d):
+              print("step:", " " * d + str(a.get("startTime", "")), a.get("title", "")[:150], [x.get("name", "")[:60] for x in a.get("attachments", [])][:2])
+              for c in a.get("childActivities", []): walk(c, d + 1)
+          for r in json.load(open("acts.json")).get("testRuns", []):
+              for a in r.get("activities", []): walk(a, 0)
+          P
+          xcrun xcresulttool export attachments --test-id "$TEST" --path res/1.xcresult --output-path all || true
+          jq -r '.[].attachments[]|[.timestamp,.exportedFileName,.suggestedHumanReadableName]|@tsv' all/manifest.json | sort -n | tail -14 | tee last.tsv
+          cut -f2 last.tsv | while read -r f; do case "$f" in *.png|*.jpg|*.jpeg|*.heic) sips -s format jpeg -s formatOptions 70 --resampleWidth 320 "all/$f" --out "out/$(grep -n "$f" last.tsv | cut -d: -f1)-${f%.*}.jpg" > /dev/null;; esac; done
+          ls -l out
+      - uses: actions/upload-artifact@v4
+        with: { name: last-pictures, path: out, retention-days: 30 }
