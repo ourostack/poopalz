@@ -95,7 +95,7 @@ struct MeView: View {
     /// To the whole log, a day to a heading. Private, like the counts above it.
     private var logLink: some View {
         NavigationLink {
-            LogScreen(entries: model.log.entries)
+            LogScreen(entries: model.log.entries, pushed: true)
         } label: {
             MeRow(LogDay.linkTitle(count: model.log.count), systemImage: "lock.fill")
         }

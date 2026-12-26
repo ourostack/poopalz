@@ -1,5 +1,6 @@
 import OuroHX
 import SwiftUI
+import UIKit
 
 // Ari's 2019 chrome: the brown top bar, his "+" and his line glyphs
 // (brand/original/svg: add-button, chevron, magnifier, close).
@@ -10,8 +11,6 @@ struct PoopalzStack<Content: View>: View {
 
     var body: some View {
         NavigationStack { content }
-            // iOS fills the Back button with this. The bar is always dark, where the accent is orange and hid the arrow.
-            .tint(Palette.brown)
     }
 }
 
@@ -48,7 +47,8 @@ extension View {
     ///
     /// The brown also fills everything above the page, under the bar: on the iPhone Duo's cover the bar hangs 14 points
     /// below the screen's top edge, and the page showed through above it.
-    func poopalzTopBar(_ title: String) -> some View {
+    /// A page that was pushed says `pushed`, and gets his chevron to go back.
+    func poopalzTopBar(_ title: String, pushed: Bool = false) -> some View {
         overlay(alignment: .top) {
             Color.clear.frame(height: 0)
                 .background(Palette.brown, ignoresSafeAreaEdges: [.top, .horizontal])
@@ -56,7 +56,6 @@ extension View {
                 .accessibilityHidden(true)
         }
             .overlay { BrownSides() }
-            .tint(Palette.accent)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -67,11 +66,70 @@ extension View {
                         .accessibilityAddTraits(.isHeader)
                 }
             }
+            .modifier(HisBack(pushed: pushed))
             .toolbarBackground(Palette.brown, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
             // iOS picks the clock's colour from the rows passing behind the brown, so on a shut iPhone Duo it went black.
             .scrollEdgeEffectHidden(true, for: .top)
+    }
+}
+
+/// His chevron in place of iOS's Back button. iOS 26 draws its own on glass, and over his brown the glass comes out
+/// peach with a pale arrow you can't make out, whatever the tint.
+private struct HisBack: ViewModifier {
+    let pushed: Bool
+    @Environment(\.dismiss) private var dismiss
+
+    func body(content: Content) -> some View {
+        content
+            .navigationBarBackButtonHidden(pushed)
+            .background { if pushed { SwipeBack().accessibilityHidden(true) } }
+            .toolbar {
+                if pushed {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { dismiss() } label: {
+                            Glyph(kind: .chevronLeft, size: 28, color: Color(hex: 0xFCF5EB))
+                                .frame(width: 44, height: 44)
+                                .contentShape(.rect)
+                        }
+                        .buttonStyle(.ouroPress)
+                        .accessibilityLabel("Back")
+                        .accessibilityIdentifier("bar.back")
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+                }
+            }
+    }
+}
+
+/// Keeps the swipe from the left edge, which iOS turns off along with its Back button.
+private struct SwipeBack: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> Page { Page() }
+    func updateUIViewController(_ page: Page, context: Context) {}
+
+    final class Page: UIViewController, UIGestureRecognizerDelegate {
+        private weak var swipe: UIGestureRecognizer?
+        private weak var iOSDelegate: (any UIGestureRecognizerDelegate)?
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            guard let swipe = navigationController?.interactivePopGestureRecognizer, swipe.delegate !== self else { return }
+            self.swipe = swipe
+            iOSDelegate = swipe.delegate
+            swipe.isEnabled = true
+            swipe.delegate = self
+        }
+
+        /// Hands the swipe back, or one on the first page would start going back from nowhere and freeze it.
+        override func viewDidDisappear(_ animated: Bool) {
+            super.viewDidDisappear(animated)
+            if swipe?.delegate === self { swipe?.delegate = iOSDelegate }
+        }
+
+        func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+            (navigationController?.viewControllers.count ?? 0) > 1
+        }
     }
 }
 

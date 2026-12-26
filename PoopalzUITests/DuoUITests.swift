@@ -215,7 +215,7 @@ final class DuoUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Today"].exists || app.staticTexts["Yesterday"].exists, "the newest day should be named")
         XCTAssertTrue(element(app, "log.row").exists)
         keep(app, "log-on-a-phone")
-        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["bar.back"].tap()
         XCTAssertTrue(link.waitForExistence(timeout: patience), "back should return to Me")
     }
 
@@ -523,7 +523,7 @@ final class DuoUITests: XCTestCase {
         let telemetry = app.switches["me.telemetry"].firstMatch
         XCTAssertTrue(telemetry.waitForExistence(timeout: 15), "Settings should open")
         try hinge.shot("journey-12-book-settings")
-        app.buttons.matching(NSPredicate(format: "identifier == 'BackButton' OR label == 'Back'")).firstMatch.tap()
+        app.buttons["bar.back"].tap()
         XCTAssertTrue(telemetry.waitForNonExistence(timeout: 15), "in a book, Back should leave Settings")
         app.buttons["me.settings"].tap()
         XCTAssertTrue(telemetry.waitForExistence(timeout: 15), "Settings should open again")

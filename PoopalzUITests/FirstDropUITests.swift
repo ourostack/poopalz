@@ -259,6 +259,23 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(app.switches["me.backup"].firstMatch.waitForExistence(timeout: patience))
         for id in ["findable", "me.telemetry"] { XCTAssertTrue(app.switches[id].firstMatch.exists, id) }
         proof("settings")
+
+        // Both ways back, and a swipe on Me itself leaves Me working.
+        let window = app.windows.firstMatch
+        func swipeFromTheEdge() {
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.6))
+                .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.6)))
+        }
+        app.buttons["bar.back"].tap()
+        XCTAssertTrue(app.switches["me.backup"].firstMatch.waitForNonExistence(timeout: patience), "Back should leave Settings")
+        settings.tap()
+        XCTAssertTrue(app.switches["me.backup"].firstMatch.waitForExistence(timeout: patience))
+        swipeFromTheEdge()
+        XCTAssertTrue(app.switches["me.backup"].firstMatch.waitForNonExistence(timeout: patience), "a swipe should leave Settings")
+        swipeFromTheEdge()
+        settings.tap()
+        XCTAssertTrue(app.switches["me.backup"].firstMatch.waitForExistence(timeout: patience), "Settings should open after a swipe on Me")
+
         for id in ["me.signOut", "Delete all log data", "me.deleteAccount"] {
             for _ in 0..<4 where !app.buttons[id].isHittable { app.swipeUp() }
             XCTAssertTrue(app.buttons[id].isHittable, id)

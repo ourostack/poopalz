@@ -36,7 +36,7 @@ struct SettingsView: View {
             .padding(.top, 16)
         }
         .background(Palette.cream)
-        .poopalzTopBar("Settings")
+        .poopalzTopBar("Settings", pushed: true)
     }
 
     /// Where your things live, and what Poopalz counts.
