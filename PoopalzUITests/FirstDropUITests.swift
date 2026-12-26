@@ -6,6 +6,7 @@ final class FirstDropUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    override func setUp() { continueAfterFailure = true }
     private func launch(_ extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES"] + extra

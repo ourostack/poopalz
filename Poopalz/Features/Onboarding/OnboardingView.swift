@@ -97,18 +97,11 @@ struct OnboardingView: View {
                 sendCode: { try await model.sendSignInCode(to: $0.address) },
                 useCode: { try await model.signIn(code: $0) }
             )
-            // A real Link: an address put into Markdown from a variable never opened.
-            Link(destination: Links.privacy) {
-                Text("Your gut log is private. \(Text("How we handle your data").foregroundStyle(Palette.accent))")
-                    .font(.poopalz(.footnote, weight: .regular))
-                    .foregroundStyle(Palette.muted)
-                    .multilineTextAlignment(.center)
-                    // 44 points to hit, in the room the words take.
-                    .padding(.vertical, 14)
-                    .contentShape(.rect)
-            }
-            .padding(.vertical, -14)
-            .accessibilityIdentifier("signin.privacy")
+            Text("Your gut log is private. [How we handle your data](\(Links.privacy.absoluteString))")
+                .font(.poopalz(.footnote, weight: .regular))
+                .foregroundStyle(Palette.muted)
+                .tint(Palette.accent)
+                .multilineTextAlignment(.center)
         }
     }
 
