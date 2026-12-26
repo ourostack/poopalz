@@ -3,10 +3,9 @@ import XCTest
 /// First run → the wheel → a drop → private details, against the in-memory fake API.
 final class FirstDropUITests: XCTestCase {
     override func setUp() {
-        continueAfterFailure = false
+        continueAfterFailure = true
     }
 
-    override func setUp() { continueAfterFailure = true }
     private func launch(_ extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES"] + extra
