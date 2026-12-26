@@ -11,23 +11,25 @@ permissions:
 jobs:
   read:
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { run: "51996187610", name: "feel-Poopalz Duo-iPhone-Duo" }
     env:
       GH_TOKEN: ${{ github.token }}
-      RUN: "51983490863"
-      TEST: FirstDropUITests/testDrawYourOwn()
+      RUN: ${{ matrix.run }}
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
       - run: |
-          mkdir -p res out
-          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/artifacts" --jq '.artifacts[]|select(.name=="test-results")|.id' | head -1)
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > res/1.zip; ditto -x -k res/1.zip res/1.xcresult
-          xcrun xcresulttool export attachments --test-id "$TEST" --path res/1.xcresult --output-path all > /dev/null || true
-          jq -r '.[].attachments[]|[.timestamp,.exportedFileName,.suggestedHumanReadableName]|@tsv' all/manifest.json | sort -n | grep -vi "debug description" | tee last.tsv
-          grep "Synthesized" last.tsv | cut -f2 | while read -r e; do cp "all/$e" "out/$e.plist"; done
-          jq -r '.[].attachments[]|[.timestamp,.exportedFileName,.suggestedHumanReadableName]|@tsv' all/manifest.json | sort -n | awk '$1>1798308889 && $1<1798308894' | tee near.tsv
-          grep "draw-ring" near.tsv | cut -f2 | head -1 | while read -r p; do sips -s format jpeg --resampleWidth 402 "all/$p" --out out/ring.jpg; done
-          cut -f2 near.tsv | while read -r t; do grep -hE "react.draw|react.raised|react.any" "all/$t" 2>/dev/null | cut -c1-260 | head -4 | sed 's/^/frame: /'; done
-      - uses: actions/upload-artifact@v4
-        with: { name: last-pictures, path: out, retention-days: 30 }
+          mkdir -p res
+          i=0
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/artifacts" --jq '.artifacts[]|select(.name=="${{ matrix.name }}")|.id'); do
+            i=$((i+1)); mkdir -p res/$i; gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > res/$i.zip; ditto -x -k res/$i.zip res/$i
+            [ -f res/$i/Info.plist ] && mv res/$i res/$i.xcresult
+          done
+          find res -maxdepth 4 -name '*.xcresult' -prune | while read -r R; do
+            echo "=== $R"; bash .github/real.sh "$R" 2>&1 | cut -c1-330
+          done
