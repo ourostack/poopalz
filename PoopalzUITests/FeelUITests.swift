@@ -48,6 +48,52 @@ final class FeelUITests: XCTestCase {
     /// margin from the sides and are meant for people. An iPhone Duo starts shut, so feel-duo.yml runs this on its
     /// cover; the Duo tour looks at the cover again after folding.
     func testEveryScreenReadsWell() { onEveryScreen(picture: true) { $0.expect($0.look()) } }
+    /// The same for sheets at full height, which reach up beside a shut iPhone Duo's clock (anyhoo#1444): two that open
+    /// there and one pulled up to it.
+    func testFullHeightSheetsReadWell() {
+        continueAfterFailure = true
+        func open(_ arguments: [String]) -> XCUIApplication {
+            let app = XCUIApplication()
+            app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES"] + arguments
+            app.launch()
+            return app
+        }
+        func look(_ app: XCUIApplication, at landmark: XCUIElement, _ name: String) {
+            guard landmark.waitForExistence(timeout: patience) else { return XCTFail("\(name) didn't open") }
+            sleep(1)
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "sheet-\(name)"
+            shot.lifetime = .keepAlways
+            add(shot)
+            let feel = OuroFeel(app)
+            feel.expect(feel.look())
+        }
+        func tap(_ app: XCUIApplication, _ id: String) {
+            XCTAssertTrue(app.buttons[id].waitForExistence(timeout: patience), "no \(id)")
+            app.buttons[id].tap()
+        }
+        var app = open(["-PoopalzCrowd", "5"])
+        tap(app, "wheel.drop")
+        look(app, at: app.buttons["picker.send"], "picker")
+        app.buttons["picker.send"].tap()
+        tap(app, "play.react")
+        tap(app, "react.draw")
+        look(app, at: app.descendants(matching: .any)["draw.paper"], "drawing")
+
+        app = open(["-PoopalzTab", "me"])
+        let sources = app.buttons["me.sources"]
+        XCTAssertTrue(sources.waitForExistence(timeout: patience), "Me didn't open")
+        for _ in 0..<6 where !sources.isHittable { app.swipeUp() }
+        sources.tap()
+        let title = app.staticTexts["Where our health facts come from"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: patience), "the sources didn't open")
+        let half = title.frame.minY
+        title.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.02)))
+        sleep(1)
+        XCTAssertLessThan(title.frame.minY, half - 100, "the sources weren't pulled up")
+        look(app, at: title, "sources")
+    }
     /// The same before you're signed in, up to a sign-in that fails: an error is where a program's own words get out.
     func testFirstRunReadsWell() {
         continueAfterFailure = false
