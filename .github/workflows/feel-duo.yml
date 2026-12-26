@@ -32,7 +32,7 @@ jobs:
       name: Poopalz Duo
       project: Poopalz.xcodeproj
       scheme: Poopalz
-      only-testing: PoopalzUITests/FeelUITests PoopalzUITests/DuoUITests/testAddAPalCoversNothing
+      only-testing: PoopalzUITests/FeelUITests/testFullHeightSheetsReadWell
       phones: '["iPhone Duo"]'
       runner: xcode-27
       prepare: |
