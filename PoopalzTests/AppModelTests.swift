@@ -683,6 +683,106 @@ struct AppModelTests {
         #expect(again.log.entries[0].notices == [.blood])
     }
 
+    @Test func onlyWhoYouPickSeesHowItWentUntilYouTakeItBack() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        await fake.setBowl(["pal-felix", "pal-maya"])
+        let model = model(fake)
+        await join(model)
+        await model.refreshPals()
+        let id = await model.drop(.spicy, to: .all).entry
+        let drop = try #require(model.log.entries[0].dropID)
+        model.addDetails(to: id, bristol: .six, notices: [])
+        await model.syncBowl()
+        #expect(await fake.shown.isEmpty)
+        /// Waits for what the last change sent.
+        func seen() async -> [String: String]? {
+            for _ in 0..<50 where defaults.stringArray(forKey: "poopalz.toShow.\(model.account!.id)")?.isEmpty == false { try? await Task.sleep(for: .milliseconds(100)) }
+            return await fake.shown[drop]?.mapValues(\.words)
+        }
+        model.show(id, to: ["pal-felix"])
+        #expect(await seen() == ["pal-felix": "Type 6: mushy, fluffy pieces"])
+        #expect(model.innerBowl.map(\.id) == ["pal-felix"])
+        model.changeDetails(of: id) { ($0.ate, $0.ateNote) = (["spicy"], "Vindaloo") }
+        #expect(await seen() == ["pal-felix": "Type 6: mushy, fluffy pieces · 🌶️"])
+        // Offline it waits, and goes next time.
+        await fake.setOffline(true)
+        model.show(id, to: ["pal-maya"])
+        try await Task.sleep(for: .seconds(1.5))
+        await fake.setOffline(false)
+        await model.syncBowl()
+        #expect(await seen()?.keys.sorted() == ["pal-maya"])
+        // As does filling it in again after it's been taken back.
+        model.show(id, to: [])
+        #expect(await seen() == [:])
+        model.show(id, to: ["pal-maya"])
+        #expect(await seen()?.keys.sorted() == ["pal-maya"])
+        // Emptying your log takes it back too.
+        model.deleteLog()
+        #expect(await seen() == [:])
+    }
+
+    @Test func aPalWhoNeverGotThePooIsNotSaidToSeeIt() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        await fake.setBowl(["pal-felix", "pal-maya"])
+        let model = model(fake)
+        await join(model)
+        await model.refreshPals()
+        let id = await model.drop(.spicy, to: .pals(["pal-maya"])).entry
+        let drop = try #require(model.log.entries[0].dropID)
+        model.addDetails(to: id, bristol: .six, notices: [])
+        await model.syncBowl()
+        model.show(id, to: ["pal-felix", "pal-maya"])
+        for _ in 0..<50 where model.neverGot[id] == nil { try? await Task.sleep(for: .milliseconds(100)) }
+        #expect(model.neverGot[id] == ["pal-felix"])
+        #expect(model.log.entries[0].shown == ["pal-maya"])
+        #expect(await fake.shown[drop]?.keys.sorted() == ["pal-maya"])
+        // Trying somebody else is a fresh start.
+        model.show(id, to: ["pal-maya"])
+        #expect(model.neverGot[id] == nil)
+    }
+
+    /// Your other phone empties the log, or changes a poo, before it hears that a pal can see one.
+    @Test func whatYourOtherPhoneChangesReachesPalsToo() async throws {
+        let (fake, keys) = (service(for: "ari"), MemoryLogKeyStore())
+        await fake.setBowl(["pal-felix"])
+        func phone(_ name: String) async throws -> AppModel {
+            let defaults = UserDefaults(suiteName: "poopalz.tests.\(UUID().uuidString)")!
+            let model = AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("\(name)/log.json")), defaults: defaults, logKeys: keys)
+            try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+            await model.syncLog()
+            return model
+        }
+        let one = try await phone("one")
+        let id = await one.drop(.spicy, to: .all).entry
+        one.addDetails(to: id, bristol: .six, notices: [.blood])
+        await one.syncLog()
+        let two = try await phone("two")
+        // A sync asked for while one is going returns before it's done, so each wait asks again.
+        func wait(until ready: @MainActor () async -> Bool) async {
+            for _ in 0..<50 where !(await ready()) {
+                try? await Task.sleep(for: .milliseconds(100))
+                await one.syncLog()
+                await two.syncLog()
+            }
+        }
+        await wait { two.log.entries.first?.bristol == .six }
+        let drop = try #require(two.log.entries.first?.dropID)
+        func sees(_ ready: ([String: ShownDetails]?) -> Bool) async -> Bool {
+            await wait { ready(await fake.shown[drop]) }
+            return ready(await fake.shown[drop])
+        }
+        one.show(id, to: ["pal-felix"])
+        #expect(await sees { $0?["pal-felix"]?.notices == ["blood"] })
+        two.addDetails(to: id, bristol: .six, notices: [])
+        await one.syncLog()
+        await two.syncLog()
+        #expect(await sees { $0?["pal-felix"].map { $0.notices == nil } == true })
+        two.deleteLog()
+        await two.syncLog()
+        await one.syncLog()
+        #expect(await sees { $0 == [:] })
+    }
+
     @Test func aBadgeIsEarnedOnce() async {
         let model = model()
         await join(model)
@@ -867,6 +967,26 @@ struct AppModelTests {
         model.open(push: PushRoute(userInfo: ["kind": "reaction", "dropId": "d2", "emoji": "🙌"])!)
         #expect(model.tab == .feed)
         #expect(model.focusedDrop == "d2")
+    }
+
+    @Test func aPushAboutAnOldPooLoadsTheFeedDownToIt() async throws {
+        let felix = PersonRef(id: "pal-felix", name: "Felix", handle: "felixflushes")
+        let feed = (0..<70).map { FeedItem(id: "old\($0)", from: felix, type: .goodOl, at: Date().addingTimeInterval(-Double($0) * 3600), mine: false) }
+        let model = model(FakePoopalzService(seed: .init(feed: feed)))
+        await join(model)
+        func find(_ id: String) async {
+            model.open(push: PushRoute(kind: .details, dropID: id))
+            for _ in 0..<50 where model.focusedDrop != nil && !model.feed.contains(where: { $0.id == id }) { try? await Task.sleep(for: .milliseconds(100)) }
+        }
+        await find("old65")
+        #expect(model.feed.contains { $0.id == "old65" })
+        #expect(model.focusedDrop == "old65")
+        // Coming back to the app refreshes the feed too, and it's still there.
+        await model.refreshFeed()
+        #expect(model.feed.contains { $0.id == "old65" })
+        // One that's gone is let go of, so the feed can't jump there later.
+        await find("gone")
+        #expect(model.focusedDrop == nil)
     }
 
     @Test func deletingTheAccountWipesThePhone() async throws {

@@ -38,6 +38,10 @@ const post = async (who: TestAccount, path: string, body: unknown = {}) => {
 let phones = 0;
 const allowPushes = (who: TestAccount) => post(who, "/v1/devices", { apnsToken: (++phones).toString(16).padStart(64, "0"), environment: "production" });
 
+const LOCKED = { "0123456789abcdef": "x".repeat(40) };
+const setDetails = (who: TestAccount, dropId: string, to: unknown) => call(`/v1/drops/${dropId}/details`, { method: "PUT", token: who.token, body: { to }, env: pushEnv });
+const showDetails = async (ari: TestAccount, sam: TestAccount, theirs: { id: string }) => expect((await setDetails(sam, theirs.id, { [ari.id]: LOCKED })).body).toEqual({ shown: [ari.id] });
+
 /** Each thing Sam can do that Ari should hear about: what has to be true first, the request, and Ari's push. */
 const EVENTS: Array<{ what: string; route: string; before?: (ari: TestAccount, sam: TestAccount) => Promise<unknown>; act: (ari: TestAccount, sam: TestAccount, ready: any) => Promise<unknown>; says: string }> = [
   { what: "joins from Ari's link", route: "POST /v1/pals", act: (ari, sam) => post(sam, "/v1/pals", { inviteCode: ari.inviteCode }), says: "Sam said yes" },
@@ -58,6 +62,11 @@ const EVENTS: Array<{ what: string; route: string; before?: (ari: TestAccount, s
     before: async (ari, sam) => { await palUp(ari, sam); return drop(ari); },
     act: (_ari, sam, mine) => post(sam, `/v1/drops/${mine.id}/reactions`, { emoji: "🙌" }), says: "Sam 🙌 your 💩",
   },
+  {
+    what: "shows how it went", route: "PUT /v1/drops/:id/details",
+    before: async (ari, sam) => { await palUp(ari, sam); return drop(sam); },
+    act: showDetails, says: "Sam shared some details",
+  },
 ];
 
 /** Routes that change something but tell nobody, each on purpose. */
@@ -68,6 +77,7 @@ const QUIET = [
   "POST /v1/pals/find", "DELETE /v1/suggestions/:id",
   "PATCH /v1/pals/:id", "DELETE /v1/pals/:id", "POST /v1/blocks", // muting, removing and blocking
   "POST /v1/events", "POST /v1/diagnostics", "DELETE /v1/drops/:id/reactions", "DELETE /v1/drops/:id/play",
+  "PUT /v1/bowl/key", // a key for pals to lock things with
   "POST /v1/drops/:id/pictures", // the reaction it goes on is what they hear about
 ];
 
@@ -131,6 +141,49 @@ describe("somebody you invited", () => {
     expect(sent).toEqual([]);
     await signUp("Sam", "phone", "+15552010140");
     expect(sent).toEqual([expect.stringContaining("Somebody you invited")]);
+  });
+});
+
+describe("how a pal's went", () => {
+  it("is told once, however often it changes, comes back or goes to somebody else too", async () => {
+    const [ari, sam, kim] = [await account("Ari"), await account("Sam"), await account("Kim")];
+    for (const pal of [ari, kim]) await palUp(sam, pal);
+    await allowPushes(ari);
+    const { id } = await drop(sam);
+    for (const to of [{ [ari.id]: LOCKED }, { [ari.id]: LOCKED }, {}, { [ari.id]: LOCKED, [kim.id]: LOCKED }]) await setDetails(sam, id, to);
+    expect(sent).toHaveLength(1);
+    await allowPushes(kim);
+    expect(sent).toHaveLength(2);
+  });
+
+  it("isn't told once it's been taken back, or to somebody who muted them", async () => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    await palUp(ari, sam);
+    const { id } = await drop(sam);
+    await setDetails(sam, id, { [ari.id]: LOCKED });
+    await setDetails(sam, id, {});
+    await allowPushes(ari);
+    await call(`/v1/pals/${sam.id}`, { method: "PATCH", token: ari.token, body: { muted: true } });
+    await setDetails(sam, (await drop(sam)).id, { [ari.id]: LOCKED });
+    expect(sent).toEqual([]);
+  });
+
+  it("is told after all, when it was taken back before they heard and then shown again", async () => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    await palUp(ari, sam);
+    const { id } = await drop(sam);
+    for (const to of [{ [ari.id]: LOCKED }, {}, { [ari.id]: LOCKED }]) await setDetails(sam, id, to);
+    await allowPushes(ari);
+    expect(sent).toEqual([expect.stringContaining("Sam")]);
+  });
+
+  it("isn't told by a push that was held before they muted them", async () => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    await palUp(ari, sam);
+    await setDetails(sam, (await drop(sam)).id, { [ari.id]: LOCKED });
+    await call(`/v1/pals/${sam.id}`, { method: "PATCH", token: ari.token, body: { muted: true } });
+    await allowPushes(ari);
+    expect(sent).toEqual([]);
   });
 });
 

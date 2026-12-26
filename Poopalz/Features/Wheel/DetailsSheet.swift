@@ -33,6 +33,10 @@ struct DetailsSheet: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
     @State private var closing: Task<Void, Never>?
+    @State private var isPicking = false
+    /// What you ate, as you type it. Saved when you stop.
+    @State private var ateNote = ""
+    @FocusState private var isTyping: Bool
     /// Seven in a row on a phone. They wrap when the text is large.
     @ScaledMetric(relativeTo: .headline) private var tile = 42.0
 
@@ -72,6 +76,21 @@ struct DetailsSheet: View {
                             ForEach(sources, id: \.self) { SourceLink(source: $0) }
                         }
                     }
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("What'd you last eat?")
+                            .font(.poopalz(.title3))
+                            .foregroundStyle(Palette.cocoa)
+                            .accessibilityAddTraits(.isHeader)
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: tile + 8), spacing: 6)], spacing: 6) {
+                            ForEach(Food.allCases) { food($0) }
+                        }
+                        OuroTextField("What you ate", text: $ateNote, placeholder: "Or type it. Pals never get this") { isTyping = false }
+                            .focused($isTyping)
+                            .onChange(of: isTyping) { if isTyping { closing?.cancel() } else { saveNote() } }
+                            .onChange(of: ateNote) { if ateNote.count > 200 { ateNote = String(ateNote.prefix(200)) } }
+                            .accessibilityIdentifier("ate.note")
+                    }
+                    if let entry, entry.dropID != nil, !model.pals.isEmpty { InnerBowlRow(entry: entry, isPicking: $isPicking) }
                     VStack(alignment: .leading, spacing: 6) {
                         Label("Private, and Poopalz can't read it.", systemImage: "lock.fill")
                             .font(.poopalz(.footnote, weight: .semibold))
@@ -82,12 +101,22 @@ struct DetailsSheet: View {
                 .padding(20)
                 .animation(.smooth, value: notices)
             }
+            .scrollDismissesKeyboard(.interactively)
+            .onAppear { ateNote = entry?.ateNote ?? "" }
+            .onDisappear(perform: saveNote)
+            .onChange(of: isPicking) { closing?.cancel() }
+            .navigationDestination(isPresented: $isPicking) {
+                if let entry { InnerBowlPicker(entry: entry, isUp: $isPicking) }
+            }
             .background(Palette.cream)
             .navigationTitle(asking ? "How'd it go?" : entry.map { "\($0.type.emoji) \($0.at.formatted(date: .omitted, time: .shortened))" } ?? "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { close() }
+                    Button("Done") {
+                        saveNote()
+                        close()
+                    }
                         .accessibilityIdentifier("details.done")
                 }
             }
@@ -105,7 +134,7 @@ struct DetailsSheet: View {
             model.addDetails(to: id, bristol: selected ? nil : type, notices: notices)
             closing?.cancel()
             // Unless there's something to read first, or the rest of the page takes longer to get to.
-            guard asking, !selected, !model.logUnsaved, !notices.contains(where: \.isRedFlag), !voiceOver, !switchControl else { return }
+            guard asking, !selected, !isTyping, model.innerBowl.isEmpty, !model.logUnsaved, !notices.contains(where: \.isRedFlag), !voiceOver, !switchControl else { return }
             closing = Task {
                 // Long enough to see which one you hit, and any other tap keeps it up.
                 try? await Task.sleep(for: .seconds(0.7))
@@ -127,6 +156,31 @@ struct DetailsSheet: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("bristol.\(type.rawValue)")
         .sensoryFeedback(.selection, trigger: selected)
+    }
+
+    private func food(_ food: Food) -> some View {
+        let on = entry?.foods.contains(food) == true
+        return Button {
+            closing?.cancel()
+            model.changeDetails(of: id) { $0.ate = ($0.ate ?? []).symmetricDifference([food.rawValue]) }
+        } label: {
+            Text(food.emoji)
+                .font(.system(size: 26))
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .background(on ? Palette.caramel.opacity(0.28) : Palette.card, in: .rect(cornerRadius: 14, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(on ? Palette.accent : Palette.line, lineWidth: on ? 2 : 1))
+        }
+        .buttonStyle(.ouroPress)
+        .accessibilityLabel(food.label)
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityIdentifier("ate.\(food.rawValue)")
+        .sensoryFeedback(.selection, trigger: on)
+    }
+
+    private func saveNote() {
+        let words = ateNote.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let entry, words != entry.ateNote ?? "" else { return }
+        model.changeDetails(of: id) { $0.ateNote = words }
     }
 
     private func noticeChip(_ notice: GutNotice) -> some View {

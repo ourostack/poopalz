@@ -5,7 +5,7 @@ The social backend: accounts, sign-in, pals, drops, the feed, reactions and push
 - Live: https://poopalz-api.mendelow-studio.workers.dev
 - Planned: https://api.poopalz.com, once the poopalz.com zone is active (see `wrangler.toml`)
 
-**Privacy rule:** a drop shares its poo type and, if they wrote any, the sender's own words. The API has no field for health details such as Bristol type, colour, blood or pain. `POST /v1/drops` refuses any field besides `type`, `to`, `with`, `too` and `loo` (which loo it lands in, or which drop it answers), `line` and `words` (what the push says), `brewed` (the 🚨 this turned out to be), `day` (the date where you are) and the outbox's `clientId` and `at`, so a client can't send one by mistake. The gut log itself is stored only as a blob the phones encrypted, whose key the API never sees ([LOG-FORMAT.md](LOG-FORMAT.md)). Never log the blob or its `keyId`.
+**Privacy rule:** a drop shares its poo type and, if they wrote any, the sender's own words. The API has no field it can read for health details such as Bristol type, colour, blood or pain. The ones somebody shows a pal arrive locked for that pal's phone (`PUT /v1/drops/:id/details`). `POST /v1/drops` refuses any field besides `type`, `to`, `with`, `too` and `loo` (which loo it lands in, or which drop it answers), `line` and `words` (what the push says), `brewed` (the 🚨 this turned out to be), `day` (the date where you are) and the outbox's `clientId` and `at`, so a client can't send one by mistake. The gut log itself is stored only as a blob the phones encrypted, whose key the API never sees ([LOG-FORMAT.md](LOG-FORMAT.md)). Never log the blob or its `keyId`.
 
 ## Contract
 
@@ -53,6 +53,9 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 | `POST /v1/drops/:id/reactions` | `{emoji, thrown?}` or `{picture, thrown?}` | `201 {reaction:{dropId, from:{id,name}, emoji, at}}`. One reaction per person per drop; a new one replaces the old. A `picture` shows as 👀 on builds that don't know it. It falls into the loo the dropper is in; `thrown: true` says it has already been thrown from inside it. |
 | `DELETE /v1/drops/:id/reactions` | | `200 {ok:true}`. Removes your reaction, and its picture. |
 | `POST /v1/drops/:id/pictures` | a PNG, at most 256 by 256 and 200 KB | `201 {id}`. A genmoji, sticker or drawing about a drop you can see. Send the id as `picture` with a reaction, or on a thing thrown in the loo. One that is on no reaction goes after a day. |
+| `GET /v1/bowl` | | `{mine: [key], pals: {<pal id>: [key]}}`: the public keys that details are locked for (`src/bowl.ts`). |
+| `PUT /v1/bowl/key` | `{key}`, an X25519 public key | `{ok}`. We keep your newest five. |
+| `PUT /v1/drops/:id/details` | `{to: {<pal id>: {<key id>: blob}}}` | `{shown: [<pal id>]}`. Your private details of a drop of yours, locked on your phone for each pal who may see them. It replaces what was there, so `{}` takes them all back. Each pal gets one push for each drop, which says you shared some and never what. Pals who weren't told about the drop are left out. A pal's feed gives them theirs as `details`. |
 | `GET /v1/pictures/:id` | | The PNG, for whoever sent it, and for their pals who dropped or were told about that drop. Anyone else gets `404 picture_not_found`. |
 
 ### Details

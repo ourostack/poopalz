@@ -36,6 +36,13 @@ export const NEWS = {
     "🧻 {name} wants to be one of your poo pals. Say yes in My Pals.",
     "📬 You've got a pal request from {name}. Say yes in My Pals.",
   ],
+  // Never what the details are: we can't read them, and this shows on a lock screen.
+  details: [
+    "🥣 {name} shared some details about their 💩 with you. Come and see.",
+    "🤫 {name} wants you to know how it went. It's on their 💩 in your feed.",
+    "🥣 You're in {name}'s inner bowl! See how their 💩 went.",
+    "📖 {name} is telling you how it really went. Come and see.",
+  ],
   // One name or several.
   company: [
     "🚪 {name} came to keep you company.",
@@ -114,6 +121,15 @@ export function buildReactionPush(reactorName: string, emoji: string, dropId: st
       dropId,
       emoji,
     },
+  };
+}
+
+/** A pal has shown you how a drop of theirs went. A tap opens it in the feed. */
+export function buildDetailsPush(name: string, dropId: string, line: number): PushMessage {
+  return {
+    counts: ["details"],
+    collapseId: `details-${dropId}`,
+    payload: { aps: { alert: { title: "Poopalz", body: fill(NEWS.details, line, { name }) }, sound: "default", "thread-id": "drops" }, kind: "details", dropId },
   };
 }
 

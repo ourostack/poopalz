@@ -314,12 +314,52 @@ public actor FakePoopalzService: PoopalzService {
         func backedUpLog() async throws -> LockedLog? { try await api.backedUpLog(of: id) }
         func backUpLog(_ blob: String, keyID: String, base: Int) async throws -> Int { try await api.backUpLog(blob, keyID: keyID, base: base, of: id) }
         func deleteBackedUpLog(version: Int) async throws { try await api.deleteBackedUpLog(version: version, of: id) }
+        func bowlKeys() async throws -> BowlKeys { try await api.bowlKeys(of: id) }
+        func addBowlKey(_ key: String) async throws { try await api.addBowlKey(key, of: id) }
+        func show(_ locked: [String: [String: String]], of dropID: String) async throws -> [String] { try await api.show(locked, of: dropID, by: id) }
     }
 
     public nonisolated func lockedLogOfThisSession() -> any LockedLogService { Session(api: self, id: signedInID.token()) }
     public func backedUpLog() async throws -> LockedLog? { try await backedUpLog(of: account?.id) }
     public func backUpLog(_ blob: String, keyID: String, base: Int) async throws -> Int { try await backUpLog(blob, keyID: keyID, base: base, of: account?.id) }
     public func deleteBackedUpLog(version: Int) async throws { try await deleteBackedUpLog(version: version, of: account?.id) }
+
+    public func bowlKeys() async throws -> BowlKeys { try await bowlKeys(of: account?.id) }
+    public func addBowlKey(_ key: String) async throws { try await addBowlKey(key, of: account?.id) }
+    public func show(_ locked: [String: [String: String]], of dropID: String) async throws -> [String] { try await show(locked, of: dropID, by: account?.id) }
+
+    private var myBowlKeys: [String: [String]] = [:]
+    /// The pals whose app has an inner bowl.
+    private var palsKeys: [String: BowlSeal.Private] = [:]
+    /// What each drop's pals can see of it now, opened with their keys.
+    public private(set) var shown: [String: [String: ShownDetails]] = [:]
+    private var showing: [String: ShownDetails] = [:]
+    /// Who heard about a drop that didn't go to everybody.
+    private var told: [String: Set<String>] = [:]
+
+    /// These pals update to an app with an inner bowl.
+    public func setBowl(_ pals: [String]) { for id in pals { palsKeys[id] = BowlSeal.Private() } }
+
+    /// A pal shows you how one of theirs went.
+    public func palShows(_ details: ShownDetails, of dropID: String) { showing[dropID] = details }
+
+    private func bowlKeys(of id: String?) throws -> BowlKeys {
+        let id = try signedIn(id)
+        return BowlKeys(mine: myBowlKeys[id] ?? [], pals: palsKeys.mapValues { [$0.publicKey.rawRepresentation.base64URL] })
+    }
+
+    private func addBowlKey(_ key: String, of id: String?) throws { try myBowlKeys[signedIn(id), default: []].append(key) }
+
+    private func show(_ locked: [String: [String: String]], of dropID: String, by id: String?) throws -> [String] {
+        let id = try signedIn(id)
+        var seen: [String: ShownDetails] = [:]
+        for (pal, blobs) in locked where told[dropID]?.contains(pal) != false {
+            guard let key = palsKeys[pal], let blob = blobs[BowlSeal.keyID(key.publicKey)] else { continue }
+            seen[pal] = try BowlSeal.open(blob, with: key, from: id, to: pal, drop: dropID)
+        }
+        shown[dropID] = seen
+        return seen.keys.sorted()
+    }
 
     private func signedIn(_ id: String?) throws -> String {
         try check(signedIn: false)
@@ -487,6 +527,7 @@ public actor FakePoopalzService: PoopalzService {
         }
         let drop = Drop(id: makeID("drop"), type: type, at: min(at ?? Date(), Date()), recipientCount: recipients, words: words)
         said.append(says)
+        if case .pals(let ids) = audience { told[drop.id] = Set(ids) }
         if let clientID { byClientID[clientID] = drop }
         let me = account!
         items.insert(FeedItem(id: drop.id, from: PersonRef(id: me.id, name: me.name, handle: me.handle), type: type, at: drop.at, mine: true, words: words), at: 0)
@@ -548,9 +589,15 @@ public actor FakePoopalzService: PoopalzService {
         // the cursor's text about once in a hundred runs, and the next page began with that drop again.
         let cutoff = before.flatMap(ISO8601Format.parse).map(ISO8601Format.string)
         let sorted = items.sorted { $0.at > $1.at }
+        let me = account?.id ?? ""
+        let mine = (myBowlKeys[me] ?? []).compactMap { Data(base64URL: $0) }.compactMap { try? BowlSeal.Public(rawRepresentation: $0) }
         let page = sorted.filter { cutoff == nil || ISO8601Format.string($0.at) < cutoff! }.prefix(limit).map { item in
             var item = item
             item.here = live.contains(item.id)
+            for key in mine {
+                guard let details = showing[item.id], let blob = try? BowlSeal.lock(details, for: key, from: item.from.id, to: me, drop: item.id) else { continue }
+                item.details = (item.details ?? [:]).merging([BowlSeal.keyID(key): blob]) { $1 }
+            }
             return item
         }
         return FeedPage(items: page, nextBefore: page.count == limit ? page.last.map { ISO8601Format.string($0.at) } : nil)

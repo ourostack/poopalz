@@ -7,7 +7,7 @@ public struct GutLogEntry: Codable, Sendable, Identifiable, Equatable {
     public var at: Date
     /// The person's own Bristol pick, if they added details.
     public var bristol: BristolType?
-    /// Anything they noticed. Private, never shareable.
+    /// Anything they noticed. Private, but for the pals in `shown`.
     public var notices: Set<GutNotice>
     /// The shared drop's server id, when it was sent to pals.
     public var dropID: String?
@@ -15,17 +15,26 @@ public struct GutLogEntry: Codable, Sendable, Identifiable, Equatable {
     public var editedAt: Date?
     /// The ``Badge``s it earned, by name, so a badge from a newer app can't stop an older one reading the log.
     public internal(set) var badges: Set<String>?
+    /// What they'd eaten: ``Food``s by name. Nil until they say, and empty if they took it back.
+    public var ate: Set<String>?
+    /// The same in their own words. Never shown to a pal.
+    public var ateNote: String?
+    /// The pals who can see how it went, by account id. Nil until they pick, and empty if they took it back.
+    public internal(set) var shown: Set<String>?
+    /// When they last changed `shown`. Its own time, so an edit on a phone that hasn't heard can't undo a take-back.
+    public internal(set) var shownAt: Date?
 
-    public init(id: UUID = UUID(), type: PooType, at: Date, bristol: BristolType? = nil, notices: Set<GutNotice> = [], dropID: String? = nil) {
+    public init(id: UUID = UUID(), type: PooType, at: Date, bristol: BristolType? = nil, notices: Set<GutNotice> = [], dropID: String? = nil, ate: Set<Food>? = nil) {
         self.id = id
         self.type = type
         self.at = at.toTheMillisecond
         self.bristol = bristol
         self.notices = notices
         self.dropID = dropID
+        self.ate = ate.map { Set($0.map(\.rawValue)) }
     }
 
-    public var hasDetails: Bool { bristol != nil || !notices.isEmpty }
+    public var hasDetails: Bool { bristol != nil || !notices.isEmpty || ate?.isEmpty == false || ateNote?.isEmpty == false }
 
     /// The form band: the person's Bristol pick, else the wheel pick's hint.
     public var form: StoolForm? { bristol?.form ?? type.hint.form }
@@ -36,6 +45,14 @@ public struct GutLog: Codable, Sendable, Equatable {
     public internal(set) var entries: [GutLogEntry]
     /// When each deleted entry went, by id, so another phone's copy can't bring it back.
     public private(set) var deleted: [String: Date]?
+    /// Who's in your inner bowl.
+    public private(set) var bowl: Bowl?
+
+    public struct Bowl: Codable, Sendable, Equatable {
+        /// Account ids.
+        public var pals: Set<String>
+        public var at: Date
+    }
 
     public init(entries: [GutLogEntry] = []) { self.entries = entries.sorted(by: Self.inOrder) }
 
@@ -54,10 +71,22 @@ public struct GutLog: Codable, Sendable, Equatable {
         entries[index].editedAt = max(now.toTheMillisecond, next ?? .distantPast)
     }
 
-    /// Notes the shared drop an entry became. Not an edit.
-    public mutating func setDropID(_ dropID: String, on id: UUID) {
+    /// Notes the shared drop an entry became. Not an edit, unless it was another one before, which older copies still say.
+    public mutating func setDropID(_ dropID: String, on id: UUID, now: Date = Date()) {
+        guard let index = entries.firstIndex(where: { $0.id == id }), entries[index].dropID != dropID else { return }
+        if entries[index].dropID == nil { entries[index].dropID = dropID } else { edit(id, now: now) { $0.dropID = dropID } }
+    }
+
+    /// Changes who can see how an entry went. Not an edit.
+    public mutating func show(_ id: UUID, to pals: Set<String>, now: Date = Date()) {
         guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
-        entries[index].dropID = dropID
+        entries[index].shownAt = max(now.toTheMillisecond, entries[index].shownAt.map { $0.addingTimeInterval(0.0015).toTheMillisecond } ?? .distantPast)
+        entries[index].shown = pals
+    }
+
+    /// Changes who's in your inner bowl. What they've been shown already stays.
+    public mutating func setBowl(_ pals: Set<String>, now: Date = Date()) {
+        bowl = Bowl(pals: pals, at: max(now.toTheMillisecond, bowl.map { $0.at.addingTimeInterval(0.0015).toTheMillisecond } ?? .distantPast))
     }
 
     public mutating func removeAll(now: Date = Date()) {
@@ -72,6 +101,8 @@ public struct GutLog: Codable, Sendable, Equatable {
             var (kept, other) = (mine.editedAt ?? .distantPast) > (theirs.editedAt ?? .distantPast) ? (mine, theirs) : (theirs, mine)
             kept.dropID = kept.dropID ?? other.dropID
             if let badges = other.badges { kept.badges = badges.union(kept.badges ?? []) }
+            (kept.ate, kept.ateNote) = (kept.ate ?? other.ate, kept.ateNote ?? other.ateNote)
+            if (other.shownAt ?? .distantPast) > (kept.shownAt ?? .distantPast) { (kept.shown, kept.shownAt) = (other.shown, other.shownAt) }
             return kept
         }
         var log = GutLog(entries: entries.values.filter { entry in
@@ -79,6 +110,7 @@ public struct GutLog: Codable, Sendable, Equatable {
             return (entry.editedAt ?? .distantPast) > gone
         })
         log.deleted = deleted.isEmpty ? nil : deleted
+        log.bowl = [server.bowl, phone.bowl].compactMap(\.self).max { $0.at < $1.at }
         return log
     }
 

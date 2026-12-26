@@ -767,6 +767,56 @@ final class FirstDropUITests: XCTestCase {
         frames("picture-loo", count: 6)
     }
 
+    /// Felix shows you how his went, and you show him yours.
+    func testTheInnerBowl() {
+        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzBowl", "YES"])
+        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
+        app.buttons["wheel.drop"].tap()
+        XCTAssertTrue(app.buttons["picker.send"].waitForExistence(timeout: patience))
+        app.buttons["picker.send"].tap()
+        XCTAssertTrue(app.buttons["celebration.done"].waitForExistence(timeout: patience))
+        app.buttons["celebration.done"].tap()
+        // The line is there behind the loo, which takes the tap until it's gone.
+        XCTAssertTrue(app.buttons["celebration.done"].waitForNonExistence(timeout: patience))
+        let line = app.buttons["wheel.howWasIt"]
+        XCTAssertTrue(line.waitForExistence(timeout: patience))
+        line.tap()
+        XCTAssertTrue(app.buttons["notice.bloating"].waitForExistence(timeout: patience))
+        app.buttons["notice.bloating"].tap()
+        // Half open, only the tops of the foods show, so the whole page comes up first.
+        let pick = app.buttons["bowl.pick"]
+        for _ in 0..<4 where !pick.isHittable { app.swipeUp() }
+        let spicy = app.buttons["ate.spicy"]
+        spicy.tap()
+        XCTAssertTrue(spicy.isSelected)
+        proof("bowl-details")
+        pick.tap()
+        let felix = app.buttons.matching(identifier: "bowl.pal").element(boundBy: 0)
+        XCTAssertTrue(felix.waitForExistence(timeout: patience))
+        XCTAssertTrue(app.descendants(matching: .any)["bowl.cantOpen"].waitForExistence(timeout: patience))
+        XCTAssertEqual(app.buttons.matching(identifier: "bowl.pal").count, 2)
+        felix.tap()
+        proof("bowl-picker")
+        app.buttons["bowl.done"].tap()
+        XCTAssertTrue(app.buttons["bowl.shown"].waitForExistence(timeout: patience))
+        proof("bowl-shown")
+        // Taken back, and Felix is one tap away the next time.
+        app.buttons["bowl.shown"].tap()
+        let again = app.buttons["bowl.show"]
+        XCTAssertTrue(again.waitForExistence(timeout: patience))
+        XCTAssertTrue(again.label.contains("Felix"), again.label)
+        proof("bowl-again")
+        again.tap()
+        XCTAssertTrue(app.buttons["bowl.shown"].waitForExistence(timeout: patience))
+        app.buttons["details.done"].tap()
+        XCTAssertTrue(app.buttons["details.done"].waitForNonExistence(timeout: patience))
+        app.tabBars.buttons["Feed"].tap()
+        let his = app.descendants(matching: .any)["feed.shown"]
+        XCTAssertTrue(his.waitForExistence(timeout: patience))
+        XCTAssertTrue(his.label.contains("Type 6"))
+        proof("bowl-feed")
+    }
+
     /// Drawn while you're sat there, thrown about, and what your poo looks like in the feed.
     func testDrawYourOwn() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzCrowd", "5"])

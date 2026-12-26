@@ -63,7 +63,7 @@ enum LogDocuments {
         let title: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 22, weight: .bold), .foregroundColor: UIColor(hex: 0x3B2314)]
         let body: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 10), .foregroundColor: UIColor(hex: 0x3B2314)]
         let head: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 10, weight: .bold), .foregroundColor: UIColor(hex: 0x7A4726)]
-        let columns: [CGFloat] = [40, 190, 290, 360, 430]
+        let columns: [CGFloat] = [40, 165, 245, 285, 345, 455]
         let rows = log.entries.reversed()
         return renderer.pdfData { context in
             var y: CGFloat = 0
@@ -78,19 +78,22 @@ enum LogDocuments {
                     "Self-reported, for talking with a doctor. Not a diagnosis.".draw(at: CGPoint(x: 40, y: y), withAttributes: body)
                     y += 26
                 }
-                for (text, x) in zip(["When", "Kind", "Bristol type", "Form", "Noticed"], columns) {
+                for (text, x) in zip(["When", "Kind", "Bristol", "Form", "Noticed", "Ate"], columns) {
                     text.draw(at: CGPoint(x: x, y: y), withAttributes: head)
                 }
                 y += 18
             }
             newPage(first: true)
             for entry in rows {
-                if y > page.height - 50 { newPage(first: false) }
                 let noticed = GutNotice.allCases.filter { entry.notices.contains($0) }.map(\.label).joined(separator: ", ")
                 let cells = [date.string(from: entry.at), entry.type.name, entry.bristol.map { "\($0.rawValue)" } ?? "–",
-                             entry.form?.label ?? "–", noticed.isEmpty ? "–" : noticed]
-                for (text, x) in zip(cells, columns) { text.draw(at: CGPoint(x: x, y: y), withAttributes: body) }
-                y += 15
+                             entry.form?.label ?? "–", noticed.isEmpty ? "–" : noticed, entry.ateWords.isEmpty ? "–" : entry.ateWords]
+                // As tall as its longest cell. Both of the last two can run on.
+                let widths = zip(columns, columns.dropFirst() + [page.width - 32]).map { $1 - $0 - 8 }
+                let height = zip(cells, widths).map { $0.boundingRect(with: CGSize(width: $1, height: 400), options: .usesLineFragmentOrigin, attributes: body, context: nil).height.rounded(.up) }.max() ?? 0
+                if y + height > page.height - 35 { newPage(first: false) }
+                for (index, text) in cells.enumerated() { text.draw(with: CGRect(x: columns[index], y: y, width: widths[index], height: height), options: .usesLineFragmentOrigin, attributes: body, context: nil) }
+                y += height + 3
             }
         }
     }

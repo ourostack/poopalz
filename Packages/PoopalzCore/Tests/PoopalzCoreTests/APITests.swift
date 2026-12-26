@@ -406,6 +406,7 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
 
     @Test func aReactionPushToo() {
         #expect(PushRoute(userInfo: ["kind": "reaction", "dropId": "d2", "emoji": "🙌"])?.kind == .reaction)
+        #expect(PushRoute(userInfo: ["kind": "details", "dropId": "d2"]) == PushRoute(kind: .details, dropID: "d2"))
     }
 
     @Test func aNewPalPushNeedsNoDrop() {

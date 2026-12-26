@@ -33,6 +33,7 @@ export const LIMITS = {
   playsPerIp: { bucket: "play-ip", max: 2000, windowSeconds: 3600 },
   logWritesPerAccount: { bucket: "log-acct", max: 300, windowSeconds: 3600 },
   logWritesPerIp: { bucket: "log-ip", max: 1000, windowSeconds: 3600 },
+  bowlKeysPerAccount: { bucket: "bowl-acct", max: 20, windowSeconds: 3600 },
   palsPerAccount: { bucket: "pal-acct", max: 60, windowSeconds: 3600 },
   /** You hear when somebody you invited signs up, so this bounds how many numbers one account can watch. */
   invitesSentPerAccount: { bucket: "invite-sent", max: 50, windowSeconds: 86_400 },

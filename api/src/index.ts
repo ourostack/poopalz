@@ -1,5 +1,6 @@
 import PostalMime from "postal-mime";
 import type { Env } from "./env";
+import { getBowl, putBowlKey, putDetails } from "./bowl";
 import { newSecret } from "./contact";
 import { authenticate, later, me, missedSince, notify, sendMissed, type Account, type Ctx } from "./context";
 import { claimInvites, findPals, hideSuggestion, setFindable } from "./findpals";
@@ -159,6 +160,7 @@ async function deleteMe(c: Ctx): Promise<Response> {
     db.prepare("DELETE FROM missed WHERE account_id = ?1 OR from_id = ?1").bind(account.id),
     db.prepare("DELETE FROM said WHERE account_id = ?1").bind(account.id),
     db.prepare("DELETE FROM gut_logs WHERE account_id = ?1").bind(account.id),
+    db.prepare("DELETE FROM bowl_keys WHERE account_id = ?1").bind(account.id),
     db.prepare("DELETE FROM sessions WHERE account_id = ?1").bind(account.id),
     db.prepare("DELETE FROM proofs WHERE subject IN (SELECT subject FROM identities WHERE account_id = ?1)").bind(account.id),
     db.prepare("DELETE FROM identities WHERE account_id = ?1").bind(account.id),
@@ -431,6 +433,7 @@ interface FeedRow {
   at: string;
   words: string | null;
   picture: string | null;
+  details: string | null;
   from_id: string;
   from_name: string;
   from_handle: string;
@@ -448,7 +451,7 @@ async function feed(c: Ctx): Promise<Response> {
 
   const { results: rows } = await db
     .prepare(
-      `SELECT d.id, d.type, d.at, d.words, d.picture, a.id AS from_id, a.name AS from_name, a.handle AS from_handle,
+      `SELECT d.id, d.type, d.at, d.words, d.picture, (SELECT details FROM drop_recipients WHERE drop_id = d.id AND to_id = ?1) AS details, a.id AS from_id, a.name AS from_name, a.handle AS from_handle,
               EXISTS (SELECT 1 FROM here h WHERE h.drop_id = d.id AND h.at > ?4 AND NOT EXISTS (
                 SELECT 1 FROM here x JOIN blocks b
                   ON (b.account_id = ?1 AND b.blocked_id = x.account_id) OR (b.account_id = x.account_id AND b.blocked_id = ?1)
@@ -492,6 +495,8 @@ async function feed(c: Ctx): Promise<Response> {
     mine: r.from_id === account.id,
     ...(r.words !== null && { words: r.words }),
     ...(r.picture !== null && { picture: r.picture }),
+    // Only ever the ones locked for whoever is asking.
+    ...(r.details !== null && { details: JSON.parse(r.details) }),
     // Still in their loo, so a pal can go in. Where a block keeps you out it looks like they've gone, so it gives nobody away.
     here: r.here === 1,
     reactions: reactionsByDrop.get(r.id) ?? [],
@@ -577,6 +582,8 @@ const routes: Array<[string, RegExp, Handler]> = [
   ["GET", /^\/v1\/log$/, getLog],
   ["PUT", /^\/v1\/log$/, putLog],
   ["DELETE", /^\/v1\/log$/, deleteLog],
+  ["GET", /^\/v1\/bowl$/, getBowl],
+  ["PUT", /^\/v1\/bowl\/key$/, putBowlKey],
   ["POST", /^\/v1\/devices$/, putDevice],
   ["DELETE", /^\/v1\/devices\/([^/]+)$/, deleteDevice],
   ["POST", /^\/v1\/pals$/, addPal],
@@ -592,6 +599,7 @@ const routes: Array<[string, RegExp, Handler]> = [
   ["POST", /^\/v1\/drops$/, createDrop],
   ["GET", /^\/v1\/drops\/([^/]+)\/play$/, play],
   ["DELETE", /^\/v1\/drops\/([^/]+)\/play$/, stopPlaying],
+  ["PUT", /^\/v1\/drops\/([^/]+)\/details$/, putDetails],
   ["GET", /^\/v1\/feed$/, feed],
   ["POST", /^\/v1\/drops\/([^/]+)\/reactions$/, react],
   ["DELETE", /^\/v1\/drops\/([^/]+)\/reactions$/, unreact],

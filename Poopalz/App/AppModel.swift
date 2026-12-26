@@ -116,6 +116,8 @@ final class AppModel {
     let telemetry: Telemetry
     let pictures: Pictures
     let backup: LogBackup
+    let bowl: InnerBowl
+    private var showing: Task<Void, Never>?
     private var backingUp: Task<Void, Never>?
     private let tokens: any TokenStore
     private let permission: PushPermission
@@ -140,6 +142,7 @@ final class AppModel {
         self.defaults = defaults
         self.now = now
         backup = LogBackup(api: api, keys: logKeys, defaults: defaults, now: now)
+        bowl = InnerBowl(keys: logKeys, defaults: defaults)
         telemetry = Telemetry(api: api, defaults: defaults, folder: logFile.url.deletingLastPathComponent())
         pictures = Pictures(api: api)
         displayName = defaults.string(forKey: Keys.name)
@@ -178,6 +181,8 @@ final class AppModel {
         static let onboarded = "poopalz.onboarded"
         static let detailsSkipped = "poopalz.detailsSkipped"
         static let linkSecret = "poopalz.linkSecret"
+        /// Each account's own is this with its id on the end.
+        static let toShow = "poopalz.toShow"
         static let pendingInvite = "poopalz.pendingInvite"
         static let usedAnotherAPI = "poopalz.usedAnotherAPI"
     }
@@ -211,6 +216,13 @@ final class AppModel {
                 Task {
                     await fake.keep(png, as: "a-picture")
                     await fake.add(Reaction(from: PersonRef(id: "pal-felix", name: "Felix"), emoji: Chosen(picture: "a-picture"), at: .now), to: "d3")
+                }
+            }
+            // Felix shows you how his went. Theo hasn't updated.
+            if UserDefaults.standard.bool(forKey: "PoopalzBowl"), let his = ShownDetails(GutLogEntry(type: .stanky, at: .now, bristol: .six, notices: [.bloating], ate: [.spicy, .booze])) {
+                Task {
+                    await fake.setBowl(["pal-felix", "pal-maya"])
+                    await fake.palShows(his, of: "d1")
                 }
             }
             if config.offline { Task { await fake.setOffline(true) } }
@@ -351,6 +363,8 @@ final class AppModel {
         if pushAsk != nil { pushAsk = .pals }
         opened()
         Task { await permission.register() }
+        // So pals can show you theirs, and whatever you took back while signed out goes.
+        Task { await syncBowl() }
     }
 
     /// Signs this phone out. Your account, pals and the private log stay.
@@ -471,6 +485,8 @@ final class AppModel {
     private func forgetKept(for id: String) {
         deleted.insert(id)
         backup.forget(accountID: id)
+        bowl.forget(accountID: id)
+        defaults.removeObject(forKey: toShowKey(id))
         eraseLog(of: id)
         forgetWaiting(of: id)
     }
@@ -574,6 +590,7 @@ final class AppModel {
 
     /// Deletes every entry in the private log, here and on your other phones.
     func deleteLog() {
+        showAgain(log.entries.filter { $0.shown?.isEmpty == false }.compactMap(\.dropID))
         log.removeAll(now: now())
         saveLog()
     }
@@ -621,6 +638,7 @@ final class AppModel {
     func watchNetwork() {
         network = NetworkWatcher { [weak self] in
             Task { await self?.flushOutbox(force: true) }
+            Task { await self?.syncBowl() }
             Task { await self?.syncLog() }
         }
     }
@@ -735,7 +753,12 @@ final class AppModel {
 
     private func delivered(_ drop: Drop, logEntry: UUID?) {
         if let logEntry {
-            log.setDropID(drop.id, on: logEntry)
+            // A 🚨 may have become another drop, or gone to more pals.
+            let before = log.entries.first { $0.id == logEntry }
+            log.setDropID(drop.id, on: logEntry, now: now())
+            // Whoever missed it may have it now. Showing them is still yours to do.
+            neverGot[logEntry] = nil
+            if before?.shown != nil { showAgain([before?.dropID, drop.id].compactMap(\.self)) }
             saveLog()
         }
         let me = account.map { PersonRef(id: $0.id, name: $0.name, handle: $0.handle) } ?? PersonRef(id: "me", name: displayName ?? "You")
@@ -844,11 +867,102 @@ final class AppModel {
 
     /// Changes how a logged drop went. They leave this phone only inside the locked backup.
     func addDetails(to id: UUID, bristol: BristolType?, notices: Set<GutNotice>) {
-        log.edit(id, now: now()) {
-            $0.bristol = bristol
-            $0.notices = notices
-        }
+        changeDetails(of: id) { ($0.bristol, $0.notices) = (bristol, notices) }
+    }
+
+    /// The pals who can see it see the change too.
+    func changeDetails(of id: UUID, _ change: (inout GutLogEntry) -> Void) {
+        log.edit(id, now: now(), change)
+        guard let entry = log.entries.first(where: { $0.id == id }) else { return }
+        if entry.shown?.isEmpty == false { showAgain([entry.dropID].compactMap(\.self)) }
         saveLog()
+    }
+
+    // MARK: The inner bowl
+
+    /// The pals you show how it went, the last ones you picked.
+    var innerBowl: [Pal] { pals.filter { log.bowl?.pals.contains($0.id) == true } }
+
+    /// Who you tried to show a poo they were never told about, so there's nothing in their feed to show it on.
+    private(set) var neverGot: [UUID: Set<String>] = [:]
+
+    /// Shows one of your drops to exactly these pals, now or next week. Each of them hears once that you did, never what.
+    func show(_ id: UUID, to ids: Set<String>) {
+        if !ids.isEmpty, log.bowl?.pals != ids { log.setBowl(ids, now: now()) }
+        neverGot[id] = nil
+        log.show(id, to: ids, now: now())
+        showAgain(log.entries.filter { $0.id == id }.compactMap(\.dropID))
+        saveLog()
+    }
+
+    /// The drops whose pals haven't got the newest details yet, kept until they have.
+    private var toShow: Set<String> {
+        get { Set(defaults.stringArray(forKey: toShowKey(owner)) ?? []) }
+        set { defaults.set(Array(newValue), forKey: toShowKey(owner)) }
+    }
+    private func toShowKey(_ owner: String?) -> String { "\(Keys.toShow).\(owner ?? "")" }
+
+    private func showAgain(_ drops: [String]) {
+        guard !drops.isEmpty, account != nil else { return }
+        toShow.formUnion(drops)
+        guard showing == nil else { return }
+        showing = Task {
+            // In case there's another tap coming.
+            try? await Task.sleep(for: .seconds(1))
+            await sendDetails()
+            showing = nil
+        }
+    }
+
+    /// Gets your key to the inner bowl and your pals', and sends what's waiting to be shown.
+    func syncBowl() async {
+        if showing == nil {
+            showing = Task {
+                await sendDetails()
+                showing = nil
+            }
+        }
+        await showing?.value
+    }
+
+    /// One at a time, so an older answer never lands on a newer one.
+    private func sendDetails() async {
+        guard let id = account?.id, isSignedIn, logID == id else { return }
+        let session = session
+        let api = api.lockedLogOfThisSession()
+        let isHere = { self.session == session && self.account?.id == id }
+        do {
+            try await bowl.refresh(accountID: id, api: api, isHere: isHere)
+            let shown = { drop in self.log.entries.first { $0.dropID == drop && $0.shown?.isEmpty == false } }
+            var refused: Set<String> = []
+            while isHere(), let drop = toShow.subtracting(refused).first {
+                // Taken back, or gone from the log, so nobody sees it any more.
+                let entry = shown(drop)
+                let locked = entry.flatMap(ShownDetails.init).map { bowl.lock($0, for: entry?.shown ?? [], drop: drop) } ?? [:]
+                let seen: [String]
+                do {
+                    seen = try await api.show(locked, of: drop)
+                } catch PoopalzServiceError.api(404, _, _) {
+                    // The drop is gone too.
+                    seen = Array(locked.keys)
+                } catch PoopalzServiceError.api(let status, _, _) where (400..<500).contains(status) && ![401, 429].contains(status) {
+                    // Kept for next time, without holding up the others.
+                    refused.insert(drop)
+                    continue
+                }
+                guard isHere() else { return }
+                guard shown(drop) == entry else { continue }
+                toShow.remove(drop)
+                let left = Set(locked.keys).subtracting(seen)
+                if let entry, !left.isEmpty {
+                    neverGot[entry.id] = left
+                    log.show(entry.id, to: (entry.shown ?? []).subtracting(left), now: now())
+                    saveLog()
+                }
+            }
+        } catch {
+            // It's kept, and tried again the next time the feed is.
+        }
     }
 
     /// On the poo you're having, so a badge goes wherever your log does.
@@ -883,8 +997,12 @@ final class AppModel {
         let session = session
         await backup.sync(accountID: id, log: { self.session == session && self.account?.id == id ? self.log : nil }) { merged in
             guard merged != self.log else { return }
+            // Another phone of yours changed or deleted one that pals see, and may not have known that they do.
+            let now = Dictionary(merged.entries.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
+            let changed = self.log.entries.filter { old in (old.shown ?? now[old.id]?.shown) != nil && now[old.id] != old }
             self.log = merged
             self.writeLog()
+            self.showAgain(changed.flatMap { [$0.dropID, now[$0.id]?.dropID].compactMap(\.self) })
         }
     }
 
@@ -1162,9 +1280,21 @@ final class AppModel {
         let session = session
         defer { feedLoaded = true }
         do {
-            let page = try await api.feed(before: nil, limit: Self.pageSize)
+            var page = try await api.feed(before: nil, limit: Self.pageSize)
+            var items = page.items
+            // A notification can be about one from weeks ago, so this goes down to it.
+            let sought = focusedDrop
+            let isThere = { items.contains { $0.id == sought } }
+            for _ in 0..<10 {
+                // The newest are worth having even if an older page doesn't come.
+                guard sought != nil, !isThere(), let before = page.nextBefore, let older = try? await api.feed(before: before, limit: Self.pageSize) else { break }
+                page = older
+                items += page.items
+            }
             guard account?.id == id else { return false }
-            feed = page.items
+            feed = items
+            // Or the feed would jump there later, while you're reading it.
+            if sought != nil, focusedDrop == sought, !isThere() { focusedDrop = nil }
             nextBefore = page.nextBefore
             feedExhausted = page.nextBefore == nil
             offline = false
@@ -1178,7 +1308,8 @@ final class AppModel {
         let session = session
         do {
             let page = try await api.feed(before: nextBefore, limit: Self.pageSize)
-            guard account?.id == id else { return }
+            // Refreshed meanwhile, so this may not be what comes next.
+            guard account?.id == id, self.nextBefore == nextBefore else { return }
             feed += page.items.filter { item in !feed.contains { $0.id == item.id } }
             self.nextBefore = page.nextBefore
             feedExhausted = page.nextBefore == nil

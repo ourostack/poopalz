@@ -164,7 +164,7 @@ public struct FeedPage: Codable, Sendable, Equatable {
 
 /// What a push notification is about, from its payload's `kind`, `dropId`, and `type` or `emoji`.
 public struct PushRoute: Equatable, Sendable {
-    public enum Kind: String, Sendable { case drop, reaction, pal }
+    public enum Kind: String, Sendable { case drop, reaction, pal, details }
     public var kind: Kind
     /// The drop it's about; nil for a new pal.
     public var dropID: String?
@@ -255,6 +255,8 @@ public struct FeedItem: Codable, Sendable, Equatable, Identifiable {
     public var words: String?
     /// The picture they drew of it.
     public var picture: String?
+    /// How it went, if you're in their inner bowl: locked for each of your phones' keys, by key id.
+    public var details: [String: String]?
     /// What to show it as.
     public var chosen: Chosen { Chosen(type.emoji, picture: picture) }
     /// Whoever dropped it is still in their loo, so you can go in. Nil from an API that doesn't say.

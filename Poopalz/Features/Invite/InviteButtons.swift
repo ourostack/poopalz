@@ -22,7 +22,7 @@ struct InviteButtons: View {
             if link { ShareMyLink(account: account) }
             // One link, all of it: a few words inside a sentence are too small to hit.
             Link(destination: Links.findingPals) {
-                Text("No text goes out until you press Send. If they join, we connect you two. To spot them, we keep their number and email, scrambled, for up to 90 days. \(Text("How that works").foregroundStyle(Palette.accent).underline())")
+                Text("No text goes out until you press Send. If they join, we ask them to be your pal. To spot them, we keep their number and email, scrambled, for up to 90 days. \(Text("How that works").foregroundStyle(Palette.accent).underline())")
                     .font(.poopalz(.footnote, weight: .regular))
                     .foregroundStyle(Palette.muted)
                     .multilineTextAlignment(.center)
