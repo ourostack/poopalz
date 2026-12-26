@@ -441,7 +441,7 @@ final class FirstDropUITests: XCTestCase {
         skip.tap()
         XCTAssertTrue(app.staticTexts["push.question"].waitForNonExistence(timeout: patience))
 
-        // How it went, for whoever taps the line under the wheel. A tap on a shape is the end of it.
+        // How it went, for whoever taps the line under the wheel. It stays up until you say so.
         proof("how-was-it")
         let line = app.buttons["wheel.howWasIt"]
         line.tap()
@@ -450,7 +450,11 @@ final class FirstDropUITests: XCTestCase {
         app.buttons["notice.pain"].tap()
         proof("details")
         bristol.tap()
-        XCTAssertTrue(bristol.waitForNonExistence(timeout: patience), "one tap should do")
+        XCTAssertFalse(bristol.waitForNonExistence(timeout: 3), "a tap on a shape shouldn't close it")
+        XCTAssertTrue(bristol.isSelected)
+        proof("how-did-it-go-picked")
+        app.buttons["details.done"].tap()
+        XCTAssertTrue(bristol.waitForNonExistence(timeout: patience))
         XCTAssertFalse(line.exists, "it's been answered")
 
         // It counts on the Me tab.
@@ -721,10 +725,11 @@ final class FirstDropUITests: XCTestCase {
             let any = app.buttons["react.any"]
             XCTAssertTrue(any.waitForExistence(timeout: patience))
             wait(for: "isHittable == true", on: any)
-            // Just off the round button, on the ring: the ring stays, so the next tap still finds +. Each tap says where it
-            // lands, because XCTest sometimes picks this corner by itself (#228).
-            any.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 5, dy: 5)).tap()
-            any.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            let corner = any.coordinate(withNormalizedOffset: .zero)
+            // Beside +, on the ring: the ring stays, so the next tap still finds it.
+            corner.withOffset(CGVector(dx: 62, dy: 25)).tap()
+            // Its corner is it too. XCTest sometimes picks that by itself (#228), and so can a finger.
+            corner.withOffset(CGVector(dx: 5, dy: 5)).tap()
             XCTAssertTrue(app.textViews["react.keyboard"].waitForExistence(timeout: patience))
             proof("any-emoji-keyboard-\(name)")
             app.typeText("🦄")
@@ -758,6 +763,26 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(loo.waitForNonExistence(timeout: 5), "with the ring up, the loo should be out of the way")
         app.buttons["play.react"].tap()
         XCTAssertTrue(loo.waitForExistence(timeout: patience), "and back once the ring closes")
+    }
+
+    /// Every reaction says who sent it, however many there are, and yours says you.
+    func testReactionsSayWho() {
+        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", "feed", "-PoopalzReactions", "YES", "-PoopalzPicture", "YES"])
+        func pill(_ label: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'feed.reaction' AND label == %@", label)).firstMatch
+        }
+        XCTAssertTrue(pill("🙌 from Felix, Bartholomew Featherstone, Maya, and Dana").waitForExistence(timeout: patience))
+        XCTAssertTrue(pill("😂 from Oren").exists)
+        XCTAssertTrue(pill("A picture from Felix").exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'dropped an explosive one'")).firstMatch.exists)
+        proof("who-reacted")
+        app.buttons["feed.react"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["react.Fire"].waitForExistence(timeout: patience))
+        wait(for: "isHittable == true", on: app.buttons["react.Fire"])
+        app.buttons["react.Fire"].tap()
+        XCTAssertTrue(pill("🔥 from You and Theo").waitForExistence(timeout: patience))
+        XCTAssertTrue(app.buttons["react.Fire"].waitForNonExistence(timeout: patience))
+        proof("who-reacted-you")
     }
 
     /// A picture a pal made shows on the drop, and flies about in the loo.

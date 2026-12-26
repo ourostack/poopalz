@@ -111,7 +111,8 @@ struct ReactionRing: View {
                 .font(.system(size: 30 * scale))
                 .frame(width: 50 * scale, height: 50 * scale)
                 .background(isMine ? Palette.caramel.opacity(0.4) : .clear, in: .circle)
-                .contentShape(.circle)
+                // The whole box, which is what iOS says can be tapped. A circle would let its corners through to what's behind.
+                .contentShape(.rect)
         }
         .buttonStyle(.ouroPress)
         .accessibilityAddTraits(isMine ? .isSelected : [])
