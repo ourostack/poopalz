@@ -18,6 +18,7 @@ NOT_FOR_TESTERS = [
     (re.compile(r"\bv?\d+\.\d+"), "a version number"),
     (re.compile(r"\b(Ouro UI|CI|API|SDK|pull request|refactor\w*|workflow|commit|unit test\w*)\b"), "a word about our own tools"),
     (re.compile(r"https?://|\]\(|[`*_<>]|^[#-]"), "a link or Markdown, which TestFlight shows as typed"),
+    (re.compile("[\u2600-\u27bf\ufe0f\U0001f000-\U0001faff]"), "an emoji, which App Store Connect takes out. Say it in words"),
 ]
 
 
