@@ -10,6 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       phone: { description: "Part of the iPhone's name", default: iPhone }
+      pictures: { description: "Screens to keep as small pictures, by the start of their names, like picture|review", type: string, default: "" }
 
 permissions:
   contents: read
@@ -91,6 +92,23 @@ jobs:
           tests && exit
           why
           exit 1
+      # The whole results are hundreds of megabytes, too much to fetch just to look at a screen.
+      - name: Pick out the pictures asked for
+        if: always() && inputs.pictures != ''
+        env:
+          WANTED: ${{ inputs.pictures }}
+        run: |
+          mkdir -p build/all build/pictures
+          xcrun xcresulttool export attachments --path build/Test.xcresult --output-path build/all
+          jq -r --arg wanted "^($WANTED)" '.[].attachments[] | (.suggestedHumanReadableName | sub("_[0-9]+_[0-9A-F-]+\\.png$"; "")) as $name
+            | select((.exportedFileName | endswith(".png")) and ($name | test($wanted))) | "\(.exportedFileName) \($name)"' build/all/manifest.json |
+          while read -r file name; do
+            sips -s format jpeg -s formatOptions 80 --resampleWidth 800 "build/all/$file" --out "build/pictures/$name.jpg" > /dev/null
+          done
+          ls -l build/pictures
+      - uses: actions/upload-artifact@v4
+        if: always() && inputs.pictures != ''
+        with: { name: pictures, path: build/pictures, retention-days: 7 }
       # Kept on every run: the UI tests attach a screenshot of each main screen (proof of how the app looks).
       - uses: actions/upload-artifact@v4
         if: always()
