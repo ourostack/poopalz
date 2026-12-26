@@ -1,4 +1,5 @@
 import CoreGraphics
+import OuroFeelCore
 import SwiftUI
 import Testing
 @testable import Poopalz
@@ -33,6 +34,16 @@ struct WheelGeometryTests {
         // The round part reaches r below the middle; the point reaches 1.2r above it.
         #expect(abs(drop.maxY - (rect.midY + r)) < 0.5)
         #expect(abs(drop.minY - (rect.midY - 1.2 * r)) < 0.5)
+    }
+
+    /// The point comes smoothly off the disc, and the slices have no odd corners.
+    @Test func curvesMeetSmoothly() {
+        let rect = CGRect(x: 0, y: 0, width: 400, height: 400)
+        let slice = RingSlice(start: .degrees(0), end: .degrees(PooWheel.segment), innerRatio: PooWheel.innerRatio)
+        for (name, path) in [("Teardrop", Teardrop(tip: 1.2).path(in: rect)), ("RingSlice", slice.path(in: rect))] {
+            let result = FeelOutline.check(path.cgPath, named: name)
+            #expect(result.passed, "\(result)")
+        }
     }
 
     @Test func everyKindHasOneOfAriSColours() {

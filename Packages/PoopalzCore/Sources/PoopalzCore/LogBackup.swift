@@ -68,23 +68,40 @@ public final class LogBackup {
         var keyID: String?
         var version: Int?
         var off = false
+        /// When saving started to fail. Nil while it works.
+        var failingSince: Date?
     }
 
     private let api: any PoopalzService
     private let keys: any LogKeyStore
     private let defaults: UserDefaults
+    private let now: () -> Date
     /// Whose backup `status` is about.
     private var current: String?
     /// The one going now.
     private var run: Run?
 
-    public init(api: any PoopalzService, keys: any LogKeyStore, defaults: UserDefaults) {
+    public init(api: any PoopalzService, keys: any LogKeyStore, defaults: UserDefaults, now: @escaping () -> Date = { .now }) {
         self.api = api
+        self.now = now
         self.keys = keys
         self.defaults = defaults
     }
 
     public func isOff(accountID: String) -> Bool { memory(accountID).off }
+
+    /// What's worth saying outside Settings.
+    public enum Trouble: Equatable, Sendable { case needsKey, needsUpdate, notSaving }
+
+    /// A save that fails now and then sorts itself out, so that's only trouble after a day of it.
+    public func trouble(accountID: String) -> Trouble? {
+        switch status {
+        case .idle, .saved, .off: nil
+        case .needsKey: .needsKey
+        case .needsUpdate: .needsUpdate
+        case .failed: memory(accountID).failingSince.map { now().timeIntervalSince($0) >= 86_400 } == true ? .notSaving : nil
+        }
+    }
 
     /// One go at bringing a log and its backup together. It keeps to the account it started with, whoever signs in later.
     @MainActor private final class Run {
@@ -114,8 +131,17 @@ public final class LogBackup {
             let result: Status?
             do { result = try await syncOnce(mine) } catch { result = .failed(error.localizedDescription) }
             guard let result, run === mine, mine.log() != nil else { return }
+            noteFailing(result, accountID)
             status = result
         } while mine.again && status == .saved
+    }
+
+    private func noteFailing(_ result: Status, _ accountID: String) {
+        var memory = memory(accountID)
+        let since: Date? = if case .failed = result { memory.failingSince ?? now() } else { nil }
+        guard since != memory.failingSince else { return }
+        memory.failingSince = since
+        remember(memory, accountID)
     }
 
     /// Makes `status` about this account.

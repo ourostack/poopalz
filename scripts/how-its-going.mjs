@@ -62,11 +62,15 @@ show("Does anybody come? The most in a loo at once", pick({ loo_of_1: "1", loo_o
 show("Is it fun? How long the pooper stayed", pick(lengths("sat")));
 show("And how long a visitor stayed", pick(lengths("visited")));
 show("Which toy? Visits where somebody", pick({ had_company: "had company", chucked: "chucked", poured: "poured", flung: "flung", reacted: "picked an emoji", left_something: "found what a pal left", streak_up: "saw a streak go up", got_one_in: "got one in the 🚽", splatted: "got somebody in the face" }));
-show("Loos where", pick({ loo_scored: "at least one went in the 🚽", loo_filled: "they filled it (25)" }));
+show("Loos where", pick({ loo_filled: "they filled it (25)" }));
 show("Poos sent with", pick({ sent_own_words: "their own words", sent_our_line: "one of our lines" }));
 show("Something's brewing 🚨", pick({ brewed: "sent", brewed_landed: "and landed" }));
 show("Reactions sent", pick({ reacted_quick: "one of the eight", reacted_any: "any other emoji", reacted_picture: "a genmoji, sticker or drawing", drew_poo: "(and drew their own poo)", reacted_from_push: "(from the notification itself)" }));
 show("How much gets chucked?", pick({ chucked_by_sender: "by poopers", chucked_by_pal: "by visitors" }));
+show("Phones' owners told that", pick({
+  pushed_drop: "a pal went", pushed_drop_too: "a pal is going too", pushed_company: "company came in", pushed_reaction: "a pal reacted", pushed_picture: "a pal made them something", pushed_details: "a pal showed them how it went",
+  pushed_pal: "they've a new pal", pushed_ask: "somebody asked", pushed_signup: "an invite signed up", pushed_streak: "(and their streak went up)",
+}));
 const weekly = counted.used_this_week;
 known.add("used_this_week");
 show("How many phones open it in a week, on average?", [["phones", weekly && { now: Math.round((weekly.now * 7) / days), before: Math.round((weekly.before * 7) / days) }]]);
@@ -76,7 +80,7 @@ show("Do they come back? Phones that", pick({
   first_drawing: "first drew something", again_w1_drawing: "again a week later", again_w2_drawing: "two weeks later", again_w4_drawing: "four", again_w8_drawing: "eight",
 }));
 show("Where do they drop off?", pick({ opened: "opened the app", send_sheet: "picked a poo", drop_logged: "sent or logged it", push_tapped: "tapped a pal's push", came_in: "and got in", barged_in: "got in from the feed" }));
-show("\"How'd it go?\", asked after a flush", pick({ details_saved: "answered", details_skipped: "skipped", shown_details: "(poos shown to an inner bowl)", kept_picture: "(private pictures added)" }));
+show("\"How'd it go?\", once it was open", pick({ details_saved: "answered", details_skipped: "closed empty", shown_details: "(poos shown to an inner bowl)", kept_picture: "(private pictures added)" }));
 show("Badges", pick({ badge_earned: "earned", badge_tapped: "tapped, to see what it's for" }));
 show("What failed?", pick({ never_connected: "gave up without a line", never_got_back: "lost it, and gave up", loo_full: "loo was full" }));
 show("Is it growing?", pick({

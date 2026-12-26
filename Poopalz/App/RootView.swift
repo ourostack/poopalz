@@ -20,12 +20,6 @@ struct RootView: View {
             LaunchHandoff()
         }
         .animation(.smooth(duration: 0.45), value: model.isOnboarded)
-        .onChange(of: model.pushAsk) { _, ask in
-            if let ask { Task { await PushAskSheet.present(ask, model: model) } }
-        }
-        .onChange(of: model.hasNews, initial: true) { _, hasNews in
-            if hasNews { Task { await PushAskSheet.presentNews(model: model) } }
-        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { model.wentAway() }
             guard phase == .active else { return }
@@ -46,7 +40,8 @@ struct RootView: View {
         }
         .task {
             model.telemetry.start()
-            model.opened()
+            // Reacting from a notification starts the app without anybody opening it.
+            if scenePhase == .active { model.opened() }
             Task { await model.forgetDeletedAccounts() }
             guard model.isOnboarded else { return }
             await model.flushOutbox(force: true)

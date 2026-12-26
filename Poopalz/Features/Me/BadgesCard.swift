@@ -2,51 +2,29 @@ import OuroHX
 import PoopalzCore
 import SwiftUI
 
-/// Silly things you've done, and the ones you haven't. Tap one to see what it's for.
+/// Silly things you've done, and what each was for. Nothing until there's one, and never a list of what's missing.
 struct BadgesCard: View {
     @Environment(AppModel.self) private var model
-    @State private var tapped: Badge?
-    @ScaledMetric(relativeTo: .caption) private var tile = 72.0
 
     var body: some View {
         let got = model.log.badges
-        PoopalzCard {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Badges").font(.poopalz(.headline)).foregroundStyle(Palette.cocoa).accessibilityAddTraits(.isHeader)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: tile), spacing: 6, alignment: .top)], spacing: 12) {
-                    ForEach(Badge.allCases) { badge in
-                        let has = got.contains(badge)
-                        Button {
-                            withAnimation(.snappy) { tapped = tapped == badge ? nil : badge }
-                            if tapped != nil { model.telemetry.count(.badgeTapped) }
-                        } label: {
-                            VStack(spacing: 4) {
-                                Text(badge.emoji)
-                                    .font(.largeTitle)
-                                    .grayscale(has ? 0 : 1)
-                                    .opacity(has ? 1 : 0.35)
-                                Text(badge.name)
-                                    .font(.poopalz(.caption, weight: has ? .heavy : .regular))
-                                    .foregroundStyle(has ? Palette.cocoa : Palette.muted)
-                                    .multilineTextAlignment(.center)
+        if !got.isEmpty {
+            PoopalzCard {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Badges").font(.poopalz(.headline)).foregroundStyle(Palette.cocoa).accessibilityAddTraits(.isHeader)
+                    ForEach(Badge.allCases.filter(got.contains)) { badge in
+                        HStack(spacing: 12) {
+                            Text(badge.emoji).font(.title).accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(badge.name).font(.poopalz(.subheadline, weight: .heavy)).foregroundStyle(Palette.cocoa)
+                                Text(badge.how).font(.poopalz(.footnote, weight: .regular)).foregroundStyle(Palette.muted)
                             }
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .contentShape(.rect)
                         }
-                        .buttonStyle(.ouroPress)
-                        .accessibilityLabel("\(badge.name), \(has ? "got it" : "not yet")")
-                        .accessibilityHint(badge.how)
+                        .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("badge.\(badge.rawValue)")
                     }
                 }
-                if let tapped {
-                    Text("\(tapped.emoji) \(tapped.how)")
-                        .font(.poopalz(.subheadline, weight: .semibold))
-                        .foregroundStyle(Palette.cocoa)
-                        .frame(maxWidth: .infinity)
-                        .multilineTextAlignment(.center)
-                        .accessibilityIdentifier("badge.how")
-                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
