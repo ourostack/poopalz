@@ -81,7 +81,6 @@
     ]
   },
   "wheelOrder": [
-    "warning",
     "gassy",
     "baby",
     "perfect",
@@ -97,18 +96,17 @@
   ],
   "wheel": [
     "#9c9a1e",
-    "#8f9d24",
-    "#83a02d",
-    "#77a23a",
-    "#6aa547",
-    "#5ea856",
-    "#57a65f",
-    "#569a5b",
-    "#5b884f",
-    "#607644",
-    "#656538",
-    "#6a542c",
+    "#8e9d25",
+    "#81a02f",
+    "#73a33d",
+    "#66a64c",
+    "#59a95d",
+    "#54a260",
+    "#598f53",
+    "#5e7b47",
+    "#64683a",
+    "#69562d",
     "#704221"
   ],
-  "wheelNote": "His 2019 wheel has 12 slices; PooType has 13 (as his 2016 wheel did). wheel[] resamples his 12-step ramp to 13; first and last are his exact colours."
+  "wheelNote": "His 2019 wheel has 12 slices, and so does the app's: every PooType but warning, which his 2016 wheel had."
 }

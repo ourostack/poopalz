@@ -132,9 +132,8 @@ final class DuoUITests: XCTestCase {
             let send = app.buttons["picker.send"]
             XCTAssertTrue(send.waitForExistence(timeout: patience))
             send.tap()
-            let row = element(app, "play.here")
+            let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'play.here' AND label BEGINSWITH 'Here: you, Jordan'")).firstMatch
             XCTAssertTrue(row.waitForExistence(timeout: patience), "\(posture), \(many): nobody came")
-            XCTAssertTrue(row.label.hasPrefix("Here: you, Jordan"), row.label)
             let window = app.windows.firstMatch.frame
             XCTAssertTrue(window.contains(row.frame), "\(posture), \(many): the row is off the screen, \(row.frame)")
             keep(app, "loo-\(posture)-\(many)-arriving")
@@ -174,12 +173,13 @@ final class DuoUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["feed.name"].firstMatch.waitForExistence(timeout: patience), "tapping the newest drop should show the feed")
     }
 
-    /// At the largest text size the reaction pills under a drop grow with their emoji and sit one under another,
+    /// At the largest text size the reaction pills under a drop grow with their emoji and every name in them,
     /// clear of each other and of the reaction button. Held to 28 pt and side by side, their emoji were cut off.
     func testReactionPillsFitTheirEmojiAtTheLargestTextSize() {
-        let app = launch(["-PoopalzTab", "feed", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        let app = launch(["-PoopalzTab", "feed", "-PoopalzReactions", "YES", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         let pills = app.descendants(matching: .any).matching(identifier: "feed.reaction")
         XCTAssertTrue(pills.firstMatch.waitForExistence(timeout: patience), "the newest seeded drop has reactions")
+        XCTAssertEqual(pills.firstMatch.label, "🙌 from Felix, Bartholomew Featherstone, Maya, and Dana")
         let first = pills.element(boundBy: 0).frame
         let second = pills.element(boundBy: 1).frame
         // An emoji at this size is about 53 pt tall.

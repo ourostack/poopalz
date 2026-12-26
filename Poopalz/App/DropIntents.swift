@@ -1,7 +1,7 @@
 import AppIntents
 import PoopalzCore
 
-/// The 13 kinds, for Siri and Shortcuts. App Intents reads these names while the app builds, so they're spelled out here.
+/// The wheel's kinds and 🚨, for Siri and Shortcuts. App Intents reads these names while the app builds, so they're spelled out here.
 enum PooKind: String, AppEnum {
     case warning, gassy, baby, perfect, watery, coffee, pizza, beer, stanky, giant, spicy, explosive, goodOl
 

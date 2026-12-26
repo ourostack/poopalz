@@ -197,16 +197,34 @@ struct PlayArea: View {
     }
 }
 
-/// The loo, on everybody's phone: who's here, the words, a pal to throw things at, and the buttons under it all. What's on it flies over the words, and lands on top of the buttons.
-struct PlayScreen<Controls: View>: View {
+/// One of the buttons under a loo. It keeps its place while what it says and does changes.
+struct LooButton {
+    let words: String
+    let id: String
+    var variant = OuroButtonVariant.solid
+    /// It's been tapped, and we're on it.
+    var isBusy = false
+    /// There to see, but it's done its job.
+    var isOff = false
+    let action: () -> Void
+}
+
+/// The loo, on everybody's phone: who's here, the words, a pal to throw things at, and the buttons under it all. What's
+/// on it flies over the words, and lands on top of the buttons.
+/// Everything has room of its own from the start, whoever comes and goes, so nothing here ever pushes anything else.
+struct PlayScreen: View {
     let room: PlayRoom
     let title: String
     let message: String
     let titleID: String
-    /// The buttons, stacked or side by side.
-    @ViewBuilder let controls: (_ sideBySide: Bool) -> Controls
+    /// The send page is still over it, so it waits.
+    var isCovered = false
+    /// Always as many of them, with nil for a place that's empty for now.
+    let buttons: [LooButton?]
 
-    @State private var shown = false
+    @State private var hasBegun = false
+    /// When a button last became another one.
+    @State private var turned = Date.distantPast
     @State private var pose = PalPose.send
     @State private var posing: Task<Void, Never>?
     /// Who you're about to block or report, and in which loo: a seat in the next one is somebody else. Asked here, so it
@@ -217,21 +235,21 @@ struct PlayScreen<Controls: View>: View {
     @Environment(AppModel.self) private var model
     @ScaledMetric(relativeTo: .title) private var textScale: CGFloat = 1
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ZStack {
             Palette.cream.ignoresSafeArea()
-            // A whole phone screen has room for a big pal. Half of an open Duo held tall doesn't, and at the largest
-            // text sizes that scrolls.
+            // As roomy as this screen and your text size allow. Who's here never comes into it. At the largest text sizes
+            // it scrolls.
             ViewThatFits(in: .vertical) {
-                page(palHeight: 170, pile: 96, sideBySide: false)
-                page(palHeight: 84, pile: 44, sideBySide: true)
-                page(palHeight: 56, pile: 20, sideBySide: true)
-                page(palHeight: 32, pile: 8, sideBySide: true)
-                ScrollView { page(palHeight: 84, pile: 90, sideBySide: true) }
+                page(isCompact: false, middle: 130)
+                page(isCompact: true, middle: 40)
+                // Half of a small screen: one line of each, and Flush still in reach.
+                if !textSize.isAccessibilitySize { page(isCompact: true, middle: 40, lines: 1) }
+                ScrollView { page(isCompact: true, middle: 174, grows: true) }
             }
-            .opacity(shown ? 1 : 0)
             // The keyboard for "any emoji" comes up over the buttons, and nothing jumps.
             .ignoresSafeArea(.keyboard)
             if room.parties > 0, !reduceMotion {
@@ -244,15 +262,17 @@ struct PlayScreen<Controls: View>: View {
             }
         }
         .modifier(PlayHues())
-        .sensoryFeedback(.success, trigger: shown)
+        .sensoryFeedback(.success, trigger: hasBegun)
         .sensoryFeedback(.success, trigger: room.arrivals)
         .sensoryFeedback(.success, trigger: room.syncs)
         .sensoryFeedback(.impact(weight: .heavy), trigger: room.bonks)
-        .onAppear {
-            room.still = reduceMotion
-            withAnimation(reduceMotion ? .easeIn(duration: 0.2) : .spring(response: 0.45, dampingFraction: 0.5)) { shown = true }
+        .onAppear { room.still = reduceMotion }
+        .onChange(of: isCovered, initial: true) {
+            guard !isCovered, !hasBegun else { return }
+            hasBegun = true
             strike(.cheer, after: 0.7)
         }
+        .onChange(of: buttons.map { $0?.id }) { turned = .now }
         .onChange(of: reduceMotion) { _, still in room.still = still }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { room.hangUp() } else if phase == .active { room.resume() }
@@ -300,57 +320,101 @@ struct PlayScreen<Controls: View>: View {
         }
     }
 
-    private func page(palHeight: CGFloat, pile: CGFloat, sideBySide: Bool) -> some View {
+    /// `middle` is the least room for the pal and the pile under it, which get whatever is left over.
+    private func page(isCompact: Bool, middle: CGFloat, lines: Int = 2, grows: Bool = false) -> some View {
         VStack(spacing: 0) {
             // Above where things fly, so a tap on a face is never a throw.
-            if room.people.count > 1, !room.isOver {
-                WhosHere(room: room, compact: sideBySide) { (asked, isAsking) = ((person: $0, loo: room.loo ?? "", report: $1), true) }
-                    .padding(.horizontal, WhosHere.margin)
-                    .padding(.top, sideBySide ? 6 : 12)
-            }
+            WhosHere(room: room, compact: isCompact) { (asked, isAsking) = ((person: $0, loo: room.loo ?? "", report: $1), true) }
+                .allowsHitTesting(!room.isOver)
+                .padding(.horizontal, WhosHere.margin)
+                .padding(.top, isCompact ? 6 : 12)
             ZStack {
-                VStack(spacing: sideBySide ? 4 : 10) {
-                    Text(room.headline ?? title)
-                        .font(.poopalz(sideBySide ? .title2 : .largeTitle, weight: .heavy))
-                        .foregroundStyle(Palette.accent)
-                        .accessibilityIdentifier(titleID)
+                VStack(spacing: 0) {
+                    said(isCompact: isCompact, lines: lines, grows: grows)
+                        .padding(.horizontal, 24)
+                        .padding(.top, isCompact ? 4 : 10)
+                    GeometryReader { proxy in
+                        let pile = min(96, proxy.size.height * 0.35)
+                        let height = max(0, min(170, proxy.size.height - pile))
+                        VStack(spacing: 0) {
+                            Spacer(minLength: 0)
+                            PalArt(pose: pose, height: pose == .highFive ? height * 0.8 : height, alive: hasBegun && room.isAwake)
+                                .id(pose)
+                                // Never a fade: two quick ones left nobody there for a moment.
+                                .transition(.asymmetric(insertion: reduceMotion ? .identity : .scale(scale: 0.85), removal: .identity))
+                                .frame(height: height)
+                            Spacer(minLength: pile)
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    .frame(minHeight: middle, idealHeight: middle, maxHeight: .infinity)
+                }
+                PlayArea(room: room, isQuiet: isPicking)
+            }
+            HStack(alignment: .top, spacing: 12) {
+                let stack = isCompact ? AnyLayout(HStackLayout(spacing: 10)) : AnyLayout(VStackLayout(spacing: 10))
+                stack {
+                    ForEach(buttons.indices, id: \.self) { button(buttons[$0], size: isCompact ? .md : .lg) }
+                }
+                .frame(maxWidth: .infinity)
+                ReactionWheelButton(open: isPicking && !room.isOver, color: Palette.brown, id: "play.react") {
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { isPicking.toggle() }
+                }
+                .disabled(room.isOver)
+                .opacity(room.isOver ? 0.4 : 1)
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, isCompact ? 8 : 16)
+            .frame(maxWidth: 520)
+        }
+    }
+
+    /// Room for so many lines of what's going on, which sit on as many under them.
+    private func said(isCompact: Bool, lines: Int, grows: Bool) -> some View {
+        VStack(spacing: isCompact ? 2 : 8) {
+            ZStack(alignment: .bottom) {
+                Text(lines == 1 ? "A" : "A\nA").hidden()
+                Text(room.headline ?? title)
+                    .lineLimit(grows ? nil : lines)
+                    .minimumScaleFactor(grows ? 1 : 0.6)
+                    .accessibilityIdentifier(titleID)
+            }
+            .font(.poopalz(isCompact ? .title2 : .largeTitle, weight: .heavy))
+            .foregroundStyle(Palette.accent)
+            ZStack(alignment: .top) {
+                Text(lines == 1 ? "A" : "A\nA").font(.poopalz(isCompact ? .subheadline : .body, weight: .medium)).hidden()
+                VStack(spacing: 2) {
                     if !message.isEmpty {
                         Text(message)
-                            .font(.poopalz(.body, weight: .medium))
+                            .font(.poopalz(isCompact ? .subheadline : .body, weight: .medium))
                             .foregroundStyle(Palette.cocoa)
+                            .lineLimit(grows ? nil : strangers == nil ? lines : 1)
                             .accessibilityIdentifier("play.message")
                     }
                     if let strangers {
                         Text(strangers)
                             .font(.poopalz(.footnote, weight: .medium))
                             .foregroundStyle(Palette.muted)
+                            .lineLimit(grows ? nil : message.isEmpty ? lines : 1)
                             .accessibilityIdentifier("play.strangers")
                     }
-                    Spacer(minLength: 0)
-                    PalArt(pose: pose, height: pose == .highFive ? palHeight * 0.8 : palHeight, alive: shown && room.isAwake)
-                        .id(pose)
-                        .transition(.scale(scale: 0.85).combined(with: .opacity))
-                        .frame(height: palHeight)
-                        .scaleEffect(shown || reduceMotion ? 1 : 0.35)
-                    Spacer(minLength: pile)
                 }
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 24)
-                .padding(.top, sideBySide ? 10 : 24)
-                .frame(maxWidth: .infinity)
-                PlayArea(room: room, isQuiet: isPicking)
+                .minimumScaleFactor(grows ? 1 : 0.55)
             }
-            HStack(alignment: .top, spacing: 12) {
-                controls(sideBySide).frame(maxWidth: .infinity)
-                if !room.isOver {
-                    ReactionWheelButton(open: isPicking, color: Palette.brown, id: "play.react") {
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { isPicking.toggle() }
-                    }
-                }
-            }
-                .padding(.horizontal, 24)
-                .padding(.vertical, sideBySide ? 8 : 16)
-                .frame(maxWidth: 520)
         }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+    }
+
+    /// Nil keeps the place.
+    private func button(_ one: LooButton?, size: OuroButtonSize) -> some View {
+        OuroButton(one?.words ?? "Flush 🚽", variant: one?.variant ?? .solid, size: size, shape: .pill, fullWidth: true, loading: one?.isBusy == true) {
+            // It may have turned into this one under your finger.
+            if Date.now.timeIntervalSince(turned) > 1 { one?.action() }
+        }
+        .accessibilityIdentifier(one?.id ?? "")
+        .disabled(one?.isOff != false)
+        .opacity(one == nil ? 0 : 1)
+        .accessibilityHidden(one == nil)
     }
 }

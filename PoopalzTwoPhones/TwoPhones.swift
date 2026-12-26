@@ -63,8 +63,8 @@ final class TwoPhones: XCTestCase {
         try phone.wait(for: "reacted", timeout: turn)
         try hear(phone, "Jordan 🔥 your 💩")
         try openTab(phone, "Feed")
-        let fire = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH '🔥 1'")).firstMatch
-        XCTAssertTrue(fire.waitForExistence(timeout: patience), "Jordan's reaction isn't in Riley's feed")
+        let fire = app.descendants(matching: .any).matching(NSPredicate(format: "label == '🔥 from Jordan'")).firstMatch
+        XCTAssertTrue(fire.waitForExistence(timeout: patience), "Riley's feed doesn't say Jordan reacted")
         phone.shot("jordan-reacted")
         try phone.post("done")
     }
@@ -124,12 +124,12 @@ final class TwoPhones: XCTestCase {
         try chuck(at: 0.4, 0.3)
         try phone.post("chucked")
         try tap(phone, "visit.meToo")
-        try tap(phone, "meToo.pizza")
+        try meToo(phone, "#pizza", at: 0.5, 0.89)
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Poop synced!'")).firstMatch.waitForExistence(timeout: patience))
         phone.shot("poop-synced")
         try phone.post("me-too")
         try phone.wait(for: "left", timeout: turn)
-        XCTAssertTrue(app.descendants(matching: .any)["play.here"].waitForNonExistence(timeout: patience), "Riley is still in the row")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'play.here' AND label == 'Here: you'")).firstMatch.waitForExistence(timeout: patience), "Riley is still in the row")
         try tap(phone, "visit.done")
         XCTAssertTrue(app.buttons["play.area"].waitForNonExistence(timeout: patience))
         try expectLog(phone, "See your 1 drop", "logged-from-the-screen")
@@ -151,7 +151,7 @@ final class TwoPhones: XCTestCase {
         XCTAssertFalse(app.buttons["visit.done"].exists, "Riley has gone, so there's no screen to be on")
         phone.shot("after-riley-left")
         try tap(phone, "feed.meToo")
-        try tap(phone, "meToo.gassy")
+        try meToo(phone, "#gassy", at: 0.695, 0.162)
         XCTAssertTrue(app.buttons["celebration.done"].waitForExistence(timeout: patience))
         phone.shot("me-too-from-the-feed")
         try tap(phone, "celebration.done")
@@ -238,6 +238,10 @@ final class TwoPhones: XCTestCase {
 
         // Off to another app: the line closes. Coming back opens it again, with everything where it was.
         phone.goHome()
+        // Opened before iOS has put it away, it goes away after all, and stays there.
+        let end = Date.now.addingTimeInterval(patience)
+        while !app.wait(for: .runningBackground, timeout: 1), app.state == .runningForeground, Date.now < end {}
+        XCTAssertNotEqual(app.state, .runningForeground, "iOS never put Poopalz away")
         app.activate()
         try see("Jordan came back to an empty screen") { state in state.things.contains { $0.isWhere(flung) } }
         try phone.post("back")
@@ -252,9 +256,9 @@ final class TwoPhones: XCTestCase {
         try see("Jordan barged in to an empty screen") { state in state.things.contains { $0.isWhere(next) } }
 
         try tap(phone, "visit.meToo")
-        XCTAssertTrue(app.buttons["meToo.pizza"].waitForExistence(timeout: patience))
+        XCTAssertTrue(app.buttons["meToo.drop"].waitForExistence(timeout: patience))
         phone.shot("me-too")
-        try tap(phone, "meToo.pizza")
+        try meToo(phone, "#pizza", at: 0.5, 0.89)
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Poop synced!'")).firstMatch.waitForExistence(timeout: patience))
         phone.shot("poop-synced")
         try phone.post("me-too")
@@ -267,7 +271,7 @@ final class TwoPhones: XCTestCase {
         try phone.wait(for: "left", timeout: turn)
         // Riley's flush takes everything down the pan on Jordan's phone too, but Jordan isn't done.
         try see("Riley flushed and nothing went") { $0.things.isEmpty }
-        XCTAssertTrue(app.descendants(matching: .any)["play.here"].waitForNonExistence(timeout: patience), "Riley is still in the row")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'play.here' AND label == 'Here: you'")).firstMatch.waitForExistence(timeout: patience), "Riley is still in the row")
         phone.shot("riley-flushed")
         try chuck(at: 0.4, 0.3)
         try see("Jordan can't go on alone") { !$0.things.isEmpty }
@@ -390,6 +394,16 @@ final class TwoPhones: XCTestCase {
     }
 
     @MainActor private func tap(_ phone: OuroPhone, _ id: String) throws { try phone.tap(app.buttons[id].firstMatch, id, timeout: patience) }
+
+    /// Taps a kind on the rim of the wheel, which opens on #good'ol, then the middle, which sends it.
+    @MainActor private func meToo(_ phone: OuroPhone, _ kind: String, at x: Double, _ y: Double) throws {
+        let middle = app.buttons["meToo.drop"].firstMatch
+        XCTAssertTrue(middle.waitForExistence(timeout: patience))
+        app.descendants(matching: .any)["meToo"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
+        let turned = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Send it, with \(kind)"), object: middle)
+        XCTAssertEqual(XCTWaiter().wait(for: [turned], timeout: patience), .completed, "the wheel didn't turn to \(kind)")
+        try tap(phone, "meToo.drop")
+    }
 
     @MainActor private func openTab(_ phone: OuroPhone, _ name: String) throws { try phone.tap(app.tabBars.buttons[name], "the \(name) tab", timeout: patience) }
 

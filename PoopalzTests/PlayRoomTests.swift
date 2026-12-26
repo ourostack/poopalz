@@ -324,6 +324,29 @@ struct PlayRoomTests {
         #expect(await fake.lines.count == 1)
     }
 
+    /// "False alarm" on your other phone, with this one still brewing. There has to be a way out of it here.
+    @Test func aFalseAlarmOnAnotherPhoneOfYoursLetsYouGo() async throws {
+        let model = try await model()
+        let done = await model.drop(.warning, to: .all)
+        let celebration = model.celebration(of: .warning, done, to: .all, dropID: done.dropID)
+        let room = celebration.room
+        func own() -> [LooButton] { CelebrationView(celebration: celebration, texter: InviteTexter(), isCovered: false, isBusy: false, onLand: {}, onDone: {}).buttons.compactMap { $0 } }
+        func visit() -> [LooButton] {
+            let view = VisitView(room: room, told: nil, isBusy: false, onMeToo: {}, onDone: {})
+            return [view.main, view.other].compactMap { $0 }
+        }
+        room.appeared(on: screen)
+        await until { await !fake.lines.isEmpty }
+        for buttons in [own(), visit()] { #expect(buttons.map(\.words) == ["It's happening!", "False alarm"]) }
+        await fake.lines[0].hear(.done)
+        await until { room.isOver }
+        #expect(room.isBrewing)
+        for buttons in [own(), visit()] {
+            #expect(buttons.map(\.words) == ["Done"])
+            #expect(!buttons.contains { $0.isOff })
+        }
+    }
+
     /// A line that's down can take half a minute to say so.
     @Test func aFlushIsSaidBothWays() async throws {
         let model = try await model()

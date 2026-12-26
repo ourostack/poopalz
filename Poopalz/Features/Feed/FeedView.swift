@@ -121,7 +121,7 @@ struct FeedView: View {
         }
         .ouroFoldSheet(isPresented: model.sheet($pickingToo), surface: Palette.cream) {
             MeTooSheet(title: MeTooSheet.telling(model.pals.count)) { sendToo($0) }
-                .presentationDetents([.medium, .large])
+                .presentationDetents([.fraction(0.7), .large])
                 .presentationBackground(Palette.cream)
                 .presentationCornerRadius(32)
         }
@@ -217,14 +217,13 @@ struct FeedCard: View {
     /// Shown as a "Barge in" button when set.
     var onBargeIn: (() -> Void)?
     let onToggle: () -> Void
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     /// The trailing slot the reaction button sits in. A little wider than the button, so the high-five pals have room
     /// there without reaching into the name or the line under it.
     static let trailingSlot: CGFloat = 56
 
     private var headline: String {
-        item.mine ? "You dropped a \(item.type.name.lowercased()) one" : "\(item.from.name) dropped a \(item.type.name.lowercased()) one"
+        item.mine ? "You dropped \(item.type.one)" : "\(item.from.name) dropped \(item.type.one)"
     }
 
     var body: some View {
@@ -244,7 +243,7 @@ struct FeedCard: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                         .accessibilityIdentifier("feed.name")
-                    TimeAgo(item.at) { Text("dropped a \(item.type.name.lowercased()) one · \($0)") }
+                    TimeAgo(item.at) { Text("dropped \(item.type.one) · \($0)") }
                         .font(.poopalz(.footnote, weight: .medium))
                         .opacity(0.92)
                         .accessibilityIdentifier("feed.subline")
@@ -274,24 +273,20 @@ struct FeedCard: View {
                 }
                 let tally = item.tally(me: me)
                 if !tally.isEmpty {
-                    // Side by side, or one under another at the accessibility sizes, where two pills are wider than
-                    // the row and were squeezed until their emoji were cut off.
-                    let pills = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
-                    pills {
+                    FlowLayout(spacing: 6) {
                         ForEach(tally, id: \.emoji) { entry in
-                            HStack(spacing: 4) {
+                            HStack(alignment: .firstTextBaseline, spacing: 5) {
                                 ChosenView(chosen: entry.emoji)
-                                Text("\(entry.count)").font(.poopalz(.footnote, weight: .bold)).monospacedDigit().foregroundStyle(entry.mine ? Palette.brown : .white)
+                                Text(verbatim: entry.names.joined(separator: ", ")).font(.poopalz(.footnote, weight: .bold)).foregroundStyle(entry.mine ? Palette.brown : .white)
                             }
-                            .padding(.horizontal, 9)
-                            // At least 28 pt tall, and taller with the text: at the accessibility sizes a pill held
-                            // to 28 pt cut the top and bottom off its emoji.
-                            .padding(.vertical, 3)
+                            .padding(.horizontal, 10)
+                            // At least 28 pt tall, and taller with the text or a second line of names.
+                            .padding(.vertical, 4)
                             .frame(minHeight: 28)
-                            .fixedSize(horizontal: dynamicTypeSize.isAccessibilitySize, vertical: true)
-                            .background(entry.mine ? Color(hex: 0xFCF5EB) : .white.opacity(0.2), in: .capsule)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .background(entry.mine ? Color(hex: 0xFCF5EB) : .white.opacity(0.2), in: .rect(cornerRadius: 14, style: .continuous))
                             .accessibilityElement(children: .ignore)
-                            .accessibilityLabel("\(entry.emoji.picture == nil ? entry.emoji.emoji : "A picture") \(entry.count)\(entry.mine ? ", including you" : "")")
+                            .accessibilityLabel("\(entry.emoji.picture == nil ? entry.emoji.emoji : "A picture") from \(entry.names.formatted(.list(type: .and)))")
                             .accessibilityIdentifier("feed.reaction")
                         }
                     }
