@@ -43,20 +43,19 @@ struct ReviewSheet: View {
         var words: String
     }
 
-    static func pages(_ review: Review, pals: [Pal]) -> [Page] {
+    static func pages(_ review: Review) -> [Page] {
         let hour = Calendar.current.date(bySettingHour: review.hour, minute: 0, second: 0, of: .now)?.formatted(date: .omitted, time: .shortened) ?? ""
-        let pal = pals.filter { ($0.best ?? 0) > 1 }.max { ($0.best ?? 0) < ($1.best ?? 0) }
         return [
             Page(emoji: "💩", title: "\(review.count) poos", words: review.weight),
             Page(emoji: review.favourite.emoji, title: review.favourite.name, words: "Your kind of poo. \(review.favouriteCount) of them."),
             Page(emoji: "⏰", title: hour, words: "The hour you're most likely to be on the loo."),
             Page(emoji: "🔥", title: review.run == 1 ? "Free spirit" : "\(review.run) days running",
-                 words: pal.map { "And \($0.best ?? 0) in sync with \($0.name), your best streak yet." } ?? (review.run == 1 ? "Never two days running. Unpredictable." : "Your longest run.")),
+                 words: review.run == 1 ? "Never two days running. Unpredictable." : "Your longest run."),
         ]
     }
 
     var body: some View {
-        let pages = Self.pages(review, pals: model.pals)
+        let pages = Self.pages(review)
         VStack(spacing: 16) {
             HStack {
                 Text("Your \(review.name)").font(.poopalz(.title2, weight: .heavy)).foregroundStyle(Palette.cocoa).accessibilityAddTraits(.isHeader)
@@ -105,11 +104,18 @@ struct ReviewSheet: View {
 
     private var map: some View {
         VStack(spacing: 10) {
-            Map(interactionModes: .zoom) {
-                ForEach(review.spots) { spot in
-                    Annotation(spot.count == 1 ? "" : "\(spot.count)", coordinate: CLLocationCoordinate2D(latitude: spot.latitude, longitude: spot.longitude)) {
-                        Text("💩").font(.system(size: 30)).accessibilityLabel("\(spot.count) here")
+            // Apple draws it, so it's asked only once you get here.
+            Group {
+                if page == Self.pages(review).count {
+                    Map(interactionModes: .zoom) {
+                        ForEach(review.spots) { spot in
+                            Annotation(spot.count == 1 ? "" : "\(spot.count)", coordinate: CLLocationCoordinate2D(latitude: spot.latitude, longitude: spot.longitude)) {
+                                Text("💩").font(.system(size: 30)).accessibilityLabel("\(spot.count) here")
+                            }
+                        }
                     }
+                } else {
+                    Palette.card
                 }
             }
             .clipShape(.rect(cornerRadius: 32, style: .continuous))
@@ -131,13 +137,10 @@ private struct ReviewPage: View {
     let name: String
 
     var body: some View {
-        VStack(spacing: 14) {
-            Spacer(minLength: 0)
-            Text(page.emoji).font(.system(size: 96)).accessibilityHidden(true)
-            Text(page.title).font(.poopalz(.largeTitle, weight: .heavy)).minimumScaleFactor(0.5).lineLimit(2)
-            Text(page.words).font(.poopalz(.title3, weight: .semibold)).minimumScaleFactor(0.6)
-            Spacer(minLength: 0)
-            Text("\(name) on Poopalz").font(.poopalz(.footnote, weight: .heavy))
+        // Big words, or a short screen: scroll rather than cut anything off.
+        ViewThatFits(in: .vertical) {
+            words
+            ScrollView { words }
         }
         .multilineTextAlignment(.center)
         .onRowColour()
@@ -145,5 +148,17 @@ private struct ReviewPage: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Palette.row(index))
         .accessibilityElement(children: .combine)
+    }
+
+    private var words: some View {
+        VStack(spacing: 14) {
+            Spacer(minLength: 0)
+            Text(page.emoji).font(.system(size: 96)).accessibilityHidden(true)
+            Text(page.title).font(.poopalz(.largeTitle, weight: .heavy))
+            Text(page.words).font(.poopalz(.title3, weight: .semibold))
+            Spacer(minLength: 0)
+            Text("\(name) on Poopalz").font(.poopalz(.footnote, weight: .heavy))
+        }
+        .frame(maxWidth: .infinity)
     }
 }

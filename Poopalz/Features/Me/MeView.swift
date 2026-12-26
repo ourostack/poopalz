@@ -62,6 +62,9 @@ struct MeView: View {
                 ReviewSheet(review: review)
                     .presentationDetents([.large])
                     .presentationBackground(Palette.cream)
+            } else {
+                // Another phone deleted the log while it was open.
+                Color.clear.onAppear { reviewing = false }
             }
         }
         .ouroFoldSheet(isPresented: model.sheet($showingSources), surface: Palette.cream) { SourcesSheet() }

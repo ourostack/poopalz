@@ -95,9 +95,13 @@ public struct GutLog: Codable, Sendable, Equatable {
         dropForgotten()
     }
 
-    /// Forgets where every one was. It edits none of them, so it can't bring back one that another phone deleted.
+    public var hasSpots: Bool { entries.contains { $0.spot != nil } }
+
+    /// Forgets where every one was, even one from a phone whose clock runs fast. It edits none of them, so it can't
+    /// bring back one that another phone deleted.
     public mutating func forgetSpots(now: Date = Date()) {
-        forgot = max(now.toTheMillisecond, forgot ?? .distantPast)
+        let latest = entries.last { $0.spot != nil }?.at ?? .distantPast
+        forgot = max(now.toTheMillisecond, latest, forgot ?? .distantPast)
         dropForgotten()
     }
 

@@ -16,7 +16,7 @@ enum Whereabouts: Equatable {
             group.addTask {
                 do {
                     for try await update in CLLocationUpdate.liveUpdates() {
-                        if update.authorizationDenied || update.authorizationDeniedGlobally { return .notAllowed }
+                        if update.authorizationDenied || update.authorizationDeniedGlobally || update.authorizationRestricted { return .notAllowed }
                         if let place = update.location { return .here([place.coordinate.latitude, place.coordinate.longitude].map { ($0 * 100).rounded() / 100 }) }
                     }
                 } catch {}

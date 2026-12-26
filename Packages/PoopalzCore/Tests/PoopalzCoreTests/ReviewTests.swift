@@ -35,4 +35,14 @@ import Testing
         #expect(review.spots.map(\.count) == [2, 1])
         #expect(review.weight.contains("slice of bread"))
     }
+
+    @Test func forgetsAPlaceFromAPhoneWhoseClockRunsFast() {
+        var fast = GutLogEntry(type: .pizza, at: day("2026-12-20T10"))
+        fast.spot = [51.51, -0.13]
+        var log = GutLog(entries: [fast])
+        let other = log
+        log.forgetSpots(now: day("2026-12-20T08"))
+        #expect(!log.hasSpots)
+        #expect(!GutLog.merging(phone: log, server: other).hasSpots, "another phone's copy can't bring it back")
+    }
 }

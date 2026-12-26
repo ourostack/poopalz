@@ -69,6 +69,11 @@ struct SettingsView: View {
                     }
                     .tint(Palette.teal)
                     .accessibilityIdentifier("me.where")
+                    // iOS can turn it off by itself, and another phone can add one after you forgot. Those can go too.
+                    if !model.remembersWhere, model.log.hasSpots {
+                        OuroButton("Forget where I've been", variant: .outline, size: .sm) { asking = .forgetWhere }
+                            .accessibilityIdentifier("me.forgetWhere")
+                    }
                 }
                 Toggle(isOn: $telemetry.isOn) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -116,7 +121,10 @@ private struct SettingsQuestions: ViewModifier {
                 try await model.turnOnBackup(droppingBackup: true)
             }
             .poopalzConfirm("Forget where you've been?", isPresented: asks(.forgetWhere), description: "It takes every place out of your log and stops keeping new ones.",
-                            confirmLabel: "Forget", tone: .destructive) { model.forgetWhere() }
+                            confirmLabel: "Forget", tone: .destructive) {
+                model.forgetWhere()
+                if model.logUnsaved { toast(AppModel.unsavedWords, tone: .destructive) }
+            }
             .ouroConfirmDialog("Delete your whole log?", isPresented: asks(.deleteLog),
                                description: "Every drop, detail and picture goes, on all your phones. Your pals and account stay.",
                                confirmLabel: "Delete log", tone: .destructive) {

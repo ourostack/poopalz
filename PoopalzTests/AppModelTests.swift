@@ -776,9 +776,17 @@ struct AppModelTests {
         // On again, until it's turned off in Settings.
         #expect(await model.rememberWhere())
         #expect(model.remembersWhere)
+        model.logPrivately(.pizza)
+        await until { model.log.hasSpots }
+        #expect(model.log.hasSpots)
         answer = .notAllowed
         model.logPrivately(.pizza)
         await until { !model.remembersWhere }
+        #expect(!model.remembersWhere)
+        // iOS turned it off, so the places are still there to forget.
+        #expect(model.log.hasSpots)
+        model.forgetWhere()
+        #expect(!model.log.hasSpots)
     }
 
     @Test func aPalWhoNeverGotThePooIsNotSaidToSeeIt() async throws {
