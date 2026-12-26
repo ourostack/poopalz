@@ -1,0 +1,41 @@
+name: Read test results (never merges)
+
+on:
+  push:
+    branches: [probe/read-results]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  read:
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN: "51970032227"
+    steps:
+      - run: |
+          mkdir -p res out diag
+          gh run download "$RUN" -R "$GITHUB_REPOSITORY" -n test-results -D res/result.xcresult
+          R=res/result.xcresult
+          [ -d "$R/Test.xcresult" ] && R="$R/Test.xcresult"
+          for t in "DuoUITests/testACrowdFitsOnEveryScreen()" "FirstDropUITests/testFirstRunWheelDropDetails()"; do
+            n=$(echo "$t" | tr -dc 'A-Za-z'); echo "=== $t"
+            xcrun xcresulttool get test-results test-details --test-id "$t" --path "$R" | jq -r '.duration, .startTime' || true
+            xcrun xcresulttool get test-results activities --test-id "$t" --path "$R" > "out/$n.json" || true
+            jq -r '.. | objects | select(.title? and .startTime?) | "\(.startTime | . as $t | ($t|floor|strftime("%H:%M:%S")) + (($t - ($t|floor))*100|floor|tostring|"."+.)) \(.title)"' "out/$n.json" | tail -70 | cut -c1-200
+          done
+          xcrun xcresulttool export diagnostics --path "$R" --output-path diag > /dev/null || true
+          find diag -type f | awk -F/ '{print $NF}' | sort | uniq -c | sort -rn | head -40
+          xcrun xcresulttool export attachments --path "$R" --output-path att --test-id "FirstDropUITests/testFirstRunWheelDropDetails()" || true
+          jq -r '.[].attachments[] | "\(.exportedFileName) \(.suggestedHumanReadableName) \(.timestamp)"' att/manifest.json | tail -30
+          jq -r '.[].attachments[] | select(.exportedFileName|endswith(".png")) | "\(.exportedFileName) \(.suggestedHumanReadableName)"' att/manifest.json | tail -4 | while read -r f n; do sips -s format jpeg --resampleWidth 500 "att/$f" --out "out/$n.jpg" >/dev/null; done
+          find diag -name '*.logarchive' | head
+          for a in $(find diag -name '*.logarchive' | head -2); do
+            /usr/bin/log show --archive "$a" --info --debug --style compact --predicate 'process == "Poopalz"' > "app-$(basename "$a").txt" 2>/dev/null || true; wc -l app-*.txt; done
+          gzip -c app-*.txt > out/app-log.txt.gz || true; ls -l out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: read, path: out, retention-days: 14 }
