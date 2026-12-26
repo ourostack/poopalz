@@ -1,4 +1,5 @@
 import CoreGraphics
+import OuroFeelCore
 import SwiftUI
 import Testing
 @testable import Poopalz
@@ -35,33 +36,14 @@ struct WheelGeometryTests {
         #expect(abs(drop.minY - (rect.midY - 1.2 * r)) < 0.5)
     }
 
-    /// Follows the outline round. Only the tip itself may turn sharply.
-    @Test func thePointComesSmoothlyOffTheDisc() {
+    /// The point comes smoothly off the disc, and the slices have no odd corners.
+    @Test func curvesMeetSmoothly() {
         let rect = CGRect(x: 0, y: 0, width: 400, height: 400)
-        let outline = Teardrop(tip: 1.2).path(in: rect).cgPath
-        var (last, spots) = (CGPoint.zero, [CGPoint]())
-        outline.applyWithBlock { element in
-            let (kind, p) = (element.pointee.type, element.pointee.points)
-            switch kind {
-            case .moveToPoint: last = p[0]
-            case .addCurveToPoint:
-                for step in 0..<50 {
-                    let t = CGFloat(step) / 50, u = 1 - t
-                    let (a, b, c, d) = (u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t)
-                    spots.append(CGPoint(x: a * last.x + b * p[0].x + c * p[1].x + d * p[2].x, y: a * last.y + b * p[0].y + c * p[1].y + d * p[2].y))
-                }
-                last = p[2]
-            default: break
-            }
+        let slice = RingSlice(start: .degrees(0), end: .degrees(PooWheel.segment), innerRatio: PooWheel.innerRatio)
+        for (name, path) in [("Teardrop", Teardrop(tip: 1.2).path(in: rect)), ("RingSlice", slice.path(in: rect))] {
+            let result = FeelOutline.check(path.cgPath, named: name)
+            #expect(result.passed, "\(result)")
         }
-        var sharp = 0
-        for i in spots.indices {
-            let (a, b, c) = (spots[i], spots[(i + 1) % spots.count], spots[(i + 2) % spots.count])
-            var turn = abs(atan2(c.y - b.y, c.x - b.x) - atan2(b.y - a.y, b.x - a.x))
-            if turn > .pi { turn = 2 * .pi - turn }
-            if turn > 0.2 { sharp += 1; #expect(abs(b.x - 200) < 6 && b.y < 0, "a corner at \(b)") }
-        }
-        #expect((1...2).contains(sharp), "it still has a point")
     }
 
     @Test func everyKindHasOneOfAriSColours() {

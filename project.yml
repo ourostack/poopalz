@@ -80,6 +80,9 @@ targets:
     sources: [PoopalzTests]
     dependencies:
       - target: Poopalz
+      # Ouro Feel reads the shapes the app draws.
+      - package: OuroUIApple
+        product: OuroFeelCore
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.poopalz.app.tests
