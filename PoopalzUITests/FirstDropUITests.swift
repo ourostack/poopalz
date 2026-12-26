@@ -505,7 +505,7 @@ final class FirstDropUITests: XCTestCase {
         proof("wheel-tap-result")
         assertWheelCentred(app)
         XCTAssertNotEqual(afterDrag, drop.label, "tapping a kind should pick it")
-        XCTAssertTrue(drop.label.hasPrefix("Send #"), drop.label)
+        XCTAssertTrue(drop.label.hasPrefix("Next, with #"), drop.label)
         openTab("Feed", in: app)
         XCTAssertTrue(app.buttons["feed.react"].firstMatch.waitForExistence(timeout: patience))
         proof("feed")
