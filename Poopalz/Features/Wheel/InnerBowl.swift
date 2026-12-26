@@ -52,7 +52,7 @@ struct InnerBowlRow: View {
         if !missed.isEmpty { return "This poo never went to \(names(missed)), so there's nothing in their feed to show it on." }
         if seers.isEmpty { return "Just this poo. They get one ping and see what you tapped here, never what you typed. Come back here to take it back." }
         if ShownDetails(entry) == nil { return "There's nothing to see until you fill something in." }
-        return "It's on this poo in their feed, with any changes you make here."
+        return "\(names(seers)) can see this in the feed, and anything you change here."
     }
 }
 
