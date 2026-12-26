@@ -249,7 +249,7 @@ struct AppModelTests {
         let invite = try await model.invite(sam)
         model.inviteSent(invite)
         #expect(model.waiting == [invite])
-        #expect(model.invited[invite.code] == sam)
+        #expect(model.invited[invite.code]?.contact == sam.contact)
 
         let second = try await model.invite(.init(name: "Kim", contact: "kim@example.com"))
         try await model.cancelInvite(second.code)
@@ -260,6 +260,34 @@ struct AppModelTests {
         #expect(model.waiting.isEmpty)
         #expect(model.invited.isEmpty)
         #expect(model.justJoined?.name == "Sammy")
+    }
+
+    /// The server learns who a text went to only once it has gone, however long the phone is offline.
+    @Test func whoATextWentToIsSaidOnceItsGone() async throws {
+        let fake = FakePoopalzService()
+        let model = model(fake)
+        await join(model)
+        let sent = try await model.invite(.init(name: "Sam", contact: "+1 555 201 0123", email: "sam@example.com"))
+        let cancelled = try await model.invite(.init(name: "Kim", contact: "+1 555 201 0124"))
+        await model.refreshPals()
+        #expect(await fake.invitesSent.isEmpty)
+
+        await fake.setOffline(true)
+        try? await model.cancelInvite(cancelled.code)
+        model.inviteSent(sent)
+        await model.refreshPals()
+        #expect(await fake.invitesSent.isEmpty)
+
+        await fake.setOffline(false)
+        await model.refreshPals()
+        #expect(await fake.invitesSent == [sent.code: ["+15552010123", "sam@example.com"]])
+        #expect(model.invited[sent.code]?.unsaid == nil)
+
+        // Online, it's said as the text goes.
+        let kim = try await model.invite(.init(name: "Kim", contact: "+1 555 201 0125"))
+        model.inviteSent(kim)
+        await until { model.invited[kim.code]?.unsaid == nil }
+        #expect(await fake.invitesSent[kim.code] == ["+15552010125", nil])
     }
 
     /// Everyone you invited is on one list until they say yes, and for a week after.

@@ -34,6 +34,8 @@ export const LIMITS = {
   logWritesPerAccount: { bucket: "log-acct", max: 300, windowSeconds: 3600 },
   logWritesPerIp: { bucket: "log-ip", max: 1000, windowSeconds: 3600 },
   palsPerAccount: { bucket: "pal-acct", max: 60, windowSeconds: 3600 },
+  /** You hear when somebody you invited signs up, so this bounds how many numbers one account can watch. */
+  invitesSentPerAccount: { bucket: "invite-sent", max: 50, windowSeconds: 86_400 },
   findsPerAccount: { bucket: "find-acct", max: 20, windowSeconds: 3600 },
   palsPerIp: { bucket: "pal-ip", max: 200, windowSeconds: 3600 },
 } satisfies Record<string, Limit>;

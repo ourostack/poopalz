@@ -63,7 +63,7 @@ const EVENTS: Array<{ what: string; route: string; before?: (ari: TestAccount, s
 /** Routes that change something but tell nobody, each on purpose. */
 const QUIET = [
   "POST /v1/signin", "POST /v1/signin/code", "POST /v1/signin/email", "DELETE /v1/session", "POST /v1/accounts", "PATCH /v1/me", "DELETE /v1/me", "PUT /v1/log", "DELETE /v1/log",
-  "POST /v1/devices", "DELETE /v1/devices/:id", "POST /v1/invites", "DELETE /v1/invites/:id", "POST /v1/me/invite-code",
+  "POST /v1/devices", "DELETE /v1/devices/:id", "POST /v1/invites", "POST /v1/invites/:id/sent", "DELETE /v1/invites/:id", "POST /v1/me/invite-code",
   "DELETE /v1/requests/:id", // turning someone down
   "POST /v1/pals/find", "DELETE /v1/suggestions/:id",
   "PATCH /v1/pals/:id", "DELETE /v1/pals/:id", "POST /v1/blocks", // muting, removing and blocking
@@ -120,6 +120,17 @@ describe("somebody you invited", () => {
     expect(sent.slice(1)).toEqual([expect.stringContaining("Sam said yes")]);
     await signUp("Kim", "email", "kim@example.com");
     expect(sent).toHaveLength(2);
+  });
+
+  it("with the number you texted: you hear so just the same", async () => {
+    const ari = await account("Ari");
+    await allowPushes(ari);
+    const { code } = (await call("/v1/invites", { token: ari.token, body: {} })).body.invite;
+    await post(ari, `/v1/invites/${code}/sent`, { toPhoneHash: await sha256Hex("+15552010140") });
+    await signUp("Lee", "phone", "+15552010141");
+    expect(sent).toEqual([]);
+    await signUp("Sam", "phone", "+15552010140");
+    expect(sent).toEqual([expect.stringContaining("Somebody you invited")]);
   });
 });
 

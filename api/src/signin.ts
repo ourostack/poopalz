@@ -153,7 +153,7 @@ export async function postSignIn(c: Ctx): Promise<Response> {
   const account = known ?? (proof.email ? await db.prepare(ACCOUNT).bind("email", proof.email).first<Account>() : null) ?? here;
   if (account && !known) {
     await db.batch(identityRows(db, proof, account.id));
-    await claimInvites(c, account, proof.kind === "email" ? proof.subject : proof.email);
+    await claimInvites(c, account, proof.kind === "apple" ? proof.email : proof.subject);
   }
   if (known && proof.refresh_token) {
     await db.prepare("UPDATE identities SET refresh_token = ?1 WHERE kind = 'apple' AND subject = ?2").bind(proof.refresh_token, proof.subject).run();
