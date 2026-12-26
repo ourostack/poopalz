@@ -83,7 +83,7 @@ jobs:
           # Ouro UI's script, at a fixed commit, says whether only the machine failed, such as a simulator that never
           # loaded its test runner (#124). Then the simulator is rebooted and the tests get one more go.
           curl -fsSL --retry 5 -o "$RUNNER_TEMP/ci-ui-infra.sh" \
-            https://raw.githubusercontent.com/ourostack/ouro-ui-apple/87de413b6a09e2401e86de9195bddbbf7106057d/scripts/ci-ui-infra.sh
+            https://raw.githubusercontent.com/ourostack/ouro-ui-apple/c5ca8a964c209286b8ecafae0141a20617bc8b60/scripts/ci-ui-infra.sh
           cause="$(sh "$RUNNER_TEMP/ci-ui-infra.sh" "$RUNNER_TEMP/test.log" build/Test.xcresult)" || exit 1
           echo "::warning title=Infrastructure retry::$cause. Rebooting the simulator and running the tests once more."
           mv build/Test.xcresult "$RUNNER_TEMP/first.xcresult"

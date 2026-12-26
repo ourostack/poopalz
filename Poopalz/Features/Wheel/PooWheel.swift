@@ -117,7 +117,7 @@ struct PooWheel: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
                     .contentTransition(.opacity)
-                Text("Send")
+                Text("Next")
                     .font(.poopalz(size: radius * 0.09, weight: .heavy, relativeTo: .headline))
                     .textCase(.uppercase)
                     .kerning(1)
@@ -140,7 +140,7 @@ struct PooWheel: View {
             .animation(.snappy, value: selection)
         }
         .buttonStyle(.ouroPress)
-        .accessibilityLabel("Send \(selection.hashtag) to your pals")
+        .accessibilityLabel("Next, with \(selection.hashtag)")
         .accessibilityIdentifier("wheel.drop")
     }
 
