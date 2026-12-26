@@ -641,6 +641,22 @@ final class FirstDropUITests: XCTestCase {
         frames("any-emoji-loo", count: 4)
     }
 
+    /// VoiceOver found the loo behind the open ring.
+    func testVoiceOverStaysWithTheRing() {
+        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES"])
+        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
+        app.buttons["wheel.drop"].tap()
+        XCTAssertTrue(app.buttons["picker.send"].waitForExistence(timeout: patience))
+        app.buttons["picker.send"].tap()
+        let loo = app.buttons["play.area"]
+        XCTAssertTrue(loo.waitForExistence(timeout: patience))
+        app.buttons["play.react"].tap()
+        XCTAssertTrue(app.buttons["react.any"].waitForExistence(timeout: patience))
+        XCTAssertTrue(loo.waitForNonExistence(timeout: 5), "with the ring up, the loo should be out of the way")
+        app.buttons["play.react"].tap()
+        XCTAssertTrue(loo.waitForExistence(timeout: patience), "and back once the ring closes")
+    }
+
     /// A picture a pal made shows on the drop, and flies about in the loo.
     func testPictures() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", "feed", "-PoopalzPicture", "YES", "-PoopalzCrowd", "5"])
