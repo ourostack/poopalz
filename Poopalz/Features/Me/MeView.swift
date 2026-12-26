@@ -64,7 +64,7 @@ struct MeView: View {
                     .presentationBackground(Palette.cream)
             } else {
                 // Another phone deleted the log while it was open.
-                Color.clear.onAppear { reviewing = false }
+                Color.clear.onAppear { reviewing = nil }
             }
         }
         .ouroFoldSheet(isPresented: model.sheet($showingSources), surface: Palette.cream) { SourcesSheet() }
