@@ -1,20 +1,26 @@
 name: Probe
 on: { push: { branches: ['probe/any-emoji'] } }
 permissions: { contents: read }
+env: { FIX: b2c31ea63870a6f1b9d21a7847c03be167e0a99e }
 jobs:
   ring:
-    name: ${{ matrix.load }}
+    name: ${{ matrix.app }}
     runs-on: macos-26
     timeout-minutes: 100
     continue-on-error: true
-    strategy: { fail-fast: false, matrix: { load: [calm, busy] } }
+    strategy: { fail-fast: false, matrix: { app: [old-app, fixed-1, fixed-2] } }
     steps:
       - uses: actions/checkout@v4
+        with: { ref: "${{ env.FIX }}" }
       - uses: ./.github/actions/select-xcode
       - run: |
           curl -fsSL --retry 5 -o "$RUNNER_TEMP/i.sh" https://raw.githubusercontent.com/ourostack/ouro-ui-apple/c033da3a75dcb42bddb8e678777a69ac922a3212/scripts/install-xcodegen.sh
           bash "$RUNNER_TEMP/i.sh" --prefix "$RUNNER_TEMP/xcodegen"
-      - run: python3 probe/patch.py && git diff --stat && xcodegen generate
+      - run: |
+          # The new test on the app as it was: it must fail.
+          [[ ${{ matrix.app }} != old-app ]] || sed -i '' '/\.onTapGesture {}/d' Poopalz/Features/Feed/ReactionWheel.swift
+          sed -i '' 's/react.keyboard"\].waitForExistence(timeout: patience)/react.keyboard"].waitForExistence(timeout: 25)/' PoopalzUITests/FirstDropUITests.swift
+          git diff --stat; xcodegen generate
       - name: Run
         run: |
           set +e; mkdir -p out
@@ -26,22 +32,13 @@ jobs:
           xcrun simctl boot "$udid"
           xcodebuild build-for-testing -project Poopalz.xcodeproj -scheme Poopalz -destination "id=$udid" -derivedDataPath dd CODE_SIGNING_ALLOWED=NO > out/build.log 2>&1 || { grep error: out/build.log; exit 0; }
           xcrun simctl bootstatus "$udid" -b > /dev/null
-          [[ ${{ matrix.load }} == busy ]] && for i in 1 2 3 4 5 6; do yes > /dev/null & done
+          [[ ${{ matrix.app }} == old-app ]] && max=5 || max=40
           end=$((SECONDS + 4200)); n=0
-          while (( SECONDS < end && n < 40 )); do
+          while (( SECONDS < end && n < max )); do
             n=$((n + 1))
-            xcrun simctl spawn "$udid" log stream --style compact --predicate 'eventMessage CONTAINS "RINGLOG"' > "out/$n.ring" 2>/dev/null & logpid=$!
-            sleep 1
             perl -e 'alarm shift; exec @ARGV' 400 xcodebuild test-without-building -project Poopalz.xcodeproj -scheme Poopalz -destination "id=$udid" -derivedDataPath dd -only-testing:PoopalzUITests/FirstDropUITests/testAnyEmoji -resultBundlePath "out/$n.xcresult" > "out/$n.log" 2>&1 && r=PASS || r=FAIL
-            sleep 1; kill $logpid 2>/dev/null
-            echo "PROBE ${{ matrix.load }} $n $r $(grep -hoE '[A-Za-z]+\.swift:[0-9]+: error: .*' "out/$n.log" | head -1 | cut -c1-200)" | tee -a "$GITHUB_STEP_SUMMARY"
-            if [[ $r == FAIL || $n == 1 ]]; then grep -oE '[0-9:.]+ .*RINGLOG.*' "out/$n.ring" | sed "s/^/RING ${{ matrix.load }} $n /" | cut -c1-240; fi
-            [[ $r == FAIL ]] && xcrun xcresulttool get test-results tests --path "out/$n.xcresult" | jq -r '.. | objects
-              | select(.nodeType? == "Test Case" and .result? == "Failed") | .name as $test
-              | .. | objects | select(.nodeType? == "Failure Message") | "WHY \($test) \(.name)"' | sort -u
-            [[ $r == PASS ]] && rm -rf "out/$n.xcresult"
+            echo "PROBE ${{ matrix.app }} $n $r $(grep -hoE '[A-Za-z]+\.swift:[0-9]+: error: .*' "out/$n.log" | head -1 | cut -c1-200)"
+            [[ $r == FAIL ]] && tail -5 "out/$n.log" | cut -c1-300 | sed 's/^/TAIL /'
+            rm -rf "out/$n.xcresult"
           done
           true
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: "ring-${{ matrix.load }}", path: out, retention-days: 7 }
