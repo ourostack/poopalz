@@ -121,7 +121,7 @@ struct FeedView: View {
         }
         .ouroFoldSheet(isPresented: model.sheet($pickingToo), surface: Palette.cream) {
             MeTooSheet(title: MeTooSheet.telling(model.pals.count)) { sendToo($0) }
-                .presentationDetents([.medium, .large])
+                .presentationDetents([.fraction(0.7), .large])
                 .presentationBackground(Palette.cream)
                 .presentationCornerRadius(32)
         }

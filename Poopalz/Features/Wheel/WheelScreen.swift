@@ -55,6 +55,8 @@ struct WheelScreen: View {
     private var telling: PooType { isWarning ? .warning : pick.type }
 
     private func tell(isWarning: Bool) {
+        // On the Feed tab an open Duo shows this wheel too; shut, only the Drop tab does.
+        model.tab = .wheel
         (self.isWarning, picking) = (isWarning, model.visit)
         model.telemetry.count(.sendSheet)
     }
@@ -102,11 +104,7 @@ struct WheelScreen: View {
                         header
                             .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { headingHeight = $0 }
                     }
-                    PooWheel(selection: Bindable(pick).type) {
-                        // On the Feed tab an open Duo shows this wheel too; shut, only the Drop tab does.
-                        model.tab = .wheel
-                        tell(isWarning: false)
-                    }
+                    PooWheel(selection: Bindable(pick).type) { tell(isWarning: false) }
                         .padding(.horizontal, 4)
                         .frame(maxWidth: Self.wheelWidth(pageHeight: pageHeight, headingHeight: headingHeight, brewingHeight: brewingHeight))
                     Button("Something's brewing 🚨") { tell(isWarning: true) }
@@ -232,7 +230,7 @@ struct WheelScreen: View {
             MeTooSheet(title: isLanding ? "What is it?" : MeTooSheet.telling(model.pals.count), action: isLanding ? "That's it" : "Send it") { kind in
                 if !isLanding { sendToo(kind) } else if let brewing { land(kind, in: brewing) }
             }
-                .presentationDetents([.medium, .large])
+                .presentationDetents([.fraction(0.7), .large])
                 .presentationBackground(Palette.cream)
                 .presentationCornerRadius(32)
         }
