@@ -18,7 +18,7 @@ on:
         required: false
         type: string
       whats_new:
-        description: What to Test override (default the commit subjects since the last build)
+        description: What to Test override (default the notes in whats-new/ added since the last build)
         required: false
         type: string
 
@@ -43,6 +43,7 @@ jobs:
     outputs:
       publish: ${{ steps.pick.outputs.publish }}
       sha: ${{ steps.pick.outputs.sha }}
+      last: ${{ steps.last.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -54,10 +55,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          python3 -I .github/scripts/testflight/tags.py "$GITHUB_REPOSITORY" || [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
           # By hand: this commit, now.
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then { echo "publish=true"; echo "sha=$GITHUB_SHA"; } >> "$GITHUB_OUTPUT"; exit 0; fi
-          python3 -I .github/scripts/testflight/tags.py "$GITHUB_REPOSITORY"
           python3 -I .github/scripts/testflight/pick.py "$GITHUB_REPOSITORY"
+      # Worked out here because tags.py has just added the tags GitHub refused.
+      - name: The build before it, for What to Test
+        id: last
+        if: steps.pick.outputs.publish == 'true'
+        env:
+          SHA: ${{ steps.pick.outputs.sha }}
+        run: |
+          tag="$(git describe --tags --abbrev=0 --match 'testflight/*' "$SHA" || true)"
+          echo "sha=${tag:+$(git rev-parse "$tag^{commit}")}" >> "$GITHUB_OUTPUT"
       # Left before the build, so a publish whose Mac dies counts too. pick.py counts these and stops after two.
       - name: Note this attempt on the commit
         if: steps.pick.outputs.publish == 'true'
@@ -172,13 +182,12 @@ jobs:
       - name: Write What to Test
         env:
           WHATS_NEW: ${{ inputs.whats_new }}
+          LAST: ${{ needs.pick.outputs.last }}
         run: |
           set -euo pipefail
           notes="$RUNNER_TEMP/whats-new.txt"
           if [[ -n "${WHATS_NEW//[[:space:]]/}" ]]; then printf '%s\n' "$WHATS_NEW" > "$notes"
-          else
-            { echo "New in this build:"; git log --no-merges --format='• %s' -n 12 -- . ':!sites' ':!api' ':!brand' ':!*.md'; } | head -c 3900 > "$notes"
-          fi
+          else python3 -I .github/scripts/testflight/notes.py write "$LAST" > "$notes"; fi
           cat "$notes"; echo "POOPALZ_WHATS_NEW_FILE=$notes" >> "$GITHUB_ENV"
       - name: Archive, upload and publish
         id: publish
