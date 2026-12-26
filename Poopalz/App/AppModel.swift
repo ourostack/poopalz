@@ -756,6 +756,7 @@ final class AppModel {
             // A 🚨 may have become another drop, or gone to more pals.
             let before = log.entries.first { $0.id == logEntry }
             log.setDropID(drop.id, on: logEntry, now: now())
+            if let left = neverGot.removeValue(forKey: logEntry) { log.show(logEntry, to: (before?.shown ?? []).union(left), now: now()) }
             if before?.shown != nil { showAgain([before?.dropID, drop.id].compactMap(\.self)) }
             saveLog()
         }
@@ -1279,9 +1280,20 @@ final class AppModel {
         let session = session
         defer { feedLoaded = true }
         do {
-            let page = try await api.feed(before: nil, limit: Self.pageSize)
+            var page = try await api.feed(before: nil, limit: Self.pageSize)
+            var items = page.items
+            // A notification can be about one from weeks ago, so this goes down to it.
+            let sought = focusedDrop
+            let isThere = { items.contains { $0.id == sought } }
+            for _ in 0..<10 {
+                guard sought != nil, !isThere(), let before = page.nextBefore else { break }
+                page = try await api.feed(before: before, limit: Self.pageSize)
+                items += page.items
+            }
             guard account?.id == id else { return false }
-            feed = page.items
+            feed = items
+            // Or the feed would jump there later, while you're reading it.
+            if sought != nil, focusedDrop == sought, !isThere() { focusedDrop = nil }
             nextBefore = page.nextBefore
             feedExhausted = page.nextBefore == nil
             offline = false
@@ -1295,7 +1307,8 @@ final class AppModel {
         let session = session
         do {
             let page = try await api.feed(before: nextBefore, limit: Self.pageSize)
-            guard account?.id == id else { return }
+            // Refreshed meanwhile, so this may not be what comes next.
+            guard account?.id == id, self.nextBefore == nextBefore else { return }
             feed += page.items.filter { item in !feed.contains { $0.id == item.id } }
             self.nextBefore = page.nextBefore
             feedExhausted = page.nextBefore == nil
@@ -1380,11 +1393,7 @@ final class AppModel {
         knocking?.cancel()
         tab = .feed
         focusedDrop = route.dropID
-        Task {
-            await refreshFeed()
-            // They may have shown you one from weeks ago.
-            if route.kind == .details, let dropID = route.dropID { await findInFeed(dropID) }
-        }
+        Task { await refreshFeed() }
         guard route.kind == .drop, let dropID = route.dropID else {
             resumeLoo()
             return
@@ -1394,13 +1403,6 @@ final class AppModel {
         // The pal who sent it. If they've gone, `liveDropID` is somebody else in the loo they were in. The feed is already
         // there, so if nobody is there's nothing to wait for or explain.
         goIn(on: dropID, or: route.liveDropID, counting: .cameIn)
-    }
-
-    /// Loads more of the feed until it gets to this drop.
-    private func findInFeed(_ dropID: String) async {
-        for _ in 0..<10 where !feed.contains(where: { $0.id == dropID }) && !feedExhausted { await loadMoreFeed() }
-        // Or the feed would jump there later, while you're reading it.
-        if focusedDrop == dropID, !feed.contains(where: { $0.id == dropID }) { focusedDrop = nil }
     }
 
     /// To a pal's loo from their drop in the feed. An open Duo may have another page beside it, so this turns to the feed

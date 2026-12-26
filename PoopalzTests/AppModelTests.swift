@@ -972,6 +972,9 @@ struct AppModelTests {
         await find("old65")
         #expect(model.feed.contains { $0.id == "old65" })
         #expect(model.focusedDrop == "old65")
+        // Coming back to the app refreshes the feed too, and it's still there.
+        await model.refreshFeed()
+        #expect(model.feed.contains { $0.id == "old65" })
         // One that's gone is let go of, so the feed can't jump there later.
         await find("gone")
         #expect(model.focusedDrop == nil)
