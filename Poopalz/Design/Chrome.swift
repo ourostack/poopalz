@@ -15,6 +15,8 @@ struct PoopalzStack<Content: View>: View {
 
     var body: some View {
         NavigationStack { content }
+            // iOS fills the Back button with this. The bar is always dark, where the accent is orange and hid the arrow.
+            .tint(Palette.brown)
             .overlay {
                 GeometryReader { proxy in
                     let safe = proxy.safeAreaInsets
@@ -46,6 +48,7 @@ extension View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
+            .tint(Palette.accent)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
