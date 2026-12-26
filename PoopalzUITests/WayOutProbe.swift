@@ -13,7 +13,6 @@ final class WayOutProbe: XCTestCase {
         let feel = OuroFeel(app)
         func look(_ name: String) {
             let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = name; shot.lifetime = .keepAlways; add(shot)
-            if name == "send sheet" { for line in app.debugDescription.split(separator: "\n").prefix(220) { print("TREE|\(line)") } }
             print("WAYOUT \(name): \(feel.sheetShowsAWayOut())".replacingOccurrences(of: "\n", with: " | "))
         }
         let drop = app.buttons["wheel.drop"]
