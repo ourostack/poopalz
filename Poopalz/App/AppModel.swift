@@ -882,9 +882,13 @@ final class AppModel {
     /// The pals you show how it went, the last ones you picked.
     var innerBowl: [Pal] { pals.filter { log.bowl?.pals.contains($0.id) == true } }
 
+    /// Who you tried to show a poo they were never told about, so there's nothing in their feed to show it on.
+    private(set) var neverGot: [UUID: Set<String>] = [:]
+
     /// Shows one of your drops to exactly these pals, now or next week. Each of them hears once that you did, never what.
     func show(_ id: UUID, to ids: Set<String>) {
         if !ids.isEmpty, log.bowl?.pals != ids { log.setBowl(ids, now: now()) }
+        neverGot[id] = nil
         log.show(id, to: ids, now: now())
         showAgain(log.entries.filter { $0.id == id }.compactMap(\.dropID))
         saveLog()
@@ -934,17 +938,26 @@ final class AppModel {
                 // Taken back, or gone from the log, so nobody sees it any more.
                 let entry = shown(drop)
                 let locked = entry.flatMap(ShownDetails.init).map { bowl.lock($0, for: entry?.shown ?? [], drop: drop) } ?? [:]
+                let seen: [String]
                 do {
-                    _ = try await api.show(locked, of: drop)
+                    seen = try await api.show(locked, of: drop)
                 } catch PoopalzServiceError.api(404, _, _) {
                     // The drop is gone too.
+                    seen = Array(locked.keys)
                 } catch PoopalzServiceError.api(let status, _, _) where (400..<500).contains(status) && ![401, 429].contains(status) {
                     // Kept for next time, without holding up the others.
                     refused.insert(drop)
                     continue
                 }
                 guard isHere() else { return }
-                if shown(drop) == entry { toShow.remove(drop) }
+                guard shown(drop) == entry else { continue }
+                toShow.remove(drop)
+                let left = Set(locked.keys).subtracting(seen)
+                if let entry, !left.isEmpty {
+                    neverGot[entry.id] = left
+                    log.show(entry.id, to: (entry.shown ?? []).subtracting(left), now: now())
+                    saveLog()
+                }
             }
         } catch {
             // It's kept, and tried again the next time the feed is.
@@ -1367,7 +1380,11 @@ final class AppModel {
         knocking?.cancel()
         tab = .feed
         focusedDrop = route.dropID
-        Task { await refreshFeed() }
+        Task {
+            await refreshFeed()
+            // They may have shown you one from weeks ago.
+            if route.kind == .details, let dropID = route.dropID { await findInFeed(dropID) }
+        }
         guard route.kind == .drop, let dropID = route.dropID else {
             resumeLoo()
             return
@@ -1377,6 +1394,13 @@ final class AppModel {
         // The pal who sent it. If they've gone, `liveDropID` is somebody else in the loo they were in. The feed is already
         // there, so if nobody is there's nothing to wait for or explain.
         goIn(on: dropID, or: route.liveDropID, counting: .cameIn)
+    }
+
+    /// Loads more of the feed until it gets to this drop.
+    private func findInFeed(_ dropID: String) async {
+        for _ in 0..<10 where !feed.contains(where: { $0.id == dropID }) && !feedExhausted { await loadMoreFeed() }
+        // Or the feed would jump there later, while you're reading it.
+        if focusedDrop == dropID, !feed.contains(where: { $0.id == dropID }) { focusedDrop = nil }
     }
 
     /// To a pal's loo from their drop in the feed. An open Duo may have another page beside it, so this turns to the feed

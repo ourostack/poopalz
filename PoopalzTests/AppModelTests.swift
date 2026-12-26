@@ -721,6 +721,26 @@ struct AppModelTests {
         #expect(await seen() == [:])
     }
 
+    @Test func aPalWhoNeverGotThePooIsNotSaidToSeeIt() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        await fake.setBowl(["pal-felix", "pal-maya"])
+        let model = model(fake)
+        await join(model)
+        await model.refreshPals()
+        let id = await model.drop(.spicy, to: .pals(["pal-maya"])).entry
+        let drop = try #require(model.log.entries[0].dropID)
+        model.addDetails(to: id, bristol: .six, notices: [])
+        await model.syncBowl()
+        model.show(id, to: ["pal-felix", "pal-maya"])
+        for _ in 0..<50 where model.neverGot[id] == nil { try? await Task.sleep(for: .milliseconds(100)) }
+        #expect(model.neverGot[id] == ["pal-felix"])
+        #expect(model.log.entries[0].shown == ["pal-maya"])
+        #expect(await fake.shown[drop]?.keys.sorted() == ["pal-maya"])
+        // Trying somebody else is a fresh start.
+        model.show(id, to: ["pal-maya"])
+        #expect(model.neverGot[id] == nil)
+    }
+
     /// Your other phone empties the log, or changes a poo, before it hears that a pal can see one.
     @Test func whatYourOtherPhoneChangesReachesPalsToo() async throws {
         let (fake, keys) = (service(for: "ari"), MemoryLogKeyStore())
@@ -938,6 +958,23 @@ struct AppModelTests {
         model.open(push: PushRoute(userInfo: ["kind": "reaction", "dropId": "d2", "emoji": "🙌"])!)
         #expect(model.tab == .feed)
         #expect(model.focusedDrop == "d2")
+    }
+
+    @Test func aPushAboutAnOldPooLoadsTheFeedDownToIt() async throws {
+        let felix = PersonRef(id: "pal-felix", name: "Felix", handle: "felixflushes")
+        let feed = (0..<70).map { FeedItem(id: "old\($0)", from: felix, type: .goodOl, at: Date().addingTimeInterval(-Double($0) * 3600), mine: false) }
+        let model = model(FakePoopalzService(seed: .init(feed: feed)))
+        await join(model)
+        func find(_ id: String) async {
+            model.open(push: PushRoute(kind: .details, dropID: id))
+            for _ in 0..<50 where model.focusedDrop != nil && !model.feed.contains(where: { $0.id == id }) { try? await Task.sleep(for: .milliseconds(100)) }
+        }
+        await find("old65")
+        #expect(model.feed.contains { $0.id == "old65" })
+        #expect(model.focusedDrop == "old65")
+        // One that's gone is let go of, so the feed can't jump there later.
+        await find("gone")
+        #expect(model.focusedDrop == nil)
     }
 
     @Test func deletingTheAccountWipesThePhone() async throws {

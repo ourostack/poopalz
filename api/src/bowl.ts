@@ -72,7 +72,11 @@ export async function putDetails(c: Ctx): Promise<Response> {
   if (!mine.shown && shown.length > 0) later(c, () => addOne(db, "shown_details"));
   const [told] = await db.batch<{ id: string }>([
     db.prepare("UPDATE drop_recipients SET details_told = 1 WHERE drop_id = ?1 AND details IS NOT NULL AND details_told = 0 RETURNING to_id AS id").bind(drop),
-    // Taken back before their phone could hear.
+    // Taken back before their phone could hear, so they can still hear another time.
+    db.prepare(
+      `UPDATE drop_recipients SET details_told = 0 WHERE drop_id = ?2 AND details IS NULL AND to_id IN
+         (SELECT account_id FROM missed WHERE from_id = ?1 AND kind = 'details' AND json_extract(payload, '$.dropId') = ?2)`,
+    ).bind(account.id, drop),
     db.prepare("DELETE FROM missed WHERE from_id = ?1 AND kind = 'details' AND json_extract(payload, '$.dropId') = ?2 AND account_id NOT IN (SELECT value FROM json_each(?3))").bind(account.id, drop, JSON.stringify(shown)),
   ]);
   const news = told.results.map((one) => one.id);

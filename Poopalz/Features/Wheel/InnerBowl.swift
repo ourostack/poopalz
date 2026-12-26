@@ -45,9 +45,11 @@ struct InnerBowlRow: View {
     }
 
     private var words: String {
-        if seers.isEmpty { return "They see all of this page but what you type." }
+        let missed = model.pals.filter { model.neverGot[entry.id]?.contains($0.id) == true }
+        if !missed.isEmpty { return "This poo never went to \(names(missed)), so there's nothing in their feed to show it on." }
+        if seers.isEmpty { return "They see all of this page but what you type. They'll hear once that you showed them, never what." }
         if ShownDetails(entry) == nil { return "There's nothing to see until you fill something in. Tap to take it back." }
-        return "If you told them about this poo, it's on it in their feed. Tap to take it back."
+        return "It's on this poo in their feed. Tap to take it back."
     }
 }
 
@@ -74,7 +76,7 @@ struct InnerBowlPicker: View {
                         .accessibilityIdentifier("bowl.pal")
                     }
                 }
-                Text(hasChecked && !model.bowl.isReady(for: model.account?.id ?? "") ? "Couldn't check whose phones can open it. Try again when you're online." : "They'll hear that you shared some details, never what. They won't know who else is in it.")
+                Text(hasChecked && !model.bowl.isReady(for: model.account?.id ?? "") ? "Couldn't check whose phones can open it. Try again when you're online." : "They'll hear once that you shared some details, never what. They won't know who else is in it.")
                     .font(.poopalz(.footnote, weight: .medium))
                     .foregroundStyle(Palette.muted)
                     .padding(.horizontal, 20)

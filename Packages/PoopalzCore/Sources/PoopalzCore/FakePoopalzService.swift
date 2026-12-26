@@ -334,6 +334,8 @@ public actor FakePoopalzService: PoopalzService {
     /// What each drop's pals can see of it now, opened with their keys.
     public private(set) var shown: [String: [String: ShownDetails]] = [:]
     private var showing: [String: ShownDetails] = [:]
+    /// Who heard about a drop that didn't go to everybody.
+    private var told: [String: Set<String>] = [:]
 
     /// These pals update to an app with an inner bowl.
     public func setBowl(_ pals: [String]) { for id in pals { palsKeys[id] = BowlSeal.Private() } }
@@ -351,7 +353,7 @@ public actor FakePoopalzService: PoopalzService {
     private func show(_ locked: [String: [String: String]], of dropID: String, by id: String?) throws -> [String] {
         let id = try signedIn(id)
         var seen: [String: ShownDetails] = [:]
-        for (pal, blobs) in locked {
+        for (pal, blobs) in locked where told[dropID]?.contains(pal) != false {
             guard let key = palsKeys[pal], let blob = blobs[BowlSeal.keyID(key.publicKey)] else { continue }
             seen[pal] = try BowlSeal.open(blob, with: key, from: id, to: pal, drop: dropID)
         }
@@ -525,6 +527,7 @@ public actor FakePoopalzService: PoopalzService {
         }
         let drop = Drop(id: makeID("drop"), type: type, at: min(at ?? Date(), Date()), recipientCount: recipients, words: words)
         said.append(says)
+        if case .pals(let ids) = audience { told[drop.id] = Set(ids) }
         if let clientID { byClientID[clientID] = drop }
         let me = account!
         items.insert(FeedItem(id: drop.id, from: PersonRef(id: me.id, name: me.name, handle: me.handle), type: type, at: drop.at, mine: true, words: words), at: 0)

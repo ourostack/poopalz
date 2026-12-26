@@ -167,6 +167,24 @@ describe("how a pal's went", () => {
     await setDetails(sam, (await drop(sam)).id, { [ari.id]: LOCKED });
     expect(sent).toEqual([]);
   });
+
+  it("is told after all, when it was taken back before they heard and then shown again", async () => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    await palUp(ari, sam);
+    const { id } = await drop(sam);
+    for (const to of [{ [ari.id]: LOCKED }, {}, { [ari.id]: LOCKED }]) await setDetails(sam, id, to);
+    await allowPushes(ari);
+    expect(sent).toEqual([expect.stringContaining("Sam")]);
+  });
+
+  it("isn't told by a push that was held before they muted them", async () => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    await palUp(ari, sam);
+    await setDetails(sam, (await drop(sam)).id, { [ari.id]: LOCKED });
+    await call(`/v1/pals/${sam.id}`, { method: "PATCH", token: ari.token, body: { muted: true } });
+    await allowPushes(ari);
+    expect(sent).toEqual([]);
+  });
 });
 
 describe("the next one of each kind", () => {

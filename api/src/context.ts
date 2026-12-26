@@ -94,9 +94,17 @@ async function nextLines(db: D1Database, to: string[], { kind, line }: Lines): P
 /** A phone can get pushes now: sends it the newest three things it missed, oldest first, and forgets the rest. */
 export async function sendMissed(env: Env, accountId: string, device: Device): Promise<void> {
   if (!pushConfigured(env)) return;
-  const { results } = await env.DB.prepare("DELETE FROM missed WHERE account_id = ?1 RETURNING payload, created_at").bind(accountId).all<{ payload: string; created_at: string }>();
-  const fresh = results.filter((r) => r.created_at > missedSince()).sort((a, b) => a.created_at.localeCompare(b.created_at));
-  for (const row of fresh.slice(-3)) await sendPush(env, [device], { payload: JSON.parse(row.payload), counts: [] });
+  const [fresh] = await env.DB.batch<{ payload: string }>([
+    // Not from somebody they've muted since, or about details that have been taken back.
+    env.DB.prepare(
+      `SELECT payload FROM missed m WHERE account_id = ?1 AND created_at > ?2
+         AND NOT EXISTS (SELECT 1 FROM pals WHERE account_id = ?1 AND pal_id = m.from_id AND muted = 1)
+         AND (kind <> 'details' OR EXISTS (SELECT 1 FROM drop_recipients WHERE drop_id = json_extract(m.payload, '$.dropId') AND to_id = ?1 AND details IS NOT NULL))
+       ORDER BY created_at DESC LIMIT 3`,
+    ).bind(accountId, missedSince()),
+    env.DB.prepare("DELETE FROM missed WHERE account_id = ?1").bind(accountId),
+  ]);
+  for (const row of fresh.results.reverse()) await sendPush(env, [device], { payload: JSON.parse(row.payload), counts: [] });
 }
 
 /** Anything missed before this is too old to push. */
