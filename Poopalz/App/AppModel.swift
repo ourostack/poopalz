@@ -139,7 +139,7 @@ final class AppModel {
         outboxFile = OutboxFile(url: logFile.url.deletingLastPathComponent().appendingPathComponent("outbox.json"))
         self.defaults = defaults
         self.now = now
-        backup = LogBackup(api: api, keys: logKeys, defaults: defaults)
+        backup = LogBackup(api: api, keys: logKeys, defaults: defaults, now: now)
         telemetry = Telemetry(api: api, defaults: defaults, folder: logFile.url.deletingLastPathComponent())
         pictures = Pictures(api: api)
         displayName = defaults.string(forKey: Keys.name)
@@ -618,10 +618,11 @@ final class AppModel {
     private var retry: Task<Void, Never>?
     private var network: NetworkWatcher?
 
-    /// Watches for the network coming back, then sends the outbox.
+    /// Watches for the network coming back, then sends the outbox and backs up the log.
     func watchNetwork() {
         network = NetworkWatcher { [weak self] in
             Task { await self?.flushOutbox(force: true) }
+            Task { await self?.syncLog() }
         }
     }
 

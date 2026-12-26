@@ -2,7 +2,7 @@ import OuroHX
 import PoopalzCore
 import SwiftUI
 
-/// Your pals in his 2019 rows, your invite link, and his "+" to add a pal by code.
+/// Your pals in his 2019 rows, then your invite link, and his "+" to add a pal by code. With no pals, inviting is the page.
 struct PalsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.ouroToast) private var toast
@@ -48,10 +48,10 @@ struct PalsView: View {
             ScrollView {
                 VStack(spacing: 0) {
                     requests
+                    list
                     inviteCard
                         .padding(.horizontal, 20)
                         .padding(.vertical, 16)
-                    list
                     waiting
                     suggestions
                 }
@@ -107,13 +107,15 @@ struct PalsView: View {
 
     private var inviteCard: some View {
         VStack(spacing: 12) {
-            PalArt(pose: .highFive, height: 96, alive: true)
-            Text("Pooping is better with pals")
-                .font(.poopalz(.title3, weight: .heavy))
-                .foregroundStyle(Palette.cocoa)
-                .multilineTextAlignment(.center)
+            if model.pals.isEmpty {
+                PalArt(pose: .highFive, height: 96, alive: true)
+                Text("Pooping is better with pals")
+                    .font(.poopalz(.title3, weight: .heavy))
+                    .foregroundStyle(Palette.cocoa)
+                    .multilineTextAlignment(.center)
+            }
             if let account = model.account {
-                InviteButtons(account: account)
+                InviteButtons(account: account, more: !model.pals.isEmpty)
                 Menu {
                     Button("Show it as a QR code", systemImage: "qrcode") { showingCode = model.visit }
                     Button("Copy my link", systemImage: "doc.on.doc") {
@@ -137,7 +139,7 @@ struct PalsView: View {
     @ViewBuilder private var list: some View {
         if !model.pals.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
-                header("Your pals (\(model.pals.count))")
+                header("Your pals (\(model.pals.count))").padding(.top, 16)
                 ForEach(Array(model.pals.enumerated()), id: \.element.id) { index, pal in
                     PalRow(index: index, title: pal.name + (streak(pal) > 1 ? " 🔥 \(streak(pal))" : ""),
                            subtitle: [pal.handle.map { "@\($0)" }, (pal.best ?? 0) > max(1, streak(pal)) ? "Best 🔥 \(pal.best ?? 0)" : nil, pal.muted == true ? "Muted" : nil].compactMap(\.self).joined(separator: " · ")) {
@@ -253,7 +255,7 @@ struct AskButton: View {
     }
 }
 
-/// "Let pals find me", off until you turn it on. First run and Me both show it.
+/// "Let pals find me", off until you turn it on. First run and Settings both show it.
 struct FindableToggle: View {
     @Environment(AppModel.self) private var model
     @Environment(\.ouroToast) private var toast
@@ -344,14 +346,7 @@ struct AddPalSheet: View {
                 Text("Add a pal").font(.poopalz(.title2, weight: .heavy)).foregroundStyle(Palette.cocoa)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button { close() } label: {
-                    Glyph(kind: .close, size: 22, color: Palette.accent)
-                        .frame(width: 44, height: 44)
-                        .contentShape(.rect)
-                }
-                .buttonStyle(.ouroPress)
-                .accessibilityLabel("Close")
-                .accessibilityIdentifier("pals.addClose")
+                SheetCloseButton(id: "pals.addClose")
             }
             Text("Type their handle, or the code or link they sent you.")
                 .font(.poopalz(.subheadline, weight: .regular))

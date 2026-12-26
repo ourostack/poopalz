@@ -270,9 +270,52 @@ final class FirstDropUITests: XCTestCase {
         proof("sources")
     }
 
+    /// Everything that left Me is one tap away.
+    func testSettingsHasTheSwitchesAndTheWayOut() {
+        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzSeedLog", "YES", "-PoopalzTab", "me"])
+        let settings = app.buttons["me.settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: patience))
+        XCTAssertTrue(settings.isHittable, "Settings is on Me without scrolling")
+        XCTAssertFalse(app.staticTexts["Badges"].exists, "no badges yet, so no card")
+        proof("me")
+        settings.tap()
+        XCTAssertTrue(app.switches["me.backup"].firstMatch.waitForExistence(timeout: patience))
+        for id in ["findable", "me.telemetry"] { XCTAssertTrue(app.switches[id].firstMatch.exists, id) }
+        proof("settings")
+
+        // Both ways back, and a swipe on Me itself leaves Me working.
+        let window = app.windows.firstMatch
+        func swipeFromTheEdge() {
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.6))
+                .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.6)))
+        }
+        app.buttons["bar.back"].tap()
+        XCTAssertTrue(app.switches["me.backup"].firstMatch.waitForNonExistence(timeout: patience), "Back should leave Settings")
+        settings.tap()
+        XCTAssertTrue(app.switches["me.backup"].firstMatch.waitForExistence(timeout: patience))
+        swipeFromTheEdge()
+        XCTAssertTrue(app.switches["me.backup"].firstMatch.waitForNonExistence(timeout: patience), "a swipe should leave Settings")
+        swipeFromTheEdge()
+        settings.tap()
+        XCTAssertTrue(app.switches["me.backup"].firstMatch.waitForExistence(timeout: patience), "Settings should open after a swipe on Me")
+
+        for id in ["me.signOut", "Delete all log data", "me.deleteAccount"] {
+            for _ in 0..<4 where !app.buttons[id].isHittable { app.swipeUp() }
+            XCTAssertTrue(app.buttons[id].isHittable, id)
+        }
+        proof("settings-end")
+        app.buttons["me.deleteAccount"].tap()
+        XCTAssertTrue(app.staticTexts["Delete your account?"].waitForExistence(timeout: patience))
+    }
+
     /// Remove, block and report, from a pal's row.
     func testAPhoneWithoutTheLogsKey() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedLog", "YES", "-PoopalzLostKey", "YES", "-PoopalzTab", "me"])
+        // Said on Me, put right in Settings.
+        let trouble = app.buttons["me.backupTrouble"]
+        XCTAssertTrue(trouble.waitForExistence(timeout: patience))
+        proof("me-backup-trouble")
+        trouble.tap()
         let startOver = app.buttons["Start over"]
         XCTAssertTrue(startOver.waitForExistence(timeout: patience))
         for _ in 0..<6 where !startOver.isHittable { app.swipeUp(velocity: .slow) }
@@ -518,6 +561,8 @@ final class FirstDropUITests: XCTestCase {
         accept.tap()
         XCTAssertTrue(accept.waitForNonExistence(timeout: patience))
 
+        // Under your pals, so it can start off the screen.
+        for _ in 0..<4 where !app.buttons["pals.myCode"].firstMatch.isHittable { app.swipeUp(velocity: .slow) }
         app.buttons["pals.myCode"].firstMatch.tap()
         app.buttons["Show it as a QR code"].firstMatch.tap()
         XCTAssertTrue(app.images["invite.qr"].firstMatch.waitForExistence(timeout: patience))
@@ -607,6 +652,25 @@ final class FirstDropUITests: XCTestCase {
         paste.tap()
         XCTAssertTrue(app.staticTexts["Nina (@nina) wants to be your pal. You'll each know when the other one goes."].waitForExistence(timeout: patience))
         proof("onboarding-invited")
+    }
+
+    /// Send stays on screen however big the words are.
+    func testSendIsInReachAtTheLargestText() {
+        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES",
+                          "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        let drop = app.buttons["wheel.drop"]
+        XCTAssertTrue(drop.waitForExistence(timeout: patience))
+        drop.tap()
+        let send = app.buttons["picker.send"]
+        XCTAssertTrue(send.waitForExistence(timeout: patience))
+        sleep(1)
+        proof("picker-largest-text")
+        XCTAssertTrue(send.isHittable)
+        XCTAssertLessThanOrEqual(send.frame.maxY, app.windows.firstMatch.frame.maxY, "Send is cut off")
+        // Changed your mind: there's a way out you can see, and nothing is sent.
+        app.buttons["picker.close"].tap()
+        XCTAssertTrue(send.waitForNonExistence(timeout: patience))
+        XCTAssertFalse(app.buttons["celebration.done"].exists, "closing the sheet shouldn't send")
     }
 
     /// The feed at a large accessibility text size: the rows grow, and the high-five still never covers their text.
@@ -724,12 +788,10 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(app.buttons["details.done"].waitForNonExistence(timeout: patience))
         XCTAssertTrue(app.buttons["wheel.howWasIt"].waitForNonExistence(timeout: patience), "closed empty, so it isn't asked again")
         app.tabBars.buttons["Me"].tap()
-        let badge = app.buttons["badge.poocasso"]
+        let badge = app.descendants(matching: .any)["badge.poocasso"].firstMatch
         for _ in 0..<6 where !badge.isHittable { app.swipeUp() }
-        XCTAssertEqual(badge.label, "Poocasso, got it")
-        XCTAssertEqual(app.buttons["badge.regulars"].label, "Regulars, not yet")
-        app.buttons["badge.regulars"].tap()
-        XCTAssertTrue(app.staticTexts["badge.how"].waitForExistence(timeout: patience))
+        XCTAssertEqual(badge.label, "Poocasso, You drew something while you went.")
+        XCTAssertFalse(app.descendants(matching: .any)["badge.regulars"].exists, "only what you've earned")
         proof("badges")
     }
 

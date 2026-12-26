@@ -51,7 +51,7 @@ struct DetailsSheet: View {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: tile), spacing: 4)], spacing: 8) {
                         ForEach(BristolType.allCases) { shape($0) }
                     }
-                    Text(bristol.map { "Type \($0.rawValue): \($0.summary.lowercased())" } ?? "From hard (1) to watery (7). Tap the closest.")
+                    Text(bristol.map { "Type \($0.rawValue): \($0.summary.lowercased())" } ?? "1 is hard, 4 is smooth, 7 is watery. Tap the closest.")
                         .font(.poopalz(.subheadline, weight: .semibold))
                         .foregroundStyle(Palette.cocoa)
                         .frame(maxWidth: .infinity)
