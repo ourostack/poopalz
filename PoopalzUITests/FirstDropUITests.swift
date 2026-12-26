@@ -106,6 +106,29 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [met], timeout: patience), .completed, "\(element) never met \(condition)")
     }
 
+    /// The one on the sign-in screen looked right and did nothing.
+    func testBothPrivacyLinksOpenThePage() {
+        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        func opens(_ link: XCUIElement, _ name: String) {
+            safari.terminate()
+            link.tap()
+            XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 60), "\(name) should open the privacy page")
+        }
+        var app = launch()
+        XCTAssertTrue(app.buttons["onboarding.start"].waitForExistence(timeout: patience))
+        app.buttons["onboarding.start"].tap()
+        let signIn = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'How we handle your data' AND (elementType == %d OR elementType == %d)", XCUIElement.ElementType.link.rawValue, XCUIElement.ElementType.button.rawValue)).firstMatch
+        XCTAssertTrue(signIn.waitForExistence(timeout: patience))
+        opens(signIn, "How we handle your data")
+
+        app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzTab", "me"])
+        let me = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Privacy at Poopalz'")).firstMatch
+        XCTAssertTrue(app.buttons["Me"].firstMatch.waitForExistence(timeout: patience))
+        if app.buttons["me.settings"].waitForExistence(timeout: 5) { app.buttons["me.settings"].tap() }
+        for _ in 0..<12 where !me.isHittable { app.swipeUp() }
+        opens(me, "Privacy at Poopalz")
+    }
+
     /// Hello, then the sign-in step, with a phone number or an email typed and a code asked for.
     private func askForCode(_ app: XCUIApplication, to contact: String, button: String, shot: String) {
         let start = app.buttons["onboarding.start"]
