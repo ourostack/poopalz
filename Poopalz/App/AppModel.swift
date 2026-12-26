@@ -873,7 +873,6 @@ final class AppModel {
     func changeDetails(of id: UUID, _ change: (inout GutLogEntry) -> Void) {
         log.edit(id, now: now(), change)
         guard let entry = log.entries.first(where: { $0.id == id }) else { return }
-        if entry.hasDetails { skips.running = 0 }
         if entry.shown?.isEmpty == false { showAgain([entry.dropID].compactMap(\.self)) }
         saveLog()
     }
