@@ -11,7 +11,9 @@ struct SourceLink: View {
             Label(source.title, systemImage: "book.closed")
                 .font(.poopalz(.caption, weight: .semibold))
                 .multilineTextAlignment(.leading)
-                .frame(minHeight: 28)
+                // The whole row opens it, not only its words.
+                .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+                .contentShape(.rect)
         }
         .foregroundStyle(Palette.accent)
         .accessibilityLabel("Source: \(source.title)")
