@@ -889,10 +889,12 @@ final class FirstDropUITests: XCTestCase {
         landed.tap()
         let its = app.buttons["meToo.drop"]
         XCTAssertTrue(its.waitForExistence(timeout: patience))
+        XCTAssertFalse(its.isEnabled, "one stray tap would send it")
         proof("brewing-what-is-it")
         // It opens on #good'ol, so #pizza is straight across.
         app.otherElements["meToo"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.89)).tap()
         wait(for: "label == 'That\\'s it, with #pizza'", on: its)
+        proof("brewing-its-pizza")
         its.tap()
         wait(for: "label == 'Flush 🚽'", on: app.buttons["celebration.done"])
         XCTAssertFalse(landed.exists)

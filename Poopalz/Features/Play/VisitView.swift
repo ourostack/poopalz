@@ -45,12 +45,13 @@ struct LandingButton: View {
     }
 }
 
-/// "Me too", or "it's happening": the wheel again, and its middle sends it.
+/// "Me too", or "it's happening": the wheel again, and its middle sends it once you've picked.
 struct MeTooSheet: View {
     let title: String
     var action = "Send it"
     let onPick: (PooType) -> Void
     @OuroKeptState private var kind = PooType.goodOl
+    @OuroKeptState private var isPicked = false
 
     /// "Me too" tells every pal of yours.
     static func telling(_ pals: Int) -> String { pals == 1 ? "Tell your pal" : "Tell all your pals" }
@@ -62,7 +63,7 @@ struct MeTooSheet: View {
                     .font(.poopalz(.title2, weight: .heavy))
                     .foregroundStyle(Palette.cocoa)
                     .accessibilityAddTraits(.isHeader)
-                PooWheel(selection: $kind, action: action, id: "meToo") { onPick(kind) }
+                PooWheel(selection: $kind, action: action, id: "meToo", isPicked: $isPicked) { onPick(kind) }
                     .frame(maxWidth: 420)
             }
             .padding(24)

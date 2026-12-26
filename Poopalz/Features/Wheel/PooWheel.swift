@@ -11,6 +11,8 @@ struct PooWheel: View {
     var action = "Next"
     /// What tests call it: this, and this with ".drop" for the middle.
     var id = "wheel"
+    /// False until somebody turns it or taps a kind, where the middle sends straight away: it waits, and says "Pick one".
+    var isPicked: Binding<Bool> = .constant(true)
     var onDrop: () -> Void
 
     static let types = PooType.onTheWheel
@@ -67,6 +69,8 @@ struct PooWheel: View {
                         @unknown default: break
                         }
                     }
+                    // The one it's on.
+                    .accessibilityAction { settle(to: rotation) }
                     .accessibilityIdentifier(id)
                 centre(radius: radius)
             }
@@ -111,26 +115,30 @@ struct PooWheel: View {
         let disc = radius * Self.centreRatio
         return Button(action: onDrop) {
             VStack(spacing: radius * 0.02) {
-                Text(selection.emoji)
-                    .font(.system(size: radius * 0.24))
-                    .contentTransition(.numericText())
-                Text(selection.hashtag)
+                if isPicked.wrappedValue {
+                    Text(selection.emoji)
+                        .font(.system(size: radius * 0.24))
+                        .contentTransition(.numericText())
+                }
+                Text(isPicked.wrappedValue ? selection.hashtag : "Pick one")
                     .font(.poopalz(size: radius * 0.13, weight: .medium, relativeTo: .title3))
                     .foregroundStyle(.white)
                     .shadow(color: .black.opacity(0.18), radius: 1, y: 1)
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
                     .contentTransition(.opacity)
-                Text(action)
-                    .font(.poopalz(size: radius * 0.09, weight: .heavy, relativeTo: .headline))
-                    .textCase(.uppercase)
-                    .kerning(1)
-                    .foregroundStyle(Palette.brown)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    .padding(.horizontal, radius * 0.08)
-                    .padding(.vertical, radius * 0.025)
-                    .background(Color(hex: 0xFCF5EB), in: .capsule)
+                if isPicked.wrappedValue {
+                    Text(action)
+                        .font(.poopalz(size: radius * 0.09, weight: .heavy, relativeTo: .headline))
+                        .textCase(.uppercase)
+                        .kerning(1)
+                        .foregroundStyle(Palette.brown)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                        .padding(.horizontal, radius * 0.08)
+                        .padding(.vertical, radius * 0.025)
+                        .background(Color(hex: 0xFCF5EB), in: .capsule)
+                }
             }
             .padding(.horizontal, disc * 0.18)
             .frame(width: disc * 2, height: disc * 2)
@@ -144,7 +152,8 @@ struct PooWheel: View {
             .animation(.snappy, value: selection)
         }
         .buttonStyle(.ouroPress)
-        .accessibilityLabel("\(action), with \(selection.hashtag)")
+        .disabled(!isPicked.wrappedValue)
+        .accessibilityLabel(isPicked.wrappedValue ? "\(action), with \(selection.hashtag)" : "Pick one")
         .accessibilityIdentifier("\(id).drop")
     }
 
@@ -223,6 +232,7 @@ struct PooWheel: View {
         let snapped = (target / Self.segment).rounded() * Self.segment
         withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.38, dampingFraction: 0.55)) {
             rotation = snapped
+            isPicked.wrappedValue = true
         }
     }
 }
