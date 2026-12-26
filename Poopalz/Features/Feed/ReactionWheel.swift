@@ -59,6 +59,10 @@ struct ReactionRing: View {
                 .overlay(Circle().strokeBorder(Palette.line))
                 .frame(width: (Self.radius * 2 + 60) * scale, height: (Self.radius * 2 + 60) * scale)
                 .shadow(color: .black.opacity(0.18), radius: 20, y: 10)
+                // A tap that just misses a reaction would otherwise reach what's behind the ring, which closes it.
+                .contentShape(.circle)
+                .onTapGesture {}
+                .accessibilityHidden(true)
                 .scaleEffect(shown || reduceMotion ? 1 : 0.3)
             PalArt(pose: .highFive, height: 44 * scale)
             ForEach(Array(ReactionEmoji.allCases.enumerated()), id: \.element) { index, emoji in

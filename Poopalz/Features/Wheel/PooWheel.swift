@@ -248,16 +248,20 @@ struct Teardrop: Shape {
         let center = CGPoint(x: rect.midX, y: rect.midY)
         let r = min(rect.width, rect.height) / 2
         let reach = max(tip, 1.02) * r
-        // The point's sides leave the circle 32 degrees either side of the top, curving in to the tip.
-        let spread = 32.0 * .pi / 180
+        // The point's sides leave 36 degrees either side of the top, along the circle's own edge so there's no corner,
+        // and curve in to the tip.
+        let spread = 36.0 * .pi / 180
+        let run = tan(spread) * r / 2
+        let off = CGSize(width: cos(spread) * run, height: sin(spread) * run)
+        let tuck = CGSize(width: 0.112 * r, height: 0.16 * r)
         let left = CGPoint(x: center.x - sin(spread) * r, y: center.y - cos(spread) * r)
         let right = CGPoint(x: center.x + sin(spread) * r, y: center.y - cos(spread) * r)
         let point = CGPoint(x: center.x, y: center.y - reach)
         var path = Path()
         path.move(to: right)
         path.addArc(center: center, radius: r, startAngle: .radians(-.pi / 2 + spread), endAngle: .radians(-.pi / 2 - spread + 2 * .pi), clockwise: false)
-        path.addQuadCurve(to: point, control: CGPoint(x: center.x - sin(spread) * r * 0.35, y: left.y - (reach - r) * 0.2))
-        path.addQuadCurve(to: right, control: CGPoint(x: center.x + sin(spread) * r * 0.35, y: right.y - (reach - r) * 0.2))
+        path.addCurve(to: point, control1: CGPoint(x: left.x + off.width, y: left.y - off.height), control2: CGPoint(x: point.x - tuck.width, y: point.y + tuck.height))
+        path.addCurve(to: right, control1: CGPoint(x: point.x + tuck.width, y: point.y + tuck.height), control2: CGPoint(x: right.x - off.width, y: right.y - off.height))
         path.closeSubpath()
         return path
     }

@@ -40,13 +40,13 @@
 <main id="main" tabindex="-1" class="ouro-page ouro-focus-target">
 <h1>Privacy policy</h1>
 <p class="ouro-lede">The short version: we can't read your gut log. Your pals only see what you choose to share. No ads, no trackers, and we never sell data.</p>
-<p class="small">Effective December 24, 2026. This policy covers the Poopalz apps, poopalz.com and poopalz.org. Some of what it describes arrives in later updates. We'd rather tell you now.</p>
+<p class="small">Effective December 25, 2026. This policy covers the Poopalz apps, poopalz.com and poopalz.org. Some of what it describes arrives in later updates. We'd rather tell you now.</p>
 
 <h2>Your private log</h2>
 <p>The health details you log in Poopalz, such as the Bristol type, color, blood or pain you record, are kept on your iPhone. They're private until you pick a pal to see one, and we can't read them. The same goes for what you ate and where you were, if you add those.</p>
 <p>From version 1.1, your iPhone leaves the log out of its own iCloud and computer backups.</p>
 <p>So that your log is there on your next phone, the app keeps a locked backup on our servers instead. Your iPhone encrypts the log before it leaves, with a key we never get. Apple's iCloud Keychain carries that key to your other Apple devices, also encrypted so that Apple can't read it. We can see that a backup exists, how big it is and when it last changed, but not what's in it. If you lose the key, we can't open the backup for you.</p>
-<p>Turn off "Back up my log" under Me and we delete the backup. Deleting your account deletes it too.</p>
+<p>Turn off "Back up my log" and we delete the backup. It's in Settings, under Me. On an older version of the app, the switches on this page are on Me itself. Deleting your account deletes it too.</p>
 <p><strong>If you share a detail with a pal,</strong> your phone locks it for the pals you pick, and we don't keep a key that opens it. Our server passes phones each other's keys, so you're trusting us to pass the right ones. We can see who shared with whom, when, and about which poo, but not what it says. A pal can keep what they've opened, and taking them off only stops new ones.</p>
 <p><strong>Photos and places</strong> can't be shared with pals. Photos you add to your log stay on that phone and aren't backed up, so a lost phone loses them. Apple may look up a place's name for you.</p>
 
@@ -64,7 +64,7 @@
 <ul>
   <li>Your name and handle</li>
   <li>Who your pals are, who you've asked to be one, and the invites you send or accept</li>
-  <li>When a pal invites you: that you tapped "Get Poopalz" on their invite or joined the Android list from it, and when. They can see that it was opened, and that you've signed up if they invited the email address you use</li>
+  <li>When a pal invites you: that you tapped "Get Poopalz" on their invite or joined the Android list from it, and when. They can see that it was opened, and that you've signed up if they invited the number or email address you use</li>
   <li>What you drop: the kind, when, the date where you were, any words of your own, and which pals it went to. We get it even if you have no pals yet</li>
   <li>What you send your pals: reactions, and pictures you make or pick for them, like a drawing, a genmoji or a sticker. A sticker can be made from a photo. We can read all of these</li>
   <li>Which pals reacted to a drop, came in or went too. From that we work out streaks, which you and that pal both see</li>
@@ -80,19 +80,21 @@
 <p>Pals see your name and what you dropped. People who aren't your pals can see that somebody's there, when you come and go, what you throw (often the kind you dropped), and usually which pal you came through. They don't see your name, your words or your pictures. If that pal has few pals, they might guess. You can block or report anybody there.</p>
 <p>What you throw passes through our server and we don't keep it.</p>
 
-<h2>Finding pals</h2>
+<h2 id="finding-pals">Finding pals</h2>
 <p>You pick people in Apple's contact picker, and the app gets only the ones you pick. It turns their email addresses into hashes, which are scrambled versions, and asks our server whether any belong to a pal who's already here. We don't store that question. Phone numbers aren't sent for this at all.</p>
-<p>"Let pals find me" is off until you turn it on, when you sign up or under Me. While it's on, people who have your email address, and your pals' pals, can see your name and handle. Turn it off and we delete the hash we kept for it. Hashing isn't magic: someone who already has your address could work out that a hash is yours, so we lock ours with a key kept outside the database.</p>
-<p>When you text an invite to someone who has an email address in your contacts, we keep its hash for up to 90 days, so your invite is waiting if they sign up with that address. Their name stays on your phone. Their number or email is tucked into the link you text them, so that they don't have to type it on our waitlist. We get it only if they join the list.</p>
+<p>"Let pals find me" is off until you turn it on in Settings, under Me. Older versions also offer it when you sign up. While it's on, people who have your email address, and your pals' pals, can see your name and handle. Turn it off and we delete the hash we kept for it. Hashing isn't magic: someone who already has your address could work out that a hash is yours, so we lock ours with a key kept outside the database.</p>
+<p>When you text somebody an invite, we keep a hash of the number it goes to, if it's a +1 number like those in the US and Canada, and of their email address if your contacts has one, for up to 90 days. If they sign up with either, your invite is waiting for them, and we tell you somebody you invited is here. It would be easy to try every phone number there is against a plain hash, so these are locked with the same key.</p>
+<p>Their name stays on your phone. Their number or email itself is tucked into the link you text them, so that they don't have to type it on our waitlist. Opening the link doesn't send it to us. We get it only if they join the list.</p>
+<p>Invites work the other way round too. Anybody who has your number or email address can invite you, and they find out if you sign up with that number or address, even if you say no to them or "Let pals find me" is off.</p>
 
 <h2>Crash reports and counts</h2>
-<p>The app sends us two things so we can fix it, and you can turn both off under Me, Help fix Poopalz:</p>
+<p>The app sends us two things that help us fix it. One switch turns both off: it's called Help fix Poopalz, in Settings under Me.</p>
 <ul>
   <li><strong>Crash and hang reports.</strong> Where in our code the app stopped, with your iPhone model and iOS version. We delete them after 90 days.</li>
-  <li><strong>Counts.</strong> Daily totals of how Poopalz gets used: how many people signed up, invited a pal or logged a drop, how many were in a loo and how long they stayed, what they tried, whether people came back to it, and what didn't work. Your phone works out "came back" by itself and only tells us to add one.</li>
+  <li><strong>Counts.</strong> Totals for each day, like how many people signed up, sent a poo or tried something new, and how often something didn't work. If you use the app again a week later, your phone tells us that somebody came back, but not that it was you. We keep the totals.</li>
 </ul>
-<p>Our server also counts some things itself, like sign-in codes, drops and how many people were in a loo. That switch doesn't change those.</p>
-<p>None of it carries your name, your account or anything from your log, and we don't store who. With few people using Poopalz, we could sometimes work it out from a small number, and we don't try. It all goes straight to our own server, never to an analytics company.</p>
+<p>Our server also keeps totals of what passes through it, like how many poos were sent, how many people were on a shared loo screen and how long they stayed. The switch doesn't stop those.</p>
+<p>None of this includes your name, your account or anything from your private log. When only a few people did something that day, we might be able to guess who they were. We don't try. It all goes to our own server, never to an analytics company.</p>
 
 <h2>Reports and support mail</h2>
 <p>You can report a person, their words or a picture. We get what you reported, who sent it and who reported it, and look at it within a day. An AI assistant we run reads reports and support mail first. It uses Claude, through GitHub Copilot. Then a person can read them.</p>
@@ -120,7 +122,7 @@
 </dl>
 
 <h2>Deleting your data</h2>
-<p>You can delete your account in the app: open Me and tap Delete account. That removes how you sign in, your name and handle, your pals and everything you sent them from our servers, and your private log from your phone. Signing out keeps all of it.</p>
+<p>You can delete your account in the app: open Me, then Settings, and tap Delete account. On an older version it's lower down on Me. That removes how you sign in, your name and handle, your pals and everything you sent them from our servers, and your private log from your phone. Signing out keeps all of it.</p>
 <p>We keep drops, words, pictures, reactions and streaks until you delete your account. Our database keeps its own history for up to 30 days, so deleted things, and those IP addresses, can stay in there that long. Reports stay in our support mailbox even after somebody leaves. Write to us to have one deleted.</p>
 
 <h2>Children</h2>

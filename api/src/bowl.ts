@@ -1,6 +1,7 @@
 /** The inner bowl: private details of a drop, locked on one phone for the pals its owner picked. Nothing here can open them. */
-import { authenticate, later, type Ctx } from "./context";
+import { authenticate, later, notify, type Ctx } from "./context";
 import { ApiError, json, nowIso, onlyKeys, readJson } from "./http";
+import { buildDetailsPush } from "./push";
 import { LIMITS, clientIp, enforce } from "./ratelimit";
 import { addOne } from "./telemetry";
 
@@ -42,7 +43,7 @@ export async function putBowlKey(c: Ctx): Promise<Response> {
   return json({ ok: true });
 }
 
-/** Who can see how a drop of yours went: exactly the pals in `to`, of those who were told about it. Nobody is told. */
+/** Who can see how a drop of yours went: exactly the pals in `to`, of those who were told about it. Each hears once that you did, never what. */
 export async function putDetails(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
   const db = c.env.DB;
@@ -69,5 +70,12 @@ export async function putDetails(c: Ctx): Promise<Response> {
     .all<{ id: string; shown: number }>();
   const shown = results.filter((one) => one.shown).map((one) => one.id);
   if (!mine.shown && shown.length > 0) later(c, () => addOne(db, "shown_details"));
+  const [told] = await db.batch<{ id: string }>([
+    db.prepare("UPDATE drop_recipients SET details_told = 1 WHERE drop_id = ?1 AND details IS NOT NULL AND details_told = 0 RETURNING to_id AS id").bind(drop),
+    // Taken back before their phone could hear.
+    db.prepare("DELETE FROM missed WHERE from_id = ?1 AND kind = 'details' AND json_extract(payload, '$.dropId') = ?2 AND account_id NOT IN (SELECT value FROM json_each(?3))").bind(account.id, drop, JSON.stringify(shown)),
+  ]);
+  const news = told.results.map((one) => one.id);
+  if (news.length > 0) notify(c, news, account.id, { kind: "details" }, (line) => buildDetailsPush(account.name, drop, line));
   return json({ shown });
 }

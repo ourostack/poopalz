@@ -18,7 +18,7 @@ packages:
   # Ouro HX for Apple (tokens, theme, motion, haptics, components) and Ouro Feel for the UI tests.
   OuroUIApple:
     url: https://github.com/ourostack/ouro-ui-apple
-    minorVersion: 1.18.0
+    minorVersion: 1.20.0
   PoopalzCore:
     path: Packages/PoopalzCore
   # Sign-in and crash reports, with no Poopalz in them.
@@ -80,6 +80,9 @@ targets:
     sources: [PoopalzTests]
     dependencies:
       - target: Poopalz
+      # Ouro Feel reads the shapes the app draws.
+      - package: OuroUIApple
+        product: OuroFeelCore
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.poopalz.app.tests

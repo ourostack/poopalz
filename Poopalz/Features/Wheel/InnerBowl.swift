@@ -74,7 +74,7 @@ struct InnerBowlPicker: View {
                         .accessibilityIdentifier("bowl.pal")
                     }
                 }
-                Text(hasChecked && !model.bowl.isReady(for: model.account?.id ?? "") ? "Couldn't check whose phones can open it. Try again when you're online." : "They won't know who else is in it.")
+                Text(hasChecked && !model.bowl.isReady(for: model.account?.id ?? "") ? "Couldn't check whose phones can open it. Try again when you're online." : "They'll hear that you shared some details, never what. They won't know who else is in it.")
                     .font(.poopalz(.footnote, weight: .medium))
                     .foregroundStyle(Palette.muted)
                     .padding(.horizontal, 20)

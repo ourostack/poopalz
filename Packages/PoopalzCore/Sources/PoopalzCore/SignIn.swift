@@ -28,13 +28,11 @@ public struct ProductEvent: RawRepresentable, Hashable, Sendable, Codable {
     public static let opened = Self(rawValue: "opened")
     public static let sendSheet = Self(rawValue: "send_sheet")
 
-    // "How'd it go?", when it opened by itself.
+    // "How'd it go?", closed with something in it or empty.
     public static let detailsSaved = Self(rawValue: "details_saved")
     public static let detailsSkipped = Self(rawValue: "details_skipped")
 
     public static let badgeEarned = Self(rawValue: "badge_earned")
-    /// Somebody wanted to know what one is for.
-    public static let badgeTapped = Self(rawValue: "badge_tapped")
 
     // In a loo, each once a visit.
     public static let pushTapped = Self(rawValue: "push_tapped")

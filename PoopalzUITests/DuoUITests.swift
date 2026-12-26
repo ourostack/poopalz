@@ -215,7 +215,7 @@ final class DuoUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Today"].exists || app.staticTexts["Yesterday"].exists, "the newest day should be named")
         XCTAssertTrue(element(app, "log.row").exists)
         keep(app, "log-on-a-phone")
-        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["bar.back"].tap()
         XCTAssertTrue(link.waitForExistence(timeout: patience), "back should return to Me")
     }
 
@@ -439,18 +439,18 @@ final class DuoUITests: XCTestCase {
         XCTAssertTrue(send.isHittable, "in a book, the pal picker's Send should be on screen")
 
         // Changing your mind: Close shuts the picker and nothing is sent.
-        let close = app.buttons["ouro.sheet.close"].firstMatch
+        let close = app.buttons["picker.close"].firstMatch
         XCTAssertTrue(close.isHittable, "in a book, the pal picker should have a Close button in reach")
         close.tap()
         XCTAssertTrue(send.waitForNonExistence(timeout: 15), "in a book, Close should shut the pal picker")
         let told = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@ OR label CONTAINS[c] %@", "been told", "Logged and posted")).firstMatch
         XCTAssertFalse(told.waitForExistence(timeout: 3), "closing the pal picker should send nothing")
 
-        // VoiceOver reads the choices, then Send, then Close.
+        // VoiceOver reads Close beside the title, then the choices, then Send.
         app.buttons["wheel.drop"].tap()
         XCTAssertTrue(send.waitForExistence(timeout: 15), "in a book, the pal picker should open again")
-        let read = try identifiers(app).filter { ["picker.all", "picker.send", "ouro.sheet.close"].contains($0) }
-        XCTAssertEqual(read, ["picker.all", "picker.send", "ouro.sheet.close"], "in a book, VoiceOver should read the picker top to bottom, Close last")
+        let read = try identifiers(app).filter { ["picker.close", "picker.all", "picker.send"].contains($0) }
+        XCTAssertEqual(read, ["picker.close", "picker.all", "picker.send"], "in a book, VoiceOver should read the picker top to bottom, with one Close")
 
         // Shut and opened again with the picker up, it is still up, on one page, with the same pal picked.
         let pal = app.buttons["picker.pal"].firstMatch
@@ -517,6 +517,19 @@ final class DuoUITests: XCTestCase {
         XCTAssertTrue(edit.waitForExistence(timeout: 15))
         XCTAssertFalse(profileName.waitForExistence(timeout: 3), "Edit profile should stay closed when you come back to Me")
         try hinge.shot("journey-11-book-me-again")
+
+        // Settings is a page on Me's, and shutting the phone keeps your place in it.
+        app.buttons["me.settings"].tap()
+        let telemetry = app.switches["me.telemetry"].firstMatch
+        XCTAssertTrue(telemetry.waitForExistence(timeout: 15), "Settings should open")
+        try hinge.shot("journey-12-book-settings")
+        app.buttons["bar.back"].tap()
+        XCTAssertTrue(telemetry.waitForNonExistence(timeout: 15), "in a book, Back should leave Settings")
+        app.buttons["me.settings"].tap()
+        XCTAssertTrue(telemetry.waitForExistence(timeout: 15), "Settings should open again")
+        try hinge.set(.closed)
+        XCTAssertTrue(telemetry.waitForExistence(timeout: patience), "shutting the Duo should keep Settings open")
+        try hinge.shot("journey-13-cover-settings")
     }
 
     /// Every identifier on screen, in the order VoiceOver reads.

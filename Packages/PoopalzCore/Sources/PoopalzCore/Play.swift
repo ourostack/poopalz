@@ -65,7 +65,7 @@ public struct PlayPerson: Codable, Sendable, Equatable, Identifiable {
     }
 }
 
-/// Who you can share a loo with: only pals until this app has told you that a pal's pal can turn up.
+/// Who you can share a loo with. Older versions of the app ask for only pals.
 public enum Company: String, Codable, Sendable { case pals, anyone }
 
 /// What a phone in the loo tells the others.

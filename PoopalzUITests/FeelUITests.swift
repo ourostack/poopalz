@@ -6,7 +6,7 @@ import XCTest
 @MainActor
 final class FeelUITests: XCTestCase {
     /// What `-PoopalzTab` opens, and what shows once it has.
-    private static let screens = [("wheel", "wheel.drop"), ("dropped", "celebration.done"), ("feed", "feed.react"), ("pals", "pals.addButton"), ("me", "me.count")]
+    private static let screens = [("wheel", "wheel.drop"), ("dropped", "celebration.done"), ("feed", "feed.react"), ("pals", "pals.addButton"), ("me", "me.count"), ("settings", "me.telemetry")]
 
     private func onEveryScreen(except skipped: String? = nil, picture: Bool = false, _ check: (OuroFeel) -> Void) {
         continueAfterFailure = true
@@ -14,7 +14,7 @@ final class FeelUITests: XCTestCase {
             XCTContext.runActivity(named: tab) { _ in
                 let app = XCUIApplication()
                 app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES",
-                                       "-PoopalzSeedPals", "YES", "-PoopalzSeedLog", "YES", "-PoopalzTab", tab == "dropped" ? "wheel" : tab]
+                                       "-PoopalzSeedPals", "YES", "-PoopalzSeedLog", "YES", "-PoopalzTab", ["dropped": "wheel", "settings": "me"][tab] ?? tab]
                 app.launch()
                 // The loo, which covers the wheel once you've dropped.
                 if tab == "dropped" {
@@ -22,6 +22,10 @@ final class FeelUITests: XCTestCase {
                     app.buttons["wheel.drop"].tap()
                     XCTAssertTrue(app.buttons["picker.send"].waitForExistence(timeout: patience), "the picker didn't open")
                     app.buttons["picker.send"].tap()
+                }
+                if tab == "settings" {
+                    XCTAssertTrue(app.buttons["me.settings"].waitForExistence(timeout: patience), "Me didn't open")
+                    app.buttons["me.settings"].tap()
                 }
                 XCTAssertTrue(app.descendants(matching: .any)[landmark].firstMatch.waitForExistence(timeout: patience), "\(tab) didn't open")
                 // By name alone: on the iPhone Duo's cover the tabs are plain buttons, with no tab bar around them.
@@ -67,6 +71,18 @@ final class FeelUITests: XCTestCase {
         look(at: "signin.failure")
     }
     func testEveryTargetIsBigEnough() { onEveryScreen { $0.expect($0.targetsBigEnough(poses: [.portrait])) } }
+    /// The clock and battery stand out from the brown while a page scrolls (Ari's phone, 2026-12-24).
+    func testTheClockStaysReadable() { onEveryScreen(except: "wheel") { $0.expect($0.clockStaysReadable()) } }
+    /// Ari never wants a popup: nothing opens over the first screen, before signing up or with pals.
+    func testNothingOpensUnasked() {
+        for signedUp in [[], ["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzSeedLog", "YES"]] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES"] + signedUp
+            app.launch()
+            let feel = OuroFeel(app)
+            feel.expect(feel.nothingOpensUnasked())
+        }
+    }
     /// Watches once the app has finished fading in from launch, which a slow simulator can stretch (CI run 51278071219). A
     /// screen that never settles is watched all the same, and fails.
     func testNothingMovesAtRest() {

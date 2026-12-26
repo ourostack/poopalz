@@ -40,24 +40,6 @@ struct AppModelTests {
         for _ in 0..<200 where !ready() { try? await Task.sleep(for: .milliseconds(10)) }
     }
 
-    /// Somebody updating is told once what others can see. Somebody new reads it as they sign in.
-    @Test func onlyPeopleFromAnOlderVersionGetTheNews() async throws {
-        let fake = FakePoopalzService()
-        let new = model(fake)
-        try await new.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
-        try await new.createAccount(name: "Ari", handle: "poopalz_ari")
-        new.finishOnboarding()
-        #expect(!new.hasNews)
-        #expect(!model(fake).hasNews)
-
-        defaults.removeObject(forKey: "poopalz.toldAboutLoos")
-        let updated = model(fake)
-        #expect(updated.hasNews)
-        updated.gotNews()
-        #expect(!updated.hasNews)
-        #expect(!model(fake).hasNews)
-    }
-
     /// A pal can join minutes after the invite, so the question can't wait for the end of first run.
     @Test func theFirstInviteAsksAboutNotificationsBeforeAnyoneCanJoin() async throws {
         let phone = Phone()
@@ -84,12 +66,12 @@ struct AppModelTests {
         await join(link)
         link.linkShared()
         await until { link.pushAsk != nil }
-        #expect(link.pushAsk == .joins(nil))
+        #expect(link.pushAsk == .pals)
         link.wipeLocal()
-        link.pushAsk = nil
+        #expect(link.pushAsk == nil)
         await join(link)
         try await link.ask(handle: "ari")
-        #expect(link.pushAsk == .saysYes("@ari"))
+        #expect(link.pushAsk == .pals)
     }
 
     @Test func joiningFromAnInviteLeavesTheQuestionToTheDuoPage() async throws {
@@ -110,7 +92,11 @@ struct AppModelTests {
         model.skipNotifications()
         await model.askForPushAfterDrop()
         #expect(model.pushAsk == .pals)
+        // Left alone and closed, it's asked again. Answered, it isn't.
         model.pushAsk = nil
+        await model.askForPushAfterDrop()
+        #expect(model.pushAsk == .pals)
+        model.skipNotifications()
         await model.askForPushAfterDrop()
         #expect(model.pushAsk == nil)
     }
@@ -141,7 +127,7 @@ struct AppModelTests {
         await #expect(throws: PoopalzServiceError.self) { try await model.createAccount(name: "Ari", handle: "ari") }
         #expect(model.step == .profile)
         try await model.createAccount(name: "Ari", handle: "turd_ferguson")
-        #expect(model.step == .whoInvited)
+        #expect(model.step == .duo)
         #expect(model.account?.handle == "turd_ferguson")
         #expect(!model.isOnboarded)
         model.finishOnboarding()
@@ -218,14 +204,14 @@ struct AppModelTests {
         try await wait { model.inviter?.name == "Nina" }
     }
 
-    /// Hide My Email, and nothing on the clipboard: you're asked, and the link in the text still works.
-    @Test func someoneWhoLostTheirInviteIsAskedWhoSentIt() async throws {
+    /// Hide My Email, and nothing on the clipboard: the link in the text still works.
+    @Test func someoneWhoLostTheirInviteCanTapItAgain() async throws {
         let model = model(FakePoopalzService(seed: .init(invites: FakePoopalzService.Seed.crowd().invites)))
         try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
         try await model.createAccount(name: "Lee", handle: "lee_test")
-        #expect(model.step == .whoInvited)
+        #expect(model.step == .duo)
         model.open(URL(string: "https://poopalz.com/p/nina4242")!)
-        try await wait { model.step == .duo }
+        try await wait { !model.pals.isEmpty }
         #expect(model.pals.map(\.name) == ["Nina"])
         #expect(model.pendingInvite == nil)
     }
@@ -263,7 +249,7 @@ struct AppModelTests {
         let invite = try await model.invite(sam)
         model.inviteSent(invite)
         #expect(model.waiting == [invite])
-        #expect(model.invited[invite.code] == sam)
+        #expect(model.invited[invite.code]?.contact == sam.contact)
 
         let second = try await model.invite(.init(name: "Kim", contact: "kim@example.com"))
         try await model.cancelInvite(second.code)
@@ -274,6 +260,34 @@ struct AppModelTests {
         #expect(model.waiting.isEmpty)
         #expect(model.invited.isEmpty)
         #expect(model.justJoined?.name == "Sammy")
+    }
+
+    /// The server learns who a text went to only once it has gone, however long the phone is offline.
+    @Test func whoATextWentToIsSaidOnceItsGone() async throws {
+        let fake = FakePoopalzService()
+        let model = model(fake)
+        await join(model)
+        let sent = try await model.invite(.init(name: "Sam", contact: "+1 555 201 0123", email: "sam@example.com"))
+        let cancelled = try await model.invite(.init(name: "Kim", contact: "+1 555 201 0124"))
+        await model.refreshPals()
+        #expect(await fake.invitesSent.isEmpty)
+
+        await fake.setOffline(true)
+        try? await model.cancelInvite(cancelled.code)
+        model.inviteSent(sent)
+        await model.refreshPals()
+        #expect(await fake.invitesSent.isEmpty)
+
+        await fake.setOffline(false)
+        await model.refreshPals()
+        #expect(await fake.invitesSent == [sent.code: ["+15552010123", "sam@example.com"]])
+        #expect(model.invited[sent.code]?.unsaid == nil)
+
+        // Online, it's said as the text goes.
+        let kim = try await model.invite(.init(name: "Kim", contact: "+1 555 201 0125"))
+        model.inviteSent(kim)
+        await until { model.invited[kim.code]?.unsaid == nil }
+        #expect(await fake.invitesSent[kim.code] == ["+15552010125", nil])
     }
 
     /// Everyone you invited is on one list until they say yes, and for a week after.
@@ -505,7 +519,7 @@ struct AppModelTests {
         #expect(model.log.entries.map(\.type) == [.pizza])
         #expect(model.log.entries.map(\.dropID) == [warned.dropID])
         #expect(model.feed.filter(\.mine).map(\.type) == [.pizza])
-        #expect(model.asksAbout(warned.entry))
+        #expect(model.unasked?.id == warned.entry)
         // The next one is another.
         let next = await model.drop(.spicy, to: .all)
         #expect(next.entry != warned.entry && next.dropID != warned.dropID)
@@ -641,7 +655,7 @@ struct AppModelTests {
         #expect(model.account == nil)
         #expect(model.pals.isEmpty)
         try await model.createAccount(name: "Ari", handle: "poopalz_ari")
-        #expect(model.step == .whoInvited)
+        #expect(model.step == .duo)
         #expect(model.pals.isEmpty)
     }
 
@@ -740,47 +754,46 @@ struct AppModelTests {
         #expect(await sees { $0 == [:] })
     }
 
-    @Test func aBadgeIsEarnedOnceAndShownEvenToSomebodyWhoSkips() async {
+    @Test func aBadgeIsEarnedOnce() async {
         let model = model()
         await join(model)
-        for _ in 0..<2 { model.asked(model.logPrivately(.baby).id) }
         let first = await model.drop(.pizza, to: .all, says: Says(words: "went for it")).entry
         #expect(model.log.badges == [.poet])
-        #expect(model.asksAbout(first))
         let second = await model.drop(.pizza, to: .all, says: Says(words: "went again")).entry
-        #expect(!model.asksAbout(second))
+        #expect(model.log.entries.filter { !$0.earned.isEmpty }.map(\.id) == [first] && first != second)
         // One nobody was sent has no words to read.
         for type in PooType.allCases { _ = await model.drop(type, to: .pals([])) }
         #expect(model.log.badges.contains(.fullMenu))
     }
 
-    @Test func asksHowItWentUntilSkippedTwiceRunning() async {
+    @Test func theLineUnderTheWheelAsksAboutTheLastOneUntilAnswered() async {
         let model = model()
         await join(model)
         let first = model.logPrivately(.baby).id
         #expect(model.unasked?.id == first)
-        #expect(model.asksAbout(first))
-        model.asked(first)
-        // Skipped, so it isn't offered again under the wheel.
+        // Closed empty, so it isn't offered again, and the line goes there and then. The next one is.
+        await confirmation { redrawn in
+            withObservationTracking { _ = model.unasked } onChange: { redrawn() }
+            model.asked(first)
+        }
         #expect(model.unasked == nil)
         let second = model.logPrivately(.baby).id
-        #expect(model.asksAbout(second))
+        #expect(model.unasked?.id == second)
         model.addDetails(to: second, bristol: .four, notices: [])
-        model.asked(second)
-        for _ in 0..<2 {
-            let skipped = model.logPrivately(.baby).id
-            #expect(model.asksAbout(skipped))
-            model.asked(skipped)
-        }
-        let last = model.logPrivately(.baby).id
-        #expect(!model.asksAbout(last))
-        #expect(model.unasked?.id == last)
-        // Filling one in, from anywhere, means they'd like to be asked again.
-        model.addDetails(to: last, bristol: .four, notices: [])
-        #expect(model.asksAbout(model.logPrivately(.baby).id))
+        #expect(model.unasked == nil)
         // 🚨 hasn't gone anywhere yet.
-        let warning = model.logPrivately(.warning).id
-        #expect(!model.asksAbout(warning))
+        _ = model.logPrivately(.warning)
+        #expect(model.unasked == nil)
+    }
+
+    @Test func onePastMidnightIsStillAskedAbout() async {
+        var now = Calendar.current.startOfDay(for: .now).addingTimeInterval(-120)
+        let model = AppModel(api: FakePoopalzService(seed: .crowd()), tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, now: { now })
+        await join(model)
+        let late = model.logPrivately(.baby).id
+        now += 300
+        #expect(model.unasked?.id == late)
+        now += 12 * 3600
         #expect(model.unasked == nil)
     }
 
