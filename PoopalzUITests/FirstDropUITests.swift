@@ -433,7 +433,7 @@ final class FirstDropUITests: XCTestCase {
         skip.tap()
         XCTAssertTrue(app.staticTexts["push.question"].waitForNonExistence(timeout: patience))
 
-        // How it went, for whoever taps the line under the wheel. A tap on a shape is the end of it.
+        // How it went, for whoever taps the line under the wheel. It stays up until you say so.
         proof("how-was-it")
         let line = app.buttons["wheel.howWasIt"]
         line.tap()
@@ -442,7 +442,11 @@ final class FirstDropUITests: XCTestCase {
         app.buttons["notice.pain"].tap()
         proof("details")
         bristol.tap()
-        XCTAssertTrue(bristol.waitForNonExistence(timeout: patience), "one tap should do")
+        XCTAssertFalse(bristol.waitForNonExistence(timeout: 3), "a tap on a shape shouldn't close it")
+        XCTAssertTrue(bristol.isSelected)
+        proof("how-did-it-go-picked")
+        app.buttons["details.done"].tap()
+        XCTAssertTrue(bristol.waitForNonExistence(timeout: patience))
         XCTAssertFalse(line.exists, "it's been answered")
 
         // It counts on the Me tab.
