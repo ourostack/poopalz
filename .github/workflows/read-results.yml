@@ -12,24 +12,12 @@ jobs:
   read:
     runs-on: macos-26
     timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { run: "51996187610", name: "feel-Poopalz Duo-iPhone-Duo" }
     env:
       GH_TOKEN: ${{ github.token }}
-      RUN: ${{ matrix.run }}
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
-      - run: |
-          mkdir -p res
-          i=0
-          for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/artifacts" --jq '.artifacts[]|select(.name=="${{ matrix.name }}")|.id'); do
-            i=$((i+1)); mkdir -p res/$i; gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > res/$i.zip; ditto -x -k res/$i.zip res/$i
-            [ -f res/$i/Info.plist ] && mv res/$i res/$i.xcresult
-          done
-          find res -maxdepth 4 -name '*.xcresult' -prune | while read -r R; do
-            echo "=== $R"; bash .github/real.sh "$R" 2>&1 | cut -c1-520
-          done
+      - run: bash .github/real.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: picked, path: out }

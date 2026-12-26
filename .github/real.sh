@@ -1,17 +1,18 @@
-d="$(mktemp -d)"; xcrun xcresulttool export diagnostics --path "$1" --output-path "$d" >/dev/null 2>&1
-for n in Poopalz SpringBoard; do for f in $(find "$d" -name "$n-*.ips" | tr ' ' '?'); do python3 -c '
-import json,sys
-raw=open(sys.argv[1]).read().split("\n",1)[1]; j=json.loads(raw)
-print("##",j["procName"],"launched",j.get("procLaunch"),"captured",j["captureTime"],"uptime",j.get("uptime"))
-for r in (j.get("termination") or {}).get("reasons",[]):
-  for l in r.replace("\\n","\n").split("\n"):
-    for i in range(0,len(l),280): print("R",l[i:i+280])
-ts=j.get("threads",[])
-main=[t for t in ts if t.get("triggered")] or ts[:1]
-im=j["usedImages"]
-for t in main[:1]:
-  print("thread",t.get("id"),t.get("queue"),len(t["frames"]))
-  for x in t["frames"]: print("F",im[x["imageIndex"]].get("name"),(x.get("symbol") or "")[:150],(x.get("sourceFile") or ""),x.get("sourceLine") or "")
-' "$f"; done; done
-a="$(find "$d" -name '*.logarchive' | head -1)"
-TZ=UTC log show --archive "$a" --info --style compact --start "2026-12-26 19:34:50" --end "2026-12-26 19:37:02" --predicate 'process == "Poopalz" OR eventMessage CONTAINS "com.poopalz.app"' > l.txt; wc -l l.txt; cut -c1-19 l.txt | uniq -c | tail -60; grep -iE "watchdog|8badf00d|hang|scene-update|terminat" l.txt | cut -c1-500 | head -25; grep -E " Poopalz\[" l.txt | tail -12 | cut -c1-260
+# Picks the two failed tests' pictures and steps out of one run's results.
+set -u
+mkdir -p out r; gh run download 51999631082 -R ourostack/poopalz -n test-results -D r; find r -maxdepth 3 | head
+X=$(find r -name '*.xcresult' | head -1); [ -d "$X" ] || X=r
+xcrun xcresulttool get test-results tests --path "$X" > all.json
+for t in DuoUITests/testACrowdFitsOnEveryScreen FirstDropUITests/testSomethingsBrewing; do
+  id=$(jq -r --arg t "$t()" '..|objects|select(.nodeIdentifier? == $t)|.nodeIdentifier' all.json | head -1); echo "$t -> $id"
+  n=$(basename $t)
+  xcrun xcresulttool get test-results activities --path "$X" --test-id "$id" > $n.json
+  jq -r '[.. | objects | select(.title? != null) | "\(.startTime // "") \(.title)"] | .[]' $n.json | cut -c1-260 | tail -90 > out/$n.txt
+  mkdir -p at/$n; xcrun xcresulttool export attachments --path "$X" --test-id "$id" --output-path at/$n > /dev/null
+  jq -r '.[].attachments[]|"\(.exportedFileName)\t\(.suggestedHumanReadableName)"' at/$n/manifest.json | while IFS=$'\t' read -r f s; do
+    case "$s" in *tall-30*|*brewing-*|*Screenshot*|*Failure*) case "$f" in *.png|*.jpg|*.jpeg|*.heic) sips -Z 900 -s format jpeg -s formatOptions 55 at/$n/$f --out "out/$n-$(echo "$s" | tr -c 'A-Za-z0-9\n' '-' | cut -c1-50).jpg" > /dev/null;; esac;; esac
+    case "$s" in *ierarchy*|*ebug*escription*) cut -c1-300 at/$n/$f | head -200 > "out/$n-tree.txt";; esac
+  done
+  jq -r '.[].attachments[].suggestedHumanReadableName' at/$n/manifest.json | tail -40 >> out/$n-names.txt
+done
+ls -l out | head -60; du -sh out
