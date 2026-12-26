@@ -352,14 +352,16 @@ final class FirstDropUITests: XCTestCase {
     }
 
     /// The loo says when somebody you don't know is there, and nothing about it when they're all pals.
+    /// However many are there, the big button and where things fly are in the same place.
     func testTheLooSaysWhenSomebodyIsAStranger() {
-        for (many, stranger) in [(3, false), (8, true)] {
+        var places: [CGRect]?
+        for (many, stranger) in [(1, false), (3, false), (8, true)] {
             let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzCrowd", "\(many)"])
             XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
             app.buttons["wheel.drop"].tap()
             XCTAssertTrue(app.buttons["picker.send"].waitForExistence(timeout: patience))
             app.buttons["picker.send"].tap()
-            let here = app.descendants(matching: .any).matching(identifier: "play.here").firstMatch
+            let here = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'play.here' AND label \(many == 1 ? "==" : "BEGINSWITH") 'Here: you\(many == 1 ? "" : ", ")'")).firstMatch
             XCTAssertTrue(here.waitForExistence(timeout: patience))
             let words = app.staticTexts["play.strangers"]
             // They all come in at once, so whoever it's about and the words are there together.
@@ -370,6 +372,12 @@ final class FirstDropUITests: XCTestCase {
                 XCTAssertFalse(words.exists)
             }
             proof("loo-\(many)")
+            let flush = app.buttons["celebration.done"]
+            let now = [flush.frame, app.buttons["play.area"].frame]
+            XCTAssertEqual(now, places ?? now, "\(many) in the loo moved something")
+            places = now
+            flush.tap()
+            XCTAssertTrue(flush.waitForNonExistence(timeout: patience))
         }
     }
 
@@ -913,6 +921,7 @@ final class FirstDropUITests: XCTestCase {
         let landed = app.buttons["brewing.landed"]
         XCTAssertTrue(landed.waitForExistence(timeout: patience))
         proof("brewing-waiting")
+        let place = landed.frame
         landed.tap()
         let its = app.buttons["meToo.drop"]
         XCTAssertTrue(its.waitForExistence(timeout: patience))
@@ -929,7 +938,28 @@ final class FirstDropUITests: XCTestCase {
         its.tap()
         wait(for: "label == 'Flush 🚽'", on: app.buttons["celebration.done"])
         XCTAssertFalse(landed.exists)
+        XCTAssertEqual(app.buttons["celebration.done"].frame, place, "Flush isn't where It's happening! was")
         proof("brewing-landed")
+    }
+
+    /// Another phone of yours says what it was, or that it was nothing. This one keeps up, and lets you go.
+    func testAnotherPhoneOfYoursSaysWhatItWas() {
+        for (what, title, button) in [("lands", "It landed! 🍕", "Flush 🚽"), ("falseAlarm", "False alarm! 🚨", "Done")] {
+            let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzElsewhere", what])
+            XCTAssertTrue(app.buttons["wheel.brewing"].waitForExistence(timeout: patience))
+            app.buttons["wheel.brewing"].tap()
+            XCTAssertTrue(app.buttons["picker.send"].waitForExistence(timeout: patience))
+            app.buttons["picker.send"].tap()
+            let done = app.buttons["celebration.done"]
+            wait(for: "label == '\(button)' AND isEnabled == true", on: done)
+            XCTAssertEqual(app.descendants(matching: .any)["celebration.title"].firstMatch.label, title)
+            XCTAssertFalse(app.buttons["brewing.landed"].exists)
+            proof("brewing-elsewhere-\(what)")
+            // It ignores a tap for a second after it changes.
+            Thread.sleep(forTimeInterval: 1.5)
+            done.tap()
+            XCTAssertTrue(done.waitForNonExistence(timeout: patience), "stuck in the loo")
+        }
     }
 
     func testYourOwnWords() {

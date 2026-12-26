@@ -7,23 +7,25 @@ struct VisitView: View {
     let room: PlayRoom
     /// What your pals were told, once you've said "me too".
     let told: String?
+    /// What you picked is on its way.
+    let isBusy: Bool
     let onMeToo: () -> Void
     let onDone: () -> Void
 
     var body: some View {
-        PlayScreen(room: room, title: title, message: message, titleID: "visit.title") { sideBySide in
-            let buttons = sideBySide ? AnyLayout(HStackLayout(spacing: 10)) : AnyLayout(VStackLayout(spacing: 10))
-            buttons {
-                if room.isBrewing, !room.isOver {
-                    LandingButton(size: sideBySide ? .md : .lg, action: onMeToo)
-                } else if !room.isPooping, !room.isOver, told == nil {
-                    OuroButton("Me too!", size: sideBySide ? .md : .lg, shape: .pill, fullWidth: true, action: onMeToo)
-                        .accessibilityIdentifier("visit.meToo")
-                }
-                OuroButton(room.isBrewing && !room.isOver ? "False alarm" : room.isPooping ? "Flush 🚽" : room.isOver ? "Done" : "Bye!", variant: .plain, fullWidth: true, action: onDone)
-                    .accessibilityIdentifier("visit.done")
-            }
-        }
+        PlayScreen(room: room, title: title, message: message, titleID: "visit.title", buttons: [main, other])
+    }
+
+    var main: LooButton {
+        if room.isBrewing, !room.endedElsewhere { return .landing(isBusy: isBusy, isOff: room.isOver, action: onMeToo) }
+        if !room.isPooping, room.isOver, !isBusy { return LooButton(words: "Done", id: "visit.done", action: onDone) }
+        if !room.isPooping, told == nil || isBusy { return LooButton(words: "Me too!", id: "visit.meToo", isBusy: isBusy, action: onMeToo) }
+        return .flush(room, id: "visit.done", action: onDone)
+    }
+
+    var other: LooButton? {
+        if room.isBrewing, !room.endedElsewhere { return .falseAlarm(isOff: room.isOver, action: onDone) }
+        return main.id == "visit.meToo" ? LooButton(words: "Bye!", id: "visit.done", variant: .plain, isOff: isBusy, action: onDone) : nil
     }
 
     private var title: String {
@@ -34,14 +36,19 @@ struct VisitView: View {
     private var message: String { room.isOver ? "" : room.landed ?? told ?? "" }
 }
 
-/// The 🚨 was right.
-struct LandingButton: View {
-    let size: OuroButtonSize
-    let action: () -> Void
+extension LooButton {
+    /// The 🚨 was right.
+    static func landing(isBusy: Bool, isOff: Bool, action: @escaping () -> Void) -> Self {
+        LooButton(words: "It's happening!", id: "brewing.landed", isBusy: isBusy, isOff: isOff, action: action)
+    }
 
-    var body: some View {
-        OuroButton("It's happening!", size: size, shape: .pill, fullWidth: true, action: action)
-            .accessibilityIdentifier("brewing.landed")
+    static func falseAlarm(isOff: Bool, action: @escaping () -> Void) -> Self {
+        LooButton(words: "False alarm", id: "brewing.falseAlarm", variant: .plain, isOff: isOff, action: action)
+    }
+
+    /// Off once you have. If it was another phone of yours, there's nothing to do here but go.
+    @MainActor static func flush(_ room: PlayRoom, id: String, variant: OuroButtonVariant = .solid, action: @escaping () -> Void) -> Self {
+        LooButton(words: room.endedElsewhere ? "Done" : "Flush 🚽", id: id, variant: variant, isOff: room.hasFlushed, action: action)
     }
 }
 

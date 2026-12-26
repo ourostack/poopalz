@@ -2,7 +2,7 @@ import OuroHX
 import PoopalzCore
 import SwiftUI
 
-/// Everybody in the loo, in a row: what each one dropped (or 👀) in a ring of their colour. A face hops when its owner
+/// Everybody in the loo, in a row, just you to start with: what each one dropped (or 👀) in a ring of their colour. A face hops when its owner
 /// throws something. Tap one to block or report them.
 struct WhosHere: View {
     let room: PlayRoom
@@ -10,11 +10,17 @@ struct WhosHere: View {
     let compact: Bool
     let onAsk: (_ person: PlayPerson, _ report: Bool) -> Void
     @State private var width: CGFloat = 320
+    /// Whoever threw last. With too many for names only theirs shows, or they'd cover each other.
+    @State private var latest: Int?
+    /// A line of `Face`'s name.
+    @ScaledMetric(relativeTo: .caption) private var nameHeight: CGFloat = 16
     /// On each side, so a face knows where it is over the play area.
     static let margin: CGFloat = 20
 
     var body: some View {
-        let all = PlayWords.inOrder(room.people, you: room.seat)
+        // You, until the line is up. A 🚨 isn't a poo yet.
+        let you = PlayPerson(seat: room.seat, poo: room.isPooping && room.kind != .warning, kind: room.isPooping ? room.kind : nil)
+        let all = room.people.isEmpty ? [you] : PlayWords.inOrder(room.people, you: room.seat)
         let named = all.count <= 5 && !compact
         let side: CGFloat = compact || all.count > 8 ? 34 : named ? 46 : 38
         let gap: CGFloat = 6
@@ -24,7 +30,7 @@ struct WhosHere: View {
         let shown = named || all.count <= fits ? all : Array(all.prefix(fits - 1))
         HStack(alignment: .top, spacing: gap) {
             ForEach(shown) { person in
-                Face(person: person, isYou: person.seat == room.seat, side: side, nameWidth: named ? cell : nil, hops: room.hops[person.seat] ?? 0, splats: room.splats[person.seat] ?? 0) { onAsk(person, $0) }
+                Face(person: person, isYou: person.seat == room.seat, side: side, nameWidth: named ? cell : nil, hops: room.hops[person.seat] ?? 0, splats: room.splats[person.seat] ?? 0, isLatest: person.seat == latest, isLate: person.seat != shown.first?.seat && shown.suffix(shown.count / 2).contains { $0.seat == person.seat }) { onAsk(person, $0) }
                     .transition(.scale.combined(with: .opacity))
                     .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named("faces")) }) { face in
                         let across = width + 2 * Self.margin
@@ -40,6 +46,9 @@ struct WhosHere: View {
             }
         }
         .frame(maxWidth: .infinity)
+        .onChange(of: room.hops) { old, new in latest = new.first { $0.value != old[$0.key] }?.key ?? latest }
+        // As tall for thirty as for one.
+        .frame(height: compact ? 34 : 50 + nameHeight, alignment: .top)
         .coordinateSpace(.named("faces"))
         .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
         // Not when a face disappears: on a fold, the row it was in goes after the new one has said where they are.
@@ -93,10 +102,14 @@ private struct Face: View {
     let hops: Int
     /// How many times it's had one in the face.
     let splats: Int
+    let isLatest: Bool
+    /// In the second half of the row.
+    let isLate: Bool
     let onAsk: (_ report: Bool) -> Void
     @State private var justHopped = false
     @State private var isSplatted = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.playHues) private var hues
 
     var body: some View {
@@ -169,10 +182,12 @@ private struct Face: View {
                     SpringKeyframe(0, duration: 0.3, spring: .bouncy)
                 }
             }
-            .overlay(alignment: .top) {
+            // Very large, it runs in from the edge of the screen.
+            .overlay(alignment: !textSize.isAccessibilitySize ? .top : isLate ? .topTrailing : .topLeading) {
                 // Too many for names, so a name shows while its owner is throwing.
-                if nameWidth == nil, justHopped {
-                    name.fixedSize()
+                if nameWidth == nil, justHopped, isLatest {
+                    // It's only there a second, and any larger it would cover what the loo says.
+                    name.dynamicTypeSize(...DynamicTypeSize.xxxLarge).fixedSize()
                         .padding(.horizontal, 6)
                         .background(Palette.cream, in: .capsule)
                         .offset(y: side - 8)

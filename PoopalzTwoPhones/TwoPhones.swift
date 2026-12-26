@@ -129,7 +129,7 @@ final class TwoPhones: XCTestCase {
         phone.shot("poop-synced")
         try phone.post("me-too")
         try phone.wait(for: "left", timeout: turn)
-        XCTAssertTrue(app.descendants(matching: .any)["play.here"].waitForNonExistence(timeout: patience), "Riley is still in the row")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'play.here' AND label == 'Here: you'")).firstMatch.waitForExistence(timeout: patience), "Riley is still in the row")
         try tap(phone, "visit.done")
         XCTAssertTrue(app.buttons["play.area"].waitForNonExistence(timeout: patience))
         try expectLog(phone, "See your 1 drop", "logged-from-the-screen")
@@ -271,7 +271,7 @@ final class TwoPhones: XCTestCase {
         try phone.wait(for: "left", timeout: turn)
         // Riley's flush takes everything down the pan on Jordan's phone too, but Jordan isn't done.
         try see("Riley flushed and nothing went") { $0.things.isEmpty }
-        XCTAssertTrue(app.descendants(matching: .any)["play.here"].waitForNonExistence(timeout: patience), "Riley is still in the row")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'play.here' AND label == 'Here: you'")).firstMatch.waitForExistence(timeout: patience), "Riley is still in the row")
         phone.shot("riley-flushed")
         try chuck(at: 0.4, 0.3)
         try see("Jordan can't go on alone") { !$0.things.isEmpty }
