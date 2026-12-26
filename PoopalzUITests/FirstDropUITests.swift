@@ -627,6 +627,10 @@ final class FirstDropUITests: XCTestCase {
         proof("picker-largest-text")
         XCTAssertTrue(send.isHittable)
         XCTAssertLessThanOrEqual(send.frame.maxY, app.windows.firstMatch.frame.maxY, "Send is cut off")
+        // Changed your mind: there's a way out you can see, and nothing is sent.
+        app.buttons["picker.close"].tap()
+        XCTAssertTrue(send.waitForNonExistence(timeout: patience))
+        XCTAssertFalse(app.buttons["celebration.done"].exists, "closing the sheet shouldn't send")
     }
 
     /// The feed at a large accessibility text size: the rows grow, and the high-five still never covers their text.

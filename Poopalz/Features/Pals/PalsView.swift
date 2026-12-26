@@ -346,14 +346,7 @@ struct AddPalSheet: View {
                 Text("Add a pal").font(.poopalz(.title2, weight: .heavy)).foregroundStyle(Palette.cocoa)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button { close() } label: {
-                    Glyph(kind: .close, size: 22, color: Palette.accent)
-                        .frame(width: 44, height: 44)
-                        .contentShape(.rect)
-                }
-                .buttonStyle(.ouroPress)
-                .accessibilityLabel("Close")
-                .accessibilityIdentifier("pals.addClose")
+                SheetCloseButton(id: "pals.addClose")
             }
             Text("Type their handle, or the code or link they sent you.")
                 .font(.poopalz(.subheadline, weight: .regular))

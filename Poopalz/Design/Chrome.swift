@@ -105,6 +105,23 @@ struct AddButton: View {
     }
 }
 
+/// His close mark in a sheet's top corner. Pass the sheet `closeLabel: nil`, or a book's page draws a second one.
+struct SheetCloseButton: View {
+    let id: String
+    @Environment(\.ouroFoldSheetClose) private var close
+
+    var body: some View {
+        Button { close() } label: {
+            Glyph(kind: .close, size: 22, color: Palette.accent)
+                .frame(width: 44, height: 44)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.ouroPress)
+        .accessibilityLabel("Close")
+        .accessibilityIdentifier(id)
+    }
+}
+
 /// His chevron, magnifier and close: one 2.4 stroke on a 28 grid with round caps.
 struct LineGlyph: Shape {
     enum Kind { case chevronLeft, chevronRight, magnifier, close }

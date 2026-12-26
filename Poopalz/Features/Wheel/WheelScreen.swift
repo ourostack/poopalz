@@ -195,7 +195,7 @@ struct WheelScreen: View {
             model.quickPick = nil
         }
         // Fold sheets: open flat as a book, each rests on the page that opened it instead of across the fold.
-        .ouroFoldSheet(isPresented: model.sheet($picking), surface: Palette.cream) {
+        .ouroFoldSheet(isPresented: model.sheet($picking), surface: Palette.cream, closeLabel: nil) {
             PalPickerSheet(type: selection, pals: model.pals, sending: sending) { audience, says in
                 send(to: audience, says)
             }

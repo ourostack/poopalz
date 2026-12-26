@@ -439,18 +439,18 @@ final class DuoUITests: XCTestCase {
         XCTAssertTrue(send.isHittable, "in a book, the pal picker's Send should be on screen")
 
         // Changing your mind: Close shuts the picker and nothing is sent.
-        let close = app.buttons["ouro.sheet.close"].firstMatch
+        let close = app.buttons["picker.close"].firstMatch
         XCTAssertTrue(close.isHittable, "in a book, the pal picker should have a Close button in reach")
         close.tap()
         XCTAssertTrue(send.waitForNonExistence(timeout: 15), "in a book, Close should shut the pal picker")
         let told = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@ OR label CONTAINS[c] %@", "been told", "Logged and posted")).firstMatch
         XCTAssertFalse(told.waitForExistence(timeout: 3), "closing the pal picker should send nothing")
 
-        // VoiceOver reads the choices, then Send, then Close.
+        // VoiceOver reads Close beside the title, then the choices, then Send.
         app.buttons["wheel.drop"].tap()
         XCTAssertTrue(send.waitForExistence(timeout: 15), "in a book, the pal picker should open again")
-        let read = try identifiers(app).filter { ["picker.all", "picker.send", "ouro.sheet.close"].contains($0) }
-        XCTAssertEqual(read, ["picker.all", "picker.send", "ouro.sheet.close"], "in a book, VoiceOver should read the picker top to bottom, Close last")
+        let read = try identifiers(app).filter { ["picker.close", "picker.all", "picker.send"].contains($0) }
+        XCTAssertEqual(read, ["picker.close", "picker.all", "picker.send"], "in a book, VoiceOver should read the picker top to bottom, with one Close")
 
         // Shut and opened again with the picker up, it is still up, on one page, with the same pal picked.
         let pal = app.buttons["picker.pal"].firstMatch
