@@ -223,7 +223,7 @@ enum PlayWords {
     /// The whole row, for VoiceOver.
     static func row(_ people: [PlayPerson], you: Int) -> String {
         "Here: " + list(people.filter { $0.seat != you }, after: ["you"]) { one in
-            (one.name ?? "") + (isBrewing(one) ? ", with one brewing" : one.kind.map { ", having a \($0.name.lowercased()) one" } ?? "") + (one.asleep ? ", asleep" : "")
+            (one.name ?? "") + (isBrewing(one) ? ", with one brewing" : one.kind.map { ", having \($0.one)" } ?? "") + (one.asleep ? ", asleep" : "")
         }
     }
 

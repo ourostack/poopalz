@@ -273,14 +273,16 @@ public struct FeedItem: Codable, Sendable, Equatable, Identifiable {
         self.here = here
     }
 
-    /// Each emoji or picture with its count and whether you sent one, in reaction-wheel order, then any others.
-    public func tally(me: String?) -> [(emoji: Chosen, count: Int, mine: Bool)] {
+    /// Each emoji or picture with whoever sent it, you first, in reaction-wheel order, then any others.
+    public func tally(me: String?) -> [(emoji: Chosen, names: [String], mine: Bool)] {
         var order = ReactionEmoji.allCases.map { Chosen($0.rawValue) }
         for reaction in reactions where !order.contains(reaction.chosen) { order.append(reaction.chosen) }
         return order.compactMap { emoji in
             let matching = reactions.filter { $0.chosen == emoji }
             guard !matching.isEmpty else { return nil }
-            return (emoji, matching.count, matching.contains { $0.from.id == me })
+            let others = matching.filter { $0.from.id != me }
+            let mine = others.count < matching.count
+            return (emoji, (mine ? ["You"] : []) + others.map(\.from.name), mine)
         }
     }
 }
