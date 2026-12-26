@@ -765,9 +765,18 @@ struct AppModelTests {
         one.addDetails(to: id, bristol: .six, notices: [.blood])
         await one.syncLog()
         let two = try await phone("two")
+        // A sync asked for while one is going returns before it's done, so each wait asks again.
+        func wait(until ready: @MainActor () async -> Bool) async {
+            for _ in 0..<50 where !(await ready()) {
+                try? await Task.sleep(for: .milliseconds(100))
+                await one.syncLog()
+                await two.syncLog()
+            }
+        }
+        await wait { two.log.entries.first?.bristol == .six }
         let drop = try #require(two.log.entries.first?.dropID)
         func sees(_ ready: ([String: ShownDetails]?) -> Bool) async -> Bool {
-            for _ in 0..<50 where !ready(await fake.shown[drop]) { try? await Task.sleep(for: .milliseconds(100)) }
+            await wait { ready(await fake.shown[drop]) }
             return ready(await fake.shown[drop])
         }
         one.show(id, to: ["pal-felix"])
