@@ -1,0 +1,46 @@
+name: Does Send freeze the app (never merges)
+on:
+  push:
+    branches: [probe/send-hang]
+permissions:
+  contents: read
+jobs:
+  send:
+    name: Send, Ouro UI ${{ matrix.kit }}
+    strategy:
+      fail-fast: false
+      matrix:
+        kit: ["1.21.0", "1.21.1"]
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      OURO_SIM_DEVICE: iPhone Air
+    steps:
+      - uses: actions/checkout@v5
+        with: { path: app }
+      - uses: actions/checkout@v5
+        with: { repository: ourostack/ouro-ui-apple, ref: v1.21.1, path: tooling }
+      - run: sh tooling/scripts/select-xcode.sh 26.0
+      - name: Build
+        working-directory: app
+        run: |
+          sed -i '' 's/exactVersion: 1.21.1/exactVersion: ${{ matrix.kit }}/' project.yml
+          grep -n "exactVersion: ${{ matrix.kit }}" project.yml
+          command -v xcodegen || brew install xcodegen
+          xcodegen generate
+          xcodebuild build-for-testing -project Poopalz.xcodeproj -scheme Poopalz -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/build" CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/build.log" 2>&1 || { tail -40 "$RUNNER_TEMP/build.log"; exit 1; }
+          grep -E "OuroUIApple|ouro-ui-apple" "$RUNNER_TEMP/build.log" | head -3
+      # Booted only now, so the tests meet the same first-boot load as the real job.
+      - run: python3 -I tooling/scripts/ci-simulator.py start send-hang && true
+      - run: python3 -I tooling/scripts/ci-simulator.py wait send-hang 240
+      - name: Press Send over and over
+        run: |
+          python3 -I app/scripts/probe-hang-sampler.py > "$RUNNER_TEMP/samples.txt" 2>&1 &
+          run=$(ls "$RUNNER_TEMP"/build/Build/Products/*.xctestrun | head -1)
+          code=0
+          xcodebuild test-without-building -xctestrun "$run" -destination "id=$UDID" -only-testing:PoopalzUITests/SendHangProbe -parallel-testing-enabled NO > "$RUNNER_TEMP/test.log" 2>&1 || code=$?
+          kill %1 || true
+          echo "xcodebuild ended with $code"
+          grep -E "PROBE|error:|Test Case" "$RUNNER_TEMP/test.log" | cut -c1-240
+          echo "=== samples"
+          head -c 60000 "$RUNNER_TEMP/samples.txt"
