@@ -20,7 +20,7 @@ struct InviteButtons: View {
             }
             .accessibilityIdentifier("invite.text")
             if link { ShareMyLink(account: account) }
-            Text("The app only sees the people you pick, and no text goes out until you press Send. After that, we keep a scrambled copy of their number and email, so if they sign up with either, we can connect you two.")
+            Text("No text goes out until you press Send. Then we keep a scrambled copy of their number and email, to connect you two. [How that works](\(Links.privacy.absoluteString)#finding-pals)")
                 .font(.poopalz(.footnote, weight: .regular))
                 .foregroundStyle(Palette.muted)
                 .multilineTextAlignment(.center)

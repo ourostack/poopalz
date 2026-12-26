@@ -127,6 +127,7 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: patience))
         proof("onboarding-code-\(shot)")
         XCTAssertTrue(app.buttons["signin.back"].isHittable, "the number pad shouldn't cover the way out")
+        XCTAssertTrue(app.buttons["signin.resend"].label.hasPrefix("Send it again in "), "a button you can't press yet should say when")
     }
 
     /// Signs in by email. The fake's link opens itself when you come back to the app.

@@ -21,7 +21,8 @@ struct SignInOptions: View {
     @State private var failure: String?
     @State private var sentTo: AccountContact?
     @State private var busy: Step?
-    @State private var canResend = false
+    /// When the code last went. Another can go half a minute later.
+    @State private var sentAt = Date.distantPast
     @FocusState private var codeFocused: Bool
 
     private enum Step { case apple, send, code }
@@ -81,16 +82,15 @@ struct SignInOptions: View {
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("signin.sent")
-        .task(id: canResend) {
-            guard !canResend else { return }
-            try? await Task.sleep(for: .seconds(30))
-            if !Task.isCancelled { canResend = true }
-        }
         CodeField(code: $code, focused: $codeFocused, complete: use)
             .onAppear { codeFocused = true }
-        OuroButton("Send it again", variant: .outline, size: .lg, shape: .pill, fullWidth: true, loading: busy == .send, action: send)
-            .disabled(!canResend)
-            .accessibilityIdentifier("signin.resend")
+        TimelineView(.periodic(from: sentAt, by: 1)) { time in
+            let wait = Int((30 - time.date.timeIntervalSince(sentAt)).rounded(.up))
+            OuroButton(wait > 0 ? "Send it again in \(wait)s" : "Send it again", variant: .outline, size: .lg, shape: .pill, fullWidth: true, loading: busy == .send, action: send)
+                .monospacedDigit()
+                .disabled(wait > 0)
+                .accessibilityIdentifier("signin.resend")
+        }
         OuroButton("Use another way", variant: .plain, size: .lg, shape: .pill, fullWidth: true) {
             sentTo = nil
             failure = nil
@@ -110,7 +110,7 @@ struct SignInOptions: View {
             defer { Task { codeFocused = true } }
             try await sendCode(contact)
             sentTo = contact
-            canResend = false
+            sentAt = .now
         }
     }
 
