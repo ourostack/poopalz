@@ -16,7 +16,7 @@ struct InnerBowlRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Inner bowl")
+            Text("Show a pal how it went")
                 .font(.poopalz(.title3))
                 .foregroundStyle(Palette.cocoa)
                 .accessibilityAddTraits(.isHeader)
@@ -26,7 +26,7 @@ struct InnerBowlRow: View {
                         .accessibilityHint("Takes it back")
                         .accessibilityIdentifier("bowl.shown")
                 } else if model.innerBowl.isEmpty {
-                    OuroButton("🥣 Show a pal…", variant: .soft, shape: .pill) { isPicking = true }
+                    OuroButton("🥣 Pick who…", variant: .soft, shape: .pill) { isPicking = true }
                         .accessibilityIdentifier("bowl.pick")
                 } else {
                     OuroButton("🥣 Show \(names(model.innerBowl))", variant: .soft, shape: .pill) { model.show(entry.id, to: Set(model.innerBowl.map(\.id))) }
@@ -47,7 +47,7 @@ struct InnerBowlRow: View {
     private var words: String {
         let missed = model.pals.filter { model.neverGot[entry.id]?.contains($0.id) == true }
         if !missed.isEmpty { return "This poo never went to \(names(missed)), so there's nothing in their feed to show it on." }
-        if seers.isEmpty { return "Just this poo. They get a ping and see what you tapped here, never what you typed. You can take it back." }
+        if seers.isEmpty { return "Just this poo. They get one ping and see what you tapped here, never what you typed. Come back here to take it back." }
         if ShownDetails(entry) == nil { return "There's nothing to see until you fill something in. Tap to take it back." }
         return "It's on this poo in their feed, with any changes you make. Tap to take it back."
     }
@@ -69,14 +69,21 @@ struct InnerBowlPicker: View {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(spacing: 0) {
                     ForEach(Array(model.pals.enumerated()), id: \.element.id) { index, pal in
-                        PickRow(index: index, title: pal.name, subtitle: canSee(pal) || !model.bowl.isReady(for: model.account?.id ?? "") ? pal.handle.map { "@\($0)" } : "Their Poopalz is too old for this", on: picked.contains(pal.id)) {
-                            picked.formSymmetricDifference([pal.id])
+                        if canSee(pal) || !model.bowl.isReady(for: model.account?.id ?? "") {
+                            PickRow(index: index, title: pal.name, subtitle: pal.handle.map { "@\($0)" }, on: picked.contains(pal.id)) {
+                                picked.formSymmetricDifference([pal.id])
+                            }
+                            .disabled(!canSee(pal))
+                            .accessibilityIdentifier("bowl.pal")
+                        } else {
+                            // Not a faded button: the reason has to be readable.
+                            PalRow(index: index, title: pal.name, subtitle: "Their Poopalz can't open this yet") {}
+                                .accessibilityElement(children: .combine)
+                                .accessibilityIdentifier("bowl.cantOpen")
                         }
-                        .disabled(!canSee(pal))
-                        .accessibilityIdentifier("bowl.pal")
                     }
                 }
-                Text(hasChecked && !model.bowl.isReady(for: model.account?.id ?? "") ? "Couldn't check whose phones can open it. Try again when you're online." : "Just this poo: everything you tapped for it, and any changes. The ping won't say what's in it, and nobody sees who else you picked. You can take it back.")
+                Text(hasChecked && !model.bowl.isReady(for: model.account?.id ?? "") ? "Couldn't check whose phones can open it. Try again when you're online." : "Just this poo: everything you tapped for it, and any changes. The ping won't say what's in it, and nobody sees who else you picked.")
                     .font(.poopalz(.footnote, weight: .medium))
                     .foregroundStyle(Palette.muted)
                     .padding(.horizontal, 20)

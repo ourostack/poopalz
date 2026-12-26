@@ -756,7 +756,8 @@ final class AppModel {
             // A 🚨 may have become another drop, or gone to more pals.
             let before = log.entries.first { $0.id == logEntry }
             log.setDropID(drop.id, on: logEntry, now: now())
-            if let left = neverGot.removeValue(forKey: logEntry) { log.show(logEntry, to: (before?.shown ?? []).union(left), now: now()) }
+            // Whoever missed it may have it now. Showing them is still yours to do.
+            neverGot[logEntry] = nil
             if before?.shown != nil { showAgain([before?.dropID, drop.id].compactMap(\.self)) }
             saveLog()
         }
@@ -1285,8 +1286,9 @@ final class AppModel {
             let sought = focusedDrop
             let isThere = { items.contains { $0.id == sought } }
             for _ in 0..<10 {
-                guard sought != nil, !isThere(), let before = page.nextBefore else { break }
-                page = try await api.feed(before: before, limit: Self.pageSize)
+                // The newest are worth having even if an older page doesn't come.
+                guard sought != nil, !isThere(), let before = page.nextBefore, let older = try? await api.feed(before: before, limit: Self.pageSize) else { break }
+                page = older
                 items += page.items
             }
             guard account?.id == id else { return false }
