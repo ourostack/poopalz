@@ -1,1 +1,1 @@
-VoiceOver stays with the reactions while they're open in the loo, instead of finding the loo behind them.
+VoiceOver stays with the reactions while they're open, instead of finding the loo behind them. After a drop, open them with the React button beside Flush.
