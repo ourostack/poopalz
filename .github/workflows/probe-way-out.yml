@@ -27,7 +27,7 @@ jobs:
           xcrun simctl boot "$SIM"; xcrun simctl bootstatus "$SIM" -b > /dev/null
           xcodebuild test -project Poopalz.xcodeproj -scheme Poopalz -destination "id=$SIM" -derivedDataPath build/dd -resultBundlePath build/ui.xcresult CODE_SIGNING_ALLOWED=NO \
             -only-testing PoopalzUITests/WayOutProbe > ../ui.log 2>&1; echo "exit $?"
-          grep -E "error:|Test Case|WAYOUT" ../ui.log | cut -c1-300 | head -60 | tee -a "$GITHUB_STEP_SUMMARY"
+          grep -E "error:|Test Case|WAYOUT|TREE" ../ui.log | cut -c1-300 | head -300 | tee -a "$GITHUB_STEP_SUMMARY"
           mkdir -p ../out
           xcrun xcresulttool export attachments --path build/ui.xcresult --output-path ../out/shots
           cp ../ui.log ../out/; exit 0
