@@ -293,8 +293,9 @@ struct WheelScreen: View {
     /// The send page is gone. The loo was there behind it, or comes up now.
     private func arrive(_ arriving: Binding<Celebration?>, in shown: Binding<Celebration?>) {
         guard let new = arriving.wrappedValue else { return }
-        arriving.wrappedValue = nil
+        // The loo first: with neither, "How was the … one?" is back for a moment, and shoves what's under it.
         if shown.wrappedValue != new { withAnimation(.smooth) { shown.wrappedValue = new } }
+        arriving.wrappedValue = nil
     }
 
     /// The loo on the screen, if you're waiting in it.
