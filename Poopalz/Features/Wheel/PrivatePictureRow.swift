@@ -24,13 +24,26 @@ struct PrivatePictureRow: View {
                 .accessibilityAddTraits(.isHeader)
             if model.privatePictures.has(entry) {
                 Button { withAnimation(reduceMotion ? nil : .smooth) { isShown.toggle() } } label: {
-                    Image(uiImage: picture ?? UIImage())
-                        .resizable()
-                        .scaledToFit()
-                        .blur(radius: isShown ? 0 : 28, opaque: true)
-                        .frame(maxWidth: .infinity, minHeight: 120, maxHeight: isShown ? 420 : 120)
-                        .clipShape(.rect(cornerRadius: 18, style: .continuous))
-                        .contentShape(.rect)
+                    let image = Image(uiImage: picture ?? UIImage()).resizable()
+                    if isShown {
+                        image.scaledToFit()
+                            .clipShape(.rect(cornerRadius: 18, style: .continuous))
+                            .frame(maxWidth: .infinity, maxHeight: 420)
+                            .contentShape(.rect)
+                    } else {
+                        Palette.card.frame(height: 120)
+                            .overlay { image.scaledToFill().blur(radius: 28, opaque: true) }
+                            .overlay {
+                                Label("Tap to see it", systemImage: "eye.slash")
+                                    .font(.poopalz(.subheadline, weight: .semibold))
+                                    .foregroundStyle(Palette.cocoa)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 8)
+                                    .background(Palette.card, in: .capsule)
+                            }
+                            .clipShape(.rect(cornerRadius: 18, style: .continuous))
+                            .contentShape(.rect)
+                    }
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(isShown ? "Your picture" : "Your picture, hidden")
