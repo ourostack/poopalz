@@ -132,9 +132,8 @@ final class DuoUITests: XCTestCase {
             let send = app.buttons["picker.send"]
             XCTAssertTrue(send.waitForExistence(timeout: patience))
             send.tap()
-            let row = element(app, "play.here")
+            let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'play.here' AND label BEGINSWITH 'Here: you, Jordan'")).firstMatch
             XCTAssertTrue(row.waitForExistence(timeout: patience), "\(posture), \(many): nobody came")
-            XCTAssertTrue(row.label.hasPrefix("Here: you, Jordan"), row.label)
             let window = app.windows.firstMatch.frame
             XCTAssertTrue(window.contains(row.frame), "\(posture), \(many): the row is off the screen, \(row.frame)")
             keep(app, "loo-\(posture)-\(many)-arriving")
