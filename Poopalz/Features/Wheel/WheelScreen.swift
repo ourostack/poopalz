@@ -101,13 +101,19 @@ struct WheelScreen: View {
                     }
                         .padding(.horizontal, 4)
                         .frame(maxWidth: Self.wheelWidth(pageHeight: pageHeight, headingHeight: headingHeight))
-                    // Under the wheel, so it never moves Send.
+                    // Under the wheel, so it never moves the button.
                     PushAskCard().frame(maxWidth: 420)
                     if let last = model.unasked {
-                        OuroButton("How was the \(last.at.formatted(date: .omitted, time: .shortened)) one?", variant: .plain, size: .sm) {
+                        Button {
                             asked = DetailsTarget(id: last.id, visit: model.visit, asking: true)
                             detailsFor = asked
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text("How was the \(last.at.formatted(date: .omitted, time: .shortened)) one?")
+                                Image(systemName: "chevron.right").imageScale(.small).accessibilityHidden(true)
+                            }
                         }
+                        .buttonStyle(.ouro(.plain, size: .sm))
                         .accessibilityIdentifier("wheel.howWasIt")
                     }
                     if case .closed = posture { CoverStrip().frame(maxWidth: 420) }
@@ -232,7 +238,7 @@ struct WheelScreen: View {
                 .foregroundStyle(Palette.cocoa)
                 .multilineTextAlignment(.center)
                 .accessibilityAddTraits(.isHeader)
-            Text("Turn the wheel or tap a kind, then send it.")
+            Text("Turn the wheel or tap a kind, then tap Next.")
                 .font(.poopalz(.subheadline, weight: .medium))
                 .foregroundStyle(Palette.muted)
         }
