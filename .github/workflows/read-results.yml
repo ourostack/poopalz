@@ -25,12 +25,9 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > res/1.zip; ditto -x -k res/1.zip res/1.xcresult
           xcrun xcresulttool export attachments --test-id "$TEST" --path res/1.xcresult --output-path all > /dev/null || true
           jq -r '.[].attachments[]|[.timestamp,.exportedFileName,.suggestedHumanReadableName]|@tsv' all/manifest.json | sort -n | grep -vi "debug description" | tee last.tsv
-          v="$(grep -i "Recording" last.tsv | tail -1 | cut -f2)"; avconvert --source "all/$v" --preset Preset640x480 --start 28 --duration 16 --output out/tap.mov --replace || true
-          xcrun xcresulttool export diagnostics --path res/1.xcresult --output-path diag > /dev/null || true
-          find diag -name '*.logarchive' | head -2 | while read -r a; do
-            /usr/bin/log show --archive "$a" --start "@1798308884" --end "@1798308900" --style compact --predicate 'process == "backboardd" AND category == "TouchEvents"' 2>/dev/null | cut -c1-230 | head -60 | sed 's/^/log: /'
-            /usr/bin/log show --archive "$a" --start "@1798308891" --end "@1798308900" --info --style compact --predicate 'process == "Poopalz"' 2>/dev/null | grep -iE "present|sheet|gesture|hang|fault|error" | cut -c1-230 | head -60 | sed 's/^/app: /'
-          done
-          ls -l out; find diag -maxdepth 4 | head -20
+          grep "Synthesized" last.tsv | tail -2 | cut -f2 | while read -r e; do echo "event: $e"; plutil -p "all/$e" 2>&1 | grep -vE "class|NS\.keys" | cut -c1-200 | head -60 | sed 's/^/event: /'; done
+          jq -r '.[].attachments[]|[.timestamp,.exportedFileName,.suggestedHumanReadableName]|@tsv' all/manifest.json | sort -n | awk '$1>1798308889 && $1<1798308894' | tee near.tsv
+          grep "draw-ring" near.tsv | cut -f2 | head -1 | while read -r p; do sips -s format jpeg --resampleWidth 402 "all/$p" --out out/ring.jpg; done
+          cut -f2 near.tsv | while read -r t; do grep -hE "react.draw|react.raised|react.any" "all/$t" 2>/dev/null | cut -c1-260 | head -4 | sed 's/^/frame: /'; done
       - uses: actions/upload-artifact@v4
         with: { name: last-pictures, path: out, retention-days: 30 }
