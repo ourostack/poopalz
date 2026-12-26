@@ -235,6 +235,7 @@ struct PlayScreen: View {
     @Environment(AppModel.self) private var model
     @ScaledMetric(relativeTo: .title) private var textScale: CGFloat = 1
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -245,6 +246,8 @@ struct PlayScreen: View {
             ViewThatFits(in: .vertical) {
                 page(isCompact: false, middle: 130)
                 page(isCompact: true, middle: 40)
+                // Half of a small screen: one line of each, and Flush still in reach.
+                if !textSize.isAccessibilitySize { page(isCompact: true, middle: 40, lines: 1) }
                 ScrollView { page(isCompact: true, middle: 174, grows: true) }
             }
             // The keyboard for "any emoji" comes up over the buttons, and nothing jumps.
@@ -318,7 +321,7 @@ struct PlayScreen: View {
     }
 
     /// `middle` is the least room for the pal and the pile under it, which get whatever is left over.
-    private func page(isCompact: Bool, middle: CGFloat, grows: Bool = false) -> some View {
+    private func page(isCompact: Bool, middle: CGFloat, lines: Int = 2, grows: Bool = false) -> some View {
         VStack(spacing: 0) {
             // Above where things fly, so a tap on a face is never a throw.
             WhosHere(room: room, compact: isCompact) { (asked, isAsking) = ((person: $0, loo: room.loo ?? "", report: $1), true) }
@@ -327,7 +330,7 @@ struct PlayScreen: View {
                 .padding(.top, isCompact ? 6 : 12)
             ZStack {
                 VStack(spacing: 0) {
-                    said(isCompact: isCompact, grows: grows)
+                    said(isCompact: isCompact, lines: lines, grows: grows)
                         .padding(.horizontal, 24)
                         .padding(.top, isCompact ? 4 : 10)
                     GeometryReader { proxy in
@@ -366,33 +369,33 @@ struct PlayScreen: View {
         }
     }
 
-    /// Room for two lines of what's going on, which sit on the two under them.
-    private func said(isCompact: Bool, grows: Bool) -> some View {
+    /// Room for so many lines of what's going on, which sit on as many under them.
+    private func said(isCompact: Bool, lines: Int, grows: Bool) -> some View {
         VStack(spacing: isCompact ? 2 : 8) {
             ZStack(alignment: .bottom) {
-                Text("A\nA").hidden()
+                Text(lines == 1 ? "A" : "A\nA").hidden()
                 Text(room.headline ?? title)
-                    .lineLimit(grows ? nil : 2)
+                    .lineLimit(grows ? nil : lines)
                     .minimumScaleFactor(grows ? 1 : 0.6)
                     .accessibilityIdentifier(titleID)
             }
             .font(.poopalz(isCompact ? .title2 : .largeTitle, weight: .heavy))
             .foregroundStyle(Palette.accent)
             ZStack(alignment: .top) {
-                Text("A\nA").font(.poopalz(isCompact ? .subheadline : .body, weight: .medium)).hidden()
+                Text(lines == 1 ? "A" : "A\nA").font(.poopalz(isCompact ? .subheadline : .body, weight: .medium)).hidden()
                 VStack(spacing: 2) {
                     if !message.isEmpty {
                         Text(message)
                             .font(.poopalz(isCompact ? .subheadline : .body, weight: .medium))
                             .foregroundStyle(Palette.cocoa)
-                            .lineLimit(grows ? nil : strangers == nil ? 2 : 1)
+                            .lineLimit(grows ? nil : strangers == nil ? lines : 1)
                             .accessibilityIdentifier("play.message")
                     }
                     if let strangers {
                         Text(strangers)
                             .font(.poopalz(.footnote, weight: .medium))
                             .foregroundStyle(Palette.muted)
-                            .lineLimit(grows ? nil : message.isEmpty ? 2 : 1)
+                            .lineLimit(grows ? nil : message.isEmpty ? lines : 1)
                             .accessibilityIdentifier("play.strangers")
                     }
                 }
