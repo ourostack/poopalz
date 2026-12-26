@@ -713,10 +713,11 @@ final class FirstDropUITests: XCTestCase {
             let any = app.buttons["react.any"]
             XCTAssertTrue(any.waitForExistence(timeout: patience))
             wait(for: "isHittable == true", on: any)
-            // Just off the round button, on the ring: the ring stays, so the next tap still finds +. Each tap says where it
-            // lands, because XCTest sometimes picks this corner by itself (#228).
-            any.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 5, dy: 5)).tap()
-            any.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            let corner = any.coordinate(withNormalizedOffset: .zero)
+            // Beside +, on the ring: the ring stays, so the next tap still finds it.
+            corner.withOffset(CGVector(dx: 62, dy: 25)).tap()
+            // Its corner is it too. XCTest sometimes picks that by itself (#228), and so can a finger.
+            corner.withOffset(CGVector(dx: 5, dy: 5)).tap()
             XCTAssertTrue(app.textViews["react.keyboard"].waitForExistence(timeout: patience))
             proof("any-emoji-keyboard-\(name)")
             app.typeText("🦄")
