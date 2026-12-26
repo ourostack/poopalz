@@ -20,7 +20,7 @@ struct InviteButtons: View {
             }
             .accessibilityIdentifier("invite.text")
             if link { ShareMyLink(account: account) }
-            Text("No text goes out until you press Send. Then we keep a scrambled copy of their number and email, to connect you two. [How that works](\(Links.privacy.absoluteString)#finding-pals)")
+            Text("No text goes out until you press Send. If they join, we connect you two. To spot them, we keep their number and email, scrambled, for up to 90 days. [How that works](\(Links.privacy.absoluteString)#finding-pals)")
                 .font(.poopalz(.footnote, weight: .regular))
                 .foregroundStyle(Palette.muted)
                 .multilineTextAlignment(.center)
