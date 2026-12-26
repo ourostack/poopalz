@@ -776,6 +776,8 @@ final class FirstDropUITests: XCTestCase {
         app.buttons["picker.send"].tap()
         XCTAssertTrue(app.buttons["celebration.done"].waitForExistence(timeout: patience))
         app.buttons["celebration.done"].tap()
+        // The line is there behind the loo, which takes the tap until it's gone.
+        XCTAssertTrue(app.buttons["celebration.done"].waitForNonExistence(timeout: patience))
         let line = app.buttons["wheel.howWasIt"]
         XCTAssertTrue(line.waitForExistence(timeout: patience))
         line.tap()
