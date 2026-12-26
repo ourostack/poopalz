@@ -57,7 +57,7 @@ struct MeView: View {
         .ouroFoldSheet(isPresented: model.sheet($editing), surface: Palette.cream) {
             if let account = model.account { EditProfileSheet(account: account) }
         }
-        .ouroFoldSheet(isPresented: model.sheet($reviewing), surface: Palette.cream) {
+        .ouroFoldSheet(isPresented: model.sheet($reviewing), surface: Palette.cream, closeLabel: nil) {
             if let review = model.review {
                 ReviewSheet(review: review)
                     .presentationDetents([.large])
