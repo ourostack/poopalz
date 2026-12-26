@@ -36,10 +36,9 @@ const C = {
 };
 // 2019 wheel ("2a - welcome back copy 7" > wheel > Segments circle), segments 1..12 clockwise from the top.
 const WHEEL_2019 = ['#9c9a1e', '#8e9d25', '#81a02f', '#73a33d', '#66a64c', '#59a95d', '#54a260', '#598f53', '#5e7b47', '#64683a', '#69562d', '#704221'];
-const POO_TYPES = ['warning', 'gassy', 'baby', 'perfect', 'watery', 'coffee', 'pizza', 'beer', 'stanky', 'giant', 'spicy', 'explosive', 'goodOl'];
-const lerpHex = (a, b, t) => '#' + [0, 2, 4].map((i) => Math.round(parseInt(a.slice(1 + i, 3 + i), 16) * (1 - t) + parseInt(b.slice(1 + i, 3 + i), 16) * t).toString(16).padStart(2, '0')).join('');
-// 13 slices: resample his 12-step ramp so the first and last colours are exactly his.
-const WHEEL = POO_TYPES.map((_, i) => { const t = (i * (WHEEL_2019.length - 1)) / (POO_TYPES.length - 1); const k = Math.min(Math.floor(t), WHEEL_2019.length - 2); return lerpHex(WHEEL_2019[k], WHEEL_2019[k + 1], t - k); });
+const POO_TYPES = ['gassy', 'baby', 'perfect', 'watery', 'coffee', 'pizza', 'beer', 'stanky', 'giant', 'spicy', 'explosive', 'goodOl'];
+// One for each kind on the app's wheel. 🚨 isn't one: it's brewing, not a poo yet.
+const WHEEL = WHEEL_2019;
 
 // ---------- the pal (coordinates: Ari's "poop-1" group, 204 x 228) ----------
 const BODY = dOf('path-1');
@@ -169,7 +168,7 @@ write('circle-hands.svg', `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 
   // hand from the right, pointing left at the button (his arm turned -90 degrees, scaled 1.5)
   `<g fill="${C.limb}" transform="translate(232 150) scale(1.5) rotate(-90 23 52.5)">${armOnly}</g>\n</svg>\n`);
 
-// ---------- wheel ring: 13 slices in PooType order, clockwise, first centred at the top ----------
+// ---------- wheel ring: 12 slices in the wheel's order, clockwise, first centred at the top ----------
 {
   const R = 346.4, r = 197, cx = 350, cy = 350, gap = 3; // his 2019 ring: 693 across, inner radius 197
   const n = WHEEL.length, step = (2 * Math.PI) / n;
@@ -205,7 +204,7 @@ const palette = {
   wheel2019: { from: 'iPhone Mockups / 2a - welcome back copy 7 / wheel / Segments circle / 1..12', hex: WHEEL_2019 },
   wheelOrder: POO_TYPES,
   wheel: WHEEL,
-  wheelNote: 'His 2019 wheel has 12 slices; PooType has 13 (as his 2016 wheel did). wheel[] resamples his 12-step ramp to 13; first and last are his exact colours.',
+  wheelNote: 'His 2019 wheel has 12 slices, and so does the app\'s: every PooType but warning, which his 2016 wheel had.',
 };
 fs.writeFileSync(path.join(ROOT, 'palette.json'), JSON.stringify(palette, null, 2) + '\n');
 console.log('palette.json');
