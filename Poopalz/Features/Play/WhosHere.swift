@@ -186,7 +186,8 @@ private struct Face: View {
             .overlay(alignment: !textSize.isAccessibilitySize ? .top : isLate ? .topTrailing : .topLeading) {
                 // Too many for names, so a name shows while its owner is throwing.
                 if nameWidth == nil, justHopped, isLatest {
-                    name.fixedSize()
+                    // It's only there a second, and any larger it would cover what the loo says.
+                    name.dynamicTypeSize(...DynamicTypeSize.xxxLarge).fixedSize()
                         .padding(.horizontal, 6)
                         .background(Palette.cream, in: .capsule)
                         .offset(y: side - 8)
