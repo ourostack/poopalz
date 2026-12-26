@@ -812,7 +812,7 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(app.buttons["bowl.shown"].waitForExistence(timeout: patience))
         proof("bowl-shown")
         // Taken back, and Felix is one tap away the next time.
-        app.buttons["bowl.shown"].tap()
+        app.buttons["bowl.back"].tap()
         let again = app.buttons["bowl.show"]
         XCTAssertTrue(again.waitForExistence(timeout: patience))
         XCTAssertTrue(again.label.contains("Felix"), again.label)

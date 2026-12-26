@@ -22,8 +22,8 @@ struct InnerBowlRow: View {
                 .accessibilityAddTraits(.isHeader)
             HStack(spacing: 8) {
                 if !seers.isEmpty {
-                    OuroButton("🥣 Shown to \(names(seers))", shape: .pill) { model.show(entry.id, to: []) }
-                        .accessibilityHint("Takes it back")
+                    OuroButton("🥣 Shown to \(names(seers))", shape: .pill) { isPicking = true }
+                        .accessibilityHint("Changes who")
                         .accessibilityIdentifier("bowl.shown")
                 } else if model.innerBowl.isEmpty {
                     OuroButton("🥣 Pick who…", variant: .soft, shape: .pill) { isPicking = true }
@@ -32,7 +32,10 @@ struct InnerBowlRow: View {
                     OuroButton("🥣 Show \(names(model.innerBowl))", variant: .soft, shape: .pill) { model.show(entry.id, to: Set(model.innerBowl.map(\.id))) }
                         .accessibilityIdentifier("bowl.show")
                 }
-                if !model.innerBowl.isEmpty || !seers.isEmpty {
+                if !seers.isEmpty {
+                    OuroButton("Take it back", variant: .plain, size: .sm) { model.show(entry.id, to: []) }
+                        .accessibilityIdentifier("bowl.back")
+                } else if !model.innerBowl.isEmpty {
                     OuroButton("Change", variant: .plain, size: .sm) { isPicking = true }
                         .accessibilityIdentifier("bowl.change")
                 }
@@ -48,8 +51,8 @@ struct InnerBowlRow: View {
         let missed = model.pals.filter { model.neverGot[entry.id]?.contains($0.id) == true }
         if !missed.isEmpty { return "This poo never went to \(names(missed)), so there's nothing in their feed to show it on." }
         if seers.isEmpty { return "Just this poo. They get one ping and see what you tapped here, never what you typed. Come back here to take it back." }
-        if ShownDetails(entry) == nil { return "There's nothing to see until you fill something in. Tap to take it back." }
-        return "It's on this poo in their feed, with any changes you make. Tap to take it back."
+        if ShownDetails(entry) == nil { return "There's nothing to see until you fill something in." }
+        return "It's on this poo in their feed, with any changes you make here."
     }
 }
 
