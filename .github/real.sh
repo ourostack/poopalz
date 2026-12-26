@@ -1,7 +1,7 @@
 # #267: did the swipe reach the phone, and had Settings finished sliding in? Read from the first try's results, by id.
 set -u
 mkdir -p out r at; gh api repos/ourostack/poopalz/actions/artifacts/17940922097/zip > r.zip; unzip -q r.zip -d r
-X=$(find r -name '*.xcresult' | head -1); find r -maxdepth 3 | head -30 > out/files.txt
+mv r r.xcresult; X=r.xcresult; ls r.xcresult | head > out/files.txt
 id='FirstDropUITests/testSettingsHasTheSwitchesAndTheWayOut()'
 xcrun xcresulttool get test-results activities --path "$X" --test-id "$id" > a.json
 jq -r '[.. | objects | select(.title? != null) | "\(.startTime // "") \(.title)"] | .[]' a.json | cut -c1-240 > all.txt
@@ -14,5 +14,5 @@ v=$(grep -i 'Screen Recording' out/names.tsv | tail -1 | cut -f1)
 # The swipe comes in the first minute; then nothing happens for three.
 "$F" -v error -i "at/$v" -t 60 -vf "fps=3,scale=130:-1,tile=18x10" -frames:v 1 out/film.png
 # What the phone logged about touches around it.
-find r \( -name '*.log' -o -name '*.txt' \) -size +1k | xargs ls -l > out/logs.txt 2>/dev/null
+find r.xcresult \( -name '*.log' -o -name '*.txt' \) -size +1k | xargs ls -l > out/logs.txt 2>/dev/null
 ls -l out
