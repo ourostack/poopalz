@@ -30,7 +30,8 @@ jobs:
           v="$(grep -i "Recording" last.tsv | tail -1 | cut -f2)"; avconvert --source "all/$v" --preset Preset640x480 --start 28 --duration 16 --output out/tap.mov --replace || true
           xcrun xcresulttool export diagnostics --path res/1.xcresult --output-path diag > /dev/null || true
           find diag -name '*.logarchive' | head -2 | while read -r a; do
-            /usr/bin/log show "$a" --start "@1798308880" --end "@1798308915" --info --debug --style compact --predicate 'process == "backboardd" AND eventMessage CONTAINS[c] "touch" OR process == "Poopalz"' 2>/dev/null | grep -iE "contact|cancel|touch|gesture|present|sheet|hang" | cut -c1-230 | head -120 | sed 's/^/log: /'
+            /usr/bin/log show --archive "$a" --start "@1798308884" --end "@1798308900" --style compact --predicate 'process == "backboardd" AND category == "TouchEvents"' 2>/dev/null | cut -c1-230 | head -60 | sed 's/^/log: /'
+            /usr/bin/log show --archive "$a" --start "@1798308891" --end "@1798308900" --info --style compact --predicate 'process == "Poopalz"' 2>/dev/null | grep -iE "present|sheet|gesture|hang|fault|error" | cut -c1-230 | head -60 | sed 's/^/app: /'
           done
           ls -l out; find diag -maxdepth 4 | head -20
       - uses: actions/upload-artifact@v4
