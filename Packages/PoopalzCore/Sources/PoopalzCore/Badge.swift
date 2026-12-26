@@ -32,16 +32,17 @@ public enum Badge: String, CaseIterable, Sendable, Identifiable {
         }
     }
 
+    /// What you did for it.
     public var how: String {
         switch self {
-        case .elbowThigh: "Go at the same time as a pal."
-        case .hatTrick: "Go three at once."
-        case .calledIt: "Send a 🚨, then land it."
-        case .overflow: "Fill the loo: that's 25 in."
-        case .regulars: "Get a 🔥 7 with a pal."
-        case .fullMenu: "Have every kind on the wheel."
-        case .poet: "Send one in your own words."
-        case .poocasso: "Draw something while you go."
+        case .elbowThigh: "You went at the same time as a pal."
+        case .hatTrick: "Three of you went at once."
+        case .calledIt: "You sent a 🚨, then landed it."
+        case .overflow: "You filled the loo: that's 25 in."
+        case .regulars: "You got a 7-day streak with a pal."
+        case .fullMenu: "You've had every kind on the wheel."
+        case .poet: "You sent one in your own words."
+        case .poocasso: "You drew something while you went."
         }
     }
 }

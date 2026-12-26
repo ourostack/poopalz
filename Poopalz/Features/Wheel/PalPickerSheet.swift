@@ -33,6 +33,8 @@ struct PalPickerSheet: View {
                             .font(.poopalz(.title3, weight: .heavy))
                             .foregroundStyle(Palette.cocoa)
                             .accessibilityAddTraits(.isHeader)
+                        Spacer(minLength: 0)
+                        SheetCloseButton(id: "picker.close")
                     }
                     .padding(.top, 24)
                     .padding(.horizontal, 20)

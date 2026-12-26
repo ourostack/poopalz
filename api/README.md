@@ -113,7 +113,7 @@ Pals who go at the same time sit in one loo, the pals they told can come in too,
 
 `node scripts/how-its-going.mjs` answers: does anybody come, is it fun, which toy, do they come back, where do they drop off, and what failed. It needs a `CLOUDFLARE_API_TOKEN` that can read the database.
 
-`event_counts` holds a total for each day, build and name, and nothing about who. The room counts its own under build `api`: how many were in at once, how long people stayed and how much they chucked. The app sends the rest, unless that's turned off in Me.
+`event_counts` holds a total for each day, build and name, and nothing about who. The room counts its own under build `api`: how many were in at once, how long people stayed and how much they chucked. The app sends the rest, unless that's turned off in Settings, on Me.
 
 **Coming back, without who:** the phone remembers the first day it used something (`ComingBack` in PoopalzCore). When that's used again in week 1, 2, 4 or 8, it says "somebody used the loo again in week 2", once, at least ten minutes later. Only a failing line is counted with the app's version: one that a single person still uses would say who. So a week's `again_w2_loo` compares with `first_loo` two weeks before.
 
