@@ -20,11 +20,16 @@ struct InviteButtons: View {
             }
             .accessibilityIdentifier("invite.text")
             if link { ShareMyLink(account: account) }
-            Text("No text goes out until you press Send. If they join, we connect you two. To spot them, we keep their number and email, scrambled, for up to 90 days. [How that works](\(Links.privacy.absoluteString)#finding-pals)")
-                .font(.poopalz(.footnote, weight: .regular))
-                .foregroundStyle(Palette.muted)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
+            // One link, all of it: a few words inside a sentence are too small to hit.
+            Link(destination: Links.findingPals) {
+                Text("No text goes out until you press Send. If they join, we connect you two. To spot them, we keep their number and email, scrambled, for up to 90 days. \(Text("How that works").foregroundStyle(Palette.accent).underline())")
+                    .font(.poopalz(.footnote, weight: .regular))
+                    .foregroundStyle(Palette.muted)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .contentShape(.rect)
+            }
+            .accessibilityIdentifier("invite.how")
         }
         .ouroFoldSheet(isPresented: Binding(get: { !texter.picked.isEmpty && texter.visit == model.visit }, set: { if !$0 { texter.picked = [] } }), surface: Palette.cream, closeLabel: nil) { PickedPalsSheet(texter: texter) }
     }
