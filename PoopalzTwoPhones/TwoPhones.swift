@@ -124,7 +124,7 @@ final class TwoPhones: XCTestCase {
         try chuck(at: 0.4, 0.3)
         try phone.post("chucked")
         try tap(phone, "visit.meToo")
-        try tap(phone, "meToo.pizza")
+        try meToo(phone, "#pizza", at: 0.5, 0.89)
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Poop synced!'")).firstMatch.waitForExistence(timeout: patience))
         phone.shot("poop-synced")
         try phone.post("me-too")
@@ -151,7 +151,7 @@ final class TwoPhones: XCTestCase {
         XCTAssertFalse(app.buttons["visit.done"].exists, "Riley has gone, so there's no screen to be on")
         phone.shot("after-riley-left")
         try tap(phone, "feed.meToo")
-        try tap(phone, "meToo.gassy")
+        try meToo(phone, "#gassy", at: 0.695, 0.162)
         XCTAssertTrue(app.buttons["celebration.done"].waitForExistence(timeout: patience))
         phone.shot("me-too-from-the-feed")
         try tap(phone, "celebration.done")
@@ -256,9 +256,9 @@ final class TwoPhones: XCTestCase {
         try see("Jordan barged in to an empty screen") { state in state.things.contains { $0.isWhere(next) } }
 
         try tap(phone, "visit.meToo")
-        XCTAssertTrue(app.buttons["meToo.pizza"].waitForExistence(timeout: patience))
+        XCTAssertTrue(app.buttons["meToo.drop"].waitForExistence(timeout: patience))
         phone.shot("me-too")
-        try tap(phone, "meToo.pizza")
+        try meToo(phone, "#pizza", at: 0.5, 0.89)
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Poop synced!'")).firstMatch.waitForExistence(timeout: patience))
         phone.shot("poop-synced")
         try phone.post("me-too")
@@ -394,6 +394,16 @@ final class TwoPhones: XCTestCase {
     }
 
     @MainActor private func tap(_ phone: OuroPhone, _ id: String) throws { try phone.tap(app.buttons[id].firstMatch, id, timeout: patience) }
+
+    /// Taps a kind on the rim of the wheel, which opens on #good'ol, then the middle, which sends it.
+    @MainActor private func meToo(_ phone: OuroPhone, _ kind: String, at x: Double, _ y: Double) throws {
+        let middle = app.buttons["meToo.drop"].firstMatch
+        XCTAssertTrue(middle.waitForExistence(timeout: patience))
+        app.descendants(matching: .any)["meToo"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
+        let turned = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Send it, with \(kind)"), object: middle)
+        XCTAssertEqual(XCTWaiter().wait(for: [turned], timeout: patience), .completed, "the wheel didn't turn to \(kind)")
+        try tap(phone, "meToo.drop")
+    }
 
     @MainActor private func openTab(_ phone: OuroPhone, _ name: String) throws { try phone.tap(app.tabBars.buttons[name], "the \(name) tab", timeout: patience) }
 

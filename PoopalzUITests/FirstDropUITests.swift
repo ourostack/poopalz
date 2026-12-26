@@ -905,18 +905,28 @@ final class FirstDropUITests: XCTestCase {
     /// The line your pals get is there before you send. Leave it, roll another, or write your own.
     func testSomethingsBrewing() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES"])
-        app.open(URL(string: "poopalz://drop/warning")!)
+        XCTAssertTrue(app.buttons["wheel.brewing"].waitForExistence(timeout: patience))
+        proof("brewing-button")
+        app.buttons["wheel.brewing"].tap()
         XCTAssertTrue(app.buttons["picker.send"].waitForExistence(timeout: patience))
         app.buttons["picker.send"].tap()
         let landed = app.buttons["brewing.landed"]
         XCTAssertTrue(landed.waitForExistence(timeout: patience))
         proof("brewing-waiting")
         landed.tap()
-        let pizza = app.buttons["meToo.pizza"]
-        XCTAssertTrue(pizza.waitForExistence(timeout: patience))
-        XCTAssertFalse(app.buttons["meToo.warning"].exists)
+        let its = app.buttons["meToo.drop"]
+        XCTAssertTrue(its.waitForExistence(timeout: patience))
+        XCTAssertFalse(its.isEnabled, "one stray tap would send it")
+        // Off the very middle, where it used to turn the wheel to whatever was nearest.
+        its.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.6)).tap()
+        sleep(1)
+        XCTAssertEqual(its.label, "Pick one", "a tap on the middle picked something")
         proof("brewing-what-is-it")
-        pizza.tap()
+        // It opens on #good'ol, so #pizza is straight across.
+        app.descendants(matching: .any)["meToo"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.89)).tap()
+        wait(for: "label == 'That\\'s it, with #pizza'", on: its)
+        proof("brewing-its-pizza")
+        its.tap()
         wait(for: "label == 'Flush 🚽'", on: app.buttons["celebration.done"])
         XCTAssertFalse(landed.exists)
         proof("brewing-landed")

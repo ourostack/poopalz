@@ -12,9 +12,12 @@ struct WheelScreen: View {
     /// `.closed` on the iPhone Duo's cover screen, where the newest drop sits under the wheel.
     @Environment(\.ouroFoldPosture) private var posture
     @OuroKeptState private var picking: Int? = nil
+    /// It's a 🚨 you're telling them about, not what the wheel is turned to.
+    @OuroKeptState private var isWarning = false
     /// The height of the page under the top bar. An ordinary iPhone's until measured.
     @State private var pageHeight: CGFloat = 800
     @State private var headingHeight: CGFloat = 0
+    @State private var brewingHeight: CGFloat = 0
     // Kept too: folding mid-send must not offer Send again, or lose the celebration that follows.
     @OuroKeptState private var sending = false
     @OuroKeptState private var celebration: Celebration? = nil
@@ -48,7 +51,15 @@ struct WheelScreen: View {
         }
     }
 
-    private var selection: PooType { pick.type }
+    /// What the send sheet is about.
+    private var telling: PooType { isWarning ? .warning : pick.type }
+
+    private func tell(isWarning: Bool) {
+        // On the Feed tab an open Duo shows this wheel too; shut, only the Drop tab does.
+        model.tab = .wheel
+        (self.isWarning, picking) = (isWarning, model.visit)
+        model.telemetry.count(.sendSheet)
+    }
 
     /// A page shorter than this is half of an open Duo held tall: the wheel shrinks to fit it without scrolling and
     /// the heading steps aside (the top bar still greets you). Every iPhone's screen is taller.
@@ -68,8 +79,8 @@ struct WheelScreen: View {
     /// The wheel is drawn 8 pt narrower than its slot. On a short page it stays wide enough to turn (200 pt), even if
     /// it must scroll. Under a heading it only shrinks while it stays roomy: a heading in very large text would leave
     /// a wheel too small for its own Send button, so there the wheel keeps its full size and the page scrolls.
-    static func wheelWidth(pageHeight: CGFloat, headingHeight: CGFloat = 0) -> CGFloat {
-        let room = pageHeight - 2 * margin(pageHeight: pageHeight)
+    static func wheelWidth(pageHeight: CGFloat, headingHeight: CGFloat = 0, brewingHeight: CGFloat = 0) -> CGFloat {
+        let room = pageHeight - 2 * margin(pageHeight: pageHeight) - (brewingHeight > 0 ? brewingHeight + spacing : 0)
         if pageHeight < shortPage { return min(420, max(208, room)) }
         let underHeading = room - headingHeight - spacing
         return underHeading >= roomyWheel ? min(420, underHeading) : 420
@@ -93,14 +104,13 @@ struct WheelScreen: View {
                         header
                             .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { headingHeight = $0 }
                     }
-                    PooWheel(selection: Bindable(pick).type) {
-                        // On the Feed tab an open Duo shows this wheel too; shut, only the Drop tab does.
-                        model.tab = .wheel
-                        picking = model.visit
-                        model.telemetry.count(.sendSheet)
-                    }
+                    PooWheel(selection: Bindable(pick).type) { tell(isWarning: false) }
                         .padding(.horizontal, 4)
-                        .frame(maxWidth: Self.wheelWidth(pageHeight: pageHeight, headingHeight: headingHeight))
+                        .frame(maxWidth: Self.wheelWidth(pageHeight: pageHeight, headingHeight: headingHeight, brewingHeight: brewingHeight))
+                    Button("Something's brewing 🚨") { tell(isWarning: true) }
+                        .buttonStyle(.ouro(.plain, size: .sm))
+                        .accessibilityIdentifier("wheel.brewing")
+                        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { brewingHeight = $0 }
                     // Under the wheel, so it never moves the button.
                     PushAskCard().frame(maxWidth: 420)
                     if let last = model.unasked {
@@ -199,14 +209,14 @@ struct WheelScreen: View {
             if let celebration { finish(celebration) }
             model.leaveVisit()
             detailsFor = nil
-            pick.type = kind
-            picking = model.visit
+            if kind != .warning { pick.type = kind }
+            (isWarning, picking) = (kind == .warning, model.visit)
             model.quickPick = nil
         }
         .pickedPals(texter)
         // Fold sheets: open flat as a book, each rests on the page that opened it instead of across the fold.
         .ouroFoldSheet(isPresented: model.sheet($picking), surface: Palette.cream, closeLabel: nil) {
-            PalPickerSheet(type: selection, pals: model.pals, sending: sending) { audience, says in
+            PalPickerSheet(type: telling, pals: model.pals, sending: sending) { audience, says in
                 send(to: audience, says)
             }
             // Tall enough to see who's getting it before you send.
@@ -217,10 +227,10 @@ struct WheelScreen: View {
         // It landed from another phone, or Siri.
         .onChange(of: brewing == nil) { _, landed in if landed, isLanding { pickingToo = nil } }
         .ouroFoldSheet(isPresented: model.sheet($pickingToo), surface: Palette.cream) {
-            MeTooSheet(title: isLanding ? "What is it?" : MeTooSheet.telling(model.pals.count)) { kind in
+            MeTooSheet(title: isLanding ? "What is it?" : MeTooSheet.telling(model.pals.count), action: isLanding ? "That's it" : "Send it") { kind in
                 if !isLanding { sendToo(kind) } else if let brewing { land(kind, in: brewing) }
             }
-                .presentationDetents([.medium, .large])
+                .presentationDetents([.fraction(0.7), .large])
                 .presentationBackground(Palette.cream)
                 .presentationCornerRadius(32)
         }
@@ -298,7 +308,7 @@ struct WheelScreen: View {
         // Held here, as a fold before the answer comes builds this view again.
         let (sending, picking, celebration) = ($sending, $picking, $celebration)
         sending.wrappedValue = true
-        let type = selection
+        let type = telling
         Task {
             let result = await model.drop(type, to: audience, says: says)
             sending.wrappedValue = false
