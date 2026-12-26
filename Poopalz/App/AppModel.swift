@@ -220,6 +220,7 @@ final class AppModel {
             let model = AppModel(api: fake, tokens: MemoryTokenStore("fake-token"), logFile: GutLogFile(url: dir.appendingPathComponent("gut-log.json")), defaults: defaults)
             let crowd = UserDefaults.standard.integer(forKey: "PoopalzCrowd")
             if crowd > 1 { Task { await fake.setCrowd(crowd) } }
+            if let elsewhere = UserDefaults.standard.string(forKey: "PoopalzElsewhere").flatMap(FakePoopalzService.Elsewhere.init) { Task { await fake.setElsewhere(elsewhere) } }
             if UserDefaults.standard.bool(forKey: "PoopalzPicture"), let png = UIImage(named: PalPose.highFive.rawValue).flatMap(Pictures.small) {
                 Task {
                     await fake.keep(png, as: "a-picture")

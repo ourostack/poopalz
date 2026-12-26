@@ -28,12 +28,12 @@ struct CelebrationView: View {
             }
     }
 
-    private var buttons: [LooButton?] {
+    var buttons: [LooButton?] {
         // With nobody to tell, the thing to do is get somebody.
         let invite = celebration.isAlone ? LooButton(words: "Invite a pal", id: "celebration.invite", variant: celebration.type == .warning ? .soft : .solid, isOff: room.isOver) {
             if let account = model.account { texter.start(model, handle: account.handle) { toast($0, tone: .destructive) } }
         } : nil
-        if room.isBrewing { return [.landing(isBusy: isBusy, isOff: room.isOver, action: onLand), .falseAlarm(isOff: room.isOver, action: onDone)] }
+        if room.isBrewing, !room.endedElsewhere { return [.landing(isBusy: isBusy, isOff: room.isOver, action: onLand), .falseAlarm(isOff: room.isOver, action: onDone)] }
         let flush = LooButton.flush(room, id: "celebration.done", variant: celebration.isAlone && celebration.type != .warning ? .soft : .solid, action: onDone)
         // One that was brewing had two, and Flush is where "It's happening!" was.
         if celebration.type == .warning { return [flush, invite] }
@@ -42,7 +42,7 @@ struct CelebrationView: View {
 
     private var title: String {
         if room.isOver { return room.isBrewing ? PlayWords.falseAlarm : "Flushed! 🚽" }
-        return PlayWords.now(room.people, you: room.seat) ?? (room.isBrewing ? "Something's brewing… 🚨" : "\(room.landed != nil ? "It landed" : celebration.sent ? "Dropped" : "Logged")! \(room.kind.emoji)")
+        return PlayWords.now(room.people, you: room.seat) ?? (room.isBrewing ? "Something's brewing… 🚨" : "\(celebration.type == .warning ? "It landed" : celebration.sent ? "Dropped" : "Logged")! \(room.kind.emoji)")
     }
 
     private var message: String { room.others.isEmpty && !room.isOver ? room.landed ?? celebration.message : "" }

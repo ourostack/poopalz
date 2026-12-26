@@ -938,6 +938,26 @@ final class FirstDropUITests: XCTestCase {
         proof("brewing-landed")
     }
 
+    /// Another phone of yours says what it was, or that it was nothing. This one keeps up, and lets you go.
+    func testAnotherPhoneOfYoursSaysWhatItWas() {
+        for (what, title, button) in [("lands", "It landed! 🍕", "Flush 🚽"), ("falseAlarm", "False alarm! 🚨", "Done")] {
+            let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzElsewhere", what])
+            XCTAssertTrue(app.buttons["wheel.brewing"].waitForExistence(timeout: patience))
+            app.buttons["wheel.brewing"].tap()
+            XCTAssertTrue(app.buttons["picker.send"].waitForExistence(timeout: patience))
+            app.buttons["picker.send"].tap()
+            let done = app.buttons["celebration.done"]
+            wait(for: "label == '\(button)' AND isEnabled == true", on: done)
+            XCTAssertEqual(app.descendants(matching: .any)["celebration.title"].firstMatch.label, title)
+            XCTAssertFalse(app.buttons["brewing.landed"].exists)
+            proof("brewing-elsewhere-\(what)")
+            // It ignores a tap for a second after it changes.
+            Thread.sleep(forTimeInterval: 1.5)
+            done.tap()
+            XCTAssertTrue(done.waitForNonExistence(timeout: patience), "stuck in the loo")
+        }
+    }
+
     func testYourOwnWords() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES"])
         func open() {

@@ -16,15 +16,15 @@ struct VisitView: View {
         PlayScreen(room: room, title: title, message: message, titleID: "visit.title", buttons: [main, other])
     }
 
-    private var main: LooButton {
-        if room.isBrewing { return .landing(isBusy: isBusy, isOff: room.isOver, action: onMeToo) }
+    var main: LooButton {
+        if room.isBrewing, !room.endedElsewhere { return .landing(isBusy: isBusy, isOff: room.isOver, action: onMeToo) }
         if !room.isPooping, room.isOver, !isBusy { return LooButton(words: "Done", id: "visit.done", action: onDone) }
         if !room.isPooping, told == nil || isBusy { return LooButton(words: "Me too!", id: "visit.meToo", isBusy: isBusy, action: onMeToo) }
         return .flush(room, id: "visit.done", action: onDone)
     }
 
-    private var other: LooButton? {
-        if room.isBrewing { return .falseAlarm(isOff: room.isOver, action: onDone) }
+    var other: LooButton? {
+        if room.isBrewing, !room.endedElsewhere { return .falseAlarm(isOff: room.isOver, action: onDone) }
         return main.id == "visit.meToo" ? LooButton(words: "Bye!", id: "visit.done", variant: .plain, isOff: isBusy, action: onDone) : nil
     }
 
@@ -48,7 +48,7 @@ extension LooButton {
 
     /// Off once you have. If it was another phone of yours, there's nothing to do here but go.
     @MainActor static func flush(_ room: PlayRoom, id: String, variant: OuroButtonVariant = .solid, action: @escaping () -> Void) -> Self {
-        LooButton(words: room.isOver && !room.hasFlushed ? "Done" : "Flush 🚽", id: id, variant: variant, isOff: room.hasFlushed, action: action)
+        LooButton(words: room.endedElsewhere ? "Done" : "Flush 🚽", id: id, variant: variant, isOff: room.hasFlushed, action: action)
     }
 }
 
