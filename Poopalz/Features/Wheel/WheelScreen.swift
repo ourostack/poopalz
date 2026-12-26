@@ -118,7 +118,8 @@ struct WheelScreen: View {
                         .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { brewingHeight = $0 }
                     // Under the wheel, so it never moves the button.
                     PushAskCard().frame(maxWidth: 420)
-                    if let last = model.unasked {
+                    // Not about the one you're still sat on. It's there already when that loo slides off.
+                    if !sending, arriving == nil, celebration == nil, let last = model.unasked {
                         Button {
                             asked = DetailsTarget(id: last.id, visit: model.visit, asking: true)
                             detailsFor = asked
@@ -130,6 +131,7 @@ struct WheelScreen: View {
                         }
                         .buttonStyle(.ouro(.plain, size: .sm))
                         .accessibilityIdentifier("wheel.howWasIt")
+                        .transition(.identity)
                     }
                     if case .closed = posture { CoverStrip().frame(maxWidth: 420) }
                     if !model.outbox.isEmpty {
@@ -157,6 +159,8 @@ struct WheelScreen: View {
                 .id(celebration.id)
                 .onAppear { celebration.room.appeared(on: id) }
                 .onDisappear { celebration.room.disappeared(from: id) }
+                // Or what's drawn afresh each frame is there before the rest has slid in.
+                .geometryGroup()
                 .transition(slide)
                 .zIndex(1)
             }
@@ -178,6 +182,8 @@ struct WheelScreen: View {
                 .id(room.id)
                 .onAppear { room.appeared(on: id) }
                 .onDisappear { room.disappeared(from: id) { model.wandered(from: room) } }
+                // Or what's drawn afresh each frame is there before the rest has slid in.
+                .geometryGroup()
                 .transition(slide)
                 .zIndex(2)
             }

@@ -337,7 +337,8 @@ struct PlayScreen: View {
                             Spacer(minLength: 0)
                             PalArt(pose: pose, height: pose == .highFive ? height * 0.8 : height, alive: hasBegun && room.isAwake)
                                 .id(pose)
-                                .transition(.scale(scale: 0.85).combined(with: .opacity))
+                                // Never a fade: two quick ones left nobody there for a moment.
+                                .transition(.asymmetric(insertion: reduceMotion ? .identity : .scale(scale: 0.85), removal: .identity))
                                 .frame(height: height)
                             Spacer(minLength: pile)
                         }
@@ -395,7 +396,7 @@ struct PlayScreen: View {
                             .accessibilityIdentifier("play.strangers")
                     }
                 }
-                .minimumScaleFactor(grows ? 1 : 0.7)
+                .minimumScaleFactor(grows ? 1 : 0.55)
             }
         }
         .multilineTextAlignment(.center)
