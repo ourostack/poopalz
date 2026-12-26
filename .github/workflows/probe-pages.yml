@@ -3,7 +3,7 @@ on: { push: { branches: [probe/pages] } }
 permissions: { contents: read }
 jobs:
   probe:
-    strategy: { fail-fast: false, matrix: { ref: [bec4be4a4fe89aac4394566efbada2cc72ce18bd] } }
+    strategy: { fail-fast: false, matrix: { ref: [5b11f848a9de4dc64dda72e0efc2486f0681c10f] } }
     name: ${{ matrix.ref }}
     runs-on: macos-26
     timeout-minutes: 60
