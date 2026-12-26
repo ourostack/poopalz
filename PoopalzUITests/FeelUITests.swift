@@ -66,7 +66,8 @@ final class FeelUITests: XCTestCase {
             shot.lifetime = .keepAlways
             add(shot)
             let feel = OuroFeel(app)
-            feel.expect(feel.look())
+            // iOS places a sheet's handle, not Poopalz. Plain look() again once Ouro Feel leaves it out (ouro-ui-apple#554).
+            feel.expect(feel.look(floating: ["Sheet Grabber"]))
         }
         func tap(_ app: XCUIApplication, _ id: String) {
             XCTAssertTrue(app.buttons[id].waitForExistence(timeout: patience), "no \(id)")
