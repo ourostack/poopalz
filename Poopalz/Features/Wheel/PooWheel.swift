@@ -197,6 +197,11 @@ struct PooWheel: View {
 
     /// Tapping a segment turns the wheel to it.
     private func tap(at point: CGPoint, center: CGPoint) {
+        // The middle is the button's, even if the tap got past it. The nearest kind to it is anybody's guess.
+        guard hypot(point.x - center.x, point.y - center.y) > center.x * Self.innerRatio else {
+            if isPicked.wrappedValue { onDrop() }
+            return
+        }
         let angle = Self.angle(of: point, around: center)
         // The segment under the finger, in the wheel's own frame.
         let local = angle - rotation
