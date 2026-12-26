@@ -894,7 +894,7 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertFalse(its.isEnabled, "one stray tap would send it")
         proof("brewing-what-is-it")
         // It opens on #good'ol, so #pizza is straight across.
-        app.otherElements["meToo"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.89)).tap()
+        app.descendants(matching: .any)["meToo"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.89)).tap()
         wait(for: "label == 'That\\'s it, with #pizza'", on: its)
         proof("brewing-its-pizza")
         its.tap()

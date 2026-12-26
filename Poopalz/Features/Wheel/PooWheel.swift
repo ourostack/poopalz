@@ -69,8 +69,10 @@ struct PooWheel: View {
                         @unknown default: break
                         }
                     }
-                    // The one it's on.
-                    .accessibilityAction { settle(to: rotation) }
+                    // The one it's on. By name, because a double tap would make all of it a button.
+                    .accessibilityActions {
+                        if !isPicked.wrappedValue { Button("Pick \(selection.name)") { settle(to: rotation) } }
+                    }
                     .accessibilityIdentifier(id)
                 centre(radius: radius)
             }

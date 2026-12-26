@@ -395,7 +395,7 @@ final class TwoPhones: XCTestCase {
     @MainActor private func meToo(_ phone: OuroPhone, _ kind: String, at x: Double, _ y: Double) throws {
         let middle = app.buttons["meToo.drop"].firstMatch
         XCTAssertTrue(middle.waitForExistence(timeout: patience))
-        app.otherElements["meToo"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
+        app.descendants(matching: .any)["meToo"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
         let turned = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Send it, with \(kind)"), object: middle)
         XCTAssertEqual(XCTWaiter().wait(for: [turned], timeout: patience), .completed, "the wheel didn't turn to \(kind)")
         try tap(phone, "meToo.drop")
