@@ -105,9 +105,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      # A pull request is checked out as its merge with main, so its first parent is main.
       - uses: actions/checkout@v4
-      - name: TestFlight picks the right commit
-        run: python3 .github/scripts/testflight/pick.test.py
+        with: { fetch-depth: 2 }
+      - name: TestFlight picks the right commit, and its notes are made right
+        run: |
+          python3 .github/scripts/testflight/pick.test.py
+          python3 .github/scripts/testflight/notes.test.py
+      - name: A change to the app says what's new for testers
+        if: github.event_name == 'pull_request'
+        run: python3 -I .github/scripts/testflight/notes.py check
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - name: Test each Worker that has a package.json
