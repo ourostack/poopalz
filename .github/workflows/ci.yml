@@ -68,8 +68,16 @@ jobs:
             xcodebuild test -quiet -project Poopalz.xcodeproj -scheme Poopalz -destination "id=$SIM" \
               -resultBundlePath build/Test.xcresult CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$RUNNER_TEMP/test.log"
           }
+          # -quiet names a failed test but not the line or the reason, so they're read from the results.
+          why() {
+            echo "Why the tests failed:"
+            xcrun xcresulttool get test-results tests --path build/Test.xcresult | jq -r '.. | objects
+              | select(.nodeType? == "Test Case" and .result? == "Failed") | .name as $test
+              | .. | objects | select(.nodeType? == "Failure Message") | "  \($test) \(.name)"' | sort -u
+          }
           tests && exit
-          # The log has no word of why a test failed (-quiet), so the script reads it from the results.
+          why
+          # The script below reads the reasons from the log.
           xcrun xcresulttool get test-results summary --path build/Test.xcresult | jq -r '.testFailures[]? |
             "\(.targetName): error: -[\(.testIdentifierString)] : \(.failureText)"' >> "$RUNNER_TEMP/test.log"
           # Ouro UI's script, at a fixed commit, says whether only the machine failed, such as a simulator that never
@@ -80,7 +88,9 @@ jobs:
           echo "::warning title=Infrastructure retry::$cause. Rebooting the simulator and running the tests once more."
           mv build/Test.xcresult "$RUNNER_TEMP/first.xcresult"
           xcrun simctl shutdown "$SIM" || true
-          tests
+          tests && exit
+          why
+          exit 1
       # Kept on every run: the UI tests attach a screenshot of each main screen (proof of how the app looks).
       - uses: actions/upload-artifact@v4
         if: always()

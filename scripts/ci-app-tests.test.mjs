@@ -11,7 +11,7 @@ const step = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url
   .match(/- name: Test\n {8}run: \|\n((?: {10}.*\n|\n)+)/)[1].replace(/^ {10}/gm, "");
 const xcode = `
 xcodebuild() { echo >> runs; mkdir -p build/Test.xcresult; [ "$(wc -l < runs)" -gt 1 ]; }
-xcrun() { case "$*" in *"test-results summary"*) cat summary.json;; esac; }
+xcrun() { case "$*" in *"test-results summary"*) cat summary.json;; *"test-results tests"*) cat tests.json;; esac; }
 export -f xcrun
 `;
 
@@ -20,6 +20,12 @@ function run(...reasons) {
   const cwd = mkdtempSync(path.join(tmpdir(), "app-tests-"));
   writeFileSync(path.join(cwd, "summary.json"), JSON.stringify({
     testFailures: reasons.map((failureText) => ({ failureText, targetName: "PoopalzUITests", testIdentifierString: "DuoUITests/testAddAPalCoversNothing()" })),
+  }));
+  writeFileSync(path.join(cwd, "tests.json"), JSON.stringify({
+    testNodes: [{ nodeType: "Test Suite", name: "DuoUITests", result: "Failed", children: [
+      { nodeType: "Test Case", name: "testAddAPalCoversNothing()", result: "Failed", children: reasons.map((reason) => ({ nodeType: "Failure Message", name: `DuoUITests.swift:42: ${reason}`, result: "Failed" })) },
+      { nodeType: "Test Case", name: "testFine()", result: "Passed" },
+    ] }],
   }));
   const { status, stdout, stderr } = spawnSync("bash", ["-c", xcode + step], { cwd, encoding: "utf8", env: { ...process.env, RUNNER_TEMP: cwd, SIM: "a-phone" } });
   return { passed: status === 0, runs: readFileSync(path.join(cwd, "runs"), "utf8").length, said: stdout + stderr };
@@ -37,4 +43,10 @@ test("a test that failed is never run again, even beside a simulator that did", 
     const { passed, runs, said } = run(...reasons);
     assert.deepEqual({ passed, runs }, { passed: false, runs: 1 }, said);
   }
+});
+
+test("the log says which line failed, and why", () => {
+  const { said } = run("Expectation failed: 1 == 2");
+  assert.match(said, /testAddAPalCoversNothing\(\) DuoUITests\.swift:42: Expectation failed: 1 == 2/);
+  assert.doesNotMatch(said, /testFine/);
 });

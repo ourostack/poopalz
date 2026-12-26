@@ -106,15 +106,27 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [met], timeout: patience), .completed, "\(element) never met \(condition)")
     }
 
-    /// The link looked right and did nothing when tapped.
-    func testThePrivacyLinkOpensThePage() {
-        let app = launch()
+    /// The one on the sign-in screen looked right and did nothing.
+    func testBothPrivacyLinksOpenThePage() {
+        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        func opens(_ link: XCUIElement, _ name: String) {
+            safari.terminate()
+            link.tap()
+            XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 60), "\(name) should open the privacy page")
+        }
+        var app = launch()
         XCTAssertTrue(app.buttons["onboarding.start"].waitForExistence(timeout: patience))
         app.buttons["onboarding.start"].tap()
-        let link = app.descendants(matching: .any)["signin.privacy"].firstMatch
-        XCTAssertTrue(link.waitForExistence(timeout: patience))
-        link.tap()
-        XCTAssertTrue(XCUIApplication(bundleIdentifier: "com.apple.mobilesafari").wait(for: .runningForeground, timeout: patience), "the privacy page should open in Safari")
+        let signIn = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'How we handle your data' AND (elementType == %d OR elementType == %d)", XCUIElement.ElementType.link.rawValue, XCUIElement.ElementType.button.rawValue)).firstMatch
+        XCTAssertTrue(signIn.waitForExistence(timeout: patience))
+        opens(signIn, "How we handle your data")
+
+        app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzTab", "me"])
+        let me = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Privacy at Poopalz'")).firstMatch
+        XCTAssertTrue(app.buttons["Me"].firstMatch.waitForExistence(timeout: patience))
+        if app.buttons["me.settings"].waitForExistence(timeout: 5) { app.buttons["me.settings"].tap() }
+        for _ in 0..<12 where !me.isHittable { app.swipeUp() }
+        opens(me, "Privacy at Poopalz")
     }
 
     /// Hello, then the sign-in step, with a phone number or an email typed and a code asked for.
@@ -637,7 +649,10 @@ final class FirstDropUITests: XCTestCase {
             let any = app.buttons["react.any"]
             XCTAssertTrue(any.waitForExistence(timeout: patience))
             wait(for: "isHittable == true", on: any)
-            any.tap()
+            // Just off the round button, on the ring: the ring stays, so the next tap still finds +. Each tap says where it
+            // lands, because XCTest sometimes picks this corner by itself (#228).
+            any.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 5, dy: 5)).tap()
+            any.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             XCTAssertTrue(app.textViews["react.keyboard"].waitForExistence(timeout: patience))
             proof("any-emoji-keyboard-\(name)")
             app.typeText("🦄")
