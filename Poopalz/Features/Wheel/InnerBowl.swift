@@ -47,9 +47,9 @@ struct InnerBowlRow: View {
     private var words: String {
         let missed = model.pals.filter { model.neverGot[entry.id]?.contains($0.id) == true }
         if !missed.isEmpty { return "This poo never went to \(names(missed)), so there's nothing in their feed to show it on." }
-        if seers.isEmpty { return "They see all of this page but what you type. They'll hear once that you showed them, never what." }
+        if seers.isEmpty { return "Just this poo. They get a ping and see what you tapped here, never what you typed. You can take it back." }
         if ShownDetails(entry) == nil { return "There's nothing to see until you fill something in. Tap to take it back." }
-        return "They'll find it on this poo in their feed. Tap to take it back."
+        return "It's on this poo in their feed, with any changes you make. Tap to take it back."
     }
 }
 
@@ -69,14 +69,14 @@ struct InnerBowlPicker: View {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(spacing: 0) {
                     ForEach(Array(model.pals.enumerated()), id: \.element.id) { index, pal in
-                        PickRow(index: index, title: pal.name, subtitle: canSee(pal) || !model.bowl.isReady(for: model.account?.id ?? "") ? pal.handle.map { "@\($0)" } : "Needs a newer Poopalz first", on: picked.contains(pal.id)) {
+                        PickRow(index: index, title: pal.name, subtitle: canSee(pal) || !model.bowl.isReady(for: model.account?.id ?? "") ? pal.handle.map { "@\($0)" } : "Their Poopalz is too old for this", on: picked.contains(pal.id)) {
                             picked.formSymmetricDifference([pal.id])
                         }
                         .disabled(!canSee(pal))
                         .accessibilityIdentifier("bowl.pal")
                     }
                 }
-                Text(hasChecked && !model.bowl.isReady(for: model.account?.id ?? "") ? "Couldn't check whose phones can open it. Try again when you're online." : "They'll hear once that you shared some details, never what. They won't know who else is in it.")
+                Text(hasChecked && !model.bowl.isReady(for: model.account?.id ?? "") ? "Couldn't check whose phones can open it. Try again when you're online." : "Just this poo: everything you tapped for it, and any changes. The ping won't say what's in it, and nobody sees who else you picked. You can take it back.")
                     .font(.poopalz(.footnote, weight: .medium))
                     .foregroundStyle(Palette.muted)
                     .padding(.horizontal, 20)
@@ -84,7 +84,7 @@ struct InnerBowlPicker: View {
             .padding(.vertical, 12)
         }
         .background(Palette.cream)
-        .navigationTitle("Who's in your inner bowl?")
+        .navigationTitle("Who can see this one?")
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) {
             OuroButton("Show them", size: .lg, shape: .pill, fullWidth: true) {

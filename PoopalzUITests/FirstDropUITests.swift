@@ -783,11 +783,12 @@ final class FirstDropUITests: XCTestCase {
         line.tap()
         XCTAssertTrue(app.buttons["notice.bloating"].waitForExistence(timeout: patience))
         app.buttons["notice.bloating"].tap()
-        let spicy = app.buttons["ate.spicy"]
-        for _ in 0..<4 where !spicy.isHittable { app.swipeUp() }
-        spicy.tap()
+        // Half open, only the tops of the foods show, so the whole page comes up first.
         let pick = app.buttons["bowl.pick"]
         for _ in 0..<4 where !pick.isHittable { app.swipeUp() }
+        let spicy = app.buttons["ate.spicy"]
+        spicy.tap()
+        XCTAssertTrue(spicy.isSelected)
         proof("bowl-details")
         pick.tap()
         let felix = app.buttons.matching(identifier: "bowl.pal").element(boundBy: 0)
