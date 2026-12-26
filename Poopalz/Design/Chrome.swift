@@ -1,5 +1,6 @@
 import OuroHX
 import SwiftUI
+import UIKit
 
 // Ari's 2019 chrome: the brown top bar, his "+" and his line glyphs
 // (brand/original/svg: add-button, chevron, magnifier, close).
@@ -68,8 +69,10 @@ extension View {
                 }
             }
             .toolbarBackground(Palette.brown, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
-            .toolbarColorScheme(.dark, for: .navigationBar)
+            .toolbarBackground(backTry == 5 ? .hidden : .visible, for: .navigationBar)
+            .toolbarColorScheme(backTry == 4 ? .light : .dark, for: .navigationBar)
+            .background { NavReach() }
+            .modifier(OwnBack(on: title == "Settings" && (backTry == 1 || backTry == 2)))
             // iOS picks the clock's colour from the rows passing behind the brown, so on a shut iPhone Duo it went black.
             .scrollEdgeEffectHidden(true, for: .top)
     }
@@ -173,5 +176,52 @@ struct Glyph: View {
 extension View {
     func onRowColour() -> some View {
         foregroundStyle(.white).shadow(color: .black.opacity(0.22), radius: 1.5, y: 1)
+    }
+}
+
+/// THROWAWAY: what changes the glass behind Back, and does a swipe still go back?
+@MainActor let backTry = UserDefaults.standard.integer(forKey: "PoopalzBack")
+
+struct OwnBack: ViewModifier {
+    let on: Bool
+    @Environment(\.dismiss) private var dismiss
+    func body(content: Content) -> some View {
+        if on {
+            content.navigationBarBackButtonHidden().toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { dismiss() } label: {
+                        Image(systemName: "chevron.backward").font(.system(size: 20, weight: .heavy)).foregroundStyle(Color(hex: 0xFCF5EB)).frame(width: 44, height: 44).contentShape(.rect)
+                    }
+                    .buttonStyle(.ouroPress)
+                    .accessibilityLabel("Back")
+                }
+                .sharedBackgroundVisibility(.hidden)
+            }
+        } else { content }
+    }
+}
+
+struct NavReach: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> Reach { Reach() }
+    func updateUIViewController(_ reach: Reach, context: Context) {}
+    final class Reach: UIViewController, UIGestureRecognizerDelegate {
+        override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); reach() }
+        override func viewDidAppear(_ animated: Bool) { super.viewDidAppear(animated); reach() }
+        func reach() {
+            guard let nav = navigationController else { return }
+            if backTry == 3 {
+                for page in nav.viewControllers where page.navigationItem.backBarButtonItem?.hidesSharedBackground != true {
+                    let item = UIBarButtonItem(title: "", style: .plain, target: nil, action: nil)
+                    item.hidesSharedBackground = true
+                    item.tintColor = UIColor(Color(hex: 0xFCF5EB))
+                    page.navigationItem.backBarButtonItem = item
+                }
+            }
+            if backTry == 2 {
+                nav.interactivePopGestureRecognizer?.isEnabled = true
+                nav.interactivePopGestureRecognizer?.delegate = self
+            }
+        }
+        func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool { (navigationController?.viewControllers.count ?? 0) > 1 }
     }
 }

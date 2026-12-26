@@ -688,6 +688,23 @@ final class FirstDropUITests: XCTestCase {
         frames("any-emoji-loo", count: 4)
     }
 
+    /// THROWAWAY
+    func testBackGlass() {
+        for n in 0...5 {
+            let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzSeedLog", "YES", "-PoopalzTab", "me", "-PoopalzBack", "\(n)"])
+            XCTAssertTrue(app.buttons["me.settings"].waitForExistence(timeout: patience))
+            app.buttons["me.settings"].tap()
+            XCTAssertTrue(app.switches["me.telemetry"].firstMatch.waitForExistence(timeout: patience))
+            sleep(2)
+            proof("back-\(n)")
+            let window = app.windows.firstMatch
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.0, dy: 0.6)).press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.6)))
+            sleep(2)
+            proof("swiped-\(n)")
+            app.terminate()
+        }
+    }
+
     /// A picture a pal made shows on the drop, and flies about in the loo.
     func testPictures() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", "feed", "-PoopalzPicture", "YES", "-PoopalzCrowd", "5"])
