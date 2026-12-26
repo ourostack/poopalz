@@ -5,6 +5,8 @@ import SwiftUI
 /// Where the things fly. Tap to chuck one, hold to pour them, grab one to fling it.
 struct PlayArea: View {
     let room: PlayRoom
+    /// The ring is up, and VoiceOver should stay with its reactions.
+    var isQuiet = false
     @State private var hand = Hand()
     @GestureState private var isTouching = false
     @State private var flings = 0
@@ -51,14 +53,21 @@ struct PlayArea: View {
         .onChange(of: room.isOver) { drop() }
         // A fold, or Done with another finger: nobody else will say your finger is up.
         .onDisappear { drop() }
-        .accessibilityElement()
-        .accessibilityLabel("Chuck one")
-        .accessibilityValue(value)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction { chuck(at: CGPoint(x: .random(in: 0.2...0.8), y: .random(in: 0.2...0.6))) }
-        .accessibilityAction(named: "Get one in the loo") { room.lob() }
-        .accessibilityIdentifier("play.area")
-        .accessibilityHidden(room.isOver)
+        .accessibilityHidden(true)
+        // VoiceOver's own copy, there only while there's something to chuck. It can't be hidden instead: iOS 26 goes on
+        // finding an element made this way whatever `accessibilityHidden` says.
+        .overlay {
+            if !isQuiet, !room.isOver {
+                Color.clear.allowsHitTesting(false)
+                    .accessibilityElement()
+                    .accessibilityLabel("Chuck one")
+                    .accessibilityValue(value)
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { chuck(at: CGPoint(x: .random(in: 0.2...0.8), y: .random(in: 0.2...0.6))) }
+                    .accessibilityAction(named: "Get one in the loo") { room.lob() }
+                    .accessibilityIdentifier("play.area")
+            }
+        }
     }
 
     private var value: String {
@@ -329,7 +338,7 @@ struct PlayScreen<Controls: View>: View {
                 .padding(.horizontal, 24)
                 .padding(.top, sideBySide ? 10 : 24)
                 .frame(maxWidth: .infinity)
-                PlayArea(room: room)
+                PlayArea(room: room, isQuiet: isPicking)
             }
             HStack(alignment: .top, spacing: 12) {
                 controls(sideBySide).frame(maxWidth: .infinity)
