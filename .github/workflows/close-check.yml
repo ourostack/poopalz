@@ -54,17 +54,19 @@ jobs:
           for which in Picker Drawing; do
             for try in 1 2; do
               xcrun simctl io "$UDID" recordVideo --display=1 --codec=h264 --force "$RUNNER_TEMP/$which-$try.mov" > "$RUNNER_TEMP/film.log" 2>&1 &
-              film=$!
+              film=$!; began=$(date +%s)
               xcodebuild test-without-building -xctestrun "$run" -destination "id=$UDID" -parallel-testing-enabled NO \
                 -only-testing:"PoopalzUITests/CloseCheck/test$which" -resultBundlePath "$RUNNER_TEMP/$which-$try.xcresult" > "$RUNNER_TEMP/$which-$try.log" 2>&1 || true
               kill -INT $film; wait $film || true
               cat "$RUNNER_TEMP/film.log"
               grep -E "close-check|error:|Test Case.*(passed|failed)" "$RUNNER_TEMP/$which-$try.log" | cut -c1-300 || true
-              grep -q "close-check.*still there" "$RUNNER_TEMP/$which-$try.log" && break
+              grep -q "close-check.*after tap" "$RUNNER_TEMP/$which-$try.log" && break
             done
-            avconvert --source "$RUNNER_TEMP/$which-$try.mov" --preset Preset960x540 --output "out/$which.mov" --replace || true
+            tapped="$(grep -oE 'at [0-9]{10} tap 1' "$RUNNER_TEMP/$which-$try.log" | head -1 | cut -d' ' -f2)"
+            avconvert --source "$RUNNER_TEMP/$which-$try.mov" --preset Preset640x480 --start $(( ${tapped:-$began} - began > 12 ? tapped - began - 12 : 0 )) --duration 45 --output "out/$which.mov" --replace ||
+              avconvert --source "$RUNNER_TEMP/$which-$try.mov" --preset Preset640x480 --output "out/$which.mov" --replace || true
             xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$which-$try.xcresult" --output-path "$RUNNER_TEMP/$which-all" || true
-            jq -r '.[].attachments[] | "\(.exportedFileName) \(.suggestedHumanReadableName)"' "$RUNNER_TEMP/$which-all/manifest.json" | grep -E "(picker|drawing)-[123]" |
+            jq -r '.[].attachments[] | "\(.exportedFileName) \(.suggestedHumanReadableName)"' "$RUNNER_TEMP/$which-all/manifest.json" | grep -E "(picker|drawing)-[0123]" |
             while read -r file name; do
               sips -s format jpeg -s formatOptions 80 --resampleWidth 700 "$RUNNER_TEMP/$which-all/$file" --out "out/$(echo "$name" | sed -E 's/_[0-9]+_.*//').jpg" > /dev/null
             done

@@ -11,29 +11,34 @@ final class CloseCheck: XCTestCase {
         return app
     }
 
-    private func keep(_ name: String) {
-        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        shot.name = name
-        shot.lifetime = .keepAlways
-        add(shot)
+    private func keep(_ name: String) -> Data {
+        let shot = XCUIScreen.main.screenshot(), kept = XCTAttachment(screenshot: shot)
+        kept.name = name
+        kept.lifetime = .keepAlways
+        add(kept)
+        return shot.pngRepresentation
     }
 
+    /// Taps the middle, the middle again if nothing on the screen changed (a tap can get lost), then the X's lower edge.
     private func tapTheX(_ app: XCUIApplication, _ id: String, _ name: String) {
         let close = app.buttons[id].firstMatch
         XCTAssertTrue(close.waitForExistence(timeout: patience))
         sleep(4)
-        let at = close.frame, window = app.windows.firstMatch.frame
-        print("[close-check] \(name): X at \(at), window \(window), hittable \(close.isHittable)")
-        keep("\(name)-1-before")
-        // A finger at that point of the screen, whatever lies there: not the button's own tap.
-        app.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: at.midX - app.frame.minX, dy: at.midY - app.frame.minY)).tap()
-        print("[close-check] \(name): tapped \(at.midX), \(at.midY)")
-        sleep(2)
-        keep("\(name)-2-after")
-        sleep(4)
-        keep("\(name)-3-later")
-        print("[close-check] \(name): sheet still there \(close.exists), app state \(app.state.rawValue)")
+        let at = close.frame
+        print("[close-check] \(name): X at \(at), window \(app.windows.firstMatch.frame), hittable \(close.isHittable)")
+        var before = keep("\(name)-0-before")
+        for (go, y) in [at.midY, at.midY, at.maxY - 5].enumerated() {
+            print("[close-check] \(name): at \(Int(Date().timeIntervalSince1970)) tap \(go + 1) on \(at.midX), \(y)")
+            // A finger at that point of the screen, whatever lies there: not the button's own tap.
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: at.midX - app.frame.minX, dy: y - app.frame.minY)).tap()
+            sleep(3)
+            let after = keep("\(name)-\(go + 1)-after")
+            print("[close-check] \(name): after tap \(go + 1) the sheet is still there \(close.exists), the screen changed \(after != before)")
+            if after != before || !close.exists { break }
+            before = after
+        }
+        sleep(3)
     }
 
     func testPicker() {
