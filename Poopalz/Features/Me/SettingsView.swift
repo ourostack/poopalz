@@ -23,9 +23,9 @@ struct SettingsView: View {
                     .accessibilityIdentifier("me.deleteAccount")
                 }
                 .padding(.top, 8)
-                HStack(spacing: 24) {
-                    Link(destination: Links.privacy) { Text("Privacy at Poopalz").frame(minHeight: 44) }
-                    Link(destination: Links.support) { Text("Get help").frame(minHeight: 44) }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 24) { links }
+                    VStack(spacing: 0) { links }
                 }
                 .font(.poopalz(.footnote, weight: .semibold))
                 .foregroundStyle(Palette.accent)
@@ -37,6 +37,13 @@ struct SettingsView: View {
         }
         .background(Palette.cream)
         .poopalzTopBar("Settings", pushed: true)
+    }
+
+    @ViewBuilder private var links: some View {
+        Link(destination: Links.privacy) { Text("Privacy at Poopalz").frame(minHeight: 44) }
+        Link(destination: Links.support) { Text("Get help").frame(minHeight: 44) }
+        Link(destination: Links.tellUs) { Text("Tell us something").frame(minHeight: 44) }
+            .accessibilityIdentifier("settings.tellUs")
     }
 
     /// Where your things live, and what Poopalz counts.

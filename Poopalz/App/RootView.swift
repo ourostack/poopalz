@@ -40,7 +40,8 @@ struct RootView: View {
         }
         .task {
             model.telemetry.start()
-            model.opened()
+            // Reacting from a notification starts the app without anybody opening it.
+            if scenePhase == .active { model.opened() }
             Task { await model.forgetDeletedAccounts() }
             guard model.isOnboarded else { return }
             await model.flushOutbox(force: true)

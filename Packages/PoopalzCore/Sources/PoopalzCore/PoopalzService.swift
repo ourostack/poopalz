@@ -395,7 +395,7 @@ public struct HTTPPoopalzService: PoopalzService {
 
     public func react(dropID: String, emoji: Chosen, thrown: Bool) async throws {
         let id = dropID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? dropID
-        let _: Empty? = try await sendOptional("POST", "/v1/drops/\(id)/reactions", body: ReactionBody(emoji: emoji.picture == nil ? emoji.emoji : nil, picture: emoji.picture, thrown: thrown ? true : nil))
+        let _: Empty? = try await sendOptional("POST", "/v1/drops/\(id)/reactions", body: ReactionBody(emoji: emoji.picture == nil ? emoji.emoji : nil, picture: emoji.picture, thrown: thrown ? true : nil), repeatable: true)
     }
 
     public func sendPicture(_ png: Data, about dropID: String, drawn: Bool) async throws -> String {

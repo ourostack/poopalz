@@ -99,6 +99,8 @@ export function buildDropPush(senderName: string, type: PooType, dropId: string,
         alert: { title, body: (words ?? dropLine(senderName, type, line)) + fired(senderName, streak) },
         sound: "default",
         "thread-id": "drops",
+        // Holding it down offers a few reactions, in an app new enough to know this.
+        category: "drop",
       },
       kind: "drop",
       dropId,

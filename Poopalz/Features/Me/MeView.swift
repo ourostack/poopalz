@@ -140,6 +140,8 @@ enum Links {
     static let privacy = URL(string: "https://poopalz.org/privacy")!
     static let findingPals = URL(string: "https://poopalz.org/privacy#finding-pals")!
     static let support = URL(string: "https://poopalz.com/support")!
+    /// An email, with the version on it.
+    static let tellUs = URL(string: "mailto:support@poopalz.com?subject=\("Poopalz idea (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"))".addingPercentEncoding(withAllowedCharacters: .alphanumerics)!)")!
 }
 
 /// A row on Me that goes somewhere.

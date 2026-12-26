@@ -410,7 +410,6 @@ export class Room extends DurableObject<Env> {
     await this.env.DB.prepare("DELETE FROM here WHERE loo = ?1").bind(name).run();
     for (const [one, chucked] of counts) if (one) await this.count(one, chucked);
     for (const one of people) await this.stayed(one);
-    if (score > 0) await this.total("loo_scored");
     if (score >= FILLS_IT) await this.total("loo_filled");
     if (most > 0) await this.total(`loo_of_${most < 4 ? most : most < 8 ? "4_to_7" : "8_up"}`);
   }

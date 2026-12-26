@@ -179,6 +179,24 @@ struct PlayRoomTests {
         room.flush()
     }
 
+    @Test func theFifthTapGoesInByItselfIfNoneHas() async throws {
+        let model = try await model()
+        let done = await model.drop(.pizza, to: .all)
+        let room = model.celebration(of: .pizza, done, to: .all, dropID: done.dropID).room
+        room.still = true
+        room.appeared(on: screen)
+        await until { await !fake.lines.isEmpty }
+        for _ in 1...4 { room.chuck(at: 0.1, 0.5) }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(room.score == 0)
+        for _ in 5...12 { room.chuck(at: 0.1, 0.5) }
+        await until { room.score == 1 }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(room.score == 1)
+        #expect(await !fake.counted.contains(.gotOneIn))
+        room.flush()
+    }
+
     @Test func itFillsAndFlushesWithNobodyThereToo() async {
         let room = PlayRoom(api: fake, dropID: nil, kind: .pizza, isPooping: true)
         room.still = true

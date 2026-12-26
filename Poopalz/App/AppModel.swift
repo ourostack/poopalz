@@ -4,6 +4,7 @@ import Observation
 import PoopalzCore
 import SwiftUI
 import UIKit
+import UserNotifications
 
 /// What the app knows and does. Views read it; tests drive it with the fake API.
 @MainActor @Observable
@@ -1340,6 +1341,20 @@ final class AppModel {
             noteFailure(error, for: id, in: session)
             throw error
         }
+    }
+
+    /// Straight from a notification, with the app shut. If it can't go, another one says so.
+    func react(toPushed dropID: String, with emoji: ReactionEmoji) async {
+        do {
+            try await api.react(dropID: dropID, emoji: Chosen(emoji.rawValue), thrown: false)
+            telemetry.count(.reactedFromPush)
+        } catch {
+            let sorry = UNMutableNotificationContent()
+            sorry.body = "Your \(emoji.rawValue) didn't go. Tap to see that one."
+            sorry.userInfo = ["kind": PushRoute.Kind.reaction.rawValue, "dropId": dropID]
+            try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: dropID, content: sorry, trigger: nil))
+        }
+        await refreshFeed()
     }
 
     /// What pals have reacted with since the last ones that fell into your loo, leaving out any you've just seen fall. The

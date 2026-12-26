@@ -31,7 +31,38 @@ struct InviteButtons: View {
             }
             .accessibilityIdentifier("invite.how")
         }
-        .ouroFoldSheet(isPresented: Binding(get: { !texter.picked.isEmpty && texter.visit == model.visit }, set: { if !$0 { texter.picked = [] } }), surface: Palette.cream, closeLabel: nil) { PickedPalsSheet(texter: texter) }
+        .pickedPals(texter)
+    }
+}
+
+/// "Dropped!" with nobody to tell yet: the same picker and text as in My Pals.
+struct InviteAPal: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.ouroToast) private var toast
+    let account: Account
+    let size: OuroButtonSize
+    /// Kept by the page underneath, as looking up who you picked can outlast that screen.
+    let texter: InviteTexter
+
+    var body: some View {
+        OuroButton("Invite a pal", systemImage: "person.2.fill", size: size, shape: .pill, fullWidth: true) {
+            texter.start(model, handle: account.handle) { toast($0, tone: .destructive) }
+        }
+        .accessibilityIdentifier("celebration.invite")
+    }
+}
+
+extension View {
+    /// The people you picked to invite, when there's more to do than text one of them.
+    func pickedPals(_ texter: InviteTexter) -> some View { modifier(PickedPals(texter: texter)) }
+}
+
+private struct PickedPals: ViewModifier {
+    @Environment(AppModel.self) private var model
+    let texter: InviteTexter
+
+    func body(content: Content) -> some View {
+        content.ouroFoldSheet(isPresented: Binding(get: { !texter.picked.isEmpty && texter.visit == model.visit }, set: { if !$0 { texter.picked = [] } }), surface: Palette.cream, closeLabel: nil) { PickedPalsSheet(texter: texter) }
     }
 }
 

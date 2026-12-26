@@ -101,6 +101,14 @@ struct AppModelTests {
         #expect(model.pushAsk == nil)
     }
 
+    @Test func aReactionFromTheNotificationNeedsNoFeed() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        await join(model)
+        await model.react(toPushed: "d3", with: .joy)
+        #expect(model.feed.first { $0.id == "d3" }?.reactions.map(\.emoji) == ["😂"])
+    }
+
     @Test func someoneWhoAnsweredIOSIsNeverAskedAgain() async throws {
         let phone = Phone()
         (phone.answered, phone.says) = (true, false)

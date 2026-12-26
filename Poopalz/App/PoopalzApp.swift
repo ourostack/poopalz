@@ -29,6 +29,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        // Held down, a pal's drop offers these. They go without opening the app.
+        let few = [ReactionEmoji.raisedHands, .joy, .nauseated, .fire].map { UNNotificationAction(identifier: $0.rawValue, title: $0.rawValue) }
+        UNUserNotificationCenter.current().setNotificationCategories([UNNotificationCategory(identifier: "drop", actions: few, intentIdentifiers: [])])
         let model = model
         AppDependencyManager.shared.add(dependency: model)
         OpenWheelIntent.open = { [model] in model.tab = .wheel }
@@ -45,12 +48,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         }
     }
 
-    /// A tapped notification opens its drop in the feed.
+    /// A tapped notification opens its drop in the feed. One of the reactions under it just goes.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                             withCompletionHandler completionHandler: @escaping @Sendable () -> Void) {
         let route = PushRoute(userInfo: response.notification.request.content.userInfo)
+        let picked = ReactionEmoji(rawValue: response.actionIdentifier)
         Task { @MainActor in
-            if let route { self.model.open(push: route) }
+            if let picked, let drop = route?.dropID {
+                await self.model.react(toPushed: drop, with: picked)
+            } else if let route { self.model.open(push: route) }
             completionHandler()
         }
     }
