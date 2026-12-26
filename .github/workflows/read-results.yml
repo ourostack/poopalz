@@ -31,5 +31,5 @@ jobs:
             [ -f res/$i/Info.plist ] && mv res/$i res/$i.xcresult
           done
           find res -maxdepth 4 -name '*.xcresult' -prune | while read -r R; do
-            echo "=== $R"; bash .github/real.sh "$R" 2>&1 | cut -c1-330
+            echo "=== $R"; bash .github/real.sh "$R" 2>&1 | cut -c1-520
           done
