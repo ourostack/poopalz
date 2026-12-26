@@ -889,7 +889,11 @@ final class FirstDropUITests: XCTestCase {
         for (from, to) in [(at(0.2, 0.8), at(0.8, 0.8)), (at(0.3, 0.62), at(0.7, 0.62)), (at(0.4, 0.44), at(0.6, 0.44))] { from.press(forDuration: 0.05, thenDragTo: to) }
         app.buttons["Red"].tap()
         at(0.1, 0.1).press(forDuration: 0.05, thenDragTo: at(0.9, 0.2))
+        // A slow simulator finishes a line seconds after the finger lifts. Nobody undoes or closes before they see it.
+        func ready(_ id: String) { expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: app.buttons[id]); waitForExpectations(timeout: patience) }
+        ready("draw.undo")
         app.buttons["draw.undo"].tap()
+        ready("draw.done")
         proof("draw-paper")
         // Changed your mind? It's still there if you change it back.
         app.buttons["draw.close"].tap()
