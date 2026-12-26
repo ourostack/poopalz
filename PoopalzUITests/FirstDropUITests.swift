@@ -106,6 +106,17 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [met], timeout: patience), .completed, "\(element) never met \(condition)")
     }
 
+    /// The link looked right and did nothing when tapped.
+    func testThePrivacyLinkOpensThePage() {
+        let app = launch()
+        XCTAssertTrue(app.buttons["onboarding.start"].waitForExistence(timeout: patience))
+        app.buttons["onboarding.start"].tap()
+        let link = app.descendants(matching: .any)["signin.privacy"].firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: patience))
+        link.tap()
+        XCTAssertTrue(XCUIApplication(bundleIdentifier: "com.apple.mobilesafari").wait(for: .runningForeground, timeout: patience), "the privacy page should open in Safari")
+    }
+
     /// Hello, then the sign-in step, with a phone number or an email typed and a code asked for.
     private func askForCode(_ app: XCUIApplication, to contact: String, button: String, shot: String) {
         let start = app.buttons["onboarding.start"]
