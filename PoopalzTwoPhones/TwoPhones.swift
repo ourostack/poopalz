@@ -238,6 +238,10 @@ final class TwoPhones: XCTestCase {
 
         // Off to another app: the line closes. Coming back opens it again, with everything where it was.
         phone.goHome()
+        // Opened before iOS has put it away, it goes away after all, and stays there.
+        let end = Date.now.addingTimeInterval(patience)
+        while !app.wait(for: .runningBackground, timeout: 1), app.state == .runningForeground, Date.now < end {}
+        XCTAssertNotEqual(app.state, .runningForeground, "iOS never put Poopalz away")
         app.activate()
         try see("Jordan came back to an empty screen") { state in state.things.contains { $0.isWhere(flung) } }
         try phone.post("back")
