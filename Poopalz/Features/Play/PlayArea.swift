@@ -4,6 +4,7 @@ import SwiftUI
 
 /// Where the things fly. Tap to chuck one, hold to pour them, grab one to fling it.
 struct PlayArea: View {
+    var quiet = false
     let room: PlayRoom
     @State private var hand = Hand()
     @GestureState private var isTouching = false
@@ -51,14 +52,13 @@ struct PlayArea: View {
         .onChange(of: room.isOver) { drop() }
         // A fold, or Done with another finger: nobody else will say your finger is up.
         .onDisappear { drop() }
-        .accessibilityElement()
-        .accessibilityLabel("Chuck one")
-        .accessibilityValue(value)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction { chuck(at: CGPoint(x: .random(in: 0.2...0.8), y: .random(in: 0.2...0.6))) }
-        .accessibilityAction(named: "Get one in the loo") { room.lob() }
-        .accessibilityIdentifier("play.area")
-        .accessibilityHidden(room.isOver)
+        .modifier(RingTry(said: { AnyView($0.accessibilityElement()
+            .accessibilityLabel("Chuck one")
+            .accessibilityValue(value)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { chuck(at: CGPoint(x: .random(in: 0.2...0.8), y: .random(in: 0.2...0.6))) }
+            .accessibilityAction(named: "Get one in the loo") { room.lob() }
+            .accessibilityIdentifier("play.area")) }, over: room.isOver, quiet: quiet))
     }
 
     private var value: String {
@@ -329,7 +329,8 @@ struct PlayScreen<Controls: View>: View {
                 .padding(.horizontal, 24)
                 .padding(.top, sideBySide ? 10 : 24)
                 .frame(maxWidth: .infinity)
-                PlayArea(room: room)
+                PlayArea(quiet: isPicking, room: room)
+                    .modifier(RingOuter(quiet: isPicking, over: room.isOver))
             }
             HStack(alignment: .top, spacing: 12) {
                 controls(sideBySide).frame(maxWidth: .infinity)
@@ -343,5 +344,28 @@ struct PlayScreen<Controls: View>: View {
                 .padding(.vertical, sideBySide ? 8 : 16)
                 .frame(maxWidth: 520)
         }
+    }
+}
+
+/// THROWAWAY: which way of hiding the loo does VoiceOver believe?
+@MainActor let ringTry = UserDefaults.standard.integer(forKey: "PoopalzRing")
+struct RingTry: ViewModifier {
+    let said: (AnyView) -> AnyView
+    let over: Bool
+    let quiet: Bool
+    func body(content: Content) -> some View {
+        switch ringTry {
+        case 1: said(AnyView(content))
+        case 2: said(AnyView(content)).accessibilityHidden(quiet || over)
+        case 3: content.accessibilityHidden(true).overlay { if !quiet, !over { said(AnyView(Color.clear)).allowsHitTesting(false) } }
+        default: said(AnyView(content)).accessibilityHidden(over)
+        }
+    }
+}
+struct RingOuter: ViewModifier {
+    let quiet: Bool
+    let over: Bool
+    func body(content: Content) -> some View {
+        if ringTry == 1 { content.accessibilityHidden(quiet || over) } else { content }
     }
 }

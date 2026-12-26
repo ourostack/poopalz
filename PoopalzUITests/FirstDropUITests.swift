@@ -641,6 +641,34 @@ final class FirstDropUITests: XCTestCase {
         frames("any-emoji-loo", count: 4)
     }
 
+    /// THROWAWAY
+    func testRingVoiceOver() {
+        for n in 0...3 {
+            let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzRing", "\(n)"])
+            XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
+            app.buttons["wheel.drop"].tap()
+            XCTAssertTrue(app.buttons["picker.send"].waitForExistence(timeout: patience))
+            app.buttons["picker.send"].tap()
+            XCTAssertTrue(app.buttons["play.react"].waitForExistence(timeout: patience))
+            var notes = "try \(n)\nbefore: \(app.buttons.matching(identifier: "play.area").count)\n"
+            app.buttons["play.react"].tap()
+            XCTAssertTrue(app.buttons["react.any"].waitForExistence(timeout: patience))
+            for wait in [0, 1, 4] {
+                sleep(UInt32(wait))
+                notes += "ring up, +\(wait)s: \(app.buttons.matching(identifier: "play.area").count) any-hittable \(app.buttons["react.any"].isHittable)\n"
+            }
+            notes += app.debugDescription
+            app.buttons["play.react"].tap()
+            sleep(2)
+            notes += "\nring down: \(app.buttons.matching(identifier: "play.area").count) hittable \(app.buttons["play.area"].firstMatch.isHittable)\n"
+            let words = XCTAttachment(string: notes)
+            words.name = "ring-\(n)"
+            words.lifetime = .keepAlways
+            add(words)
+            app.terminate()
+        }
+    }
+
     /// A picture a pal made shows on the drop, and flies about in the loo.
     func testPictures() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", "feed", "-PoopalzPicture", "YES", "-PoopalzCrowd", "5"])
