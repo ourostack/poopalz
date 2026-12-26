@@ -127,7 +127,6 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: patience))
         proof("onboarding-code-\(shot)")
         XCTAssertTrue(app.buttons["signin.back"].isHittable, "the number pad shouldn't cover the way out")
-        XCTAssertTrue(app.buttons["signin.resend"].label.hasPrefix("Send it again in "), "a button you can't press yet should say when")
     }
 
     /// Signs in by email. The fake's link opens itself when you come back to the app.
@@ -154,7 +153,8 @@ final class FirstDropUITests: XCTestCase {
         save.tap()
     }
 
-    /// A phone number in the same field: a wrong code says so and clears, and the right one goes in by itself.
+    /// A phone number in the same field: a wrong code says so and clears, another can go half a
+    /// minute after the first, and the right one goes in by itself.
     func testSignInWithAPhoneNumber() {
         let app = launch()
         askForCode(app, to: "(555) 201-0123", button: "Text me a code", shot: "phone")
@@ -163,6 +163,8 @@ final class FirstDropUITests: XCTestCase {
         code.typeText("000000")
         XCTAssertTrue(app.descendants(matching: .any)["signin.failure"].firstMatch.waitForExistence(timeout: patience))
         proof("onboarding-code-wrong")
+        // It counts down to when another can go, and gets there.
+        wait(for: "label == 'Send it again' AND isEnabled == true", on: app.buttons["signin.resend"])
         code.tap()
         code.typeText("123456")
         XCTAssertTrue(app.textFields["profile.name"].firstMatch.waitForExistence(timeout: patience))
