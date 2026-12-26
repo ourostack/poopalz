@@ -853,7 +853,9 @@ final class FirstDropUITests: XCTestCase {
         // Apple's picker, with the simulator's own pictures.
         let photo = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo'")).firstMatch
         XCTAssertTrue(photo.waitForExistence(timeout: patience))
-        photo.tap()
+        // The picker is another app's page, so XCUITest can't say when a picture there takes taps.
+        sleep(2)
+        photo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let kept = app.buttons["picture.kept"]
         XCTAssertTrue(kept.waitForExistence(timeout: patience))
         XCTAssertEqual(kept.label, "Your picture, hidden")
