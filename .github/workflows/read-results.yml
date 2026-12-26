@@ -11,23 +11,31 @@ permissions:
 jobs:
   read:
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { run: "51906739089", name: two-phones-Poopalz }
+          - { run: "51948388206", name: test-results }
+          - { run: "51970032227", name: test-results }
+          - { run: "51962607515", name: test-results }
     env:
       GH_TOKEN: ${{ github.token }}
-      RUN: "51970032227"
+      RUN: ${{ matrix.run }}
     steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
       - run: |
-          mkdir -p res out diag
-          gh run download "$RUN" -R "$GITHUB_REPOSITORY" -n test-results -D res/result.xcresult
-          R=res/result.xcresult
-          [ -d "$R/Test.xcresult" ] && R="$R/Test.xcresult"
-          T="FirstDropUITests/testFirstRunWheelDropDetails()"
-          xcrun xcresulttool export diagnostics --path "$R" --output-path diag > /dev/null
-          a=$(find diag -name '*.logarchive' | head -1)
-          TZ=UTC /usr/bin/log show --archive "$a" --info --debug --style compact --start "2026-12-26 16:17:36" --end "2026-12-26 16:17:44" > all.txt 2>/dev/null; wc -l all.txt
-          for w in "16:17:3[67]" "16:17:4[123]"; do echo "=== $w"
-          grep -E "$w" all.txt | grep -iE "presence|digitizer|contacts?:|contact |cancel(l|ing|ed)? *(touch|path)|canceling|touches|tracking" | cut -c12-330 | head -45; done
-          echo hi > out/x.txt
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: read, path: out, retention-days: 14 }
+          mkdir -p res
+          i=0
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/artifacts" --jq '.artifacts[]|select(.name=="${{ matrix.name }}")|.id'); do
+            i=$((i+1)); mkdir -p res/$i; gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > res/$i.zip; ditto -x -k res/$i.zip res/$i
+            [ -f res/$i/Info.plist ] && mv res/$i res/$i.xcresult
+          done
+          find res -maxdepth 4 -name '*.xcresult' -prune | while read -r R; do
+            echo "=== $R"; d="diag-$(echo "$R" | tr -c 'a-zA-Z0-9\n' -)"
+            xcrun xcresulttool export diagnostics --path "$R" --output-path "$d" > /dev/null 2>&1
+            find "$d" -name '*.logarchive' > list; cat list | head
+            tr '\n' '\0' < list | xargs -0 python3 -I .github/count.py "$R" 2>&1 | cut -c1-330
+          done
