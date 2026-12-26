@@ -7,7 +7,7 @@ import UIKit
 final class PrivatePictures {
     private let folder: URL
     /// Counts changes, so a page showing one looks again.
-    private var changes = 0
+    private(set) var changes = 0
 
     /// `folder` is kept out of the phone's own backup, like the log it's beside.
     init(beside log: URL) { folder = log.deletingLastPathComponent().appendingPathComponent("pictures", isDirectory: true) }
@@ -19,13 +19,11 @@ final class PrivatePictures {
         return FileManager.default.fileExists(atPath: file(entry).path)
     }
 
-    func picture(of entry: UUID) -> UIImage? {
-        _ = changes
-        return UIImage(contentsOfFile: file(entry).path)
-    }
+    /// Nil while the phone is locked, too.
+    func picture(of entry: UUID) -> UIImage? { UIImage(contentsOfFile: file(entry).path) }
 
-    func keep(_ image: UIImage, for entry: UUID) throws {
-        guard let small = Self.small(image) else { throw CocoaError(.fileReadCorruptFile) }
+    /// `small` is what ``small(_:)`` made.
+    func keep(_ small: Data, for entry: UUID) throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try small.write(to: file(entry), options: [.atomic, .completeFileProtection])
         changes += 1
@@ -36,8 +34,8 @@ final class PrivatePictures {
         changes += 1
     }
 
-    /// Drawn afresh, so nothing else in the file is kept, such as where it was taken.
-    static func small(_ image: UIImage) -> Data? {
+    /// Slow for a big photo, so not on the main thread. Drawn afresh, so nothing else in the file is kept, such as where it was taken.
+    nonisolated static func small(_ image: UIImage) -> Data? {
         let longest = max(image.size.width, image.size.height)
         guard longest > 0 else { return nil }
         let scale = min(1, 1600 / longest)

@@ -1,8 +1,9 @@
+import AVFoundation
 import OuroHX
 import PhotosUI
 import SwiftUI
 
-/// A picture for your own log. It's blurred until you tap it, as you may not be alone.
+/// A picture for your own log. It's blurred until you tap it, and again when you leave the app, as you may not be alone.
 struct PrivatePictureRow: View {
     let entry: UUID
     @Environment(AppModel.self) private var model
@@ -11,6 +12,9 @@ struct PrivatePictureRow: View {
     @State private var isTaking = false
     @State private var chosen: PhotosPickerItem?
     @State private var isShown = false
+    @State private var picture: UIImage?
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -18,13 +22,13 @@ struct PrivatePictureRow: View {
                 .font(.poopalz(.title3))
                 .foregroundStyle(Palette.cocoa)
                 .accessibilityAddTraits(.isHeader)
-            if let picture = model.privatePictures.picture(of: entry) {
-                Button { withAnimation(.smooth) { isShown.toggle() } } label: {
-                    Image(uiImage: picture)
+            if model.privatePictures.has(entry) {
+                Button { withAnimation(reduceMotion ? nil : .smooth) { isShown.toggle() } } label: {
+                    Image(uiImage: picture ?? UIImage())
                         .resizable()
                         .scaledToFit()
                         .blur(radius: isShown ? 0 : 28, opaque: true)
-                        .frame(maxWidth: .infinity, maxHeight: isShown ? 420 : 120)
+                        .frame(maxWidth: .infinity, minHeight: 120, maxHeight: isShown ? 420 : 120)
                         .clipShape(.rect(cornerRadius: 18, style: .continuous))
                         .contentShape(.rect)
                 }
@@ -34,12 +38,12 @@ struct PrivatePictureRow: View {
                 .accessibilityIdentifier("picture.kept")
                 OuroButton("Delete it", systemImage: "trash", tone: .destructive, variant: .plain, size: .sm) {
                     model.privatePictures.delete([entry])
-                    isShown = false
+                    (isShown, picture) = (false, nil)
                 }
                 .accessibilityIdentifier("picture.delete")
             } else {
                 Menu {
-                    if UIImagePickerController.isSourceTypeAvailable(.camera) { Button("Take one", systemImage: "camera") { isTaking = true } }
+                    if UIImagePickerController.isSourceTypeAvailable(.camera) { Button("Take one", systemImage: "camera", action: take) }
                     Button("Choose one", systemImage: "photo") { isChoosing = true }
                 } label: {
                     Label("Add a picture", systemImage: "camera")
@@ -61,15 +65,28 @@ struct PrivatePictureRow: View {
         .onChange(of: chosen) {
             guard let chosen else { return }
             self.chosen = nil
-            Task { keep((try? await chosen.loadTransferable(type: Data.self)).flatMap(UIImage.init)) }
+            Task { await keep((try? await chosen.loadTransferable(type: Data.self)).flatMap(UIImage.init)) }
         }
-        .fullScreenCover(isPresented: $isTaking) { PrivateCamera { keep($0) }.ignoresSafeArea() }
+        .onChange(of: phase) { if phase != .active { isShown = false } }
+        // Again when you're back, because a locked phone can't open it.
+        .task(id: [model.privatePictures.changes, phase == .active ? 1 : 0]) {
+            if let found = await model.privatePictures.picture(of: entry)?.byPreparingForDisplay() { picture = found }
+        }
+        .fullScreenCover(isPresented: $isTaking) { PrivateCamera { image in Task { await keep(image) } }.ignoresSafeArea() }
     }
 
-    private func keep(_ image: UIImage?) {
+    private func take() {
+        guard ![.denied, .restricted].contains(AVCaptureDevice.authorizationStatus(for: .video)) else {
+            toast("Turn on Camera for Poopalz in the iPhone's Settings app first.", tone: .destructive)
+            return
+        }
+        isTaking = true
+    }
+
+    private func keep(_ image: UIImage?) async {
         do {
             guard let image else { throw CocoaError(.fileReadCorruptFile) }
-            try model.keepPicture(image, for: entry)
+            try await model.keepPicture(image, for: entry)
         } catch { toast("That one wouldn't save. Try another?", tone: .destructive) }
     }
 }
