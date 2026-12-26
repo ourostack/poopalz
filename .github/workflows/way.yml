@@ -1,0 +1,32 @@
+name: The whole way through, on film (never merges)
+on:
+  push:
+    branches: [probe/whole-way-open]
+permissions:
+  contents: read
+jobs:
+  open:
+    name: The Duo, open
+    uses: ourostack/ouro-ui-apple/.github/workflows/duo-tour.yml@main
+    with:
+      name: Film
+      project: Poopalz.xcodeproj
+      scheme: Poopalz
+      only-testing: PoopalzUITests/WholeWay/testOpen
+      timeout-minutes: 90
+      prepare: |
+        xcodegen generate
+      after: |
+        run="$(find "$DERIVED/Build/Products" -maxdepth 1 -name '*.xctestrun' | head -1)"
+        bash .github/film.sh "$run" "$DUO_DIR/shots/film" largest
+  few:
+    name: Only the films
+    needs: open
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: duo-tour-Film, path: all }
+      - run: mkdir few; cp "$(dirname "$(find all -name Pals.mp4 | head -1)")"/* few/; ls -l few
+      - uses: actions/upload-artifact@v4
+        with: { name: way-duo-open, path: few, retention-days: 30 }
