@@ -47,7 +47,7 @@ extension LooButton {
     }
 
     /// Off once you have. If it was another phone of yours, there's nothing to do here but go.
-    static func flush(_ room: PlayRoom, id: String, variant: OuroButtonVariant = .solid, action: @escaping () -> Void) -> Self {
+    @MainActor static func flush(_ room: PlayRoom, id: String, variant: OuroButtonVariant = .solid, action: @escaping () -> Void) -> Self {
         LooButton(words: room.isOver && !room.hasFlushed ? "Done" : "Flush 🚽", id: id, variant: variant, isOff: room.hasFlushed, action: action)
     }
 }
