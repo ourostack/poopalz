@@ -1,18 +1,12 @@
-# #267: did the swipe reach the phone, and had Settings finished sliding in? Read from the first try's results, by id.
+# #267: what the phone logged while the finger swiped, 23:00:34 to 23:00:38 UTC.
 set -u
-mkdir -p out r at; gh api repos/ourostack/poopalz/actions/artifacts/17940922097/zip > r.zip; unzip -q r.zip -d r
-mv r r.xcresult; X=r.xcresult; ls r.xcresult | head > out/files.txt
-id='FirstDropUITests/testSettingsHasTheSwitchesAndTheWayOut()'
-xcrun xcresulttool get test-results activities --path "$X" --test-id "$id" > a.json
-jq -r '[.. | objects | select(.title? != null) | "\(.startTime // "") \(.title)"] | .[]' a.json | cut -c1-240 > all.txt
-n=$(grep -n "me.backup" all.txt | head -1 | cut -d: -f1); tail -n +"${n:-1}" all.txt | head -90 > out/steps.txt
-xcrun xcresulttool export attachments --path "$X" --test-id "$id" --output-path at > /dev/null
-jq -r '.[].attachments[]|"\(.exportedFileName)\t\(.suggestedHumanReadableName)\t\(.timestamp)"' at/manifest.json > out/names.tsv
-python3 -m pip install --break-system-packages imageio-ffmpeg==0.6.0 2>&1 | tail -1; F=$(python3 -c 'import imageio_ffmpeg as i;print(i.get_ffmpeg_exe())')
-v=$(grep -i 'Screen Recording' out/names.tsv | tail -1 | cut -f1)
-"$F" -i "at/$v" 2>&1 | grep Duration > out/length.txt
-# The swipe comes in the first minute; then nothing happens for three.
-"$F" -v error -i "at/$v" -t 60 -vf "fps=3,scale=130:-1,tile=18x10" -frames:v 1 out/film.png
-# What the phone logged about touches around it.
-find r.xcresult \( -name '*.log' -o -name '*.txt' \) -size +1k | xargs ls -l > out/logs.txt 2>/dev/null
+mkdir -p out r.xcresult d; gh api repos/ourostack/poopalz/actions/artifacts/17940922097/zip > r.zip; unzip -q r.zip -d r.xcresult
+date -u -r 1798326035 > out/when.txt
+xcrun xcresulttool export diagnostics --path r.xcresult --output-path d > /dev/null
+find d -name '*.logarchive' > out/archives.txt; cp out/archives.txt out/archives.txt.copy
+n=0; while read -r a; do n=$((n+1))
+  TZ=UTC log show --archive "$a" --style compact --info --debug --start "$(date -u -r 1798326034 '+%Y-%m-%d %H:%M:%S+0000')" --end "$(date -u -r 1798326038 '+%Y-%m-%d %H:%M:%S+0000')" > all$n.txt 2>&1
+  wc -l all$n.txt >> out/archives.txt
+  grep -iE "digitizer|cancel|touch|gesture|Poopalz\[.*(pop|transition)|hang|systemGesture|edge" all$n.txt | cut -c1-330 | head -220 > out/touch$n.txt
+done < out/archives.txt.copy 2>/dev/null || true
 ls -l out
