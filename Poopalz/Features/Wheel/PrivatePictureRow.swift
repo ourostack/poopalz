@@ -77,7 +77,8 @@ struct PrivatePictureRow: View {
 
     private func take() {
         guard ![.denied, .restricted].contains(AVCaptureDevice.authorizationStatus(for: .video)) else {
-            return toast("Turn on Camera for Poopalz in the iPhone's Settings app first.", tone: .destructive)
+            toast("Turn on Camera for Poopalz in the iPhone's Settings app first.", tone: .destructive)
+            return
         }
         isTaking = true
     }
