@@ -1,0 +1,78 @@
+name: Close check (never merges)
+
+on:
+  push:
+    branches: [probe/close-check]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Each X on a shut Duo, ${{ matrix.ref }}
+    runs-on: xcode-27
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: ["testflight/55"]
+    env:
+      OURO_SIM_DEVICE: iPhone Duo
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ matrix.ref }}", path: app, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: check, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { repository: ourostack/ouro-ui-apple, path: tooling, persist-credentials: false }
+      - run: sh tooling/scripts/select-xcode.sh 26.0
+      - run: scripts/install-xcodegen.sh
+        working-directory: tooling
+      - name: A simulated Duo, booting while the app builds
+        working-directory: tooling
+        run: python3 -I scripts/ci-simulator.py start close-check
+      - name: Build that commit, with this one test beside its own
+        working-directory: app
+        run: |
+          set -o pipefail
+          echo "App commit: $(git rev-parse HEAD)"
+          cp ../check/PoopalzUITests/CloseCheck.swift PoopalzUITests/
+          git status --short
+          xcodegen generate
+          xcodebuild build-for-testing -project Poopalz.xcodeproj -scheme Poopalz -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/build" CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/build.log" 2>&1 || { grep error: "$RUNNER_TEMP/build.log" | sort -u | head -20; exit 1; }
+          echo "Built with:"; find . -name Package.resolved -not -path '*/checkouts/*' | head -1 | xargs cat | grep -A5 ouro-ui-apple
+      - name: The simulator finished booting
+        working-directory: tooling
+        run: python3 -I scripts/ci-simulator.py wait close-check 600
+      - name: Tap each X, on film
+        run: |
+          mkdir -p out
+          echo "iOS $(xcrun simctl getenv "$UDID" SIMULATOR_RUNTIME_VERSION)"
+          xcrun simctl io "$UDID" enumerate | grep -iE "display|size" | head -20 || true
+          run="$(find "$RUNNER_TEMP/build/Build/Products" -maxdepth 1 -name '*.xctestrun' | head -1)"
+          for which in Picker Drawing; do
+            for try in 1 2; do
+              xcrun simctl io "$UDID" recordVideo --display=1 --codec=h264 --force "$RUNNER_TEMP/$which-$try.mov" > "$RUNNER_TEMP/film.log" 2>&1 &
+              film=$!
+              xcodebuild test-without-building -xctestrun "$run" -destination "id=$UDID" -parallel-testing-enabled NO \
+                -only-testing:"PoopalzUITests/CloseCheck/test$which" -resultBundlePath "$RUNNER_TEMP/$which-$try.xcresult" > "$RUNNER_TEMP/$which-$try.log" 2>&1 || true
+              kill -INT $film; wait $film || true
+              cat "$RUNNER_TEMP/film.log"
+              grep -E "close-check|error:|Test Case.*(passed|failed)" "$RUNNER_TEMP/$which-$try.log" | cut -c1-300 || true
+              grep -q "close-check.*still there" "$RUNNER_TEMP/$which-$try.log" && break
+            done
+            avconvert --source "$RUNNER_TEMP/$which-$try.mov" --preset Preset960x540 --output "out/$which.mov" --replace || true
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$which-$try.xcresult" --output-path "$RUNNER_TEMP/$which-all" || true
+            jq -r '.[].attachments[] | "\(.exportedFileName) \(.suggestedHumanReadableName)"' "$RUNNER_TEMP/$which-all/manifest.json" | grep -E "(picker|drawing)-[123]" |
+            while read -r file name; do
+              sips -s format jpeg -s formatOptions 80 --resampleWidth 700 "$RUNNER_TEMP/$which-all/$file" --out "out/$(echo "$name" | sed -E 's/_[0-9]+_.*//').jpg" > /dev/null
+            done
+          done
+          ls -l out
+      - name: A name for the files
+        if: always()
+        run: echo "NAME=$(echo '${{ matrix.ref }}' | tr / -)" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "close-${{ env.NAME }}", path: out, retention-days: 30 }
