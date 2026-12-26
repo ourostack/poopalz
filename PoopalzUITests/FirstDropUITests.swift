@@ -880,6 +880,8 @@ final class FirstDropUITests: XCTestCase {
     /// The line your pals get is there before you send. Leave it, roll another, or write your own.
     func testSomethingsBrewing() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES"])
+        XCTAssertTrue(app.buttons["wheel.brewing"].waitForExistence(timeout: patience))
+        proof("brewing-button")
         app.buttons["wheel.brewing"].tap()
         XCTAssertTrue(app.buttons["picker.send"].waitForExistence(timeout: patience))
         app.buttons["picker.send"].tap()
