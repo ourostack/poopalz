@@ -68,7 +68,7 @@ struct MainTabs: View {
                 MeView()
             }
         }
-        .tint(Palette.accent)
+        .tint(backTry == 3 ? nil : backTry == 6 ? Palette.brown : Palette.accent)
         .sensoryFeedback(.success, trigger: model.justJoined) { $1 != nil }
         .onChange(of: model.justJoined) { _, pal in
             guard let pal else { return }

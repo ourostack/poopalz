@@ -4,6 +4,13 @@ import SwiftUI
 // Ari's 2019 chrome: the brown top bar, his "+" and his line glyphs
 // (brand/original/svg: add-button, chevron, magnifier, close).
 
+/// THROWAWAY: which tint reaches the Back button?
+@MainActor let backTry: Int = {
+    let n = UserDefaults.standard.integer(forKey: "PoopalzBack")
+    if n == 4 { UINavigationBar.appearance().tintColor = UIColor(Palette.brown) }
+    return n
+}()
+
 /// A main screen: its own navigation stack, with his brown carried down any side iOS keeps for itself.
 ///
 /// The iPhone Duo puts the clock and the tab rail down the right side, on the cover and on the open right page. A
@@ -16,7 +23,7 @@ struct PoopalzStack<Content: View>: View {
     var body: some View {
         NavigationStack { content }
             // iOS fills the Back button with this. The bar is always dark, where the accent is orange and hid the arrow.
-            .tint(Palette.brown)
+            .tint(backTry == 3 ? nil : backTry == 5 ? Color(hex: 0xFCF5EB) : Palette.brown)
             .overlay {
                 GeometryReader { proxy in
                     let safe = proxy.safeAreaInsets
@@ -48,7 +55,7 @@ extension View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
-            .tint(Palette.accent)
+            .tint(backTry == 2 || backTry == 3 ? nil : Palette.accent)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -64,6 +71,7 @@ extension View {
             .toolbarColorScheme(.dark, for: .navigationBar)
             // iOS picks the clock's colour from the rows passing behind the brown, so on a shut iPhone Duo it went black.
             .scrollEdgeEffectHidden(true, for: .top)
+            .modifier(BackTry())
     }
 }
 
@@ -165,5 +173,15 @@ struct Glyph: View {
 extension View {
     func onRowColour() -> some View {
         foregroundStyle(.white).shadow(color: .black.opacity(0.22), radius: 1.5, y: 1)
+    }
+}
+
+struct BackTry: ViewModifier {
+    func body(content: Content) -> some View {
+        switch backTry {
+        case 1, 6: content.tint(Palette.brown)
+        case 5: content.tint(Color(hex: 0xFCF5EB))
+        default: content
+        }
     }
 }

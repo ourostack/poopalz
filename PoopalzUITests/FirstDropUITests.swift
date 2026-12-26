@@ -688,6 +688,19 @@ final class FirstDropUITests: XCTestCase {
         frames("any-emoji-loo", count: 4)
     }
 
+    /// THROWAWAY
+    func testBackButtonTries() {
+        for n in 0...6 {
+            let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzSeedLog", "YES", "-PoopalzTab", "me", "-PoopalzBack", "\(n)"])
+            XCTAssertTrue(app.buttons["me.settings"].waitForExistence(timeout: patience))
+            app.buttons["me.settings"].tap()
+            XCTAssertTrue(app.switches["me.telemetry"].firstMatch.waitForExistence(timeout: patience))
+            sleep(2)
+            proof("back-\(n)")
+            app.terminate()
+        }
+    }
+
     /// A picture a pal made shows on the drop, and flies about in the loo.
     func testPictures() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", "feed", "-PoopalzPicture", "YES", "-PoopalzCrowd", "5"])
