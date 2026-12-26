@@ -2,9 +2,8 @@
 (() => {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  // ---- The poo wheel (the 13 types from 2016) ----------------------------
+  // ---- The poo wheel (the app's 12 kinds) ----------------------------
   const TYPES = [
-    ["🚨", "warning", "Clear the hallway."],
     ["💨", "gassy", "All bark, no bite."],
     ["👶", "baby", "Small but mighty."],
     ["👌", "perfect", "Textbook. Frame it."],
@@ -18,8 +17,8 @@
     ["💥", "explosive", "Brace yourself."],
     ["💩", "good'ol", "A classic."],
   ];
-  // Ari's wheel colours (brand/original/palette.json "wheel", in PooType order).
-  const FILLS = ["#9c9a1e", "#8f9d24", "#83a02d", "#77a23a", "#6aa547", "#5ea856", "#57a65f", "#569a5b", "#5b884f", "#607644", "#656538", "#6a542c", "#704221"];
+  // Ari's wheel colours from 2019 (brand/original/palette.json "wheel", in the wheel's order).
+  const FILLS = ["#9c9a1e", "#8e9d25", "#81a02f", "#73a33d", "#66a64c", "#59a95d", "#54a260", "#598f53", "#5e7b47", "#64683a", "#69562d", "#704221"];
 
   // The wheel is a dial: turn it (drag or flick) or tap a kind, and the one you chose snaps under the pointer.
   // Then the centre button sends it. Nothing here is random.
