@@ -18,6 +18,8 @@ import SwiftUI
     private(set) var seat = 0
     /// You've flushed, or everybody pooping has.
     private(set) var isOver = false
+    /// It was you, on this phone.
+    private(set) var hasFlushed = false
     /// When the last flush was, while it's still going down the pan, and what's in it.
     private(set) var flushing: Date?
     @ObservationIgnored private(set) var flushed: [PlayField.Spot] = []
@@ -152,6 +154,7 @@ import SwiftUI
     /// You're done: everything goes down the pan, here and on everybody's phone.
     func flush() {
         guard !isOver else { return }
+        hasFlushed = true
         leave()
         end()
     }

@@ -1509,7 +1509,7 @@ final class AppModel {
         let told = result.outcome != .sent(recipients: 0)
         let room = room(told ? dropID : nil, type, isPooping: true)
         if dropID != nil { sitting = room }
-        return WheelScreen.Celebration(type: type, message: words(for: result.outcome, to: audience) + (dropID != nil && leftBehind == dropID ? " Your words didn't fit, so they got one of ours." : "") + (sent && streak > 1 ? " 🔥 \(streak) days in a row!" : ""), sent: sent, room: room)
+        return WheelScreen.Celebration(type: type, message: words(for: result.outcome, to: audience) + (dropID != nil && leftBehind == dropID ? " Your words didn't fit, so they got one of ours." : "") + (sent && streak > 1 ? " 🔥 \(streak) days in a row!" : ""), sent: sent, isAlone: pals.isEmpty, room: room)
     }
 
     #if DEBUG

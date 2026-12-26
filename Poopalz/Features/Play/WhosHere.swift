@@ -2,7 +2,7 @@ import OuroHX
 import PoopalzCore
 import SwiftUI
 
-/// Everybody in the loo, in a row: what each one dropped (or 👀) in a ring of their colour. A face hops when its owner
+/// Everybody in the loo, in a row, just you to start with: what each one dropped (or 👀) in a ring of their colour. A face hops when its owner
 /// throws something. Tap one to block or report them.
 struct WhosHere: View {
     let room: PlayRoom
@@ -10,11 +10,15 @@ struct WhosHere: View {
     let compact: Bool
     let onAsk: (_ person: PlayPerson, _ report: Bool) -> Void
     @State private var width: CGFloat = 320
+    /// A line of `Face`'s name.
+    @ScaledMetric(relativeTo: .caption) private var nameHeight: CGFloat = 16
     /// On each side, so a face knows where it is over the play area.
     static let margin: CGFloat = 20
 
     var body: some View {
-        let all = PlayWords.inOrder(room.people, you: room.seat)
+        // You, until the line is up. A 🚨 isn't a poo yet.
+        let you = PlayPerson(seat: room.seat, poo: room.isPooping && room.kind != .warning, kind: room.isPooping ? room.kind : nil)
+        let all = room.people.isEmpty ? [you] : PlayWords.inOrder(room.people, you: room.seat)
         let named = all.count <= 5 && !compact
         let side: CGFloat = compact || all.count > 8 ? 34 : named ? 46 : 38
         let gap: CGFloat = 6
@@ -40,6 +44,8 @@ struct WhosHere: View {
             }
         }
         .frame(maxWidth: .infinity)
+        // As tall for thirty as for one.
+        .frame(height: compact ? 34 : 50 + nameHeight, alignment: .top)
         .coordinateSpace(.named("faces"))
         .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
         // Not when a face disappears: on a fold, the row it was in goes after the new one has said where they are.

@@ -7,6 +7,7 @@ import SwiftUI
 struct WheelScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.ouroToast) private var toast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The kind the wheel is turned to. Shared, so it survives the Duo opening and shutting.
     @Environment(WheelPick.self) private var pick
     /// `.closed` on the iPhone Duo's cover screen, where the newest drop sits under the wheel.
@@ -21,6 +22,8 @@ struct WheelScreen: View {
     // Kept too: folding mid-send must not offer Send again, or lose the celebration that follows.
     @OuroKeptState private var sending = false
     @OuroKeptState private var celebration: Celebration? = nil
+    /// What you've just sent, until the send page is out of the way.
+    @OuroKeptState private var arriving: Celebration? = nil
     @OuroKeptState private var detailsFor: DetailsTarget? = nil
     /// The same, until it's closed.
     @OuroKeptState private var asked: DetailsTarget? = nil
@@ -40,6 +43,8 @@ struct WheelScreen: View {
         let type: PooType
         let message: String
         let sent: Bool
+        /// You had no pals to tell.
+        let isAlone: Bool
         let room: PlayRoom
 
         static func == (a: Self, b: Self) -> Bool { a.id == b.id }
@@ -144,7 +149,7 @@ struct WheelScreen: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             if let celebration {
-                CelebrationView(celebration: celebration, texter: texter) {
+                CelebrationView(celebration: celebration, texter: texter, isCovered: arriving == celebration, isBusy: sending) {
                     (pickingToo, isLanding) = (model.visit, brewing != nil)
                 } onDone: {
                     flush(celebration)
@@ -152,11 +157,11 @@ struct WheelScreen: View {
                 .id(celebration.id)
                 .onAppear { celebration.room.appeared(on: id) }
                 .onDisappear { celebration.room.disappeared(from: id) }
-                .transition(.opacity)
+                .transition(slide)
                 .zIndex(1)
             }
             if let room = model.visiting {
-                VisitView(room: room, told: told) {
+                VisitView(room: room, told: told, isBusy: sending) {
                     (pickingToo, isLanding) = (model.visit, brewing != nil)
                 } onDone: {
                     let flushes = room.isPooping && !room.isOver
@@ -173,7 +178,7 @@ struct WheelScreen: View {
                 .id(room.id)
                 .onAppear { room.appeared(on: id) }
                 .onDisappear { room.disappeared(from: id) { model.wandered(from: room) } }
-                .transition(.opacity)
+                .transition(slide)
                 .zIndex(2)
             }
         }
@@ -192,7 +197,7 @@ struct WheelScreen: View {
         // One loo at a time.
         .onChange(of: model.visiting?.id) {
             told = nil
-            guard model.visiting != nil, let celebration else { return }
+            guard model.visiting != nil, let celebration = celebration ?? arriving else { return }
             // That screen has your place now. If it's the same loo you haven't flushed, and if not the API has done it for you.
             celebration.room.quit()
             finish(celebration)
@@ -215,7 +220,7 @@ struct WheelScreen: View {
         }
         .pickedPals(texter)
         // Fold sheets: open flat as a book, each rests on the page that opened it instead of across the fold.
-        .ouroFoldSheet(isPresented: model.sheet($picking), surface: Palette.cream, closeLabel: nil) {
+        .ouroFoldSheet(isPresented: model.sheet($picking), surface: Palette.cream, closeLabel: nil, onDismiss: { arrive($arriving, in: $celebration) }) {
             PalPickerSheet(type: telling, pals: model.pals, sending: sending) { audience, says in
                 send(to: audience, says)
             }
@@ -260,16 +265,30 @@ struct WheelScreen: View {
         // Already, on another phone of yours.
         guard !celebration.room.isOver else { return finish(celebration) }
         celebration.room.flush()
+        // Held here, as a fold meanwhile builds this view again, and the button is off by then.
+        let shown = $celebration
         Task {
             try? await Task.sleep(for: .seconds(PlayRoom.flushTime))
-            if self.celebration == celebration { withAnimation(.smooth) { self.celebration = nil } }
+            if shown.wrappedValue == celebration { withAnimation(.smooth) { shown.wrappedValue = nil } }
             await model.askForPushAfterDrop()
         }
     }
 
     private func finish(_ celebration: Celebration) {
         celebration.room.leave()
+        arriving = nil
         withAnimation(.smooth) { self.celebration = nil }
+    }
+
+    /// A loo comes up over the wheel and goes down off it in one piece, so you never see one through the other. All the way,
+    /// with what's behind the bars.
+    private var slide: AnyTransition { reduceMotion ? .identity : .offset(y: pageHeight + 300) }
+
+    /// The send page is gone. The loo was there behind it, or comes up now.
+    private func arrive(_ arriving: Binding<Celebration?>, in shown: Binding<Celebration?>) {
+        guard let new = arriving.wrappedValue else { return }
+        arriving.wrappedValue = nil
+        if shown.wrappedValue != new { withAnimation(.smooth) { shown.wrappedValue = new } }
     }
 
     /// The loo on the screen, if you're waiting in it.
@@ -306,19 +325,23 @@ struct WheelScreen: View {
     private func send(to audience: Audience, _ says: Says) {
         guard !sending else { return }
         // Held here, as a fold before the answer comes builds this view again.
-        let (sending, picking, celebration) = ($sending, $picking, $celebration)
+        let (sending, picking, celebration, arriving) = ($sending, $picking, $celebration, $arriving)
         sending.wrappedValue = true
         let type = telling
         Task {
             let result = await model.drop(type, to: audience, says: says)
             sending.wrappedValue = false
-            picking.wrappedValue = nil
-            try? await Task.sleep(for: .milliseconds(250))
             // A push tapped meanwhile may have put you in a pal's. This is the one you're in now.
             model.leaveVisit()
-            withAnimation(.spring(response: 0.45, dampingFraction: 0.7)) {
-                celebration.wrappedValue = model.celebration(of: type, result, to: audience, dropID: result.dropID)
-            }
+            let new = model.celebration(of: type, result, to: audience, dropID: result.dropID)
+            let isUp = model.sheet(picking).wrappedValue
+            arriving.wrappedValue = new
+            // Behind the page, when that's over all of the wheel: it goes, and you're in. With no pals it's only half as tall.
+            if isUp, !new.isAlone { celebration.wrappedValue = new }
+            picking.wrappedValue = nil
+            // A fold can take the page away without a word.
+            if isUp { try? await Task.sleep(for: .seconds(1.5)) }
+            arrive(arriving, in: celebration)
         }
     }
 }
