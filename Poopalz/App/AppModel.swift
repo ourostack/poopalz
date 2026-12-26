@@ -1350,7 +1350,7 @@ final class AppModel {
             telemetry.count(.reactedFromPush)
         } catch {
             let sorry = UNMutableNotificationContent()
-            sorry.body = "Your \(emoji.rawValue) didn't go. Tap to try again."
+            sorry.body = "Your \(emoji.rawValue) didn't go. Tap to see that one."
             sorry.userInfo = ["kind": PushRoute.Kind.reaction.rawValue, "dropId": dropID]
             try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: dropID, content: sorry, trigger: nil))
         }

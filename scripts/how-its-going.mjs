@@ -62,7 +62,7 @@ show("Does anybody come? The most in a loo at once", pick({ loo_of_1: "1", loo_o
 show("Is it fun? How long the pooper stayed", pick(lengths("sat")));
 show("And how long a visitor stayed", pick(lengths("visited")));
 show("Which toy? Visits where somebody", pick({ had_company: "had company", chucked: "chucked", poured: "poured", flung: "flung", reacted: "picked an emoji", left_something: "found what a pal left", streak_up: "saw a streak go up", got_one_in: "got one in the 🚽", splatted: "got somebody in the face" }));
-show("Loos where", pick({ loo_scored: "at least one went in the 🚽", loo_filled: "they filled it (25)" }));
+show("Loos where", pick({ loo_filled: "they filled it (25)" }));
 show("Poos sent with", pick({ sent_own_words: "their own words", sent_our_line: "one of our lines" }));
 show("Something's brewing 🚨", pick({ brewed: "sent", brewed_landed: "and landed" }));
 show("Reactions sent", pick({ reacted_quick: "one of the eight", reacted_any: "any other emoji", reacted_picture: "a genmoji, sticker or drawing", drew_poo: "(and drew their own poo)", reacted_from_push: "(from the notification itself)" }));

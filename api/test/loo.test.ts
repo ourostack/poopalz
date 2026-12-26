@@ -543,14 +543,14 @@ describe("the 🚽", () => {
 
   it("keeps the score while it sleeps, and counts loos that scored and filled", async () => {
     const count = async (name: string) => (await env.DB.prepare("SELECT SUM(count) AS n FROM event_counts WHERE name = ?1").bind(name).first<{ n: number | null }>())?.n ?? 0;
-    const before = [await count("loo_scored"), await count("loo_filled")];
+    const before = await count("loo_filled");
     const [ari] = await chain("Ari", "Jordan");
     const a = await poop(ari);
     a.say({ t: "in", mine: 1000 });
     expect((await a.wait("in")).score).toBe(100);
     await change(a.hi.loo, async (it) => { expect(await it.ctx.storage.get("loo")).toMatchObject({ score: 100, scores: { [ari.id]: 1000 } }); });
     a.say({ t: "bye" });
-    await vi.waitFor(async () => expect([await count("loo_scored"), await count("loo_filled")]).toEqual([before[0] + 1, before[1] + 1]));
+    await vi.waitFor(async () => expect(await count("loo_filled")).toBe(before + 1));
   });
 
   it("can't be kept flushing by one phone", async () => {
