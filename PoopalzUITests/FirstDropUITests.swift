@@ -623,6 +623,7 @@ final class FirstDropUITests: XCTestCase {
             let any = app.buttons["react.any"]
             XCTAssertTrue(any.waitForExistence(timeout: patience))
             wait(for: "isHittable == true", on: any)
+            XCTAssertFalse(app.buttons["play.area"].exists, "VoiceOver would find the loo where the ring's buttons are")
             any.tap()
             XCTAssertTrue(app.textViews["react.keyboard"].waitForExistence(timeout: patience))
             proof("any-emoji-keyboard-\(name)")
