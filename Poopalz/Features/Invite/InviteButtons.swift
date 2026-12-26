@@ -9,6 +9,8 @@ struct InviteButtons: View {
     let account: Account
     /// Some are out already, so this is for the next one.
     var more = false
+    /// First run keeps `ShareMyLink` behind "Another way".
+    var link = true
     @OuroKeptState private var texter = InviteTexter()
 
     var body: some View {
@@ -17,17 +19,33 @@ struct InviteButtons: View {
                 texter.start(model, handle: account.handle) { toast($0, tone: .destructive) }
             }
             .accessibilityIdentifier("invite.text")
-            OuroButton("Share my link", systemImage: "square.and.arrow.up", variant: .soft, size: .lg, shape: .pill, fullWidth: true) {
-                texter.share(model, account)
+            if link { ShareMyLink(account: account) }
+            // One link, all of it: a few words inside a sentence are too small to hit.
+            Link(destination: Links.findingPals) {
+                Text("No text goes out until you press Send. If they join, we connect you two. To spot them, we keep their number and email, scrambled, for up to 90 days. \(Text("How that works").foregroundStyle(Palette.accent).underline())")
+                    .font(.poopalz(.footnote, weight: .regular))
+                    .foregroundStyle(Palette.muted)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .contentShape(.rect)
             }
-            .accessibilityIdentifier("invite.share")
-            Text("The app only sees the people you pick, and no text goes out until you press Send. After that, we keep a scrambled copy of their number and email, so if they sign up with either, we can connect you two.")
-                .font(.poopalz(.footnote, weight: .regular))
-                .foregroundStyle(Palette.muted)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("invite.how")
         }
         .ouroFoldSheet(isPresented: Binding(get: { !texter.picked.isEmpty && texter.visit == model.visit }, set: { if !$0 { texter.picked = [] } }), surface: Palette.cream, closeLabel: nil) { PickedPalsSheet(texter: texter) }
+    }
+}
+
+/// Your one link, sent any way you like.
+struct ShareMyLink: View {
+    @Environment(AppModel.self) private var model
+    let account: Account
+    @OuroKeptState private var texter = InviteTexter()
+
+    var body: some View {
+        OuroButton("Share my link", systemImage: "square.and.arrow.up", variant: .soft, size: .lg, shape: .pill, fullWidth: true) {
+            texter.share(model, account)
+        }
+        .accessibilityIdentifier("invite.share")
     }
 }
 

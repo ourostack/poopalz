@@ -7,6 +7,8 @@ import SwiftUI
 /// sent, resend, and what went wrong.
 /// Apple comes first and full width, above every other way in (App Review guideline 4.8).
 struct SignInOptions: View {
+    /// A code is on its way, so the page is only about that: the number pad covers whatever is under the box.
+    @Binding var codeSent: Bool
     let apple: @MainActor (AccountAppleCredential) async throws -> Void
     let sendCode: @MainActor (AccountContact) async throws -> Void
     let useCode: @MainActor (String) async throws -> Void
@@ -19,7 +21,8 @@ struct SignInOptions: View {
     @State private var failure: String?
     @State private var sentTo: AccountContact?
     @State private var busy: Step?
-    @State private var canResend = false
+    /// When the code last went. Another can go half a minute later.
+    @State private var sentAt = Date.distantPast
     @FocusState private var codeFocused: Bool
 
     private enum Step { case apple, send, code }
@@ -33,6 +36,7 @@ struct SignInOptions: View {
             if let sentTo { sent(to: sentTo) } else { choices }
         }
         .disabled(busy != nil)
+        .onChange(of: sentTo != nil, initial: true) { codeSent = sentTo != nil }
     }
 
     @ViewBuilder private var choices: some View {
@@ -71,26 +75,22 @@ struct SignInOptions: View {
     @ViewBuilder private func sent(to contact: AccountContact) -> some View {
         let texted = if case .phone = contact { true } else { false }
         VStack(spacing: 6) {
-            Text(texted ? "Check your texts" : "Check your email").font(.poopalz(.title3)).foregroundStyle(Palette.cocoa).accessibilityAddTraits(.isHeader)
+            Text(texted ? "Check your texts" : "Check your email").stepTitle()
             Text(texted ? "We texted a code to \(contact.formatted)." : "We sent a code to \(contact.formatted). Type it here, or tap the link in the email on this phone.")
-                .font(.poopalz(.body, weight: .regular))
-                .foregroundStyle(Palette.muted)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
+                .stepWords()
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("signin.sent")
-        .task(id: canResend) {
-            guard !canResend else { return }
-            try? await Task.sleep(for: .seconds(30))
-            if !Task.isCancelled { canResend = true }
-        }
         CodeField(code: $code, focused: $codeFocused, complete: use)
             .onAppear { codeFocused = true }
-        OuroButton("Send it again", variant: .outline, size: .lg, shape: .pill, fullWidth: true, loading: busy == .send, action: send)
-            .disabled(!canResend)
-            .accessibilityIdentifier("signin.resend")
+        TimelineView(.periodic(from: sentAt, by: 1)) { time in
+            let wait = Int((30 - time.date.timeIntervalSince(sentAt)).rounded(.up))
+            OuroButton(wait > 0 ? "Send it again in \(wait)s" : "Send it again", variant: .outline, size: .lg, shape: .pill, fullWidth: true, loading: busy == .send, action: send)
+                .monospacedDigit()
+                .disabled(wait > 0)
+                .accessibilityIdentifier("signin.resend")
+        }
         OuroButton("Use another way", variant: .plain, size: .lg, shape: .pill, fullWidth: true) {
             sentTo = nil
             failure = nil
@@ -110,7 +110,7 @@ struct SignInOptions: View {
             defer { Task { codeFocused = true } }
             try await sendCode(contact)
             sentTo = contact
-            canResend = false
+            sentAt = .now
         }
     }
 

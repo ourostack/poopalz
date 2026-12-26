@@ -255,7 +255,7 @@ struct AskButton: View {
     }
 }
 
-/// "Let pals find me", off until you turn it on. First run and Settings both show it.
+/// "Let pals find me", off until you turn it on. Settings shows it.
 struct FindableToggle: View {
     @Environment(AppModel.self) private var model
     @Environment(\.ouroToast) private var toast
@@ -362,7 +362,7 @@ struct AddPalSheet: View {
     }
 }
 
-/// The box for a handle, code or link, and its button. First run asks with it too.
+/// The box for a handle, code or link, and its button.
 struct AddPalForm: View {
     @Environment(AppModel.self) private var model
     @Environment(\.ouroToast) private var toast

@@ -54,7 +54,7 @@ final class AppModel {
         var nudgedAt: Date?
     }
 
-    enum OnboardingStep: Equatable { case hello, signIn, profile, whoInvited, duo, notifications }
+    enum OnboardingStep: Equatable { case hello, signIn, profile, duo, notifications }
 
     // The private log: on this phone, with a locked copy on the server.
     private(set) var log = GutLog()
@@ -330,8 +330,7 @@ final class AppModel {
         await acceptInvite()
         await refreshPals()
         Task { await flushOutbox(force: true) }
-        // With no invite in hand, whoever sent one would never hear they're here unless we ask.
-        step = pals.isEmpty && requests.isEmpty && pendingInvite == nil ? .whoInvited : .duo
+        step = .duo
     }
 
     /// Someone who came from an invite said yes by joining. If it can't be added yet, Pals asks again later.
@@ -1124,7 +1123,6 @@ final class AppModel {
         guard let code = pendingInvite else { return }
         if account != nil, !isOnboarded {
             await acceptInvite()
-            if step == .whoInvited, !pals.isEmpty { step = .duo }
             return
         }
         // On a poor connection it keeps asking, so the name shows up when the network does.
