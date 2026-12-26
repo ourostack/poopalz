@@ -210,11 +210,17 @@ struct FlowRow<Item: Identifiable, Content: View>: View {
 struct FlowLayout: Layout {
     var spacing: CGFloat = 8
 
+    /// Its natural size, or as tall as it needs when that's wider than a whole row.
+    private func size(of subview: LayoutSubview, in width: CGFloat) -> CGSize {
+        let size = subview.sizeThatFits(.unspecified)
+        return size.width > width ? subview.sizeThatFits(ProposedViewSize(width: width, height: nil)) : size
+    }
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? .infinity
         var x: CGFloat = 0, y: CGFloat = 0, row: CGFloat = 0, widest: CGFloat = 0
         for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
+            let size = size(of: subview, in: width)
             if x > 0, x + size.width > width {
                 y += row + spacing
                 x = 0
@@ -230,7 +236,7 @@ struct FlowLayout: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var x = bounds.minX, y = bounds.minY, row: CGFloat = 0
         for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
+            let size = size(of: subview, in: bounds.width)
             if x > bounds.minX, x + size.width > bounds.maxX {
                 y += row + spacing
                 x = bounds.minX
