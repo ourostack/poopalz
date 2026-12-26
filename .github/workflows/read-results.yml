@@ -22,20 +22,12 @@ jobs:
           R=res/result.xcresult
           [ -d "$R/Test.xcresult" ] && R="$R/Test.xcresult"
           T="FirstDropUITests/testFirstRunWheelDropDetails()"
-          xcrun xcresulttool get test-results activities --test-id "$T" --path "$R" > acts.json
-          jq -r '.. | objects | select(.title? and .startTime?) | "\(.startTime) \(.title)"' acts.json | grep -E "Start Test|Recording|Tap \"(picker.send|celebration)|Synthesize" | tail -6
-          xcrun xcresulttool export attachments --path "$R" --output-path att --test-id "$T" > /dev/null
-          jq -r '.[].attachments[] | select(.exportedFileName|test("mp4|mov")) | "\(.exportedFileName) \(.suggestedHumanReadableName) \(.timestamp)"' att/manifest.json
-          v=$(ls att/*.mp4 att/*.mov 2>/dev/null | head -1); ls -l "$v"
-          which ffmpeg || brew install -q ffmpeg > /dev/null 2>&1
-          ffprobe -v error -show_entries format=duration:stream=avg_frame_rate,width,height -of default=nw=1 "$v"
-          # The event itself: where the finger went.
-          for f in $(jq -r '.[].attachments[] | select(.suggestedHumanReadableName|test("ynthesized")) | .exportedFileName' att/manifest.json | tail -2); do plutil -p "att/$f" 2>/dev/null | grep -iE "\{[0-9.]+, [0-9.]+\}|NS.point|offset|x\"|y\"" | head -12; echo --; done
-          s0=$(jq -r '[.. | objects | select(.title? and .startTime?) | select(.title|test("Start Test")) | .startTime][0]' acts.json)
-          t=$(jq -r '[.. | objects | select(.title? and .startTime?) | select(.title|test("Tap .celebration.done")) | .startTime][0]' acts.json)
-          e=$(python3 -c "print($t-$s0)"); echo "tap asked for at $e s into the test"
-          ffmpeg -v error -ss $(python3 -c "print(max(0,$e-6))") -t 14 -i "$v" -vf "fps=4,scale=170:-1,drawtext=text='%{pts\:flt}':fontsize=16:box=1,tile=14x4" -frames:v 1 out/around.jpg || ffmpeg -v error -ss $(python3 -c "print(max(0,$e-6))") -t 14 -i "$v" -vf "fps=4,scale=170:-1,tile=14x4" -frames:v 1 out/around.jpg
-          ls -l out
+          xcrun xcresulttool export diagnostics --path "$R" --output-path diag > /dev/null
+          a=$(find diag -name '*.logarchive' | head -1)
+          TZ=UTC /usr/bin/log show --archive "$a" --info --debug --style compact --start "2026-12-26 16:17:36" --end "2026-12-26 16:17:44" > all.txt 2>/dev/null; wc -l all.txt
+          for w in "16:17:3[67]" "16:17:4[123]"; do echo "=== $w"
+          grep -E "$w" all.txt | grep -iE "presence|digitizer|contacts?:|contact |cancel(l|ing|ed)? *(touch|path)|canceling|touches|tracking" | cut -c12-330 | head -45; done
+          echo hi > out/x.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: read, path: out, retention-days: 14 }
