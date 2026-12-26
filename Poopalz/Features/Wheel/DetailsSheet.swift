@@ -90,7 +90,7 @@ struct DetailsSheet: View {
                             .onChange(of: ateNote) { if ateNote.count > 200 { ateNote = String(ateNote.prefix(200)) } }
                             .accessibilityIdentifier("ate.note")
                     }
-                    PrivatePictureRow(entry: id)
+                    PrivatePictureRow(entry: id).simultaneousGesture(TapGesture().onEnded { closing?.cancel() })
                     if let entry, entry.dropID != nil, !model.pals.isEmpty { InnerBowlRow(entry: entry, isPicking: $isPicking) }
                     VStack(alignment: .leading, spacing: 6) {
                         Label("Private, and Poopalz can't read it.", systemImage: "lock.fill")
@@ -103,6 +103,8 @@ struct DetailsSheet: View {
                 .animation(.smooth, value: notices)
             }
             .scrollDismissesKeyboard(.interactively)
+            // Off to fill in something further down.
+            .onScrollPhaseChange { _, phase in if phase == .interacting { closing?.cancel() } }
             .onAppear { ateNote = entry?.ateNote ?? "" }
             .onDisappear(perform: saveNote)
             .onChange(of: isPicking) { closing?.cancel() }

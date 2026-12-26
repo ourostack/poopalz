@@ -877,9 +877,10 @@ final class AppModel {
     }
 
     /// Keeps a private picture with an entry. One that arrives after its entry has gone is dropped, as nothing would ever delete it.
-    func keepPicture(_ image: UIImage, for id: UUID) throws {
+    func keepPicture(_ image: UIImage, for id: UUID) async throws {
+        guard let small = await Task.detached(operation: { PrivatePictures.small(image) }).value else { throw CocoaError(.fileReadCorruptFile) }
         guard log.entries.contains(where: { $0.id == id }) else { return }
-        try privatePictures.keep(image, for: id)
+        try privatePictures.keep(small, for: id)
         telemetry.count(.keptPicture)
     }
 
