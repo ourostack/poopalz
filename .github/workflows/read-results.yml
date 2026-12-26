@@ -23,20 +23,15 @@ jobs:
           mkdir -p res out
           id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/artifacts" --jq '.artifacts[]|select(.name=="test-results")|.id' | head -1)
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > res/1.zip; ditto -x -k res/1.zip res/1.xcresult
-          echo "=== verdict"; bash .github/real.sh res/1.xcresult 2>&1 | cut -c1-330
-          echo "=== steps"
-          xcrun xcresulttool get test-results activities --test-id "$TEST" --path res/1.xcresult > acts.json
-          python3 -I - <<'P'
-          import json
-          def walk(a, d):
-              print("step:", " " * d + str(a.get("startTime", "")), a.get("title", "")[:150], [x.get("name", "")[:60] for x in a.get("attachments", [])][:2])
-              for c in a.get("childActivities", []): walk(c, d + 1)
-          for r in json.load(open("acts.json")).get("testRuns", []):
-              for a in r.get("activities", []): walk(a, 0)
-          P
-          xcrun xcresulttool export attachments --test-id "$TEST" --path res/1.xcresult --output-path all || true
-          jq -r '.[].attachments[]|[.timestamp,.exportedFileName,.suggestedHumanReadableName]|@tsv' all/manifest.json | sort -n | tail -14 | tee last.tsv
-          cut -f2 last.tsv | while read -r f; do case "$f" in *.png|*.jpg|*.jpeg|*.heic) sips -s format jpeg -s formatOptions 70 --resampleWidth 320 "all/$f" --out "out/$(grep -n "$f" last.tsv | cut -d: -f1)-${f%.*}.jpg" > /dev/null;; esac; done
-          ls -l out
+          xcrun xcresulttool export attachments --test-id "$TEST" --path res/1.xcresult --output-path all > /dev/null || true
+          jq -r '.[].attachments[]|[.timestamp,.exportedFileName,.suggestedHumanReadableName]|@tsv' all/manifest.json | sort -n | grep -vi "debug description" | tee last.tsv
+          t="$(grep -i "hierarchy" last.tsv | tail -1 | cut -f2)"; cut -c1-230 "all/$t" | grep -vE "^ *(Other|Window).*[0-9]}}$" | head -90 | sed 's/^/tree: /'
+          p="$(grep -i "UI Snapshot" last.tsv | tail -1 | cut -f2)"; sips -s format jpeg -s formatOptions 75 --resampleWidth 500 "all/$p" --out out/end.jpg
+          v="$(grep -i "Recording" last.tsv | tail -1 | cut -f2)"; avconvert --source "all/$v" --preset Preset640x480 --start 28 --duration 16 --output out/tap.mov --replace || true
+          xcrun xcresulttool export diagnostics --path res/1.xcresult --output-path diag > /dev/null || true
+          find diag -name '*.logarchive' | head -2 | while read -r a; do
+            /usr/bin/log show "$a" --start "@1798308880" --end "@1798308915" --info --debug --style compact --predicate 'process == "backboardd" AND eventMessage CONTAINS[c] "touch" OR process == "Poopalz"' 2>/dev/null | grep -iE "contact|cancel|touch|gesture|present|sheet|hang" | cut -c1-230 | head -120 | sed 's/^/log: /'
+          done
+          ls -l out; find diag -maxdepth 4 | head -20
       - uses: actions/upload-artifact@v4
         with: { name: last-pictures, path: out, retention-days: 30 }
