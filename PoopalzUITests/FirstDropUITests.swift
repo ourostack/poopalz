@@ -1,3 +1,4 @@
+import CoreLocation
 import XCTest
 
 /// First run → the wheel → a drop → private details, against the in-memory fake API.
@@ -520,7 +521,7 @@ final class FirstDropUITests: XCTestCase {
     /// Screenshots of every main screen, for proof.
     func testMainScreens() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzSeedLog", "YES",
-                          "-PoopalzHighFiveSeconds", "600"])
+                          "-PoopalzNow", Self.reviewDay, "-PoopalzHighFiveSeconds", "600"])
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
         assertWheelCentred(app)
         proof("wheel")
@@ -559,8 +560,121 @@ final class FirstDropUITests: XCTestCase {
         openTab("Me", in: app)
         XCTAssertTrue(app.otherElements["me.count"].firstMatch.waitForExistence(timeout: patience))
         proof("me")
+        openReview(app, saving: "review")
+        XCTAssertFalse(app.descendants(matching: .any)["review.share"].exists, "the map is only for you")
+        app.buttons["review.close"].tap()
+        wait(for: "isHittable == true", on: app.buttons["me.review"])
         app.swipeUp()
         proof("me-scrolled")
+    }
+
+    /// The review only shows around New Year, and for the first days of a month.
+    private static let reviewDay = "2026-12-28T12:00:00Z"
+
+    /// Opens the review from Me and swipes to its last page.
+    private func openReview(_ app: XCUIApplication, saving name: String? = nil, pages: Int = 5) {
+        let review = app.buttons["me.review"]
+        XCTAssertTrue(review.waitForExistence(timeout: patience), "a review is due")
+        review.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["review.share"].firstMatch.waitForExistence(timeout: patience))
+        sleep(1)
+        if let name { proof("\(name)-1") }
+        for page in 2...pages {
+            app.swipeLeft()
+            sleep(1)
+            if let name { proof("\(name)-\(page)") }
+        }
+    }
+
+    /// The switch in Settings, iOS's own question, a poo on the map, and gone again.
+    func testRememberWhere() {
+        // Nowhere near the sample log's London and Paris.
+        let (latitude, longitude) = (64.15, -21.94)
+        XCUIDevice.shared.location = XCUILocation(location: CLLocation(latitude: latitude, longitude: longitude))
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        func openSettings(_ app: XCUIApplication) -> XCUIElement {
+            openTab("Me", in: app)
+            XCTAssertTrue(app.buttons["me.settings"].waitForExistence(timeout: patience))
+            app.buttons["me.settings"].tap()
+            let remember = app.switches["me.where"].firstMatch
+            XCTAssertTrue(remember.waitForExistence(timeout: patience))
+            for _ in 0..<4 where !remember.isHittable { app.swipeUp() }
+            return remember
+        }
+        func flip(_ toggle: XCUIElement) { toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap() }
+        func answer(_ label: String, saving name: String) {
+            let button = springboard.alerts.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: patience), "iOS should ask")
+            proof(name)
+            button.tap()
+        }
+        let args = ["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzSeedLog", "YES", "-PoopalzNow", Self.reviewDay]
+
+        // No to iOS: the switch goes back off, and says why.
+        XCUIApplication().resetAuthorizationStatus(for: .location)
+        var app = launch(args)
+        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
+        var remember = openSettings(app)
+        XCTAssertEqual(remember.value as? String, "0")
+        proof("where-switch")
+        flip(remember)
+        answer("Don", saving: "where-ios-asks")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Turn on Location'")).firstMatch.waitForExistence(timeout: patience))
+        wait(for: "value == '0'", on: remember)
+        sleep(1)
+        proof("where-after-a-no")
+
+        // Yes: the next poo's place is on the map.
+        app.terminate()
+        app.resetAuthorizationStatus(for: .location)
+        app = launch(args)
+        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
+        remember = openSettings(app)
+        flip(remember)
+        answer("Allow While", saving: "where-ios-asks-again")
+        wait(for: "value == '1'", on: remember)
+        openTab("Drop", in: app)
+        app.buttons["wheel.drop"].tap()
+        XCTAssertTrue(app.buttons["picker.send"].waitForExistence(timeout: patience))
+        app.buttons["picker.send"].tap()
+        XCTAssertTrue(app.buttons["celebration.done"].waitForExistence(timeout: patience))
+        app.buttons["celebration.done"].tap()
+        XCTAssertTrue(app.buttons["celebration.done"].waitForNonExistence(timeout: patience))
+        openTab("Me", in: app)
+        let back = app.buttons["bar.back"]
+        if back.exists { back.tap() }
+        openReview(app)
+        // iOS only says roughly where, so it's near rather than exact.
+        let spots = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'review.spot.'"))
+        func isThere() -> Bool {
+            spots.allElementsBoundByIndex.contains { spot in
+                let place = spot.identifier.dropFirst("review.spot.".count).split(separator: ",").compactMap { Double($0) }
+                return place.count == 2 && abs(place[0] - latitude) < 0.3 && abs(place[1] - longitude) < 0.6
+            }
+        }
+        let end = Date(timeIntervalSinceNow: patience)
+        while !isThere(), Date.now < end { sleep(1) }
+        proof("where-map")
+        let places = Set(spots.allElementsBoundByIndex.map { $0.identifier }).count
+        XCTAssertEqual(places, 3, "London, Paris and here: two spots in London are one place")
+        XCTAssertTrue(app.staticTexts["\(places) places"].exists, "the number should match the poos on the map")
+        XCTAssertTrue(isThere(), "the poo's place wasn't kept")
+        app.buttons["review.close"].tap()
+
+        // Forgotten, all of it: no map left to swipe to.
+        wait(for: "isHittable == true", on: app.buttons["me.review"])
+        remember = openSettings(app)
+        flip(remember)
+        let forget = app.buttons["Forget"].firstMatch
+        XCTAssertTrue(forget.waitForExistence(timeout: patience))
+        proof("where-forget")
+        forget.tap()
+        wait(for: "value == '0'", on: remember)
+        back.tap()
+        openReview(app)
+        XCTAssertTrue(app.descendants(matching: .any)["review.share"].firstMatch.exists, "the last page is one to share, not a map")
+        XCTAssertEqual(spots.count, 0)
+        proof("where-forgotten")
     }
 
     /// The app icon on the home screen, then the launch screen as the app opens from it.

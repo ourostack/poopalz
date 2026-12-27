@@ -37,6 +37,10 @@
 	<string>public.app-category.lifestyle</string>
 	<key>NSCameraUsageDescription</key>
 	<string>To take a private picture for your own log. It stays on this phone.</string>
+	<key>NSLocationDefaultAccuracyReduced</key>
+	<true/>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>To put a 💩 on the map in your year. Roughly where is kept in your private log, which Poopalz can't read.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

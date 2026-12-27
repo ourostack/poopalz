@@ -760,6 +760,39 @@ struct AppModelTests {
         #expect(!model.privatePictures.has(second))
     }
 
+    @Test func whereIsKeptOnlyOnceYouTurnItOnAndForgottenWhenYouTurnItOff() async throws {
+        var answer = Whereabouts.notAllowed
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let model = AppModel(api: FakePoopalzService(seed: .crowd()), tokens: MemoryTokenStore(), logFile: GutLogFile(url: folder.appendingPathComponent("log.json")), defaults: defaults,
+                             whereabouts: { _ in answer })
+        await join(model)
+        #expect(await !model.rememberWhere())
+        #expect(!model.remembersWhere)
+        answer = .here([51.51, -0.13])
+        model.logPrivately(.baby)
+        #expect(await model.rememberWhere())
+        model.logPrivately(.pizza)
+        await until { model.log.entries.last?.spot != nil }
+        #expect(model.log.entries.map(\.spot) == [nil, [51.51, -0.13]])
+        model.forgetWhere()
+        #expect(model.log.entries.allSatisfy { $0.spot == nil })
+        #expect(!model.remembersWhere)
+        // On again, until it's turned off in Settings.
+        #expect(await model.rememberWhere())
+        #expect(model.remembersWhere)
+        model.logPrivately(.pizza)
+        await until { model.log.hasSpots }
+        #expect(model.log.hasSpots)
+        answer = .notAllowed
+        model.logPrivately(.pizza)
+        await until { !model.remembersWhere }
+        #expect(!model.remembersWhere)
+        // iOS turned it off, so the places are still there to forget.
+        #expect(model.log.hasSpots)
+        model.forgetWhere()
+        #expect(!model.log.hasSpots)
+    }
+
     @Test func aPalWhoNeverGotThePooIsNotSaidToSeeIt() async throws {
         let fake = FakePoopalzService(seed: .crowd())
         await fake.setBowl(["pal-felix", "pal-maya"])

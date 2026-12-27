@@ -8,6 +8,7 @@ struct MeView: View {
     @OuroKeptState private var exporting: Int? = nil
     @OuroKeptState private var editing: Int? = nil
     @OuroKeptState private var showingSources: Int? = nil
+    @OuroKeptState private var reviewing: Int? = nil
     @OuroKeptState private var inSettings: Int? = nil
     @State private var asking: SettingsQuestion?
     /// True on the open Duo's Me spread, where the log is the facing page and needs no link.
@@ -22,6 +23,7 @@ struct MeView: View {
             ScrollView {
                 VStack(spacing: 16) {
                     profile
+                    if let review = model.review { ReviewCard(review: review) { reviewing = model.visit } }
                     stats
                     if model.log.count > 0, !besideTheLog { logLink }
                     if model.isSignedIn, let id = model.account?.id, let trouble = model.backup.trouble(accountID: id) { backupTrouble(trouble) }
@@ -54,6 +56,16 @@ struct MeView: View {
         }
         .ouroFoldSheet(isPresented: model.sheet($editing), surface: Palette.cream) {
             if let account = model.account { EditProfileSheet(account: account) }
+        }
+        .ouroFoldSheet(isPresented: model.sheet($reviewing), surface: Palette.cream, closeLabel: nil) {
+            if let review = model.review {
+                ReviewSheet(review: review)
+                    .presentationDetents([.large])
+                    .presentationBackground(Palette.cream)
+            } else {
+                // Another phone deleted the log while it was open.
+                Color.clear.onAppear { reviewing = nil }
+            }
         }
         .ouroFoldSheet(isPresented: model.sheet($showingSources), surface: Palette.cream) { SourcesSheet() }
     }

@@ -9,7 +9,7 @@ const EVENTS = [
   "opened", "send_sheet",
   // "How'd it go?", opened from the line under the wheel.
   "details_saved", "details_skipped", "kept_picture",
-  "badge_earned", "badge_tapped",
+  "badge_earned", "badge_tapped", "saw_review",
   // Without opening the app.
   "reacted_from_push",
   // In a loo, each once a visit.

@@ -35,6 +35,8 @@ public struct GutLogEntry: Codable, Sendable, Identifiable, Equatable {
     public var ate: Set<String>?
     /// The same in their own words. Never shown to a pal.
     public var ateNote: String?
+    /// Roughly where: latitude and longitude. Nil unless they've turned it on.
+    public internal(set) var spot: [Double]?
     /// The pals who can see how it went, by account id. Nil until they pick, and empty if they took it back.
     public internal(set) var shown: Set<String>?
     /// When they last changed `shown`. Its own time, so an edit on a phone that hasn't heard can't undo a take-back.
@@ -71,6 +73,8 @@ public struct GutLog: Codable, Sendable, Equatable {
     public private(set) var deleted: [String: Date]?
     /// Who's in your inner bowl.
     public private(set) var bowl: Bowl?
+    /// When they last had every place forgotten. Nothing logged up to then keeps one, whichever phone it comes from.
+    public private(set) var forgot: Date?
 
     public struct Bowl: Codable, Sendable, Equatable {
         /// Account ids.
@@ -108,6 +112,28 @@ public struct GutLog: Codable, Sendable, Equatable {
         entries[index].shown = pals
     }
 
+    /// Notes where an entry was. Not an edit.
+    public mutating func setSpot(_ spot: [Double], on id: UUID) {
+        guard let index = entries.firstIndex(where: { $0.id == id }), entries[index].spot == nil else { return }
+        entries[index].spot = spot
+        dropForgotten()
+    }
+
+    public var hasSpots: Bool { entries.contains { $0.spot != nil } }
+
+    /// Forgets where every one was, even one from a phone whose clock runs fast. It edits none of them, so it can't
+    /// bring back one that another phone deleted.
+    public mutating func forgetSpots(now: Date = Date()) {
+        let latest = entries.last { $0.spot != nil }?.at ?? .distantPast
+        forgot = max(now.toTheMillisecond, latest, forgot ?? .distantPast)
+        dropForgotten()
+    }
+
+    private mutating func dropForgotten() {
+        guard let forgot else { return }
+        for index in entries.indices where entries[index].at <= forgot { entries[index].spot = nil }
+    }
+
     /// Changes who's in your inner bowl. What they've been shown already stays.
     public mutating func setBowl(_ pals: Set<String>, now: Date = Date()) {
         bowl = Bowl(pals: pals, at: max(now.toTheMillisecond, bowl.map { $0.at.addingTimeInterval(0.0015).toTheMillisecond } ?? .distantPast))
@@ -125,7 +151,7 @@ public struct GutLog: Codable, Sendable, Equatable {
             var (kept, other) = (mine.editedAt ?? .distantPast) > (theirs.editedAt ?? .distantPast) ? (mine, theirs) : (theirs, mine)
             kept.dropID = kept.dropID ?? other.dropID
             if let badges = other.badges { kept.badges = badges.union(kept.badges ?? []) }
-            (kept.ate, kept.ateNote, kept.noticed) = (kept.ate ?? other.ate, kept.ateNote ?? other.ateNote, kept.noticed ?? other.noticed)
+            (kept.ate, kept.ateNote, kept.noticed, kept.spot) = (kept.ate ?? other.ate, kept.ateNote ?? other.ateNote, kept.noticed ?? other.noticed, kept.spot ?? other.spot)
             if (other.shownAt ?? .distantPast) > (kept.shownAt ?? .distantPast) { (kept.shown, kept.shownAt) = (other.shown, other.shownAt) }
             return kept
         }
@@ -135,6 +161,8 @@ public struct GutLog: Codable, Sendable, Equatable {
         })
         log.deleted = deleted.isEmpty ? nil : deleted
         log.bowl = [server.bowl, phone.bowl].compactMap(\.self).max { $0.at < $1.at }
+        log.forgot = [server.forgot, phone.forgot].compactMap(\.self).max()
+        log.dropForgotten()
         return log
     }
 

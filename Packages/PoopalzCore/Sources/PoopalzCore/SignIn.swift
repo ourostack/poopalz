@@ -34,6 +34,7 @@ public struct ProductEvent: RawRepresentable, Hashable, Sendable, Codable {
 
     public static let badgeEarned = Self(rawValue: "badge_earned")
     public static let keptPicture = Self(rawValue: "kept_picture")
+    public static let sawReview = Self(rawValue: "saw_review")
     public static let reactedFromPush = Self(rawValue: "reacted_from_push")
 
     // In a loo, each once a visit.
