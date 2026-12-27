@@ -132,11 +132,11 @@ final class FeelUITests: XCTestCase {
             feel.expect(feel.nothingOpensUnasked())
         }
     }
-    /// Changing your mind halfway never makes anything jump: the reactions put away as they fan out, and a loo flushed as
-    /// it slides in.
+    /// Changing your mind halfway never makes anything jump: the reactions put away as they fan out go back
+    /// from where they are, and a loo flushed as it slides in still slides in.
     func testMovementsCarryOn() {
         continueAfterFailure = true
-        for (tab, thing, control, start) in [("feed", "react.Raised hands", "feed.react", "feed.react"),
+        for (tab, thing, control, start) in [("feed", "react.Raised hands", "Close reactions", "feed.react"),
                                              ("wheel", "celebration.done", "celebration.done", "wheel.drop")] {
             let app = XCUIApplication()
             app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", tab]
@@ -145,7 +145,11 @@ final class FeelUITests: XCTestCase {
             let button = app.buttons[start].firstMatch
             XCTAssertTrue(button.waitForExistence(timeout: patience), "\(tab) didn't open")
             let feel = OuroFeel(app)
-            feel.expect(feel.keepsMoving(thing, whenPressing: control) { button.tap() })
+            feel.expect(feel.keepsMoving(thing, whenPressing: control) {
+                // Filmed again: the last loo leaves some time after it is flushed.
+                _ = app.descendants(matching: .any)[thing].firstMatch.waitForNonExistence(timeout: patience)
+                button.tap()
+            })
         }
     }
     /// Watches once the app has finished fading in from launch, which a slow simulator can stretch (CI run 51278071219). A
