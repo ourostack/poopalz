@@ -33,7 +33,7 @@ jobs:
   app:
     name: App tests (simulator)
     runs-on: macos-26
-    timeout-minutes: 90 # The tests take about 30, and get a second go when the simulator fails.
+    timeout-minutes: 130 # The tests take 50 to 60, and get a second go when the simulator fails.
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/select-xcode
