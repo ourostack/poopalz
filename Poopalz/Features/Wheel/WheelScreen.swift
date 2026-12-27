@@ -17,6 +17,9 @@ struct WheelScreen: View {
     @OuroKeptState private var isWarning = false
     /// The height of the page under the top bar. An ordinary iPhone's until measured.
     @State private var pageHeight: CGFloat = 800
+    @State private var pageWidth: CGFloat = 0
+    /// What "Something's brewing 🚨" needs beside the wheel, in the text size you use.
+    @ScaledMetric(relativeTo: .subheadline) private var besideWidth: CGFloat = 110
     @State private var headingHeight: CGFloat = 0
     @State private var brewingHeight: CGFloat = 0
     // Kept too: folding mid-send must not offer Send again, or lose the celebration that follows.
@@ -91,17 +94,34 @@ struct WheelScreen: View {
         return underHeading >= roomyWheel ? min(420, underHeading) : 420
     }
 
+    /// A short page is wider than its wheel, so "Something's brewing" goes in the room beside it and the wheel keeps the
+    /// height. Where it wouldn't fit there it goes under the wheel, as it does on every taller page.
+    static func brewsBeside(page: CGSize, needs: CGFloat) -> Bool {
+        guard page.height < shortPage else { return false }
+        return (page.width - 2 * sides - wheelWidth(pageHeight: page.height)) / 2 - spacing >= needs
+    }
+
+    /// The space at each side of the page.
+    static let sides: CGFloat = 20
+
     /// The narrowest slot the wheel is shrunk to so it fits under the heading. One page of an open Duo held wide
     /// gives it about 387 pt.
     static let roomyWheel: CGFloat = 320
 
+    private var brewingButton: some View {
+        Button("Something's brewing 🚨") { tell(isWarning: true) }
+            .buttonStyle(.ouro(.plain, size: .sm))
+            .accessibilityIdentifier("wheel.brewing")
+    }
+
     private var screen: some View {
-        ZStack {
+        let isBeside = Self.brewsBeside(page: CGSize(width: pageWidth, height: pageHeight), needs: besideWidth)
+        return ZStack {
             Palette.cream.ignoresSafeArea()
             // Measures the page between the top bar and whatever sits below it (the tab bar, or the page buttons). The
             // stack itself cannot be measured: the cream above reaches under those bars and the stack grows with it.
             Color.clear
-                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { pageHeight = $0 }
+                .onGeometryChange(for: CGSize.self, of: { $0.size }) { (pageWidth, pageHeight) = ($0.width, $0.height) }
                 .accessibilityHidden(true)
             ScrollView {
                 VStack(spacing: Self.spacing) {
@@ -109,13 +129,16 @@ struct WheelScreen: View {
                         header
                             .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { headingHeight = $0 }
                     }
-                    PooWheel(selection: Bindable(pick).type) { tell(isWarning: false) }
-                        .padding(.horizontal, 4)
-                        .frame(maxWidth: Self.wheelWidth(pageHeight: pageHeight, headingHeight: headingHeight, brewingHeight: brewingHeight))
-                    Button("Something's brewing 🚨") { tell(isWarning: true) }
-                        .buttonStyle(.ouro(.plain, size: .sm))
-                        .accessibilityIdentifier("wheel.brewing")
-                        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { brewingHeight = $0 }
+                    HStack(spacing: isBeside ? Self.spacing : 0) {
+                        // As wide as the other side, so the wheel stays in the middle.
+                        if isBeside { Color.clear.frame(maxWidth: .infinity, maxHeight: 0) }
+                        PooWheel(selection: Bindable(pick).type) { tell(isWarning: false) }
+                            .padding(.horizontal, 4)
+                            .frame(maxWidth: Self.wheelWidth(pageHeight: pageHeight, headingHeight: headingHeight, brewingHeight: isBeside ? 0 : brewingHeight))
+                            .layoutPriority(1)
+                        if isBeside { brewingButton.multilineTextAlignment(.center).frame(maxWidth: .infinity) }
+                    }
+                    if !isBeside { brewingButton.onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { brewingHeight = $0 } }
                     // Under the wheel, so it never moves the button.
                     PushAskCard().frame(maxWidth: 420)
                     // Not about the one you're still sat on. It's there already when that loo slides off.
@@ -146,7 +169,7 @@ struct WheelScreen: View {
                             .foregroundStyle(Palette.muted)
                     }
                 }
-                .padding(.horizontal, 20)
+                .padding(.horizontal, Self.sides)
                 .padding(.vertical, Self.margin(pageHeight: pageHeight))
             }
             .scrollBounceBehavior(.basedOnSize)

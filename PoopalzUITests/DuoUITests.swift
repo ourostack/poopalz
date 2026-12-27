@@ -68,7 +68,15 @@ final class DuoUITests: XCTestCase {
         XCTAssertLessThanOrEqual(wheel.frame.maxY, app.buttons["page.wheel"].frame.minY + 0.5,
                                  "\(posture): the wheel runs under the page buttons", file: file, line: line)
         XCTAssertEqual(wheel.frame.width, wheel.frame.height, accuracy: 1, "\(posture): the wheel should be square", file: file, line: line)
-        XCTAssertGreaterThanOrEqual(wheel.frame.width, 200, "\(posture): the wheel is too small to turn", file: file, line: line)
+        // An ordinary iPhone asked for this pose has a much smaller page than a real Duo, 669 pt wide.
+        let isDuo = window.width >= 600
+        XCTAssertGreaterThanOrEqual(wheel.frame.width, isDuo ? 250 : 200, "\(posture): the wheel is too small to turn", file: file, line: line)
+        if isDuo {
+            let brewing = app.buttons["wheel.brewing"]
+            XCTAssertTrue(brewing.isHittable, "\(posture): Something's brewing can't be tapped", file: file, line: line)
+            XCTAssertFalse(brewing.frame.intersects(wheel.frame), "\(posture): Something's brewing is on the wheel", file: file, line: line)
+            XCTAssertLessThanOrEqual(brewing.frame.maxY, app.buttons["page.wheel"].frame.minY + 0.5, "\(posture): Something's brewing runs under the page buttons", file: file, line: line)
+        }
         XCTAssertTrue(app.buttons["wheel.drop"].isHittable, "\(posture): the wheel's centre can't be tapped", file: file, line: line)
         XCTAssertEqual(app.tabBars.count, 0, "\(posture): the tab bar would float on the fold", file: file, line: line)
     }

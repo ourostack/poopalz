@@ -1754,8 +1754,8 @@ struct AppModelTests {
     @Test func theWheelPicksTheSegmentUnderThePointer() {
         #expect(PooWheel.index(for: 0) == 0)
         #expect(PooWheel.index(for: -PooWheel.segment) == 1)
-        #expect(PooWheel.index(for: PooWheel.segment) == 11)
-        #expect(PooWheel.index(for: -PooWheel.segment * 12) == 0)
+        #expect(PooWheel.index(for: PooWheel.segment) == PooWheel.types.count - 1)
+        #expect(PooWheel.index(for: -PooWheel.segment * Double(PooWheel.types.count)) == 0)
         #expect(PooWheel.index(for: -PooWheel.segment * 0.4) == 0)
     }
 

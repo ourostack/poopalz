@@ -29,7 +29,7 @@ struct PalPickerSheet: View {
                 VStack(alignment: .leading, spacing: 16) {
                     HStack(alignment: .center, spacing: 12) {
                         Text(type.emoji).font(.system(size: 44)).accessibilityHidden(true)
-                        Text("Who do you want to tell about your 💩?")
+                        Text(type == .warning ? "Who do you want to warn?" : "Who do you want to tell about your 💩?")
                             .font(.poopalz(.title3, weight: .heavy))
                             .foregroundStyle(Palette.cocoa)
                             .accessibilityAddTraits(.isHeader)
