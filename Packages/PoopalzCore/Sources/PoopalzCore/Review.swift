@@ -6,6 +6,12 @@ public struct Review: Equatable, Sendable {
         public var latitude, longitude: Double
         public var count: Int
         public var id: String { "\(latitude),\(longitude)" }
+
+        func kilometres(to other: Spot) -> Double {
+            let (here, there) = (latitude * .pi / 180, other.latitude * .pi / 180)
+            let (up, along) = (sin((there - here) / 2), sin((other.longitude - longitude) * .pi / 360))
+            return 12_742 * asin(min(1, (up * up + cos(here) * cos(there) * along * along).squareRoot()))
+        }
     }
 
     /// "2026", or "January".
@@ -17,7 +23,8 @@ public struct Review: Equatable, Sendable {
     public let hour: Int
     /// The most days running.
     public let run: Int
-    /// Most used first. Only from people who turned it on.
+    /// Most used first. Only from people who turned it on. Home and work in one city are one place: two poos that close
+    /// sit on top of each other on the map.
     public let spots: [Spot]
 
     /// Fewer than this says nothing.
@@ -54,8 +61,16 @@ public struct Review: Equatable, Sendable {
             longest = max(longest, running)
         }
         run = longest
-        spots = Dictionary(grouping: entries.compactMap(\.spot).filter { $0.count == 2 }) { $0 }.map { Spot(latitude: $0[0], longitude: $0[1], count: $1.count) }
-            .sorted { ($0.count, $0.id) > ($1.count, $1.id) }
+        spots = Self.places(Dictionary(grouping: entries.compactMap(\.spot).filter { $0.count == 2 }) { $0 }.map { Spot(latitude: $0[0], longitude: $0[1], count: $1.count) }
+            .sorted { ($0.count, $0.id) > ($1.count, $1.id) })
+    }
+
+    /// Each place is where you went most, and everywhere within 10 kilometres of it.
+    private static func places(_ spots: [Spot]) -> [Spot] {
+        spots.reduce(into: [Spot]()) { places, spot in
+            if let near = places.firstIndex(where: { $0.kilometres(to: spot) <= 10 }) { places[near].count += spot.count } else { places.append(spot) }
+        }
+        .sorted { ($0.count, $0.id) > ($1.count, $1.id) }
     }
 
     /// Nina's scales: every poo weighs a penny, which is 2.5 grams.

@@ -36,6 +36,23 @@ import Testing
         #expect(review.weight.contains("slice of bread"))
     }
 
+    @Test func twoEndsOfOneCityAreOnePlace() throws {
+        func places(_ spots: [[Double]]) throws -> [String] {
+            let entries = spots.enumerated().map { index, spot in
+                var entry = GutLogEntry(type: .pizza, at: day("2026-12-0\(index + 1)T08"))
+                entry.spot = spot
+                return entry
+            }
+            return try #require(Review.due(GutLog(entries: entries), asOf: day("2026-12-20T12"), calendar: calendar)).spots.map { "\($0.id) \($0.count)" }
+        }
+        let (home, work, paris) = ([51.51, -0.13], [51.45, -0.10], [48.86, 2.35])
+        #expect(try places([work, home, home, paris, work, home]) == ["51.51,-0.13 5", "48.86,2.35 1"])
+        // Two poos either side of a whole degree, and of the date line.
+        #expect(try places([[52.0, 0.01], [51.99, -0.01], [52.0, 0.01], [-17, 179.99], [-17, -179.99]]) == ["52.0,0.01 3", "-17.0,179.99 2"])
+        // 0.1 of a degree east is 11 km at the equator, and 4 km in Iceland.
+        #expect(try places([[0, 10], [0, 10.1], [64.14, -21.9], [64.14, -21.8], [64.14, -21.9]]).count == 3)
+    }
+
     @Test func forgetsAPlaceFromAPhoneWhoseClockRunsFast() {
         var fast = GutLogEntry(type: .pizza, at: day("2026-12-20T10"))
         fast.spot = [51.51, -0.13]
