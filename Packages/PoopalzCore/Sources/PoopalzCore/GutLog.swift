@@ -54,7 +54,7 @@ public struct GutLogEntry: Codable, Sendable, Identifiable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, kind = "type", at, bristol, plainNotices = "notices", noticed, dropID, editedAt, badges, ate, ateNote, shown, shownAt
+        case id, kind = "type", at, bristol, plainNotices = "notices", noticed, dropID, editedAt, badges, ate, ateNote, spot, shown, shownAt
     }
 
     public var hasDetails: Bool { bristol != nil || !notices.isEmpty || ate?.isEmpty == false || ateNote?.isEmpty == false }

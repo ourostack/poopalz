@@ -672,6 +672,17 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(isThere(), "the poo's place wasn't kept")
         app.buttons["review.close"].tap()
 
+        // Still there once the app has been closed and opened again (#318).
+        app.terminate()
+        app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzNow", Self.reviewDay]
+        app.launch()
+        openTab("Me", in: app)
+        openReview(app)
+        XCTAssertTrue(spots.firstMatch.waitForExistence(timeout: patience), "the map went when the app closed")
+        XCTAssertTrue(isThere(), "the poo's place went when the app closed")
+        proof("where-map-after-reopening")
+        app.buttons["review.close"].tap()
+
         // Forgotten, all of it: no map left to swipe to.
         wait(for: "isHittable == true", on: app.buttons["me.review"])
         remember = openSettings(app)
