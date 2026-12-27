@@ -142,6 +142,8 @@ final class AppModel {
         self.permission = permission
         self.whereabouts = whereabouts
         rememberingWhere = defaults.dictionary(forKey: Keys.rememberWhere) as? [String: Date] ?? [:]
+        whereStopped = defaults.dictionary(forKey: Keys.whereStopped) as? [String: Date] ?? [:]
+        whereStopSeen = defaults.dictionary(forKey: Keys.whereStopSeen) as? [String: Date] ?? [:]
         self.logFile = logFile
         outboxFile = OutboxFile(url: logFile.url.deletingLastPathComponent().appendingPathComponent("outbox.json"))
         self.defaults = defaults
@@ -188,6 +190,8 @@ final class AppModel {
         static let detailsSkipped = "poopalz.detailsSkipped"
         static let linkSecret = "poopalz.linkSecret"
         static let rememberWhere = "poopalz.rememberWhere"
+        static let whereStopped = "poopalz.whereStopped"
+        static let whereStopSeen = "poopalz.whereStopSeen"
         /// Each account's own is this with its id on the end.
         static let toShow = "poopalz.toShow"
         static let pendingInvite = "poopalz.pendingInvite"
@@ -745,11 +749,23 @@ final class AppModel {
     /// When each account turned it on, on this phone.
     private var rememberingWhere: [String: Date] { didSet { defaults.set(rememberingWhere, forKey: Keys.rememberWhere) } }
 
+    /// iOS turned it off, not you. "Allow Once" does that by the next poo. Until you turn it on again, or forget.
+    var stoppedRememberingWhere: Bool { !remembersWhere && whereStopped[logID ?? ""].map { $0 > log.forgot ?? .distantPast } ?? false }
+    /// Me says so until you've been to Settings, which says why.
+    var saysWhereStopped: Bool { stoppedRememberingWhere && whereStopped[logID ?? ""] != whereStopSeen[logID ?? ""] }
+    private var whereStopped: [String: Date] { didSet { defaults.set(whereStopped, forKey: Keys.whereStopped) } }
+    private var whereStopSeen: [String: Date] { didSet { defaults.set(whereStopSeen, forKey: Keys.whereStopSeen) } }
+
+    func sawWhereStopped() { if saysWhereStopped { whereStopSeen[logID ?? ""] = whereStopped[logID ?? ""] } }
+
     /// False when iOS says no.
     func rememberWhere() async -> Bool {
         guard let id = logID else { return false }
         rememberingWhere[id] = max(now(), (log.forgot ?? .distantPast).addingTimeInterval(0.001))
-        guard await whereabouts(true) == .notAllowed else { return true }
+        guard await whereabouts(true) == .notAllowed else {
+            whereStopped[id] = nil
+            return true
+        }
         rememberingWhere[id] = nil
         return false
     }
@@ -765,8 +781,8 @@ final class AppModel {
         guard remembersWhere, let id = logID else { return }
         Task {
             let found = await whereabouts(false)
-            // Turned off in Settings, so the switch says so too.
-            if found == .notAllowed { rememberingWhere[id] = nil }
+            // Turned off in the iPhone's Settings, or "Allow Once" ran out, so the switch says so too.
+            if found == .notAllowed, rememberingWhere[id] != nil { (rememberingWhere[id], whereStopped[id]) = (nil, now()) }
             guard case .here(let spot) = found, remembersWhere, log.entries.contains(where: { $0.id == entry }) else { return }
             log.setSpot(spot, on: entry)
             saveLog()

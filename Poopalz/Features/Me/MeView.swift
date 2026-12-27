@@ -27,6 +27,7 @@ struct MeView: View {
                     stats
                     if model.log.count > 0, !besideTheLog { logLink }
                     if model.isSignedIn, let id = model.account?.id, let trouble = model.backup.trouble(accountID: id) { backupTrouble(trouble) }
+                    if model.saysWhereStopped { whereStopped }
                     if !model.redFlags.isEmpty { RedFlagCard(flags: model.redFlags) }
                     GutReportCard(report: model.report, hasLog: model.log.count > 0)
                     VStack(spacing: 0) {
@@ -128,6 +129,14 @@ struct MeView: View {
         .buttonStyle(.ouroPress)
         .accessibilityHint("Opens Settings")
         .accessibilityIdentifier("me.backupTrouble")
+    }
+
+    /// Said here once, because a map with no new poos on it would be the first you heard of it. Settings says why.
+    private var whereStopped: some View {
+        Button { inSettings = model.visit } label: { MeRow("New poos aren't going on your map", systemImage: "mappin.slash") }
+            .buttonStyle(.ouroPress)
+            .accessibilityHint("Opens Settings")
+            .accessibilityIdentifier("me.whereStopped")
     }
 
     private var exportCard: some View {
