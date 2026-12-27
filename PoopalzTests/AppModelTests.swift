@@ -900,7 +900,7 @@ struct AppModelTests {
 
     /// Siri and Shortcuts offer every kind on the wheel, by its own name.
     @Test func siriKnowsEveryKind() {
-        #expect(PooKind.allCases.map(\.rawValue) == PooType.allCases.map(\.rawValue))
+        #expect(PooKind.allCases.map(\.rawValue) == ([.warning] + PooType.onTheWheel).map(\.rawValue))
         #expect(PooKind.caseDisplayRepresentations.count == PooKind.allCases.count)
     }
 
@@ -929,6 +929,47 @@ struct AppModelTests {
         try await model.removePal(nina)
         #expect(model.pals.count == 3)
         await #expect(throws: PoopalzServiceError.self) { _ = try await model.addPal(code: "nope nope") }
+    }
+
+    /// What's under the wheel is what goes.
+    @Test func theWheelSaysWhoGetsIt() async throws {
+        let model = model(), pick = WheelPick()
+        #expect(pick.who(model) == "To all your pals", "nobody has loaded yet, so there may be somebody")
+        await join(model)
+        await model.refreshPals()
+        let pals = model.pals
+        #expect(pick.who(model) == "To all 3 pals")
+        #expect(pick.audience(of: pals) == .all)
+        pick.chosen = [pals[1].id]
+        #expect(pick.who(model) == "To \(pals[1].name)")
+        #expect(pick.audience(of: pals) == .pals([pals[1].id]))
+        pick.words = "  Avada cadabra "
+        #expect(pick.says(for: .goodOl).words == "Avada cadabra")
+        pick.startAgain()
+        #expect(pick.who(model) == "To all 3 pals")
+        #expect(pick.says(for: .goodOl).words == nil)
+        for pal in pals.dropFirst() { try await model.removePal(pal) }
+        #expect(pick.who(model) == "To \(pals[0].name)")
+        try await model.removePal(pals[0])
+        #expect(pick.who(model) == "No pals yet. It still goes in your log.")
+    }
+
+    /// Picking Felix never turns into telling everybody because Felix has gone.
+    @Test func aPickedPalWhoLeavesIsNobodyNotEverybody() async throws {
+        let model = model(), pick = WheelPick()
+        await join(model)
+        await model.refreshPals()
+        let pals = model.pals
+        pick.chosen = [pals[0].id]
+        try await model.removePal(pals[0])
+        #expect(pick.audience(of: model.pals) == .pals([]))
+        #expect(pick.who(model) == "To nobody. It still goes in your log.")
+        #expect(pick.isNobody(model))
+        // Only you can make it everybody: "All pals", or unpicking the last one.
+        pick.toggle(pals[1], of: model.pals)
+        #expect(pick.audience(of: model.pals) == .pals([pals[1].id]))
+        pick.toggle(pals[1], of: model.pals)
+        #expect(pick.audience(of: model.pals) == .all)
     }
 
     /// The widget only picks. Nothing is logged or sent until you send it.

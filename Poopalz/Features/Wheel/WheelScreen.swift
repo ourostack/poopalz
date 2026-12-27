@@ -2,31 +2,34 @@ import OuroHX
 import PoopalzCore
 import SwiftUI
 
-/// Home: the Poo Wheel, a selector. Turn it or tap a kind to pick yours, tap the centre to send it to your pals,
-/// mess about, flush, and (if you like) say how it went. Nothing here is ever picked at random.
+/// Home: the Poo Wheel, a selector. Turn it or tap a kind to pick yours, and tap the middle. That's it sent, to whoever
+/// the card under it says. Then mess about, flush, and (if you like) say how it went. Nothing here is ever picked at random.
 struct WheelScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.ouroToast) private var toast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// The kind the wheel is turned to. Shared, so it survives the Duo opening and shutting.
+    /// What's about to be sent. Shared, so it survives the Duo opening and shutting.
     @Environment(WheelPick.self) private var pick
     /// `.closed` on the iPhone Duo's cover screen, where the newest drop sits under the wheel.
     @Environment(\.ouroFoldPosture) private var posture
-    @OuroKeptState private var picking: Int? = nil
-    /// It's a 🚨 you're telling them about, not what the wheel is turned to.
-    @OuroKeptState private var isWarning = false
-    /// The height of the page under the top bar. An ordinary iPhone's until measured.
-    @State private var pageHeight: CGFloat = 800
-    @State private var pageWidth: CGFloat = 0
-    /// What "Something's brewing 🚨" and its arrow need beside the wheel, in the text size you use. Any less splits a word.
-    @ScaledMetric(relativeTo: .subheadline) private var besideWidth: CGFloat = 130
+    @Environment(\.dynamicTypeSize) private var textSize
+    @OuroKeptState private var choosing: Int? = nil
+    /// The page under the top bar. An ordinary iPhone's until measured.
+    @State private var page = CGSize(width: 402, height: 800)
     @State private var headingHeight: CGFloat = 0
-    @State private var brewingHeight: CGFloat = 0
+    /// Who gets it, what it says, "Something's brewing 🚨" and, when it's asked, the question about notifications.
+    @State private var underHeight: CGFloat = 0
+    /// What those need beside the wheel, in the text size you use.
+    @ScaledMetric(relativeTo: .subheadline) private var besideWidth: CGFloat = 260
+    /// The newest drop, on the Duo's cover screen. Room is kept for it, so the wheel doesn't change size as it loads.
+    @ScaledMetric(relativeTo: .headline) private var stripHeight: CGFloat = 84
     // Kept too: folding mid-send must not offer Send again, or lose the celebration that follows.
     @OuroKeptState private var sending = false
+    /// It's a 🚨 that's going, not what the wheel is turned to.
+    @OuroKeptState private var isWarning = false
     @OuroKeptState private var celebration: Celebration? = nil
-    /// What you've just sent, until the send page is out of the way.
-    @OuroKeptState private var arriving: Celebration? = nil
+    /// When you were last back from a loo.
+    @State private var back = Date.distantPast
     @OuroKeptState private var detailsFor: DetailsTarget? = nil
     /// The same, until it's closed.
     @OuroKeptState private var asked: DetailsTarget? = nil
@@ -59,119 +62,126 @@ struct WheelScreen: View {
         }
     }
 
-    /// What the send sheet is about.
-    private var telling: PooType { isWarning ? .warning : pick.type }
-
-    private func tell(isWarning: Bool) {
-        // On the Feed tab an open Duo shows this wheel too; shut, only the Drop tab does.
-        model.tab = .wheel
-        (self.isWarning, picking) = (isWarning, model.visit)
-        model.telemetry.count(.sendSheet)
+    /// How the page is laid out.
+    struct Fit: Equatable {
+        var wheel: CGFloat
+        var hasHeading = false
+        /// Who gets it and the rest go beside the wheel, not under it.
+        var isBeside = false
     }
 
-    /// A page shorter than this is half of an open Duo held tall: the wheel shrinks to fit it without scrolling and
-    /// the heading steps aside (the top bar still greets you). Every iPhone's screen is taller.
+    /// You see who gets it and what it says before you tap, without scrolling. When the page is short the heading steps
+    /// aside first (the top bar still greets you), then the wheel shrinks. Half of an open Duo held tall is wider than
+    /// its wheel, so there the rest goes beside it. In very large text the wheel would be too small for its own words, so
+    /// it keeps its full size and the page scrolls.
+    static func fit(page: CGSize, heading: CGFloat, under: CGFloat, beside: CGFloat) -> Fit {
+        let (width, room) = (min(420, page.width - 2 * sides), page.height - 2 * margin(pageHeight: page.height))
+        if page.height < shortPage {
+            let wheel = min(width, max(208, room))
+            return Fit(wheel: wheel, isBeside: page.width - 2 * sides - wheel - spacing >= beside)
+        }
+        let left = room - under - spacing
+        if left - heading - spacing >= min(roomyWheel, width) { return Fit(wheel: min(width, left - heading - spacing), hasHeading: true) }
+        return Fit(wheel: left >= smallestWheel ? min(width, left) : width)
+    }
+
+    /// Half of an open Duo held tall. Every iPhone's screen is taller.
     static let shortPage: CGFloat = 460
+    /// The narrowest the wheel gets to keep the heading, and to keep the page from scrolling.
+    static let roomyWheel: CGFloat = 320
+    static let smallestWheel: CGFloat = 250
 
     /// The space above and below the wheel: less on a short page, where every point goes to the wheel.
-    static func margin(pageHeight: CGFloat) -> CGFloat {
-        pageHeight < shortPage ? 8 : 16
-    }
-
-    /// The space between the heading, the wheel and whatever sits under it.
+    static func margin(pageHeight: CGFloat) -> CGFloat { pageHeight < shortPage ? 8 : 16 }
     static let spacing: CGFloat = 18
-
-    /// The widest the wheel's slot is on a page this tall: as tall as the page less its margins and, where the
-    /// heading shows, the heading. So the whole wheel shows without scrolling, with a margin under it: one page of an
-    /// open Duo held wide is too short for the heading and the full wheel.
-    /// The wheel is drawn 8 pt narrower than its slot. On a short page it stays wide enough to turn (200 pt), even if
-    /// it must scroll. Under a heading it only shrinks while it stays roomy: a heading in very large text would leave
-    /// a wheel too small for its own Send button, so there the wheel keeps its full size and the page scrolls.
-    static func wheelWidth(pageHeight: CGFloat, headingHeight: CGFloat = 0, brewingHeight: CGFloat = 0) -> CGFloat {
-        let room = pageHeight - 2 * margin(pageHeight: pageHeight) - (brewingHeight > 0 ? brewingHeight + spacing : 0)
-        if pageHeight < shortPage { return min(420, max(208, room)) }
-        let underHeading = room - headingHeight - spacing
-        return underHeading >= roomyWheel ? min(420, underHeading) : 420
-    }
-
-    /// A short page is wider than its wheel, so "Something's brewing" goes in the room beside it and the wheel keeps the
-    /// height. Where it wouldn't fit there it goes under the wheel, as it does on every taller page.
-    static func brewsBeside(page: CGSize, needs: CGFloat) -> Bool {
-        guard page.height < shortPage else { return false }
-        return (page.width - 2 * sides - wheelWidth(pageHeight: page.height)) / 2 - spacing >= needs
-    }
-
     /// The space at each side of the page.
     static let sides: CGFloat = 20
 
-    /// The narrowest slot the wheel is shrunk to so it fits under the heading. One page of an open Duo held wide
-    /// gives it about 387 pt.
-    static let roomyWheel: CGFloat = 320
-
-    private var brewingButton: some View {
-        Button { tell(isWarning: true) } label: { arrowed("Something's brewing 🚨") }
-            .buttonStyle(.ouro(.plain, size: .sm))
-            .accessibilityIdentifier("wheel.brewing")
-    }
+    /// With nobody to send it to, it's only logged.
+    private var action: String { pick.isNobody(model) ? "Log it" : "Send" }
 
     private var screen: some View {
-        let isBeside = Self.brewsBeside(page: CGSize(width: pageWidth, height: pageHeight), needs: besideWidth)
+        // In very large text each line's height is its own, and the wheel mustn't change size as you turn it.
+        let under = textSize.isAccessibilitySize && !model.isAlone ? .infinity : underHeight + (posture == .closed ? stripHeight + Self.spacing : 0)
+        let fit = Self.fit(page: page, heading: headingHeight, under: under, beside: besideWidth)
+        let around = fit.isBeside ? AnyLayout(HStackLayout(spacing: Self.spacing)) : AnyLayout(VStackLayout(spacing: Self.spacing))
         return ZStack {
             Palette.cream.ignoresSafeArea()
             // Measures the page between the top bar and whatever sits below it (the tab bar, or the page buttons). The
             // stack itself cannot be measured: the cream above reaches under those bars and the stack grows with it.
             Color.clear
-                .onGeometryChange(for: CGSize.self, of: { $0.size }) { (pageWidth, pageHeight) = ($0.width, $0.height) }
+                .onGeometryChange(for: CGSize.self, of: { $0.size }) { page = $0 }
+                // The wheel keeps its size while you write.
+                .ignoresSafeArea(.keyboard)
                 .accessibilityHidden(true)
-            ScrollView {
-                VStack(spacing: Self.spacing) {
-                    if pageHeight >= Self.shortPage {
-                        header
-                            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { headingHeight = $0 }
-                    }
-                    HStack(spacing: isBeside ? Self.spacing : 0) {
-                        // As wide as the other side, so the wheel stays in the middle.
-                        if isBeside { Color.clear.frame(maxWidth: .infinity, maxHeight: 0) }
-                        PooWheel(selection: Bindable(pick).type) { tell(isWarning: false) }
-                            .padding(.horizontal, 4)
-                            .frame(maxWidth: Self.wheelWidth(pageHeight: pageHeight, headingHeight: headingHeight, brewingHeight: isBeside ? 0 : brewingHeight))
-                            .layoutPriority(1)
-                        if isBeside { brewingButton.multilineTextAlignment(.center).frame(maxWidth: .infinity) }
-                    }
-                    if !isBeside { brewingButton.onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { brewingHeight = $0 } }
-                    // Under the wheel, so it never moves the button.
-                    PushAskCard().frame(maxWidth: 420)
-                    // Not about the one you're still sat on. It's there already when that loo slides off.
-                    if !sending, arriving == nil, celebration == nil, let last = model.unasked {
-                        Button {
-                            asked = DetailsTarget(id: last.id, visit: model.visit, asking: true)
-                            detailsFor = asked
-                        } label: {
-                            arrowed("How was the \(last.at.formatted(date: .omitted, time: .shortened)) one?")
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: Self.spacing) {
+                        if fit.hasHeading { header }
+                        around {
+                            PooWheel(selection: Bindable(pick).type, action: action, isSending: sending && !isWarning, isAway: celebration.map { $0.type != .warning } ?? false) { send(pick.type) }
+                                .padding(.horizontal, 4)
+                                .frame(maxWidth: fit.wheel)
+                                .layoutPriority(1)
+                                // What it drops falls in front.
+                                .zIndex(1)
+                                .accessibilityHint(pick.who(model))
+                            VStack(spacing: Self.spacing) {
+                                SendCard { choosing = model.visit }
+                                OuroButton("Something's brewing 🚨", variant: .soft, size: .sm, shape: .pill, loading: sending && isWarning) { send(.warning) }
+                                    .accessibilityHint(pick.isNobody(model) ? pick.who(model) : "Warns your pals. \(pick.who(model))")
+                                    .accessibilityIdentifier("wheel.brewing")
+                                // Counted too, so its buttons aren't under the tab bar.
+                                PushAskCard()
+                            }
+                            .frame(maxWidth: 420)
+                            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height in
+                                if !pick.isWriting { withAnimation(underHeight == 0 ? nil : .smooth) { underHeight = height } }
+                            }
                         }
-                        .buttonStyle(.ouro(.plain, size: .sm))
-                        .accessibilityIdentifier("wheel.howWasIt")
-                        .transition(.identity)
+                        // Not about the one you're still sat on. It's there already when that loo slides off.
+                        if !sending, celebration == nil, let last = model.unasked {
+                            Button {
+                                asked = DetailsTarget(id: last.id, visit: model.visit, asking: true)
+                                detailsFor = asked
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Text("How was the \(last.at.formatted(date: .omitted, time: .shortened)) one?")
+                                    Image(systemName: "chevron.right").imageScale(.small).accessibilityHidden(true)
+                                }
+                            }
+                            .buttonStyle(.ouro(.plain, size: .sm))
+                            .accessibilityIdentifier("wheel.howWasIt")
+                            // Clear of the tab bar on an ordinary iPhone.
+                            .padding(.top, -10)
+                            .transition(.identity)
+                        }
+                        if case .closed = posture { CoverStrip().frame(maxWidth: 420) }
+                        if !model.outbox.isEmpty {
+                            Label(model.outbox.count == 1 ? "1 drop waiting to tell your pals" : "\(model.outbox.count) drops waiting to tell your pals",
+                                  systemImage: "tray.and.arrow.up")
+                                .font(.poopalz(.footnote, weight: .semibold))
+                                .foregroundStyle(Palette.muted)
+                                .accessibilityIdentifier("wheel.outbox")
+                        } else if model.offline {
+                            Label("Offline: drops still go in your private log.", systemImage: "wifi.slash")
+                                .font(.poopalz(.footnote, weight: .regular))
+                                .foregroundStyle(Palette.muted)
+                        }
                     }
-                    if case .closed = posture { CoverStrip().frame(maxWidth: 420) }
-                    if !model.outbox.isEmpty {
-                        Label(model.outbox.count == 1 ? "1 drop waiting to tell your pals" : "\(model.outbox.count) drops waiting to tell your pals",
-                              systemImage: "tray.and.arrow.up")
-                            .font(.poopalz(.footnote, weight: .semibold))
-                            .foregroundStyle(Palette.muted)
-                            .accessibilityIdentifier("wheel.outbox")
-                    } else if model.offline {
-                        Label("Offline: drops still go in your private log.", systemImage: "wifi.slash")
-                            .font(.poopalz(.footnote, weight: .regular))
-                            .foregroundStyle(Palette.muted)
-                    }
+                    .padding(.horizontal, Self.sides)
+                    .padding(.vertical, Self.margin(pageHeight: page.height))
+                    // Out of sight, so its height is known before it's needed.
+                    .background(alignment: .top) { header.hidden().onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { headingHeight = $0 } }
                 }
-                .padding(.horizontal, Self.sides)
-                .padding(.vertical, Self.margin(pageHeight: pageHeight))
+                .scrollBounceBehavior(.basedOnSize)
+                // All of the field you're writing in, not only its top.
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                    if pick.isWriting { withAnimation(.smooth) { proxy.scrollTo(SendCard.writing, anchor: .bottom) } }
+                }
             }
-            .scrollBounceBehavior(.basedOnSize)
             if let celebration {
-                CelebrationView(celebration: celebration, texter: texter, isCovered: arriving == celebration, isBusy: sending) {
+                CelebrationView(celebration: celebration, texter: texter, isBusy: sending) {
                     (pickingToo, isLanding) = (model.visit, brewing != nil)
                 } onDone: {
                     flush(celebration)
@@ -223,7 +233,7 @@ struct WheelScreen: View {
         // One loo at a time.
         .onChange(of: model.visiting?.id) {
             told = nil
-            guard model.visiting != nil, let celebration = celebration ?? arriving else { return }
+            guard model.visiting != nil, let celebration else { return }
             // That screen has your place now. If it's the same loo you haven't flushed, and if not the API has done it for you.
             celebration.room.quit()
             finish(celebration)
@@ -235,25 +245,23 @@ struct WheelScreen: View {
             withAnimation(.spring(response: 0.45, dampingFraction: 0.7)) { celebration = landed }
             model.landed = nil
         }
+        // Taps meant for the loo mustn't land on Send as it goes.
+        .onChange(of: celebration == nil && model.visiting == nil) { back = .now }
         .onChange(of: model.quickPick, initial: true) { _, kind in
             guard let kind else { return }
             if let celebration { finish(celebration) }
             model.leaveVisit()
-            detailsFor = nil
-            if kind != .warning { pick.type = kind }
-            (isWarning, picking) = (kind == .warning, model.visit)
+            (detailsFor, choosing) = (nil, nil)
+            if PooType.onTheWheel.contains(kind) { pick.type = kind }
             model.quickPick = nil
         }
         .pickedPals(texter)
         // Fold sheets: open flat as a book, each rests on the page that opened it instead of across the fold.
-        .ouroFoldSheet(isPresented: model.sheet($picking), surface: Palette.cream, closeLabel: nil, onDismiss: { arrive($arriving, in: $celebration) }) {
-            PalPickerSheet(type: telling, pals: model.pals, sending: sending) { audience, says in
-                send(to: audience, says)
-            }
-            // Tall enough to see who's getting it before you send.
-            .presentationDetents(model.pals.isEmpty ? [.medium, .large] : [.large])
-            .presentationBackground(Palette.cream)
-            .presentationCornerRadius(32)
+        .ouroFoldSheet(isPresented: model.sheet($choosing), surface: Palette.cream, closeLabel: nil) {
+            PalPickerSheet()
+                .presentationDetents([.medium, .large])
+                .presentationBackground(Palette.cream)
+                .presentationCornerRadius(32)
         }
         // It landed, maybe from another phone, or Siri. The strip under the wheel says what it was.
         .onChange(of: brewing == nil) { _, landed in
@@ -283,19 +291,11 @@ struct WheelScreen: View {
                 .foregroundStyle(Palette.cocoa)
                 .multilineTextAlignment(.center)
                 .accessibilityAddTraits(.isHeader)
-            Text("Turn the wheel or tap a kind, then tap Next.")
+            Text("Turn the wheel or tap a kind, then tap \(action).")
                 .font(.poopalz(.subheadline, weight: .medium))
                 .foregroundStyle(Palette.muted)
         }
         .padding(.top, 4)
-    }
-
-    /// Without the arrow it reads as news rather than a button.
-    private func arrowed(_ words: String) -> some View {
-        HStack(spacing: 6) {
-            Text(words)
-            Image(systemName: "chevron.right").imageScale(.small).accessibilityHidden(true)
-        }
     }
 
     /// Down it goes, and then you're out.
@@ -314,21 +314,12 @@ struct WheelScreen: View {
 
     private func finish(_ celebration: Celebration) {
         celebration.room.leave()
-        arriving = nil
         withAnimation(.smooth) { self.celebration = nil }
     }
 
     /// A loo comes up over the wheel and goes down off it in one piece, so you never see one through the other. All the way,
     /// with what's behind the bars.
-    private var slide: AnyTransition { reduceMotion ? .identity : .offset(y: pageHeight + 300) }
-
-    /// The send page is gone. The loo was there behind it, or comes up now.
-    private func arrive(_ arriving: Binding<Celebration?>, in shown: Binding<Celebration?>) {
-        guard let new = arriving.wrappedValue else { return }
-        // The loo first: with neither, "How was the … one?" is back for a moment, and shoves what's under it.
-        if shown.wrappedValue != new { withAnimation(.smooth) { shown.wrappedValue = new } }
-        arriving.wrappedValue = nil
-    }
+    private var slide: AnyTransition { reduceMotion ? .identity : .offset(y: page.height + 300) }
 
     /// The loo on the screen, if you're waiting in it.
     private var brewing: PlayRoom? { (model.visiting ?? celebration?.room).flatMap { $0.isBrewing ? $0 : nil } }
@@ -361,27 +352,24 @@ struct WheelScreen: View {
         }
     }
 
-    private func send(to audience: Audience, _ says: Says) {
-        guard !sending else { return }
+    /// One tap, and it's on its way.
+    private func send(_ type: PooType) {
+        guard !sending, celebration == nil, model.visiting == nil, Date.now.timeIntervalSince(back) > 0.8 else { return }
         // Held here, as a fold before the answer comes builds this view again.
-        let (sending, picking, celebration, arriving) = ($sending, $picking, $celebration, $arriving)
-        sending.wrappedValue = true
-        let type = telling
+        let (sending, celebration) = ($sending, $celebration)
+        let (audience, says) = (pick.audience(of: model.pals), pick.says(for: type))
+        (sending.wrappedValue, isWarning, pick.isWriting) = (true, type == .warning, false)
         Task {
             let result = await model.drop(type, to: audience, says: says)
-            sending.wrappedValue = false
             // A push tapped meanwhile may have put you in a pal's. This is the one you're in now.
             model.leaveVisit()
-            let new = model.celebration(of: type, result, to: audience, dropID: result.dropID)
-            let isUp = model.sheet(picking).wrappedValue
-            arriving.wrappedValue = new
-            // Behind the page, when that's over all of the wheel: it goes, and you're in. With no pals it's only half as
-            // tall, so the loo comes up as it goes down.
-            if isUp { withAnimation(new.isAlone ? .smooth : nil) { celebration.wrappedValue = new } }
-            picking.wrappedValue = nil
-            // A fold can take the page away without a word, and half a page can be out of sight a second before it says so.
-            if isUp { try? await Task.sleep(for: .seconds(new.isAlone ? 0.6 : 1.5)) }
-            arrive(arriving, in: celebration)
+            // It falls out of the wheel, and the loo comes up to catch it.
+            withAnimation(.smooth.delay(reduceMotion ? 0 : 0.12)) { celebration.wrappedValue = model.celebration(of: type, result, to: audience, dropID: result.dropID) }
+            // Not before, or "How was the … one?" is there for a moment and everything under it jumps.
+            sending.wrappedValue = false
+            // Once the loo is over it, so you never see the one you sent change.
+            try? await Task.sleep(for: .seconds(1))
+            pick.startAgain()
         }
     }
 }

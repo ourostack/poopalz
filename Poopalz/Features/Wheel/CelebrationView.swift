@@ -7,8 +7,6 @@ import SwiftUI
 struct CelebrationView: View {
     let celebration: WheelScreen.Celebration
     let texter: InviteTexter
-    /// The send page is still over it.
-    let isCovered: Bool
     /// What it turned out to be is on its way.
     let isBusy: Bool
     let onLand: () -> Void
@@ -19,9 +17,9 @@ struct CelebrationView: View {
     private var room: PlayRoom { celebration.room }
 
     var body: some View {
-        PlayScreen(room: room, title: title, message: message, titleID: "celebration.title", isCovered: isCovered, buttons: buttons)
-            .task(id: isCovered) {
-                guard !isCovered, !room.hasRained else { return }
+        PlayScreen(room: room, title: title, message: message, titleID: "celebration.title", buttons: buttons)
+            .task {
+                guard !room.hasRained else { return }
                 AccessibilityNotification.Announcement("\(celebration.sent ? "Dropped" : "Logged"). \(celebration.message)").post()
                 await room.rain()
                 room.left(await model.newReactions())

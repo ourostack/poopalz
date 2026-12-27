@@ -35,7 +35,7 @@ The SVGs use no filters, masks, `<use>`, CSS, text or bitmaps, so the app's asse
 | `svg/chevron.svg` | Sketch `Top Bar` › `Chevron`; 2016 `Chevron` / `ChevronBrown` | Redrawn as one stroke, about half as wide as tall like his. |
 | `svg/magnifier.svg` | Sketch `SearchBar` › `Icon`; 2016 `Magnifying Glass` | Redrawn as strokes. |
 | `svg/close.svg` | 2016 `XButton` | Redrawn as strokes. |
-| `svg/wheel-ring.svg` | Sketch "iPhone Mockups" › `2a - welcome back copy 7` › `wheel` › `Segments circle` (2019 colours, 12 slices); layout from the 2016 `Segments circle` (13 slices) | 14 slices in the wheel's order, clockwise, with the first centred at the top as in 2016. Colours: his 2019 ramp, exact, with 🧱 and 🌊 halfway between their neighbours. 🚨 isn't on the wheel: it's brewing, not a poo yet. Gaps between slices are transparent. No emoji. Each slice has `data-type="<PooType>"`. |
+| `svg/wheel-ring.svg` | Sketch "iPhone Mockups" › `2a - welcome back copy 7` › `wheel` › `Segments circle` (2019 colours, 12 slices); layout from the 2016 `Segments circle` (13 slices) | 13 slices in the wheel's order, clockwise, with the first centred at the top as in 2016. Colours: his 2019 ramp, exact, with 🧱 and 🌊 halfway between their neighbours, and without 🍕's. 🚨 isn't on the wheel: it's brewing, not a poo yet. Gaps between slices are transparent. No emoji. Each slice has `data-type="<PooType>"`. |
 
 All four glyphs (chevron, magnifier, close, circle-plus) share one weight: a 2.4 stroke on a 28 grid with round caps, in his brown `#71421d`.
 

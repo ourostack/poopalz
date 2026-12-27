@@ -2,95 +2,143 @@ import OuroHX
 import PoopalzCore
 import SwiftUI
 
-/// "Who do you want to tell about your 💩?" All pals by default, or pick a few.
-struct PalPickerSheet: View {
-    let type: PooType
-    let pals: [Pal]
-    let sending: Bool
-    let onSend: (Audience, Says) -> Void
-
+/// Under the wheel: who gets it and what it says, to read before you tap and change only if you like.
+struct SendCard: View {
+    /// Where the page scrolls to, clear of the keyboard.
+    static let writing = "writing"
+    let choose: () -> Void
+    @Environment(AppModel.self) private var model
+    @Environment(WheelPick.self) private var pick
     @Environment(\.dynamicTypeSize) private var textSize
-    @OuroKeptState private var everyone = true
-    @OuroKeptState private var chosen: Set<String> = []
-    /// Which of our lines they'll get. A new one each time you come here.
-    @OuroKeptState private var line = Int.random(in: 0..<100)
-    @OuroKeptState private var words = ""
-    @OuroKeptState private var isWriting = false
-
-    private var audience: Audience { everyone ? .all : .pals(pals.filter { chosen.contains($0.id) }.map(\.id)) }
-    private var says: Says {
-        let own = words.trimmingCharacters(in: .whitespacesAndNewlines)
-        return Says(line: line % max(1, Says.count(for: type)), words: isWriting && !own.isEmpty ? own : nil)
-    }
-    private var canSend: Bool { everyone || !chosen.isEmpty }
+    @FocusState private var isFocused: Bool
 
     var body: some View {
-        VStack(spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    HStack(alignment: .center, spacing: 12) {
-                        Text(type.emoji).font(.system(size: 44)).accessibilityHidden(true)
-                        Text(type == .warning ? "Who do you want to warn?" : "Who do you want to tell about your 💩?")
-                            .font(.poopalz(.title3, weight: .heavy))
-                            .foregroundStyle(Palette.cocoa)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .accessibilityAddTraits(.isHeader)
-                        SheetCloseButton(id: "picker.close")
-                    }
-                    .padding(.top, 24)
-                    .padding(.horizontal, 20)
-                    if !pals.isEmpty {
-                        TheLine(type: type, line: $line, words: $words, isWriting: $isWriting).padding(.horizontal, 20)
-                    }
-                    if pals.isEmpty {
-                        PoopalzCard {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text("No pals yet").font(.poopalz(.headline))
-                                Text("It still goes in your private log and your feed. Once it's dropped, you can invite a pal.")
-                                    .font(.poopalz(.subheadline, weight: .regular))
-                                    .foregroundStyle(Palette.muted)
-                            }
+        VStack(alignment: .leading, spacing: 0) {
+            // With one pal there's nobody else to pick, unless it isn't going to them.
+            if model.pals.count > 1 || (pick.isNobody(model) && !model.isAlone) {
+                Button(action: choose) {
+                    // One above the other in very large text, which has no room for both.
+                    let row = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+                    row {
+                        who.frame(maxWidth: .infinity, alignment: .leading)
+                        HStack(spacing: 6) {
+                            Text("change")
+                            Image(systemName: "chevron.right").imageScale(.small).accessibilityHidden(true)
                         }
-                        .padding(.horizontal, 20)
-                    } else {
-                        VStack(spacing: 0) {
-                            PickRow(index: 0, title: "All pals", subtitle: "\(pals.count) \(pals.count == 1 ? "pal" : "pals")", on: everyone) {
-                                everyone = true
-                                chosen = []
-                            }
-                            .accessibilityIdentifier("picker.all")
-                            ForEach(Array(pals.enumerated()), id: \.element.id) { index, pal in
-                                PickRow(index: index + 1, title: pal.name, subtitle: pal.handle.map { "@\($0)" }, on: !everyone && chosen.contains(pal.id)) {
-                                    everyone = false
-                                    if chosen.contains(pal.id) { chosen.remove(pal.id) } else { chosen.insert(pal.id) }
-                                }
-                                .accessibilityIdentifier("picker.pal")
-                            }
-                        }
+                        .foregroundStyle(Palette.muted)
                     }
-                    if textSize.isAccessibilitySize { privacy }
+                    .frame(minHeight: 44)
+                    .contentShape(.rect)
                 }
+                .buttonStyle(.ouroPress)
+                .accessibilityIdentifier("send.who")
+            } else {
+                who.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             }
-            // Beside Send, so a short page never cuts it in half. Very large text needs that room for the pals.
-            if !textSize.isAccessibilitySize {
-                privacy.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 12)
+            if !model.isAlone {
+                Divider().padding(.horizontal, -16)
+                if pick.isWriting { writing.padding(.vertical, 12).id(Self.writing) } else { line.padding(.vertical, 4) }
             }
-            OuroButton("Send it", systemImage: "paperplane.fill", size: .lg, shape: .pill, fullWidth: true, loading: sending, haptic: .finished) {
-                onSend(audience, says)
-            }
-            .disabled(!canSend)
-            .padding([.horizontal, .bottom], 20)
-            .padding(.top, textSize.isAccessibilitySize ? 20 : 12)
-            .accessibilityIdentifier("picker.send")
         }
+        .font(.poopalz(.subheadline, weight: .semibold))
+        .foregroundStyle(Palette.cocoa)
+        .padding(.horizontal, 16)
+        .background(Palette.card, in: .rect(cornerRadius: 18, style: .continuous))
     }
 
-    private var privacy: some View {
-        Label("This sends the poo, not your private details. Poopalz can't read those.", systemImage: "lock.fill")
-            .font(.poopalz(.footnote, weight: .medium))
-            .foregroundStyle(Palette.muted)
-            .padding(.horizontal, 20)
-            .accessibilityIdentifier("picker.privacy")
+    private var who: some View { Text(pick.who(model)).multilineTextAlignment(.leading).contentTransition(.opacity) }
+
+    private var line: some View {
+        HStack(spacing: 0) {
+            Button { pick.isWriting = true } label: {
+                HStack(spacing: 8) {
+                    // Two lines' room whatever it says, so nothing moves as the wheel turns.
+                    ZStack(alignment: .leading) {
+                        Text("\n").hidden()
+                        Text(pick.words.isEmpty ? Says.line(pick.line, for: pick.type, name: model.displayName ?? "You") : pick.words)
+                            .lineLimit(pick.words.isEmpty && !textSize.isAccessibilitySize ? 2 : nil)
+                            .minimumScaleFactor(0.8)
+                            .multilineTextAlignment(.leading)
+                            .contentTransition(.opacity)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "pencil").foregroundStyle(Palette.muted)
+                }
+                .frame(minHeight: 44)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.ouroPress)
+            .accessibilityHint("Write your own")
+            .accessibilityIdentifier("line.text")
+            // One of ours again, if you'd written your own.
+            Button { withAnimation(.snappy) { (pick.words, pick.line) = ("", pick.line + 1) } } label: {
+                Text("🎲").font(.title2).fixedSize().frame(minWidth: 44, minHeight: 44).contentShape(.rect)
+            }
+            .buttonStyle(.ouroPress)
+            .accessibilityLabel("Another line")
+            .accessibilityIdentifier("line.another")
+            .padding(.trailing, -8)
+        }
+        .sensoryFeedback(.selection, trigger: pick.line)
+    }
+
+    private var writing: some View {
+        @Bindable var pick = pick
+        return VStack(alignment: .leading, spacing: 10) {
+            OuroTextField("Your own words", text: $pick.words, placeholder: "Your plumbing, in your words", clearable: true) { pick.isWriting = false }
+                .focused($isFocused)
+                .onAppear { isFocused = true }
+                .onChange(of: isFocused) { if !isFocused { pick.isWriting = false } }
+                .onChange(of: pick.words) { while pick.words.unicodeScalars.count > Says.longest { pick.words.removeLast() } }
+                .accessibilityIdentifier("line.own")
+            ForEach(model.ownWords.filter { $0 != pick.words }, id: \.self) { last in
+                OuroButton(last, variant: .soft, size: .sm, shape: .pill) { (pick.words, pick.isWriting) = (last, false) }
+                    .accessibilityIdentifier("line.last")
+            }
+        }
+    }
+}
+
+extension [Pal] {
+    /// Such as "Felix and Maya", or "Felix, Maya, and 3 more".
+    var names: String { (count > 3 ? prefix(2).map(\.name) + ["\(count - 2) more"] : map(\.name)).formatted(.list(type: .and)) }
+}
+
+/// "Who do you want to tell?" All pals, or a few. What you tap counts straight away.
+struct PalPickerSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(WheelPick.self) private var pick
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(spacing: 12) {
+                    Text("Who do you want to tell?")
+                        .font(.poopalz(.title3, weight: .heavy))
+                        .foregroundStyle(Palette.cocoa)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityAddTraits(.isHeader)
+                    SheetCloseButton(id: "picker.close")
+                }
+                .padding(.horizontal, 20)
+                VStack(spacing: 0) {
+                    PickRow(index: 0, title: "All pals", subtitle: model.pals.count == 1 ? "1 pal" : "\(model.pals.count) pals", on: pick.chosen.isEmpty) { pick.chosen = [] }
+                        .accessibilityIdentifier("picker.all")
+                    ForEach(Array(model.pals.enumerated()), id: \.element.id) { index, pal in
+                        PickRow(index: index + 1, title: pal.name, subtitle: pal.handle.map { "@\($0)" }, on: pick.chosen.contains(pal.id)) {
+                            pick.toggle(pal, of: model.pals)
+                        }
+                        .accessibilityIdentifier("picker.pal")
+                    }
+                }
+                Label("This sends the poo, not your private details. Poopalz can't read those.", systemImage: "lock.fill")
+                    .font(.poopalz(.footnote, weight: .medium))
+                    .foregroundStyle(Palette.muted)
+                    .padding(.horizontal, 20)
+                    .accessibilityIdentifier("picker.privacy")
+            }
+            .padding(.vertical, 24)
+        }
     }
 }
 
@@ -124,65 +172,5 @@ struct PickRow: View {
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? .isSelected : [])
         .sensoryFeedback(.selection, trigger: on)
-    }
-}
-
-/// What your pals are about to get. Leave it, tap it to write your own, or roll another.
-private struct TheLine: View {
-    let type: PooType
-    @Binding var line: Int
-    @Binding var words: String
-    @Binding var isWriting: Bool
-    @FocusState private var isFocused: Bool
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if isWriting {
-                OuroTextField("Your own words", text: $words, placeholder: "Your plumbing, in your words", clearable: true) { isFocused = false }
-                    .focused($isFocused)
-                    .onAppear { isFocused = true }
-                    .onChange(of: words) { while words.unicodeScalars.count > Says.longest { words.removeLast() } }
-                    .accessibilityIdentifier("line.own")
-                ForEach(model.ownWords.filter { $0 != words }, id: \.self) { last in
-                    OuroButton(last, variant: .soft, size: .sm, shape: .pill) {
-                        words = last
-                        isFocused = false
-                    }
-                    .accessibilityIdentifier("line.last")
-                }
-                OuroButton("Use one of yours", variant: .plain, size: .sm) { isWriting = false }
-                    .accessibilityIdentifier("line.ours")
-            } else {
-                HStack(spacing: 8) {
-                    Button {
-                        isWriting = true
-                    } label: {
-                        HStack(spacing: 8) {
-                            Text(Says.line(line, for: type, name: model.displayName ?? "You"))
-                                .font(.poopalz(.body, weight: .semibold))
-                                .foregroundStyle(Palette.cocoa)
-                                .multilineTextAlignment(.leading)
-                                .contentTransition(.opacity)
-                            Spacer(minLength: 0)
-                            Image(systemName: "pencil").foregroundStyle(Palette.muted)
-                        }
-                        .padding(14)
-                        .background(Palette.card, in: .rect(cornerRadius: 18, style: .continuous))
-                        .contentShape(.rect)
-                    }
-                    .buttonStyle(.ouroPress)
-                    .accessibilityHint("Write your own")
-                    .accessibilityIdentifier("line.text")
-                    Button { withAnimation(.snappy) { line += 1 } } label: {
-                        Text("🎲").font(.title2).frame(width: 44, height: 44).contentShape(.rect)
-                    }
-                    .buttonStyle(.ouroPress)
-                    .accessibilityLabel("Another line")
-                    .accessibilityIdentifier("line.another")
-                }
-                .sensoryFeedback(.selection, trigger: line)
-            }
-        }
     }
 }

@@ -73,6 +73,7 @@ line.close();
 line = await play();
 post("back");
 await hears("Riley after coming back", isTouch(await hear("chucked-again")));
+// 🍕 is off the wheel now, and older apps still send it.
 await api("POST", "/v1/drops", { type: "pizza", to: "all", with: drop.id });
 post("me-too");
 // An app from before loos hears no score.
