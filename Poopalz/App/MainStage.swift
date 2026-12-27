@@ -41,14 +41,20 @@ struct MainStage: View {
     private func few(of pals: [Pal]) -> [Pal] { pals.filter { chosen.contains($0.id) } }
 
     func audience(of pals: [Pal]) -> Audience {
-        let few = few(of: pals)
-        return few.isEmpty ? .all : .pals(few.map(\.id))
+        chosen.isEmpty ? .all : .pals(few(of: pals).map(\.id))
     }
+
+    /// You've no pals, or the ones you picked have gone. That never turns into everybody: only you can.
+    func isNobody(_ model: AppModel) -> Bool { model.isAlone || audience(of: model.pals) == .pals([]) }
+
+    /// Tapped in the list. Unpicking the last one is all of them again.
+    func toggle(_ pal: Pal, of pals: [Pal]) { chosen = Set(few(of: pals).map(\.id)).symmetricDifference([pal.id]) }
 
     /// Such as "To all 3 pals".
     func who(_ model: AppModel) -> String {
         let few = few(of: model.pals)
         if model.isAlone { return "No pals yet. It still goes in your log." }
+        if isNobody(model) { return "To nobody. It still goes in your log." }
         if !few.isEmpty { return "To \(few.names)" }
         return switch model.pals.count {
         case 0: "To all your pals"

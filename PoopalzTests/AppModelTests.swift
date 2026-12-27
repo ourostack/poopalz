@@ -894,6 +894,24 @@ struct AppModelTests {
         #expect(pick.who(model) == "No pals yet. It still goes in your log.")
     }
 
+    /// Picking Felix never turns into telling everybody because Felix has gone.
+    @Test func aPickedPalWhoLeavesIsNobodyNotEverybody() async throws {
+        let model = model(), pick = WheelPick()
+        await join(model)
+        await model.refreshPals()
+        let pals = model.pals
+        pick.chosen = [pals[0].id]
+        try await model.removePal(pals[0])
+        #expect(pick.audience(of: model.pals) == .pals([]))
+        #expect(pick.who(model) == "To nobody. It still goes in your log.")
+        #expect(pick.isNobody(model))
+        // Only you can make it everybody: "All pals", or unpicking the last one.
+        pick.toggle(pals[1], of: model.pals)
+        #expect(pick.audience(of: model.pals) == .pals([pals[1].id]))
+        pick.toggle(pals[1], of: model.pals)
+        #expect(pick.audience(of: model.pals) == .all)
+    }
+
     /// The widget only picks. Nothing is logged or sent until you send it.
     @Test func theWidgetPicksAKindAndSendsNothing() async {
         let model = model()

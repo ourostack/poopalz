@@ -17,7 +17,7 @@ struct WheelScreen: View {
     /// The page under the top bar. An ordinary iPhone's until measured.
     @State private var page = CGSize(width: 402, height: 800)
     @State private var headingHeight: CGFloat = 0
-    /// Who gets it, what it says and "Something's brewing 🚨".
+    /// Who gets it, what it says, "Something's brewing 🚨" and, when it's asked, the question about notifications.
     @State private var underHeight: CGFloat = 0
     /// What those need beside the wheel, in the text size you use.
     @ScaledMetric(relativeTo: .subheadline) private var besideWidth: CGFloat = 260
@@ -98,7 +98,7 @@ struct WheelScreen: View {
     static let sides: CGFloat = 20
 
     /// With nobody to send it to, it's only logged.
-    private var action: String { model.isAlone ? "Log it" : "Send" }
+    private var action: String { pick.isNobody(model) ? "Log it" : "Send" }
 
     private var screen: some View {
         // In very large text each line's height is its own, and the wheel mustn't change size as you turn it.
@@ -129,14 +129,16 @@ struct WheelScreen: View {
                             VStack(spacing: Self.spacing) {
                                 SendCard { choosing = model.visit }
                                 OuroButton("Something's brewing 🚨", variant: .soft, size: .sm, shape: .pill, loading: sending && isWarning) { send(.warning) }
-                                    .accessibilityHint("Warns your pals. \(pick.who(model))")
+                                    .accessibilityHint(pick.isNobody(model) ? pick.who(model) : "Warns your pals. \(pick.who(model))")
                                     .accessibilityIdentifier("wheel.brewing")
+                                // Counted too, so its buttons aren't under the tab bar.
+                                PushAskCard()
                             }
                             .frame(maxWidth: 420)
-                            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { if !pick.isWriting { underHeight = $0 } }
+                            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height in
+                                if !pick.isWriting { withAnimation(underHeight == 0 ? nil : .smooth) { underHeight = height } }
+                            }
                         }
-                        // Under the wheel, so it never moves the button.
-                        PushAskCard().frame(maxWidth: 420)
                         // Not about the one you're still sat on. It's there already when that loo slides off.
                         if !sending, celebration == nil, let last = model.unasked {
                             Button {

@@ -14,8 +14,8 @@ struct SendCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // With one pal there's nobody else to pick.
-            if model.pals.count > 1 {
+            // With one pal there's nobody else to pick, unless it isn't going to them.
+            if model.pals.count > 1 || (pick.isNobody(model) && !model.isAlone) {
                 Button(action: choose) {
                     // One above the other in very large text, which has no room for both.
                     let row = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
@@ -122,11 +122,11 @@ struct PalPickerSheet: View {
                 }
                 .padding(.horizontal, 20)
                 VStack(spacing: 0) {
-                    PickRow(index: 0, title: "All pals", subtitle: "\(model.pals.count) pals", on: pick.audience(of: model.pals) == .all) { pick.chosen = [] }
+                    PickRow(index: 0, title: "All pals", subtitle: model.pals.count == 1 ? "1 pal" : "\(model.pals.count) pals", on: pick.chosen.isEmpty) { pick.chosen = [] }
                         .accessibilityIdentifier("picker.all")
                     ForEach(Array(model.pals.enumerated()), id: \.element.id) { index, pal in
                         PickRow(index: index + 1, title: pal.name, subtitle: pal.handle.map { "@\($0)" }, on: pick.chosen.contains(pal.id)) {
-                            pick.chosen.formSymmetricDifference([pal.id])
+                            pick.toggle(pal, of: model.pals)
                         }
                         .accessibilityIdentifier("picker.pal")
                     }

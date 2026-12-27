@@ -44,6 +44,8 @@ struct PlayArea: View {
                     draw(spots.filter { $0.held || $0.speed > 0 }, in: context, size)
                 }
                 .padding(-Self.spill)
+                // Drawn out there, but it takes no touches there.
+                .allowsHitTesting(false)
             }
             .contentShape(.rect)
             .gesture(
