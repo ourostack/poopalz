@@ -9,10 +9,6 @@ struct InnerBowlRow: View {
     @Environment(AppModel.self) private var model
 
     private var seers: [Pal] { model.pals.filter { entry.shown?.contains($0.id) == true } }
-    private func names(_ pals: [Pal]) -> String {
-        let few = pals.count > 3 ? pals.prefix(2).map(\.name) + ["\(pals.count - 2) more"] : pals.map(\.name)
-        return few.formatted(.list(type: .and))
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -22,14 +18,14 @@ struct InnerBowlRow: View {
                 .accessibilityAddTraits(.isHeader)
             HStack(spacing: 8) {
                 if !seers.isEmpty {
-                    OuroButton("🥣 Shown to \(names(seers))", shape: .pill) { isPicking = true }
+                    OuroButton("🥣 Shown to \(seers.names)", shape: .pill) { isPicking = true }
                         .accessibilityHint("Changes who")
                         .accessibilityIdentifier("bowl.shown")
                 } else if model.innerBowl.isEmpty {
                     OuroButton("🥣 Pick who…", variant: .soft, shape: .pill) { isPicking = true }
                         .accessibilityIdentifier("bowl.pick")
                 } else {
-                    OuroButton("🥣 Show \(names(model.innerBowl))", variant: .soft, shape: .pill) { model.show(entry.id, to: Set(model.innerBowl.map(\.id))) }
+                    OuroButton("🥣 Show \(model.innerBowl.names)", variant: .soft, shape: .pill) { model.show(entry.id, to: Set(model.innerBowl.map(\.id))) }
                         .accessibilityIdentifier("bowl.show")
                 }
                 if !seers.isEmpty {
@@ -49,10 +45,10 @@ struct InnerBowlRow: View {
 
     private var words: String {
         let missed = model.pals.filter { model.neverGot[entry.id]?.contains($0.id) == true }
-        if !missed.isEmpty { return "This poo never went to \(names(missed)), so there's nothing in their feed to show it on." }
+        if !missed.isEmpty { return "This poo never went to \(missed.names), so there's nothing in their feed to show it on." }
         if seers.isEmpty { return "Just this poo. They get one ping and see what you tapped here, never your picture or what you typed. Come back here to take it back." }
         if ShownDetails(entry) == nil { return "There's nothing to see until you fill something in." }
-        return "\(names(seers)) can see what you tapped, and any changes, in the feed. Never your picture or what you typed."
+        return "\(seers.names) can see what you tapped, and any changes, in the feed. Never your picture or what you typed."
     }
 }
 

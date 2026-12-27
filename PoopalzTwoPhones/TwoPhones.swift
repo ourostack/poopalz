@@ -47,7 +47,6 @@ final class TwoPhones: XCTestCase {
         try openTab(phone, "Drop")
         await record(phone, "start")
         try tap(phone, "wheel.drop")
-        try tap(phone, "picker.send")
         XCTAssertTrue(app.buttons["celebration.done"].waitForExistence(timeout: patience))
         phone.shot("dropped")
         // On your own there's already something to do.
@@ -121,7 +120,7 @@ final class TwoPhones: XCTestCase {
         try chuck(at: 0.4, 0.3)
         try phone.post("chucked")
         try tap(phone, "visit.meToo")
-        try meToo(phone, "#pizza", at: 0.5, 0.89)
+        try meToo(phone, "#beer", at: 0.41, 0.88)
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Poop synced!'")).firstMatch.waitForExistence(timeout: patience))
         phone.shot("poop-synced")
         try phone.post("me-too")
@@ -201,7 +200,7 @@ final class TwoPhones: XCTestCase {
         try phone.wait(for: "me-too", timeout: turn)
         let synced = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Poop synced!'")).firstMatch
         XCTAssertTrue(synced.waitForExistence(timeout: patience), "Riley never saw Jordan's land")
-        try seeInTheRow("Jordan, having a pizza one")
+        try seeInTheRow("Jordan, having a beer one")
         phone.shot("poop-synced")
 
         // Riley lets one go over the 🚽, and both phones show the same score.
@@ -255,7 +254,7 @@ final class TwoPhones: XCTestCase {
         try tap(phone, "visit.meToo")
         XCTAssertTrue(app.buttons["meToo.drop"].waitForExistence(timeout: patience))
         phone.shot("me-too")
-        try meToo(phone, "#pizza", at: 0.5, 0.89)
+        try meToo(phone, "#beer", at: 0.41, 0.88)
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Poop synced!'")).firstMatch.waitForExistence(timeout: patience))
         phone.shot("poop-synced")
         try phone.post("me-too")

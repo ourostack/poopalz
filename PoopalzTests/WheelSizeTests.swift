@@ -2,71 +2,44 @@ import CoreGraphics
 import Testing
 @testable import Poopalz
 
-/// How big the wheel is drawn for the height of its page.
+/// How the wheel's page is laid out for its size, so who gets it and what it says are on the screen before you tap.
 struct WheelSizeTests {
-    @Test func anOrdinaryIPhoneKeepsTheFullWheel() {
-        #expect(WheelScreen.wheelWidth(pageHeight: 700) == 420)
-        #expect(WheelScreen.margin(pageHeight: 700) == 16)
+    private func fit(_ width: CGFloat, _ height: CGFloat, heading: CGFloat = 60, under: CGFloat = 165, beside: CGFloat = 260) -> WheelScreen.Fit {
+        WheelScreen.fit(page: CGSize(width: width, height: height), heading: heading, under: under, beside: beside)
+    }
+    /// What it all comes to, with the margins.
+    private func height(_ fit: WheelScreen.Fit, on page: CGFloat, heading: CGFloat = 60, under: CGFloat = 165) -> CGFloat {
+        (fit.hasHeading ? heading + WheelScreen.spacing : 0) + fit.wheel + (fit.isBeside ? 0 : WheelScreen.spacing + under) + 2 * WheelScreen.margin(pageHeight: page)
     }
 
-    @Test func halfAnOpenDuoFitsTheWheelWithItsMargins() {
-        // The lower half of the Duo's inner screen held tall, under its top bar and above the page buttons.
-        let page: CGFloat = 330
-        let slot = WheelScreen.wheelWidth(pageHeight: page)
-        #expect(slot + 2 * WheelScreen.margin(pageHeight: page) <= page)
-        #expect(slot - 8 >= 200)
+    @Test func anOrdinaryIPhoneHasRoomForItAll() {
+        #expect(fit(402, 660) == .init(wheel: 362, hasHeading: true))
     }
 
-    @Test func theShortestTestedPageStillFits() {
-        // An iPhone 17 Pro asked for the tall layout (UI tests): about 245 pt of page.
-        let page: CGFloat = 245
-        let slot = WheelScreen.wheelWidth(pageHeight: page)
-        #expect(slot == 229)
-        #expect(slot + 2 * WheelScreen.margin(pageHeight: page) <= page)
+    @Test func theHeadingStepsAsideBeforeTheWheelGetsSmall() {
+        // An iPhone SE, and one page of a Duo open wide.
+        for page in [CGSize(width: 375, height: 540), CGSize(width: 440, height: 497)] {
+            let fit = fit(page.width, page.height)
+            #expect(!fit.hasHeading)
+            #expect(fit.wheel >= WheelScreen.smallestWheel)
+            #expect(height(fit, on: page.height) <= page.height)
+        }
     }
 
-    @Test func aPageOfAnOpenDuoHeldWideFitsTheHeadingAndTheWheel() {
-        // One page of the Duo's inner screen held wide, under its top bar and above the page buttons: about 497 pt.
-        // The heading there is about 60 pt tall. The full wheel would end on the page buttons with no gap.
-        let page: CGFloat = 497
-        let heading: CGFloat = 60
-        let slot = WheelScreen.wheelWidth(pageHeight: page, headingHeight: heading)
-        #expect(slot == 387)
-        #expect(heading + WheelScreen.spacing + slot + 2 * WheelScreen.margin(pageHeight: page) <= page)
+    @Test func halfAnOpenDuoPutsTheRestBesideTheWheel() {
+        let fit = fit(669, 292)
+        #expect(fit == .init(wheel: 276, isBeside: true))
+        #expect(height(fit, on: 292) <= 292)
+        #expect(!self.fit(402, 292).isBeside, "there's no room beside it on a phone")
+        #expect(!self.fit(669, 292, beside: 400).isBeside, "the largest text needs the room under it")
     }
 
-    @Test func aTallPageKeepsTheFullWheelUnderItsHeading() {
-        #expect(WheelScreen.wheelWidth(pageHeight: 700, headingHeight: 60) == 420)
-    }
-
-    @Test func aHeadingInVeryLargeTextKeepsTheFullWheelAndScrolls() {
-        // At the largest text size the heading on the open Duo is about 240 pt tall. Shrunk to fit under it, the
-        // wheel was 200 pt wide and its Send button spilled out of the middle.
-        #expect(WheelScreen.wheelWidth(pageHeight: 497, headingHeight: 240) == 420)
-        #expect(WheelScreen.wheelWidth(pageHeight: 497, headingHeight: 400) == 420)
-    }
-
-    @Test func theWheelShrinksUnderItsHeadingOnlyWhileItStaysRoomy() {
-        // 497 less 32 of margins, 18 of spacing and the heading: 320 pt is the least it shrinks to.
-        #expect(WheelScreen.wheelWidth(pageHeight: 497, headingHeight: 127) == 320)
-        #expect(WheelScreen.wheelWidth(pageHeight: 497, headingHeight: 128) == 420)
-    }
-
-    @Test func aShortPageHasNoHeadingToMakeRoomFor() {
-        #expect(WheelScreen.wheelWidth(pageHeight: 330, headingHeight: 60) == WheelScreen.wheelWidth(pageHeight: 330))
-    }
-
-    /// Half a Duo held tall: 669 pt wide, with 292 pt of page. Under the wheel, "Something's brewing" left it 207 pt.
-    @Test func brewingGoesBesideTheWheelWhereThereIsRoom() {
-        let page = CGSize(width: 669, height: 292)
-        #expect(WheelScreen.brewsBeside(page: page, needs: 130))
-        #expect(WheelScreen.wheelWidth(pageHeight: page.height) - 8 >= 250)
-        #expect(!WheelScreen.brewsBeside(page: page, needs: 330), "the largest text needs the room under it")
-        #expect(!WheelScreen.brewsBeside(page: CGSize(width: 402, height: 245), needs: 130))
-        #expect(!WheelScreen.brewsBeside(page: CGSize(width: 669, height: 700), needs: 130), "taller pages have room under it")
+    @Test func veryLargeTextKeepsTheFullWheelAndScrolls() {
+        // Shrunk to fit over it, the wheel was too small for its own words.
+        #expect(fit(402, 660, heading: 240, under: 480) == .init(wheel: 362))
     }
 
     @Test func aTinyPageKeepsAWheelWideEnoughToTurn() {
-        #expect(WheelScreen.wheelWidth(pageHeight: 120) - 8 == 200)
+        #expect(fit(402, 120).wheel == 208)
     }
 }

@@ -12,8 +12,8 @@ public enum PooType: String, CaseIterable, Codable, Sendable, Identifiable {
         self = try PooType(rawValue: decoder.singleValueContainer().decode(String.self)) ?? .goodOl
     }
 
-    /// The kinds you can have had. A 🚨 is one that's still brewing, so it isn't on the wheel.
-    public static let onTheWheel = allCases.filter { $0 != .warning }
+    /// The kinds you can pick. A 🚨 is one that's still brewing. 🍕 came off, and stays above for the ones already sent.
+    public static let onTheWheel = allCases.filter { ![.warning, .pizza].contains($0) }
 
     public var emoji: String {
         switch self {

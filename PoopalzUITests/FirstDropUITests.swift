@@ -343,13 +343,19 @@ final class FirstDropUITests: XCTestCase {
         proof("backup-off")
     }
 
-    /// What tapping Coffee on the widget does.
-    func testTheWidgetOpensThePickerForItsKind() {
+    /// What tapping Coffee on the widget does. It never sends.
+    func testTheWidgetTurnsTheWheelToItsKind() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", "pals"])
         XCTAssertTrue(app.buttons["pals.addButton"].firstMatch.waitForExistence(timeout: patience))
         app.open(URL(string: "poopalz://drop/coffee")!)
-        XCTAssertTrue(app.buttons["picker.all"].firstMatch.waitForExistence(timeout: patience))
-        proof("widget-picker")
+        let drop = app.buttons["wheel.drop"]
+        XCTAssertTrue(drop.waitForExistence(timeout: patience))
+        wait(for: "label == 'Send, with #coffee'", on: drop)
+        // With the wheel already up, too.
+        app.open(URL(string: "poopalz://drop/gassy")!)
+        wait(for: "label == 'Send, with #gassy'", on: drop)
+        proof("widget-kind")
+        XCTAssertFalse(app.buttons["celebration.done"].waitForExistence(timeout: 2), "the widget sent something")
     }
 
     /// The loo says when somebody you don't know is there, and nothing about it when they're all pals.
@@ -360,8 +366,6 @@ final class FirstDropUITests: XCTestCase {
             let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzCrowd", "\(many)"])
             XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
             app.buttons["wheel.drop"].tap()
-            XCTAssertTrue(app.buttons["picker.send"].waitForExistence(timeout: patience))
-            app.buttons["picker.send"].tap()
             let here = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'play.here' AND label \(many == 1 ? "==" : "BEGINSWITH") 'Here: you\(many == 1 ? "" : ", ")'")).firstMatch
             XCTAssertTrue(here.waitForExistence(timeout: patience))
             let words = app.staticTexts["play.strangers"]
@@ -417,14 +421,11 @@ final class FirstDropUITests: XCTestCase {
         // The wheel, left where it starts: a spin can land on a 🚨, which is asked about later.
         let drop = app.buttons["wheel.drop"]
         XCTAssertTrue(drop.waitForExistence(timeout: patience))
+        // Who gets it and what it says are there before you tap.
+        XCTAssertTrue(app.buttons["send.who"].label.hasPrefix("To all 3 pals"), app.buttons["send.who"].label)
+        XCTAssertTrue(app.buttons["line.text"].isHittable)
+        proof("wheel-first")
         drop.tap()
-
-        // Who to tell.
-        let send = app.buttons["picker.send"]
-        XCTAssertTrue(send.waitForExistence(timeout: patience))
-        XCTAssertTrue(app.staticTexts["Who do you want to tell about your 💩?"].exists)
-        proof("picker")
-        send.tap()
 
         // The celebration, caught while the pals pop in for the high-five, then at rest.
         frames("celebration-pop", count: 5)
@@ -543,7 +544,7 @@ final class FirstDropUITests: XCTestCase {
         proof("wheel-tap-result")
         assertWheelCentred(app)
         XCTAssertNotEqual(afterDrag, drop.label, "tapping a kind should pick it")
-        XCTAssertTrue(drop.label.hasPrefix("Next, with #"), drop.label)
+        XCTAssertTrue(drop.label.hasPrefix("Send, with #"), drop.label)
         openTab("Feed", in: app)
         XCTAssertTrue(app.buttons["feed.react"].firstMatch.waitForExistence(timeout: patience))
         proof("feed")
@@ -635,8 +636,6 @@ final class FirstDropUITests: XCTestCase {
         wait(for: "value == '1'", on: remember)
         openTab("Drop", in: app)
         app.buttons["wheel.drop"].tap()
-        XCTAssertTrue(app.buttons["picker.send"].waitForExistence(timeout: patience))
-        app.buttons["picker.send"].tap()
         XCTAssertTrue(app.buttons["celebration.done"].waitForExistence(timeout: patience))
         app.buttons["celebration.done"].tap()
         XCTAssertTrue(app.buttons["celebration.done"].waitForNonExistence(timeout: patience))
@@ -707,8 +706,6 @@ final class FirstDropUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
         app.buttons["wheel.drop"].tap()
-        XCTAssertTrue(app.buttons["picker.send"].waitForExistence(timeout: patience))
-        app.buttons["picker.send"].tap()
         XCTAssertTrue(app.buttons["celebration.done"].waitForExistence(timeout: patience))
         XCTAssertFalse(springboard.alerts.firstMatch.exists, "a poo is no time for iOS's question")
         app.buttons["celebration.done"].tap()
@@ -859,23 +856,51 @@ final class FirstDropUITests: XCTestCase {
         proof("onboarding-invited")
     }
 
-    /// Send stays on screen however big the words are.
+    /// Send and who gets it are on screen however big the words are. What it says is a scroll away.
     func testSendIsInReachAtTheLargestText() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES",
                           "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
-        let drop = app.buttons["wheel.drop"]
-        XCTAssertTrue(drop.waitForExistence(timeout: patience))
-        drop.tap()
-        let send = app.buttons["picker.send"]
-        XCTAssertTrue(send.waitForExistence(timeout: patience))
+        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
         sleep(1)
-        proof("picker-largest-text")
-        XCTAssertTrue(send.isHittable)
-        XCTAssertLessThanOrEqual(send.frame.maxY, app.windows.firstMatch.frame.maxY, "Send is cut off")
-        // Changed your mind: there's a way out you can see, and nothing is sent.
+        proof("wheel-largest-text")
+        XCTAssertTrue(app.buttons["wheel.drop"].isHittable)
+        XCTAssertTrue(app.buttons["send.who"].isHittable)
+        for id in ["line.text", "wheel.brewing"] {
+            for _ in 0..<4 where !app.buttons[id].isHittable { app.swipeUp(velocity: .slow) }
+            XCTAssertTrue(app.buttons[id].isHittable, "\(id) can't be reached")
+        }
+        proof("wheel-largest-text-scrolled")
+    }
+
+    /// "change" picks a few, the wheel says who, and they're the ones told. The next one starts at everybody again.
+    func testPickingAFew() {
+        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES"])
+        let who = app.buttons["send.who"]
+        XCTAssertTrue(who.waitForExistence(timeout: patience))
+        who.tap()
+        let pals = app.buttons.matching(identifier: "picker.pal")
+        XCTAssertTrue(pals.firstMatch.waitForExistence(timeout: patience))
+        XCTAssertTrue(app.buttons["picker.all"].isSelected)
+        pals.element(boundBy: 0).tap()
+        pals.element(boundBy: 1).tap()
+        XCTAssertFalse(app.buttons["picker.all"].isSelected)
+        proof("few-picker")
         app.buttons["picker.close"].tap()
-        XCTAssertTrue(send.waitForNonExistence(timeout: patience))
-        XCTAssertFalse(app.buttons["celebration.done"].exists, "closing the sheet shouldn't send")
+        XCTAssertTrue(pals.firstMatch.waitForNonExistence(timeout: patience))
+        XCTAssertFalse(app.buttons["celebration.done"].exists, "picking shouldn't send")
+        XCTAssertTrue(who.label.hasPrefix("To Felix and Maya"), who.label)
+        proof("few-wheel")
+        // Two fast taps are one poo.
+        app.buttons["wheel.drop"].doubleTap()
+        let told = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH '2 pals have been told'")).firstMatch
+        XCTAssertTrue(told.waitForExistence(timeout: patience))
+        app.buttons["celebration.done"].tap()
+        XCTAssertTrue(app.buttons["celebration.done"].waitForNonExistence(timeout: patience))
+        XCTAssertTrue(who.label.hasPrefix("To all 3 pals"), who.label)
+        openTab("Me", in: app)
+        let count = app.otherElements["me.count"].firstMatch
+        XCTAssertTrue(count.waitForExistence(timeout: patience))
+        XCTAssertTrue(count.label.contains("Poo Count: 1"), count.label)
     }
 
     /// The feed at a large accessibility text size: the rows grow, and the high-five still never covers their text.
@@ -931,8 +956,6 @@ final class FirstDropUITests: XCTestCase {
         openTab("Drop", in: app)
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
         app.buttons["wheel.drop"].tap()
-        XCTAssertTrue(app.buttons["picker.send"].waitForExistence(timeout: patience))
-        app.buttons["picker.send"].tap()
         pick(app.buttons["play.react"], "loo")
         frames("any-emoji-loo", count: 4)
     }
@@ -942,8 +965,6 @@ final class FirstDropUITests: XCTestCase {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES"])
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
         app.buttons["wheel.drop"].tap()
-        XCTAssertTrue(app.buttons["picker.send"].waitForExistence(timeout: patience))
-        app.buttons["picker.send"].tap()
         let loo = app.buttons["play.area"]
         XCTAssertTrue(loo.waitForExistence(timeout: patience))
         app.buttons["play.react"].tap()
@@ -982,8 +1003,6 @@ final class FirstDropUITests: XCTestCase {
         openTab("Drop", in: app)
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
         app.buttons["wheel.drop"].tap()
-        XCTAssertTrue(app.buttons["picker.send"].waitForExistence(timeout: patience))
-        app.buttons["picker.send"].tap()
         XCTAssertTrue(app.buttons["play.react"].waitForExistence(timeout: patience))
         frames("picture-loo", count: 6)
     }
@@ -991,10 +1010,10 @@ final class FirstDropUITests: XCTestCase {
     /// With nobody to tell, the thing to do is get somebody.
     func testDroppedWithNoPalsOffersAnInvite() {
         let app = launch(["-PoopalzSkipOnboarding", "YES"])
-        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
+        XCTAssertTrue(app.staticTexts["No pals yet. It still goes in your log."].waitForExistence(timeout: patience))
+        XCTAssertEqual(app.buttons["wheel.drop"].label, "Log it, with #good'ol")
+        proof("no-pals")
         app.buttons["wheel.drop"].tap()
-        XCTAssertTrue(app.buttons["picker.send"].waitForExistence(timeout: patience))
-        app.buttons["picker.send"].tap()
         XCTAssertTrue(app.buttons["celebration.invite"].waitForExistence(timeout: patience))
         proof("dropped-alone")
     }
@@ -1004,8 +1023,6 @@ final class FirstDropUITests: XCTestCase {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzBowl", "YES"])
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
         app.buttons["wheel.drop"].tap()
-        XCTAssertTrue(app.buttons["picker.send"].waitForExistence(timeout: patience))
-        app.buttons["picker.send"].tap()
         XCTAssertTrue(app.buttons["celebration.done"].waitForExistence(timeout: patience))
         app.buttons["celebration.done"].tap()
         // The line is there behind the loo, which takes the tap until it's gone.
@@ -1055,8 +1072,6 @@ final class FirstDropUITests: XCTestCase {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzBowl", "YES"])
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
         app.buttons["wheel.drop"].tap()
-        XCTAssertTrue(app.buttons["picker.send"].waitForExistence(timeout: patience))
-        app.buttons["picker.send"].tap()
         XCTAssertTrue(app.buttons["celebration.done"].waitForExistence(timeout: patience))
         app.buttons["celebration.done"].tap()
         XCTAssertTrue(app.buttons["celebration.done"].waitForNonExistence(timeout: patience))
@@ -1108,8 +1123,6 @@ final class FirstDropUITests: XCTestCase {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzCrowd", "5"])
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
         app.buttons["wheel.drop"].tap()
-        XCTAssertTrue(app.buttons["picker.send"].waitForExistence(timeout: patience))
-        app.buttons["picker.send"].tap()
         XCTAssertTrue(app.buttons["play.react"].waitForExistence(timeout: patience))
         app.buttons["play.react"].tap()
         XCTAssertTrue(app.buttons["react.draw"].waitForExistence(timeout: patience))
@@ -1155,16 +1168,11 @@ final class FirstDropUITests: XCTestCase {
         proof("badges")
     }
 
-    /// The line your pals get is there before you send. Leave it, roll another, or write your own.
     func testSomethingsBrewing() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES"])
         XCTAssertTrue(app.buttons["wheel.brewing"].waitForExistence(timeout: patience))
         proof("brewing-button")
         app.buttons["wheel.brewing"].tap()
-        XCTAssertTrue(app.buttons["picker.send"].waitForExistence(timeout: patience))
-        XCTAssertTrue(app.staticTexts["Who do you want to warn?"].exists, "there's no 💩 to tell them about yet")
-        proof("brewing-picker")
-        app.buttons["picker.send"].tap()
         let landed = app.buttons["brewing.landed"]
         XCTAssertTrue(landed.waitForExistence(timeout: patience))
         proof("brewing-waiting")
@@ -1178,10 +1186,10 @@ final class FirstDropUITests: XCTestCase {
         sleep(1)
         XCTAssertEqual(its.label, "Pick one", "a tap on the middle picked something")
         proof("brewing-what-is-it")
-        // It opens on #good'ol, so #pizza is straight across.
-        app.descendants(matching: .any)["meToo"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.89)).tap()
-        wait(for: "label == 'That\\'s it, with #pizza'", on: its)
-        proof("brewing-its-pizza")
+        // It opens on #good'ol, so #beer is almost straight across.
+        app.descendants(matching: .any)["meToo"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.41, dy: 0.88)).tap()
+        wait(for: "label == 'That\\'s it, with #beer'", on: its)
+        proof("brewing-its-beer")
         its.tap()
         wait(for: "label == 'Flush 🚽'", on: app.buttons["celebration.done"])
         XCTAssertFalse(landed.exists)
@@ -1195,8 +1203,6 @@ final class FirstDropUITests: XCTestCase {
             let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzElsewhere", what])
             XCTAssertTrue(app.buttons["wheel.brewing"].waitForExistence(timeout: patience))
             app.buttons["wheel.brewing"].tap()
-            XCTAssertTrue(app.buttons["picker.send"].waitForExistence(timeout: patience))
-            app.buttons["picker.send"].tap()
             let done = app.buttons["celebration.done"]
             wait(for: "label == '\(button)' AND isEnabled == true", on: done)
             XCTAssertEqual(app.descendants(matching: .any)["celebration.title"].firstMatch.label, title)
@@ -1209,12 +1215,11 @@ final class FirstDropUITests: XCTestCase {
         }
     }
 
+    /// The line your pals get is there before you send. Leave it, roll another, or write your own.
     func testYourOwnWords() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES"])
         func open() {
             openTab("Drop", in: app)
-            XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
-            app.buttons["wheel.drop"].tap()
             XCTAssertTrue(app.buttons["line.text"].waitForExistence(timeout: patience))
         }
         open()
@@ -1228,8 +1233,8 @@ final class FirstDropUITests: XCTestCase {
         type("Avada cadabra", into: field)
         proof("own-words-writing")
         app.typeText("\n")
-        wait(for: "isHittable == true", on: app.buttons["picker.send"])
-        app.buttons["picker.send"].tap()
+        wait(for: "label == 'Avada cadabra'", on: app.buttons["line.text"])
+        app.buttons["wheel.drop"].tap()
         let flush = app.buttons["celebration.done"]
         XCTAssertTrue(flush.waitForExistence(timeout: patience))
         flush.tap()

@@ -27,9 +27,49 @@ struct MainStage: View {
     }
 }
 
-/// The kind the wheel is turned to. It lives above the layouts, so opening or shutting the Duo keeps your pick.
+/// What the middle of the wheel is about to send: a kind, to whom, and what it says. It lives above the layouts, so opening
+/// or shutting the Duo keeps it.
 @Observable @MainActor final class WheelPick {
     var type: PooType = .goodOl
+    /// The pals you've picked. Nobody in here means all of them, which is where each new one starts.
+    var chosen: Set<String> = []
+    /// Which of our lines they'll get, unless you've written your own.
+    var line = Int.random(in: 0..<100)
+    var words = ""
+    var isWriting = false
+
+    private func few(of pals: [Pal]) -> [Pal] { pals.filter { chosen.contains($0.id) } }
+
+    func audience(of pals: [Pal]) -> Audience {
+        chosen.isEmpty ? .all : .pals(few(of: pals).map(\.id))
+    }
+
+    /// You've no pals, or the ones you picked have gone. That never turns into everybody: only you can.
+    func isNobody(_ model: AppModel) -> Bool { model.isAlone || audience(of: model.pals) == .pals([]) }
+
+    /// Tapped in the list. Unpicking the last one is all of them again.
+    func toggle(_ pal: Pal, of pals: [Pal]) { chosen = Set(few(of: pals).map(\.id)).symmetricDifference([pal.id]) }
+
+    /// Such as "To all 3 pals".
+    func who(_ model: AppModel) -> String {
+        let few = few(of: model.pals)
+        if model.isAlone { return "No pals yet. It still goes in your log." }
+        if isNobody(model) { return "To nobody. It still goes in your log." }
+        if !few.isEmpty { return "To \(few.names)" }
+        return switch model.pals.count {
+        case 0: "To all your pals"
+        case 1: "To \(model.pals.names)"
+        default: "To all \(model.pals.count) pals"
+        }
+    }
+
+    func says(for type: PooType) -> Says {
+        let own = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        return Says(line: line % max(1, Says.count(for: type)), words: own.isEmpty ? nil : own)
+    }
+
+    /// Once it's sent, the next one starts at all your pals, with another line.
+    func startAgain() { (chosen, words, line) = ([], "", .random(in: 0..<100)) }
 }
 
 /// Open wide: the wheel (or Pals) on the left page and the feed on the right, with the fold between them. Me is a

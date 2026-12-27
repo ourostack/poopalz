@@ -36,10 +36,10 @@ const C = {
 };
 // 2019 wheel ("2a - welcome back copy 7" > wheel > Segments circle), segments 1..12 clockwise from the top.
 const WHEEL_2019 = ['#9c9a1e', '#8e9d25', '#81a02f', '#73a33d', '#66a64c', '#59a95d', '#54a260', '#598f53', '#5e7b47', '#64683a', '#69562d', '#704221'];
-const POO_TYPES = ['gassy', 'baby', 'brick', 'perfect', 'watery', 'coffee', 'pizza', 'beer', 'stanky', 'giant', 'splash', 'spicy', 'explosive', 'goodOl'];
+const POO_TYPES = ['gassy', 'baby', 'brick', 'perfect', 'watery', 'coffee', 'beer', 'stanky', 'giant', 'splash', 'spicy', 'explosive', 'goodOl'];
 // One for each kind on the app's wheel. 🚨 isn't one: it's brewing, not a poo yet.
-// 🧱 and 🌊 came after his wheel. Each takes the colour halfway between its neighbours, so the others keep theirs.
-const WHEEL = [...WHEEL_2019.slice(0, 2), '#889f2a', ...WHEEL_2019.slice(2, 9), '#617241', ...WHEEL_2019.slice(9)];
+// 🧱 and 🌊 came after his wheel, and 🍕 came off it. Each takes the colour halfway between its neighbours, so the others keep theirs.
+const WHEEL = [...WHEEL_2019.slice(0, 2), '#889f2a', ...WHEEL_2019.slice(2, 5), ...WHEEL_2019.slice(6, 9), '#617241', ...WHEEL_2019.slice(9)];
 
 // ---------- the pal (coordinates: Ari's "poop-1" group, 204 x 228) ----------
 const BODY = dOf('path-1');
@@ -205,7 +205,7 @@ const palette = {
   wheel2019: { from: 'iPhone Mockups / 2a - welcome back copy 7 / wheel / Segments circle / 1..12', hex: WHEEL_2019 },
   wheelOrder: POO_TYPES,
   wheel: WHEEL,
-  wheelNote: 'His 2019 wheel has 12 slices. The app\'s has 14: every PooType but warning, which his 2016 wheel had. Brick and splash came later, each in the colour halfway between its neighbours.',
+  wheelNote: 'His 2019 wheel has 12 slices. The app\'s has 13: every PooType but warning, which his 2016 wheel had, and pizza, which took its colour with it. Brick and splash came later, each in the colour halfway between its neighbours.',
 };
 fs.writeFileSync(path.join(ROOT, 'palette.json'), JSON.stringify(palette, null, 2) + '\n');
 console.log('palette.json');
