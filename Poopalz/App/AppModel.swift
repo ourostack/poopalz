@@ -1444,16 +1444,17 @@ final class AppModel {
         let session = session
         knocking = Task {
             var room = room(dropID, isPooping: false)
-            var isIn = await room.knock()
-            if !isIn, let other, other != dropID {
+            var knock = await room.knock()
+            if knock != .isIn, let other, other != dropID {
                 room = self.room(other, isPooping: false)
-                isIn = await room.knock()
+                knock = await room.knock()
             }
             guard !Task.isCancelled else { return room.quit() }
-            guard isIn, self.session == session, tab == .feed else {
+            if event == .cameIn, knock != .isIn { telemetry.count(knock == .gone ? .cameTooLate : .couldntComeIn) }
+            guard knock == .isIn, self.session == session, tab == .feed else {
                 room.quit()
                 resumeLoo()
-                if !isIn { missed() }
+                if knock != .isIn { missed() }
                 return
             }
             visiting?.quit()

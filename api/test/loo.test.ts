@@ -677,9 +677,13 @@ describe("falling asleep and leaving", () => {
     const loo = (await looOf(riley))!;
     one.socket.close();
     await soon(() => expect(pal.others).toEqual(["Riley goodOl asleep"]));
+    const ended = async () => (await env.DB.prepare("SELECT name, SUM(count) AS n FROM event_counts WHERE name IN ('flushed', 'nodded_off') GROUP BY name ORDER BY name").all<{ name: string; n: number }>()).results.reduce((all, { name, n }) => ({ ...all, [name]: n }), { flushed: 0, nodded_off: 0 });
+    const before = await ended();
     await change(loo, (it) => { it.loo.people[0].left -= 600_000; });
     await runDurableObjectAlarm(room(loo));
     await pal.wait("over");
+    // Counted as a phone that never came back, not as a flush.
+    await soon(async () => expect(await ended()).toEqual({ flushed: before.flushed, nodded_off: before.nodded_off + 1 }));
     // A phone that wakes up later still than that gets a loo of its own.
     expect((await enter(riley, one.drop)).others).toEqual([]);
   });

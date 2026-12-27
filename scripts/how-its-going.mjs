@@ -60,6 +60,7 @@ show("How many poos?", all(ask(people), ["poos", "people who sent one", "and ano
 show("How soon does a pal react?", all(ask(answers), ["under 5 min", "under an hour", "under a day", "later", "never"]));
 show("Does anybody come? The most in a loo at once", pick({ loo_of_1: "1", loo_of_2: "2", loo_of_3: "3", loo_of_4_to_7: "4 to 7", loo_of_8_up: "8 or more", me_too: "went too, once there" }));
 show("Is it fun? How long the pooper stayed", pick(lengths("sat")));
+show("How it ended for the pooper", pick({ flushed: "flushed", nodded_off: "phone away 10 minutes" }));
 show("And how long a visitor stayed", pick(lengths("visited")));
 show("Which toy? Visits where somebody", pick({ had_company: "had company", chucked: "chucked", poured: "poured", flung: "flung", reacted: "picked an emoji", left_something: "found what a pal left", streak_up: "saw a streak go up", got_one_in: "got one in the 🚽", splatted: "got somebody in the face" }));
 show("Loos where", pick({ loo_filled: "they filled it (25)" }));
@@ -79,7 +80,7 @@ show("Do they come back? Phones that", pick({
   first_loo: "first had company in a loo", again_w1_loo: "again a week later", again_w2_loo: "two weeks later", again_w4_loo: "four", again_w8_loo: "eight",
   first_drawing: "first drew something", again_w1_drawing: "again a week later", again_w2_drawing: "two weeks later", again_w4_drawing: "four", again_w8_drawing: "eight",
 }));
-show("Where do they drop off?", pick({ opened: "opened the app", send_sheet: "picked a poo", drop_logged: "sent or logged it", push_tapped: "tapped a pal's push", came_in: "and got in", barged_in: "got in from the feed" }));
+show("Where do they drop off?", pick({ opened: "opened the app", send_sheet: "picked a poo", drop_logged: "sent or logged it", push_tapped: "tapped a pal's push", came_in: "and got in", came_too_late: "but they'd gone", couldnt_come_in: "but couldn't get a line", barged_in: "got in from the feed" }));
 show("\"How'd it go?\", once it was open", pick({ details_saved: "answered", details_skipped: "closed empty", shown_details: "(poos shown to an inner bowl)" }));
 show("Badges", pick({ badge_earned: "earned", badge_tapped: "tapped, to see what it's for" }));
 show("What failed?", pick({ never_connected: "gave up without a line", never_got_back: "lost it, and gave up", loo_full: "loo was full" }));
