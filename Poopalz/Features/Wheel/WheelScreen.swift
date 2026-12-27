@@ -101,6 +101,14 @@ struct WheelScreen: View {
     private var action: String { pick.isNobody(model) ? "Log it" : "Send" }
 
     private var brewingButton: some View {
+        // Its own full width wherever that fits. Beside the wheel it could wrap in a button one line tall.
+        ViewThatFits(in: .horizontal) {
+            brewingWords.fixedSize(horizontal: true, vertical: false)
+            brewingWords
+        }
+    }
+
+    private var brewingWords: some View {
         // The 🚨 never sits on a line of its own.
         OuroButton("Something's brewing\u{00A0}🚨", variant: .soft, size: .sm, shape: .pill, loading: sending && isWarning) { send(.warning) }
             .accessibilityHint(pick.isNobody(model) ? pick.who(model) : "Warns your pals. \(pick.who(model))")
