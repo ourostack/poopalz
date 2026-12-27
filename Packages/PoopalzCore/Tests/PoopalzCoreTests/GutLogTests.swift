@@ -174,6 +174,46 @@ import Testing
         #expect(LogExport.csv(GutLog(entries: [entry])).contains(",'=2+2\n"))
     }
 
+    /// An entry as apps before "Had to strain" read it.
+    private struct OldEntry: Codable {
+        enum Notice: String, Codable { case blood, black, pale, pain, constipation, diarrhea, bloating, cramps }
+        var id: UUID, type: PooType, at: Date, notices: Set<Notice>, editedAt: Date?
+    }
+
+    @Test func anOlderAppReadsTheNewQuestionsAndLosesNothing() throws {
+        var mine = GutLog(entries: [GutLogEntry(type: .baby, at: Clock.now)])
+        let id = mine.entries[0].id
+        #expect(try !String(decoding: JSONEncoder.poopalz.encode(mine), as: UTF8.self).contains("noticed"), "nothing said yet")
+        mine.edit(id) { $0.notices = [.strained, .rushed, .blood] }
+        let bytes = try JSONEncoder.poopalz.encode(mine.entries[0])
+        var old = try JSONDecoder.poopalz.decode(OldEntry.self, from: bytes)
+        #expect(old.notices == [.blood])
+        // They change it on the older phone, which drops what it doesn't know. Merging puts that back.
+        old.notices = [.pale]
+        old.editedAt = Date.distantFuture
+        let theirs = GutLog(entries: [try JSONDecoder.poopalz.decode(GutLogEntry.self, from: JSONEncoder.poopalz.encode(old))])
+        #expect(GutLog.merging(phone: mine, server: theirs).entries[0].notices == [.strained, .rushed, .pale])
+        // Taken back stays taken back.
+        let before = mine
+        mine.edit(id) { $0.notices = [] }
+        #expect(GutLog.merging(phone: mine, server: before).entries[0].notices == [])
+    }
+
+    @Test func aNoticeFromANewerAppIsKept() throws {
+        var entry = GutLogEntry(type: .baby, at: Clock.now, notices: [.strained])
+        let newer = try String(decoding: JSONEncoder.poopalz.encode(entry), as: UTF8.self).replacingOccurrences(of: "\"strained\"", with: "\"strained\",\"sparkles\"")
+        entry = try JSONDecoder.poopalz.decode(GutLogEntry.self, from: Data(newer.utf8))
+        #expect(entry.notices == [.strained])
+        entry.notices = [.bloating]
+        #expect(try String(decoding: JSONEncoder.poopalz.encode(entry), as: UTF8.self).contains("sparkles"))
+    }
+
+    @Test func whatIsNotAskedAnyMoreStillShows() {
+        let entry = GutLogEntry(type: .baby, at: Clock.now, notices: [.pain, .diarrhea], ate: [.meat, .fizzy])
+        #expect(LogExport.csv(GutLog(entries: [entry])).contains("Pain; The runs\",\"Fizzy; Meat"))
+        #expect(GutNotice.asked.count == 8 && Food.asked.count == 10)
+    }
+
     @Test func quotesAreEscaped() {
         #expect(LogExport.escape("a\"b") == "\"a\"\"b\"")
         #expect(LogExport.escape("plain") == "plain")
