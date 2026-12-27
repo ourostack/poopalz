@@ -105,6 +105,8 @@ struct ChosenView: View {
     var body: some View {
         if let image = model.pictures[chosen.picture] {
             Image(uiImage: image).resizable().scaledToFit().frame(width: side ?? textSide, height: side ?? textSide)
+                // Beside words, its middle sits level with theirs, as an emoji's does. By default its bottom edge sits on their line.
+                .alignmentGuide(.firstTextBaseline) { $0.height * 0.7 }
         } else {
             Text(chosen.emoji)
         }
