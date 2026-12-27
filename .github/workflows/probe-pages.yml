@@ -15,3 +15,4 @@ jobs:
       only-testing: PoopalzUITests/PagesUITests
       prepare: xcodegen generate
       phones: '["iPhone 17"]'
+      break-phone: iPhone 17
