@@ -101,10 +101,20 @@ struct WheelScreen: View {
     private var action: String { pick.isNobody(model) ? "Log it" : "Send" }
 
     private var brewingButton: some View {
-        // The 🚨 never sits on a line of its own.
-        OuroButton("Something's brewing\u{00A0}🚨", variant: .soft, size: .sm, shape: .pill, loading: sending && isWarning) { send(.warning) }
-            .accessibilityHint(pick.isNobody(model) ? pick.who(model) : "Warns your pals. \(pick.who(model))")
-            .accessibilityIdentifier("wheel.brewing")
+        VStack(spacing: 6) {
+            // The 🚨 never sits on a line of its own.
+            OuroButton("Something's brewing\u{00A0}🚨", variant: .soft, size: .sm, shape: .pill, loading: sending && isWarning) { send(.warning) }
+                // Read with the button, even with hints turned off.
+                .accessibilityValue(pick.brewing(model))
+                .accessibilityIdentifier("wheel.brewing")
+            Text(pick.brewing(model))
+                .font(.poopalz(.footnote, weight: .regular))
+                .foregroundStyle(Palette.muted)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .contentTransition(.opacity)
+                .accessibilityHidden(true)
+        }
     }
 
     private var screen: some View {

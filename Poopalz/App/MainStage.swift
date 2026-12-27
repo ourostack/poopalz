@@ -50,17 +50,26 @@ struct MainStage: View {
     /// Tapped in the list. Unpicking the last one is all of them again.
     func toggle(_ pal: Pal, of pals: [Pal]) { chosen = Set(few(of: pals).map(\.id)).symmetricDifference([pal.id]) }
 
+    /// Such as "all 3 pals".
+    private func them(_ model: AppModel) -> String {
+        let few = few(of: model.pals)
+        if !few.isEmpty { return few.names }
+        return switch model.pals.count {
+        case 0: "all your pals"
+        case 1: model.pals.names
+        default: "all \(model.pals.count) pals"
+        }
+    }
+
     /// Such as "To all 3 pals".
     func who(_ model: AppModel) -> String {
-        let few = few(of: model.pals)
         if model.isAlone { return "No pals yet. It still goes in your log." }
-        if isNobody(model) { return "To nobody. It still goes in your log." }
-        if !few.isEmpty { return "To \(few.names)" }
-        return switch model.pals.count {
-        case 0: "To all your pals"
-        case 1: "To \(model.pals.names)"
-        default: "To all \(model.pals.count) pals"
-        }
+        return isNobody(model) ? "To nobody. It still goes in your log." : "To \(them(model))"
+    }
+
+    /// Under "Something's brewing": one tap sends it, and not the line on the card.
+    func brewing(_ model: AppModel) -> String {
+        isNobody(model) ? "Goes in your log right away. Nobody is told." : "Sends \(them(model)) a poo warning instead, right away"
     }
 
     func says(for type: PooType) -> Says {
