@@ -58,8 +58,14 @@ struct WheelScreen: View {
 
     var body: some View {
         PoopalzStack {
-            screen.poopalzTopBar(model.log.count > 0 ? "Well hello again…" : "Hi, \(model.displayName ?? "pal")!")
+            screen.poopalzTopBar(whose ?? (model.log.count > 0 ? "Well hello again…" : "Hi, \(model.displayName ?? "pal")!"))
         }
+    }
+
+    /// The loo that's up is another place, and this says which.
+    private var whose: String? {
+        guard celebration == nil else { return "Your loo" }
+        return model.visiting.map { room in room.host.map { "\($0)'s loo" } ?? (room.isPooping ? "Your loo" : "The loo") }
     }
 
     /// How the page is laid out.
@@ -348,7 +354,6 @@ struct WheelScreen: View {
             sending.wrappedValue = false
             guard model.visiting === room else { return }
             withAnimation(.smooth) { told.wrappedValue = done.message }
-            room.left(await model.newReactions())
         }
     }
 
