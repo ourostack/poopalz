@@ -20,12 +20,14 @@ final class FeelUITests: XCTestCase {
                 if tab == "dropped" {
                     XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience), "the wheel didn't open")
                     app.buttons["wheel.drop"].tap()
-                    XCTAssertTrue(app.buttons["picker.send"].waitForExistence(timeout: patience), "the picker didn't open")
-                    app.buttons["picker.send"].tap()
                 }
                 if tab == "settings" {
                     XCTAssertTrue(app.buttons["me.settings"].waitForExistence(timeout: patience), "Me didn't open")
+                    // Two seconds or so. A page that rebuilt itself without end took 15 to 278, then opened, and passed (#289).
+                    let tapped = Date()
                     app.buttons["me.settings"].tap()
+                    XCTAssertTrue(app.descendants(matching: .any)[landmark].firstMatch.waitForExistence(timeout: patience), "Settings didn't open")
+                    XCTAssertLessThan(Date().timeIntervalSince(tapped), 10, "Settings froze as it opened")
                 }
                 XCTAssertTrue(app.descendants(matching: .any)[landmark].firstMatch.waitForExistence(timeout: patience), "\(tab) didn't open")
                 // By name alone: on the iPhone Duo's cover the tabs are plain buttons, with no tab bar around them.
@@ -49,7 +51,7 @@ final class FeelUITests: XCTestCase {
     /// margin from the sides and are meant for people. An iPhone Duo starts shut, so feel-duo.yml runs this on its
     /// cover; the Duo tour looks at the cover again after folding.
     func testEveryScreenReadsWell() { onEveryScreen(picture: true) { $0.expect($0.look()) } }
-    /// The same for sheets at full height, which reach up beside a shut iPhone Duo's clock (anyhoo#1444): two that open
+    /// The same for sheets at full height, which reach up beside a shut iPhone Duo's clock (anyhoo#1444): one that opens
     /// there and one pulled up to it.
     func testFullHeightSheetsReadWell() {
         continueAfterFailure = true
@@ -76,8 +78,6 @@ final class FeelUITests: XCTestCase {
         }
         var app = open(["-PoopalzCrowd", "5"])
         tap(app, "wheel.drop")
-        look(app, at: app.buttons["picker.send"], "picker")
-        app.buttons["picker.send"].tap()
         tap(app, "play.react")
         tap(app, "react.draw")
         look(app, at: app.descendants(matching: .any)["draw.paper"], "drawing")

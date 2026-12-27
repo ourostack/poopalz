@@ -124,6 +124,8 @@ def main():
     with open(os.environ.get("GITHUB_OUTPUT", "/dev/null"), "a") as f: f.write(f"publish={'true' if sha else 'false'}\nsha={sha or ''}\n")
     with open(os.environ.get("GITHUB_STEP_SUMMARY", "/dev/null"), "a") as f: f.write(why + "\n")
     print(f"{'Publishing ' + sha if sha else 'No new build'}. {why} Last build: {tag or 'none'}.")
+    # The title is what the list of waits goes by: ourostack/.github tools/waiting/waiting.mjs.
+    if not sha: print(f"::notice title=Nothing to do::{why}")
 
 
 if __name__ == "__main__": main()

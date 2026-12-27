@@ -44,7 +44,7 @@ final class Telemetry {
     /// app to be opened again. Only those say which version it was: one that only one person still uses would say who.
     func count(_ event: ProductEvent) {
         guard isOn else { return }
-        guard [.neverConnected, .neverGotBack].contains(event) else { return tell(event) }
+        guard [.neverConnected, .neverGotBack, .couldntComeIn].contains(event) else { return tell(event) }
         defaults.set((defaults.stringArray(forKey: Self.unsentKey) ?? []) + [event.rawValue], forKey: Self.unsentKey)
         tellUnsent()
     }

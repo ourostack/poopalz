@@ -6,14 +6,15 @@ import { LIMITS, clientIp, enforce } from "./ratelimit";
 const EVENTS = [
   "signup_done", "invite_sent", "invite_accepted", "drop_logged",
   // From opening the app to sending one.
+  // Older apps count opening the send page.
   "opened", "send_sheet",
   // "How'd it go?", opened from the line under the wheel.
   "details_saved", "details_skipped", "kept_picture",
-  "badge_earned", "badge_tapped",
+  "badge_earned", "badge_tapped", "saw_review",
   // Without opening the app.
   "reacted_from_push",
   // In a loo, each once a visit.
-  "push_tapped", "came_in", "barged_in", "had_company", "chucked", "poured", "flung", "reacted", "left_something", "streak_up", "got_one_in", "splatted", "never_connected", "never_got_back",
+  "push_tapped", "came_in", "came_too_late", "couldnt_come_in", "barged_in", "had_company", "chucked", "poured", "flung", "reacted", "left_something", "streak_up", "got_one_in", "splatted", "never_connected", "never_got_back",
 ];
 /** "Somebody used the loo again, two weeks after their first time." The phone works that out, and says it once. */
 const COMING_BACK = /^(first|again_w[1248])_(app|loo|drawing)$|^used_this_week$/;

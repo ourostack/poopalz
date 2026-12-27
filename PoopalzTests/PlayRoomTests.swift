@@ -330,7 +330,7 @@ struct PlayRoomTests {
         let done = await model.drop(.warning, to: .all)
         let celebration = model.celebration(of: .warning, done, to: .all, dropID: done.dropID)
         let room = celebration.room
-        func own() -> [LooButton] { CelebrationView(celebration: celebration, texter: InviteTexter(), isCovered: false, isBusy: false, onLand: {}, onDone: {}).buttons.compactMap { $0 } }
+        func own() -> [LooButton] { CelebrationView(celebration: celebration, texter: InviteTexter(), isBusy: false, onLand: {}, onDone: {}).buttons.compactMap { $0 } }
         func visit() -> [LooButton] {
             let view = VisitView(room: room, told: nil, isBusy: false, onMeToo: {}, onDone: {})
             return [view.main, view.other].compactMap { $0 }
@@ -593,6 +593,33 @@ struct PlayRoomTests {
         await until { missed }
         #expect(model.visiting == nil)
         #expect(model.tab == .feed)
+    }
+
+    /// The totals say why a tap on a push didn't get anybody in.
+    @Test func aTapThatMissesSaysWhy() async throws {
+        let model = try await model()
+        let theirs = try #require(model.feed.first { !$0.mine })
+        await fake.setLive([])
+        model.open(push: PushRoute(kind: .drop, dropID: theirs.id))
+        await until { await fake.counted.contains(.cameTooLate) }
+        #expect(model.visiting == nil)
+        #expect(await !fake.counted.contains(.couldntComeIn))
+    }
+
+    @Test func aTapWithNoSignalSaysWhy() async throws {
+        let model = try await model()
+        let theirs = try #require(model.feed.first { !$0.mine })
+        await fake.setOffline(true)
+        model.open(push: PushRoute(kind: .drop, dropID: theirs.id))
+        // It tries three times first. Then the count waits on the phone, and is told once there's signal.
+        try await Task.sleep(for: .seconds(3))
+        #expect(await !fake.counted.contains(.couldntComeIn))
+        await fake.setOffline(false)
+        await until {
+            model.telemetry.used(.app)
+            return await fake.counted.contains(.couldntComeIn)
+        }
+        #expect(await !fake.counted.contains(.cameTooLate))
     }
 
     @Test func aDropFromTheFeedStaysAwake() async throws {

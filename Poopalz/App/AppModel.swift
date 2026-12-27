@@ -62,6 +62,9 @@ final class AppModel {
 
     // Social.
     private(set) var pals: [Pal] = []
+    /// False on a new phone until they've loaded, when nobody listed doesn't mean nobody to tell.
+    private(set) var knowsPals = false
+    var isAlone: Bool { knowsPals && pals.isEmpty }
     /// People who asked to be your pal.
     private(set) var requests: [Pal] = []
     /// Pals of your pals who let pals find them.
@@ -123,6 +126,7 @@ final class AppModel {
     private var backingUp: Task<Void, Never>?
     private let tokens: any TokenStore
     private let permission: PushPermission
+    private let whereabouts: @MainActor (_ asking: Bool) async -> Whereabouts
     /// The main file, which is one person's: see `file(of:)`.
     private let logFile: GutLogFile
     /// Whose `log` is: whoever is signed in, or the last person here. Nil until someone signs in.
@@ -135,10 +139,12 @@ final class AppModel {
     private let defaults: UserDefaults
     private let now: () -> Date
 
-    init(api: any PoopalzService, tokens: any TokenStore, logFile: GutLogFile, defaults: UserDefaults, logKeys: any LogKeyStore = MemoryLogKeyStore(), permission: PushPermission = .system, now: @escaping () -> Date = Date.init) {
+    init(api: any PoopalzService, tokens: any TokenStore, logFile: GutLogFile, defaults: UserDefaults, logKeys: any LogKeyStore = MemoryLogKeyStore(), permission: PushPermission = .system, whereabouts: @escaping @MainActor (_ asking: Bool) async -> Whereabouts = Whereabouts.now(asking:), now: @escaping () -> Date = Date.init) {
         self.api = api
         self.tokens = tokens
         self.permission = permission
+        self.whereabouts = whereabouts
+        rememberingWhere = defaults.dictionary(forKey: Keys.rememberWhere) as? [String: Date] ?? [:]
         self.logFile = logFile
         outboxFile = OutboxFile(url: logFile.url.deletingLastPathComponent().appendingPathComponent("outbox.json"))
         self.defaults = defaults
@@ -151,7 +157,7 @@ final class AppModel {
         displayName = defaults.string(forKey: Keys.name)
         pendingInvite = defaults.string(forKey: Keys.pendingInvite)
         if let data = defaults.data(forKey: Keys.account) { account = try? JSONDecoder.poopalz.decode(Account.self, from: data) }
-        if let data = defaults.data(forKey: Keys.pals), let saved = try? JSONDecoder.poopalz.decode([Pal].self, from: data) { pals = saved }
+        if let data = defaults.data(forKey: Keys.pals), let saved = try? JSONDecoder.poopalz.decode([Pal].self, from: data) { (pals, knowsPals) = (saved, true) }
         logID = defaults.string(forKey: Keys.lastHere).map { $0.isEmpty ? nil : $0 } ?? defaults.string(forKey: Keys.logOwner)
         if logID != nil, isSignedIn { logID = account?.id }
         log = (try? file(of: logID).load()) ?? GutLog()
@@ -184,6 +190,7 @@ final class AppModel {
         static let onboarded = "poopalz.onboarded"
         static let detailsSkipped = "poopalz.detailsSkipped"
         static let linkSecret = "poopalz.linkSecret"
+        static let rememberWhere = "poopalz.rememberWhere"
         /// Each account's own is this with its id on the end.
         static let toShow = "poopalz.toShow"
         static let pendingInvite = "poopalz.pendingInvite"
@@ -219,7 +226,7 @@ final class AppModel {
                 }
             }
             let fake = FakePoopalzService(seed: seed)
-            let model = AppModel(api: fake, tokens: MemoryTokenStore("fake-token"), logFile: GutLogFile(url: dir.appendingPathComponent("gut-log.json")), defaults: defaults)
+            let model = AppModel(api: fake, tokens: MemoryTokenStore("fake-token"), logFile: GutLogFile(url: dir.appendingPathComponent("gut-log.json")), defaults: defaults, now: fakeNow())
             let crowd = UserDefaults.standard.integer(forKey: "PoopalzCrowd")
             if crowd > 1 { Task { await fake.setCrowd(crowd) } }
             if let elsewhere = UserDefaults.standard.string(forKey: "PoopalzElsewhere").flatMap(FakePoopalzService.Elsewhere.init) { Task { await fake.setElsewhere(elsewhere) } }
@@ -394,6 +401,7 @@ final class AppModel {
         defaults.removeObject(forKey: Keys.sawStreaks)
         defaults.removeObject(forKey: Keys.ownWords)
         defaults.removeObject(forKey: Keys.pals)
+        knowsPals = false
         (pals, requests, suggestions, waiting, asked, joinedIDs, justJoined) = ([], [], [], [], [], [], nil)
         feed = []
         feedLoaded = false
@@ -497,6 +505,7 @@ final class AppModel {
         deleted.insert(id)
         backup.forget(accountID: id)
         bowl.forget(accountID: id)
+        rememberingWhere[id] = nil
         defaults.removeObject(forKey: toShowKey(id))
         eraseLog(of: id)
         forgetWaiting(of: id)
@@ -735,6 +744,42 @@ final class AppModel {
         room.land(type, dropID: result.dropID, saying: words)
     }
 
+    /// Whether your log keeps roughly where each one was. Off until you turn it on, and off again once any of your phones forgets.
+    var remembersWhere: Bool { rememberingWhere[logID ?? ""].map { $0 > log.forgot ?? .distantPast } ?? false }
+    /// When each account turned it on, on this phone.
+    private var rememberingWhere: [String: Date] { didSet { defaults.set(rememberingWhere, forKey: Keys.rememberWhere) } }
+
+    /// False when iOS says no.
+    func rememberWhere() async -> Bool {
+        guard let id = logID else { return false }
+        rememberingWhere[id] = max(now(), (log.forgot ?? .distantPast).addingTimeInterval(0.001))
+        guard await whereabouts(true) == .notAllowed else { return true }
+        rememberingWhere[id] = nil
+        return false
+    }
+
+    /// Stops, and forgets where all the others were, on all your phones.
+    func forgetWhere() {
+        rememberingWhere[logID ?? ""] = nil
+        log.forgetSpots(now: now())
+        saveLog()
+    }
+
+    private func noteWhere(_ entry: UUID) {
+        guard remembersWhere, let id = logID else { return }
+        Task {
+            let found = await whereabouts(false)
+            // Turned off in Settings, so the switch says so too.
+            if found == .notAllowed { rememberingWhere[id] = nil }
+            guard case .here(let spot) = found, remembersWhere, log.entries.contains(where: { $0.id == entry }) else { return }
+            log.setSpot(spot, on: entry)
+            saveLog()
+        }
+    }
+
+    /// Your year, or your month, when it's time for one.
+    var review: Review? { Review.due(log, asOf: now()) }
+
     /// Adds a drop to the log and tells nobody. One you had brewing becomes this one.
     @discardableResult func logPrivately(_ type: PooType, brewed: String? = nil) -> GutLogEntry {
         if type != .warning, var landing = brewing(brewed) {
@@ -746,6 +791,7 @@ final class AppModel {
         let entry = GutLogEntry(type: type, at: now())
         log.add(entry)
         saveLog()
+        noteWhere(entry.id)
         return entry
     }
 
@@ -1235,11 +1281,12 @@ final class AppModel {
     }
 
     private func savePals() {
+        knowsPals = true
         if let data = try? JSONEncoder.poopalz.encode(pals) { defaults.set(data, forKey: Keys.pals) }
     }
 
     /// Handles a link the app was opened with. A pal invite waits for a yes: here, or by finishing first run.
-    /// A kind picked on the widget, for the wheel to turn to and offer to send.
+    /// A kind picked on the widget, for the wheel to turn to. Sending it is still up to you.
     var quickPick: PooType?
 
     func open(_ url: URL) {
@@ -1459,16 +1506,17 @@ final class AppModel {
         let session = session
         knocking = Task {
             var room = room(dropID, isPooping: false)
-            var isIn = await room.knock()
-            if !isIn, let other, other != dropID {
+            var knock = await room.knock()
+            if knock != .isIn, let other, other != dropID {
                 room = self.room(other, isPooping: false)
-                isIn = await room.knock()
+                knock = await room.knock()
             }
             guard !Task.isCancelled else { return room.quit() }
-            guard isIn, self.session == session, tab == .feed else {
+            if event == .cameIn, knock != .isIn { telemetry.count(knock == .gone ? .cameTooLate : .couldntComeIn) }
+            guard knock == .isIn, self.session == session, tab == .feed else {
                 room.quit()
                 resumeLoo()
-                if !isIn { missed() }
+                if knock != .isIn { missed() }
                 return
             }
             visiting?.quit()
@@ -1610,6 +1658,13 @@ final class AppModel {
 
     // MARK: Demo
 
+    /// `-PoopalzNow 2026-12-28T12:00:00Z` starts a fake run's clock there, for what only shows at some times of the year.
+    private static func fakeNow() -> () -> Date {
+        guard let start = UserDefaults.standard.string(forKey: "PoopalzNow").flatMap({ try? Date($0, strategy: .iso8601) }) else { return Date.init }
+        let ahead = start.timeIntervalSinceNow
+        return { Date(timeIntervalSinceNow: ahead) }
+    }
+
     /// A few weeks of drops, for screenshots.
     func seedDemoLog() {
         guard log.entries.isEmpty else { return }
@@ -1620,6 +1675,8 @@ final class AppModel {
             let bristol: BristolType? = day % 3 == 0 ? (day % 2 == 0 ? .four : .three) : nil
             log.add(GutLogEntry(type: type, at: start.addingTimeInterval(-Double(day) * 86_400 + 3600), bristol: bristol))
         }
+        // London, mostly, and a trip to Paris.
+        for (index, entry) in log.entries.enumerated() { log.setSpot(index % 6 == 0 ? [48.86, 2.35] : index % 3 == 0 ? [51.45, -0.10] : [51.51, -0.13], on: entry.id) }
         log.add(GutLogEntry(type: .watery, at: start.addingTimeInterval(-3 * 3600), bristol: .six))
         saveLog()
     }

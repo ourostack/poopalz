@@ -241,7 +241,7 @@ jobs:
     if: always() && needs.pick.outputs.publish == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions: { statuses: write }
+    permissions: { statuses: write, actions: write }
     steps:
       - env:
           GH_TOKEN: ${{ github.token }}
@@ -255,3 +255,11 @@ jobs:
           elif [[ "$FEEL" != success ]]; then state=failure; says="Not sent: Ouro Feel didn't pass"; else state=failure; says="Publishing to TestFlight failed"; fi
           gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state="$state" -f context=TestFlight -f description="$says" \
             -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --silent
+      # A run of its own, so the next build never waits for it.
+      - name: Save this build's pages, for the review of what grew
+        if: "!cancelled() && needs.publish.outputs.out == 'success'"
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.pick.outputs.sha }}
+        run: gh workflow run pages.yml -R "$GITHUB_REPOSITORY" -f "sha=$SHA"

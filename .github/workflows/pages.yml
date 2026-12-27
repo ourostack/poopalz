@@ -1,0 +1,31 @@
+name: Pages
+
+# Saves every page of a build that's out, on made-up pals, and compares them with the last build's: pages, buttons, and taps
+# to send a poo. What grew goes in the run's summary (ouro-ui-apple#578). TestFlight starts it, and it holds nothing back.
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: The commit that went out (default the newest)
+        required: false
+        type: string
+
+permissions: {}
+
+concurrency: pages
+
+jobs:
+  pages:
+    name: Save the pages
+    permissions: { contents: read, issues: write, actions: read }
+    uses: ourostack/ouro-ui-apple/.github/workflows/feel-phones.yml@main
+    with:
+      name: Poopalz pages
+      pages-only: true
+      app-ref: ${{ inputs.sha }}
+      project: Poopalz.xcodeproj
+      scheme: Poopalz
+      only-testing: PoopalzUITests/PagesUITests
+      phones: '["iPhone 17"]'
+      prepare: |
+        xcodegen generate

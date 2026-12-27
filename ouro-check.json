@@ -6,7 +6,7 @@
       "seats": {
         "someone new, with no invite": "The first screen says what the app is in one line and has one main button. Someone who was invited but came through TestFlight can paste the link there.",
         "the pal who was invited": "The first screen names who invited them and by which handle, the button says hi to that person, and they're a duo as soon as they've signed up.",
-        "someone embarrassed": "Only the pals ticked before Send it are told, and the push question says health details never go in a notification.",
+        "someone embarrassed": "Who gets it is under the wheel before you tap Send, and it's all your pals unless you change it. Only they are told, and the push question says health details never go in a notification.",
         "someone who reads at a large text size": "At accessibility size L the feed's rows grow and nothing is cut off, but only one drop and part of the next fit on the screen."
       },
       "copy": [

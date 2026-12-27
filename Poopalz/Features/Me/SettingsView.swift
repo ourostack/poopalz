@@ -53,7 +53,15 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Your log, your business").font(.poopalz(.headline)).foregroundStyle(Palette.cocoa).accessibilityAddTraits(.isHeader)
                 if model.isSignedIn { LogBackupSection(asking: $asking) }
-                if model.account != nil { FindableToggle() }
+                if model.account != nil {
+                    FindableToggle()
+                    WhereToggle(asking: $asking)
+                    // iOS can turn it off by itself, and another phone can add one after you forgot. Those can go too.
+                    if !model.remembersWhere, model.log.hasSpots {
+                        OuroButton("Forget where I've been", variant: .outline, size: .sm) { asking = .forgetWhere }
+                            .accessibilityIdentifier("me.forgetWhere")
+                    }
+                }
                 Toggle(isOn: $telemetry.isOn) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Help fix Poopalz").font(.poopalz(.subheadline, weight: .semibold)).foregroundStyle(Palette.cocoa)
@@ -69,8 +77,32 @@ struct SettingsView: View {
     }
 }
 
+/// Its own view because it reads `ouroToast`. When the whole page read that, opening Settings could go round and round,
+/// rebuilding itself with no end (#289).
+private struct WhereToggle: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.ouroToast) private var toast
+    @Binding var asking: SettingsQuestion?
+
+    var body: some View {
+        Toggle(isOn: Binding(get: { model.remembersWhere }, set: { on in
+            guard on else { return asking = .forgetWhere }
+            Task { if await !model.rememberWhere() { toast("Turn on Location for Poopalz in the iPhone's Settings app first.", tone: .destructive) } }
+        })) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Remember where").font(.poopalz(.subheadline, weight: .semibold)).foregroundStyle(Palette.cocoa)
+                Text("Puts a 💩 on a map for your year in review. Roughly where, in your private log. Pals never get it.")
+                    .font(.poopalz(.footnote, weight: .regular))
+                    .foregroundStyle(Palette.muted)
+            }
+        }
+        .tint(Palette.teal)
+        .accessibilityIdentifier("me.where")
+    }
+}
+
 /// What Settings asks before it does it.
-enum SettingsQuestion { case stopBackup, startBackupOver, signOut, deleteLog, deleteAccount }
+enum SettingsQuestion { case stopBackup, startBackupOver, forgetWhere, signOut, deleteLog, deleteAccount }
 
 extension View {
     /// On the page's whole stack, because a confirmation covers only the view it's on, and Back would show above it.
@@ -98,6 +130,11 @@ private struct SettingsQuestions: ViewModifier {
             .poopalzConfirm("Start over?", isPresented: asks(.startBackupOver), description: "This deletes the backup you can't open and backs up this phone's log instead. If your old phone still works, copy its key first.",
                             confirmLabel: "Delete the old backup", tone: .destructive) {
                 try await model.turnOnBackup(droppingBackup: true)
+            }
+            .poopalzConfirm("Forget where you've been?", isPresented: asks(.forgetWhere), description: "It takes every place out of your log and stops keeping new ones.",
+                            confirmLabel: "Forget", tone: .destructive) {
+                model.forgetWhere()
+                if model.logUnsaved { toast(AppModel.unsavedWords, tone: .destructive) }
             }
             .ouroConfirmDialog("Delete your whole log?", isPresented: asks(.deleteLog),
                                description: "Every drop, detail and picture goes, on all your phones. Your pals and account stay.",
