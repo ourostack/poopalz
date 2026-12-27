@@ -5,7 +5,6 @@ import SwiftUI
 /// Behind the Settings button on Me: your backup, who can find you, what we count, and the way out.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.ouroToast) private var toast
     @Binding var asking: SettingsQuestion?
 
     var body: some View {
@@ -56,19 +55,7 @@ struct SettingsView: View {
                 if model.isSignedIn { LogBackupSection(asking: $asking) }
                 if model.account != nil {
                     FindableToggle()
-                    Toggle(isOn: Binding(get: { model.remembersWhere }, set: { on in
-                        guard on else { return asking = .forgetWhere }
-                        Task { if await !model.rememberWhere() { toast("Turn on Location for Poopalz in the iPhone's Settings app first.", tone: .destructive) } }
-                    })) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Remember where").font(.poopalz(.subheadline, weight: .semibold)).foregroundStyle(Palette.cocoa)
-                            Text("Puts a 💩 on a map for your year in review. Roughly where, in your private log. Pals never get it.")
-                                .font(.poopalz(.footnote, weight: .regular))
-                                .foregroundStyle(Palette.muted)
-                        }
-                    }
-                    .tint(Palette.teal)
-                    .accessibilityIdentifier("me.where")
+                    WhereToggle(asking: $asking)
                     // iOS can turn it off by itself, and another phone can add one after you forgot. Those can go too.
                     if !model.remembersWhere, model.log.hasSpots {
                         OuroButton("Forget where I've been", variant: .outline, size: .sm) { asking = .forgetWhere }
@@ -87,6 +74,30 @@ struct SettingsView: View {
                 .accessibilityIdentifier("me.telemetry")
             }
         }
+    }
+}
+
+/// Its own view because it reads `ouroToast`. When the whole page read that, opening Settings could go round and round,
+/// rebuilding itself with no end (#289).
+private struct WhereToggle: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.ouroToast) private var toast
+    @Binding var asking: SettingsQuestion?
+
+    var body: some View {
+        Toggle(isOn: Binding(get: { model.remembersWhere }, set: { on in
+            guard on else { return asking = .forgetWhere }
+            Task { if await !model.rememberWhere() { toast("Turn on Location for Poopalz in the iPhone's Settings app first.", tone: .destructive) } }
+        })) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Remember where").font(.poopalz(.subheadline, weight: .semibold)).foregroundStyle(Palette.cocoa)
+                Text("Puts a 💩 on a map for your year in review. Roughly where, in your private log. Pals never get it.")
+                    .font(.poopalz(.footnote, weight: .regular))
+                    .foregroundStyle(Palette.muted)
+            }
+        }
+        .tint(Palette.teal)
+        .accessibilityIdentifier("me.where")
     }
 }
 
