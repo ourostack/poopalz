@@ -37,6 +37,8 @@ struct DetailsSheet: View {
     @FocusState private var isTyping: Bool
     /// What it had when the page opened that isn't asked any more, so it can still be taken off.
     @State private var old: (notices: [GutNotice], foods: [Food]) = ([], [])
+    /// Filled in this much later, you may have eaten since.
+    private var isOld: Bool { entry.map { $0.at.timeIntervalSinceNow < -7200 } ?? false }
     /// Seven in a row on a phone. They wrap when the text is large.
     @ScaledMetric(relativeTo: .headline) private var tile = 42.0
 
@@ -77,7 +79,7 @@ struct DetailsSheet: View {
                         }
                     }
                     VStack(alignment: .leading, spacing: 10) {
-                        Text(entry.map { Calendar.current.isDateInToday($0.at) } == false ? "What'd you have in the day before?" : "What've you had since yesterday?")
+                        Text(isOld ? "What'd you have the day before?" : "What've you had since yesterday?")
                             .font(.poopalz(.title3))
                             .foregroundStyle(Palette.cocoa)
                             .accessibilityAddTraits(.isHeader)
