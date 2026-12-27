@@ -222,90 +222,55 @@ struct FeedCard: View {
     /// there without reaching into the name or the line under it.
     static let trailingSlot: CGFloat = 56
 
+    @Environment(\.dynamicTypeSize) private var textSize
+
     private var headline: String {
         item.mine ? "You dropped \(item.type.one)" : "\(item.from.name) dropped \(item.type.one)"
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 14) {
-            ChosenView(chosen: item.chosen, side: 42)
-                .font(.system(size: 32))
-                .frame(width: 52, height: 52)
-                .background(.white.opacity(0.2), in: .circle)
-                // The rim of the bowl.
-                .overlay(Circle().strokeBorder(.white, lineWidth: shown == nil ? 0 : 3))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 6) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(item.mine ? "You" : item.from.name)
-                        .font(.poopalz(.title3, weight: .heavy))
-                        .textCase(.uppercase)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                        .accessibilityIdentifier("feed.name")
-                    TimeAgo(item.at) { Text("dropped \(item.type.one) · \($0)") }
-                        .font(.poopalz(.footnote, weight: .medium))
-                        .opacity(0.92)
-                        .accessibilityIdentifier("feed.subline")
-                }
-                .onRowColour()
-                if let words = item.words {
-                    Text(verbatim: "“\(words)”")
-                        .font(.poopalz(.body, weight: .bold))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .onRowColour()
-                        .accessibilityIdentifier("feed.words")
-                }
-                if let shown {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 14) {
+                ChosenView(chosen: item.chosen, side: 42)
+                    .font(.system(size: 32))
+                    .frame(width: 52, height: 52)
+                    .background(.white.opacity(0.2), in: .circle)
+                    // The rim of the bowl.
+                    .overlay(Circle().strokeBorder(.white, lineWidth: shown == nil ? 0 : 3))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 6) {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("🥣 \(item.from.name)'s inner bowl: only pals they picked").font(.poopalz(.footnote, weight: .heavy)).fixedSize(horizontal: false, vertical: true)
-                        Text(shown).font(.poopalz(.footnote, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+                        Text(item.mine ? "You" : item.from.name)
+                            .font(.poopalz(.title3, weight: .heavy))
+                            .textCase(.uppercase)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                            .accessibilityIdentifier("feed.name")
+                        if !textSize.isAccessibilitySize { subline }
                     }
                     .onRowColour()
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("feed.shown")
+                    if !textSize.isAccessibilitySize { details }
                 }
-                if onMeToo != nil || onBargeIn != nil {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 8) { buttons }
-                        VStack(alignment: .leading, spacing: 8) { buttons }
-                    }
-                }
-                let tally = item.tally(me: me)
-                if !tally.isEmpty {
-                    FlowLayout(spacing: 6) {
-                        ForEach(tally, id: \.emoji) { entry in
-                            HStack(alignment: .firstTextBaseline, spacing: 5) {
-                                ChosenView(chosen: entry.emoji)
-                                Text(verbatim: entry.names.joined(separator: ", ")).font(.poopalz(.footnote, weight: .bold)).foregroundStyle(entry.mine ? Palette.brown : .white)
-                            }
-                            .padding(.horizontal, 10)
-                            // At least 28 pt tall, and taller with the text or a second line of names.
-                            .padding(.vertical, 4)
-                            .frame(minHeight: 28)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .background(entry.mine ? Color(hex: 0xFCF5EB) : .white.opacity(0.2), in: .rect(cornerRadius: 14, style: .continuous))
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel("\(entry.emoji.picture == nil ? entry.emoji.emoji : "A picture") from \(entry.names.formatted(.list(type: .and)))")
-                            .accessibilityIdentifier("feed.reaction")
+                Spacer(minLength: 0)
+                ReactionWheelButton(open: open, onToggle: onToggle)
+                    .opacity(highFive ? 0 : 1)
+                    .animation(.easeOut(duration: 0.2), value: highFive)
+                    .frame(width: Self.trailingSlot, alignment: .trailing)
+                    // The pals take the button's place: as wide as the slot plus most of the row's trailing padding, and
+                    // no wider, so they stay inside the row and clear of the text at any width or text size.
+                    .overlay(alignment: .trailing) {
+                        if highFive {
+                            HighFivePop(width: Self.trailingSlot + 14)
+                                .offset(x: 14)
+                                .transition(.opacity)
                         }
                     }
-                }
             }
-            Spacer(minLength: 0)
-            ReactionWheelButton(open: open, onToggle: onToggle)
-                .opacity(highFive ? 0 : 1)
-                .animation(.easeOut(duration: 0.2), value: highFive)
-                .frame(width: Self.trailingSlot, alignment: .trailing)
-                // The pals take the button's place: as wide as the slot plus most of the row's trailing padding, and
-                // no wider, so they stay inside the row and clear of the text at any width or text size.
-                .overlay(alignment: .trailing) {
-                    if highFive {
-                        HighFivePop(width: Self.trailingSlot + 14)
-                            .offset(x: 14)
-                            .transition(.opacity)
-                    }
-                }
+            // At the largest text sizes the words get the whole row. Beside the emoji and the button, names split mid-word.
+            if textSize.isAccessibilitySize {
+                subline.onRowColour()
+                details
+            }
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 14)
@@ -315,6 +280,59 @@ struct FeedCard: View {
         .anchorPreference(key: ReactingCard.self, value: .bounds) { open ? $0 : nil }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(headline), \(item.type.emoji)")
+    }
+
+    private var subline: some View {
+        TimeAgo(item.at) { Text("dropped \(item.type.one) · \($0)") }
+            .font(.poopalz(.footnote, weight: .medium))
+            .opacity(0.92)
+            .accessibilityIdentifier("feed.subline")
+    }
+
+    /// Everything under the name and when.
+    @ViewBuilder private var details: some View {
+        if let words = item.words {
+            Text(verbatim: "“\(words)”")
+                .font(.poopalz(.body, weight: .bold))
+                .fixedSize(horizontal: false, vertical: true)
+                .onRowColour()
+                .accessibilityIdentifier("feed.words")
+        }
+        if let shown {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("🥣 \(item.from.name)'s inner bowl: only pals they picked").font(.poopalz(.footnote, weight: .heavy)).fixedSize(horizontal: false, vertical: true)
+                Text(shown).font(.poopalz(.footnote, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+            }
+            .onRowColour()
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("feed.shown")
+        }
+        if onMeToo != nil || onBargeIn != nil {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { buttons }
+                VStack(alignment: .leading, spacing: 8) { buttons }
+            }
+        }
+        let tally = item.tally(me: me)
+        if !tally.isEmpty {
+            FlowLayout(spacing: 6) {
+                ForEach(tally, id: \.emoji) { entry in
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        ChosenView(chosen: entry.emoji)
+                        Text(verbatim: entry.names.joined(separator: ", ")).font(.poopalz(.footnote, weight: .bold)).foregroundStyle(entry.mine ? Palette.brown : .white)
+                    }
+                    .padding(.horizontal, 10)
+                    // At least 28 pt tall, and taller with the text or a second line of names.
+                    .padding(.vertical, 4)
+                    .frame(minHeight: 28)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .background(entry.mine ? Color(hex: 0xFCF5EB) : .white.opacity(0.2), in: .rect(cornerRadius: 14, style: .continuous))
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(entry.emoji.picture == nil ? entry.emoji.emoji : "A picture") from \(entry.names.formatted(.list(type: .and)))")
+                    .accessibilityIdentifier("feed.reaction")
+                }
+            }
+        }
     }
 
     @ViewBuilder private var buttons: some View {

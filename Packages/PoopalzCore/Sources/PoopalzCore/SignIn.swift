@@ -38,6 +38,9 @@ public struct ProductEvent: RawRepresentable, Hashable, Sendable, Codable {
     // In a loo, each once a visit.
     public static let pushTapped = Self(rawValue: "push_tapped")
     public static let cameIn = Self(rawValue: "came_in")
+    /// A push that didn't get you in: they'd gone, or no line would open.
+    public static let cameTooLate = Self(rawValue: "came_too_late")
+    public static let couldntComeIn = Self(rawValue: "couldnt_come_in")
     public static let bargedIn = Self(rawValue: "barged_in")
     public static let hadCompany = Self(rawValue: "had_company")
     public static let chucked = Self(rawValue: "chucked")

@@ -178,7 +178,7 @@ final class DuoUITests: XCTestCase {
     /// At the largest text size the reaction pills under a drop grow with their emoji and every name in them,
     /// clear of each other and of the reaction button. Held to 28 pt and side by side, their emoji were cut off.
     func testReactionPillsFitTheirEmojiAtTheLargestTextSize() {
-        let app = launch(["-PoopalzTab", "feed", "-PoopalzReactions", "YES", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        let app = launch(["-PoopalzTab", "feed", "-PoopalzReactions", "YES", "-PoopalzPicture", "YES", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         let pills = app.descendants(matching: .any).matching(identifier: "feed.reaction")
         XCTAssertTrue(pills.firstMatch.waitForExistence(timeout: patience), "the newest seeded drop has reactions")
         XCTAssertEqual(pills.firstMatch.label, "🙌 from Felix, Bartholomew Featherstone, Maya, and Dana")
@@ -193,6 +193,10 @@ final class DuoUITests: XCTestCase {
         XCTAssertFalse(second.intersects(react), "a pill runs under the reaction button")
         XCTAssertGreaterThanOrEqual(first.minX, 0)
         XCTAssertLessThanOrEqual(max(first.maxX, second.maxX), app.frame.maxX, "a pill runs off the screen")
+        // Beside the drop's emoji there's no room for "Featherstone" on one line, so the words start under it.
+        let name = app.staticTexts["feed.name"].firstMatch.frame
+        XCTAssertLessThan(first.minX, name.minX, "the pills should get the whole row")
+        XCTAssertGreaterThanOrEqual(first.minY, name.maxY)
         keep(app, "feed-largest-text")
     }
 

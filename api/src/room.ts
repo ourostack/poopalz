@@ -233,7 +233,10 @@ export class Room extends DurableObject<Env> {
       const heard = Math.max(since, this.ctx.getWebSocketAutoResponseTimestamp(socket)?.getTime() ?? 0);
       if (Date.now() - heard >= SILENT_FOR_MS) await this.gone(socket);
     }
-    for (const one of [...this.loo.people]) if (one.left !== null && Date.now() >= keptUntil(one)) await this.remove(one);
+    for (const one of [...this.loo.people]) if (one.left !== null && Date.now() >= keptUntil(one)) {
+      await this.remove(one);
+      if (one.arrived && isPooping(one)) await this.total("nodded_off");
+    }
     if (this.loo.people.length > 0) await this.save();
   }
 
@@ -402,6 +405,7 @@ export class Room extends DurableObject<Env> {
     // Unless they've come straight back.
     if (!this.person(me.id)) await this.env.DB.prepare("DELETE FROM here WHERE account_id = ?1 AND loo = ?2").bind(me.id, name).run();
     await this.stayed(me);
+    if (flush && !moved && me.arrived) await this.total("flushed");
   }
 
   /** Nobody pooping is left. */
