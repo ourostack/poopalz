@@ -619,8 +619,9 @@ final class FirstDropUITests: XCTestCase {
         flip(remember)
         answer("Don", saving: "where-ios-asks")
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Turn on Location'")).firstMatch.waitForExistence(timeout: patience))
-        proof("where-after-a-no")
         wait(for: "value == '0'", on: remember)
+        sleep(1)
+        proof("where-after-a-no")
 
         // Yes: the next poo's place is on the map.
         app.terminate()
