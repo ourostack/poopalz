@@ -32,6 +32,7 @@ struct DetailsSheet: View {
     // Not `dismiss`: on a book's page the sheet is not a presentation of its own.
     @Environment(\.ouroFoldSheetClose) private var close
     @State private var isPicking = false
+    @State private var isDeletingPicture = false
     /// What you ate, as you type it. Saved when you stop.
     @State private var ateNote = ""
     @FocusState private var isTyping: Bool
@@ -88,7 +89,7 @@ struct DetailsSheet: View {
                             .onChange(of: ateNote) { if ateNote.count > 200 { ateNote = String(ateNote.prefix(200)) } }
                             .accessibilityIdentifier("ate.note")
                     }
-                    PrivatePictureRow(entry: id)
+                    PrivatePictureRow(entry: id, isDeleting: $isDeletingPicture)
                     if let entry, entry.dropID != nil, !model.pals.isEmpty { InnerBowlRow(entry: entry, isPicking: $isPicking) }
                     VStack(alignment: .leading, spacing: 6) {
                         Label("Private, and Poopalz can't read it.", systemImage: "lock.fill")
@@ -119,6 +120,8 @@ struct DetailsSheet: View {
                 }
             }
         }
+        .ouroConfirmDialog("Delete this picture?", isPresented: $isDeletingPicture, description: "Poopalz can't get it back.",
+                           confirmLabel: "Delete picture", tone: .destructive) { model.privatePictures.delete([id]) }
     }
 
     private var sources: [HealthSource] {
