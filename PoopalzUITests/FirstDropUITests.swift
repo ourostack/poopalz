@@ -447,7 +447,9 @@ final class FirstDropUITests: XCTestCase {
         line.tap()
         XCTAssertTrue(bristol.waitForExistence(timeout: patience))
         proof("how-did-it-go")
-        app.buttons["notice.pain"].tap()
+        app.buttons["notice.cramps"].tap()
+        app.buttons["notice.strained"].tap()
+        XCTAssertTrue(app.buttons["notice.strained"].isSelected)
         proof("details")
         bristol.tap()
         XCTAssertFalse(bristol.waitForNonExistence(timeout: 3), "a tap on a shape shouldn't close it")
@@ -477,6 +479,28 @@ final class FirstDropUITests: XCTestCase {
         app.buttons["details.done"].tap()
         XCTAssertTrue(bristol.waitForNonExistence(timeout: patience))
         XCTAssertTrue(row.label.contains("Bristol 5"), row.label)
+    }
+
+    /// You may have eaten since, so an older poo asks about its own day.
+    func testAnOlderPooAsksAboutTheDayBefore() {
+        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedLog", "YES", "-PoopalzTab", "me"])
+        let link = app.descendants(matching: .any)["me.log"].firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: patience))
+        link.tap()
+        // The newest was three hours ago.
+        let row = app.buttons["log.row"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: patience))
+        row.tap()
+        let rushed = app.buttons["notice.rushed"]
+        XCTAssertTrue(rushed.waitForExistence(timeout: patience))
+        rushed.tap()
+        for _ in 0..<4 where !app.textFields["ate.note"].firstMatch.isHittable { app.swipeUp() }
+        XCTAssertTrue(app.staticTexts["What'd you have the day before?"].exists)
+        app.buttons["ate.fizzy"].tap()
+        proof("older-poo")
+        app.buttons["details.done"].tap()
+        XCTAssertTrue(rushed.waitForNonExistence(timeout: patience))
+        XCTAssertTrue(row.label.contains("Had to rush") && row.label.contains("🥤"), row.label)
     }
 
     /// Signing in needs the network, and says so.
@@ -833,6 +857,7 @@ final class FirstDropUITests: XCTestCase {
         let spicy = app.buttons["ate.spicy"]
         spicy.tap()
         XCTAssertTrue(spicy.isSelected)
+        XCTAssertTrue(app.staticTexts["What've you had since yesterday?"].exists)
         proof("bowl-details")
         pick.tap()
         let felix = app.buttons.matching(identifier: "bowl.pal").element(boundBy: 0)

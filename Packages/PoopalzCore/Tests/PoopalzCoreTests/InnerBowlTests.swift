@@ -18,6 +18,14 @@ import Testing
         #expect(ShownDetails(GutLogEntry(type: .spicy, at: .now)) == nil)
     }
 
+    @Test func aPalSeesEverythingYouTapped() throws {
+        var shown = try #require(ShownDetails(GutLogEntry(type: .baby, at: .now, bristol: .one, notices: [.strained, .cramps], ate: [.fizzy])))
+        #expect(shown.words == "Type 1: separate hard lumps · Had to strain · Belly pain · 🥤")
+        // Their app is older than something you tapped, so they see the rest.
+        shown.notices?.append("sparkles")
+        #expect(shown.words == "Type 1: separate hard lumps · Had to strain · Belly pain · 🥤")
+    }
+
     @Test func onlyThatPalOpensThatPoo() throws {
         let (sams, kims) = (BowlSeal.Private(), BowlSeal.Private())
         let details = try #require(ShownDetails(entry))

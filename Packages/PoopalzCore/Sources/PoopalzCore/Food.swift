@@ -1,8 +1,13 @@
 import Foundation
 
-/// "What'd you last eat?" Kept in the log by name, so one from a newer app can't stop an older one reading it.
+/// "What've you had since yesterday?", as food often takes a day or more to come through (Gut 2021, PMC8349893). They're
+/// what the NHS's IBS page and NIDDK's on diarrhea name. Kept in the log by name, so one from a newer app can't stop an older one reading it.
 public enum Food: String, CaseIterable, Sendable, Identifiable {
-    case spicy, greasy, dairy, meat, beans, veg, bread, sweet, coffee, booze
+    case spicy, greasy, dairy, beans, veg, bread, sweet, coffee, fizzy, booze
+    /// Not asked any more, but old entries have it.
+    case meat
+
+    public static let asked = allCases.filter { $0 != .meat }
 
     public var id: String { rawValue }
 
@@ -17,6 +22,7 @@ public enum Food: String, CaseIterable, Sendable, Identifiable {
         case .bread: "🍞"
         case .sweet: "🍩"
         case .coffee: "☕️"
+        case .fizzy: "🥤"
         case .booze: "🍺"
         }
     }
@@ -32,6 +38,7 @@ public enum Food: String, CaseIterable, Sendable, Identifiable {
         case .bread: "Bread"
         case .sweet: "Sweet"
         case .coffee: "Coffee"
+        case .fizzy: "Fizzy"
         case .booze: "Booze"
         }
     }
