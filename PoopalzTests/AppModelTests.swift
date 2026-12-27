@@ -525,7 +525,7 @@ struct AppModelTests {
         room.appeared(on: UUID())
         await until { !room.people.isEmpty }
         await model.land(.pizza, in: room)
-        #expect(!room.isBrewing && room.kind == .pizza && room.landed == "Whoever answered will hear it landed.")
+        #expect(!room.isBrewing && room.kind == .pizza && room.landed == "Pals who reacted or joined you will be told.")
         // Your face too: this stand-in never says it back.
         #expect(room.people.map(\.kind) == [.pizza])
         #expect(model.log.entries.map(\.type) == [.pizza])
