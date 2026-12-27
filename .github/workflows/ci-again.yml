@@ -12,6 +12,7 @@ permissions:
   actions: write
   contents: read
   issues: write
+  statuses: read
 
 jobs:
   again:
