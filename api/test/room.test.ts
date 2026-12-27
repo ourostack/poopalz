@@ -2,7 +2,7 @@ import { createExecutionContext, runDurableObjectAlarm, runInDurableObject, wait
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import worker, { type Env } from "../src/index";
 import { resetJwtCache } from "../src/push";
-import { account, call, drop, env, freshIp, makeP8, palUp, type TestAccount } from "./helpers";
+import { account, call, drop, env, freshIp, makeP8, palUp, type TestAccount, soon } from "./helpers";
 
 // A loo as builds from before loos see it: who gets in, what passes between the phones, and how it ends. loo.test.ts has
 // the rest.
@@ -21,7 +21,7 @@ class Phone {
   got(t: string) { return this.heard.filter((m) => m.t === t); }
   /** Waits for the nth message of a kind. */
   async wait(t: string, count = 1) {
-    await vi.waitFor(() => expect(this.got(t).length).toBeGreaterThanOrEqual(count));
+    await soon(() => expect(this.got(t).length).toBeGreaterThanOrEqual(count));
     return this.got(t)[count - 1];
   }
 }
@@ -80,7 +80,7 @@ describe("who gets in", () => {
     const pal = await enter(jordan, id);
     expect((await call("/v1/blocks", { token: riley.token, body: { id: jordan.id } })).status).toBe(201);
     await pal.wait("over");
-    await vi.waitFor(() => expect(pal.closed).toBe(true));
+    await soon(() => expect(pal.closed).toBe(true));
     expect(await refusal(await knock(jordan, id))).toEqual([404, "drop_not_found"]);
   });
 
@@ -153,7 +153,7 @@ describe("the play", () => {
     expect(stored).not.toContain("0a1b2c3d");
     host.say({ t: "bye" });
     await pal.wait("over");
-    await vi.waitFor(async () => {
+    await soon(async () => {
       const after = await Promise.all(names.map(counted));
       expect(after.map((n, i) => n - before[i])).toEqual([1, 0, 1, 2, 3, 1]);
     });
@@ -168,7 +168,7 @@ describe("how it ends", () => {
     const [host, pal] = [await enter(riley, id), await enter(jordan, id)];
     host.say({ t: "bye" });
     await pal.wait("over");
-    await vi.waitFor(() => expect(pal.closed).toBe(true));
+    await soon(() => expect(pal.closed).toBe(true));
     expect(await refusal(await knock(jordan, id))).toEqual([409, "not_there"]);
   });
 
@@ -204,7 +204,7 @@ describe("how it ends", () => {
     await enter(sam, id);
     const again = await enter(jordan, id);
     expect(again.got("hi")[0].you).toBe(1);
-    await vi.waitFor(() => expect(first.closed).toBe(true));
+    await soon(() => expect(first.closed).toBe(true));
     expect(host.got("left")).toEqual([]);
   });
 });
