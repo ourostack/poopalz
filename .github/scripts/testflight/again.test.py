@@ -84,7 +84,8 @@ def pr(*paths): return untested.proposed(paths)[0], untested.proposed(paths, [un
 check("a pull request that changes only a site, or Ouro UI's record, takes no Mac", ("no", "no"), pr("sites/com/index.html", ".github/ouro-hx-installed.json", "api/README.md"))
 check("one that changes the API gets only the walk", ("no", "yes"), pr("api/README.md", "api/src/index.ts"))
 for what, path in {"the app": "Poopalz/A.swift", "a test": "PoopalzTwoPhones/T.swift", "a folder nobody listed": "New/a", "a workflow": ".github/workflows/ci.yml",
-                   "an action they use": ".github/actions/select-xcode/select.sh", "a script": "scripts/walk-api.mjs"}.items():
+                   "an action they use": ".github/actions/select-xcode/select.sh", "a script": "scripts/walk-api.mjs",
+                   "the log vectors PoopalzCore's tests read": "api/test/log-vectors.json"}.items():
     check(f"one that changes {what} gets both", ("yes", "yes"), pr("README.md", path))
 check("one whose change can't be read gets both", ("yes", "yes"), pr())
 

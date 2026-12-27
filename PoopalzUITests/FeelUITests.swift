@@ -1,8 +1,8 @@
 import OuroFeel
 import XCTest
 
-/// Ouro Feel on every main screen, on every pull request, so before every TestFlight build. Each test runs one check on
-/// every screen; to add a screen, add it to `screens`.
+/// Ouro Feel on every main screen, on every pull request that changes the app, so before every TestFlight build. Each
+/// test runs one check on every screen; to add a screen, add it to `screens`.
 @MainActor
 final class FeelUITests: XCTestCase {
     /// What `-PoopalzTab` opens, and what shows once it has.

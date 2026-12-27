@@ -22,7 +22,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # A change that can't change the app takes no Mac, unless it's a push and the app under it was never tested.
+  # A change to neither the app nor how it's checked takes no Mac. A push goes by what was last tested (untested.py).
   # If this fails, everything runs.
   untested:
     name: Is this app untested?
