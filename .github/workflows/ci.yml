@@ -1,7 +1,8 @@
 name: CI
 
 # Every pull request and every push to main: PoopalzCore's logic, the app's unit tests on a simulator, the
-# Workers' tests (sites/ and api/) when they exist, and Ouro check on both websites. A green main push starts TestFlight (testflight.yml).
+# Workers' tests (sites/ and api/) when they exist, and Ouro check on both websites. main also does the Duo tour here, so
+# an app change gets both on one commit (#236). A finished run on main starts TestFlight (testflight.yml).
 on:
   pull_request:
   push:
@@ -15,12 +16,40 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  # A run that goes again on main queues apart: the queue keeps one waiting run, and it could drop a newer push.
+  group: ci-${{ github.event.pull_request.number || github.ref }}${{ github.event_name == 'push' && github.run_attempt > 1 && format('-again-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # A push that can't change the app takes no Mac, unless the app under it was never tested.
+  # If this fails, everything runs.
+  untested:
+    name: Is this app untested?
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: { contents: read, actions: read }
+    outputs:
+      phones: ${{ steps.ask.outputs.phones }}
+      tour: ${{ steps.ask.outputs.tour }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - id: ask
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/testflight/untested.py "$GITHUB_REPOSITORY" "$GITHUB_SHA"
+
+  tour:
+    name: Duo tour
+    needs: untested
+    if: ${{ !cancelled() && github.event_name == 'push' && needs.untested.outputs.tour != 'no' }}
+    uses: ./.github/workflows/duo-tour.yml
+
   core:
     name: PoopalzCore
+    needs: untested
+    if: ${{ !cancelled() && needs.untested.outputs.phones != 'no' }}
     runs-on: macos-26
     timeout-minutes: 20
     steps:
@@ -31,6 +60,8 @@ jobs:
 
   app:
     name: App tests (simulator)
+    needs: untested
+    if: ${{ !cancelled() && needs.untested.outputs.phones != 'no' }}
     runs-on: macos-26
     timeout-minutes: 90 # The tests take about 30, and get a second go when the simulator fails.
     steps:
@@ -102,6 +133,8 @@ jobs:
   feel:
     name: Ouro Feel
     permissions: { contents: read, issues: write } # a phone that stalls goes on an issue here (ouro-ui-apple#558)
+    needs: untested
+    if: ${{ !cancelled() && needs.untested.outputs.phones != 'no' }}
     uses: ourostack/ouro-ui-apple/.github/workflows/feel-phones.yml@main
     with:
       name: Poopalz
@@ -122,6 +155,8 @@ jobs:
       - name: TestFlight picks the right commit, and its notes are made right
         run: |
           python3 .github/scripts/testflight/pick.test.py
+          python3 .github/scripts/testflight/again.test.py
+          python3 .github/scripts/testflight/stuck.test.py
           python3 .github/scripts/testflight/notes.test.py
       - name: A change to the app says what's new for testers
         if: github.event_name == 'pull_request'
