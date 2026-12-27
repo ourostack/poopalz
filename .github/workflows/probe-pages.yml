@@ -5,14 +5,12 @@ on:
 permissions: { contents: read, issues: write, actions: read }
 jobs:
   pages:
-    uses: ourostack/ouro-ui-apple/.github/workflows/feel-phones.yml@slugger-mini/pages-reviewed
+    uses: ourostack/ouro-ui-apple/.github/workflows/feel-phones.yml@main
     with:
       name: Poopalz probe pages
       pages-only: true
-      tooling-ref: slugger-mini/pages-reviewed
       project: Poopalz.xcodeproj
       scheme: Poopalz
       only-testing: PoopalzUITests/PagesUITests
       prepare: xcodegen generate
       phones: '["iPhone 17"]'
-      break-phone: iPhone 17
