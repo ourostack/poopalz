@@ -94,7 +94,9 @@ struct PlayRoomTests {
         line.hear(.hand(to: 1))
         await until { line.said.contains { if case .all(let things, to: 1) = $0 { things.count == 1 } else { false } } }
         #expect(room.others == [pal()])
-        #expect(room.headline == nil)
+        // Whoever comes only to look is named too.
+        #expect(room.headline == "Jordan is here!")
+        #expect(PlayWords.under(room) == "Popped in to keep you company 👀")
         // Theirs shows here, and their face hops.
         line.hear(.put(thing("aaaaaaaa", by: 1)))
         await until { room.count == 2 }
@@ -102,7 +104,8 @@ struct PlayRoomTests {
         line.hear(.who([you, pal(poo: true)]))
         await until { room.headline == "Poop synced! 🍕🔥" }
         line.hear(.who([you, pal(poo: true), pal(2, nil, poo: true, through: "Jordan")]))
-        await until { room.headline == "TRIPLE POOP!" }
+        // Said together with Jordan if it's within the same second.
+        await until { ["Jordan's pal is here! TRIPLE POOP!", "Jordan and 1 other are here! TRIPLE POOP!"].contains(room.headline) }
         room.flush()
         #expect(line.said.last == .bye)
         #expect(room.isOver)
@@ -124,6 +127,7 @@ struct PlayRoomTests {
         line.hear(.who([you]))
         await until { room.others.isEmpty }
         #expect(room.headline == "Jordan flushed! 🚽")
+        #expect(PlayWords.under(room) == "Just you and your poo")
         #expect(room.count == 0)
         #expect(!room.isOver)
         // What was thrown before it never comes back.
@@ -702,42 +706,43 @@ struct PlayRoomTests {
         #expect(room.picked?.picture == name)
     }
 
-    @Test func whatPalsLeftFallsInOnce() async throws {
-        let start = Date(timeIntervalSince1970: 1_000_000)
+    @Test func theFeedSaysOnceWhoReactedWhileYouWereAway() async throws {
+        let start = Date.now
         func from(_ name: String, _ emoji: Chosen, _ minute: Double) -> Reaction { Reaction(from: PersonRef(id: name, name: name), emoji: emoji, at: start + minute * 60) }
         var seed = FakePoopalzService.Seed.crowd()
-        seed.feed.append(FeedItem(id: "mine", from: PersonRef(id: "me", name: "Ari"), type: .pizza, at: .now, mine: true, reactions: [from("Sam", "👏", 0)]))
+        seed.feed.append(FeedItem(id: "mine", from: PersonRef(id: "me", name: "Ari"), type: .pizza, at: start, mine: true, reactions: [from("Sam", "👏", -1)]))
         let fake = FakePoopalzService(seed: seed)
         let model = try await model(fake)
+        func news() -> [Chosen] { model.newlyReacted.flatMap(\.reactions).map(\.chosen) }
         // What was there before this phone looked isn't news.
-        #expect(await model.newReactions().isEmpty)
+        model.tab = .feed
+        model.lookedAtFeed()
+        #expect(news().isEmpty)
+        model.tab = .wheel
         await fake.add(from("Riley", "🦄", 1), to: "mine")
-        // Not lost when the feed won't load.
-        await fake.setOffline(true)
-        #expect(await model.newReactions().isEmpty)
-        await fake.setOffline(false)
-        #expect(await model.newReactions().map(\.emoji) == ["🦄"])
-        #expect(await model.newReactions().isEmpty)
-        // One you saw fall doesn't fall again.
+        // Heard of on another page, so not seen yet.
+        await model.refreshFeed()
+        model.tab = .feed
+        model.lookedAtFeed()
+        #expect(news() == ["🦄"])
+        // Still there while you look, and gone the next time.
+        await model.refreshFeed()
+        #expect(news() == ["🦄"])
+        model.lookedAtFeed()
+        #expect(news().isEmpty)
+    }
+
+    /// It's from the feed, and it's about this poo, so it does land here. But she isn't in the loo.
+    @Test func aReactionToThisPooDoesntSoundAsIfTheyreHere() async throws {
+        let model = try await model()
         let done = await model.drop(.pizza, to: .all)
-        let mine = model.celebration(of: .pizza, done, to: .all, dropID: done.dropID).room
-        mine.appeared(on: screen)
-        await until { await !fake.lines.isEmpty }
-        await fake.lines[0].hear(.react(name: "Nina", emoji: "🦖", at: start + 120))
-        await until { mine.headline == "Nina 🦖" }
-        await fake.add(from("Nina", "🦖", 2), to: "mine")
-        await fake.add(from("Kim", "🐸", 3), to: "mine")
-        #expect(await model.newReactions().map(\.emoji) == ["🐸"])
-        let room = PlayRoom(api: fake, dropID: nil, kind: .pizza, isPooping: true)
+        let room = model.celebration(of: .pizza, done, to: .all, dropID: done.dropID).room
         room.appeared(on: screen)
-        room.left([Reaction(from: PersonRef(id: "a", name: "Riley"), emoji: Chosen(picture: "rileys"), at: .now)])
-        #expect(room.headline == "Riley left you this")
-        await until { room.count == 2 }
-        // It's from an earlier poo, and would say whose this is to somebody who wasn't told about this one.
-        #expect(room.spots(at: .now).allSatisfy { $0.picture == nil })
-        // Nobody has been told about this poo, so a picture of yours stays here.
-        room.pick(.picture(Data([0x89])))
-        await until { room.picked?.picture != nil }
+        await until { await !fake.lines.isEmpty }
+        await fake.lines[0].hear(.react(name: "Nina", emoji: "🦖", at: .now))
+        await until { room.headline == "Nina reacted 🦖" }
+        #expect(PlayWords.under(room) == "Just you and your poo")
+        room.flush()
     }
 
     @Test func aStreakThatWentUpIsShownOnceAndNotTheOnesYouCameWith() async throws {
@@ -753,9 +758,10 @@ struct PlayRoomTests {
         let room = PlayRoom(api: fake, dropID: nil, kind: .pizza, isPooping: true)
         room.appeared(on: screen)
         room.fired(up)
-        #expect(room.headline == "You + Felix 🔥 7 A whole week!")
+        #expect(room.headline == "🔥 7-day streak with Felix! A whole week!")
         #expect(room.parties == 1)
-        await until { room.count == 7 }
+        // Felix isn't here, so nothing lands as if he were.
+        #expect(room.count == 0)
         // However it got there, your next poo has the badge for it.
         _ = await model.drop(.pizza, to: .all)
         #expect(model.log.badges == [.regulars])
@@ -773,15 +779,24 @@ struct PlayRoomTests {
 
     @Test func saysWhoseStreakWentUp() {
         func pal(_ name: String, _ streak: Int) -> Pal { Pal(id: name, name: name, streak: streak) }
-        #expect(PlayWords.fired([pal("Nina", 12)]) == "You + Nina 🔥 12")
-        #expect(PlayWords.fired([pal("Nina", 12), pal("Dana", 3)]) == "🔥 Nina 12, Dana 3 It's a thing now!")
-        #expect(PlayWords.fired(["a", "b", "c", "d"].map { pal($0, 2) }) == "🔥 a 2, b 2, c 2 and 1 more")
+        #expect(PlayWords.fired([pal("Nina", 12)]) == "🔥 12-day streak with Nina!")
+        #expect(PlayWords.fired([pal("Nina", 12), pal("Dana", 3)]) == "🔥 Streaks: Nina 12, Dana 3 It's a thing now!")
+        #expect(PlayWords.fired(["a", "b", "c", "d"].map { pal($0, 2) }) == "🔥 Streaks: a 2, b 2, c 2 and 1 more")
     }
 
-    @Test func saysWhoLeftThem() {
-        #expect(PlayWords.left(["Nina", "Nina"]) == "Nina left you these")
-        #expect(PlayWords.left(["Nina", "Dana"]) == "Nina and Dana left you these")
-        #expect(PlayWords.left(["Nina", "Dana", "Riley", "Sam"]) == "Nina, Dana, and 2 others left you these")
+    @Test func saysWhoReactedAndToWhichPoo() {
+        // A Sunday, at midday.
+        let now = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 27, hour: 12))!
+        func poo(_ days: Int, _ from: [String], _ emoji: Chosen = "😂") -> FeedItem {
+            FeedItem(id: "\(days)", from: PersonRef(id: "me", name: "Ari"), type: .goodOl, at: Calendar.current.date(byAdding: .day, value: -days, to: now)! - 3600, mine: true,
+                     reactions: from.enumerated().map { Reaction(from: PersonRef(id: $1, name: $1), emoji: emoji, at: now - Double($0)) })
+        }
+        let today = (now - 3600).formatted(date: .omitted, time: .shortened)
+        #expect(NewlyReacted.words([poo(0, ["Nina"])], now: now) == "Nina reacted to your \(today) poo with 😂")
+        #expect(NewlyReacted.words([poo(1, ["Nina"], Chosen(picture: "ninas"))], now: now) == "Nina reacted to your poo yesterday with a picture")
+        #expect(NewlyReacted.words([poo(2, ["Nina", "Dana"])], now: now) == "Nina and Dana reacted to your poo on Friday")
+        #expect(NewlyReacted.words([poo(15, ["Nina", "Dana", "Riley", "Sam"])], now: now) == "Nina and 3 others reacted to your poo on Dec 12")
+        #expect(NewlyReacted.words([poo(0, ["Nina"]), poo(1, ["Nina"])], now: now) == "Nina reacted to your earlier poos")
     }
 
     @Test func saysWhoIsHere() {
@@ -794,26 +809,32 @@ struct PlayRoomTests {
         #expect(PlayWords.inOrder([somebody, friend, jordan, you], you: 0).map(\.seat) == [0, 1, 2, 3])
     }
 
-    @Test func saysHowManyAreGoing() {
-        let jordan = pal(poo: true)
-        #expect(PlayWords.now([you], you: 0) == nil)
-        #expect(PlayWords.now([you, pal()], you: 0) == nil)
-        #expect(PlayWords.now([jordan, pal(2)], you: 2) == "Jordan is in there! 🔥")
-        #expect(PlayWords.now([you, jordan], you: 0) == "Poop synced! 🍕🔥")
-        #expect(PlayWords.now([you, jordan, pal(2)], you: 0) == "2 pooping, 1 watching")
-        let asleep = PlayPerson(seat: 1, poo: true, asleep: true, name: "Jordan", kind: .spicy)
-        #expect(PlayWords.now([you, asleep], you: 0) == nil)
-        #expect(PlayWords.now([asleep, pal(2)], you: 2) == "Jordan is in there! 🔥")
-        #expect(PlayWords.synced([you, jordan, jordan]) == "TRIPLE POOP!")
-        #expect(PlayWords.synced([you, jordan, jordan, jordan]) == "FOUR ON THE THRONE!")
-        // Nobody's kind is given away.
-        #expect(PlayWords.emoji(pal(2, nil, poo: true)) == "💩")
-        #expect(PlayWords.emoji(pal(2)) == "👀")
+    @Test func saysWhetherYoureAloneAndIfNotWithWhom() {
+        let (jordan, maya, dana) = (pal(poo: true), pal(2, "Maya"), pal(3, "Dana"))
+        func says(_ people: [PlayPerson], you: Int = 0) -> [String] { [PlayWords.company(people, you: you), PlayWords.doing(people, you: you)] }
+        #expect(says([you]) == ["Just you and your poo", "If a pal pops in, you'll see their name up there."])
+        #expect(says([you, maya]) == ["Maya is in here with you", "Popped in to keep you company 👀"])
+        #expect(says([you, jordan]) == ["Jordan is in here with you", "Poop synced! 🍕🔥"])
+        #expect(says([jordan, maya], you: 2) == ["Jordan is in here with you", "Having a spicy one 🔥"])
+        #expect(says([you, jordan, maya]) == ["Jordan and Maya are in here with you", "2 pooping, 1 watching"])
+        #expect(says([you, jordan, maya, dana]) == ["Jordan and 2 others are in here with you", "2 pooping, 2 watching"])
+        // Nobody's name or kind is given away.
+        #expect(says([you, pal(2, nil, poo: true)]) == ["Somebody is in here with you", "Poop synced! 🍕💩"])
+        #expect(says([you, pal(2, nil), pal(3, nil)])[0] == "2 people are in here with you")
+        #expect(says([you, jordan, pal(2, nil, through: "Jordan")])[0] == "Jordan and 1 other are in here with you")
+        // A phone in a pocket keeps its place, but nobody is looking.
+        var pocketed = jordan
+        pocketed.asleep = true
+        #expect(says([you, pocketed]) == ["Just you for now", "Jordan's phone is away 💤"])
+        #expect(says([you, pocketed, maya])[0] == "Maya is in here with you")
         var brewing = jordan
         (brewing.poo, brewing.kind) = (false, .warning)
+        #expect(says([brewing, maya], you: 2) == ["Jordan is in here with you", "Has one brewing 🚨"])
         #expect(PlayWords.emoji(brewing) == "🚨")
-        #expect(PlayWords.now([brewing, pal(2)], you: 2) == "Jordan has one brewing 🚨")
-        #expect(PlayWords.now([you, brewing], you: 0) == nil)
-        #expect(PlayWords.over(nil, [brewing, pal(2)]) == "False alarm! 🚨")
+        #expect(PlayWords.emoji(pal(2, nil, poo: true)) == "💩")
+        #expect(PlayWords.emoji(pal(2)) == "👀")
+        #expect(PlayWords.synced([you, jordan, jordan]) == "TRIPLE POOP!")
+        #expect(PlayWords.synced([you, jordan, jordan, jordan]) == "FOUR ON THE THRONE!")
+        #expect(PlayWords.over(nil, [brewing, maya]) == "False alarm! 🚨")
     }
 }

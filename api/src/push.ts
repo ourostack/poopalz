@@ -8,21 +8,22 @@ const LINES: Record<PooType, string[]> = lines;
 
 /**
  * What else pals do to each other. Everybody starts at the top of a list and works down it. Keep the emoji in every
- * reaction, and what to do next in every ask. The app never shows these, so they can change without a build.
+ * reaction, and what to do next in every ask. Joke all you like, but say what the pal did in words they'd use for it:
+ * asked about it, they should know what you mean. The app never shows these, so they can change without a build.
  */
 export const NEWS = {
   reaction: [
     "{name} {emoji} your 💩",
-    "{emoji} {name} saw your 💩 and had to say something.",
+    "{emoji} {name} saw your 💩 and had to react.",
     "Your 💩 got a {emoji} from {name}",
-    "{emoji} {name} slid this under the door. It's about your 💩.",
-    "📬 Special delivery for your 💩: {emoji} from {name}",
+    "{emoji} {name} reacted to your 💩. You're famous.",
+    "📬 Reaction delivery! {emoji} from {name}, for your 💩",
   ],
   picture: [
-    "{name} made you something {emoji}",
-    "{emoji} Your 💩 has inspired {name}. Come and see.",
-    "🖼️ {name} hung a picture by your 💩. Come and look {emoji}",
-    "{emoji} {name} slid a picture under the door. It's about your 💩.",
+    "{name} reacted to your 💩 with a picture {emoji}",
+    "{emoji} Your 💩 got a picture from {name}. Come and see.",
+    "🖼️ {name} put a picture on your 💩. Come and look {emoji}",
+    "{emoji} {name} saw your 💩 and one emoji wasn't enough. Come and see their picture.",
   ],
   pal: [
     "🙌 {name} said yes! You're a duo now. Somebody has to go first.",

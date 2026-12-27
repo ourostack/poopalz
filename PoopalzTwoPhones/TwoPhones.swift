@@ -194,7 +194,7 @@ final class TwoPhones: XCTestCase {
 
     @MainActor private func isOnRileysScreen(_ phone: OuroPhone, _ shot: String) throws {
         XCTAssertTrue(app.buttons["visit.meToo"].waitForExistence(timeout: patience), "the push didn't open Riley's screen")
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Riley is in there!'")).firstMatch.waitForExistence(timeout: patience))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Riley is in here with you'")).firstMatch.waitForExistence(timeout: patience))
         XCTAssertFalse(app.buttons["visit.meToo"].waitForNonExistence(timeout: 30), "Riley's screen closed by itself")
         phone.shot(shot)
     }
@@ -254,7 +254,7 @@ final class TwoPhones: XCTestCase {
     /// Jordan's side, from the push to Riley leaving.
     @MainActor private func visit(_ phone: OuroPhone) async throws {
         XCTAssertTrue(app.buttons["visit.meToo"].waitForExistence(timeout: patience), "Jordan never got to Riley's screen")
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Riley is in there!'")).firstMatch.exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Riley is in here with you'")).firstMatch.exists)
         // What was there already is there for Jordan too.
         try see("Riley's things aren't there") { !$0.things.isEmpty }
         phone.shot("riley-is-in-there")

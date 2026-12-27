@@ -24,8 +24,13 @@ import SwiftUI
     private(set) var flushing: Date?
     @ObservationIgnored private(set) var flushed: [PlayField.Spot] = []
     static let flushTime = 1.4
-    /// What has just happened, for a few seconds: "TRIPLE POOP!", "Jordan flushed! 🚽".
+    /// What has just happened, for a few seconds: "Jordan is here!", "Jordan flushed! 🚽".
     private(set) var headline: String?
+    /// The last one about your own poo, and the last about somebody coming in.
+    private(set) var opening: String?
+    private(set) var welcoming: String?
+    /// Whose loo you came in to, when it isn't yours.
+    var host: String?
     /// How many times somebody has started pooping while you were here, and everybody's kinds the last time.
     private(set) var syncs = 0
     /// What rains down when there's something to celebrate, and how many times there has been.
@@ -84,14 +89,12 @@ import SwiftUI
     @ObservationIgnored private let earn: (Badge) -> Void
     /// Adds one to a count.
     @ObservationIgnored private let tally: (ProductEvent) -> Void
-    /// Told when each reaction that falls in here was made.
-    @ObservationIgnored private let fell: (Date) -> Void
     @ObservationIgnored private var tallied: Set<ProductEvent> = []
     /// Since when the line has been wanted and not there. Nil while it's up, or nobody is looking.
     @ObservationIgnored private var without: Double?
 
-    init(api: any PoopalzService, dropID: String?, kind: PooType, isPooping: Bool, pictures: Pictures? = nil, fell: @escaping (Date) -> Void = { _ in }, earn: @escaping (Badge) -> Void = { _ in }, tally: @escaping (ProductEvent) -> Void = { _ in }) {
-        (self.api, self.dropID, self.kind, self.isPooping, self.fell, self.earn, self.tally) = (api, dropID, kind, isPooping, fell, earn, tally)
+    init(api: any PoopalzService, dropID: String?, kind: PooType, isPooping: Bool, pictures: Pictures? = nil, earn: @escaping (Badge) -> Void = { _ in }, tally: @escaping (ProductEvent) -> Void = { _ in }) {
+        (self.api, self.dropID, self.kind, self.isPooping, self.earn, self.tally) = (api, dropID, kind, isPooping, earn, tally)
         self.pictures = pictures ?? Pictures(api: api)
         field.advance(to: Self.now)
     }
@@ -208,6 +211,7 @@ import SwiftUI
         (self.kind, landed) = (kind, words)
         // Your face too, without waiting to hear it back.
         if let me = people.firstIndex(where: { $0.seat == seat }) { people[me].kind = kind }
+        open(with: "It landed! \(kind.emoji)")
         announce(words)
         Task { await toss(Array(repeating: Chosen(kind.emoji), count: 5)) }
         if self.dropID == nil, let dropID {
@@ -328,10 +332,10 @@ import SwiftUI
             let words = "\(people.first { $0.seat == by }.map(PlayWords.name) ?? "Somebody") flushed!"
             show("\(words) 🚽")
             announce(words)
-        case .react(let name, let emoji, let at):
-            fell(at)
-            show(emoji.picture == nil ? "\(name) \(emoji.emoji)" : "\(name) made you something 👀")
-            announce(emoji.picture == nil ? "\(name) reacted with \(emoji.emoji)" : "\(name) made you a picture")
+        case .react(let name, let emoji, _):
+            // From the feed or their notification, so they may not be in here.
+            show(emoji.picture == nil ? "\(name) reacted \(emoji.emoji)" : "\(name) reacted with a picture 👀")
+            announce("\(name) reacted with \(emoji.picture == nil ? emoji.emoji : "a picture")")
             Task { await toss([emoji, emoji, emoji, emoji, emoji]) }
         case .over:
             // Somebody pooping is still in: a new line finds them a loo.
@@ -354,15 +358,21 @@ import SwiftUI
         wake()
         if let me = now.first(where: { $0.seat == seat }), let mine = me.kind {
             // Somebody pooping who tapped a pal's push: it's the loo they're in. Or it has landed, on another phone of yours.
-            if !isPooping || (isBrewing && mine != .warning) { kind = mine }
+            let hasLanded = isBrewing && mine != .warning
+            if !isPooping || hasLanded { kind = mine }
             isPooping = true
+            if hasLanded { open(with: "It landed! \(mine.emoji)") }
         }
         let known = Set(before.map(\.seat))
-        let came = others.filter { !known.contains($0.seat) }
+        let came = others.filter { !$0.asleep && !known.contains($0.seat) }
         if !isNew, !came.isEmpty { arrivals += 1 }
         if !others.isEmpty { once(.hadCompany) }
         // Whoever was already there is on the screen to see. To somebody who can't see it, they're as new.
         welcome(came)
+        // Whoever was here before you isn't arriving.
+        var words = isNew || came.isEmpty ? [] : ["\(PlayWords.few(newcomers)) \(newcomers.count == 1 ? "is" : "are") here!"]
+        welcoming = words.first ?? welcoming
+        defer { if !words.isEmpty { show(words.joined(separator: " ")) } }
         let pooping = now.filter { $0.poo && !$0.asleep }
         let started = pooping.filter { !cheered.contains($0.seat) }
         cheered.formUnion(pooping.map(\.seat))
@@ -374,7 +384,8 @@ import SwiftUI
                 earn(.elbowThigh)
                 if pooping.count > 2 { earn(.hatTrick) }
             }
-            show(PlayWords.synced(pooping))
+            // Of two, the line under their name says it.
+            if pooping.count > 2 || words.isEmpty { words.append(PlayWords.synced(pooping)) }
             // Whoever came in with one is about to be said by `welcome`.
             if !started.contains(where: { one in came.contains { $0.seat == one.seat } }) { announce(PlayWords.synced(pooping)) }
         }
@@ -395,11 +406,17 @@ import SwiftUI
         }
     }
 
-    private func show(_ words: String) {
+    /// What it says first about your own poo.
+    func open(with words: String) {
+        opening = words
+        show(words, for: 5)
+    }
+
+    private func show(_ words: String, for seconds: Double = 4) {
         headline = words
         showing?.cancel()
         showing = Task {
-            try? await Task.sleep(for: .seconds(4))
+            try? await Task.sleep(for: .seconds(seconds))
             if !Task.isCancelled { headline = nil }
         }
     }
@@ -490,17 +507,6 @@ import SwiftUI
         Task { [api] in try? await api.react(dropID: dropID, emoji: emoji, thrown: true) }
     }
 
-    /// What pals reacted with after your last one, which has waited for this one.
-    func left(_ reactions: [Reaction]) {
-        guard !reactions.isEmpty, !isOver else { return }
-        once(.leftSomething)
-        let words = PlayWords.left(reactions.map(\.from.name))
-        show(words)
-        announce(words)
-        // Never the picture itself. It's from an earlier poo, and would tell somebody who wasn't told about this one whose it is.
-        Task { await toss(reactions.prefix(10).flatMap { [Chosen($0.emoji), Chosen($0.emoji)] }) }
-    }
-
     /// Your streak with these pals has just gone up. Some numbers deserve a party.
     func fired(_ pals: [Pal]) {
         guard !pals.isEmpty, !isOver else { return }
@@ -509,7 +515,6 @@ import SwiftUI
         show(words)
         announce(words)
         if pals.contains(where: { PlayWords.parties[$0.streak ?? 0] != nil }) { throwParty(["🔥", "💩", "🧻"]) }
-        Task { await toss(Array(repeating: "🔥", count: min(pals[0].streak ?? 0, 7))) }
     }
 
     private func throwParty(_ with: [String]) {
