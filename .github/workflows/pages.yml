@@ -1,0 +1,34 @@
+name: Pages
+
+# Saves the main pages of a build that's out, on made-up pals, and compares them with the last ones saved: pages, buttons, and taps
+# to send a poo. What grew goes in the run's summary (ouro-ui-apple#578). TestFlight starts it, and no build waits for it.
+# When builds come faster than this runs, only the newest waits, so one can be left out and the next shows what grew in both.
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: The commit that went out (default main's newest)
+        required: false
+        type: string
+
+permissions: {}
+
+concurrency: pages
+
+jobs:
+  pages:
+    name: Save the pages
+    permissions: { contents: read, issues: write, actions: read }
+    uses: ourostack/ouro-ui-apple/.github/workflows/feel-phones.yml@main
+    with:
+      name: Poopalz pages
+      pages-only: true
+      app-ref: ${{ inputs.sha }}
+      project: Poopalz.xcodeproj
+      scheme: Poopalz
+      only-testing: PoopalzUITests/PagesUITests
+      phones: '["iPhone 17"]'
+      prepare: |
+        xcodegen generate
+      # Somebody with Reduce Motion on: a mascot that bobs on the Me page reads as a page still scrolling, and its end is never found.
+      before-tests: xcrun simctl spawn "$UDID" defaults write com.apple.Accessibility ReduceMotionEnabled -bool true
