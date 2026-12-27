@@ -3,7 +3,12 @@ import Foundation
 /// One drop in the private gut log. The API only ever gets the whole log locked, by ``LogSeal``.
 public struct GutLogEntry: Codable, Sendable, Identifiable, Equatable {
     public var id: UUID
-    public var type: PooType
+    public var type: PooType {
+        get { PooType(rawValue: kind) ?? .goodOl }
+        set { kind = newValue.rawValue }
+    }
+    /// The `type`, by name, so one from a newer app is still itself when this app saves the log.
+    var kind: String
     public var at: Date
     /// The person's own Bristol pick, if they added details.
     public var bristol: BristolType?
@@ -37,7 +42,7 @@ public struct GutLogEntry: Codable, Sendable, Identifiable, Equatable {
 
     public init(id: UUID = UUID(), type: PooType, at: Date, bristol: BristolType? = nil, notices: Set<GutNotice> = [], dropID: String? = nil, ate: Set<Food>? = nil) {
         self.id = id
-        self.type = type
+        kind = type.rawValue
         self.at = at.toTheMillisecond
         self.bristol = bristol
         self.plainNotices = []
@@ -47,13 +52,16 @@ public struct GutLogEntry: Codable, Sendable, Identifiable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, type, at, bristol, plainNotices = "notices", noticed, dropID, editedAt, badges, ate, ateNote, shown, shownAt
+        case id, kind = "type", at, bristol, plainNotices = "notices", noticed, dropID, editedAt, badges, ate, ateNote, shown, shownAt
     }
 
     public var hasDetails: Bool { bristol != nil || !notices.isEmpty || ate?.isEmpty == false || ateNote?.isEmpty == false }
 
-    /// The form band: the person's Bristol pick, else the wheel pick's hint.
-    public var form: StoolForm? { bristol?.form ?? type.hint.form }
+    /// What to call it in a list for a doctor, where a stand-in would be wrong.
+    public var kindName: String { PooType(rawValue: kind)?.name ?? "Other" }
+
+    /// The form band: the person's Bristol pick, else the wheel pick's hint. A kind from a newer app gives none.
+    public var form: StoolForm? { bristol?.form ?? PooType(rawValue: kind)?.hint.form }
 }
 
 /// The whole private log, newest last, and everything computed from it.

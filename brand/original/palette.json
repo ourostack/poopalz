@@ -83,6 +83,7 @@
   "wheelOrder": [
     "gassy",
     "baby",
+    "brick",
     "perfect",
     "watery",
     "coffee",
@@ -90,6 +91,7 @@
     "beer",
     "stanky",
     "giant",
+    "splash",
     "spicy",
     "explosive",
     "goodOl"
@@ -97,6 +99,7 @@
   "wheel": [
     "#9c9a1e",
     "#8e9d25",
+    "#889f2a",
     "#81a02f",
     "#73a33d",
     "#66a64c",
@@ -104,9 +107,10 @@
     "#54a260",
     "#598f53",
     "#5e7b47",
+    "#617241",
     "#64683a",
     "#69562d",
     "#704221"
   ],
-  "wheelNote": "His 2019 wheel has 12 slices, and so does the app's: every PooType but warning, which his 2016 wheel had."
+  "wheelNote": "His 2019 wheel has 12 slices. The app's has 14: every PooType but warning, which his 2016 wheel had. Brick and splash came later, each in the colour halfway between its neighbours."
 }

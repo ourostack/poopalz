@@ -422,6 +422,8 @@ public struct HTTPPoopalzService: PoopalzService {
         request.httpMethod = method
         request.timeoutInterval = 15
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        // This app can read a kind it doesn't know. Without this the API sends a 💩 instead of a newer one.
+        request.setValue("any", forHTTPHeaderField: "X-Poopalz-Kinds")
         if let png = body as? Data {
             request.httpBody = png
             request.setValue("image/png", forHTTPHeaderField: "Content-Type")

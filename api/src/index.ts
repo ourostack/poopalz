@@ -16,7 +16,7 @@ import { answered, dayOf, rise } from "./streaks";
 import { addOne, postDiagnostics, postEvents } from "./telemetry";
 import { LONGEST_MS, company, goIn, goToo, leave, reacted, visit, open, type MyDrop } from "./loo";
 import { Room, type Seated } from "./room";
-import { REACTION_EMOJI, isPooType, normalizeEmoji, type PooType } from "./types";
+import { KINDS, POO_TYPES, REACTION_EMOJI, isPooType, normalizeEmoji, readable, type PooType } from "./types";
 
 export type { Env };
 export { Room };
@@ -210,11 +210,14 @@ const isMuzzled = async (db: D1Database, id: string): Promise<boolean> =>
 interface DropRow { id: string; type: PooType; at: string; words: string | null; recipient_count: number }
 const A_DROP = "SELECT d.id, d.type, d.at, d.words, (SELECT COUNT(*) FROM drop_recipients r WHERE r.drop_id = d.id) AS recipient_count FROM drops d";
 
+/** Their build can read a kind it doesn't know. */
+const anyKind = (c: Ctx): boolean => c.request.headers.get(KINDS) === "any";
+
 const existingDrop = (db: D1Database, accountId: string, clientId: string) =>
   db.prepare(`${A_DROP} WHERE d.from_id = ?1 AND (d.client_id = ?2 OR d.landed_id = ?2) ORDER BY d.landed_id IS ?2 DESC LIMIT 1`).bind(accountId, clientId).first<DropRow>();
 
-const answer = ({ id, type, at, words, recipient_count }: DropRow) => ({ id, type, at, recipientCount: recipient_count, ...(words !== null && { words }) });
-const already = (drop: DropRow): Response => json({ drop: answer(drop), duplicate: true }, 200);
+const answer = (c: Ctx, { id, type, at, words, recipient_count }: DropRow) => ({ id, type: readable(type, anyKind(c)), at, recipientCount: recipient_count, ...(words !== null && { words }) });
+const already = (c: Ctx, drop: DropRow): Response => json({ drop: answer(c, drop), duplicate: true }, 200);
 
 async function createDrop(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
@@ -231,7 +234,7 @@ async function createDrop(c: Ctx): Promise<Response> {
   if (body.with !== undefined && typeof body.with !== "string") throw new ApiError(400, "invalid_with", "with must be a drop's id.");
   if (body.too !== undefined && typeof body.too !== "string") throw new ApiError(400, "invalid_too", "too must be a drop's id.");
   if (body.brewed !== undefined && typeof body.brewed !== "string") throw new ApiError(400, "invalid_brewed", "brewed must be a drop's id.");
-  if (!isPooType(body.type)) throw new ApiError(400, "invalid_type", "type must be one of the 13 poo types.");
+  if (!isPooType(body.type)) throw new ApiError(400, "invalid_type", `type must be one of the ${POO_TYPES.length} poo types.`);
   const type = body.type;
   const db = c.env.DB;
 
@@ -247,7 +250,7 @@ async function createDrop(c: Ctx): Promise<Response> {
     // A retry of a drop we already have: answer with the original, send nothing again.
     const again = await existingDrop(db, account.id, clientId);
     if (again?.type === "warning" && type !== "warning") [brewed, sameKey] = [again.id, true];
-    else if (again) return already(again);
+    else if (again) return already(c, again);
   }
 
   let at = nowIso();
@@ -284,7 +287,7 @@ async function createDrop(c: Ctx): Promise<Response> {
   const landing = () => (brewed && type !== "warning" ? land(db, account.id, brewed, type, clientId, body.words === undefined ? undefined : words, recipients) : null);
   let landed = await landing();
   // It landed already, on another phone of theirs.
-  if (landed && !landed.now && recipients.length === 0) return already(landed);
+  if (landed && !landed.now && recipients.length === 0) return already(c, landed);
   let id: string = crypto.randomUUID();
   while (!landed?.now) try {
     await db.batch([
@@ -298,7 +301,7 @@ async function createDrop(c: Ctx): Promise<Response> {
     // Two with one key raced, and the unique index let one in. A retry is answered with it. A 🚨 lands.
     const again = clientId && (await existingDrop(db, account.id, clientId));
     if (!again) throw err;
-    if (sameKey || again.type !== "warning" || type === "warning") return already(again);
+    if (sameKey || again.type !== "warning" || type === "warning") return already(c, again);
     [brewed, sameKey] = [again.id, true];
     landed = await landing();
   }
@@ -317,7 +320,7 @@ async function createDrop(c: Ctx): Promise<Response> {
     if (body.with !== undefined || landed?.now) seated = await goToo(c.env, account, mine, told, body.at !== undefined);
     // Not in there any more: everybody else has just flushed, or their line is down.
     if (!seated && body.loo !== undefined && body.at === undefined && told.length > 0) {
-      seated = await goIn(c.env, account, mine, { v: 2, strangers: body.loo === "anyone" });
+      seated = await goIn(c.env, account, mine, { v: 2, strangers: body.loo === "anyone", anyKind: anyKind(c) });
     }
   };
   const answering = body.with ?? body.too;
@@ -333,11 +336,11 @@ async function createDrop(c: Ctx): Promise<Response> {
   await tell(c, account, mine, says, toTell, seated, because, landed?.now === true);
   if (landed?.now) {
     later(c, () => addOne(db, "brewed_landed"));
-    return json({ drop: answer(landed) }, 201);
+    return json({ drop: answer(c, landed) }, 201);
   }
   later(c, () => addOne(db, words ? "sent_own_words" : "sent_our_line"));
   if (type === "warning") later(c, () => addOne(db, "brewed"));
-  return json({ drop: answer({ id, type, at, words, recipient_count: recipients.length }) }, 201);
+  return json({ drop: answer(c, { id, type, at, words, recipient_count: recipients.length }) }, 201);
 }
 
 /**
@@ -397,7 +400,7 @@ async function play(c: Ctx): Promise<Response> {
   const drop = await canSeeDrop(c.env.DB, decodeURIComponent(c.params[0]), account.id);
   if (!drop) throw new ApiError(404, "drop_not_found", "No such drop.");
   const loo = c.url.searchParams.get("loo");
-  const build = { v: loo === null ? 1 : 2, strangers: loo === "anyone" } as const;
+  const build = { v: loo === null ? 1 : 2, strangers: loo === "anyone", anyKind: anyKind(c) } as const;
   if (drop.from_id === account.id) return letIn(c, account, await goIn(c.env, account, drop, build));
   const [seated, streak] = await rise(c.env.DB, drop.from_id, account.id, () => visit(c.env, account, drop.id, build, c.url.searchParams.get("back")));
   const line = await letIn(c, account, seated);
@@ -490,7 +493,7 @@ async function feed(c: Ctx): Promise<Response> {
   const items = rows.map((r) => ({
     id: r.id,
     from: { id: r.from_id, name: r.from_name, handle: r.from_handle },
-    type: r.type,
+    type: readable(r.type, anyKind(c)),
     at: r.at,
     mine: r.from_id === account.id,
     ...(r.words !== null && { words: r.words }),

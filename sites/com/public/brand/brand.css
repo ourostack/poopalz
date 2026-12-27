@@ -53,11 +53,11 @@
 /* The wheel's ramp, as a rule and as the list's swatches. */
 .ramp { display: flex; height: .75rem; border-radius: 999px; overflow: hidden; }
 .ramp i { flex: 1; }
-.ramp i:nth-child(1), .w1::before { background: #9c9a1e; } .ramp i:nth-child(2), .w2::before { background: #8f9d24; } .ramp i:nth-child(3), .w3::before { background: #83a02d; }
-.ramp i:nth-child(4), .w4::before { background: #77a23a; } .ramp i:nth-child(5), .w5::before { background: #6aa547; } .ramp i:nth-child(6), .w6::before { background: #5ea856; }
-.ramp i:nth-child(7), .w7::before { background: #57a65f; } .ramp i:nth-child(8), .w8::before { background: #569a5b; } .ramp i:nth-child(9), .w9::before { background: #5b884f; }
-.ramp i:nth-child(10), .w10::before { background: #607644; } .ramp i:nth-child(11), .w11::before { background: #656538; } .ramp i:nth-child(12), .w12::before { background: #6a542c; }
-.ramp i:nth-child(13), .w13::before { background: #704221; }
+.ramp i:nth-child(1), .w1::before { background: #9c9a1e; } .ramp i:nth-child(2), .w2::before { background: #8e9d25; } .ramp i:nth-child(3), .w3::before { background: #889f2a; }
+.ramp i:nth-child(4), .w4::before { background: #81a02f; } .ramp i:nth-child(5), .w5::before { background: #73a33d; } .ramp i:nth-child(6), .w6::before { background: #66a64c; }
+.ramp i:nth-child(7), .w7::before { background: #59a95d; } .ramp i:nth-child(8), .w8::before { background: #54a260; } .ramp i:nth-child(9), .w9::before { background: #598f53; }
+.ramp i:nth-child(10), .w10::before { background: #5e7b47; } .ramp i:nth-child(11), .w11::before { background: #617241; } .ramp i:nth-child(12), .w12::before { background: #64683a; }
+.ramp i:nth-child(13), .w13::before { background: #69562d; } .ramp i:nth-child(14), .w14::before { background: #704221; }
 
 .t-display, .t-sample-d { font-family: var(--font-heading); font-weight: 800; color: var(--primary); }
 .t-display, .t-atk { font-size: 1.875rem; line-height: 1.15; }

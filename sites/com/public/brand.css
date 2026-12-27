@@ -76,7 +76,7 @@ main > section:first-child { padding-top: 0; }
 .chips li { margin: 0; padding: .25rem 1rem; border-radius: 999px; background: var(--background); font-size: 1rem; }
 .chips .me { background: var(--primary); color: var(--primary-foreground); }
 
-/* Ari's 2019 wheel as a dial: his 13-colour ring turns (app.js rotates it with the SVG transform attribute, which pivots
+/* Ari's 2019 wheel as a dial: his ring turns (app.js rotates it with the SVG transform attribute, which pivots
    on the viewBox origin, the ring's exact centre). His teal centre doesn't turn: it's the Send link, over the dial. */
 .wheel-box { display: grid; justify-items: center; text-align: center; }
 .wheel { position: relative; width: min(100%, 22rem); aspect-ratio: 1; }

@@ -2,9 +2,10 @@ import Testing
 @testable import PoopalzCore
 
 @Suite struct TheBridge {
-    @Test func babyIsHard() {
-        #expect(PooType.baby.hint.bristol == 1...2)
-        #expect(PooType.baby.hint.form == .hard)
+    @Test(arguments: [PooType.baby, .brick])
+    func hardOnes(type: PooType) {
+        #expect(type.hint.bristol == 1...2)
+        #expect(type.hint.form == .hard)
     }
 
     @Test(arguments: [PooType.perfect, .goodOl])
@@ -32,6 +33,7 @@ import Testing
         #expect(PooType.pizza.hint.trigger == .food)
         #expect(PooType.beer.hint.trigger == .alcohol)
         #expect(PooType.stanky.hint == GutHint())
+        #expect(PooType.splash.hint == GutHint())
     }
 
     @Test func everyTypeHasAName() {

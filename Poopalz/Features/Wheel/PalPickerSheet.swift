@@ -9,6 +9,7 @@ struct PalPickerSheet: View {
     let sending: Bool
     let onSend: (Audience, Says) -> Void
 
+    @Environment(\.dynamicTypeSize) private var textSize
     @OuroKeptState private var everyone = true
     @OuroKeptState private var chosen: Set<String> = []
     /// Which of our lines they'll get. A new one each time you come here.
@@ -29,11 +30,11 @@ struct PalPickerSheet: View {
                 VStack(alignment: .leading, spacing: 16) {
                     HStack(alignment: .center, spacing: 12) {
                         Text(type.emoji).font(.system(size: 44)).accessibilityHidden(true)
-                        Text("Who do you want to tell about your 💩?")
+                        Text(type == .warning ? "Who do you want to warn?" : "Who do you want to tell about your 💩?")
                             .font(.poopalz(.title3, weight: .heavy))
                             .foregroundStyle(Palette.cocoa)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                             .accessibilityAddTraits(.isHeader)
-                        Spacer(minLength: 0)
                         SheetCloseButton(id: "picker.close")
                     }
                     .padding(.top, 24)
@@ -67,19 +68,29 @@ struct PalPickerSheet: View {
                             }
                         }
                     }
-                    Label("This sends the poo, not your private details. Poopalz can't read those.", systemImage: "lock.fill")
-                        .font(.poopalz(.footnote, weight: .medium))
-                        .foregroundStyle(Palette.muted)
-                        .padding(.horizontal, 20)
+                    if textSize.isAccessibilitySize { privacy }
                 }
+            }
+            // Beside Send, so a short page never cuts it in half. Very large text needs that room for the pals.
+            if !textSize.isAccessibilitySize {
+                privacy.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 12)
             }
             OuroButton("Send it", systemImage: "paperplane.fill", size: .lg, shape: .pill, fullWidth: true, loading: sending, haptic: .finished) {
                 onSend(audience, says)
             }
             .disabled(!canSend)
-            .padding(20)
+            .padding([.horizontal, .bottom], 20)
+            .padding(.top, textSize.isAccessibilitySize ? 20 : 12)
             .accessibilityIdentifier("picker.send")
         }
+    }
+
+    private var privacy: some View {
+        Label("This sends the poo, not your private details. Poopalz can't read those.", systemImage: "lock.fill")
+            .font(.poopalz(.footnote, weight: .medium))
+            .foregroundStyle(Palette.muted)
+            .padding(.horizontal, 20)
+            .accessibilityIdentifier("picker.privacy")
     }
 }
 
