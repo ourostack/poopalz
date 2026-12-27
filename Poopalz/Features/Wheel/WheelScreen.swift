@@ -101,7 +101,8 @@ struct WheelScreen: View {
     private var action: String { pick.isNobody(model) ? "Log it" : "Send" }
 
     private var brewingButton: some View {
-        OuroButton("Something's brewing 🚨", variant: .soft, size: .sm, shape: .pill, loading: sending && isWarning) { send(.warning) }
+        // The 🚨 never sits on a line of its own.
+        OuroButton("Something's brewing\u{00A0}🚨", variant: .soft, size: .sm, shape: .pill, loading: sending && isWarning) { send(.warning) }
             .accessibilityHint(pick.isNobody(model) ? pick.who(model) : "Warns your pals. \(pick.who(model))")
             .accessibilityIdentifier("wheel.brewing")
     }
