@@ -654,7 +654,7 @@ final class FirstDropUITests: XCTestCase {
         let end = Date(timeIntervalSinceNow: patience)
         while !isThere(), Date.now < end { sleep(1) }
         proof("where-map")
-        let places = Set(spots.allElementsBoundByIndex.map(\.identifier)).count
+        let places = Set(spots.allElementsBoundByIndex.map { $0.identifier }).count
         XCTAssertEqual(places, 3, "London, Paris and here: two spots in London are one place")
         XCTAssertTrue(app.staticTexts["\(places) places"].exists, "the number should match the poos on the map")
         XCTAssertTrue(isThere(), "the poo's place wasn't kept")
