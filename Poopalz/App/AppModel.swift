@@ -223,7 +223,7 @@ final class AppModel {
                 }
             }
             let fake = FakePoopalzService(seed: seed)
-            let model = AppModel(api: fake, tokens: MemoryTokenStore("fake-token"), logFile: GutLogFile(url: dir.appendingPathComponent("gut-log.json")), defaults: defaults)
+            let model = AppModel(api: fake, tokens: MemoryTokenStore("fake-token"), logFile: GutLogFile(url: dir.appendingPathComponent("gut-log.json")), defaults: defaults, now: fakeNow())
             let crowd = UserDefaults.standard.integer(forKey: "PoopalzCrowd")
             if crowd > 1 { Task { await fake.setCrowd(crowd) } }
             if let elsewhere = UserDefaults.standard.string(forKey: "PoopalzElsewhere").flatMap(FakePoopalzService.Elsewhere.init) { Task { await fake.setElsewhere(elsewhere) } }
@@ -1651,6 +1651,13 @@ final class AppModel {
     }
 
     // MARK: Demo
+
+    /// `-PoopalzNow 2026-12-28T12:00:00Z` starts a fake run's clock there, for what only shows at some times of the year.
+    private static func fakeNow() -> () -> Date {
+        guard let start = UserDefaults.standard.string(forKey: "PoopalzNow").flatMap({ try? Date($0, strategy: .iso8601) }) else { return Date.init }
+        let ahead = start.timeIntervalSinceNow
+        return { Date(timeIntervalSinceNow: ahead) }
+    }
 
     /// A few weeks of drops, for screenshots.
     func seedDemoLog() {

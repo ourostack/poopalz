@@ -110,7 +110,7 @@ struct ReviewSheet: View {
                     Map(interactionModes: .zoom) {
                         ForEach(review.spots) { spot in
                             Annotation(spot.count == 1 ? "" : "\(spot.count)", coordinate: CLLocationCoordinate2D(latitude: spot.latitude, longitude: spot.longitude)) {
-                                Text("💩").font(.system(size: 30)).accessibilityLabel("\(spot.count) here")
+                                Text("💩").font(.system(size: 30)).accessibilityLabel("\(spot.count) here").accessibilityIdentifier("review.spot.\(spot.id)")
                             }
                         }
                     }
