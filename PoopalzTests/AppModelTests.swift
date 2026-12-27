@@ -733,6 +733,33 @@ struct AppModelTests {
         #expect(await seen() == [:])
     }
 
+    @Test func aPrivatePictureIsShrunkAndGoesWithTheLog() async throws {
+        let model = model()
+        await join(model)
+        let first = await model.drop(.baby, to: .all).entry
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let big = UIGraphicsImageRenderer(size: CGSize(width: 3200, height: 800), format: format).image { UIColor.brown.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 3200, height: 800)) }
+        try await model.keepPicture(big, for: first)
+        // Still there after a relaunch.
+        #expect(self.model().privatePictures.picture(of: first)?.size == CGSize(width: 1600, height: 400))
+        // It counts as an answer to "How'd it go?".
+        #expect(model.unasked == nil)
+        model.deleteLog()
+        #expect(!model.privatePictures.has(first))
+        // One that was still loading when the log went.
+        try await model.keepPicture(big, for: first)
+        #expect(!model.privatePictures.has(first))
+        let second = await model.drop(.baby, to: .all).entry
+        try await model.keepPicture(big, for: second)
+        // Signing out leaves the log here, and the picture with it. Deleting the account doesn't.
+        await model.signOut()
+        #expect(model.privatePictures.has(second))
+        await join(model)
+        try await model.deleteAccount()
+        #expect(!model.privatePictures.has(second))
+    }
+
     @Test func aPalWhoNeverGotThePooIsNotSaidToSeeIt() async throws {
         let fake = FakePoopalzService(seed: .crowd())
         await fake.setBowl(["pal-felix", "pal-maya"])

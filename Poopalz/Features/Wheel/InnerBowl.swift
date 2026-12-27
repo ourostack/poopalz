@@ -50,9 +50,9 @@ struct InnerBowlRow: View {
     private var words: String {
         let missed = model.pals.filter { model.neverGot[entry.id]?.contains($0.id) == true }
         if !missed.isEmpty { return "This poo never went to \(names(missed)), so there's nothing in their feed to show it on." }
-        if seers.isEmpty { return "Just this poo. They get one ping and see what you tapped here, never what you typed. Come back here to take it back." }
+        if seers.isEmpty { return "Just this poo. They get one ping and see what you tapped here, never your picture or what you typed. Come back here to take it back." }
         if ShownDetails(entry) == nil { return "There's nothing to see until you fill something in." }
-        return "\(names(seers)) can see this in the feed, and anything you change here."
+        return "\(names(seers)) can see what you tapped, and any changes, in the feed. Never your picture or what you typed."
     }
 }
 

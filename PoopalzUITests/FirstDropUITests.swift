@@ -887,6 +887,59 @@ final class FirstDropUITests: XCTestCase {
         proof("bowl-feed")
     }
 
+    /// One picture for your own log: chosen, blurred until you tap it, and gone when you say so.
+    func testAPrivatePicture() {
+        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzBowl", "YES"])
+        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
+        app.buttons["wheel.drop"].tap()
+        XCTAssertTrue(app.buttons["picker.send"].waitForExistence(timeout: patience))
+        app.buttons["picker.send"].tap()
+        XCTAssertTrue(app.buttons["celebration.done"].waitForExistence(timeout: patience))
+        app.buttons["celebration.done"].tap()
+        XCTAssertTrue(app.buttons["celebration.done"].waitForNonExistence(timeout: patience))
+        let line = app.buttons["wheel.howWasIt"]
+        XCTAssertTrue(line.waitForExistence(timeout: patience))
+        line.tap()
+        XCTAssertTrue(app.buttons["notice.bloating"].waitForExistence(timeout: patience))
+        proof("picture-details-top")
+        let add = app.buttons["picture.add"]
+        for _ in 0..<5 where !add.isHittable { app.swipeUp() }
+        proof("picture-add")
+        add.tap()
+        let choose = app.buttons["Choose one"]
+        XCTAssertTrue(choose.waitForExistence(timeout: patience))
+        choose.tap()
+        // Apple's picker, with the simulator's own pictures.
+        let photo = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo'")).firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout: patience))
+        // The picker is another app's page, so XCUITest can't say when a picture there takes taps.
+        sleep(2)
+        photo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let kept = app.buttons["picture.kept"]
+        XCTAssertTrue(kept.waitForExistence(timeout: patience))
+        XCTAssertEqual(kept.label, "Your picture, hidden")
+        for _ in 0..<3 where !app.buttons["picture.delete"].isHittable { app.swipeUp() }
+        proof("picture-hidden")
+        kept.tap()
+        wait(for: "label == 'Your picture'", on: kept)
+        proof("picture-shown")
+        for _ in 0..<3 where !app.buttons["picture.delete"].isHittable { app.swipeUp() }
+        // It may be the only copy, so it asks first.
+        app.buttons["picture.delete"].tap()
+        let sure = app.buttons["Delete picture"].firstMatch
+        XCTAssertTrue(sure.waitForExistence(timeout: patience))
+        proof("picture-delete")
+        XCTAssertFalse(app.buttons["details.done"].isHittable, "The question should cover the whole page")
+        app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(sure.waitForNonExistence(timeout: patience))
+        XCTAssertTrue(kept.exists, "Cancel deleted the picture")
+        app.buttons["picture.delete"].tap()
+        XCTAssertTrue(sure.waitForExistence(timeout: patience))
+        sure.tap()
+        XCTAssertTrue(add.waitForExistence(timeout: patience))
+        XCTAssertFalse(kept.exists)
+    }
+
     /// Drawn while you're sat there, thrown about, and what your poo looks like in the feed.
     func testDrawYourOwn() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzCrowd", "5"])
@@ -906,7 +959,10 @@ final class FirstDropUITests: XCTestCase {
         for (from, to) in [(at(0.2, 0.8), at(0.8, 0.8)), (at(0.3, 0.62), at(0.7, 0.62)), (at(0.4, 0.44), at(0.6, 0.44))] { from.press(forDuration: 0.05, thenDragTo: to) }
         app.buttons["Red"].tap()
         at(0.1, 0.1).press(forDuration: 0.05, thenDragTo: at(0.9, 0.2))
+        // A slow simulator finishes a line seconds after the finger lifts. Nobody undoes or closes before they see it.
+        wait(for: "isEnabled == true", on: app.buttons["draw.undo"])
         app.buttons["draw.undo"].tap()
+        wait(for: "isEnabled == true", on: app.buttons["draw.done"])
         proof("draw-paper")
         // Changed your mind? It's still there if you change it back.
         app.buttons["draw.close"].tap()
