@@ -92,7 +92,7 @@ struct DetailsSheet: View {
                     PrivatePictureRow(entry: id, isDeleting: $isDeletingPicture)
                     if let entry, entry.dropID != nil, !model.pals.isEmpty { InnerBowlRow(entry: entry, isPicking: $isPicking) }
                     VStack(alignment: .leading, spacing: 6) {
-                        Label("Private, and Poopalz can't read it.", systemImage: "lock.fill")
+                        Label("Your log is private. Poopalz can't read it.", systemImage: "lock.fill")
                             .font(.poopalz(.footnote, weight: .semibold))
                             .foregroundStyle(Palette.muted)
                         SourceLink(source: .bristol)

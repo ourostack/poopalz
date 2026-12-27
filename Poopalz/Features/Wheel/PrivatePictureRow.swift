@@ -68,7 +68,7 @@ struct PrivatePictureRow: View {
                 }
                 .accessibilityIdentifier("picture.add")
             }
-            Text("It stays on this phone. Pals and Poopalz never get it, and it isn't backed up, so it goes if the phone does.")
+            Text("It stays on this phone. Pals and Poopalz never get it. It isn't backed up, so if you lose this phone, you lose the picture.")
                 .font(.poopalz(.footnote, weight: .regular))
                 .foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
