@@ -103,18 +103,22 @@ import SwiftUI
 
     // MARK: The line
 
-    /// Tapping in on a pal: true once you're there, and false when they've gone.
-    func knock() async -> Bool {
-        guard let dropID else { return false }
+    enum Knock { case isIn, gone, noLine }
+
+    /// Tapping in on a pal: whether you're there, or they've gone, or no line would open.
+    func knock() async -> Knock {
+        guard let dropID else { return .gone }
         for wait in [0.5, 1.5, 0] {
             do {
                 connect(with: try await api.play(dropID: dropID, loo: .anyone, back: nil))
-                return true
+                return .isIn
             } catch PoopalzServiceError.unreachable {
                 try? await Task.sleep(for: .seconds(wait))
-            } catch { return false }
+            } catch PoopalzServiceError.api(let status, _, _) where status == 404 || status == 409 {
+                return .gone
+            } catch { return .noLine }
         }
-        return false
+        return .noLine
     }
 
     /// The screen shows, or shows again after a fold or another tab. Fine to say twice.
