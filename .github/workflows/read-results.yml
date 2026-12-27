@@ -2,7 +2,7 @@ name: Read test results (never merges)
 
 on:
   push:
-    branches: [probe/read-results]
+    branches: [probe/read-stalls]
 
 permissions:
   contents: read
