@@ -898,7 +898,17 @@ final class FirstDropUITests: XCTestCase {
         wait(for: "label == 'Your picture'", on: kept)
         proof("picture-shown")
         for _ in 0..<3 where !app.buttons["picture.delete"].isHittable { app.swipeUp() }
+        // It may be the only copy, so it asks first.
         app.buttons["picture.delete"].tap()
+        let sure = app.buttons["Delete picture"].firstMatch
+        XCTAssertTrue(sure.waitForExistence(timeout: patience))
+        proof("picture-delete")
+        app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(sure.waitForNonExistence(timeout: patience))
+        XCTAssertTrue(kept.exists, "Cancel deleted the picture")
+        app.buttons["picture.delete"].tap()
+        XCTAssertTrue(sure.waitForExistence(timeout: patience))
+        sure.tap()
         XCTAssertTrue(add.waitForExistence(timeout: patience))
         XCTAssertFalse(kept.exists)
     }
