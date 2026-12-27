@@ -32,6 +32,42 @@ final class PagesUITests: XCTestCase {
         feel.expect(feel.savePage("Main job 3: Sent"))
     }
 
+    /// What somebody new meets before the wheel.
+    func testSaveTheFirstRun() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["OURO_FEEL_PAGES"] == "1", "pages.yml runs this once a build is out")
+        let app = XCUIApplication()
+        app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES"]
+        app.launch()
+        let feel = OuroFeel(app), start = app.buttons["onboarding.start"]
+        XCTAssertTrue(start.waitForExistence(timeout: patience), "the first run didn't open")
+        feel.expect(feel.savePage("First run 1: Hello"))
+        start.tap()
+        let contact = app.textFields["signin.contact"].firstMatch
+        XCTAssertTrue(contact.waitForExistence(timeout: patience), "there's nowhere to sign in")
+        feel.expect(feel.savePage("First run 2: Sign in"))
+        contact.tap()
+        type("(555) 201-0123", into: contact)
+        app.buttons["signin.send"].tap()
+        let code = app.textFields["signin.code"].firstMatch
+        XCTAssertTrue(code.waitForExistence(timeout: patience), "no code was asked for")
+        code.tap()
+        code.typeText("123456")
+        let name = app.textFields["profile.name"].firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: patience), "the code didn't sign in")
+        feel.expect(feel.savePage("First run 3: Your name"))
+        name.tap()
+        type("Ari", into: name)
+        // @ari is taken, so another is offered.
+        let suggestion = app.buttons["profile.suggestion"], save = app.buttons["profile.save"]
+        XCTAssertTrue(suggestion.waitForExistence(timeout: patience), "no handle was offered")
+        suggestion.tap()
+        expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: save)
+        waitForExpectations(timeout: patience)
+        save.tap()
+        XCTAssertTrue(app.buttons["duo.solo"].waitForExistence(timeout: patience), "nobody was asked to bring a pal")
+        feel.expect(feel.savePage("First run 4: Bring a pal"))
+    }
+
     /// What your pals get starts at one of five lines at random, and one with more words would look like a page that grew.
     private func rollTheSameLine(in app: XCUIApplication) {
         let line = app.buttons["line.text"], another = app.buttons["line.another"]
