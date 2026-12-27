@@ -16,7 +16,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  # A run that goes again on main queues apart: the queue keeps one waiting run, and it could drop a newer push.
+  group: ci-${{ github.event.pull_request.number || github.ref }}${{ github.event_name == 'push' && github.run_attempt > 1 && format('-again-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -154,6 +155,7 @@ jobs:
         run: |
           python3 .github/scripts/testflight/pick.test.py
           python3 .github/scripts/testflight/again.test.py
+          python3 .github/scripts/testflight/stuck.test.py
           python3 .github/scripts/testflight/notes.test.py
       - name: A change to the app says what's new for testers
         if: github.event_name == 'pull_request'

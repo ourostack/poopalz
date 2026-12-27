@@ -26,8 +26,8 @@ permissions:
   contents: read
 
 concurrency:
-  # In main's CI the workflow's name is CI, so a tour started by hand never replaces that one.
-  group: duo-tour-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # In main's CI each run has its own, so no tour there waits for another or replaces it.
+  group: duo-tour-${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.run_id) || github.ref }}
   # A new push to a pull request replaces its tour. On main a tour runs to the end.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 

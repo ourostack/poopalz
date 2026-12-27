@@ -14,12 +14,15 @@ import json, os, re, subprocess, sys
 NOT_THE_APP = re.compile(r"^(sites/|api/|brand/|docs/|scripts/|\.github/|.*\.md$)")
 # Nor can a change here alter what a tour sees.
 NOT_ON_SCREEN = re.compile(NOT_THE_APP.pattern + r"|^(PoopalzTests/|distribution/|\.gitignore$)")
+# After a failure, only a change here is sure not to be the fix, so anything else gets the phones, or the tour, again.
+NOT_A_FIX = re.compile(r"^(docs/|.*\.md$)")
+NOT_A_TOUR_FIX = re.compile(NOT_A_FIX.pattern + r"|^(sites/|api/|brand/|PoopalzTests/|distribution/|\.gitignore$)")
 
 # Tests never ship. A commit's own run still decides for it, so a new test that fails holds its commit back.
 TESTS = re.compile(r"^(PoopalzTests|PoopalzUITests|PoopalzTwoPhones)/")
 
-# ci.yml's names for the job a build most depends on, and for the tour.
-PHONE, TOUR = "App tests (simulator)", "Duo tour"
+# ci.yml's names for the job a build most depends on, for the tour, and for the job that only decides what runs.
+PHONE, TOUR, ASKS = "App tests (simulator)", "Duo tour", "Is this app untested?"
 
 
 def choose(commits, last, ci, tours, changed, attempts=lambda sha: 0):
@@ -63,15 +66,17 @@ def runs_on_main(repo, workflow, ours):
 def is_tour(job): return job["name"].split(" / ")[0] == TOUR
 
 
-def verdict(jobs, tour):
-    """What one CI run's jobs say about the tour, or about everything else: passed, failed, running, or None when it was left out or stopped."""
-    mine = [j for j in jobs if is_tour(j) == tour]
-    key = mine if tour else [j for j in mine if j["name"] == PHONE]
-    if not key or all(j["conclusion"] == "skipped" for j in key): return None
+def verdict(jobs, tour, done=True):
+    """What one CI run's jobs say about the tour, or about everything else: passed, failed, running, or None when it was left out or stopped.
+    done: the whole run has finished. Until then GitHub lists only the jobs that could start, so nothing has passed yet."""
+    mine = [j for j in jobs if is_tour(j) == tour and j["name"] != ASKS]
+    key = [j for j in mine if (tour or j["name"] == PHONE) and j["conclusion"] != "skipped"]
+    if not done: return "running" if key or not mine else None
+    if not key: return None
     ends = {j["conclusion"] for j in mine}
     if ends & {"failure", "timed_out"}: return "failed"
-    if any(j["status"] != "completed" for j in mine): return "running"
-    return None if "cancelled" in ends else "passed"
+    # The tour's scripts passing isn't the tour.
+    return "passed" if "cancelled" not in ends and (not tour or any("iPhone Duo" in j["name"] for j in key)) else None
 
 
 def halves(repo, runs):
@@ -80,7 +85,7 @@ def halves(repo, runs):
     for r in runs:
         jobs = api(f"repos/{repo}/actions/runs/{r['id']}/jobs?per_page=100")["jobs"]
         for tour, into in ((False, ci), (True, tours)):
-            v = verdict(jobs, tour)
+            v = verdict(jobs, tour, r["status"] == "completed")
             if v == "running" and r["run_attempt"] == 1: continue
             if v: into.append({"sha": r["head_sha"], "passed": v == "passed", "again": v == "running", "url": r["html_url"], "at": r["created_at"]})
     return ci, tours
@@ -98,8 +103,15 @@ def main():
     tag = subprocess.run(["git", "describe", "--tags", "--abbrev=0", "--match", "testflight/*", "HEAD"], capture_output=True, text=True).stdout.strip()
     last = git("rev-parse", tag + "^{commit}")[0] if tag else None
     commits = git("rev-list", "--first-parent", *([f"{last}..HEAD"] if last else ["-n", "100", "HEAD"]))
-    ci, tours = halves(repo, runs_on_main(repo, "ci.yml", set(commits)))
-    tours = sorted(tours + by_hand(repo, set(git("rev-list", "HEAD"))), key=lambda t: t["at"], reverse=True)
+    history, ci, tours = set(git("rev-list", "HEAD")), [], []
+    for r in runs_on_main(repo, "ci.yml", history):
+        since = r["head_sha"] in commits
+        # A change that can't alter the screen gets no tour of its own, so the last build's may be the one that counts.
+        if not since and any(t["sha"] not in commits for t in tours): continue
+        more = halves(repo, [r])
+        tours += more[1]
+        if since: ci += more[0]
+    tours = sorted(tours + by_hand(repo, history), key=lambda t: t["at"], reverse=True)
     sha, why = choose(commits, last, ci, tours,
                       lambda a, b: git("diff", "--name-only", "--no-renames", a, b),
                       # testflight.yml leaves one pending status on the commit each time it starts a publish.

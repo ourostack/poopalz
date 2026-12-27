@@ -10,14 +10,18 @@ import os, sys
 import pick
 
 
-def needed(tested, changed, harmless):
+# For each half: what can't change its result, and what can't be the fix once it has failed.
+PHONES, TOUR = (pick.NOT_THE_APP, pick.NOT_A_FIX), (pick.NOT_ON_SCREEN, pick.NOT_A_TOUR_FIX)
+
+
+def needed(tested, changed, half):
     """(yes or no, why). tested: runs that weren't left out or stopped, newest first. changed(sha): paths that differ from here."""
     if not tested: return "yes", "nothing recent was tested"
     there = tested[0]
-    paths = [p for p in changed(there["sha"]) if not harmless.match(p)]
+    paths = [p for p in changed(there["sha"]) if not half[0 if there["passed"] else 1].match(p)]
     if paths: return "yes", f"{paths[0]}{f' and {len(paths) - 1} more' if len(paths) > 1 else ''} changed since {there['sha'][:7]}, the last commit tested"
     how = "are running again" if there["again"] else "passed" if there["passed"] else "failed"
-    return "no", f"the app and its tests are the same as on {there['sha'][:7]}, where they [{how}]({there['url']})"
+    return "no", f"nothing that matters to them changed since {there['sha'][:7]}, where they [{how}]({there['url']})"
 
 
 def main():
@@ -29,7 +33,7 @@ def main():
         if ci and tours: break
         more = pick.halves(repo, [r])
         ci += more[0]; tours += more[1]
-    for name, answer in (("phones", needed(ci, changed, pick.NOT_THE_APP)), ("tour", needed(tours, changed, pick.NOT_ON_SCREEN))):
+    for name, answer in (("phones", needed(ci, changed, PHONES)), ("tour", needed(tours, changed, TOUR))):
         print(f"{name}: {answer[0]}, because {answer[1]}.")
         with open(os.environ.get("GITHUB_OUTPUT", "/dev/null"), "a") as f: f.write(f"{name}={answer[0]}\n")
         with open(os.environ.get("GITHUB_STEP_SUMMARY", "/dev/null"), "a") as f: f.write(f"- **{name}: {answer[0]}**, because {answer[1]}.\n")
