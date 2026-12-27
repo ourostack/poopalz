@@ -177,8 +177,12 @@ final class FirstDropUITests: XCTestCase {
         // It starts on, and you can turn it off without leaving.
         let findable = app.switches["findable"].firstMatch
         XCTAssertEqual(findable.value as? String, "1", "pals can find you unless you turn it off")
-        app.swipeUp(velocity: .slow)
-        XCTAssertTrue(findable.isHittable && save.isHittable, "the switch and the button should both be in reach")
+        // With the keyboard up, and without scrolling.
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
+        let keys = app.keyboards.firstMatch.frame.minY
+        wait(for: "isHittable == true", on: save)
+        XCTAssertLessThanOrEqual(save.frame.maxY, keys, "the keyboard covers \"That's me\"")
+        XCTAssertLessThanOrEqual(findable.frame.maxY, keys, "the keyboard covers \"Let pals find me\"")
         proof("onboarding-findable")
         save.tap()
     }
@@ -200,6 +204,7 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(app.textFields["profile.name"].firstMatch.waitForExistence(timeout: patience))
         let words = app.switches["findable"].firstMatch.label
         XCTAssertTrue(words.contains("People who have your number, and your pals' pals, can find you"), words)
+        wait(for: "isHittable == true", on: app.buttons["profile.save"])
         proof("onboarding-findable-phone")
     }
 

@@ -17,26 +17,28 @@ struct OnboardingView: View {
 
     var body: some View {
         GeometryReader { screen in
-            ScrollView {
-                Group {
-                    switch model.step {
-                    case .hello: hello
-                    case .signIn: signIn
-                    case .profile: profile
-                    case .duo: DuoStep()
-                    case .notifications: notifications
+            ScrollViewReader { proxy in
+                ScrollView {
+                    Group {
+                        switch model.step {
+                        case .hello: hello
+                        case .signIn: signIn
+                        case .profile: profile(proxy)
+                        case .duo: DuoStep()
+                        case .notifications: notifications
+                        }
                     }
+                    .transition(reduceMotion ? .opacity : .asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity),
+                                                                      removal: .move(edge: .leading).combined(with: .opacity)))
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 16)
+                    // At least the screen's height, so a short step sits in the middle and a tall one scrolls.
+                    .frame(maxWidth: .infinity, minHeight: screen.size.height)
                 }
-                .transition(reduceMotion ? .opacity : .asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity),
-                                                                  removal: .move(edge: .leading).combined(with: .opacity)))
-                .padding(.horizontal, 24)
-                .padding(.vertical, 16)
-                // At least the screen's height, so a short step sits in the middle and a tall one scrolls.
-                .frame(maxWidth: .infinity, minHeight: screen.size.height)
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollDismissesKeyboard(.interactively)
+                .animation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.5, dampingFraction: 0.82), value: model.step)
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .scrollDismissesKeyboard(.interactively)
-            .animation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.5, dampingFraction: 0.82), value: model.step)
         }
         .background(Palette.cream.ignoresSafeArea())
     }
@@ -120,11 +122,12 @@ struct OnboardingView: View {
 
     // MARK: Name and handle
 
-    private var profile: some View {
+    private func profile(_ page: ScrollViewProxy) -> some View {
         VStack(spacing: 20) {
             PalArt(pose: .proud, height: 120, alive: true)
             Text("What should your pals call you?").stepTitle()
-            ProfileForm(name: model.appleName, handle: Handle.suggestion(from: model.appleName), saveLabel: "That's me", findable: $findable) { name, handle in
+            ProfileForm(name: model.appleName, handle: Handle.suggestion(from: model.appleName), saveLabel: "That's me", findable: $findable,
+                        reveal: { page.scrollTo(ProfileForm.saveID, anchor: .bottom) }) { name, handle in
                 try await model.createAccount(name: name, handle: handle, findable: findable)
             }
         }

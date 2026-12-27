@@ -1,6 +1,7 @@
 import OuroHX
 import PoopalzCore
 import SwiftUI
+import UIKit
 
 /// Your name and handle, with a live check that the handle is free. First run and "Edit profile" both use it.
 struct ProfileForm: View {
@@ -10,6 +11,8 @@ struct ProfileForm: View {
     let saveLabel: String
     /// "Let pals find me", when you're joining.
     let findable: Binding<Bool>?
+    /// Scrolls the page to `ProfileForm.saveID`, clear of the keyboard, when you're joining.
+    let reveal: () -> Void
     let save: (_ name: String, _ handle: String) async throws -> Void
 
     private enum Check: Equatable {
@@ -22,6 +25,8 @@ struct ProfileForm: View {
     @OuroKeptState private var error: String? = nil
     @OuroKeptState private var saving = false
     @FocusState private var focused: Field?
+    @Environment(\.dynamicTypeSize) private var textSize
+    static let saveID = "profile.save"
     private enum Field { case name, handle }
 
     private var cleanName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -33,11 +38,12 @@ struct ProfileForm: View {
         return check != .checking
     }
 
-    init(name: String, handle: String, saveLabel: String, findable: Binding<Bool>? = nil, save: @escaping (_ name: String, _ handle: String) async throws -> Void) {
+    init(name: String, handle: String, saveLabel: String, findable: Binding<Bool>? = nil, reveal: @escaping () -> Void = {}, save: @escaping (_ name: String, _ handle: String) async throws -> Void) {
         _name = OuroKeptState(wrappedValue: name)
         _handle = OuroKeptState(wrappedValue: handle)
         self.saveLabel = saveLabel
         self.findable = findable
+        self.reveal = reveal
         self.save = save
     }
 
@@ -48,7 +54,7 @@ struct ProfileForm: View {
                 .textInputAutocapitalization(.words)
                 .accessibilityIdentifier("profile.name")
             VStack(alignment: .leading, spacing: 8) {
-                OuroTextField("Handle", text: $handle, placeholder: "Like turd_ferguson", error: handleProblem, onSubmit: submit)
+                OuroTextField("Handle", text: $handle, placeholder: "Like turd_ferguson", error: handleProblem) { if sawTheSwitch { submit() } else { focused = nil } }
                     .focused($focused, equals: .handle)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -60,7 +66,14 @@ struct ProfileForm: View {
             OuroButton(saveLabel, size: .lg, shape: .pill, fullWidth: true, loading: saving, haptic: .finished, action: submit)
                 .disabled(!ready)
                 .accessibilityIdentifier("profile.save")
+                // Not flush with the keyboard.
+                .padding(.bottom, findable == nil ? 0 : 12)
+                .id(Self.saveID)
         }
+        // While you type, the switch and the button show under what you're typing in, if the words are small enough.
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in revealIfItFits() }
+        .onChange(of: focused) { revealIfItFits() }
+        .onChange(of: check) { revealIfItFits() }
         .onAppear { if cleanName.isEmpty { focused = .name } }
         .onChange(of: name) {
             // Until you type your own, the handle follows your name.
@@ -69,6 +82,14 @@ struct ProfileForm: View {
         .onChange(of: handle) { if focused == .handle { handleEdited = true } }
         .task(id: cleanHandle) { await checkHandle() }
         .sensoryFeedback(.success, trigger: check) { $1 == .free }
+    }
+
+    /// The keyboard's return key joins you only where the switch showed above it. In very large text it only puts the keyboard away.
+    private var sawTheSwitch: Bool { findable == nil || !textSize.isAccessibilitySize }
+
+    private func revealIfItFits() {
+        guard findable != nil, let focused, focused == .handle ? !textSize.isAccessibilitySize : textSize <= .xLarge else { return }
+        withAnimation(.smooth) { reveal() }
     }
 
     private var handleProblem: String? {
