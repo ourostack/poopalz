@@ -385,11 +385,15 @@ describe("telemetry", () => {
   });
 
   it("keeps a crash report once, for 90 days, and refuses an install ID", async () => {
-    await env.DB.prepare("INSERT INTO diagnostics VALUES ('ancient', '2020-01-01T00:00:00.000Z', '{}')").run();
+    const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+    await env.DB.prepare("INSERT INTO diagnostics VALUES ('day-91', ?1, '{}'), ('day-89', ?2, '{}')").bind(daysAgo(91), daysAgo(89)).run();
+    const kept = async () => (await env.DB.prepare("SELECT id FROM diagnostics ORDER BY id").all()).results;
+    // Nobody has to crash for an old one to go.
+    await worker.scheduled({} as ScheduledController, env);
+    expect(await kept()).toEqual([{ id: "day-89" }]);
     const report = { kind: "crash", diagnosticId: "abcdef12-3456", signal: 11, frames: [{ binaryName: "Poopalz", offsetIntoBinaryTextSegment: 4 }] };
     for (let i = 0; i < 2; i++) expect((await call("/v1/diagnostics", { body: report })).status).toBe(202);
-    const { results } = await env.DB.prepare("SELECT id FROM diagnostics").all();
-    expect(results).toEqual([{ id: "abcdef12-3456" }]);
+    expect(await kept()).toEqual([{ id: "abcdef12-3456" }, { id: "day-89" }]);
     expect((await call("/v1/diagnostics", { body: { ...report, installId: "abcdefgh" } })).status).toBe(400);
     expect((await call("/v1/diagnostics", { body: { kind: "crash" } })).body.error.code).toBe("invalid_report");
   });
