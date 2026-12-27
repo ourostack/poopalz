@@ -5,13 +5,23 @@ It compares with the newest commit whose tests really ran, never with the push b
 skipped, or replaced in the queue.
 
     untested.py <owner/repo> <sha>    writes phones= and tour=, each yes or no, to $GITHUB_OUTPUT
+
+A pull request goes by what it changes, because main is tested on its own (#299).
+
+    untested.py    in a checkout of a pull request merged with main, writes phones= and walk=
 """
-import os, sys
+import os, re, sys
 import pick
 
 
 # For each half: what can't change its result, and what can't be the fix once it has failed.
 PHONES, TOUR = (pick.NOT_THE_APP, pick.NOT_A_FIX), (pick.NOT_ON_SCREEN, pick.NOT_A_TOUR_FIX)
+
+# None of this is the app, but a pull request that changes how things are checked gets every check. PoopalzCore's tests
+# read the log vectors too.
+CHECKS = re.compile(r"^((scripts|\.github/(actions|scripts|workflows))/|api/test/log-vectors\.json$)")
+# The two-phone walk runs against the API too.
+API = re.compile(r"^api/(?!.*\.md$)")
 
 
 def needed(tested, changed, half):
@@ -24,7 +34,26 @@ def needed(tested, changed, half):
     return "no", f"nothing that matters to them changed since {there['sha'][:7]}, where they [{how}]({there['url']})"
 
 
+def proposed(paths, more=()):
+    """(yes or no, why) for a pull request that changes these paths. more: what matters besides the app and the checks."""
+    if not paths: return "yes", "no change was found"
+    paths = [p for p in paths if not pick.NOT_THE_APP.match(p) or any(r.match(p) for r in (CHECKS, *more))]
+    return ("yes", f"it changes {paths[0]}{f' and {len(paths) - 1} more' if len(paths) > 1 else ''}") if paths else ("no", "nothing it changes matters to them")
+
+
+def write(answers):
+    for name, answer in answers.items():
+        print(f"{name}: {answer[0]}, because {answer[1]}.")
+        with open(os.environ.get("GITHUB_OUTPUT", "/dev/null"), "a") as f: f.write(f"{name}={answer[0]}\n")
+        with open(os.environ.get("GITHUB_STEP_SUMMARY", "/dev/null"), "a") as f: f.write(f"- **{name}: {answer[0]}**, because {answer[1]}.\n")
+
+
 def main():
+    if len(sys.argv) == 1:
+        # Only a merge has a second parent. Without one this stops with an error, and everything runs.
+        pick.git("rev-parse", "--verify", "HEAD^2")
+        paths = pick.git("diff", "--name-only", "--no-renames", "HEAD^1", "HEAD")
+        return write({"phones": proposed(paths), "walk": proposed(paths, [API])})
     repo, here = sys.argv[1:]
     runs = [r for r in pick.runs_on_main(repo, "ci.yml", set(pick.git("rev-list", here))) if r["head_sha"] != here]
     changed = lambda sha: pick.git("diff", "--name-only", "--no-renames", sha, here)
@@ -33,10 +62,7 @@ def main():
         if ci and tours: break
         more = pick.halves(repo, [r])
         ci += more[0]; tours += more[1]
-    for name, answer in (("phones", needed(ci, changed, PHONES)), ("tour", needed(tours, changed, TOUR))):
-        print(f"{name}: {answer[0]}, because {answer[1]}.")
-        with open(os.environ.get("GITHUB_OUTPUT", "/dev/null"), "a") as f: f.write(f"{name}={answer[0]}\n")
-        with open(os.environ.get("GITHUB_STEP_SUMMARY", "/dev/null"), "a") as f: f.write(f"- **{name}: {answer[0]}**, because {answer[1]}.\n")
+    write({"phones": needed(ci, changed, PHONES), "tour": needed(tours, changed, TOUR)})
 
 
 if __name__ == "__main__": main()

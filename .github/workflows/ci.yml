@@ -1,8 +1,8 @@
 name: CI
 
-# Every pull request and every push to main: PoopalzCore's logic, the app's unit tests on a simulator, the
-# Workers' tests (sites/ and api/) when they exist, and Ouro check on both websites. main also does the Duo tour here, so
-# an app change gets both on one commit (#236). A finished run on main starts TestFlight (testflight.yml).
+# Every pull request and every push to main: PoopalzCore's logic, the app's tests on a simulator, the Workers' tests
+# (sites/ and api/) when they exist, and Ouro check on both websites. main also does Ouro Feel on six iPhones and the Duo
+# tour here, so an app change gets them all on one commit (#236). A finished run on main starts TestFlight (testflight.yml).
 on:
   pull_request:
   push:
@@ -22,11 +22,11 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # A push that can't change the app takes no Mac, unless the app under it was never tested.
+  # A change to neither the app nor how it's checked takes no Mac. A push goes by what was last tested (untested.py).
   # If this fails, everything runs.
   untested:
     name: Is this app untested?
-    if: github.event_name == 'push'
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: { contents: read, actions: read }
@@ -39,7 +39,9 @@ jobs:
       - id: ask
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 .github/scripts/testflight/untested.py "$GITHUB_REPOSITORY" "$GITHUB_SHA"
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then set -- "$GITHUB_REPOSITORY" "$GITHUB_SHA"; fi
+          python3 .github/scripts/testflight/untested.py "$@"
 
   tour:
     name: Duo tour
@@ -146,13 +148,13 @@ jobs:
         with: { name: test-results, path: build/Test.xcresult, retention-days: 7 }
 
   # Ouro Feel's tests on the whole iPhone lineup, largest to smallest: Ouro UI's shared workflow builds once and tests on
-  # each phone. The iPhone Duo is the Duo tour's (duo-tour.yml). The app job runs them too, on one phone, because GitHub
-  # requires that job before a merge and not this one.
+  # each phone. The iPhone Duo is the Duo tour's (duo-tour.yml). A pull request gets them on one phone, in the app job, and
+  # on a shut Duo (feel-duo.yml): from 23 to 27 December 2026 the six found no proven app fault that those two missed (#299).
   feel:
     name: Ouro Feel
     permissions: { contents: read, issues: write } # a phone that stalls goes on an issue here (ouro-ui-apple#558)
     needs: untested
-    if: ${{ !cancelled() && needs.untested.outputs.phones != 'no' }}
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.untested.outputs.phones != 'no' }}
     uses: ourostack/ouro-ui-apple/.github/workflows/feel-phones.yml@main
     with:
       name: Poopalz

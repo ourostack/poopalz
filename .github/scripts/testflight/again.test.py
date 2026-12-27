@@ -79,5 +79,15 @@ check("a changed test does", "yes", ask(["a"], a=["PoopalzUITests/U.swift"]))
 check("with nothing tested yet it does", "yes", ask([]))
 check("only the newest tested app counts", "yes", ask(["b", "a"], b=["Poopalz/B.swift"], a=[]))
 
+# untested.py on pull requests: (the phones, the two-phone walk).
+def pr(*paths): return untested.proposed(paths)[0], untested.proposed(paths, [untested.API])[0]
+check("a pull request that changes only a site, or Ouro UI's record, takes no Mac", ("no", "no"), pr("sites/com/index.html", ".github/ouro-hx-installed.json", "api/README.md"))
+check("one that changes the API gets only the walk", ("no", "yes"), pr("api/README.md", "api/src/index.ts"))
+for what, path in {"the app": "Poopalz/A.swift", "a test": "PoopalzTwoPhones/T.swift", "a folder nobody listed": "New/a", "a workflow": ".github/workflows/ci.yml",
+                   "an action they use": ".github/actions/select-xcode/select.sh", "a script": "scripts/walk-api.mjs",
+                   "the log vectors PoopalzCore's tests read": "api/test/log-vectors.json"}.items():
+    check(f"one that changes {what} gets both", ("yes", "yes"), pr("README.md", path))
+check("one whose change can't be read gets both", ("yes", "yes"), pr())
+
 names = (here / "../../workflows/ci.yml").read_text()
 assert f"name: {pick.PHONE}\n" in names and f"name: {pick.TOUR}\n" in names and f"name: {pick.ASKS}\n" in names, "ci.yml's job names and pick.py's must be the same"
