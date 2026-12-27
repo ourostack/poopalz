@@ -18,8 +18,8 @@ struct WheelScreen: View {
     /// The height of the page under the top bar. An ordinary iPhone's until measured.
     @State private var pageHeight: CGFloat = 800
     @State private var pageWidth: CGFloat = 0
-    /// What "Something's brewing 🚨" needs beside the wheel, in the text size you use.
-    @ScaledMetric(relativeTo: .subheadline) private var besideWidth: CGFloat = 110
+    /// What "Something's brewing 🚨" and its arrow need beside the wheel, in the text size you use. Any less splits a word.
+    @ScaledMetric(relativeTo: .subheadline) private var besideWidth: CGFloat = 130
     @State private var headingHeight: CGFloat = 0
     @State private var brewingHeight: CGFloat = 0
     // Kept too: folding mid-send must not offer Send again, or lose the celebration that follows.
@@ -109,7 +109,7 @@ struct WheelScreen: View {
     static let roomyWheel: CGFloat = 320
 
     private var brewingButton: some View {
-        Button("Something's brewing 🚨") { tell(isWarning: true) }
+        Button { tell(isWarning: true) } label: { arrowed("Something's brewing 🚨") }
             .buttonStyle(.ouro(.plain, size: .sm))
             .accessibilityIdentifier("wheel.brewing")
     }
@@ -147,10 +147,7 @@ struct WheelScreen: View {
                             asked = DetailsTarget(id: last.id, visit: model.visit, asking: true)
                             detailsFor = asked
                         } label: {
-                            HStack(spacing: 6) {
-                                Text("How was the \(last.at.formatted(date: .omitted, time: .shortened)) one?")
-                                Image(systemName: "chevron.right").imageScale(.small).accessibilityHidden(true)
-                            }
+                            arrowed("How was the \(last.at.formatted(date: .omitted, time: .shortened)) one?")
                         }
                         .buttonStyle(.ouro(.plain, size: .sm))
                         .accessibilityIdentifier("wheel.howWasIt")
@@ -291,6 +288,14 @@ struct WheelScreen: View {
                 .foregroundStyle(Palette.muted)
         }
         .padding(.top, 4)
+    }
+
+    /// Without the arrow it reads as news rather than a button.
+    private func arrowed(_ words: String) -> some View {
+        HStack(spacing: 6) {
+            Text(words)
+            Image(systemName: "chevron.right").imageScale(.small).accessibilityHidden(true)
+        }
     }
 
     /// Down it goes, and then you're out.

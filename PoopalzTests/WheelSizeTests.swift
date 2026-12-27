@@ -59,11 +59,11 @@ struct WheelSizeTests {
     /// Half a Duo held tall: 669 pt wide, with 292 pt of page. Under the wheel, "Something's brewing" left it 207 pt.
     @Test func brewingGoesBesideTheWheelWhereThereIsRoom() {
         let page = CGSize(width: 669, height: 292)
-        #expect(WheelScreen.brewsBeside(page: page, needs: 110))
+        #expect(WheelScreen.brewsBeside(page: page, needs: 130))
         #expect(WheelScreen.wheelWidth(pageHeight: page.height) - 8 >= 250)
-        #expect(!WheelScreen.brewsBeside(page: page, needs: 280), "the largest text needs the room under it")
-        #expect(!WheelScreen.brewsBeside(page: CGSize(width: 402, height: 245), needs: 110))
-        #expect(!WheelScreen.brewsBeside(page: CGSize(width: 669, height: 700), needs: 110), "taller pages have room under it")
+        #expect(!WheelScreen.brewsBeside(page: page, needs: 330), "the largest text needs the room under it")
+        #expect(!WheelScreen.brewsBeside(page: CGSize(width: 402, height: 245), needs: 130))
+        #expect(!WheelScreen.brewsBeside(page: CGSize(width: 669, height: 700), needs: 130), "taller pages have room under it")
     }
 
     @Test func aTinyPageKeepsAWheelWideEnoughToTurn() {
