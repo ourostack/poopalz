@@ -49,7 +49,9 @@ class History:
         self.runs.append({"id": n, "head_sha": sha, "event": "push", "status": "completed", "run_attempt": 1, "html_url": "u", "created_at": f"{n:03}"})
         return n
 
-    def after(self, run): self.say(again, str(run))
+    def after(self, run, attempt=1):
+        self.runs[run - 1]["run_attempt"] = attempt
+        self.say(again, str(run), str(attempt))
     def ships(self): return self.say(pick).startswith("Publishing")
 
 
@@ -66,9 +68,19 @@ h.push("sites/x.html")
 check("and its fix lets it go", h.ships())
 h = History(); a = h.push("Poopalz/B.swift", fails=[T]); h.push(".github/scripts/duo/pose.sh"); h.after(a)
 check("a fix to the tour's scripts gets a tour of its own, not another try of the old one", h.ships() and not h.rerun)
+h = History(); a = h.push("Poopalz/B.swift", fails=[pick.PHONE, T]); h.after(a)
+check("app tests and a tour that fail together go again together", h.rerun == [("run", "rerun", str(a), "--failed", "-R", "o/r")])
+h = History(); a = h.push("Poopalz/B.swift", fails=[T])
+def refused(*args, **k):
+    h.runs[a - 1]["run_attempt"] = 2
+    raise subprocess.CalledProcessError(1, args, stderr="already running")
+again.gh = refused; h.after(a)
+check("when something else started it first, that's fine", h.runs[a - 1]["run_attempt"] == 2)
 h = History(); h.push("Poopalz/B.swift", fails=[pick.ASKS])
 check("when the job that decides what runs fails, the tests still count", h.ships())
 h = History(); a = h.push("Poopalz/B.swift", limit=[pick.PHONE]); h.after(a)
-check("app tests that hit their time limit: somebody hears", h.told == [again.STUCK] and not h.ships())
+check("app tests that hit their time limit go again, and are listed", h.rerun and h.told == [again.UNEXPLAINED] and not h.ships())
+h.rerun.clear(); h.told.clear(); h.after(a, attempt=2)
+check("the second time they don't, and somebody hears", not h.rerun and h.told == [again.STUCK])
 h.push("sites/x.html")
 check("and the next push tests the app again", h.ships())

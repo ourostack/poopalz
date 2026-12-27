@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 """After a CI run on main: gives a Duo tour that its Mac spoiled another go, and files an issue when a build is stuck (#264).
 
-Every tour gets one more go, whatever stopped it. After that it goes again for as long as its Mac is to blame. A tour that
-found a fault, five unexplained tries in a row, or app tests that failed, wait for somebody, and the issue is how that
+Everything gets one more go, whatever stopped it, and is listed. After that a tour goes again for as long as its Mac is to blame. A tour that
+found a fault, five unexplained tries in a row, or app tests that failed twice, wait for somebody, and the issue is how that
 somebody hears. None of it happens once a newer commit is getting a run of its own.
 
-    again.py <owner/repo> <run id>    needs main's history and tags: actions/checkout with fetch-depth: 0
+    again.py <owner/repo> <run id> <attempt>    needs main's history and tags: actions/checkout with fetch-depth: 0
 """
 import re, subprocess, sys
 import pick, untested
 
-STUCK, UNEXPLAINED = "App changes are waiting for TestFlight", "Duo tours that failed and nobody knows why"
+STUCK, UNEXPLAINED = "App changes are waiting for TestFlight", "Tests on main that failed and nobody knows why"
+LISTED = "It gets another go by itself, unless a newer commit is being tested. This list is so that somebody looks for the cause, even if that one passes."
 # ci-broken-runner.sh's words, in ourostack/ouro-ui-apple.
 MACHINE = re.compile(r"##\[error\](.*?)\.? The runner failed, not the app")
 FAILED = re.compile(r": error: -\[([^\]]+)\] : (.*)")
@@ -50,11 +51,11 @@ def limit(repo, job):
     return any("exceeded the maximum execution time" in a["message"] for a in pick.api(f"repos/{repo}/check-runs/{job['id']}/annotations"))
 
 
-def tour_tries(repo, run):
-    """Every failed go at this run's tour, oldest first: {attempt, who, why, url, id}."""
+def tour_tries(repo, id, upto):
+    """Every failed go at this run's tour up to this attempt, oldest first: {attempt, who, why, url, id}."""
     tries, seen = [], set()
-    for n in range(1, run["run_attempt"] + 1):
-        for job in pick.api(f"repos/{repo}/actions/runs/{run['id']}/attempts/{n}/jobs?per_page=100")["jobs"]:
+    for n in range(1, upto + 1):
+        for job in pick.api(f"repos/{repo}/actions/runs/{id}/attempts/{n}/jobs?per_page=100")["jobs"]:
             if not pick.is_tour(job) or job["conclusion"] not in ("failure", "cancelled", "timed_out") or not job["steps"]: continue
             # A later attempt also lists the jobs it didn't run again, as its own but with the time they really started.
             if (job["name"], job["started_at"]) in seen: continue
@@ -93,34 +94,46 @@ def newer(repo, sha, half):
 
 
 def main():
-    repo, run = sys.argv[1], pick.api(f"repos/{sys.argv[1]}/actions/runs/{sys.argv[2]}")
-    if run["status"] != "completed": print("It's running again."); return
-    sha, url = run["head_sha"], run["html_url"]
-    jobs = pick.api(f"repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100")["jobs"]
+    repo, id, n = sys.argv[1], sys.argv[2], int(sys.argv[3])
+    run = pick.api(f"repos/{repo}/actions/runs/{id}/attempts/{n}")
+    sha, url = run["head_sha"], run["html_url"].split("/attempts/")[0]
+    jobs = pick.api(f"repos/{repo}/actions/runs/{id}/attempts/{n}/jobs?per_page=100")["jobs"]
 
-    tries = tour_tries(repo, run) if pick.verdict(jobs, True) != "passed" else []
-    for t in tries: print(f"Tour, try {t['attempt']}: {t['who']}, {t['why']}")
+    tries = tour_tries(repo, id, n) if pick.verdict(jobs, True) != "passed" else []
     for t in tries:
+        print(f"Tour, try {t['attempt']}: {t['who']}, {t['why']}")
         if t["who"] == "unknown":
-            tell(repo, UNEXPLAINED, f"[Try {t['attempt']}]({t['url']}) of the Duo tour on {sha[:7]}: {t['why']}. A slow Mac can cause this, and so can an app that hangs.\n\n"
-                 "It gets another go by itself. This list is so that somebody looks for the cause.", t["url"])
-    passed_on = newer(repo, sha, untested.TOUR)
-    again, say = decide([t["who"] for t in tries], passed_on)
-    if passed_on: print("A newer commit gets a tour of its own.")
+            tell(repo, UNEXPLAINED, f"[Try {t['attempt']}]({t['url']}) of the Duo tour on {sha[:7]}: {t['why']}. A slow Mac can cause this, and so can an app that hangs.\n\n{LISTED}", t["url"])
+    tour_again, say = decide([t["who"] for t in tries], newer(repo, sha, untested.TOUR))
     held = []
     if say: held.append(f"The Duo tour has failed {len(tries)} time{'s' if len(tries) > 1 else ''} on {sha[:7]}:\n\n" + "\n".join(f"- [try {t['attempt']}]({t['url']}): {t['why']}" for t in tries)
-                        + ("\n\nThat's its Mac's doing, as far as the log shows, so it's trying again by itself." if again else "\n\nNothing shows that its Mac is to blame, so it won't run again by itself."))
-    bad = [j for j in jobs if not pick.is_tour(j) and j["name"] != pick.ASKS and (j["conclusion"] == "failure" or limit(repo, j))]
+                        + ("\n\nThat's its Mac's doing, as far as the log shows, so it's trying again by itself." if tour_again else "\n\nNothing shows that its Mac is to blame, so it won't run again by itself."))
+
     # With the phones left out, what failed says nothing about the app.
-    if bad and any(j["name"] == pick.PHONE and j["conclusion"] != "skipped" for j in jobs) and not newer(repo, sha, untested.PHONES):
-        held.append(f"CI failed on {sha[:7]}, and nothing runs it again by itself:\n\n" + "\n".join(f"- [{j['name']}]({j['html_url']})" for j in bad))
+    phones = any(j["name"] == pick.PHONE and j["conclusion"] != "skipped" for j in jobs)
+    bad = [j for j in jobs if phones and not pick.is_tour(j) and j["name"] != pick.ASKS and (j["conclusion"] == "failure" or limit(repo, j))]
+    phones_again = bool(bad) and n == 1 and not newer(repo, sha, untested.PHONES)
+    if bad:
+        which = "\n".join(f"- [{j['name']}]({j['html_url']})" for j in bad)
+        if n == 1: tell(repo, UNEXPLAINED, f"CI failed on {sha[:7]}, first try:\n\n{which}\n\n{LISTED}", bad[0]["html_url"])
+        elif not newer(repo, sha, untested.PHONES): held.append(f"CI failed again on {sha[:7]}, so it won't run again by itself:\n\n{which}")
+
     changes = waiting(sha) if held else ""
-    this = f"{url}/attempts/{run['run_attempt']}"
-    if changes: tell(repo, STUCK, "\n\n".join(held) + f"\n\n**Waiting for TestFlight:**\n{changes}\n\nFrom [attempt {run['run_attempt']}]({this}).", this + ")")
+    this = f"{url}/attempts/{n}"
+    if changes: tell(repo, STUCK, "\n\n".join(held) + f"\n\n**Waiting for TestFlight:**\n{changes}\n\nFrom [attempt {n}]({this}).", this + ")")
+
     # Asked again, because reading the logs takes a while.
-    if again and not newer(repo, sha, untested.TOUR):
-        gh("run", "rerun", str(run["id"]), "--job", str(tries[-1]["id"]), "-R", repo)
-        print("The tour is running again.")
+    if tour_again and newer(repo, sha, untested.TOUR): tour_again = False
+    if not (tour_again or phones_again): print("Nothing to run again."); return
+    # One job at a time, or every failed one, or, as GitHub doesn't count a job stopped by its limit as failed, all of them.
+    which = ["--job", str(tries[-1]["id"])] if not phones_again else ["--failed"] if all(j["conclusion"] != "cancelled" for j in jobs) else []
+    moved = lambda: pick.api(f"repos/{repo}/actions/runs/{id}")["run_attempt"] > n
+    # The shared red-main reporter (auto-revert.yml) also runs a first failure again, and either of us can be first.
+    if not moved():
+        try: gh("run", "rerun", *([] if "--job" in which else [id]), *which, "-R", repo); print("Running it again."); return
+        except subprocess.CalledProcessError as e:
+            if not moved(): sys.exit(f"Couldn't run it again: {e.stderr}")
+    print("It's already running again.")
 
 
 if __name__ == "__main__": main()

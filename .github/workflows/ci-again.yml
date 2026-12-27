@@ -1,6 +1,6 @@
 name: After CI on main
 
-# Gives a Duo tour that its Mac spoiled another go, and files an issue when app changes are stuck. The rules are in
+# Gives what failed another go, a Duo tour for as long as its Mac is to blame, and files an issue when app changes are stuck. The rules are in
 # .github/scripts/testflight/again.py. Apart from testflight.yml, whose queue keeps only the newest run and could drop this.
 on:
   workflow_run:
@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   again:
-    name: Does the tour go again?
+    name: Does anything go again?
     if: github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -27,7 +27,8 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
         run: |
           set -euo pipefail
           python3 .github/scripts/testflight/tags.py "$GITHUB_REPOSITORY"
-          TZ=UTC python3 .github/scripts/testflight/again.py "$GITHUB_REPOSITORY" "$RUN"
+          TZ=UTC python3 .github/scripts/testflight/again.py "$GITHUB_REPOSITORY" "$RUN" "$ATTEMPT"
