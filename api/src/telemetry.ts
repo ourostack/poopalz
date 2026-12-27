@@ -8,7 +8,7 @@ const EVENTS = [
   // From opening the app to sending one.
   "opened", "send_sheet",
   // "How'd it go?", opened from the line under the wheel.
-  "details_saved", "details_skipped",
+  "details_saved", "details_skipped", "kept_picture",
   "badge_earned", "badge_tapped",
   // Without opening the app.
   "reacted_from_push",
