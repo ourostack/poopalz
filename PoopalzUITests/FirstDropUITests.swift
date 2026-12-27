@@ -636,8 +636,6 @@ final class FirstDropUITests: XCTestCase {
         wait(for: "value == '1'", on: remember)
         openTab("Drop", in: app)
         app.buttons["wheel.drop"].tap()
-        XCTAssertTrue(app.buttons["picker.send"].waitForExistence(timeout: patience))
-        app.buttons["picker.send"].tap()
         XCTAssertTrue(app.buttons["celebration.done"].waitForExistence(timeout: patience))
         app.buttons["celebration.done"].tap()
         XCTAssertTrue(app.buttons["celebration.done"].waitForNonExistence(timeout: patience))
@@ -676,6 +674,53 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["review.share"].firstMatch.exists, "the last page is one to share, not a map")
         XCTAssertEqual(spots.count, 0)
         proof("where-forgotten")
+    }
+
+    /// "Allow Once" runs out. The next poo finds that out, asks nothing, and leaves word on Me and in Settings.
+    func testAllowOnceRunsOut() {
+        XCUIDevice.shared.location = XCUILocation(location: CLLocation(latitude: 64.15, longitude: -21.94))
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let args = ["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES"]
+        func openSettings(_ app: XCUIApplication, through button: String) -> XCUIElement {
+            XCTAssertTrue(app.buttons[button].waitForExistence(timeout: patience))
+            app.buttons[button].tap()
+            let remember = app.switches["me.where"].firstMatch
+            XCTAssertTrue(remember.waitForExistence(timeout: patience))
+            for _ in 0..<4 where !remember.isHittable { app.swipeUp() }
+            return remember
+        }
+        XCUIApplication().resetAuthorizationStatus(for: .location)
+        var app = launch(args + ["-PoopalzTab", "me"])
+        var remember = openSettings(app, through: "me.settings")
+        remember.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        let once = springboard.alerts.buttons["Allow Once"]
+        XCTAssertTrue(once.waitForExistence(timeout: patience), "iOS should ask")
+        once.tap()
+        wait(for: "value == '1'", on: remember)
+
+        // iOS forgets the answer. The reset makes sure it has by now. Opened again with everything still there.
+        app.terminate()
+        app.resetAuthorizationStatus(for: .location)
+        app = XCUIApplication()
+        app.launchArguments = ["-PoopalzFakeAPI", "YES"] + args
+        app.launch()
+        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
+        app.buttons["wheel.drop"].tap()
+        XCTAssertTrue(app.buttons["celebration.done"].waitForExistence(timeout: patience))
+        XCTAssertFalse(springboard.alerts.firstMatch.exists, "a poo is no time for iOS's question")
+        app.buttons["celebration.done"].tap()
+        XCTAssertTrue(app.buttons["celebration.done"].waitForNonExistence(timeout: patience))
+
+        openTab("Me", in: app)
+        XCTAssertTrue(app.buttons["me.whereStopped"].waitForExistence(timeout: patience), "Me should say it stopped")
+        proof("where-stopped-me")
+        remember = openSettings(app, through: "me.whereStopped")
+        XCTAssertEqual(remember.value as? String, "0")
+        XCTAssertTrue(app.staticTexts["me.whereWhy"].exists, "Settings should say why")
+        proof("where-stopped-settings")
+        app.buttons["bar.back"].tap()
+        XCTAssertTrue(app.buttons["me.settings"].waitForExistence(timeout: patience))
+        XCTAssertFalse(app.buttons["me.whereStopped"].exists, "once you know, Me stops saying it")
     }
 
     /// The app icon on the home screen, then the launch screen as the app opens from it.

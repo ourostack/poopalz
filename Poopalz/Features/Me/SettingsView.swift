@@ -98,6 +98,13 @@ private struct WhereToggle: View {
         }
         .tint(Palette.teal)
         .accessibilityIdentifier("me.where")
+        if model.stoppedRememberingWhere {
+            Text("Your iPhone stopped sharing where you are, so this turned off. To keep it on, turn it on again and choose Allow While Using App.")
+                .font(.poopalz(.footnote, weight: .semibold))
+                .foregroundStyle(Palette.cocoa)
+                .accessibilityIdentifier("me.whereWhy")
+                .onAppear { model.sawWhereStopped() }
+        }
     }
 }
 
