@@ -360,6 +360,18 @@ final class FirstDropUITests: XCTestCase {
 
     /// The loo says when somebody you don't know is there, and nothing about it when they're all pals.
     /// However many are there, the big button and where things fly are in the same place.
+    /// A reaction to an earlier poo waits in the feed. Nothing about it is in the loo, where it looked as if somebody was there.
+    func testTheFeedSaysWhoReactedToWhichPoo() {
+        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzEarlier", "YES", "-PoopalzTab", "feed"])
+        let line = app.buttons["feed.newlyReacted"]
+        XCTAssertTrue(line.waitForExistence(timeout: patience))
+        XCTAssertTrue(line.label.hasPrefix("Felix reacted to your ") && line.label.hasSuffix(" with 😂"), line.label)
+        proof("feed-newly-reacted")
+        line.tap()
+        let about = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'feed.reaction' AND label == '😂 from Felix'")).firstMatch
+        wait(for: "isHittable == true", on: about)
+    }
+
     func testTheLooSaysWhenSomebodyIsAStranger() {
         var places: [CGRect]?
         for (many, stranger) in [(1, false), (3, false), (8, true)] {
@@ -1205,7 +1217,8 @@ final class FirstDropUITests: XCTestCase {
             app.buttons["wheel.brewing"].tap()
             let done = app.buttons["celebration.done"]
             wait(for: "label == '\(button)' AND isEnabled == true", on: done)
-            XCTAssertEqual(app.descendants(matching: .any)["celebration.title"].firstMatch.label, title)
+            // "It landed!" makes way for who's here after a few seconds.
+            XCTAssertTrue([title, "Just you in here"].contains(app.descendants(matching: .any)["celebration.title"].firstMatch.label))
             XCTAssertFalse(app.buttons["brewing.landed"].exists)
             proof("brewing-elsewhere-\(what)")
             // It ignores a tap for a second after it changes.
