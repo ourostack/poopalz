@@ -107,9 +107,10 @@ struct WheelScreen: View {
     private var action: String { pick.isNobody(model) ? "Log it" : "Send" }
 
     private var brewingButton: some View {
-        // Its own full width wherever that fits. Beside the wheel it could wrap in a button one line tall.
+        // Its own full width wherever that fits. In larger text the words could still miss that by a hair and wrap out
+        // of a button one line tall, so there they stay on one line and may shrink by that hair.
         ViewThatFits(in: .horizontal) {
-            brewingWords.fixedSize(horizontal: true, vertical: false)
+            brewingWords.lineLimit(1).minimumScaleFactor(0.9).fixedSize(horizontal: true, vertical: false)
             brewingWords
         }
     }
