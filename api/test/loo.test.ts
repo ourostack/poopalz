@@ -2,7 +2,7 @@ import { createExecutionContext, runDurableObjectAlarm, runInDurableObject, wait
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import worker, { type Env } from "../src/index";
 import { resetJwtCache } from "../src/push";
-import { account, call, env, freshIp, makeP8, palUp, type TestAccount } from "./helpers";
+import { account, call, env, freshIp, makeP8, palUp, type TestAccount, soon } from "./helpers";
 
 // One loo for everybody going at the same time: who ends up where, what each of them sees, and how it ends.
 
@@ -17,7 +17,7 @@ class Phone {
   say(message: unknown) { this.socket.send(JSON.stringify(message)); }
   got(t: string) { return this.heard.filter((m) => m.t === t); }
   async wait(t: string, count = 1) {
-    await vi.waitFor(() => expect(this.got(t).length).toBeGreaterThanOrEqual(count));
+    await soon(() => expect(this.got(t).length).toBeGreaterThanOrEqual(count));
     return this.got(t)[count - 1];
   }
   get hi() { return this.got("hi")[0]; }
@@ -72,7 +72,7 @@ describe("who ends up where", () => {
     const one = await poop(riley);
     expect(await here(jordan)).toEqual([true]);
     one.say({ t: "bye" });
-    await vi.waitFor(async () => expect(await here(jordan)).toEqual([false]));
+    await soon(async () => expect(await here(jordan)).toEqual([false]));
   });
 
   it("never lets the feed hint at a block", async () => {
@@ -93,7 +93,7 @@ describe("who ends up where", () => {
     expect(one.others).toEqual([]);
     const two = await poop(jordan, { type: "spicy" });
     expect(two.others).toEqual(["Riley pizza"]);
-    await vi.waitFor(() => expect(one.others).toEqual(["Jordan spicy"]));
+    await soon(() => expect(one.others).toEqual(["Jordan spicy"]));
   });
 
   it("shows a 🧱 only to phones that can read one, and a 💩 to the rest", async () => {
@@ -118,7 +118,7 @@ describe("who ends up where", () => {
       const pair = await chain("Riley", "Jordan");
       const drops = await Promise.all(pair.map((who) => send(who)));
       const phones = await Promise.all(pair.map((who, n) => enter(who, drops[n])));
-      await vi.waitFor(() => expect(phones.map((phone) => phone.others)).toEqual([["Jordan goodOl"], ["Riley goodOl"]]));
+      await soon(() => expect(phones.map((phone) => phone.others)).toEqual([["Jordan goodOl"], ["Riley goodOl"]]));
     }
   });
 
@@ -129,7 +129,7 @@ describe("who ends up where", () => {
     expect(one.others).toEqual([]);
     expect((await knock(sam, id)).status).toBe(409);
     await enter(jordan, id);
-    await vi.waitFor(() => expect(one.others).toHaveLength(1));
+    await soon(() => expect(one.others).toHaveLength(1));
   });
 
   it("picks the loo with most people pooping", async () => {
@@ -172,7 +172,7 @@ describe("who ends up where", () => {
     const visitor = await enter(sam, two.drop);
     // Sam only knows Jordan.
     expect(visitor.others).toEqual(["Jordan's pal pooping", "Jordan spicy"]);
-    await vi.waitFor(() => expect(one.others).toEqual(["Jordan spicy", "Jordan's pal"]));
+    await soon(() => expect(one.others).toEqual(["Jordan spicy", "Jordan's pal"]));
     expect(JSON.stringify(visitor.heard)).not.toMatch(/Riley|pizza/);
     expect(JSON.stringify(one.heard)).not.toContain("Sam");
   });
@@ -203,7 +203,7 @@ describe("who ends up where", () => {
     for (const pal of all.slice(1)) await palUp(all[0], pal);
     const host = await poop(all[0]);
     for (const pal of all.slice(1)) await enter(pal, host.drop);
-    await vi.waitFor(() => expect(host.here.map((one) => one.hue)).toEqual([0, 1, 2, 3]));
+    await soon(() => expect(host.here.map((one) => one.hue)).toEqual([0, 1, 2, 3]));
   });
 });
 
@@ -216,7 +216,7 @@ describe("people who shouldn't meet", () => {
     await poop(jordan);
     expect((await poop(sam)).others).toEqual([]);
     expect((await knock(sam, one.drop)).status).toBe(409);
-    await vi.waitFor(() => expect(one.others).toEqual(["Jordan goodOl"]));
+    await soon(() => expect(one.others).toEqual(["Jordan goodOl"]));
   });
 
   it("parts them when it happens in there, and lets the one who goes start again", async () => {
@@ -224,11 +224,11 @@ describe("people who shouldn't meet", () => {
     const one = await poop(riley);
     const two = await poop(jordan);
     await call("/v1/blocks", { token: riley.token, body: { id: jordan.id } });
-    await vi.waitFor(() => expect(two.closed).toBe(true));
+    await soon(() => expect(two.closed).toBe(true));
     // Their own poo isn't over: the phone comes back to a loo of its own.
     expect(two.got("over")).toEqual([]);
     expect((await enter(jordan, two.drop)).others).toEqual([]);
-    await vi.waitFor(() => expect(one.others).toEqual([]));
+    await soon(() => expect(one.others).toEqual([]));
   });
 
   it("parts them in a third person's loo", async () => {
@@ -239,7 +239,7 @@ describe("people who shouldn't meet", () => {
     const out = await enter(b, one.drop);
     await call(`/v1/pals/${b.id}`, { method: "DELETE", token: a.token });
     await out.wait("over");
-    await vi.waitFor(() => expect(one.others).toEqual(["A"]));
+    await soon(() => expect(one.others).toEqual(["A"]));
   });
 
   it("keeps two apart who parted while one was on the way in", async () => {
@@ -278,7 +278,7 @@ describe("somebody you'd rather not sit with", () => {
     const [riley, jordan, sam] = await chain("Riley", "Jordan", "Sam");
     const [one, two] = [await poop(riley), await poop(jordan)];
     const three = await enter(sam, two.drop);
-    await vi.waitFor(() => expect(one.others).toHaveLength(2));
+    await soon(() => expect(one.others).toHaveLength(2));
     const { seat } = one.here.find((face) => face.pal === "Jordan");
     // They were pals once. An email with what Sam wrote then would say who the stranger is.
     await env.DB.batch([
@@ -291,7 +291,7 @@ describe("somebody you'd rather not sit with", () => {
     expect(sent).toHaveLength(1);
     expect(sent[0].text).not.toContain("Mum");
     await three.wait("over");
-    await vi.waitFor(() => expect(one.others).toEqual(["Jordan goodOl"]));
+    await soon(() => expect(one.others).toEqual(["Jordan goodOl"]));
     const row = await env.DB.prepare("SELECT reported_at FROM blocks WHERE account_id = ?1 AND blocked_id = ?2").bind(riley.id, sam.id).first<{ reported_at: string }>();
     expect(row?.reported_at).toBeTruthy();
     // An empty seat, your own, no loo at all, or the seat of somebody in the loo you were in before is nobody.
@@ -313,7 +313,7 @@ describe("somebody you'd rather not sit with", () => {
     const pals = await call("/v1/pals", { token: sam.token });
     expect(pals.body.pals.map((pal: any) => pal.name).sort()).toEqual(["Jordan", "Riley"]);
     // But they never share one again.
-    await vi.waitFor(() => expect([two.closed, three.closed]).toContain(true));
+    await soon(() => expect([two.closed, three.closed]).toContain(true));
     const next = await enter(sam, await send(sam));
     expect(next.others.join()).not.toContain("Riley's pal");
   });
@@ -357,7 +357,7 @@ describe("a poo somebody drew", () => {
     const png = new Uint8Array(60);
     png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 9, 0, 0, 0, 9]);
     const { id } = (await call(`/v1/drops/${a.hi.drop}/pictures?drawn=1`, { token: ari.token, rawBody: png })).body;
-    await vi.waitFor(() => expect(b.here.find((one) => one.seat === a.hi.you)).toMatchObject({ name: "Ari", picture: id }));
+    await soon(() => expect(b.here.find((one) => one.seat === a.hi.you)).toMatchObject({ name: "Ari", picture: id }));
     expect(c.here.find((one) => one.seat === a.hi.you)).toBeTruthy();
     expect(JSON.stringify(c.here)).not.toContain(id);
     // Still, once they've been gone so long that they come back to a new place.
@@ -385,7 +385,7 @@ describe("something's brewing", () => {
     const landing = { type: "pizza", to: [], brewed: a.drop, clientId: "landing-1", loo: "anyone" };
     const done = await call("/v1/drops", { token: ari.token, env: e, body: landing });
     expect(done.body.drop).toMatchObject({ id: a.drop, type: "pizza", recipientCount: 2, words: "Pray for me" });
-    await vi.waitFor(() => expect(b.here.find((one) => one.name === "Ari")).toMatchObject({ poo: true, kind: "pizza" }));
+    await soon(() => expect(b.here.find((one) => one.name === "Ari")).toMatchObject({ poo: true, kind: "pizza" }));
     // Sam answered and isn't here. Jordan saw it land, and Kim was never told.
     expect(pushed).toEqual([expect.stringContaining("ab1")]);
     // Again, and from another phone of theirs, changes nothing.
@@ -498,7 +498,7 @@ describe("something's brewing", () => {
     const drop = await post({ type: "warning" });
     const b = await poop(jordan);
     await enter(ari, b.drop);
-    await vi.waitFor(() => expect(b.others).toEqual(["Ari"]));
+    await soon(() => expect(b.others).toEqual(["Ari"]));
     expect(await post({ type: "pizza", to: [], brewed: drop, at: new Date(Date.now() - 1000).toISOString() })).toBe(drop);
     expect(b.others).toEqual(["Ari"]);
   });
@@ -508,7 +508,7 @@ describe("something's brewing", () => {
     const [a, b] = [await poop(ari, { type: "warning" }), await poop(jordan)];
     expect(b.others).toEqual(["Ari warning"]);
     a.say({ t: "bye" });
-    await vi.waitFor(() => expect(b.others).toEqual([]));
+    await soon(() => expect(b.others).toEqual([]));
     expect(b.got("flush")).toEqual([]);
     // It lands later: it joins the pal who has been going meanwhile.
     await send(ari, { brewed: a.drop });
@@ -551,10 +551,10 @@ describe("the 🚽", () => {
     b.say({ t: "in", mine: 5 });
     await a.wait("in");
     b.socket.close();
-    await vi.waitFor(() => expect(a.others).toEqual(["Jordan asleep"]));
+    await soon(() => expect(a.others).toEqual(["Jordan asleep"]));
     await change(a.hi.loo, async (it) => { it.loo.people[1].left = 0; await it.ctx.storage.setAlarm(Date.now() + 60_000); });
     await runDurableObjectAlarm(room(a.hi.loo) as any);
-    await vi.waitFor(() => expect(a.others).toEqual([]));
+    await soon(() => expect(a.others).toEqual([]));
     expect((await enter(jordan, a.drop)).hi).toMatchObject({ you: 2, score: 5, mine: 5 });
   });
 
@@ -567,7 +567,7 @@ describe("the 🚽", () => {
     expect((await a.wait("in")).score).toBe(100);
     await change(a.hi.loo, async (it) => { expect(await it.ctx.storage.get("loo")).toMatchObject({ score: 100, scores: { [ari.id]: 1000 } }); });
     a.say({ t: "bye" });
-    await vi.waitFor(async () => expect(await count("loo_filled")).toBe(before + 1));
+    await soon(async () => expect(await count("loo_filled")).toBe(before + 1));
   });
 
   it("can't be kept flushing by one phone", async () => {
@@ -636,8 +636,8 @@ describe("me too", () => {
     const two = await enter(jordan, one.drop);
     const three = await enter(sam, one.drop);
     await send(two.who, { type: "spicy", to: [riley.id], with: one.drop });
-    await vi.waitFor(() => expect(one.others).toContain("Jordan spicy"));
-    await vi.waitFor(() => expect(three.others).toEqual(["Riley goodOl", "Riley's pal pooping"]));
+    await soon(() => expect(one.others).toContain("Jordan spicy"));
+    await soon(() => expect(three.others).toEqual(["Riley goodOl", "Riley's pal pooping"]));
     expect(JSON.stringify(three.heard)).not.toContain("spicy");
   });
 
@@ -662,12 +662,12 @@ describe("falling asleep and leaving", () => {
     const [one, two] = [await poop(riley), await poop(jordan)];
     const three = await enter(sam, two.drop);
     one.say({ t: "bye" });
-    await vi.waitFor(() => expect(two.others).toEqual(["Sam"]));
+    await soon(() => expect(two.others).toEqual(["Sam"]));
     expect(two.got("over")).toEqual([]);
     const loo = (await looOf(jordan))!;
     two.say({ t: "bye" });
     await three.wait("over");
-    await vi.waitFor(async () => expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM here WHERE loo = ?1").bind(loo).first<{ n: number }>())!.n).toBe(0));
+    await soon(async () => expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM here WHERE loo = ?1").bind(loo).first<{ n: number }>())!.n).toBe(0));
     expect(await runInDurableObject(room(loo), async (_room, state) => (await state.storage.list()).size)).toBe(0);
   });
 
@@ -676,7 +676,7 @@ describe("falling asleep and leaving", () => {
     const one = await poop(riley);
     one.socket.close();
     let pal!: Phone;
-    await vi.waitFor(async () => {
+    await soon(async () => {
       pal = await enter(jordan, one.drop);
       expect(pal.others).toEqual(["Riley goodOl asleep"]);
     });
@@ -684,7 +684,7 @@ describe("falling asleep and leaving", () => {
     expect(pal.got("over")).toEqual([]);
     const back = await enter(riley, one.drop);
     expect(back.hi.you).toBe(0);
-    await vi.waitFor(() => expect(pal.others).toEqual(["Riley goodOl"]));
+    await soon(() => expect(pal.others).toEqual(["Riley goodOl"]));
   });
 
   it("closes once they've been asleep long enough", async () => {
@@ -693,7 +693,7 @@ describe("falling asleep and leaving", () => {
     const pal = await enter(jordan, one.drop);
     const loo = (await looOf(riley))!;
     one.socket.close();
-    await vi.waitFor(() => expect(pal.others).toEqual(["Riley goodOl asleep"]));
+    await soon(() => expect(pal.others).toEqual(["Riley goodOl asleep"]));
     await change(loo, (it) => { it.loo.people[0].left -= 600_000; });
     await runDurableObjectAlarm(room(loo));
     await pal.wait("over");
@@ -710,7 +710,7 @@ describe("falling asleep and leaving", () => {
     expect(three.hi.loo).toBe(loo);
     three.socket.close();
     two.say({ t: "bye" });
-    await vi.waitFor(async () => expect(await looOf(jordan)).toBeUndefined());
+    await soon(async () => expect(await looOf(jordan)).toBeUndefined());
     expect((await knock(sam, two.drop)).status).toBe(409);
     expect((await enter(sam, two.drop, `loo=anyone&back=${loo}`)).others).toEqual(["somebody pooping"]);
   });
@@ -736,14 +736,14 @@ describe("falling asleep and leaving", () => {
     const first = await enter(jordan, one.drop);
     await enter(jordan, elsewhere.drop);
     await first.wait("moved");
-    await vi.waitFor(() => expect(one.others).toEqual([]));
+    await soon(() => expect(one.others).toEqual([]));
   });
 
   it("forgets somebody who deletes their account", async () => {
     const [riley, jordan] = await chain("Riley", "Jordan");
     const [one, two] = [await poop(riley), await poop(jordan)];
     expect((await call("/v1/me", { method: "DELETE", token: riley.token })).status).toBe(200);
-    await vi.waitFor(() => expect(two.others).toEqual([]));
+    await soon(() => expect(two.others).toEqual([]));
     expect(one.closed).toBe(true);
     expect(await looOf(riley)).toBeUndefined();
   });
@@ -759,7 +759,7 @@ describe("falling asleep and leaving", () => {
     const old = await enter(sam, one.drop, "");
     one.say({ t: "bye" });
     await old.wait("over");
-    await vi.waitFor(() => expect(two.others).toEqual([]));
+    await soon(() => expect(two.others).toEqual([]));
     expect(two.got("over")).toEqual([]);
   });
 
@@ -781,7 +781,7 @@ describe("falling asleep and leaving", () => {
     await gone(one.drop);
     expect(two.closed).toBe(false);
     two.socket.close();
-    await vi.waitFor(() => expect(one.others).toEqual(["Jordan goodOl asleep"]));
+    await soon(() => expect(one.others).toEqual(["Jordan goodOl asleep"]));
     expect((await gone(two.drop)).status).toBe(200);
     expect(await one.wait("flush")).toMatchObject({ by: 1 });
     // Said late, from another loo by now, it changes nothing.
@@ -832,11 +832,11 @@ describe("falling asleep and leaving", () => {
     await poop(sam);
     const two = await enter(jordan, one.drop);
     const mine = await send(jordan, { with: one.drop });
-    await vi.waitFor(() => expect(two.got("who").at(-1).drop).toBe(mine));
+    await soon(() => expect(two.got("who").at(-1).drop).toBe(mine));
     expect(one.got("who").at(-1).drop).toBe(one.drop);
     two.socket.close();
     one.say({ t: "bye" });
-    await vi.waitFor(async () => expect(await looOf(riley)).toBeUndefined());
+    await soon(async () => expect(await looOf(riley)).toBeUndefined());
     expect((await enter(jordan, one.drop, `loo=anyone&back=${two.hi.loo}`)).hi.drop).toBe(mine);
   });
 
@@ -887,10 +887,10 @@ describe("falling asleep and leaving", () => {
       }
     });
     await runDurableObjectAlarm(room(loo));
-    await vi.waitFor(() => expect(one.others).toEqual(["Jordan asleep"]));
+    await soon(() => expect(one.others).toEqual(["Jordan asleep"]));
     await change(loo, (it) => { expect(it.loo.people[1].left).not.toBeNull(); it.loo.people[1].left -= 30_000; });
     await runDurableObjectAlarm(room(loo));
-    await vi.waitFor(() => expect(one.others).toEqual([]));
+    await soon(() => expect(one.others).toEqual([]));
   });
 
   it("leaves nothing running once it has closed, and never opens again", async () => {
@@ -898,7 +898,7 @@ describe("falling asleep and leaving", () => {
     const one = await poop(riley);
     const loo = (await looOf(riley))!;
     one.say({ t: "bye" });
-    await vi.waitFor(async () => expect(await looOf(riley)).toBeUndefined());
+    await soon(async () => expect(await looOf(riley)).toBeUndefined());
     expect(await runInDurableObject(room(loo), (_it, state) => state.storage.getAlarm())).toBeNull();
     expect(await room(loo).sit({ id: riley.id, name: "Riley", drop: one.drop, kind: "goodOl", v: 2, strangers: true, anyKind: false }, loo)).toBeNull();
   });
@@ -937,12 +937,12 @@ describe("who gets a push", () => {
   const visit = async (who: TestAccount, drop: string) => enter(who, drop, "loo=anyone", pushEnv);
   const leave = async (phone: Phone) => {
     phone.say({ t: "bye" });
-    await vi.waitFor(async () => expect(await looOf(phone.who)).toBeUndefined());
+    await soon(async () => expect(await looOf(phone.who)).toBeUndefined());
   };
   const away = async (phone: Phone) => {
     phone.socket.close();
     const loo = (await looOf(phone.who))!;
-    await vi.waitFor(() => change(loo, (it) => expect(it.loo.people.find((one: any) => one.id === phone.who.id).left).not.toBeNull()));
+    await soon(() => change(loo, (it) => expect(it.loo.people.find((one: any) => one.id === phone.who.id).left).not.toBeNull()));
   };
 
   it("tells somebody whose phone is away who came to keep them company, once each, and only who they can see there", async () => {
@@ -1078,7 +1078,7 @@ describe("who gets a push", () => {
     await react(one.drop, "🔥", { thrown: true });
     expect(pushes).toEqual([]);
     one.say({ t: "bye" });
-    await vi.waitFor(async () => expect(await looOf(riley)).toBeUndefined());
+    await soon(async () => expect(await looOf(riley)).toBeUndefined());
     await react(one.drop, "💪");
     expect(pushes).toEqual([]); // They saw the first one.
 
@@ -1102,7 +1102,7 @@ describe("who gets a push", () => {
     const one = await poop(riley);
     const asleep = await enter(sam, one.drop);
     asleep.socket.close();
-    await vi.waitFor(() => expect(one.others).toEqual(["Sam asleep"]));
+    await soon(() => expect(one.others).toEqual(["Sam asleep"]));
     await send(jordan, {}, pushEnv);
     // Riley is looking. Sam was, and was told about Riley's, so an old build can join that. Kim wasn't.
     expect(sent.sort((a, b) => a.to.localeCompare(b.to))).toEqual([{ to: "Kim", liveDropId: undefined }, { to: "Sam", liveDropId: one.drop }]);

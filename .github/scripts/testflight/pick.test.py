@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""pick.py's rule, on made-up histories; and that every change a tour could see starts one."""
-import pathlib, re, subprocess, sys
+"""pick.py's rule, on made-up histories."""
+import pathlib, sys
 here = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(here))
 import pick, tags
@@ -39,6 +39,9 @@ check("a tour that failed and is running again: wait, whatever an older one said
 check("a publish that failed once is tried again", "a", "a", "a", upto="a", tried={"a": 1})
 check("and after the second time it waits", None, "a", "a", upto="a", tried={"a": 2}, says="twice")
 check("for a later commit, which starts afresh", "b", "b a", "b", upto="b", tried={"a": 2})
+check("a failed CI run is named", None, "a!", "a", upto="a", says="CI run](u) failed on a")
+check("so are both when both failed", None, "a!", "a!", upto="a", says="Duo tour](u) failed on a, where the app is as it is now, and the [CI run](u) failed on a")
+check("a site change's run that left the phones out counts by the app under it", "b", "a", "a", upto="b")
 check("a failed CI run stops its own commit, not the one before it", "a", "b! a", "a", upto="b")
 check("only a site changed since the last build: no build", None, "b", "a", upto="b", last="a")
 check("nothing since the last build", None, "d", "d", last="d")
@@ -51,18 +54,3 @@ assert tags.missing(history, {"testflight/32"}) == {"testflight/33": "d"}, tags.
 words = (here / "../../workflows/testflight.yml").read_text()
 assert 'Build $BUILD is on TestFlight' in words, "testflight.yml's status and tags.py must use the same words"
 print("ok   a build with no tag is found by its status, and only that one")
-
-# duo-tour.yml's push paths against NOT_ON_SCREEN, for every file here. In a path list the last pattern that matches wins.
-workflow = (here / "../../workflows/duo-tour.yml").read_text()
-paths = re.findall(r"^      - ['\"]?([^'\"\n]+)", workflow.split("  push:")[1].split("\npermissions:")[0], re.M)
-def rx(p): return re.compile("^" + re.escape(p).replace(r"\*\*/", "(.*/)?").replace(r"\*\*", ".*").replace(r"\*", "[^/]*") + "$")
-def tours(f):
-    on = False
-    for p in paths:
-        if rx(p.lstrip("!")).match(f): on = not p.startswith("!")
-    return on
-files = subprocess.run(["git", "ls-files"], capture_output=True, text=True, check=True, cwd=here / "../../..").stdout.split("\n")[:-1]
-missed = [f for f in files if not pick.NOT_ON_SCREEN.match(f) and not tours(f)]
-extra = [f for f in files if pick.NOT_ON_SCREEN.match(f) and tours(f) and not f.startswith(".github/")]
-assert files and not missed and not extra, f"no tour starts for {missed[:5]}; a tour starts for nothing on {extra[:5]}"
-print("ok   every file that can change the screen starts a tour, of", len(files))

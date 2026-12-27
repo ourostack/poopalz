@@ -23,10 +23,7 @@ final class TwoPhones: XCTestCase {
         try tap(phone, "duo.another")
         // Sharing the first invite is when Riley is asked, before anyone can join.
         try tap(phone, "invite.share")
-        let copy = app.descendants(matching: .any)["Copy"].firstMatch
-        XCTAssertTrue(copy.waitForExistence(timeout: patience))
-        // iOS lists Copy before its sheet can take a tap, and drops one that comes too soon.
-        try phone.tap(copy, "Copy", timeout: patience) { copy.waitForNonExistence(timeout: 5) }
+        copyFromTheShareSheet(app, patience: patience)
         try sayYesToPushes(phone, asked: "Want to know when your pal joins?")
         // Nobody joins until the API can reach this phone, so the push that comes is the one for the join, not a catch-up.
         if phone.getsPushes { _ = try await Self.ask("device", port: XCTUnwrap(phone.backendPort), or: "this phone never registered for pushes") }

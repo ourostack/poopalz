@@ -13,7 +13,18 @@ public struct GutLogEntry: Codable, Sendable, Identifiable, Equatable {
     /// The person's own Bristol pick, if they added details.
     public var bristol: BristolType?
     /// Anything they noticed. Private, but for the pals in `shown`.
-    public var notices: Set<GutNotice>
+    public var notices: Set<GutNotice> {
+        get { plainNotices.union((noticed ?? []).compactMap(GutNotice.init)) }
+        set {
+            plainNotices = newValue.subtracting(GutNotice.newer)
+            let names = Set(newValue.intersection(GutNotice.newer).map(\.rawValue)).union((noticed ?? []).filter { GutNotice(rawValue: $0) == nil })
+            // Nil until they say, and empty if they took it back.
+            if noticed != nil || !names.isEmpty { noticed = names }
+        }
+    }
+    private var plainNotices: Set<GutNotice>
+    /// The ones an older app doesn't know, by name.
+    fileprivate var noticed: Set<String>?
     /// The shared drop's server id, when it was sent to pals.
     public var dropID: String?
     /// When its details last changed. Nil until they do.
@@ -29,18 +40,19 @@ public struct GutLogEntry: Codable, Sendable, Identifiable, Equatable {
     /// When they last changed `shown`. Its own time, so an edit on a phone that hasn't heard can't undo a take-back.
     public internal(set) var shownAt: Date?
 
-    private enum CodingKeys: String, CodingKey {
-        case id, kind = "type", at, bristol, notices, dropID, editedAt, badges, ate, ateNote, shown, shownAt
-    }
-
     public init(id: UUID = UUID(), type: PooType, at: Date, bristol: BristolType? = nil, notices: Set<GutNotice> = [], dropID: String? = nil, ate: Set<Food>? = nil) {
         self.id = id
         kind = type.rawValue
         self.at = at.toTheMillisecond
         self.bristol = bristol
-        self.notices = notices
+        self.plainNotices = []
         self.dropID = dropID
         self.ate = ate.map { Set($0.map(\.rawValue)) }
+        self.notices = notices
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, kind = "type", at, bristol, plainNotices = "notices", noticed, dropID, editedAt, badges, ate, ateNote, shown, shownAt
     }
 
     public var hasDetails: Bool { bristol != nil || !notices.isEmpty || ate?.isEmpty == false || ateNote?.isEmpty == false }
@@ -113,7 +125,7 @@ public struct GutLog: Codable, Sendable, Equatable {
             var (kept, other) = (mine.editedAt ?? .distantPast) > (theirs.editedAt ?? .distantPast) ? (mine, theirs) : (theirs, mine)
             kept.dropID = kept.dropID ?? other.dropID
             if let badges = other.badges { kept.badges = badges.union(kept.badges ?? []) }
-            (kept.ate, kept.ateNote) = (kept.ate ?? other.ate, kept.ateNote ?? other.ateNote)
+            (kept.ate, kept.ateNote, kept.noticed) = (kept.ate ?? other.ate, kept.ateNote ?? other.ateNote, kept.noticed ?? other.noticed)
             if (other.shownAt ?? .distantPast) > (kept.shownAt ?? .distantPast) { (kept.shown, kept.shownAt) = (other.shown, other.shownAt) }
             return kept
         }
