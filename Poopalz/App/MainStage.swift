@@ -34,7 +34,7 @@ struct MainStage: View {
     /// The pals you've picked. Nobody in here means all of them, which is where each new one starts.
     var chosen: Set<String> = []
     /// Which of our lines they'll get, unless you've written your own.
-    var line = Int.random(in: 0..<100)
+    var line = WheelPick.anyLine
     var words = ""
     var isWriting = false
 
@@ -69,7 +69,10 @@ struct MainStage: View {
     }
 
     /// Once it's sent, the next one starts at all your pals, with another line.
-    func startAgain() { (chosen, words, line) = ([], "", .random(in: 0..<100)) }
+    func startAgain() { (chosen, words, line) = ([], "", Self.anyLine) }
+
+    /// `-PoopalzLine 0` starts every poo at that line, so a page saved by a test says the same each time.
+    private static var anyLine: Int { UserDefaults.standard.object(forKey: "PoopalzLine") == nil ? .random(in: 0..<100) : UserDefaults.standard.integer(forKey: "PoopalzLine") }
 }
 
 /// Open wide: the wheel (or Pals) on the left page and the feed on the right, with the fold between them. Me is a
