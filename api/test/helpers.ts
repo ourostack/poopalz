@@ -1,3 +1,4 @@
+import { vi } from "vitest";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env as baseEnv } from "cloudflare:workers";
 import worker, { type Env } from "../src/index";
@@ -82,3 +83,6 @@ export async function makeP8(): Promise<{ pem: string; publicKey: CryptoKey }> {
   const b64 = btoa(bin).replace(/(.{64})/g, "$1\n");
   return { pem: `-----BEGIN PRIVATE KEY-----\n${b64}\n-----END PRIVATE KEY-----\n`, publicKey: pair.publicKey };
 }
+
+/** Waits until this holds. It ends as soon as it does; the ten seconds are for GitHub's machines, where one took over a second. */
+export const soon = <T>(holds: () => T | Promise<T>) => vi.waitFor(holds, { timeout: 10_000 });

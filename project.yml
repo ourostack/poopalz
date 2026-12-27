@@ -92,7 +92,7 @@ targets:
   PoopalzUITests:
     type: bundle.ui-testing
     platform: iOS
-    sources: [PoopalzUITests]
+    sources: [PoopalzUITests, PoopalzTwoPhones/ShareSheet.swift]
     dependencies:
       - target: Poopalz
       # Ouro Feel checks every main screen, and that nothing crosses the iPhone Duo's fold; OuroHXTesting folds the
