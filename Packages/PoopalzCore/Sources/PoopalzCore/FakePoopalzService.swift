@@ -83,8 +83,9 @@ public actor FakePoopalzService: PoopalzService {
     public private(set) var live: Set<String> = []
     public func setLive(_ ids: Set<String>) { live = ids }
     /// How many are in your loo, for screenshots: people arrive a moment after you do, and each throws a few.
-    public func setCrowd(_ many: Int) { crowd = many }
-    private var crowd = 1
+    /// `watching`: the first one has only come to look.
+    public func setCrowd(_ many: Int, watching: Bool = false) { (crowd, looks) = (many, watching) }
+    private var (crowd, looks) = (1, false)
     /// What another phone of yours does a moment after you sit down with a 🚨, for a walk with only one phone.
     public enum Elsewhere: String, Sendable { case lands, falseAlarm }
     public func setElsewhere(_ what: Elsewhere) { elsewhere = what }
@@ -578,7 +579,7 @@ public actor FakePoopalzService: PoopalzService {
     private func fill(_ line: FakeLine, beside you: PlayPerson) async {
         let names = ["Felix", "Maya", "Theo", "Sam", "Noa", "Lee"]
         let people = [you] + (1..<crowd).map { seat in
-            let poo = seat % 3 != 2
+            let poo = seat % 3 != 2 && !(looks && seat == 1)
             return PlayPerson(seat: seat, hue: seat % 8, poo: poo, asleep: seat == 4, name: seat <= names.count ? names[seat - 1] : nil,
                               kind: poo && seat <= names.count ? PooType.allCases[(seat * 4) % PooType.allCases.count] : nil, pal: seat > names.count && seat % 2 == 1 ? "Felix" : nil)
         }

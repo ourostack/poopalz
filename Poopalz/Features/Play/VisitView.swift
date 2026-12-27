@@ -30,10 +30,16 @@ struct VisitView: View {
 
     private var title: String {
         if room.isOver { return room.isBrewing ? PlayWords.falseAlarm : room.isPooping ? "Flushed! 🚽" : PlayWords.over(room.lastOut, room.people) }
-        return PlayWords.now(room.people, you: room.seat) ?? "All yours! \(room.kind.emoji)"
+        return isWaiting ? "Just you for now" : PlayWords.company(room.people, you: room.seat)
     }
 
-    private var message: String { room.isOver ? "" : room.landed ?? told ?? "" }
+    private var message: String {
+        if room.isOver { return "" }
+        return [room.landed, told].compactMap(\.self).first { !$0.isEmpty } ?? (isWaiting ? "" : PlayWords.under(room))
+    }
+
+    /// Not your loo, and nobody else is in it.
+    private var isWaiting: Bool { !room.isPooping && room.others.isEmpty }
 }
 
 extension LooButton {

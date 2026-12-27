@@ -20,9 +20,9 @@ struct CelebrationView: View {
         PlayScreen(room: room, title: title, message: message, titleID: "celebration.title", buttons: buttons)
             .task {
                 guard !room.hasRained else { return }
+                room.open(with: own)
                 AccessibilityNotification.Announcement("\(celebration.sent ? "Dropped" : "Logged"). \(celebration.message)").post()
                 await room.rain()
-                room.left(await model.newReactions())
             }
     }
 
@@ -40,8 +40,22 @@ struct CelebrationView: View {
 
     private var title: String {
         if room.isOver { return room.isBrewing ? PlayWords.falseAlarm : "Flushed! 🚽" }
-        return PlayWords.now(room.people, you: room.seat) ?? (room.isBrewing ? "Something's brewing… 🚨" : "\(celebration.type == .warning ? "It landed" : celebration.sent ? "Dropped" : "Logged")! \(room.kind.emoji)")
+        if !room.others.isEmpty { return PlayWords.company(room.people, you: room.seat) }
+        return isOpen ? PlayWords.company([], you: 0) : own
     }
 
-    private var message: String { room.others.isEmpty && !room.isOver ? room.landed ?? celebration.message : "" }
+    private var own: String {
+        room.isBrewing ? "Something's brewing… 🚨" : "\(celebration.type == .warning ? "It landed" : celebration.sent ? "Dropped" : "Logged")! \(room.kind.emoji)"
+    }
+
+    /// It's still saying how sending yours went.
+    private var isOpening: Bool { !room.hasRained || (room.headline != nil && room.headline == room.opening) }
+
+    /// Pals have been told, so they can come in.
+    private var isOpen: Bool { celebration.sent && room.dropID != nil && !room.isBrewing && !isOpening }
+
+    private var message: String {
+        if room.isOver { return "" }
+        return isOpen || !(room.others.isEmpty || isOpening) ? PlayWords.under(room) : room.landed ?? celebration.message
+    }
 }

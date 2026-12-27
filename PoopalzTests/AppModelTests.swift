@@ -1883,6 +1883,17 @@ struct AppModelTests {
         #expect(PooWheel.index(for: -PooWheel.segment * 0.4) == 0)
     }
 
+    /// A push or the home icon opens the app with no launch arguments, and a test's taps then landed in the live totals (#315).
+    @Test func aSimulatorWithNoArgumentsStaysOffTheRealAPI() throws {
+        let nobodySaid = try #require(UserDefaults(suiteName: "no-arguments"))
+        nobodySaid.removePersistentDomain(forName: "no-arguments")
+        #expect(AppConfig.current(nobodySaid).apiBase.host() == "127.0.0.1")
+        // It still goes where it's told.
+        nobodySaid.set("https://api.example.com", forKey: "PoopalzAPIBase")
+        #expect(AppConfig.current(nobodySaid).apiBase.host() == "api.example.com")
+        nobodySaid.removePersistentDomain(forName: "no-arguments")
+    }
+
     @Test func apnsEnvironmentIsSandboxInDebug() {
         #if DEBUG
         #expect(AppConfig.apnsEnvironment == "sandbox")

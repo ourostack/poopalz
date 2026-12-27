@@ -56,8 +56,14 @@ struct WheelScreen: View {
 
     var body: some View {
         PoopalzStack {
-            screen.poopalzTopBar(model.log.count > 0 ? "Well hello again…" : "Hi, \(model.displayName ?? "pal")!")
+            screen.poopalzTopBar(whose ?? (model.log.count > 0 ? "Well hello again…" : "Hi, \(model.displayName ?? "pal")!"))
         }
+    }
+
+    /// The loo that's up is another place, and this says which.
+    private var whose: String? {
+        guard celebration == nil else { return "Your loo" }
+        return model.visiting.map { room in room.host.map { "\($0)'s loo" } ?? (room.isPooping ? "Your loo" : "The loo") }
     }
 
     /// How the page is laid out.
@@ -102,9 +108,10 @@ struct WheelScreen: View {
 
     private var brewingButton: some View {
         VStack(spacing: 6) {
-            // Its own full width wherever that fits. Beside the wheel it could wrap in a button one line tall.
+            // Its own full width wherever that fits. In larger text the words could still miss that by a hair and wrap
+            // out of a button one line tall, so there they stay on one line and may shrink by that hair.
             ViewThatFits(in: .horizontal) {
-                brewingWords.fixedSize(horizontal: true, vertical: false)
+                brewingWords.lineLimit(1).minimumScaleFactor(0.9).fixedSize(horizontal: true, vertical: false)
                 brewingWords
             }
             Text(pick.brewing(model))
@@ -374,7 +381,6 @@ struct WheelScreen: View {
             sending.wrappedValue = false
             guard model.visiting === room else { return }
             withAnimation(.smooth) { told.wrappedValue = done.message }
-            room.left(await model.newReactions())
         }
     }
 

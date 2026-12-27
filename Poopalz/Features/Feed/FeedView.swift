@@ -4,6 +4,7 @@ import SwiftUI
 
 /// "The Toilet": drops from your pals and you, newest first, in his 2019 rows, with the reaction wheel.
 struct FeedView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(AppModel.self) private var model
     @Environment(\.ouroToast) private var toast
     @State private var reacting: String?
@@ -42,6 +43,9 @@ struct FeedView: View {
                             OuroSkeleton(.row, count: 4).padding(.top, 12).padding(.horizontal, 20)
                         }
                     } else {
+                        if let latest = model.newlyReacted.first {
+                            NewlyReacted(poos: model.newlyReacted) { model.focusedDrop = latest.id }
+                        }
                         ForEach(Array(model.feedEntries.enumerated()), id: \.element.id) { index, entry in
                             switch entry {
                             case .joined(let pal, let at):
@@ -100,6 +104,8 @@ struct FeedView: View {
             }
             .background(Palette.cream)
             .poopalzTopBar("The Toilet")
+            .onAppear { model.lookedAtFeed() }
+            .onChange(of: scenePhase) { _, phase in if phase == .background, model.tab == .feed { model.lookedAtFeed() } }
             .refreshable {
                 await model.refreshPals()
                 await model.refreshFeed()
@@ -198,6 +204,50 @@ extension FeedView {
         Task {
             try? await Task.sleep(for: .seconds(2.5))
             withAnimation(.smooth) { if model.focusedDrop == id { model.focusedDrop = nil } }
+        }
+    }
+}
+
+/// Who has reacted to your poos since you last looked. A tap takes you to the one it's about, which may be a long way down.
+struct NewlyReacted: View {
+    let poos: [FeedItem]
+    let onTap: () -> Void
+
+    var body: some View {
+        Button(action: onTap) {
+            HStack(spacing: 8) {
+                Text(Self.words(poos)).frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)
+                Image(systemName: "chevron.down").imageScale(.small).accessibilityHidden(true)
+            }
+            .font(.poopalz(.subheadline, weight: .bold))
+            .foregroundStyle(Palette.cocoa)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 14)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Shows you which one")
+        .accessibilityIdentifier("feed.newlyReacted")
+    }
+
+    /// "Nina reacted to your 9:41 AM poo with 😂": which poo, and only what Nina would say she did.
+    static func words(_ poos: [FeedItem], now: Date = .now, calendar: Calendar = .current) -> String {
+        let reactions = poos.flatMap(\.reactions).sorted { $0.at > $1.at }
+        let each = reactions.reduce(into: [String]()) { if !$0.contains($1.from.name) { $0.append($1.from.name) } }
+        let who = each.count > 2 ? "\(each[0]) and \(each.count - 1) others" : each.joined(separator: " and ")
+        let which = poos.count == 1 ? "your " + poo(at: poos[0].at, now: now, calendar: calendar) : "your earlier poos"
+        let what = reactions.count > 1 ? "" : " with " + (reactions.first?.picture == nil ? reactions.first?.emoji ?? "" : "a picture")
+        return "\(who) reacted to \(which)\(what)"
+    }
+
+    /// "9:41 AM poo", "poo yesterday", "poo on Friday" or "poo on Dec 12".
+    private static func poo(at: Date, now: Date, calendar: Calendar) -> String {
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: at), to: calendar.startOfDay(for: now)).day ?? 0
+        switch days {
+        case ...0: return "\(at.formatted(date: .omitted, time: .shortened)) poo"
+        case 1: return "poo yesterday"
+        case 2...6: return "poo on \(at.formatted(.dateTime.weekday(.wide)))"
+        default: return "poo on \(at.formatted(.dateTime.month(.abbreviated).day()))"
         }
     }
 }
