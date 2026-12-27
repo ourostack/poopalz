@@ -47,6 +47,8 @@ private struct Vectors: Decodable {
         let json = #"{"entries":[{"at":"2026-12-22T10:00:00.000Z","id":"00000000-0000-4000-8000-000000000002","notices":[],"type":"fromTheFuture"}]}"#
         let log = try JSONDecoder.poopalz.decode(GutLog.self, from: Data(json.utf8))
         #expect(log.entries[0].type == .goodOl)
+        #expect(log.entries[0].form == nil, "it may not be a healthy one")
+        #expect(LogExport.csv(log).contains(",Other,,,"))
         #expect(String(decoding: try JSONEncoder.poopalz.encode(log), as: UTF8.self).contains(#""type":"fromTheFuture""#))
     }
 

@@ -20,7 +20,7 @@ public enum LogExport {
             let fields = [
                 date.string(from: entry.at),
                 time.string(from: entry.at),
-                entry.type.name,
+                entry.kindName,
                 entry.bristol.map { String($0.rawValue) } ?? "",
                 entry.form?.rawValue ?? "",
                 noticed,

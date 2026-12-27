@@ -51,3 +51,10 @@ test("pose files keep to what CoreSVG draws, with no bitmaps", () => {
 test("the guide uses no inline styles or scripts (CSP: style-src and script-src 'self')", () => {
   assert.doesNotMatch(html, /\sstyle="|<style\b|<script(?![^>]*\ssrc=)/);
 });
+
+test("the pictures on the guide are the brand's own", () => {
+  const own = new URL("../../../brand/original/svg/", import.meta.url), served = readdirSync(new URL("assets/", pub));
+  const both = readdirSync(own).filter((f) => served.includes(f));
+  assert.ok(both.includes("wheel-ring.svg"));
+  for (const f of both) assert.equal(readFileSync(new URL(`assets/${f}`, pub), "utf8"), readFileSync(new URL(f, own), "utf8"), f);
+});

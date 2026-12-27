@@ -86,7 +86,7 @@ enum LogDocuments {
             newPage(first: true)
             for entry in rows {
                 let noticed = GutNotice.allCases.filter { entry.notices.contains($0) }.map(\.label).joined(separator: ", ")
-                let cells = [date.string(from: entry.at), entry.type.name, entry.bristol.map { "\($0.rawValue)" } ?? "–",
+                let cells = [date.string(from: entry.at), entry.kindName, entry.bristol.map { "\($0.rawValue)" } ?? "–",
                              entry.form?.label ?? "–", noticed.isEmpty ? "–" : noticed, entry.ateWords.isEmpty ? "–" : entry.ateWords]
                 // As tall as its longest cell. Both of the last two can run on.
                 let widths = zip(columns, columns.dropFirst() + [page.width - 32]).map { $1 - $0 - 8 }
