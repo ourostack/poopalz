@@ -32,15 +32,15 @@ class Phone {
 
 const thing = (over: object = {}) => ({ id: "0a1b2c3d", kind: "goodOl", n: 1, by: 0, x: 0.5, y: 0.5, vx: 0, vy: -1, held: false, age: 0, f: 0, ...over });
 
-async function knock(who: TestAccount, dropId: string, query = "loo=anyone", e: Env = env): Promise<Response> {
+async function knock(who: TestAccount, dropId: string, query = "loo=anyone", e: Env = env, more: Record<string, string> = {}): Promise<Response> {
   const exec = createExecutionContext();
-  const headers = { upgrade: "websocket", "cf-connecting-ip": freshIp(), authorization: `Bearer ${who.token}` };
+  const headers = { upgrade: "websocket", "cf-connecting-ip": freshIp(), authorization: `Bearer ${who.token}`, ...more };
   const res = await worker.fetch(new Request(`https://api.poopalz.test/v1/drops/${dropId}/play?${query}`, { headers }), e, exec);
   await waitOnExecutionContext(exec);
   return res;
 }
-async function enter(who: TestAccount, dropId: string, query?: string, e?: Env): Promise<Phone> {
-  const res = await knock(who, dropId, query, e);
+async function enter(who: TestAccount, dropId: string, query?: string, e?: Env, more?: Record<string, string>): Promise<Phone> {
+  const res = await knock(who, dropId, query, e, more);
   expect(res.status).toBe(101);
   const phone = new Phone(who, dropId, res.webSocket!);
   await phone.wait("hi");
@@ -94,6 +94,23 @@ describe("who ends up where", () => {
     const two = await poop(jordan, { type: "spicy" });
     expect(two.others).toEqual(["Riley pizza"]);
     await vi.waitFor(() => expect(one.others).toEqual(["Jordan spicy"]));
+  });
+
+  it("shows a 🧱 only to phones that can read one, and a 💩 to the rest", async () => {
+    const [host, a, b] = await people("Host", "A", "B");
+    for (const pal of [a, b]) await palUp(host, pal);
+    const knows = { "x-poopalz-kinds": "any" };
+    const drop = await send(host, { type: "brick" });
+    const one = await enter(host, drop, undefined, undefined, knows);
+    const [newer, older] = [await enter(a, drop, undefined, undefined, knows), await enter(b, drop)];
+    expect(newer.others).toContain("Host brick");
+    expect(older.others).toContain("Host goodOl");
+    one.say({ t: "put", chucked: true, thing: thing({ kind: "splash" }) });
+    expect((await newer.wait("put")).thing.kind).toBe("splash");
+    expect((await older.wait("put")).thing.kind).toBe("goodOl");
+    one.say({ t: "all", things: [thing({ id: "0a1b2c3e", kind: "brick" }), thing({ id: "0a1b2c3f", kind: "pizza" })] });
+    expect((await newer.wait("all")).things.map((it: any) => it.kind)).toEqual(["brick", "pizza"]);
+    expect((await older.wait("all")).things.map((it: any) => it.kind)).toEqual(["goodOl", "pizza"]);
   });
 
   it("does it when they send at the very same moment", async () => {
@@ -230,7 +247,7 @@ describe("people who shouldn't meet", () => {
     const one = await poop(riley);
     const loo = one.hi.loo;
     await room(loo).part(riley.id, jordan.id);
-    expect(await room(loo).sit({ id: jordan.id, name: "Jordan", drop: null, kind: null, visiting: one.drop, v: 2, strangers: true }, loo)).toBeNull();
+    expect(await room(loo).sit({ id: jordan.id, name: "Jordan", drop: null, kind: null, visiting: one.drop, v: 2, strangers: true, anyKind: false }, loo)).toBeNull();
   });
 
   it("looks again when somebody comes in while it's checking", async () => {
@@ -883,7 +900,7 @@ describe("falling asleep and leaving", () => {
     one.say({ t: "bye" });
     await vi.waitFor(async () => expect(await looOf(riley)).toBeUndefined());
     expect(await runInDurableObject(room(loo), (_it, state) => state.storage.getAlarm())).toBeNull();
-    expect(await room(loo).sit({ id: riley.id, name: "Riley", drop: one.drop, kind: "goodOl", v: 2, strangers: true }, loo)).toBeNull();
+    expect(await room(loo).sit({ id: riley.id, name: "Riley", drop: one.drop, kind: "goodOl", v: 2, strangers: true, anyKind: false }, loo)).toBeNull();
   });
 
   it("answers a retried send without opening another", async () => {

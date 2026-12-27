@@ -19,7 +19,11 @@ public struct LockedLog: Codable, Sendable, Equatable {
 public enum LogSeal {
     /// A newer app wrote it. Never replace it.
     public struct TooNew: Error {}
-    private static let format: UInt8 = 1
+    /// The first app only reads `original`, and can't read a log with any other kind in it. So `anyKind` tells it to ask for an update.
+    private enum Format { static let original: UInt8 = 1, anyKind: UInt8 = 2 }
+    private static let originalKinds: Set<String> = [
+        "warning", "gassy", "baby", "perfect", "watery", "coffee", "pizza", "beer", "stanky", "giant", "spicy", "explosive", "goodOl",
+    ]
 
     public static func keyID(_ key: SymmetricKey) -> String {
         let bytes = key.withUnsafeBytes { Data($0) }
@@ -29,11 +33,12 @@ public enum LogSeal {
     static func lock(_ log: GutLog, key: SymmetricKey, accountID: String) throws -> String {
         let packed = try (JSONEncoder.poopalz.encode(log) as NSData).compressed(using: .zlib) as Data
         let box = try AES.GCM.seal(packed, using: key, authenticating: bound(to: accountID))
+        let format = log.entries.allSatisfy { originalKinds.contains($0.kind) } ? Format.original : Format.anyKind
         return (Data([format]) + box.combined!).base64URL
     }
 
     static func open(_ blob: String, key: SymmetricKey, accountID: String) throws -> GutLog {
-        guard let bytes = Data(base64URL: blob), bytes.first == format else { throw TooNew() }
+        guard let bytes = Data(base64URL: blob), let format = bytes.first, format == Format.original || format == Format.anyKind else { throw TooNew() }
         let packed = try AES.GCM.open(AES.GCM.SealedBox(combined: bytes.dropFirst()), using: key, authenticating: bound(to: accountID))
         return try JSONDecoder.poopalz.decode(GutLog.self, from: (packed as NSData).decompressed(using: .zlib) as Data)
     }

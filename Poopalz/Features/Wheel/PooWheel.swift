@@ -2,7 +2,7 @@ import OuroHX
 import PoopalzCore
 import SwiftUI
 
-/// The 12 kinds of poo on a selector wheel: turn it with a finger or tap a kind, and the one you chose snaps under
+/// The kinds of poo on a selector wheel: turn it with a finger or tap a kind, and the one you chose snaps under
 /// the pointer. Never random. It carries momentum, clicks a detent (with a haptic) at each
 /// segment, and settles with a little bounce so one kind sits under the pointer.
 struct PooWheel: View {
@@ -92,7 +92,7 @@ struct PooWheel: View {
 
     // MARK: Drawing
 
-    /// His ring: 12 slices in his greens running to brown, cream gaps between them, each kind's emoji as text.
+    /// His ring: slices in his greens running to brown, cream gaps between them, each kind's emoji as text.
     private func ring(radius: CGFloat) -> some View {
         let inner = radius * Self.innerRatio
         let middle = (radius + inner) / 2

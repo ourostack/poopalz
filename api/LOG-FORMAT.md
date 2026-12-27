@@ -6,14 +6,14 @@ The iPhone and Android apps both read and write this, so a person can move betwe
 
 `blob` is base64url, without padding, of these bytes in order:
 
-1. one byte, `0x01`: this format
+1. one byte: `0x02` when an entry has a `type` that isn't one of the first 13 (`warning gassy baby perfect watery coffee pizza beer stanky giant spicy explosive goodOl`), otherwise `0x01`. The rest is the same. The first app only knows `0x01`, so it asks the person to update.
 2. a new random 12-byte nonce for every save
 3. the AES-256-GCM ciphertext of the log's JSON, compressed with raw DEFLATE (`.zlib` in Apple's Compression, `Deflater(level, true)` in Java)
 4. the 16-byte tag
 
 Parts 2 to 4 are what CryptoKit calls `combined`. The additional authenticated data is `poopalz.log.v1:<account id>`, so one account's blob never opens as another's.
 
-**Any new field, `type` or notice needs a new first byte.** An older app would drop a field it doesn't know, or fail to read the log. `badges`, `ate`, `ateNote`, `shown`, `shownAt` and `bowl` are the exceptions: merging puts back what an older app dropped. An app never replaces a blob it can't open and read: it leaves the backup alone and asks the person to update.
+**Any new field or notice needs a new first byte.** An older app would drop a field it doesn't know, or fail to read the log. A new `type` doesn't: show one you don't know as 💩, and save it as it was. `badges`, `ate`, `ateNote`, `shown`, `shownAt` and `bowl` are the exceptions: merging puts back what an older app dropped. An app never replaces a blob it can't open and read: it leaves the backup alone and asks the person to update.
 
 ## The key
 

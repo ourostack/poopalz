@@ -1,8 +1,15 @@
 export const POO_TYPES = [
-  "warning", "gassy", "baby", "perfect", "watery", "coffee", "pizza",
-  "beer", "stanky", "giant", "spicy", "explosive", "goodOl",
+  "warning", "gassy", "baby", "brick", "perfect", "watery", "coffee", "pizza",
+  "beer", "stanky", "giant", "splash", "spicy", "explosive", "goodOl",
 ] as const;
 export type PooType = (typeof POO_TYPES)[number];
+
+/** Builds send `any` in this header once they can read a kind they've never heard of. The ones before that lose their whole feed over it. */
+export const KINDS = "x-poopalz-kinds";
+const NEW_KINDS: readonly string[] = ["brick", "splash"];
+
+/** A kind as a phone can read it: a new one is a 💩 to a build that doesn't send `KINDS`. */
+export const readable = <T extends string>(kind: T, anyKind: boolean): T | "goodOl" => (anyKind || !NEW_KINDS.includes(kind) ? kind : "goodOl");
 
 /** The eight on the reaction wheel. Any other emoji comes from the keyboard. */
 export const REACTION_EMOJI = ["🙌", "👏", "😂", "🤢", "🫡", "🔥", "💪", "🧻"] as const;
@@ -16,7 +23,7 @@ export function isPooType(value: unknown): value is PooType {
 
 /** As `PooType.emoji` in PoopalzCore. */
 export const DROP_EMOJI: Record<PooType, string> = {
-  warning: "🚨", gassy: "💨", baby: "👶", perfect: "👌", watery: "💦", coffee: "☕️", pizza: "🍕", beer: "🍺", stanky: "😷", giant: "🐘", spicy: "🔥",
+  warning: "🚨", gassy: "💨", baby: "👶", brick: "🧱", perfect: "👌", watery: "💦", coffee: "☕️", pizza: "🍕", beer: "🍺", stanky: "😷", giant: "🐘", splash: "🌊", spicy: "🔥",
   explosive: "💥", goodOl: "💩",
 };
 

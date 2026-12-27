@@ -20,6 +20,13 @@
     "🤏 {name} did a small one. It counts! 💩",
     "🍼 It's a poo! {name} and baby are doing great. 💩"
   ],
+  "brick": [
+    "🧱 {name} just laid a brick. Solid work. 💩",
+    "👷 Hard hats on! {name} is building something. 🧱",
+    "🪨 Rough around the edges, but {name} got it done. 💩",
+    "🏠 A few more of those and {name} can start on the walls. 🧱",
+    "🚚 Heavy load coming through! {name} has made the delivery. 🧱"
+  ],
   "perfect": [
     "👌 Chef's kiss! {name} just landed the perfect poo. 💩",
     "🏆 {name} has nothing left to prove. 💩",
@@ -28,8 +35,8 @@
     "🧘 {name} is at peace. 💩"
   ],
   "watery": [
-    "💦 Splash zone! {name} had a watery one. Send thoughts and toilet paper. 🧻",
-    "🌊 Surf's up! {name} is riding it out. 💩",
+    "💦 {name} had a watery one. Send thoughts and toilet paper. 🧻",
+    "🫗 {name} sprang a leak. 💦",
     "☔️ {name} needs an umbrella. 💩",
     "🚿 Not a shower. Just {name}. 💩",
     "🛟 Somebody throw {name} a line. 💦"
@@ -68,6 +75,13 @@
     "🦕 Scientists would like a word with {name}. 💩",
     "📏 {name} is looking for a longer ruler. 💩",
     "🏔️ {name} did it! The view from up there is lovely. 💩"
+  ],
+  "splash": [
+    "🌊 Splash zone! {name} made a big one, and the water got its own back. 💩",
+    "🏄 Surf's up! {name} is riding it out. 🌊",
+    "🤿 {name} should have brought goggles. 🌊",
+    "🏊 Cannonball! {name} gets a 10 from the judges. 🌊",
+    "🐳 Thar she blows! {name} is soaked. 💩"
   ],
   "spicy": [
     "🔥 Ring of fire! {name} is paying for that hot sauce. 💩",

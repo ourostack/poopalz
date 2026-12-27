@@ -27,7 +27,27 @@ private struct Vectors: Decodable {
         #expect(try log == JSONDecoder.poopalz.decode(GutLog.self, from: Data(example.plaintext.utf8)))
         #expect(try LogSeal.open(LogSeal.lock(log, key: key, accountID: "a"), key: key, accountID: "a") == log)
         #expect(throws: (any Error).self) { try LogSeal.open(example.blob, key: key, accountID: "someone-else") }
-        #expect(throws: LogSeal.TooNew.self) { try LogSeal.open("Ag" + example.blob.dropFirst(2), key: key, accountID: example.accountId) }
+        #expect(throws: LogSeal.TooNew.self) { try LogSeal.open("Aw" + example.blob.dropFirst(2), key: key, accountID: example.accountId) }
+    }
+
+    /// The first app can't read a log with a brick in it, so that log says to update. Until there is one, both can read it.
+    @Test func onlyALogWithANewerKindNeedsAnUpdate() throws {
+        let key = SymmetricKey(size: .bits256)
+        var log = GutLog(entries: PooType.allCases.filter { $0 != .brick && $0 != .splash }.map { GutLogEntry(type: $0, at: .now) })
+        #expect(try Data(base64URL: LogSeal.lock(log, key: key, accountID: "a"))?.first == 1)
+        for kind in [PooType.brick, .splash] {
+            log = GutLog(entries: [GutLogEntry(type: kind, at: .now)])
+            let blob = try LogSeal.lock(log, key: key, accountID: "a")
+            #expect(Data(base64URL: blob)?.first == 2)
+            #expect(try LogSeal.open(blob, key: key, accountID: "a") == log)
+        }
+    }
+
+    @Test func aKindFromANewerAppIsKeptAsItWas() throws {
+        let json = #"{"entries":[{"at":"2026-12-22T10:00:00.000Z","id":"00000000-0000-4000-8000-000000000002","notices":[],"type":"fromTheFuture"}]}"#
+        let log = try JSONDecoder.poopalz.decode(GutLog.self, from: Data(json.utf8))
+        #expect(log.entries[0].type == .goodOl)
+        #expect(String(decoding: try JSONEncoder.poopalz.encode(log), as: UTF8.self).contains(#""type":"fromTheFuture""#))
     }
 
     @Test(arguments: Vectors.shared.merges.indices) func mergesLikeTheSharedExamples(_ index: Int) {
@@ -189,7 +209,7 @@ private struct Vectors: Decodable {
         phone.drop()
         await phone.sync()
         var newer = try #require(await api.lockedLog)
-        newer.blob = "Ag" + newer.blob.dropFirst(2)
+        newer.blob = "Aw" + newer.blob.dropFirst(2)
         await api.setLockedLog(newer)
         phone.drop()
         await phone.sync()

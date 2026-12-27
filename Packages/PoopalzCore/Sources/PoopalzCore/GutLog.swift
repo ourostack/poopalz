@@ -3,7 +3,12 @@ import Foundation
 /// One drop in the private gut log. The API only ever gets the whole log locked, by ``LogSeal``.
 public struct GutLogEntry: Codable, Sendable, Identifiable, Equatable {
     public var id: UUID
-    public var type: PooType
+    public var type: PooType {
+        get { PooType(rawValue: kind) ?? .goodOl }
+        set { kind = newValue.rawValue }
+    }
+    /// The `type`, by name, so one from a newer app is still itself when this app saves the log.
+    var kind: String
     public var at: Date
     /// The person's own Bristol pick, if they added details.
     public var bristol: BristolType?
@@ -24,9 +29,13 @@ public struct GutLogEntry: Codable, Sendable, Identifiable, Equatable {
     /// When they last changed `shown`. Its own time, so an edit on a phone that hasn't heard can't undo a take-back.
     public internal(set) var shownAt: Date?
 
+    private enum CodingKeys: String, CodingKey {
+        case id, kind = "type", at, bristol, notices, dropID, editedAt, badges, ate, ateNote, shown, shownAt
+    }
+
     public init(id: UUID = UUID(), type: PooType, at: Date, bristol: BristolType? = nil, notices: Set<GutNotice> = [], dropID: String? = nil, ate: Set<Food>? = nil) {
         self.id = id
-        self.type = type
+        kind = type.rawValue
         self.at = at.toTheMillisecond
         self.bristol = bristol
         self.notices = notices

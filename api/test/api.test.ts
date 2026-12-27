@@ -342,13 +342,22 @@ describe("drops", () => {
   it("accepts every poo type and increments pooCount", async () => {
     const a = await account();
     for (const type of POO_TYPES) {
-      const res = await call("/v1/drops", { token: a.token, body: { type, to: "all" } });
+      const res = await call("/v1/drops", { token: a.token, body: { type, to: "all" }, anyKind: true });
       expect(res.status).toBe(201);
       expect(res.body.drop.type).toBe(type);
       expect(res.body.drop.id).toBeTruthy();
       expect(new Date(res.body.drop.at).toISOString()).toBe(res.body.drop.at);
     }
     expect((await call("/v1/me", { token: a.token })).body.pooCount).toBe(POO_TYPES.length);
+  });
+
+  it("sends a brick or a splash as a 💩 to a build that would lose its feed over one", async () => {
+    const [a, b] = [await account("Eytan"), await account("Ari")];
+    await palUp(a, b);
+    for (const type of ["pizza", "brick", "splash"]) await call("/v1/drops", { token: a.token, body: { type, to: "all" }, anyKind: true });
+    const types = async (anyKind: boolean) => (await call("/v1/feed", { token: b.token, anyKind })).body.items.map((item: any) => item.type).sort();
+    expect(await types(true)).toEqual(["brick", "pizza", "splash"]);
+    expect(await types(false)).toEqual(["goodOl", "goodOl", "pizza"]);
   });
 
   it("rejects unknown types and any health field", async () => {
