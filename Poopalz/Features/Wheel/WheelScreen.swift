@@ -18,8 +18,8 @@ struct WheelScreen: View {
     /// The height of the page under the top bar. An ordinary iPhone's until measured.
     @State private var pageHeight: CGFloat = 800
     @State private var pageWidth: CGFloat = 0
-    /// What "Something's brewing 🚨" needs beside the wheel, in the text size you use.
-    @ScaledMetric(relativeTo: .subheadline) private var besideWidth: CGFloat = 110
+    /// What "Something's brewing 🚨" and its arrow need beside the wheel, in the text size you use. Any less splits a word.
+    @ScaledMetric(relativeTo: .subheadline) private var besideWidth: CGFloat = 130
     @State private var headingHeight: CGFloat = 0
     @State private var brewingHeight: CGFloat = 0
     // Kept too: folding mid-send must not offer Send again, or lose the celebration that follows.
