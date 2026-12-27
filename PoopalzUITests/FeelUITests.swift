@@ -24,10 +24,11 @@ final class FeelUITests: XCTestCase {
                 if tab == "settings" {
                     XCTAssertTrue(app.buttons["me.settings"].waitForExistence(timeout: patience), "Me didn't open")
                     // Two seconds or so. A page that rebuilt itself without end took 15 to 278, then opened, and passed (#289).
+                    // A slow Mac once took 10.6 (#304), so the limit is where that freeze begins.
                     let tapped = Date()
                     app.buttons["me.settings"].tap()
                     XCTAssertTrue(app.descendants(matching: .any)[landmark].firstMatch.waitForExistence(timeout: patience), "Settings didn't open")
-                    XCTAssertLessThan(Date().timeIntervalSince(tapped), 10, "Settings froze as it opened")
+                    XCTAssertLessThan(Date().timeIntervalSince(tapped), 15, "Settings froze as it opened")
                 }
                 XCTAssertTrue(app.descendants(matching: .any)[landmark].firstMatch.waitForExistence(timeout: patience), "\(tab) didn't open")
                 // By name alone: on the iPhone Duo's cover the tabs are plain buttons, with no tab bar around them.
