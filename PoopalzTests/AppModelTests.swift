@@ -840,7 +840,7 @@ struct AppModelTests {
 
     /// Siri and Shortcuts offer every kind on the wheel, by its own name.
     @Test func siriKnowsEveryKind() {
-        #expect(PooKind.allCases.map(\.rawValue) == PooType.allCases.map(\.rawValue))
+        #expect(PooKind.allCases.map(\.rawValue) == ([.warning] + PooType.onTheWheel).map(\.rawValue))
         #expect(PooKind.caseDisplayRepresentations.count == PooKind.allCases.count)
     }
 
@@ -869,6 +869,29 @@ struct AppModelTests {
         try await model.removePal(nina)
         #expect(model.pals.count == 3)
         await #expect(throws: PoopalzServiceError.self) { _ = try await model.addPal(code: "nope nope") }
+    }
+
+    /// What's under the wheel is what goes.
+    @Test func theWheelSaysWhoGetsIt() async throws {
+        let model = model(), pick = WheelPick()
+        #expect(pick.who(model) == "To all your pals", "nobody has loaded yet, so there may be somebody")
+        await join(model)
+        await model.refreshPals()
+        let pals = model.pals
+        #expect(pick.who(model) == "To all 3 pals")
+        #expect(pick.audience(of: pals) == .all)
+        pick.chosen = [pals[1].id]
+        #expect(pick.who(model) == "To \(pals[1].name)")
+        #expect(pick.audience(of: pals) == .pals([pals[1].id]))
+        pick.words = "  Avada cadabra "
+        #expect(pick.says(for: .goodOl).words == "Avada cadabra")
+        pick.startAgain()
+        #expect(pick.who(model) == "To all 3 pals")
+        #expect(pick.says(for: .goodOl).words == nil)
+        for pal in pals.dropFirst() { try await model.removePal(pal) }
+        #expect(pick.who(model) == "To \(pals[0].name)")
+        try await model.removePal(pals[0])
+        #expect(pick.who(model) == "No pals yet. It still goes in your log.")
     }
 
     /// The widget only picks. Nothing is logged or sent until you send it.

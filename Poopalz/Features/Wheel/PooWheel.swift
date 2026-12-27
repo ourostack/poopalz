@@ -8,11 +8,14 @@ import SwiftUI
 struct PooWheel: View {
     @Binding var selection: PooType
     /// What the middle says, and what tapping it does.
-    var action = "Next"
+    var action = "Send"
     /// What tests call it: this, and this with ".drop" for the middle.
     var id = "wheel"
     /// False until somebody turns it or taps a kind, where the middle sends straight away: it waits, and says "Pick one".
     var isPicked: Binding<Bool> = .constant(true)
+    /// It's straining while this one is on its way, and drops out of the middle once it's gone.
+    var isSending = false
+    var isAway = false
     var onDrop: () -> Void
 
     static let types = PooType.onTheWheel
@@ -24,7 +27,8 @@ struct PooWheel: View {
     @State private var lastSample = Date()
     @State private var dragDistance: CGFloat = 0
     @State private var coasting: Task<Void, Never>?
-    @State private var centrePressed = false
+    /// The finger on the middle slid, as if to turn it.
+    @State private var slid = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The index under the pointer for a rotation.
@@ -83,6 +87,9 @@ struct PooWheel: View {
         .aspectRatio(1, contentMode: .fit)
         .sensoryFeedback(.selection, trigger: current)
         .onChange(of: current) { _, index in selection = Self.types[index] }
+        // Picked from somewhere else, such as the widget.
+        .onChange(of: selection) { if selection != Self.types[current] { turn(to: Self.types.firstIndex(of: selection) ?? current) } }
+        .ouroHaptic(.started, trigger: isSending) { $1 }
         .onAppear {
             if let index = Self.types.firstIndex(of: selection) { rotation = -Double(index) * Self.segment }
         }
@@ -115,12 +122,17 @@ struct PooWheel: View {
     /// His teal centre (`Oval 161`): a disc with a point at the top that marks the kind you're on. It never turns.
     private func centre(radius: CGFloat) -> some View {
         let disc = radius * Self.centreRatio
-        return Button(action: onDrop) {
+        return Button(action: drop) {
             VStack(spacing: radius * 0.02) {
                 if isPicked.wrappedValue {
                     Text(selection.emoji)
                         .font(.system(size: radius * 0.24))
                         .contentTransition(.numericText())
+                        .scaleEffect(x: isSending ? 1.2 : 1, y: isSending ? 0.8 : 1, anchor: .bottom)
+                        .animation(isSending && !reduceMotion ? .easeInOut(duration: 0.09).repeatForever() : .snappy, value: isSending)
+                        .offset(y: isAway && !reduceMotion ? radius * 4 : 0)
+                        .animation(isAway ? .easeIn(duration: 0.4) : .bouncy, value: isAway)
+                        .zIndex(1)
                 }
                 Text(isPicked.wrappedValue ? selection.hashtag : "Pick one")
                     .font(.poopalz(size: radius * 0.13, weight: .medium, relativeTo: .title3))
@@ -140,6 +152,7 @@ struct PooWheel: View {
                         .padding(.horizontal, radius * 0.08)
                         .padding(.vertical, radius * 0.025)
                         .background(Color(hex: 0xFCF5EB), in: .capsule)
+                        .opacity(isSending ? 0.6 : 1)
                 }
             }
             .padding(.horizontal, disc * 0.18)
@@ -154,9 +167,18 @@ struct PooWheel: View {
             .animation(.snappy, value: selection)
         }
         .buttonStyle(.ouroPress)
+        .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { slid = hypot($0.translation.width, $0.translation.height) > 20 })
         .disabled(!isPicked.wrappedValue)
         .accessibilityLabel(isPicked.wrappedValue ? "\(action), with \(selection.hashtag)" : "Pick one")
         .accessibilityIdentifier("\(id).drop")
+    }
+
+    /// The middle was tapped. There's no untelling them, so a finger that slid across it doesn't count, and a tap while
+    /// it's still going round only stops it.
+    private func drop() {
+        guard coasting == nil else { return settle(to: rotation) }
+        guard !slid else { return slid = false }
+        onDrop()
     }
 
     // MARK: Turning
@@ -199,15 +221,18 @@ struct PooWheel: View {
     private func tap(at point: CGPoint, center: CGPoint) {
         // The middle is the button's, even if the tap got past it. The nearest kind to it is anybody's guess.
         guard hypot(point.x - center.x, point.y - center.y) > center.x * Self.innerRatio else {
-            if isPicked.wrappedValue { onDrop() }
+            if isPicked.wrappedValue { drop() }
             return
         }
         let angle = Self.angle(of: point, around: center)
         // The segment under the finger, in the wheel's own frame.
         let local = angle - rotation
-        let index = Int((local / Self.segment).rounded())
+        turn(to: Int((local / Self.segment).rounded()))
+    }
+
+    private func turn(to index: Int) {
         var target = -Double(index) * Self.segment
-        // Turn the short way round.
+        // The short way round.
         while target - rotation > 180 { target -= 360 }
         while target - rotation < -180 { target += 360 }
         settle(to: target)
@@ -236,6 +261,8 @@ struct PooWheel: View {
     }
 
     private func settle(to target: Double) {
+        coasting?.cancel()
+        coasting = nil
         let snapped = (target / Self.segment).rounded() * Self.segment
         withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.38, dampingFraction: 0.55)) {
             rotation = snapped

@@ -93,9 +93,9 @@ let screen = await drop("goodOl");
 await screen.hears("Jordan come in", (message) => jordan(message), 600);
 await hear("chucked");
 await screen.hears("Jordan's chuck", (message) => message.t === "put" && message.thing.by !== 0);
-await screen.hears("Jordan's pizza", (message) => jordan(message)?.kind === "pizza");
+await screen.hears("Jordan's beer", (message) => jordan(message)?.kind === "beer");
 await hear("me-too");
-await jordans("pizza");
+await jordans("beer");
 screen.leave();
 post("left");
 

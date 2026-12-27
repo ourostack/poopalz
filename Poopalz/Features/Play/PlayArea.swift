@@ -217,8 +217,6 @@ struct PlayScreen: View {
     let title: String
     let message: String
     let titleID: String
-    /// The send page is still over it, so it waits.
-    var isCovered = false
     /// Always as many of them, with nil for a place that's empty for now.
     let buttons: [LooButton?]
 
@@ -266,9 +264,9 @@ struct PlayScreen: View {
         .sensoryFeedback(.success, trigger: room.arrivals)
         .sensoryFeedback(.success, trigger: room.syncs)
         .sensoryFeedback(.impact(weight: .heavy), trigger: room.bonks)
-        .onAppear { room.still = reduceMotion }
-        .onChange(of: isCovered, initial: true) {
-            guard !isCovered, !hasBegun else { return }
+        .onAppear {
+            room.still = reduceMotion
+            guard !hasBegun else { return }
             hasBegun = true
             strike(.cheer, after: 0.7)
         }

@@ -6,6 +6,7 @@ import { LIMITS, clientIp, enforce } from "./ratelimit";
 const EVENTS = [
   "signup_done", "invite_sent", "invite_accepted", "drop_logged",
   // From opening the app to sending one.
+  // Older apps count opening the send page.
   "opened", "send_sheet",
   // "How'd it go?", opened from the line under the wheel.
   "details_saved", "details_skipped",

@@ -62,6 +62,9 @@ final class AppModel {
 
     // Social.
     private(set) var pals: [Pal] = []
+    /// False on a new phone until they've loaded, when nobody listed doesn't mean nobody to tell.
+    private(set) var knowsPals = false
+    var isAlone: Bool { knowsPals && pals.isEmpty }
     /// People who asked to be your pal.
     private(set) var requests: [Pal] = []
     /// Pals of your pals who let pals find them.
@@ -149,7 +152,7 @@ final class AppModel {
         displayName = defaults.string(forKey: Keys.name)
         pendingInvite = defaults.string(forKey: Keys.pendingInvite)
         if let data = defaults.data(forKey: Keys.account) { account = try? JSONDecoder.poopalz.decode(Account.self, from: data) }
-        if let data = defaults.data(forKey: Keys.pals), let saved = try? JSONDecoder.poopalz.decode([Pal].self, from: data) { pals = saved }
+        if let data = defaults.data(forKey: Keys.pals), let saved = try? JSONDecoder.poopalz.decode([Pal].self, from: data) { (pals, knowsPals) = (saved, true) }
         logID = defaults.string(forKey: Keys.lastHere).map { $0.isEmpty ? nil : $0 } ?? defaults.string(forKey: Keys.logOwner)
         if logID != nil, isSignedIn { logID = account?.id }
         log = (try? file(of: logID).load()) ?? GutLog()
@@ -392,6 +395,7 @@ final class AppModel {
         defaults.removeObject(forKey: Keys.sawStreaks)
         defaults.removeObject(forKey: Keys.ownWords)
         defaults.removeObject(forKey: Keys.pals)
+        knowsPals = false
         (pals, requests, suggestions, waiting, asked, joinedIDs, justJoined) = ([], [], [], [], [], [], nil)
         feed = []
         feedLoaded = false
@@ -1220,11 +1224,12 @@ final class AppModel {
     }
 
     private func savePals() {
+        knowsPals = true
         if let data = try? JSONEncoder.poopalz.encode(pals) { defaults.set(data, forKey: Keys.pals) }
     }
 
     /// Handles a link the app was opened with. A pal invite waits for a yes: here, or by finishing first run.
-    /// A kind picked on the widget, for the wheel to turn to and offer to send.
+    /// A kind picked on the widget, for the wheel to turn to. Sending it is still up to you.
     var quickPick: PooType?
 
     func open(_ url: URL) {

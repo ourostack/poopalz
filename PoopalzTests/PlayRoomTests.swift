@@ -330,7 +330,7 @@ struct PlayRoomTests {
         let done = await model.drop(.warning, to: .all)
         let celebration = model.celebration(of: .warning, done, to: .all, dropID: done.dropID)
         let room = celebration.room
-        func own() -> [LooButton] { CelebrationView(celebration: celebration, texter: InviteTexter(), isCovered: false, isBusy: false, onLand: {}, onDone: {}).buttons.compactMap { $0 } }
+        func own() -> [LooButton] { CelebrationView(celebration: celebration, texter: InviteTexter(), isBusy: false, onLand: {}, onDone: {}).buttons.compactMap { $0 } }
         func visit() -> [LooButton] {
             let view = VisitView(room: room, told: nil, isBusy: false, onMeToo: {}, onDone: {})
             return [view.main, view.other].compactMap { $0 }

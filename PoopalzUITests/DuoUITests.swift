@@ -116,10 +116,6 @@ final class DuoUITests: XCTestCase {
         assertFeedAboveAndWheelBelow(app, posture: "tabletop")
         assertTallClearOfTheFold(app, fixed: ["wheel", "wheel.drop"], posture: "tabletop")
         app.buttons["wheel.drop"].tap()
-        let send = app.buttons["picker.send"]
-        XCTAssertTrue(send.waitForExistence(timeout: patience), "the pal picker should open")
-        keep(app, "duo-tabletop-picker")
-        send.tap()
         let done = app.buttons["celebration.done"]
         XCTAssertTrue(done.waitForExistence(timeout: patience), "the drop should be celebrated")
         keep(app, "duo-tabletop-celebration")
@@ -137,9 +133,6 @@ final class DuoUITests: XCTestCase {
         for (posture, many) in [("closed", 3), ("closed", 8), ("closed", 30), ("book", 3), ("tall", 30)] {
             let app = launch(["-PoopalzPosture", posture, "-PoopalzCrowd", "\(many)"])
             app.buttons["wheel.drop"].firstMatch.tap()
-            let send = app.buttons["picker.send"]
-            XCTAssertTrue(send.waitForExistence(timeout: patience))
-            send.tap()
             let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'play.here' AND label BEGINSWITH 'Here: you, Jordan'")).firstMatch
             XCTAssertTrue(row.waitForExistence(timeout: patience), "\(posture), \(many): nobody came")
             let window = app.windows.firstMatch.frame
@@ -172,6 +165,7 @@ final class DuoUITests: XCTestCase {
         XCTAssertTrue(newest.label.localizedCaseInsensitiveContains("dropped a"), "it should use the feed row's words, not \(newest.label)")
         let wheel = app.otherElements["wheel"].firstMatch
         XCTAssertGreaterThanOrEqual(newest.frame.minY, wheel.frame.maxY, "the strip belongs under the wheel")
+        XCTAssertTrue(app.buttons["line.text"].isHittable, "you should see what it says before you tap")
         XCTAssertGreaterThanOrEqual(newest.frame.height, 44)
         let hint = app.staticTexts["cover.hint"]
         XCTAssertTrue(hint.exists, "a Duo that has never been opened should say what is inside")
@@ -432,60 +426,52 @@ final class DuoUITests: XCTestCase {
         try hinge.rotateRight()
         try hinge.rotateRight()
 
-        // In a book the pal picker rests on one page: its Send never sits across the fold, and it still sends.
+        // In a book the pals rest on one page, never across the fold.
         // The cover check above ended on Me, so turn back to the wheel.
         let drop = app.buttons.matching(NSPredicate(format: "label == %@", "Drop")).firstMatch
         XCTAssertTrue(drop.waitForExistence(timeout: patience), "open as a book, the page buttons should show Drop")
         drop.tap()
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience), "open as a book, the wheel should have its drop button")
-        app.buttons["wheel.drop"].tap()
-        let send = app.buttons["picker.send"]
-        XCTAssertTrue(send.waitForExistence(timeout: 15), "in a book, the pal picker should open")
-        try hinge.shot("journey-7-book-picker")
-        XCTAssertTrue(send.frame.maxX <= fold.frame.minX + 0.5 || send.frame.minX >= fold.frame.maxX - 0.5,
-                      "in a book, the pal picker should rest on one page, not across the fold (Send \(send.frame), fold \(fold.frame))")
-        XCTAssertTrue(send.isHittable, "in a book, the pal picker's Send should be on screen")
-
-        // Changing your mind: Close shuts the picker and nothing is sent.
-        let close = app.buttons["picker.close"].firstMatch
-        XCTAssertTrue(close.isHittable, "in a book, the pal picker should have a Close button in reach")
-        close.tap()
-        XCTAssertTrue(send.waitForNonExistence(timeout: 15), "in a book, Close should shut the pal picker")
-        let told = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@ OR label CONTAINS[c] %@", "been told", "Logged and posted")).firstMatch
-        XCTAssertFalse(told.waitForExistence(timeout: 3), "closing the pal picker should send nothing")
-
-        // VoiceOver reads Close beside the title, then the choices, then Send.
-        app.buttons["wheel.drop"].tap()
-        XCTAssertTrue(send.waitForExistence(timeout: 15), "in a book, the pal picker should open again")
-        let read = try identifiers(app).filter { ["picker.close", "picker.all", "picker.send"].contains($0) }
-        XCTAssertEqual(read, ["picker.close", "picker.all", "picker.send"], "in a book, VoiceOver should read the picker top to bottom, with one Close")
-
-        // Shut and opened again with the picker up, it is still up, on one page, with the same pal picked.
+        app.buttons["send.who"].tap()
         let pal = app.buttons["picker.pal"].firstMatch
-        XCTAssertTrue(pal.waitForExistence(timeout: 15), "the picker should list the seeded pals")
+        XCTAssertTrue(pal.waitForExistence(timeout: 15), "in a book, the pals should open")
+        try hinge.shot("journey-7-book-picker")
+        func assertOnOnePage() {
+            XCTAssertTrue(pal.frame.maxX <= fold.frame.minX + 0.5 || pal.frame.minX >= fold.frame.maxX - 0.5,
+                          "in a book, the pals should rest on one page, not across the fold (\(pal.frame), fold \(fold.frame))")
+        }
+        assertOnOnePage()
+        // VoiceOver reads Close beside the title, then the choices.
+        let read = try identifiers(app).filter { ["picker.close", "picker.all"].contains($0) }
+        XCTAssertEqual(read, ["picker.close", "picker.all"], "in a book, VoiceOver should read the pals top to bottom, with one Close")
+
+        // Shut and opened again with the pals up, they're still up, on one page, with the same pal picked.
         pal.tap()
         XCTAssertTrue(pal.isSelected, "tapping a pal should pick them")
         try hinge.set(.closed)
-        XCTAssertTrue(pal.waitForExistence(timeout: patience), "shutting the Duo should keep the pal picker open")
+        XCTAssertTrue(pal.waitForExistence(timeout: patience), "shutting the Duo should keep the pals open")
         XCTAssertTrue(pal.isSelected, "shutting the Duo should keep the pal you picked")
         try hinge.shot("journey-8-cover-picker")
-        // The page is short here. Everybody and the whole privacy line fit without scrolling.
-        let privacy = app.descendants(matching: .any)["picker.privacy"].firstMatch
-        XCTAssertTrue(privacy.exists, "shut, the picker should say what stays private")
-        let last = app.buttons.matching(identifier: "picker.pal").allElementsBoundByIndex.last
-        XCTAssertLessThanOrEqual(last?.frame.maxY ?? .infinity, privacy.frame.minY + 0.5, "shut, the last pal should be clear of the privacy line (\(privacy.frame))")
-        XCTAssertLessThanOrEqual(privacy.frame.maxY, send.frame.minY + 0.5, "shut, the privacy line should be clear of Send (\(send.frame))")
         var pickers: [Int] = []
-        try hinge.set(.open) { pickers.append(app.buttons.matching(identifier: "picker.send").count) }
-        XCTAssertLessThanOrEqual(pickers.max() ?? 0, 1, "opening the Duo should never show the picker twice (\(pickers))")
+        try hinge.set(.open) { pickers.append(app.buttons.matching(identifier: "picker.all").count) }
+        XCTAssertLessThanOrEqual(pickers.max() ?? 0, 1, "opening the Duo should never show the pals twice (\(pickers))")
         XCTAssertTrue(fold.waitForExistence(timeout: patience))
-        XCTAssertTrue(send.waitForExistence(timeout: patience), "opening the Duo should keep the pal picker open")
+        XCTAssertTrue(pal.waitForExistence(timeout: patience), "opening the Duo should keep the pals open")
         XCTAssertTrue(pal.isSelected, "opening the Duo should keep the pal you picked")
-        XCTAssertTrue(send.frame.maxX <= fold.frame.minX + 0.5 || send.frame.minX >= fold.frame.maxX - 0.5,
-                      "opened with the picker up, it should rest on one page (Send \(send.frame), fold \(fold.frame))")
+        assertOnOnePage()
         try hinge.shot("journey-9-book-picker-kept")
-        send.tap()
-        XCTAssertTrue(send.waitForNonExistence(timeout: 15), "in a book, sending should close the pal picker")
+
+        // Closed, the wheel says who, and nothing has been sent until its middle is tapped.
+        let close = app.buttons["picker.close"].firstMatch
+        XCTAssertTrue(close.isHittable, "in a book, the pals should have a Close button in reach")
+        close.tap()
+        XCTAssertTrue(pal.waitForNonExistence(timeout: 15), "in a book, Close should shut the pals")
+        XCTAssertTrue(app.buttons["send.who"].label.hasPrefix("To Felix"), app.buttons["send.who"].label)
+        let flush = app.buttons["celebration.done"]
+        XCTAssertFalse(flush.waitForExistence(timeout: 3), "picking pals should send nothing")
+        app.buttons["wheel.drop"].tap()
+        XCTAssertTrue(flush.waitForExistence(timeout: 15), "in a book, one tap should send it")
+        try hinge.shot("journey-10-book-sent")
 
         // What you were typing is kept too.
         app.buttons["page.pals"].tap()
