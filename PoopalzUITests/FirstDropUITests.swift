@@ -636,8 +636,6 @@ final class FirstDropUITests: XCTestCase {
         wait(for: "value == '1'", on: remember)
         openTab("Drop", in: app)
         app.buttons["wheel.drop"].tap()
-        XCTAssertTrue(app.buttons["picker.send"].waitForExistence(timeout: patience))
-        app.buttons["picker.send"].tap()
         XCTAssertTrue(app.buttons["celebration.done"].waitForExistence(timeout: patience))
         app.buttons["celebration.done"].tap()
         XCTAssertTrue(app.buttons["celebration.done"].waitForNonExistence(timeout: patience))
