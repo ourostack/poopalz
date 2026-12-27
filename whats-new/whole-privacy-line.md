@@ -1,1 +1,1 @@
-On a closed iPhone Duo, the page where you choose pals shows its whole privacy line above Send it.
+The whole privacy line now shows on a closed iPhone Duo. Pick your poo, tap Next and look above Send it.
