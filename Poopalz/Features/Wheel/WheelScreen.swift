@@ -70,8 +70,8 @@ struct WheelScreen: View {
 
     /// You see who gets it and what it says before you tap, without scrolling. When the page is short the heading steps
     /// aside first (the top bar still greets you), then the wheel shrinks. Half of an open Duo held tall is wider than
-    /// its wheel, so there the rest goes beside it, in any text size: under the wheel nobody would see it. In very large text the wheel would be too small for its own words, so
-    /// it keeps its full size and the page scrolls.
+    /// its wheel, so there the rest goes beside it, in any text size: under the wheel nobody would see it. In very large
+    /// text the wheel would be too small for its own words, so it keeps its full size and the page scrolls.
     static func fit(page: CGSize, heading: CGFloat, under: CGFloat) -> Fit {
         let (width, room) = (min(420, page.width - 2 * sides), page.height - 2 * margin(pageHeight: page.height))
         if page.height < shortPage {
