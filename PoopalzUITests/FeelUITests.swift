@@ -132,6 +132,22 @@ final class FeelUITests: XCTestCase {
             feel.expect(feel.nothingOpensUnasked())
         }
     }
+    /// Changing your mind halfway never makes anything jump: the reactions put away as they fan out, and a loo flushed as
+    /// it slides in.
+    func testMovementsCarryOn() {
+        continueAfterFailure = true
+        for (tab, thing, control, start) in [("feed", "react.Raised hands", "feed.react", "feed.react"),
+                                             ("wheel", "celebration.done", "celebration.done", "wheel.drop")] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", tab]
+            app.launchEnvironment = OuroFeel.injectedRecorderEnvironment ?? [:]
+            app.launch()
+            let button = app.buttons[start].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: patience), "\(tab) didn't open")
+            let feel = OuroFeel(app)
+            feel.expect(feel.keepsMoving(thing, whenPressing: control) { button.tap() })
+        }
+    }
     /// Watches once the app has finished fading in from launch, which a slow simulator can stretch (CI run 51278071219). A
     /// screen that never settles is watched all the same, and fails.
     func testNothingMovesAtRest() {
