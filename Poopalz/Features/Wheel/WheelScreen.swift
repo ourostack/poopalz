@@ -359,11 +359,12 @@ struct WheelScreen: View {
         (sending.wrappedValue, isWarning, pick.isWriting) = (true, type == .warning, false)
         Task {
             let result = await model.drop(type, to: audience, says: says)
-            sending.wrappedValue = false
             // A push tapped meanwhile may have put you in a pal's. This is the one you're in now.
             model.leaveVisit()
             // It falls out of the wheel, and the loo comes up to catch it.
             withAnimation(.smooth.delay(reduceMotion ? 0 : 0.12)) { celebration.wrappedValue = model.celebration(of: type, result, to: audience, dropID: result.dropID) }
+            // Not before, or "How was the … one?" is there for a moment and everything under it jumps.
+            sending.wrappedValue = false
             // Once the loo is over it, so you never see the one you sent change.
             try? await Task.sleep(for: .seconds(1))
             pick.startAgain()
