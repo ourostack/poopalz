@@ -33,9 +33,13 @@ struct DetailsSheet: View {
     @Environment(\.ouroFoldSheetClose) private var close
     @State private var isPicking = false
     @State private var isDeletingPicture = false
-    /// What you ate, as you type it. Saved when you stop.
+    /// What you had, as you type it. Saved when you stop.
     @State private var ateNote = ""
     @FocusState private var isTyping: Bool
+    /// What it had when the page opened that isn't asked any more, so it can still be taken off.
+    @State private var old: (notices: [GutNotice], foods: [Food]) = ([], [])
+    /// Filled in this much later, you may have eaten since.
+    private var isOld: Bool { entry.map { $0.at.timeIntervalSinceNow < -7200 } ?? false }
     /// Seven in a row on a phone. They wrap when the text is large.
     @ScaledMetric(relativeTo: .headline) private var tile = 42.0
 
@@ -64,7 +68,7 @@ struct DetailsSheet: View {
                             .font(.poopalz(.title3))
                             .foregroundStyle(Palette.cocoa)
                             .accessibilityAddTraits(.isHeader)
-                        FlowRow(GutNotice.allCases) { notice in
+                        FlowRow(GutNotice.asked + old.notices) { notice in
                             noticeChip(notice)
                         }
                         if notices.contains(where: \.isRedFlag) {
@@ -76,14 +80,14 @@ struct DetailsSheet: View {
                         }
                     }
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("What'd you last eat?")
+                        Text(isOld ? "What'd you have the day before?" : "What've you had since yesterday?")
                             .font(.poopalz(.title3))
                             .foregroundStyle(Palette.cocoa)
                             .accessibilityAddTraits(.isHeader)
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: tile + 8), spacing: 6)], spacing: 6) {
-                            ForEach(Food.allCases) { food($0) }
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: tile + 14), spacing: 6)], spacing: 6) {
+                            ForEach(Food.asked + old.foods) { food($0) }
                         }
-                        OuroTextField("What you ate", text: $ateNote, placeholder: "Or type it. Pals never get this") { isTyping = false }
+                        OuroTextField("What you had", text: $ateNote, placeholder: "Or type it. Pals never get this") { isTyping = false }
                             .focused($isTyping)
                             .onChange(of: isTyping) { if !isTyping { saveNote() } }
                             .onChange(of: ateNote) { if ateNote.count > 200 { ateNote = String(ateNote.prefix(200)) } }
@@ -102,7 +106,10 @@ struct DetailsSheet: View {
                 .animation(.smooth, value: notices)
             }
             .scrollDismissesKeyboard(.interactively)
-            .onAppear { ateNote = entry?.ateNote ?? "" }
+            .onAppear {
+                ateNote = entry?.ateNote ?? ""
+                old = (GutNotice.allCases.filter { notices.contains($0) && !GutNotice.asked.contains($0) }, (entry?.foods ?? []).filter { !Food.asked.contains($0) })
+            }
             .onDisappear(perform: saveNote)
             .navigationDestination(isPresented: $isPicking) {
                 if let entry { InnerBowlPicker(entry: entry, isUp: $isPicking) }
@@ -156,11 +163,13 @@ struct DetailsSheet: View {
         return Button {
             model.changeDetails(of: id) { $0.ate = ($0.ate ?? []).symmetricDifference([food.rawValue]) }
         } label: {
-            Text(food.emoji)
-                .font(.system(size: 26))
-                .frame(maxWidth: .infinity, minHeight: 48)
-                .background(on ? Palette.caramel.opacity(0.28) : Palette.card, in: .rect(cornerRadius: 14, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(on ? Palette.accent : Palette.line, lineWidth: on ? 2 : 1))
+            VStack(spacing: 1) {
+                Text(food.emoji).font(.system(size: 22))
+                Text(food.label).font(.poopalz(.caption, weight: .semibold)).foregroundStyle(Palette.cocoa).lineLimit(1).minimumScaleFactor(0.7)
+            }
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .background(on ? Palette.caramel.opacity(0.28) : Palette.card, in: .rect(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(on ? Palette.accent : Palette.line, lineWidth: on ? 2 : 1))
         }
         .buttonStyle(.ouroPress)
         .accessibilityLabel(food.label)
@@ -180,7 +189,7 @@ struct DetailsSheet: View {
         return Button {
             model.addDetails(to: id, bristol: bristol, notices: notices.symmetricDifference([notice]))
         } label: {
-            Label(notice.label, systemImage: on ? "checkmark" : "plus")
+            Text(notice.label)
                 .font(.poopalz(.subheadline, weight: .semibold))
                 .padding(.horizontal, 14)
                 .frame(minHeight: 44)

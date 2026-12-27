@@ -47,10 +47,17 @@ public enum StoolForm: String, CaseIterable, Codable, Sendable {
 }
 
 /// Things worth noticing that are private. They leave the phone only locked.
-/// Constipation to cramps match Apple Health's symptoms, and go there only if the person turns that on.
+/// Straining, rushing and not feeling done are what bowel diaries and doctors ask about: Rome IV's list for constipation
+/// (AAFP 2022) and University Hospitals Dorset's bowel diary.
 /// `HealthSource` says why blood, black stool and pale stool are worth a doctor's look.
 public enum GutNotice: String, CaseIterable, Codable, Sendable, Identifiable {
-    case blood, black, pale, pain, constipation, diarrhea, bloating, cramps
+    case strained, rushed, unfinished, bloating, cramps, blood, black, pale
+    // Not asked any more: the shape says the last two, and `cramps` is "Belly pain". Old entries still have them.
+    case pain, constipation, diarrhea
+
+    public static let asked: [GutNotice] = [.strained, .rushed, .bloating, .unfinished, .cramps, .blood, .black, .pale]
+    /// An app from before these can't read a log with one in `notices`, so they're kept by name in `noticed`.
+    static let newer: Set<GutNotice> = [.strained, .rushed, .unfinished]
 
     public var id: String { rawValue }
 
@@ -59,7 +66,10 @@ public enum GutNotice: String, CaseIterable, Codable, Sendable, Identifiable {
         case .constipation: "Constipated"
         case .diarrhea: "The runs"
         case .bloating: "Bloated"
-        case .cramps: "Cramps"
+        case .cramps: "Belly pain"
+        case .strained: "Had to strain"
+        case .rushed: "Had to rush"
+        case .unfinished: "Didn't feel done"
         case .blood: "Blood"
         case .black: "Black stool"
         case .pale: "Pale stool"
