@@ -328,6 +328,8 @@ final class DuoUITests: XCTestCase {
         }
         let hinge = try OuroDuoHinge()
         try hinge.set(.open)
+        // Turned with no app open, the Duo can still start the next one in its old position.
+        XCTAssertTrue(element(launch(), "ouro.fold").waitForExistence(timeout: patience), "open wide, the Duo should be a book")
         try hinge.rotateRight()
         for size in ["XL", "XXL", "XXXL", "AccessibilityM", "AccessibilityXXXL"] {
             let app = launch(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(size)"])
