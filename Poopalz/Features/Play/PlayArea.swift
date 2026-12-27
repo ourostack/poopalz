@@ -130,7 +130,6 @@ struct PlayArea: View {
 
     /// Fling one in. It gulps, and says how many you've all got in.
     private func drawLoo(in context: GraphicsContext, _ size: CGSize, at time: Date) {
-        guard !room.isOver else { return }
         let loo = PlayField.loo
         let height = min((loo.bottom - loo.rim) * size.height * 1.15, size.width * 0.24)
         let gulp = reduceMotion ? 0 : max(0, 1 - time.timeIntervalSince(room.plopped) / PlayRoom.gulpTime)
@@ -162,10 +161,11 @@ struct PlayArea: View {
             emoji[spot.emoji] = text
             var (x, y, scale, turn) = (spot.x, spot.y, spot.size / 1.35 * (spot.held ? 1.25 : 1), spot.turn)
             if gone > 0, !reduceMotion {
-                // Round and round, and down.
-                let (dx, dy, pull, swirl) = (x - 0.5, y - 0.5, 1 - gone * gone, gone * gone * 9)
-                x = 0.5 + (dx * cos(swirl) - dy * sin(swirl)) * pull
-                y = 0.5 + (dx * sin(swirl) + dy * cos(swirl)) * pull
+                // Round and round, and down the 🚽.
+                let loo = PlayField.loo
+                let (dx, dy, pull, swirl) = (x - loo.x, y - loo.rim, 1 - gone * gone, gone * gone * 9)
+                x = loo.x + (dx * cos(swirl) - dy * sin(swirl)) * pull
+                y = loo.rim + (dx * sin(swirl) + dy * cos(swirl)) * pull
                 (scale, turn) = (scale * pull, turn + swirl)
             }
             if gone == 0, let hue = trails[spot.by] { streak(behind: spot, hue, in: context, size, width: base * 0.5) }
