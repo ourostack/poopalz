@@ -1,0 +1,15 @@
+name: "Probe: Feel without a new iPhone's first-day work"
+on: { push: { branches: ["probe/feel-first-day"] } }
+permissions: { contents: read }
+jobs:
+  feel:
+    uses: ourostack/ouro-ui-apple/.github/workflows/feel-phones.yml@arimendelow/feel-skips-the-first-day-on-main
+    with:
+      name: Poopalz Duo
+      project: Poopalz.xcodeproj
+      scheme: Poopalz
+      only-testing: PoopalzUITests/FeelUITests PoopalzUITests/DuoUITests/testAddAPalCoversNothing
+      phones: '["iPhone Duo"]'
+      runner: xcode-27
+      prepare: |
+        xcodegen generate
