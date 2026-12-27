@@ -785,12 +785,30 @@ struct AppModelTests {
         #expect(model.log.hasSpots)
         answer = .notAllowed
         model.logPrivately(.pizza)
+        #expect(!model.stoppedRememberingWhere)
         await until { !model.remembersWhere }
         #expect(!model.remembersWhere)
-        // iOS turned it off, so the places are still there to forget.
+        // iOS turned it off, so Me says so until you've seen why in Settings, and Settings until it's on again.
+        #expect(model.saysWhereStopped)
+        model.sawWhereStopped()
+        #expect(!model.saysWhereStopped)
+        #expect(model.stoppedRememberingWhere)
+        // iOS says no again: still off, still for the same reason.
+        #expect(await !model.rememberWhere())
+        #expect(model.stoppedRememberingWhere)
+        answer = .here([51.51, -0.13])
+        #expect(await model.rememberWhere())
+        #expect(!model.stoppedRememberingWhere)
+        // A second time is news again.
+        answer = .notAllowed
+        model.logPrivately(.pizza)
+        await until { model.saysWhereStopped }
+        #expect(model.saysWhereStopped)
+        // The places are still there to forget, and forgetting them is your own no.
         #expect(model.log.hasSpots)
         model.forgetWhere()
         #expect(!model.log.hasSpots)
+        #expect(!model.stoppedRememberingWhere)
     }
 
     @Test func aPalWhoNeverGotThePooIsNotSaidToSeeIt() async throws {
