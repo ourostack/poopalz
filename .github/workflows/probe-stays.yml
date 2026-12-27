@@ -1,0 +1,14 @@
+name: "Probe: a page stays until you close it"
+on: { push: { branches: ["probe/stays-*"] } }
+permissions: { contents: read }
+jobs:
+  feel:
+    uses: ourostack/ouro-ui-apple/.github/workflows/feel-phones.yml@main
+    with:
+      name: Poopalz stays
+      project: Poopalz.xcodeproj
+      scheme: Poopalz
+      only-testing: PoopalzUITests/StaysProbe
+      phones: '["iPhone 17"]'
+      prepare: |
+        xcodegen generate
