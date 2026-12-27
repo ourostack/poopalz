@@ -1,0 +1,14 @@
+name: "Probe: does Poopalz's own first-run test name a dead link"
+on: { push: { branches: ["probe/dead-link-*"] } }
+permissions: { contents: read }
+jobs:
+  feel:
+    uses: ourostack/ouro-ui-apple/.github/workflows/feel-phones.yml@main
+    with:
+      name: Poopalz link
+      project: Poopalz.xcodeproj
+      scheme: Poopalz
+      only-testing: PoopalzUITests/FeelUITests/testFirstRunReadsWell
+      phones: '["iPhone 17"]'
+      prepare: |
+        xcodegen generate
