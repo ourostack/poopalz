@@ -150,6 +150,8 @@ struct WheelScreen: View {
                             }
                             .buttonStyle(.ouro(.plain, size: .sm))
                             .accessibilityIdentifier("wheel.howWasIt")
+                            // Clear of the tab bar on an ordinary iPhone.
+                            .padding(.top, -10)
                             .transition(.identity)
                         }
                         if case .closed = posture { CoverStrip().frame(maxWidth: 420) }

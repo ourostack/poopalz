@@ -22,6 +22,9 @@ struct PlayArea: View {
         var pouring: Task<Void, Never>?
     }
 
+    /// How far one is drawn past the edge, so none is cut off flat.
+    private static let spill: CGFloat = 60
+
     var body: some View {
         GeometryReader { proxy in
             let size = proxy.size
@@ -30,13 +33,17 @@ struct PlayArea: View {
                 let spots = room.spots(at: timeline.date)
                 // One that has just been fetched is drawn even when nothing moves.
                 let _ = room.pictures.images.count
-                Canvas { context, size in
+                Canvas { context, whole in
+                    var context = context
+                    context.translateBy(x: Self.spill, y: Self.spill)
+                    let size = CGSize(width: whole.width - 2 * Self.spill, height: whole.height - 2 * Self.spill)
                     if let start = room.flushing { draw(room.flushed, in: context, size, gone: min(1, max(0, timeline.date.timeIntervalSince(start) / PlayRoom.flushTime))) }
                     // What lies about is behind the 🚽, and what's flying is in front.
                     draw(spots.filter { !$0.held && $0.speed == 0 }, in: context, size)
                     drawLoo(in: context, size, at: timeline.date)
                     draw(spots.filter { $0.held || $0.speed > 0 }, in: context, size)
                 }
+                .padding(-Self.spill)
             }
             .contentShape(.rect)
             .gesture(
@@ -349,7 +356,7 @@ struct PlayScreen: View {
                 }
                 PlayArea(room: room, isQuiet: isPicking)
             }
-            HStack(alignment: .top, spacing: 12) {
+            HStack(spacing: 12) {
                 let stack = isCompact ? AnyLayout(HStackLayout(spacing: 10)) : AnyLayout(VStackLayout(spacing: 10))
                 stack {
                     ForEach(buttons.indices, id: \.self) { button(buttons[$0], size: isCompact ? .md : .lg) }
