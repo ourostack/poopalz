@@ -3,8 +3,8 @@ name: Duo tour
 # Poopalz on an iPhone Duo simulator in its real poses: closed on the cover screen, open wide like a book, the book
 # held half open, open tall, and standing half open as a tabletop. Only Device Hub (Xcode 27.1) can fold the
 # simulator, and ouro-devicehub from Ouro UI for Apple presses its buttons. Ouro UI's shared Duo tour workflow
-# boots the Duo, builds the tests, opens Device Hub and runs the Duo journey (DuoUITests' last test, which folds the
-# simulator itself). Afterwards our own script photographs the four main screens in every pose, in light and dark
+# boots the Duo, builds the tests, opens Device Hub and runs the Duo journeys (the two DuoUITests that fold the
+# simulator themselves). Afterwards our own script photographs the four main screens in every pose, in light and dark
 # and at the largest text size. The pictures are in the run's artifact, duo-tour-Poopalz: shots/ from the journey,
 # shots/poses/ from the script.
 #
@@ -51,7 +51,7 @@ jobs:
       name: Poopalz
       project: Poopalz.xcodeproj
       scheme: Poopalz
-      only-testing: PoopalzUITests/DuoUITests/testARealDuoThroughEveryPose
+      only-testing: PoopalzUITests/DuoUITests/testARealDuoThroughEveryPose PoopalzUITests/DuoUITests/testLargeTextOnATallDuoHidesNothing
       prepare: |
         xcodegen generate
       # The journey leaves the app installed and the Duo open wide and upright, which is where the poses start from.

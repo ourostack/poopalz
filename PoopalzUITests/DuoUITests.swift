@@ -320,6 +320,26 @@ final class DuoUITests: XCTestCase {
         keep(app, "pals-add-clear")
     }
 
+    /// A real iPhone Duo held tall, in larger text: the wheel keeps its size, and "Something's brewing" is on the page
+    /// beside it without scrolling. It used to drop below the bottom, with who gets it.
+    func testLargeTextOnATallDuoHidesNothing() throws {
+        guard ProcessInfo.processInfo.environment["OURO_DUO_POSTURE_DIR"] != nil else {
+            throw XCTSkip("Needs an iPhone Duo and ouro-devicehub serve; the Duo tour workflow runs it.")
+        }
+        let hinge = try OuroDuoHinge()
+        try hinge.set(.open)
+        try hinge.rotateRight()
+        for size in ["XL", "XXL", "XXXL", "AccessibilityM", "AccessibilityXXXL"] {
+            let app = launch(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(size)"])
+            assertFeedAboveAndWheelBelow(app, posture: "open tall, text \(size)")
+            let who = app.buttons["send.who"]
+            XCTAssertLessThan(who.frame.minY + 44, app.buttons["page.wheel"].frame.minY, "open tall, text \(size): who gets it is off the page")
+            try hinge.shot("large-text-tall-\(size)")
+        }
+        // Upright again for whatever runs next.
+        for _ in 0..<3 { try hinge.rotateRight() }
+    }
+
     /// A real iPhone Duo, folded by Device Hub: open wide it is a book with the wheel on the left page and the feed on
     /// the right; turned a quarter it splits top and bottom, flat and stood on a table; shut, it is the phone again
     /// and the wheel is still turned to the kind you picked.
