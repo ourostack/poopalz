@@ -156,6 +156,8 @@ struct PooWheel: View {
                 }
             }
             .padding(.horizontal, disc * 0.18)
+            // Any bigger and it spills out of the disc.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             .frame(width: disc * 2, height: disc * 2)
             .background {
                 Teardrop(tip: (Self.innerRatio * radius + radius * 0.03) / disc)

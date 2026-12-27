@@ -72,7 +72,7 @@ struct SendCard: View {
             .accessibilityIdentifier("line.text")
             // One of ours again, if you'd written your own.
             Button { withAnimation(.snappy) { (pick.words, pick.line) = ("", pick.line + 1) } } label: {
-                Text("🎲").font(.title2).frame(width: 44, height: 44).contentShape(.rect)
+                Text("🎲").font(.title2).fixedSize().frame(minWidth: 44, minHeight: 44).contentShape(.rect)
             }
             .buttonStyle(.ouroPress)
             .accessibilityLabel("Another line")
