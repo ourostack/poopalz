@@ -104,7 +104,8 @@ struct PlayRoomTests {
         line.hear(.who([you, pal(poo: true)]))
         await until { room.headline == "Poop synced! 🍕🔥" }
         line.hear(.who([you, pal(poo: true), pal(2, nil, poo: true, through: "Jordan")]))
-        await until { room.headline == "Jordan's pal is here! TRIPLE POOP!" }
+        // Said together with Jordan if it's within the same second.
+        await until { ["Jordan's pal is here! TRIPLE POOP!", "Jordan and 1 other are here! TRIPLE POOP!"].contains(room.headline) }
         room.flush()
         #expect(line.said.last == .bye)
         #expect(room.isOver)
@@ -126,7 +127,7 @@ struct PlayRoomTests {
         line.hear(.who([you]))
         await until { room.others.isEmpty }
         #expect(room.headline == "Jordan flushed! 🚽")
-        #expect(PlayWords.under(room) == "Just you in here. Pals can pop in till you flush.")
+        #expect(PlayWords.under(room) == "Just you and your poo")
         #expect(room.count == 0)
         #expect(!room.isOver)
         // What was thrown before it never comes back.
@@ -740,7 +741,7 @@ struct PlayRoomTests {
         await until { await !fake.lines.isEmpty }
         await fake.lines[0].hear(.react(name: "Nina", emoji: "🦖", at: .now))
         await until { room.headline == "Nina reacted 🦖" }
-        #expect(PlayWords.under(room) == "Just you in here. Pals can pop in till you flush.")
+        #expect(PlayWords.under(room) == "Just you and your poo")
         room.flush()
     }
 
@@ -811,7 +812,7 @@ struct PlayRoomTests {
     @Test func saysWhetherYoureAloneAndIfNotWithWhom() {
         let (jordan, maya, dana) = (pal(poo: true), pal(2, "Maya"), pal(3, "Dana"))
         func says(_ people: [PlayPerson], you: Int = 0) -> [String] { [PlayWords.company(people, you: you), PlayWords.doing(people, you: you)] }
-        #expect(says([you]) == ["Just you in here", "Pals can pop in till you flush."])
+        #expect(says([you]) == ["Just you and your poo", "If a pal pops in, you'll see their name up there."])
         #expect(says([you, maya]) == ["Maya is in here with you", "Popped in to keep you company 👀"])
         #expect(says([you, jordan]) == ["Jordan is in here with you", "Poop synced! 🍕🔥"])
         #expect(says([jordan, maya], you: 2) == ["Jordan is in here with you", "Having a spicy one 🔥"])

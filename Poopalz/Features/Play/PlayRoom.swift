@@ -364,7 +364,7 @@ import SwiftUI
             if hasLanded { open(with: "It landed! \(mine.emoji)") }
         }
         let known = Set(before.map(\.seat))
-        let came = others.filter { !known.contains($0.seat) }
+        let came = others.filter { !$0.asleep && !known.contains($0.seat) }
         if !isNew, !came.isEmpty { arrivals += 1 }
         if !others.isEmpty { once(.hadCompany) }
         // Whoever was already there is on the screen to see. To somebody who can't see it, they're as new.

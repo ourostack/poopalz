@@ -295,7 +295,7 @@ enum PlayWords {
     static func company(_ people: [PlayPerson], you: Int) -> String {
         let others = people.filter { $0.seat != you }
         let awake = others.filter { !$0.asleep }
-        if others.isEmpty { return "Just you in here" }
+        if others.isEmpty { return "Just you and your poo" }
         return awake.isEmpty ? "Just you for now" : "\(few(awake)) \(awake.count == 1 ? "is" : "are") in here with you"
     }
 
@@ -303,7 +303,8 @@ enum PlayWords {
     static func doing(_ people: [PlayPerson], you: Int) -> String {
         let others = people.filter { $0.seat != you }
         let awake = others.filter { !$0.asleep }
-        if others.isEmpty { return "Pals can pop in till you flush." }
+        // The poos have faces, so it says what somebody coming in looks like.
+        if others.isEmpty { return "If a pal pops in, you'll see their name up there." }
         if awake.isEmpty { return others.count == 1 ? "\(name(others[0]))'s phone is away 💤" : "Their phones are away 💤" }
         if awake.count == 1, let one = awake.first {
             if one.poo, let me = people.first(where: { $0.seat == you }), me.poo { return synced([me, one]) }
@@ -320,7 +321,7 @@ enum PlayWords {
     @MainActor static func under(_ room: PlayRoom) -> String {
         let (who, what) = (company(room.people, you: room.seat), doing(room.people, you: room.seat))
         guard let headline = room.headline, room.welcoming.map(headline.hasPrefix) != true else { return what }
-        return room.others.isEmpty ? "\(who). \(what)" : who
+        return who
     }
 
     /// The numbers that get a party, and what's said.

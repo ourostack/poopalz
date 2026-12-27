@@ -1218,7 +1218,7 @@ final class FirstDropUITests: XCTestCase {
             let done = app.buttons["celebration.done"]
             wait(for: "label == '\(button)' AND isEnabled == true", on: done)
             // "It landed!" makes way for who's here after a few seconds.
-            XCTAssertTrue([title, "Just you in here"].contains(app.descendants(matching: .any)["celebration.title"].firstMatch.label))
+            XCTAssertTrue([title, "Just you and your poo"].contains(app.descendants(matching: .any)["celebration.title"].firstMatch.label))
             XCTAssertFalse(app.buttons["brewing.landed"].exists)
             proof("brewing-elsewhere-\(what)")
             // It ignores a tap for a second after it changes.
