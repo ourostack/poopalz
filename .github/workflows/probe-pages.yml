@@ -14,3 +14,4 @@ jobs:
       only-testing: PoopalzUITests/PagesUITests
       prepare: xcodegen generate
       phones: '["iPhone 17"]'
+      before-tests: xcrun simctl spawn "$UDID" defaults write com.apple.Accessibility ReduceMotionEnabled -bool true
