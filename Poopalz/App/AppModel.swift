@@ -118,6 +118,7 @@ final class AppModel {
     let pictures: Pictures
     let backup: LogBackup
     let bowl: InnerBowl
+    let privatePictures: PrivatePictures
     private var showing: Task<Void, Never>?
     private var backingUp: Task<Void, Never>?
     private let tokens: any TokenStore
@@ -143,6 +144,7 @@ final class AppModel {
         self.defaults = defaults
         self.now = now
         backup = LogBackup(api: api, keys: logKeys, defaults: defaults, now: now)
+        privatePictures = PrivatePictures(beside: logFile.url)
         bowl = InnerBowl(keys: logKeys, defaults: defaults)
         telemetry = Telemetry(api: api, defaults: defaults, folder: logFile.url.deletingLastPathComponent())
         pictures = Pictures(api: api)
@@ -501,6 +503,8 @@ final class AppModel {
     }
 
     private func eraseLog(of id: String?) {
+        let theirs = logID == id ? log : (try? file(of: id).load()) ?? GutLog()
+        privatePictures.delete(theirs.entries.map(\.id))
         if logID == id { (log, logUnsaved) = (GutLog(), false) }
         if let id { unsaved[id] = nil }
         let main = defaults.string(forKey: Keys.logOwner) == id
@@ -599,6 +603,7 @@ final class AppModel {
 
     /// Deletes every entry in the private log, here and on your other phones.
     func deleteLog() {
+        privatePictures.delete(log.entries.map(\.id))
         showAgain(log.entries.filter { $0.shown?.isEmpty == false }.compactMap(\.dropID))
         log.removeAll(now: now())
         saveLog()
@@ -859,7 +864,7 @@ final class AppModel {
 
     /// "How'd it go?" was up, and they closed it.
     func asked(_ id: UUID) {
-        let saved = log.entries.first { $0.id == id }?.hasDetails == true
+        let saved = log.entries.first { $0.id == id }?.hasDetails == true || privatePictures.has(id)
         if !saved {
             skipped = id
             defaults.set(id.uuidString, forKey: skippedKey)
@@ -870,13 +875,21 @@ final class AppModel {
     /// Your last one, for the line under the wheel, until you've said how it went, closed it empty or half a day has gone.
     /// 🚨 hasn't gone anywhere yet.
     var unasked: GutLogEntry? {
-        guard let last = log.entries.last, last.type != .warning, !last.hasDetails, last.id != skipped, last.id.uuidString != defaults.string(forKey: skippedKey), now().timeIntervalSince(last.at) < 12 * 3600 else { return nil }
+        guard let last = log.entries.last, last.type != .warning, !last.hasDetails, !privatePictures.has(last.id), last.id != skipped, last.id.uuidString != defaults.string(forKey: skippedKey), now().timeIntervalSince(last.at) < 12 * 3600 else { return nil }
         return last
     }
 
     /// Changes how a logged drop went. They leave this phone only inside the locked backup.
     func addDetails(to id: UUID, bristol: BristolType?, notices: Set<GutNotice>) {
         changeDetails(of: id) { ($0.bristol, $0.notices) = (bristol, notices) }
+    }
+
+    /// Keeps a private picture with an entry. One that arrives after its entry has gone is dropped, as nothing would ever delete it.
+    func keepPicture(_ image: UIImage, for id: UUID) async throws {
+        guard let small = await Task.detached(operation: { PrivatePictures.small(image) }).value else { throw CocoaError(.fileReadCorruptFile) }
+        guard log.entries.contains(where: { $0.id == id }) else { return }
+        try privatePictures.keep(small, for: id)
+        telemetry.count(.keptPicture)
     }
 
     /// The pals who can see it see the change too.
@@ -1006,6 +1019,8 @@ final class AppModel {
         let session = session
         await backup.sync(accountID: id, log: { self.session == session && self.account?.id == id ? self.log : nil }) { merged in
             guard merged != self.log else { return }
+            // Another phone of yours emptied the log.
+            self.privatePictures.delete(Set(self.log.entries.map(\.id)).subtracting(merged.entries.map(\.id)))
             // Another phone of yours changed or deleted one that pals see, and may not have known that they do.
             let now = Dictionary(merged.entries.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
             let changed = self.log.entries.filter { old in (old.shown ?? now[old.id]?.shown) != nil && now[old.id] != old }
