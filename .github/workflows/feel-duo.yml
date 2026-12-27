@@ -28,13 +28,14 @@ jobs:
   feel:
     name: Ouro Feel
     permissions: { contents: read, issues: write } # a phone that stalls goes on an issue here (ouro-ui-apple#558)
-    uses: ourostack/ouro-ui-apple/.github/workflows/feel-phones.yml@main
+    uses: ourostack/ouro-ui-apple/.github/workflows/feel-phones.yml@arimendelow/first-day-jobs-never-start
     with:
       name: Poopalz Duo
+      tooling-ref: arimendelow/first-day-jobs-never-start
       project: Poopalz.xcodeproj
       scheme: Poopalz
       only-testing: PoopalzUITests/FeelUITests PoopalzUITests/DuoUITests/testAddAPalCoversNothing
-      phones: '["iPhone Duo"]'
+      phones: '["iPhone Duo", "iPhone 17"]'
       runner: xcode-27
       prepare: |
         xcodegen generate
