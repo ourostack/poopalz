@@ -174,6 +174,12 @@ final class FirstDropUITests: XCTestCase {
         let save = app.buttons["profile.save"]
         wait(for: "isEnabled == true", on: save)
         proof("onboarding-handle-free")
+        // It starts on, and you can turn it off without leaving.
+        let findable = app.switches["findable"].firstMatch
+        XCTAssertEqual(findable.value as? String, "1", "pals can find you unless you turn it off")
+        app.swipeUp(velocity: .slow)
+        XCTAssertTrue(findable.isHittable && save.isHittable, "the switch and the button should both be in reach")
+        proof("onboarding-findable")
         save.tap()
     }
 
@@ -192,6 +198,9 @@ final class FirstDropUITests: XCTestCase {
         code.tap()
         code.typeText("123456")
         XCTAssertTrue(app.textFields["profile.name"].firstMatch.waitForExistence(timeout: patience))
+        let words = app.switches["findable"].firstMatch.label
+        XCTAssertTrue(words.contains("People who have your number, and your pals' pals, can find you"), words)
+        proof("onboarding-findable-phone")
     }
 
     /// First run on your own, with an invite to send and a code to type.
@@ -778,7 +787,7 @@ final class FirstDropUITests: XCTestCase {
         proof("invite-contacts")
         tapInFront(app.buttons, "Done")
 
-        // Kate is already here; Anna isn't.
+        // Kate is already here, by one of her numbers; Anna isn't.
         let add = app.buttons["Add Kate"].firstMatch
         XCTAssertTrue(add.waitForExistence(timeout: patience))
         proof("invite-picked")

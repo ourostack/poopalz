@@ -51,7 +51,7 @@ const myPals = async (token: string) => (await call("/v1/pals", { token })).body
 describe("signing in with Apple", () => {
   it("someone new makes an account, and a new phone finds it while the old one stays signed in", async () => {
     const first = await apple("new-1");
-    expect(first.body).toEqual({ proof: expect.any(String) });
+    expect(first.body).toEqual({ proof: expect.any(String), foundBy: [] });
     const made = await signUp(first.body.proof, "newone");
     expect(made.status).toBe(201);
 
@@ -109,7 +109,7 @@ describe("signing in with Apple", () => {
     await apple("owner-1", { token: a.token });
     await apple("owner-2", { token: b.token });
     expect((await apple("owner-2", { token: a.token })).body.me.id).toBe(b.id);
-    expect((await apple("stranger", { token: a.token })).body).toEqual({ proof: expect.any(String) });
+    expect((await apple("stranger", { token: a.token })).body).toEqual({ proof: expect.any(String), foundBy: [] });
     expect((await call("/v1/me", { token: a.token })).body).toMatchObject({ id: a.id, signIns: ["apple"] });
   });
 
@@ -283,7 +283,7 @@ describe("signing in with a code", () => {
     };
     expect((await ask("Code@Example.com", { env: box.env as typeof env })).status).toBe(202);
     const one = read();
-    expect((await enter(one.code)).body).toEqual({ proof: expect.any(String) });
+    expect((await enter(one.code)).body).toEqual({ proof: expect.any(String), foundBy: ["email"] });
     expect((await openLink(one.link)).status).toBe(401);
     await ask("code@example.com", { env: box.env as typeof env });
     const two = read();

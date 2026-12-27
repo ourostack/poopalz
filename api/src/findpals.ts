@@ -45,14 +45,15 @@ export async function claimLateInvite(c: Ctx, code: string, hashes: (string | nu
   for (const who of results) if (hashes.includes(await keep(c.env, await sha256Hex(who.subject)))) await claimInvites(c, who, who.subject, code);
 }
 
-/** Turns "Let pals find me" on or off. Off deletes the hashes. */
-export async function setFindable(c: Ctx, account: Account, on: unknown): Promise<void> {
+/** Turns "Let pals find me" on or off. Off deletes the hashes. Older builds only say it finds you by email, so `byPhone` is for those that say more. */
+export async function setFindable(c: Ctx, account: Pick<Account, "id" | "findable">, on: unknown, byPhone: unknown = false): Promise<void> {
   if (typeof on !== "boolean") throw new ApiError(400, "invalid_findable", "findable must be true or false.");
+  if (typeof byPhone !== "boolean") throw new ApiError(400, "invalid_findable", "byPhone must be true or false.");
   const db = c.env.DB;
   const rows = [db.prepare("DELETE FROM findable_emails WHERE account_id = ?1").bind(account.id)];
   if (on) {
-    const emails = await db.prepare("SELECT subject FROM identities WHERE account_id = ?1 AND kind = 'email'").bind(account.id).all<{ subject: string }>();
-    for (const { subject } of emails.results) {
+    const ways = await db.prepare("SELECT subject FROM identities WHERE account_id = ?1 AND (kind = 'email' OR (kind = 'phone' AND ?2))").bind(account.id, byPhone ? 1 : 0).all<{ subject: string }>();
+    for (const { subject } of ways.results) {
       rows.push(db.prepare("INSERT OR REPLACE INTO findable_emails (hash, account_id) VALUES (?1, ?2)").bind(await keep(c.env, await sha256Hex(subject)), account.id));
     }
   }
@@ -72,6 +73,8 @@ export async function findPals(c: Ctx): Promise<Response> {
   await enforce(c.env.DB, [
     [LIMITS.findsPerAccount, account.id],
     [LIMITS.palsPerIp, clientIp(c.request)],
+    [LIMITS.lookedUpPerAccountDay, account.id, hashes.length],
+    [LIMITS.lookedUpPerIpDay, clientIp(c.request), hashes.length],
   ]);
   if (hashes.length === 0) return json({ found: [] });
   const sent = new Map<string, string>();

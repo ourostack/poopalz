@@ -8,6 +8,8 @@ struct ProfileForm: View {
     @OuroKeptState private var name: String
     @OuroKeptState private var handle: String
     let saveLabel: String
+    /// "Let pals find me", when you're joining.
+    let findable: Binding<Bool>?
     let save: (_ name: String, _ handle: String) async throws -> Void
 
     private enum Check: Equatable {
@@ -31,10 +33,11 @@ struct ProfileForm: View {
         return check != .checking
     }
 
-    init(name: String, handle: String, saveLabel: String, save: @escaping (_ name: String, _ handle: String) async throws -> Void) {
+    init(name: String, handle: String, saveLabel: String, findable: Binding<Bool>? = nil, save: @escaping (_ name: String, _ handle: String) async throws -> Void) {
         _name = OuroKeptState(wrappedValue: name)
         _handle = OuroKeptState(wrappedValue: handle)
         self.saveLabel = saveLabel
+        self.findable = findable
         self.save = save
     }
 
@@ -52,6 +55,7 @@ struct ProfileForm: View {
                     .accessibilityIdentifier("profile.handle")
                 status
             }
+            if let findable { FindableSwitch(isOn: findable, by: model.foundBy) }
             if let error { OuroBanner(error, tone: .destructive) }
             OuroButton(saveLabel, size: .lg, shape: .pill, fullWidth: true, loading: saving, haptic: .finished, action: submit)
                 .disabled(!ready)

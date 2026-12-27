@@ -12,6 +12,9 @@ struct OnboardingView: View {
     @State private var highFive = 0
     @State private var codeSent = false
 
+    /// On unless you turn it off, right where you pick your name.
+    @OuroKeptState private var findable = true
+
     var body: some View {
         GeometryReader { screen in
             ScrollView {
@@ -121,8 +124,8 @@ struct OnboardingView: View {
         VStack(spacing: 20) {
             PalArt(pose: .proud, height: 120, alive: true)
             Text("What should your pals call you?").stepTitle()
-            ProfileForm(name: model.appleName, handle: Handle.suggestion(from: model.appleName), saveLabel: "That's me") { name, handle in
-                try await model.createAccount(name: name, handle: handle)
+            ProfileForm(name: model.appleName, handle: Handle.suggestion(from: model.appleName), saveLabel: "That's me", findable: $findable) { name, handle in
+                try await model.createAccount(name: name, handle: handle, findable: findable)
             }
         }
     }

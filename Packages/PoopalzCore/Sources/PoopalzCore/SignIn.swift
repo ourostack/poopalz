@@ -10,8 +10,9 @@ public enum SignIn: Sendable, Equatable {
 
 public enum SignInResult: Sendable, Equatable {
     case signedIn(Account)
-    /// Someone new: make their account with this proof, within the hour.
-    case isNew(proof: String)
+    /// Someone new: make their account with this proof, within the hour. `foundBy` is what a pal could find them by: `phone`
+    /// or `email`, or nothing when Apple hid their address.
+    case isNew(proof: String, foundBy: [String] = [])
 }
 
 /// Everything Poopalz counts. The server adds one to today's total, so it never learns who did it.
