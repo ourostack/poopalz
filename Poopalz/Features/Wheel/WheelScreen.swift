@@ -112,7 +112,7 @@ struct WheelScreen: View {
                     PooWheel(selection: Bindable(pick).type) { tell(isWarning: false) }
                         .padding(.horizontal, 4)
                         .frame(maxWidth: Self.wheelWidth(pageHeight: pageHeight, headingHeight: headingHeight, brewingHeight: brewingHeight))
-                    Button("Something's brewing 🚨") { tell(isWarning: true) }
+                    Button { tell(isWarning: true) } label: { arrowed("Something's brewing 🚨") }
                         .buttonStyle(.ouro(.plain, size: .sm))
                         .accessibilityIdentifier("wheel.brewing")
                         .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { brewingHeight = $0 }
@@ -124,10 +124,7 @@ struct WheelScreen: View {
                             asked = DetailsTarget(id: last.id, visit: model.visit, asking: true)
                             detailsFor = asked
                         } label: {
-                            HStack(spacing: 6) {
-                                Text("How was the \(last.at.formatted(date: .omitted, time: .shortened)) one?")
-                                Image(systemName: "chevron.right").imageScale(.small).accessibilityHidden(true)
-                            }
+                            arrowed("How was the \(last.at.formatted(date: .omitted, time: .shortened)) one?")
                         }
                         .buttonStyle(.ouro(.plain, size: .sm))
                         .accessibilityIdentifier("wheel.howWasIt")
@@ -268,6 +265,14 @@ struct WheelScreen: View {
                 .foregroundStyle(Palette.muted)
         }
         .padding(.top, 4)
+    }
+
+    /// Without the arrow it reads as news rather than a button.
+    private func arrowed(_ words: String) -> some View {
+        HStack(spacing: 6) {
+            Text(words)
+            Image(systemName: "chevron.right").imageScale(.small).accessibilityHidden(true)
+        }
     }
 
     /// Down it goes, and then you're out.

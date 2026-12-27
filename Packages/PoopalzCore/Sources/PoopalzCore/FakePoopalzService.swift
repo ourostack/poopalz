@@ -576,11 +576,11 @@ public actor FakePoopalzService: PoopalzService {
 
     /// Pals, a pal's pals and strangers, some only watching and one asleep.
     private func fill(_ line: FakeLine, beside you: PlayPerson) async {
-        let names = ["Jordan", "Riley", "Maya", "Sam", "Noa", "Theo"]
+        let names = ["Felix", "Maya", "Theo", "Sam", "Noa", "Lee"]
         let people = [you] + (1..<crowd).map { seat in
             let poo = seat % 3 != 2
             return PlayPerson(seat: seat, hue: seat % 8, poo: poo, asleep: seat == 4, name: seat <= names.count ? names[seat - 1] : nil,
-                              kind: poo && seat <= names.count ? PooType.allCases[(seat * 5) % 13] : nil, pal: seat > names.count && seat % 2 == 1 ? "Jordan" : nil)
+                              kind: poo && seat <= names.count ? PooType.allCases[(seat * 5) % 13] : nil, pal: seat > names.count && seat % 2 == 1 ? "Felix" : nil)
         }
         try? await Task.sleep(for: .seconds(1.5))
         line.hear(.who(people))
