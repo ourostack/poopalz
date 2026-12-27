@@ -71,6 +71,6 @@ public struct Review: Equatable, Sendable {
         }
         let much = Measurement(value: grams, unit: UnitMass.grams).formatted(.measurement(width: .abbreviated, usage: .asProvided, numberFormatStyle: .number.precision(.fractionLength(0))))
         // The number and its unit stay on one line.
-        return "At a penny each, that weighs \(much.replacingOccurrences(of: " ", with: "\u{A0}")). About \(like)."
+        return "If each weighs as much as a penny, that's \(much.replacingOccurrences(of: " ", with: "\u{A0}")). About \(like)."
     }
 }
