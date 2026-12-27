@@ -17,7 +17,7 @@ class History:
     """push(path) makes a commit and a CI run that does what untested.py says. Jobs named in fails fail."""
     def __init__(self):
         os.chdir(tempfile.mkdtemp()); sh("init", "-q", "-b", "main"); sh("remote", "add", "origin", ".")
-        self.runs, self.jobs, self.rerun, self.told = [], {}, [], []
+        self.runs, self.jobs, self.before, self.rerun, self.told = [], {}, {}, [], []
         self.push(A); sh("tag", "testflight/1")
         pick.api, again.gh, again.tell = self.api, lambda *a, **k: self.rerun.append(a), lambda repo, title, body, once: self.told.append(title)
         again.limit = lambda repo, job: True if job["conclusion"] == "cancelled" else None
@@ -26,7 +26,16 @@ class History:
         if "/workflows/" in path: return {"workflow_runs": self.runs[::-1] if "ci.yml" in path else []}
         if "/statuses" in path: return []
         run = next(r for r in self.runs if f"/runs/{r['id']}" in path)
-        return {"jobs": self.jobs[run["id"]]} if "/jobs" in path else run
+        if "/jobs" not in path: return run
+        # GitHub's plain address has the newest attempt's jobs. Under an attempt, that attempt's.
+        if "/attempts/" not in path or f"/attempts/{run['run_attempt']}/" in path: return {"jobs": self.jobs[run["id"]]}
+        return {"jobs": self.before[run["id"]]}
+
+    def goes_again(self, run, name):
+        """This job starts again, in a new attempt."""
+        self.before[run] = self.jobs[run]
+        self.jobs[run] = [{**j, "status": "queued", "conclusion": None} if j["name"] == name else j for j in self.jobs[run]]
+        self.runs[run - 1] = {**self.runs[run - 1], "status": "in_progress", "run_attempt": 2}
 
     def say(self, script, *args):
         out, was = io.StringIO(), sys.argv
@@ -76,6 +85,14 @@ def refused(*args, **k):
     raise subprocess.CalledProcessError(1, args, stderr="already running")
 again.gh = refused; h.after(a)
 check("when something else started it first, that's fine", h.runs[a - 1]["run_attempt"] == 2)
+h = History(); a = h.push("Poopalz/B.swift", fails=[T]); listed = h.runs[::-1]
+h.goes_again(a, T)
+check("a tour that goes again hasn't passed yet", not h.ships())
+def stale(path): return {"workflow_runs": listed if "ci.yml" in path else []} if "/workflows/" in path else h.api(path)
+pick.api = stale
+check("nor when it starts again just after pick.py listed the runs", not h.ships())
+pick.api = h.api; n = h.push("sites/x.html")
+check("and a site change meanwhile takes no Mac for the phones", h.jobs[n][1]["conclusion"] == "skipped")
 h = History(); h.push("Poopalz/B.swift", fails=[pick.ASKS])
 check("when the job that decides what runs fails, the tests still count", h.ships())
 h = History(); a = h.push("Poopalz/B.swift", limit=[pick.PHONE]); h.after(a)

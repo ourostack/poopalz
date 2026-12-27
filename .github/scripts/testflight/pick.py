@@ -73,6 +73,7 @@ def verdict(jobs, tour, done=True):
     key = [j for j in mine if (tour or j["name"] == PHONE) and j["conclusion"] != "skipped"]
     if not done: return "running" if key or not mine else None
     if not key: return None
+    if any(j["status"] != "completed" for j in mine): return "running"
     ends = {j["conclusion"] for j in mine}
     if ends & {"failure", "timed_out"}: return "failed"
     # The tour's scripts passing isn't the tour.
@@ -83,10 +84,14 @@ def halves(repo, runs):
     """(ci, tours) as choose() takes them, from CI runs."""
     ci, tours = [], []
     for r in runs:
-        jobs = api(f"repos/{repo}/actions/runs/{r['id']}/jobs?per_page=100")["jobs"]
+        # By its attempt: another can start while this reads, and what it hasn't finished isn't this one's answer.
+        jobs = lambda n: api(f"repos/{repo}/actions/runs/{r['id']}/attempts/{n}/jobs?per_page=100")["jobs"]
+        now, n = jobs(r["run_attempt"]), r["run_attempt"]
         for tour, into in ((False, ci), (True, tours)):
-            v = verdict(jobs, tour, r["status"] == "completed")
-            if v == "running" and r["run_attempt"] == 1: continue
+            v = verdict(now, tour, r["status"] == "completed")
+            if v == "running" and n == 1: continue
+            # What had passed isn't what is running again.
+            if v == "running" and verdict(jobs(n - 1), tour) == "passed": v = "passed"
             if v: into.append({"sha": r["head_sha"], "passed": v == "passed", "again": v == "running", "url": r["html_url"], "at": r["created_at"]})
     return ci, tours
 
