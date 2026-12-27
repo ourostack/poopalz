@@ -1,0 +1,58 @@
+name: Probe send flow frames
+on:
+  push:
+    branches: [probe/send-flow-frames]
+permissions:
+  contents: read
+jobs:
+  frames:
+    runs-on: macos-26
+    timeout-minutes: 60
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/select-xcode
+      - name: Install XcodeGen
+        run: |
+          # Ouro UI's script, at a fixed commit: XcodeGen from its own release, checked by SHA-256. Homebrew's sandbox check
+          # fails on some runners before anything builds (ouro-ui-apple#318).
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/install-xcodegen.sh" \
+            https://raw.githubusercontent.com/ourostack/ouro-ui-apple/c033da3a75dcb42bddb8e678777a69ac922a3212/scripts/install-xcodegen.sh
+          bash "$RUNNER_TEMP/install-xcodegen.sh" --prefix "$RUNNER_TEMP/xcodegen"
+      - run: xcodegen generate
+      - name: Boot an iPhone simulator, so it sets itself up while the app builds
+        env:
+          PHONE: iPhone
+        run: |
+          set -euo pipefail
+          udid="$(xcrun simctl list devices available -j | python3 -c '
+          import json,os,sys
+          d=json.load(sys.stdin)["devices"]
+          rt=sorted([k for k in d if "iOS" in k], key=lambda k: [int(x) for x in k.split("iOS-")[-1].split("-")])
+          for k in reversed(rt):
+              for dev in d[k]:
+                  if dev["name"].startswith("iPhone") and os.environ["PHONE"] in dev["name"]: print(dev["udid"]); sys.exit()
+          ')"
+          xcrun simctl boot "$udid"
+          echo "SIM=$udid" >> "$GITHUB_ENV"
+      - name: Walk
+        continue-on-error: true
+        run: |
+          mkdir -p build
+          xcrun simctl bootstatus "$SIM" -b > /dev/null
+          xcodebuild test -quiet -project Poopalz.xcodeproj -scheme Poopalz -destination "id=$SIM" -only-testing:PoopalzUITests/ProbeSendFlow -resultBundlePath build/Test.xcresult CODE_SIGNING_ALLOWED=NO
+      - name: Keep the pictures
+        run: |
+          xcrun xcresulttool export attachments --path build/Test.xcresult --output-path out
+          mkdir pics
+          python3 -c "
+          import json,shutil,os
+          for t in json.load(open('out/manifest.json')):
+              for a in t['attachments']:
+                  n=a['suggestedHumanReadableName']
+                  if n.startswith('probe-'):
+                      shutil.copy('out/'+a['exportedFileName'],'pics/'+n.split('_')[0]+os.path.splitext(n)[1])
+          "
+          ls -la pics | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with: { name: send-flow-pictures, path: pics, retention-days: 30 }
