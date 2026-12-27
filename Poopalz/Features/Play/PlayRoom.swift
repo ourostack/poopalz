@@ -18,6 +18,8 @@ import SwiftUI
     private(set) var seat = 0
     /// You've flushed, or everybody pooping has.
     private(set) var isOver = false
+    /// It was you, on this phone.
+    private(set) var hasFlushed = false
     /// When the last flush was, while it's still going down the pan, and what's in it.
     private(set) var flushing: Date?
     @ObservationIgnored private(set) var flushed: [PlayField.Spot] = []
@@ -152,6 +154,7 @@ import SwiftUI
     /// You're done: everything goes down the pan, here and on everybody's phone.
     func flush() {
         guard !isOver else { return }
+        hasFlushed = true
         leave()
         end()
     }
@@ -187,6 +190,9 @@ import SwiftUI
         connecting = nil
     }
 
+    /// It ended, and not from here: another phone of yours did it, or everybody else has gone. There's nothing left to do but go.
+    var endedElsewhere: Bool { isOver && !hasFlushed }
+
     /// You've had a feeling 🚨, and nothing yet.
     var isBrewing: Bool { isPooping && kind == .warning }
     /// What to say once it has landed.
@@ -196,6 +202,8 @@ import SwiftUI
     func land(_ kind: PooType, dropID: String?, saying words: String) {
         guard isBrewing, !hasLeft else { return }
         (self.kind, landed) = (kind, words)
+        // Your face too, without waiting to hear it back.
+        if let me = people.firstIndex(where: { $0.seat == seat }) { people[me].kind = kind }
         announce(words)
         Task { await toss(Array(repeating: Chosen(kind.emoji), count: 5)) }
         if self.dropID == nil, let dropID {

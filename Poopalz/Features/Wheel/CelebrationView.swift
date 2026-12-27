@@ -7,35 +7,42 @@ import SwiftUI
 struct CelebrationView: View {
     let celebration: WheelScreen.Celebration
     let texter: InviteTexter
+    /// The send page is still over it.
+    let isCovered: Bool
+    /// What it turned out to be is on its way.
+    let isBusy: Bool
     let onLand: () -> Void
     let onDone: () -> Void
     @Environment(AppModel.self) private var model
+    @Environment(\.ouroToast) private var toast
 
     private var room: PlayRoom { celebration.room }
 
     var body: some View {
-        PlayScreen(room: room, title: title, message: message, titleID: "celebration.title") { sideBySide in
-            let isBrewing = room.isBrewing && !room.isOver
-            let buttons = sideBySide ? AnyLayout(HStackLayout(spacing: 10)) : AnyLayout(VStackLayout(spacing: 10))
-            buttons {
-                if isBrewing { LandingButton(size: sideBySide ? .md : .lg, action: onLand) }
-                let isAlone = model.pals.isEmpty && !room.isOver && !isBrewing
-                if isAlone, let account = model.account { InviteAPal(account: account, size: sideBySide ? .md : .lg, texter: texter) }
-                OuroButton(isBrewing ? "False alarm" : "Flush 🚽", variant: isBrewing ? .plain : isAlone ? .soft : .solid, size: .lg, shape: .pill, fullWidth: true, action: onDone)
-                    .accessibilityIdentifier("celebration.done")
+        PlayScreen(room: room, title: title, message: message, titleID: "celebration.title", isCovered: isCovered, buttons: buttons)
+            .task(id: isCovered) {
+                guard !isCovered, !room.hasRained else { return }
+                AccessibilityNotification.Announcement("\(celebration.sent ? "Dropped" : "Logged"). \(celebration.message)").post()
+                await room.rain()
+                room.left(await model.newReactions())
             }
-        }
-        .task {
-            guard !room.hasRained else { return }
-            AccessibilityNotification.Announcement("\(celebration.sent ? "Dropped" : "Logged"). \(celebration.message)").post()
-            await room.rain()
-            room.left(await model.newReactions())
-        }
+    }
+
+    var buttons: [LooButton?] {
+        // With nobody to tell, the thing to do is get somebody.
+        let invite = celebration.isAlone ? LooButton(words: "Invite a pal", id: "celebration.invite", variant: celebration.type == .warning ? .soft : .solid, isOff: room.isOver) {
+            if let account = model.account { texter.start(model, handle: account.handle) { toast($0, tone: .destructive) } }
+        } : nil
+        if room.isBrewing, !room.endedElsewhere { return [.landing(isBusy: isBusy, isOff: room.isOver, action: onLand), .falseAlarm(isOff: room.isOver, action: onDone)] }
+        let flush = LooButton.flush(room, id: "celebration.done", variant: celebration.isAlone && celebration.type != .warning ? .soft : .solid, action: onDone)
+        // One that was brewing had two, and Flush is where "It's happening!" was.
+        if celebration.type == .warning { return [flush, invite] }
+        return celebration.isAlone ? [invite, flush] : [flush]
     }
 
     private var title: String {
         if room.isOver { return room.isBrewing ? PlayWords.falseAlarm : "Flushed! 🚽" }
-        return PlayWords.now(room.people, you: room.seat) ?? (room.isBrewing ? "Something's brewing… 🚨" : "\(room.landed != nil ? "It landed" : celebration.sent ? "Dropped" : "Logged")! \(room.kind.emoji)")
+        return PlayWords.now(room.people, you: room.seat) ?? (room.isBrewing ? "Something's brewing… 🚨" : "\(celebration.type == .warning ? "It landed" : celebration.sent ? "Dropped" : "Logged")! \(room.kind.emoji)")
     }
 
     private var message: String { room.others.isEmpty && !room.isOver ? room.landed ?? celebration.message : "" }

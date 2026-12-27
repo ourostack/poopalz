@@ -24,6 +24,13 @@ jobs:
       # Builds before this commit open a sheet by themselves. The kit then never sees them; the tags on GitHub stay.
       - name: Leave out builds with pop-ups
         run: git tag --no-contains 129a396715d987a774f835f3754f80287ade6929 --list 'testflight/*' | xargs -r git tag -d
+      # On a shut iPhone Duo, Ouro HX 1.20.0 and 1.21.0 put a full-height sheet under the clock, its Close button too
+      # (ourostack/anyhoo#1444).
+      - name: Leave out builds whose sheets run under the clock
+        run: |
+          for tag in $(git tag --list 'testflight/*'); do
+            if git show "$tag:project.yml" | grep -A2 'ourostack/ouro-ui-apple$' | grep -qE 'ersion: 1\.2[01]\.0$'; then git tag -d "$tag"; fi
+          done
       - uses: ourostack/apple-distribution-kit/app-store@main
         with:
           bundle-id: com.poopalz.app

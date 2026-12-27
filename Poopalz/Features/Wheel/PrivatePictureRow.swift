@@ -10,6 +10,7 @@ struct PrivatePictureRow: View {
     @Environment(\.ouroToast) private var toast
     @State private var isChoosing = false
     @State private var isTaking = false
+    @State private var isDeleting = false
     @State private var chosen: PhotosPickerItem?
     @State private var isShown = false
     @State private var picture: UIImage?
@@ -49,11 +50,8 @@ struct PrivatePictureRow: View {
                 .accessibilityLabel(isShown ? "Your picture" : "Your picture, hidden")
                 .accessibilityHint(isShown ? "Hides it" : "Shows it")
                 .accessibilityIdentifier("picture.kept")
-                OuroButton("Delete it", systemImage: "trash", tone: .destructive, variant: .plain, size: .sm) {
-                    model.privatePictures.delete([entry])
-                    (isShown, picture) = (false, nil)
-                }
-                .accessibilityIdentifier("picture.delete")
+                OuroButton("Delete it", systemImage: "trash", tone: .destructive, variant: .plain, size: .sm) { isDeleting = true }
+                    .accessibilityIdentifier("picture.delete")
             } else {
                 Menu {
                     if UIImagePickerController.isSourceTypeAvailable(.camera) { Button("Take one", systemImage: "camera", action: take) }
@@ -73,6 +71,11 @@ struct PrivatePictureRow: View {
                 .font(.poopalz(.footnote, weight: .regular))
                 .foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+        .ouroConfirmDialog("Delete this picture?", isPresented: $isDeleting, description: "Poopalz can't get it back.",
+                           confirmLabel: "Delete picture", tone: .destructive) {
+            model.privatePictures.delete([entry])
+            (isShown, picture) = (false, nil)
         }
         .photosPicker(isPresented: $isChoosing, selection: $chosen, matching: .images)
         .onChange(of: chosen) {

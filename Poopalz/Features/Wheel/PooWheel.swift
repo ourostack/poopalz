@@ -2,15 +2,21 @@ import OuroHX
 import PoopalzCore
 import SwiftUI
 
-/// The 13 kinds of poo on a selector wheel: turn it with a finger or tap a kind, and the one you chose snaps under
+/// The 12 kinds of poo on a selector wheel: turn it with a finger or tap a kind, and the one you chose snaps under
 /// the pointer. Never random. It carries momentum, clicks a detent (with a haptic) at each
 /// segment, and settles with a little bounce so one kind sits under the pointer.
 struct PooWheel: View {
     @Binding var selection: PooType
+    /// What the middle says, and what tapping it does.
+    var action = "Next"
+    /// What tests call it: this, and this with ".drop" for the middle.
+    var id = "wheel"
+    /// False until somebody turns it or taps a kind, where the middle sends straight away: it waits, and says "Pick one".
+    var isPicked: Binding<Bool> = .constant(true)
     var onDrop: () -> Void
 
-    static let types = PooType.allCases
-    static let segment = 360.0 / Double(PooType.allCases.count)
+    static let types = PooType.onTheWheel
+    static let segment = 360.0 / Double(types.count)
 
     @State private var rotation: Double = 0
     @State private var dragLast: Double?
@@ -63,7 +69,11 @@ struct PooWheel: View {
                         @unknown default: break
                         }
                     }
-                    .accessibilityIdentifier("wheel")
+                    // The one it's on. By name, because a double tap would make all of it a button.
+                    .accessibilityActions {
+                        if !isPicked.wrappedValue { Button("Pick \(selection.name)") { settle(to: rotation) } }
+                    }
+                    .accessibilityIdentifier(id)
                 centre(radius: radius)
             }
             .frame(width: side, height: side)
@@ -82,7 +92,7 @@ struct PooWheel: View {
 
     // MARK: Drawing
 
-    /// His ring: 13 slices in his greens running to brown, cream gaps between them, each kind's emoji as text.
+    /// His ring: 12 slices in his greens running to brown, cream gaps between them, each kind's emoji as text.
     private func ring(radius: CGFloat) -> some View {
         let inner = radius * Self.innerRatio
         let middle = (radius + inner) / 2
@@ -107,26 +117,30 @@ struct PooWheel: View {
         let disc = radius * Self.centreRatio
         return Button(action: onDrop) {
             VStack(spacing: radius * 0.02) {
-                Text(selection.emoji)
-                    .font(.system(size: radius * 0.24))
-                    .contentTransition(.numericText())
-                Text(selection.hashtag)
+                if isPicked.wrappedValue {
+                    Text(selection.emoji)
+                        .font(.system(size: radius * 0.24))
+                        .contentTransition(.numericText())
+                }
+                Text(isPicked.wrappedValue ? selection.hashtag : "Pick one")
                     .font(.poopalz(size: radius * 0.13, weight: .medium, relativeTo: .title3))
                     .foregroundStyle(.white)
                     .shadow(color: .black.opacity(0.18), radius: 1, y: 1)
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
                     .contentTransition(.opacity)
-                Text("Send")
-                    .font(.poopalz(size: radius * 0.09, weight: .heavy, relativeTo: .headline))
-                    .textCase(.uppercase)
-                    .kerning(1)
-                    .foregroundStyle(Palette.brown)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    .padding(.horizontal, radius * 0.08)
-                    .padding(.vertical, radius * 0.025)
-                    .background(Color(hex: 0xFCF5EB), in: .capsule)
+                if isPicked.wrappedValue {
+                    Text(action)
+                        .font(.poopalz(size: radius * 0.09, weight: .heavy, relativeTo: .headline))
+                        .textCase(.uppercase)
+                        .kerning(1)
+                        .foregroundStyle(Palette.brown)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                        .padding(.horizontal, radius * 0.08)
+                        .padding(.vertical, radius * 0.025)
+                        .background(Color(hex: 0xFCF5EB), in: .capsule)
+                }
             }
             .padding(.horizontal, disc * 0.18)
             .frame(width: disc * 2, height: disc * 2)
@@ -140,8 +154,9 @@ struct PooWheel: View {
             .animation(.snappy, value: selection)
         }
         .buttonStyle(.ouroPress)
-        .accessibilityLabel("Send \(selection.hashtag) to your pals")
-        .accessibilityIdentifier("wheel.drop")
+        .disabled(!isPicked.wrappedValue)
+        .accessibilityLabel(isPicked.wrappedValue ? "\(action), with \(selection.hashtag)" : "Pick one")
+        .accessibilityIdentifier("\(id).drop")
     }
 
     // MARK: Turning
@@ -182,6 +197,11 @@ struct PooWheel: View {
 
     /// Tapping a segment turns the wheel to it.
     private func tap(at point: CGPoint, center: CGPoint) {
+        // The middle is the button's, even if the tap got past it. The nearest kind to it is anybody's guess.
+        guard hypot(point.x - center.x, point.y - center.y) > center.x * Self.innerRatio else {
+            if isPicked.wrappedValue { onDrop() }
+            return
+        }
         let angle = Self.angle(of: point, around: center)
         // The segment under the finger, in the wheel's own frame.
         let local = angle - rotation
@@ -219,6 +239,7 @@ struct PooWheel: View {
         let snapped = (target / Self.segment).rounded() * Self.segment
         withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.38, dampingFraction: 0.55)) {
             rotation = snapped
+            isPicked.wrappedValue = true
         }
     }
 }
