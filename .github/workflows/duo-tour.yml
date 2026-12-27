@@ -9,8 +9,8 @@ name: Duo tour
 # shots/poses/ from the script.
 #
 # Only the xcode-27 runner has Xcode 27.1 and the iPhone Duo, and the tour takes 35 to 55 minutes. So a pull request
-# runs it only when it changes the tour itself; main runs it when the app or its UI tests change; and anyone can run
-# it by hand on a branch (Actions, Duo tour, Run workflow).
+# runs it only when it changes the tour itself; main runs it inside CI when the app or its UI tests change; and anyone
+# can run it by hand on a branch (Actions, Duo tour, Run workflow).
 
 on:
   workflow_dispatch:
@@ -19,34 +19,16 @@ on:
       - .github/workflows/duo-tour.yml
       - .github/scripts/duo/**
       - .github/actions/select-xcode/**
-  push:
-    branches: [main]
-    # Everything but what can't change the screen, so a new folder is toured without anyone listing it here. TestFlight
-    # waits for this tour (.github/scripts/testflight/pick.py, whose test compares the two lists).
-    paths:
-      - '**'
-      - '!sites/**'
-      - '!api/**'
-      - '!brand/**'
-      - '!docs/**'
-      - '!scripts/**'
-      - '!distribution/**'
-      - '!PoopalzTests/**'
-      - '!.gitignore'
-      - '!**/*.md'
-      - '!.github/**'
-      - .github/workflows/duo-tour.yml
-      - .github/scripts/duo/**
-      - .github/actions/select-xcode/**
+  # main's CI run calls it (ci.yml), when the app or its UI tests changed since the last tour.
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: duo-tour-${{ github.event.pull_request.number || github.ref }}
-  # A new push to a pull request replaces its tour. On main a tour runs to the end and the newest push waits its
-  # turn: with cancelling there, four tours in a row were cancelled on 2026-12-22 (51150156393, 51159128146,
-  # 51159245317, 51159277193) and main had no finished tour, so no pictures.
+  # In main's CI the workflow's name is CI, so a tour started by hand never replaces that one.
+  group: duo-tour-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # A new push to a pull request replaces its tour. On main a tour runs to the end.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

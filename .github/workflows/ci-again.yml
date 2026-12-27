@@ -1,0 +1,31 @@
+name: After CI on main
+
+# Gives a Duo tour that its Mac spoiled another go, and files an issue when app changes are stuck. The rules are in
+# .github/scripts/testflight/again.py. Apart from testflight.yml, whose queue keeps only the newest run and could drop this.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: write
+  contents: read
+  issues: write
+
+jobs:
+  again:
+    name: Does the tour go again?
+    if: github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main, fetch-depth: 0 }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/testflight/tags.py "$GITHUB_REPOSITORY"
+          TZ=UTC python3 .github/scripts/testflight/again.py "$GITHUB_REPOSITORY" "$RUN"
