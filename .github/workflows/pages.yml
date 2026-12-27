@@ -1,12 +1,13 @@
 name: Pages
 
-# Saves every page of a build that's out, on made-up pals, and compares them with the last build's: pages, buttons, and taps
-# to send a poo. What grew goes in the run's summary (ouro-ui-apple#578). TestFlight starts it, and it holds nothing back.
+# Saves every page of a build that's out, on made-up pals, and compares them with the last ones saved: pages, buttons, and taps
+# to send a poo. What grew goes in the run's summary (ouro-ui-apple#578). TestFlight starts it, and no build waits for it.
+# When builds come faster than this runs, only the newest waits, so one can be left out and the next shows both's changes.
 on:
   workflow_dispatch:
     inputs:
       sha:
-        description: The commit that went out (default the newest)
+        description: The commit that went out (default main's newest)
         required: false
         type: string
 
