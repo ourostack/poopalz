@@ -1014,6 +1014,7 @@ final class FirstDropUITests: XCTestCase {
         let sure = app.buttons["Delete picture"].firstMatch
         XCTAssertTrue(sure.waitForExistence(timeout: patience))
         proof("picture-delete")
+        XCTAssertFalse(app.buttons["details.done"].isHittable, "The question should cover the whole page")
         app.buttons["Cancel"].firstMatch.tap()
         XCTAssertTrue(sure.waitForNonExistence(timeout: patience))
         XCTAssertTrue(kept.exists, "Cancel deleted the picture")

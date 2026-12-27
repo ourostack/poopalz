@@ -6,11 +6,12 @@ import SwiftUI
 /// A picture for your own log. It's blurred until you tap it, and again when you leave the app, as you may not be alone.
 struct PrivatePictureRow: View {
     let entry: UUID
+    /// The question covers the page it's asked on, so the page asks it.
+    @Binding var isDeleting: Bool
     @Environment(AppModel.self) private var model
     @Environment(\.ouroToast) private var toast
     @State private var isChoosing = false
     @State private var isTaking = false
-    @State private var isDeleting = false
     @State private var chosen: PhotosPickerItem?
     @State private var isShown = false
     @State private var picture: UIImage?
@@ -67,16 +68,12 @@ struct PrivatePictureRow: View {
                 }
                 .accessibilityIdentifier("picture.add")
             }
-            Text("It stays on this phone. Pals and Poopalz never get it, and it isn't backed up, so it goes if the phone does.")
+            Text("It stays on this phone. Pals and Poopalz never get it. It isn't backed up, so if you lose this phone, you lose the picture.")
                 .font(.poopalz(.footnote, weight: .regular))
                 .foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .ouroConfirmDialog("Delete this picture?", isPresented: $isDeleting, description: "Poopalz can't get it back.",
-                           confirmLabel: "Delete picture", tone: .destructive) {
-            model.privatePictures.delete([entry])
-            (isShown, picture) = (false, nil)
-        }
+        .onChange(of: model.privatePictures.has(entry)) { _, has in if !has { (isShown, picture) = (false, nil) } }
         .photosPicker(isPresented: $isChoosing, selection: $chosen, matching: .images)
         .onChange(of: chosen) {
             guard let chosen else { return }
