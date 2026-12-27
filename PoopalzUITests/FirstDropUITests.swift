@@ -224,7 +224,7 @@ final class FirstDropUITests: XCTestCase {
     }
 
     /// Sending your first invite is when you're asked about notifications, before anyone can join.
-    func testTheFirstInviteAsksAboutNotifications() {
+    @MainActor func testTheFirstInviteAsksAboutNotifications() {
         let app = launch()
         signIn(app)
         pickHandle(app)
@@ -234,9 +234,7 @@ final class FirstDropUITests: XCTestCase {
         let share = app.buttons["invite.share"]
         XCTAssertTrue(share.waitForExistence(timeout: patience))
         share.tap()
-        let copy = app.descendants(matching: .any)["Copy"].firstMatch
-        XCTAssertTrue(copy.waitForExistence(timeout: patience))
-        copy.tap()
+        copyFromTheShareSheet(app, patience: patience)
         XCTAssertTrue(app.staticTexts["push.question"].waitForExistence(timeout: patience))
         XCTAssertEqual(app.staticTexts["push.question"].label, "Want to know when your pal joins?")
         sleep(1)
@@ -289,9 +287,11 @@ final class FirstDropUITests: XCTestCase {
 
         // Both ways back, and a swipe on Me itself leaves Me working.
         let window = app.windows.firstMatch
-        func swipeFromTheEdge() {
+        // The page follows the finger only once the home screen has let go of the touch: 0.1 s here, but 0.33 s on a slow
+        // Mac (#267). At the usual 500 points a second that left the page about halfway, so it slid back.
+        func swipeFromTheEdge(to end: Double = 0.9, _ speed: XCUIGestureVelocity = 200) {
             window.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.6))
-                .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.6)))
+                .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: end, dy: 0.6)), withVelocity: speed, thenHoldForDuration: 0)
         }
         app.buttons["bar.back"].tap()
         XCTAssertTrue(app.switches["me.backup"].firstMatch.waitForNonExistence(timeout: patience), "Back should leave Settings")

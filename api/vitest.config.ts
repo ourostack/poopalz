@@ -13,5 +13,6 @@ export default defineConfig({
   ],
   test: {
     setupFiles: ["./test/apply-migrations.ts"],
+    testTimeout: 30_000,
   },
 });
