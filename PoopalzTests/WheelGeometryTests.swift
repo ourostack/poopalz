@@ -48,6 +48,7 @@ struct WheelGeometryTests {
 
     @Test func everyKindHasOneOfAriSColours() {
         #expect(Palette.wheel.count == PooWheel.types.count)
+        #expect(Set(Palette.wheel).count == Palette.wheel.count)
         #expect(Palette.wheel.first == 0x9C9A1E)
         #expect(Palette.wheel.last == 0x704221)
     }

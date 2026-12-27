@@ -422,6 +422,7 @@ final class FirstDropUITests: XCTestCase {
         // Who to tell.
         let send = app.buttons["picker.send"]
         XCTAssertTrue(send.waitForExistence(timeout: patience))
+        XCTAssertTrue(app.staticTexts["Who do you want to tell about your 💩?"].exists)
         proof("picker")
         send.tap()
 
@@ -1112,6 +1113,8 @@ final class FirstDropUITests: XCTestCase {
         proof("brewing-button")
         app.buttons["wheel.brewing"].tap()
         XCTAssertTrue(app.buttons["picker.send"].waitForExistence(timeout: patience))
+        XCTAssertTrue(app.staticTexts["Who do you want to warn?"].exists, "there's no 💩 to tell them about yet")
+        proof("brewing-picker")
         app.buttons["picker.send"].tap()
         let landed = app.buttons["brewing.landed"]
         XCTAssertTrue(landed.waitForExistence(timeout: patience))

@@ -8,7 +8,7 @@ import type { PooType } from "./types";
 // The way into a loo. The database only suggests one: the room has the last word (room.ts).
 
 export interface MyDrop { id: string; type: PooType; at: string }
-type Build = Pick<Guest, "v" | "strangers">;
+type Build = Pick<Guest, "v" | "strangers" | "anyKind">;
 
 const room = (env: Env, loo: string) => env.ROOMS.getByName(loo);
 

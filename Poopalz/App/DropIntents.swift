@@ -3,12 +3,12 @@ import PoopalzCore
 
 /// The wheel's kinds and 🚨, for Siri and Shortcuts. App Intents reads these names while the app builds, so they're spelled out here.
 enum PooKind: String, AppEnum {
-    case warning, gassy, baby, perfect, watery, coffee, pizza, beer, stanky, giant, spicy, explosive, goodOl
+    case warning, gassy, baby, brick, perfect, watery, coffee, pizza, beer, stanky, giant, splash, spicy, explosive, goodOl
 
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Kind of Poo"
     static let caseDisplayRepresentations: [PooKind: DisplayRepresentation] = [
-        .warning: "Warning", .gassy: "Gassy", .baby: "Baby", .perfect: "Perfect", .watery: "Watery", .coffee: "Coffee", .pizza: "Pizza",
-        .beer: "Beer", .stanky: "Stanky", .giant: "Giant", .spicy: "Spicy", .explosive: "Explosive", .goodOl: "Good Ol'",
+        .warning: "Warning", .gassy: "Gassy", .baby: "Baby", .brick: "Brick", .perfect: "Perfect", .watery: "Watery", .coffee: "Coffee", .pizza: "Pizza",
+        .beer: "Beer", .stanky: "Stanky", .giant: "Giant", .splash: "Splash", .spicy: "Spicy", .explosive: "Explosive", .goodOl: "Good Ol'",
     ]
 
     var type: PooType { PooType(rawValue: rawValue) ?? .goodOl }
@@ -21,7 +21,7 @@ struct DropIntent: AppIntent {
     static let authenticationPolicy = IntentAuthenticationPolicy.requiresAuthentication
     static var parameterSummary: some ParameterSummary { Summary("Drop a \(\.$kind) one and tell my pals") }
 
-    @Parameter(title: "Kind", description: "Which of the 13 kinds it was, such as Pizza or Perfect.", default: .goodOl) var kind: PooKind
+    @Parameter(title: "Kind", description: "Which kind it was, such as Pizza or Perfect.", default: .goodOl) var kind: PooKind
     @Dependency private var model: AppModel
 
     @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
@@ -43,7 +43,7 @@ struct LogPrivatelyIntent: AppIntent {
     static let authenticationPolicy = IntentAuthenticationPolicy.requiresAuthentication
     static var parameterSummary: some ParameterSummary { Summary("Log a \(\.$kind) one privately") }
 
-    @Parameter(title: "Kind", description: "Which of the 13 kinds it was, such as Pizza or Perfect.", default: .goodOl) var kind: PooKind
+    @Parameter(title: "Kind", description: "Which kind it was, such as Pizza or Perfect.", default: .goodOl) var kind: PooKind
     @Dependency private var model: AppModel
 
     @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {

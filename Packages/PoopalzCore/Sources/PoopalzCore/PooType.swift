@@ -1,11 +1,16 @@
 import Foundation
 
-/// The 13 kinds of poo, from the 2016 app (`Shits.swift`). Emoji are plain Unicode text,
+/// The kinds of poo: 13 from the 2016 app (`Shits.swift`), then 🧱 and 🌊. Emoji are plain Unicode text,
 /// drawn by the system font, never shipped as images (App Review Guidelines 4.5.6 and 5.2.5).
 public enum PooType: String, CaseIterable, Codable, Sendable, Identifiable {
-    case warning, gassy, baby, perfect, watery, coffee, pizza, beer, stanky, giant, spicy, explosive, goodOl
+    case warning, gassy, baby, brick, perfect, watery, coffee, pizza, beer, stanky, giant, splash, spicy, explosive, goodOl
 
     public var id: String { rawValue }
+
+    /// One from a newer app is a 💩 here, so it can't stop the rest of a feed or a loo from being read.
+    public init(from decoder: any Decoder) throws {
+        self = try PooType(rawValue: decoder.singleValueContainer().decode(String.self)) ?? .goodOl
+    }
 
     /// The kinds you can have had. A 🚨 is one that's still brewing, so it isn't on the wheel.
     public static let onTheWheel = allCases.filter { $0 != .warning }
@@ -15,6 +20,7 @@ public enum PooType: String, CaseIterable, Codable, Sendable, Identifiable {
         case .warning: "🚨"
         case .gassy: "💨"
         case .baby: "👶"
+        case .brick: "🧱"
         case .perfect: "👌"
         case .watery: "💦"
         case .coffee: "☕️"
@@ -22,6 +28,7 @@ public enum PooType: String, CaseIterable, Codable, Sendable, Identifiable {
         case .beer: "🍺"
         case .stanky: "😷"
         case .giant: "🐘"
+        case .splash: "🌊"
         case .spicy: "🔥"
         case .explosive: "💥"
         case .goodOl: "💩"

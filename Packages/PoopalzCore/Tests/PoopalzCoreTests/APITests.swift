@@ -56,6 +56,17 @@ import Testing
         #expect(body.items[0].at.timeIntervalSince1970.rounded() == 1_797_786_000)
     }
 
+    /// One pal with a newer app must not cost you the whole feed, or the loo.
+    @Test func aKindFromANewerAppIsAPoo() throws {
+        let items = """
+        [{"id":"d1","from":{"id":"u1","name":"Felix"},"type":"fromTheFuture","at":"2026-12-20T17:00:00Z","mine":false,"reactions":[]},
+         {"id":"d2","from":{"id":"u1","name":"Felix"},"type":"pizza","at":"2026-12-20T16:00:00Z","mine":false,"reactions":[]}]
+        """
+        #expect(try JSONDecoder.poopalz.decode([FeedItem].self, from: Data(items.utf8)).map(\.type) == [.goodOl, .pizza])
+        let person = #"{"seat":1,"hue":0,"poo":true,"asleep":false,"name":"Felix","kind":"fromTheFuture"}"#
+        #expect(try JSONDecoder.poopalz.decode(PlayPerson.self, from: Data(person.utf8)).kind == .goodOl)
+    }
+
     @Test func datesAcceptSecondsToo() throws {
         let json = #"{"id":"x","type":"baby","at":1797786000}"#
         let drop = try JSONDecoder.poopalz.decode(Drop.self, from: Data(json.utf8))
@@ -271,6 +282,7 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
         #expect(drop.recipientCount == 3)
         let request = try #require(StubProtocol.requests.first)
         #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer t0k")
+        #expect(request.value(forHTTPHeaderField: "X-Poopalz-Kinds") == "any")
         #expect(String(decoding: request.httpBody ?? Data(), as: UTF8.self) .hasSuffix(#""to":"all","type":"spicy"}"#))
         // The date where you are, not in London.
         let parts = Calendar.current.dateComponents([.year, .month, .day], from: Date(timeIntervalSince1970: 0))

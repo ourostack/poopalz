@@ -7,6 +7,7 @@ extension PooType {
         case .warning: "Warning"
         case .gassy: "Gassy"
         case .baby: "Baby"
+        case .brick: "Brick"
         case .perfect: "Perfect"
         case .watery: "Watery"
         case .coffee: "Coffee"
@@ -14,6 +15,7 @@ extension PooType {
         case .beer: "Beer"
         case .stanky: "Stanky"
         case .giant: "Giant"
+        case .splash: "Splash"
         case .spicy: "Spicy"
         case .explosive: "Explosive"
         case .goodOl: "Good ol'"
@@ -21,13 +23,20 @@ extension PooType {
     }
 
     /// Inside a sentence, such as "an explosive one".
-    public var one: String { "\(self == .explosive ? "an" : "a") \(name.lowercased()) one" }
+    public var one: String {
+        switch self {
+        case .brick: "a brick"
+        case .splash: "a splashy one"
+        case .explosive: "an explosive one"
+        default: "a \(name.lowercased()) one"
+        }
+    }
 
     /// What this kind of poo quietly suggests about the gut, from health-research.md §1 "The bridge".
     /// A hint, never a measurement: the person's own Bristol pick, when they make one, always wins.
     public var hint: GutHint {
         switch self {
-        case .baby: GutHint(bristol: 1...2)
+        case .baby, .brick: GutHint(bristol: 1...2)
         case .perfect, .goodOl: GutHint(bristol: 3...4)
         case .watery: GutHint(bristol: 6...7)
         case .explosive, .warning: GutHint(urgency: true)
@@ -37,7 +46,7 @@ extension PooType {
         case .coffee: GutHint(trigger: .coffee)
         case .pizza: GutHint(trigger: .food)
         case .beer: GutHint(trigger: .alcohol)
-        case .stanky: GutHint()
+        case .stanky, .splash: GutHint()
         }
     }
 }

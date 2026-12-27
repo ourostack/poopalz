@@ -12,6 +12,8 @@ export interface CallOptions {
   ip?: string;
   env?: Env;
   rawBody?: string | Uint8Array;
+  /** The app can read a kind it doesn't know. */
+  anyKind?: boolean;
 }
 
 export interface CallResult<T = any> {
@@ -30,6 +32,7 @@ export function freshIp(): string {
 export async function call<T = any>(path: string, opts: CallOptions = {}): Promise<CallResult<T>> {
   const headers: Record<string, string> = { "cf-connecting-ip": opts.ip ?? freshIp() };
   if (opts.token) headers.authorization = `Bearer ${opts.token}`;
+  if (opts.anyKind) headers["x-poopalz-kinds"] = "any";
   let body: string | Uint8Array | undefined = opts.rawBody;
   if (body) headers["content-length"] = String(body.length);
   if (opts.body !== undefined) {

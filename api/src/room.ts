@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./env";
 import { addOne } from "./telemetry";
-import { isPooType, normalizeEmoji, type PooType } from "./types";
+import { isPooType, normalizeEmoji, readable, type PooType } from "./types";
 
 /**
  * One loo: everybody going at the same time, and any pals who came in to keep them company (loo.ts finds the way here).
@@ -40,7 +40,7 @@ export class Room extends DurableObject<Env> {
     this.loo.name = name;
     const back = this.person(guest.id);
     if (back && back.drop === guest.drop) {
-      Object.assign(back, { v: guest.v, strangers: guest.strangers });
+      Object.assign(back, { v: guest.v, strangers: guest.strangers, anyKind: guest.anyKind });
       return this.seated(back);
     }
     for (;;) {
@@ -64,7 +64,7 @@ export class Room extends DurableObject<Env> {
       }
       const seat = this.loo.next++;
       const me: Person = {
-        id: guest.id, name: guest.name, drop: guest.drop, kind: guest.kind, picture: guest.picture, v: guest.v, strangers: guest.strangers,
+        id: guest.id, name: guest.name, drop: guest.drop, kind: guest.kind, picture: guest.picture, v: guest.v, strangers: guest.strangers, anyKind: guest.anyKind,
         seat, hue: this.freeHue(), arrived: false, came: Date.now(), left: Date.now(), pals: [], told: [],
       };
       for (const one of people) {
@@ -94,14 +94,14 @@ export class Room extends DurableObject<Env> {
     Object.assign(me, { arrived: true, left: null, ...(first && { came: Date.now() }) });
 
     if (me.v === 1) {
-      say(server, { t: "hi", you: me.seat, kind: this.loo.people.find((one) => one.seat === 0)?.kind ?? "goodOl", people: this.others(me).map((one) => ({ seat: one.seat, name: this.name(one, me) })) });
+      say(server, { t: "hi", you: me.seat, kind: readable(this.loo.people.find((one) => one.seat === 0)?.kind ?? "goodOl", me.anyKind), people: this.others(me).map((one) => ({ seat: one.seat, name: this.name(one, me) })) });
     } else {
       say(server, { t: "hi", you: me.seat, loo: this.loo.name, f: this.loo.f, people: this.look(me), drop: me.drop ?? undefined, score: this.loo.score, mine: this.loo.scores[me.id] ?? 0 });
     }
     for (const one of this.others(me)) {
       if (one.v !== 1) continue;
       this.tell(one, { t: "came", seat: me.seat, name: this.name(me, one) });
-      if (first && isPooping(me) && this.sees(one, me)) this.tell(one, { t: "too", seat: me.seat, name: me.name, kind: me.kind });
+      if (first && isPooping(me) && this.sees(one, me)) this.tell(one, { t: "too", seat: me.seat, name: me.name, kind: me.kind && readable(me.kind, one.anyKind) });
     }
     this.tellAll();
     const host = this.others(me).find((one) => one.v === 2 && this.socket(one.seat));
@@ -121,8 +121,8 @@ export class Room extends DurableObject<Env> {
     Object.assign(me, { drop, kind, told: this.loo.people.filter((one) => told.includes(one.id)).map((one) => one.seat) });
     await this.save();
     // To an older build that says the two of them are pooping. It only knows the first person's as theirs to answer.
-    for (const one of this.others(me)) if (one.v === 1 && !(landed && me.seat === 0) && this.sees(one, me)) this.tell(one, { t: "too", seat: me.seat, name: me.name, kind });
-    if (me.v === 1) this.tell(me, { t: "too", seat: me.seat, name: me.name, kind });
+    for (const one of this.others(me)) if (one.v === 1 && !(landed && me.seat === 0) && this.sees(one, me)) this.tell(one, { t: "too", seat: me.seat, name: me.name, kind: readable(kind, one.anyKind) });
+    if (me.v === 1) this.tell(me, { t: "too", seat: me.seat, name: me.name, kind: readable(kind, me.anyKind) });
     this.tellAll();
     if (!landed) await this.total("me_too");
     return this.seated(me);
@@ -210,11 +210,11 @@ export class Room extends DurableObject<Env> {
       const thing = cleanThing(message.thing, this.loo.f, me.v === 1 ? this.loo.f : undefined, me.seat);
       if (!thing) return;
       if (message.chucked === true) socket.serializeAttachment({ ...line, chucked: line.chucked + 1 } satisfies Line);
-      for (const [other] of this.lines()) if (other !== socket) say(other, { t: "put", thing });
+      for (const [other, { seat }] of this.lines()) if (other !== socket) say(other, { t: "put", thing: this.asReadBy(seat, thing) });
     } else if (message.t === "all" && Array.isArray(message.things)) {
       const things = message.things.slice(0, 100).map((thing) => cleanThing(thing, this.loo.f, me.v === 1 ? 0 : undefined)).filter((thing) => thing !== null);
       if (things.length === 0) return;
-      for (const [other, { seat }] of this.lines()) if (other !== socket && (message.to === undefined || message.to === seat)) say(other, { t: "all", things });
+      for (const [other, { seat }] of this.lines()) if (other !== socket && (message.to === undefined || message.to === seat)) say(other, { t: "all", things: things.map((thing) => this.asReadBy(seat, thing)) });
     }
   }
 
@@ -261,11 +261,15 @@ export class Room extends DurableObject<Env> {
   private look(viewer: Person): Face[] {
     return this.loo.people.filter((one) => one.arrived).map((one) => {
       const face: Face = { seat: one.seat, hue: one.hue, poo: isPooping(one), asleep: this.socket(one.seat) === undefined };
-      if (this.sees(viewer, one)) return { ...face, name: one.name, kind: one.kind ?? undefined, picture: one.picture };
+      if (this.sees(viewer, one)) return { ...face, name: one.name, kind: one.kind ? readable(one.kind, viewer.anyKind) : undefined, picture: one.picture };
       // A pal who left you out looks like anybody else you don't know.
       const pal = this.others(viewer).find((between) => between !== one && this.sees(viewer, between) && between.pals.includes(one.seat));
       return { ...face, pal: pal?.name };
     });
+  }
+
+  private asReadBy(seat: number, thing: Thing): Thing {
+    return { ...thing, kind: readable(thing.kind, this.loo.people.find((one) => one.seat === seat)?.anyKind ?? false) };
   }
 
   private seated(me: Person): Seated {
@@ -484,6 +488,8 @@ export interface Guest {
   v: 1 | 2;
   /** Their build has told them that strangers can turn up. */
   strangers: boolean;
+  /** Their build can read a kind it doesn't know (types.ts). */
+  anyKind: boolean;
 }
 
 export interface Seated {
@@ -523,6 +529,7 @@ interface Person {
   picture?: string;
   v: 1 | 2;
   strangers: boolean;
+  anyKind: boolean;
   /** All that people who aren't their pals get. */
   seat: number;
   hue: number;

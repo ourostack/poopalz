@@ -68,7 +68,15 @@ final class DuoUITests: XCTestCase {
         XCTAssertLessThanOrEqual(wheel.frame.maxY, app.buttons["page.wheel"].frame.minY + 0.5,
                                  "\(posture): the wheel runs under the page buttons", file: file, line: line)
         XCTAssertEqual(wheel.frame.width, wheel.frame.height, accuracy: 1, "\(posture): the wheel should be square", file: file, line: line)
-        XCTAssertGreaterThanOrEqual(wheel.frame.width, 200, "\(posture): the wheel is too small to turn", file: file, line: line)
+        // An ordinary iPhone asked for this pose has a much smaller page than a real Duo, 669 pt wide.
+        let isDuo = window.width >= 600
+        XCTAssertGreaterThanOrEqual(wheel.frame.width, isDuo ? 250 : 200, "\(posture): the wheel is too small to turn", file: file, line: line)
+        if isDuo {
+            let brewing = app.buttons["wheel.brewing"]
+            XCTAssertTrue(brewing.isHittable, "\(posture): Something's brewing can't be tapped", file: file, line: line)
+            XCTAssertFalse(brewing.frame.intersects(wheel.frame), "\(posture): Something's brewing is on the wheel", file: file, line: line)
+            XCTAssertLessThanOrEqual(brewing.frame.maxY, app.buttons["page.wheel"].frame.minY + 0.5, "\(posture): Something's brewing runs under the page buttons", file: file, line: line)
+        }
         XCTAssertTrue(app.buttons["wheel.drop"].isHittable, "\(posture): the wheel's centre can't be tapped", file: file, line: line)
         XCTAssertEqual(app.tabBars.count, 0, "\(posture): the tab bar would float on the fold", file: file, line: line)
     }
@@ -461,6 +469,12 @@ final class DuoUITests: XCTestCase {
         XCTAssertTrue(pal.waitForExistence(timeout: patience), "shutting the Duo should keep the pal picker open")
         XCTAssertTrue(pal.isSelected, "shutting the Duo should keep the pal you picked")
         try hinge.shot("journey-8-cover-picker")
+        // The page is short here. Everybody and the whole privacy line fit without scrolling.
+        let privacy = app.descendants(matching: .any)["picker.privacy"].firstMatch
+        XCTAssertTrue(privacy.exists, "shut, the picker should say what stays private")
+        let last = app.buttons.matching(identifier: "picker.pal").allElementsBoundByIndex.last
+        XCTAssertLessThanOrEqual(last?.frame.maxY ?? .infinity, privacy.frame.minY + 0.5, "shut, the last pal should be clear of the privacy line (\(privacy.frame))")
+        XCTAssertLessThanOrEqual(privacy.frame.maxY, send.frame.minY + 0.5, "shut, the privacy line should be clear of Send (\(send.frame))")
         var pickers: [Int] = []
         try hinge.set(.open) { pickers.append(app.buttons.matching(identifier: "picker.send").count) }
         XCTAssertLessThanOrEqual(pickers.max() ?? 0, 1, "opening the Duo should never show the picker twice (\(pickers))")

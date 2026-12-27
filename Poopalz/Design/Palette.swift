@@ -31,10 +31,11 @@ enum Palette {
 
     static func row(_ index: Int) -> Color { rows[((index % rows.count) + rows.count) % rows.count] }
 
-    /// His wheel: his own 12 colours from 2019, one for each of `PooType.onTheWheel` (`WHEEL_2019` in brand/original/tools/build.mjs).
+    /// His wheel: his own 12 colours from 2019, and one between its neighbours for each of 🧱 and 🌊. One for each of `PooType.onTheWheel`
+    /// (`WHEEL` in brand/original/tools/build.mjs).
     static let wheel: [UInt32] = [
-        0x9C9A1E, 0x8E9D25, 0x81A02F, 0x73A33D, 0x66A64C, 0x59A95D,
-        0x54A260, 0x598F53, 0x5E7B47, 0x64683A, 0x69562D, 0x704221,
+        0x9C9A1E, 0x8E9D25, 0x889F2A, 0x81A02F, 0x73A33D, 0x66A64C, 0x59A95D,
+        0x54A260, 0x598F53, 0x5E7B47, 0x617241, 0x64683A, 0x69562D, 0x704221,
     ]
 
     private static func named(_ name: String, fallback: UInt32) -> Color {
