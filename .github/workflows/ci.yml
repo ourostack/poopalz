@@ -132,6 +132,7 @@ jobs:
   # requires that job before a merge and not this one.
   feel:
     name: Ouro Feel
+    permissions: { contents: read, issues: write } # a phone that stalls goes on an issue here (ouro-ui-apple#558)
     needs: untested
     if: ${{ !cancelled() && needs.untested.outputs.phones != 'no' }}
     uses: ourostack/ouro-ui-apple/.github/workflows/feel-phones.yml@main

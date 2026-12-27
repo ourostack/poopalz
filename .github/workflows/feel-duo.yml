@@ -27,6 +27,7 @@ concurrency:
 jobs:
   feel:
     name: Ouro Feel
+    permissions: { contents: read, issues: write } # a phone that stalls goes on an issue here (ouro-ui-apple#558)
     uses: ourostack/ouro-ui-apple/.github/workflows/feel-phones.yml@main
     with:
       name: Poopalz Duo
