@@ -469,6 +469,12 @@ final class DuoUITests: XCTestCase {
         XCTAssertTrue(pal.waitForExistence(timeout: patience), "shutting the Duo should keep the pal picker open")
         XCTAssertTrue(pal.isSelected, "shutting the Duo should keep the pal you picked")
         try hinge.shot("journey-8-cover-picker")
+        // The page is short here. Everybody and the whole privacy line fit without scrolling.
+        let privacy = app.descendants(matching: .any)["picker.privacy"].firstMatch
+        XCTAssertTrue(privacy.exists, "shut, the picker should say what stays private")
+        let last = app.buttons.matching(identifier: "picker.pal").allElementsBoundByIndex.last
+        XCTAssertLessThanOrEqual(last?.frame.maxY ?? .infinity, privacy.frame.minY + 0.5, "shut, the last pal should be clear of the privacy line (\(privacy.frame))")
+        XCTAssertLessThanOrEqual(privacy.frame.maxY, send.frame.minY + 0.5, "shut, the privacy line should be clear of Send (\(send.frame))")
         var pickers: [Int] = []
         try hinge.set(.open) { pickers.append(app.buttons.matching(identifier: "picker.send").count) }
         XCTAssertLessThanOrEqual(pickers.max() ?? 0, 1, "opening the Duo should never show the picker twice (\(pickers))")
