@@ -2,8 +2,8 @@ import OuroHX
 import PoopalzCore
 import SwiftUI
 
-/// Everybody in the loo, in a row, just you to start with: what each one dropped (or 👀) in a ring of their colour. A face hops when its owner
-/// throws something. Tap one to block or report them.
+/// Everybody in the loo, in a row, just you to start with: their initials in a ring of their colour, so nobody looks like
+/// something that was thrown, and what they dropped (or 👀) in the corner. A face hops when its owner throws something. Tap one to block or report them.
 struct WhosHere: View {
     let room: PlayRoom
     /// Little room, so smaller faces and no names.
@@ -111,6 +111,7 @@ private struct Face: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.playHues) private var hues
+    @Environment(AppModel.self) private var model
 
     var body: some View {
         Group {
@@ -150,16 +151,34 @@ private struct Face: View {
             .lineLimit(1)
     }
 
+    @ViewBuilder private var initials: some View {
+        // Your name is under it when there's room.
+        if isYou, nameWidth == nil {
+            Text("You")
+        } else if let name = isYou ? model.displayName : person.name {
+            Text(OuroAvatarMetrics.initials(name))
+        } else {
+            Image(systemName: "person.fill")
+        }
+    }
+
     private var circle: some View {
         let hue = hues[person.hue % hues.count]
-        return ChosenView(chosen: Chosen(PlayWords.emoji(person), picture: person.picture), side: side * 0.72)
-            .font(.system(size: side * 0.52))
+        return initials
+            .font(.system(size: side * 0.36, weight: .heavy, design: .rounded))
+            .foregroundStyle(Palette.cocoa)
             .frame(width: side, height: side)
             .background(hue.opacity(0.2), in: .circle)
             .background(Palette.card, in: .circle)
             .opacity(person.asleep ? 0.5 : 1)
             .overlay {
                 Circle().strokeBorder(hue, lineWidth: justHopped && reduceMotion ? 6 : 3)
+            }
+            .overlay(alignment: .bottomTrailing) {
+                ChosenView(chosen: Chosen(PlayWords.emoji(person), picture: person.picture), side: side * 0.42)
+                    .font(.system(size: side * 0.36))
+                    .opacity(person.asleep ? 0.5 : 1)
+                    .offset(x: side * 0.16, y: side * 0.06)
             }
             .overlay(alignment: .topTrailing) {
                 if person.asleep { Text("💤").font(.system(size: side * 0.34)).offset(x: side * 0.12, y: -side * 0.1) }
@@ -238,7 +257,7 @@ enum PlayWords {
     /// The whole row, for VoiceOver.
     static func row(_ people: [PlayPerson], you: Int) -> String {
         "Here: " + list(people.filter { $0.seat != you }, after: ["you"]) { one in
-            (one.name ?? "") + (isBrewing(one) ? ", with one brewing" : one.kind.map { ", having \($0.one)" } ?? "") + (one.asleep ? ", asleep" : "")
+            (one.name ?? "") + (isBrewing(one) ? ", with one brewing" : one.kind.map { ", having \($0.one)" } ?? "") + (one.asleep ? ", phone away" : "")
         }
     }
 
@@ -262,34 +281,56 @@ enum PlayWords {
         }
     }
 
-    /// What it says the rest of the time, or nil when it's just you.
-    static func now(_ people: [PlayPerson], you: Int) -> String? {
-        let awake = people.filter { !$0.asleep }
-        // Somebody else's phone is in their pocket, but it's still their loo.
-        let pooping = awake.contains(where: \.poo) ? awake.filter(\.poo) : people.filter(\.poo)
-        let watching = awake.filter { !$0.poo }.count
-        if pooping.count == 1, let one = pooping.first {
-            return one.seat == you ? nil : "\(name(one)) is in there! \(emoji(one))"
-        }
-        if pooping.count == 2, watching == 0 { return synced(pooping) }
-        if pooping.isEmpty { return people.first(where: isBrewing).map { $0.seat == you ? "Something's brewing… 🚨" : "\(name($0)) has one brewing 🚨" } }
-        return "\(pooping.count) pooping" + (watching == 0 ? "" : ", \(watching) watching")
+    /// Who, in few enough words for the big line: "Jordan", "Jordan and Maya", "Jordan and 4 others".
+    static func few(_ people: [PlayPerson]) -> String {
+        let people = inOrder(people, you: -1)
+        guard let first = people.first else { return "Nobody" }
+        if people.count == 1 { return name(first) }
+        if first.name == nil, first.pal == nil { return "\(people.count) people" }
+        if people.count == 2, people[1].name != nil { return "\(name(first)) and \(name(people[1]))" }
+        return "\(name(first)) and \(people.count - 1) other\(people.count == 2 ? "" : "s")"
     }
 
-    /// "Nina and Dana left you these".
-    static func left(_ names: [String]) -> String {
-        let each = names.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
-        let words = each.count > 3 ? Array(each.prefix(2)) + ["\(each.count - 2) others"] : each
-        return words.formatted(.list(type: .and).locale(Locale(identifier: "en_US"))) + " left you " + (names.count == 1 ? "this" : "these")
+    /// Whether you're alone, and if not, who's with you.
+    static func company(_ people: [PlayPerson], you: Int) -> String {
+        let others = people.filter { $0.seat != you }
+        let awake = others.filter { !$0.asleep }
+        if others.isEmpty { return "Just you and your poo" }
+        return awake.isEmpty ? "Just you for now" : "\(few(awake)) \(awake.count == 1 ? "is" : "are") in here with you"
+    }
+
+    /// What they're doing there, under who they are.
+    static func doing(_ people: [PlayPerson], you: Int) -> String {
+        let others = people.filter { $0.seat != you }
+        let awake = others.filter { !$0.asleep }
+        // The poos have faces, so it says what somebody coming in looks like.
+        if others.isEmpty { return "If a pal pops in, you'll see their name up there." }
+        if awake.isEmpty { return others.count == 1 ? "\(name(others[0]))'s phone is away 💤" : "Their phones are away 💤" }
+        if awake.count == 1, let one = awake.first {
+            if one.poo, let me = people.first(where: { $0.seat == you }), me.poo { return synced([me, one]) }
+            if one.poo { return one.kind.map { "Having \($0.one) \($0.emoji)" } ?? "Pooping too 💩" }
+            return isBrewing(one) ? "Has one brewing 🚨" : "Popped in to keep you company 👀"
+        }
+        let here = people.filter { !$0.asleep }
+        let (pooping, brewing) = (here.filter(\.poo).count, here.filter(isBrewing).count)
+        return [(pooping, "pooping"), (brewing, "brewing"), (here.count - pooping - brewing, "watching")]
+            .filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }.joined(separator: ", ")
+    }
+
+    /// The smaller line. While the big one is about something else, it says who's here instead, so that's always on the screen.
+    @MainActor static func under(_ room: PlayRoom) -> String {
+        let (who, what) = (company(room.people, you: room.seat), doing(room.people, you: room.seat))
+        guard let headline = room.headline, room.welcoming.map(headline.hasPrefix) != true else { return what }
+        return who
     }
 
     /// The numbers that get a party, and what's said.
     static let parties = [3: "It's a thing now!", 7: "A whole week!", 14: "Two weeks! Very regular.", 30: "A month! Doctors love you.", 100: "100! Call the papers!"]
 
-    /// "You + Riley 🔥 12".
+    /// "🔥 12-day streak with Riley!", as the notification says it. Riley needn't be there, so it can't sound as if they are.
     static func fired(_ pals: [Pal]) -> String {
-        let words = pals.count == 1 ? "You + \(pals[0].name) 🔥 \(pals[0].streak ?? 0)"
-            : "🔥 " + pals.prefix(3).map { "\($0.name) \($0.streak ?? 0)" }.joined(separator: ", ") + (pals.count > 3 ? " and \(pals.count - 3) more" : "")
+        let words = pals.count == 1 ? "🔥 \(pals[0].streak ?? 0)-day streak with \(pals[0].name)!"
+            : "🔥 Streaks: " + pals.prefix(3).map { "\($0.name) \($0.streak ?? 0)" }.joined(separator: ", ") + (pals.count > 3 ? " and \(pals.count - 3) more" : "")
         return [words, pals.lazy.compactMap { parties[$0.streak ?? 0] }.first].compactMap(\.self).joined(separator: " ")
     }
 
