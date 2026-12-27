@@ -262,4 +262,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ needs.pick.outputs.sha }}
-        run: gh workflow run pages.yml -R "$GITHUB_REPOSITORY" -f "sha=$SHA"
+        run: |
+          gh workflow run pages.yml -R "$GITHUB_REPOSITORY" -f "sha=$SHA"
+          echo "What grew in this build's pages, in about half an hour: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/workflows/pages.yml" >> "$GITHUB_STEP_SUMMARY"
