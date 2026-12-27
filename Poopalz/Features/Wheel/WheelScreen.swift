@@ -102,11 +102,11 @@ struct WheelScreen: View {
 
     private var brewingButton: some View {
         VStack(spacing: 6) {
-            // The 🚨 never sits on a line of its own.
-            OuroButton("Something's brewing\u{00A0}🚨", variant: .soft, size: .sm, shape: .pill, loading: sending && isWarning) { send(.warning) }
-                // Read with the button, even with hints turned off.
-                .accessibilityValue(pick.brewing(model))
-                .accessibilityIdentifier("wheel.brewing")
+            // Its own full width wherever that fits. Beside the wheel it could wrap in a button one line tall.
+            ViewThatFits(in: .horizontal) {
+                brewingWords.fixedSize(horizontal: true, vertical: false)
+                brewingWords
+            }
             Text(pick.brewing(model))
                 .font(.poopalz(.footnote, weight: .regular))
                 .foregroundStyle(Palette.muted)
@@ -115,6 +115,14 @@ struct WheelScreen: View {
                 .contentTransition(.opacity)
                 .accessibilityHidden(true)
         }
+    }
+
+    private var brewingWords: some View {
+        // The 🚨 never sits on a line of its own.
+        OuroButton("Something's brewing\u{00A0}🚨", variant: .soft, size: .sm, shape: .pill, loading: sending && isWarning) { send(.warning) }
+            // Read with the button, even with hints turned off.
+            .accessibilityValue(sending && isWarning ? "Sending" : pick.brewing(model))
+            .accessibilityIdentifier("wheel.brewing")
     }
 
     private var screen: some View {
