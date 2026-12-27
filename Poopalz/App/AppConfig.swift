@@ -7,6 +7,17 @@ struct AppConfig {
     /// The one place the API's address lives.
     static let defaultAPIBase = HTTPPoopalzService.defaultBase
 
+    /// Where the app goes when nobody names an API. On a phone that's the real one. A simulator goes nowhere: a push, a
+    /// link or the home icon opens the app without a test's launch arguments, and its taps were counted as people's (#315).
+    /// To use the real API on a simulator, launch with `-PoopalzAPIBase https://api.poopalz.com`.
+    static var unnamedAPIBase: URL {
+        #if targetEnvironment(simulator)
+        URL(string: "http://127.0.0.1:9")!
+        #else
+        defaultAPIBase
+        #endif
+    }
+
     var apiBase: URL
     /// Use ``FakePoopalzService`` (UI tests, screenshots, previews).
     var fakeAPI: Bool
@@ -30,7 +41,7 @@ struct AppConfig {
     var offline: Bool
 
     static func current(_ defaults: UserDefaults = .standard) -> AppConfig {
-        let base = defaults.string(forKey: "PoopalzAPIBase").flatMap(URL.init(string:)) ?? defaultAPIBase
+        let base = defaults.string(forKey: "PoopalzAPIBase").flatMap(URL.init(string:)) ?? unnamedAPIBase
         return AppConfig(
             apiBase: base,
             fakeAPI: defaults.bool(forKey: "PoopalzFakeAPI"),
