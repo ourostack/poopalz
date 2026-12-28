@@ -4,8 +4,8 @@ import OuroHXTesting
 import XCTest
 
 /// Poopalz on the iPhone Duo. The first tests ask a Debug build for a pose (`-PoopalzPosture`), so they run on any
-/// iPhone simulator with every pull request. The last one folds a real iPhone Duo simulator through Device Hub; it
-/// needs Xcode 27.1 and `ouro-devicehub serve`, which the Duo tour workflow provides, and skips everywhere else.
+/// iPhone simulator with every pull request. The last two fold a real iPhone Duo simulator through Device Hub; they
+/// need Xcode 27.1 and `ouro-devicehub serve`, which the Duo tour workflow provides, and skip everywhere else.
 @MainActor
 final class DuoUITests: XCTestCase {
     private let seeded = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES",
@@ -320,6 +320,19 @@ final class DuoUITests: XCTestCase {
         keep(app, "pals-add-clear")
     }
 
+    /// Turns the open Duo by quarters, and says whether the app followed. iOS now and then misses a turn the Duo did take,
+    /// and stays as it was even in an app opened afterwards. Once more all the way round ends in the same place.
+    private func turn(_ hinge: OuroDuoHinge, _ quarters: Int, toTall: Bool) throws -> Bool {
+        let fold = element(XCUIApplication(), "ouro.fold")
+        for quarters in [quarters, 4] {
+            for _ in 0..<quarters { try hinge.rotateRight() }
+            // Held tall, the fold lies across.
+            let followed = expectation(for: NSPredicate { _, _ in fold.exists && (fold.frame.width > fold.frame.height) == toTall }, evaluatedWith: nil)
+            if XCTWaiter().wait(for: [followed], timeout: 15) == .completed { return true }
+        }
+        return false
+    }
+
     /// A real iPhone Duo held tall, in larger text: the wheel keeps its size, and "Something's brewing" is on the page
     /// beside it without scrolling. It used to drop below the bottom, with who gets it.
     func testLargeTextOnATallDuoHidesNothing() throws {
@@ -329,16 +342,8 @@ final class DuoUITests: XCTestCase {
         let hinge = try OuroDuoHinge()
         try hinge.set(.open)
         // Turned with no app open, the Duo can still start the next one in its old position.
-        let fold = element(launch(), "ouro.fold")
-        XCTAssertTrue(fold.waitForExistence(timeout: patience), "open wide, the Duo should be a book")
-        // Straight after another test the Duo can take the turn and stay as it was. Held tall, the fold lies across.
-        var isTall = false
-        for _ in 0..<3 where !isTall {
-            try hinge.rotateRight()
-            let across = expectation(for: NSPredicate { _, _ in fold.exists && fold.frame.width > fold.frame.height }, evaluatedWith: nil)
-            isTall = XCTWaiter().wait(for: [across], timeout: 15) == .completed
-        }
-        XCTAssertTrue(isTall, "the Duo didn't turn, so nothing here was seen held tall")
+        XCTAssertTrue(element(launch(), "ouro.fold").waitForExistence(timeout: patience), "open wide, the Duo should be a book")
+        XCTAssertTrue(try turn(hinge, 1, toTall: true), "the Duo didn't turn, so nothing here was seen held tall")
         for size in ["XL", "XXL", "XXXL", "AccessibilityM", "AccessibilityXXXL"] {
             let app = launch(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(size)", "-PoopalzLine", "0"])
             assertFeedAboveAndWheelBelow(app, posture: "open tall, text \(size)")
@@ -364,8 +369,7 @@ final class DuoUITests: XCTestCase {
             }
             XCTAssertEqual(kinds.count, 13, "that should have been every kind")
         }
-        // Upright again for whatever runs next.
-        for _ in 0..<3 { try hinge.rotateRight() }
+        XCTAssertTrue(try turn(hinge, 3, toTall: false), "the Duo should be a book again for whatever runs next")
     }
 
     /// A real iPhone Duo, folded by Device Hub: open wide it is a book with the wheel on the left page and the feed on
