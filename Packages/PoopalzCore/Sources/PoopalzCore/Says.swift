@@ -17,6 +17,11 @@ public struct Says: Codable, Sendable, Equatable {
     /// How many there are for a kind.
     public static func count(for type: PooType) -> Int { lines[type.rawValue]?.count ?? 0 }
 
+    /// One of our lines, but not the last one you sent.
+    public static func any(for type: PooType, after last: Int?) -> Int {
+        (0..<max(1, count(for: type))).filter { $0 != last }.randomElement() ?? 0
+    }
+
     /// A line as your pals see it, with your name in it.
     public static func line(_ number: Int, for type: PooType, name: String) -> String {
         guard let all = lines[type.rawValue], !all.isEmpty else { return "" }

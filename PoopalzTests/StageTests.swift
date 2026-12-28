@@ -56,6 +56,22 @@ struct StageTests {
         #expect(standing)
     }
 
+    /// The keyboard leaves less than the screen's width of a tall Duo's height, which is no reason to lay it out as another phone (#366).
+    @Test func aKeyboardChangesNoPose() {
+        let visible = CGSize(width: 669, height: 600)
+        #expect(Stage.whole(tall, visible: visible, below: 351) == tall)
+        guard case .tall = Stage.resolve(size: Stage.whole(tall, visible: visible, below: 351), hinge: .fullyOpen, regions: [across]) else {
+            Issue.record("a tall Duo should stay tall under a keyboard")
+            return
+        }
+    }
+
+    @Test func aTurnedDuoIsLaidOutForItsNewSizeBeforeItIsMeasuredAgain() {
+        #expect(Stage.whole(tall, visible: wide, below: 0) == wide)
+        #expect(Stage.whole(nil, visible: wide, below: 0) == wide)
+        #expect(Stage.whole(wide, visible: CGSize(width: 669, height: 600), below: 351) == tall, "turned with the keyboard up")
+    }
+
     @Test func aTallScreenWithNoFoldStaysAPhone() {
         // An ordinary iPhone must never be split, whatever the hinge says.
         #expect(Stage.resolve(size: iPhone, hinge: .fullyOpen, regions: []) == .phone)

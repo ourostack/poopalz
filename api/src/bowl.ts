@@ -80,6 +80,6 @@ export async function putDetails(c: Ctx): Promise<Response> {
   const shown = now.results.filter((one) => one.shown).map((one) => one.id);
   if (!mine.shown && shown.length > 0) later(c, () => addOne(db, "shown_details"));
   const news = told.results.map((one) => one.id);
-  if (news.length > 0) notify(c, news, account.id, { kind: "details" }, (line) => buildDetailsPush(account.name, drop, line));
+  if (news.length > 0) notify(c, news, account.id, "details", (line) => buildDetailsPush(account.name, drop, line));
   return json({ shown });
 }

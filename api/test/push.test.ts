@@ -152,24 +152,57 @@ describe("push delivery", () => {
     const calls = mockApns();
     for (const says of [{ line: 3 }, { line: 3, words: "Mum says hi" }, { line: 3, words: "you kike" }]) await call("/v1/drops", { token: a.token, env: pushEnv, body: { type: "coffee", to: "all", ...says } });
     expect(calls.map((x) => x.body.aps.alert)).toEqual([
-      { title: "Poopalz", body: dropLine("Ari", "coffee", 3) }, { title: "Ari ☕️", body: "Mum says hi" }, { title: "Poopalz", body: dropLine("Ari", "coffee", 4) },
+      { title: "Poopalz", body: dropLine("Ari", "coffee", 3) }, { title: "Ari ☕️", body: "Mum says hi" }, { title: "Poopalz", body: dropLine("Ari", "coffee", 3) },
     ]);
   });
 
-  it("never says the same thing to somebody twice running, and only changes a poo's line for whoever just had it", async () => {
-    const [a, b, c] = [await account("Ari"), await account("Sam"), await account("Lee")];
+  it("sends everybody the line its sender picked, whatever they had last time, and the feed says it too", async () => {
+    const [a, b, c] = [await account("Nora"), await account("Felix"), await account("Lee")];
     await palUp(a, b);
     await palUp(a, c);
-    for (const [who, token] of [[a, "a1"], [b, "b1"], [c, "c1"]] as const) await call("/v1/devices", { token: who.token, body: { apnsToken: token.repeat(32), environment: "sandbox" } });
+    for (const [who, token] of [[b, "b1"], [c, "c1"]] as const) await call("/v1/devices", { token: who.token, body: { apnsToken: token.repeat(32), environment: "sandbox" } });
     const calls = mockApns();
     const heard = (token: string) => calls.filter((x) => x.url.endsWith(token.repeat(32))).map((x) => x.body.aps.alert.body);
-    const send = (to: string[], line: number, type = "coffee") => call("/v1/drops", { token: a.token, env: pushEnv, body: { type, to, line } });
-    await send([b.id], 4);
-    await send([b.id], 4, "pizza");
-    await send([b.id, c.id], 4);
-    expect(heard("b1")).toEqual([dropLine("Ari", "coffee", 4), dropLine("Ari", "pizza", 4), dropLine("Ari", "coffee", 0)]);
-    expect(heard("c1")).toEqual([dropLine("Ari", "coffee", 4)]);
+    const send = async (to: string[], body: object) => (await call("/v1/drops", { token: a.token, env: pushEnv, body: { type: "perfect", to, ...body } })).body.drop;
+    const read = async (who: { token: string }) => (await call("/v1/feed", { token: who.token })).body.items.map((one: any) => one.ourLine).reverse();
+    const picked = dropLine("Nora", "perfect", 4);
+    expect((await send([b.id], { line: 4 })).ourLine).toBe(picked);
+    await send([b.id, c.id], { line: 4, clientId: "outbox-line" });
+    // A retry is answered with the line that went.
+    expect((await send([b.id, c.id], { line: 2, clientId: "outbox-line" })).ourLine).toBe(picked);
+    expect([heard("b1"), heard("c1")]).toEqual([[picked, picked], [picked]]);
+    expect([await read(a), await read(b), await read(c)]).toEqual([[picked, picked], [picked, picked], [picked]]);
 
+    // A build that picks none still sends everybody the same one.
+    const { ourLine } = await send([b.id, c.id], {});
+    expect(ourLine).toContain("Nora");
+    expect([heard("b1").at(-1), heard("c1").at(-1), (await read(b)).at(-1)]).toEqual([ourLine, ourLine, ourLine]);
+  });
+
+  it("keeps the line that was sent, even once ours are reworded, and has none for words of their own or a poo from before", async () => {
+    const [a, b] = [await account("Ari"), await account("Sam")];
+    await palUp(a, b);
+    const { id } = await drop(a, "coffee");
+    const read = async () => (await call("/v1/feed", { token: b.token })).body.items[0];
+    await env.DB.prepare("UPDATE drops SET our_line = 'What {name} really said' WHERE id = ?1").bind(id).run();
+    expect((await read()).ourLine).toBe("What Ari really said");
+    await env.DB.prepare("UPDATE drops SET our_line = NULL WHERE id = ?1").bind(id).run();
+    expect(await read()).not.toHaveProperty("ourLine");
+    const own = await call("/v1/drops", { token: a.token, body: { type: "coffee", to: "all", line: 1, words: "Mum says hi" } });
+    expect(own.body.drop).not.toHaveProperty("ourLine");
+    expect(await read()).toMatchObject({ words: "Mum says hi" });
+    // Taken down after a report, they leave nothing in their place.
+    await env.DB.prepare("UPDATE drops SET words = NULL WHERE from_id = ?1").bind(a.id).run();
+    const after = await read();
+    expect([after.words, after.ourLine]).toEqual([undefined, undefined]);
+  });
+
+  it("never gives somebody the same reaction line twice running", async () => {
+    const [a, b] = [await account("Ari"), await account("Sam")];
+    await palUp(a, b);
+    await call("/v1/devices", { token: a.token, body: { apnsToken: "a1".repeat(32), environment: "sandbox" } });
+    const calls = mockApns();
+    const heard = (token: string) => calls.filter((x) => x.url.endsWith(token.repeat(32))).map((x) => x.body.aps.alert.body);
     const lines = NEWS.reaction.length;
     for (let n = 0; n <= lines; n++) {
       const one = await drop(a, "goodOl", "all");
