@@ -148,7 +148,7 @@ final class FeelUITests: XCTestCase {
             let (app, drop) = filmed("wheel", "wheel.drop")
             let feel = OuroFeel(app)
             let result = feel.nothingJumpsAndComesBack { drop.tap() }
-            if result.passed || !result.detections.isEmpty || take == 5 { return feel.expect(result) }
+            if result.passed || !result.detections.isEmpty || take == 5 { feel.expect(result); break }
         }
     }
     /// Changing your mind halfway never makes anything jump: the reactions put away as they fan out go back
