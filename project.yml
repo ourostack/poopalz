@@ -18,7 +18,7 @@ packages:
   # Ouro HX for Apple (tokens, theme, motion, haptics, components) and Ouro Feel for the UI tests.
   OuroUIApple:
     url: https://github.com/ourostack/ouro-ui-apple
-    exactVersion: 1.25.0
+    revision: 0f07c46d694218ed9b24a45cecad645a50737f0f
   PoopalzCore:
     path: Packages/PoopalzCore
   # Sign-in, crash reports and showing the API it's the real app. The API uses the same version (api/package.json).
