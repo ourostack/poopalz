@@ -178,6 +178,7 @@ final class AppModel {
         bowl = InnerBowl(keys: logKeys, defaults: defaults)
         telemetry = Telemetry(api: api, defaults: defaults, folder: logFile.url.deletingLastPathComponent())
         pictures = Pictures(api: api)
+        lastLines = defaults.dictionary(forKey: Keys.lastLines) as? [String: Int] ?? [:]
         displayName = defaults.string(forKey: Keys.name)
         pendingInvite = defaults.string(forKey: Keys.pendingInvite)
         if let data = defaults.data(forKey: Keys.account) { account = try? JSONDecoder.poopalz.decode(Account.self, from: data) }
@@ -440,6 +441,7 @@ final class AppModel {
         defaults.removeObject(forKey: Keys.sawStreaks)
         defaults.removeObject(forKey: Keys.ownWords)
         defaults.removeObject(forKey: Keys.lastLines)
+        lastLines = [:]
         defaults.removeObject(forKey: Keys.pals)
         knowsPals = false
         (pals, requests, suggestions, waiting, asked, joinedIDs, justJoined) = ([], [], [], [], [], [], nil)
@@ -737,7 +739,8 @@ final class AppModel {
         if says.words == nil {
             let line = says.line ?? Says.any(for: type, after: lastLines[type.rawValue])
             says.line = line
-            defaults.set(lastLines.merging([type.rawValue: line]) { $1 }, forKey: Keys.lastLines)
+            lastLines[type.rawValue] = line
+            defaults.set(lastLines, forKey: Keys.lastLines)
         }
         queued.says = says
         // A goodbye that's still trying would flush the loo this lands in.
@@ -775,7 +778,7 @@ final class AppModel {
     @ObservationIgnored private var leftBehind: String?
 
     /// The line of ours you last sent for each kind, so the card starts at another.
-    var lastLines: [String: Int] { defaults.dictionary(forKey: Keys.lastLines) as? [String: Int] ?? [:] }
+    private(set) var lastLines: [String: Int] = [:]
 
     /// The last three you wrote, newest first.
     var ownWords: [String] { defaults.stringArray(forKey: Keys.ownWords) ?? [] }

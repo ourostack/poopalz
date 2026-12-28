@@ -23,7 +23,7 @@ struct MainStage: View {
             }
             .onChange(of: stage, initial: true) { old, new in lid.moved(from: old, to: new) }
         }
-        .onAppear { pick.last = model.lastLines }
+        .onChange(of: model.lastLines, initial: true) { pick.sent(model.lastLines) }
         .environment(pick)
         .environment(lid)
     }
@@ -40,7 +40,9 @@ struct MainStage: View {
     /// How many times you've asked for another.
     var rolls = 0
     /// What you last sent for each kind. The card starts at another, and 🎲 still gets to it.
-    var last: [String: Int] = [:]
+    private var last: [String: Int] = [:]
+    /// The one on the card is going. It keeps its line until `startAgain`, so you never see it change.
+    var isSending = false
     var words = ""
     var isWriting = false
 
@@ -91,8 +93,11 @@ struct MainStage: View {
         return Says(line: number(for: type), words: own.isEmpty ? nil : own)
     }
 
+    /// One went by any way: this card, "Me too!", "It's happening!" or Siri.
+    func sent(_ last: [String: Int]) { if !isSending { self.last = last } }
+
     /// Once it's sent, the next one starts at all your pals, with another line.
-    func startAgain(after last: [String: Int] = [:]) { (chosen, words, line, rolls, self.last) = ([], "", Self.anyLine, 0, last) }
+    func startAgain(after last: [String: Int] = [:]) { (chosen, words, line, rolls, self.last, isSending) = ([], "", Self.anyLine, 0, last, false) }
 
     /// `-PoopalzLine 0` starts every poo at that line, so a page saved by a test says the same each time.
     private static var anyLine: Int { isFixed ? UserDefaults.standard.integer(forKey: "PoopalzLine") : .random(in: 0..<100) }

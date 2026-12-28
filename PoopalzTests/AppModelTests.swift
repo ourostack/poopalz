@@ -615,11 +615,21 @@ struct AppModelTests {
             let says = pick.says(for: .goodOl)
             _ = await model.drop(.goodOl, to: .all, says: says)
             #expect(model.outbox.items.last?.says == says)
+            pick.isSending = true
+            pick.sent(model.lastLines)
+            #expect(pick.says(for: .goodOl) == says)
             pick.startAgain(after: model.lastLines)
             #expect(pick.number(for: .goodOl) != says.line)
             var offered: Set<Int> = []
             for _ in 0..<Says.count(for: .goodOl) { offered.insert(pick.number(for: .goodOl)); pick.rolls += 1 }
             #expect(offered.count == Says.count(for: .goodOl))
+        }
+        // Siri picks one itself, and the card steers round that too.
+        for _ in 0..<20 {
+            pick.startAgain(after: model.lastLines)
+            _ = await model.drop(.pizza, to: .all)
+            pick.sent(model.lastLines)
+            #expect(pick.number(for: .pizza) != model.lastLines["pizza"])
         }
     }
 

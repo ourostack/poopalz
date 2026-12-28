@@ -341,7 +341,7 @@ async function createDrop(c: Ctx): Promise<Response> {
     console.error("loo failed", err);
   }
   // Somebody whose 🚨 has landed was in there already.
-  await tell(c, account, mine, says, toTell, seated, because, landed?.now === true);
+  await tell(c, account, mine, landed?.now && landed.words ? { ...says, words: landed.words } : says, toTell, seated, because, landed?.now === true);
   if (landed?.now) {
     later(c, () => addOne(db, "brewed_landed"));
     return json({ drop: answer(c, landed, account.name) }, 201);
@@ -362,7 +362,7 @@ async function land(db: D1Database, accountId: string, id: string, type: PooType
   if (to.length > 0 && !told.every((one) => to.includes(one))) return null;
   const added = to.filter((one) => !told.includes(one));
   const { meta } = await db
-    .prepare("UPDATE drops SET type = ?3, landed_id = ?4, words = CASE WHEN ?5 THEN words ELSE ?6 END, our_line = ?8 WHERE id = ?1 AND from_id = ?2 AND type = 'warning' AND at > ?7")
+    .prepare("UPDATE drops SET type = ?3, landed_id = ?4, words = CASE WHEN ?5 THEN words ELSE ?6 END, our_line = CASE WHEN ?5 AND words IS NOT NULL THEN NULL ELSE ?8 END WHERE id = ?1 AND from_id = ?2 AND type = 'warning' AND at > ?7")
     .bind(id, accountId, type, clientId, words === undefined && added.length === 0 ? 1 : 0, words ?? null, new Date(Date.now() - MAX_DROP_AGE_MS).toISOString(), ourLine)
     .run();
   const now = meta.changes === 1;
@@ -557,7 +557,7 @@ async function react(c: Ctx): Promise<Response> {
     later(c, () => addOne(db, picture ? "reacted_picture" : (REACTION_EMOJI as readonly string[]).includes(emoji) ? "reacted_quick" : "reacted_any"));
     // Changing your mind isn't news.
     const kind = picture ? "picture" : "reaction";
-    if (!seen && at === now) notify(c, [drop.from_id], account.id, { kind }, (line) => buildReactionPush(account.name, emoji, dropId, kind, line, streak));
+    if (!seen && at === now) notify(c, [drop.from_id], account.id, kind, (line) => buildReactionPush(account.name, emoji, dropId, kind, line, streak));
   }
   return json({ reaction: { dropId, from: { id: account.id, name: account.name }, emoji, ...(picture && { picture }), at } }, 201);
 }

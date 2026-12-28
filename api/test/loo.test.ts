@@ -458,6 +458,22 @@ describe("something's brewing", () => {
     expect((await call("/v1/feed", { token: jordan.token })).body.items[0].ourLine).toBe(landed.ourLine);
   });
 
+  it("keeps their own words, in the push and in the feed, and has no line behind them", async () => {
+    const [ari, jordan] = await people("Ari", "Jordan");
+    await palUp(ari, jordan);
+    const { pushed, landing } = await phones(jordan);
+    const { drop } = await landing(ari, { type: "warning", to: "all", words: "Pray for me" });
+    await call(`/v1/drops/${drop.id}/reactions`, { token: jordan.token, body: { emoji: "🫡" } });
+    pushed.length = 0;
+    await landing(ari, { type: "pizza", to: [], line: 3, brewed: drop.id });
+    expect(pushed).toEqual(["Jordan: Pray for me"]);
+    expect(await read(jordan)).toEqual(["pizza Pray for me"]);
+    // Taken down after a report.
+    await env.DB.prepare("UPDATE drops SET words = NULL WHERE from_id = ?1").bind(ari.id).run();
+    const [item] = (await call("/v1/feed", { token: jordan.token })).body.items;
+    expect([item.type, item.words, item.ourLine]).toEqual(["pizza", undefined, undefined]);
+  });
+
   it("takes new words, and says so when they can't go", async () => {
     const [ari] = await chain("Ari", "Jordan");
     const { landing } = await phones();
