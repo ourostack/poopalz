@@ -524,6 +524,7 @@ public actor FakePoopalzService: PoopalzService {
         sentTo.append(audience)
         if let item = items.first(where: { $0.id == live ?? too }) { answer(item) }
         let words = refusesWords ? nil : says.words
+        let ourLine = words == nil ? Says.line(says.line ?? 0, for: type, name: account!.name) : nil
         let recipients: Int
         switch audience {
         case .all: recipients = palList.count
@@ -532,17 +533,18 @@ public actor FakePoopalzService: PoopalzService {
         if let brewed, let index = items.firstIndex(where: { $0.id == brewed && $0.mine && $0.type == .warning }) {
             items[index].type = type
             items[index].words = words ?? items[index].words
-            let drop = Drop(id: brewed, type: type, at: items[index].at, recipientCount: recipients, words: items[index].words)
+            items[index].ourLine = items[index].words == nil ? ourLine : nil
+            let drop = Drop(id: brewed, type: type, at: items[index].at, recipientCount: recipients, words: items[index].words, ourLine: items[index].ourLine)
             if let clientID { byClientID[clientID] = drop }
             await answer()
             return drop
         }
-        let drop = Drop(id: makeID("drop"), type: type, at: min(at ?? Date(), Date()), recipientCount: recipients, words: words)
+        let drop = Drop(id: makeID("drop"), type: type, at: min(at ?? Date(), Date()), recipientCount: recipients, words: words, ourLine: ourLine)
         said.append(says)
         if case .pals(let ids) = audience { told[drop.id] = Set(ids) }
         if let clientID { byClientID[clientID] = drop }
         let me = account!
-        items.insert(FeedItem(id: drop.id, from: PersonRef(id: me.id, name: me.name, handle: me.handle), type: type, at: drop.at, mine: true, words: words), at: 0)
+        items.insert(FeedItem(id: drop.id, from: PersonRef(id: me.id, name: me.name, handle: me.handle), type: type, at: drop.at, mine: true, words: words, ourLine: ourLine), at: 0)
         await answer()
         // As URLSession does when the task that's waiting is cancelled.
         if Task.isCancelled { throw PoopalzServiceError.unreachable }
