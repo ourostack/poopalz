@@ -68,7 +68,7 @@ export function check(form, pages) {
   const fill = (f) => f === undefined || ["none", "paper", "shade"].includes(f);
   const good = {
     line: (m) => Array.isArray(m.points) && m.points.length >= 2 && m.points.length <= limits.points && m.points.every(point) && fill(m.fill),
-    closeup: (m) => m === form.marks.at(-1) && box(m.of) && box(m.in) && Math.min(m.of[2], m.of[3]) >= limits.closest && apart(m.of, m.in) <= limits.away,
+    closeup: (m, i) => i === form.marks.length - 1 && box(m.of) && box(m.in) && Math.min(m.of[2], m.of[3]) >= limits.closest && apart(m.of, m.in) <= limits.away,
     oval: (m) => box(m.box) && fill(m.fill),
     box: (m) => box(m.box) && fill(m.fill) && (m.round === undefined || (Number.isFinite(m.round) && m.round >= 0)),
     write: (m) => box(m.box) && short(m.words, limits.words) && /^[\p{L}\p{N} .,!?'’:%+&#-]+$/u.test(m.words) && canWrite(m.words),
@@ -77,7 +77,7 @@ export function check(form, pages) {
   };
   form.marks.forEach((mark, i) => {
     const known = typeof mark?.do === "string" && Object.hasOwn(good, mark.do);
-    if (!known || !good[mark.do](mark)) say(`mark ${i + 1}${known ? `, "${mark.do}",` : ""} can't be drawn`);
+    if (!known || !good[mark.do](mark, i)) say(`mark ${i + 1}${known ? `, "${mark.do}",` : ""} can't be drawn`);
   });
   const written = form.marks.reduce((n, mark) => n + (mark?.do === "write" && typeof mark.words === "string" ? mark.words.length : 0), 0);
   if (written > limits.written) say(`it writes ${written} characters on the page, and ${limits.written} is the most`);
