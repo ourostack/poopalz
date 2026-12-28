@@ -110,19 +110,32 @@ struct BookSpread: View {
 
 /// Open tall: the feed above the fold and the wheel (or Pals, or Me) below it, where your thumbs are. Stood on a table,
 /// the wheel lies flat like a board-game spinner and the feed stands up facing you.
+///
+/// The keyboard takes up nearly all of the lower half. So while you write your own words the page rests above the fold, over
+/// the feed, with the keyboard below it like a laptop's.
 struct TallSpread: View {
+    @Environment(AppModel.self) private var model
+    @Environment(WheelPick.self) private var pick
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let split: OuroFoldSplit
     let bend: Double
 
     var body: some View {
-        VStack(spacing: 0) {
-            FeedView()
-                .frame(height: split.first.height)
-            Spine(direction: .across, bend: bend)
-                .frame(height: split.fold.height)
+        // Turning to Pals or Me leaves the box, which is there again when you come back.
+        let isWriting = pick.isWriting && (model.tab == .wheel || model.tab == .feed)
+        ZStack(alignment: .top) {
+            VStack(spacing: 0) {
+                FeedView()
+                    .frame(height: split.first.height)
+                    .accessibilityHidden(isWriting)
+                Spine(direction: .across, bend: bend)
+                    .frame(height: split.fold.height)
+            }
             TurningPage()
-                .frame(height: split.second.height)
+                .frame(height: isWriting ? split.first.height : split.second.height)
+                .padding(.top, isWriting ? 0 : split.second.minY)
         }
+        .animation(reduceMotion ? nil : .smooth, value: isWriting)
     }
 }
 

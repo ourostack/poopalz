@@ -3,18 +3,35 @@ import SwiftUI
 
 /// Hands its content the ``Stage`` from Ouro UI's fold reader, which also draws a fold sheet on the page of a book that
 /// opened it. A pose a Debug launch asks for has no fold behind it, so it is laid out here and its sheets are the system's.
+///
+/// The stage is worked out from the whole screen, keyboard or no keyboard. What a keyboard leaves of an open Duo held tall
+/// is wider than it is tall, so measuring that gave the app another layout, which took the text box and its keyboard away,
+/// which gave the first layout back, without end (#366).
 struct FoldStage<Content: View>: View {
     @ViewBuilder var content: (Stage, OuroHinge) -> Content
+    /// The size with no keyboard up. Nil until measured.
+    @State private var whole: CGSize?
 
     var body: some View {
-        if let forced = Stage.forced {
-            GeometryReader { proxy in
-                let stage = Stage.resolve(size: proxy.size, hinge: .none, regions: [], forced: forced)
+        GeometryReader { proxy in
+            let size = Stage.whole(whole, visible: proxy.size)
+            if let forced = Stage.forced {
+                let stage = Stage.resolve(size: size, hinge: .none, regions: [], forced: forced)
                 content(stage, .none)
                     .environment(\.ouroFoldPosture, stage.posture)
+            } else {
+                OuroFoldReader(rules: Stage.rules) { _, hinge in
+                    let stage = Stage.resolve(size: size, hinge: hinge, regions: OuroFoldReader<EmptyView>.divisions(in: proxy))
+                    content(stage, hinge)
+                        .environment(\.ouroFoldPosture, stage.posture)
+                }
             }
-        } else {
-            OuroFoldReader(rules: Stage.rules) { posture, hinge in content(Stage(posture, hinge: hinge), hinge) }
+        }
+        .background {
+            Color.clear
+                .onGeometryChange(for: CGSize.self, of: { $0.size }) { whole = $0 }
+                .ignoresSafeArea(.keyboard)
+                .accessibilityHidden(true)
         }
     }
 }
