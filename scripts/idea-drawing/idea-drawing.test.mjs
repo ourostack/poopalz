@@ -86,15 +86,18 @@ test("a form that breaks things is refused, not thrown on", () => {
 const show = (png) => new Resvg(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="400"><image href="data:image/png;base64,${png.toString("base64")}" width="200" height="400"/></svg>`).render().pixels;
 
 test("a close-up draws what it's of inside its circle, and nowhere else", () => {
-  const near = { do: "closeup", of: [10, 10, 20, 20], in: [40, 60, 60, 60] };
+  const near = { do: "closeup", of: [10, 10, 24, 24], in: [40, 60, 60, 60] };
   const screen = (mark) => show(draw(form(null, { marks: [mark, near] }), pages["Drop 0"]).screen);
-  // Both marks sit in "of" and differ only there, so any other change is the copy.
-  const [a, b] = [screen(dot), screen({ ...dot, box: [16, 16, 8, 8] })];
-  const changed = [];
-  for (let i = 0; i < a.length; i += 4) if (a[i] !== b[i]) changed.push([(i / 4) % 200 / 2, Math.floor(i / 800) / 2]);
-  const copied = changed.filter(([x, y]) => x > 36 || y > 36);
-  assert.ok(copied.length > 100);
-  assert.ok(copied.every(([x, y]) => Math.hypot(x - 70, y - 90) <= 31), "it stays in the circle");
+  // Any change far from the mark itself is the copy.
+  const [oval, curve] = [screen(dot), screen({ do: "line", smooth: true, points: [[10, 34], [10, 10], [34, 10], [34, 34]] })];
+  const none = screen({ ...dot, box: [2, 2, 4, 4] });
+  for (const [name, one] of [["oval", oval], ["curve", curve]]) {
+    const changed = [];
+    for (let i = 0; i < a.length; i += 4) if (one[i] !== none[i]) changed.push([(i / 4) % 200 / 2, Math.floor(i / 800) / 2]);
+    const copied = changed.filter(([x, y]) => x > 38 || y > 38);
+    assert.ok(copied.length > 100, name);
+    assert.ok(copied.every(([x, y]) => Math.hypot(x - 70, y - 90) <= 31), `${name} stays in the circle`);
+  }
 });
 
 test("a curve that swings past its points isn't cut off", () => {

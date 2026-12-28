@@ -73,6 +73,8 @@ function edges(points, how = {}) {
   return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
 }
 
+const around = (a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
+
 function drawMark(mark, i) {
   const by = wobble(i * 7919 + 13);
   const shaky = (points, most) => points.map(([x, y]) => [x + by(most), y + by(most)]);
@@ -88,13 +90,13 @@ function drawMark(mark, i) {
     let under = "";
     if (mark.fill && mark.fill !== "none") under = `<path d="${inside}" fill="${paper}"/>`;
     if (mark.fill === "shade") {
-      const [left, top, right, bottom] = edges(points);
+      const [left, top, right, bottom] = edges(points, { ...how, closed: true });
       const tall = bottom - top;
       let lines = "";
       for (let x = left - tall; x < right; x += 6) lines += `M${f(x + by(1))} ${f(bottom)}L${f(x + tall + by(1))} ${f(top)}`;
       under += `<clipPath id="m${i}"><path d="${inside}"/></clipPath><g clip-path="url(#m${i})"><path d="${inside}" fill="${graphite}" fill-opacity=".28"/><path d="${lines}" stroke="${graphite}" stroke-opacity=".6" stroke-width="1.8" fill="none"/></g>`;
     }
-    return { svg: under + stroke(points, how), edges: edges(points, how) };
+    return { svg: under + stroke(points, how), edges: edges(points, how), given: edges(points) };
   };
 
   if (mark.do === "line") {
@@ -110,7 +112,7 @@ function drawMark(mark, i) {
     const turn = Math.atan2(Y - middle[1], X - middle[0]);
     const head = Math.min(14, long / 2);
     const barb = (a) => [X - Math.cos(turn + a) * head, Y - Math.sin(turn + a) * head];
-    return { svg: stroke([[x, y], middle, [X, Y]], { smooth: true }) + stroke([barb(0.5), [X, Y], barb(-0.5)]), edges: edges([[x, y], middle, [X, Y], barb(0.5), barb(-0.5)]) };
+    return { svg: stroke([[x, y], middle, [X, Y]], { smooth: true }) + stroke([barb(0.5), [X, Y], barb(-0.5)]), edges: around(edges([[x, y], middle, [X, Y]], { smooth: true }), edges([barb(0.5), barb(-0.5)])) };
   }
   if (mark.do === "cross") {
     const [x, y, w, h] = mark.box;
@@ -127,7 +129,8 @@ function drawMark(mark, i) {
 }
 
 function closeup({ of, in: [x, y, w, h] }, i, marks) {
-  const inside = marks.filter(({ edges: [left, top, right, bottom] }) => left >= of[0] - 2 && top >= of[1] - 2 && right <= of[0] + of[2] + 2 && bottom <= of[1] + of[3] + 2);
+  // "of" is fitted to the points in the form, and a curve swings a little wider.
+  const inside = marks.filter(({ edges, given: [left, top, right, bottom] = edges }) => left >= of[0] - 2 && top >= of[1] - 2 && right <= of[0] + of[2] + 2 && bottom <= of[1] + of[3] + 2);
   const across = Math.min(w, h);
   const [X, Y] = [x + w / 2, y + h / 2];
   const [fromX, fromY] = [of[0] + of[2] / 2, of[1] + of[3] / 2];
@@ -140,7 +143,7 @@ function closeup({ of, in: [x, y, w, h] }, i, marks) {
   const circle = drawMark({ do: "oval", box: [X - near, Y - near, across, across], fill: "paper" }, i);
   // The marks are copied from what's drawn, so ids inside them are given their own names.
   const copy = inside.map((m) => m.svg).join("").replace(/(id="|url\(#)m/g, "$1c");
-  return { svg: `${join}${circle.svg}<clipPath id="lens"><circle cx="${f(X)}" cy="${f(Y)}" r="${f(near)}"/></clipPath><g clip-path="url(#lens)"><g transform="translate(${f(X)} ${f(Y)}) scale(${f(zoom)}) translate(${f(-fromX)} ${f(-fromY)})">${copy}</g></g>`, edges: [Math.min(circle.edges[0], of[0]), Math.min(circle.edges[1], of[1]), Math.max(circle.edges[2], of[0] + of[2]), Math.max(circle.edges[3], of[1] + of[3])] };
+  return { svg: `${join}${circle.svg}<clipPath id="lens"><circle cx="${f(X)}" cy="${f(Y)}" r="${f(near)}"/></clipPath><g clip-path="url(#lens)"><g transform="translate(${f(X)} ${f(Y)}) scale(${f(zoom)}) translate(${f(-fromX)} ${f(-fromY)})">${copy}</g></g>`, edges: around(circle.edges, [of[0], of[1], of[0] + of[2], of[1] + of[3]]) };
 }
 
 export function draw(form, page) {
