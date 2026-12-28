@@ -58,6 +58,14 @@ test("a form that can't be trusted is refused", () => {
   ]) assert.notDeepEqual(check(bad, pages), [], JSON.stringify(bad));
 });
 
+test("a close-up draws the same marks again, bigger", () => {
+  const clear = (marks) => draw(form(null, { marks }), pages["Drop 0"]).alone;
+  const near = { do: "closeup", of: [10, 10, 20, 20], in: [40, 100, 60, 60] };
+  assert.deepEqual(check(form(null, { marks: [dot, near] }), pages), []);
+  assert.notDeepEqual(clear([dot, near]), clear([{ ...dot, box: [12, 12, 10, 10] }, near]));
+  assert.notDeepEqual(check(form(null, { marks: [dot, { ...near, in: [90, 100, 60, 60] }] }), pages), []);
+});
+
 test("every mark draws on the page, and alone on a clear background", () => {
   const marks = [dot, { ...dot, fill: "shade" }, { do: "box", box: [5, 5, 40, 20], round: 5, fill: "paper" }, { do: "line", points: [[10, 10], [50, 60], [70, 20]], smooth: true },
     { do: "write", box: [10, 60, 50, 20], words: "3 days" }, { do: "arrow", from: [10, 10], to: [60, 70] }, { do: "cross", box: [10, 10, 30, 30] }];

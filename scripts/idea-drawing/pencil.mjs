@@ -73,13 +73,13 @@ function drawMark(mark, i) {
   const shape = (points, how) => {
     const inside = trace(points, { ...how, closed: true });
     let under = "";
-    if (mark.fill === "paper") under = `<path d="${inside}" fill="${paper}"/>`;
+    if (mark.fill && mark.fill !== "none") under = `<path d="${inside}" fill="${paper}"/>`;
     if (mark.fill === "shade") {
       const [left, top, right, bottom] = edges(points);
       const tall = bottom - top;
       let lines = "";
       for (let x = left - tall; x < right; x += 6) lines += `M${f(x + by(1))} ${f(bottom)}L${f(x + tall + by(1))} ${f(top)}`;
-      under = `<clipPath id="m${i}"><path d="${inside}"/></clipPath><g clip-path="url(#m${i})"><path d="${inside}" fill="${graphite}" fill-opacity=".28"/><path d="${lines}" stroke="${graphite}" stroke-opacity=".6" stroke-width="1.8" fill="none"/></g>`;
+      under += `<clipPath id="m${i}"><path d="${inside}"/></clipPath><g clip-path="url(#m${i})"><path d="${inside}" fill="${graphite}" fill-opacity=".28"/><path d="${lines}" stroke="${graphite}" stroke-opacity=".6" stroke-width="1.8" fill="none"/></g>`;
     }
     return { svg: under + stroke(points, how), edges: edges(points) };
   };
@@ -113,9 +113,27 @@ function drawMark(mark, i) {
   return { svg: `<path d="${d}" fill="${graphite}" stroke="${paper}" stroke-opacity=".8" stroke-width="4" paint-order="stroke"/><path d="${d}" fill="${graphite}"/>`, edges: [x, y, x + w, y + h] };
 }
 
+function closeup({ of, in: [x, y, w, h] }, i, marks) {
+  const inside = marks.filter(({ edges: [left, top, right, bottom] }) => left >= of[0] - 2 && top >= of[1] - 2 && right <= of[0] + of[2] + 2 && bottom <= of[1] + of[3] + 2);
+  const across = Math.min(w, h);
+  const [X, Y] = [x + w / 2, y + h / 2];
+  const [fromX, fromY] = [of[0] + of[2] / 2, of[1] + of[3] / 2];
+  const zoom = (across * 0.92) / Math.hypot(of[2], of[3]);
+  const long = Math.hypot(X - fromX, Y - fromY);
+  const toward = (far) => [X + ((fromX - X) / long) * far, Y + ((fromY - Y) / long) * far];
+  const near = across / 2;
+  const far = long - Math.max(of[2], of[3]) / 2;
+  const join = far > near ? drawMark({ do: "line", points: [toward(near), toward(far)] }, i).svg : "";
+  const circle = drawMark({ do: "oval", box: [X - near, Y - near, across, across], fill: "paper" }, i);
+  // The marks are copied from what's drawn, so ids inside them are given their own names.
+  const copy = inside.map((m) => m.svg).join("").replace(/(id="|url\(#)m/g, "$1c");
+  return { svg: `${join}${circle.svg}<g transform="translate(${f(X)} ${f(Y)}) scale(${f(zoom)}) translate(${f(-fromX)} ${f(-fromY)})">${copy}</g>`, edges: [Math.min(circle.edges[0], of[0]), Math.min(circle.edges[1], of[1]), Math.max(circle.edges[2], of[0] + of[2]), Math.max(circle.edges[3], of[1] + of[3])] };
+}
+
 export function draw(form, page) {
   const [width, height] = page.size;
-  const marks = form.marks.map(drawMark);
+  const marks = [];
+  for (const [i, mark] of form.marks.entries()) marks.push(mark.do === "closeup" ? closeup(mark, i, marks) : drawMark(mark, i));
   const pencil = `<g stroke-linecap="round" stroke-linejoin="round">${marks.map((m) => m.svg).join("")}</g>`;
   const picture = fs.readFileSync(page.picture).toString("base64");
   const png = (box, inside, zoom) => new Resvg(
