@@ -77,7 +77,10 @@ async function createAccount(c: Ctx): Promise<Response> {
         ...(proof ? identityRows(c.env.DB, proof, id) : []),
       ]);
       if (proof) await claimInvites(c, { id, name }, proof.kind === "apple" ? proof.email : proof.subject);
-      return json({ id, token, name, handle, inviteCode, signIns: proof ? [proof.kind] : [] }, 201);
+      // Only a build that shows the switch in sign-up asks for this. If it fails the account still stands, and the app shows it's off.
+      const account = { id, findable: 0 };
+      if (proof && body.findable === true) await setFindable(c, account, true, true).catch((err) => console.error("findable at sign-up", err));
+      return json({ id, token, name, handle, inviteCode, signIns: proof ? [proof.kind, ...(proof.kind === "apple" && proof.email ? ["email"] : [])] : [], findable: account.findable === 1, byPhone: account.findable === 1 && proof?.kind === "phone" }, 201);
     } catch (err) {
       if (chosen && handleTaken(err)) throw takenError(chosen);
       if (String(err).includes("identities.")) throw new ApiError(409, "identity_taken", "You already have an account. Sign in again to open it.");
@@ -94,7 +97,7 @@ async function getMe(c: Ctx): Promise<Response> {
 async function patchMe(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
   const body = await readJson(c.request);
-  onlyKeys(body, ["name", "handle", "findable"]);
+  onlyKeys(body, ["name", "handle", "findable", "byPhone"]);
   const changes = (body.name !== undefined && body.name !== account.name) || (body.handle !== undefined && body.handle !== account.handle);
   if (changes && (await isMuzzled(c.env.DB, account.id))) throw new ApiError(403, "muzzled", "We had to change yours after a report. Write to support@poopalz.com to pick another.");
   if (body.name !== undefined) account.name = cleanName(body.name);
@@ -103,7 +106,7 @@ async function patchMe(c: Ctx): Promise<Response> {
     account.handle = cleanHandle(body.handle);
     await enforce(c.env.DB, [[LIMITS.handleChangesPerAccount, account.id]]);
   }
-  if (body.findable !== undefined) await setFindable(c, account, body.findable);
+  if (body.findable !== undefined) await setFindable(c, account, body.findable, body.byPhone);
   try {
     await c.env.DB.prepare("UPDATE accounts SET name = ?1, handle = ?2 WHERE id = ?3").bind(account.name, account.handle, account.id).run();
   } catch (err) {

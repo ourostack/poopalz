@@ -27,6 +27,8 @@ final class AppModel {
     private(set) var stepError: String?
     /// Proves who you are while you pick a name and handle.
     private var proof: String?
+    /// What a pal could find you by once you've joined.
+    private(set) var foundBy: [String] = []
     /// The first name Apple gave when you signed in, to fill in for you. Apple only ever says it once.
     private(set) var appleName = ""
     private var apnsToken: String?
@@ -314,11 +316,11 @@ final class AppModel {
             await refreshPals()
             // Not kept waiting for: signing in shouldn't look slower because of a drop from before.
             Task { await flushOutbox(force: true) }
-        case .isNew(let proof):
+        case .isNew(let proof, let foundBy):
             // Whoever this phone remembers, it isn't them.
             tokens.setToken(nil)
             forgetAccount()
-            self.proof = proof
+            (self.proof, self.foundBy) = (proof, foundBy)
             appleName = name?.split(separator: " ").first.map(String.init) ?? ""
             step = .profile
         }
@@ -348,10 +350,10 @@ final class AppModel {
     }
 
     /// Makes your account once you've signed in, then adds the pal whose invite brought you here.
-    func createAccount(name: String, handle: String) async throws {
+    func createAccount(name: String, handle: String, findable: Bool = true) async throws {
         guard let proof else { step = .signIn; return }
         do {
-            let created = try await api.createAccount(name: name, handle: handle, proof: proof)
+            let created = try await api.createAccount(name: name, handle: handle, proof: proof, findable: findable)
             var saved = created
             saved.token = nil
             session += 1
@@ -367,6 +369,8 @@ final class AppModel {
         offline = false
         telemetry.count(.signupDone)
         await acceptInvite()
+        // The account can be made and this not. Then it's asked for again, as the switch said it's on.
+        if findable, account?.findable == false { try? await setFindable(true) }
         await refreshPals()
         Task { await flushOutbox(force: true) }
         step = .duo

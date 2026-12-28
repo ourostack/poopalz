@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
+import { hashCode } from "../src/contact";
 import { sha256Hex } from "../src/http";
 import worker from "../src/index";
 import { account, call, env, palUp, type TestAccount } from "./helpers";
 
 /** Signs up with an email link that was already opened, or a texted code that was already typed. */
-async function signedUp(name: string, kind: "email" | "phone", subject: string): Promise<TestAccount> {
+async function signedUp(name: string, kind: "email" | "phone", subject: string, extra: object = {}): Promise<TestAccount> {
   const proof = `proof-${subject}`;
   await env.DB.prepare("INSERT INTO proofs (token_hash, kind, subject, expires_at) VALUES (?1, ?2, ?3, '2999-01-01T00:00:00.000Z')").bind(await sha256Hex(proof), kind, subject).run();
-  return (await call<TestAccount>("/v1/accounts", { body: { name, proof } })).body;
+  return (await call<TestAccount>("/v1/accounts", { body: { name, proof, ...extra } })).body;
 }
 const withEmail = (name: string, email: string) => signedUp(name, "email", email);
 const list = async (who: TestAccount) => (await call("/v1/pals", { token: who.token })).body;
@@ -185,6 +186,80 @@ describe("finding pals by email", () => {
       expect((await call("/v1/pals/find", { token: ari.token, body: { hashes } })).status).toBe(400);
     }
     expect((await call("/v1/pals/find", { token: ari.token, body: { hashes: Array(50).fill("a".repeat(64)) } })).body).toEqual({ found: [] });
+  });
+});
+
+describe("finding pals from sign-up", () => {
+  const me = async (who: TestAccount) => (await call("/v1/me", { token: who.token })).body;
+  const kept = (who: TestAccount) => env.DB.prepare("SELECT COUNT(*) AS n FROM findable_emails WHERE account_id = ?1").bind(who.id).first<number>("n");
+
+  it("finds somebody who signed up with only a number, until they turn it off", async () => {
+    const ari = await account("Ari");
+    const sam = await signedUp("Sam", "phone", "+15552010160", { findable: true });
+    expect(sam).toMatchObject({ findable: true, byPhone: true });
+    expect(await me(sam)).toMatchObject({ findable: true, byPhone: true });
+    expect(await find(ari, "+15552010160", "+15552010161")).toEqual([{ hash: await sha256Hex("+15552010160"), id: sam.id, name: "Sam", handle: sam.handle }]);
+    await findable(sam, false);
+    expect(await find(ari, "+15552010160")).toEqual([]);
+    expect(await kept(sam)).toBe(0);
+  });
+
+  it("finds somebody who signed up with an email, too", async () => {
+    const [ari, sam] = [await account("Ari"), await signedUp("Sam", "email", "sam6@example.com", { findable: true })];
+    expect(await find(ari, "sam6@example.com")).toMatchObject([{ id: sam.id }]);
+  });
+
+  it("never finds somebody by number who blocked you", async () => {
+    const [ari, sam] = [await account("Ari"), await signedUp("Sam", "phone", "+15552010162", { findable: true })];
+    await palUp(ari, sam);
+    await call("/v1/blocks", { token: sam.token, body: { id: ari.id } });
+    expect(await find(ari, "+15552010162")).toEqual([]);
+  });
+
+  it("leaves it off for builds that don't show the switch, and for somebody who turned it off right there", async () => {
+    const ari = await account("Ari");
+    for (const [number, extra] of [["+15552010163", {}], ["+15552010164", { findable: false }]] as const) {
+      const sam = await signedUp("Sam", "phone", number, extra);
+      expect(sam).toMatchObject({ findable: false });
+      expect(await me(sam)).toMatchObject({ findable: false });
+      expect(await find(ari, number)).toEqual([]);
+    }
+  });
+
+  it("keeps a number only for builds that say it finds you by number", async () => {
+    const [ari, sam] = [await account("Ari"), await signedUp("Sam", "phone", "+15552010165")];
+    await findable(sam, true);
+    expect(await find(ari, "+15552010165")).toEqual([]);
+    expect(await me(sam)).toMatchObject({ findable: true, byPhone: false });
+    expect((await call("/v1/me", { token: sam.token, method: "PATCH", body: { findable: true, byPhone: true } })).body).toMatchObject({ findable: true, byPhone: true });
+    expect(await find(ari, "+15552010165")).toMatchObject([{ id: sam.id }]);
+  });
+
+  it("still says it's on when you sign in again", async () => {
+    const sam = await signedUp("Sam", "phone", "+15552010167", { findable: true });
+    const [verifier, code] = ["sam-again", "123456"];
+    const challenge = await sha256Hex(verifier);
+    await env.DB.prepare("INSERT INTO proofs (token_hash, kind, subject, challenge, code_hash, expires_at) VALUES ('sam-again', 'phone', '+15552010167', ?1, ?2, '2999-01-01T00:00:00.000Z')")
+      .bind(challenge, await hashCode(env.CONTACT_PEPPER!, code, challenge)).run();
+    expect((await call("/v1/signin", { body: { code, verifier } })).body.me).toMatchObject({ id: sam.id, findable: true, byPhone: true });
+  });
+
+  it("says it's off when it couldn't be saved as you joined", async () => {
+    await env.DB.prepare("CREATE TRIGGER broken BEFORE INSERT ON findable_emails BEGIN SELECT RAISE(ABORT, 'broken'); END").run();
+    try {
+      const sam = await signedUp("Sam", "phone", "+15552010166", { findable: true });
+      expect(sam).toMatchObject({ findable: false, byPhone: false });
+      expect(await me(sam)).toMatchObject({ findable: false });
+    } finally {
+      await env.DB.prepare("DROP TRIGGER broken").run();
+    }
+  });
+
+  it("can't be used to run through every number", async () => {
+    const ari = await account("Ari");
+    const look = (n: number) => call("/v1/pals/find", { token: ari.token, body: { hashes: Array(n).fill("a".repeat(64)) } });
+    for (let i = 0; i < 10; i++) expect((await look(50)).status).toBe(200);
+    expect((await look(1)).status).toBe(429);
   });
 });
 

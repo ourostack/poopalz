@@ -29,8 +29,8 @@ function appleKey(env: Env): AppleSignInKey | null {
 }
 
 function textSender(env: Env): TextSender | null {
-  const { TWILIO_KEY_SID: keySid, TWILIO_KEY_SECRET: keySecret, TWILIO_VERIFY_SERVICE: serviceSid, TWILIO_VERIFY_TEMPLATE: templateSid } = env;
-  return keySid && keySecret && serviceSid ? { keySid, keySecret, serviceSid, templateSid } : null;
+  const { TWILIO_KEY_SID: keySid, TWILIO_KEY_SECRET: keySecret, TWILIO_VERIFY_SERVICE: serviceSid, TWILIO_VERIFY_TEMPLATE: templateSid, TEXT_RELAY: relay } = env;
+  return keySid && keySecret && serviceSid ? { keySid, keySecret, serviceSid, templateSid, relay } : null;
 }
 
 /** Reads a proof and leaves it, so picking a taken handle doesn't cost a new sign-in. */
@@ -101,7 +101,7 @@ async function spendCode(env: Env, code: unknown, verifier: unknown): Promise<Pr
   return proof;
 }
 
-const ACCOUNT = "SELECT a.id, a.name, a.handle, a.invite_code, a.poo_count FROM accounts a JOIN identities i ON i.account_id = a.id WHERE i.kind = ?1 AND i.subject = ?2";
+const ACCOUNT = "SELECT a.id, a.name, a.handle, a.invite_code, a.poo_count, a.findable FROM accounts a JOIN identities i ON i.account_id = a.id WHERE i.kind = ?1 AND i.subject = ?2";
 
 /**
  * Moves an account made before sign-in into the one its owner signed in to, so the pals and drops made on this phone
@@ -164,7 +164,8 @@ export async function postSignIn(c: Ctx): Promise<Response> {
       .prepare("INSERT INTO proofs (token_hash, kind, subject, email, refresh_token, expires_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")
       .bind(await sha256Hex(token), proof.kind, proof.subject, proof.email, proof.refresh_token, new Date(Date.now() + SIGNUP_MINUTES * 60_000).toISOString())
       .run();
-    return json({ proof: token });
+    // What a pal could find them by, for the switch in sign-up to say.
+    return json({ proof: token, foundBy: proof.kind !== "apple" ? [proof.kind] : proof.email ? ["email"] : [] });
   }
 
   if (here?.id === account.id) return json({ token: bearer(c.request), me: await me(c, account) });

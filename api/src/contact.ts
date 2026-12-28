@@ -112,10 +112,12 @@ export interface TextSender {
   serviceSid: string;
   /** The wording. Twilio has to approve each one, so it's chosen by ID. */
   templateSid?: string;
+  /** Where texts go instead, for a local walk. */
+  relay?: string;
 }
 
 const verify = (sender: TextSender, path: string, fields: Record<string, string>, fetcher: typeof fetch) =>
-  fetcher(`https://verify.twilio.com/v2/Services/${sender.serviceSid}/Verifications${path}`, {
+  fetcher(`${sender.relay || "https://verify.twilio.com"}/v2/Services/${sender.serviceSid}/Verifications${path}`, {
     method: "POST",
     headers: { authorization: `Basic ${btoa(`${sender.keySid}:${sender.keySecret}`)}`, "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams(fields).toString(),
