@@ -229,5 +229,5 @@ main > section > .ouro-page > h2:first-child, main h2:first-child { margin-top: 
 .seat { container-type: normal; width: min(100%, 24rem); margin-inline: auto; padding: 1.5rem; box-sizing: border-box; border-radius: var(--radius-ouro-4xl); text-align: center; }
 .seat p { margin: .75rem 0 0; }
 .seat .qr { width: 12.5rem; margin: 1rem auto 0; }
-.art { display: block; width: 8rem; margin-bottom: 1.5rem; }
+.art { display: block; width: 8rem; margin-bottom: 2rem; }
 @media (min-width: 640px) { .art { width: 11rem; } }
