@@ -131,18 +131,29 @@ final class FeelUITests: XCTestCase {
             feel.expect(feel.nothingOpensUnasked())
         }
     }
+    /// The app, filming itself, once `button` is there to tap.
+    private func filmed(_ tab: String, _ button: String) -> (XCUIApplication, XCUIElement) {
+        let app = XCUIApplication()
+        app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", tab]
+        app.launchEnvironment = OuroFeel.injectedRecorderEnvironment ?? [:]
+        app.launch()
+        let button = app.buttons[button].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: patience), "\(tab) didn't open")
+        return (app, button)
+    }
+    /// Sending one moves nothing you didn't touch. What's under the wheel once made room for a line that was there for a moment (#285).
+    func testNothingJumpsAsYouSend() {
+        let (app, drop) = filmed("wheel", "wheel.drop")
+        let feel = OuroFeel(app)
+        feel.expect(feel.nothingJumpsAndComesBack { drop.tap() })
+    }
     /// Changing your mind halfway never makes anything jump: the reactions put away as they fan out go back
     /// from where they are, and a loo flushed as it slides in still slides in.
     func testMovementsCarryOn() {
         continueAfterFailure = true
         for (tab, thing, control, start) in [("feed", "react.Raised hands", "Close reactions", "feed.react"),
                                              ("wheel", "celebration.done", "celebration.done", "wheel.drop")] {
-            let app = XCUIApplication()
-            app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", tab]
-            app.launchEnvironment = OuroFeel.injectedRecorderEnvironment ?? [:]
-            app.launch()
-            let button = app.buttons[start].firstMatch
-            XCTAssertTrue(button.waitForExistence(timeout: patience), "\(tab) didn't open")
+            let (app, button) = filmed(tab, start)
             let feel = OuroFeel(app)
             feel.expect(feel.keepsMoving(thing, whenPressing: control) {
                 // Filmed again: the last loo leaves some time after it is flushed.
