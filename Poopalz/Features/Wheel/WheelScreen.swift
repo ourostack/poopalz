@@ -19,8 +19,6 @@ struct WheelScreen: View {
     @State private var headingHeight: CGFloat = 0
     /// Who gets it, what it says, "Something's brewing 🚨" and, when it's asked, the question about notifications.
     @State private var underHeight: CGFloat = 0
-    /// What those need beside the wheel, in the text size you use.
-    @ScaledMetric(relativeTo: .subheadline) private var besideWidth: CGFloat = 260
     /// The newest drop, on the Duo's cover screen. Room is kept for it, so the wheel doesn't change size as it loads.
     @ScaledMetric(relativeTo: .headline) private var stripHeight: CGFloat = 84
     // Kept too: folding mid-send must not offer Send again, or lose the celebration that follows.
@@ -78,13 +76,13 @@ struct WheelScreen: View {
 
     /// You see who gets it and what it says before you tap, without scrolling. When the page is short the heading steps
     /// aside first (the top bar still greets you), then the wheel shrinks. Half of an open Duo held tall is wider than
-    /// its wheel, so there the rest goes beside it. In very large text the wheel would be too small for its own words, so
-    /// it keeps its full size and the page scrolls.
-    static func fit(page: CGSize, heading: CGFloat, under: CGFloat, beside: CGFloat) -> Fit {
+    /// its wheel, so there the rest goes beside it, in any text size: under the wheel nobody would see it. In very large
+    /// text the wheel would be too small for its own words, so it keeps its full size and the page scrolls.
+    static func fit(page: CGSize, heading: CGFloat, under: CGFloat) -> Fit {
         let (width, room) = (min(420, page.width - 2 * sides), page.height - 2 * margin(pageHeight: page.height))
         if page.height < shortPage {
             let wheel = min(width, max(208, room))
-            return Fit(wheel: wheel, isBeside: page.width - 2 * sides - wheel - spacing >= beside)
+            return Fit(wheel: wheel, isBeside: page.width - 2 * sides - wheel - spacing >= besideWidth)
         }
         let left = room - under - spacing
         if left - heading - spacing >= min(roomyWheel, width) { return Fit(wheel: min(width, left - heading - spacing), hasHeading: true) }
@@ -93,6 +91,8 @@ struct WheelScreen: View {
 
     /// Half of an open Duo held tall. Every iPhone's screen is taller.
     static let shortPage: CGFloat = 460
+    /// The least room the rest needs beside the wheel.
+    static let besideWidth: CGFloat = 260
     /// The narrowest the wheel gets to keep the heading, and to keep the page from scrolling.
     static let roomyWheel: CGFloat = 320
     static let smallestWheel: CGFloat = 250
@@ -106,11 +106,32 @@ struct WheelScreen: View {
     /// With nobody to send it to, it's only logged.
     private var action: String { pick.isNobody(model) ? "Log it" : "Send" }
 
+    private var brewingButton: some View {
+        // On one line wherever its full width fits. The words can still miss that by a hair, so they may shrink by it;
+        // without that they lose the 🚨 to an ellipsis, which no test sees.
+        ViewThatFits(in: .horizontal) {
+            brewingWords.lineLimit(1).minimumScaleFactor(0.9).fixedSize(horizontal: true, vertical: false)
+            brewingWords
+        }
+    }
+
+    private var brewingWords: some View {
+        // The 🚨 never sits on a line of its own.
+        OuroButton("Something's brewing\u{00A0}🚨", variant: .soft, size: .sm, shape: .pill, loading: sending && isWarning) { send(.warning) }
+            .accessibilityHint(pick.isNobody(model) ? pick.who(model) : "Warns your pals. \(pick.who(model))")
+            .accessibilityIdentifier("wheel.brewing")
+    }
+
     private var screen: some View {
         // In very large text each line's height is its own, and the wheel mustn't change size as you turn it.
         let under = textSize.isAccessibilitySize && !model.isAlone ? .infinity : underHeight + (posture == .closed ? stripHeight + Self.spacing : 0)
-        let fit = Self.fit(page: page, heading: headingHeight, under: under, beside: besideWidth)
-        let around = fit.isBeside ? AnyLayout(HStackLayout(spacing: Self.spacing)) : AnyLayout(VStackLayout(spacing: Self.spacing))
+        let fit = Self.fit(page: page, heading: headingHeight, under: under)
+        // In very large text it can be taller than the wheel, so "Something's brewing" comes first. The text size decides,
+        // as the height changes with what it says, and the button mustn't jump as you turn the wheel.
+        let isLarge = fit.isBeside && textSize.isAccessibilitySize
+        // Taller than the wheel, it starts level with it.
+        let isTall = isLarge || fit.isBeside && underHeight > fit.wheel
+        let around = fit.isBeside ? AnyLayout(HStackLayout(alignment: isTall ? .top : .center, spacing: Self.spacing)) : AnyLayout(VStackLayout(spacing: Self.spacing))
         return ZStack {
             Palette.cream.ignoresSafeArea()
             // Measures the page between the top bar and whatever sits below it (the tab bar, or the page buttons). The
@@ -133,10 +154,9 @@ struct WheelScreen: View {
                                 .zIndex(1)
                                 .accessibilityHint(pick.who(model))
                             VStack(spacing: Self.spacing) {
+                                if isLarge { brewingButton }
                                 SendCard { choosing = model.visit }
-                                OuroButton("Something's brewing 🚨", variant: .soft, size: .sm, shape: .pill, loading: sending && isWarning) { send(.warning) }
-                                    .accessibilityHint(pick.isNobody(model) ? pick.who(model) : "Warns your pals. \(pick.who(model))")
-                                    .accessibilityIdentifier("wheel.brewing")
+                                if !isLarge { brewingButton }
                                 // Counted too, so its buttons aren't under the tab bar.
                                 PushAskCard()
                             }

@@ -4,8 +4,8 @@ import Testing
 
 /// How the wheel's page is laid out for its size, so who gets it and what it says are on the screen before you tap.
 struct WheelSizeTests {
-    private func fit(_ width: CGFloat, _ height: CGFloat, heading: CGFloat = 60, under: CGFloat = 165, beside: CGFloat = 260) -> WheelScreen.Fit {
-        WheelScreen.fit(page: CGSize(width: width, height: height), heading: heading, under: under, beside: beside)
+    private func fit(_ width: CGFloat, _ height: CGFloat, heading: CGFloat = 60, under: CGFloat = 165) -> WheelScreen.Fit {
+        WheelScreen.fit(page: CGSize(width: width, height: height), heading: heading, under: under)
     }
     /// What it all comes to, with the margins.
     private func height(_ fit: WheelScreen.Fit, on page: CGFloat, heading: CGFloat = 60, under: CGFloat = 165) -> CGFloat {
@@ -31,7 +31,7 @@ struct WheelSizeTests {
         #expect(fit == .init(wheel: 276, isBeside: true))
         #expect(height(fit, on: 292) <= 292)
         #expect(!self.fit(402, 292).isBeside, "there's no room beside it on a phone")
-        #expect(!self.fit(669, 292, beside: 400).isBeside, "the largest text needs the room under it")
+        #expect(self.fit(669, 292, heading: 240, under: 480) == fit, "in the largest text too: under the wheel nobody would see it")
     }
 
     @Test func veryLargeTextKeepsTheFullWheelAndScrolls() {
