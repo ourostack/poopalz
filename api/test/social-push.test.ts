@@ -2,6 +2,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import type { Env } from "../src/env";
 import { sha256Hex } from "../src/http";
 import { resetJwtCache } from "../src/push";
+import worker from "../src/index";
 import source from "../src/index.ts?raw";
 import { account, call, drop, env, makeP8, palUp, type TestAccount } from "./helpers";
 
@@ -11,6 +12,8 @@ import { account, call, drop, env, makeP8, palUp, type TestAccount } from "./hel
 
 let pushEnv: Env;
 let sent: string[];
+/** Every try, taken or not: which phone, and what it takes the place of. */
+let tries: { phone: string; replaces: string | null; until: string | null }[];
 let answer: () => Response;
 
 beforeAll(async () => {
@@ -18,8 +21,10 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   sent = [];
+  tries = [];
   answer = () => new Response(null, { status: 200 });
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+    tries.push({ phone: String(url).split("/").pop()!, replaces: new Headers(init?.headers).get("apns-collapse-id"), until: new Headers(init?.headers).get("apns-expiration") });
     const res = answer();
     if (res.ok) sent.push(JSON.parse(String(init?.body)).aps.alert.body);
     return res;
@@ -244,6 +249,158 @@ describe("what a phone missed", () => {
     sent = [];
     await allowPushes(ari);
     expect(sent).toEqual([]);
+  });
+});
+
+describe("when it doesn't work the first time", () => {
+  /** The first `times` answers are `bad`, and the rest are fine. */
+  const failing = (times: number, bad: () => Response) => () => (times-- > 0 ? bad() : new Response(null, { status: 200 }));
+  const busy = () => new Response(null, { status: 503 });
+  /** Does `work` with a database whose first statement like `sql` fails. */
+  const failingOnce = async (sql: string, work: () => Promise<unknown>) => {
+    const usual = pushEnv;
+    let left = 1;
+    const prepare = (text: string) => {
+      if (text.includes(sql) && left-- > 0) throw new Error("D1_ERROR: Network connection lost.");
+      return env.DB.prepare(text);
+    };
+    pushEnv = { ...usual, DB: { prepare, batch: (all: D1PreparedStatement[]) => env.DB.batch(all) } as unknown as D1Database };
+    try {
+      await work();
+    } finally {
+      pushEnv = usual;
+    }
+    expect(left).toBeLessThan(1);
+  };
+
+  it.each(EVENTS)("Ari still hears, when Apple is busy as Sam $what", async ({ before, act, says }) => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    const ready = await before?.(ari, sam);
+    await allowPushes(ari);
+    answer = failing(1, busy);
+    await act(ari, sam, ready);
+    expect(sent).toEqual([expect.stringContaining(says)]);
+    expect(tries).toHaveLength(2);
+    expect(tries[0].replaces).toBeTruthy();
+    expect(tries[1]).toEqual(tries[0]);
+    await allowPushes(ari);
+    expect(sent).toHaveLength(1);
+  });
+
+  it.each(EVENTS)("Ari still hears, when finding their phone fails as Sam $what", async ({ before, act, says }) => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    const ready = await before?.(ari, sam);
+    await allowPushes(ari);
+    await failingOnce("LEFT JOIN devices", () => act(ari, sam, ready));
+    expect(sent).toEqual([expect.stringContaining(says)]);
+  });
+
+  it("tries again only for the phone Apple didn't answer for, and forgets one that's gone", async () => {
+    const [ari, sam, kim, lee] = [await account("Ari"), await account("Sam"), await account("Kim"), await account("Lee")];
+    for (const pal of [ari, kim, lee]) {
+      await palUp(sam, pal);
+      await allowPushes(pal);
+    }
+    const first = [() => new Response(null, { status: 200 }), () => new Response(JSON.stringify({ reason: "Unregistered" }), { status: 410 }), busy];
+    answer = () => (first.shift() ?? (() => new Response(null, { status: 200 })))();
+    await drop(sam, "beer", "all", pushEnv);
+    expect(tries).toHaveLength(4);
+    expect(tries[3]).toEqual(tries[2]);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM devices WHERE apns_token = ?1").bind(tries[1].phone).first<number>("n")).toBe(0);
+  });
+
+  it("gives up after a few, and keeps it for when the app is opened", async () => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    await palUp(ari, sam);
+    await allowPushes(ari);
+    answer = busy;
+    await drop(sam, "stanky", "all", pushEnv);
+    expect(tries).toHaveLength(4);
+    answer = () => new Response(null, { status: 200 });
+    await allowPushes(ari);
+    expect(sent).toEqual([expect.stringContaining("Sam has cleared the room")]);
+  });
+
+  it("a reaction is told even when the streak can't be saved, and the streak is saved after", async () => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    await palUp(ari, sam);
+    const mine = await drop(ari);
+    await allowPushes(ari);
+    await failingOnce("INSERT OR IGNORE INTO answers", () => post(sam, `/v1/drops/${mine.id}/reactions`, { emoji: "🙌" }));
+    expect(sent).toEqual([expect.stringContaining("Sam 🙌 your 💩")]);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM answers WHERE drop_id = ?1").bind(mine.id).first<number>("n")).toBe(1);
+  });
+
+  it("a 🚨 whose landing fails hasn't landed, so sending it again tells whoever answered it", async () => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    await palUp(ari, sam);
+    await allowPushes(ari);
+    const brewing = await drop(sam, "warning", "all", pushEnv);
+    await post(ari, `/v1/drops/${brewing.id}/reactions`, { emoji: "🙌" });
+    sent = [];
+    const land = () => call("/v1/drops", { token: sam.token, body: { type: "stanky", to: [], line: 0, brewed: brewing.id }, env: pushEnv });
+    await failingOnce("SELECT account_id AS id FROM answers", async () => expect((await land()).status).toBe(500));
+    expect(sent).toEqual([]);
+    expect((await land()).status).toBe(201);
+    expect(sent).toEqual([expect.stringContaining("Sam has cleared the room")]);
+    // How it ended is news of its own, so it doesn't take the 🚨's place.
+    expect(new Set(tries.map((one) => one.replaces)).size).toBe(2);
+  });
+
+  it("a catch-up takes the place of a try whose answer got lost, and is kept when it doesn't go either", async () => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    await palUp(ari, sam);
+    await allowPushes(ari);
+    answer = () => { throw new Error("no answer"); };
+    await drop(sam, "stanky", "all", pushEnv);
+    await allowPushes(ari);
+    expect(sent).toEqual([]);
+    answer = () => new Response(null, { status: 200 });
+    await allowPushes(ari);
+    expect(sent).toEqual([expect.stringContaining("Sam has cleared the room")]);
+    expect(new Set(tries.map((one) => one.replaces)).size).toBe(1);
+  });
+
+  it("one catch-up Apple refuses is kept, and doesn't stop the next", async () => {
+    const [ari, sam, kim] = [await account("Ari"), await account("Sam"), await account("Kim")];
+    for (const pal of [sam, kim]) await palUp(ari, pal);
+    await env.DB.prepare("DELETE FROM missed").run();
+    await drop(sam, "stanky", "all", pushEnv);
+    await new Promise((done) => setTimeout(done, 5));
+    await drop(kim, "beer", "all", pushEnv);
+    const waiting = () => env.DB.prepare("SELECT COUNT(*) AS n FROM missed WHERE account_id = ?1").bind(ari.id).first<number>("n");
+    expect(await waiting()).toBe(2);
+    answer = failing(1, () => new Response(JSON.stringify({ reason: "PayloadTooLarge" }), { status: 413 }));
+    await allowPushes(ari);
+    expect(sent).toEqual([expect.stringContaining("Kim")]);
+    expect(await waiting()).toBe(1);
+  });
+
+  it("a poo sent late doesn't take the place of a newer one, and Apple holds it only while it's news", async () => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    await palUp(ari, sam);
+    await drop(sam, "stanky", "all", pushEnv);
+    const at = new Date(Date.now() - 20 * 3_600_000).toISOString();
+    await post(sam, "/v1/drops", { type: "beer", to: "all", at });
+    await allowPushes(ari);
+    expect(sent).toContainEqual(expect.stringContaining("Sam has cleared the room"));
+    tries = [];
+    await post(sam, "/v1/drops", { type: "beer", to: "all", at });
+    expect(tries[0].until).toBe(String(Math.floor(Date.parse(at) / 1000) + 2 * 86_400));
+  });
+
+  it.each(["the app opens", "the hourly clear-out"])("gives up two days after the poo, not after it was sent, and counts it once: %s", async (when) => {
+    await env.DB.prepare("DELETE FROM event_counts").run();
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    await palUp(ari, sam);
+    const at = new Date(Date.now() - 20 * 3_600_000).toISOString();
+    await post(sam, "/v1/drops", { type: "beer", to: "all", at });
+    expect(await env.DB.prepare("SELECT created_at FROM missed WHERE account_id = ?1").bind(ari.id).first("created_at")).toBe(at);
+    await env.DB.prepare("UPDATE missed SET created_at = '2026-01-01T00:00:00.000Z' WHERE account_id = ?1").bind(ari.id).run();
+    if (when === "the app opens") await allowPushes(ari);
+    await worker.scheduled({} as ScheduledController, env);
+    expect(sent).toEqual([]);
+    expect(await env.DB.prepare("SELECT SUM(count) AS n FROM event_counts WHERE name = 'missed_too_old'").first("n")).toBe(1);
   });
 });
 

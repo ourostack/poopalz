@@ -3,8 +3,11 @@ import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test"
 import { env as baseEnv } from "cloudflare:workers";
 import { sha256Hex } from "../src/http";
 import worker, { type Env } from "../src/index";
+import { pauses } from "../src/push";
 
 export const env = baseEnv as unknown as Env;
+
+pauses.ms = pauses.ms.map(() => 0);
 
 export interface CallOptions {
   method?: string;
