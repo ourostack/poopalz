@@ -1,10 +1,27 @@
 import AccountKit
+import AppProofKit
 import Foundation
 import Observation
 import PoopalzCore
 import SwiftUI
 import UIKit
 import UserNotifications
+
+extension AppProof: @retroactive RequestProver {}
+
+/// When to get this phone's proof ready, and when it's somebody else's turn.
+struct RealApp {
+    var prepare: @MainActor () -> Void
+    var startOver: @MainActor () -> Void
+
+    init(prepare: @escaping @MainActor () -> Void, startOver: @escaping @MainActor () -> Void) {
+        (self.prepare, self.startOver) = (prepare, startOver)
+    }
+
+    init(_ proof: AppProof) {
+        self.init(prepare: { Task { await proof.prepare() } }, startOver: { Task { await proof.startOver() } })
+    }
+}
 
 /// What the app knows and does. Views read it; tests drive it with the fake API.
 @MainActor @Observable
@@ -27,6 +44,8 @@ final class AppModel {
     private(set) var stepError: String?
     /// Proves who you are while you pick a name and handle.
     private var proof: String?
+    /// What a pal could find you by once you've joined.
+    private(set) var foundBy: [String] = []
     /// The first name Apple gave when you signed in, to fill in for you. Apple only ever says it once.
     private(set) var appleName = ""
     private var apnsToken: String?
@@ -139,6 +158,9 @@ final class AppModel {
     private let defaults: UserDefaults
     private let now: () -> Date
 
+    /// Shows the API this is the real app. Nil when the API is a fake.
+    @ObservationIgnored var realApp: RealApp?
+
     init(api: any PoopalzService, tokens: any TokenStore, logFile: GutLogFile, defaults: UserDefaults, logKeys: any LogKeyStore = MemoryLogKeyStore(), permission: PushPermission = .system, whereabouts: @escaping @MainActor (_ asking: Bool) async -> Whereabouts = Whereabouts.now(asking:), now: @escaping () -> Date = Date.init) {
         self.api = api
         self.tokens = tokens
@@ -221,6 +243,11 @@ final class AppModel {
                     Reaction(from: PersonRef(id: "pal-\($0.0)", name: $0.0), emoji: Chosen($0.1), at: .now)
                 }), at: 0)
             }
+            // Felix reacted to your last one while you were away.
+            if UserDefaults.standard.bool(forKey: "PoopalzEarlier") {
+                defaults.set(Date.distantPast, forKey: Keys.sawReactions)
+                seed.feed.append(FeedItem(id: "d9", from: PersonRef(id: "me", name: "Ari"), type: .coffee, at: .now - 4 * 3600, mine: true, reactions: [Reaction(from: PersonRef(id: "pal-felix", name: "Felix"), emoji: "😂", at: .now - 600)]))
+            }
             if config.seedInvites {
                 let soon = Date().addingTimeInterval(-3 * 3600)
                 seed.made = [Invite(code: "invitekim", at: soon), Invite(code: "invitesam", at: soon, openedAt: soon), Invite(code: "invitenoa", at: soon, here: true)]
@@ -232,7 +259,7 @@ final class AppModel {
             let fake = FakePoopalzService(seed: seed)
             let model = AppModel(api: fake, tokens: MemoryTokenStore("fake-token"), logFile: GutLogFile(url: dir.appendingPathComponent("gut-log.json")), defaults: defaults, now: fakeNow())
             let crowd = UserDefaults.standard.integer(forKey: "PoopalzCrowd")
-            if crowd > 1 { Task { await fake.setCrowd(crowd) } }
+            if crowd > 1 { Task { await fake.setCrowd(crowd, watching: UserDefaults.standard.bool(forKey: "PoopalzWatching")) } }
             if let elsewhere = UserDefaults.standard.string(forKey: "PoopalzElsewhere").flatMap(FakePoopalzService.Elsewhere.init) { Task { await fake.setElsewhere(elsewhere) } }
             if UserDefaults.standard.bool(forKey: "PoopalzPicture"), let png = UIImage(named: PalPose.highFive.rawValue).flatMap(Pictures.small) {
                 Task {
@@ -277,11 +304,15 @@ final class AppModel {
             return model
         }
         let tokens = KeychainTokenStore()
-        let api = HTTPPoopalzService(base: config.apiBase, tokens: tokens)
+        let proof = AppProof(base: config.apiBase)
+        let api = HTTPPoopalzService(base: config.apiBase, tokens: tokens, prover: proof)
         let file = (try? GutLogFile.standard()) ?? GutLogFile(url: FileManager.default.temporaryDirectory.appendingPathComponent("gut-log.json"))
         let model = AppModel(api: api, tokens: tokens, logFile: file, defaults: .standard, logKeys: KeychainLogKeyStore())
         model.noteAPI(config.apiBase)
+        model.realApp = RealApp(proof)
         if config.reset { model.wipeLocal() }
+        // Whoever is signed in needs it only to look for pals, and that gets it ready itself.
+        if tokens.token() == nil { model.realApp?.prepare() }
         model.watchNetwork()
         Task { await model.resumeInvite() }
         if let tab = config.tab.flatMap(Tab.init(rawValue:)) { model.tab = tab }
@@ -309,11 +340,11 @@ final class AppModel {
             await refreshPals()
             // Not kept waiting for: signing in shouldn't look slower because of a drop from before.
             Task { await flushOutbox(force: true) }
-        case .isNew(let proof):
+        case .isNew(let proof, let foundBy):
             // Whoever this phone remembers, it isn't them.
             tokens.setToken(nil)
             forgetAccount()
-            self.proof = proof
+            (self.proof, self.foundBy) = (proof, foundBy)
             appleName = name?.split(separator: " ").first.map(String.init) ?? ""
             step = .profile
         }
@@ -343,10 +374,10 @@ final class AppModel {
     }
 
     /// Makes your account once you've signed in, then adds the pal whose invite brought you here.
-    func createAccount(name: String, handle: String) async throws {
+    func createAccount(name: String, handle: String, findable: Bool = true) async throws {
         guard let proof else { step = .signIn; return }
         do {
-            let created = try await api.createAccount(name: name, handle: handle, proof: proof)
+            let created = try await api.createAccount(name: name, handle: handle, proof: proof, findable: findable)
             var saved = created
             saved.token = nil
             session += 1
@@ -362,6 +393,8 @@ final class AppModel {
         offline = false
         telemetry.count(.signupDone)
         await acceptInvite()
+        // The account can be made and this not. Then it's asked for again, as the switch said it's on.
+        if findable, account?.findable == false { try? await setFindable(true) }
         await refreshPals()
         Task { await flushOutbox(force: true) }
         step = .duo
@@ -392,6 +425,7 @@ final class AppModel {
     /// Signs this phone out. Your account, pals and the private log stay.
     func signOut() async {
         try? await api.signOut(apnsToken: apnsToken)
+        realApp?.startOver()
         UIApplication.shared.unregisterForRemoteNotifications()
         forgetAccount()
         tokens.setToken(nil)
@@ -623,6 +657,7 @@ final class AppModel {
     }
 
     func wipeLocal() {
+        realApp?.startOver()
         forgetAccount()
         tokens.setToken(nil)
         displayName = nil
@@ -1380,6 +1415,7 @@ final class AppModel {
             }
             guard account?.id == id else { return false }
             feed = items
+            if tab == .feed { sawReactions() }
             // Or the feed would jump there later, while you're reading it.
             if sought != nil, focusedDrop == sought, !isThere() { focusedDrop = nil }
             nextBefore = page.nextBefore
@@ -1443,16 +1479,29 @@ final class AppModel {
         await refreshFeed()
     }
 
-    /// What pals have reacted with since the last ones that fell into your loo, leaving out any you've just seen fall. The
-    /// first ones this phone hears of aren't news.
-    func newReactions() async -> [Reaction] {
-        guard await refreshFeed() else { return [] }
-        let theirs = feed.filter(\.mine).flatMap(\.reactions).filter { $0.from.id != account?.id }.sorted { $0.at > $1.at }
-        let since = defaults.object(forKey: Keys.sawReactions) as? Date
-        defaults.set(max(theirs.first?.at ?? .distantPast, since ?? .distantPast), forKey: Keys.sawReactions)
-        defer { fell = [] }
-        return since.map { since in theirs.filter { $0.at > since && !fell.contains($0.at) } } ?? []
+    /// The feed is up, again. What pals reacted with since the last time is news until you leave it.
+    func lookedAtFeed() {
+        news = defaults.object(forKey: Keys.sawReactions) as? Date ?? now()
+        sawReactions()
     }
+
+    private func sawReactions() {
+        guard let news else { return }
+        defaults.set(max(news, feed.filter(\.mine).flatMap(\.reactions).map(\.at).max() ?? news), forKey: Keys.sawReactions)
+    }
+
+    /// Your poos that pals have reacted to since you last looked, the latest first, each with only those reactions.
+    var newlyReacted: [FeedItem] {
+        guard let news else { return [] }
+        return feed.filter(\.mine).compactMap { item in
+            var item = item
+            item.reactions.removeAll { $0.from.id == account?.id || $0.at <= news }
+            return item.reactions.isEmpty ? nil : item
+        }.sorted { $0.reactions.map(\.at).max()! > $1.reactions.map(\.at).max()! }
+    }
+
+    /// Reactions made after this are news. Nil until the feed has been up.
+    private var news: Date?
 
     /// Pals whose streak with you has gone up since you were last shown it. The first ones this phone hears of aren't news.
     func streaksUp() async -> [Pal] {
@@ -1465,9 +1514,6 @@ final class AppModel {
     }
 
     private func sawStreaks() { defaults.set(pals.reduce(into: [String: Int]()) { $0[$1.id] = $1.streak ?? 0 }, forKey: Keys.sawStreaks) }
-
-    /// When the reactions were made that fell in while you were there.
-    @ObservationIgnored private var fell: Set<Date> = []
 
     /// Since when the app has been away, or nil while it's up.
     private var away: Date? = .distantPast
@@ -1484,7 +1530,7 @@ final class AppModel {
 
     /// The way into a loo. It says what people do in there, and never who.
     private func room(_ dropID: String?, _ kind: PooType = .goodOl, isPooping: Bool) -> PlayRoom {
-        PlayRoom(api: api, dropID: dropID, kind: kind, isPooping: isPooping, pictures: pictures, fell: { [weak self] in self?.fell.insert($0) }, earn: { [weak self] in self?.earn($0) }) { [telemetry] event in
+        PlayRoom(api: api, dropID: dropID, kind: kind, isPooping: isPooping, pictures: pictures, earn: { [weak self] in self?.earn($0) }) { [telemetry] event in
             telemetry.count(event)
             if event == .hadCompany { telemetry.used(.loo) }
         }
@@ -1522,6 +1568,7 @@ final class AppModel {
         let session = session
         knocking = Task {
             var room = room(dropID, isPooping: false)
+            room.host = feed.first { $0.id == dropID }?.from.name
             var knock = await room.knock()
             if knock != .isIn, let other, other != dropID {
                 room = self.room(other, isPooping: false)
@@ -1666,6 +1713,8 @@ final class AppModel {
             // server says it's gone.
             if case .api(401, _, _) = error {
                 tokens.setToken(nil)
+                // Without an account it's a sign-up being turned down, and the same person tries again.
+                if account != nil { realApp?.startOver() }
                 forgetAccount()
                 Task { await forgetDeletedAccounts() }
             }

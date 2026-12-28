@@ -14,13 +14,15 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 | Route | Body | Success |
 |---|---|---|
 | `GET /health` (no token) | | `200 {ok:true}` |
-| `POST /v1/signin` | `{apple:{identityToken, nonce, code}}`, `{code, verifier}` or `{link, verifier}` | `200 {token, me}`, or `200 {proof}` for someone new, to make an account with within an hour. No token needed. Send one if this phone has an account from before sign-in: the sign-in is added to it, or it joins the account that sign-in already opens. |
+| `POST /v1/app/challenge` (no token) | | `201 {challenge, seconds}`. See [Is it the real app?](#is-it-the-real-app) |
+| `POST /v1/app/keys` (no token) | `{key, challenge, attestation}` | `201 {ok:true}`, or `400 invalid_attestation` |
+| `POST /v1/signin` | `{apple:{identityToken, nonce, code}}`, `{code, verifier}` or `{link, verifier}` | `200 {token, me}`, or `200 {proof, foundBy}` for someone new, to make an account with within an hour (`foundBy`: `phone` or `email`, whichever pals could find them by). No token needed. Send one if this phone has an account from before sign-in: the sign-in is added to it, or it joins the account that sign-in already opens. |
 | `POST /v1/signin/code` (no token) | `{to, challenge}` | `202 {ok:true}`, the same whether or not there's an account. `to` is a phone number or an email address, however it was typed. An address gets an email with a six-digit code and `https://poopalz.com/signin#<link>`; a US or Canadian number gets a text with the code. `400 invalid_contact` when it's neither, `400 cannot_text` for a number we can't text. |
 | `POST /v1/signin/email` (no token) | `{email, challenge}` | `202 {ok:true}`, the same whether or not the address has an account. The same with only the link, for builds from before the one field. |
 | `DELETE /v1/session` | | `200 {ok:true}`. Signs out this phone only. |
-| `POST /v1/accounts` (no token) | `{name, handle?, proof}` (name 1 to 24 chars, trimmed) | `201 {id, token, name, handle, inviteCode, signIns}`. Builds from before sign-in leave out `proof` and get an anonymous account. |
-| `GET /v1/me` | | `200 {id, name, handle, inviteCode, pooCount, palCount, signIns}` (`signIns`: any of `apple`, `email`, `phone`) |
-| `PATCH /v1/me` | `{name?, handle?, findable?}` | `200` with the same shape as `GET /v1/me`. `findable` is "Let pals find me", off until turned on: people who have your email, and your pals' pals, can then see your name and handle. |
+| `POST /v1/accounts` (no token) | `{name, handle?, proof, findable?}` (name 1 to 24 chars, trimmed) | `201 {id, token, name, handle, inviteCode, signIns, findable, byPhone}`. `findable` is "Let pals find me": the app shows it on when you join, and sends what you left it at. Left out, as older builds do, it's off. Without a `proof` it's `403 update_app`, which is what builds from before sign-in get. |
+| `GET /v1/me` | | `200 {id, name, handle, inviteCode, pooCount, palCount, findable, byPhone, signIns}` (`signIns`: any of `apple`, `email`, `phone`; `byPhone`: `findable` counts their number) |
+| `PATCH /v1/me` | `{name?, handle?, findable?, byPhone?}` | `200` with the same shape as `GET /v1/me`. `findable` is "Let pals find me": people who have your number or email, and your pals' pals, can then see your name and handle. Your number counts only with `byPhone: true`, because older builds say it's by email only. |
 | `GET /v1/handles/:handle` | | `200 {handle, available, reason?, suggestion?}`. No token needed. `reason` is in words for a person; `suggestion` is a free handle near a taken one. |
 | `GET /v1/accounts/:id` | | `200 {exists}`. No token needed. A phone asks about someone who has signed out of it, and forgets what it kept for them once they're gone. |
 | `GET /v1/invites/:code` | | `200 {from:{name,handle}}`. No token needed: who the invite is from. |
@@ -39,7 +41,7 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 | `DELETE /v1/requests/:id` | | `200 {ok}`. Turns them down. They aren't told, and asking again does nothing. |
 | `POST /v1/pals` | `{inviteCode}` (any case) | `201 {pal:{id,name,handle,since}, created}`. Pals are mutual at once. Repeating it still returns 201, with `created:false`. The invite's owner gets a push. |
 | `GET /v1/pals` | | `200 {pals:[{id,name,handle,since,muted,streak,best}], requests:[{id,name,handle}], invites:[{code,at,openedAt,joinedId,here}], asked:[{id,name,handle,since}], suggestions:[{id,name,handle,via}]}` (`here`: whoever it was emailed to has signed up and not said yes. `asked`: who you asked by handle in the last 30 days, `since` being when; a no or a block looks the same as no answer): your pals, when you became pals and your streak with each (below), who has asked you, the invites you made for one person, and up to 5 findable pals of your pals (`via` is a pal you share). |
-| `POST /v1/pals/find` | `{hashes}` | `200 {found:[{hash,id,name,handle}]}`: which of up to 50 emails (SHA-256, as above) belong to findable people. What you send is never stored. |
+| `POST /v1/pals/find` | `{hashes}` | `200 {found:[{hash,id,name,handle}]}`: which of up to 50 emails and +1 numbers (SHA-256, as above) belong to findable people. What you send is never stored. An account can look up 500 a day and an address 2,000, so nobody can run through every number. |
 | `DELETE /v1/suggestions/:id` | | `200 {ok}`. Hides a suggestion for good. |
 | `PATCH /v1/pals/:id` | `{muted}` | `200 {ok}`. No pushes from them while it's true. Their drops stay in the feed, and they aren't told. |
 | `DELETE /v1/pals/:id` | | `200 {ok:true}`. Removes the link in both directions. |
@@ -62,9 +64,9 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 
 - **Token:** 32 random bytes, base64url (43 characters). The server stores only its SHA-256. A new phone signs in and gets its own token; the old one keeps working.
 - **Sign-in link:** works once, for 15 minutes, and only with the secret (`verifier`) whose SHA-256 (`challenge`) the phone sent when asking. So a link someone else sends you does nothing. The part after `#` never reaches a server until the app posts it.
-- **Sign-in code:** six digits, sent with the link and stored in the same row, so using either spends both. Its hash is keyed with `CONTACT_PEPPER`, so a leaked database can't be searched for it. It needs the same `verifier`, and stops working after five wrong tries. Past 10 a day to an address, or 500 emailed in all, an email has only its link.
+- **Sign-in code:** six digits, sent with the link and stored in the same row, so using either spends both. Its hash is keyed with `CONTACT_PEPPER`, so a leaked database can't be searched for it. It needs the same `verifier`, and stops working after five wrong tries. Past 10 a day to an address, or 500 emailed in all, an email has only its link. All emails together stop at 20,000 a day.
 - **Texts:** go through Twilio Verify, from Twilio's own registered numbers, with a key (`TWILIO_KEY_SID` and `TWILIO_KEY_SECRET`) that may only create and update verifications. The code is ours; Twilio delivers it and never checks it. At most 5 an hour and 10 a day to a number, 20 a day from an IP address and 300 a day in all. Twilio must approve the wording, so it's a template ID (`TWILIO_VERIFY_TEMPLATE`). The stock one carries only the code. To add the link and Safari's domain check, ask Twilio support for a template ending in `@poopalz.com #{{code}}`, then change the ID.
-- **Sharing it:** `src/contact.ts` names no app. Another Worker can take it with the helpers it imports from `src/http.ts`. The app's half is `AccountContact` and `AccountCode` in `Packages/AppServices`.
+- **Sharing it:** the code is [app-services](https://github.com/ourostack/app-services), which any app of ours can use. `src/signin.ts` gives it Poopalz's settings and keeps what is only ours, such as joining an account from before sign-in. The API (`package.json`) and the app (`project.yml`) use the same version.
 - **One person, one account:** an address Apple verified and an emailed link to the same address open the same account. A hidden Apple address matches only its own Apple sign-in.
 - **Handle:** yours to pick: 3 to 20 of `a-z 0-9 _ -`, starting and ending with a letter or number. Any case is accepted and stored lowercase, so handles are unique whatever the case. Reserved words and slurs are refused (`src/handles.ts`). Without one, the API makes a slug of the name plus a random suffix, for example `ari-7k2`, or `pal-xxx` when the name has no ASCII letters.
 - **Invite code:** 8 characters from `a-z` and `2-9`, without look-alikes such as `l`, `o`, `0` and `1`. The invite link is `poopalz.com/p/<inviteCode>`.
@@ -79,7 +81,9 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
   |---|---|---|
   | Creating accounts | 20 | |
   | Signing in | 100 | |
-  | Asking for a sign-in link | 20 | 5 per address |
+  | Asking for a sign-in link or code | 20, and 100 for an IPv6 /48 | 5 per phone number, or per email address from one IP. 30 per email address from everybody |
+  | Challenges for the app's proof | 600 | |
+  | The app's keys | 60 | |
   | Counts and crash reports | 300 | |
   | Drops | 300 | 60 |
   | Reactions | 1000 | 300 |
@@ -90,8 +94,17 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
   | Changing your handle | | 10 |
   | Backing up the log | 1000 | 300 |
 
-- **Error codes:** `invalid_json`, `unexpected_field`, `invalid_name`, `invalid_handle`, `handle_taken`, `invalid_email`, `invalid_challenge`, `email_unavailable`, `email_failed`, `proof_expired`, `identity_taken`, `invalid_identity_token`, `invalid_nonce`, `invalid_issuer`, `invalid_audience`, `expired_identity_token`, `apple_unavailable`, `invalid_event`, `invalid_build`, `invalid_report`, `unauthorized`, `invalid_apns_token`, `invalid_environment`, `invalid_invite_code`, `invite_not_found`, `pal_not_found`, `request_not_found`, `cannot_pal_self`, `invalid_type`, `invalid_to`, `invalid_with`, `not_a_pal`, `invalid_before`, `invalid_emoji`, `drop_not_found`, `not_there`, `websocket_only`, `log_conflict`, `log_too_big`, `sign_in_first`, `invalid_base_version`, `invalid_key_id`, `invalid_blob`, `rate_limited`, `not_found`, `method_not_allowed`, `internal`.
+- **Error codes:** `invalid_json`, `unexpected_field`, `invalid_name`, `invalid_handle`, `handle_taken`, `invalid_email`, `invalid_challenge`, `email_unavailable`, `email_failed`, `proof_expired`, `identity_taken`, `invalid_identity_token`, `invalid_nonce`, `invalid_issuer`, `invalid_audience`, `expired_identity_token`, `apple_unavailable`, `invalid_event`, `invalid_attestation`, `invalid_build`, `invalid_report`, `unauthorized`, `invalid_apns_token`, `invalid_environment`, `invalid_invite_code`, `invite_not_found`, `pal_not_found`, `request_not_found`, `cannot_pal_self`, `invalid_type`, `invalid_to`, `invalid_with`, `not_a_pal`, `invalid_before`, `invalid_emoji`, `drop_not_found`, `not_there`, `websocket_only`, `log_conflict`, `log_too_big`, `sign_in_first`, `invalid_base_version`, `invalid_key_id`, `invalid_blob`, `rate_limited`, `not_found`, `method_not_allowed`, `internal`.
 
+
+### Is it the real app?
+
+A script can sign up as easily as a person, so the app shows it's real with Apple's [App Attest](https://developer.apple.com/documentation/devicecheck/validating-apps-that-connect-to-your-server). Both halves are in app-services: the server's, and `AppProofKit` for the app.
+
+- **Once:** the phone makes a key, Apple vouches for it, and `POST /v1/app/keys` keeps it. It isn't tied to an account, keeps only the day it was last used, and goes 90 days after that.
+- **Each time:** making an account, asking for a code, signing in and looking for pals carry `X-App-Proof`: base64 of `{key, challenge, assertion}`. The assertion signs the challenge, method, path and SHA-256 of the body in hex, a line each. A challenge lasts 10 minutes and works once.
+- **Without one,** the header says why: `unsupported`, `unavailable`, `failed` or `late`. The app waits 1.5 seconds for a proof at most.
+- **Nobody is refused yet.** Each request that works is counted, such as `proof_account_ok`, and `node scripts/how-its-going.mjs` shows them. A response with `X-App-Proof: unknown` tells the app to make a new key.
 
 ### Streaks
 
@@ -186,7 +199,9 @@ That uses one simulator: `scripts/walk-joiner.mjs` plays the pal who joins, thro
 
 A change to what a tapped push opens needs the pal's side with real pushes too: `--a PoopalzTwoPhones/TwoPhones/testPalComesInByPush --b-command "node scripts/walk-sender.mjs"`. A script plays the sender, and the pal taps in while the sender is there, again with the app closed, and once after they've gone.
 
-`scripts/walk-api.mjs` is the backend: this Worker with an empty database, the sign-in codes it emails, and a relay to Apple's sandbox. The local runtime can't speak HTTP/2, so `APNS_RELAY` points pushes at that relay. It's never set in production.
+Finding a pal by number is a walk of its own, for a change to who can be found: `--a PoopalzTwoPhones/TwoPhones/testFinder --b PoopalzTwoPhones/TwoPhones/testFound`. One joins with only a number, and the other picks them from contacts.
+
+`scripts/walk-api.mjs` is the backend: this Worker with an empty database, the sign-in codes it emails and texts, and a relay to Apple's sandbox. The local runtime can't speak HTTP/2, so `APNS_RELAY` points pushes at that relay. It's never set in production.
 
 ## Deploy
 

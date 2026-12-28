@@ -118,7 +118,7 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
         Self.requests.append(request)
         if !Self.failures.isEmpty { client?.urlProtocol(self, didFailWithError: URLError(Self.failures.removeFirst())); return }
         let (status, data) = Self.handler?(request) ?? (500, Data())
-        let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
+        let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json", "X-App-Proof": "unknown"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: data)
         client?.urlProtocolDidFinishLoading(self)
@@ -126,7 +126,33 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
     override func stopLoading() {}
 }
 
+/// Numbers its proofs, and keeps what it heard.
+private actor CountingProver: RequestProver {
+    private(set) var asked: [String] = []
+    private(set) var heard: [String] = []
+    func proof(method: String, path: String, body: Data) -> String {
+        asked.append("\(method) \(path) \(String(decoding: body, as: UTF8.self))")
+        return "proof\(asked.count)"
+    }
+    func heard(_ answer: String) { heard.append(answer) }
+}
+
 @Suite(.serialized) struct LiveClient {
+    /// A proof works once, so a second try needs its own. Everything else goes without.
+    @Test func theRequestsWorthFakingCarryAProof() async throws {
+        let (plain, tokens) = client()
+        let prover = CountingProver()
+        let api = HTTPPoopalzService(base: plain.base, tokens: tokens, session: plain.session, prover: prover)
+        StubProtocol.handler = { _ in (200, Data(#"{"ok":true}"#.utf8)) }
+        StubProtocol.failures = [.networkConnectionLost]
+        try await api.sendSignInCode(to: "ari@example.com", challenge: "abc")
+        try await api.count(.signupDone, build: "1")
+        #expect(StubProtocol.requests.map { $0.value(forHTTPHeaderField: "X-App-Proof") } == ["proof1", "proof2", nil])
+        let body = String(decoding: try #require(StubProtocol.requests.first?.httpBody), as: UTF8.self)
+        #expect(await prover.asked == Array(repeating: "POST /v1/signin/code \(body)", count: 2))
+        #expect(await prover.heard == ["unknown", "unknown"])
+    }
+
     func client(token: String? = "t0k") -> (HTTPPoopalzService, MemoryTokenStore) {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [StubProtocol.self]
@@ -152,6 +178,19 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
         await #expect(throws: PoopalzServiceError.signedOut) { try await nobodys.backedUpLog() }
     }
 
+    @Test func pickingALotOfPeopleLooksEveryoneUp50AtATime() async throws {
+        let (api, _) = client()
+        let last = "+15552010169"
+        StubProtocol.handler = { request in
+            let asked = String(decoding: request.httpBody ?? Data(), as: UTF8.self)
+            guard asked.contains(EmailHash.of(last)) else { return (200, Data(#"{"found":[]}"#.utf8)) }
+            return (200, Data(#"{"found":[{"hash":"\#(EmailHash.of(last))","id":"u9","name":"Sam","handle":"sam"}]}"#.utf8))
+        }
+        let found = try await api.findPals((100..<170).map { "+15552010\($0)" })
+        #expect(StubProtocol.requests.count == 2)
+        #expect(found.map(\.handle) == ["sam"])
+    }
+
     @Test func aTextedInviteSaysWhoItWentToAsHashesOnly() async throws {
         let (api, _) = client()
         StubProtocol.handler = { _ in (200, Data(#"{"ok":true}"#.utf8)) }
@@ -168,14 +207,23 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
     @Test func creatingAnAccountKeepsTheToken() async throws {
         let (api, tokens) = client(token: nil)
         StubProtocol.handler = { _ in (200, Data(#"{"id":"u1","token":"secret","name":"Ari","handle":"ari","inviteCode":"ARI1"}"#.utf8)) }
-        let account = try await api.createAccount(name: "Ari", handle: "ari", proof: "p")
+        let account = try await api.createAccount(name: "Ari", handle: "ari", proof: "p", findable: true)
         #expect(account.inviteCode == "ARI1")
         #expect(tokens.token() == "secret")
         let request = try #require(StubProtocol.requests.first)
         #expect(request.httpMethod == "POST")
         #expect(request.url?.path == "/v1/accounts")
         #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
-        #expect(String(decoding: request.httpBody ?? Data(), as: UTF8.self) == #"{"handle":"ari","name":"Ari","proof":"p"}"#)
+        #expect(String(decoding: request.httpBody ?? Data(), as: UTF8.self) == #"{"findable":true,"handle":"ari","name":"Ari","proof":"p"}"#)
+    }
+
+    @Test func yourNumberIsNamedOnlyWhenItFindsYou() {
+        func by(_ findable: Bool?, _ byPhone: Bool?) -> [String] {
+            Account(id: "u1", name: "Ari", handle: "ari", inviteCode: "ARI1", signIns: ["email", "phone"], findable: findable, byPhone: byPhone).findableBy
+        }
+        #expect(by(true, true) == ["email", "phone"])
+        #expect(by(true, false) == ["email"] && by(true, nil) == ["email"], "turned on in an older build")
+        #expect(by(false, false) == ["email", "phone"], "off, it says what turning it on does")
     }
 
     @Test func signingInSendsTheAccountAlreadyHereAndKeepsTheNewToken() async throws {
@@ -191,8 +239,8 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
 
     @Test func someoneNewGetsAProofAndNoToken() async throws {
         let (api, tokens) = client(token: nil)
-        StubProtocol.handler = { _ in (200, Data(#"{"proof":"p1"}"#.utf8)) }
-        #expect(try await api.signIn(.link("l", verifier: "v")) == .isNew(proof: "p1"))
+        StubProtocol.handler = { _ in (200, Data(#"{"proof":"p1","foundBy":["phone"]}"#.utf8)) }
+        #expect(try await api.signIn(.link("l", verifier: "v")) == .isNew(proof: "p1", foundBy: ["phone"]))
         #expect(tokens.token() == nil)
         #expect(String(decoding: StubProtocol.requests[0].httpBody ?? Data(), as: UTF8.self) == #"{"link":"l","verifier":"v"}"#)
     }

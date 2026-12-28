@@ -56,6 +56,7 @@ const show = (title, rows) => {
 const all = (table, names) => names.map((name) => [name, table[name]]);
 
 console.log(`${"".padEnd(36)}${`${days} d`.padStart(6)}${"before".padStart(8)}`);
+const real = { ok: "yes", missing: "didn't say (older apps, scripts)", unsupported: "can't say", unavailable: "Apple or we didn't answer", failed: "Apple or we said no", late: "took too long", wrong: "a fake", replayed: "used before", unknown: "a key we don't have", error: "our mistake" };
 show("How many poos?", all(ask(people), ["poos", "people who sent one", "and another over 20 hours later"]));
 show("How soon does a pal react?", all(ask(answers), ["under 5 min", "under an hour", "under a day", "later", "never"]));
 show("Does anybody come? The most in a loo at once", pick({ loo_of_1: "1", loo_of_2: "2", loo_of_3: "3", loo_of_4_to_7: "4 to 7", loo_of_8_up: "8 or more", me_too: "went too, once there" }));
@@ -74,6 +75,10 @@ show("Phones' owners told that", pick({
 }));
 const weekly = counted.used_this_week;
 known.add("used_this_week");
+for (const [what, title] of [["account", "New accounts"], ["code", "Sign-in codes sent"], ["signin", "Sign-ins"], ["find", "Looking for pals"]]) {
+  show(`${title}: is it the real app?`, pick(Object.fromEntries(Object.entries(real).map(([answer, words]) => [`proof_${what}_${answer}`, words]))));
+}
+show("Keys phones sent us", pick({ proof_key_ok: "kept", proof_key_wrong: "refused" }));
 show("How many phones open it in a week, on average?", [["phones", weekly && { now: Math.round((weekly.now * 7) / days), before: Math.round((weekly.before * 7) / days) }]]);
 show("Do they come back? Phones that", pick({
   first_app: "started being counted", again_w1_app: "again a week later", again_w2_app: "two weeks later", again_w4_app: "four", again_w8_app: "eight",

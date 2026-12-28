@@ -1,7 +1,7 @@
+import { alreadyHasAccount, clearExpired, identityRows, newSecret, postChallenge, postKey, proven, signUpProof } from "app-services";
 import PostalMime from "postal-mime";
 import type { Env } from "./env";
 import { getBowl, putBowlKey, putDetails } from "./bowl";
-import { newSecret } from "./contact";
 import { authenticate, later, me, missedSince, notify, sendMissed, type Account, type Ctx } from "./context";
 import { claimInvites, findPals, hideSuggestion, setFindable } from "./findpals";
 import { assertKind, cleanHandle, suggestHandle, cleanWords } from "./handles";
@@ -11,7 +11,7 @@ import { acceptRequest, addPal, areMutualPals, askPal, blockAccount, cancelInvit
 import { PICTURE_EMOJI, getPicture, isTheirPicture, postPicture } from "./pictures";
 import { buildCompanyPush, buildDropPush, buildReactionPush, type Says } from "./push";
 import { LIMITS, clientIp, enforce } from "./ratelimit";
-import { deleteSession, identityRows, openProof, postSignIn, postSignInCode, postSignInEmail, revokeSignIns } from "./signin";
+import { deleteSession, postSignIn, postSignInCode, postSignInEmail, revokeSignIns, signInWith } from "./signin";
 import { answered, dayOf, rise } from "./streaks";
 import { addOne, postDiagnostics, postEvents } from "./telemetry";
 import { LONGEST_MS, company, goIn, goToo, leave, reacted, visit, open, type MyDrop } from "./loo";
@@ -55,11 +55,13 @@ const takenError = (handle: string) => new ApiError(409, "handle_taken", `@${han
 
 async function createAccount(c: Ctx): Promise<Response> {
   const body = await readJson(c.request);
+  // Only builds from before sign-in (12 and older) leave it out. They don't show this answer, so they're expired on TestFlight.
+  // Checked before anything is written.
+  if (body.proof === undefined || body.proof === null) throw new ApiError(403, "update_app", "Update Poopalz to make an account. You sign in first now.");
   const name = cleanName(body.name);
   const chosen = body.handle === undefined ? undefined : cleanHandle(body.handle);
-  await enforce(c.env.DB, [[LIMITS.accountsPerIp, clientIp(c.request)]]);
-  // Without a proof this makes an anonymous account, which only builds from before sign-in still ask for.
-  const proof = body.proof === undefined ? null : await openProof(c.env.DB, body.proof);
+  // After the name, so one we refuse doesn't use up the network's accounts.
+  const proof = await signUpProof(signInWith(c), c.request, body.proof);
 
   const token = newSecret();
   const tokenHash = await sha256Hex(token);
@@ -74,13 +76,16 @@ async function createAccount(c: Ctx): Promise<Response> {
           `INSERT INTO accounts (id, token_hash, name, handle, invite_code, poo_count, created_at)
            VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6)`,
         ).bind(id, tokenHash, name, handle, inviteCode, nowIso()),
-        ...(proof ? identityRows(c.env.DB, proof, id) : []),
+        ...identityRows(c.env.DB, proof, id),
       ]);
-      if (proof) await claimInvites(c, { id, name }, proof.kind === "apple" ? proof.email : proof.subject);
-      return json({ id, token, name, handle, inviteCode, signIns: proof ? [proof.kind] : [] }, 201);
+      await claimInvites(c, { id, name }, proof.kind === "apple" ? proof.email : proof.subject);
+      // Only a build that shows the switch in sign-up asks for this. If it fails the account still stands, and the app shows it's off.
+      const account = { id, findable: 0 };
+      if (body.findable === true) await setFindable(c, account, true, true).catch((err) => console.error("findable at sign-up", err));
+      return json({ id, token, name, handle, inviteCode, signIns: [proof.kind, ...(proof.kind === "apple" && proof.email ? ["email"] : [])], findable: account.findable === 1, byPhone: account.findable === 1 && proof.kind === "phone" }, 201);
     } catch (err) {
       if (chosen && handleTaken(err)) throw takenError(chosen);
-      if (String(err).includes("identities.")) throw new ApiError(409, "identity_taken", "You already have an account. Sign in again to open it.");
+      if (alreadyHasAccount(err)) throw new ApiError(409, "identity_taken", "You already have an account. Sign in again to open it.");
       if (!isUniqueViolation(err)) throw err;
     }
   }
@@ -94,7 +99,7 @@ async function getMe(c: Ctx): Promise<Response> {
 async function patchMe(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
   const body = await readJson(c.request);
-  onlyKeys(body, ["name", "handle", "findable"]);
+  onlyKeys(body, ["name", "handle", "findable", "byPhone"]);
   const changes = (body.name !== undefined && body.name !== account.name) || (body.handle !== undefined && body.handle !== account.handle);
   if (changes && (await isMuzzled(c.env.DB, account.id))) throw new ApiError(403, "muzzled", "We had to change yours after a report. Write to support@poopalz.com to pick another.");
   if (body.name !== undefined) account.name = cleanName(body.name);
@@ -103,7 +108,7 @@ async function patchMe(c: Ctx): Promise<Response> {
     account.handle = cleanHandle(body.handle);
     await enforce(c.env.DB, [[LIMITS.handleChangesPerAccount, account.id]]);
   }
-  if (body.findable !== undefined) await setFindable(c, account, body.findable);
+  if (body.findable !== undefined) await setFindable(c, account, body.findable, body.byPhone);
   try {
     await c.env.DB.prepare("UPDATE accounts SET name = ?1, handle = ?2 WHERE id = ?3").bind(account.name, account.handle, account.id).run();
   } catch (err) {
@@ -563,13 +568,16 @@ async function unreact(c: Ctx): Promise<Response> {
 // ---------- router ----------
 
 type Handler = (c: Ctx) => Promise<Response>;
+
 const routes: Array<[string, RegExp, Handler]> = [
   ["GET", /^\/health$/, async () => json({ ok: true })],
-  ["POST", /^\/v1\/accounts$/, createAccount],
+  ["POST", /^\/v1\/accounts$/, proven("account", signInWith, createAccount)],
   ["GET", /^\/v1\/accounts\/([^/]+)$/, accountExists],
-  ["POST", /^\/v1\/signin$/, postSignIn],
-  ["POST", /^\/v1\/signin\/code$/, postSignInCode],
+  ["POST", /^\/v1\/signin$/, proven("signin", signInWith, postSignIn)],
+  ["POST", /^\/v1\/signin\/code$/, proven("code", signInWith, postSignInCode)],
   ["POST", /^\/v1\/signin\/email$/, postSignInEmail],
+  ["POST", /^\/v1\/app\/challenge$/, (c) => postChallenge(signInWith(c), c.request)],
+  ["POST", /^\/v1\/app\/keys$/, (c) => postKey(signInWith(c), c.request)],
   ["DELETE", /^\/v1\/session$/, deleteSession],
   ["POST", /^\/v1\/events$/, postEvents],
   ["POST", /^\/v1\/diagnostics$/, postDiagnostics],
@@ -591,7 +599,7 @@ const routes: Array<[string, RegExp, Handler]> = [
   ["DELETE", /^\/v1\/devices\/([^/]+)$/, deleteDevice],
   ["POST", /^\/v1\/pals$/, addPal],
   ["GET", /^\/v1\/pals$/, listPals],
-  ["POST", /^\/v1\/pals\/find$/, findPals],
+  ["POST", /^\/v1\/pals\/find$/, proven("find", signInWith, findPals)],
   ["DELETE", /^\/v1\/suggestions\/([^/]+)$/, hideSuggestion],
   ["PATCH", /^\/v1\/pals\/([^/]+)$/, patchPal],
   ["DELETE", /^\/v1\/pals\/([^/]+)$/, removePal],
@@ -631,15 +639,15 @@ export default {
     if (failed) throw failed.reason;
   },
 
-  /** Clears out what has expired: sign-in proofs, pictures that were only thrown or have been taken back, rate-limit counts with their IP addresses, and who old invites went to. */
+  /** Clears out what has expired: sign-in proofs, app keys no phone uses any more, pictures that were only thrown or have been taken back, rate-limit counts with their IP addresses, crash reports, and who old invites went to. */
   async scheduled(_event: ScheduledController, env: Env): Promise<void> {
     await env.DB.batch([
-      env.DB.prepare("DELETE FROM proofs WHERE expires_at < ?1").bind(nowIso()),
+      ...clearExpired({ db: env.DB }),
       env.DB.prepare("DELETE FROM here WHERE at < ?1").bind(new Date(Date.now() - LONGEST_MS).toISOString()),
       // A day is long enough for a loo, and for somebody to report one that was taken back.
       env.DB.prepare("DELETE FROM pictures WHERE at < ?1 AND id NOT IN (SELECT picture FROM reactions WHERE picture IS NOT NULL UNION SELECT picture FROM drops WHERE picture IS NOT NULL)").bind(new Date(Date.now() - 86_400_000).toISOString()),
       env.DB.prepare("DELETE FROM missed WHERE created_at < ?1").bind(missedSince()),
-      env.DB.prepare("DELETE FROM rate_limits WHERE expires_at < ?1").bind(Math.floor(Date.now() / 1000)),
+      env.DB.prepare("DELETE FROM diagnostics WHERE received_at < ?1").bind(new Date(Date.now() - 90 * 86_400_000).toISOString()),
       env.DB.prepare("UPDATE invites SET to_hash = NULL, to_phone_hash = NULL WHERE (to_hash IS NOT NULL OR to_phone_hash IS NOT NULL) AND (joined_id IS NOT NULL OR created_at < ?1)").bind(new Date(Date.now() - 90 * 86_400_000).toISOString()),
     ]);
   },

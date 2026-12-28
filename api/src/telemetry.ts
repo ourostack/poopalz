@@ -1,6 +1,9 @@
+import { addOne } from "app-services";
 import type { Ctx } from "./context";
 import { ApiError, json, nowIso, onlyKeys, readJson } from "./http";
 import { LIMITS, clientIp, enforce } from "./ratelimit";
+
+export { addOne };
 
 /** Everything the app may count. Neither route takes a token, so nothing here can say who. */
 const EVENTS = [
@@ -22,14 +25,6 @@ const REPORT_KEYS = [
   "kind", "diagnosticId", "environment", "platform", "appVersion", "buildNumber", "osVersion", "deviceModel", "timestampBegin", "timestampEnd",
   "exceptionType", "signal", "exceptionCode", "terminationReason", "hangDurationMilliseconds", "frames",
 ];
-const KEEP_DAYS = 90;
-
-/** Adds one, or `many`, to today's count of `name`. The API's own counts go under the build "api". */
-export const addOne = (db: D1Database, name: string, build = "api", many = 1): Promise<unknown> =>
-  db
-    .prepare("INSERT INTO event_counts (day, build, name, count) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(day, build, name) DO UPDATE SET count = count + ?4")
-    .bind(nowIso().slice(0, 10), build, name, many)
-    .run();
 
 export async function postEvents(c: Ctx): Promise<Response> {
   const body = await readJson(c.request);
@@ -41,7 +36,7 @@ export async function postEvents(c: Ctx): Promise<Response> {
   return json({ ok: true }, 202);
 }
 
-/** Keeps one crash or hang report. Sending it again changes nothing. */
+/** Keeps one crash or hang report, until the hourly clean-up finds it 90 days old. Sending it again changes nothing. */
 export async function postDiagnostics(c: Ctx): Promise<Response> {
   const body = await readJson(c.request);
   onlyKeys(body, REPORT_KEYS);
@@ -51,9 +46,6 @@ export async function postDiagnostics(c: Ctx): Promise<Response> {
   }
   const db = c.env.DB;
   await enforce(db, [[LIMITS.telemetryPerIp, clientIp(c.request)]]);
-  await db.batch([
-    db.prepare("DELETE FROM diagnostics WHERE received_at < ?1").bind(new Date(Date.now() - KEEP_DAYS * 86_400_000).toISOString()),
-    db.prepare("INSERT OR IGNORE INTO diagnostics (id, received_at, report) VALUES (?1, ?2, ?3)").bind(body.diagnosticId, nowIso(), report),
-  ]);
+  await db.prepare("INSERT OR IGNORE INTO diagnostics (id, received_at, report) VALUES (?1, ?2, ?3)").bind(body.diagnosticId, nowIso(), report).run();
   return json({ ok: true }, 202);
 }

@@ -15,7 +15,7 @@ public actor FakePoopalzService: PoopalzService {
         /// Invites you've already made, and people you've already asked.
         public var made: [Invite] = []
         public var asked: [Pal] = []
-        /// People already here, by email.
+        /// People already here, by email or number.
         public var here: [String: Pal] = [:]
 
         public init(pals: [Pal] = [], feed: [FeedItem] = [], invites: [String: Pal] = [:]) {
@@ -48,7 +48,7 @@ public actor FakePoopalzService: PoopalzService {
             seed.requests = [Pal(id: "pal-dana", name: "Dana", handle: "danaflush")]
             seed.suggestions = [Suggestion(id: "pal-lee", name: "Lee", handle: "leewhiz", via: "Felix")]
             // The simulator's own contact, so a UI test can find someone.
-            seed.here = ["kate-bell@mac.com": Pal(id: "pal-kate", name: "Kate", handle: "kateb")]
+            seed.here = ["+15555648583": Pal(id: "pal-kate", name: "Kate", handle: "kateb")]
             return seed
         }
     }
@@ -83,8 +83,9 @@ public actor FakePoopalzService: PoopalzService {
     public private(set) var live: Set<String> = []
     public func setLive(_ ids: Set<String>) { live = ids }
     /// How many are in your loo, for screenshots: people arrive a moment after you do, and each throws a few.
-    public func setCrowd(_ many: Int) { crowd = many }
-    private var crowd = 1
+    /// `watching`: the first one has only come to look.
+    public func setCrowd(_ many: Int, watching: Bool = false) { (crowd, looks) = (many, watching) }
+    private var (crowd, looks) = (1, false)
     /// What another phone of yours does a moment after you sit down with a 🚨, for a walk with only one phone.
     public enum Elsewhere: String, Sendable { case lands, falseAlarm }
     public func setElsewhere(_ what: Elsewhere) { elsewhere = what }
@@ -214,10 +215,16 @@ public actor FakePoopalzService: PoopalzService {
         if case .link(_, let verifier) = signIn, !sentHere(verifier) {
             throw PoopalzServiceError.api(status: 401, code: "proof_expired", message: "That link is used up, or it was for another phone. Ask for a new one here.")
         }
-        guard account != nil else { return .isNew(proof: "fake-proof") }
-        if case .apple = signIn { account!.signIns = ["apple"] } else { account!.signIns = [lastAddress.contains("@") ? "email" : "phone"] }
+        guard account != nil else {
+            if case .apple = signIn { return .isNew(proof: "fake-proof") }
+            return .isNew(proof: "fake-proof", foundBy: [way])
+        }
+        if case .apple = signIn { account!.signIns = ["apple"] } else { account!.signIns = [way] }
         return .signedIn(account!)
     }
+
+    /// What the last code went to.
+    private var way: String { lastAddress.isEmpty || lastAddress.contains("@") ? "email" : "phone" }
 
     public func sendSignInCode(to address: String, challenge: String) async throws {
         try check(signedIn: false)
@@ -237,12 +244,12 @@ public actor FakePoopalzService: PoopalzService {
 
     public func sendDiagnostic(_ report: Data) async -> Int? { offline ? nil : 202 }
 
-    public func createAccount(name: String, handle: String, proof: String) async throws -> Account {
+    public func createAccount(name: String, handle: String, proof: String, findable: Bool = false) async throws -> Account {
         try check(signedIn: false)
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw PoopalzServiceError.api(status: 400, code: "invalid_name", message: "Pick a name first.") }
         try checkFree(handle)
-        let created = Account(id: makeID("me"), token: "fake-token", name: trimmed, handle: handle, inviteCode: "pal\(nextID % 100)", signIns: ["email"])
+        let created = Account(id: makeID("me"), token: "fake-token", name: trimmed, handle: handle, inviteCode: "pal\(nextID % 100)", signIns: [way], findable: findable, byPhone: findable && way == "phone")
         account = created
         if let waiting = logs.removeValue(forKey: "") { logs[created.id] = waiting }
         return created
@@ -405,16 +412,17 @@ public actor FakePoopalzService: PoopalzService {
         }, requests: requests, invites: made, asked: asked, suggestions: suggestions)
     }
 
-    public func findPals(emails: [String]) async throws -> [FoundPal] {
+    public func findPals(_ contacts: [String]) async throws -> [FoundPal] {
         try check()
-        return emails.compactMap { email in
-            here[email.lowercased()].map { FoundPal(hash: EmailHash.of(email), id: $0.id, name: $0.name, handle: $0.handle ?? "") }
+        return contacts.compactMap { contact in
+            here[contact.lowercased()].map { FoundPal(hash: EmailHash.of(contact), id: $0.id, name: $0.name, handle: $0.handle ?? "") }
         }
     }
 
     public func setFindable(_ on: Bool) async throws -> Account {
         try check()
         account!.findable = on
+        account!.byPhone = on && account!.signIns?.contains("phone") == true
         let mine = account!
         await answer()
         return mine
@@ -578,7 +586,7 @@ public actor FakePoopalzService: PoopalzService {
     private func fill(_ line: FakeLine, beside you: PlayPerson) async {
         let names = ["Felix", "Maya", "Theo", "Sam", "Noa", "Lee"]
         let people = [you] + (1..<crowd).map { seat in
-            let poo = seat % 3 != 2
+            let poo = seat % 3 != 2 && !(looks && seat == 1)
             return PlayPerson(seat: seat, hue: seat % 8, poo: poo, asleep: seat == 4, name: seat <= names.count ? names[seat - 1] : nil,
                               kind: poo && seat <= names.count ? PooType.allCases[(seat * 4) % PooType.allCases.count] : nil, pal: seat > names.count && seat % 2 == 1 ? "Felix" : nil)
         }

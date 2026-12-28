@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { base64url, sha256Hex } from "../src/http";
 import worker from "../src/index";
-import { account, call, drop, env, makeP8, palUp, type TestAccount } from "./helpers";
+import { beforeSignIn as account, call, drop, env, makeP8, newProof, palUp, type TestAccount } from "./helpers";
 
 const json64 = (value: object) => base64url(new TextEncoder().encode(JSON.stringify(value)));
 const rsa = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]) };
@@ -51,7 +51,7 @@ const myPals = async (token: string) => (await call("/v1/pals", { token })).body
 describe("signing in with Apple", () => {
   it("someone new makes an account, and a new phone finds it while the old one stays signed in", async () => {
     const first = await apple("new-1");
-    expect(first.body).toEqual({ proof: expect.any(String) });
+    expect(first.body).toEqual({ proof: expect.any(String), foundBy: [] });
     const made = await signUp(first.body.proof, "newone");
     expect(made.status).toBe(201);
 
@@ -62,7 +62,7 @@ describe("signing in with Apple", () => {
   });
 
   it("a taken handle doesn't cost a new sign-in, and a proof makes one account", async () => {
-    await call("/v1/accounts", { body: { name: "x", handle: "wanted" } });
+    await call("/v1/accounts", { body: { name: "x", handle: "wanted", proof: await newProof() } });
     const { proof } = (await apple("new-2")).body;
     expect((await signUp(proof, "wanted")).status).toBe(409);
     expect((await signUp(proof, "second_choice")).status).toBe(201);
@@ -109,7 +109,7 @@ describe("signing in with Apple", () => {
     await apple("owner-1", { token: a.token });
     await apple("owner-2", { token: b.token });
     expect((await apple("owner-2", { token: a.token })).body.me.id).toBe(b.id);
-    expect((await apple("stranger", { token: a.token })).body).toEqual({ proof: expect.any(String) });
+    expect((await apple("stranger", { token: a.token })).body).toEqual({ proof: expect.any(String), foundBy: [] });
     expect((await call("/v1/me", { token: a.token })).body).toMatchObject({ id: a.id, signIns: ["apple"] });
   });
 
@@ -234,13 +234,15 @@ describe("signing in by email", () => {
   it("checks the address, limits mail to it, and says when mail is off", async () => {
     const box = mailbox();
     const challenge = await sha256Hex("s");
-    const ask = (email: string, e = box.env as typeof env) => call("/v1/signin/email", { env: e, body: { email, challenge } });
+    const ask = (email: string, e = box.env as typeof env) => call("/v1/signin/email", { env: e, ip: "203.0.113.9", body: { email, challenge } });
     expect((await ask("nope")).body.error.code).toBe("invalid_email");
     expect((await call("/v1/signin/email", { env: box.env, body: { email: "a@example.com" } })).body.error.code).toBe("invalid_challenge");
     expect((await ask("off@example.com", { ...env, EMAIL: undefined })).status).toBe(503);
     for (let i = 0; i < 5; i++) expect((await ask("busy@example.com")).status).toBe(202);
     expect((await ask("busy@example.com")).status).toBe(429);
     expect(box.sent).toHaveLength(5);
+    // Somebody else asking doesn't use up yours.
+    expect((await call("/v1/signin/email", { env: box.env, body: { email: "busy@example.com", challenge } })).status).toBe(202);
   });
 });
 
@@ -283,7 +285,7 @@ describe("signing in with a code", () => {
     };
     expect((await ask("Code@Example.com", { env: box.env as typeof env })).status).toBe(202);
     const one = read();
-    expect((await enter(one.code)).body).toEqual({ proof: expect.any(String) });
+    expect((await enter(one.code)).body).toEqual({ proof: expect.any(String), foundBy: ["email"] });
     expect((await openLink(one.link)).status).toBe(401);
     await ask("code@example.com", { env: box.env as typeof env });
     const two = read();
@@ -367,7 +369,7 @@ describe("signing in with a code", () => {
     twilio();
     await ask("555 201 0129");
     await enter(texts[0].CustomCode);
-    const { results } = await env.DB.prepare("SELECT name, build, count FROM event_counts ORDER BY name").all();
+    const { results } = await env.DB.prepare("SELECT name, build, count FROM event_counts WHERE name LIKE 'phone_%' ORDER BY name").all();
     expect(results).toEqual([{ name: "phone_code_sent", build: "api", count: 1 }, { name: "phone_code_used", build: "api", count: 1 }]);
     await env.DB.prepare("DELETE FROM event_counts").run();
   });
@@ -377,7 +379,7 @@ describe("telemetry", () => {
   it("counts an event per day and build, with nothing else in the row", async () => {
     const post = (body: object) => call("/v1/events", { body });
     for (let i = 0; i < 2; i++) expect((await post({ name: "drop_logged", build: "12" })).status).toBe(202);
-    const { results } = await env.DB.prepare("SELECT * FROM event_counts").all();
+    const { results } = await env.DB.prepare("SELECT * FROM event_counts WHERE build <> 'api'").all();
     expect(results).toEqual([{ day: new Date().toISOString().slice(0, 10), build: "12", name: "drop_logged", count: 2 }]);
     for (const name of ["bristol_4", "again_w3_loo", "again_w2_details"]) expect((await post({ name, build: "12" })).body.error.code).toBe("invalid_event");
     expect((await post({ name: "again_w2_loo", build: "0" })).status).toBe(202);
@@ -385,11 +387,15 @@ describe("telemetry", () => {
   });
 
   it("keeps a crash report once, for 90 days, and refuses an install ID", async () => {
-    await env.DB.prepare("INSERT INTO diagnostics VALUES ('ancient', '2020-01-01T00:00:00.000Z', '{}')").run();
+    const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+    await env.DB.prepare("INSERT INTO diagnostics VALUES ('day-91', ?1, '{}'), ('day-89', ?2, '{}')").bind(daysAgo(91), daysAgo(89)).run();
+    const kept = async () => (await env.DB.prepare("SELECT id FROM diagnostics ORDER BY id").all()).results;
+    // Nobody has to crash for an old one to go.
+    await worker.scheduled({} as ScheduledController, env);
+    expect(await kept()).toEqual([{ id: "day-89" }]);
     const report = { kind: "crash", diagnosticId: "abcdef12-3456", signal: 11, frames: [{ binaryName: "Poopalz", offsetIntoBinaryTextSegment: 4 }] };
     for (let i = 0; i < 2; i++) expect((await call("/v1/diagnostics", { body: report })).status).toBe(202);
-    const { results } = await env.DB.prepare("SELECT id FROM diagnostics").all();
-    expect(results).toEqual([{ id: "abcdef12-3456" }]);
+    expect(await kept()).toEqual([{ id: "abcdef12-3456" }, { id: "day-89" }]);
     expect((await call("/v1/diagnostics", { body: { ...report, installId: "abcdefgh" } })).status).toBe(400);
     expect((await call("/v1/diagnostics", { body: { kind: "crash" } })).body.error.code).toBe("invalid_report");
   });

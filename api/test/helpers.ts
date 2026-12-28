@@ -1,6 +1,7 @@
 import { vi } from "vitest";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env as baseEnv } from "cloudflare:workers";
+import { sha256Hex } from "../src/http";
 import worker, { type Env } from "../src/index";
 
 export const env = baseEnv as unknown as Env;
@@ -12,6 +13,7 @@ export interface CallOptions {
   ip?: string;
   env?: Env;
   rawBody?: string | Uint8Array;
+  headers?: Record<string, string>;
   /** The app can read a kind it doesn't know. */
   anyKind?: boolean;
 }
@@ -30,7 +32,7 @@ export function freshIp(): string {
 
 /** Calls the worker and waits for its waitUntil work (push) to finish. */
 export async function call<T = any>(path: string, opts: CallOptions = {}): Promise<CallResult<T>> {
-  const headers: Record<string, string> = { "cf-connecting-ip": opts.ip ?? freshIp() };
+  const headers: Record<string, string> = { "cf-connecting-ip": opts.ip ?? freshIp(), ...opts.headers };
   if (opts.token) headers.authorization = `Bearer ${opts.token}`;
   if (opts.anyKind) headers["x-poopalz-kinds"] = "any";
   let body: string | Uint8Array | undefined = opts.rawBody;
@@ -60,10 +62,24 @@ export interface TestAccount {
   inviteCode: string;
 }
 
+/** What signing in gives someone new: an email link they opened, or a texted code they typed. */
+export async function newProof(kind: "email" | "phone" = "email", subject = `${crypto.randomUUID()}@example.com`): Promise<string> {
+  const proof = crypto.randomUUID();
+  await env.DB.prepare("INSERT INTO proofs (token_hash, kind, subject, expires_at) VALUES (?1, ?2, ?3, '2999-01-01T00:00:00.000Z')").bind(await sha256Hex(proof), kind, subject).run();
+  return proof;
+}
+
 export async function account(name = "Ari"): Promise<TestAccount> {
-  const res = await call<TestAccount>("/v1/accounts", { body: { name } });
+  const res = await call<TestAccount>("/v1/accounts", { body: { name, proof: await newProof() } });
   if (res.status !== 201) throw new Error(`account create failed: ${res.status} ${JSON.stringify(res.body)}`);
   return res.body;
+}
+
+/** An account with no way in but its token. Builds from before sign-in made these, and the ones left are kept. */
+export async function beforeSignIn(name = "Ari"): Promise<TestAccount> {
+  const made = await account(name);
+  await env.DB.prepare("DELETE FROM identities WHERE account_id = ?1").bind(made.id).run();
+  return made;
 }
 
 export async function palUp(a: TestAccount, b: TestAccount): Promise<void> {

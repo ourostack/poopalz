@@ -10,8 +10,9 @@ public enum SignIn: Sendable, Equatable {
 
 public enum SignInResult: Sendable, Equatable {
     case signedIn(Account)
-    /// Someone new: make their account with this proof, within the hour.
-    case isNew(proof: String)
+    /// Someone new: make their account with this proof, within the hour. `foundBy` is what a pal could find them by: `phone`
+    /// or `email`, or nothing when Apple hid their address.
+    case isNew(proof: String, foundBy: [String] = [])
 }
 
 /// Everything Poopalz counts. The server adds one to today's total, so it never learns who did it.
@@ -48,11 +49,9 @@ public struct ProductEvent: RawRepresentable, Hashable, Sendable, Codable {
     public static let poured = Self(rawValue: "poured")
     public static let flung = Self(rawValue: "flung")
     public static let reacted = Self(rawValue: "reacted")
-    /// A pal's reaction waited for your next one.
     public static let streakUp = Self(rawValue: "streak_up")
     public static let gotOneIn = Self(rawValue: "got_one_in")
     public static let splatted = Self(rawValue: "splatted")
-    public static let leftSomething = Self(rawValue: "left_something")
     public static let neverConnected = Self(rawValue: "never_connected")
     public static let neverGotBack = Self(rawValue: "never_got_back")
 }

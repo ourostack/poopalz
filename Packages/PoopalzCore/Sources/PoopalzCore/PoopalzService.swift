@@ -35,7 +35,8 @@ public protocol PoopalzService: LockedLogService {
     /// Signs this phone out and stops pushes to it; the account stays.
     func signOut(apnsToken: String?) async throws
     /// Throws `handle_taken` or `invalid_handle` when the handle can't be used; the proof is still good then.
-    func createAccount(name: String, handle: String, proof: String) async throws -> Account
+    /// `findable` is whether pals can find them by what they signed up with, as they left the switch.
+    func createAccount(name: String, handle: String, proof: String, findable: Bool) async throws -> Account
     func count(_ event: ProductEvent, build: String) async throws
     /// Sends one crash or hang report and gives the HTTP status, or nil when offline.
     func sendDiagnostic(_ report: Data) async -> Int?
@@ -56,8 +57,8 @@ public protocol PoopalzService: LockedLogService {
     /// Says who an invite went to, as hashes: if they sign up with that number, such as +15552010123, or that email, it's
     /// waiting for them. Only once it has gone, so nobody is matched to a text you didn't send.
     func inviteSent(code: String, number: String?, email: String?) async throws
-    /// Which of these emails belong to people who let pals find them.
-    func findPals(emails: [String]) async throws -> [FoundPal]
+    /// Which of these belong to people who let pals find them: emails, and numbers such as +15552010123.
+    func findPals(_ contacts: [String]) async throws -> [FoundPal]
     func setFindable(_ on: Bool) async throws -> Account
     /// Hides a suggestion for good.
     func hideSuggestion(id: String) async throws
@@ -158,6 +159,14 @@ public final class MemoryTokenStore: TokenStore, @unchecked Sendable {
     public func setToken(_ token: String?) { lock.withLock { value = token } }
 }
 
+/// Shows the API that a request comes from the real app on a real phone.
+public protocol RequestProver: Sendable {
+    /// What goes in `X-App-Proof`.
+    func proof(method: String, path: String, body: Data) async -> String
+    /// What came back in it.
+    func heard(_ answer: String) async
+}
+
 /// The live client for api.poopalz.com.
 public struct HTTPPoopalzService: PoopalzService {
     public static let defaultBase = URL(string: "https://api.poopalz.com")!
@@ -165,19 +174,23 @@ public struct HTTPPoopalzService: PoopalzService {
     public let base: URL
     public let tokens: any TokenStore
     let session: URLSession
+    let prover: (any RequestProver)?
+    /// The ones worth faking. The API counts who proves these.
+    private static let proven: Set = ["/v1/accounts", "/v1/signin", "/v1/signin/code", "/v1/pals/find"]
 
-    public init(base: URL = HTTPPoopalzService.defaultBase, tokens: any TokenStore, session: URLSession = .shared) {
+    public init(base: URL = HTTPPoopalzService.defaultBase, tokens: any TokenStore, session: URLSession = .shared, prover: (any RequestProver)? = nil) {
         self.base = base
         self.tokens = tokens
         self.session = session
+        self.prover = prover
     }
 
     private struct AppleBody: Encodable { var identityToken: String; var nonce: String; var code: String? }
     private struct SignInBody: Encodable { var apple: AppleBody?; var code: String?; var link: String?; var verifier: String? }
-    private struct SignInAnswer: Decodable { var token: String?; var me: Account?; var proof: String? }
+    private struct SignInAnswer: Decodable { var token: String?; var me: Account?; var proof: String?; var foundBy: [String]? }
     private struct CodeBody: Encodable { var to: String; var challenge: String }
     private struct EventBody: Encodable { var name: ProductEvent; var build: String }
-    private struct ProfileBody: Encodable { var name: String; var handle: String?; var proof: String? }
+    private struct ProfileBody: Encodable { var name: String; var handle: String?; var proof: String?; var findable: Bool? }
     private struct BlockBody: Encodable { var id: String?; var loo: String?; var seat: Int?; var report: Bool; var drop: String?; var picture: String? }
     private struct PictureAnswer: Decodable { var id: String }
     private struct InviterBody: Decodable { var from: Inviter }
@@ -204,7 +217,7 @@ public struct HTTPPoopalzService: PoopalzService {
     private struct FindBody: Encodable { var hashes: [String] }
     private struct FoundBody: Decodable { var found: [FoundPal] }
     private struct MuteBody: Encodable { var muted: Bool }
-    private struct FindableBody: Encodable { var findable: Bool }
+    private struct FindableBody: Encodable { var findable: Bool; var byPhone = true }
     private struct MadeInvite: Decodable { var invite: Invite }
     private struct DropResponse: Decodable { var drop: Drop }
     private struct ExistsBody: Decodable { var exists: Bool }
@@ -217,7 +230,7 @@ public struct HTTPPoopalzService: PoopalzService {
         case .link(let link, let verifier): SignInBody(link: link, verifier: verifier)
         }
         let answer: SignInAnswer = try await send("POST", "/v1/signin", body: body, authorized: tokens.token() != nil)
-        if let proof = answer.proof { return .isNew(proof: proof) }
+        if let proof = answer.proof { return .isNew(proof: proof, foundBy: answer.foundBy ?? []) }
         guard let token = answer.token, let me = answer.me else { throw PoopalzServiceError.badResponse }
         tokens.setToken(token)
         return .signedIn(me)
@@ -243,8 +256,8 @@ public struct HTTPPoopalzService: PoopalzService {
         return (try? await session.data(for: request).1 as? HTTPURLResponse)?.statusCode
     }
 
-    public func createAccount(name: String, handle: String, proof: String) async throws -> Account {
-        let account: Account = try await send("POST", "/v1/accounts", body: ProfileBody(name: name, handle: handle, proof: proof), authorized: false)
+    public func createAccount(name: String, handle: String, proof: String, findable: Bool = false) async throws -> Account {
+        let account: Account = try await send("POST", "/v1/accounts", body: ProfileBody(name: name, handle: handle, proof: proof, findable: findable), authorized: false)
         if let token = account.token { tokens.setToken(token) }
         return account
     }
@@ -328,9 +341,17 @@ public struct HTTPPoopalzService: PoopalzService {
         _ = try await raw("POST", "/v1/invites/\(code)/sent", body: SentInvite(toHash: email.map(EmailHash.of), toPhoneHash: number.map(EmailHash.of)))
     }
 
-    public func findPals(emails: [String]) async throws -> [FoundPal] {
-        let body: FoundBody = try await send("POST", "/v1/pals/find", body: FindBody(hashes: emails.map(EmailHash.of)))
-        return body.found
+    public func findPals(_ contacts: [String]) async throws -> [FoundPal] {
+        var found: [FoundPal] = []
+        // The server takes 50 at a time.
+        for start in stride(from: 0, to: contacts.count, by: 50) {
+            let some = contacts[start..<min(start + 50, contacts.count)]
+            do {
+                let body: FoundBody = try await send("POST", "/v1/pals/find", body: FindBody(hashes: some.map(EmailHash.of)))
+                found += body.found
+            } catch { if found.isEmpty { throw error } else { break } }
+        }
+        return found
     }
 
     public func setFindable(_ on: Bool) async throws -> Account { try await send("PATCH", "/v1/me", body: FindableBody(findable: on)) }
@@ -438,6 +459,13 @@ public struct HTTPPoopalzService: PoopalzService {
         return request
     }
 
+    private func proving(_ request: URLRequest) async -> URLRequest {
+        guard let prover, let method = request.httpMethod, let path = request.url?.path, Self.proven.contains(path) else { return request }
+        var request = request
+        request.setValue(await prover.proof(method: method, path: path, body: request.httpBody ?? Data()), forHTTPHeaderField: "X-App-Proof")
+        return request
+    }
+
     /// `repeatable`: the API takes this twice with no harm, so it's sent once more when the connection drops. The server
     /// can close a kept-open connection just as this reuses it, and iOS tries again by itself only for a GET. Leave it off for
     /// what the first try may have used up, such as a sign-in code.
@@ -447,14 +475,16 @@ public struct HTTPPoopalzService: PoopalzService {
         let response: URLResponse
         do {
             do {
-                (data, response) = try await session.data(for: request)
+                (data, response) = try await session.data(for: await proving(request))
             } catch URLError.networkConnectionLost where repeatable || method == "PATCH" {
-                (data, response) = try await session.data(for: request)
+                // A proof works once, so this makes another.
+                (data, response) = try await session.data(for: await proving(request))
             }
         } catch {
             throw PoopalzServiceError.unreachable
         }
         guard let http = response as? HTTPURLResponse else { throw PoopalzServiceError.badResponse }
+        if let answer = http.value(forHTTPHeaderField: "X-App-Proof") { await prover?.heard(answer) }
         guard (200..<300).contains(http.statusCode) else {
             if let body = try? JSONDecoder.poopalz.decode(APIErrorBody.self, from: data) {
                 throw PoopalzServiceError.api(status: http.statusCode, code: body.error.code, message: body.error.message)

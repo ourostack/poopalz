@@ -112,7 +112,7 @@ struct DetailsSheet: View {
             }
             .onDisappear(perform: saveNote)
             .navigationDestination(isPresented: $isPicking) {
-                if let entry { InnerBowlPicker(entry: entry, isUp: $isPicking) }
+                if let entry { PushedPage { InnerBowlPicker(entry: entry, isUp: $isPicking) } }
             }
             .background(Palette.cream)
             .navigationTitle(asking ? "How'd it go?" : entry.map { "\($0.type.emoji) \($0.at.formatted(date: .omitted, time: .shortened))" } ?? "")

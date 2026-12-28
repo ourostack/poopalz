@@ -8,6 +8,7 @@
 // whether every phone ends with the same picture, and how long everybody takes to come back after all being cut off.
 // The database is new and thrown away, and nothing here touches production.
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -33,6 +34,11 @@ const env = { ...process.env, CLOUDFLARE_API_TOKEN: "", CI: "1" };
 const local = ["--local", "--persist-to", path.join(state, "db")];
 writeFileSync(path.join(state, "env"), 'CONTACT_PEPPER="loo"\n');
 if (spawnSync("npx", ["wrangler", "d1", "migrations", "apply", "poopalz", ...local], { cwd: api, env, stdio: "ignore" }).status !== 0) throw new Error("The migrations didn't apply.");
+// Everybody has signed in already: a proof each, to make their account with.
+const sha256 = (text) => createHash("sha256").update(text).digest("hex");
+const proofs = Array.from({ length: crowds.reduce((all, many) => all + many, 0) }, (_, i) => `proof-${i}`);
+writeFileSync(path.join(state, "proofs.sql"), `INSERT INTO proofs (token_hash, kind, subject, expires_at) VALUES ${proofs.map((proof, i) => `('${sha256(proof)}', 'email', 'pal${i}@example.com', '2999-01-01T00:00:00.000Z')`).join(", ")};`);
+if (spawnSync("npx", ["wrangler", "d1", "execute", "poopalz", ...local, "--file", path.join(state, "proofs.sql")], { cwd: api, env, stdio: "ignore" }).status !== 0) throw new Error("The sign-ins weren't saved.");
 const worker = spawn("npx", ["wrangler", "dev", ...local, "--ip", "127.0.0.1", "--port", String(PORT), "--env-file", path.join(state, "env")], { cwd: api, env, detached: true, stdio: "ignore" });
 const stop = () => { try { process.kill(-worker.pid, "SIGTERM"); } catch {} rmSync(state, { recursive: true, force: true }); };
 process.on("exit", stop);
@@ -138,7 +144,7 @@ let touches = 0;
 
 async function crowd(many) {
   const pals = [];
-  for (let i = 0; i < many; i++) pals.push({ i, ...(await call("POST", "/v1/accounts", null, { name: `Pal ${i}` })) });
+  for (let i = 0; i < many; i++) pals.push({ i, ...(await call("POST", "/v1/accounts", null, { name: `Pal ${i}`, proof: proofs.pop() })) });
   for (const pal of pals.slice(1)) await call("POST", "/v1/pals", pal.token, { inviteCode: pals[0].inviteCode });
   // The first one knows everybody and is in there. Then the rest all send at the same moment.
   const drops = [await call("POST", "/v1/drops", pals[0].token, { type: "goodOl", to: "all", loo: "anyone" })];
