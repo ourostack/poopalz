@@ -1,6 +1,9 @@
+import { addOne } from "app-services";
 import type { Ctx } from "./context";
 import { ApiError, json, nowIso, onlyKeys, readJson } from "./http";
 import { LIMITS, clientIp, enforce } from "./ratelimit";
+
+export { addOne };
 
 /** Everything the app may count. Neither route takes a token, so nothing here can say who. */
 const EVENTS = [
@@ -22,13 +25,6 @@ const REPORT_KEYS = [
   "kind", "diagnosticId", "environment", "platform", "appVersion", "buildNumber", "osVersion", "deviceModel", "timestampBegin", "timestampEnd",
   "exceptionType", "signal", "exceptionCode", "terminationReason", "hangDurationMilliseconds", "frames",
 ];
-
-/** Adds one, or `many`, to today's count of `name`. The API's own counts go under the build "api". */
-export const addOne = (db: D1Database, name: string, build = "api", many = 1): Promise<unknown> =>
-  db
-    .prepare("INSERT INTO event_counts (day, build, name, count) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(day, build, name) DO UPDATE SET count = count + ?4")
-    .bind(nowIso().slice(0, 10), build, name, many)
-    .run();
 
 export async function postEvents(c: Ctx): Promise<Response> {
   const body = await readJson(c.request);

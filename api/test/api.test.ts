@@ -1,5 +1,6 @@
 import { cleanWords } from "../src/handles";
 import { describe, expect, it } from "vitest";
+import { sha256Hex } from "../src/http";
 import { POO_TYPES, REACTION_EMOJI } from "../src/types";
 import { account, call, drop, env, freshIp, newProof, palUp } from "./helpers";
 
@@ -51,13 +52,12 @@ describe("accounts", () => {
       return Promise.all(results.map(async ({ name }) => [name, await env.DB.prepare(`SELECT COUNT(*) AS n FROM "${name}"`).first("n")]));
     };
     const before = await rows();
-    for (const body of [{ name: "Ari" }, { name: "Ari", handle: "no_proof" }, { name: "" }]) {
+    for (const body of [{ name: "Ari" }, { name: "Ari", handle: "no_proof" }, { name: "Ari", proof: null }, { name: "" }]) {
       const res = await call("/v1/accounts", { body });
       expect(res.status).toBe(403);
       expect(res.body).toEqual({ error: { code: "update_app", message: expect.stringMatching(/^Update Poopalz/) } });
     }
     expect(await rows()).toEqual(before);
-    expect((await call("/v1/accounts", { body: { name: "Ari", proof: null } })).status).toBe(401);
   });
 
   it("handles are unique and fall back for non-latin names", async () => {
@@ -77,8 +77,9 @@ describe("accounts", () => {
     expect((await call("/v1/accounts", { body: { name: "x".repeat(24), proof: await newProof() } })).status).toBe(201);
   });
 
-  it("rate limits account creation per IP", async () => {
+  it("limits accounts and sign-in emails from one IP, and a refused name doesn't count", async () => {
     const ip = freshIp();
+    expect((await call("/v1/accounts", { body: { name: "", proof: await newProof() }, ip })).status).toBe(400);
     for (let i = 0; i < 20; i++) {
       expect((await call("/v1/accounts", { body: { name: `bot${i}`, proof: await newProof() }, ip })).status).toBe(201);
     }
@@ -87,6 +88,12 @@ describe("accounts", () => {
     expect(res.body.error.code).toBe("rate_limited");
     expect(Number(res.headers.get("retry-after"))).toBeGreaterThan(0);
     expect((await call("/v1/accounts", { body: { name: "human", proof: await newProof() } })).status).toBe(201);
+
+    const mail = { ...env, EMAIL: { send: async () => {} }, EMAIL_FROM: "hello@poopalz.com" } as unknown as typeof env;
+    const ask = async (i: number, from: string) => (await call("/v1/signin/email", { env: mail, ip: from, body: { email: `bot${i}@example.com`, challenge: await sha256Hex("s") } })).status;
+    for (let i = 0; i < 20; i++) expect(await ask(i, ip)).toBe(202);
+    expect(await ask(20, ip)).toBe(429);
+    expect(await ask(20, freshIp())).toBe(202);
   });
 });
 

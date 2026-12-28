@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hashCode } from "../src/contact";
+import { hashCode } from "app-services";
 import { sha256Hex } from "../src/http";
 import worker from "../src/index";
 import { account, beforeSignIn, call, env, newProof, palUp, type TestAccount } from "./helpers";
