@@ -14,7 +14,7 @@ struct FoldStage<Content: View>: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let size = Stage.whole(whole, visible: proxy.size)
+            let size = Stage.whole(whole, visible: proxy.size, below: proxy.safeAreaInsets.bottom)
             if let forced = Stage.forced {
                 let stage = Stage.resolve(size: size, hinge: .none, regions: [], forced: forced)
                 content(stage, .none)

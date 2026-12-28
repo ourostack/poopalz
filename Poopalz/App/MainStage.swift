@@ -121,8 +121,8 @@ struct TallSpread: View {
     let bend: Double
 
     var body: some View {
-        // Turning to Pals or Me leaves the box, which is there again when you come back.
-        let isWriting = pick.isWriting && (model.tab == .wheel || model.tab == .feed)
+        // Turning to Pals or Me leaves the box, which is there again when you come back, unless your last pal has gone.
+        let isWriting = pick.isWriting && !model.isAlone && (model.tab == .wheel || model.tab == .feed)
         ZStack(alignment: .top) {
             VStack(spacing: 0) {
                 FeedView()

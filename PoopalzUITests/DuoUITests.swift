@@ -112,10 +112,10 @@ final class DuoUITests: XCTestCase {
 
     /// Open tall, you can write your own words. The keyboard used to change the layout, which took the box and the
     /// keyboard away, which changed it back, and the app hung (#366).
-    func testYouCanWriteYourOwnWordsOpenTall() {
+    func testYouCanWriteYourOwnWordsOpenTall() throws {
         for posture in ["tall", "tabletop"] {
             let app = launch(["-PoopalzPosture", posture])
-            assertYouCanWriteYourOwnWords(app, posture: posture)
+            try assertYouCanWriteYourOwnWords(app, posture: posture)
             keep(app, "duo-\(posture)-own-words")
         }
     }
@@ -123,7 +123,7 @@ final class DuoUITests: XCTestCase {
     /// Taps the line, types, and finds the words on the card, with the box above the fold and clear of the keyboard.
     /// `writing` runs while the box is up.
     private func assertYouCanWriteYourOwnWords(_ app: XCUIApplication, posture: String, writing: () throws -> Void = {},
-                                               file: StaticString = #filePath, line: UInt = #line) rethrows {
+                                               file: StaticString = #filePath, line: UInt = #line) throws {
         let card = app.buttons["line.text"], field = app.textFields["line.own"], keyboard = app.keyboards.firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: patience), "\(posture): the line should be on screen", file: file, line: line)
         for _ in 0..<4 where !card.isHittable { app.buttons["wheel.brewing"].swipeUp() }
@@ -146,7 +146,10 @@ final class DuoUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [kept], timeout: patience), .completed, "\(posture): the card should say your words", file: file, line: line)
         let name = app.staticTexts["feed.name"].firstMatch
         XCTAssertTrue(name.waitForExistence(timeout: patience), "\(posture): the feed should come back", file: file, line: line)
-        assertFeedAboveAndWheelBelow(app, posture: "\(posture), once written", file: file, line: line)
+        XCTAssertGreaterThanOrEqual(app.buttons["page.wheel"].frame.minY, element(app, "ouro.fold").frame.maxY,
+                                    "\(posture): once written, the page should be back below the fold", file: file, line: line)
+        // On an ordinary iPhone's half the wheel is still scrolled up from finding the line.
+        if app.windows.firstMatch.frame.width >= 600 { assertFeedAboveAndWheelBelow(app, posture: "\(posture), once written", file: file, line: line) }
     }
 
     /// Stood on a table: the same split, and a drop sent from the lower half lands in the feed on the upper half.
