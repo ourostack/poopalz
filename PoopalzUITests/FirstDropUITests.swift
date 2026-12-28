@@ -205,20 +205,37 @@ final class FirstDropUITests: XCTestCase {
         let words = app.switches["findable"].firstMatch.label
         XCTAssertTrue(words.contains("People who have your number, and your pals' pals, can find you"), words)
         wait(for: "isHittable == true", on: app.buttons["profile.save"])
-        // The keyboard comes up by itself. Everything fits above it, with nothing behind the clock.
+        // The keyboard comes up by itself, and the mascot makes way for it.
         wait(for: "hasKeyboardFocus == true", on: app.textFields["profile.name"].firstMatch)
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: patience))
-        sleep(1)
+        let keys = app.keyboards.firstMatch, title = app.staticTexts["What should your pals call you?"].firstMatch
+        XCTAssertTrue(keys.waitForExistence(timeout: patience))
+        waitUntilStill([keys, title])
         proof("onboarding-findable-phone")
-        XCTAssertLessThanOrEqual(app.buttons["profile.save"].frame.maxY, app.keyboards.firstMatch.frame.minY, "the keyboard covers \"That's me\"")
-        assertNothingBehindTheClock(app, named: "your name")
+        XCTAssertLessThanOrEqual(app.buttons["profile.save"].frame.maxY, keys.frame.minY, "the keyboard covers \"That's me\"")
+        // Down to the title, because first run covers what's behind the clock: a mascot that stayed shows below that.
+        XCTAssertGreaterThan(title.frame.minY, 48, "the title is behind the clock")
+        assertMiddleIsPlain(app, to: title.frame.minY - 2, named: "your name: something shows above the title")
     }
 
-    /// Down the middle, where an iPhone's notch or Dynamic Island is. Both end by 48 points.
-    private func assertNothingBehindTheClock(_ app: XCUIApplication, named name: String, file: StaticString = #filePath, line: UInt = #line) {
+    /// Waits until nothing has moved for a second and a half: a frame can be in its last place before the picture is.
+    private func waitUntilStill(_ elements: [XCUIElement], file: StaticString = #filePath, line: UInt = #line) {
+        let end = Date(timeIntervalSinceNow: patience)
+        var last: [CGRect] = [], still = 0
+        while Date() < end {
+            let now = elements.map(\.frame)
+            still = now == last ? still + 1 : 0
+            if still == 3 { return }
+            last = now
+            usleep(500_000)
+        }
+        XCTFail("the page never stopped moving", file: file, line: line)
+    }
+
+    /// From the top of the screen down to `bottom`, the middle shows only the page. The clock and battery are to its sides.
+    private func assertMiddleIsPlain(_ app: XCUIApplication, to bottom: CGFloat, named name: String, file: StaticString = #filePath, line: UInt = #line) {
         let middle = app.windows.firstMatch.frame.midX
         for x in [middle - 20, middle, middle + 20] {
-            assertOneColour(app, x: x, from: 1, to: 48, named: "\(name): something shows behind the clock", file: file, line: line)
+            assertOneColour(app, x: x, from: 1, to: bottom, named: name, file: file, line: line)
         }
     }
 
@@ -230,7 +247,8 @@ final class FirstDropUITests: XCTestCase {
         for swipe in 1...3 {
             app.swipeUp(velocity: .slow)
             proof("onboarding-largest-text-\(swipe)")
-            assertNothingBehindTheClock(app, named: "swipe \(swipe)")
+            // The notch and the Dynamic Island both end by 48 points.
+            assertMiddleIsPlain(app, to: 48, named: "swipe \(swipe): something shows behind the clock")
         }
     }
 
