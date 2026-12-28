@@ -75,7 +75,7 @@ sup { line-height: 0; }
 /* Side by side where they fit, stacked where they don't. */
 .split, .thirds, .pairs { display: grid; gap: 2rem 4rem; align-items: center; }
 .split { grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); }
-.pairs { grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); align-items: start; gap: 0 4rem; }
+.pairs { grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); align-items: start; gap: 3rem 4rem; }
 .split > *, .thirds > *, .pairs > * { min-width: 0; }
 .split > :not(img, picture, figure), .pairs > * { container-type: inline-size; }
 .pairs > * > :first-child { margin-top: 0; }
@@ -85,9 +85,10 @@ sup { line-height: 0; }
 .shot { display: block; width: 100%; max-width: 20rem; height: auto; margin-inline: auto; aspect-ratio: 750 / 1300; object-fit: cover; object-position: 50% 0; border: 1px solid var(--border); border-radius: var(--radius-ouro-4xl); }
 
 .ouro-site-foot { --muted: #441400; --foreground: #fcf5eb; --muted-foreground: #fcf5eb; --ring: #fcf5eb; --primary: #fcf5eb; margin-top: 2rem; color: var(--foreground); }
-.ouro-site-foot .ouro-page { display: grid; gap: 1.5rem 4rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); }
+/* Each list has its heading on a row of its own, so the links line up at every width. */
+.ouro-site-foot .ouro-page { display: grid; gap: 1.5rem 4rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); }
 .ouro-site-foot :is(p, h2) { margin: 0; }
-.ouro-site-foot h2 { margin-bottom: .5rem; color: var(--foreground); font-size: 1.25rem; }
+.ouro-site-foot h2 { flex-basis: 100%; color: var(--foreground); font-size: 1.25rem; }
 .ouro-site-foot .fine { grid-column: 1 / -1; }
 @media (prefers-color-scheme: dark) { :root:where(:not(.light)) .ouro-site-foot { --muted: #2a1c13; } }
 /* End of what both sites share. */
@@ -229,5 +230,9 @@ main > section > .ouro-page > h2:first-child, main h2:first-child { margin-top: 
 .seat { container-type: normal; width: min(100%, 24rem); margin-inline: auto; padding: 1.5rem; box-sizing: border-box; border-radius: var(--radius-ouro-4xl); text-align: center; }
 .seat p { margin: .75rem 0 0; }
 .seat .qr { width: 12.5rem; margin: 1rem auto 0; }
+/* A heading that starts a part an old invite takes away. */
+[data-invite] > h3:first-child { margin-top: 2rem; }
+main > section + .faq { margin-top: 0; }
+#android-status { margin-bottom: -1rem; }
 .art { display: block; width: 8rem; margin-bottom: 2rem; }
 @media (min-width: 640px) { .art { width: 11rem; } }
