@@ -141,14 +141,20 @@ final class FeelUITests: XCTestCase {
         XCTAssertTrue(button.waitForExistence(timeout: patience), "\(tab) didn't open")
         return (app, button)
     }
-    /// Sending one moves nothing you didn't touch. What's under the wheel once made room for a line that was there for a moment (#285).
-    func testNothingJumpsAsYouSend() {
-        // A busy simulator can hold the app long enough to hide a jump, so what couldn't be checked is filmed again.
-        for take in 1... {
+    /// Your pals' newest, under the wheel on a shut iPhone Duo, stays put as you send, until the loo covers it. A line that
+    /// was there for a moment once pushed it down (#285).
+    func testNothingJumpsAsYouSend() throws {
+        // Three sends, as a busy simulator doesn't always draw the frame it jumps in.
+        for _ in 1...3 {
             let (app, drop) = filmed("wheel", "wheel.drop")
-            let feel = OuroFeel(app)
-            let result = feel.nothingJumpsAndComesBack { drop.tap() }
-            if result.passed || !result.detections.isEmpty || take == 5 { feel.expect(result); break }
+            try XCTSkipUnless(app.descendants(matching: .any)["cover.newest"].firstMatch.waitForExistence(timeout: 5), "Only a shut iPhone Duo shows it")
+            let film = OuroFeel(app).recordedFilm(["cover.newest"]) {
+                drop.tap()
+                _ = app.descendants(matching: .any)["celebration.done"].firstMatch.waitForExistence(timeout: patience)
+            }
+            let places = film.frames.compactMap { $0.seen.first?.frame.minY }
+            XCTAssertGreaterThan(places.count, 1, "It wasn't filmed")
+            XCTAssertLessThanOrEqual((places.max() ?? 0) - (places.min() ?? 0), 1, "It jumped as you sent")
         }
     }
     /// Changing your mind halfway never makes anything jump: the reactions put away as they fan out go back
