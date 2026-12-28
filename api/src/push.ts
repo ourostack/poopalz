@@ -77,6 +77,8 @@ export interface PushMessage {
   payload: Record<string, unknown>;
   /** A newer push with the same one takes its place. */
   collapseId?: string;
+  /** When it stops being news, in ms, so Apple or Google doesn't hold it any longer for a phone that's off. */
+  staleAt?: number;
   /** What to count it as, each under `pushed_`. */
   counts: string[];
 }
@@ -221,26 +223,63 @@ export async function providerToken(env: Env, nowSeconds = Math.floor(Date.now()
   return token;
 }
 
+/** How long to wait before each new try, in ms. With `PATIENCE` it all fits in the 30 seconds Cloudflare gives work after a response. Tests make them nothing. */
+export const pauses = { ms: [1000, 3000, 6000] };
+/** How long Apple or Google gets to answer one try. */
+export const PATIENCE = 3000;
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+/** When work that starts now has to stop trying, so there's time left to save what didn't go. */
+export const patience = () => Date.now() + 24_000;
+
+/** Tries `work` until it doesn't throw, and gives up after the last pause or at `until`. It has to be safe to do twice. */
+export async function again<T>(work: () => Promise<T>, until = Infinity): Promise<T> {
+  for (const pause of pauses.ms) {
+    if (Date.now() + pause > until) break;
+    try {
+      return await work();
+    } catch (err) {
+      console.error("trying again", err);
+      await wait(pause);
+    }
+  }
+  return work();
+}
+
 /**
  * What came of a push to one phone. `gone`: the app isn't there any more, or its pings are off. `refused`: Apple or Google
- * should have taken it, so something of ours is wrong. `no_answer`: they were busy or couldn't be reached, and may take it later.
+ * should have taken it, so something of ours is wrong. `no_answer`: they were busy or couldn't be reached, however often we tried.
  */
 export type Answer = "reached" | "gone" | "refused" | "no_answer";
 
-/** Sends one message to each device, iPhone or Android, and returns what came of each, by token. Never throws. */
-export async function sendPush(env: Env, devices: Device[], message: PushMessage): Promise<Map<string, Answer>> {
+/**
+ * Sends one message to each device, iPhone or Android, and returns what came of each, by token. One that got no answer
+ * is tried again. Never throws.
+ */
+export async function sendPush(env: Env, devices: Device[], message: PushMessage, until = patience()): Promise<Map<string, Answer>> {
+  // A try whose answer got lost may have been taken. With the same id, the next one takes its place on the phone.
+  const same = { ...message, collapseId: message.collapseId ?? crypto.randomUUID() };
   const isAndroid = (device: Device) => device.environment === "fcm";
-  const [apns, fcm] = await Promise.all([
-    sendApns(env, devices.filter((device) => !isAndroid(device)), message),
-    sendFcm(env, devices.filter(isAndroid).map((device) => device.apns_token), message),
-  ]);
-  const answers = new Map([...apns, ...fcm]);
+  const send = async (to: Device[]) => {
+    const [apns, fcm] = await Promise.all([
+      sendApns(env, to.filter((device) => !isAndroid(device)), same, until),
+      sendFcm(env, to.filter(isAndroid).map((device) => device.apns_token), same, until),
+    ]);
+    return [...apns, ...fcm];
+  };
+  const answers = new Map(await send(devices));
+  for (const pause of pauses.ms) {
+    const left = devices.filter((device) => answers.get(device.apns_token) === "no_answer");
+    if (left.length === 0 || Date.now() + pause + PATIENCE > until) break;
+    await wait(pause);
+    for (const [token, answer] of await send(left)) answers.set(token, answer);
+  }
   await countRefused(env, answers);
   return answers;
 }
 
-/** Sends one message to iPhones. Those APNs reports as gone (410, or 400 BadDeviceToken) are deleted. Never throws. */
-async function sendApns(env: Env, devices: Device[], message: PushMessage): Promise<Map<string, Answer>> {
+/** Tries each iPhone once. Those APNs reports as gone (410, or 400 BadDeviceToken) are deleted. Never throws. */
+async function sendApns(env: Env, devices: Device[], message: PushMessage & { collapseId: string }, until: number): Promise<Map<string, Answer>> {
   const answers = new Map<string, Answer>();
   if (!apnsConfigured(env) || devices.length === 0) return answers;
   let jwt: string;
@@ -261,12 +300,14 @@ async function sendApns(env: Env, devices: Device[], message: PushMessage): Prom
           "apns-push-type": "alert",
           "apns-priority": "10",
           "content-type": "application/json",
+          "apns-collapse-id": message.collapseId,
+          ...(message.staleAt === undefined ? {} : { "apns-expiration": String(Math.floor(message.staleAt / 1000)) }),
         };
-        if (message.collapseId) headers["apns-collapse-id"] = message.collapseId;
         const res = await fetch(`${env.APNS_RELAY || `https://${apnsHost(device.environment)}`}/3/device/${device.apns_token}`, {
           method: "POST",
           headers,
           body,
+          signal: AbortSignal.timeout(PATIENCE),
         });
         if (res.ok) {
           answers.set(device.apns_token, "reached");
@@ -284,7 +325,7 @@ async function sendApns(env: Env, devices: Device[], message: PushMessage): Prom
         if (!gone) console.error(`apns: ${res.status} ${reason} for ${device.environment} device`);
         // A bad token is one of ours sent to the wrong place, so it counts as refused, and it's no use again either.
         if (gone || reason === "BadDeviceToken") {
-          await env.DB.prepare("DELETE FROM devices WHERE apns_token = ?1").bind(device.apns_token).run();
+          await again(() => env.DB.prepare("DELETE FROM devices WHERE apns_token = ?1").bind(device.apns_token).run(), until);
         }
       } catch (err) {
         console.error("apns: send failed", err);

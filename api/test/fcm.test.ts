@@ -65,7 +65,8 @@ describe("pushes to Android", () => {
       token: TOKEN,
       notification: { title: "Poopalz", body: dropLine("Ari", "stanky", 0) },
       data: { kind: "drop", dropId: id, type: "stanky" },
-      android: { priority: "high", ttl: "172800s", notification: { channel_id: "drops" } },
+      // Two days from when it happened, less the moment since.
+      android: { priority: "high", ttl: expect.stringMatching(/^172(800|7\d\d)s$/), notification: { channel_id: "drops", tag: expect.any(String) } },
     });
   });
 
@@ -79,7 +80,7 @@ describe("pushes to Android", () => {
     await call(`/v1/drops/${mine.id}/reactions`, { token: b.token, env: e, body: { emoji: "🙌" } });
     expect(sent.android().map((m) => [m.android.notification, m.data])).toEqual([
       [{ channel_id: "pals", tag: `pal-${b.id}` }, { kind: "pal" }],
-      [{ channel_id: "reactions" }, { kind: "reaction", dropId: mine.id, emoji: "🙌" }],
+      [{ channel_id: "reactions", tag: expect.any(String) }, { kind: "reaction", dropId: mine.id, emoji: "🙌" }],
     ]);
   });
 
@@ -124,6 +125,22 @@ describe("pushes to Android", () => {
     sent = mockPush();
     await register(b, { fcmToken: TOKEN }, await withFcm());
     expect(sent.android().map((m) => m.data.type)).toEqual(["coffee"]);
+  });
+
+  it("tries again when Google doesn't answer, and the next try takes the last one's place", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const [a, b, c] = [await account(), await account(), await account()];
+    await palUp(a, b);
+    await palUp(a, c);
+    await register(b, { fcmToken: TOKEN });
+    await register(c, { apnsToken: IPHONE });
+    let tries = 0;
+    const sent = mockPush(() => new Response("{}", { status: ++tries < 3 ? 503 : 200 }));
+    await drop(a, "goodOl", "all", { ...(await withApns()), FCM_SERVICE_ACCOUNT: (await serviceAccount()).json });
+    expect(new Set(sent.android().map((m) => m.android.notification.tag)).size).toBe(1);
+    // The iPhone had its already.
+    expect([sent.android().length, sent.to("push.apple.com").length]).toEqual([3, 1]);
+    expect((await env.DB.prepare("SELECT * FROM missed WHERE account_id = ?1").bind(b.id).all()).results).toEqual([]);
   });
 
   it.each<[string, number | null, () => Response, (() => Response)?]>([

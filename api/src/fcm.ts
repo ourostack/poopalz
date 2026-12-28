@@ -1,10 +1,8 @@
 import type { Env } from "./env";
 import { base64url } from "./http";
-import type { Answer, PushMessage } from "./push";
+import { PATIENCE, again, type Answer, type PushMessage } from "./push";
 
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
-/** A Google that never answers can't hold up what's written down once everybody's phone has been tried. */
-const PATIENCE_MS = 10_000;
 
 interface ServiceAccount {
   project_id: string;
@@ -31,7 +29,7 @@ async function accessToken(account: ServiceAccount): Promise<string> {
   const unsigned = `${part({ alg: "RS256", typ: "JWT" })}.${part(claims)}`;
   const signature = await crypto.subtle.sign(algorithm.name, key, encoder.encode(unsigned));
   const assertion = `${unsigned}.${base64url(new Uint8Array(signature))}`;
-  const res = await fetch(TOKEN_URL, { method: "POST", signal: AbortSignal.timeout(PATIENCE_MS), body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion }) })
+  const res = await fetch(TOKEN_URL, { method: "POST", signal: AbortSignal.timeout(PATIENCE), body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion }) })
     .catch((err) => { throw new NoAnswer(String(err)); });
   if (isBusy(res.status)) throw new NoAnswer(`token ${res.status}`);
   if (!res.ok) throw new Error(`token ${res.status}`);
@@ -58,22 +56,22 @@ async function isGone(res: Response): Promise<boolean> {
 }
 
 /** What an iPhone gets, as Android shows it: `thread-id` is the notification channel, and everything beside `aps` is data for a tap. */
-function forAndroid(token: string, { payload, collapseId }: PushMessage): object {
+function forAndroid(token: string, { payload, collapseId, staleAt }: PushMessage): object {
   const { aps, ...data } = payload as { aps: { alert: { title: string; body: string }; "thread-id": string }; [key: string]: unknown };
   return {
     token,
     notification: aps.alert,
     data,
-    // As long as `missed` keeps a push. A tag makes a newer one take the older one's place.
-    android: { priority: "high", ttl: "172800s", notification: { channel_id: aps["thread-id"], ...(collapseId && { tag: collapseId }) } },
+    // Kept for a phone that's off until it's old news, or as long as `missed` keeps a push. A tag makes a newer one take the older one's place.
+    android: { priority: "high", ttl: `${staleAt === undefined ? 172_800 : Math.max(0, Math.floor((staleAt - Date.now()) / 1000))}s`, notification: { channel_id: aps["thread-id"], ...(collapseId && { tag: collapseId }) } },
   };
 }
 
 /**
- * Sends one message to Android phones and returns what came of each, by token. Phones Google says are gone are
- * deleted. Never throws.
+ * Tries each Android phone once and returns what came of each, by token. Phones Google says are gone are deleted.
+ * Never throws.
  */
-export async function sendFcm(env: Env, tokens: string[], message: PushMessage): Promise<Map<string, Answer>> {
+export async function sendFcm(env: Env, tokens: string[], message: PushMessage, until: number): Promise<Map<string, Answer>> {
   const answers = new Map<string, Answer>();
   if (!env.FCM_SERVICE_ACCOUNT || tokens.length === 0) return answers;
   const all = (answer: Answer) => new Map(tokens.map((token) => [token, answer]));
@@ -97,7 +95,7 @@ export async function sendFcm(env: Env, tokens: string[], message: PushMessage):
       try {
         const res = await fetch(`https://fcm.googleapis.com/v1/projects/${account.project_id}/messages:send`, {
           method: "POST",
-          signal: AbortSignal.timeout(PATIENCE_MS),
+          signal: AbortSignal.timeout(PATIENCE),
           headers: { authorization, "content-type": "application/json" },
           body: JSON.stringify({ message: forAndroid(token, message) }),
         });
@@ -106,7 +104,7 @@ export async function sendFcm(env: Env, tokens: string[], message: PushMessage):
           console.log(`fcm: 200 ${message.payload.kind}`);
         } else if (await isGone(res)) {
           answers.set(token, "gone");
-          await env.DB.prepare("DELETE FROM devices WHERE apns_token = ?1").bind(token).run();
+          await again(() => env.DB.prepare("DELETE FROM devices WHERE apns_token = ?1").bind(token).run(), until);
         } else {
           answers.set(token, isBusy(res.status) ? "no_answer" : "refused");
           // It may have been taken back early, so the next push asks for a new one.
