@@ -1,6 +1,8 @@
 name = "poopalz-api"
 main = "src/index.ts"
 compatibility_date = "2026-12-01"
+# node-app-attest checks Apple's certificates with Node's crypto.
+compatibility_flags = ["nodejs_compat"]
 workers_dev = true
 routes = [{ pattern = "api.poopalz.com", custom_domain = true }]
 
@@ -42,6 +44,7 @@ name = "EMAIL"
 [vars]
 EMAIL_FROM = "support@poopalz.com"
 REPORTS_TO = "slugger@ouro.bot"
+APP_ATTEST_ID = "743GT2AJ24.com.poopalz.app"
 APNS_TOPIC = "com.poopalz.app"
 TWILIO_VERIFY_SERVICE = "VAfa209e4ae6ea37a8f7236f86b679010d"
 # "{{code}} is your verification code for {{friendly_name}}."

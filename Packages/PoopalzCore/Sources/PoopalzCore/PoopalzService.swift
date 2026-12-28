@@ -159,6 +159,14 @@ public final class MemoryTokenStore: TokenStore, @unchecked Sendable {
     public func setToken(_ token: String?) { lock.withLock { value = token } }
 }
 
+/// Shows the API that a request comes from the real app on a real phone.
+public protocol RequestProver: Sendable {
+    /// What goes in `X-App-Proof`.
+    func proof(method: String, path: String, body: Data) async -> String
+    /// What came back in it.
+    func heard(_ answer: String) async
+}
+
 /// The live client for api.poopalz.com.
 public struct HTTPPoopalzService: PoopalzService {
     public static let defaultBase = URL(string: "https://api.poopalz.com")!
@@ -166,11 +174,15 @@ public struct HTTPPoopalzService: PoopalzService {
     public let base: URL
     public let tokens: any TokenStore
     let session: URLSession
+    let prover: (any RequestProver)?
+    /// The ones worth faking. The API counts who proves these.
+    private static let proven: Set = ["/v1/accounts", "/v1/signin", "/v1/signin/code", "/v1/pals/find"]
 
-    public init(base: URL = HTTPPoopalzService.defaultBase, tokens: any TokenStore, session: URLSession = .shared) {
+    public init(base: URL = HTTPPoopalzService.defaultBase, tokens: any TokenStore, session: URLSession = .shared, prover: (any RequestProver)? = nil) {
         self.base = base
         self.tokens = tokens
         self.session = session
+        self.prover = prover
     }
 
     private struct AppleBody: Encodable { var identityToken: String; var nonce: String; var code: String? }
@@ -447,6 +459,13 @@ public struct HTTPPoopalzService: PoopalzService {
         return request
     }
 
+    private func proving(_ request: URLRequest) async -> URLRequest {
+        guard let prover, let method = request.httpMethod, let path = request.url?.path, Self.proven.contains(path) else { return request }
+        var request = request
+        request.setValue(await prover.proof(method: method, path: path, body: request.httpBody ?? Data()), forHTTPHeaderField: "X-App-Proof")
+        return request
+    }
+
     /// `repeatable`: the API takes this twice with no harm, so it's sent once more when the connection drops. The server
     /// can close a kept-open connection just as this reuses it, and iOS tries again by itself only for a GET. Leave it off for
     /// what the first try may have used up, such as a sign-in code.
@@ -456,14 +475,16 @@ public struct HTTPPoopalzService: PoopalzService {
         let response: URLResponse
         do {
             do {
-                (data, response) = try await session.data(for: request)
+                (data, response) = try await session.data(for: await proving(request))
             } catch URLError.networkConnectionLost where repeatable || method == "PATCH" {
-                (data, response) = try await session.data(for: request)
+                // A proof works once, so this makes another.
+                (data, response) = try await session.data(for: await proving(request))
             }
         } catch {
             throw PoopalzServiceError.unreachable
         }
         guard let http = response as? HTTPURLResponse else { throw PoopalzServiceError.badResponse }
+        if let answer = http.value(forHTTPHeaderField: "X-App-Proof") { await prover?.heard(answer) }
         guard (200..<300).contains(http.statusCode) else {
             if let body = try? JSONDecoder.poopalz.decode(APIErrorBody.self, from: data) {
                 throw PoopalzServiceError.api(status: http.statusCode, code: body.error.code, message: body.error.message)

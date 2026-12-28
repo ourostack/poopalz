@@ -397,6 +397,17 @@ struct AppModelTests {
         #expect(model.log.count == 1)
     }
 
+    /// Signing up uses one key all the way, so the API sees one phone.
+    @Test func onlyTheNextPersonGetsANewKey() async {
+        let model = model()
+        var startedOver = 0
+        model.realApp = RealApp(prepare: {}, startOver: { startedOver += 1 })
+        await join(model)
+        #expect(startedOver == 0)
+        await model.signOut()
+        #expect(startedOver == 1)
+    }
+
     @Test func theNextPersonNeverSendsTheLastOnesDrops() async {
         let fake = FakePoopalzService()
         let model = model(fake)

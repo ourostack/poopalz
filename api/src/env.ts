@@ -4,6 +4,8 @@ export interface Env {
   DB: D1Database;
   /** The loos, by name. */
   ROOMS: DurableObjectNamespace<Room>;
+  /** Which app a proof has to come from (src/attest.ts). */
+  APP_ATTEST_ID?: string;
   APNS_TEAM_ID?: string;
   APNS_TOPIC?: string;
   APNS_KEY_ID?: string;

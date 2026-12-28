@@ -13,6 +13,7 @@ export interface CallOptions {
   ip?: string;
   env?: Env;
   rawBody?: string | Uint8Array;
+  headers?: Record<string, string>;
   /** The app can read a kind it doesn't know. */
   anyKind?: boolean;
 }
@@ -31,7 +32,7 @@ export function freshIp(): string {
 
 /** Calls the worker and waits for its waitUntil work (push) to finish. */
 export async function call<T = any>(path: string, opts: CallOptions = {}): Promise<CallResult<T>> {
-  const headers: Record<string, string> = { "cf-connecting-ip": opts.ip ?? freshIp() };
+  const headers: Record<string, string> = { "cf-connecting-ip": opts.ip ?? freshIp(), ...opts.headers };
   if (opts.token) headers.authorization = `Bearer ${opts.token}`;
   if (opts.anyKind) headers["x-poopalz-kinds"] = "any";
   let body: string | Uint8Array | undefined = opts.rawBody;

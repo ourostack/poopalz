@@ -367,7 +367,7 @@ describe("signing in with a code", () => {
     twilio();
     await ask("555 201 0129");
     await enter(texts[0].CustomCode);
-    const { results } = await env.DB.prepare("SELECT name, build, count FROM event_counts ORDER BY name").all();
+    const { results } = await env.DB.prepare("SELECT name, build, count FROM event_counts WHERE name LIKE 'phone_%' ORDER BY name").all();
     expect(results).toEqual([{ name: "phone_code_sent", build: "api", count: 1 }, { name: "phone_code_used", build: "api", count: 1 }]);
     await env.DB.prepare("DELETE FROM event_counts").run();
   });
@@ -377,7 +377,7 @@ describe("telemetry", () => {
   it("counts an event per day and build, with nothing else in the row", async () => {
     const post = (body: object) => call("/v1/events", { body });
     for (let i = 0; i < 2; i++) expect((await post({ name: "drop_logged", build: "12" })).status).toBe(202);
-    const { results } = await env.DB.prepare("SELECT * FROM event_counts").all();
+    const { results } = await env.DB.prepare("SELECT * FROM event_counts WHERE build <> 'api'").all();
     expect(results).toEqual([{ day: new Date().toISOString().slice(0, 10), build: "12", name: "drop_logged", count: 2 }]);
     for (const name of ["bristol_4", "again_w3_loo", "again_w2_details"]) expect((await post({ name, build: "12" })).body.error.code).toBe("invalid_event");
     expect((await post({ name: "again_w2_loo", build: "0" })).status).toBe(202);

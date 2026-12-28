@@ -1,10 +1,27 @@
 import AccountKit
+import AppProofKit
 import Foundation
 import Observation
 import PoopalzCore
 import SwiftUI
 import UIKit
 import UserNotifications
+
+extension AppProof: @retroactive RequestProver {}
+
+/// When to get this phone's proof ready, and when it's somebody else's turn.
+struct RealApp {
+    var prepare: @MainActor () -> Void
+    var startOver: @MainActor () -> Void
+
+    init(prepare: @escaping @MainActor () -> Void, startOver: @escaping @MainActor () -> Void) {
+        (self.prepare, self.startOver) = (prepare, startOver)
+    }
+
+    init(_ proof: AppProof) {
+        self.init(prepare: { Task { await proof.prepare() } }, startOver: { Task { await proof.startOver() } })
+    }
+}
 
 /// What the app knows and does. Views read it; tests drive it with the fake API.
 @MainActor @Observable
@@ -140,6 +157,9 @@ final class AppModel {
     private let outboxFile: OutboxFile
     private let defaults: UserDefaults
     private let now: () -> Date
+
+    /// Shows the API this is the real app. Nil when the API is a fake.
+    @ObservationIgnored var realApp: RealApp?
 
     init(api: any PoopalzService, tokens: any TokenStore, logFile: GutLogFile, defaults: UserDefaults, logKeys: any LogKeyStore = MemoryLogKeyStore(), permission: PushPermission = .system, whereabouts: @escaping @MainActor (_ asking: Bool) async -> Whereabouts = Whereabouts.now(asking:), now: @escaping () -> Date = Date.init) {
         self.api = api
@@ -284,11 +304,15 @@ final class AppModel {
             return model
         }
         let tokens = KeychainTokenStore()
-        let api = HTTPPoopalzService(base: config.apiBase, tokens: tokens)
+        let proof = AppProof(base: config.apiBase)
+        let api = HTTPPoopalzService(base: config.apiBase, tokens: tokens, prover: proof)
         let file = (try? GutLogFile.standard()) ?? GutLogFile(url: FileManager.default.temporaryDirectory.appendingPathComponent("gut-log.json"))
         let model = AppModel(api: api, tokens: tokens, logFile: file, defaults: .standard, logKeys: KeychainLogKeyStore())
         model.noteAPI(config.apiBase)
+        model.realApp = RealApp(proof)
         if config.reset { model.wipeLocal() }
+        // Whoever is signed in needs it only to look for pals, and that gets it ready itself.
+        if tokens.token() == nil { model.realApp?.prepare() }
         model.watchNetwork()
         Task { await model.resumeInvite() }
         if let tab = config.tab.flatMap(Tab.init(rawValue:)) { model.tab = tab }
@@ -401,6 +425,7 @@ final class AppModel {
     /// Signs this phone out. Your account, pals and the private log stay.
     func signOut() async {
         try? await api.signOut(apnsToken: apnsToken)
+        realApp?.startOver()
         UIApplication.shared.unregisterForRemoteNotifications()
         forgetAccount()
         tokens.setToken(nil)
@@ -632,6 +657,7 @@ final class AppModel {
     }
 
     func wipeLocal() {
+        realApp?.startOver()
         forgetAccount()
         tokens.setToken(nil)
         displayName = nil
@@ -1687,6 +1713,8 @@ final class AppModel {
             // server says it's gone.
             if case .api(401, _, _) = error {
                 tokens.setToken(nil)
+                // Without an account it's a sign-up being turned down, and the same person tries again.
+                if account != nil { realApp?.startOver() }
                 forgetAccount()
                 Task { await forgetDeletedAccounts() }
             }

@@ -10,6 +10,8 @@ export interface Limit {
 export const LIMITS = {
   accountsPerIp: { bucket: "acct-ip", max: 20, windowSeconds: 3600 },
   signInsPerIp: { bucket: "signin-ip", max: 100, windowSeconds: 3600 },
+  challengesPerIp: { bucket: "challenge-ip", max: 600, windowSeconds: 3600 },
+  appKeysPerIp: { bucket: "app-key-ip", max: 60, windowSeconds: 3600 },
   codesPerIp: { bucket: "email-ip", max: 20, windowSeconds: 3600 },
   codesPerAddress: { bucket: "email-to", max: 5, windowSeconds: 3600 },
   /** Six digits can be guessed, given enough codes. Past either of these an email carries only its link. */
