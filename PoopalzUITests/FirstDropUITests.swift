@@ -222,7 +222,7 @@ final class FirstDropUITests: XCTestCase {
         let end = Date(timeIntervalSinceNow: patience)
         var last: [CGRect] = [], still = 0
         while Date() < end {
-            let now = elements.map(\.frame)
+            let now = elements.map { $0.frame }
             still = now == last ? still + 1 : 0
             if still == 3 { return }
             last = now
