@@ -1,0 +1,49 @@
+name: Probe the battery (throwaway)
+on:
+  push: { branches: [probe/battery] }
+permissions: { contents: read, issues: write }
+jobs:
+  before-duo:
+    uses: ourostack/ouro-ui-apple/.github/workflows/feel-phones.yml@main
+    with:
+      name: Battery before duo
+      app-ref: e812036bab3e06308124a15492d170273458104c
+      project: Poopalz.xcodeproj
+      scheme: Poopalz
+      only-testing: PoopalzUITests/FeelUITests/testProbeTheBattery
+      phones: '["iPhone Duo"]'
+      runner: xcode-27
+      prepare: xcodegen generate
+  before-plain:
+    uses: ourostack/ouro-ui-apple/.github/workflows/feel-phones.yml@main
+    with:
+      name: Battery before plain
+      app-ref: e812036bab3e06308124a15492d170273458104c
+      project: Poopalz.xcodeproj
+      scheme: Poopalz
+      only-testing: PoopalzUITests/FeelUITests/testProbeTheBattery
+      phones: '["iPhone 17"]'
+      runner: macos-26
+      prepare: xcodegen generate
+  after-duo:
+    uses: ourostack/ouro-ui-apple/.github/workflows/feel-phones.yml@main
+    with:
+      name: Battery after duo
+      app-ref: d98e22f2ccf6e47cd6945e883252b9e2a22ff7cd
+      project: Poopalz.xcodeproj
+      scheme: Poopalz
+      only-testing: PoopalzUITests/FeelUITests/testProbeTheBattery
+      phones: '["iPhone Duo"]'
+      runner: xcode-27
+      prepare: xcodegen generate
+  after-plain:
+    uses: ourostack/ouro-ui-apple/.github/workflows/feel-phones.yml@main
+    with:
+      name: Battery after plain
+      app-ref: d98e22f2ccf6e47cd6945e883252b9e2a22ff7cd
+      project: Poopalz.xcodeproj
+      scheme: Poopalz
+      only-testing: PoopalzUITests/FeelUITests/testProbeTheBattery
+      phones: '["iPhone 17"]'
+      runner: macos-26
+      prepare: xcodegen generate
