@@ -121,6 +121,31 @@ final class FeelUITests: XCTestCase {
     }
     func testEveryTargetIsBigEnough() { onEveryScreen { $0.expect($0.targetsBigEnough(poses: [.portrait])) } }
     /// The clock and battery stand out from the brown while a page scrolls (Ari's phone, 2026-12-24).
+    func testProbeTheBattery() {
+        onEveryScreen(except: ["wheel"]) { feel in
+            let result = feel.clockStaysReadable()
+            feel.record(result)
+            print("PROBE \(result.passed ? "PASSED" : "FAILED") \(result.text)")
+            let window = XCUIApplication().windows.firstMatch
+            var shots = 0
+            let timer = Timer(timeInterval: 0.4, repeats: true) { _ in
+                MainActor.assumeIsolated {
+                    guard shots < 14 else { return }
+                    let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+                    shot.name = "pull-\(shots)"
+                    shot.lifetime = .keepAlways
+                    self.add(shot)
+                    shots += 1
+                }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+                .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75)), withVelocity: .slow, thenHoldForDuration: 1)
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
+                .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)), withVelocity: .slow, thenHoldForDuration: 1)
+            timer.invalidate()
+        }
+    }
     func testTheClockStaysReadable() { onEveryScreen(except: ["wheel"]) { $0.expect($0.clockStaysReadable()) } }
     /// Ari never wants a popup: nothing opens over the first screen, before signing up or with pals.
     func testNothingOpensUnasked() {
