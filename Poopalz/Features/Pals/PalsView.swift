@@ -2,7 +2,7 @@ import OuroHX
 import PoopalzCore
 import SwiftUI
 
-/// Your pals in his 2019 rows, then your invite link, and his "+" to add a pal by code. With no pals, inviting is the page.
+/// Your pals in his 2019 rows, then your invite link, people you might know and "Let pals find me", and his "+" to add a pal by code. With no pals, inviting is the page.
 struct PalsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.ouroToast) private var toast
@@ -54,6 +54,11 @@ struct PalsView: View {
                         .padding(.vertical, 16)
                     waiting
                     suggestions
+                    if model.account != nil {
+                        FindableToggle()
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 16)
+                    }
                 }
                 .padding(.bottom, 24)
             }
@@ -131,7 +136,6 @@ struct PalsView: View {
                         .contentShape(.rect)
                 }
                 .accessibilityIdentifier("pals.myCode")
-                FindableToggle()
             }
         }
         .frame(maxWidth: .infinity)

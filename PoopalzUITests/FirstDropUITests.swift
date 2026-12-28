@@ -205,7 +205,33 @@ final class FirstDropUITests: XCTestCase {
         let words = app.switches["findable"].firstMatch.label
         XCTAssertTrue(words.contains("People who have your number, and your pals' pals, can find you"), words)
         wait(for: "isHittable == true", on: app.buttons["profile.save"])
+        // The keyboard comes up by itself. Everything fits above it, with nothing behind the clock.
+        wait(for: "hasKeyboardFocus == true", on: app.textFields["profile.name"].firstMatch)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: patience))
+        sleep(1)
         proof("onboarding-findable-phone")
+        XCTAssertLessThanOrEqual(app.buttons["profile.save"].frame.maxY, app.keyboards.firstMatch.frame.minY, "the keyboard covers \"That's me\"")
+        assertNothingBehindTheClock(app, named: "your name")
+    }
+
+    /// Down the middle, where an iPhone's notch or Dynamic Island is. Both end by 48 points.
+    private func assertNothingBehindTheClock(_ app: XCUIApplication, named name: String, file: StaticString = #filePath, line: UInt = #line) {
+        let middle = app.windows.firstMatch.frame.midX
+        for x in [middle - 20, middle, middle + 20] {
+            assertOneColour(app, x: x, from: 1, to: 48, named: "\(name): something shows behind the clock", file: file, line: line)
+        }
+    }
+
+    /// In the largest text a first-run step is taller than the screen, and what scrolls off the top stays out of the clock's way.
+    func testFirstRunScrollsClearOfTheClock() {
+        continueAfterFailure = true
+        let app = launch(["-PoopalzSeedInvites", "YES", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        XCTAssertTrue(app.staticTexts["Your invites are out"].waitForExistence(timeout: patience))
+        for swipe in 1...3 {
+            app.swipeUp(velocity: .slow)
+            proof("onboarding-largest-text-\(swipe)")
+            assertNothingBehindTheClock(app, named: "swipe \(swipe)")
+        }
     }
 
     /// First run on your own, with an invite to send and a code to type.
@@ -829,7 +855,12 @@ final class FirstDropUITests: XCTestCase {
         for _ in 0..<4 where !waiting.isHittable { app.swipeUp() }
         XCTAssertTrue(waiting.waitForExistence(timeout: patience))
         proof("pals-waiting")
-        XCTAssertTrue(app.buttons["Add Lee"].firstMatch.exists, "Lee is Felix's pal, so you might know him")
+        let lee = app.buttons["Add Lee"].firstMatch, findable = app.switches["findable"].firstMatch
+        XCTAssertTrue(lee.exists, "Lee is Felix's pal, so you might know him")
+        for _ in 0..<4 where !findable.isHittable { app.swipeUp() }
+        XCTAssertTrue(findable.isHittable, "\"Let pals find me\" can't be reached")
+        XCTAssertGreaterThanOrEqual(findable.frame.minY, lee.frame.maxY, "people you might know come before \"Let pals find me\"")
+        proof("pals-findable")
     }
 
     /// Invites are out: first run says where each person is, going on doesn't cancel them, and My Pals has the same list.
