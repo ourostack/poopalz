@@ -589,6 +589,34 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(row.label.contains("Had to rush") && row.label.contains("🥤"), row.label)
     }
 
+    func testDeletingOnePoo() {
+        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedLog", "YES", "-PoopalzTab", "me"])
+        let link = app.descendants(matching: .any)["me.log"].firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: patience))
+        link.tap()
+        let row = app.buttons["log.row"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: patience))
+        let (newest, next) = (row.label, app.buttons.matching(identifier: "log.row").element(boundBy: 1).label)
+        XCTAssertNotEqual(newest, next)
+        row.tap()
+        let delete = app.buttons["details.delete"]
+        XCTAssertTrue(app.buttons["details.done"].waitForExistence(timeout: patience))
+        for _ in 0..<5 where !delete.exists || !delete.isHittable { app.swipeUp() }
+        proof("delete-one")
+        delete.tap()
+        let sure = app.buttons["Delete poo"].firstMatch
+        XCTAssertTrue(sure.waitForExistence(timeout: patience))
+        proof("delete-one-sure")
+        app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(sure.waitForNonExistence(timeout: patience))
+        delete.tap()
+        XCTAssertTrue(sure.waitForExistence(timeout: patience))
+        sure.tap()
+        XCTAssertTrue(app.buttons["details.done"].waitForNonExistence(timeout: patience))
+        wait(for: "label == '\(next.replacingOccurrences(of: "'", with: "\\'"))'", on: row)
+        proof("delete-one-gone")
+    }
+
     /// Signing in needs the network, and says so.
     func testOfflineSignInSaysWhy() {
         let app = launch(["-PoopalzOffline", "YES"])

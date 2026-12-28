@@ -461,7 +461,7 @@ describe("deleting one", () => {
     await palUp(ari, sam);
     const [kept, gone] = [await drop(ari), await drop(ari)];
     expect((await call(`/v1/drops/${gone.id}/reactions`, { token: sam.token, body: { emoji: "🔥" } })).status).toBeLessThan(300);
-    await env.DB.prepare("INSERT INTO pictures (id, from_id, drop_id, data, at) VALUES ('delete-me', ?1, ?2, ?3, ?4)").bind(sam.id, gone.id, new Uint8Array([1]), gone.at).run();
+    await env.DB.prepare("INSERT INTO pictures (id, from_id, drop_id, png, at) VALUES ('delete-me', ?1, ?2, ?3, ?4)").bind(sam.id, gone.id, new Uint8Array([1]), gone.at).run();
     await env.DB.prepare("UPDATE drop_recipients SET details = '{}' WHERE drop_id = ?1").bind(gone.id).run();
     expect(await left("answers", gone.id)).toBe(1);
 

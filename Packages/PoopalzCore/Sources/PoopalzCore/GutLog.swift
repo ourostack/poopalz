@@ -144,6 +144,13 @@ public struct GutLog: Codable, Sendable, Equatable {
         entries.removeAll()
     }
 
+    /// Deletes one, on every phone. A badge it earned goes with it, and can be earned again.
+    public mutating func remove(_ id: UUID, now: Date = Date()) {
+        guard let entry = entries.first(where: { $0.id == id }) else { return }
+        deleted = (deleted ?? [:]).merging([id.uuidString: max(now.toTheMillisecond, entry.editedAt ?? .distantPast)], uniquingKeysWith: max)
+        entries.removeAll { $0.id == id }
+    }
+
     /// Two phones' copies as one, by the rules in api/LOG-FORMAT.md.
     public static func merging(phone: GutLog, server: GutLog) -> GutLog {
         let deleted = (phone.deleted ?? [:]).merging(server.deleted ?? [:], uniquingKeysWith: max)

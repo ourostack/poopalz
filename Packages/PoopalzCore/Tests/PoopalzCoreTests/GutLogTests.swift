@@ -194,6 +194,22 @@ import Testing
     }
 }
 
+@Suite struct DeletingOne {
+    @Test func itStaysDeletedOnEveryPhoneAndTheRestStay() {
+        let fast = Clock.now.addingTimeInterval(3600)
+        var here = GutLog(entries: [GutLogEntry(type: .baby, at: Clock.daysAgo(1)), GutLogEntry(type: .goodOl, at: Clock.now)])
+        let (kept, oops) = (here.entries[0].id, here.entries[1].id)
+        // Edited by a phone whose clock runs fast.
+        here.edit(oops, now: fast) { $0.bristol = .four }
+        let there = here
+        here.remove(oops, now: Clock.now)
+        #expect(here.entries.map(\.id) == [kept])
+        #expect(here.streak(asOf: Clock.now) == 1)
+        #expect(GutLog.merging(phone: there, server: here).entries.map(\.id) == [kept])
+        #expect(GutLog.merging(phone: here, server: there).entries.map(\.id) == [kept])
+    }
+}
+
 @Suite struct Export {
     @Test func csvHasAHeaderAndARowPerDrop() {
         let csv = LogExport.csv(log([(1, .goodOl, .four, [.blood, .pain]), (0, .baby, nil, [])]), timeZone: TimeZone(identifier: "UTC")!)
