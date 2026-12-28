@@ -488,6 +488,17 @@ describe("something's brewing", () => {
     expect(await read(jordan)).toEqual(Array(6).fill("pizza"));
   });
 
+  it("lands once when the app and iOS both send it at the same moment", async () => {
+    const [ari, jordan] = await chain("Ari", "Jordan");
+    const { landing } = await phones(jordan);
+    for (let n = 0; n < 5; n++) {
+      const { drop } = await landing(ari, { type: "warning", to: "all", clientId: `warning-${n}` });
+      const twice = { type: "pizza", to: "all", brewed: drop.id, clientId: `landing-${n}` };
+      for (const got of await Promise.all([landing(ari, twice), landing(ari, twice)])) expect(got.drop.id).toBe(drop.id);
+    }
+    expect(await read(jordan)).toEqual(Array(5).fill("pizza"));
+  });
+
   it("is too late after a day, or for a throne in a loo they're only visiting", async () => {
     const [ari, jordan] = await chain("Ari", "Jordan");
     // With no `loo`, so Ari has no place anywhere.

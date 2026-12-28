@@ -15,8 +15,9 @@ import UIKit
     }
 
     private let request: @MainActor (OutboxDrop) throws -> URLRequest
-    /// iOS got an answer, whatever it was.
-    private let answered: @MainActor () async -> Void
+    /// iOS is done with one, whatever came of it. Has the drop's label, and the API's answer if it took it.
+    private let answered: @MainActor (String, Data?) async -> Void
+    private var answers: [Int: Data] = [:]
     private var session: URLSession!
     private var wanted: [String: Copy]?
     private var matching: Task<Void, Never>?
@@ -24,7 +25,7 @@ import UIKit
     /// iOS woke the app for this, and wants to know when it's done.
     var woken: (() -> Void)?
 
-    init(name: String = "com.poopalz.app.drops", request: @escaping @MainActor (OutboxDrop) throws -> URLRequest, answered: @escaping @MainActor () async -> Void) {
+    init(name: String = "com.poopalz.app.drops", request: @escaping @MainActor (OutboxDrop) throws -> URLRequest, answered: @escaping @MainActor (String, Data?) async -> Void) {
         (self.request, self.answered) = (request, answered)
         super.init()
         let how = URLSessionConfiguration.background(withIdentifier: name)
@@ -80,15 +81,22 @@ import UIKit
 }
 
 extension IPhoneSends: URLSessionDownloadDelegate {
-    nonisolated func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {}
+    nonisolated func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        guard let status = (downloadTask.response as? HTTPURLResponse)?.statusCode, 200..<300 ~= status else { return }
+        // The file goes as soon as this returns.
+        let (id, answer) = (downloadTask.taskIdentifier, try? Data(contentsOf: location))
+        MainActor.assumeIsolated { answers[id] = answer }
+    }
 
     nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
-        if (error as? URLError)?.code == .cancelled { return }
+        let (id, label, cancelled) = (task.taskIdentifier, task.taskDescription ?? "", (error as? URLError)?.code == .cancelled)
         MainActor.assumeIsolated {
+            let answer = answers.removeValue(forKey: id)
+            if cancelled { return }
             let before = hearing
             hearing = Task {
                 await before?.value
-                await answered()
+                await answered(label, answer)
             }
         }
     }
@@ -99,6 +107,8 @@ extension IPhoneSends: URLSessionDownloadDelegate {
             woken = nil
             Task {
                 await hearing?.value
+                // If it still didn't go, iOS has the next copy before the app sleeps again.
+                await settled()
                 done?()
             }
         }

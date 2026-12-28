@@ -628,7 +628,7 @@ struct AppModelTests {
             var request = URLRequest(url: server.url)
             (request.httpMethod, request.httpBody) = ("POST", Data(drop.id.utf8))
             return request
-        }, answered: { heard += 1 })
+        }, answered: { _, _ in heard += 1 })
         var drop = OutboxDrop(id: "c1", type: .coffee, audience: .all, at: .now)
         (drop.attempts, drop.nextAttempt) = (1, .now)
         var gone = drop
@@ -649,7 +649,7 @@ struct AppModelTests {
             var request = URLRequest(url: server.url)
             (request.httpMethod, request.httpBody) = ("POST", Data(who.utf8))
             return request
-        }, answered: { heard += 1 })
+        }, answered: { _, _ in heard += 1 })
         var drop = OutboxDrop(id: "c1", type: .coffee, audience: .all, at: .now)
         (drop.attempts, drop.nextAttempt) = (1, .now)
         sends.keep([drop])
@@ -663,6 +663,26 @@ struct AppModelTests {
         await sends.settled()
         try await Task.sleep(for: .seconds(3))
         #expect(await server.bodies == ["nora"])
+    }
+
+    /// iOS got it there, then the signal went again before the app could ask.
+    @Test func whatIOSSentIsDoneWithEvenOffline() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        var clock = Date()
+        let model = AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, now: { clock })
+        await join(model)
+        await fake.setOffline(true)
+        _ = await model.drop(.goodOl, to: .all)
+        let waiting = try #require(model.outbox.items.first)
+        let answer = try JSONEncoder.poopalz.encode(["drop": Drop(id: "d-ios", type: waiting.type, at: waiting.at)])
+        await model.iPhoneSent("some other drop", answer: answer)
+        #expect(model.outbox.count == 1)
+        await model.iPhoneSent(IPhoneSends.label(waiting), answer: answer)
+        #expect(model.outbox.isEmpty)
+        #expect(model.log.entries[0].dropID == "d-ios")
+        clock += 25 * 3600
+        await model.flushOutbox(force: true)
+        #expect(model.tooOld == 0)
     }
 
     /// iOS got it there, and the app never heard. A day later it still isn't one that never went.

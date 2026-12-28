@@ -396,6 +396,9 @@ public struct HTTPPoopalzService: PoopalzService {
         return try request("POST", "/v1/drops", body: DropBody(type: drop.type, to: drop.audience, clientId: drop.id, at: drop.at, too: drop.too, day: Self.day(drop.at), line: says.line, words: says.words, brewed: drop.brewed), authorized: true)
     }
 
+    /// The drop in the API's answer to one of those.
+    public static func drop(in answer: Data) -> Drop? { try? JSONDecoder.poopalz.decode(DropResponse.self, from: answer).drop }
+
     private static func day(_ at: Date) -> String { Date.ISO8601FormatStyle(timeZone: .current).year().month().day().format(at) }
 
     public func play(dropID: String, loo: Company, back: String?) async throws -> any PlayLine {

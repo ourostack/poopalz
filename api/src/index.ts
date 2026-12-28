@@ -293,6 +293,9 @@ async function createDrop(c: Ctx): Promise<Response> {
   let landed = await landing();
   // It landed already, on another phone of theirs.
   if (landed && !landed.now && recipients.length === 0) return already(c, landed);
+  // Or the same one got here twice at once, from the app and from iOS, and the other landed it.
+  const twin = landed && !landed.now && clientId ? await existingDrop(db, account.id, clientId) : null;
+  if (twin && twin.type !== "warning") return already(c, twin);
   let id: string = crypto.randomUUID();
   while (!landed?.now) try {
     await db.batch([

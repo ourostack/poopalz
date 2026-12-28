@@ -696,6 +696,8 @@ final class AppModel {
 
     static let unsavedWords = "Your phone couldn't save your log. Free up some space before you close Poopalz."
     static let queuedWords = "Will tell your pals when you're back online. Just don't swipe Poopalz away."
+    /// From Siri, when Poopalz isn't open. iOS takes its time over what an app that isn't open asks it to send.
+    static let queuedAsleepWords = "Logged. Your pals will hear when you're back online, or once you open Poopalz."
     static let signedOutWords = "Logged. Will tell your pals once you've signed in again."
 
     /// Every drop your pals haven't been told about yet, as it's saved. Holds the kind, who to tell and when; never
@@ -716,9 +718,18 @@ final class AppModel {
 
     /// Has iOS send what's waiting whenever the app can't.
     func sendAsleep(with api: HTTPPoopalzService) {
-        let sends = IPhoneSends(request: api.request(sending:)) { [weak self] in await self?.flushOutbox(force: true) }
+        let sends = IPhoneSends(request: api.request(sending:)) { [weak self] in await self?.iPhoneSent($0, answer: $1) }
         iPhoneSends = sends
         handOver = sends.keep
+    }
+
+    /// iOS is done with its copy of one. If the API took it, that's noted now, as asking again might not get through.
+    func iPhoneSent(_ label: String, answer: Data?) async {
+        if let answer, let drop = HTTPPoopalzService.drop(in: answer), let item = outbox.items.first(where: { IPhoneSends.label($0) == label }) {
+            changeOutbox(of: account?.id) { $0.remove(item.id) }
+            delivered(drop, logEntry: item.logEntry)
+        }
+        await flushOutbox(force: true)
     }
 
     /// Asks iOS not to put the app to sleep halfway, when you lock the phone right after tapping.
@@ -883,10 +894,10 @@ final class AppModel {
     }
 
     /// What to say once a drop is done.
-    func words(for outcome: DropOutcome, to audience: Audience) -> String {
+    func words(for outcome: DropOutcome, to audience: Audience, asleep: Bool = false) -> String {
         if logUnsaved { return Self.unsavedWords }
         switch outcome {
-        case .queued: return account == nil ? Self.signedOutWords : Self.queuedWords
+        case .queued: return account == nil ? Self.signedOutWords : asleep ? Self.queuedAsleepWords : Self.queuedWords
         case .loggedOnly(let words): return words
         case .sent(let recipients):
             let count = recipients ?? { if case .pals(let ids) = audience { ids.count } else { pals.count } }()
