@@ -100,7 +100,7 @@ main > section > .ouro-page > h2:first-child, main h2:first-child { margin-top: 
 /* Home's first screen. Ari's 2016 drawing is cut off at its top, left and bottom, so it sits in a panel that runs to the
    window's edge and does the cutting. On a phone the words come first. */
 .first { display: grid; padding-block: 0 !important; }
-.first .words { container-type: inline-size; padding-block: 1.5rem 2rem; }
+.first .words { container-type: inline-size; padding-block: 0 2rem; }
 .tag { font-family: var(--font-heading); font-size: 1.25rem; }
 .sitting { position: relative; background: var(--accent); }
 .sitting > img { display: block; width: 100%; height: auto; }
@@ -121,7 +121,7 @@ main > section > .ouro-page > h2:first-child, main h2:first-child { margin-top: 
 .scan { display: flex; align-items: center; gap: 1.5rem; }
 .scan img { flex: none; width: 9rem; }
 .scan p { margin: 0; }
-.scan + p { margin-top: 1.5rem; }
+.scan + p { margin-top: 1rem; }
 
 /* What a pal's phone shows (api/src/push.ts): the app's name, and the line for that kind. The radius steps are .9rem
    apart here, so a .9rem inset nests the icon in the notice and the notice in the lock screen. */
