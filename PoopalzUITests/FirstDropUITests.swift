@@ -970,6 +970,7 @@ final class FirstDropUITests: XCTestCase {
         last.tap()
         let ring = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'react.'"))
         XCTAssertTrue(app.buttons["react.Fire"].waitForExistence(timeout: patience))
+        waitUntilStill(app.buttons["react.any"])
         let deadline = Date.now + patience
         var reachable: [String] = []
         repeat {
@@ -1039,6 +1040,7 @@ final class FirstDropUITests: XCTestCase {
         proof("who-reacted")
         app.buttons["feed.react"].firstMatch.tap()
         XCTAssertTrue(app.buttons["react.Fire"].waitForExistence(timeout: patience))
+        waitUntilStill(app.buttons["react.Fire"])
         wait(for: "isHittable == true", on: app.buttons["react.Fire"])
         app.buttons["react.Fire"].tap()
         XCTAssertTrue(pill("🔥 from You and Theo").waitForExistence(timeout: patience))
