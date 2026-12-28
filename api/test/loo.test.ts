@@ -444,6 +444,20 @@ describe("something's brewing", () => {
     expect([await read(jordan), await read(sam)]).toEqual([["pizza"], ["pizza"]]);
   });
 
+  it("says a line for what it turned out to be, in the push and in the feed", async () => {
+    const [ari, jordan] = await people("Ari", "Jordan");
+    await palUp(ari, jordan);
+    const { pushed, landing } = await phones(jordan);
+    const { drop } = await landing(ari, { type: "warning", to: "all", line: 2 });
+    expect(drop.ourLine).toBe("🚨 Ari is running. You know why. 🏃");
+    await call(`/v1/drops/${drop.id}/reactions`, { token: jordan.token, body: { emoji: "🫡" } });
+    pushed.length = 0;
+    const { drop: landed } = await landing(ari, { type: "pizza", to: [], line: 3, brewed: drop.id });
+    expect(landed).toMatchObject({ id: drop.id, ourLine: "📦 Ari has returned the pizza. 🍕" });
+    expect(pushed).toEqual([`Jordan: ${landed.ourLine}`]);
+    expect((await call("/v1/feed", { token: jordan.token })).body.items[0].ourLine).toBe(landed.ourLine);
+  });
+
   it("takes new words, and says so when they can't go", async () => {
     const [ari] = await chain("Ari", "Jordan");
     const { landing } = await phones();
