@@ -110,8 +110,9 @@ final class DuoUITests: XCTestCase {
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience), "Drop should come back")
     }
 
-    /// Open tall, you can write your own words. The keyboard used to change the layout, which took the box and the
-    /// keyboard away, which changed it back, and the app hung (#366).
+    /// Open tall, you can write your own words, above the fold and clear of the keyboard. The layout is asked for here, so
+    /// it can't change: the hang that came of the keyboard changing it (#366) only shows on a real or simulated Duo, in
+    /// `testARealDuoThroughEveryPose`.
     func testYouCanWriteYourOwnWordsOpenTall() throws {
         for posture in ["tall", "tabletop"] {
             let app = launch(["-PoopalzPosture", posture])
@@ -126,7 +127,12 @@ final class DuoUITests: XCTestCase {
                                                file: StaticString = #filePath, line: UInt = #line) throws {
         let card = app.buttons["line.text"], field = app.textFields["line.own"], keyboard = app.keyboards.firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: patience), "\(posture): the line should be on screen", file: file, line: line)
-        for _ in 0..<4 where !card.isHittable { app.buttons["wheel.brewing"].swipeUp() }
+        // On an ordinary iPhone's half it's below the wheel. Dragged by the margin, as dragging the wheel turns it.
+        let window = app.windows.firstMatch
+        for _ in 0..<4 where !card.isHittable {
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.8))
+                .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.62)))
+        }
         card.tap()
         guard field.waitForExistence(timeout: patience), keyboard.waitForExistence(timeout: patience) else {
             return XCTFail("\(posture): tapping the line should bring up a box and the keyboard", file: file, line: line)
