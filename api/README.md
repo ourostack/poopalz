@@ -201,7 +201,7 @@ That uses one simulator: `scripts/walk-joiner.mjs` plays the pal who joins, thro
 
 A change to what a tapped push opens needs the pal's side with real pushes too: `--a PoopalzTwoPhones/TwoPhones/testPalComesInByPush --b-command "node scripts/walk-sender.mjs"`. A script plays the sender, and the pal taps in while the sender is there, again with the app closed, and once after they've gone.
 
-Finding a pal by number is a walk of its own, for a change to who can be found: `--a PoopalzTwoPhones/TwoPhones/testFinder --b PoopalzTwoPhones/TwoPhones/testFound`. One joins with only a number, and the other picks them from contacts. So is a pal with pings off, for a change to what the sender reads or how pings are turned on: `testSender` with `testPingsOff`.
+Finding a pal by number is a walk of its own, for a change to who can be found: `--a PoopalzTwoPhones/TwoPhones/testFinder --b PoopalzTwoPhones/TwoPhones/testFound`. One joins with only a number, and the other picks them from contacts. So is a pal with pings off, for a change to what the sender reads or how pings are turned on: `testSender` with `testPingsOff`. And so is a poo sent with no signal, for a change to what waits and when it goes: `testNoSignal` with `testGetsItAnyway`. The backend cuts the phones off from the API and lets them back on, and its log says how long iOS took.
 
 `scripts/walk-api.mjs` is the backend: this Worker with an empty database, the sign-in codes it emails and texts, and a relay to Apple's sandbox. The local runtime can't speak HTTP/2, so `APNS_RELAY` points pushes at that relay. It's never set in production.
 
