@@ -1,7 +1,7 @@
 import { cleanWords } from "../src/handles";
 import { describe, expect, it } from "vitest";
 import { POO_TYPES, REACTION_EMOJI } from "../src/types";
-import { account, call, drop, env, freshIp, palUp } from "./helpers";
+import { account, call, drop, env, freshIp, newProof, palUp } from "./helpers";
 
 describe("health and errors", () => {
   it("GET /health", async () => {
@@ -31,8 +31,8 @@ describe("health and errors", () => {
 });
 
 describe("accounts", () => {
-  it("creates an anonymous account and stores only the token hash", async () => {
-    const res = await call("/v1/accounts", { body: { name: "  Ari  Mendelow " } });
+  it("creates an account and stores only the token hash", async () => {
+    const res = await call("/v1/accounts", { body: { name: "  Ari  Mendelow ", proof: await newProof() } });
     expect(res.status).toBe(201);
     const { id, token, name, handle, inviteCode } = res.body;
     expect(name).toBe("Ari Mendelow");
@@ -45,6 +45,21 @@ describe("accounts", () => {
     expect(row!.token_hash).toMatch(/^[0-9a-f]{64}$/);
   });
 
+  it("refuses someone who hasn't signed in, says to update, and leaves nothing behind", async () => {
+    const rows = async () => {
+      const { results } = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'").all<{ name: string }>();
+      return Promise.all(results.map(async ({ name }) => [name, await env.DB.prepare(`SELECT COUNT(*) AS n FROM "${name}"`).first("n")]));
+    };
+    const before = await rows();
+    for (const body of [{ name: "Ari" }, { name: "Ari", handle: "no_proof" }, { name: "" }]) {
+      const res = await call("/v1/accounts", { body });
+      expect(res.status).toBe(403);
+      expect(res.body).toEqual({ error: { code: "update_app", message: expect.stringMatching(/^Update Poopalz/) } });
+    }
+    expect(await rows()).toEqual(before);
+    expect((await call("/v1/accounts", { body: { name: "Ari", proof: null } })).status).toBe(401);
+  });
+
   it("handles are unique and fall back for non-latin names", async () => {
     const a = await account("Sam");
     const b = await account("Sam");
@@ -55,28 +70,28 @@ describe("accounts", () => {
 
   it("rejects empty and too-long names", async () => {
     for (const name of ["", "   ", "x".repeat(25), 42]) {
-      const res = await call("/v1/accounts", { body: { name } });
+      const res = await call("/v1/accounts", { body: { name, proof: await newProof() } });
       expect(res.status).toBe(400);
       expect(res.body.error.code).toBe("invalid_name");
     }
-    expect((await call("/v1/accounts", { body: { name: "x".repeat(24) } })).status).toBe(201);
+    expect((await call("/v1/accounts", { body: { name: "x".repeat(24), proof: await newProof() } })).status).toBe(201);
   });
 
   it("rate limits account creation per IP", async () => {
     const ip = freshIp();
     for (let i = 0; i < 20; i++) {
-      expect((await call("/v1/accounts", { body: { name: `bot${i}` }, ip })).status).toBe(201);
+      expect((await call("/v1/accounts", { body: { name: `bot${i}`, proof: await newProof() }, ip })).status).toBe(201);
     }
-    const res = await call("/v1/accounts", { body: { name: "bot21" }, ip });
+    const res = await call("/v1/accounts", { body: { name: "bot21", proof: await newProof() }, ip });
     expect(res.status).toBe(429);
     expect(res.body.error.code).toBe("rate_limited");
     expect(Number(res.headers.get("retry-after"))).toBeGreaterThan(0);
-    expect((await call("/v1/accounts", { body: { name: "human" } })).status).toBe(201);
+    expect((await call("/v1/accounts", { body: { name: "human", proof: await newProof() } })).status).toBe(201);
   });
 });
 
 describe("handles", () => {
-  const pick = (handle: unknown, name = "Ari") => call("/v1/accounts", { body: { name, handle } });
+  const pick = async (handle: unknown, name = "Ari") => call("/v1/accounts", { body: { name, handle, proof: await newProof() } });
 
   it("you pick your own, in any case, with or without the @", async () => {
     const res = await pick("@Turd_Ferguson");
@@ -193,7 +208,7 @@ describe("me", () => {
     await drop(a, "coffee");
     const me = await call("/v1/me", { token: a.token });
     expect(me.status).toBe(200);
-    expect(me.body).toEqual({ id: a.id, name: "Ari", handle: a.handle, inviteCode: a.inviteCode, pooCount: 2, palCount: 1, findable: false, byPhone: false, signIns: [] });
+    expect(me.body).toEqual({ id: a.id, name: "Ari", handle: a.handle, inviteCode: a.inviteCode, pooCount: 2, palCount: 1, findable: false, byPhone: false, signIns: ["email"] });
 
     const patched = await call("/v1/me", { method: "PATCH", token: a.token, body: { name: "Ari M" } });
     expect(patched.status).toBe(200);

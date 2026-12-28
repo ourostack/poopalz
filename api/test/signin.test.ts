@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { base64url, sha256Hex } from "../src/http";
 import worker from "../src/index";
-import { account, call, drop, env, makeP8, palUp, type TestAccount } from "./helpers";
+import { beforeSignIn as account, call, drop, env, makeP8, newProof, palUp, type TestAccount } from "./helpers";
 
 const json64 = (value: object) => base64url(new TextEncoder().encode(JSON.stringify(value)));
 const rsa = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]) };
@@ -62,7 +62,7 @@ describe("signing in with Apple", () => {
   });
 
   it("a taken handle doesn't cost a new sign-in, and a proof makes one account", async () => {
-    await call("/v1/accounts", { body: { name: "x", handle: "wanted" } });
+    await call("/v1/accounts", { body: { name: "x", handle: "wanted", proof: await newProof() } });
     const { proof } = (await apple("new-2")).body;
     expect((await signUp(proof, "wanted")).status).toBe(409);
     expect((await signUp(proof, "second_choice")).status).toBe(201);

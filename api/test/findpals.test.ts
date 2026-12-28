@@ -2,13 +2,11 @@ import { describe, expect, it } from "vitest";
 import { hashCode } from "../src/contact";
 import { sha256Hex } from "../src/http";
 import worker from "../src/index";
-import { account, call, env, palUp, type TestAccount } from "./helpers";
+import { account, beforeSignIn, call, env, newProof, palUp, type TestAccount } from "./helpers";
 
 /** Signs up with an email link that was already opened, or a texted code that was already typed. */
 async function signedUp(name: string, kind: "email" | "phone", subject: string, extra: object = {}): Promise<TestAccount> {
-  const proof = `proof-${subject}`;
-  await env.DB.prepare("INSERT INTO proofs (token_hash, kind, subject, expires_at) VALUES (?1, ?2, ?3, '2999-01-01T00:00:00.000Z')").bind(await sha256Hex(proof), kind, subject).run();
-  return (await call<TestAccount>("/v1/accounts", { body: { name, proof, ...extra } })).body;
+  return (await call<TestAccount>("/v1/accounts", { body: { name, proof: await newProof(kind, subject), ...extra } })).body;
 }
 const withEmail = (name: string, email: string) => signedUp(name, "email", email);
 const list = async (who: TestAccount) => (await call("/v1/pals", { token: who.token })).body;
@@ -84,7 +82,7 @@ describe("an invite texted to a number", () => {
   });
 
   it("finds nobody who wasn't invited, and nobody who blocked you", async () => {
-    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    const [ari, sam] = [await account("Ari"), await beforeSignIn("Sam")];
     await text(ari, "+15552010132");
     expect((await list(await signedUp("Lee", "phone", "+15552010133"))).requests).toEqual([]);
     // Sam's account is from before sign-in, so it can block Ari before the number is known to be Sam's.
@@ -95,7 +93,7 @@ describe("an invite texted to a number", () => {
   });
 
   it("is waiting for an account from before sign-in that adds the number", async () => {
-    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    const [ari, sam] = [await account("Ari"), await beforeSignIn("Sam")];
     await text(ari, "+15552010136");
     await addNumber(sam, "+15552010136");
     expect((await list(sam)).requests).toMatchObject([{ id: ari.id }]);

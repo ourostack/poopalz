@@ -5,8 +5,9 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { signUp } from "./walk-sign-up.mjs";
 
-const { OURO_PHONES_DIR: dir, OURO_BACKEND_PORT_2: port } = process.env;
+const { OURO_PHONES_DIR: dir, OURO_BACKEND_PORT: helper, OURO_BACKEND_PORT_2: port } = process.env;
 if (!dir || !port) throw new Error("Run this through scripts/two-phones.py, as phone B.");
 const base = `http://127.0.0.1:${port}`;
 
@@ -84,7 +85,7 @@ function rememberTheAPI() {
   simctl("spawn", phones[0].udid, "defaults", "write", "com.poopalz.app", "PoopalzAPIBase", base);
 }
 
-const me = await api("POST", "/v1/accounts", { name: "Riley" });
+const me = await signUp(api, helper, "Riley");
 token = me.token;
 post("invite", me.inviteCode);
 
