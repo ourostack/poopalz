@@ -126,7 +126,10 @@ struct WheelScreen: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .contentTransition(.opacity)
                 .accessibilityHidden(true)
-                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { lineHeight = $0 + Self.lineSpacing }
+                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height in
+                    // `underHeight` waits while you write. Made smaller before it, this would let the wheel jump to full width.
+                    lineHeight = max(pick.isWriting ? lineHeight : 0, height + Self.lineSpacing)
+                }
         }
     }
 
