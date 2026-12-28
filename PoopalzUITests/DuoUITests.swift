@@ -329,8 +329,16 @@ final class DuoUITests: XCTestCase {
         let hinge = try OuroDuoHinge()
         try hinge.set(.open)
         // Turned with no app open, the Duo can still start the next one in its old position.
-        XCTAssertTrue(element(launch(), "ouro.fold").waitForExistence(timeout: patience), "open wide, the Duo should be a book")
-        try hinge.rotateRight()
+        let fold = element(launch(), "ouro.fold")
+        XCTAssertTrue(fold.waitForExistence(timeout: patience), "open wide, the Duo should be a book")
+        // Straight after another test the Duo can take the turn and stay as it was. Held tall, the fold lies across.
+        var isTall = false
+        for _ in 0..<3 where !isTall {
+            try hinge.rotateRight()
+            let across = expectation(for: NSPredicate { _, _ in fold.exists && fold.frame.width > fold.frame.height }, evaluatedWith: nil)
+            isTall = XCTWaiter().wait(for: [across], timeout: 15) == .completed
+        }
+        XCTAssertTrue(isTall, "the Duo didn't turn, so nothing here was seen held tall")
         for size in ["XL", "XXL", "XXXL", "AccessibilityM", "AccessibilityXXXL"] {
             let app = launch(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(size)", "-PoopalzLine", "0"])
             assertFeedAboveAndWheelBelow(app, posture: "open tall, text \(size)")
