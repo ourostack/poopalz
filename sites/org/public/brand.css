@@ -94,7 +94,7 @@ sup { line-height: 0; }
 
 .small { color: var(--muted-foreground); }
 .small li:target { background: var(--muted); }
-.art { display: block; width: 8rem; margin-bottom: 1.5rem; }
+.art { display: block; width: 8rem; margin-bottom: 2rem; }
 @media (min-width: 640px) { .art { width: 11rem; } }
 .keep { white-space: nowrap; }
 main > section { margin-top: 4rem; }

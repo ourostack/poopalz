@@ -24,3 +24,9 @@ test("the menu and the footer are the same on both sites, so crossing over never
     assert.equal(footer(page), footer(pages[0]), page.join("/"));
   }
 });
+
+test("each question sits in one box with its answer, so no width puts them in different columns", () => {
+  const lists = pages.flatMap((page) => [...read(...page).matchAll(/<dl class="faq">([\s\S]*?)<\/dl>/g)].map((m) => [page.join("/"), m[1]]));
+  assert.ok(lists.length);
+  for (const [page, list] of lists) assert.match(list, /^(\s*<div[^>]*><dt>((?!<d[td]>)[\s\S])*<\/dt>\s*<dd>((?!<d[td]>)[\s\S])*<\/dd><\/div>)+\s*$/, page);
+});
