@@ -1223,6 +1223,24 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertFalse(kept.exists)
     }
 
+    func testDrawYourOwnTitleKeepsClearOfClose() {
+        for size in ["L", "AccessibilityL", "AccessibilityXXXL"] {
+            let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzCrowd", "5", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(size)"])
+            XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
+            app.buttons["wheel.drop"].tap()
+            XCTAssertTrue(app.buttons["play.react"].waitForExistence(timeout: patience))
+            app.buttons["play.react"].tap()
+            XCTAssertTrue(app.buttons["react.draw"].waitForExistence(timeout: patience))
+            app.buttons["react.draw"].tap()
+            let title = app.staticTexts["draw.title"]
+            XCTAssertTrue(title.waitForExistence(timeout: patience))
+            proof("draw-title-\(size)")
+            let close = app.buttons["draw.close"].frame
+            XCTAssertFalse(title.frame.intersects(close), "\(size): the title \(title.frame) runs under Close \(close)")
+            app.terminate()
+        }
+    }
+
     /// Drawn while you're sat there, thrown about, and what your poo looks like in the feed.
     func testDrawYourOwn() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzCrowd", "5"])
