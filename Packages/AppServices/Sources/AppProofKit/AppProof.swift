@@ -36,6 +36,9 @@ public actor AppProof {
     private let attester: any AppAttester
     private var held: (challenge: String, until: Date)?
     private var preparing: Task<Void, any Error>?
+    /// Proofs still being made after their request went without.
+    private var overdue: Set<UUID> = []
+    private var making: Set<UUID> = []
     /// Once Apple or the server refuses a key, another would go the same way, so it waits for the next launch.
     private var refused = false
 
@@ -62,20 +65,25 @@ public actor AppProof {
     /// What to send as `X-App-Proof` with this request.
     public nonisolated func proof(method: String, path: String, body: Data) async -> String {
         guard attester.isSupported else { return Without.unsupported.rawValue }
+        // One slow answer is enough of a wait. Until it comes, the rest go without at once.
+        if await !overdue.isEmpty { return Without.late.rawValue }
+        let id = UUID()
         // A task group would wait for the slow one, so whichever is first answers.
         return await withCheckedContinuation { continuation in
             let first = First(continuation)
-            Task { first.answer(await self.sign(method: method, path: path, body: body)) }
+            Task { first.answer(await self.make(id, method: method, path: path, body: body)) }
             Task {
                 try? await Task.sleep(for: patience)
-                first.answer(Without.late.rawValue)
+                if first.answer(Without.late.rawValue) { await self.isOverdue(id) }
             }
         }
     }
 
     /// Call it with the `X-App-Proof` a response carries. `unknown` means the server no longer has this key.
     public func heard(_ answer: String) {
-        if answer == "unknown" { forget() }
+        guard answer == "unknown" else { return }
+        forget()
+        Task { await prepare() }
     }
 
     /// Somebody signed out. The next person gets their own key.
@@ -89,21 +97,33 @@ public actor AppProof {
         defaults.removeObject(forKey: Self.newKeyName)
     }
 
+    private func isOverdue(_ id: UUID) {
+        if making.contains(id) { overdue.insert(id) }
+    }
+
+    private func make(_ id: UUID, method: String, path: String, body: Data) async -> String {
+        making.insert(id)
+        defer {
+            making.remove(id)
+            overdue.remove(id)
+        }
+        return await sign(method: method, path: path, body: body)
+    }
+
     private func sign(method: String, path: String, body: Data) async -> String {
         do {
-            let (key, challenge) = try await take()
             let bodyHash = SHA256.hash(data: body).map { String(format: "%02x", $0) }.joined()
-            let text = [challenge, method, path, bodyHash].joined(separator: "\n")
-            let assertion: Data
+            let end = [method, path, bodyHash].joined(separator: "\n")
+            let proof: Proof
             do {
-                assertion = try await attester.sign(key, hash: Data(SHA256.hash(data: Data(text.utf8))))
-            } catch {
+                proof = try await signed(end)
+            } catch let error as DCError where error.code == .invalidKey {
                 // Keys don't move to a new phone, but what we remember about them does.
-                if (error as? DCError)?.code == .invalidKey { forget() }
-                throw error
+                forget()
+                proof = try await signed(end)
             }
             Task { await prepare() }
-            return try JSONEncoder().encode(Proof(key: key, challenge: challenge, assertion: assertion)).base64EncodedString()
+            return try JSONEncoder().encode(proof).base64EncodedString()
         } catch Failure.unreachable {
             return Without.unavailable.rawValue
         } catch let error as DCError where error.code == .serverUnavailable {
@@ -113,27 +133,44 @@ public actor AppProof {
         }
     }
 
+    private func signed(_ end: String) async throws -> Proof {
+        let (key, challenge) = try await take()
+        let assertion = try await attester.sign(key, hash: Data(SHA256.hash(data: Data("\(challenge)\n\(end)".utf8))))
+        return Proof(key: key, challenge: challenge, assertion: assertion)
+    }
+
     /// The key, and a challenge nobody else gets.
     private func take() async throws -> (key: String, challenge: String) {
         while true {
-            if let key = defaults.string(forKey: Self.keyName), let held, held.until > .now {
-                self.held = nil
-                return (key, held.challenge)
+            if let ready {
+                held = nil
+                return ready
             }
             try await getReady()
         }
     }
 
-    /// One at a time, so two callers never make two keys.
+    private var ready: (key: String, challenge: String)? {
+        guard let key = defaults.string(forKey: Self.keyName), let held, held.until > .now else { return nil }
+        return (key, held.challenge)
+    }
+
+    /// One at a time, so two callers never make two keys. It looks again after waiting, because the key can be forgotten
+    /// meanwhile.
     private func getReady() async throws {
-        if let preparing { return try await preparing.value }
-        let task = Task {
-            defer { preparing = nil }
-            if defaults.string(forKey: Self.keyName) == nil { try await register() }
-            if held.map({ $0.until <= .now }) ?? true { held = try await challenge() }
+        while ready == nil {
+            if let preparing {
+                try await preparing.value
+                continue
+            }
+            let task = Task {
+                defer { preparing = nil }
+                if defaults.string(forKey: Self.keyName) == nil { try await register() }
+                if held.map({ $0.until <= .now }) ?? true { held = try await challenge() }
+            }
+            preparing = task
+            try await task.value
         }
-        preparing = task
-        try await task.value
     }
 
     private func register() async throws {
@@ -187,16 +224,18 @@ public actor AppProof {
     }
 }
 
-/// Gives a continuation the first answer and drops the rest.
+/// Gives a continuation the first answer and drops the rest. Says whether this was the first.
 private final class First: Sendable {
     private let waiting: Mutex<CheckedContinuation<String, Never>?>
 
     init(_ continuation: CheckedContinuation<String, Never>) { waiting = Mutex(continuation) }
 
-    func answer(_ value: String) {
-        waiting.withLock { waiting in
+    @discardableResult func answer(_ value: String) -> Bool {
+        let first = waiting.withLock { waiting in
             defer { waiting = nil }
             return waiting
-        }?.resume(returning: value)
+        }
+        first?.resume(returning: value)
+        return first != nil
     }
 }

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { signedText } from "../src/attest";
 import { base64url, sha256Hex } from "../src/http";
-import apple from "./apple-attestation.json";
+import real from "./real-attestation.json";
 import { account, call, env, newProof } from "./helpers";
 
 const APP = "743GT2AJ24.com.poopalz.app";
@@ -22,7 +22,7 @@ async function phone(app = APP) {
   const pair = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"])) as CryptoKeyPair;
   const spki = base64(new Uint8Array((await crypto.subtle.exportKey("spki", pair.publicKey)) as ArrayBuffer));
   const key = base64(crypto.getRandomValues(new Uint8Array(32)));
-  await db.prepare("INSERT INTO app_keys (key_id, public_key, used_at) VALUES (?1, ?2, ?3)").bind(key, `-----BEGIN PUBLIC KEY-----\n${spki}\n-----END PUBLIC KEY-----`, new Date().toISOString()).run();
+  await db.prepare("INSERT INTO app_keys (key_id, public_key, used_on) VALUES (?1, ?2, ?3)").bind(key, `-----BEGIN PUBLIC KEY-----\n${spki}\n-----END PUBLIC KEY-----`, new Date().toISOString().slice(0, 10)).run();
   let counter = 0;
   return {
     key,
@@ -52,21 +52,21 @@ const signUp = async (proof?: string, body?: unknown) =>
 beforeEach(async () => void (await db.prepare("DELETE FROM event_counts").run()));
 
 describe("a phone's key", () => {
-  const appleEnv = { ...env, APP_ATTEST_ID: `${apple.teamIdentifier}.${apple.bundleIdentifier}` };
-  const offered = { key: apple.keyId, challenge: apple.challenge, attestation: apple.attestation };
+  const realEnv = { ...env, APP_ATTEST_ID: `${real.teamIdentifier}.${real.bundleIdentifier}` };
+  const offered = { key: real.keyId, challenge: real.challenge, attestation: real.attestation };
   const give = (value: string) => db.prepare("INSERT OR REPLACE INTO app_challenges (challenge, expires_at) VALUES (?1, '2999-01-01T00:00:00.000Z')").bind(value).run();
-  const send = (body: object, e = appleEnv) => call("/v1/app/keys", { body, env: e });
-  const kept = () => db.prepare("SELECT 1 FROM app_keys WHERE key_id = ?1").bind(apple.keyId).first();
+  const send = (body: object, e = realEnv) => call("/v1/app/keys", { body, env: e });
+  const kept = () => db.prepare("SELECT 1 FROM app_keys WHERE key_id = ?1").bind(real.keyId).first();
 
   it("is kept when Apple signed for it, and its challenge works once", async () => {
-    await give(apple.challenge);
+    await give(real.challenge);
     expect((await send(offered)).status).toBe(201);
     expect(await kept()).not.toBeNull();
     expect((await send(offered)).body.error.code).toBe("invalid_attestation");
   });
 
   it("is counted, taken or refused", async () => {
-    await give(apple.challenge);
+    await give(real.challenge);
     await send(offered);
     await send(offered);
     expect(await counts()).toEqual({ proof_key_ok: 1, proof_key_wrong: 1 });
@@ -74,18 +74,18 @@ describe("a phone's key", () => {
 
   it("is refused for another app, another challenge, another key or a changed certificate", async () => {
     await db.prepare("DELETE FROM app_keys").run();
-    const changed = Uint8Array.from(atob(apple.attestation), (c) => c.charCodeAt(0));
+    const changed = Uint8Array.from(atob(real.attestation), (c) => c.charCodeAt(0));
     changed[400] ^= 1;
     const other = base64url(crypto.getRandomValues(new Uint8Array(32)));
     for (const [body, e] of [
       [offered, env],
-      [{ ...offered, challenge: other }, appleEnv],
-      [{ ...offered, key: base64(new Uint8Array(32)) }, appleEnv],
-      [{ ...offered, attestation: base64(changed) }, appleEnv],
-      [{ ...offered, attestation: "not base64!" }, appleEnv],
+      [{ ...offered, challenge: other }, realEnv],
+      [{ ...offered, key: base64(new Uint8Array(32)) }, realEnv],
+      [{ ...offered, attestation: base64(changed) }, realEnv],
+      [{ ...offered, attestation: "not base64!" }, realEnv],
     ] as const) {
       await give(body.challenge);
-      const answer = await send(body, e as typeof appleEnv);
+      const answer = await send(body, e as typeof realEnv);
       expect([answer.status, answer.body.error.code]).toEqual([400, "invalid_attestation"]);
     }
     expect(await kept()).toBeNull();
@@ -113,6 +113,14 @@ describe("a request's proof", () => {
       await signUp(await mine.sign("/v1/accounts", body, challenged), body);
     }
     expect(await counts()).toEqual({ proof_account_ok: 1, proof_account_replayed: 2 });
+  });
+
+  it("passes when two from one phone arrive the wrong way round", async () => {
+    const mine = await phone();
+    const bodies = [{ name: "Ari", proof: await newProof() }, { name: "Sam", proof: await newProof() }];
+    const proofs = [await mine.sign("/v1/accounts", bodies[0], await challenge()), await mine.sign("/v1/accounts", bodies[1], await challenge())];
+    for (const i of [1, 0]) await signUp(proofs[i], bodies[i]);
+    expect(await counts()).toEqual({ proof_account_ok: 2 });
   });
 
   it("is wrong for other words, another route, another app, or nonsense", async () => {

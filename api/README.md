@@ -101,7 +101,7 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 
 A script can sign up as easily as a person, so the app shows it's real with Apple's [App Attest](https://developer.apple.com/documentation/devicecheck/validating-apps-that-connect-to-your-server). The server's half is `src/attest.ts` and the app's is `AppProofKit` in `Packages/AppServices`. Neither has any Poopalz in it.
 
-- **Once:** the phone makes a key, Apple vouches for it, and `POST /v1/app/keys` keeps it. It isn't tied to an account, and goes 90 days after its last use.
+- **Once:** the phone makes a key, Apple vouches for it, and `POST /v1/app/keys` keeps it. It isn't tied to an account, keeps only the day it was last used, and goes 90 days after that.
 - **Each time:** making an account, asking for a code, signing in and looking for pals carry `X-App-Proof`: base64 of `{key, challenge, assertion}`. The assertion signs the challenge, method, path and SHA-256 of the body in hex, a line each. A challenge lasts 10 minutes and works once.
 - **Without one,** the header says why: `unsupported`, `unavailable`, `failed` or `late`. The app waits 1.5 seconds for a proof at most.
 - **Nobody is refused yet.** Each request that works is counted, such as `proof_account_ok`, and `node scripts/how-its-going.mjs` shows them. A response with `X-App-Proof: unknown` tells the app to make a new key.

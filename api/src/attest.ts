@@ -33,6 +33,8 @@ export type Proven = "ok" | "missing" | "wrong" | "replayed" | "unknown" | "erro
 const CHALLENGE_MS = 10 * 60_000;
 export const UNUSED_KEY_DAYS = 90;
 
+const today = () => nowIso().slice(0, 10);
+
 const bytes = (base64: string) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
 
 function appIds(env: AttestEnv): { teamIdentifier: string; bundleIdentifier: string } {
@@ -73,7 +75,7 @@ export async function postKey(c: Asked): Promise<Response> {
     console.warn("attestation refused:", (err as Error).message);
     throw refused;
   }
-  await db.prepare("INSERT INTO app_keys (key_id, public_key, used_at) VALUES (?1, ?2, ?3) ON CONFLICT(key_id) DO NOTHING").bind(key, publicKey, nowIso()).run();
+  await db.prepare("INSERT INTO app_keys (key_id, public_key, used_on) VALUES (?1, ?2, ?3) ON CONFLICT(key_id) DO NOTHING").bind(key, publicKey, today()).run();
   return json({ ok: true }, 201);
 }
 
@@ -103,15 +105,16 @@ export async function checkProof(c: Asked): Promise<Proven> {
     const known = await db.prepare("SELECT public_key FROM app_keys WHERE key_id = ?1").bind(sent.key).first<{ public_key: string }>();
     if (!known) return "unknown";
     const payload = await signedText(sent.challenge, c.request.method, c.url.pathname, await c.request.clone().arrayBuffer());
-    let counter: number;
     try {
-      counter = verifyAssertion({ assertion: sent.assertion, payload, publicKey: known.public_key, signCount: 0, ...ids }).signCount;
+      verifyAssertion({ assertion: sent.assertion, payload, publicKey: known.public_key, signCount: 0, ...ids });
     } catch {
       return "wrong";
     }
-    // Checked as it's written, so of two copies sent at once only one passes.
-    const { meta } = await db.prepare("UPDATE app_keys SET counter = ?2, used_at = ?3 WHERE key_id = ?1 AND counter < ?2").bind(sent.key, counter, nowIso()).run();
-    return meta.changes === 1 && (await spend(db, sent.challenge)) ? "ok" : "replayed";
+    // The challenge works once, and that alone stops a copy. Apple also suggests refusing a count that didn't go up, but
+    // two requests from one phone can arrive the wrong way round.
+    if (!(await spend(db, sent.challenge))) return "replayed";
+    await db.prepare("UPDATE app_keys SET used_on = ?2 WHERE key_id = ?1").bind(sent.key, today()).run();
+    return "ok";
   } catch (err) {
     console.error("app proof", err);
     return "error";

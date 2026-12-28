@@ -2,11 +2,10 @@
 CREATE TABLE app_keys (
   key_id TEXT PRIMARY KEY,
   public_key TEXT NOT NULL,
-  -- How many times the phone has signed with it. It only goes up, so nothing signed can be sent twice.
-  counter INTEGER NOT NULL DEFAULT 0,
-  used_at TEXT NOT NULL
+  -- Only the day. A time would match the account made in the same moment, and say whose key it is.
+  used_on TEXT NOT NULL
 );
-CREATE INDEX app_keys_used ON app_keys(used_at);
+CREATE INDEX app_keys_used ON app_keys(used_on);
 
 -- Random text the phone signs, each good once.
 CREATE TABLE app_challenges (

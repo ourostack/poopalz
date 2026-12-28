@@ -12,7 +12,8 @@ private final class FakePhone: AppAttester {
         var attested: [String] = []
         var signed: [(key: String, hash: Data)] = []
         var attestError: DCError.Code?
-        var signError: DCError.Code?
+        /// Keys that aren't on this phone.
+        var gone: Set<String> = []
         var wait = Duration.zero
     }
 
@@ -26,7 +27,9 @@ private final class FakePhone: AppAttester {
     func makeKey() async throws -> String { state.withLock { $0.made += 1; return "key\($0.made)" } }
 
     func attest(_ key: String, hash: Data) async throws -> Data {
-        try? await Task.sleep(for: state.withLock { $0.wait })
+        // Like Apple's, it can't be cancelled.
+        let wait = now.wait
+        await Task.detached { try? await Task.sleep(for: wait) }.value
         return try state.withLock {
             if let code = $0.attestError { throw DCError(code) }
             $0.attested.append(key)
@@ -36,7 +39,7 @@ private final class FakePhone: AppAttester {
 
     func sign(_ key: String, hash: Data) async throws -> Data {
         try state.withLock {
-            if let code = $0.signError { throw DCError(code) }
+            if $0.gone.contains(key) { throw DCError(.invalidKey) }
             $0.signed.append((key, hash))
             return Data("signed".utf8)
         }
@@ -133,9 +136,23 @@ private final class FakeServer: URLProtocol, @unchecked Sendable {
 
     @Test func aSlowPhoneHoldsNobodyUp() async throws {
         phone.state.withLock { $0.wait = .seconds(60) }
+        let app = app(patience: .milliseconds(50))
         let began = ContinuousClock.now
-        #expect(await ask(app(patience: .milliseconds(50))) == "late")
+        #expect(await ask(app) == "late")
         #expect(ContinuousClock.now - began < .seconds(30))
+    }
+
+    @Test func onlyTheFirstWaitsForASlowPhone() async throws {
+        phone.state.withLock { $0.wait = .seconds(12) }
+        let app = app(patience: .seconds(4))
+        #expect(await ask(app) == "late")
+        let began = ContinuousClock.now
+        for _ in 0..<5 { #expect(await ask(app) == "late") }
+        #expect(ContinuousClock.now - began < .seconds(4))
+        // Once it's there, it's used.
+        await app.prepare()
+        try await Task.sleep(for: .seconds(1))
+        #expect(try sent(await ask(app)).key == "key1")
     }
 
     @Test func aRefusedKeyIsntTriedAgainUntilTheNextLaunch() async throws {
@@ -152,9 +169,7 @@ private final class FakeServer: URLProtocol, @unchecked Sendable {
         let app = app()
         #expect(try sent(await ask(app)).key == "key1")
         // Moved to a new phone, so the key we remember isn't here.
-        phone.state.withLock { $0.signError = .invalidKey }
-        #expect(await ask(app) == "failed")
-        phone.state.withLock { $0.signError = nil }
+        phone.state.withLock { $0.gone = ["key1"] }
         #expect(try sent(await ask(app)).key == "key2")
         // The server lost it.
         await app.heard("unknown")

@@ -40,6 +40,7 @@ final class InviteTexter: NSObject, CNContactPickerDelegate, MFMessageComposeVie
     /// gets there too. None opens once you've turned the page or opened something else.
     private func pick(animated: Bool, patience: Duration = .seconds(9.5)) {
         let visit = model?.visit
+        model?.realApp?.prepare()
         let picker = CNContactPickerViewController()
         picker.delegate = self
         picker.displayedPropertyKeys = [CNContactPhoneNumbersKey, CNContactEmailAddressesKey]

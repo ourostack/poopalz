@@ -669,7 +669,7 @@ export default {
     await env.DB.batch([
       env.DB.prepare("DELETE FROM proofs WHERE expires_at < ?1").bind(nowIso()),
       env.DB.prepare("DELETE FROM app_challenges WHERE expires_at < ?1").bind(nowIso()),
-      env.DB.prepare("DELETE FROM app_keys WHERE used_at < ?1").bind(new Date(Date.now() - UNUSED_KEY_DAYS * 86_400_000).toISOString()),
+      env.DB.prepare("DELETE FROM app_keys WHERE used_on < ?1").bind(new Date(Date.now() - UNUSED_KEY_DAYS * 86_400_000).toISOString().slice(0, 10)),
       env.DB.prepare("DELETE FROM here WHERE at < ?1").bind(new Date(Date.now() - LONGEST_MS).toISOString()),
       // A day is long enough for a loo, and for somebody to report one that was taken back.
       env.DB.prepare("DELETE FROM pictures WHERE at < ?1 AND id NOT IN (SELECT picture FROM reactions WHERE picture IS NOT NULL UNION SELECT picture FROM drops WHERE picture IS NOT NULL)").bind(new Date(Date.now() - 86_400_000).toISOString()),
