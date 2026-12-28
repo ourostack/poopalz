@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BLOB_MAX } from "../src/gutlog";
-import { account, beforeSignIn, call, type TestAccount } from "./helpers";
+import { account, beforeSignIn, call, env, type TestAccount } from "./helpers";
 import vectors from "./log-vectors.json";
 
 const { seal } = vectors;
