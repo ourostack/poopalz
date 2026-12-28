@@ -143,9 +143,13 @@ final class FeelUITests: XCTestCase {
     }
     /// Sending one moves nothing you didn't touch. What's under the wheel once made room for a line that was there for a moment (#285).
     func testNothingJumpsAsYouSend() {
-        let (app, drop) = filmed("wheel", "wheel.drop")
-        let feel = OuroFeel(app)
-        feel.expect(feel.nothingJumpsAndComesBack { drop.tap() })
+        // A busy simulator can hold the app long enough to hide a jump, so what couldn't be checked is filmed again.
+        for take in 1... {
+            let (app, drop) = filmed("wheel", "wheel.drop")
+            let feel = OuroFeel(app)
+            let result = feel.nothingJumpsAndComesBack { drop.tap() }
+            if result.passed || !result.detections.isEmpty || take == 5 { return feel.expect(result) }
+        }
     }
     /// Changing your mind halfway never makes anything jump: the reactions put away as they fan out go back
     /// from where they are, and a loo flushed as it slides in still slides in.
