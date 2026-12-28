@@ -31,8 +31,17 @@ jobs:
           swift build -c release --swift-sdk swift-6.4.4-RELEASE_wasm --scratch-path .w -Xswiftc -Osize 2>&1 | grep -E "error|Build" | tail -40
           sudo apt-get install -y -q binaryen brotli >/dev/null 2>&1
           for x in Speed Empty; do f=.w/release/$x.wasm; [ -f $f ] || continue; wasm-opt --all-features -Os --strip-debug --strip-producers $f -o $x.wasm || cp $f $x.wasm; brotli -q 11 -k $x.wasm; ls -l $f $x.wasm $x.wasm.br; done
-          echo 'import{WASI}from"node:wasi";import{readFileSync}from"node:fs";const w=new WASI({version:"preview1"});const t=performance.now();const m=await WebAssembly.compile(readFileSync("Speed.wasm"));const i=await WebAssembly.instantiate(m,w.getImportObject());console.log("ready in",performance.now()-t,"ms");w.start(i)' > run.mjs
-          node run.mjs || echo "::warning::web didn't run"
+          cat > run.mjs <<'JS'
+          import { WASI } from "node:wasi"; import { readFileSync } from "node:fs";
+          for (const file of process.argv.slice(2)) {
+            const wasi = new WASI({ version: "preview1", args: ["x"], env: {} }); const t = performance.now();
+            const module = await WebAssembly.compile(readFileSync(file)); const instance = await WebAssembly.instantiate(module, wasi.getImportObject());
+            console.log("WEB", file, "ready in", performance.now() - t, "ms");
+            try { console.log("WEB ended with", wasi.start(instance)); } catch (e) { console.log("WEB threw", e.stack.slice(0, 900)); }
+          }
+          JS
+          for f in Empty.wasm .w/release/Speed.wasm Speed.wasm; do node run.mjs $f | sed 's/^/WEB /'; done
+          echo "liftoff only, as a slow phone starts out"; node --liftoff --no-wasm-tier-up run.mjs Speed.wasm | sed 's/^/WEB baseline /'
       - name: Android
         if: matrix.os == 'ubuntu-24.04'
         run: |
