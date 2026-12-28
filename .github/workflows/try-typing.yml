@@ -1,0 +1,15 @@
+name: Try the typing checks (throwaway)
+on:
+  push: { branches: [probe/typing] }
+permissions: { contents: read, issues: write }
+jobs:
+  typing:
+    uses: ourostack/ouro-ui-apple/.github/workflows/feel-phones.yml@main
+    with:
+      name: Poopalz typing
+      project: Poopalz.xcodeproj
+      scheme: Poopalz
+      only-testing: PoopalzUITests/FeelUITests/testTypingReadsWell
+      phones: '["iPhone Duo"]'
+      runner: xcode-27
+      prepare: xcodegen generate
