@@ -1,17 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { BLOB_MAX } from "../src/gutlog";
-import { account as anonymous, call, env, type TestAccount } from "./helpers";
+import { account, beforeSignIn, call, env, type TestAccount } from "./helpers";
 import vectors from "./log-vectors.json";
 
 const { seal } = vectors;
 const bytes = (text: string) => Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 const put = (a: TestAccount, body: object = {}) =>
   call("/v1/log", { method: "PUT", token: a.token, body: { baseVersion: 0, keyId: seal.keyId, blob: seal.blob, ...body } });
-async function account(): Promise<TestAccount> {
-  const a = await anonymous();
-  await env.DB.prepare("INSERT INTO identities (kind, subject, account_id, created_at) VALUES ('email', ?1, ?1, '')").bind(a.id).run();
-  return a;
-}
 const remove = (a: TestAccount, version: number) => call(`/v1/log?version=${version}`, { method: "DELETE", token: a.token });
 const get = async (token: string) => (await call("/v1/log", { token })).body.log;
 
@@ -53,7 +48,7 @@ describe("the backed-up gut log", () => {
   });
 
   it("an account from before sign-in can't start one, because merging it would lose the log", async () => {
-    expect((await put(await anonymous())).body.error.code).toBe("sign_in_first");
+    expect((await put(await beforeSignIn())).body.error.code).toBe("sign_in_first");
   });
 
   it("goes with the account", async () => {

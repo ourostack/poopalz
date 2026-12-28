@@ -55,11 +55,13 @@ const takenError = (handle: string) => new ApiError(409, "handle_taken", `@${han
 
 async function createAccount(c: Ctx): Promise<Response> {
   const body = await readJson(c.request);
+  // Only builds from before sign-in (12 and older) leave it out. They don't show this answer, so they're expired on TestFlight.
+  // Checked before anything is written.
+  if (body.proof === undefined) throw new ApiError(403, "update_app", "Update Poopalz to make an account. You sign in first now.");
   const name = cleanName(body.name);
   const chosen = body.handle === undefined ? undefined : cleanHandle(body.handle);
   await enforce(c.env.DB, [[LIMITS.accountsPerIp, clientIp(c.request)]]);
-  // Without a proof this makes an anonymous account, which only builds from before sign-in still ask for.
-  const proof = body.proof === undefined ? null : await openProof(c.env.DB, body.proof);
+  const proof = await openProof(c.env.DB, body.proof);
 
   const token = newSecret();
   const tokenHash = await sha256Hex(token);
@@ -74,13 +76,13 @@ async function createAccount(c: Ctx): Promise<Response> {
           `INSERT INTO accounts (id, token_hash, name, handle, invite_code, poo_count, created_at)
            VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6)`,
         ).bind(id, tokenHash, name, handle, inviteCode, nowIso()),
-        ...(proof ? identityRows(c.env.DB, proof, id) : []),
+        ...identityRows(c.env.DB, proof, id),
       ]);
-      if (proof) await claimInvites(c, { id, name }, proof.kind === "apple" ? proof.email : proof.subject);
+      await claimInvites(c, { id, name }, proof.kind === "apple" ? proof.email : proof.subject);
       // Only a build that shows the switch in sign-up asks for this. If it fails the account still stands, and the app shows it's off.
       const account = { id, findable: 0 };
-      if (proof && body.findable === true) await setFindable(c, account, true, true).catch((err) => console.error("findable at sign-up", err));
-      return json({ id, token, name, handle, inviteCode, signIns: proof ? [proof.kind, ...(proof.kind === "apple" && proof.email ? ["email"] : [])] : [], findable: account.findable === 1, byPhone: account.findable === 1 && proof?.kind === "phone" }, 201);
+      if (body.findable === true) await setFindable(c, account, true, true).catch((err) => console.error("findable at sign-up", err));
+      return json({ id, token, name, handle, inviteCode, signIns: [proof.kind, ...(proof.kind === "apple" && proof.email ? ["email"] : [])], findable: account.findable === 1, byPhone: account.findable === 1 && proof.kind === "phone" }, 201);
     } catch (err) {
       if (chosen && handleTaken(err)) throw takenError(chosen);
       if (String(err).includes("identities.")) throw new ApiError(409, "identity_taken", "You already have an account. Sign in again to open it.");

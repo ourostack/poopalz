@@ -3,8 +3,9 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { signUp } from "./walk-sign-up.mjs";
 
-const { OURO_PHONES_DIR: dir, OURO_BACKEND_PORT_2: port } = process.env;
+const { OURO_PHONES_DIR: dir, OURO_BACKEND_PORT: helper, OURO_BACKEND_PORT_2: port } = process.env;
 if (!dir || !port) throw new Error("Run this through scripts/two-phones.py, as phone B.");
 
 function post(name) {
@@ -39,7 +40,7 @@ async function api(method, path, body) {
 }
 
 const inviteCode = await hear("invite");
-({ token } = await api("POST", "/v1/accounts", { name: "Jordan" }));
+({ token } = await signUp(api, helper, "Jordan"));
 await api("POST", "/v1/pals", { inviteCode });
 post("joined");
 post("away");
