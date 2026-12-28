@@ -110,6 +110,45 @@ final class DuoUITests: XCTestCase {
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience), "Drop should come back")
     }
 
+    /// Open tall, you can write your own words. The keyboard used to change the layout, which took the box and the
+    /// keyboard away, which changed it back, and the app hung (#366).
+    func testYouCanWriteYourOwnWordsOpenTall() {
+        for posture in ["tall", "tabletop"] {
+            let app = launch(["-PoopalzPosture", posture])
+            assertYouCanWriteYourOwnWords(app, posture: posture)
+            keep(app, "duo-\(posture)-own-words")
+        }
+    }
+
+    /// Taps the line, types, and finds the words on the card, with the box above the fold and clear of the keyboard.
+    /// `writing` runs while the box is up.
+    private func assertYouCanWriteYourOwnWords(_ app: XCUIApplication, posture: String, writing: () throws -> Void = {},
+                                               file: StaticString = #filePath, line: UInt = #line) rethrows {
+        let card = app.buttons["line.text"], field = app.textFields["line.own"], keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: patience), "\(posture): the line should be on screen", file: file, line: line)
+        for _ in 0..<4 where !card.isHittable { app.buttons["wheel.brewing"].swipeUp() }
+        card.tap()
+        guard field.waitForExistence(timeout: patience), keyboard.waitForExistence(timeout: patience) else {
+            return XCTFail("\(posture): tapping the line should bring up a box and the keyboard", file: file, line: line)
+        }
+        // It used to come and go, so once isn't enough.
+        XCTAssertFalse(field.waitForNonExistence(timeout: 5), "\(posture): the box went away by itself", file: file, line: line)
+        guard field.exists else { return }
+        XCTAssertTrue(keyboard.exists, "\(posture): the keyboard went away by itself", file: file, line: line)
+        let fold = element(app, "ouro.fold").frame
+        XCTAssertFalse(fold.isEmpty, "\(posture): the screen should stay split at the fold", file: file, line: line)
+        XCTAssertLessThanOrEqual(field.frame.maxY, min(fold.minY, keyboard.frame.minY), "\(posture): the box should be above the fold and the keyboard", file: file, line: line)
+        XCTAssertTrue(field.isHittable, "\(posture): the box can't be tapped", file: file, line: line)
+        type("Avada cadabra", into: field, file: file, line: line)
+        try writing()
+        app.typeText("\n")
+        let kept = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == 'Avada cadabra'"), object: card)
+        XCTAssertEqual(XCTWaiter().wait(for: [kept], timeout: patience), .completed, "\(posture): the card should say your words", file: file, line: line)
+        let name = app.staticTexts["feed.name"].firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: patience), "\(posture): the feed should come back", file: file, line: line)
+        assertFeedAboveAndWheelBelow(app, posture: "\(posture), once written", file: file, line: line)
+    }
+
     /// Stood on a table: the same split, and a drop sent from the lower half lands in the feed on the upper half.
     func testADropFromTheTabletopLandsInTheFeedAbove() {
         let app = launch(["-PoopalzPosture", "tabletop"])
@@ -438,6 +477,7 @@ final class DuoUITests: XCTestCase {
         assertFeedAboveAndWheelBelow(app, posture: "open tall")
         assertTallClearOfTheFold(app, fixed: ["wheel", "wheel.drop"], posture: "open tall")
         try hinge.shot("journey-5-tall")
+        try assertYouCanWriteYourOwnWords(app, posture: "open tall") { try hinge.shot("journey-5-tall-writing") }
 
         // Shut: the cover screen is the phone, with your pick kept.
         try hinge.set(.closed)
