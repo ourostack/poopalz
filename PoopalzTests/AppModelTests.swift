@@ -642,6 +642,48 @@ struct AppModelTests {
         #expect(await server.bodies == ["c1"])
     }
 
+    @Test func iOSNeverSendsOneAsSomebodyElse() async throws {
+        let server = try await OneAnswer()
+        var (who, heard) = ("nora", 0)
+        let sends = IPhoneSends(name: "test-\(UUID().uuidString)", request: { _ in
+            var request = URLRequest(url: server.url)
+            (request.httpMethod, request.httpBody) = ("POST", Data(who.utf8))
+            return request
+        }, answered: { heard += 1 })
+        var drop = OutboxDrop(id: "c1", type: .coffee, audience: .all, at: .now)
+        (drop.attempts, drop.nextAttempt) = (1, .now)
+        sends.keep([drop])
+        who = "felix"
+        for _ in 0..<600 where heard == 0 { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(await server.bodies == ["nora"])
+        // Signed out straight after tapping.
+        drop.id = "c2"
+        sends.keep([drop])
+        sends.keep([])
+        await sends.settled()
+        try await Task.sleep(for: .seconds(3))
+        #expect(await server.bodies == ["nora"])
+    }
+
+    /// iOS got it there, and the app never heard. A day later it still isn't one that never went.
+    @Test func oneIOSGotThereIsNeverTooOld() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        var clock = Date()
+        let model = AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, now: { clock })
+        await join(model)
+        await fake.setOffline(true)
+        _ = await model.drop(.goodOl, to: .all)
+        let waiting = try #require(model.outbox.items.first)
+        await fake.setOffline(false)
+        _ = try await fake.sendDrop(type: waiting.type, to: waiting.audience, clientID: waiting.id, at: waiting.at, live: nil, too: nil, loo: nil, says: Says(), brewed: nil)
+        clock += 25 * 3600
+        await model.flushOutbox(force: true)
+        #expect(model.outbox.isEmpty)
+        #expect(model.tooOld == 0)
+        #expect(model.log.entries[0].dropID != nil)
+        #expect(await fake.dropsMade == 1)
+    }
+
     @Test func oneTooOldToSendSaysSoOnceToItsOwner() async {
         let fake = FakePoopalzService(seed: .crowd())
         var clock = Date()
