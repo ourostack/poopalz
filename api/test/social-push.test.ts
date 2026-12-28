@@ -83,6 +83,7 @@ const QUIET = [
   "POST /v1/pals/find", "DELETE /v1/suggestions/:id",
   "PATCH /v1/pals/:id", "DELETE /v1/pals/:id", "POST /v1/blocks", // muting, removing and blocking
   "POST /v1/events", "POST /v1/diagnostics", "DELETE /v1/drops/:id/reactions", "DELETE /v1/drops/:id/play",
+  "DELETE /v1/drops/:id", // taking one back
   "PUT /v1/bowl/key", // a key for pals to lock things with
   "POST /v1/drops/:id/pictures", // the reaction it goes on is what they hear about
 ];
@@ -228,6 +229,19 @@ describe("what a phone missed", () => {
     }
     await allowPushes(ari);
     expect(sent.map((s) => /\b(Al|Bo|Cy|Di)\b/.exec(s)?.[0])).toEqual(["Bo", "Cy", "Di"]);
+  });
+
+  it("is dropped when the poo it's about is deleted", async () => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    await palUp(ari, sam);
+    await allowPushes(ari);
+    await call(`/v1/devices/${phones.toString(16).padStart(64, "0")}`, { method: "DELETE", token: ari.token });
+    const [gone] = [await drop(sam, "stanky", "all", pushEnv), await drop(sam, "beer", "all", pushEnv)];
+    await call(`/v1/drops/${gone.id}`, { method: "DELETE", token: sam.token, env: pushEnv });
+    sent = [];
+    await allowPushes(ari);
+    expect(sent.filter((words) => words.includes("cleared the room"))).toEqual([]);
+    expect(sent.some((words) => words.includes("Sam"))).toBe(true);
   });
 
   it("is dropped after two days, when they part ways, when it's answered, and when they're muted", async () => {

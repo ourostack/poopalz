@@ -450,6 +450,53 @@ describe("drops", () => {
   });
 });
 
+describe("deleting one", () => {
+  const remove = (token: string, key: string) => call(`/v1/drops/${key}`, { method: "DELETE", token });
+  const left = async (table: string, id: string, column = "drop_id") =>
+    (await env.DB.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE ${column} = ?1`).bind(id).first<{ n: number }>())!.n;
+  const pooCount = async (id: string) => (await env.DB.prepare("SELECT poo_count AS n FROM accounts WHERE id = ?1").bind(id).first<{ n: number }>())!.n;
+
+  it("takes everything about it, for everybody, and only once", async () => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    await palUp(ari, sam);
+    const [kept, gone] = [await drop(ari), await drop(ari)];
+    expect((await call(`/v1/drops/${gone.id}/reactions`, { token: sam.token, body: { emoji: "🔥" } })).status).toBeLessThan(300);
+    await env.DB.prepare("INSERT INTO pictures (id, from_id, drop_id, data, at) VALUES ('delete-me', ?1, ?2, ?3, ?4)").bind(sam.id, gone.id, new Uint8Array([1]), gone.at).run();
+    await env.DB.prepare("UPDATE drop_recipients SET details = '{}' WHERE drop_id = ?1").bind(gone.id).run();
+    expect(await left("answers", gone.id)).toBe(1);
+
+    for (let i = 0; i < 2; i++) expect(await remove(ari.token, gone.id)).toMatchObject({ status: 200, body: { ok: true } });
+    for (const table of ["drop_recipients", "reactions", "pictures", "answers", "here"]) expect(await left(table, gone.id), table).toBe(0);
+    expect(await left("drops", gone.id, "id")).toBe(0);
+    for (const who of [ari, sam]) expect((await call("/v1/feed", { token: who.token })).body.items.map((item: { id: string }) => item.id)).toEqual([kept.id]);
+    expect(await pooCount(ari.id)).toBe(1);
+  });
+
+  it("leaves somebody else's alone, and needs a token", async () => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    await palUp(ari, sam);
+    const theirs = await drop(ari);
+    expect((await remove(sam.token, theirs.id)).status).toBe(200);
+    expect((await call(`/v1/drops/${theirs.id}`, { method: "DELETE" })).status).toBe(401);
+    expect(await left("drops", theirs.id, "id")).toBe(1);
+    expect([await pooCount(ari.id), await pooCount(sam.id)]).toEqual([1, 0]);
+  });
+
+  it("goes by the key it was sent with too, and a late send of it is refused", async () => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    const send = (who: typeof ari, clientId: string) => call("/v1/drops", { token: who.token, body: { type: "goodOl", to: "all", clientId } });
+    const sent = await send(ari, "delete-0001");
+    // One by its key, one by its id, and one that never got here.
+    await remove(ari.token, "delete-0001");
+    expect(await left("drops", sent.body.drop.id, "id")).toBe(0);
+    await remove(ari.token, (await send(ari, "delete-0002")).body.drop.id);
+    await remove(ari.token, "delete-0003");
+    for (const key of ["delete-0001", "delete-0002", "delete-0003"]) expect(await send(ari, key)).toMatchObject({ status: 410, body: { error: { code: "drop_deleted" } } });
+    expect(await pooCount(ari.id)).toBe(0);
+    expect((await send(sam, "delete-0001")).status).toBe(201);
+  });
+});
+
 describe("feed", () => {
   it("shows my drops and drops sent to me, newest first", async () => {
     const a = await account("Ari");

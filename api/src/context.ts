@@ -109,9 +109,10 @@ export async function sendMissed(env: Env, accountId: string, device: Device): P
   if (!pushConfigured(env)) return;
   const until = patience();
   await forgetOld(env.DB, accountId);
-  // Not from somebody they've muted since, or about details that have been taken back.
+  // Not from somebody they've muted since, or about details that have been taken back or a poo that's been deleted.
   const fresh = `SELECT rowid FROM missed m WHERE account_id = ?1 AND created_at > ?2
      AND NOT EXISTS (SELECT 1 FROM pals WHERE account_id = ?1 AND pal_id = m.from_id AND muted = 1)
+     AND (json_extract(m.payload, '$.dropId') IS NULL OR EXISTS (SELECT 1 FROM drops WHERE id = json_extract(m.payload, '$.dropId')))
      AND (kind <> 'details' OR EXISTS (SELECT 1 FROM drop_recipients WHERE drop_id = json_extract(m.payload, '$.dropId') AND to_id = ?1 AND details IS NOT NULL))
      ORDER BY created_at DESC LIMIT 3`;
   const [, kept] = await env.DB.batch<Missed>([

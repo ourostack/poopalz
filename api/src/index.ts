@@ -155,6 +155,7 @@ async function deleteMe(c: Ctx): Promise<Response> {
     db.prepare("DELETE FROM reactions WHERE from_id = ?1 OR drop_id IN (SELECT id FROM drops WHERE from_id = ?1)").bind(account.id),
     db.prepare("DELETE FROM drop_recipients WHERE to_id = ?1 OR drop_id IN (SELECT id FROM drops WHERE from_id = ?1)").bind(account.id),
     db.prepare("DELETE FROM drops WHERE from_id = ?1").bind(account.id),
+    db.prepare("DELETE FROM deleted_drops WHERE from_id = ?1").bind(account.id),
     db.prepare("DELETE FROM pals WHERE account_id = ?1 OR pal_id = ?1").bind(account.id),
     db.prepare("DELETE FROM blocks WHERE account_id = ?1 OR blocked_id = ?1").bind(account.id),
     db.prepare("DELETE FROM requests WHERE from_id = ?1 OR to_id = ?1").bind(account.id),
@@ -208,6 +209,40 @@ async function deleteDevice(c: Ctx): Promise<Response> {
 const MAX_DROP_AGE_MS = 24 * 60 * 60 * 1000;
 const CLIENT_ID = /^[A-Za-z0-9_-]{8,64}$/;
 
+/**
+ * Deletes one of your poos and everything about it. `:id` can be the `clientId` it was sent with, as a phone that never
+ * heard back has nothing else. It's the same answer whether or not there was one, and a late retry of it is refused.
+ */
+async function deleteDrop(c: Ctx): Promise<Response> {
+  const account = await authenticate(c);
+  const db = c.env.DB;
+  const key = decodeURIComponent(c.params[0]);
+  if (!CLIENT_ID.test(key)) throw new ApiError(404, "drop_not_found", "No such drop.");
+  await enforce(db, [
+    [LIMITS.logWritesPerAccount, account.id],
+    [LIMITS.logWritesPerIp, clientIp(c.request)],
+  ]);
+  // Kept first, so a send still on its way can't bring it back.
+  await db.prepare("INSERT OR IGNORE INTO deleted_drops (from_id, key, at) VALUES (?1, ?2, ?3)").bind(account.id, key, nowIso()).run();
+  const drop = await db.prepare("SELECT id FROM drops WHERE from_id = ?1 AND (id = ?2 OR client_id = ?2 OR landed_id = ?2)").bind(account.id, key).first<{ id: string }>();
+  if (!drop) return json({ ok: true });
+  // Before their place goes, which is how the room is found.
+  await leave(c.env, account.id, drop.id).catch((err) => console.error("loo failed", err));
+  await db.batch([
+    db.prepare("INSERT OR IGNORE INTO deleted_drops (from_id, key, at) SELECT from_id, value, ?2 FROM drops, json_each(json_array(client_id, landed_id)) WHERE id = ?1 AND value IS NOT NULL").bind(drop.id, nowIso()),
+    // Only while it's there, so doing this twice takes off one.
+    db.prepare("UPDATE accounts SET poo_count = MAX(poo_count - 1, 0) WHERE id = (SELECT from_id FROM drops WHERE id = ?1)").bind(drop.id),
+    db.prepare("DELETE FROM here WHERE drop_id = ?1").bind(drop.id),
+    db.prepare("DELETE FROM pictures WHERE drop_id = ?1").bind(drop.id),
+    db.prepare("DELETE FROM reactions WHERE drop_id = ?1").bind(drop.id),
+    db.prepare("DELETE FROM answers WHERE drop_id = ?1").bind(drop.id),
+    db.prepare("DELETE FROM drop_recipients WHERE drop_id = ?1").bind(drop.id),
+    db.prepare("DELETE FROM missed WHERE json_extract(payload, '$.dropId') = ?1").bind(drop.id),
+    db.prepare("DELETE FROM drops WHERE id = ?1").bind(drop.id),
+  ]);
+  return json({ ok: true });
+}
+
 /** We changed their name, handle or words after a report. */
 const isMuzzled = async (db: D1Database, id: string): Promise<boolean> =>
   (await db.prepare("SELECT 1 FROM accounts WHERE id = ?1 AND muzzled = 1").bind(id).first()) !== null;
@@ -254,6 +289,9 @@ async function createDrop(c: Ctx): Promise<Response> {
       throw new ApiError(400, "invalid_client_id", "clientId must be 8 to 64 letters, digits, - or _.");
     }
     clientId = body.clientId;
+    if (await db.prepare("SELECT 1 FROM deleted_drops WHERE from_id = ?1 AND key = ?2").bind(account.id, clientId).first()) {
+      throw new ApiError(410, "drop_deleted", "You deleted that one.");
+    }
     // A retry of a drop we already have: answer with the original, send nothing again.
     const again = await existingDrop(db, account.id, clientId);
     if (again?.type === "warning" && type !== "warning") [brewed, sameKey] = [again.id, true];
@@ -624,6 +662,7 @@ const routes: Array<[string, RegExp, Handler]> = [
   ["DELETE", /^\/v1\/requests\/([^/]+)$/, declineRequest],
   ["POST", /^\/v1\/blocks$/, blockAccount],
   ["POST", /^\/v1\/drops$/, createDrop],
+  ["DELETE", /^\/v1\/drops\/([^/]+)$/, deleteDrop],
   ["GET", /^\/v1\/drops\/([^/]+)\/play$/, play],
   ["DELETE", /^\/v1\/drops\/([^/]+)\/play$/, stopPlaying],
   ["PUT", /^\/v1\/drops\/([^/]+)\/details$/, putDetails],
@@ -663,6 +702,8 @@ export default {
       env.DB.prepare("DELETE FROM here WHERE at < ?1").bind(new Date(Date.now() - LONGEST_MS).toISOString()),
       // A day is long enough for a loo, and for somebody to report one that was taken back.
       env.DB.prepare("DELETE FROM pictures WHERE at < ?1 AND id NOT IN (SELECT picture FROM reactions WHERE picture IS NOT NULL UNION SELECT picture FROM drops WHERE picture IS NOT NULL)").bind(new Date(Date.now() - 86_400_000).toISOString()),
+      // Nothing sends a poo more than a day after it happened.
+      env.DB.prepare("DELETE FROM deleted_drops WHERE at < ?1").bind(new Date(Date.now() - 2 * 86_400_000).toISOString()),
       env.DB.prepare("DELETE FROM diagnostics WHERE received_at < ?1").bind(new Date(Date.now() - 90 * 86_400_000).toISOString()),
       env.DB.prepare("UPDATE invites SET to_hash = NULL, to_phone_hash = NULL WHERE (to_hash IS NOT NULL OR to_phone_hash IS NOT NULL) AND (joined_id IS NOT NULL OR created_at < ?1)").bind(new Date(Date.now() - 90 * 86_400_000).toISOString()),
     ]);

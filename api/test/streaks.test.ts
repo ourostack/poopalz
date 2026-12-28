@@ -55,6 +55,15 @@ describe("streaks", () => {
     expect((await between(riley, jordan)).streak).toBe(1);
   });
 
+  it("loses the date only a deleted one gave, with no gap", async () => {
+    const [riley, jordan] = await trio();
+    const days = [await went(riley, 2), await went(riley, 1), await went(riley, 0)];
+    for (const one of days) await react(jordan, one);
+    expect(await between(riley, jordan)).toEqual({ streak: 3, best: 3 });
+    expect((await call(`/v1/drops/${days[1]}`, { method: "DELETE", token: riley.token })).status).toBe(200);
+    expect(await between(riley, jordan)).toEqual({ streak: 2, best: 2 });
+  });
+
   it("counts going too, from the feed, but not going by chance", async () => {
     const [riley, jordan, sam] = await trio();
     const one = await went(riley, 0);
