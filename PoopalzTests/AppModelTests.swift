@@ -677,8 +677,10 @@ struct AppModelTests {
         let answer = try JSONEncoder.poopalz.encode(["drop": Drop(id: "d-ios", type: waiting.type, at: waiting.at)])
         await model.iPhoneSent("some other drop", answer: answer)
         #expect(model.outbox.count == 1)
+        #expect(model.offline)
         await model.iPhoneSent(IPhoneSends.label(waiting), answer: answer)
         #expect(model.outbox.isEmpty)
+        #expect(!model.offline)
         #expect(model.log.entries[0].dropID == "d-ios")
         clock += 25 * 3600
         await model.flushOutbox(force: true)
