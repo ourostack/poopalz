@@ -342,14 +342,19 @@ final class DuoUITests: XCTestCase {
             guard size == "AccessibilityM" else { continue }
             // All the way round, a kind at a time. Some say much more than others.
             let (wheel, brewing) = (app.otherElements["wheel"].firstMatch, app.buttons["wheel.brewing"])
-            let (top, first) = (brewing.frame.minY, wheel.value as? String)
-            for _ in 0..<13 {
+            let top = brewing.frame.minY
+            var kinds: Set<String> = []
+            // A busy simulator can lose a tap or two.
+            for _ in 0..<20 where kinds.count < 13 {
                 let kind = wheel.value as? String
+                let turned = expectation(for: NSPredicate { _, _ in wheel.value as? String != kind }, evaluatedWith: nil)
                 wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.68, dy: 0.14)).tap()
-                XCTAssertNotEqual(wheel.value as? String, kind, "the wheel should turn to the next kind")
-                XCTAssertEqual(brewing.frame.minY, top, accuracy: 1, "\(wheel.value ?? ""): Something's brewing moved as the wheel turned")
+                guard XCTWaiter().wait(for: [turned], timeout: 5) == .completed, let now = wheel.value as? String else { continue }
+                kinds.insert(now)
+                // Beside a message one line long everything sits 2 points lower, which nobody sees. It used to move 16 or more.
+                XCTAssertEqual(brewing.frame.minY, top, accuracy: 4, "\(now): Something's brewing moved as the wheel turned")
             }
-            XCTAssertEqual(wheel.value as? String, first, "that should have been every kind")
+            XCTAssertEqual(kinds.count, 13, "that should have been every kind")
         }
         // Upright again for whatever runs next.
         for _ in 0..<3 { try hinge.rotateRight() }

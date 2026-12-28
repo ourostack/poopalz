@@ -108,10 +108,9 @@ struct WheelScreen: View {
 
     private var brewingButton: some View {
         VStack(spacing: 6) {
-            // Its own full width wherever that fits. In larger text the words could still miss that by a hair and wrap
-            // out of a button one line tall, so there they stay on one line and may shrink by that hair.
+            // On one line wherever its full width fits. Beside the card it can be offered a hair less, and would wrap.
             ViewThatFits(in: .horizontal) {
-                brewingWords.lineLimit(1).minimumScaleFactor(0.9).fixedSize(horizontal: true, vertical: false)
+                brewingWords.lineLimit(1).fixedSize(horizontal: true, vertical: false)
                 brewingWords
             }
             Text(pick.brewing(model))
