@@ -37,6 +37,16 @@ jobs:
         if: matrix.os == 'ubuntu-24.04'
         run: |
           . ~/.local/share/swiftly/env.sh; [ ${{ matrix.kind }} = LEAN ] && export LEAN=1
+          export ANDROID_NDK_HOME=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}; echo "the runner has NDK $ANDROID_NDK_HOME"
           curl -fsSo ndk.zip https://dl.google.com/android/repository/android-ndk-r30-Linux.zip && unzip -qo ndk.zip; export ANDROID_NDK_HOME=$PWD/android-ndk-r30
-          swift build -c release --swift-sdk swift-6.4.4-RELEASE_android --triple aarch64-unknown-linux-android28 --static-swift-stdlib --scratch-path .a -Xswiftc -Osize -Xlinker --gc-sections 2>&1 | grep -E "error|Build" | tail -40
-          for x in Speed Empty; do f=$(find .a -name $x -type f -perm -u+x | head -1); [ -n "$f" ] || continue; cp "$f" $x.android; $ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip $x.android; zip -9 -q $x.zip $x.android; ls -l "$f" $x.android $x.zip; done
+          S=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip
+          for how in static dynamic; do
+            flags="-Xswiftc -Osize -Xlinker --gc-sections"; [ $how = static ] && flags="$flags --static-swift-stdlib -Xlinker -lc++_static -Xlinker -lc++abi"
+            swift build -c release --swift-sdk swift-6.4.4-RELEASE_android --triple aarch64-unknown-linux-android28 --scratch-path .a-$how $flags 2>&1 | grep -E "error|Build" | tail -6
+            for x in Speed Empty; do f=$(find .a-$how -name $x -type f -perm -u+x | head -1); [ -n "$f" ] || continue; mkdir -p out-$how-$x; cp "$f" out-$how-$x/; done
+          done
+          L=$(find ~/.config/swiftpm/swift-sdks ~/.swiftpm -path '*aarch64*' -name libswiftCore.so 2>/dev/null | head -1); echo "libs $L"
+          need() { llvm-readelf -d "$1" 2>/dev/null | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p'; }
+          export PATH=$PATH:$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin
+          for x in Speed Empty; do d=out-dynamic-$x; [ -d $d ] || continue; for r in 1 2 3 4 5; do for f in $d/*; do for n in $(need $f); do g=$(dirname $L)/$n; [ -f "$g" ] && [ ! -f $d/$n ] && cp $g $d/; done; done; done; done
+          for d in out-*; do $S $d/* 2>/dev/null; echo "SIZE $d: $(cat $d/* | wc -c) bytes, zipped $(cat $d/* | gzip -9 | wc -c): $(ls $d | tr '\n' ' ')"; done
