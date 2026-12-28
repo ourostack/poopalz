@@ -93,7 +93,7 @@ test("a close-up draws what it's of inside its circle, and nowhere else", () => 
   const none = screen({ ...dot, box: [2, 2, 4, 4] });
   for (const [name, one] of [["oval", oval], ["curve", curve]]) {
     const changed = [];
-    for (let i = 0; i < a.length; i += 4) if (one[i] !== none[i]) changed.push([(i / 4) % 200 / 2, Math.floor(i / 800) / 2]);
+    for (let i = 0; i < one.length; i += 4) if (one[i] !== none[i]) changed.push([(i / 4) % 200 / 2, Math.floor(i / 800) / 2]);
     const copied = changed.filter(([x, y]) => x > 38 || y > 38);
     assert.ok(copied.length > 100, name);
     assert.ok(copied.every(([x, y]) => Math.hypot(x - 70, y - 90) <= 31), `${name} stays in the circle`);
