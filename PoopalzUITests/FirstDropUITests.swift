@@ -926,6 +926,7 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(pals.firstMatch.waitForNonExistence(timeout: patience))
         XCTAssertFalse(app.buttons["celebration.done"].exists, "picking shouldn't send")
         XCTAssertTrue(who.label.hasPrefix("To Felix and Maya"), who.label)
+        XCTAssertEqual(app.buttons["wheel.brewing"].value as? String, "Sends Felix and Maya a poo warning instead, right away")
         proof("few-wheel")
         // Two fast taps are one poo.
         app.buttons["wheel.drop"].doubleTap()
@@ -1049,6 +1050,7 @@ final class FirstDropUITests: XCTestCase {
         let app = launch(["-PoopalzSkipOnboarding", "YES"])
         XCTAssertTrue(app.staticTexts["No pals yet. It still goes in your log."].waitForExistence(timeout: patience))
         XCTAssertEqual(app.buttons["wheel.drop"].label, "Log it, with #good'ol")
+        XCTAssertEqual(app.buttons["wheel.brewing"].value as? String, "Goes in your log right away. Nobody is told.")
         proof("no-pals")
         app.buttons["wheel.drop"].tap()
         XCTAssertTrue(app.buttons["celebration.invite"].waitForExistence(timeout: patience))
@@ -1208,6 +1210,7 @@ final class FirstDropUITests: XCTestCase {
     func testSomethingsBrewing() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES"])
         XCTAssertTrue(app.buttons["wheel.brewing"].waitForExistence(timeout: patience))
+        XCTAssertEqual(app.buttons["wheel.brewing"].value as? String, "Sends all 3 pals a poo warning instead, right away")
         proof("brewing-button")
         app.buttons["wheel.brewing"].tap()
         let landed = app.buttons["brewing.landed"]

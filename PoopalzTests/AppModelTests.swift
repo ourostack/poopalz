@@ -967,18 +967,29 @@ struct AppModelTests {
 
     /// What's under the wheel is what goes.
     @Test func theWheelSaysWhoGetsIt() async throws {
-        let model = model(), pick = WheelPick()
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake), pick = WheelPick()
         #expect(pick.who(model) == "To all your pals", "nobody has loaded yet, so there may be somebody")
+        #expect(pick.brewing(model) == "Sends all your pals a poo warning instead, right away")
         await join(model)
         await model.refreshPals()
         let pals = model.pals
         #expect(pick.who(model) == "To all 3 pals")
+        #expect(pick.brewing(model) == "Sends all 3 pals a poo warning instead, right away")
         #expect(pick.audience(of: pals) == .all)
+        await fake.setOffline(true)
+        await model.refreshPals()
+        #expect(pick.brewing(model) == "Sends all 3 pals a poo warning instead, once you're back online")
+        await fake.setOffline(false)
+        await model.refreshPals()
         pick.chosen = [pals[1].id]
         #expect(pick.who(model) == "To \(pals[1].name)")
+        #expect(pick.brewing(model) == "Sends \(pals[1].name) a poo warning instead, right away")
         #expect(pick.audience(of: pals) == .pals([pals[1].id]))
         pick.words = "  Avada cadabra "
         #expect(pick.says(for: .goodOl).words == "Avada cadabra")
+        #expect(pick.says(for: .warning).words == "Avada cadabra")
+        #expect(pick.brewing(model) == "Sends \(pals[1].name) a poo warning with your words, right away")
         pick.startAgain()
         #expect(pick.who(model) == "To all 3 pals")
         #expect(pick.says(for: .goodOl).words == nil)
@@ -986,6 +997,7 @@ struct AppModelTests {
         #expect(pick.who(model) == "To \(pals[0].name)")
         try await model.removePal(pals[0])
         #expect(pick.who(model) == "No pals yet. It still goes in your log.")
+        #expect(pick.brewing(model) == "Goes in your log right away. Nobody is told.")
     }
 
     /// Picking Felix never turns into telling everybody because Felix has gone.
@@ -998,6 +1010,7 @@ struct AppModelTests {
         try await model.removePal(pals[0])
         #expect(pick.audience(of: model.pals) == .pals([]))
         #expect(pick.who(model) == "To nobody. It still goes in your log.")
+        #expect(pick.brewing(model) == "Goes in your log right away. Nobody is told.")
         #expect(pick.isNobody(model))
         // Only you can make it everybody: "All pals", or unpicking the last one.
         pick.toggle(pals[1], of: model.pals)
