@@ -2,7 +2,8 @@
    The column, the side margins, the type and the spacing come from /ouro/, so none of them is set here.
    Headings use Avenir Next where the device has it (every iPhone and Mac), the face of Ari's PooPalz wordmark. Figtree,
    a close open-source cousin, fills in elsewhere; font-display: optional on both, so a late font never moves the page. */
-@font-face { font-family: "Atkinson Hyperlegible Next"; src: url("/fonts/atkinson-next.woff2") format("woff2"); font-weight: 200 800; font-display: optional; }
+/* Atkinson slashes its zeros, which reads like code in "2016", so Figtree draws the digits. */
+@font-face { font-family: "Atkinson Hyperlegible Next"; src: url("/fonts/atkinson-next.woff2") format("woff2"); font-weight: 200 800; unicode-range: U+20-2F, U+3A-10FFFF; font-display: optional; }
 @font-face { font-family: "Figtree"; src: url("/fonts/figtree.woff2") format("woff2"); font-weight: 300 900; font-display: optional; }
 
 /* Both sites: the same look, so crossing from one to the other feels like one place. sites/com/test/shared.test.js keeps
@@ -26,7 +27,7 @@
   --link: #2f6b6a;
   --success: var(--link);
   --poo: #71421d;
-  --font-sans: "Atkinson Hyperlegible Next", -apple-system, system-ui, sans-serif;
+  --font-sans: "Atkinson Hyperlegible Next", "Figtree", -apple-system, system-ui, sans-serif;
   --font-heading: "Avenir Next", "Avenir", "Figtree", -apple-system, system-ui, sans-serif;
   --ouro-heading-weight: 800;
   color-scheme: light;
@@ -64,10 +65,12 @@ sup { line-height: 0; }
 /* The page you're on is underlined, not bolder, so the menu never moves. */
 .ouro-nav-link:is([aria-current]):not([aria-current="false"]) { font-weight: inherit; }
 .logo { display: flex; align-items: flex-end; gap: .25rem; font-family: var(--font-heading); font-weight: 800; line-height: 1; color: var(--link); text-decoration: none; }
-.logo img { width: 9rem; }
-/* On a phone the logo and the button share the first row and the links go under them. */
+/* On a phone the logo and the button share the first row and the links go under them. The logo gives way on the
+   narrowest phones, so ".org" never pushes the button down. */
+.logo img { width: min(9rem, 100vw - 14rem); }
+.ouro-site-head { column-gap: 1rem; }
 .ouro-site-head nav { order: 1; flex-basis: 100%; align-items: center; }
-@media (min-width: 640px) { .ouro-site-head nav { order: 0; flex-basis: auto; margin-inline-start: auto; } }
+@media (min-width: 640px) { .ouro-site-head { column-gap: 2rem; } .ouro-site-head nav { order: 0; flex-basis: auto; margin-inline-start: auto; } }
 
 /* Side by side where they fit, stacked where they don't. */
 .split, .thirds, .pairs { display: grid; gap: 2rem 4rem; align-items: center; }
@@ -91,7 +94,7 @@ sup { line-height: 0; }
 
 .small { color: var(--muted-foreground); }
 .small li:target { background: var(--muted); }
-.art { display: block; width: 8rem; margin-bottom: 1.25rem; }
+.art { display: block; width: 8rem; margin-bottom: 1.5rem; }
 @media (min-width: 640px) { .art { width: 11rem; } }
 .keep { white-space: nowrap; }
 main > section { margin-top: 4rem; }

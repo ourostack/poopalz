@@ -2,7 +2,8 @@
    The column, the side margins, the type and the spacing come from /ouro/, so none of them is set here.
    Headings use Avenir Next where the device has it (every iPhone and Mac), the face of Ari's PooPalz wordmark. Figtree,
    a close open-source cousin, fills in elsewhere; font-display: optional on both, so a late font never moves the page. */
-@font-face { font-family: "Atkinson Hyperlegible Next"; src: url("/fonts/atkinson-next.woff2") format("woff2"); font-weight: 200 800; font-display: optional; }
+/* Atkinson slashes its zeros, which reads like code in "2016", so Figtree draws the digits. */
+@font-face { font-family: "Atkinson Hyperlegible Next"; src: url("/fonts/atkinson-next.woff2") format("woff2"); font-weight: 200 800; unicode-range: U+20-2F, U+3A-10FFFF; font-display: optional; }
 @font-face { font-family: "Figtree"; src: url("/fonts/figtree.woff2") format("woff2"); font-weight: 300 900; font-display: optional; }
 
 /* Both sites: the same look, so crossing from one to the other feels like one place. sites/com/test/shared.test.js keeps
@@ -26,7 +27,7 @@
   --link: #2f6b6a;
   --success: var(--link);
   --poo: #71421d;
-  --font-sans: "Atkinson Hyperlegible Next", -apple-system, system-ui, sans-serif;
+  --font-sans: "Atkinson Hyperlegible Next", "Figtree", -apple-system, system-ui, sans-serif;
   --font-heading: "Avenir Next", "Avenir", "Figtree", -apple-system, system-ui, sans-serif;
   --ouro-heading-weight: 800;
   color-scheme: light;
@@ -64,10 +65,12 @@ sup { line-height: 0; }
 /* The page you're on is underlined, not bolder, so the menu never moves. */
 .ouro-nav-link:is([aria-current]):not([aria-current="false"]) { font-weight: inherit; }
 .logo { display: flex; align-items: flex-end; gap: .25rem; font-family: var(--font-heading); font-weight: 800; line-height: 1; color: var(--link); text-decoration: none; }
-.logo img { width: 9rem; }
-/* On a phone the logo and the button share the first row and the links go under them. */
+/* On a phone the logo and the button share the first row and the links go under them. The logo gives way on the
+   narrowest phones, so ".org" never pushes the button down. */
+.logo img { width: min(9rem, 100vw - 14rem); }
+.ouro-site-head { column-gap: 1rem; }
 .ouro-site-head nav { order: 1; flex-basis: 100%; align-items: center; }
-@media (min-width: 640px) { .ouro-site-head nav { order: 0; flex-basis: auto; margin-inline-start: auto; } }
+@media (min-width: 640px) { .ouro-site-head { column-gap: 2rem; } .ouro-site-head nav { order: 0; flex-basis: auto; margin-inline-start: auto; } }
 
 /* Side by side where they fit, stacked where they don't. */
 .split, .thirds, .pairs { display: grid; gap: 2rem 4rem; align-items: center; }
@@ -120,17 +123,19 @@ main > section > .ouro-page > h2:first-child, main h2:first-child { margin-top: 
 .scan p { margin: 0; }
 .scan + p { margin-top: 1.5rem; }
 
-/* What a pal's phone shows (api/src/push.ts): the app's name, and the line for that kind. */
-.notice { --round: calc(var(--radius-ouro-4xl) - 1rem); display: grid; grid-template-columns: 2.5rem minmax(0, 1fr); gap: .125rem .75rem; box-sizing: border-box; padding: .75rem 1rem .75rem .75rem; border-radius: var(--round); --corner-shape: var(--ouro-corner-shape); corner-shape: var(--ouro-corner-shape); background: var(--card); color: var(--card-foreground); font-size: 1rem; line-height: 1.35; box-shadow: 0 .5rem 1.5rem rgb(30 20 14 / .22); }
-.notice img { grid-row: 1 / span 2; width: 2.5rem; border-radius: calc(var(--round) - .75rem); --corner-shape: var(--ouro-corner-shape); corner-shape: var(--ouro-corner-shape); }
+/* What a pal's phone shows (api/src/push.ts): the app's name, and the line for that kind. The radius steps are .9rem
+   apart here, so a .9rem inset nests the icon in the notice and the notice in the lock screen. */
+.notice { display: grid; grid-template-columns: 2.5rem minmax(0, 1fr); gap: .125rem .75rem; box-sizing: border-box; padding: .9rem 1rem .9rem .9rem; border-radius: var(--radius-ouro-2xl); --corner-shape: var(--ouro-corner-shape); corner-shape: var(--ouro-corner-shape); background: var(--card); color: var(--card-foreground); font-size: 1rem; line-height: 1.35; box-shadow: 0 .5rem 1.5rem rgb(30 20 14 / .22); }
+.notice img { grid-row: 1 / span 2; width: 2.5rem; border-radius: var(--radius-ouro-lg); --corner-shape: var(--ouro-corner-shape); corner-shape: var(--ouro-corner-shape); }
 .notice b { display: flex; justify-content: space-between; gap: 1rem; }
 .notice small { font-size: 1rem; font-weight: 400; color: var(--muted-foreground); }
 
 .how { background: var(--muted); }
-.lock { display: grid; align-content: start; gap: .75rem; box-sizing: border-box; width: min(100%, 24rem); margin-inline: auto; padding: 1rem; border-radius: var(--radius-ouro-4xl); --corner-shape: var(--ouro-corner-shape); corner-shape: var(--ouro-corner-shape); background: var(--accent); }
+.lock { display: grid; align-content: start; gap: .75rem; box-sizing: border-box; width: min(100%, 24rem); margin-inline: auto; padding: .9rem; border-radius: var(--radius-ouro-4xl); --corner-shape: var(--ouro-corner-shape); corner-shape: var(--ouro-corner-shape); background: var(--accent); }
 .lock .clock { margin: 0; font-family: var(--font-heading); font-size: 1.875rem; font-weight: 800; line-height: 1.2; text-align: center; color: var(--accent-foreground); }
 .lock ol { display: grid; align-content: start; gap: .5rem; min-height: 6.5rem; margin: 0; padding: 0; list-style: none; }
 .lock li { margin: 0; }
+.lock .notice { box-shadow: none; }
 .lock li + li { display: none; }
 .wheel-side { display: grid; justify-items: center; text-align: center; }
 @media (min-width: 960px) {
@@ -223,6 +228,6 @@ main > section > .ouro-page > h2:first-child, main h2:first-child { margin-top: 
 .hero > * { min-width: 0; container-type: inline-size; }
 .seat { container-type: normal; width: min(100%, 24rem); margin-inline: auto; padding: 1.5rem; box-sizing: border-box; border-radius: var(--radius-ouro-4xl); text-align: center; }
 .seat p { margin: .75rem 0 0; }
-.seat .qr { width: 12.5rem; margin-top: 1rem; }
-.art { display: block; width: 8rem; margin-bottom: 1.25rem; }
+.seat .qr { width: 12.5rem; margin: 1rem auto 0; }
+.art { display: block; width: 8rem; margin-bottom: 1.5rem; }
 @media (min-width: 640px) { .art { width: 11rem; } }
