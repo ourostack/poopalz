@@ -234,13 +234,15 @@ describe("signing in by email", () => {
   it("checks the address, limits mail to it, and says when mail is off", async () => {
     const box = mailbox();
     const challenge = await sha256Hex("s");
-    const ask = (email: string, e = box.env as typeof env) => call("/v1/signin/email", { env: e, body: { email, challenge } });
+    const ask = (email: string, e = box.env as typeof env) => call("/v1/signin/email", { env: e, ip: "203.0.113.9", body: { email, challenge } });
     expect((await ask("nope")).body.error.code).toBe("invalid_email");
     expect((await call("/v1/signin/email", { env: box.env, body: { email: "a@example.com" } })).body.error.code).toBe("invalid_challenge");
     expect((await ask("off@example.com", { ...env, EMAIL: undefined })).status).toBe(503);
     for (let i = 0; i < 5; i++) expect((await ask("busy@example.com")).status).toBe(202);
     expect((await ask("busy@example.com")).status).toBe(429);
     expect(box.sent).toHaveLength(5);
+    // Somebody else asking doesn't use up yours.
+    expect((await call("/v1/signin/email", { env: box.env, body: { email: "busy@example.com", challenge } })).status).toBe(202);
   });
 });
 

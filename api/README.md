@@ -64,9 +64,9 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 
 - **Token:** 32 random bytes, base64url (43 characters). The server stores only its SHA-256. A new phone signs in and gets its own token; the old one keeps working.
 - **Sign-in link:** works once, for 15 minutes, and only with the secret (`verifier`) whose SHA-256 (`challenge`) the phone sent when asking. So a link someone else sends you does nothing. The part after `#` never reaches a server until the app posts it.
-- **Sign-in code:** six digits, sent with the link and stored in the same row, so using either spends both. Its hash is keyed with `CONTACT_PEPPER`, so a leaked database can't be searched for it. It needs the same `verifier`, and stops working after five wrong tries. Past 10 a day to an address, or 500 emailed in all, an email has only its link.
+- **Sign-in code:** six digits, sent with the link and stored in the same row, so using either spends both. Its hash is keyed with `CONTACT_PEPPER`, so a leaked database can't be searched for it. It needs the same `verifier`, and stops working after five wrong tries. Past 10 a day to an address, or 500 emailed in all, an email has only its link. All emails together stop at 20,000 a day.
 - **Texts:** go through Twilio Verify, from Twilio's own registered numbers, with a key (`TWILIO_KEY_SID` and `TWILIO_KEY_SECRET`) that may only create and update verifications. The code is ours; Twilio delivers it and never checks it. At most 5 an hour and 10 a day to a number, 20 a day from an IP address and 300 a day in all. Twilio must approve the wording, so it's a template ID (`TWILIO_VERIFY_TEMPLATE`). The stock one carries only the code. To add the link and Safari's domain check, ask Twilio support for a template ending in `@poopalz.com #{{code}}`, then change the ID.
-- **Sharing it:** `src/contact.ts` names no app. Another Worker can take it with the helpers it imports from `src/http.ts`. The app's half is `AccountContact` and `AccountCode` in `Packages/AppServices`.
+- **Sharing it:** the code is [app-services](https://github.com/ourostack/app-services), which any app of ours can use. `src/signin.ts` gives it Poopalz's settings and keeps what is only ours, such as joining an account from before sign-in. The API (`package.json`) and the app (`project.yml`) use the same version.
 - **One person, one account:** an address Apple verified and an emailed link to the same address open the same account. A hidden Apple address matches only its own Apple sign-in.
 - **Handle:** yours to pick: 3 to 20 of `a-z 0-9 _ -`, starting and ending with a letter or number. Any case is accepted and stored lowercase, so handles are unique whatever the case. Reserved words and slurs are refused (`src/handles.ts`). Without one, the API makes a slug of the name plus a random suffix, for example `ari-7k2`, or `pal-xxx` when the name has no ASCII letters.
 - **Invite code:** 8 characters from `a-z` and `2-9`, without look-alikes such as `l`, `o`, `0` and `1`. The invite link is `poopalz.com/p/<inviteCode>`.
@@ -81,7 +81,7 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
   |---|---|---|
   | Creating accounts | 20 | |
   | Signing in | 100 | |
-  | Asking for a sign-in link | 20 | 5 per address |
+  | Asking for a sign-in link or code | 20, and 100 for an IPv6 /48 | 5 per phone number, or per email address from one IP. 30 per email address from everybody |
   | Challenges for the app's proof | 600 | |
   | The app's keys | 60 | |
   | Counts and crash reports | 300 | |
@@ -99,7 +99,7 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 
 ### Is it the real app?
 
-A script can sign up as easily as a person, so the app shows it's real with Apple's [App Attest](https://developer.apple.com/documentation/devicecheck/validating-apps-that-connect-to-your-server). The server's half is `src/attest.ts` and the app's is `AppProofKit` in `Packages/AppServices`. Neither has any Poopalz in it.
+A script can sign up as easily as a person, so the app shows it's real with Apple's [App Attest](https://developer.apple.com/documentation/devicecheck/validating-apps-that-connect-to-your-server). Both halves are in app-services: the server's, and `AppProofKit` for the app.
 
 - **Once:** the phone makes a key, Apple vouches for it, and `POST /v1/app/keys` keeps it. It isn't tied to an account, keeps only the day it was last used, and goes 90 days after that.
 - **Each time:** making an account, asking for a code, signing in and looking for pals carry `X-App-Proof`: base64 of `{key, challenge, assertion}`. The assertion signs the challenge, method, path and SHA-256 of the body in hex, a line each. A challenge lasts 10 minutes and works once.

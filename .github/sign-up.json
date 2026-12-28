@@ -1,0 +1,8 @@
+{
+  "proof": { "test": "api/test/api.test.ts", "named": "refuses someone who hasn't signed in, says to update, and leaves nothing behind" },
+  "limits": { "test": "api/test/api.test.ts", "named": "limits accounts and sign-in emails from one IP, and a refused name doesn't count" },
+  "daily-limit": { "test": "api/test/signin.test.ts", "named": "stops texting for the day once everyone's texts reach the cap, and email still works" },
+  "old-builds": { "test": "api/test/api.test.ts", "named": "refuses someone who hasn't signed in, says to update, and leaves nothing behind" },
+  "real-app": { "test": "api/test/attest.test.ts", "named": "passes from our app, and not a second time" },
+  "nobody-locked-out": { "test": "api/test/attest.test.ts", "named": "stops nobody who has none, and says which it was" }
+}
