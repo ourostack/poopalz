@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { hashCode } from "../src/contact";
 import { sha256Hex } from "../src/http";
 import worker from "../src/index";
 import { account, call, env, palUp, type TestAccount } from "./helpers";
@@ -232,6 +233,15 @@ describe("finding pals from sign-up", () => {
     expect(await me(sam)).toMatchObject({ findable: true, byPhone: false });
     expect((await call("/v1/me", { token: sam.token, method: "PATCH", body: { findable: true, byPhone: true } })).body).toMatchObject({ findable: true, byPhone: true });
     expect(await find(ari, "+15552010165")).toMatchObject([{ id: sam.id }]);
+  });
+
+  it("still says it's on when you sign in again", async () => {
+    const sam = await signedUp("Sam", "phone", "+15552010167", { findable: true });
+    const [verifier, code] = ["sam-again", "123456"];
+    const challenge = await sha256Hex(verifier);
+    await env.DB.prepare("INSERT INTO proofs (token_hash, kind, subject, challenge, code_hash, expires_at) VALUES ('sam-again', 'phone', '+15552010167', ?1, ?2, '2999-01-01T00:00:00.000Z')")
+      .bind(challenge, await hashCode(env.CONTACT_PEPPER!, code, challenge)).run();
+    expect((await call("/v1/signin", { body: { code, verifier } })).body.me).toMatchObject({ id: sam.id, findable: true, byPhone: true });
   });
 
   it("says it's off when it couldn't be saved as you joined", async () => {

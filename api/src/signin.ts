@@ -101,7 +101,7 @@ async function spendCode(env: Env, code: unknown, verifier: unknown): Promise<Pr
   return proof;
 }
 
-const ACCOUNT = "SELECT a.id, a.name, a.handle, a.invite_code, a.poo_count FROM accounts a JOIN identities i ON i.account_id = a.id WHERE i.kind = ?1 AND i.subject = ?2";
+const ACCOUNT = "SELECT a.id, a.name, a.handle, a.invite_code, a.poo_count, a.findable FROM accounts a JOIN identities i ON i.account_id = a.id WHERE i.kind = ?1 AND i.subject = ?2";
 
 /**
  * Moves an account made before sign-in into the one its owner signed in to, so the pals and drops made on this phone
