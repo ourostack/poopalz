@@ -4,16 +4,16 @@ import Testing
 
 /// How the wheel's page is laid out for its size, so who gets it and what it says are on the screen before you tap.
 struct WheelSizeTests {
-    private func fit(_ width: CGFloat, _ height: CGFloat, heading: CGFloat = 60, under: CGFloat = 165) -> WheelScreen.Fit {
-        WheelScreen.fit(page: CGSize(width: width, height: height), heading: heading, under: under)
+    private func fit(_ width: CGFloat, _ height: CGFloat, heading: CGFloat = 60, under: CGFloat = 189, line: CGFloat = 24) -> WheelScreen.Fit {
+        WheelScreen.fit(page: CGSize(width: width, height: height), heading: heading, under: under, line: line)
     }
     /// What it all comes to, with the margins.
-    private func height(_ fit: WheelScreen.Fit, on page: CGFloat, heading: CGFloat = 60, under: CGFloat = 165) -> CGFloat {
+    private func height(_ fit: WheelScreen.Fit, on page: CGFloat, heading: CGFloat = 60, under: CGFloat = 189) -> CGFloat {
         (fit.hasHeading ? heading + WheelScreen.spacing : 0) + fit.wheel + (fit.isBeside ? 0 : WheelScreen.spacing + under) + 2 * WheelScreen.margin(pageHeight: page)
     }
 
     @Test func anOrdinaryIPhoneHasRoomForItAll() {
-        #expect(fit(402, 660) == .init(wheel: 362, hasHeading: true))
+        #expect(fit(402, 660) == .init(wheel: 343, hasHeading: true))
     }
 
     @Test func theHeadingStepsAsideBeforeTheWheelGetsSmall() {
@@ -23,6 +23,15 @@ struct WheelSizeTests {
             #expect(!fit.hasHeading)
             #expect(fit.wheel >= WheelScreen.smallestWheel)
             #expect(height(fit, on: page.height) <= page.height)
+        }
+    }
+
+    @Test func theLineUnderTheButtonNeverPushesTheButtonOffThePage() {
+        // One page of a Duo open wide. Long names wrap the line, and larger text makes it taller.
+        for (under, line) in [(207, 42), (250, 66)] as [(CGFloat, CGFloat)] {
+            let fit = fit(440, 497, under: under, line: line)
+            #expect(fit.wheel == WheelScreen.smallestWheel)
+            #expect(height(fit, on: 497, under: under - line) <= 497, "all but the line fits")
         }
     }
 

@@ -167,7 +167,7 @@ struct AppModelTests {
     }
 
     @Test func anEmailedLinkOpensOnlyHere() async throws {
-        let fake = FakePoopalzService()
+        let fake = FakePoopalzService(seed: .crowd())
         let link = URL(string: "https://poopalz.com/signin#\(String(repeating: "a", count: 43))")!
         let model = model(fake)
         model.open(link)
@@ -250,7 +250,7 @@ struct AppModelTests {
     }
 
     @Test func anInviteWaitsUntilItsPalJoins() async throws {
-        let fake = FakePoopalzService()
+        let fake = FakePoopalzService(seed: .crowd())
         let model = model(fake)
         await join(model)
         let sam = AppModel.Invitee(name: "Sam", contact: "+15550100")
@@ -272,7 +272,7 @@ struct AppModelTests {
 
     /// The server learns who a text went to only once it has gone, however long the phone is offline.
     @Test func whoATextWentToIsSaidOnceItsGone() async throws {
-        let fake = FakePoopalzService()
+        let fake = FakePoopalzService(seed: .crowd())
         let model = model(fake)
         await join(model)
         let sent = try await model.invite(.init(name: "Sam", contact: "+1 555 201 0123", email: "sam@example.com"))
@@ -398,7 +398,7 @@ struct AppModelTests {
     }
 
     @Test func theNextPersonNeverSendsTheLastOnesDrops() async {
-        let fake = FakePoopalzService()
+        let fake = FakePoopalzService(seed: .crowd())
         let model = model(fake)
         await join(model)
         await fake.setOffline(true)
@@ -430,7 +430,7 @@ struct AppModelTests {
     }
 
     @Test func countsAVisitOnceAndOnlyWhenItsOn() async throws {
-        let fake = FakePoopalzService()
+        let fake = FakePoopalzService(seed: .crowd())
         let model = model(fake)
         await join(model)
         for _ in 0..<3 { model.opened() }
@@ -440,7 +440,7 @@ struct AppModelTests {
     }
 
     @Test func countsStopWhenTurnedOff() async throws {
-        let fake = FakePoopalzService()
+        let fake = FakePoopalzService(seed: .crowd())
         let model = model(fake)
         await join(model)
         _ = await model.drop(.goodOl, to: .all)
@@ -453,7 +453,7 @@ struct AppModelTests {
     }
 
     @Test func aLostLineIsCountedOnceThereIsOneAgain() async throws {
-        let fake = FakePoopalzService()
+        let fake = FakePoopalzService(seed: .crowd())
         let model = model(fake)
         await join(model)
         await fake.setOffline(true)
@@ -486,7 +486,7 @@ struct AppModelTests {
     }
 
     @Test func offlineDropsStillLog() async {
-        let fake = FakePoopalzService()
+        let fake = FakePoopalzService(seed: .crowd())
         let model = model(fake)
         await join(model)
         await fake.setOffline(true)
@@ -967,7 +967,8 @@ struct AppModelTests {
 
     /// What's under the wheel is what goes.
     @Test func theWheelSaysWhoGetsIt() async throws {
-        let model = model(), pick = WheelPick()
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake), pick = WheelPick()
         #expect(pick.who(model) == "To all your pals", "nobody has loaded yet, so there may be somebody")
         #expect(pick.brewing(model) == "Sends all your pals a poo warning instead, right away")
         await join(model)
@@ -976,12 +977,19 @@ struct AppModelTests {
         #expect(pick.who(model) == "To all 3 pals")
         #expect(pick.brewing(model) == "Sends all 3 pals a poo warning instead, right away")
         #expect(pick.audience(of: pals) == .all)
+        await fake.setOffline(true)
+        await model.refreshPals()
+        #expect(pick.brewing(model) == "Sends all 3 pals a poo warning instead, once you're back online")
+        await fake.setOffline(false)
+        await model.refreshPals()
         pick.chosen = [pals[1].id]
         #expect(pick.who(model) == "To \(pals[1].name)")
         #expect(pick.brewing(model) == "Sends \(pals[1].name) a poo warning instead, right away")
         #expect(pick.audience(of: pals) == .pals([pals[1].id]))
         pick.words = "  Avada cadabra "
         #expect(pick.says(for: .goodOl).words == "Avada cadabra")
+        #expect(pick.says(for: .warning).words == "Avada cadabra")
+        #expect(pick.brewing(model) == "Sends \(pals[1].name) a poo warning with your words, right away")
         pick.startAgain()
         #expect(pick.who(model) == "To all 3 pals")
         #expect(pick.says(for: .goodOl).words == nil)
@@ -1303,7 +1311,7 @@ struct AppModelTests {
 
     @Test func aDropFromBeforeAnyoneSignedInGoesToTheFirstWhoDoes() async throws {
         #expect(await model().drop(.coffee, to: .all).outcome == .queued)
-        let fake = FakePoopalzService()
+        let fake = FakePoopalzService(seed: .crowd())
         let first = model(fake)
         await join(first)
         #expect(await sendsItsDrop(first, fake))

@@ -67,9 +67,11 @@ struct MainStage: View {
         return isNobody(model) ? "To nobody. It still goes in your log." : "To \(them(model))"
     }
 
-    /// Under "Something's brewing": one tap sends it, and not the line on the card.
+    /// Under "Something's brewing". A 🚨 has lines of its own, so one of ours on the card isn't what they get. Your own words are.
     func brewing(_ model: AppModel) -> String {
-        isNobody(model) ? "Goes in your log right away. Nobody is told." : "Sends \(them(model)) a poo warning instead, right away"
+        if isNobody(model) { return "Goes in your log right away. Nobody is told." }
+        let warning = says(for: .warning).words == nil ? "a poo warning instead" : "a poo warning with your words"
+        return "Sends \(them(model)) \(warning), \(model.offline ? "once you're back online" : "right away")"
     }
 
     func says(for type: PooType) -> Says {
