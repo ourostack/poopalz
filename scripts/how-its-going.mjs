@@ -76,6 +76,7 @@ show("Phones' owners told that", pick({
 show("Did telling somebody work? People told, except of company", pick({
   told_reached: "Apple took it for their phone", told_no_phone: "no phone to ping", told_refused: "Apple refused it", told_no_answer: "Apple didn't answer",
 }));
+show("Pings that waited for a phone until they weren't news", pick({ missed_too_old: "given up on" }));
 show("Pushes Apple refused that it should have taken, of any kind", pick({ push_refused: "refused" }));
 show("Can we ping them? Phones, once each day they're open", pick({
   pings_on: "yes", pings_off: "they said no", pings_never_asked: "iOS never asked them", pings_broken: "allowed, but couldn't register",

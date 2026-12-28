@@ -2,14 +2,14 @@ import { alreadyHasAccount, clearExpired, identityRows, newSecret, postChallenge
 import PostalMime from "postal-mime";
 import type { Env } from "./env";
 import { getBowl, putBowlKey, putDetails } from "./bowl";
-import { authenticate, later, me, missedSince, notify, sendMissed, type Account, type Ctx } from "./context";
+import { authenticate, forgetOld, later, me, notify, sendMissed, type Account, type Ctx } from "./context";
 import { claimInvites, findPals, hideSuggestion, setFindable } from "./findpals";
 import { assertKind, cleanHandle, suggestHandle, cleanWords } from "./handles";
 import { deleteLog, getLog, putLog } from "./gutlog";
 import { ApiError, INVITE_ALPHABET, errorResponse, json, nowIso, onlyKeys, randomFrom, readJson, sha256Hex } from "./http";
 import { acceptRequest, addPal, areMutualPals, askPal, blockAccount, cancelInvite, createInvite, declineRequest, getInvite, inviteSent, listPals, newInviteCode, patchPal, removePal } from "./pals";
 import { PICTURE_EMOJI, getPicture, isTheirPicture, postPicture } from "./pictures";
-import { buildCompanyPush, buildDropPush, buildReactionPush, named, ourLine, type Says } from "./push";
+import { again, buildCompanyPush, buildDropPush, buildReactionPush, named, ourLine, type Says } from "./push";
 import { LIMITS, clientIp, enforce } from "./ratelimit";
 import { deleteSession, postSignIn, postSignInCode, postSignInEmail, revokeSignIns, signInWith } from "./signin";
 import { answered, dayOf, rise } from "./streaks";
@@ -361,17 +361,20 @@ async function land(db: D1Database, accountId: string, id: string, type: PooType
   const told = results.map((row) => row.id);
   if (to.length > 0 && !told.every((one) => to.includes(one))) return null;
   const added = to.filter((one) => !told.includes(one));
-  const { meta } = await db
-    .prepare("UPDATE drops SET type = ?3, landed_id = ?4, words = CASE WHEN ?5 THEN words ELSE ?6 END, our_line = CASE WHEN ?5 AND words IS NOT NULL THEN NULL ELSE ?8 END WHERE id = ?1 AND from_id = ?2 AND type = 'warning' AND at > ?7")
-    .bind(id, accountId, type, clientId, words === undefined && added.length === 0 ? 1 : 0, words ?? null, new Date(Date.now() - MAX_DROP_AGE_MS).toISOString(), ourLine)
-    .run();
-  const now = meta.changes === 1;
-  if (now && added.length > 0) await db.batch(added.map((one) => db.prepare("INSERT OR IGNORE INTO drop_recipients (drop_id, to_id) VALUES (?1, ?2)").bind(id, one)));
-  const [drop, answered] = await Promise.all([
-    db.prepare(`${A_DROP} WHERE d.from_id = ?1 AND d.id = ?2`).bind(accountId, id).first<DropRow>(),
-    db.prepare("SELECT account_id AS id FROM answers WHERE drop_id = ?1").bind(id).all<{ id: string }>(),
+  const brewing = "id = ?1 AND from_id = ?2 AND type = 'warning' AND at > ?3";
+  const since = new Date(Date.now() - MAX_DROP_AGE_MS).toISOString();
+  // All or nothing: once it has landed, sending it again tells nobody, so whoever has to hear is found in the same go.
+  const [, landing, drops, answers] = await db.batch<unknown>([
+    db.prepare(`INSERT OR IGNORE INTO drop_recipients (drop_id, to_id) SELECT ?1, value FROM json_each(?4) WHERE EXISTS (SELECT 1 FROM drops WHERE ${brewing})`)
+      .bind(id, accountId, since, JSON.stringify(added)),
+    db.prepare(`UPDATE drops SET type = ?4, landed_id = ?5, words = CASE WHEN ?6 THEN words ELSE ?7 END, our_line = CASE WHEN ?6 AND words IS NOT NULL THEN NULL ELSE ?8 END WHERE ${brewing}`)
+      .bind(id, accountId, since, type, clientId, words === undefined && added.length === 0 ? 1 : 0, words ?? null, ourLine),
+    db.prepare(`${A_DROP} WHERE d.from_id = ?1 AND d.id = ?2`).bind(accountId, id),
+    db.prepare("SELECT account_id AS id FROM answers WHERE drop_id = ?1").bind(id),
   ]);
-  return drop && { ...drop, now, added, told: [...told, ...added], answered: answered.results.map((row) => row.id) };
+  const now = landing.meta.changes === 1;
+  const drop = drops.results[0] as DropRow | undefined;
+  return drop ? { ...drop, now, added, told: [...told, ...added], answered: (answers.results as { id: string }[]).map((row) => row.id) } : null;
 }
 
 /** The pal they went because of, and what that made their streak. */
@@ -382,12 +385,16 @@ async function tell(c: Ctx, account: Account, drop: MyDrop, says: Says, recipien
   const away = recipients.filter((to) => !seated?.see.includes(to));
   // Builds from before loos can only join the first person there, if they were told about that drop.
   const first = seated?.first && seated.first !== drop.id ? seated.first : null;
+  // If this fails they're still told, and an older build opens the feed.
   const { results } = first
-    ? await c.env.DB.prepare("SELECT to_id AS id FROM drop_recipients WHERE drop_id = ?1 UNION SELECT from_id FROM drops WHERE id = ?1").bind(first).all<{ id: string }>()
+    ? await c.env.DB.prepare("SELECT to_id AS id FROM drop_recipients WHERE drop_id = ?1 UNION SELECT from_id FROM drops WHERE id = ?1").bind(first).all<{ id: string }>().catch((err) => {
+      console.error("who was told failed", err);
+      return { results: [] as { id: string }[] };
+    })
     : { results: [] };
   const invited = new Set(results.map((row) => row.id));
   const push = (to: string[], more: { liveDropId?: string; too?: boolean; streak?: number } = {}) => {
-    if (to.length > 0) notify(c, to, account.id, null, () => buildDropPush(account.name, drop.type, drop.id, says, more));
+    if (to.length > 0) notify(c, to, account.id, null, () => buildDropPush(account.name, drop.type, drop.id, says, more), drop.at);
   };
   const sat = new Set(landed ? [] : [...(because ? [because.of] : []), ...(seated?.asleep ?? [])]);
   const live = (to: string) => (first && invited.has(to) ? first : undefined);
@@ -552,7 +559,12 @@ async function react(c: Ctx): Promise<Response> {
     .bind(dropId, account.id, emoji, now, picture)
     .first<{ at: string }>())!;
   if (drop.from_id !== account.id) {
-    const [, streak] = await rise(db, drop.from_id, account.id, () => answered(db, dropId, account.id));
+    // The reaction is saved, so asking again wouldn't tell them. They hear now, without the streak if that failed.
+    const [, streak] = await rise(db, drop.from_id, account.id, () => answered(db, dropId, account.id)).catch((err) => {
+      console.error("streak failed", err);
+      later(c, () => again(() => answered(db, dropId, account.id)));
+      return [null, 0] as const;
+    });
     const seen = await reacted(c.env, dropId, account.name, emoji, picture, at, body.thrown === true);
     later(c, () => addOne(db, picture ? "reacted_picture" : (REACTION_EMOJI as readonly string[]).includes(emoji) ? "reacted_quick" : "reacted_any"));
     // Changing your mind isn't news.
@@ -645,12 +657,12 @@ export default {
 
   /** Clears out what has expired: sign-in proofs, app keys no phone uses any more, pictures that were only thrown or have been taken back, rate-limit counts with their IP addresses, crash reports, and who old invites went to. */
   async scheduled(_event: ScheduledController, env: Env): Promise<void> {
+    await forgetOld(env.DB);
     await env.DB.batch([
       ...clearExpired({ db: env.DB }),
       env.DB.prepare("DELETE FROM here WHERE at < ?1").bind(new Date(Date.now() - LONGEST_MS).toISOString()),
       // A day is long enough for a loo, and for somebody to report one that was taken back.
       env.DB.prepare("DELETE FROM pictures WHERE at < ?1 AND id NOT IN (SELECT picture FROM reactions WHERE picture IS NOT NULL UNION SELECT picture FROM drops WHERE picture IS NOT NULL)").bind(new Date(Date.now() - 86_400_000).toISOString()),
-      env.DB.prepare("DELETE FROM missed WHERE created_at < ?1").bind(missedSince()),
       env.DB.prepare("DELETE FROM diagnostics WHERE received_at < ?1").bind(new Date(Date.now() - 90 * 86_400_000).toISOString()),
       env.DB.prepare("UPDATE invites SET to_hash = NULL, to_phone_hash = NULL WHERE (to_hash IS NOT NULL OR to_phone_hash IS NOT NULL) AND (joined_id IS NOT NULL OR created_at < ?1)").bind(new Date(Date.now() - 90 * 86_400_000).toISOString()),
     ]);
