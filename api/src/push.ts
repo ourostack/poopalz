@@ -1,5 +1,6 @@
 import { base64url } from "./http";
 import type { Env } from "./env";
+import { sendFcm } from "./fcm";
 import lines from "../../Packages/PoopalzCore/Sources/PoopalzCore/Resources/lines.json";
 import { DROP_EMOJI, type PooType } from "./types";
 
@@ -162,16 +163,21 @@ export function buildCompanyPush(names: string[], dropId: string, line: number, 
 }
 
 export interface Device {
+  /** An Android phone's is its Firebase token. */
   apns_token: string;
-  environment: "sandbox" | "production";
+  environment: "sandbox" | "production" | "fcm";
 }
 
 export function apnsHost(environment: Device["environment"]): string {
   return environment === "production" ? "api.push.apple.com" : "api.sandbox.push.apple.com";
 }
 
-export function pushConfigured(env: Env): boolean {
-  return Boolean(env.APNS_KEY_P8 && env.APNS_KEY_ID);
+const apnsConfigured = (env: Env) => Boolean(env.APNS_KEY_P8 && env.APNS_KEY_ID);
+
+/** Whether we can push at all, or to this phone. */
+export function pushConfigured(env: Env, device?: Device): boolean {
+  const fcm = Boolean(env.FCM_SERVICE_ACCOUNT);
+  return device ? (device.environment === "fcm" ? fcm : apnsConfigured(env)) : fcm || apnsConfigured(env);
 }
 
 let cachedJwt: { key: string; token: string; issuedAt: number } | undefined;
@@ -214,13 +220,23 @@ export async function providerToken(env: Env, nowSeconds = Math.floor(Date.now()
   return token;
 }
 
+/** Sends one message to each device, iPhone or Android, and returns the tokens that were accepted. Never throws. */
+export async function sendPush(env: Env, devices: Device[], message: PushMessage): Promise<Set<string>> {
+  const isAndroid = (device: Device) => device.environment === "fcm";
+  const [apns, fcm] = await Promise.all([
+    sendApns(env, devices.filter((device) => !isAndroid(device)), message),
+    sendFcm(env, devices.filter(isAndroid).map((device) => device.apns_token), message),
+  ]);
+  return new Set([...apns, ...fcm]);
+}
+
 /**
  * Sends one message to each device and returns the tokens APNs accepted it for. Devices APNs reports as gone
  * (410, or 400 BadDeviceToken) are deleted. Never throws.
  */
-export async function sendPush(env: Env, devices: Device[], message: PushMessage): Promise<Set<string>> {
+async function sendApns(env: Env, devices: Device[], message: PushMessage): Promise<Set<string>> {
   const reached = new Set<string>();
-  if (!pushConfigured(env) || devices.length === 0) return reached;
+  if (!apnsConfigured(env) || devices.length === 0) return reached;
   let jwt: string;
   try {
     jwt = await providerToken(env);

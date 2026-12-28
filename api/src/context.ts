@@ -93,7 +93,7 @@ async function nextLines(db: D1Database, to: string[], { kind, line }: Lines): P
 
 /** A phone can get pushes now: sends it the newest three things it missed, oldest first, and forgets the rest. */
 export async function sendMissed(env: Env, accountId: string, device: Device): Promise<void> {
-  if (!pushConfigured(env)) return;
+  if (!pushConfigured(env, device)) return;
   const [fresh] = await env.DB.batch<{ payload: string }>([
     // Not from somebody they've muted since, or about details that have been taken back.
     env.DB.prepare(
@@ -131,7 +131,7 @@ export async function me(c: Ctx, account: Account) {
     pooCount: account.poo_count,
     palCount: pals?.n ?? 0,
     findable: account.findable === 1,
-    byPhone: !!kept && kept === signIns.filter((kind) => kind !== "apple").length,
+    byPhone: !!kept && kept === signIns.filter((kind) => kind === "email" || kind === "phone").length,
     signIns,
   };
 }

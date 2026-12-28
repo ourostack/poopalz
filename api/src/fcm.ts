@@ -1,0 +1,98 @@
+import type { Env } from "./env";
+import { base64url } from "./http";
+import type { PushMessage } from "./push";
+
+const TOKEN_URL = "https://oauth2.googleapis.com/token";
+
+interface ServiceAccount {
+  project_id: string;
+  client_email: string;
+  private_key: string;
+}
+
+let cached: { account: string; token: string; expiresAt: number } | undefined;
+
+/** Trades a claim signed with the service account's key for a token that sends for an hour. */
+async function accessToken(account: ServiceAccount): Promise<string> {
+  const now = Math.floor(Date.now() / 1000);
+  if (cached?.account === account.client_email && cached.expiresAt > now + 60) return cached.token;
+  const pem = account.private_key.replace(/-----[^-]+-----|\\n|\s/g, "");
+  const algorithm = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" };
+  const key = await crypto.subtle.importKey("pkcs8", Uint8Array.from(atob(pem), (char) => char.charCodeAt(0)), algorithm, false, ["sign"]);
+  const encoder = new TextEncoder();
+  const part = (value: object) => base64url(encoder.encode(JSON.stringify(value)));
+  const claims = { iss: account.client_email, scope: "https://www.googleapis.com/auth/firebase.messaging", aud: TOKEN_URL, iat: now, exp: now + 3600 };
+  const unsigned = `${part({ alg: "RS256", typ: "JWT" })}.${part(claims)}`;
+  const signature = await crypto.subtle.sign(algorithm.name, key, encoder.encode(unsigned));
+  const assertion = `${unsigned}.${base64url(new Uint8Array(signature))}`;
+  const res = await fetch(TOKEN_URL, { method: "POST", body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion }) });
+  if (!res.ok) throw new Error(`token ${res.status}`);
+  const { access_token, expires_in } = (await res.json()) as { access_token: string; expires_in: number };
+  cached = { account: account.client_email, token: access_token, expiresAt: now + expires_in };
+  return access_token;
+}
+
+/** Google says a phone is gone with a 404, or a 400 that blames the token. Any other 400 is a mistake in the message. */
+async function isGone(res: Response): Promise<boolean> {
+  if (res.status !== 400) return res.status === 404;
+  const { error } = (await res.json()) as { error?: { details?: { fieldViolations?: { field?: string }[] }[] } };
+  return Boolean(error?.details?.some((detail) => detail.fieldViolations?.some(({ field }) => field === "message.token")));
+}
+
+/** What an iPhone gets, as Android shows it: `thread-id` is the notification channel, and everything beside `aps` is data for a tap. */
+function forAndroid(token: string, { payload, collapseId }: PushMessage): object {
+  const { aps, ...data } = payload as { aps: { alert: { title: string; body: string }; "thread-id": string }; [key: string]: unknown };
+  return {
+    token,
+    notification: aps.alert,
+    data,
+    // As long as `missed` keeps a push. A tag makes a newer one take the older one's place.
+    android: { priority: "high", ttl: "172800s", notification: { channel_id: aps["thread-id"], ...(collapseId && { tag: collapseId }) } },
+  };
+}
+
+/**
+ * Sends one message to Android phones and returns the tokens Google accepted it for. Phones Google says are gone are
+ * deleted. Never throws.
+ */
+export async function sendFcm(env: Env, tokens: string[], message: PushMessage): Promise<Set<string>> {
+  const reached = new Set<string>();
+  if (!env.FCM_SERVICE_ACCOUNT || tokens.length === 0) return reached;
+  let account: ServiceAccount;
+  try {
+    account = JSON.parse(env.FCM_SERVICE_ACCOUNT) as ServiceAccount;
+  } catch {
+    // The parser's own message quotes the secret.
+    console.error("fcm: FCM_SERVICE_ACCOUNT isn't JSON");
+    return reached;
+  }
+  let authorization: string;
+  try {
+    authorization = `Bearer ${await accessToken(account)}`;
+  } catch (err) {
+    console.error("fcm: no access token", err);
+    return reached;
+  }
+  await Promise.all(
+    tokens.map(async (token) => {
+      try {
+        const res = await fetch(`https://fcm.googleapis.com/v1/projects/${account.project_id}/messages:send`, {
+          method: "POST",
+          headers: { authorization, "content-type": "application/json" },
+          body: JSON.stringify({ message: forAndroid(token, message) }),
+        });
+        if (res.ok) {
+          reached.add(token);
+          console.log(`fcm: 200 ${message.payload.kind}`);
+        } else if (await isGone(res)) {
+          await env.DB.prepare("DELETE FROM devices WHERE apns_token = ?1").bind(token).run();
+        } else {
+          console.error(`fcm: ${res.status}`);
+        }
+      } catch (err) {
+        console.error("fcm: send failed", err);
+      }
+    }),
+  );
+  return reached;
+}
