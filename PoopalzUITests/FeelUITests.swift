@@ -27,7 +27,8 @@ final class FeelUITests: XCTestCase {
                     // A slow Mac once took 10.6 (#304), so the limit is where that freeze begins.
                     let tapped = Date()
                     app.buttons["me.settings"].tap()
-                    XCTAssertTrue(app.descendants(matching: .any)[landmark].firstMatch.waitForExistence(timeout: patience), "Settings didn't open")
+                    // Not open by now is a longer freeze, or a tap the simulator lost while Poopalz went on answering (#358).
+                    guard app.descendants(matching: .any)[landmark].firstMatch.waitForExistence(timeout: patience) else { return XCTFail("Settings didn't open in \(Int(patience)) s") }
                     XCTAssertLessThan(Date().timeIntervalSince(tapped), 15, "Settings froze as it opened")
                 }
                 XCTAssertTrue(app.descendants(matching: .any)[landmark].firstMatch.waitForExistence(timeout: patience), "\(tab) didn't open")
