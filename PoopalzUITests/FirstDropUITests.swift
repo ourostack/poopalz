@@ -1024,7 +1024,8 @@ final class FirstDropUITests: XCTestCase {
         app.buttons["wheel.drop"].doubleTap()
         let told = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Sent to 2 pals.'")).firstMatch
         XCTAssertTrue(told.waitForExistence(timeout: patience))
-        XCTAssertTrue(app.buttons["celebration.done"].wait(for: \.isHittable, toEqual: true, timeout: patience))
+        let canTap = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: app.buttons["celebration.done"])
+        XCTAssertEqual(XCTWaiter.wait(for: [canTap], timeout: patience), .completed)
         proof("few-sent")
         app.buttons["celebration.done"].tap()
         XCTAssertTrue(app.buttons["celebration.done"].waitForNonExistence(timeout: patience))
