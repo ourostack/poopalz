@@ -108,9 +108,10 @@ struct WheelScreen: View {
 
     private var brewingButton: some View {
         VStack(spacing: 6) {
-            // On one line wherever its full width fits. Beside the card it can be offered a hair less, and would wrap.
+            // On one line wherever its full width fits. The words can still miss that by a hair, so they may shrink by it;
+            // without that they lose the 🚨 to an ellipsis, which no test sees.
             ViewThatFits(in: .horizontal) {
-                brewingWords.lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                brewingWords.lineLimit(1).minimumScaleFactor(0.9).fixedSize(horizontal: true, vertical: false)
                 brewingWords
             }
             Text(pick.brewing(model))
