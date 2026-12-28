@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
-import { checkAsc, checkCloudflare, checkPush, explainAsc } from "./canary.mjs";
+import { checkAsc, checkCloudflare, checkPings, checkPush, explainAsc } from "./canary.mjs";
 
 const pem = generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ type: "pkcs8", format: "pem" });
 const ascEnv = { APP_STORE_CONNECT_API_ISSUER_ID: "iss", APP_STORE_CONNECT_API_KEY_ID: "KEY123", APP_STORE_CONNECT_API_KEY_BASE64: Buffer.from(pem).toString("base64") };
@@ -92,4 +92,16 @@ test("checkPush fails when no phone is registered, when Apple refuses, and witho
   assert.match(refused, /HTTP 400: BadDeviceToken/);
   assert.doesNotMatch(refused, /ab12/);
   assert.match(await checkPush({ env: cfEnv, send: none, log: quiet }), /Missing repo secret.*APNS_KEY_P8/);
+});
+
+test("checkPings fails for a phone that couldn't register and a push Apple refused, and reads two days", async () => {
+  const asked = [];
+  const totals = (results) => async (_url, opts) => { asked.push(JSON.parse(opts.body)); return reply(200, { success: true, result: [{ results }] }); };
+  const now = new Date("2026-12-28T07:17:00Z");
+  assert.equal(await checkPings({ env: cfEnv, fetchImpl: totals([]), log: quiet, now }), null);
+  assert.deepEqual(asked[0].params, ["2026-12-27"]);
+  assert.doesNotMatch(asked[0].sql, /pings_off|never_asked|no_phone|no_answer/);
+  assert.match(await checkPings({ env: cfEnv, fetchImpl: totals([{ name: "pings_broken", count: 2 }]), log: quiet, now }), /2 time\(s\), a phone that allows pings/);
+  assert.match(await checkPings({ env: cfEnv, fetchImpl: totals([{ name: "push_refused", count: 1 }]), log: quiet, now }), /1 time\(s\), Apple refused/);
+  assert.match(await checkPings({ env: cfEnv, fetchImpl: async () => reply(403, { success: false, errors: [] }), log: quiet, now }), /Couldn't read the totals/);
 });
