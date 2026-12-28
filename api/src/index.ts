@@ -229,7 +229,7 @@ async function deleteDrop(c: Ctx): Promise<Response> {
   // Before their place goes, which is how the room is found.
   await leave(c.env, account.id, drop.id).catch((err) => console.error("loo failed", err));
   await db.batch([
-    db.prepare("INSERT OR IGNORE INTO deleted_drops (from_id, key, at) SELECT from_id, value, ?2 FROM drops, json_each(json_array(client_id, landed_id)) WHERE id = ?1 AND value IS NOT NULL").bind(drop.id, nowIso()),
+    db.prepare("INSERT OR IGNORE INTO deleted_drops (from_id, key, at) SELECT d.from_id, k.value, ?2 FROM drops d, json_each(json_array(d.client_id, d.landed_id)) k WHERE d.id = ?1 AND k.value IS NOT NULL").bind(drop.id, nowIso()),
     // Only while it's there, so doing this twice takes off one.
     db.prepare("UPDATE accounts SET poo_count = MAX(poo_count - 1, 0) WHERE id = (SELECT from_id FROM drops WHERE id = ?1)").bind(drop.id),
     db.prepare("DELETE FROM here WHERE drop_id = ?1").bind(drop.id),
