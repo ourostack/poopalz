@@ -774,8 +774,11 @@ struct AppModelTests {
         model.logPrivately(.pizza)
         await until { model.log.entries.last?.spot != nil }
         #expect(model.log.entries.map(\.spot) == [nil, [51.51, -0.13]])
+        let saved = GutLogFile(url: folder.appendingPathComponent("log.json"))
+        #expect(try saved.load().entries.map(\.spot) == [nil, [51.51, -0.13]])
         model.forgetWhere()
         #expect(model.log.entries.allSatisfy { $0.spot == nil })
+        #expect(try !saved.load().hasSpots)
         #expect(!model.remembersWhere)
         // On again, until it's turned off in Settings.
         #expect(await model.rememberWhere())

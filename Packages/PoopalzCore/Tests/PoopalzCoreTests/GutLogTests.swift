@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Testing
 @testable import PoopalzCore
@@ -71,6 +72,44 @@ import Testing
 }
 
 @Suite struct TheGutReport {
+    /// `spot` was left out of the saved log without a word (#318). A new property fails here until it has a value below
+    /// and comes back after saving.
+    @Test func everythingInTheLogIsSaved() throws {
+        var entry = GutLogEntry(type: .baby, at: Clock.now, bristol: .four, notices: [.bloating, .strained], dropID: "d-1", ate: [.spicy])
+        entry.editedAt = Clock.now
+        entry.badges = ["elbowThigh"]
+        entry.ateNote = "vindaloo"
+        entry.spot = [51.51, -0.13]
+        entry.shown = ["pal-1"]
+        entry.shownAt = Clock.now
+        var log = GutLog(entries: [GutLogEntry(type: .baby, at: Clock.daysAgo(9))])
+        log.removeAll(now: Clock.daysAgo(8))
+        log.forgetSpots(now: Clock.daysAgo(7))
+        log.setBowl(["pal-1"], now: Clock.now)
+        log.add(entry)
+
+        let file = GutLogFile(url: FileManager.default.temporaryDirectory.appending(path: "\(UUID()).json"))
+        defer { try? FileManager.default.removeItem(at: file.url) }
+        try file.save(log)
+        let key = SymmetricKey(size: .bits256)
+        for back in [try file.load(), try LogSeal.open(LogSeal.lock(log, key: key, accountID: "a"), key: key, accountID: "a")] {
+            expectAllSaved(log, back, blank: GutLog())
+            expectAllSaved(entry, try #require(back.entries.first), blank: GutLogEntry(type: .pizza, at: Clock.daysAgo(1)))
+        }
+    }
+
+    private func expectAllSaved<T>(_ filled: T, _ back: T, blank: T) {
+        func same<Value: Equatable>(_ a: Value, _ b: Any) -> Bool { a == b as? Value }
+        for ((mine, saved), empty) in zip(zip(Mirror(reflecting: filled).children, Mirror(reflecting: back).children), Mirror(reflecting: blank).children) {
+            let name = "\(T.self).\(mine.label ?? "?")"
+            guard let value = mine.value as? any Equatable, !same(value, empty.value) else {
+                Issue.record("\(name) needs a value in this test")
+                continue
+            }
+            if !same(value, saved.value) { Issue.record("\(name) isn't saved") }
+        }
+    }
+
     @Test func aNewLogHasNoBaseline() {
         let report = GutReport(log: log([(1, .goodOl, nil, []), (2, .perfect, nil, [])]), asOf: Clock.now)
         #expect(report.weekCount == 2)

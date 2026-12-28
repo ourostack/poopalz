@@ -136,8 +136,11 @@ struct WheelScreen: View {
         // In very large text each line's height is its own, and the wheel mustn't change size as you turn it.
         let under = textSize.isAccessibilitySize && !model.isAlone ? .infinity : underHeight + (posture == .closed ? stripHeight + Self.spacing : 0)
         let fit = Self.fit(page: page, heading: headingHeight, under: under)
-        // In large text it's taller than the wheel, so it starts level with it, with "Something's brewing" first.
-        let isTall = fit.isBeside && underHeight > fit.wheel
+        // In very large text it can be taller than the wheel, so "Something's brewing" comes first. The text size decides,
+        // as the height changes with what it says, and the button mustn't jump as you turn the wheel.
+        let isLarge = fit.isBeside && textSize.isAccessibilitySize
+        // Taller than the wheel, it starts level with it.
+        let isTall = isLarge || fit.isBeside && underHeight > fit.wheel
         let around = fit.isBeside ? AnyLayout(HStackLayout(alignment: isTall ? .top : .center, spacing: Self.spacing)) : AnyLayout(VStackLayout(spacing: Self.spacing))
         return ZStack {
             Palette.cream.ignoresSafeArea()
@@ -161,9 +164,9 @@ struct WheelScreen: View {
                                 .zIndex(1)
                                 .accessibilityHint(pick.who(model))
                             VStack(spacing: Self.spacing) {
-                                if isTall { brewingButton }
+                                if isLarge { brewingButton }
                                 SendCard { choosing = model.visit }
-                                if !isTall { brewingButton }
+                                if !isLarge { brewingButton }
                                 // Counted too, so its buttons aren't under the tab bar.
                                 PushAskCard()
                             }
