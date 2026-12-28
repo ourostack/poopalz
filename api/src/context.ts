@@ -1,7 +1,7 @@
 import type { Env } from "./env";
 import { ApiError, nowIso, sha256Hex } from "./http";
 import { addOne } from "./telemetry";
-import { linesIn, pushConfigured, sendPush, type Device, type Lines, type PushMessage } from "./push";
+import { linesIn, pushConfigured, sendPush, type Answer, type Device, type Lines, type PushMessage } from "./push";
 
 export interface Account {
   id: string;
@@ -61,18 +61,27 @@ export function notify(c: Ctx, to: string[], from: string, lines: Lines | null, 
     await Promise.all([...Map.groupBy(phones.keys(), (id) => line.get(id) ?? 0)].map(async ([n, ids]) => {
       const message = build(n);
       const devices = ids.flatMap((id) => phones.get(id)!).filter((r): r is typeof r & Device => r.apns_token !== null);
-      const reached = await sendPush(c.env, devices, message);
-      const told = new Set(devices.filter((r) => reached.has(r.apns_token)).map((r) => r.account_id));
+      const answers = await sendPush(c.env, devices, message);
+      const told = new Set(devices.filter((r) => answers.get(r.apns_token) === "reached").map((r) => r.account_id));
       if (told.size > 0) for (const what of message.counts) later(c, () => addOne(db, `pushed_${what}`, "api", told.size));
       const missed = ids.filter((id) => !told.has(id));
       // Company is only news while they're there.
-      if (missed.length === 0 || message.payload.kind === "company") return;
+      if (message.payload.kind === "company") return;
+      for (const [end, who] of Map.groupBy(ids, (id) => howItWent(phones.get(id)!.map((row) => answers.get(row.apns_token ?? ""))))) {
+        later(c, () => addOne(db, `told_${end}`, "api", who.length));
+      }
+      if (missed.length === 0) return;
       await db
         .prepare("INSERT OR REPLACE INTO missed (account_id, from_id, kind, payload, created_at) SELECT value, ?2, ?3, ?4, ?5 FROM json_each(?1) WHERE true")
         .bind(JSON.stringify(missed), from, message.payload.kind, JSON.stringify(message.payload), nowIso())
         .run();
     }));
   });
+}
+
+/** How telling one person went, over all their phones: the best of them, and a fault before a phone that's gone. */
+function howItWent(answers: Array<Answer | undefined>): Exclude<Answer, "gone"> | "no_phone" {
+  return (["reached", "refused", "no_answer"] as const).find((one) => answers.includes(one)) ?? "no_phone";
 }
 
 /**
@@ -106,8 +115,8 @@ export async function sendMissed(env: Env, accountId: string, device: Device): P
   ]);
   const waiting = fresh.results.reverse();
   while (waiting.length > 0) {
-    const reached = await sendPush(env, [device], { payload: JSON.parse(waiting[0].payload), counts: [] });
-    if (reached.size === 0) break;
+    const answers = await sendPush(env, [device], { payload: JSON.parse(waiting[0].payload), counts: [] });
+    if (answers.get(device.apns_token) !== "reached") break;
     waiting.shift();
   }
   if (waiting.length === 0) return;

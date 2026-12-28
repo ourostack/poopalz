@@ -1,6 +1,6 @@
 import type { Env } from "./env";
 import { base64url } from "./http";
-import type { PushMessage } from "./push";
+import type { Answer, PushMessage } from "./push";
 
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 /** A Google that never answers can't hold up what's written down once everybody's phone has been tried. */
@@ -13,6 +13,10 @@ interface ServiceAccount {
 }
 
 let cached: { account: string; token: string; expiresAt: number } | undefined;
+
+/** Google is having trouble, which passes. */
+const isBusy = (status: number) => status === 429 || status >= 500;
+class NoAnswer extends Error {}
 
 /** Trades a claim signed with the service account's key for a token that sends for an hour. */
 async function accessToken(account: ServiceAccount): Promise<string> {
@@ -27,7 +31,9 @@ async function accessToken(account: ServiceAccount): Promise<string> {
   const unsigned = `${part({ alg: "RS256", typ: "JWT" })}.${part(claims)}`;
   const signature = await crypto.subtle.sign(algorithm.name, key, encoder.encode(unsigned));
   const assertion = `${unsigned}.${base64url(new Uint8Array(signature))}`;
-  const res = await fetch(TOKEN_URL, { method: "POST", signal: AbortSignal.timeout(PATIENCE_MS), body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion }) });
+  const res = await fetch(TOKEN_URL, { method: "POST", signal: AbortSignal.timeout(PATIENCE_MS), body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion }) })
+    .catch((err) => { throw new NoAnswer(String(err)); });
+  if (isBusy(res.status)) throw new NoAnswer(`token ${res.status}`);
   if (!res.ok) throw new Error(`token ${res.status}`);
   const { access_token, expires_in } = (await res.json()) as { access_token: string; expires_in: number };
   cached = { account: account.client_email, token: access_token, expiresAt: now + expires_in };
@@ -64,26 +70,27 @@ function forAndroid(token: string, { payload, collapseId }: PushMessage): object
 }
 
 /**
- * Sends one message to Android phones and returns the tokens Google accepted it for. Phones Google says are gone are
+ * Sends one message to Android phones and returns what came of each, by token. Phones Google says are gone are
  * deleted. Never throws.
  */
-export async function sendFcm(env: Env, tokens: string[], message: PushMessage): Promise<Set<string>> {
-  const reached = new Set<string>();
-  if (!env.FCM_SERVICE_ACCOUNT || tokens.length === 0) return reached;
+export async function sendFcm(env: Env, tokens: string[], message: PushMessage): Promise<Map<string, Answer>> {
+  const answers = new Map<string, Answer>();
+  if (!env.FCM_SERVICE_ACCOUNT || tokens.length === 0) return answers;
+  const all = (answer: Answer) => new Map(tokens.map((token) => [token, answer]));
   let account: ServiceAccount;
   try {
     account = JSON.parse(env.FCM_SERVICE_ACCOUNT) as ServiceAccount;
   } catch {
     // The parser's own message quotes the secret.
     console.error("fcm: FCM_SERVICE_ACCOUNT isn't JSON");
-    return reached;
+    return all("refused");
   }
   let authorization: string;
   try {
     authorization = `Bearer ${await accessToken(account)}`;
   } catch (err) {
     console.error("fcm: no access token", err);
-    return reached;
+    return all(err instanceof NoAnswer ? "no_answer" : "refused");
   }
   await Promise.all(
     tokens.map(async (token) => {
@@ -95,19 +102,22 @@ export async function sendFcm(env: Env, tokens: string[], message: PushMessage):
           body: JSON.stringify({ message: forAndroid(token, message) }),
         });
         if (res.ok) {
-          reached.add(token);
+          answers.set(token, "reached");
           console.log(`fcm: 200 ${message.payload.kind}`);
         } else if (await isGone(res)) {
+          answers.set(token, "gone");
           await env.DB.prepare("DELETE FROM devices WHERE apns_token = ?1").bind(token).run();
         } else {
+          answers.set(token, isBusy(res.status) ? "no_answer" : "refused");
           // It may have been taken back early, so the next push asks for a new one.
           if (res.status === 401) cached = undefined;
           console.error(`fcm: ${res.status}`);
         }
       } catch (err) {
         console.error("fcm: send failed", err);
+        if (!answers.has(token)) answers.set(token, "no_answer");
       }
     }),
   );
-  return reached;
+  return answers;
 }

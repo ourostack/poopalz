@@ -126,6 +126,27 @@ describe("pushes to Android", () => {
     expect(sent.android().map((m) => m.data.type)).toEqual(["coffee"]);
   });
 
+  it.each<[string, number | null, () => Response, (() => Response)?]>([
+    ["told_reached", null, () => new Response("{}")],
+    ["told_no_phone", null, () => Response.json({ error: { details: [{ errorCode: "UNREGISTERED" }] } }, { status: 404 })],
+    ["told_refused", 1, () => new Response("{}", { status: 403 })],
+    ["told_no_answer", null, () => new Response("{}", { status: 503 })],
+    ["told_no_answer", null, () => { throw new TypeError("offline"); }],
+    ["told_refused", 1, () => new Response("{}"), () => new Response("{}", { status: 400 })],
+    ["told_no_answer", null, () => new Response("{}"), () => new Response("{}", { status: 503 })],
+    ["told_no_answer", null, () => new Response("{}"), () => { throw new TypeError("offline"); }],
+  ])("counts how it went as %s", async (name, refused, phone, login) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await env.DB.prepare("DELETE FROM event_counts").run();
+    const [a, b] = [await account(), await account()];
+    await palUp(a, b);
+    await register(b, { fcmToken: TOKEN });
+    mockPush(phone, login);
+    await drop(a, "goodOl", "all", await withFcm());
+    const { results } = await env.DB.prepare("SELECT name, count FROM event_counts WHERE name LIKE 'told_%' OR name = 'push_refused' ORDER BY name").all();
+    expect(results).toEqual([...(refused ? [{ name: "push_refused", count: 1 }] : []), { name, count: 1 }]);
+  });
+
   it("asks for a new access token once Google refuses the one it has", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const [a, b] = [await account(), await account()];

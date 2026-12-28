@@ -1,4 +1,5 @@
 import { base64url } from "./http";
+import { addOne } from "./telemetry";
 import type { Env } from "./env";
 import { sendFcm } from "./fcm";
 import lines from "../../Packages/PoopalzCore/Sources/PoopalzCore/Resources/lines.json";
@@ -220,29 +221,35 @@ export async function providerToken(env: Env, nowSeconds = Math.floor(Date.now()
   return token;
 }
 
-/** Sends one message to each device, iPhone or Android, and returns the tokens that were accepted. Never throws. */
-export async function sendPush(env: Env, devices: Device[], message: PushMessage): Promise<Set<string>> {
+/**
+ * What came of a push to one phone. `gone`: the app isn't there any more, or its pings are off. `refused`: Apple or Google
+ * should have taken it, so something of ours is wrong. `no_answer`: they were busy or couldn't be reached, and may take it later.
+ */
+export type Answer = "reached" | "gone" | "refused" | "no_answer";
+
+/** Sends one message to each device, iPhone or Android, and returns what came of each, by token. Never throws. */
+export async function sendPush(env: Env, devices: Device[], message: PushMessage): Promise<Map<string, Answer>> {
   const isAndroid = (device: Device) => device.environment === "fcm";
   const [apns, fcm] = await Promise.all([
     sendApns(env, devices.filter((device) => !isAndroid(device)), message),
     sendFcm(env, devices.filter(isAndroid).map((device) => device.apns_token), message),
   ]);
-  return new Set([...apns, ...fcm]);
+  const answers = new Map([...apns, ...fcm]);
+  await countRefused(env, answers);
+  return answers;
 }
 
-/**
- * Sends one message to each device and returns the tokens APNs accepted it for. Devices APNs reports as gone
- * (410, or 400 BadDeviceToken) are deleted. Never throws.
- */
-async function sendApns(env: Env, devices: Device[], message: PushMessage): Promise<Set<string>> {
-  const reached = new Set<string>();
-  if (!apnsConfigured(env) || devices.length === 0) return reached;
+/** Sends one message to iPhones. Those APNs reports as gone (410, or 400 BadDeviceToken) are deleted. Never throws. */
+async function sendApns(env: Env, devices: Device[], message: PushMessage): Promise<Map<string, Answer>> {
+  const answers = new Map<string, Answer>();
+  if (!apnsConfigured(env) || devices.length === 0) return answers;
   let jwt: string;
   try {
     jwt = await providerToken(env);
   } catch (err) {
     console.error("apns: could not sign provider token", err);
-    return reached;
+    for (const device of devices) answers.set(device.apns_token, "refused");
+    return answers;
   }
   const body = JSON.stringify(message.payload);
   await Promise.all(
@@ -262,7 +269,7 @@ async function sendApns(env: Env, devices: Device[], message: PushMessage): Prom
           body,
         });
         if (res.ok) {
-          reached.add(device.apns_token);
+          answers.set(device.apns_token, "reached");
           console.log(`apns: 200 ${message.payload.kind} to a ${device.environment} device`);
           return;
         }
@@ -272,15 +279,24 @@ async function sendApns(env: Env, devices: Device[], message: PushMessage): Prom
         } catch {
           // no body
         }
-        if (res.status === 410 || reason === "BadDeviceToken" || reason === "Unregistered") {
+        const gone = res.status === 410 || reason === "Unregistered";
+        answers.set(device.apns_token, gone ? "gone" : res.status === 429 || res.status >= 500 ? "no_answer" : "refused");
+        if (!gone) console.error(`apns: ${res.status} ${reason} for ${device.environment} device`);
+        // A bad token is one of ours sent to the wrong place, so it counts as refused, and it's no use again either.
+        if (gone || reason === "BadDeviceToken") {
           await env.DB.prepare("DELETE FROM devices WHERE apns_token = ?1").bind(device.apns_token).run();
-          return;
         }
-        console.error(`apns: ${res.status} ${reason} for ${device.environment} device`);
       } catch (err) {
         console.error("apns: send failed", err);
+        if (!answers.has(device.apns_token)) answers.set(device.apns_token, "no_answer");
       }
     }),
   );
-  return reached;
+  return answers;
+}
+
+/** Every push Apple or Google should have taken and didn't, whatever it was for. The daily canary opens an issue for one. */
+async function countRefused(env: Env, answers: Map<string, Answer>): Promise<void> {
+  const refused = [...answers.values()].filter((one) => one === "refused").length;
+  if (refused > 0) await addOne(env.DB, "push_refused", "api", refused).catch((err) => console.error("push: could not count a refusal", err));
 }

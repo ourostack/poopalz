@@ -73,6 +73,13 @@ show("Phones' owners told that", pick({
   pushed_drop: "a pal went", pushed_drop_too: "a pal is going too", pushed_company: "company came in", pushed_reaction: "a pal reacted", pushed_picture: "a pal made them something", pushed_details: "a pal showed them how it went",
   pushed_pal: "they've a new pal", pushed_ask: "somebody asked", pushed_signup: "an invite signed up", pushed_streak: "(and their streak went up)",
 }));
+show("Did telling somebody work? People told, except of company", pick({
+  told_reached: "their phone was sent it", told_no_phone: "no phone to ping", told_refused: "Apple or Google refused it", told_no_answer: "Apple or Google didn't answer",
+}));
+show("Pushes Apple or Google refused that it should have taken, of any kind", pick({ push_refused: "refused" }));
+show("Can we ping them? Phones, once each day they're open", pick({
+  pings_on: "yes", pings_off: "they said no", pings_never_asked: "iOS never asked them", pings_broken: "allowed, but couldn't register",
+}));
 const weekly = counted.used_this_week;
 known.add("used_this_week");
 for (const [what, title] of [["account", "New accounts"], ["code", "Sign-in codes sent"], ["signin", "Sign-ins"], ["find", "Looking for pals"]]) {
