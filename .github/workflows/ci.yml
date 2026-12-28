@@ -183,6 +183,8 @@ jobs:
         run: python3 -I .github/scripts/testflight/notes.py check
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
+      - name: Drawing an idea in pencil still works
+        run: cd scripts/idea-drawing && npm ci --no-audit --no-fund && npm test
       - name: Test each Worker that has a package.json
         run: |
           set -euo pipefail
