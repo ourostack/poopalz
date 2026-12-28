@@ -118,7 +118,7 @@ main > section > h2:first-child { margin-top: 0; }
 
 .facts { display: grid; gap: 1.25rem; margin-block: 2rem; padding: 0; list-style: none; }
 .facts li { display: grid; gap: 0 1rem; align-items: baseline; margin: 0; }
-@media (min-width: 375px) { .facts li { grid-template-columns: 9.5rem minmax(0, 1fr); } }
+@media (min-width: 480px) { .facts li { grid-template-columns: 9.5rem minmax(0, 1fr); } }
 .facts strong { font-family: var(--font-heading); font-size: 1.875rem; line-height: 1.2; color: var(--primary); }
 
 .note, .urgent { margin-block: 1.5rem 0; padding: 1.25rem; border-radius: var(--radius-ouro-xl); background: var(--muted); }

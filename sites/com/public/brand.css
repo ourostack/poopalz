@@ -197,6 +197,7 @@ main > section > .ouro-page > h2:first-child, main h2:first-child { margin-top: 
 .beta, .seat { --accent: #61afae; --accent-foreground: #2c1a0d; --background: #fcf5eb; --foreground: #2c1a0d; --primary: #71421d; --primary-foreground: #fcf5eb; --ring: #2c1a0d; --destructive: #6d1c10; background: var(--accent); color: var(--accent-foreground); }
 .beta { display: flex; flex-wrap: wrap; align-items: center; gap: 2rem 3rem; padding: 2rem 1.5rem; border-radius: var(--radius-ouro-4xl); }
 .beta > :first-child { flex: 1 1 18rem; min-width: 0; container-type: inline-size; }
+.line { display: block; }
 .beta :is(h1, h2), .beta a:not(.ouro-button) { color: var(--foreground); }
 .beta-art { width: 11rem; margin-inline: auto; }
 .beta-art img { width: 100%; transform-origin: 50% 92%; }
