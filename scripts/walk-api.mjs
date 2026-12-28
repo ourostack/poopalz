@@ -14,10 +14,14 @@
 // A test keeps the app it drives awake in the background, where iOS would put it to sleep. GET /sleep/<simulator> stops
 // Poopalz on that simulator from running at all, and GET /wake/<simulator> lets it carry on.
 //
+// Without a key for Apple's pushes, it stands in for Apple: GET /phone/<name> gives that person a pretend phone, and GET /pings
+// answers with how many pushes pretend phones have been sent.
+//
 // A walk gives it ports of its own in OURO_BACKEND_PORT (this helper) and OURO_BACKEND_PORT_2 (the API).
 //
-// APNS_KEY_P8, APNS_KEY_ID and APNS_TEAM_ID in the environment turn pushes on. It never touches production.
+// APNS_KEY_P8, APNS_KEY_ID and APNS_TEAM_ID in the environment send pushes to real phones. It never touches production.
 import { spawn, spawnSync } from "node:child_process";
+import { generateKeyPairSync } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import http2 from "node:http2";
@@ -74,6 +78,9 @@ export function appOn(simulator, list) {
   return list.split("\n").filter((line) => line.includes(`/Devices/${simulator}/`) && /\/Poopalz\.app\/Poopalz(\s|$)/.test(line)).map((line) => parseInt(line, 10));
 }
 
+/** Gives whoever has this name a phone that can be pinged. It answers with one row when there's somebody to give it to. */
+export const pretendPhone = (name) => `INSERT INTO devices (apns_token, account_id, environment, updated_at) SELECT lower(hex(randomblob(32))), id, 'sandbox', datetime('now') FROM accounts WHERE name = '${name}' RETURNING apns_token`;
+
 const freePort = () => new Promise((resolve) => { const server = net.createServer().listen(0, "127.0.0.1", () => { const { port } = server.address(); server.close(() => resolve(port)); }); });
 
 /** Films the walk's simulators, each to its own file. Does nothing without a folder, and a film that fails stops nothing. */
@@ -128,11 +135,13 @@ async function main() {
   const state = mkdtempSync(path.join(tmpdir(), "poopalz-walk-"));
   const secrets = path.join(state, "env");
   const names = ["APNS_KEY_P8", "APNS_KEY_ID", "APNS_TEAM_ID"].filter((name) => process.env[name]);
-  const values = names.map((name) => `${name}="${process.env[name].replace(/\r?\n/g, "\\n")}"`);
+  const madeUp = { APNS_KEY_P8: generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ type: "pkcs8", format: "pem" }), APNS_KEY_ID: "WALKWALK00", APNS_TEAM_ID: "WALKWALK00" };
+  const values = Object.entries(names.length ? Object.fromEntries(names.map((name) => [name, process.env[name]])) : madeUp).map(([name, value]) => `${name}="${value.replace(/\r?\n/g, "\\n")}"`);
   // In a file only this user can read, never on a command line, where any process could see the key.
   writeFileSync(secrets, [`CONTACT_PEPPER="walk"`, `APNS_RELAY="http://127.0.0.1:${HELPER}/apns"`, `TEXT_RELAY="http://127.0.0.1:${HELPER}/texts"`, ...["TWILIO_KEY_SID", "TWILIO_KEY_SECRET", "TWILIO_VERIFY_SERVICE"].map((name) => `${name}="walk"`), ...values, ""].join("\n"), { mode: 0o600 });
   const env = { ...process.env, CLOUDFLARE_API_TOKEN: "", CI: "1" };
   for (const name of names) delete env[name];
+  const pretends = names.length === 0;
 
   const local = ["--local", "--persist-to", path.join(state, "db")];
   const migrated = spawnSync("npx", ["wrangler", "d1", "migrations", "apply", "poopalz", ...local], { cwd: api, env, stdio: "inherit" });
@@ -142,7 +151,7 @@ async function main() {
   const inside = await freePort();
   const signal = wire(API, inside);
   await signal.mend();
-  let mended = 0;
+  let [mended, pings] = [0, 0];
   const films = camera(process.env.WALK_FILMS);
   const worker = spawn("npx", ["wrangler", "dev", ...local, "--ip", "127.0.0.1", "--port", String(inside), "--env-file", secrets], { cwd: api, env, detached: true, stdio: ["ignore", "pipe", "inherit"] });
   worker.stdout.setEncoding("utf8").on("data", (text) => { process.stdout.write(text); reader.read(text); });
@@ -174,6 +183,13 @@ async function main() {
       console.log(`walk: ${nap[1]} ${apps[0]}, now ${state}`);
       return answer(200, state);
     }
+    const whose = /^\/phone\/([A-Za-z]+)$/.exec(url.pathname)?.[1];
+    if (whose && pretends) {
+      const made = spawnSync("npx", ["wrangler", "d1", "execute", "poopalz", ...local, "--json", "--command", pretendPhone(whose)], { cwd: api, env, encoding: "utf8" });
+      if (made.status !== 0) console.error(made.stdout, made.stderr);
+      return answer(made.status === 0 && JSON.parse(made.stdout)[0].results.length === 1 ? 200 : 404);
+    }
+    if (url.pathname === "/pings") return pings ? answer(200, String(pings)) : answer(404);
     if (url.pathname === "/device") return answer(reader.device ? 200 : 404);
     if (url.pathname.startsWith("/texts/")) {
       let sent = "";
@@ -186,6 +202,11 @@ async function main() {
     if (request.method !== "POST" || !device) return answer(404);
     let body = "";
     for await (const chunk of request) body += chunk;
+    if (pretends) {
+      pings += 1;
+      console.log(`walk: push ${pings} to a pretend phone: ${JSON.stringify(JSON.parse(body).aps?.alert ?? "a silent push")}`);
+      return answer(200);
+    }
     try {
       const sent = await relay(device, request.headers, body);
       console.log(`walk: Apple answered ${sent.status} ${sent.answer} to ${JSON.stringify(JSON.parse(body).aps?.alert ?? "a silent push")}`);

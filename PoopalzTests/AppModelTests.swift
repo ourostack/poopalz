@@ -687,6 +687,40 @@ struct AppModelTests {
         #expect(model.tooOld == 0)
     }
 
+    /// The loo you're still in says so once yours isn't waiting any more, however that came about.
+    @Test(arguments: ["iOS sent it", "the app sent it", "refused", "too old"]) func theLooStopsSayingItsWaiting(_ how: String) async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        var clock = Date()
+        let model = AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, now: { clock })
+        await join(model)
+        await fake.setOffline(true)
+        let pal = try #require(model.pals.first)
+        let audience = Audience.pals([pal.id])
+        let result = await model.drop(.goodOl, to: audience)
+        let loo = model.celebration(of: .goodOl, result, to: audience, dropID: nil)
+        #expect(loo.message == AppModel.queuedWords && loo.room.landed == nil)
+        let waiting = try #require(model.outbox.items.first)
+        switch how {
+        case "iOS sent it":
+            await model.iPhoneSent(IPhoneSends.label(waiting), answer: try JSONEncoder.poopalz.encode(["drop": Drop(id: "d-ios", type: waiting.type, at: waiting.at, recipientCount: 1)]))
+            #expect(loo.room.landed == "Sent to 1 pal.")
+        case "the app sent it":
+            await fake.setOffline(false)
+            await model.flushOutbox(force: true)
+            #expect(loo.room.landed == "Sent to 1 pal.")
+        case "refused":
+            await fake.setOffline(false)
+            await fake.setFailNextDrops(1, with: .api(status: 400, code: "not_a_pal", message: "You can only drop on your pals."))
+            await model.flushOutbox(force: true)
+            #expect(try #require(loo.room.landed).hasPrefix("Logged privately."))
+        default:
+            clock += 25 * 3600
+            await model.flushOutbox(force: true)
+            #expect(loo.room.landed == AppModel.tooOldWords)
+        }
+        #expect(model.outbox.isEmpty)
+    }
+
     /// iOS got it there, and the app never heard. A day later it still isn't one that never went.
     @Test func oneIOSGotThereIsNeverTooOld() async throws {
         let fake = FakePoopalzService(seed: .crowd())

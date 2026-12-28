@@ -697,7 +697,8 @@ final class AppModel {
     static let unsavedWords = "Your phone couldn't save your log. Free up some space before you close Poopalz."
     static let queuedWords = "Will tell your pals when you're back online. Just don't swipe Poopalz away."
     /// From Siri, when Poopalz isn't open. iOS takes its time over what an app that isn't open asks it to send.
-    static let queuedAsleepWords = "Logged. Your pals will hear sometime after you're back online, or once you open Poopalz."
+    static let queuedAsleepWords = "Logged. Your pals will hear sometime after you're back online. If you swipe Poopalz away, they'll hear once you open it again."
+    static let tooOldWords = "It waited a day to send, so your pals weren't told. It's still in your log."
     static let signedOutWords = "Logged. Will tell your pals once you've signed in again."
 
     /// Every drop your pals haven't been told about yet, as it's saved. Holds the kind, who to tell and when; never
@@ -729,8 +730,22 @@ final class AppModel {
             changeOutbox(of: account?.id) { $0.remove(item.id) }
             delivered(drop, logEntry: item.logEntry)
             offline = false
+            stopWaiting(item, .sent(recipients: drop.recipientCount))
         }
         await flushOutbox(force: true)
+    }
+
+    /// What tells the loo you're still in that yours isn't waiting any more, for each that is, by its log entry.
+    @ObservationIgnored private var stillSaysWaiting: [UUID: (DropOutcome) -> Void] = [:]
+
+    private func sayWhenItStopsWaiting(_ result: (entry: UUID, outcome: DropOutcome, dropID: String?), in room: PlayRoom, _ words: @escaping (DropOutcome) -> String) {
+        guard result.outcome == .queued else { return }
+        stillSaysWaiting[result.entry] = { [weak room] in room?.stoppedWaiting(saying: words($0)) }
+    }
+
+    private func stopWaiting(_ item: OutboxDrop, _ outcome: DropOutcome) {
+        guard let entry = item.logEntry else { return }
+        stillSaysWaiting.removeValue(forKey: entry)?(outcome)
     }
 
     /// Asks iOS not to put the app to sleep halfway, when you lock the phone right after tapping.
@@ -827,8 +842,12 @@ final class AppModel {
     /// "It's happening!", from the loo you were waiting in. Your pals hear if they answered the 🚨, and see it land if they're there.
     func land(_ type: PooType, in room: PlayRoom) async {
         let result = await drop(type, to: .pals([]), brewed: room.dropID)
-        let words = if case .sent(let recipients) = result.outcome, recipients != 0 { "Your pals can see how it ended." } else { words(for: result.outcome, to: .pals([])) }
-        room.land(type, dropID: result.dropID, saying: words)
+        let words = { [weak self] (outcome: DropOutcome) -> String in
+            if case .sent(let recipients) = outcome, recipients != 0 { return "Your pals can see how it ended." }
+            return self?.words(for: outcome, to: .pals([])) ?? ""
+        }
+        room.land(type, dropID: result.dropID, saying: words(result.outcome))
+        sayWhenItStopsWaiting(result, in: room, words)
     }
 
     /// Whether your log keeps roughly where each one was. Off until you turn it on, and off again once any of your phones forgets.
@@ -974,6 +993,7 @@ final class AppModel {
                 guard queue.items.contains(item) else { continue }
                 queue.remove(item.id)
                 delivered(drop, logEntry: item.logEntry)
+                stopWaiting(item, .sent(recipients: drop.recipientCount))
             } catch {
                 guard account?.id == id else { return }
                 guard queue.items.contains(item) else { continue }
@@ -984,13 +1004,20 @@ final class AppModel {
                 case .retry: queue.failed(item.id, now: now())
                 case .drop:
                     queue.remove(item.id)
-                    if case .api(_, "stale_drop", _)? = error as? PoopalzServiceError { tooOld += 1 }
+                    if case .api(_, "stale_drop", _)? = error as? PoopalzServiceError {
+                        tooOld += 1
+                        stopWaiting(item, .loggedOnly(Self.tooOldWords))
+                    } else {
+                        stopWaiting(item, .loggedOnly("Logged privately. \(error.localizedDescription)"))
+                    }
                 }
                 if (error as? PoopalzServiceError) == .unreachable {
                     // Still offline: the rest wait too.
                     for rest in outbox.due(now: now(), force: true) where rest.id != item.id { queue.failed(rest.id, now: now()) }
                     // The API says when one is too old, unless iOS already got it there. With no answer, that's worked out here.
-                    tooOld += queue.pruneStale(now: now()).count
+                    let stale = queue.pruneStale(now: now())
+                    tooOld += stale.count
+                    for one in stale { stopWaiting(one, .loggedOnly(Self.tooOldWords)) }
                     break
                 }
             }
@@ -1699,7 +1726,10 @@ final class AppModel {
         let result = await drop(type, to: .all, live: live ? dropID : nil, too: live ? nil : dropID)
         joinedIn.insert(dropID)
         if let mine = result.dropID { room?.went(type, dropID: mine) }
-        return celebration(of: type, result, to: .all, dropID: live ? nil : result.dropID)
+        let done = celebration(of: type, result, to: .all, dropID: live ? nil : result.dropID)
+        // You stay in theirs, so that's where it's said.
+        if let room { sayWhenItStopsWaiting(result, in: room) { [weak self] in self?.words(for: $0, to: .all) ?? "" } }
+        return done
     }
 
     /// What the wheel shows once a drop is done. With a `dropID`, the pals who were told can come in.
@@ -1708,6 +1738,7 @@ final class AppModel {
         let told = result.outcome != .sent(recipients: 0)
         let room = room(told ? dropID : nil, type, isPooping: true)
         if dropID != nil { sitting = room }
+        sayWhenItStopsWaiting(result, in: room) { [weak self] in self?.words(for: $0, to: audience) ?? "" }
         return WheelScreen.Celebration(type: type, message: words(for: result.outcome, to: audience) + (dropID != nil && leftBehind == dropID ? " Your words didn't fit, so they got one of ours." : "") + (sent && streak > 1 ? " 🔥 \(streak) days in a row!" : ""), sent: sent, isAlone: pals.isEmpty, room: room)
     }
 

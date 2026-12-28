@@ -208,6 +208,8 @@ final class TwoPhones: XCTestCase {
         try openTab(phone, "Drop")
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
 
+        // GitHub's Macs can't get a push, so the helper gives Felix a phone and takes its pushes itself.
+        _ = try await Self.ask("phone/Felix", port: port, or: "Felix got no phone")
         _ = try await Self.ask("signal/off", port: port, or: "the signal wouldn't go")
         try tap(phone, "wheel.drop")
         let words = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Will tell your pals when'")).firstMatch
@@ -223,15 +225,26 @@ final class TwoPhones: XCTestCase {
         _ = try await Self.ask("signal/on", port: port, or: "the signal wouldn't come back")
         let took = try await Self.ask("dropped", port: port, for: turn, or: "the poo never went by itself")
         print("walk: it went \(took) s after the signal")
+        let pinged = try await Self.ask("pings", port: port, for: 30, or: "Felix was never pinged")
+        XCTAssertEqual(pinged, "1", "before anybody opened anything")
         _ = try await Self.ask("wake/\(simulator)", port: port, for: 20, or: "Poopalz wouldn't wake")
         XCTAssertNotEqual(app.state, .runningForeground)
         try phone.post("sent")
         try phone.wait(for: "seen", timeout: turn)
         app.activate()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: patience))
-        try openTab(phone, "Feed")
+        // Still in the loo she left, then the wheel under it.
+        let sent = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Sent to 1 pal.'")).firstMatch
+        XCTAssertTrue(sent.waitForExistence(timeout: patience), "Nora's loo should say it was sent")
+        XCTAssertFalse(words.exists, "Nora's loo still says it's waiting")
         phone.shot("sent-by-itself")
-        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Will tell your pals'")).firstMatch.exists, "Nora's phone still says it's waiting")
+        try tap(phone, "celebration.done")
+        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'waiting to tell your pals'")).firstMatch.exists, "The wheel still says one is waiting")
+        // Long enough for a second one to turn up.
+        try await Task.sleep(for: .seconds(10))
+        let after = try await Self.ask("pings", port: port, or: "Felix was never pinged")
+        XCTAssertEqual(after, "1", "with Nora's app awake and open again")
         try phone.post("done")
     }
 
