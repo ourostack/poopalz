@@ -1,0 +1,137 @@
+import fs from "node:fs";
+import { createRequire } from "node:module";
+import { Resvg } from "@resvg/resvg-js";
+import opentype from "opentype.js";
+
+const require = createRequire(import.meta.url);
+const file = fs.readFileSync(require.resolve("@fontsource/patrick-hand/files/patrick-hand-latin-400-normal.woff"));
+const hand = opentype.parse(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength));
+
+const graphite = "#37322e";
+const paper = "#fffaf0";
+
+// Gives the same wobble for the same form, so drawing it twice gives the same picture.
+function wobble(seed) {
+  let n = seed + 1;
+  return (most) => {
+    n = (n * 16807) % 2147483647;
+    return (n / 2147483647 - 0.5) * 2 * most;
+  };
+}
+
+const f = (n) => Math.round(n * 100) / 100;
+
+function trace(points, { smooth, closed }) {
+  if (!smooth || points.length < 3) return `M${points.map((p) => p.map(f).join(" ")).join("L")}${closed ? "Z" : ""}`;
+  const at = (i) => closed ? points[(i + points.length) % points.length] : points[Math.max(0, Math.min(points.length - 1, i))];
+  let d = `M${at(0).map(f).join(" ")}`;
+  for (let i = 0; i < points.length - (closed ? 0 : 1); i++) {
+    const [a, b, c, e] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
+    d += `C${[b[0] + (c[0] - a[0]) / 6, b[1] + (c[1] - a[1]) / 6, c[0] - (e[0] - b[0]) / 6, c[1] - (e[1] - b[1]) / 6, c[0], c[1]].map(f).join(" ")}`;
+  }
+  return d + (closed ? "Z" : "");
+}
+
+function oval([x, y, w, h]) {
+  return Array.from({ length: 16 }, (_, i) => {
+    const turn = (i / 16) * Math.PI * 2;
+    return [x + w / 2 + (Math.cos(turn) * w) / 2, y + h / 2 + (Math.sin(turn) * h) / 2];
+  });
+}
+
+function rounded([x, y, w, h], round = 0) {
+  const r = Math.min(round, w / 2, h / 2);
+  if (r < 1) return [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+  const corner = (cx, cy, from) => [0, 1, 2, 3, 4].map((i) => {
+    const turn = from + (i / 4) * (Math.PI / 2);
+    return [cx + Math.cos(turn) * r, cy + Math.sin(turn) * r];
+  });
+  return [
+    ...corner(x + w - r, y + r, -Math.PI / 2),
+    ...corner(x + w - r, y + h - r, 0),
+    ...corner(x + r, y + h - r, Math.PI / 2),
+    ...corner(x + r, y + r, Math.PI),
+  ];
+}
+
+function edges(points) {
+  const xs = points.map((p) => p[0]);
+  const ys = points.map((p) => p[1]);
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+}
+
+function drawMark(mark, i) {
+  const by = wobble(i * 7919 + 13);
+  const shaky = (points, most) => points.map(([x, y]) => [x + by(most), y + by(most)]);
+  const stroke = (points, how = {}) => {
+    const once = trace(shaky(points, 0.5), how);
+    const again = trace(shaky(points, 0.9), how);
+    return `<path d="${once}" fill="none" stroke="${paper}" stroke-opacity=".8" stroke-width="5.5"/>`
+      + `<path d="${once}" fill="none" stroke="${graphite}" stroke-width="2.3"/>`
+      + `<path d="${again}" fill="none" stroke="${graphite}" stroke-opacity=".45" stroke-width="1.3"/>`;
+  };
+  const shape = (points, how) => {
+    const inside = trace(points, { ...how, closed: true });
+    let under = "";
+    if (mark.fill === "paper") under = `<path d="${inside}" fill="${paper}"/>`;
+    if (mark.fill === "shade") {
+      const [left, top, right, bottom] = edges(points);
+      const tall = bottom - top;
+      let lines = "";
+      for (let x = left - tall; x < right; x += 6) lines += `M${f(x + by(1))} ${f(bottom)}L${f(x + tall + by(1))} ${f(top)}`;
+      under = `<clipPath id="m${i}"><path d="${inside}"/></clipPath><g clip-path="url(#m${i})"><path d="${inside}" fill="${graphite}" fill-opacity=".28"/><path d="${lines}" stroke="${graphite}" stroke-opacity=".6" stroke-width="1.8" fill="none"/></g>`;
+    }
+    return { svg: under + stroke(points, how), edges: edges(points) };
+  };
+
+  if (mark.do === "line") {
+    const closed = mark.closed || (mark.fill && mark.fill !== "none");
+    return shape(mark.points, { smooth: mark.smooth, closed });
+  }
+  if (mark.do === "oval") return shape(oval(mark.box), { smooth: true, closed: true });
+  if (mark.do === "box") return shape(rounded(mark.box, mark.round), { closed: true });
+  if (mark.do === "arrow") {
+    const [[x, y], [X, Y]] = [mark.from, mark.to];
+    const long = Math.hypot(X - x, Y - y);
+    const middle = [(x + X) / 2 - (Y - y) * 0.12, (y + Y) / 2 + (X - x) * 0.12];
+    const turn = Math.atan2(Y - middle[1], X - middle[0]);
+    const head = Math.min(14, long / 2);
+    const barb = (a) => [X - Math.cos(turn + a) * head, Y - Math.sin(turn + a) * head];
+    return { svg: stroke([[x, y], middle, [X, Y]], { smooth: true }) + stroke([barb(0.5), [X, Y], barb(-0.5)]), edges: edges([[x, y], middle, [X, Y], barb(0.5), barb(-0.5)]) };
+  }
+  if (mark.do === "cross") {
+    const [x, y, w, h] = mark.box;
+    return { svg: stroke([[x, y], [x + w, y + h]]) + stroke([[x + w, y], [x, y + h]]), edges: [x, y, x + w, y + h] };
+  }
+  const [x, y, w, h] = mark.box;
+  const one = hand.getPath(mark.words, 0, 0, 100).getBoundingBox();
+  const size = 100 * Math.min(w / (one.x2 - one.x1), h / (one.y2 - one.y1));
+  const scale = size / 100;
+  const left = x + (w - (one.x2 - one.x1) * scale) / 2 - one.x1 * scale;
+  const base = y + (h - (one.y2 - one.y1) * scale) / 2 - one.y1 * scale;
+  const d = hand.getPath(mark.words, left, base, size).toPathData(2);
+  return { svg: `<path d="${d}" fill="${graphite}" stroke="${paper}" stroke-opacity=".8" stroke-width="4" paint-order="stroke"/><path d="${d}" fill="${graphite}"/>`, edges: [x, y, x + w, y + h] };
+}
+
+export function draw(form, page) {
+  const [width, height] = page.size;
+  const marks = form.marks.map(drawMark);
+  const pencil = `<g stroke-linecap="round" stroke-linejoin="round">${marks.map((m) => m.svg).join("")}</g>`;
+  const picture = fs.readFileSync(page.picture).toString("base64");
+  const png = (box, inside, zoom) => new Resvg(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box.join(" ")}" width="${box[2]}" height="${box[3]}">${inside}</svg>`,
+    { fitTo: { mode: "zoom", value: zoom }, font: { loadSystemFonts: false } },
+  ).render().asPng();
+
+  const room = 6;
+  const left = Math.max(0, Math.min(...marks.map((m) => m.edges[0])) - room);
+  const top = Math.max(0, Math.min(...marks.map((m) => m.edges[1])) - room);
+  const right = Math.min(width, Math.max(...marks.map((m) => m.edges[2])) + room);
+  const bottom = Math.min(height, Math.max(...marks.map((m) => m.edges[3])) + room);
+  const at = [left, top, right - left, bottom - top].map(f);
+  return {
+    screen: png([0, 0, width, height], `<image href="data:image/png;base64,${picture}" width="${width}" height="${height}"/>${pencil}`, 2),
+    alone: png(at, pencil, 3),
+    at,
+  };
+}
