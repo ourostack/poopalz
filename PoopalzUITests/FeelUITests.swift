@@ -145,17 +145,22 @@ final class FeelUITests: XCTestCase {
     /// was there for a moment once pushed it down (#285).
     func testNothingJumpsAsYouSend() throws {
         // Three sends, as a busy simulator doesn't always draw the frame it jumps in.
+        var seen = 0
         for _ in 1...3 {
             let (app, drop) = filmed("wheel", "wheel.drop")
             try XCTSkipUnless(app.descendants(matching: .any)["cover.newest"].firstMatch.waitForExistence(timeout: 5), "Only a shut iPhone Duo shows it")
-            let film = OuroFeel(app).recordedFilm(["cover.newest"]) {
+            let film = OuroFeel(app).recordedFilm(["cover.newest", "celebration.done"]) {
                 drop.tap()
-                _ = app.descendants(matching: .any)["celebration.done"].firstMatch.waitForExistence(timeout: patience)
+                XCTAssertTrue(app.descendants(matching: .any)["celebration.done"].firstMatch.waitForExistence(timeout: patience), "Nothing was sent")
             }
-            let places = film.frames.compactMap { $0.seen.first?.frame.minY }
-            XCTAssertGreaterThan(places.count, 1, "It wasn't filmed")
+            let places = film.track("cover.newest").map(\.frame.minY)
             XCTAssertLessThanOrEqual((places.max() ?? 0) - (places.min() ?? 0), 1, "It jumped as you sent")
+            // It was watched all the way to the loo, with no wait long enough to hide a jump.
+            let times = film.frames.map(\.t)
+            if places.count > 1, let loo = film.track("celebration.done").first?.t,
+               !zip(times, times.dropFirst()).contains(where: { $1 <= loo && $1 - $0 > 0.3 }) { seen += 1 }
         }
+        XCTAssertGreaterThan(seen, 0, "Could not check: no film showed the whole send")
     }
     /// Changing your mind halfway never makes anything jump: the reactions put away as they fan out go back
     /// from where they are, and a loo flushed as it slides in still slides in.
