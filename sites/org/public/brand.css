@@ -67,7 +67,7 @@ sup { line-height: 0; }
 .logo { display: flex; align-items: flex-end; gap: .25rem; font-family: var(--font-heading); font-weight: 800; line-height: 1; color: var(--link); text-decoration: none; }
 /* On a phone the logo and the button share the first row and the links go under them. The logo gives way on the
    narrowest phones, so ".org" never pushes the button down. */
-.logo img { width: min(9rem, 100vw - 14rem); }
+.logo img { width: min(9rem, 100vw - 15rem); }
 .ouro-site-head { column-gap: 1rem; }
 .ouro-site-head nav { order: 1; flex-basis: 100%; align-items: center; }
 @media (min-width: 640px) { .ouro-site-head { column-gap: 2rem; } .ouro-site-head nav { order: 0; flex-basis: auto; margin-inline-start: auto; } }
@@ -117,7 +117,8 @@ main > section > h2:first-child { margin-top: 0; }
 @media (min-width: 960px) { .bands { grid-template-columns: 2fr 3fr 2fr; } }
 
 .facts { display: grid; gap: 1.25rem; margin-block: 2rem; padding: 0; list-style: none; }
-.facts li { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr); gap: 0 1rem; align-items: baseline; margin: 0; }
+.facts li { display: grid; gap: 0 1rem; align-items: baseline; margin: 0; }
+@media (min-width: 375px) { .facts li { grid-template-columns: 9.5rem minmax(0, 1fr); } }
 .facts strong { font-family: var(--font-heading); font-size: 1.875rem; line-height: 1.2; color: var(--primary); }
 
 .note, .urgent { margin-block: 1.5rem 0; padding: 1.25rem; border-radius: var(--radius-ouro-xl); background: var(--muted); }
