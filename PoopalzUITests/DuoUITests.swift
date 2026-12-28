@@ -332,11 +332,22 @@ final class DuoUITests: XCTestCase {
         XCTAssertTrue(element(launch(), "ouro.fold").waitForExistence(timeout: patience), "open wide, the Duo should be a book")
         try hinge.rotateRight()
         for size in ["XL", "XXL", "XXXL", "AccessibilityM", "AccessibilityXXXL"] {
-            let app = launch(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(size)"])
+            let app = launch(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(size)", "-PoopalzLine", "0"])
             assertFeedAboveAndWheelBelow(app, posture: "open tall, text \(size)")
             let who = app.buttons["send.who"]
             XCTAssertLessThan(who.frame.minY + 44, app.buttons["page.wheel"].frame.minY, "open tall, text \(size): who gets it is off the page")
             try hinge.shot("large-text-tall-\(size)")
+            guard size == "AccessibilityM" else { continue }
+            // All the way round, a kind at a time. Some say much more than others.
+            let (wheel, brewing) = (app.otherElements["wheel"].firstMatch, app.buttons["wheel.brewing"])
+            let (top, first) = (brewing.frame.minY, wheel.value as? String)
+            for _ in 0..<14 {
+                let kind = wheel.value as? String
+                wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.68, dy: 0.14)).tap()
+                XCTAssertNotEqual(wheel.value as? String, kind, "the wheel should turn to the next kind")
+                XCTAssertEqual(brewing.frame.minY, top, accuracy: 1, "\(wheel.value ?? ""): Something's brewing moved as the wheel turned")
+            }
+            XCTAssertEqual(wheel.value as? String, first, "that should have been every kind")
         }
         // Upright again for whatever runs next.
         for _ in 0..<3 { try hinge.rotateRight() }
