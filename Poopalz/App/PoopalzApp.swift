@@ -61,6 +61,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         }
     }
 
+    /// iOS sent something that was waiting, and woke the app to hear what came of it.
+    func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String, completionHandler: @escaping () -> Void) {
+        if let sends = model.iPhoneSends { sends.woken = completionHandler } else { completionHandler() }
+    }
+
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         Task { @MainActor in await model.didRegister(deviceToken: deviceToken) }
     }

@@ -223,6 +223,8 @@ final class AppModel {
         static let whereStopSeen = "poopalz.whereStopSeen"
         /// Each account's own is this with its id on the end.
         static let toShow = "poopalz.toShow"
+        /// Each account's own is this with its id on the end.
+        static let tooOld = "poopalz.tooOld"
         static let pendingInvite = "poopalz.pendingInvite"
         static let usedAnotherAPI = "poopalz.usedAnotherAPI"
     }
@@ -320,6 +322,7 @@ final class AppModel {
         // Whoever is signed in needs it only to look for pals, and that gets it ready itself.
         if tokens.token() == nil { model.realApp?.prepare() }
         model.watchNetwork()
+        model.sendAsleep(with: api)
         Task { await model.resumeInvite() }
         if let tab = config.tab.flatMap(Tab.init(rawValue:)) { model.tab = tab }
         return model
@@ -500,9 +503,10 @@ final class AppModel {
                 defaults.removeObject(forKey: Keys.invited)
             }
         }
-        (queue, invited) = (Outbox(), [:])
+        invited = [:]
+        queue = account.map { outboxFile.shelf(for: $0.id).load() } ?? Outbox()
+        tooOld = account.map { defaults.integer(forKey: "\(Keys.tooOld).\($0.id)") } ?? 0
         guard let id = account?.id else { return }
-        queue = outboxFile.shelf(for: id).load()
         invited = savedInvited(of: id)
     }
 
@@ -521,6 +525,7 @@ final class AppModel {
     private func forgetWaiting(of id: String) {
         try? outboxFile.shelf(for: id).delete()
         defaults.removeObject(forKey: invitedKey(id))
+        defaults.removeObject(forKey: "\(Keys.tooOld).\(id)")
     }
 
     /// Remembers when a developer has run this install on an API of their own. That one and the real one don't know each
@@ -688,11 +693,16 @@ final class AppModel {
     }
 
     static let unsavedWords = "Your phone couldn't save your log. Free up some space before you close Poopalz."
-    static let queuedWords = "Will tell your pals when you're back online."
+    static let queuedWords = "Will tell your pals when you're back online. Just don't swipe Poopalz away."
+    static let signedOutWords = "Logged. Will tell your pals once you've signed in again."
 
     /// Every drop your pals haven't been told about yet, as it's saved. Holds the kind, who to tell and when; never
     /// health details.
-    private var queue = Outbox()
+    private var queue = Outbox() { didSet { if queue != oldValue { handOver?(queue.items) } } }
+    /// Told what's waiting whenever that changes, for iOS to send if the app can't.
+    @ObservationIgnored var handOver: (([OutboxDrop]) -> Void)? { didSet { handOver?(queue.items) } }
+    /// Sends what's waiting while the app is asleep. None in a fake run.
+    @ObservationIgnored private(set) var iPhoneSends: IPhoneSends?
     /// Drops on their way for the first time. They're saved in case the app closes, but they aren't waiting.
     private var sending: Set<String> = []
     /// Drops waiting to be sent.
@@ -701,6 +711,20 @@ final class AppModel {
     private var flushing: String?
     private var retry: Task<Void, Never>?
     private var network: NetworkWatcher?
+
+    /// Has iOS send what's waiting whenever the app can't.
+    func sendAsleep(with api: HTTPPoopalzService) {
+        let sends = IPhoneSends(request: api.request(sending:)) { [weak self] in await self?.flushOutbox(force: true) }
+        iPhoneSends = sends
+        handOver = sends.keep
+    }
+
+    /// Asks iOS not to put the app to sleep halfway, when you lock the phone right after tapping.
+    private func stayingAwake<T>(_ work: () async -> T) async -> T {
+        let time = ExtraTime()
+        defer { time.end() }
+        return await work()
+    }
 
     /// Watches for the network coming back, then sends the outbox and backs up the log.
     func watchNetwork() {
@@ -715,6 +739,10 @@ final class AppModel {
     /// Returns the log entry, so details can be added, and the drop's id once it's sent. `live` is the drop whose live
     /// screen it was sent from. If you've had one brewing 🚨, that one becomes this. `brewed` says which, from its screen.
     func drop(_ type: PooType, to audience: Audience, live: String? = nil, too: String? = nil, says: Says = Says(), brewed: String? = nil) async -> (entry: UUID, outcome: DropOutcome, dropID: String?) {
+        await stayingAwake { await log(type, andTell: audience, live: live, too: too, says: says, brewed: brewed) }
+    }
+
+    private func log(_ type: PooType, andTell audience: Audience, live: String?, too: String?, says: Says, brewed: String?) async -> (entry: UUID, outcome: DropOutcome, dropID: String?) {
         let isLanding = brewing(brewed) != nil && type != .warning
         var says = says
         let entry = logPrivately(type, brewed: brewed)
@@ -856,7 +884,7 @@ final class AppModel {
     func words(for outcome: DropOutcome, to audience: Audience) -> String {
         if logUnsaved { return Self.unsavedWords }
         switch outcome {
-        case .queued: return Self.queuedWords
+        case .queued: return account == nil ? Self.signedOutWords : Self.queuedWords
         case .loggedOnly(let words): return words
         case .sent(let recipients):
             let count = recipients ?? { if case .pals(let ids) = audience { ids.count } else { pals.count } }()
@@ -914,11 +942,19 @@ final class AppModel {
     /// Sends what's waiting: on launch, on foreground, when the network comes back (`force`), and on each backoff.
     /// The client id makes a resend safe: the API answers a repeat with the original drop.
     func flushOutbox(force: Bool = false) async {
+        await stayingAwake { await sendWaiting(force: force) }
+    }
+
+    private func sendWaiting(force: Bool) async {
         guard !outbox.isEmpty, let id = account?.id, flushing != id else { return }
         let session = session
         flushing = id
         defer { if flushing == id { flushing = nil } }
-        if !queue.pruneStale(now: now()).isEmpty { saveOutbox() }
+        let stale = queue.pruneStale(now: now())
+        if !stale.isEmpty {
+            tooOld += stale.count
+            saveOutbox()
+        }
         for item in outbox.due(now: now(), force: force) {
             do {
                 let drop = try await api.sendDrop(type: item.type, to: item.audience, clientID: item.id, at: item.at, live: nil, too: item.too, loo: nil, says: item.says ?? Says(), brewed: item.brewed)
@@ -937,7 +973,9 @@ final class AppModel {
                 guard account?.id == id else { return }
                 switch Outbox.disposition(for: error) {
                 case .retry: queue.failed(item.id, now: now())
-                case .drop: queue.remove(item.id)
+                case .drop:
+                    queue.remove(item.id)
+                    if case .api(_, "stale_drop", _)? = error as? PoopalzServiceError { tooOld += 1 }
                 }
                 if (error as? PoopalzServiceError) == .unreachable {
                     // Still offline: the rest wait too.
@@ -949,6 +987,16 @@ final class AppModel {
         }
         saveOutbox()
         scheduleRetry()
+    }
+
+    /// How many of yours got too old to send, and you haven't been told.
+    private(set) var tooOld = 0 { didSet { if let id = account?.id { defaults.set(tooOld, forKey: "\(Keys.tooOld).\(id)") } } }
+
+    /// What to say about those, once.
+    func sayTooOld() -> String? {
+        guard tooOld > 0 else { return nil }
+        defer { tooOld = 0 }
+        return tooOld == 1 ? "One poo waited a day to send, so your pals weren't told. It's still in your log." : "\(tooOld) poos waited a day to send, so your pals weren't told. They're still in your log."
     }
 
     private func scheduleRetry() {

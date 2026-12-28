@@ -594,6 +594,72 @@ struct AppModelTests {
         #expect(model.outbox.count == 1)
     }
 
+    /// From the tap until your pals have it, so locking the phone halfway or losing the signal can't stop it.
+    @Test func iOSHasADropUntilItHasGone() async {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        await join(model)
+        var given: [[OutboxDrop]] = []
+        model.handOver = { given.append($0) }
+        _ = await model.drop(.goodOl, to: .all)
+        #expect(given.map(\.count) == [0, 1, 0])
+        await fake.setOffline(true)
+        _ = await model.drop(.coffee, to: .all)
+        #expect(given.last?.map(\.id) == model.outbox.items.map(\.id))
+        #expect(given.last?.count == 1)
+        await model.signOut()
+        #expect(given.last?.isEmpty == true)
+    }
+
+    @Test func iOSsCopyChangesOnlyWithWhatYourPalsWouldGet() {
+        var drop = OutboxDrop(id: "c1", type: .warning, audience: .all, at: Date(timeIntervalSince1970: 1_800_000_000))
+        let label = IPhoneSends.label(drop)
+        (drop.attempts, drop.nextAttempt) = (3, .now)
+        #expect(IPhoneSends.label(drop) == label)
+        drop.type = .stanky
+        #expect(IPhoneSends.label(drop) != label)
+    }
+
+    /// The real thing: iOS sends it with a session of its own, and says so.
+    @Test func iOSSendsWhatItWasGiven() async throws {
+        let server = try await OneAnswer()
+        var heard = 0
+        let sends = IPhoneSends(name: "test-\(UUID().uuidString)", request: { drop in
+            var request = URLRequest(url: server.url)
+            (request.httpMethod, request.httpBody) = ("POST", Data(drop.id.utf8))
+            return request
+        }, answered: { heard += 1 })
+        var drop = OutboxDrop(id: "c1", type: .coffee, audience: .all, at: .now)
+        (drop.attempts, drop.nextAttempt) = (1, .now)
+        var gone = drop
+        (gone.id, gone.nextAttempt) = ("c2", .now + 5)
+        sends.keep([drop, gone])
+        try await Task.sleep(for: .seconds(1))
+        sends.keep([drop])
+        for _ in 0..<600 where heard == 0 { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(heard == 1)
+        try await Task.sleep(for: .seconds(7))
+        #expect(await server.bodies == ["c1"])
+    }
+
+    @Test func oneTooOldToSendSaysSoOnceToItsOwner() async {
+        let fake = FakePoopalzService(seed: .crowd())
+        var clock = Date()
+        let model = AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, now: { clock })
+        await join(model)
+        await fake.setOffline(true)
+        let words = model.words(for: await model.drop(.goodOl, to: .all).outcome, to: .all)
+        #expect(words == AppModel.queuedWords)
+        #expect(model.sayTooOld() == nil)
+        clock += 25 * 3600
+        await model.flushOutbox(force: true)
+        #expect(model.outbox.isEmpty)
+        #expect(self.model(fake).tooOld == 1)
+        #expect(model.sayTooOld()?.contains("still in your log") == true)
+        #expect(model.sayTooOld() == nil)
+        #expect(self.model(fake).tooOld == 0)
+    }
+
     @Test func theOutboxSendsOnceWhenBackOnline() async {
         let fake = FakePoopalzService(seed: .crowd())
         let model = model(fake)
@@ -1384,8 +1450,10 @@ struct AppModelTests {
     @Test func aDropRefusedForSigningInAgainWaitsForItsOwner() async throws {
         _ = try await signIn(as: "ari")
         let ended = model(FakePoopalzService())
-        #expect(await ended.drop(.coffee, to: .all).outcome == .queued)
+        let outcome = await ended.drop(.coffee, to: .all).outcome
+        #expect(outcome == .queued)
         #expect(ended.account == nil)
+        #expect(ended.words(for: outcome, to: .all) == AppModel.signedOutWords)
         let theirs = service(for: "guest")
         let guest = try await signIn(as: "guest", on: theirs)
         await guest.flushOutbox(force: true)

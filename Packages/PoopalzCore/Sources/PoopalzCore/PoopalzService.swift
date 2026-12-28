@@ -386,9 +386,17 @@ public struct HTTPPoopalzService: PoopalzService {
     }
 
     public func sendDrop(type: PooType, to audience: Audience, clientID: String?, at: Date?, live: String?, too: String?, loo: Company?, says: Says, brewed: String?) async throws -> Drop {
-        let body: DropResponse = try await send("POST", "/v1/drops", body: DropBody(type: type, to: audience, clientId: clientID, at: at, with: live, too: too, day: Date.ISO8601FormatStyle(timeZone: .current).year().month().day().format(at ?? .now), loo: loo, line: says.line, words: says.words, brewed: brewed), repeatable: clientID != nil)
+        let body: DropResponse = try await send("POST", "/v1/drops", body: DropBody(type: type, to: audience, clientId: clientID, at: at, with: live, too: too, day: Self.day(at ?? .now), loo: loo, line: says.line, words: says.words, brewed: brewed), repeatable: clientID != nil)
         return body.drop
     }
+
+    /// What sends a drop that's waiting, for iOS to send by itself.
+    public func request(sending drop: OutboxDrop) throws -> URLRequest {
+        let says = drop.says ?? Says()
+        return try request("POST", "/v1/drops", body: DropBody(type: drop.type, to: drop.audience, clientId: drop.id, at: drop.at, too: drop.too, day: Self.day(drop.at), line: says.line, words: says.words, brewed: drop.brewed), authorized: true)
+    }
+
+    private static func day(_ at: Date) -> String { Date.ISO8601FormatStyle(timeZone: .current).year().month().day().format(at) }
 
     public func play(dropID: String, loo: Company, back: String?) async throws -> any PlayLine {
         let id = dropID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? dropID
