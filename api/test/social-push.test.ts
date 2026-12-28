@@ -246,3 +246,50 @@ describe("what a phone missed", () => {
     expect(sent).toEqual([]);
   });
 });
+
+describe("how telling somebody went", () => {
+  const told = async () => {
+    const { results } = await env.DB.prepare("SELECT name, SUM(count) AS n FROM event_counts WHERE name LIKE 'told_%' GROUP BY name").all<{ name: string; n: number }>();
+    return Object.fromEntries(results.map((row) => [row.name, row.n]));
+  };
+  const refuse = (status: number, reason: string) => () => new Response(JSON.stringify({ reason }), { status });
+  beforeEach(async () => void (await env.DB.prepare("DELETE FROM event_counts").run()));
+
+  it.each([
+    ["told_reached", () => new Response(null, { status: 200 })],
+    ["told_no_phone", refuse(410, "Unregistered")],
+    ["told_refused", refuse(403, "InvalidProviderToken")],
+    ["told_refused", refuse(400, "BadDeviceToken")],
+    ["told_no_answer", refuse(503, "ServiceUnavailable")],
+    ["told_no_answer", () => { throw new Error("no connection"); }],
+  ])("is counted as %s", async (name, says) => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    await palUp(ari, sam);
+    await allowPushes(ari);
+    answer = says as () => Response;
+    await drop(sam, "beer", "all", pushEnv);
+    expect(await told()).toEqual({ [name]: 1 });
+  });
+
+  it("counts every push Apple refused, even one that was only catching up", async () => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    await palUp(ari, sam);
+    await drop(sam, "beer", "all", pushEnv);
+    answer = refuse(400, "BadDeviceToken");
+    await allowPushes(ari);
+    const row = await env.DB.prepare("SELECT SUM(count) AS n FROM event_counts WHERE name = 'push_refused'").first<{ n: number }>();
+    expect(row?.n).toBe(1);
+  });
+
+  it("counts people, not phones, and nobody who muted the sender", async () => {
+    const [ari, sam, kim, lee] = [await account("Ari"), await account("Sam"), await account("Kim"), await account("Lee")];
+    for (const pal of [ari, kim, lee]) await palUp(sam, pal);
+    await allowPushes(ari);
+    await allowPushes(ari);
+    await call(`/v1/pals/${sam.id}`, { method: "PATCH", token: lee.token, body: { muted: true } });
+    let first = true;
+    answer = () => { const res = first ? refuse(410, "Unregistered")() : new Response(null, { status: 200 }); first = false; return res; };
+    await drop(sam, "beer", "all", pushEnv);
+    expect(await told()).toEqual({ told_reached: 1, told_no_phone: 1 });
+  });
+});
