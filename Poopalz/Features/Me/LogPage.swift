@@ -29,6 +29,14 @@ struct LogScreen: View {
     }
 }
 
+/// Makes a page that's pushed, and reads nothing itself: a pushed page that has an `@Environment` or an `@OuroKeptState` of
+/// its own can freeze the app as it opens (#335, ouro-ui-apple#682). Ouro UI's `OuroPushedPage` replaces it once it's released.
+struct PushedPage<Page: View>: View {
+    @ViewBuilder var page: () -> Page
+
+    var body: some View { page() }
+}
+
 /// One day of the log.
 struct LogDay: Identifiable, Equatable {
     let day: Date
