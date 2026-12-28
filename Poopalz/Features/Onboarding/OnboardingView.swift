@@ -12,28 +12,43 @@ struct OnboardingView: View {
     @State private var highFive = 0
     @State private var codeSent = false
 
+    /// On unless you turn it off, right where you pick your name.
+    @OuroKeptState private var findable = true
+    /// The name step without its mascot. It starts at an iPhone 17's height, so the mascot doesn't flash up if the keyboard is already there.
+    @State private var profileHeight: CGFloat = 404
+    private static let stepPadding: CGFloat = 16
+
     var body: some View {
         GeometryReader { screen in
-            ScrollView {
-                Group {
-                    switch model.step {
-                    case .hello: hello
-                    case .signIn: signIn
-                    case .profile: profile
-                    case .duo: DuoStep()
-                    case .notifications: notifications
+            ScrollViewReader { proxy in
+                ScrollView {
+                    Group {
+                        switch model.step {
+                        case .hello: hello
+                        case .signIn: signIn
+                        case .profile: profile(proxy, height: screen.size.height)
+                        case .duo: DuoStep()
+                        case .notifications: notifications
+                        }
                     }
+                    .transition(reduceMotion ? .opacity : .asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity),
+                                                                      removal: .move(edge: .leading).combined(with: .opacity)))
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, Self.stepPadding)
+                    // At least the screen's height, so a short step sits in the middle and a tall one scrolls.
+                    .frame(maxWidth: .infinity, minHeight: screen.size.height)
                 }
-                .transition(reduceMotion ? .opacity : .asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity),
-                                                                  removal: .move(edge: .leading).combined(with: .opacity)))
-                .padding(.horizontal, 24)
-                .padding(.vertical, 16)
-                // At least the screen's height, so a short step sits in the middle and a tall one scrolls.
-                .frame(maxWidth: .infinity, minHeight: screen.size.height)
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollDismissesKeyboard(.interactively)
+                .animation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.5, dampingFraction: 0.82), value: model.step)
+                // A step too tall for the screen scrolls, but never behind the clock.
+                .overlay(alignment: .top) {
+                    Palette.cream
+                        .frame(height: screen.safeAreaInsets.top)
+                        .offset(y: -screen.safeAreaInsets.top)
+                        .allowsHitTesting(false)
+                }
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .scrollDismissesKeyboard(.interactively)
-            .animation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.5, dampingFraction: 0.82), value: model.step)
         }
         .background(Palette.cream.ignoresSafeArea())
     }
@@ -117,12 +132,27 @@ struct OnboardingView: View {
 
     // MARK: Name and handle
 
-    private var profile: some View {
-        VStack(spacing: 20) {
-            PalArt(pose: .proud, height: 120, alive: true)
+    /// The mascot shows when everything else leaves it room. With the keyboard up on an iPhone, it doesn't.
+    private func profile(_ page: ScrollViewProxy, height: CGFloat) -> some View {
+        let pal: CGFloat = 120, gap: CGFloat = 20
+        let roomForPal = height >= pal + gap + profileHeight + 2 * Self.stepPadding
+        return VStack(spacing: 0) {
+            // Shrunk, not removed, so the page glides as the keyboard comes and goes.
+            PalArt(pose: .proud, height: roomForPal ? pal : 0, alive: true)
+                .padding(.bottom, roomForPal ? gap : 0)
+                .opacity(roomForPal ? 1 : 0)
+                .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: roomForPal)
+            profileFields(page, gap: gap)
+                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { profileHeight = $0 }
+        }
+    }
+
+    private func profileFields(_ page: ScrollViewProxy, gap: CGFloat) -> some View {
+        VStack(spacing: gap) {
             Text("What should your pals call you?").stepTitle()
-            ProfileForm(name: model.appleName, handle: Handle.suggestion(from: model.appleName), saveLabel: "That's me") { name, handle in
-                try await model.createAccount(name: name, handle: handle)
+            ProfileForm(name: model.appleName, handle: Handle.suggestion(from: model.appleName), saveLabel: "That's me", findable: $findable,
+                        reveal: { page.scrollTo(ProfileForm.saveID, anchor: .bottom) }) { name, handle in
+                try await model.createAccount(name: name, handle: handle, findable: findable)
             }
         }
     }

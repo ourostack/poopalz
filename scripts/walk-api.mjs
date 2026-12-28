@@ -1,6 +1,6 @@
 // The API for the two-phone walk: the real Worker on this computer, with an empty database of its own.
 // It adds the few things a local Worker lacks. GET /code?to=<email> gives the walk the sign-in code from the email the
-// local Worker prints instead of sending. GET /device answers 200 once a phone has registered for pushes. And /apns passes the Worker's own signed pushes to Apple's sandbox unchanged,
+// local Worker prints instead of sending, and GET /code?to=<number> the one it would have texted. GET /device answers 200 once a phone has registered for pushes. And /apns passes the Worker's own signed pushes to Apple's sandbox unchanged,
 // because the local runtime can't speak HTTP/2, which Apple requires.
 //
 //   node scripts/walk-api.mjs        # the API on :8791; GET :8790/ready answers 200 once it's up
@@ -96,7 +96,7 @@ function main() {
   const names = ["APNS_KEY_P8", "APNS_KEY_ID", "APNS_TEAM_ID"].filter((name) => process.env[name]);
   const values = names.map((name) => `${name}="${process.env[name].replace(/\r?\n/g, "\\n")}"`);
   // In a file only this user can read, never on a command line, where any process could see the key.
-  writeFileSync(secrets, [`CONTACT_PEPPER="walk"`, `APNS_RELAY="http://127.0.0.1:${HELPER}/apns"`, ...values, ""].join("\n"), { mode: 0o600 });
+  writeFileSync(secrets, [`CONTACT_PEPPER="walk"`, `APNS_RELAY="http://127.0.0.1:${HELPER}/apns"`, `TEXT_RELAY="http://127.0.0.1:${HELPER}/texts"`, ...["TWILIO_KEY_SID", "TWILIO_KEY_SECRET", "TWILIO_VERIFY_SERVICE"].map((name) => `${name}="walk"`), ...values, ""].join("\n"), { mode: 0o600 });
   const env = { ...process.env, CLOUDFLARE_API_TOKEN: "", CI: "1" };
   for (const name of names) delete env[name];
 
@@ -120,6 +120,13 @@ function main() {
     if (url.pathname === "/film/start") return films.start().then(() => answer(200), (error) => { console.error(error); answer(500); });
     if (url.pathname === "/film/stop") return films.stop().then(() => answer(200));
     if (url.pathname === "/device") return answer(reader.device ? 200 : 404);
+    if (url.pathname.startsWith("/texts/")) {
+      let sent = "";
+      for await (const chunk of request) sent += chunk;
+      const text = new URLSearchParams(sent);
+      if (text.has("CustomCode")) reader.codes.set(text.get("To"), text.get("CustomCode"));
+      return answer(200, "{}");
+    }
     const device = /^\/apns\/3\/device\/([0-9a-f]+)$/.exec(url.pathname)?.[1];
     if (request.method !== "POST" || !device) return answer(404);
     let body = "";

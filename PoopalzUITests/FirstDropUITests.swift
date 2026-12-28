@@ -107,6 +107,19 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [met], timeout: patience), .completed, "\(element) never met \(condition)")
     }
 
+    /// Waits until something has stayed in one place for half a second. A snapshot that can't be read counts as moving.
+    private func waitUntilStill(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        let end = Date(timeIntervalSinceNow: patience)
+        var last: CGRect?
+        repeat {
+            let now = MainActor.assumeIsolated { (try? element.snapshot())?.frame }
+            if let now, !now.isEmpty, now == last { return }
+            last = now
+            usleep(500_000)
+        } while Date() < end
+        XCTFail("\(element) never stopped moving", file: file, line: line)
+    }
+
     /// The one on the sign-in screen looked right and did nothing.
     func testBothPrivacyLinksOpenThePage() {
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
@@ -174,6 +187,16 @@ final class FirstDropUITests: XCTestCase {
         let save = app.buttons["profile.save"]
         wait(for: "isEnabled == true", on: save)
         proof("onboarding-handle-free")
+        // It starts on, and you can turn it off without leaving.
+        let findable = app.switches["findable"].firstMatch
+        XCTAssertEqual(findable.value as? String, "1", "pals can find you unless you turn it off")
+        // With the keyboard up, and without scrolling.
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
+        let keys = app.keyboards.firstMatch.frame.minY
+        wait(for: "isHittable == true", on: save)
+        XCTAssertLessThanOrEqual(save.frame.maxY, keys, "the keyboard covers \"That's me\"")
+        XCTAssertLessThanOrEqual(findable.frame.maxY, keys, "the keyboard covers \"Let pals find me\"")
+        proof("onboarding-findable")
         save.tap()
     }
 
@@ -192,6 +215,54 @@ final class FirstDropUITests: XCTestCase {
         code.tap()
         code.typeText("123456")
         XCTAssertTrue(app.textFields["profile.name"].firstMatch.waitForExistence(timeout: patience))
+        let words = app.switches["findable"].firstMatch.label
+        XCTAssertTrue(words.contains("People who have your number, and your pals' pals, can find you"), words)
+        wait(for: "isHittable == true", on: app.buttons["profile.save"])
+        // The keyboard comes up by itself, and the mascot makes way for it.
+        wait(for: "hasKeyboardFocus == true", on: app.textFields["profile.name"].firstMatch)
+        let keys = app.keyboards.firstMatch, title = app.staticTexts["What should your pals call you?"].firstMatch
+        XCTAssertTrue(keys.waitForExistence(timeout: patience))
+        waitUntilStill([keys, title])
+        proof("onboarding-findable-phone")
+        XCTAssertLessThanOrEqual(app.buttons["profile.save"].frame.maxY, keys.frame.minY, "the keyboard covers \"That's me\"")
+        // Down to the title, because first run covers what's behind the clock: a mascot that stayed shows below that.
+        XCTAssertGreaterThan(title.frame.minY, 48, "the title is behind the clock")
+        assertMiddleIsPlain(app, to: title.frame.minY - 2, named: "your name: something shows above the title")
+    }
+
+    /// Waits until nothing has moved for a second and a half: a frame can be in its last place before the picture is.
+    private func waitUntilStill(_ elements: [XCUIElement], file: StaticString = #filePath, line: UInt = #line) {
+        let end = Date(timeIntervalSinceNow: patience)
+        var last: [CGRect] = [], still = 0
+        while Date() < end {
+            let now = elements.map { $0.frame }
+            still = now == last ? still + 1 : 0
+            if still == 3 { return }
+            last = now
+            usleep(500_000)
+        }
+        XCTFail("the page never stopped moving", file: file, line: line)
+    }
+
+    /// From the top of the screen down to `bottom`, the middle shows only the page. The clock and battery are to its sides.
+    private func assertMiddleIsPlain(_ app: XCUIApplication, to bottom: CGFloat, named name: String, file: StaticString = #filePath, line: UInt = #line) {
+        let middle = app.windows.firstMatch.frame.midX
+        for x in [middle - 20, middle, middle + 20] {
+            assertOneColour(app, x: x, from: 1, to: bottom, named: name, file: file, line: line)
+        }
+    }
+
+    /// In the largest text a first-run step is taller than the screen, and what scrolls off the top stays out of the clock's way.
+    func testFirstRunScrollsClearOfTheClock() {
+        continueAfterFailure = true
+        let app = launch(["-PoopalzSeedInvites", "YES", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        XCTAssertTrue(app.staticTexts["Your invites are out"].waitForExistence(timeout: patience))
+        for swipe in 1...3 {
+            app.swipeUp(velocity: .slow)
+            proof("onboarding-largest-text-\(swipe)")
+            // The notch and the Dynamic Island both end by 48 points.
+            assertMiddleIsPlain(app, to: 48, named: "swipe \(swipe): something shows behind the clock")
+        }
     }
 
     /// First run on your own, with an invite to send and a code to type.
@@ -801,7 +872,7 @@ final class FirstDropUITests: XCTestCase {
         proof("invite-contacts")
         tapInFront(app.buttons, "Done")
 
-        // Kate is already here; Anna isn't.
+        // Kate is already here, by one of her numbers; Anna isn't.
         let add = app.buttons["Add Kate"].firstMatch
         XCTAssertTrue(add.waitForExistence(timeout: patience))
         proof("invite-picked")
@@ -815,7 +886,12 @@ final class FirstDropUITests: XCTestCase {
         for _ in 0..<4 where !waiting.isHittable { app.swipeUp() }
         XCTAssertTrue(waiting.waitForExistence(timeout: patience))
         proof("pals-waiting")
-        XCTAssertTrue(app.buttons["Add Lee"].firstMatch.exists, "Lee is Felix's pal, so you might know him")
+        let lee = app.buttons["Add Lee"].firstMatch, findable = app.switches["findable"].firstMatch
+        XCTAssertTrue(lee.exists, "Lee is Felix's pal, so you might know him")
+        for _ in 0..<4 where !findable.isHittable { app.swipeUp() }
+        XCTAssertTrue(findable.isHittable, "\"Let pals find me\" can't be reached")
+        XCTAssertGreaterThanOrEqual(findable.frame.minY, lee.frame.maxY, "people you might know come before \"Let pals find me\"")
+        proof("pals-findable")
     }
 
     /// Invites are out: first run says where each person is, going on doesn't cancel them, and My Pals has the same list.
@@ -912,6 +988,7 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(pals.firstMatch.waitForNonExistence(timeout: patience))
         XCTAssertFalse(app.buttons["celebration.done"].exists, "picking shouldn't send")
         XCTAssertTrue(who.label.hasPrefix("To Felix and Maya"), who.label)
+        XCTAssertEqual(app.buttons["wheel.brewing"].value as? String, "Sends Felix and Maya a poo warning instead, right away")
         proof("few-wheel")
         // Two fast taps are one poo.
         app.buttons["wheel.drop"].doubleTap()
@@ -943,6 +1020,7 @@ final class FirstDropUITests: XCTestCase {
         last.tap()
         let ring = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'react.'"))
         XCTAssertTrue(app.buttons["react.Fire"].waitForExistence(timeout: patience))
+        waitUntilStill(app.buttons["react.any"])
         let deadline = Date.now + patience
         var reachable: [String] = []
         repeat {
@@ -960,6 +1038,8 @@ final class FirstDropUITests: XCTestCase {
             opener.tap()
             let any = app.buttons["react.any"]
             XCTAssertTrue(any.waitForExistence(timeout: patience))
+            // While the ring springs open there may be no point to tap yet, and asking for one fails the test (#335).
+            waitUntilStill(any)
             wait(for: "isHittable == true", on: any)
             let corner = any.coordinate(withNormalizedOffset: .zero)
             // Beside +, on the ring: the ring stays, so the next tap still finds it.
@@ -1010,6 +1090,7 @@ final class FirstDropUITests: XCTestCase {
         proof("who-reacted")
         app.buttons["feed.react"].firstMatch.tap()
         XCTAssertTrue(app.buttons["react.Fire"].waitForExistence(timeout: patience))
+        waitUntilStill(app.buttons["react.Fire"])
         wait(for: "isHittable == true", on: app.buttons["react.Fire"])
         app.buttons["react.Fire"].tap()
         XCTAssertTrue(pill("🔥 from You and Theo").waitForExistence(timeout: patience))
@@ -1035,6 +1116,7 @@ final class FirstDropUITests: XCTestCase {
         let app = launch(["-PoopalzSkipOnboarding", "YES"])
         XCTAssertTrue(app.staticTexts["No pals yet. It still goes in your log."].waitForExistence(timeout: patience))
         XCTAssertEqual(app.buttons["wheel.drop"].label, "Log it, with #good'ol")
+        XCTAssertEqual(app.buttons["wheel.brewing"].value as? String, "Goes in your log right away. Nobody is told.")
         proof("no-pals")
         app.buttons["wheel.drop"].tap()
         XCTAssertTrue(app.buttons["celebration.invite"].waitForExistence(timeout: patience))
@@ -1194,6 +1276,7 @@ final class FirstDropUITests: XCTestCase {
     func testSomethingsBrewing() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES"])
         XCTAssertTrue(app.buttons["wheel.brewing"].waitForExistence(timeout: patience))
+        XCTAssertEqual(app.buttons["wheel.brewing"].value as? String, "Sends all 3 pals a poo warning instead, right away")
         proof("brewing-button")
         app.buttons["wheel.brewing"].tap()
         let landed = app.buttons["brewing.landed"]

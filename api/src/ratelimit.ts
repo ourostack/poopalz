@@ -10,6 +10,8 @@ export interface Limit {
 export const LIMITS = {
   accountsPerIp: { bucket: "acct-ip", max: 20, windowSeconds: 3600 },
   signInsPerIp: { bucket: "signin-ip", max: 100, windowSeconds: 3600 },
+  challengesPerIp: { bucket: "challenge-ip", max: 600, windowSeconds: 3600 },
+  appKeysPerIp: { bucket: "app-key-ip", max: 60, windowSeconds: 3600 },
   codesPerIp: { bucket: "email-ip", max: 20, windowSeconds: 3600 },
   codesPerAddress: { bucket: "email-to", max: 5, windowSeconds: 3600 },
   /** Six digits can be guessed, given enough codes. Past either of these an email carries only its link. */
@@ -38,6 +40,14 @@ export const LIMITS = {
   /** You hear when somebody you invited signs up, so this bounds how many numbers one account can watch. */
   invitesSentPerAccount: { bucket: "invite-sent", max: 50, windowSeconds: 86_400 },
   findsPerAccount: { bucket: "find-acct", max: 20, windowSeconds: 3600 },
+  /**
+   * Numbers and emails looked up, however many went at once. Whoever tries every number that starts with the same six
+   * digits, 10,000 of them, needs 20 days on one account, where the hourly limit alone allowed it in 10 hours. Picking 150 people
+   * with three each still fits in a day.
+   */
+  lookedUpPerAccountDay: { bucket: "looked-acct-day", max: 500, windowSeconds: 86_400 },
+  /** So that more accounts don't make it quick. Homes and offices share an address. */
+  lookedUpPerIpDay: { bucket: "looked-ip-day", max: 2000, windowSeconds: 86_400 },
   palsPerIp: { bucket: "pal-ip", max: 200, windowSeconds: 3600 },
 } satisfies Record<string, Limit>;
 
@@ -53,20 +63,20 @@ export function clientIp(request: Request): string {
 /**
  * Fixed-window counter in D1. Checks every (limit, subject) pair in one batch
  * and throws 429 if any is over. Counts are incremented even when the request
- * is refused, so hammering does not reset the window.
+ * is refused, so hammering does not reset the window. A third value counts for more than one.
  */
-export async function enforce(db: D1Database, checks: Array<[Limit, string]>): Promise<void> {
+export async function enforce(db: D1Database, checks: Array<[Limit, string, number?]>): Promise<void> {
   const now = Math.floor(Date.now() / 1000);
-  const stmts = checks.map(([limit, subject]) => {
+  const stmts = checks.map(([limit, subject, count = 1]) => {
     const window = Math.floor(now / limit.windowSeconds);
     const expires = (window + 1) * limit.windowSeconds;
     return db
       .prepare(
-        `INSERT INTO rate_limits (key, count, expires_at) VALUES (?1, 1, ?2)
-         ON CONFLICT(key) DO UPDATE SET count = count + 1
+        `INSERT INTO rate_limits (key, count, expires_at) VALUES (?1, ?3, ?2)
+         ON CONFLICT(key) DO UPDATE SET count = count + ?3
          RETURNING count, expires_at`,
       )
-      .bind(`${limit.bucket}:${subject}:${window}`, expires);
+      .bind(`${limit.bucket}:${subject}:${window}`, expires, count);
   });
   const results = await db.batch<{ count: number; expires_at: number }>(stmts);
   results.forEach((res, i) => {

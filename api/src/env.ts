@@ -4,12 +4,16 @@ export interface Env {
   DB: D1Database;
   /** The loos, by name. */
   ROOMS: DurableObjectNamespace<Room>;
+  /** Which app a proof has to come from (src/attest.ts). */
+  APP_ATTEST_ID?: string;
   APNS_TEAM_ID?: string;
   APNS_TOPIC?: string;
   APNS_KEY_ID?: string;
   APNS_KEY_P8?: string;
   /** Where a local Worker sends pushes, because it can't speak HTTP/2 to Apple (scripts/walk-api.mjs). Never set in production. */
   APNS_RELAY?: string;
+  /** Where a local Worker sends sign-in texts instead of Twilio (scripts/walk-api.mjs). Never set in production. */
+  TEXT_RELAY?: string;
   /** The Sign in with Apple key, used only to revoke a deleted account's sign-in. Skipped when absent. */
   APPLE_KEY_ID?: string;
   APPLE_KEY_P8?: string;

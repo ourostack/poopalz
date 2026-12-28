@@ -1,3 +1,4 @@
+import AccountKit
 import ContactsUI
 import MessageUI
 import PoopalzCore
@@ -39,6 +40,7 @@ final class InviteTexter: NSObject, CNContactPickerDelegate, MFMessageComposeVie
     /// gets there too. None opens once you've turned the page or opened something else.
     private func pick(animated: Bool, patience: Duration = .seconds(9.5)) {
         let visit = model?.visit
+        model?.realApp?.prepare()
         let picker = CNContactPickerViewController()
         picker.delegate = self
         picker.displayedPropertyKeys = [CNContactPhoneNumbersKey, CNContactEmailAddressesKey]
@@ -71,23 +73,25 @@ final class InviteTexter: NSObject, CNContactPickerDelegate, MFMessageComposeVie
 
     nonisolated func contactPicker(_ picker: CNContactPickerViewController, didSelect contacts: [CNContact]) {
         let people = contacts.compactMap { contact -> (AppModel.Invitee, [String])? in
+            // Any of their numbers or emails could be the one they signed up with.
+            let ways = contact.phoneNumbers.compactMap { AccountContact.surelyPlusOne($0.value.stringValue) } + contact.emailAddresses.map { $0.value as String }
             let emails = contact.emailAddresses.map { $0.value as String }
             // Their mobile when it's marked as one, since that's the number that gets texts.
             let phones = contact.phoneNumbers
             let phone = phones.first { [CNLabelPhoneNumberiPhone, CNLabelPhoneNumberMobile].contains($0.label) } ?? phones.first
             guard let address = phone?.value.stringValue ?? emails.first else { return nil }
             let full = CNContactFormatter.string(from: contact, style: .fullName) ?? address
-            return (AppModel.Invitee(name: contact.givenName.isEmpty ? full : contact.givenName, contact: address, email: emails.first), emails)
+            return (AppModel.Invitee(name: contact.givenName.isEmpty ? full : contact.givenName, contact: address, email: emails.first), ways)
         }
         Task { @MainActor in await look(for: people) }
     }
 
     /// One person who isn't here goes straight to Messages. Otherwise you get a list to add or text them from.
     private func look(for people: [(AppModel.Invitee, [String])]) async {
-        let emails = Array(people.flatMap(\.1).prefix(50))
-        let found = emails.isEmpty ? [] : (try? await model?.api.findPals(emails: emails)) ?? []
-        let list = people.map { person, emails in
-            let hashes = emails.map(EmailHash.of)
+        let ways = people.flatMap(\.1)
+        let found = ways.isEmpty ? [] : (try? await model?.api.findPals(ways)) ?? []
+        let list = people.map { person, ways in
+            let hashes = ways.map(EmailHash.of)
             return Picked(person: person, handle: found.first { hashes.contains($0.hash) }?.handle)
         }
         // A sheet opened before the picker is gone never shows.

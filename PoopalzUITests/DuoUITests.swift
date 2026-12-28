@@ -4,8 +4,8 @@ import OuroHXTesting
 import XCTest
 
 /// Poopalz on the iPhone Duo. The first tests ask a Debug build for a pose (`-PoopalzPosture`), so they run on any
-/// iPhone simulator with every pull request. The last one folds a real iPhone Duo simulator through Device Hub; it
-/// needs Xcode 27.1 and `ouro-devicehub serve`, which the Duo tour workflow provides, and skips everywhere else.
+/// iPhone simulator with every pull request. The last two fold a real iPhone Duo simulator through Device Hub; they
+/// need Xcode 27.1 and `ouro-devicehub serve`, which the Duo tour workflow provides, and skip everywhere else.
 @MainActor
 final class DuoUITests: XCTestCase {
     private let seeded = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES",
@@ -262,27 +262,6 @@ final class DuoUITests: XCTestCase {
                         named: "\(name): the page shows above the top bar", file: file, line: line)
     }
 
-    /// One pixel column at `x`, between two heights in points, is one colour.
-    private func assertOneColour(_ app: XCUIApplication, x: CGFloat, from top: CGFloat, to bottom: CGFloat, named name: String,
-                                 file: StaticString, line: UInt) {
-        let window = app.windows.firstMatch.frame
-        guard let image = app.screenshot().image.cgImage, window.width > 0 else { return XCTFail("\(name): no picture", file: file, line: line) }
-        let scale = CGFloat(image.width) / window.width
-        var pixels = [UInt8](repeating: 0, count: image.height * 4)
-        guard let cut = image.cropping(to: CGRect(x: (x * scale).rounded(), y: 0, width: 1, height: CGFloat(image.height))),
-              let context = CGContext(data: &pixels, width: 1, height: image.height, bitsPerComponent: 8, bytesPerRow: 4,
-                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-        else { return XCTFail("\(name): the picture could not be read", file: file, line: line) }
-        context.draw(cut, in: CGRect(x: 0, y: 0, width: 1, height: image.height))
-        let first = max(0, Int(top * scale)), last = min(image.height, Int(bottom * scale))
-        guard first < last else { return XCTFail("\(name): nothing to look at", file: file, line: line) }
-        func colour(_ row: Int) -> [Int] { (0..<3).map { Int(pixels[row * 4 + $0]) } }
-        let middle = colour((first + last) / 2)
-        let odd = (first..<last).filter { row in zip(colour(row), middle).contains { abs($0 - $1) > 12 } }
-        XCTAssertTrue(odd.isEmpty, "\(name) (\(odd.count) of \(last - first) pixels at x \(Int(x)) differ, from "
-            + "\(Int(CGFloat(odd.first ?? 0) / scale)) to \(Int(CGFloat(odd.last ?? 0) / scale)) pt)", file: file, line: line)
-    }
-
     /// The "+" sits on no text and no other button.
     private func assertAddCoversNothing(_ app: XCUIApplication, named name: String, file: StaticString = #filePath, line: UInt = #line) {
         let add = app.buttons["pals.addButton"]
@@ -318,6 +297,60 @@ final class DuoUITests: XCTestCase {
         }
         assertAddCoversNothing(app, named: "Pals, scrolled")
         keep(app, "pals-add-clear")
+    }
+
+    /// Turns the open Duo by quarters, and says whether the app followed. iOS now and then misses a turn the Duo did take,
+    /// and stays as it was even in an app opened afterwards. Once more all the way round ends in the same place.
+    private func turn(_ hinge: OuroDuoHinge, _ quarters: Int, toTall: Bool) throws -> Bool {
+        let fold = element(XCUIApplication(), "ouro.fold")
+        for quarters in [quarters, 4] {
+            for _ in 0..<quarters { try hinge.rotateRight() }
+            // Held tall, the fold lies across.
+            let followed = expectation(for: NSPredicate { _, _ in fold.exists && (fold.frame.width > fold.frame.height) == toTall }, evaluatedWith: nil)
+            if XCTWaiter().wait(for: [followed], timeout: 15) == .completed { return true }
+        }
+        return false
+    }
+
+    /// A real iPhone Duo held tall, in larger text: the wheel keeps its size, and "Something's brewing" is on the page
+    /// beside it without scrolling. It used to drop below the bottom, with who gets it.
+    func testLargeTextOnATallDuoHidesNothing() throws {
+        guard ProcessInfo.processInfo.environment["OURO_DUO_POSTURE_DIR"] != nil else {
+            throw XCTSkip("Needs an iPhone Duo and ouro-devicehub serve; the Duo tour workflow runs it.")
+        }
+        let hinge = try OuroDuoHinge()
+        try hinge.set(.open)
+        // Turned with no app open, the Duo can still start the next one in its old position.
+        XCTAssertTrue(element(launch(), "ouro.fold").waitForExistence(timeout: patience), "open wide, the Duo should be a book")
+        let isTall = try turn(hinge, 1, toTall: true)
+        XCTAssertTrue(isTall, "the app didn't follow the Duo's turn, so nothing here was seen held tall")
+        for size in ["XL", "XXL", "XXXL", "AccessibilityM", "AccessibilityXXXL"] {
+            let app = launch(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(size)", "-PoopalzLine", "0"])
+            assertFeedAboveAndWheelBelow(app, posture: "open tall, text \(size)")
+            // In the largest text the line under "Something's brewing" says who, and the rest is a scroll away.
+            if size != "AccessibilityXXXL" {
+                XCTAssertLessThan(app.buttons["send.who"].frame.minY + 44, app.buttons["page.wheel"].frame.minY, "open tall, text \(size): who gets it is off the page")
+            }
+            try hinge.shot("large-text-tall-\(size)")
+            guard size == "AccessibilityM" else { continue }
+            // All the way round, a kind at a time. Some say much more than others.
+            let (wheel, brewing) = (app.otherElements["wheel"].firstMatch, app.buttons["wheel.brewing"])
+            let top = brewing.frame.minY
+            var kinds: Set<String> = []
+            // A busy simulator can lose a tap or two.
+            for _ in 0..<20 where kinds.count < 13 {
+                let kind = wheel.value as? String
+                let turned = expectation(for: NSPredicate { _, _ in wheel.value as? String != kind }, evaluatedWith: nil)
+                wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.68, dy: 0.14)).tap()
+                guard XCTWaiter().wait(for: [turned], timeout: 5) == .completed, let now = wheel.value as? String else { continue }
+                kinds.insert(now)
+                // Beside a message one line long everything sits 2 points lower, which nobody sees. It used to move 16 or more.
+                XCTAssertEqual(brewing.frame.minY, top, accuracy: 4, "\(now): Something's brewing moved as the wheel turned")
+            }
+            XCTAssertEqual(kinds.count, 13, "that should have been every kind")
+        }
+        let isBook = try turn(hinge, 3, toTall: false)
+        XCTAssertTrue(isBook, "the Duo should be a book again for whatever runs next")
     }
 
     /// A real iPhone Duo, folded by Device Hub: open wide it is a book with the wheel on the left page and the feed on

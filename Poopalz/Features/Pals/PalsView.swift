@@ -2,7 +2,7 @@ import OuroHX
 import PoopalzCore
 import SwiftUI
 
-/// Your pals in his 2019 rows, then your invite link, and his "+" to add a pal by code. With no pals, inviting is the page.
+/// Your pals in his 2019 rows, then your invite link, people you might know and "Let pals find me", and his "+" to add a pal by code. With no pals, inviting is the page.
 struct PalsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.ouroToast) private var toast
@@ -54,6 +54,11 @@ struct PalsView: View {
                         .padding(.vertical, 16)
                     waiting
                     suggestions
+                    if model.account != nil {
+                        FindableToggle()
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 16)
+                    }
                 }
                 .padding(.bottom, 24)
             }
@@ -255,18 +260,34 @@ struct AskButton: View {
     }
 }
 
-/// "Let pals find me", off until you turn it on. Settings shows it.
+/// "Let pals find me" for your account. My Pals and Settings show it.
 struct FindableToggle: View {
     @Environment(AppModel.self) private var model
     @Environment(\.ouroToast) private var toast
 
     var body: some View {
-        Toggle(isOn: Binding(get: { model.account?.findable == true }, set: { on in
+        FindableSwitch(isOn: Binding(get: { model.account?.findable == true }, set: { on in
             Task { do { try await model.setFindable(on) } catch { toast(error.localizedDescription, tone: .destructive) } }
-        })) {
+        }), by: model.account?.findableBy ?? [])
+    }
+}
+
+/// The switch, and who it lets find you. Joining shows it on, before there's an account.
+struct FindableSwitch: View {
+    @Binding var isOn: Bool
+    /// What you signed up with. Pals can find you by `phone` and `email`.
+    let by: [String]
+
+    private var who: String {
+        let ways = [by.contains("phone") ? "number" : nil, by.contains("email") ? "email" : nil].compactMap(\.self)
+        return ways.isEmpty ? "Your pals' pals" : "People who have your \(ways.joined(separator: " or ")), and your pals' pals,"
+    }
+
+    var body: some View {
+        Toggle(isOn: $isOn) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Let pals find me").font(.poopalz(.subheadline, weight: .semibold)).foregroundStyle(Palette.cocoa)
-                Text("\(model.account?.signIns?.contains("email") == true ? "People who have your email, and your pals' pals," : "Your pals' pals") can see your name and handle. Never your gut log.")
+                Text("\(who) can find you here and see your name and handle. Never your gut log.")
                     .font(.poopalz(.footnote, weight: .regular))
                     .foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)

@@ -1,10 +1,27 @@
 import AccountKit
+import AppProofKit
 import Foundation
 import Observation
 import PoopalzCore
 import SwiftUI
 import UIKit
 import UserNotifications
+
+extension AppProof: @retroactive RequestProver {}
+
+/// When to get this phone's proof ready, and when it's somebody else's turn.
+struct RealApp {
+    var prepare: @MainActor () -> Void
+    var startOver: @MainActor () -> Void
+
+    init(prepare: @escaping @MainActor () -> Void, startOver: @escaping @MainActor () -> Void) {
+        (self.prepare, self.startOver) = (prepare, startOver)
+    }
+
+    init(_ proof: AppProof) {
+        self.init(prepare: { Task { await proof.prepare() } }, startOver: { Task { await proof.startOver() } })
+    }
+}
 
 /// What the app knows and does. Views read it; tests drive it with the fake API.
 @MainActor @Observable
@@ -27,6 +44,8 @@ final class AppModel {
     private(set) var stepError: String?
     /// Proves who you are while you pick a name and handle.
     private var proof: String?
+    /// What a pal could find you by once you've joined.
+    private(set) var foundBy: [String] = []
     /// The first name Apple gave when you signed in, to fill in for you. Apple only ever says it once.
     private(set) var appleName = ""
     private var apnsToken: String?
@@ -138,6 +157,9 @@ final class AppModel {
     private let outboxFile: OutboxFile
     private let defaults: UserDefaults
     private let now: () -> Date
+
+    /// Shows the API this is the real app. Nil when the API is a fake.
+    @ObservationIgnored var realApp: RealApp?
 
     init(api: any PoopalzService, tokens: any TokenStore, logFile: GutLogFile, defaults: UserDefaults, logKeys: any LogKeyStore = MemoryLogKeyStore(), permission: PushPermission = .system, whereabouts: @escaping @MainActor (_ asking: Bool) async -> Whereabouts = Whereabouts.now(asking:), now: @escaping () -> Date = Date.init) {
         self.api = api
@@ -282,11 +304,15 @@ final class AppModel {
             return model
         }
         let tokens = KeychainTokenStore()
-        let api = HTTPPoopalzService(base: config.apiBase, tokens: tokens)
+        let proof = AppProof(base: config.apiBase)
+        let api = HTTPPoopalzService(base: config.apiBase, tokens: tokens, prover: proof)
         let file = (try? GutLogFile.standard()) ?? GutLogFile(url: FileManager.default.temporaryDirectory.appendingPathComponent("gut-log.json"))
         let model = AppModel(api: api, tokens: tokens, logFile: file, defaults: .standard, logKeys: KeychainLogKeyStore())
         model.noteAPI(config.apiBase)
+        model.realApp = RealApp(proof)
         if config.reset { model.wipeLocal() }
+        // Whoever is signed in needs it only to look for pals, and that gets it ready itself.
+        if tokens.token() == nil { model.realApp?.prepare() }
         model.watchNetwork()
         Task { await model.resumeInvite() }
         if let tab = config.tab.flatMap(Tab.init(rawValue:)) { model.tab = tab }
@@ -314,11 +340,11 @@ final class AppModel {
             await refreshPals()
             // Not kept waiting for: signing in shouldn't look slower because of a drop from before.
             Task { await flushOutbox(force: true) }
-        case .isNew(let proof):
+        case .isNew(let proof, let foundBy):
             // Whoever this phone remembers, it isn't them.
             tokens.setToken(nil)
             forgetAccount()
-            self.proof = proof
+            (self.proof, self.foundBy) = (proof, foundBy)
             appleName = name?.split(separator: " ").first.map(String.init) ?? ""
             step = .profile
         }
@@ -348,10 +374,10 @@ final class AppModel {
     }
 
     /// Makes your account once you've signed in, then adds the pal whose invite brought you here.
-    func createAccount(name: String, handle: String) async throws {
+    func createAccount(name: String, handle: String, findable: Bool = true) async throws {
         guard let proof else { step = .signIn; return }
         do {
-            let created = try await api.createAccount(name: name, handle: handle, proof: proof)
+            let created = try await api.createAccount(name: name, handle: handle, proof: proof, findable: findable)
             var saved = created
             saved.token = nil
             session += 1
@@ -367,6 +393,8 @@ final class AppModel {
         offline = false
         telemetry.count(.signupDone)
         await acceptInvite()
+        // The account can be made and this not. Then it's asked for again, as the switch said it's on.
+        if findable, account?.findable == false { try? await setFindable(true) }
         await refreshPals()
         Task { await flushOutbox(force: true) }
         step = .duo
@@ -397,6 +425,7 @@ final class AppModel {
     /// Signs this phone out. Your account, pals and the private log stay.
     func signOut() async {
         try? await api.signOut(apnsToken: apnsToken)
+        realApp?.startOver()
         UIApplication.shared.unregisterForRemoteNotifications()
         forgetAccount()
         tokens.setToken(nil)
@@ -628,6 +657,7 @@ final class AppModel {
     }
 
     func wipeLocal() {
+        realApp?.startOver()
         forgetAccount()
         tokens.setToken(nil)
         displayName = nil
@@ -1683,6 +1713,8 @@ final class AppModel {
             // server says it's gone.
             if case .api(401, _, _) = error {
                 tokens.setToken(nil)
+                // Without an account it's a sign-up being turned down, and the same person tries again.
+                if account != nil { realApp?.startOver() }
                 forgetAccount()
                 Task { await forgetDeletedAccounts() }
             }
