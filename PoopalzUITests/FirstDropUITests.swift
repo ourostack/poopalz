@@ -112,7 +112,7 @@ final class FirstDropUITests: XCTestCase {
         let end = Date(timeIntervalSinceNow: patience)
         var last: CGRect?
         repeat {
-            let now = (try? element.snapshot())?.frame
+            let now = MainActor.assumeIsolated { (try? element.snapshot())?.frame }
             if let now, !now.isEmpty, now == last { return }
             last = now
             usleep(500_000)
