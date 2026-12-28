@@ -5,6 +5,7 @@
 //   node scripts/canary.mjs asc         needs APP_STORE_CONNECT_API_{ISSUER_ID,KEY_ID,KEY_BASE64}
 //   node scripts/canary.mjs cloudflare  needs CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID
 //   node scripts/canary.mjs push        needs those two, APNS_KEY_P8, APNS_KEY_ID, APNS_TEAM_ID, PUSH_CANARY_ACCOUNT
+//   node scripts/canary.mjs pings       needs CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID
 // CANARY_BREAK=asc|cloudflare|push swaps in a bogus key or token, to prove the canary fails and opens its issue.
 import { createPrivateKey, sign } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -121,6 +122,19 @@ export async function checkCloudflare({ env = process.env, fetchImpl = fetch, lo
   return null;
 }
 
+/** The rows a question gets from the live database, or why it couldn't be asked. */
+async function readDatabase(env, fetchImpl, sql, params) {
+  const database = readFileSync(join(ROOT, "api/wrangler.toml"), "utf8").match(/^database_id\s*=\s*"([^"]+)"/m)[1];
+  const res = await fetchImpl(`https://api.cloudflare.com/client/v4/accounts/${env.CLOUDFLARE_ACCOUNT_ID}/d1/database/${database}/query`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${env.CLOUDFLARE_API_TOKEN}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ sql, params }),
+  });
+  const json = await res.json();
+  if (!res.ok || !json.success) return { failure: `HTTP ${res.status}: ${errorsOf(json) || "no detail"}` };
+  return { rows: json.result[0].results };
+}
+
 const APNS_TOPIC = "com.poopalz.app";
 
 /** One request to Apple's production push server, which speaks only HTTP/2. */
@@ -148,15 +162,9 @@ export async function checkPush({ env = process.env, fetchImpl = fetch, send = a
   const needs = ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "APNS_KEY_P8", "APNS_KEY_ID", "APNS_TEAM_ID", "PUSH_CANARY_ACCOUNT"];
   const missing = needs.filter((k) => !env[k]);
   if (missing.length) return `Missing repo secret(s): ${missing.join(", ")}. Set them with \`gh secret set\` (api/README.md, Push).`;
-  const database = readFileSync(join(ROOT, "api/wrangler.toml"), "utf8").match(/^database_id\s*=\s*"([^"]+)"/m)[1];
-  const res = await fetchImpl(`https://api.cloudflare.com/client/v4/accounts/${env.CLOUDFLARE_ACCOUNT_ID}/d1/database/${database}/query`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${env.CLOUDFLARE_API_TOKEN}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ sql: "SELECT apns_token FROM devices WHERE account_id = ?1 AND environment = 'production' ORDER BY updated_at DESC LIMIT 1", params: [env.PUSH_CANARY_ACCOUNT] }),
-  });
-  const json = await res.json();
-  if (!res.ok || !json.success) return `Couldn't read the phone's token from D1 (HTTP ${res.status}: ${errorsOf(json) || "no detail"}).`;
-  const token = json.result[0].results[0]?.apns_token;
+  const { rows, failure } = await readDatabase(env, fetchImpl, "SELECT apns_token FROM devices WHERE account_id = ?1 AND environment = 'production' ORDER BY updated_at DESC LIMIT 1", [env.PUSH_CANARY_ACCOUNT]);
+  if (failure) return `Couldn't read the phone's token from D1 (${failure}).`;
+  const token = rows[0]?.apns_token;
   if (!token) {
     return "The owner's account has no phone registered for pushes, so nothing can reach it. Either notifications are off on that phone, it's signed out, " +
       "Apple said the token was dead, or the app stopped registering. Open the app on the phone; if this still fails, the app or POST /v1/devices is broken.";
@@ -176,10 +184,30 @@ export async function checkPush({ env = process.env, fetchImpl = fetch, send = a
   return null;
 }
 
+/**
+ * Whether anybody's phone went without pings through a fault of ours, today or yesterday. It reads only the day's totals,
+ * which don't say who. People who have pings off, or were never asked, are fine as they are.
+ */
+export async function checkPings({ env = process.env, fetchImpl = fetch, log = console.log, now = new Date() } = {}) {
+  const missing = ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"].filter((k) => !env[k]);
+  if (missing.length) return `Missing repo secret(s): ${missing.join(", ")}. Set them with \`gh secret set\`.`;
+  const since = new Date(now.getTime() - 86_400_000).toISOString().slice(0, 10);
+  const { rows, failure } = await readDatabase(env, fetchImpl, "SELECT name, SUM(count) AS count FROM event_counts WHERE day >= ?1 AND name IN ('pings_broken', 'push_refused') GROUP BY name", [since]);
+  if (failure) return `Couldn't read the totals from D1 (${failure}).`;
+  const counts = Object.fromEntries(rows.map((row) => [row.name, row.count]));
+  const wrong = [
+    counts.pings_broken && `${counts.pings_broken} time(s), a phone that allows pings couldn't register for them. Either iOS gave it no token (check the app's push entitlement and profile) or POST /v1/devices refused it (check the Worker's logs).`,
+    counts.push_refused && `${counts.push_refused} time(s), Apple refused a push it should have taken. The Worker's logs give the reason: search them for "apns:".`,
+  ].filter(Boolean);
+  if (wrong.length) return `Since ${since}: ${wrong.join(" ")} \`node scripts/how-its-going.mjs --days 2\` shows the totals.`;
+  log(`Pings: since ${since}, every phone that allows them could register, and Apple refused none.`);
+  return null;
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
   const which = process.argv[2];
-  const checks = { asc: checkAsc, cloudflare: checkCloudflare, push: checkPush };
-  if (!checks[which]) { console.error("usage: canary.mjs asc|cloudflare|push"); process.exit(2); }
+  const checks = { asc: checkAsc, cloudflare: checkCloudflare, push: checkPush, pings: checkPings };
+  if (!checks[which]) { console.error("usage: canary.mjs asc|cloudflare|push|pings"); process.exit(2); }
   const failure = await checks[which]();
   if (failure) { console.error(failure); process.exit(1); }
 }

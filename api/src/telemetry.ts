@@ -14,6 +14,8 @@ const EVENTS = [
   // "How'd it go?", opened from the line under the wheel.
   "details_saved", "details_skipped", "kept_picture",
   "badge_earned", "badge_tapped", "saw_review",
+  // Whether a phone gets pings, each at most once a day.
+  "pings_on", "pings_off", "pings_never_asked", "pings_broken",
   // Without opening the app.
   "reacted_from_push",
   // In a loo, each once a visit.
