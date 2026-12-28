@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -58,12 +59,68 @@ test("a form that can't be trusted is refused", () => {
   ]) assert.notDeepEqual(check(bad, pages), [], JSON.stringify(bad));
 });
 
-test("a close-up draws the same marks again, bigger", () => {
-  const clear = (marks) => draw(form(null, { marks }), pages["Drop 0"]).alone;
-  const near = { do: "closeup", of: [10, 10, 20, 20], in: [40, 100, 60, 60] };
+test("a form that breaks things is refused, not thrown on", () => {
+  const odd = { toString: 1, valueOf: 1 };
+  let deep = [];
+  for (let i = 0; i < 20000; i++) deep = [deep];
+  const near = { do: "closeup", of: [10, 10, 20, 20], in: [40, 60, 60, 60] };
+  for (const bad of [
+    { answer: deep, line: "ok" },
+    form(dot, { page: odd }),
+    form(dot, { page: ["Drop 0"] }),
+    form(deep),
+    form({ ...dot, do: odd }),
+    form({ ...dot, do: ["oval"] }),
+    form({ do: "write", box: [10, 10, 50, 20], words: odd }),
+    form({ do: "write", box: [10, 10, 50, 20], words: "مرحبا" }),
+    form({ do: "write", box: [10, 10, 50, 20], words: "こんにちは" }),
+    form(null, { marks: [dot, near, near] }),
+    form(null, { marks: [near, dot] }),
+    form(null, { marks: [dot, { ...near, of: [10, 10, 1, 1] }] }),
+    form(null, { marks: [dot, { ...near, in: [90, 100, 60, 60] }] }),
+    form(null, { marks: [dot, { ...near, in: [40, 130, 60, 60] }] }),
+  ]) assert.notDeepEqual(check(bad, pages), []);
   assert.deepEqual(check(form(null, { marks: [dot, near] }), pages), []);
-  assert.notDeepEqual(clear([dot, near]), clear([{ ...dot, box: [12, 12, 10, 10] }, near]));
-  for (const at of [[90, 100, 60, 60], [40, 130, 60, 60]]) assert.notDeepEqual(check(form(null, { marks: [dot, { ...near, in: at }] }), pages), [], `${at}`);
+});
+
+const show = (png) => new Resvg(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="400"><image href="data:image/png;base64,${png.toString("base64")}" width="200" height="400"/></svg>`).render().pixels;
+
+test("a close-up draws what it's of inside its circle, and nowhere else", () => {
+  const near = { do: "closeup", of: [10, 10, 20, 20], in: [40, 60, 60, 60] };
+  const screen = (mark) => show(draw(form(null, { marks: [mark, near] }), pages["Drop 0"]).screen);
+  // Both marks sit in "of" and differ only there, so any other change is the copy.
+  const [a, b] = [screen(dot), screen({ ...dot, box: [16, 16, 8, 8] })];
+  const changed = [];
+  for (let i = 0; i < a.length; i += 4) if (a[i] !== b[i]) changed.push([(i / 4) % 200 / 2, Math.floor(i / 800) / 2]);
+  const copied = changed.filter(([x, y]) => x > 36 || y > 36);
+  assert.ok(copied.length > 100);
+  assert.ok(copied.every(([x, y]) => Math.hypot(x - 70, y - 90) <= 31), "it stays in the circle");
+});
+
+test("a curve that swings past its points isn't cut off", () => {
+  const { at } = draw(form({ do: "line", smooth: true, points: [[20, 150], [20, 50], [70, 50], [70, 150]] }), pages["Drop 0"]);
+  assert.ok(at[1] < 40, `${at}`);
+});
+
+test("the command saves the answer, clears the last one and gives the model one more go", () => {
+  const out = path.join(dir, "out");
+  const bin = path.join(dir, "bin");
+  fs.mkdirSync(bin);
+  const said = path.join(dir, "said");
+  // Stands in for the Copilot CLI: a bad reply first, then a good one.
+  fs.writeFileSync(path.join(bin, "copilot"), `#!/bin/sh\necho x >> '${said}'\n[ "$(wc -l < '${said}')" -gt 1 ] && echo '{"answer":"line","line":"You would get a nudge."}' || echo sorry\n`, { mode: 0o755 });
+  const run = (what, input) => spawnSync(process.execPath, [new URL("idea-drawing.mjs", import.meta.url).pathname, what, dir, out], { input, encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+
+  assert.equal(run("draw", "```json\n" + JSON.stringify(form(dot)) + "\n```").status, 0);
+  assert.deepEqual(fs.readdirSync(out).sort(), ["alone.png", "answer.json", "screen.png"]);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(out, "answer.json"))).page, "Drop 0");
+  const bad = run("draw", "sorry");
+  assert.equal(bad.status, 1);
+  assert.match(bad.stderr, /can't be used/);
+  assert.deepEqual(fs.readdirSync(out), []);
+  assert.equal(run("make", "remind me").status, 0);
+  assert.deepEqual(fs.readdirSync(out), ["answer.json"]);
+  assert.equal(fs.readFileSync(said, "utf8"), "x\nx\n");
 });
 
 test("every mark draws on the page, and alone on a clear background", () => {
@@ -72,7 +129,6 @@ test("every mark draws on the page, and alone on a clear background", () => {
   for (const mark of marks) {
     assert.deepEqual(check(form(mark), pages), []);
     const { screen, alone, at } = draw(form(mark), pages["Drop 0"]);
-    const show = (png) => new Resvg(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="400"><image href="data:image/png;base64,${png.toString("base64")}" width="200" height="400"/></svg>`).render().pixels;
     assert.deepEqual([screen.readUInt32BE(16), screen.readUInt32BE(20)], [200, 400]);
     assert.notDeepEqual(show(screen), show(picture), mark.do);
     assert.equal(alone.readUInt32BE(16), Math.ceil(at[2] * 3));

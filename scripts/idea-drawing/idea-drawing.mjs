@@ -9,19 +9,27 @@ import { readPages } from "./pages.mjs";
 import { draw } from "./pencil.mjs";
 
 const [what, dir, out, ...rest] = process.argv.slice(2);
+const files = ["screen.png", "alone.png", "answer.json"];
 if (what === "ask" && dir && !out) {
   process.stdout.write(prompt(fs.readFileSync(0, "utf8").trim(), readPages(dir)));
 } else if (what === "draw" && dir && out && !rest.length) {
+  clear();
   save(fs.readFileSync(0, "utf8"), readPages(dir));
 } else if (what === "make" && dir && out && !rest.length) {
+  clear();
   const pages = readPages(dir);
   const text = prompt(fs.readFileSync(0, "utf8").trim(), pages);
   const reply = askModel(text);
   const wrong = check(read(reply), pages);
-  save(wrong.length ? askModel(`${text}\n\nYOUR LAST TRY\n${reply}\n\nIt can't be used:\n- ${wrong.join("\n- ")}\nReply with the whole form, put right.`) : reply, pages);
+  save(wrong.length ? askModel(`${text}\n\nYOUR LAST TRY\n${reply.slice(0, 20000)}\n\nIt can't be used:\n- ${wrong.join("\n- ")}\nReply with the whole form, put right.`) : reply, pages);
 } else {
   console.error("idea-drawing.mjs make <pages> <out> < words\nidea-drawing.mjs ask <pages> < words\nidea-drawing.mjs draw <pages> <out> < form");
   process.exit(2);
+}
+
+// So a picture from last time is never taken for this one.
+function clear() {
+  for (const file of files) fs.rmSync(path.join(out, file), { force: true });
 }
 
 // An empty folder and no tools, so the words can't reach anything.

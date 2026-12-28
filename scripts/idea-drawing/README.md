@@ -2,7 +2,9 @@
 
 Somebody types an idea for Poopalz. This draws it in pencil on the app's real page, so they can see whether it was understood before anybody builds it.
 
-A model reads the words and fills in a form: which page, which pencil marks, where, and one line saying what would happen. It has no tools. A program checks the form and does the drawing, so a stranger's words never reach anything that can act, and the page under the pencil is the real one, to the pixel.
+A model reads the words and fills in a form: which page, which pencil marks, where, and one line saying what would happen. It has no tools. A program checks the form and does the drawing, so a stranger's words never reach anything that can act, and the page under the pencil is the app's own, never a model's copy of it.
+
+![Six ideas drawn on Poopalz's pages: a ghost poo on the wheel, a crown by a pal's name, days since your last one, a bigger Send, a Snooze button, and the usual time of day](examples.jpg)
 
 ## Make one
 
@@ -46,4 +48,4 @@ It exits with 1 and says why when the form can't be used.
 
 ## Why this way
 
-Ten ideas were tried two ways, and agents who hadn't read the ideas said what they saw. The other way was an image model. It redraws the whole page: words were misspelt, things moved, and one drawing replaced something it should have kept. The numbers and pictures are on [#324](https://github.com/ourostack/poopalz/issues/324).
+Ten ideas were tried two ways, and agents who hadn't read the ideas said what they saw. The other way was an image model. It redraws the whole page: words were misspelt, things moved, and one drawing replaced something it should have kept. What each one took and what readers said is on [#324](https://github.com/ourostack/poopalz/issues/324).

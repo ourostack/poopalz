@@ -1,7 +1,8 @@
 import { describe } from "./pages.mjs";
+import { canWrite } from "./pencil.mjs";
 
 const answers = ["drawing", "line", "nothing", "unclear", "refused"];
-const limits = { marks: 40, points: 80, words: 28, written: 80, line: 140, away: 80 };
+const limits = { marks: 40, points: 80, words: 28, written: 80, line: 140, away: 80, closest: 8 };
 
 export function prompt(words, pages) {
   return `You read one idea that somebody typed into an app, and fill in a form. You have no tools. Your whole reply is one JSON object and nothing else.
@@ -25,10 +26,10 @@ MARKS. Every number is in the page's own units, from its top left. A box is [lef
 {"do":"line","points":[[x,y],...],"smooth":true,"closed":true,"fill":"paper"}   2 to 80 points. "fill" is "none", "paper" (hides what's under it) or "shade" (pencil shading)
 {"do":"oval","box":[...],"fill":"none"}
 {"do":"box","box":[...],"round":12,"fill":"paper"}
-{"do":"write","box":[...],"words":"3 days"}   handwriting that fills the box. 28 characters at most, no emoji
+{"do":"write","box":[...],"words":"3 days"}   handwriting that fills the box. 28 characters at most, in our letters (accents are fine), no emoji
 {"do":"arrow","from":[x,y],"to":[x,y]}
 {"do":"cross","box":[...]}   crosses something out
-{"do":"closeup","of":[...],"in":[...]}   draws every mark that's inside "of" again, bigger, in a circle that fits "in", joined to it by a line. Use it last, and once
+{"do":"closeup","of":[...],"in":[...]}   draws every mark that's inside "of" again, bigger, in a circle that fits "in", joined to it by a line. Only as the last mark, so only once. "of" is ${limits.closest} or more each way
 
 HOW TO DRAW IT
 - Draw the new thing where it would be, at the size it would be, so somebody who never read the idea can say what's new.
@@ -52,12 +53,12 @@ export function check(form, pages) {
   const wrong = [];
   const say = (what) => wrong.push(what);
   if (!form || typeof form !== "object" || Array.isArray(form)) return ["it isn't a form"];
-  if (!answers.includes(form.answer)) say(`"answer" is ${JSON.stringify(form.answer)}`);
+  if (!answers.includes(form.answer)) say(`"answer" isn't one of ${answers.join(", ")}`);
   if (!short(form.line, limits.line)) say(`"line" isn't one line of ${limits.line} characters or fewer`);
   if (form.answer !== "drawing") return wrong;
 
-  const page = Object.hasOwn(pages, form.page) ? pages[form.page] : undefined;
-  if (!page) return [...wrong, `there's no page called ${JSON.stringify(form.page)}`];
+  const page = typeof form.page === "string" && Object.hasOwn(pages, form.page) ? pages[form.page] : undefined;
+  if (!page) return [...wrong, `"page" isn't the name of a page`];
   if (!short(form.says, limits.line)) say(`"says" isn't one line of ${limits.line} characters or fewer`);
   if (!Array.isArray(form.marks) || !form.marks.length || form.marks.length > limits.marks) return [...wrong, `it needs 1 to ${limits.marks} marks`];
 
@@ -67,17 +68,18 @@ export function check(form, pages) {
   const fill = (f) => f === undefined || ["none", "paper", "shade"].includes(f);
   const good = {
     line: (m) => Array.isArray(m.points) && m.points.length >= 2 && m.points.length <= limits.points && m.points.every(point) && fill(m.fill),
-    closeup: (m) => box(m.of) && box(m.in) && apart(m.of, m.in) <= limits.away,
+    closeup: (m) => m === form.marks.at(-1) && box(m.of) && box(m.in) && Math.min(m.of[2], m.of[3]) >= limits.closest && apart(m.of, m.in) <= limits.away,
     oval: (m) => box(m.box) && fill(m.fill),
     box: (m) => box(m.box) && fill(m.fill) && (m.round === undefined || (Number.isFinite(m.round) && m.round >= 0)),
-    write: (m) => box(m.box) && short(m.words, limits.words) && /^[\p{L}\p{N} .,!?'’:%+&#-]+$/u.test(m.words),
+    write: (m) => box(m.box) && short(m.words, limits.words) && /^[\p{L}\p{N} .,!?'’:%+&#-]+$/u.test(m.words) && canWrite(m.words),
     arrow: (m) => point(m.from) && point(m.to),
     cross: (m) => box(m.box),
   };
   form.marks.forEach((mark, i) => {
-    if (!mark || !Object.hasOwn(good, mark.do) || !good[mark.do](mark)) say(`mark ${i + 1} can't be drawn: ${JSON.stringify(mark)?.slice(0, 120)}`);
+    const known = typeof mark?.do === "string" && Object.hasOwn(good, mark.do);
+    if (!known || !good[mark.do](mark)) say(`mark ${i + 1}${known ? `, "${mark.do}",` : ""} can't be drawn`);
   });
-  const written = form.marks.reduce((n, mark) => n + (mark?.do === "write" ? String(mark.words).length : 0), 0);
+  const written = form.marks.reduce((n, mark) => n + (mark?.do === "write" && typeof mark.words === "string" ? mark.words.length : 0), 0);
   if (written > limits.written) say(`it writes ${written} characters on the page, and ${limits.written} is the most`);
   return wrong;
 }

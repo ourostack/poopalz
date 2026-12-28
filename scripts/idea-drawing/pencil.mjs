@@ -7,6 +7,8 @@ const require = createRequire(import.meta.url);
 const file = fs.readFileSync(require.resolve("@fontsource/patrick-hand/files/patrick-hand-latin-400-normal.woff"));
 const hand = opentype.parse(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength));
 
+export const canWrite = (words) => [...words].every((letter) => hand.charToGlyphIndex(letter) > 0);
+
 const graphite = "#37322e";
 const paper = "#fffaf0";
 
@@ -21,15 +23,19 @@ function wobble(seed) {
 
 const f = (n) => Math.round(n * 100) / 100;
 
-function trace(points, { smooth, closed }) {
-  if (!smooth || points.length < 3) return `M${points.map((p) => p.map(f).join(" ")).join("L")}${closed ? "Z" : ""}`;
+const bends = (points, { smooth }) => smooth && points.length > 2;
+
+function curves(points, closed) {
   const at = (i) => closed ? points[(i + points.length) % points.length] : points[Math.max(0, Math.min(points.length - 1, i))];
-  let d = `M${at(0).map(f).join(" ")}`;
-  for (let i = 0; i < points.length - (closed ? 0 : 1); i++) {
+  return Array.from({ length: points.length - (closed ? 0 : 1) }, (_, i) => {
     const [a, b, c, e] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
-    d += `C${[b[0] + (c[0] - a[0]) / 6, b[1] + (c[1] - a[1]) / 6, c[0] - (e[0] - b[0]) / 6, c[1] - (e[1] - b[1]) / 6, c[0], c[1]].map(f).join(" ")}`;
-  }
-  return d + (closed ? "Z" : "");
+    return [b, [b[0] + (c[0] - a[0]) / 6, b[1] + (c[1] - a[1]) / 6], [c[0] - (e[0] - b[0]) / 6, c[1] - (e[1] - b[1]) / 6], c];
+  });
+}
+
+function trace(points, { smooth, closed }) {
+  if (!bends(points, { smooth })) return `M${points.map((p) => p.map(f).join(" ")).join("L")}${closed ? "Z" : ""}`;
+  return `M${points[0].map(f).join(" ")}${curves(points, closed).map(([, ...rest]) => `C${rest.flat().map(f).join(" ")}`).join("")}${closed ? "Z" : ""}`;
 }
 
 function oval([x, y, w, h]) {
@@ -54,7 +60,14 @@ function rounded([x, y, w, h], round = 0) {
   ];
 }
 
-function edges(points) {
+// A curve swings wider than the points it goes through, so it's measured along its way.
+function edges(points, how = {}) {
+  if (bends(points, how)) {
+    points = curves(points, how.closed).flatMap((curve) => Array.from({ length: 17 }, (_, i) => {
+      const [t, u] = [i / 16, 1 - i / 16];
+      return [0, 1].map((n) => u ** 3 * curve[0][n] + 3 * u * u * t * curve[1][n] + 3 * u * t * t * curve[2][n] + t ** 3 * curve[3][n]);
+    }));
+  }
   const xs = points.map((p) => p[0]);
   const ys = points.map((p) => p[1]);
   return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
@@ -81,7 +94,7 @@ function drawMark(mark, i) {
       for (let x = left - tall; x < right; x += 6) lines += `M${f(x + by(1))} ${f(bottom)}L${f(x + tall + by(1))} ${f(top)}`;
       under += `<clipPath id="m${i}"><path d="${inside}"/></clipPath><g clip-path="url(#m${i})"><path d="${inside}" fill="${graphite}" fill-opacity=".28"/><path d="${lines}" stroke="${graphite}" stroke-opacity=".6" stroke-width="1.8" fill="none"/></g>`;
     }
-    return { svg: under + stroke(points, how), edges: edges(points) };
+    return { svg: under + stroke(points, how), edges: edges(points, how) };
   };
 
   if (mark.do === "line") {
@@ -127,7 +140,7 @@ function closeup({ of, in: [x, y, w, h] }, i, marks) {
   const circle = drawMark({ do: "oval", box: [X - near, Y - near, across, across], fill: "paper" }, i);
   // The marks are copied from what's drawn, so ids inside them are given their own names.
   const copy = inside.map((m) => m.svg).join("").replace(/(id="|url\(#)m/g, "$1c");
-  return { svg: `${join}${circle.svg}<g transform="translate(${f(X)} ${f(Y)}) scale(${f(zoom)}) translate(${f(-fromX)} ${f(-fromY)})">${copy}</g>`, edges: [Math.min(circle.edges[0], of[0]), Math.min(circle.edges[1], of[1]), Math.max(circle.edges[2], of[0] + of[2]), Math.max(circle.edges[3], of[1] + of[3])] };
+  return { svg: `${join}${circle.svg}<clipPath id="lens"><circle cx="${f(X)}" cy="${f(Y)}" r="${f(near)}"/></clipPath><g clip-path="url(#lens)"><g transform="translate(${f(X)} ${f(Y)}) scale(${f(zoom)}) translate(${f(-fromX)} ${f(-fromY)})">${copy}</g></g>`, edges: [Math.min(circle.edges[0], of[0]), Math.min(circle.edges[1], of[1]), Math.max(circle.edges[2], of[0] + of[2]), Math.max(circle.edges[3], of[1] + of[3])] };
 }
 
 export function draw(form, page) {
