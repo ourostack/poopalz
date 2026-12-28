@@ -438,6 +438,8 @@ final class AppModel {
         UIApplication.shared.unregisterForRemoteNotifications()
         forgetAccount()
         tokens.setToken(nil)
+        // What iOS holds could still go as you.
+        await iPhoneSends?.settled()
     }
 
     private func forgetAccount() {
@@ -720,7 +722,7 @@ final class AppModel {
     }
 
     /// Asks iOS not to put the app to sleep halfway, when you lock the phone right after tapping.
-    private func stayingAwake<T>(_ work: () async -> T) async -> T {
+    private func stayingAwake<T: Sendable>(_ work: @MainActor () async -> T) async -> T {
         let time = ExtraTime()
         defer { time.end() }
         return await work()
@@ -950,11 +952,6 @@ final class AppModel {
         let session = session
         flushing = id
         defer { if flushing == id { flushing = nil } }
-        let stale = queue.pruneStale(now: now())
-        if !stale.isEmpty {
-            tooOld += stale.count
-            saveOutbox()
-        }
         for item in outbox.due(now: now(), force: force) {
             do {
                 let drop = try await api.sendDrop(type: item.type, to: item.audience, clientID: item.id, at: item.at, live: nil, too: item.too, loo: nil, says: item.says ?? Says(), brewed: item.brewed)
@@ -980,6 +977,8 @@ final class AppModel {
                 if (error as? PoopalzServiceError) == .unreachable {
                     // Still offline: the rest wait too.
                     for rest in outbox.due(now: now(), force: true) where rest.id != item.id { queue.failed(rest.id, now: now()) }
+                    // The API says when one is too old, unless iOS already got it there. With no answer, that's worked out here.
+                    tooOld += queue.pruneStale(now: now()).count
                     break
                 }
             }

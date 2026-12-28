@@ -9,17 +9,22 @@ import UIKit
     /// How long the app's own try gets first.
     static let headStart: TimeInterval = 20
 
-    private let request: (OutboxDrop) throws -> URLRequest
+    private struct Copy {
+        var drop: OutboxDrop
+        var request: URLRequest
+    }
+
+    private let request: @MainActor (OutboxDrop) throws -> URLRequest
     /// iOS got an answer, whatever it was.
-    private let answered: () async -> Void
+    private let answered: @MainActor () async -> Void
     private var session: URLSession!
-    private var wanted: [OutboxDrop]?
+    private var wanted: [String: Copy]?
     private var matching: Task<Void, Never>?
     private var hearing: Task<Void, Never>?
     /// iOS woke the app for this, and wants to know when it's done.
     var woken: (() -> Void)?
 
-    init(name: String = "com.poopalz.app.drops", request: @escaping (OutboxDrop) throws -> URLRequest, answered: @escaping () async -> Void) {
+    init(name: String = "com.poopalz.app.drops", request: @escaping @MainActor (OutboxDrop) throws -> URLRequest, answered: @escaping @MainActor () async -> Void) {
         (self.request, self.answered) = (request, answered)
         super.init()
         let how = URLSessionConfiguration.background(withIdentifier: name)
@@ -30,7 +35,10 @@ import UIKit
 
     /// Makes iOS's copies the same as what's waiting: adds what's new, and takes back what has gone or changed.
     func keep(_ drops: [OutboxDrop]) {
-        wanted = drops
+        // Made now, while whoever is signed in is whose drops these are.
+        var copies: [String: Copy] = [:]
+        for drop in drops { if let request = try? request(drop) { copies[Self.label(drop)] = Copy(drop: drop, request: request) } }
+        wanted = copies
         guard matching == nil else { return }
         matching = Task {
             while let next = wanted {
@@ -41,18 +49,22 @@ import UIKit
         }
     }
 
-    private func match(_ drops: [OutboxDrop]) async {
-        var missing: [String: OutboxDrop] = [:]
-        for drop in drops { missing[Self.label(drop)] = drop }
-        for task in await session.allTasks where task.state == .running || task.state == .suspended {
+    /// Once this returns, iOS has only what it was last given.
+    func settled() async { await matching?.value }
+
+    private func match(_ copies: [String: Copy]) async {
+        var missing = copies
+        let tasks = await session.allTasks
+        // It changed meanwhile, perhaps because they signed out. The newer one is next.
+        guard wanted == nil else { return }
+        for task in tasks where task.state == .running || task.state == .suspended {
             if missing.removeValue(forKey: task.taskDescription ?? "") == nil { task.cancel() }
         }
-        for (label, drop) in missing {
-            guard let request = try? request(drop) else { continue }
+        for (label, copy) in missing {
             // A download, because iOS takes an upload in the background only from a file.
-            let task = session.downloadTask(with: request)
+            let task = session.downloadTask(with: copy.request)
             task.taskDescription = label
-            task.earliestBeginDate = max(drop.nextAttempt, .now + (drop.attempts == 0 ? Self.headStart : 0))
+            task.earliestBeginDate = max(copy.drop.nextAttempt, .now + (copy.drop.attempts == 0 ? Self.headStart : 0))
             task.resume()
         }
     }
