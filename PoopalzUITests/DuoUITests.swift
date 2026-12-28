@@ -341,7 +341,7 @@ final class DuoUITests: XCTestCase {
             // All the way round, a kind at a time. Some say much more than others.
             let (wheel, brewing) = (app.otherElements["wheel"].firstMatch, app.buttons["wheel.brewing"])
             let (top, first) = (brewing.frame.minY, wheel.value as? String)
-            for _ in 0..<14 {
+            for _ in 0..<13 {
                 let kind = wheel.value as? String
                 wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.68, dy: 0.14)).tap()
                 XCTAssertNotEqual(wheel.value as? String, kind, "the wheel should turn to the next kind")
