@@ -808,6 +808,7 @@ final class AppModel {
             settle(queued, for: owner) { $0.remove(queued.id) }
             if account?.id == owner { delivered(drop, logEntry: entry.id) }
             offline = false
+            stopWaiting(queued, .sent(recipients: drop.recipientCount))
             if let words = says.words { if drop.words == nil { leftBehind = drop.id } else { remember(words) } }
             return (entry.id, .sent(recipients: drop.recipientCount), drop.id)
         } catch {
@@ -820,7 +821,9 @@ final class AppModel {
                 return (entry.id, .queued, nil)
             case .drop:
                 settle(queued, for: owner) { $0.remove(queued.id) }
-                return (entry.id, .loggedOnly("Logged privately. \(error.localizedDescription)"), nil)
+                let outcome = DropOutcome.loggedOnly("Logged privately. \(error.localizedDescription)")
+                stopWaiting(queued, outcome)
+                return (entry.id, outcome, nil)
             }
         }
     }
@@ -841,6 +844,8 @@ final class AppModel {
 
     /// "It's happening!", from the loo you were waiting in. Your pals hear if they answered the 🚨, and see it land if they're there.
     func land(_ type: PooType, in room: PlayRoom) async {
+        // This says how it went itself.
+        if let mine = brewing(room.dropID) { stillSaysWaiting[mine.id] = nil }
         let result = await drop(type, to: .pals([]), brewed: room.dropID)
         let words = { [weak self] (outcome: DropOutcome) -> String in
             if case .sent(let recipients) = outcome, recipients != 0 { return "Your pals can see how it ended." }

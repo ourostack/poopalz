@@ -721,6 +721,21 @@ struct AppModelTests {
         #expect(model.outbox.isEmpty)
     }
 
+    /// Its loo is still up when Siri logs how the 🚨 ended, and that's what sends it.
+    @Test func theLooStopsSayingItsWaitingWhenSiriLandsIt() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults)
+        await join(model)
+        await fake.setOffline(true)
+        let warned = await model.drop(.warning, to: .all)
+        let loo = model.celebration(of: .warning, warned, to: .all, dropID: nil)
+        #expect(loo.message == AppModel.queuedWords)
+        await fake.setOffline(false)
+        let landed = await model.drop(.goodOl, to: .all)
+        #expect(landed.entry == warned.entry && model.outbox.isEmpty)
+        #expect(try #require(loo.room.landed).hasPrefix("Sent to "))
+    }
+
     /// iOS got it there, and the app never heard. A day later it still isn't one that never went.
     @Test func oneIOSGotThereIsNeverTooOld() async throws {
         let fake = FakePoopalzService(seed: .crowd())
