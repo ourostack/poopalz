@@ -1,0 +1,202 @@
+import CryptoKit
+import DeviceCheck
+import Foundation
+import Synchronization
+
+/// Shows a server that a request comes from the real app on a real phone. Nobody sees it, and it holds a request up for
+/// `patience` at most. The server's half is api/src/attest.ts.
+///
+/// The phone makes a key once, and Apple says it's our app's. Then it signs each request that matters, with a challenge the
+/// server gave out and takes once.
+public actor AppProof {
+    /// What `X-App-Proof` says when there's no proof. The server lets the request through and counts why.
+    public enum Without: String, Sendable {
+        /// This device can't make one, such as the simulator.
+        case unsupported
+        /// Apple or our server didn't answer.
+        case unavailable
+        /// This phone or our server said no.
+        case failed
+        /// It took longer than `patience`.
+        case late
+    }
+
+    private enum Failure: Error { case unreachable, refused }
+    private struct Challenge: Decodable { var challenge: String; var seconds: Double }
+    private struct Key: Encodable { var key: String; var challenge: String; var attestation: Data }
+    private struct Proof: Encodable { var key: String; var challenge: String; var assertion: Data }
+
+    private static let keyName = "AppProof.key"
+    private static let newKeyName = "AppProof.newKey"
+
+    private let base: URL
+    private let session: URLSession
+    private let suite: String?
+    private let patience: Duration
+    private let attester: any AppAttester
+    private var held: (challenge: String, until: Date)?
+    private var preparing: Task<Void, any Error>?
+    /// Once Apple or the server refuses a key, another would go the same way, so it waits for the next launch.
+    private var refused = false
+
+    public init(base: URL, session: URLSession = .shared, suite: String? = nil, patience: Duration = .seconds(1.5)) {
+        self.init(base: base, session: session, suite: suite, patience: patience, attester: SystemAppAttester())
+    }
+
+    init(base: URL, session: URLSession, suite: String?, patience: Duration, attester: any AppAttester) {
+        self.base = base
+        self.session = session
+        self.suite = suite
+        self.patience = patience
+        self.attester = attester
+    }
+
+    private var defaults: UserDefaults { suite.flatMap(UserDefaults.init(suiteName:)) ?? .standard }
+
+    /// Gets a key and a challenge ready, so the next proof is quick. Call it when somebody might be about to sign in.
+    public func prepare() async {
+        guard attester.isSupported else { return }
+        try? await getReady()
+    }
+
+    /// What to send as `X-App-Proof` with this request.
+    public nonisolated func proof(method: String, path: String, body: Data) async -> String {
+        guard attester.isSupported else { return Without.unsupported.rawValue }
+        // A task group would wait for the slow one, so whichever is first answers.
+        return await withCheckedContinuation { continuation in
+            let first = First(continuation)
+            Task { first.answer(await self.sign(method: method, path: path, body: body)) }
+            Task {
+                try? await Task.sleep(for: patience)
+                first.answer(Without.late.rawValue)
+            }
+        }
+    }
+
+    /// Call it with the `X-App-Proof` a response carries. `unknown` means the server no longer has this key.
+    public func heard(_ answer: String) {
+        if answer == "unknown" { forget() }
+    }
+
+    /// Somebody signed out. The next person gets their own key.
+    public func startOver() async {
+        forget()
+        await prepare()
+    }
+
+    private func forget() {
+        defaults.removeObject(forKey: Self.keyName)
+        defaults.removeObject(forKey: Self.newKeyName)
+    }
+
+    private func sign(method: String, path: String, body: Data) async -> String {
+        do {
+            let (key, challenge) = try await take()
+            let bodyHash = SHA256.hash(data: body).map { String(format: "%02x", $0) }.joined()
+            let text = [challenge, method, path, bodyHash].joined(separator: "\n")
+            let assertion: Data
+            do {
+                assertion = try await attester.sign(key, hash: Data(SHA256.hash(data: Data(text.utf8))))
+            } catch {
+                // Keys don't move to a new phone, but what we remember about them does.
+                if (error as? DCError)?.code == .invalidKey { forget() }
+                throw error
+            }
+            Task { await prepare() }
+            return try JSONEncoder().encode(Proof(key: key, challenge: challenge, assertion: assertion)).base64EncodedString()
+        } catch Failure.unreachable {
+            return Without.unavailable.rawValue
+        } catch let error as DCError where error.code == .serverUnavailable {
+            return Without.unavailable.rawValue
+        } catch {
+            return Without.failed.rawValue
+        }
+    }
+
+    /// The key, and a challenge nobody else gets.
+    private func take() async throws -> (key: String, challenge: String) {
+        while true {
+            if let key = defaults.string(forKey: Self.keyName), let held, held.until > .now {
+                self.held = nil
+                return (key, held.challenge)
+            }
+            try await getReady()
+        }
+    }
+
+    /// One at a time, so two callers never make two keys.
+    private func getReady() async throws {
+        if let preparing { return try await preparing.value }
+        let task = Task {
+            defer { preparing = nil }
+            if defaults.string(forKey: Self.keyName) == nil { try await register() }
+            if held.map({ $0.until <= .now }) ?? true { held = try await challenge() }
+        }
+        preparing = task
+        try await task.value
+    }
+
+    private func register() async throws {
+        if refused { throw Failure.refused }
+        let challenge = try await challenge().challenge
+        do {
+            let key: String
+            if let made = defaults.string(forKey: Self.newKeyName) {
+                key = made
+            } else {
+                key = try await attester.makeKey()
+                defaults.set(key, forKey: Self.newKeyName)
+            }
+            let attestation = try await attester.attest(key, hash: Data(SHA256.hash(data: Data(challenge.utf8))))
+            _ = try await post("/v1/app/keys", Key(key: key, challenge: challenge, attestation: attestation))
+            defaults.set(key, forKey: Self.keyName)
+            defaults.removeObject(forKey: Self.newKeyName)
+        } catch let error as DCError where error.code == .serverUnavailable {
+            // Apple asks for the same key again later.
+            throw error
+        } catch {
+            // Apple attests a key once, so this one is spent.
+            defaults.removeObject(forKey: Self.newKeyName)
+            if case Failure.unreachable = error {} else { refused = true }
+            throw error
+        }
+    }
+
+    private func challenge() async throws -> (challenge: String, until: Date) {
+        let sent = Date.now
+        let data = try await post("/v1/app/challenge", Optional<Key>.none)
+        guard let answer = try? JSONDecoder().decode(Challenge.self, from: data) else { throw Failure.unreachable }
+        // A minute early, so it can't run out on the way.
+        return (answer.challenge, sent.addingTimeInterval(answer.seconds - 60))
+    }
+
+    private func post(_ path: String, _ body: Key?) async throws -> Data {
+        var request = URLRequest(url: base.appendingPathComponent(path))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 15
+        if let body {
+            request.httpBody = try JSONEncoder().encode(body)
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        guard let (data, response) = try? await session.data(for: request), let status = (response as? HTTPURLResponse)?.statusCode else { throw Failure.unreachable }
+        switch status {
+        case 200..<300: return data
+        case 400: throw Failure.refused
+        default: throw Failure.unreachable
+        }
+    }
+}
+
+/// Gives a continuation the first answer and drops the rest.
+private final class First: Sendable {
+    private let waiting: Mutex<CheckedContinuation<String, Never>?>
+
+    init(_ continuation: CheckedContinuation<String, Never>) { waiting = Mutex(continuation) }
+
+    func answer(_ value: String) {
+        waiting.withLock { waiting in
+            defer { waiting = nil }
+            return waiting
+        }?.resume(returning: value)
+    }
+}

@@ -118,7 +118,7 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
         Self.requests.append(request)
         if !Self.failures.isEmpty { client?.urlProtocol(self, didFailWithError: URLError(Self.failures.removeFirst())); return }
         let (status, data) = Self.handler?(request) ?? (500, Data())
-        let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
+        let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json", "X-App-Proof": "unknown"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: data)
         client?.urlProtocolDidFinishLoading(self)
@@ -126,7 +126,33 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
     override func stopLoading() {}
 }
 
+/// Numbers its proofs, and keeps what it heard.
+private actor CountingProver: RequestProver {
+    private(set) var asked: [String] = []
+    private(set) var heard: [String] = []
+    func proof(method: String, path: String, body: Data) -> String {
+        asked.append("\(method) \(path) \(String(decoding: body, as: UTF8.self))")
+        return "proof\(asked.count)"
+    }
+    func heard(_ answer: String) { heard.append(answer) }
+}
+
 @Suite(.serialized) struct LiveClient {
+    /// A proof works once, so a second try needs its own. Everything else goes without.
+    @Test func theRequestsWorthFakingCarryAProof() async throws {
+        let (plain, tokens) = client()
+        let prover = CountingProver()
+        let api = HTTPPoopalzService(base: plain.base, tokens: tokens, session: plain.session, prover: prover)
+        StubProtocol.handler = { _ in (200, Data(#"{"ok":true}"#.utf8)) }
+        StubProtocol.failures = [.networkConnectionLost]
+        try await api.sendSignInCode(to: "ari@example.com", challenge: "abc")
+        try await api.count(.signupDone, build: "1")
+        #expect(StubProtocol.requests.map { $0.value(forHTTPHeaderField: "X-App-Proof") } == ["proof1", "proof2", nil])
+        let body = String(decoding: try #require(StubProtocol.requests.first?.httpBody), as: UTF8.self)
+        #expect(await prover.asked == Array(repeating: "POST /v1/signin/code \(body)", count: 2))
+        #expect(await prover.heard == ["unknown", "unknown"])
+    }
+
     func client(token: String? = "t0k") -> (HTTPPoopalzService, MemoryTokenStore) {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [StubProtocol.self]

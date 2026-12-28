@@ -6,6 +6,7 @@ import { authenticate, later, me, missedSince, notify, sendMissed, type Account,
 import { claimInvites, findPals, hideSuggestion, setFindable } from "./findpals";
 import { assertKind, cleanHandle, suggestHandle, cleanWords } from "./handles";
 import { deleteLog, getLog, putLog } from "./gutlog";
+import { PROOF_HEADER, UNUSED_KEY_DAYS, checkProof, postChallenge, postKey } from "./attest";
 import { ApiError, INVITE_ALPHABET, errorResponse, json, nowIso, onlyKeys, randomFrom, readJson, sha256Hex } from "./http";
 import { acceptRequest, addPal, areMutualPals, askPal, blockAccount, cancelInvite, createInvite, declineRequest, getInvite, inviteSent, listPals, newInviteCode, patchPal, removePal } from "./pals";
 import { PICTURE_EMOJI, getPicture, isTheirPicture, postPicture } from "./pictures";
@@ -568,13 +569,40 @@ async function unreact(c: Ctx): Promise<Response> {
 // ---------- router ----------
 
 type Handler = (c: Ctx) => Promise<Response>;
+
+/** Counts keys taken and refused, so a mistake of ours that refuses every phone shows. */
+const keepKey: Handler = async (c) => {
+  try {
+    const response = await postKey(c);
+    later(c, () => addOne(c.env.DB, "proof_key_ok"));
+    return response;
+  } catch (err) {
+    if (err instanceof ApiError && err.code === "invalid_attestation") later(c, () => addOne(c.env.DB, "proof_key_wrong"));
+    throw err;
+  }
+};
+
+/**
+ * Counts how many of these came from our real app, as `proof_<what>_<answer>`. It refuses nobody yet: that waits until the
+ * counts show real people pass. Only what worked is counted, so a script's failed tries don't drown them out.
+ */
+const proven = (what: string, handler: Handler): Handler => async (c) => {
+  const answer = await checkProof(c);
+  const response = await handler(c);
+  if (response.ok) later(c, () => addOne(c.env.DB, `proof_${what}_${answer}`));
+  if (answer === "unknown") response.headers.set(PROOF_HEADER, "unknown");
+  return response;
+};
+
 const routes: Array<[string, RegExp, Handler]> = [
   ["GET", /^\/health$/, async () => json({ ok: true })],
-  ["POST", /^\/v1\/accounts$/, createAccount],
+  ["POST", /^\/v1\/accounts$/, proven("account", createAccount)],
   ["GET", /^\/v1\/accounts\/([^/]+)$/, accountExists],
-  ["POST", /^\/v1\/signin$/, postSignIn],
-  ["POST", /^\/v1\/signin\/code$/, postSignInCode],
+  ["POST", /^\/v1\/signin$/, proven("signin", postSignIn)],
+  ["POST", /^\/v1\/signin\/code$/, proven("code", postSignInCode)],
   ["POST", /^\/v1\/signin\/email$/, postSignInEmail],
+  ["POST", /^\/v1\/app\/challenge$/, postChallenge],
+  ["POST", /^\/v1\/app\/keys$/, keepKey],
   ["DELETE", /^\/v1\/session$/, deleteSession],
   ["POST", /^\/v1\/events$/, postEvents],
   ["POST", /^\/v1\/diagnostics$/, postDiagnostics],
@@ -596,7 +624,7 @@ const routes: Array<[string, RegExp, Handler]> = [
   ["DELETE", /^\/v1\/devices\/([^/]+)$/, deleteDevice],
   ["POST", /^\/v1\/pals$/, addPal],
   ["GET", /^\/v1\/pals$/, listPals],
-  ["POST", /^\/v1\/pals\/find$/, findPals],
+  ["POST", /^\/v1\/pals\/find$/, proven("find", findPals)],
   ["DELETE", /^\/v1\/suggestions\/([^/]+)$/, hideSuggestion],
   ["PATCH", /^\/v1\/pals\/([^/]+)$/, patchPal],
   ["DELETE", /^\/v1\/pals\/([^/]+)$/, removePal],
@@ -636,10 +664,12 @@ export default {
     if (failed) throw failed.reason;
   },
 
-  /** Clears out what has expired: sign-in proofs, pictures that were only thrown or have been taken back, rate-limit counts with their IP addresses, crash reports, and who old invites went to. */
+  /** Clears out what has expired: sign-in proofs, app keys no phone uses any more, pictures that were only thrown or have been taken back, rate-limit counts with their IP addresses, crash reports, and who old invites went to. */
   async scheduled(_event: ScheduledController, env: Env): Promise<void> {
     await env.DB.batch([
       env.DB.prepare("DELETE FROM proofs WHERE expires_at < ?1").bind(nowIso()),
+      env.DB.prepare("DELETE FROM app_challenges WHERE expires_at < ?1").bind(nowIso()),
+      env.DB.prepare("DELETE FROM app_keys WHERE used_at < ?1").bind(new Date(Date.now() - UNUSED_KEY_DAYS * 86_400_000).toISOString()),
       env.DB.prepare("DELETE FROM here WHERE at < ?1").bind(new Date(Date.now() - LONGEST_MS).toISOString()),
       // A day is long enough for a loo, and for somebody to report one that was taken back.
       env.DB.prepare("DELETE FROM pictures WHERE at < ?1 AND id NOT IN (SELECT picture FROM reactions WHERE picture IS NOT NULL UNION SELECT picture FROM drops WHERE picture IS NOT NULL)").bind(new Date(Date.now() - 86_400_000).toISOString()),

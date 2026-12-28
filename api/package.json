@@ -9,6 +9,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "node-app-attest": "^2.2.0",
     "postal-mime": "^4.3.0"
   },
   "devDependencies": {

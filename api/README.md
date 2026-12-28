@@ -14,6 +14,8 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 | Route | Body | Success |
 |---|---|---|
 | `GET /health` (no token) | | `200 {ok:true}` |
+| `POST /v1/app/challenge` (no token) | | `201 {challenge, seconds}`. See [Is it the real app?](#is-it-the-real-app) |
+| `POST /v1/app/keys` (no token) | `{key, challenge, attestation}` | `201 {ok:true}`, or `400 invalid_attestation` |
 | `POST /v1/signin` | `{apple:{identityToken, nonce, code}}`, `{code, verifier}` or `{link, verifier}` | `200 {token, me}`, or `200 {proof, foundBy}` for someone new, to make an account with within an hour (`foundBy`: `phone` or `email`, whichever pals could find them by). No token needed. Send one if this phone has an account from before sign-in: the sign-in is added to it, or it joins the account that sign-in already opens. |
 | `POST /v1/signin/code` (no token) | `{to, challenge}` | `202 {ok:true}`, the same whether or not there's an account. `to` is a phone number or an email address, however it was typed. An address gets an email with a six-digit code and `https://poopalz.com/signin#<link>`; a US or Canadian number gets a text with the code. `400 invalid_contact` when it's neither, `400 cannot_text` for a number we can't text. |
 | `POST /v1/signin/email` (no token) | `{email, challenge}` | `202 {ok:true}`, the same whether or not the address has an account. The same with only the link, for builds from before the one field. |
@@ -80,6 +82,8 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
   | Creating accounts | 20 | |
   | Signing in | 100 | |
   | Asking for a sign-in link | 20 | 5 per address |
+  | Challenges for the app's proof | 600 | |
+  | The app's keys | 60 | |
   | Counts and crash reports | 300 | |
   | Drops | 300 | 60 |
   | Reactions | 1000 | 300 |
@@ -90,8 +94,17 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
   | Changing your handle | | 10 |
   | Backing up the log | 1000 | 300 |
 
-- **Error codes:** `invalid_json`, `unexpected_field`, `invalid_name`, `invalid_handle`, `handle_taken`, `invalid_email`, `invalid_challenge`, `email_unavailable`, `email_failed`, `proof_expired`, `identity_taken`, `invalid_identity_token`, `invalid_nonce`, `invalid_issuer`, `invalid_audience`, `expired_identity_token`, `apple_unavailable`, `invalid_event`, `invalid_build`, `invalid_report`, `unauthorized`, `invalid_apns_token`, `invalid_environment`, `invalid_invite_code`, `invite_not_found`, `pal_not_found`, `request_not_found`, `cannot_pal_self`, `invalid_type`, `invalid_to`, `invalid_with`, `not_a_pal`, `invalid_before`, `invalid_emoji`, `drop_not_found`, `not_there`, `websocket_only`, `log_conflict`, `log_too_big`, `sign_in_first`, `invalid_base_version`, `invalid_key_id`, `invalid_blob`, `rate_limited`, `not_found`, `method_not_allowed`, `internal`.
+- **Error codes:** `invalid_json`, `unexpected_field`, `invalid_name`, `invalid_handle`, `handle_taken`, `invalid_email`, `invalid_challenge`, `email_unavailable`, `email_failed`, `proof_expired`, `identity_taken`, `invalid_identity_token`, `invalid_nonce`, `invalid_issuer`, `invalid_audience`, `expired_identity_token`, `apple_unavailable`, `invalid_event`, `invalid_attestation`, `invalid_build`, `invalid_report`, `unauthorized`, `invalid_apns_token`, `invalid_environment`, `invalid_invite_code`, `invite_not_found`, `pal_not_found`, `request_not_found`, `cannot_pal_self`, `invalid_type`, `invalid_to`, `invalid_with`, `not_a_pal`, `invalid_before`, `invalid_emoji`, `drop_not_found`, `not_there`, `websocket_only`, `log_conflict`, `log_too_big`, `sign_in_first`, `invalid_base_version`, `invalid_key_id`, `invalid_blob`, `rate_limited`, `not_found`, `method_not_allowed`, `internal`.
 
+
+### Is it the real app?
+
+A script can sign up as easily as a person, so the app shows it's real with Apple's [App Attest](https://developer.apple.com/documentation/devicecheck/validating-apps-that-connect-to-your-server). The server's half is `src/attest.ts` and the app's is `AppProofKit` in `Packages/AppServices`. Neither has any Poopalz in it.
+
+- **Once:** the phone makes a key, Apple vouches for it, and `POST /v1/app/keys` keeps it. It isn't tied to an account, and goes 90 days after its last use.
+- **Each time:** making an account, asking for a code, signing in and looking for pals carry `X-App-Proof`: base64 of `{key, challenge, assertion}`. The assertion signs the challenge, method, path and SHA-256 of the body in hex, a line each. A challenge lasts 10 minutes and works once.
+- **Without one,** the header says why: `unsupported`, `unavailable`, `failed` or `late`. The app waits 1.5 seconds for a proof at most.
+- **Nobody is refused yet.** Each request that works is counted, such as `proof_account_ok`, and `node scripts/how-its-going.mjs` shows them. A response with `X-App-Proof: unknown` tells the app to make a new key.
 
 ### Streaks
 

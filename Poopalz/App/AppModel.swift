@@ -1,10 +1,13 @@
 import AccountKit
+import AppProofKit
 import Foundation
 import Observation
 import PoopalzCore
 import SwiftUI
 import UIKit
 import UserNotifications
+
+extension AppProof: @retroactive RequestProver {}
 
 /// What the app knows and does. Views read it; tests drive it with the fake API.
 @MainActor @Observable
@@ -140,6 +143,9 @@ final class AppModel {
     private let outboxFile: OutboxFile
     private let defaults: UserDefaults
     private let now: () -> Date
+
+    /// Shows the API this is the real app. Nil in tests.
+    @ObservationIgnored private var proof: AppProof?
 
     init(api: any PoopalzService, tokens: any TokenStore, logFile: GutLogFile, defaults: UserDefaults, logKeys: any LogKeyStore = MemoryLogKeyStore(), permission: PushPermission = .system, whereabouts: @escaping @MainActor (_ asking: Bool) async -> Whereabouts = Whereabouts.now(asking:), now: @escaping () -> Date = Date.init) {
         self.api = api
@@ -284,11 +290,14 @@ final class AppModel {
             return model
         }
         let tokens = KeychainTokenStore()
-        let api = HTTPPoopalzService(base: config.apiBase, tokens: tokens)
+        let proof = AppProof(base: config.apiBase)
+        let api = HTTPPoopalzService(base: config.apiBase, tokens: tokens, prover: proof)
         let file = (try? GutLogFile.standard()) ?? GutLogFile(url: FileManager.default.temporaryDirectory.appendingPathComponent("gut-log.json"))
         let model = AppModel(api: api, tokens: tokens, logFile: file, defaults: .standard, logKeys: KeychainLogKeyStore())
         model.noteAPI(config.apiBase)
         if config.reset { model.wipeLocal() }
+        model.proof = proof
+        if tokens.token() == nil { Task { await proof.prepare() } }
         model.watchNetwork()
         Task { await model.resumeInvite() }
         if let tab = config.tab.flatMap(Tab.init(rawValue:)) { model.tab = tab }
@@ -407,6 +416,7 @@ final class AppModel {
     }
 
     private func forgetAccount() {
+        if let proof { Task { await proof.startOver() } }
         setAccount(nil)
         isOnboarded = false
         defaults.removeObject(forKey: Keys.onboarded)
