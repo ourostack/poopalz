@@ -132,9 +132,9 @@ final class FeelUITests: XCTestCase {
         }
     }
     /// The app, filming itself, once `button` is there to tap.
-    private func filmed(_ tab: String, _ button: String) -> (XCUIApplication, XCUIElement) {
+    private func filmed(_ tab: String, _ button: String, _ more: [String] = []) -> (XCUIApplication, XCUIElement) {
         let app = XCUIApplication()
-        app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", tab]
+        app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", tab] + more
         app.launchEnvironment = OuroFeel.injectedRecorderEnvironment ?? [:]
         app.launch()
         let button = app.buttons[button].firstMatch
@@ -143,13 +143,13 @@ final class FeelUITests: XCTestCase {
     }
     /// Your pals' newest, under the wheel on a shut iPhone Duo, stays put as you send, until the loo covers it. A line that
     /// was there for a moment once pushed it down (#285).
-    func testNothingJumpsAsYouSend() throws {
+    func testNothingJumpsAsYouSend() {
         continueAfterFailure = false
         var seen = 0
         // The jump lasted one frame, and with it put back about half the films showed it, so one send proves little.
-        for _ in 1...5 {
-            let (app, drop) = filmed("wheel", "wheel.drop")
-            try XCTSkipUnless(app.descendants(matching: .any)["cover.newest"].firstMatch.waitForExistence(timeout: 5), "Only a shut iPhone Duo shows it")
+        for _ in 1...8 where seen < 5 {
+            let (app, drop) = filmed("wheel", "wheel.drop", ["-PoopalzPosture", "closed"])
+            XCTAssertTrue(app.descendants(matching: .any)["cover.newest"].firstMatch.waitForExistence(timeout: patience), "Your pals' newest didn't show")
             let film = OuroFeel(app).recordedFilm(["cover.newest", "celebration.done"]) {
                 drop.tap()
                 XCTAssertTrue(app.descendants(matching: .any)["celebration.done"].firstMatch.waitForExistence(timeout: patience), "Nothing was sent")
@@ -159,7 +159,7 @@ final class FeelUITests: XCTestCase {
             // A film can end at its 20 s limit, before the send.
             if places.count > 1, !film.track("celebration.done").isEmpty { seen += 1 }
         }
-        XCTAssertGreaterThanOrEqual(seen, 3, "Could not check: too few films reached the loo")
+        XCTAssertEqual(seen, 5, "Could not check: too few films reached the loo")
     }
     /// Changing your mind halfway never makes anything jump: the reactions put away as they fan out go back
     /// from where they are, and a loo flushed as it slides in still slides in.
