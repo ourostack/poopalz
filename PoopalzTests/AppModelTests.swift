@@ -357,9 +357,22 @@ struct AppModelTests {
         try await model.hide(model.suggestions[1])
         #expect(try await model.ask(handle: "leewhiz") == nil, "Lee has to say yes")
         #expect(model.suggestions.isEmpty)
-        #expect(model.account?.findable != true, "Off until you turn it on")
-        try await model.setFindable(true)
+    }
+
+    /// Ari, 27 December 2026: "keep it default on and surface during sign up".
+    @Test func palsCanFindYouUnlessYouTurnItOffWhileJoining() async throws {
+        let model = model()
+        await join(model)
         #expect(model.account?.findable == true)
+        try await model.setFindable(false)
+        #expect(model.account?.findable == false)
+
+        let quiet = self.model()
+        try await quiet.sendSignInCode(to: "+15552010123")
+        try await quiet.signIn(code: FakePoopalzService.code)
+        #expect(quiet.foundBy == ["phone"])
+        try await quiet.createAccount(name: "Sam", handle: "sam_s", findable: false)
+        #expect(quiet.account?.findable == false)
     }
 
     @Test func aBlockedPalLeavesTheFeed() async throws {

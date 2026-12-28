@@ -8,18 +8,25 @@ public struct Account: Codable, Sendable, Equatable {
     public var name: String
     public var handle: String
     public var inviteCode: String
-    /// How you can sign in: `apple`, `email` or both. Nil or empty for an account from before sign-in.
+    /// How you can sign in: any of `apple`, `email` and `phone`. Nil or empty for an account from before sign-in.
     public var signIns: [String]?
     /// "Let pals find me" is on.
     public var findable: Bool?
+    /// It lets people with your number find you too. Nil or false when it was turned on in an older build.
+    public var byPhone: Bool?
 
-    public init(id: String, token: String? = nil, name: String, handle: String, inviteCode: String, signIns: [String]? = nil) {
+    /// What you signed up with that pals can find you by now, or could if you turned it on.
+    public var findableBy: [String] { (signIns ?? []).filter { $0 != "phone" || findable != true || byPhone == true } }
+
+    public init(id: String, token: String? = nil, name: String, handle: String, inviteCode: String, signIns: [String]? = nil, findable: Bool? = nil, byPhone: Bool? = nil) {
         self.id = id
         self.token = token
         self.name = name
         self.handle = handle
         self.inviteCode = inviteCode
         self.signIns = signIns
+        self.findable = findable
+        self.byPhone = byPhone
     }
 }
 
