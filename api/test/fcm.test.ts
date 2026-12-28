@@ -88,17 +88,21 @@ describe("pushes to Android", () => {
     const [a, b] = [await account(), await account()];
     await palUp(a, b);
     const blames = (field: string) => Response.json({ error: { details: [{ fieldViolations: [{ field }] }] } }, { status: 400 });
+    const refuses = (status: number, message: string, errorCode: string) => Response.json({ error: { message, details: [{ errorCode }] } }, { status });
     const answers: Record<string, () => Response | Promise<Response>> = {
       "offline-phone-000000000": () => { throw new TypeError("offline"); },
-      "gone-phone-000000000000": () => new Response("{}", { status: 404 }),
+      "gone-phone-000000000000": () => refuses(404, "Requested entity was not found.", "UNREGISTERED"),
       "malformed-phone-0000000": () => blames("message.token"),
+      "not-a-token-00000000000": () => refuses(400, "The registration token is not a valid FCM registration token", "INVALID_ARGUMENT"),
+      "too-long-a-message-0000": () => refuses(400, "Android message is too big", "INVALID_ARGUMENT"),
+      "wrong-address-000000000": () => new Response("<html>Not found</html>", { status: 404 }),
       "wrong-message-000000000": () => blames("message.data"),
       "busy-phone-000000000000": () => new Response("{}", { status: 503 }),
     };
     for (const fcmToken of Object.keys(answers)) await register(b, { fcmToken });
     mockPush((token) => answers[token]());
     await drop(a, "goodOl", "all", await withFcm());
-    expect((await devices(b.id)).map((d) => d.token)).toEqual(["busy-phone-000000000000", "offline-phone-000000000", "wrong-message-000000000"]);
+    expect((await devices(b.id)).map((d) => d.token)).toEqual(["busy-phone-000000000000", "offline-phone-000000000", "too-long-a-message-0000", "wrong-address-000000000", "wrong-message-000000000"]);
   });
 
   it("keeps what an Android phone misses until Google can send it, and iPhones still get theirs", async () => {
@@ -114,9 +118,23 @@ describe("pushes to Android", () => {
     await drop(a, "coffee", "all", { ...apple, FCM_SERVICE_ACCOUNT: (await serviceAccount()).json });
     expect([sent.to("fcm.").length, sent.to("push.apple.com").length]).toEqual([0, 1]);
     await register(b, { fcmToken: TOKEN }, apple);
+    // The key is there, and Google won't take it.
+    mockPush(undefined, () => new Response("{}", { status: 401 }));
+    await register(b, { fcmToken: TOKEN }, await withFcm());
     sent = mockPush();
     await register(b, { fcmToken: TOKEN }, await withFcm());
     expect(sent.android().map((m) => m.data.type)).toEqual(["coffee"]);
+  });
+
+  it("asks for a new access token once Google refuses the one it has", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const [a, b] = [await account(), await account()];
+    await palUp(a, b);
+    await register(b, { fcmToken: TOKEN });
+    const e = await withFcm();
+    const sent = mockPush(() => new Response("{}", { status: 401 }));
+    for (const type of ["goodOl", "coffee"]) await drop(a, type, "all", e);
+    expect(sent.to("oauth2").length).toBe(2);
   });
 
   it("never logs a badly pasted key", async () => {

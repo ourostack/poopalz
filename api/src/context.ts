@@ -91,20 +91,27 @@ async function nextLines(db: D1Database, to: string[], { kind, line }: Lines): P
   return new Map(results.map((row) => [row.account_id, row.line]));
 }
 
-/** A phone can get pushes now: sends it the newest three things it missed, oldest first, and forgets the rest. */
+/** A phone can get pushes now: sends it the newest three things it missed, oldest first, and forgets the rest. One that won't go is kept for next time. */
 export async function sendMissed(env: Env, accountId: string, device: Device): Promise<void> {
   if (!pushConfigured(env, device)) return;
-  const [fresh] = await env.DB.batch<{ payload: string }>([
+  const [fresh] = await env.DB.batch<{ from_id: string; kind: string; payload: string; created_at: string }>([
     // Not from somebody they've muted since, or about details that have been taken back.
     env.DB.prepare(
-      `SELECT payload FROM missed m WHERE account_id = ?1 AND created_at > ?2
+      `SELECT from_id, kind, payload, created_at FROM missed m WHERE account_id = ?1 AND created_at > ?2
          AND NOT EXISTS (SELECT 1 FROM pals WHERE account_id = ?1 AND pal_id = m.from_id AND muted = 1)
          AND (kind <> 'details' OR EXISTS (SELECT 1 FROM drop_recipients WHERE drop_id = json_extract(m.payload, '$.dropId') AND to_id = ?1 AND details IS NOT NULL))
        ORDER BY created_at DESC LIMIT 3`,
     ).bind(accountId, missedSince()),
     env.DB.prepare("DELETE FROM missed WHERE account_id = ?1").bind(accountId),
   ]);
-  for (const row of fresh.results.reverse()) await sendPush(env, [device], { payload: JSON.parse(row.payload), counts: [] });
+  for (const row of fresh.results.reverse()) {
+    const reached = await sendPush(env, [device], { payload: JSON.parse(row.payload), counts: [] });
+    if (reached.size > 0) continue;
+    // Unless there's a newer one from them by now.
+    await env.DB.prepare("INSERT OR IGNORE INTO missed (account_id, from_id, kind, payload, created_at) VALUES (?1, ?2, ?3, ?4, ?5)")
+      .bind(accountId, row.from_id, row.kind, row.payload, row.created_at)
+      .run();
+  }
 }
 
 /** Anything missed before this is too old to push. */

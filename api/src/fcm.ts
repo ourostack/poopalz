@@ -3,6 +3,8 @@ import { base64url } from "./http";
 import type { PushMessage } from "./push";
 
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
+/** A Google that never answers can't hold up what's written down once everybody's phone has been tried. */
+const PATIENCE_MS = 10_000;
 
 interface ServiceAccount {
   project_id: string;
@@ -25,18 +27,28 @@ async function accessToken(account: ServiceAccount): Promise<string> {
   const unsigned = `${part({ alg: "RS256", typ: "JWT" })}.${part(claims)}`;
   const signature = await crypto.subtle.sign(algorithm.name, key, encoder.encode(unsigned));
   const assertion = `${unsigned}.${base64url(new Uint8Array(signature))}`;
-  const res = await fetch(TOKEN_URL, { method: "POST", body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion }) });
+  const res = await fetch(TOKEN_URL, { method: "POST", signal: AbortSignal.timeout(PATIENCE_MS), body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion }) });
   if (!res.ok) throw new Error(`token ${res.status}`);
   const { access_token, expires_in } = (await res.json()) as { access_token: string; expires_in: number };
   cached = { account: account.client_email, token: access_token, expiresAt: now + expires_in };
   return access_token;
 }
 
-/** Google says a phone is gone with a 404, or a 400 that blames the token. Any other 400 is a mistake in the message. */
+interface Refusal {
+  error?: { message?: string; details?: { errorCode?: string; fieldViolations?: { field?: string }[] }[] };
+}
+
+/**
+ * Google says a phone is gone with a 404 that calls it unregistered, or a 400 that blames the token, in either of the
+ * two ways its docs show. Any other 404 or 400 is a mistake of ours, and says nothing about the phone.
+ */
 async function isGone(res: Response): Promise<boolean> {
-  if (res.status !== 400) return res.status === 404;
-  const { error } = (await res.json()) as { error?: { details?: { fieldViolations?: { field?: string }[] }[] } };
-  return Boolean(error?.details?.some((detail) => detail.fieldViolations?.some(({ field }) => field === "message.token")));
+  if (res.status !== 404 && res.status !== 400) return false;
+  const { error } = (await res.json().catch(() => ({}))) as Refusal;
+  const isCalled = (code: string) => Boolean(error?.details?.some((detail) => detail.errorCode === code));
+  if (res.status === 404) return isCalled("UNREGISTERED");
+  return Boolean(error?.details?.some((detail) => detail.fieldViolations?.some(({ field }) => field === "message.token")))
+    || (isCalled("INVALID_ARGUMENT") && /registration token/i.test(error?.message ?? ""));
 }
 
 /** What an iPhone gets, as Android shows it: `thread-id` is the notification channel, and everything beside `aps` is data for a tap. */
@@ -78,6 +90,7 @@ export async function sendFcm(env: Env, tokens: string[], message: PushMessage):
       try {
         const res = await fetch(`https://fcm.googleapis.com/v1/projects/${account.project_id}/messages:send`, {
           method: "POST",
+          signal: AbortSignal.timeout(PATIENCE_MS),
           headers: { authorization, "content-type": "application/json" },
           body: JSON.stringify({ message: forAndroid(token, message) }),
         });
@@ -87,6 +100,8 @@ export async function sendFcm(env: Env, tokens: string[], message: PushMessage):
         } else if (await isGone(res)) {
           await env.DB.prepare("DELETE FROM devices WHERE apns_token = ?1").bind(token).run();
         } else {
+          // It may have been taken back early, so the next push asks for a new one.
+          if (res.status === 401) cached = undefined;
           console.error(`fcm: ${res.status}`);
         }
       } catch (err) {
