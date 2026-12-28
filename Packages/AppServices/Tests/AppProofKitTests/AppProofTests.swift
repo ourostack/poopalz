@@ -32,6 +32,7 @@ private final class FakePhone: AppAttester {
         await Task.detached { try? await Task.sleep(for: wait) }.value
         return try state.withLock {
             if let code = $0.attestError { throw DCError(code) }
+            if $0.gone.contains(key) { throw DCError(.invalidKey) }
             $0.attested.append(key)
             return Data("attested".utf8)
         }
@@ -173,8 +174,28 @@ private final class FakeServer: URLProtocol, @unchecked Sendable {
         #expect(try sent(await ask(app)).key == "key2")
         // The server lost it.
         await app.heard("unknown")
+        // It has another before anybody asks.
+        for _ in 0..<500 where phone.now.attested.last != "key3" { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(phone.now.attested.last == "key3")
         #expect(try sent(await ask(app)).key == "key3")
         await app.startOver()
         #expect(try sent(await ask(app)).key == "key4")
+    }
+
+    @Test func aHalfMadeKeyFromAnotherPhoneIsReplaced() async throws {
+        phone.state.withLock { $0.attestError = .serverUnavailable }
+        #expect(await ask(app()) == "unavailable")
+        phone.state.withLock { $0.attestError = nil; $0.gone = ["key1"] }
+        #expect(try sent(await ask(app())).key == "key2")
+    }
+
+    @Test func aKeyBeingMadeAtSignOutIsntKeptForTheNextPerson() async throws {
+        phone.state.withLock { $0.wait = .seconds(2) }
+        let app = app()
+        let first = Task { await app.prepare() }
+        while phone.now.made == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        await app.startOver()
+        await first.value
+        #expect(try sent(await ask(app)).key == "key2")
     }
 }

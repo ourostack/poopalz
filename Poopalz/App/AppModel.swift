@@ -1713,6 +1713,8 @@ final class AppModel {
             // server says it's gone.
             if case .api(401, _, _) = error {
                 tokens.setToken(nil)
+                // Without an account it's a sign-up being turned down, and the same person tries again.
+                if account != nil { realApp?.startOver() }
                 forgetAccount()
                 Task { await forgetDeletedAccounts() }
             }

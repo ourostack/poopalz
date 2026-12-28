@@ -41,6 +41,8 @@ public actor AppProof {
     private var making: Set<UUID> = []
     /// Once Apple or the server refuses a key, another would go the same way, so it waits for the next launch.
     private var refused = false
+    /// Goes up when the key is forgotten, so one still being made isn't kept for whoever comes next.
+    private var turn = 0
 
     public init(base: URL, session: URLSession = .shared, suite: String? = nil, patience: Duration = .seconds(1.5)) {
         self.init(base: base, session: session, suite: suite, patience: patience, attester: SystemAppAttester())
@@ -93,6 +95,7 @@ public actor AppProof {
     }
 
     private func forget() {
+        turn += 1
         defaults.removeObject(forKey: Self.keyName)
         defaults.removeObject(forKey: Self.newKeyName)
     }
@@ -175,17 +178,21 @@ public actor AppProof {
 
     private func register() async throws {
         if refused { throw Failure.refused }
+        let turn = turn
         let challenge = try await challenge().challenge
+        let remembered = defaults.string(forKey: Self.newKeyName)
         do {
             let key: String
-            if let made = defaults.string(forKey: Self.newKeyName) {
-                key = made
+            if let remembered {
+                key = remembered
             } else {
                 key = try await attester.makeKey()
+                guard turn == self.turn else { return }
                 defaults.set(key, forKey: Self.newKeyName)
             }
             let attestation = try await attester.attest(key, hash: Data(SHA256.hash(data: Data(challenge.utf8))))
             _ = try await post("/v1/app/keys", Key(key: key, challenge: challenge, attestation: attestation))
+            guard turn == self.turn else { return }
             defaults.set(key, forKey: Self.keyName)
             defaults.removeObject(forKey: Self.newKeyName)
         } catch let error as DCError where error.code == .serverUnavailable {
@@ -194,7 +201,9 @@ public actor AppProof {
         } catch {
             // Apple attests a key once, so this one is spent.
             defaults.removeObject(forKey: Self.newKeyName)
-            if case Failure.unreachable = error {} else { refused = true }
+            // One we remember may have been made on another phone, which says nothing about the next.
+            let moved = remembered != nil && (error as? DCError)?.code == .invalidKey
+            if case Failure.unreachable = error {} else if !moved { refused = true }
             throw error
         }
     }
