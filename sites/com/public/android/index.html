@@ -6,7 +6,8 @@
 <title>Poopalz on Android</title>
 <meta name="description" content="Poopalz is iPhone only for now. Leave your phone number or email and hear when it lands on Android.">
 <link rel="canonical" href="https://poopalz.com/android">
-<meta name="theme-color" content="#fcf5eb">
+<meta name="theme-color" content="#fcf5eb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1e140e" media="(prefers-color-scheme: dark)">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Poopalz">
 <meta property="og:title" content="Poopalz on Android">
@@ -31,12 +32,13 @@
 <script src="/ouro/ouro-fragment-focus.js"></script>
 <a class="ouro-skip-link" href="#main">Skip to content</a>
 <header class="ouro-page ouro-site-head">
-  <a class="logo" href="/"><img src="/img/wordmark.svg" alt="PooPalz home" width="1292" height="300"></a>
+  <a class="logo" href="/"><picture><source srcset="/img/wordmark-on-dark.svg" media="(prefers-color-scheme: dark)"><img src="/img/wordmark.svg" alt="PooPalz home" width="1292" height="300"></picture></a>
   <nav aria-label="Main">
-    <a class="ouro-nav-link" href="/#how">How it works</a>
-    <a class="ouro-nav-link" href="/get">Get Poopalz</a>
-    <a class="ouro-nav-link" href="https://poopalz.org">Gut health</a>
+    <a class="ouro-nav-link" href="/" aria-current="true">The app</a>
+    <a class="ouro-nav-link" href="https://poopalz.org/">Gut health</a>
+    <a class="ouro-nav-link" href="/support">Help</a>
   </nav>
+  <a class="ouro-button ouro-button-secondary" href="/#get">Get Poopalz</a>
 </header>
 <main id="main" tabindex="-1" class="ouro-page ouro-focus-target">
 <div class="beta" data-beta id="beta">
@@ -64,6 +66,17 @@
   <div class="beta-art"><img src="/img/pose-wave.svg" alt="" width="348" height="300"></div>
 </div>
 
+  <section class="split" aria-labelledby="what-h">
+    <div>
+      <h2 id="what-h">What you're holding it for</h2>
+      <p class="ouro-lede">Pick your poo on the wheel and tap Send. Your pals hear about it and send back a high-five.</p>
+    </div>
+    <ul class="shots">
+  <li><img class="shot" src="/img/app-wheel.webp" alt="The app's wheel, asking you to pick your poo" width="750" height="1631"><p>Pick your poo.</p></li>
+  <li><img class="shot" src="/img/app-toilet.webp" alt="The Toilet, the app's feed, with drops from three pals" width="750" height="1631"><p>See who else has gone.</p></li>
+</ul>
+  </section>
+
   <dl class="faq">
     <dt>What do you do with it?</dt>
     <dd>We keep it until Poopalz is on Android, send you one message, then delete it. No ads, no newsletter. The full story is in our <a href="https://poopalz.org/privacy">privacy policy</a>.</dd>
@@ -73,16 +86,8 @@
 </main>
 <footer class="ouro-site-foot">
   <div class="ouro-page">
-    <p class="org">The serious side lives at <a href="https://poopalz.org">poopalz.org</a>.</p>
-    <p>When to see a doctor, why screening starts at 45, and how we keep your log private.</p>
-    <nav aria-label="More">
-      <a class="ouro-nav-link" href="/get">Get Poopalz</a>
-      <a class="ouro-nav-link" href="/support">Support</a>
-      <a class="ouro-nav-link" href="/brand">Brand</a>
-      <a class="ouro-nav-link" href="https://poopalz.org/sources">Health sources</a>
-      <a class="ouro-nav-link" href="https://poopalz.org/privacy">Privacy</a>
-      <a class="ouro-nav-link" href="https://poopalz.org/about">About Poopalz</a>
-    </nav>
+    <nav aria-labelledby="foot-app"><h2 id="foot-app">The app</h2><a class="ouro-nav-link" href="/#get">Get Poopalz</a><a class="ouro-nav-link" href="/support">Help</a><a class="ouro-nav-link" href="/brand">Brand</a><a class="ouro-nav-link" href="https://poopalz.org/privacy">Privacy</a><a class="ouro-nav-link" href="https://poopalz.org/about">About</a></nav>
+    <nav aria-labelledby="foot-gut"><h2 id="foot-gut">Gut health</h2><a class="ouro-nav-link" href="https://poopalz.org/">Is my poo normal?</a><a class="ouro-nav-link" href="https://poopalz.org/checkup">When to see a doctor</a><a class="ouro-nav-link" href="https://poopalz.org/45">The 45 Club</a><a class="ouro-nav-link" href="https://poopalz.org/sources">Sources</a></nav>
     <p class="fine">Poopalz is for fun and everyday wellness. It doesn't diagnose anything. If something feels wrong, talk to a doctor. No ads, no trackers.</p>
   </div>
 </footer>

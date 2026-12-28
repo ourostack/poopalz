@@ -1,12 +1,13 @@
 <!DOCTYPE html>
-<html lang="en" class="light">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Get the Poopalz beta on TestFlight</title>
 <meta name="description" content="Pop in your email and Apple will send you a TestFlight invite to the Poopalz beta.">
 <link rel="canonical" href="https://poopalz.com/beta">
-<meta name="theme-color" content="#fcf5eb">
+<meta name="theme-color" content="#fcf5eb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1e140e" media="(prefers-color-scheme: dark)">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Poopalz">
 <meta property="og:title" content="Get the Poopalz beta on TestFlight">
@@ -30,12 +31,13 @@
 <script src="/ouro/ouro-fragment-focus.js"></script>
 <a class="ouro-skip-link" href="#main">Skip to content</a>
 <header class="ouro-page ouro-site-head">
-  <a class="logo" href="/"><img src="/img/wordmark.svg" alt="PooPalz home" width="1292" height="300"></a>
+  <a class="logo" href="/"><picture><source srcset="/img/wordmark-on-dark.svg" media="(prefers-color-scheme: dark)"><img src="/img/wordmark.svg" alt="PooPalz home" width="1292" height="300"></picture></a>
   <nav aria-label="Main">
-    <a class="ouro-nav-link" href="/#how">How it works</a>
-    <a class="ouro-nav-link" href="/get">Get Poopalz</a>
-    <a class="ouro-nav-link" href="https://poopalz.org">Gut health</a>
+    <a class="ouro-nav-link" href="/" aria-current="true">The app</a>
+    <a class="ouro-nav-link" href="https://poopalz.org/">Gut health</a>
+    <a class="ouro-nav-link" href="/support">Help</a>
   </nav>
+  <a class="ouro-button ouro-button-secondary" href="/#get">Get Poopalz</a>
 </header>
 <main id="main" tabindex="-1" class="ouro-page ouro-focus-target">
 <div class="beta" data-beta id="beta">
@@ -57,9 +59,13 @@
       <p data-done-body></p>
       <p class="small">No email after a few minutes? Check spam for one from TestFlight, then <button class="linkish" type="button" data-again>try another address</button>.</p>
     </div>
-    <div class="instant">
-      <span>On your iPhone? Join instantly.</span>
+    <div class="instant on-phone">
+      <span>On your iPhone? Skip the email.</span>
       <a class="ouro-button" href="/get?go=1">Get Poopalz</a>
+    </div>
+    <div class="scan on-desk">
+      <img class="qr" src="/img/qr-get.svg" alt="QR code for poopalz.com/get" width="240" height="240">
+      <p>Or skip the email: point your iPhone's camera here.</p>
     </div>
   </div>
   <div class="beta-art"><img src="/img/pose-wave.svg" alt="" width="348" height="300"></div>
@@ -76,16 +82,8 @@
 </main>
 <footer class="ouro-site-foot">
   <div class="ouro-page">
-    <p class="org">The serious side lives at <a href="https://poopalz.org">poopalz.org</a>.</p>
-    <p>When to see a doctor, why screening starts at 45, and how we keep your log private.</p>
-    <nav aria-label="More">
-      <a class="ouro-nav-link" href="/get">Get Poopalz</a>
-      <a class="ouro-nav-link" href="/support">Support</a>
-      <a class="ouro-nav-link" href="/brand">Brand</a>
-      <a class="ouro-nav-link" href="https://poopalz.org/sources">Health sources</a>
-      <a class="ouro-nav-link" href="https://poopalz.org/privacy">Privacy</a>
-      <a class="ouro-nav-link" href="https://poopalz.org/about">About Poopalz</a>
-    </nav>
+    <nav aria-labelledby="foot-app"><h2 id="foot-app">The app</h2><a class="ouro-nav-link" href="/#get">Get Poopalz</a><a class="ouro-nav-link" href="/support">Help</a><a class="ouro-nav-link" href="/brand">Brand</a><a class="ouro-nav-link" href="https://poopalz.org/privacy">Privacy</a><a class="ouro-nav-link" href="https://poopalz.org/about">About</a></nav>
+    <nav aria-labelledby="foot-gut"><h2 id="foot-gut">Gut health</h2><a class="ouro-nav-link" href="https://poopalz.org/">Is my poo normal?</a><a class="ouro-nav-link" href="https://poopalz.org/checkup">When to see a doctor</a><a class="ouro-nav-link" href="https://poopalz.org/45">The 45 Club</a><a class="ouro-nav-link" href="https://poopalz.org/sources">Sources</a></nav>
     <p class="fine">Poopalz is for fun and everyday wellness. It doesn't diagnose anything. If something feels wrong, talk to a doctor. No ads, no trackers.</p>
   </div>
 </footer>

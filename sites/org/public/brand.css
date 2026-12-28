@@ -1,56 +1,135 @@
-/* poopalz.org's look on Ouro UI: Ari's palette (brand/original/palette.json) as Ouro's tokens, then the few pieces only
-   this site has. The column, the side margins, the type and the spacing come from /ouro/, so none of them is set here.
+/* poopalz.org on Ouro UI: Ari's palette (brand/original/palette.json) as Ouro's tokens, then the pieces this site has.
+   The column, the side margins, the type and the spacing come from /ouro/, so none of them is set here.
    Headings use Avenir Next where the device has it (every iPhone and Mac), the face of Ari's PooPalz wordmark. Figtree,
    a close open-source cousin, fills in elsewhere; font-display: optional on both, so a late font never moves the page. */
 @font-face { font-family: "Atkinson Hyperlegible Next"; src: url("/fonts/atkinson-next.woff2") format("woff2"); font-weight: 200 800; font-display: optional; }
 @font-face { font-family: "Figtree"; src: url("/fonts/figtree.woff2") format("woff2"); font-weight: 300 900; font-display: optional; }
 
+/* Both sites: the same look, so crossing from one to the other feels like one place. sites/com/test/shared.test.js keeps
+   this part, the menu and the footer the same on each. */
 :root {
   --background: #fcf5eb;
   --foreground: #2c1a0d;
+  --card: #fffaf3;
+  --card-foreground: #2c1a0d;
   --muted: #f2ebe0;
   --muted-foreground: #5e4634;
+  --secondary: #e7e0d5;
+  --secondary-foreground: #2c1a0d;
   --border: #e7e0d5;
   --primary: #71421d;
   --primary-foreground: #fcf5eb;
-  --accent: #e4f0ee;
-  --accent-foreground: #2f6b6a;
+  --accent: #61afae;
+  --accent-foreground: #2c1a0d;
   --destructive: #8a2a1b;
   --ring: #2c1a0d;
+  --link: #2f6b6a;
+  --panel: #61afae;
+  --poo: #71421d;
   --font-sans: "Atkinson Hyperlegible Next", -apple-system, system-ui, sans-serif;
   --font-heading: "Avenir Next", "Avenir", "Figtree", -apple-system, system-ui, sans-serif;
   --ouro-heading-weight: 800;
-  --ouro-page-column: 44rem;
   color-scheme: light;
+}
+/* The app's own dark colours (Poopalz/Design/Palette.swift). /brand stays light: it shows colours as they are. */
+@media (prefers-color-scheme: dark) {
+  :root:where(:not(.light)) {
+    --background: #1e140e;
+    --foreground: #f7ead7;
+    --card: #2a1c13;
+    --card-foreground: #f7ead7;
+    --muted: #2a1c13;
+    --muted-foreground: #c9ae92;
+    --secondary: #4a3526;
+    --secondary-foreground: #f7ead7;
+    --border: #4a3526;
+    --primary: #d9a272;
+    --primary-foreground: #1e140e;
+    --destructive: #f2a08e;
+    --ring: #f7ead7;
+    --link: #8fcfcd;
+    --panel: #2f6b6a;
+    --poo: #b57b4c;
+    color-scheme: dark;
+  }
 }
 
 h1, h2, h3 { color: var(--primary); }
-main :is(p, li, dd) a:not(.ouro-button) { color: var(--accent-foreground); }
-.small { font-size: 1rem; color: var(--muted-foreground); }
-.small li:target { background: var(--accent); }
+main a:not(.ouro-button) { color: var(--link); }
+/* A footnote's number doesn't push its line down. */
+sup { line-height: 0; }
+.small, .fine { font-size: 1rem; }
+/* The page you're on is underlined, not bolder, so the menu never moves. */
+.ouro-nav-link:is([aria-current]):not([aria-current="false"]) { font-weight: inherit; }
+.logo { display: flex; align-items: flex-end; gap: .25rem; font-family: var(--font-heading); font-weight: 800; line-height: 1; color: var(--link); text-decoration: none; }
+.logo img { width: 9rem; }
+/* On a phone the logo and the button share the first row and the links go under them. */
+.ouro-site-head nav { order: 1; flex-basis: 100%; align-items: center; }
+@media (min-width: 640px) { .ouro-site-head nav { order: 0; flex-basis: auto; margin-inline-start: auto; } }
 
-.wordmark { display: flex; align-items: flex-end; gap: .25rem; font-family: var(--font-heading); font-weight: 800; line-height: 1; color: var(--accent-foreground); text-decoration: none; }
-.wordmark img { width: 9rem; }
+/* Side by side where they fit, stacked where they don't. */
+.split, .thirds, .pairs { display: grid; gap: 2rem 4rem; align-items: center; }
+.split { grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); }
+.pairs { grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); align-items: start; gap: 0 4rem; }
+.split > *, .thirds > *, .pairs > * { min-width: 0; }
+.split > :not(img, picture, figure), .pairs > * { container-type: inline-size; }
+.pairs > * > :first-child { margin-top: 0; }
+.pairs { margin-top: 3rem; }
 
-.hero { display: flex; flex-wrap: wrap-reverse; align-items: center; gap: 1rem 2rem; }
-.hero > div { flex: 1 1 18rem; }
-.hero img, .art { width: 11rem; }
+/* A real picture of the app, cut at the bottom where the rest of the screen adds nothing. */
+.shot { display: block; width: 100%; max-width: 20rem; height: auto; margin-inline: auto; aspect-ratio: 750 / 1300; object-fit: cover; object-position: 50% 0; border: 1px solid var(--border); border-radius: var(--radius-ouro-4xl); }
 
-.facts, .paths { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 1rem; margin-block: 2rem; padding: 0; list-style: none; }
-.facts li, .paths a, .note, .urgent { margin: 0; padding: 1.25rem; border-radius: var(--radius-ouro-xl); background: var(--muted); }
-.facts strong, .paths strong { display: block; font-family: var(--font-heading); color: var(--primary); }
-.facts strong { font-size: 1.875rem; line-height: 1.2; }
-.paths a { background: var(--accent); color: var(--foreground); text-decoration: none; }
-.next { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: 1rem; align-items: center; }
+.ouro-site-foot { --foreground: #fcf5eb; --muted-foreground: #fcf5eb; --ring: #fcf5eb; --primary: #fcf5eb; margin-top: 2rem; background: #441400; color: var(--foreground); }
+.ouro-site-foot .ouro-page { display: grid; gap: 1.5rem 4rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); }
+.ouro-site-foot :is(p, h2) { margin: 0; }
+.ouro-site-foot h2 { margin-bottom: .5rem; color: var(--foreground); font-size: 1.25rem; }
+.ouro-site-foot .fine { grid-column: 1 / -1; }
+@media (prefers-color-scheme: dark) { :root:where(:not(.light)) .ouro-site-foot { background: #2a1c13; } }
+/* End of what both sites share. */
 
-.note, .urgent { margin-block: 2rem; }
+.small { color: var(--muted-foreground); }
+.small li:target { background: var(--muted); }
+.art { width: 11rem; }
+main > section { margin-top: 4rem; }
+main > section > h2:first-child { margin-top: 0; }
+
+/* The seven shapes, in the app's drawings and words (BristolShape.swift, Bristol.swift). Three groups, sized by how many
+   shapes each holds. */
+.bands { display: grid; gap: 1rem; margin-block: 2rem 0; }
+.bands > section { padding: 1.5rem; border-radius: var(--radius-ouro-3xl); background: var(--muted); }
+.bands h2 { margin: 0; font-size: 1.5rem; }
+.bands ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr)); gap: 1rem; margin: 1rem 0; padding: 0; list-style: none; }
+.bands li { margin: 0; text-align: center; font-size: 1rem; line-height: 1.35; text-wrap: balance; }
+.bands svg { display: block; width: 100%; max-width: 8rem; height: auto; margin: 0 auto .5rem; fill: var(--poo); }
+.bands .crack { stroke: var(--muted); }
+.bands .snake { fill: none; stroke: var(--poo); }
+.bands p { margin: .5rem 0 0; }
+@media (min-width: 960px) { .bands { grid-template-columns: 2fr 3fr 2fr; } }
+
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 1.5rem 3rem; margin-block: 2rem; padding: 0; list-style: none; }
+.facts li { margin: 0; }
+.facts strong { display: block; font-family: var(--font-heading); font-size: 2.5rem; line-height: 1.2; color: var(--primary); }
+
+.note, .urgent { margin-block: 1.5rem 0; padding: 1.25rem; border-radius: var(--radius-ouro-xl); background: var(--muted); }
 .note p, .urgent p { margin: 0; }
-.urgent { background: color-mix(in oklab, var(--destructive) 10%, var(--background)); }
+.urgent { background: color-mix(in oklab, var(--destructive) 12%, var(--background)); }
 .urgent strong { color: var(--destructive); }
 
-.club { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 2rem; }
+.club { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 3rem; }
 .club > div { flex: 1 1 18rem; }
 .club .num { font-family: var(--font-heading); font-size: 8rem; font-weight: 800; line-height: .8; letter-spacing: -.04em; color: var(--primary); }
+
+/* The policy, with its sections beside it on a laptop and above it on a phone. */
+.policy { display: grid; gap: 2rem 4rem; margin-top: 2rem; }
+.policy > * { min-width: 0; }
+.policy > div > h2:first-child { margin-top: 0; }
+.policy nav { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; }
+.policy h2 { scroll-margin-top: 1.5rem; }
+@media (pointer: coarse) { .policy nav a { display: inline-flex; align-items: center; min-height: 2.75rem; } }
+@media (min-width: 960px) {
+  .policy { grid-template-columns: 14rem minmax(0, 1fr); align-items: start; }
+  .policy nav { position: sticky; top: 2rem; flex-direction: column; gap: .75rem; }
+}
 
 table { width: 100%; border-collapse: collapse; }
 th, td { padding: .5rem 1rem .5rem 0; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
