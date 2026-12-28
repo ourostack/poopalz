@@ -55,7 +55,8 @@ const takenError = (handle: string) => new ApiError(409, "handle_taken", `@${han
 
 async function createAccount(c: Ctx): Promise<Response> {
   const body = await readJson(c.request);
-  // Only builds from before sign-in leave it out. Checked first, so they hear this whatever else is wrong, and nothing is written.
+  // Only builds from before sign-in (12 and older) leave it out. They don't show this answer, so they're expired on TestFlight.
+  // Checked before anything is written.
   if (body.proof === undefined) throw new ApiError(403, "update_app", "Update Poopalz to make an account. You sign in first now.");
   const name = cleanName(body.name);
   const chosen = body.handle === undefined ? undefined : cleanHandle(body.handle);
