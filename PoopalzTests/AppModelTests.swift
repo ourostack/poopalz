@@ -167,7 +167,7 @@ struct AppModelTests {
     }
 
     @Test func anEmailedLinkOpensOnlyHere() async throws {
-        let fake = FakePoopalzService(seed: .crowd())
+        let fake = FakePoopalzService()
         let link = URL(string: "https://poopalz.com/signin#\(String(repeating: "a", count: 43))")!
         let model = model(fake)
         model.open(link)
@@ -250,7 +250,7 @@ struct AppModelTests {
     }
 
     @Test func anInviteWaitsUntilItsPalJoins() async throws {
-        let fake = FakePoopalzService(seed: .crowd())
+        let fake = FakePoopalzService()
         let model = model(fake)
         await join(model)
         let sam = AppModel.Invitee(name: "Sam", contact: "+15550100")
@@ -272,7 +272,7 @@ struct AppModelTests {
 
     /// The server learns who a text went to only once it has gone, however long the phone is offline.
     @Test func whoATextWentToIsSaidOnceItsGone() async throws {
-        let fake = FakePoopalzService(seed: .crowd())
+        let fake = FakePoopalzService()
         let model = model(fake)
         await join(model)
         let sent = try await model.invite(.init(name: "Sam", contact: "+1 555 201 0123", email: "sam@example.com"))
@@ -398,7 +398,7 @@ struct AppModelTests {
     }
 
     @Test func theNextPersonNeverSendsTheLastOnesDrops() async {
-        let fake = FakePoopalzService(seed: .crowd())
+        let fake = FakePoopalzService()
         let model = model(fake)
         await join(model)
         await fake.setOffline(true)
@@ -430,7 +430,7 @@ struct AppModelTests {
     }
 
     @Test func countsAVisitOnceAndOnlyWhenItsOn() async throws {
-        let fake = FakePoopalzService(seed: .crowd())
+        let fake = FakePoopalzService()
         let model = model(fake)
         await join(model)
         for _ in 0..<3 { model.opened() }
@@ -440,7 +440,7 @@ struct AppModelTests {
     }
 
     @Test func countsStopWhenTurnedOff() async throws {
-        let fake = FakePoopalzService(seed: .crowd())
+        let fake = FakePoopalzService()
         let model = model(fake)
         await join(model)
         _ = await model.drop(.goodOl, to: .all)
@@ -453,7 +453,7 @@ struct AppModelTests {
     }
 
     @Test func aLostLineIsCountedOnceThereIsOneAgain() async throws {
-        let fake = FakePoopalzService(seed: .crowd())
+        let fake = FakePoopalzService()
         let model = model(fake)
         await join(model)
         await fake.setOffline(true)
@@ -486,7 +486,7 @@ struct AppModelTests {
     }
 
     @Test func offlineDropsStillLog() async {
-        let fake = FakePoopalzService(seed: .crowd())
+        let fake = FakePoopalzService()
         let model = model(fake)
         await join(model)
         await fake.setOffline(true)
@@ -1311,7 +1311,7 @@ struct AppModelTests {
 
     @Test func aDropFromBeforeAnyoneSignedInGoesToTheFirstWhoDoes() async throws {
         #expect(await model().drop(.coffee, to: .all).outcome == .queued)
-        let fake = FakePoopalzService(seed: .crowd())
+        let fake = FakePoopalzService()
         let first = model(fake)
         await join(first)
         #expect(await sendsItsDrop(first, fake))
