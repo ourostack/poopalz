@@ -91,7 +91,7 @@ async function nextLines(db: D1Database, to: string[], { kind, line }: Lines): P
   return new Map(results.map((row) => [row.account_id, row.line]));
 }
 
-/** A phone can get pushes now: sends it the newest three things it missed, oldest first, and forgets the rest. One that won't go is kept for next time. */
+/** A phone can get pushes now: sends it the newest three things it missed, oldest first, and forgets the rest. Once one won't go, it and the rest are kept for next time. */
 export async function sendMissed(env: Env, accountId: string, device: Device): Promise<void> {
   if (!pushConfigured(env, device)) return;
   const [fresh] = await env.DB.batch<{ from_id: string; kind: string; payload: string; created_at: string }>([
@@ -104,14 +104,16 @@ export async function sendMissed(env: Env, accountId: string, device: Device): P
     ).bind(accountId, missedSince()),
     env.DB.prepare("DELETE FROM missed WHERE account_id = ?1").bind(accountId),
   ]);
-  for (const row of fresh.results.reverse()) {
-    const reached = await sendPush(env, [device], { payload: JSON.parse(row.payload), counts: [] });
-    if (reached.size > 0) continue;
-    // Unless there's a newer one from them by now.
-    await env.DB.prepare("INSERT OR IGNORE INTO missed (account_id, from_id, kind, payload, created_at) VALUES (?1, ?2, ?3, ?4, ?5)")
-      .bind(accountId, row.from_id, row.kind, row.payload, row.created_at)
-      .run();
+  const waiting = fresh.results.reverse();
+  while (waiting.length > 0) {
+    const reached = await sendPush(env, [device], { payload: JSON.parse(waiting[0].payload), counts: [] });
+    if (reached.size === 0) break;
+    waiting.shift();
   }
+  if (waiting.length === 0) return;
+  // Unless there's a newer one from them by now.
+  const keep = env.DB.prepare("INSERT OR IGNORE INTO missed (account_id, from_id, kind, payload, created_at) VALUES (?1, ?2, ?3, ?4, ?5)");
+  await env.DB.batch(waiting.map((row) => keep.bind(accountId, row.from_id, row.kind, row.payload, row.created_at)));
 }
 
 /** Anything missed before this is too old to push. */
