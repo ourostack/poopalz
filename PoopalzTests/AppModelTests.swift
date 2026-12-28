@@ -588,6 +588,41 @@ struct AppModelTests {
         #expect(await fake.said == [Says(line: 2, words: "Pray for me")])
     }
 
+    /// A line about a 🚨 is no good for the 🍕 it became.
+    @Test func ourLineIsAboutWhatItTurnedOutToBe() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        await join(model)
+        // One after another, so it's never the last 🍕 line again.
+        for last in 0..<Says.count(for: .pizza) {
+            _ = await model.drop(.pizza, to: .all, says: Says(line: last))
+            await fake.setFailNextDrops(1)
+            let warned = await model.drop(.warning, to: .all, says: Says(line: last))
+            await model.land(.pizza, in: model.celebration(of: .warning, warned, to: .all, dropID: warned.dropID).room)
+            let sent = try #require(await fake.said.last?.line)
+            #expect(sent != last)
+            #expect(model.feed.first?.ourLine == Says.line(sent, for: .pizza, name: "Ari"))
+        }
+    }
+
+    /// Sent with no signal, it's still the line you saw. The next one starts at another, and 🎲 gets back to it.
+    @Test func theLineYouPickedWaitsWithItAndIsntOfferedNext() async {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake), pick = WheelPick()
+        await join(model)
+        await fake.setOffline(true)
+        for _ in 0..<20 {
+            let says = pick.says(for: .goodOl)
+            _ = await model.drop(.goodOl, to: .all, says: says)
+            #expect(model.outbox.items.last?.says == says)
+            pick.startAgain(after: model.lastLines)
+            #expect(pick.number(for: .goodOl) != says.line)
+            var offered: Set<Int> = []
+            for _ in 0..<Says.count(for: .goodOl) { offered.insert(pick.number(for: .goodOl)); pick.rolls += 1 }
+            #expect(offered.count == Says.count(for: .goodOl))
+        }
+    }
+
     /// Off the screen it brewed on, it's one from the last hour or it's another.
     @Test func whatBrewedLongAgoIsAnother() async {
         var now = Date.now

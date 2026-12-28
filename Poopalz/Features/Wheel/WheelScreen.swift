@@ -413,7 +413,7 @@ struct WheelScreen: View {
             sending.wrappedValue = false
             // Once the loo is over it, so you never see the one you sent change.
             try? await Task.sleep(for: .seconds(1))
-            pick.startAgain()
+            pick.startAgain(after: model.lastLines)
         }
     }
 }

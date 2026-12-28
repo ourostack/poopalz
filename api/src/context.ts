@@ -1,7 +1,7 @@
 import type { Env } from "./env";
 import { ApiError, nowIso, sha256Hex } from "./http";
 import { addOne } from "./telemetry";
-import { linesIn, pushConfigured, sendPush, type Device, type Lines, type PushMessage } from "./push";
+import { NEWS, pushConfigured, sendPush, type Device, type News, type PushMessage } from "./push";
 
 export interface Account {
   id: string;
@@ -42,10 +42,10 @@ const MISSED_FOR_MS = 2 * 86_400_000;
 
 /**
  * Tells people about something `from` did, after the response. Leaves out anyone who muted them. When it reaches none
- * of someone's phones, such as before they allow notifications, it's kept for `sendMissed`. `lines` is null for
- * somebody's own words.
+ * of someone's phones, such as before they allow notifications, it's kept for `sendMissed`. `news` is null for a drop,
+ * which says the same to everybody.
  */
-export function notify(c: Ctx, to: string[], from: string, lines: Lines | null, build: (line: number) => PushMessage): void {
+export function notify(c: Ctx, to: string[], from: string, news: News | null, build: (line: number) => PushMessage): void {
   if (!pushConfigured(c.env)) return;
   const db = c.env.DB;
   later(c, async () => {
@@ -57,7 +57,7 @@ export function notify(c: Ctx, to: string[], from: string, lines: Lines | null, 
       .bind(JSON.stringify(to), from)
       .all<{ account_id: string; apns_token: string | null; environment: Device["environment"] }>();
     const phones = Map.groupBy(results, (row) => row.account_id);
-    const line = lines ? await nextLines(db, [...phones.keys()], lines) : new Map<string, number>();
+    const line = news ? await nextLines(db, [...phones.keys()], news) : new Map<string, number>();
     await Promise.all([...Map.groupBy(phones.keys(), (id) => line.get(id) ?? 0)].map(async ([n, ids]) => {
       const message = build(n);
       const devices = ids.flatMap((id) => phones.get(id)!).filter((r): r is typeof r & Device => r.apns_token !== null);
@@ -75,18 +75,14 @@ export function notify(c: Ctx, to: string[], from: string, lines: Lines | null, 
   });
 }
 
-/**
- * The line each of these people gets, never the one they had last time: the one the sender saw or, when that would be a
- * repeat or they saw none, the next in the list.
- */
-async function nextLines(db: D1Database, to: string[], { kind, line }: Lines): Promise<Map<string, number>> {
-  const count = linesIn(kind);
+/** The line each of these people gets: the one after what they had last time. */
+async function nextLines(db: D1Database, to: string[], kind: News): Promise<Map<string, number>> {
   const { results } = await db
     .prepare(
-      `INSERT INTO said (account_id, kind, line) SELECT id, ?2, COALESCE(?3, 0) FROM accounts WHERE id IN (SELECT value FROM json_each(?1))
-       ON CONFLICT DO UPDATE SET line = CASE WHEN ?3 IS NULL OR line = ?3 THEN (line + 1) % ?4 ELSE ?3 END RETURNING account_id, line`,
+      `INSERT INTO said (account_id, kind, line) SELECT id, ?2, 0 FROM accounts WHERE id IN (SELECT value FROM json_each(?1))
+       ON CONFLICT DO UPDATE SET line = (line + 1) % ?3 RETURNING account_id, line`,
     )
-    .bind(JSON.stringify(to), kind, line === undefined ? null : line % count, count)
+    .bind(JSON.stringify(to), kind, NEWS[kind].length)
     .all<{ account_id: string; line: number }>();
   return new Map(results.map((row) => [row.account_id, row.line]));
 }

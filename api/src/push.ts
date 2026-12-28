@@ -57,17 +57,17 @@ export const NEWS = {
   ],
 } satisfies Record<string, string[]>;
 
-function fill(all: string[], line: number, blanks: Record<string, string>): string {
-  return all[line % all.length].replace(/\{(name|emoji)\}/g, (_, blank: string) => blanks[blank]);
-}
+const put = (text: string, blanks: Record<string, string>) => text.replace(/\{(name|emoji)\}/g, (_, blank: string) => blanks[blank]);
+const fill = (all: string[], line: number, blanks: Record<string, string>) => put(all[line % all.length], blanks);
 
+/** A line as it's kept with the drop, before the sender's name goes in. */
+export const ourLine = (type: PooType, line: number) => LINES[type][line % LINES[type].length];
+export const named = (text: string, name: string) => put(text, { name });
 /** The line the sender saw. */
-export const dropLine = (name: string, type: PooType, line: number) => fill(LINES[type], line, { name });
+export const dropLine = (name: string, type: PooType, line: number) => named(ourLine(type, line), name);
 
-/** Which list a push takes its line from. `line` is the one its sender saw, when they saw one. */
-export interface Lines { kind: PooType | keyof typeof NEWS; line?: number }
-
-export const linesIn = (kind: Lines["kind"]) => (kind in NEWS ? NEWS[kind as keyof typeof NEWS] : LINES[kind as PooType]).length;
+/** Which list a push takes its line from. A drop's is its sender's to pick, so it has none of these. */
+export type News = keyof typeof NEWS;
 
 const PARTIES: Record<number, string> = { 3: "It's a thing now!", 7: "A whole week!", 14: "Two weeks! Very regular.", 30: "A month! Doctors love you.", 100: "Call the papers!" };
 
