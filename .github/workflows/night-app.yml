@@ -1,0 +1,40 @@
+name: Night app pictures (probe)
+
+# A probe, never merged: the app's main screens on made-up pals, by day and by night, for the two sites.
+on:
+  push:
+    branches: [probe/night-app-pictures]
+
+permissions: { contents: read }
+
+jobs:
+  pictures:
+    runs-on: macos-26
+    timeout-minutes: 60
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/select-xcode
+      - run: |
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/install-xcodegen.sh" \
+            https://raw.githubusercontent.com/ourostack/ouro-ui-apple/c033da3a75dcb42bddb8e678777a69ac922a3212/scripts/install-xcodegen.sh
+          bash "$RUNNER_TEMP/install-xcodegen.sh" --prefix "$RUNNER_TEMP/xcodegen"
+      - run: xcodegen generate
+      - name: Take them
+        run: |
+          set -uo pipefail
+          udid="$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS-26")) | .value[] | select(.name == "iPhone 17")] | last | .udid')"
+          xcrun simctl boot "$udid"; xcrun simctl bootstatus "$udid" -b > /dev/null
+          xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4
+          for look in light dark; do
+            xcrun simctl ui "$udid" appearance "$look"
+            xcodebuild test -quiet -project Poopalz.xcodeproj -scheme Poopalz -destination "id=$udid" \
+              -only-testing:PoopalzUITests/FeelUITests/testEveryScreenReadsWell \
+              -resultBundlePath "build/$look.xcresult" CODE_SIGNING_ALLOWED=NO || echo "$look had a finding"
+            xcrun xcresulttool export attachments --path "build/$look.xcresult" --output-path "build/out/$look"
+          done
+          ls build/out/*
+          echo "Pictures taken, by day and by night." >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: night-app, path: build/out, retention-days: 14 }
