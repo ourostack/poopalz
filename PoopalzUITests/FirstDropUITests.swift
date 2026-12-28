@@ -205,7 +205,51 @@ final class FirstDropUITests: XCTestCase {
         let words = app.switches["findable"].firstMatch.label
         XCTAssertTrue(words.contains("People who have your number, and your pals' pals, can find you"), words)
         wait(for: "isHittable == true", on: app.buttons["profile.save"])
+        // The keyboard comes up by itself, and the mascot makes way for it.
+        wait(for: "hasKeyboardFocus == true", on: app.textFields["profile.name"].firstMatch)
+        let keys = app.keyboards.firstMatch, title = app.staticTexts["What should your pals call you?"].firstMatch
+        XCTAssertTrue(keys.waitForExistence(timeout: patience))
+        waitUntilStill([keys, title])
         proof("onboarding-findable-phone")
+        XCTAssertLessThanOrEqual(app.buttons["profile.save"].frame.maxY, keys.frame.minY, "the keyboard covers \"That's me\"")
+        // Down to the title, because first run covers what's behind the clock: a mascot that stayed shows below that.
+        XCTAssertGreaterThan(title.frame.minY, 48, "the title is behind the clock")
+        assertMiddleIsPlain(app, to: title.frame.minY - 2, named: "your name: something shows above the title")
+    }
+
+    /// Waits until nothing has moved for a second and a half: a frame can be in its last place before the picture is.
+    private func waitUntilStill(_ elements: [XCUIElement], file: StaticString = #filePath, line: UInt = #line) {
+        let end = Date(timeIntervalSinceNow: patience)
+        var last: [CGRect] = [], still = 0
+        while Date() < end {
+            let now = elements.map { $0.frame }
+            still = now == last ? still + 1 : 0
+            if still == 3 { return }
+            last = now
+            usleep(500_000)
+        }
+        XCTFail("the page never stopped moving", file: file, line: line)
+    }
+
+    /// From the top of the screen down to `bottom`, the middle shows only the page. The clock and battery are to its sides.
+    private func assertMiddleIsPlain(_ app: XCUIApplication, to bottom: CGFloat, named name: String, file: StaticString = #filePath, line: UInt = #line) {
+        let middle = app.windows.firstMatch.frame.midX
+        for x in [middle - 20, middle, middle + 20] {
+            assertOneColour(app, x: x, from: 1, to: bottom, named: name, file: file, line: line)
+        }
+    }
+
+    /// In the largest text a first-run step is taller than the screen, and what scrolls off the top stays out of the clock's way.
+    func testFirstRunScrollsClearOfTheClock() {
+        continueAfterFailure = true
+        let app = launch(["-PoopalzSeedInvites", "YES", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        XCTAssertTrue(app.staticTexts["Your invites are out"].waitForExistence(timeout: patience))
+        for swipe in 1...3 {
+            app.swipeUp(velocity: .slow)
+            proof("onboarding-largest-text-\(swipe)")
+            // The notch and the Dynamic Island both end by 48 points.
+            assertMiddleIsPlain(app, to: 48, named: "swipe \(swipe): something shows behind the clock")
+        }
     }
 
     /// First run on your own, with an invite to send and a code to type.
@@ -829,7 +873,12 @@ final class FirstDropUITests: XCTestCase {
         for _ in 0..<4 where !waiting.isHittable { app.swipeUp() }
         XCTAssertTrue(waiting.waitForExistence(timeout: patience))
         proof("pals-waiting")
-        XCTAssertTrue(app.buttons["Add Lee"].firstMatch.exists, "Lee is Felix's pal, so you might know him")
+        let lee = app.buttons["Add Lee"].firstMatch, findable = app.switches["findable"].firstMatch
+        XCTAssertTrue(lee.exists, "Lee is Felix's pal, so you might know him")
+        for _ in 0..<4 where !findable.isHittable { app.swipeUp() }
+        XCTAssertTrue(findable.isHittable, "\"Let pals find me\" can't be reached")
+        XCTAssertGreaterThanOrEqual(findable.frame.minY, lee.frame.maxY, "people you might know come before \"Let pals find me\"")
+        proof("pals-findable")
     }
 
     /// Invites are out: first run says where each person is, going on doesn't cancel them, and My Pals has the same list.
