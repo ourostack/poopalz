@@ -29,8 +29,8 @@ struct LogScreen: View {
     }
 }
 
-/// Makes a page that's pushed, and reads nothing itself: on iOS 27.2 a pushed page that keeps a value with `@OuroKeptState`
-/// can freeze the app as it opens (ouro-ui-apple#682). Ouro UI's `OuroPushedPage` replaces it once it's released.
+/// Makes a page that's pushed, and reads nothing itself: a pushed page that has an `@Environment` or an `@OuroKeptState` of
+/// its own can freeze the app as it opens (#335, ouro-ui-apple#682). Ouro UI's `OuroPushedPage` replaces it once it's released.
 struct PushedPage<Page: View>: View {
     @ViewBuilder var page: () -> Page
 

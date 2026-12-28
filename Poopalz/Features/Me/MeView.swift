@@ -47,7 +47,7 @@ struct MeView: View {
             }
             .background(Palette.cream)
             .poopalzTopBar("Me")
-            .navigationDestination(isPresented: model.sheet($inSettings)) { SettingsView(asking: $asking) }
+            .navigationDestination(isPresented: model.sheet($inSettings)) { PushedPage { SettingsView(asking: $asking) } }
         }
         .settingsQuestions($asking)
         .ouroFoldSheet(isPresented: model.sheet($exporting), surface: Palette.cream) {
