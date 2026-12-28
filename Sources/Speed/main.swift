@@ -32,7 +32,7 @@ func write(_ n: Node, _ out: inout [UInt8]) {
         quote(p.0, &out); out.append(58)
         switch p.1 {
         case .text(let s): quote(s, &out)
-        case .number(let d): out += Array(String(Int(d)).utf8)
+        case .number(let d): out += Array(String(Int64(d)).utf8)
         case .flag(let f): out += Array((f ? "true" : "false").utf8)
         case .list(let l): out.append(91); for (k, s) in l.enumerated() { if k > 0 { out.append(44) }; quote(s, &out) }; out.append(93)
         }
