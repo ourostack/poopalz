@@ -343,7 +343,8 @@ final class DuoUITests: XCTestCase {
         try hinge.set(.open)
         // Turned with no app open, the Duo can still start the next one in its old position.
         XCTAssertTrue(element(launch(), "ouro.fold").waitForExistence(timeout: patience), "open wide, the Duo should be a book")
-        XCTAssertTrue(try turn(hinge, 1, toTall: true), "the Duo didn't turn, so nothing here was seen held tall")
+        let isTall = try turn(hinge, 1, toTall: true)
+        XCTAssertTrue(isTall, "the app didn't follow the Duo's turn, so nothing here was seen held tall")
         for size in ["XL", "XXL", "XXXL", "AccessibilityM", "AccessibilityXXXL"] {
             let app = launch(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(size)", "-PoopalzLine", "0"])
             assertFeedAboveAndWheelBelow(app, posture: "open tall, text \(size)")
@@ -367,7 +368,8 @@ final class DuoUITests: XCTestCase {
             }
             XCTAssertEqual(kinds.count, 13, "that should have been every kind")
         }
-        XCTAssertTrue(try turn(hinge, 3, toTall: false), "the Duo should be a book again for whatever runs next")
+        let isBook = try turn(hinge, 3, toTall: false)
+        XCTAssertTrue(isBook, "the Duo should be a book again for whatever runs next")
     }
 
     /// A real iPhone Duo, folded by Device Hub: open wide it is a book with the wheel on the left page and the feed on
