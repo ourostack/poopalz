@@ -104,6 +104,10 @@ final class AppModel {
     private var skipped: UUID?
     /// The reason to ask for notifications now, while the question is up.
     var pushAsk: PushAsk?
+    /// Whether this phone hears about your pals. Nil until it's known.
+    private(set) var pings: Pings?
+    /// Whether the last try to register this phone for pushes worked. Nil until one has.
+    private var registered: Bool?
     private(set) var feed: [FeedItem] = []
     private(set) var feedLoaded = false
     private(set) var feedExhausted = false
@@ -257,7 +261,8 @@ final class AppModel {
                 }
             }
             let fake = FakePoopalzService(seed: seed)
-            let model = AppModel(api: fake, tokens: MemoryTokenStore("fake-token"), logFile: GutLogFile(url: dir.appendingPathComponent("gut-log.json")), defaults: defaults, now: fakeNow())
+            let pretendPings = UserDefaults.standard.string(forKey: "PoopalzPings").flatMap(Pings.init) ?? (config.skipOnboarding ? .on : nil)
+            let model = AppModel(api: fake, tokens: MemoryTokenStore("fake-token"), logFile: GutLogFile(url: dir.appendingPathComponent("gut-log.json")), defaults: defaults, permission: pretendPings.map { .pretend($0) } ?? .system, now: fakeNow())
             let crowd = UserDefaults.standard.integer(forKey: "PoopalzCrowd")
             if crowd > 1 { Task { await fake.setCrowd(crowd, watching: UserDefaults.standard.bool(forKey: "PoopalzWatching")) } }
             if let elsewhere = UserDefaults.standard.string(forKey: "PoopalzElsewhere").flatMap(FakePoopalzService.Elsewhere.init) { Task { await fake.setElsewhere(elsewhere) } }
@@ -298,6 +303,7 @@ final class AppModel {
                         for (code, name) in ["invitekim": "Kim", "invitesam": "Sam", "invitenoa": "Noa"] { model.invited[code] = Invitee(name: name, contact: "+15550100") }
                     }
                     if config.skipOnboarding { model.finishOnboarding() }
+                    if pretendPings == .broken { await model.noteRegistered(false) }
                 }
             }
             if let tab = config.tab.flatMap(Tab.init(rawValue:)) { model.tab = tab }
@@ -417,7 +423,7 @@ final class AppModel {
         isOnboarded = true
         if pushAsk != nil { pushAsk = .pals }
         opened()
-        Task { await permission.register() }
+        Task { await registerForPushIfAllowed() }
         // So pals can show you theirs, and whatever you took back while signed out goes.
         Task { await syncBowl() }
     }
@@ -444,7 +450,7 @@ final class AppModel {
         feed = []
         feedLoaded = false
         leaveVisit()
-        (landed, tappedDrop, joinedIn, pushAsk) = (nil, nil, [], nil)
+        (landed, tappedDrop, joinedIn, pushAsk, pings, registered) = (nil, nil, [], nil, nil, nil)
         LogDocuments.forget()
         pictures.forget()
         step = .signIn
@@ -779,7 +785,7 @@ final class AppModel {
     /// "It's happening!", from the loo you were waiting in. Your pals hear if they answered the 🚨, and see it land if they're there.
     func land(_ type: PooType, in room: PlayRoom) async {
         let result = await drop(type, to: .pals([]), brewed: room.dropID)
-        let words = if case .sent = result.outcome { "Pals who reacted or joined you will be told." } else { words(for: result.outcome, to: .pals([])) }
+        let words = if case .sent = result.outcome { "Your pals can see how it ended." } else { words(for: result.outcome, to: .pals([])) }
         room.land(type, dropID: result.dropID, saying: words)
     }
 
@@ -856,8 +862,8 @@ final class AppModel {
             let count = recipients ?? { if case .pals(let ids) = audience { ids.count } else { pals.count } }()
             return switch count {
             case 0: "Logged and posted to your feed. Invite pals to share the joy."
-            case 1: "1 pal has been told."
-            default: "\(count) pals have been told."
+            case 1: "Sent to 1 pal."
+            default: "Sent to \(count) pals."
             }
         }
     }
@@ -1661,7 +1667,7 @@ final class AppModel {
     /// Puts the question on the page when there's something to hear about: right after an invite, or when you become pals.
     /// First run names who. After that it waits under the wheel, maybe for a while, so it only says "your pals".
     private func askForPush(_ ask: PushAsk) async {
-        guard !pushAsked, isOnboarded || !duoStepAsks, await permission.canAsk() else { return }
+        guard !pushAsked, isOnboarded || !duoStepAsks, await permission.status() == .neverAsked else { return }
         pushAsk = isOnboarded ? .pals : ask
     }
 
@@ -1671,7 +1677,7 @@ final class AppModel {
     /// Your first drop: anyone who said "not now", or was never asked, is asked once more.
     func askForPushAfterDrop() async {
         guard !defaults.bool(forKey: Keys.pushAskedAtDrop), pushAsk == nil else { return }
-        guard await permission.canAsk() else { return }
+        guard await permission.status() == .neverAsked else { return }
         pushAsk = .pals
     }
 
@@ -1679,6 +1685,7 @@ final class AppModel {
     func enableNotifications() async {
         skipNotifications()
         if await permission.ask() { await permission.register() }
+        await checkPings()
     }
 
     /// Answered, either way. The second answer is the last time it's asked.
@@ -1689,8 +1696,45 @@ final class AppModel {
 
     /// Registers again on launch and on coming back, so a new token, or a yes in Settings, reaches the API.
     func registerForPushIfAllowed() async {
-        if pushAsk != nil, await !permission.canAsk() { pushAsk = nil }
+        if pushAsk != nil, await permission.status() != .neverAsked { pushAsk = nil }
         await permission.register()
+        await checkPings()
+    }
+
+    /// What "Pings are off" does when it's tapped. iOS asks once, and after that only the iPhone's Settings can turn them on.
+    func turnOnPings() async {
+        switch pings {
+        case .neverAsked: await enableNotifications()
+        case .off: await permission.openSettings()
+        case .broken: await permission.register()
+        case .on, nil: break
+        }
+    }
+
+    /// `answered`: a try to register has just ended. Only then is it counted as working or not, so an old failure isn't counted again.
+    private func checkPings(answered: Bool = false) async {
+        let session = session
+        let status = await permission.status()
+        guard account != nil, self.session == session else { return }
+        pings = switch status {
+        case .neverAsked: .neverAsked
+        case .off: .off
+        case .on: registered == false ? .broken : .on
+        }
+        if let pings, status != .on || answered, let event = pings.event(environment: AppConfig.apnsEnvironment) {
+            telemetry.countOnceADay(event, at: now())
+        }
+    }
+
+    func noteRegistered(_ worked: Bool) async {
+        registered = worked
+        await checkPings(answered: true)
+    }
+
+    /// Apple gave this phone no token. No signal is nobody's fault.
+    func didFailToRegister(_ error: any Error) {
+        guard account != nil, (error as NSError).domain != NSURLErrorDomain else { return }
+        Task { await noteRegistered(false) }
     }
 
     /// Sends the APNs token to the API. Without the aps-environment entitlement this is never called, and that's fine.
@@ -1698,7 +1742,16 @@ final class AppModel {
         let hex = deviceToken.map { String(format: "%02x", $0) }.joined()
         apnsToken = hex
         guard account != nil else { return }
-        try? await api.registerDevice(apnsToken: hex, environment: AppConfig.apnsEnvironment)
+        let session = session
+        do {
+            try await api.registerDevice(apnsToken: hex, environment: AppConfig.apnsEnvironment)
+            guard self.session == session else { return }
+            await noteRegistered(true)
+        } catch PoopalzServiceError.api(let status, _, _) where status != 401 && self.session == session {
+            await noteRegistered(false)
+        } catch {
+            // No signal, or signed out: it goes when you're back.
+        }
     }
 
     // MARK: Errors
