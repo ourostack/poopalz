@@ -97,6 +97,42 @@ final class TwoPhones: XCTestCase {
         try phone.wait(for: "done", timeout: turn)
     }
 
+    /// Somebody who joined with only a phone number, and never touched the switch, is found by picking them from contacts.
+    /// Jordan's number is one the simulator's own Kate Bell has.
+    @MainActor func testFinder() async throws {
+        let phone = try OuroPhone(self)
+        try launch(phone)
+        try await signUp(phone, as: "Riley")
+        try phone.wait(for: "joined", timeout: turn)
+        try tap(phone, "invite.text")
+        let kate = app.staticTexts.matching(NSPredicate(format: "label == 'Kate Bell'"))
+        try phone.tap(kate.firstMatch, "Kate Bell", timeout: patience)
+        try tap(phone, "Done")
+        XCTAssertTrue(app.buttons["Add Kate"].firstMatch.waitForExistence(timeout: patience), "Jordan wasn't found by number")
+        XCTAssertTrue(app.staticTexts["Already here as @jordan"].firstMatch.exists)
+        phone.shot("found-by-number")
+        try tap(phone, "Add Kate")
+        XCTAssertTrue(app.buttons["Asked Kate"].firstMatch.waitForExistence(timeout: patience))
+        try phone.post("asked")
+        try phone.wait(for: "done", timeout: turn)
+    }
+
+    @MainActor func testFound() async throws {
+        let phone = try OuroPhone(self)
+        try launch(phone)
+        try await signUp(phone, as: "Jordan", with: "+15555648583")
+        XCTAssertTrue(app.buttons["duo.solo"].waitForExistence(timeout: patience))
+        try phone.post("joined")
+        try phone.wait(for: "asked", timeout: turn)
+        try tap(phone, "duo.solo")
+        let notNow = app.buttons["onboarding.skipNotify"]
+        if notNow.waitForExistence(timeout: 20) { try tap(phone, "onboarding.skipNotify") }
+        try openTab(phone, "Pals")
+        XCTAssertTrue(app.buttons["pals.accept"].firstMatch.waitForExistence(timeout: patience), "Riley's request isn't there")
+        phone.shot("asked-by-riley")
+        try phone.post("done")
+    }
+
     /// A pal comes in from the push itself, on a Mac that gets real ones. scripts/walk-sender.mjs plays Riley, the sender:
     /// first while Riley is still there, then the same with the app closed for good, then after Riley has left.
     @MainActor func testPalComesInByPush() async throws {
@@ -356,15 +392,15 @@ final class TwoPhones: XCTestCase {
         app.launch()
     }
 
-    /// Hello, a code by email, then a name.
-    @MainActor private func signUp(_ phone: OuroPhone, as name: String) async throws {
-        let email = "\(name.lowercased())@example.com"
+    /// Hello, a code by email or text, then a name.
+    @MainActor private func signUp(_ phone: OuroPhone, as name: String, with number: String? = nil) async throws {
+        let contact = number ?? "\(name.lowercased())@example.com"
         try tap(phone, "onboarding.start")
-        try phone.type(email, into: app.textFields["signin.contact"].firstMatch, "signin.contact", timeout: patience)
+        try phone.type(contact, into: app.textFields["signin.contact"].firstMatch, "signin.contact", timeout: patience)
         try tap(phone, "signin.send")
         let code = app.textFields["signin.code"].firstMatch
         XCTAssertTrue(code.waitForExistence(timeout: patience))
-        let digits = try await Self.ask("code?to=\(email)", port: XCTUnwrap(phone.backendPort), or: "no code was emailed to \(email)")
+        let digits = try await Self.ask("code?to=\(contact.replacingOccurrences(of: "+", with: "%2B"))", port: XCTUnwrap(phone.backendPort), or: "no code went to \(contact)")
         try phone.focus(code, "signin.code", timeout: patience)
         // The last digit sends it.
         code.typeText(digits)
