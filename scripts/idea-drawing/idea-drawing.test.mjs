@@ -63,7 +63,7 @@ test("a close-up draws the same marks again, bigger", () => {
   const near = { do: "closeup", of: [10, 10, 20, 20], in: [40, 100, 60, 60] };
   assert.deepEqual(check(form(null, { marks: [dot, near] }), pages), []);
   assert.notDeepEqual(clear([dot, near]), clear([{ ...dot, box: [12, 12, 10, 10] }, near]));
-  assert.notDeepEqual(check(form(null, { marks: [dot, { ...near, in: [90, 100, 60, 60] }] }), pages), []);
+  for (const at of [[90, 100, 60, 60], [40, 130, 60, 60]]) assert.notDeepEqual(check(form(null, { marks: [dot, { ...near, in: at }] }), pages), [], `${at}`);
 });
 
 test("every mark draws on the page, and alone on a clear background", () => {

@@ -1,7 +1,7 @@
 import { describe } from "./pages.mjs";
 
 const answers = ["drawing", "line", "nothing", "unclear", "refused"];
-const limits = { marks: 40, points: 80, words: 28, written: 80, line: 140 };
+const limits = { marks: 40, points: 80, words: 28, written: 80, line: 140, away: 80 };
 
 export function prompt(words, pages) {
   return `You read one idea that somebody typed into an app, and fill in a form. You have no tools. Your whole reply is one JSON object and nothing else.
@@ -33,7 +33,7 @@ MARKS. Every number is in the page's own units, from its top left. A box is [lef
 HOW TO DRAW IT
 - Draw the new thing where it would be, at the size it would be, so somebody who never read the idea can say what's new.
 - Something moved or made bigger: hide the old one with a "paper" box, then draw the new one.
-- Something under 40 across is hard to see: draw it in its place, then use "closeup" with "in" on an empty part of the page, 90 or more across.
+- Something under 40 across is hard to see: draw it in its place, then use "closeup" with "in" 90 or more across and no more than ${limits.away} away, where it covers the least.
 - A new one among others of its kind gets its own space like theirs. On the wheel, that's its own slice, not on the line between two.
 - An arrow means something moves. Never use one to point.
 - Don't cover things the idea doesn't change. Keep off the top 116 and the tab bar at the bottom unless the idea is about them.
@@ -67,7 +67,7 @@ export function check(form, pages) {
   const fill = (f) => f === undefined || ["none", "paper", "shade"].includes(f);
   const good = {
     line: (m) => Array.isArray(m.points) && m.points.length >= 2 && m.points.length <= limits.points && m.points.every(point) && fill(m.fill),
-    closeup: (m) => box(m.of) && box(m.in),
+    closeup: (m) => box(m.of) && box(m.in) && apart(m.of, m.in) <= limits.away,
     oval: (m) => box(m.box) && fill(m.fill),
     box: (m) => box(m.box) && fill(m.fill) && (m.round === undefined || (Number.isFinite(m.round) && m.round >= 0)),
     write: (m) => box(m.box) && short(m.words, limits.words) && /^[\p{L}\p{N} .,!?'’:%+&#-]+$/u.test(m.words),
@@ -82,4 +82,14 @@ export function check(form, pages) {
   return wrong;
 }
 
+const apart = (a, b) => Math.hypot(...[0, 1].map((i) => Math.max(0, b[i] - a[i] - a[i + 2], a[i] - b[i] - b[i + 2])));
+
 const short = (s, most) => typeof s === "string" && s.trim().length > 0 && s.length <= most && !/[\n\r]|https?:|www\./i.test(s);
+
+export function read(reply) {
+  try {
+    return JSON.parse(reply.trim().replace(/^```(?:json)?\n([\s\S]*)\n```$/, "$1"));
+  } catch {
+    return undefined;
+  }
+}
