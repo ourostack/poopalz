@@ -61,6 +61,8 @@ struct DrawingSheet: View {
                 OuroButton("Done", shape: .pill) { if let png = drawing.png { onDone(png) } }
                     .accessibilityIdentifier("draw.done")
             }
+            // Any bigger and the words break in the middle.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
             .disabled(drawing.strokes.isEmpty)
         }
         .padding(20)

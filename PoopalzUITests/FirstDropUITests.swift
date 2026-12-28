@@ -1223,7 +1223,7 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertFalse(kept.exists)
     }
 
-    func testDrawYourOwnTitleKeepsClearOfClose() {
+    func testDrawYourOwnFitsAtLargeText() {
         for size in ["L", "AccessibilityL", "AccessibilityXXXL"] {
             let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzCrowd", "5", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(size)"])
             XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
@@ -1237,6 +1237,7 @@ final class FirstDropUITests: XCTestCase {
             proof("draw-title-\(size)")
             let close = app.buttons["draw.close"].frame
             XCTAssertFalse(title.frame.intersects(close), "\(size): the title \(title.frame) runs under Close \(close)")
+            for id in ["draw.undo", "draw.done"] { XCTAssertLessThan(app.buttons[id].frame.height, 80, "\(size): \(id) is on more than one line") }
             app.terminate()
         }
     }
