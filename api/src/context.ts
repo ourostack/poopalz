@@ -119,6 +119,10 @@ export async function me(c: Ctx, account: Account) {
   const db = c.env.DB;
   const pals = await db.prepare("SELECT COUNT(*) AS n FROM pals WHERE account_id = ?1").bind(account.id).first<{ n: number }>();
   const identities = await db.prepare("SELECT kind FROM identities WHERE account_id = ?1 ORDER BY kind").bind(account.id).all<{ kind: string }>();
+  const signIns = identities.results.map((row) => row.kind);
+  // Turned on in an older build, it's kept without your number: one hash fewer than you have ways to be found.
+  const kept = account.findable === 1 && signIns.includes("phone")
+    ? await db.prepare("SELECT COUNT(*) AS n FROM findable_emails WHERE account_id = ?1").bind(account.id).first<number>("n") : 0;
   return {
     id: account.id,
     name: account.name,
@@ -127,6 +131,7 @@ export async function me(c: Ctx, account: Account) {
     pooCount: account.poo_count,
     palCount: pals?.n ?? 0,
     findable: account.findable === 1,
-    signIns: identities.results.map((row) => row.kind),
+    byPhone: !!kept && kept === signIns.filter((kind) => kind !== "apple").length,
+    signIns,
   };
 }

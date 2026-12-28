@@ -195,8 +195,8 @@ describe("finding pals from sign-up", () => {
   it("finds somebody who signed up with only a number, until they turn it off", async () => {
     const ari = await account("Ari");
     const sam = await signedUp("Sam", "phone", "+15552010160", { findable: true });
-    expect(sam).toMatchObject({ findable: true });
-    expect(await me(sam)).toMatchObject({ findable: true });
+    expect(sam).toMatchObject({ findable: true, byPhone: true });
+    expect(await me(sam)).toMatchObject({ findable: true, byPhone: true });
     expect(await find(ari, "+15552010160", "+15552010161")).toEqual([{ hash: await sha256Hex("+15552010160"), id: sam.id, name: "Sam", handle: sam.handle }]);
     await findable(sam, false);
     expect(await find(ari, "+15552010160")).toEqual([]);
@@ -229,8 +229,20 @@ describe("finding pals from sign-up", () => {
     const [ari, sam] = [await account("Ari"), await signedUp("Sam", "phone", "+15552010165")];
     await findable(sam, true);
     expect(await find(ari, "+15552010165")).toEqual([]);
-    expect((await call("/v1/me", { token: sam.token, method: "PATCH", body: { findable: true, byPhone: true } })).body).toMatchObject({ findable: true });
+    expect(await me(sam)).toMatchObject({ findable: true, byPhone: false });
+    expect((await call("/v1/me", { token: sam.token, method: "PATCH", body: { findable: true, byPhone: true } })).body).toMatchObject({ findable: true, byPhone: true });
     expect(await find(ari, "+15552010165")).toMatchObject([{ id: sam.id }]);
+  });
+
+  it("says it's off when it couldn't be saved as you joined", async () => {
+    await env.DB.prepare("CREATE TRIGGER broken BEFORE INSERT ON findable_emails BEGIN SELECT RAISE(ABORT, 'broken'); END").run();
+    try {
+      const sam = await signedUp("Sam", "phone", "+15552010166", { findable: true });
+      expect(sam).toMatchObject({ findable: false, byPhone: false });
+      expect(await me(sam)).toMatchObject({ findable: false });
+    } finally {
+      await env.DB.prepare("DROP TRIGGER broken").run();
+    }
   });
 
   it("can't be used to run through every number", async () => {

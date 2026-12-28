@@ -249,7 +249,7 @@ public actor FakePoopalzService: PoopalzService {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw PoopalzServiceError.api(status: 400, code: "invalid_name", message: "Pick a name first.") }
         try checkFree(handle)
-        let created = Account(id: makeID("me"), token: "fake-token", name: trimmed, handle: handle, inviteCode: "pal\(nextID % 100)", signIns: [way], findable: findable)
+        let created = Account(id: makeID("me"), token: "fake-token", name: trimmed, handle: handle, inviteCode: "pal\(nextID % 100)", signIns: [way], findable: findable, byPhone: findable && way == "phone")
         account = created
         if let waiting = logs.removeValue(forKey: "") { logs[created.id] = waiting }
         return created
@@ -422,6 +422,7 @@ public actor FakePoopalzService: PoopalzService {
     public func setFindable(_ on: Bool) async throws -> Account {
         try check()
         account!.findable = on
+        account!.byPhone = on && account!.signIns?.contains("phone") == true
         let mine = account!
         await answer()
         return mine

@@ -80,7 +80,7 @@ async function createAccount(c: Ctx): Promise<Response> {
       // Only a build that shows the switch in sign-up asks for this. If it fails the account still stands, and the app shows it's off.
       const account = { id, findable: 0 };
       if (proof && body.findable === true) await setFindable(c, account, true, true).catch((err) => console.error("findable at sign-up", err));
-      return json({ id, token, name, handle, inviteCode, signIns: proof ? [proof.kind, ...(proof.kind === "apple" && proof.email ? ["email"] : [])] : [], findable: account.findable === 1 }, 201);
+      return json({ id, token, name, handle, inviteCode, signIns: proof ? [proof.kind, ...(proof.kind === "apple" && proof.email ? ["email"] : [])] : [], findable: account.findable === 1, byPhone: account.findable === 1 && proof?.kind === "phone" }, 201);
     } catch (err) {
       if (chosen && handleTaken(err)) throw takenError(chosen);
       if (String(err).includes("identities.")) throw new ApiError(409, "identity_taken", "You already have an account. Sign in again to open it.");

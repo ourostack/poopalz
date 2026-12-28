@@ -57,8 +57,8 @@ export async function setFindable(c: Ctx, account: Pick<Account, "id" | "findabl
       rows.push(db.prepare("INSERT OR REPLACE INTO findable_emails (hash, account_id) VALUES (?1, ?2)").bind(await keep(c.env, await sha256Hex(subject)), account.id));
     }
   }
+  await db.batch([...rows, db.prepare("UPDATE accounts SET findable = ?1 WHERE id = ?2").bind(on ? 1 : 0, account.id)]);
   account.findable = on ? 1 : 0;
-  await db.batch([...rows, db.prepare("UPDATE accounts SET findable = ?1 WHERE id = ?2").bind(account.findable, account.id)]);
 }
 
 /** Which of the people you picked are here and want to be found. What you send is checked and never stored. */

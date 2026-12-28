@@ -191,6 +191,15 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
         #expect(String(decoding: request.httpBody ?? Data(), as: UTF8.self) == #"{"findable":true,"handle":"ari","name":"Ari","proof":"p"}"#)
     }
 
+    @Test func yourNumberIsNamedOnlyWhenItFindsYou() {
+        func by(_ findable: Bool?, _ byPhone: Bool?) -> [String] {
+            Account(id: "u1", name: "Ari", handle: "ari", inviteCode: "ARI1", signIns: ["email", "phone"], findable: findable, byPhone: byPhone).findableBy
+        }
+        #expect(by(true, true) == ["email", "phone"])
+        #expect(by(true, false) == ["email"] && by(true, nil) == ["email"], "turned on in an older build")
+        #expect(by(false, false) == ["email", "phone"], "off, it says what turning it on does")
+    }
+
     @Test func signingInSendsTheAccountAlreadyHereAndKeepsTheNewToken() async throws {
         let (api, tokens) = client(token: "old")
         StubProtocol.handler = { _ in (200, Data(#"{"token":"new","me":{"id":"u1","name":"Ari","handle":"ari","inviteCode":"ARI1","pooCount":0,"palCount":2,"signIns":["apple"]}}"#.utf8)) }
