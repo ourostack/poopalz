@@ -11,6 +11,9 @@
 // The phones reach the API through a wire this holds. GET /signal/off cuts it and GET /signal/on mends it. Then GET /dropped
 // answers 200 once a drop has arrived, with how many seconds after the mend that was.
 //
+// A test keeps the app it drives awake in the background, where iOS would put it to sleep. GET /sleep/<simulator> stops
+// Poopalz on that simulator from running at all, and GET /wake/<simulator> lets it carry on.
+//
 // A walk gives it ports of its own in OURO_BACKEND_PORT (this helper) and OURO_BACKEND_PORT_2 (the API).
 //
 // APNS_KEY_P8, APNS_KEY_ID and APNS_TEAM_ID in the environment turn pushes on. It never touches production.
@@ -64,6 +67,11 @@ export function wire(from, to) {
     mend: () => new Promise((resolve, reject) => { server.once("error", reject).listen(from, "127.0.0.1", resolve); }),
     cut: () => new Promise((resolve) => { server.close(resolve); for (const end of ends) end.destroy(); }),
   };
+}
+
+/** Poopalz's own process on one simulator, from what `ps -axo pid=,command=` prints. */
+export function appOn(simulator, list) {
+  return list.split("\n").filter((line) => line.includes(`/Devices/${simulator}/`) && /\/Poopalz\.app\/Poopalz(\s|$)/.test(line)).map((line) => parseInt(line, 10));
 }
 
 const freePort = () => new Promise((resolve) => { const server = net.createServer().listen(0, "127.0.0.1", () => { const { port } = server.address(); server.close(() => resolve(port)); }); });
@@ -156,6 +164,15 @@ async function main() {
       const took = String(Math.round((reader.dropped - mended) / 1000));
       console.log(`walk: the drop came ${took} s after the signal`);
       return answer(200, took);
+    }
+    const nap = /^\/(sleep|wake)\/([0-9A-F-]{36})$/.exec(url.pathname);
+    if (nap) {
+      const apps = appOn(nap[2], spawnSync("ps", ["-axo", "pid=,command="], { encoding: "utf8", maxBuffer: 1 << 26 }).stdout);
+      if (apps.length !== 1) return answer(404);
+      process.kill(apps[0], nap[1] === "sleep" ? "SIGSTOP" : "SIGCONT");
+      const state = spawnSync("ps", ["-o", "stat=", "-p", String(apps[0])], { encoding: "utf8" }).stdout.trim();
+      console.log(`walk: ${nap[1]} ${apps[0]}, now ${state}`);
+      return answer(200, state);
     }
     if (url.pathname === "/device") return answer(reader.device ? 200 : 404);
     if (url.pathname.startsWith("/texts/")) {

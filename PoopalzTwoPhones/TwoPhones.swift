@@ -214,12 +214,16 @@ final class TwoPhones: XCTestCase {
         XCTAssertTrue(words.waitForExistence(timeout: patience), "Nora should read that it's waiting")
         phone.shot("waiting")
         phone.goHome()
-        // Past the half a minute an app gets to finish up, so it's iOS that sends it.
-        let slept = app.wait(for: .runningBackgroundSuspended, timeout: 90)
-        print("walk: asleep \(slept), state \(app.state.rawValue)")
+        // Past the half a minute an app gets to finish up. A test keeps the app awake after that, so the Mac stops it, and
+        // only iOS can send it.
+        try await Task.sleep(for: .seconds(40))
+        let simulator = try XCTUnwrap(ProcessInfo.processInfo.environment["SIMULATOR_UDID"])
+        let asleep = try await Self.ask("sleep/\(simulator)", port: port, for: 20, or: "Poopalz wasn't running to be put to sleep")
+        XCTAssertTrue(asleep.hasPrefix("T"), "Poopalz is still awake: \(asleep)")
         _ = try await Self.ask("signal/on", port: port, or: "the signal wouldn't come back")
         let took = try await Self.ask("dropped", port: port, for: turn, or: "the poo never went by itself")
         print("walk: it went \(took) s after the signal")
+        _ = try await Self.ask("wake/\(simulator)", port: port, for: 20, or: "Poopalz wouldn't wake")
         XCTAssertNotEqual(app.state, .runningForeground)
         try phone.post("sent")
         try phone.wait(for: "seen", timeout: turn)
