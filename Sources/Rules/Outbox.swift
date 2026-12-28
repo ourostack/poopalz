@@ -42,7 +42,7 @@ public struct Outbox: Codable, Sendable, Equatable {
     /// The API refuses drops more than a day old, so the outbox lets them go too.
     public static let maxAge: TimeInterval = 86_400 - 300
     /// Backoff after each failure: 5 s, 10 s, 20 s ... up to 15 minutes.
-    public static func backoff(attempts: Int) -> TimeInterval { min(5 * pow(2, Double(max(0, attempts - 1))), 15 * 60) }
+    public static func backoff(attempts: Int) -> TimeInterval { min(5 * TimeInterval(1 << min(10, max(0, attempts - 1))), 15 * 60) }
 
     public init(items: [OutboxDrop] = []) { self.items = items }
 
@@ -125,6 +125,6 @@ public struct OutboxFile: Sendable {
 
     public func save(_ outbox: Outbox) throws {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try JSONEncoder.poopalz.encode(outbox).write(to: url, options: .atomic)
+        try JSONEncoder.poopalz.encode(outbox).write(to: url)
     }
 }

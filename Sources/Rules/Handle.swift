@@ -27,15 +27,15 @@ public enum Handle {
 
     /// A first guess from a name, or an empty string when the name has nothing to use.
     public static func suggestion(from name: String) -> String {
-        let latin = name.applyingTransform(.toLatin, reverse: false) ?? name
-        let plain = (latin.applyingTransform(.stripDiacritics, reverse: false) ?? latin).lowercased()
+        let latin = name
+        let plain = latin.lowercased()
         var slug = ""
         for scalar in plain.unicodeScalars where letters.contains(scalar) && slug.count < maxLength { slug.unicodeScalars.append(scalar) }
         return problem(slug) == nil ? slug : ""
     }
 
-    private static let letters = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789")
-    private static let allowed = letters.union(CharacterSet(charactersIn: "-_"))
+    private static let letters = Set("abcdefghijklmnopqrstuvwxyz0123456789".unicodeScalars)
+    private static let allowed = letters.union(Set("-_".unicodeScalars))
 }
 
 /// The API's answer about a handle.

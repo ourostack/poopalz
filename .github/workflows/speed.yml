@@ -4,14 +4,14 @@ on: { push: { branches: [probe/swift-brain] } }
 permissions: { contents: read }
 jobs:
   probe:
-    strategy: { fail-fast: false, matrix: { kind: [LEAN, FULL] } }
-    runs-on: ubuntu-24.04-arm
+    strategy: { fail-fast: false, matrix: { kind: [LEAN, FULL], os: [ubuntu-24.04-arm, ubuntu-24.04] } }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Swift 6.4.4 with its Android and web kits
         run: |
-          curl -fsSO https://download.swift.org/swiftly/linux/swiftly-aarch64.tar.gz && tar xzf swiftly-aarch64.tar.gz
+          curl -fsSO https://download.swift.org/swiftly/linux/swiftly-$(uname -m).tar.gz && tar xzf swiftly-$(uname -m).tar.gz
           ./swiftly init --quiet-shell-followup --assume-yes --skip-install
           . ~/.local/share/swiftly/env.sh
           swiftly install 6.4.4 --use --assume-yes --post-install-file post.sh; hash -r; sudo apt-get update -q >/dev/null; if [ -f post.sh ]; then sudo bash post.sh || true; fi
@@ -20,11 +20,12 @@ jobs:
           swift sdk install $B/android-sdk/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE_android.artifactbundle.tar.gz --checksum 02cbb6152920de71709c135d21e4b6797ee136825f834ed68396246f4a20f770
           swift sdk list
       - name: Native
+        if: matrix.os == 'ubuntu-24.04-arm'
         run: |
           . ~/.local/share/swiftly/env.sh; [ ${{ matrix.kind }} = LEAN ] && export LEAN=1
           swift build -c release --scratch-path .n --product Speed 2>&1 | grep -E "error|Compiling|Build" | tail -40; .n/release/Speed || echo "::warning::native didn't run"
       - name: Web
-        if: always()
+        if: matrix.os == 'ubuntu-24.04-arm'
         run: |
           . ~/.local/share/swiftly/env.sh; [ ${{ matrix.kind }} = LEAN ] && export LEAN=1
           swift build -c release --swift-sdk swift-6.4.4-RELEASE_wasm --scratch-path .w -Xswiftc -Osize 2>&1 | grep -E "error|Build" | tail -40
@@ -33,9 +34,9 @@ jobs:
           echo 'import{WASI}from"node:wasi";import{readFileSync}from"node:fs";const w=new WASI({version:"preview1"});const t=performance.now();const m=await WebAssembly.compile(readFileSync("Speed.wasm"));const i=await WebAssembly.instantiate(m,w.getImportObject());console.log("ready in",performance.now()-t,"ms");w.start(i)' > run.mjs
           node run.mjs || echo "::warning::web didn't run"
       - name: Android
-        if: always()
+        if: matrix.os == 'ubuntu-24.04'
         run: |
           . ~/.local/share/swiftly/env.sh; [ ${{ matrix.kind }} = LEAN ] && export LEAN=1
           curl -fsSo ndk.zip https://dl.google.com/android/repository/android-ndk-r30-Linux.zip && unzip -qo ndk.zip; export ANDROID_NDK_HOME=$PWD/android-ndk-r30
           swift build -c release --swift-sdk swift-6.4.4-RELEASE_android --triple aarch64-unknown-linux-android28 --static-swift-stdlib --scratch-path .a -Xswiftc -Osize -Xlinker --gc-sections 2>&1 | grep -E "error|Build" | tail -40
-          for x in Speed Empty; do f=$(find .a -name $x -type f -perm -u+x | head -1); [ -n "$f" ] || continue; cp "$f" $x.android; strip $x.android || true; zip -9 -q $x.zip $x.android; ls -l "$f" $x.android $x.zip; done
+          for x in Speed Empty; do f=$(find .a -name $x -type f -perm -u+x | head -1); [ -n "$f" ] || continue; cp "$f" $x.android; $ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip $x.android; zip -9 -q $x.zip $x.android; ls -l "$f" $x.android $x.zip; done
