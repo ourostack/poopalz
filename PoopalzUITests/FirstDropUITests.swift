@@ -107,6 +107,19 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [met], timeout: patience), .completed, "\(element) never met \(condition)")
     }
 
+    /// Waits until something has stayed in one place for half a second. A snapshot that can't be read counts as moving.
+    private func waitUntilStill(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        let end = Date(timeIntervalSinceNow: patience)
+        var last: CGRect?
+        repeat {
+            let now = MainActor.assumeIsolated { (try? element.snapshot())?.frame }
+            if let now, !now.isEmpty, now == last { return }
+            last = now
+            usleep(500_000)
+        } while Date() < end
+        XCTFail("\(element) never stopped moving", file: file, line: line)
+    }
+
     /// The one on the sign-in screen looked right and did nothing.
     func testBothPrivacyLinksOpenThePage() {
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
@@ -1007,6 +1020,7 @@ final class FirstDropUITests: XCTestCase {
         last.tap()
         let ring = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'react.'"))
         XCTAssertTrue(app.buttons["react.Fire"].waitForExistence(timeout: patience))
+        waitUntilStill(app.buttons["react.any"])
         let deadline = Date.now + patience
         var reachable: [String] = []
         repeat {
@@ -1024,6 +1038,8 @@ final class FirstDropUITests: XCTestCase {
             opener.tap()
             let any = app.buttons["react.any"]
             XCTAssertTrue(any.waitForExistence(timeout: patience))
+            // While the ring springs open there may be no point to tap yet, and asking for one fails the test (#335).
+            waitUntilStill(any)
             wait(for: "isHittable == true", on: any)
             let corner = any.coordinate(withNormalizedOffset: .zero)
             // Beside +, on the ring: the ring stays, so the next tap still finds it.
@@ -1074,6 +1090,7 @@ final class FirstDropUITests: XCTestCase {
         proof("who-reacted")
         app.buttons["feed.react"].firstMatch.tap()
         XCTAssertTrue(app.buttons["react.Fire"].waitForExistence(timeout: patience))
+        waitUntilStill(app.buttons["react.Fire"])
         wait(for: "isHittable == true", on: app.buttons["react.Fire"])
         app.buttons["react.Fire"].tap()
         XCTAssertTrue(pill("🔥 from You and Theo").waitForExistence(timeout: patience))
