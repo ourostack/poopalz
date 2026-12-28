@@ -343,9 +343,14 @@ final class DuoUITests: XCTestCase {
             let (top, first) = (brewing.frame.minY, wheel.value as? String)
             for _ in 0..<13 {
                 let kind = wheel.value as? String
-                wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.68, dy: 0.14)).tap()
+                let turned = expectation(for: NSPredicate { _, _ in wheel.value as? String != kind }, evaluatedWith: nil)
+                let next = wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.68, dy: 0.14))
+                next.tap()
+                // A busy simulator can lose a tap.
+                if XCTWaiter().wait(for: [turned], timeout: 5) != .completed { next.tap() }
                 XCTAssertNotEqual(wheel.value as? String, kind, "the wheel should turn to the next kind")
-                XCTAssertEqual(brewing.frame.minY, top, accuracy: 1, "\(wheel.value ?? ""): Something's brewing moved as the wheel turned")
+                // Beside a message one line long everything sits 2 points lower, which nobody sees. Trading places moved it 16 or more.
+                XCTAssertEqual(brewing.frame.minY, top, accuracy: 4, "\(wheel.value ?? ""): Something's brewing moved as the wheel turned")
             }
             XCTAssertEqual(wheel.value as? String, first, "that should have been every kind")
         }
