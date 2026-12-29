@@ -82,7 +82,9 @@ struct SignInOptions: View {
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("signin.sent")
-        CodeField(code: $code, focused: $codeFocused, complete: use)
+        OuroOtpField("Six-digit code", text: $code, length: AccountCode.length, placeholder: "000000", hideLabel: true, onValueComplete: use)
+            .focused($codeFocused)
+            .accessibilityIdentifier("signin.code")
             .onAppear { codeFocused = true }
         TimelineView(.periodic(from: sentAt, by: 1)) { time in
             let wait = Int((30 - time.date.timeIntervalSince(sentAt)).rounded(.up))
