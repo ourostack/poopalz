@@ -11,4 +11,6 @@ People should rarely need telling. When a change would need it, first look for a
 
 New words on a page also need the day they go out at its top.
 
+How we write these pages, here and in every other app: [privacy notices and terms](https://github.com/ourostack/.github/blob/main/agents/privacy-and-terms.md).
+
 CI checks this (`.github/scripts/privacy/promise.py`).
