@@ -19,14 +19,17 @@ export class Unsent extends DurableObject<Env> {
     // First, so being cut off part way still leaves another go.
     await this.ctx.storage.setAlarm(Date.now() + TRIES_EVERY_MS);
     for (const [key, note] of await this.ctx.storage.list<Note>()) {
+      let left: string[];
       try {
-        await tell({ env: this.env, exec: this.ctx }, note, true);
+        left = await tell({ env: this.env, exec: this.ctx }, note, true);
       } catch (err) {
         console.error("still can't tell them", err);
         return;
       }
-      this.ctx.storage.delete(key);
+      if (left.length > 0) this.ctx.storage.put(key, { ...note, to: left });
+      else this.ctx.storage.delete(key);
       await this.ctx.storage.sync();
+      if (left.length > 0) return;
     }
     if ((await this.ctx.storage.list({ limit: 1 })).size === 0) await this.ctx.storage.deleteAlarm();
   }

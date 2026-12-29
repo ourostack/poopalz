@@ -93,24 +93,24 @@ async function keepUnsent(env: Env, note: Note, until: number): Promise<void> {
 
 /**
  * Tells everybody it's for, and keeps what none of someone's phones took. It throws only before anything is sent, so
- * then it's safe to do again. `late`: `Unsent` has had it since, so anybody it's no longer for is left out, and it's
- * given up on and counted once it's too old.
+ * then it's safe to do again. Gives back whoever it neither told nor could keep it for. `late`: `Unsent` has had it
+ * since, so anybody it's no longer for is left out, and it's given up on and counted once it's too old.
  */
-export async function tell(c: Pick<Ctx, "env"> & Later, note: Note, late = false): Promise<void> {
+export async function tell(c: Pick<Ctx, "env"> & Later, note: Note, late = false): Promise<string[]> {
   const db = c.env.DB;
   const until = patience();
   const { from, news, at } = note;
   const to = JSON.stringify(note.to);
   const lookUp = (also = "") => `SELECT t.value AS account_id, d.apns_token, d.environment${also} FROM json_each(?1) t LEFT JOIN devices d ON d.account_id = t.value
     WHERE t.value NOT IN (SELECT account_id FROM pals WHERE pal_id = ?2 AND muted = 1)`;
+  const { dropId = null, type = null } = note.messages[0].payload;
   const { results } = await inTime(until, () => again(async () => {
     if (!late) return db.prepare(lookUp()).bind(to, from).all<Phone & Partial<Since>>();
-    const { dropId = null, type = null } = note.messages[0].payload;
     const [, found] = await db.batch<Phone & Since>([
-      // Details taken back before they heard are news again if they're shown again.
-      db.prepare("UPDATE drop_recipients SET details_told = 0 WHERE ?3 = 'details' AND drop_id = ?2 AND details IS NULL AND to_id IN (SELECT value FROM json_each(?1))")
-        .bind(to, dropId, news),
-      db.prepare(`${lookUp(`, (SELECT words IS NULL FROM drops WHERE id = ?4) AS wordless, (SELECT name FROM accounts WHERE id = ?2) AS name,
+      // Keeping it may have worked last time and only the answer got lost. It's told from here now, so it mustn't wait there too.
+      db.prepare("DELETE FROM missed WHERE from_id = ?2 AND json_extract(payload, '$.collapseId') = ?3 AND account_id IN (SELECT value FROM json_each(?1))")
+        .bind(to, from, note.messages[0].collapseId),
+      db.prepare(`${lookUp(`, (SELECT words FROM drops WHERE id = ?4) AS words, (SELECT name FROM accounts WHERE id = ?2) AS name,
         (SELECT emoji FROM reactions WHERE drop_id = ?4 AND from_id = ?2) AS emoji, (SELECT picture FROM reactions WHERE drop_id = ?4 AND from_id = ?2) AS picture`)} AND ${STILL_NEWS}`)
         .bind(to, from, news ?? "drop", dropId, at, type),
     ]);
@@ -119,43 +119,63 @@ export async function tell(c: Pick<Ctx, "env"> & Later, note: Note, late = false
   const phones = Map.groupBy(results, (row) => row.account_id);
   if (late && at <= missedSince()) {
     if (phones.size > 0) await addOne(db, "missed_too_old", "api", phones.size);
-    return;
+    return [];
   }
   const line = news ? await inTime(until, () => again(() => nextLines(db, [...phones.keys()], news), until)) : new Map<string, number>();
-  const told = await Promise.allSettled([...Map.groupBy(phones.keys(), (id) => line.get(id) ?? 0)].map(async ([n, ids]) => {
-    const message = late ? asItIsNow(note.messages[n], n, results[0] as Since) : note.messages[n];
+  if (late && news === "details") {
+    // Taken back before they heard, so they're news again if they're shown again. This is the last anybody hears of them from here.
+    const gone = JSON.stringify(note.to.filter((id) => !phones.has(id)));
+    await inTime(until, () => again(() => db.prepare("UPDATE drop_recipients SET details_told = 0 WHERE drop_id = ?2 AND details IS NULL AND to_id IN (SELECT value FROM json_each(?1))").bind(gone, dropId).run(), until))
+      .catch((err) => console.error("could not make them news again", err));
+  }
+  const left = await Promise.all([...Map.groupBy(phones.keys(), (id) => line.get(id) ?? 0)].map(async ([n, ids]) => {
+    const message = late ? asItIsNow(note.messages[n], n, news, results[0] as Since) : note.messages[n];
     const devices = ids.flatMap((id) => phones.get(id)!).filter((r): r is Phone & Device => r.apns_token !== null);
-    const answers = await sendPush(c.env, devices, { ...message, staleAt: Date.parse(at) + MISSED_FOR_MS }, until);
+    const answers = await sendPush(c.env, devices, { ...message, staleAt: Date.parse(at) + MISSED_FOR_MS }, until).catch((err) => {
+      console.error("could not send it", err);
+      return new Map<string, Answer>();
+    });
     const told = new Set(devices.filter((r) => answers.get(r.apns_token) === "reached").map((r) => r.account_id));
     if (told.size > 0) for (const what of message.counts) later(c, () => addOne(db, `pushed_${what}`, "api", told.size));
     const missed = ids.filter((id) => !told.has(id));
-    if (message.payload.kind === "company") return;
-    for (const [end, who] of Map.groupBy(ids, (id) => howItWent(phones.get(id)!.map((row) => answers.get(row.apns_token ?? ""))))) {
-      later(c, () => addOne(db, `told_${end}`, "api", who.length));
+    if (message.payload.kind === "company") return [];
+    const count = (who: string[]) => {
+      for (const [end, all] of Map.groupBy(who, (id) => howItWent(phones.get(id)!.map((row) => answers.get(row.apns_token ?? ""))))) {
+        later(c, () => addOne(db, `told_${end}`, "api", all.length));
+      }
+    };
+    count([...told]);
+    if (missed.length === 0) return [];
+    try {
+      await again(() => db
+        .prepare(
+          `INSERT INTO missed (account_id, from_id, kind, payload, created_at) SELECT value, ?2, ?3, ?4, ?5 FROM json_each(?1) WHERE true
+           ON CONFLICT DO UPDATE SET payload = excluded.payload, created_at = excluded.created_at WHERE excluded.created_at >= created_at`,
+        )
+        .bind(JSON.stringify(missed), from, message.payload.kind, JSON.stringify({ ...message.payload, collapseId: message.collapseId }), at)
+        .run());
+    } catch (err) {
+      console.error("could not keep what was missed", err);
+      // `Unsent` still has it, so they count when that's done with them.
+      if (late) return missed;
     }
-    if (missed.length === 0) return;
-    await again(() => db
-      .prepare(
-        `INSERT INTO missed (account_id, from_id, kind, payload, created_at) SELECT value, ?2, ?3, ?4, ?5 FROM json_each(?1) WHERE true
-         ON CONFLICT DO UPDATE SET payload = excluded.payload, created_at = excluded.created_at WHERE excluded.created_at >= created_at`,
-      )
-      .bind(JSON.stringify(missed), from, message.payload.kind, JSON.stringify({ ...message.payload, collapseId: message.collapseId }), at)
-      .run());
+    count(missed);
+    return [];
   }));
-  // Some have heard, so it can't all be done again.
-  for (const one of told) if (one.status === "rejected") console.error("could not finish telling them", one.reason);
+  return left.flat();
 }
 
 interface Phone { account_id: string; apns_token: string | null; environment: Device["environment"] }
-/** What has changed since it was written: whether their own words have gone, and what they react with now. */
-interface Since { wordless: number | null; emoji: string | null; picture: string | null; name: string }
+/** How things are now: the words their poo has, and what they react with. */
+interface Since { words: string | null; emoji: string | null; picture: string | null; name: string }
 
-/** The same push, with one of our lines if their own words have been taken away, and what they've changed their reaction to. */
-function asItIsNow(message: PushMessage, line: number, { wordless, emoji, picture, name }: Since): PushMessage {
-  const { payload, withoutWords } = message;
-  if (wordless && withoutWords) return { ...message, payload: { ...payload, aps: { ...(payload.aps as object), alert: withoutWords } } };
-  if (payload.kind !== "reaction" || !emoji || emoji === payload.emoji) return message;
-  return { ...message, payload: buildReactionPush(name, emoji, payload.dropId as string, picture ? "picture" : "reaction", line).payload };
+/** The same push, without words that have changed or gone, and with what they've changed their reaction to. */
+function asItIsNow(message: PushMessage, line: number, news: News | null, { words, emoji, picture, name }: Since): PushMessage {
+  const { payload, theirs } = message;
+  if (theirs && words !== theirs.words) return { ...message, payload: { ...payload, aps: { ...(payload.aps as object), alert: theirs.without } } };
+  const kind = picture ? "picture" : "reaction";
+  if (payload.kind !== "reaction" || !emoji || (emoji === payload.emoji && kind === news)) return message;
+  return { ...message, ...buildReactionPush(name, emoji, payload.dropId as string, kind, line, message.streak) };
 }
 
 /**

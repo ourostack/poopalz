@@ -79,8 +79,10 @@ export interface PushMessage {
   collapseId?: string;
   /** When it stops being news, in ms, so Apple or Google doesn't hold it any longer for a phone that's off. */
   staleAt?: number;
-  /** What it says instead, when their own words are in it and have been taken away before it goes. */
-  withoutWords?: { title: string; body: string };
+  /** Their own words, when they're in it, and what it says instead if those have changed or gone before it goes. */
+  theirs?: { words: string; without: { title: string; body: string } };
+  /** What a reaction made their streak, to say it again if the reaction has changed before it goes. */
+  streak?: number;
   /** What to count it as, each under `pushed_`. */
   counts: string[];
 }
@@ -104,7 +106,7 @@ export function buildDropPush(senderName: string, type: PooType, dropId: string,
   });
   return {
     counts: counted(too ? "drop_too" : "drop", streak),
-    ...(words && { withoutWords: alert() }),
+    ...(words && { theirs: { words, without: alert() } }),
     payload: {
       aps: {
         alert: alert(words),
@@ -124,6 +126,7 @@ export function buildDropPush(senderName: string, type: PooType, dropId: string,
 export function buildReactionPush(reactorName: string, emoji: string, dropId: string, kind: "reaction" | "picture", line: number, streak = 0): PushMessage {
   return {
     counts: counted(kind, streak),
+    streak,
     payload: {
       aps: {
         alert: { title: "Poopalz", body: fill(NEWS[kind], line, { name: reactorName, emoji }) + fired(reactorName, streak) },
