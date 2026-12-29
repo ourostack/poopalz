@@ -108,10 +108,11 @@ public struct GutLog: Codable, Sendable, Equatable {
     }
 
     /// Notes the shared drop an entry became. Not an edit, unless it was another one before, which older copies still say.
-    public mutating func setDropID(_ dropID: String, on id: UUID, now: Date = Date()) {
+    /// Even then its time only just moves on: a drop that waited to be sent mustn't bring back an entry deleted meanwhile.
+    public mutating func setDropID(_ dropID: String, on id: UUID) {
         guard let index = entries.firstIndex(where: { $0.id == id }), entries[index].dropID != dropID else { return }
         guard let before = entries[index].dropID else { return entries[index].dropID = dropID }
-        edit(id, now: now) {
+        edit(id, now: entries[index].editedAt ?? entries[index].at) {
             $0.earlierDrops = ($0.earlierDrops ?? []).union([before])
             $0.dropID = dropID
         }
@@ -169,8 +170,11 @@ public struct GutLog: Codable, Sendable, Equatable {
         let deleted = (phone.deleted ?? [:]).merging(server.deleted ?? [:], uniquingKeysWith: max)
         let entries = Dictionary(phone.entries.map { ($0.id, $0) }, uniquingKeysWith: { $1 }).merging(server.entries.map { ($0.id, $0) }) { mine, theirs in
             var (kept, other) = (mine.editedAt ?? .distantPast) > (theirs.editedAt ?? .distantPast) ? (mine, theirs) : (theirs, mine)
-            kept.dropID = kept.dropID ?? other.dropID
-            if let earlier = other.earlierDrops { kept.earlierDrops = earlier.union(kept.earlierDrops ?? []) }
+            let drops = kept.drops.union(other.drops)
+            // The other copy's, if it knows that this one's was replaced.
+            if let theirs = other.dropID, kept.dropID.map({ other.earlierDrops?.contains($0) == true }) ?? true { kept.dropID = theirs }
+            let earlier = drops.subtracting([kept.dropID].compactMap(\.self))
+            kept.earlierDrops = earlier.isEmpty ? nil : earlier
             if let badges = other.badges { kept.badges = badges.union(kept.badges ?? []) }
             (kept.ate, kept.ateNote, kept.noticed, kept.spot) = (kept.ate ?? other.ate, kept.ateNote ?? other.ateNote, kept.noticed ?? other.noticed, kept.spot ?? other.spot)
             if (other.shownAt ?? .distantPast) > (kept.shownAt ?? .distantPast) { (kept.shown, kept.shownAt) = (other.shown, other.shownAt) }

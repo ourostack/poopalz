@@ -79,11 +79,15 @@ import Testing
         entry.editedAt = Clock.now
         entry.badges = ["elbowThigh"]
         entry.ateNote = "vindaloo"
+        entry.earlierDrops = ["d-0"]
         entry.spot = [51.51, -0.13]
         entry.shown = ["pal-1"]
         entry.shownAt = Clock.now
         var log = GutLog(entries: [GutLogEntry(type: .baby, at: Clock.daysAgo(9))])
         log.removeAll(now: Clock.daysAgo(8))
+        let oops = GutLogEntry(type: .baby, at: Clock.daysAgo(8), dropID: "d-9")
+        log.add(oops)
+        log.remove(oops.id, now: Clock.daysAgo(8))
         log.forgetSpots(now: Clock.daysAgo(7))
         log.setBowl(["pal-1"], now: Clock.now)
         log.add(entry)
@@ -210,13 +214,14 @@ import Testing
     }
 
     @Test func theDropsItWasAreKnownToWhicheverPhoneHearsLast() {
-        var here = GutLog(entries: [GutLogEntry(type: .warning, at: Clock.now)])
+        var here = GutLog(entries: [GutLogEntry(type: .warning, at: Clock.now.addingTimeInterval(-60))])
         let id = here.entries[0].id
         var there = here
         // It went out from there, twice, while it was being deleted here.
-        there.setDropID("d-1", on: id, now: Clock.now.addingTimeInterval(-60))
-        there.setDropID("d-2", on: id, now: Clock.now.addingTimeInterval(-60))
+        // The answer about the second came after.
         here.remove(id, now: Clock.now)
+        there.setDropID("d-1", on: id)
+        there.setDropID("d-2", on: id)
         for merged in [GutLog.merging(phone: there, server: here), GutLog.merging(phone: here, server: there)] {
             #expect(merged.entries.isEmpty)
             #expect(merged.deletedDrops == [id.uuidString: ["d-1", "d-2"]])

@@ -953,7 +953,7 @@ final class AppModel {
         if let logEntry {
             // A 🚨 may have become another drop, or gone to more pals.
             let before = log.entries.first { $0.id == logEntry }
-            log.setDropID(drop.id, on: logEntry, now: now())
+            log.setDropID(drop.id, on: logEntry)
             // Whoever missed it may have it now. Showing them is still yours to do.
             neverGot[logEntry] = nil
             if before?.shown != nil { showAgain([before?.dropID, drop.id].compactMap(\.self)) }

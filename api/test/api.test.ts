@@ -509,6 +509,20 @@ describe("deleting one", () => {
     expect(await pooCount(ari.id)).toBe(0);
   });
 
+  it("refuses what a 🚨 turned out to be, once the 🚨 is deleted", async () => {
+    const [ari, sam, kim] = [await account("Ari"), await account("Sam"), await account("Kim")];
+    for (const pal of [sam, kim]) await palUp(ari, pal);
+    const send = (type: string, to: unknown, clientId: string, brewed?: string) => call("/v1/drops", { token: ari.token, body: { type, to, clientId, brewed } });
+    // Deleted by its id, and by its key from a phone that never heard back.
+    for (const by of ["id", "key"]) {
+      const brewing = (await send("warning", "all", `brewing-${by}`)).body.drop.id;
+      await remove(ari.token, by === "id" ? brewing : `brewing-${by}`);
+      for (const to of ["all", [sam.id]]) expect(await send("goodOl", to, `landing-${by}`, brewing)).toMatchObject({ status: 410, body: { error: { code: "drop_deleted" } } });
+    }
+    expect(await left("drops", ari.id, "from_id")).toBe(0);
+    expect(await pooCount(ari.id)).toBe(0);
+  });
+
   it("stops one that's being sent at the same moment", async () => {
     const [ari, sam] = [await account("Ari"), await account("Sam")];
     await palUp(ari, sam);

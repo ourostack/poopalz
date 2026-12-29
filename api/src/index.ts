@@ -234,7 +234,7 @@ async function deleteDrop(c: Ctx): Promise<Response> {
     // Before their place goes, which is how the room is found.
     await leave(c.env, account.id, id).catch((err) => console.error("loo failed", err));
     await db.batch([
-      db.prepare("INSERT OR IGNORE INTO deleted_drops (from_id, key, at) SELECT d.from_id, k.value, ?2 FROM drops d, json_each(json_array(d.client_id, d.landed_id)) k WHERE d.id = ?1 AND k.value IS NOT NULL").bind(id, nowIso()),
+      db.prepare("INSERT OR IGNORE INTO deleted_drops (from_id, key, at) SELECT d.from_id, k.value, ?2 FROM drops d, json_each(json_array(d.id, d.client_id, d.landed_id)) k WHERE d.id = ?1 AND k.value IS NOT NULL").bind(id, nowIso()),
       // Only while it's there, so doing this twice takes off one.
       db.prepare("UPDATE accounts SET poo_count = MAX(poo_count - 1, 0) WHERE id = (SELECT from_id FROM drops WHERE id = ?1)").bind(id),
       ...["here", "pictures", "reactions", "answers", "drop_recipients"].map((table) => db.prepare(`DELETE FROM ${table} WHERE drop_id = ?1`).bind(id)),
@@ -340,10 +340,10 @@ async function createDrop(c: Ctx): Promise<Response> {
   if (landed && !landed.now && recipients.length === 0) return already(c, landed, account.name);
   let id: string = crypto.randomUUID();
   while (!landed?.now) try {
-    // Unless it was deleted since we looked. Then the rest finds no drop to go with.
+    // Unless it was deleted since we looked, or it's what a deleted 🚨 turned out to be. Then the rest finds no drop to go with.
     const [made] = await db.batch([
-      db.prepare("INSERT INTO drops (id, from_id, type, at, client_id, landed_id, day, words, our_line) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9 WHERE NOT EXISTS (SELECT 1 FROM deleted_drops WHERE from_id = ?2 AND key IN (?5, ?6))")
-        .bind(id, account.id, type, at, sameKey ? null : clientId, sameKey ? clientId : null, dayOf(body.day, at), words, our_line),
+      db.prepare("INSERT INTO drops (id, from_id, type, at, client_id, landed_id, day, words, our_line) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9 WHERE NOT EXISTS (SELECT 1 FROM deleted_drops WHERE from_id = ?2 AND key IN (?5, ?6, ?10))")
+        .bind(id, account.id, type, at, sameKey ? null : clientId, sameKey ? clientId : null, dayOf(body.day, at), words, our_line, brewed ?? null),
       ...recipients.map((to) => db.prepare("INSERT INTO drop_recipients (drop_id, to_id) SELECT id, ?2 FROM drops WHERE id = ?1").bind(id, to)),
       db.prepare("UPDATE accounts SET poo_count = poo_count + 1 WHERE id = ?1 AND EXISTS (SELECT 1 FROM drops WHERE id = ?2)").bind(account.id, id),
     ]);
