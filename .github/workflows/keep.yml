@@ -17,4 +17,4 @@ jobs:
       - run: |
           . ~/.local/share/swiftly/env.sh; set -o pipefail
           swift build -c release --product KeepTry 2>&1 | grep -vE "^\[|warning" | tail -40
-          timeout 900 .build/release/KeepTry 3000 | cut -c1-1500
+          timeout 900 .build/release/KeepTry 3000 | cut -c1-1500 | tee out.txt; grep -q 'KEEP all right' out.txt
