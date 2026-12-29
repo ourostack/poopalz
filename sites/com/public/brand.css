@@ -238,4 +238,4 @@ main > section + .faq { margin-top: 0; }
 .art { display: block; width: 8rem; margin-bottom: 2rem; }
 @media (min-width: 640px) { .art { width: 11rem; } }
 .after { margin-top: 1.5rem; }
-.toc { display: flex; flex-wrap: wrap; gap: .25rem .75rem; margin: 1.5rem 0 0 -.75rem; }
+.toc { display: flex; flex-wrap: wrap; gap: .25rem .75rem; margin: 1.5rem 0 0; }
