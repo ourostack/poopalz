@@ -82,7 +82,8 @@ struct SignInOptions: View {
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("signin.sent")
-        OuroOtpField("Six-digit code", text: $code, length: AccountCode.length, placeholder: "000000", hideLabel: true, onValueComplete: use)
+        // Dashes, because the kit draws its example as dark as other fields' and zeros would look like a code already typed.
+        OuroOtpField("Six-digit code", text: $code, length: AccountCode.length, placeholder: "––––––", hideLabel: true, onValueComplete: use)
             .focused($codeFocused)
             .accessibilityIdentifier("signin.code")
             .onAppear { codeFocused = true }
