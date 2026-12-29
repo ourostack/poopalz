@@ -402,7 +402,7 @@ struct WheelScreen: View {
         // Held here, as a fold before the answer comes builds this view again.
         let (sending, celebration) = ($sending, $celebration)
         let (audience, says) = (pick.audience(of: model.pals), pick.says(for: type))
-        (sending.wrappedValue, isWarning, pick.isWriting) = (true, type == .warning, false)
+        (sending.wrappedValue, isWarning, pick.isWriting, pick.isSending) = (true, type == .warning, false, true)
         Task {
             let result = await model.drop(type, to: audience, says: says)
             // A push tapped meanwhile may have put you in a pal's. This is the one you're in now.
@@ -413,7 +413,7 @@ struct WheelScreen: View {
             sending.wrappedValue = false
             // Once the loo is over it, so you never see the one you sent change.
             try? await Task.sleep(for: .seconds(1))
-            pick.startAgain()
+            pick.startAgain(after: model.lastLines)
         }
     }
 }

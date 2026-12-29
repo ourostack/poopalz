@@ -469,11 +469,12 @@ describe("feed", () => {
       at: d2.at,
       mine: false,
       here: false,
+      ourLine: d2.ourLine,
       reactions: [],
     });
     expect(res.body.items[1].mine).toBe(true);
     // No health field anywhere in a feed item.
-    expect(Object.keys(res.body.items[0]).sort()).toEqual(["at", "from", "here", "id", "mine", "reactions", "type"]);
+    expect(Object.keys(res.body.items[0]).sort()).toEqual(["at", "from", "here", "id", "mine", "ourLine", "reactions", "type"]);
   });
 
   it("a non-pal never sees a drop", async () => {

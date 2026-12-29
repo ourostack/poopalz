@@ -9,7 +9,7 @@ import { deleteLog, getLog, putLog } from "./gutlog";
 import { ApiError, INVITE_ALPHABET, errorResponse, json, nowIso, onlyKeys, randomFrom, readJson, sha256Hex } from "./http";
 import { acceptRequest, addPal, areMutualPals, askPal, blockAccount, cancelInvite, createInvite, declineRequest, getInvite, inviteSent, listPals, newInviteCode, patchPal, removePal } from "./pals";
 import { PICTURE_EMOJI, getPicture, isTheirPicture, postPicture } from "./pictures";
-import { again, buildCompanyPush, buildDropPush, buildReactionPush, type Says } from "./push";
+import { again, buildCompanyPush, buildDropPush, buildReactionPush, named, ourLine, type Says } from "./push";
 import { LIMITS, clientIp, enforce } from "./ratelimit";
 import { deleteSession, postSignIn, postSignInCode, postSignInEmail, revokeSignIns, signInWith } from "./signin";
 import { answered, dayOf, rise } from "./streaks";
@@ -212,8 +212,8 @@ const CLIENT_ID = /^[A-Za-z0-9_-]{8,64}$/;
 const isMuzzled = async (db: D1Database, id: string): Promise<boolean> =>
   (await db.prepare("SELECT 1 FROM accounts WHERE id = ?1 AND muzzled = 1").bind(id).first()) !== null;
 
-interface DropRow { id: string; type: PooType; at: string; words: string | null; recipient_count: number }
-const A_DROP = "SELECT d.id, d.type, d.at, d.words, (SELECT COUNT(*) FROM drop_recipients r WHERE r.drop_id = d.id) AS recipient_count FROM drops d";
+interface DropRow { id: string; type: PooType; at: string; words: string | null; our_line: string | null; recipient_count: number }
+const A_DROP = "SELECT d.id, d.type, d.at, d.words, d.our_line, (SELECT COUNT(*) FROM drop_recipients r WHERE r.drop_id = d.id) AS recipient_count FROM drops d";
 
 /** Their build can read a kind it doesn't know. */
 const anyKind = (c: Ctx): boolean => c.request.headers.get(KINDS) === "any";
@@ -221,8 +221,10 @@ const anyKind = (c: Ctx): boolean => c.request.headers.get(KINDS) === "any";
 const existingDrop = (db: D1Database, accountId: string, clientId: string) =>
   db.prepare(`${A_DROP} WHERE d.from_id = ?1 AND (d.client_id = ?2 OR d.landed_id = ?2) ORDER BY d.landed_id IS ?2 DESC LIMIT 1`).bind(accountId, clientId).first<DropRow>();
 
-const answer = (c: Ctx, { id, type, at, words, recipient_count }: DropRow) => ({ id, type: readable(type, anyKind(c)), at, recipientCount: recipient_count, ...(words !== null && { words }) });
-const already = (c: Ctx, drop: DropRow): Response => json({ drop: answer(c, drop), duplicate: true }, 200);
+/** What a drop said, with its sender's name in it: their own words, or our line. Neither on one from before we kept lines. */
+const saying = ({ words, our_line }: Pick<DropRow, "words" | "our_line">, name: string) => (words !== null ? { words } : our_line !== null ? { ourLine: named(our_line, name) } : {});
+const answer = (c: Ctx, { id, type, at, recipient_count, ...said }: DropRow, name: string) => ({ id, type: readable(type, anyKind(c)), at, recipientCount: recipient_count, ...saying(said, name) });
+const already = (c: Ctx, drop: DropRow, name: string): Response => json({ drop: answer(c, drop, name), duplicate: true }, 200);
 
 async function createDrop(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
@@ -255,7 +257,7 @@ async function createDrop(c: Ctx): Promise<Response> {
     // A retry of a drop we already have: answer with the original, send nothing again.
     const again = await existingDrop(db, account.id, clientId);
     if (again?.type === "warning" && type !== "warning") [brewed, sameKey] = [again.id, true];
-    else if (again) return already(c, again);
+    else if (again) return already(c, again, account.name);
   }
 
   let at = nowIso();
@@ -289,15 +291,16 @@ async function createDrop(c: Ctx): Promise<Response> {
   // A poo always goes out. Words that can't go with it are left behind, and the answer says so.
   const words = body.words === undefined || (await isMuzzled(db, account.id)) ? null : cleanWords(body.words);
   const says: Says = { line: (body.line as number | undefined) ?? Math.floor(Math.random() * 100), ...(words && { words }) };
-  const landing = () => (brewed && type !== "warning" ? land(db, account.id, brewed, type, clientId, body.words === undefined ? undefined : words, recipients) : null);
+  const our_line = words ? null : ourLine(type, says.line);
+  const landing = () => (brewed && type !== "warning" ? land(db, account.id, brewed, type, clientId, body.words === undefined ? undefined : words, our_line, recipients) : null);
   let landed = await landing();
   // It landed already, on another phone of theirs.
-  if (landed && !landed.now && recipients.length === 0) return already(c, landed);
+  if (landed && !landed.now && recipients.length === 0) return already(c, landed, account.name);
   let id: string = crypto.randomUUID();
   while (!landed?.now) try {
     await db.batch([
-      db.prepare("INSERT INTO drops (id, from_id, type, at, client_id, landed_id, day, words) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")
-        .bind(id, account.id, type, at, sameKey ? null : clientId, sameKey ? clientId : null, dayOf(body.day, at), words),
+      db.prepare("INSERT INTO drops (id, from_id, type, at, client_id, landed_id, day, words, our_line) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)")
+        .bind(id, account.id, type, at, sameKey ? null : clientId, sameKey ? clientId : null, dayOf(body.day, at), words, our_line),
       ...recipients.map((to) => db.prepare("INSERT INTO drop_recipients (drop_id, to_id) VALUES (?1, ?2)").bind(id, to)),
       db.prepare("UPDATE accounts SET poo_count = poo_count + 1 WHERE id = ?1").bind(account.id),
     ]);
@@ -306,7 +309,7 @@ async function createDrop(c: Ctx): Promise<Response> {
     // Two with one key raced, and the unique index let one in. A retry is answered with it. A 🚨 lands.
     const again = clientId && (await existingDrop(db, account.id, clientId));
     if (!again) throw err;
-    if (sameKey || again.type !== "warning" || type === "warning") return already(c, again);
+    if (sameKey || again.type !== "warning" || type === "warning") return already(c, again, account.name);
     [brewed, sameKey] = [again.id, true];
     landed = await landing();
   }
@@ -338,14 +341,14 @@ async function createDrop(c: Ctx): Promise<Response> {
     console.error("loo failed", err);
   }
   // Somebody whose 🚨 has landed was in there already.
-  await tell(c, account, mine, says, toTell, seated, because, landed?.now === true);
+  await tell(c, account, mine, landed?.now && landed.words ? { ...says, words: landed.words } : says, toTell, seated, because, landed?.now === true);
   if (landed?.now) {
     later(c, () => addOne(db, "brewed_landed"));
-    return json({ drop: answer(c, landed) }, 201);
+    return json({ drop: answer(c, landed, account.name) }, 201);
   }
   later(c, () => addOne(db, words ? "sent_own_words" : "sent_our_line"));
   if (type === "warning") later(c, () => addOne(db, "brewed"));
-  return json({ drop: answer(c, { id, type, at, words, recipient_count: recipients.length }) }, 201);
+  return json({ drop: answer(c, { id, type, at, words, our_line, recipient_count: recipients.length }, account.name) }, 201);
 }
 
 /**
@@ -353,7 +356,7 @@ async function createDrop(c: Ctx): Promise<Response> {
  * false when it had already landed. Null when this is a poo like any other: the 🚨 isn't one of theirs, or somebody who
  * heard it is being left out this time. `words` stay as they were when undefined, and never reach anybody new.
  */
-async function land(db: D1Database, accountId: string, id: string, type: PooType, clientId: string | null, words: string | null | undefined, to: string[]) {
+async function land(db: D1Database, accountId: string, id: string, type: PooType, clientId: string | null, words: string | null | undefined, ourLine: string | null, to: string[]) {
   const { results } = await db.prepare("SELECT to_id AS id FROM drop_recipients WHERE drop_id = ?1").bind(id).all<{ id: string }>();
   const told = results.map((row) => row.id);
   if (to.length > 0 && !told.every((one) => to.includes(one))) return null;
@@ -364,8 +367,8 @@ async function land(db: D1Database, accountId: string, id: string, type: PooType
   const [, landing, drops, answers] = await db.batch<unknown>([
     db.prepare(`INSERT OR IGNORE INTO drop_recipients (drop_id, to_id) SELECT ?1, value FROM json_each(?4) WHERE EXISTS (SELECT 1 FROM drops WHERE ${brewing})`)
       .bind(id, accountId, since, JSON.stringify(added)),
-    db.prepare(`UPDATE drops SET type = ?4, landed_id = ?5, words = CASE WHEN ?6 THEN words ELSE ?7 END WHERE ${brewing}`)
-      .bind(id, accountId, since, type, clientId, words === undefined && added.length === 0 ? 1 : 0, words ?? null),
+    db.prepare(`UPDATE drops SET type = ?4, landed_id = ?5, words = CASE WHEN ?6 THEN words ELSE ?7 END, our_line = CASE WHEN ?6 AND words IS NOT NULL THEN NULL ELSE ?8 END WHERE ${brewing}`)
+      .bind(id, accountId, since, type, clientId, words === undefined && added.length === 0 ? 1 : 0, words ?? null, ourLine),
     db.prepare(`${A_DROP} WHERE d.from_id = ?1 AND d.id = ?2`).bind(accountId, id),
     db.prepare("SELECT account_id AS id FROM answers WHERE drop_id = ?1").bind(id),
   ]);
@@ -391,7 +394,7 @@ async function tell(c: Ctx, account: Account, drop: MyDrop, says: Says, recipien
     : { results: [] };
   const invited = new Set(results.map((row) => row.id));
   const push = (to: string[], more: { liveDropId?: string; too?: boolean; streak?: number } = {}) => {
-    if (to.length > 0) notify(c, to, account.id, says.words ? null : { kind: drop.type, line: says.line }, (line) => buildDropPush(account.name, drop.type, drop.id, { ...says, line }, more), drop.at);
+    if (to.length > 0) notify(c, to, account.id, null, () => buildDropPush(account.name, drop.type, drop.id, says, more), drop.at);
   };
   const sat = new Set(landed ? [] : [...(because ? [because.of] : []), ...(seated?.asleep ?? [])]);
   const live = (to: string) => (first && invited.has(to) ? first : undefined);
@@ -431,7 +434,7 @@ async function tellCompany(c: Ctx, account: Account, because: Because): Promise<
   for (const { id, drop, who } of await company(c.env, account.id)) {
     const { results } = await c.env.DB.prepare("SELECT pal_id AS id FROM pals WHERE account_id = ?1 AND muted = 1").bind(id).all<{ id: string }>();
     const names = who.filter((one) => !results.some((muted) => muted.id === one.id)).map((one) => one.name);
-    if (names.length > 0) notify(c, [id], account.id, { kind: "company" }, (line) => buildCompanyPush(names, drop, line, id === because.of ? because.streak : 0));
+    if (names.length > 0) notify(c, [id], account.id, "company", (line) => buildCompanyPush(names, drop, line, id === because.of ? because.streak : 0));
   }
 }
 
@@ -447,6 +450,7 @@ interface FeedRow {
   type: string;
   at: string;
   words: string | null;
+  our_line: string | null;
   picture: string | null;
   details: string | null;
   from_id: string;
@@ -466,7 +470,7 @@ async function feed(c: Ctx): Promise<Response> {
 
   const { results: rows } = await db
     .prepare(
-      `SELECT d.id, d.type, d.at, d.words, d.picture, (SELECT details FROM drop_recipients WHERE drop_id = d.id AND to_id = ?1) AS details, a.id AS from_id, a.name AS from_name, a.handle AS from_handle,
+      `SELECT d.id, d.type, d.at, d.words, d.our_line, d.picture, (SELECT details FROM drop_recipients WHERE drop_id = d.id AND to_id = ?1) AS details, a.id AS from_id, a.name AS from_name, a.handle AS from_handle,
               EXISTS (SELECT 1 FROM here h WHERE h.drop_id = d.id AND h.at > ?4 AND NOT EXISTS (
                 SELECT 1 FROM here x JOIN blocks b
                   ON (b.account_id = ?1 AND b.blocked_id = x.account_id) OR (b.account_id = x.account_id AND b.blocked_id = ?1)
@@ -508,7 +512,7 @@ async function feed(c: Ctx): Promise<Response> {
     type: readable(r.type, anyKind(c)),
     at: r.at,
     mine: r.from_id === account.id,
-    ...(r.words !== null && { words: r.words }),
+    ...saying(r, r.from_name),
     ...(r.picture !== null && { picture: r.picture }),
     // Only ever the ones locked for whoever is asking.
     ...(r.details !== null && { details: JSON.parse(r.details) }),
@@ -565,7 +569,7 @@ async function react(c: Ctx): Promise<Response> {
     later(c, () => addOne(db, picture ? "reacted_picture" : (REACTION_EMOJI as readonly string[]).includes(emoji) ? "reacted_quick" : "reacted_any"));
     // Changing your mind isn't news.
     const kind = picture ? "picture" : "reaction";
-    if (!seen && at === now) notify(c, [drop.from_id], account.id, { kind }, (line) => buildReactionPush(account.name, emoji, dropId, kind, line, streak));
+    if (!seen && at === now) notify(c, [drop.from_id], account.id, kind, (line) => buildReactionPush(account.name, emoji, dropId, kind, line, streak));
   }
   return json({ reaction: { dropId, from: { id: account.id, name: account.name }, emoji, ...(picture && { picture }), at } }, 201);
 }
