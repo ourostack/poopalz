@@ -125,12 +125,13 @@ extension Show {
             let seen = isNoisy || isBusy || s.x < -100 ? 0 : Self.clamp((t - g.came - (isMine ? 0.1 : 0.7)) * 4, 0, 1)
             let big = max(13, 11.5 / 0.94 / max(points, 0.3)), small = max(11, 10.5 / 0.94 / max(points, 0.3)), grown = big / 13
             // On a small wheel a long name goes without its emoji, as he's standing there, and then without its end.
-            let room = 68 / grown, holds = max(3, Self.whole((room - 8) / 3.6)), isLong = !isMine && Double(g.name.count) * 3.6 + 20 > room
+            let room = 52 / (grown * grown), holds = max(3, Self.whole((room - 8) / 3.6)), isLong = !isMine && Double(g.name.count) * 3.6 + 14 > room
             let name = isLong && g.name.count > holds ? g.name.prefix(holds - 1) + "…" : g.name[...]
-            let half = isMine ? 52 : Double(name.count) * 3.6 + (isLong ? 8 : 20)
-            // Big for its wheel, it goes over his head too, or it's across his eyes.
-            let high = (isMine ? -72 : -79) + (big - 13) * 1.6, over = max(s.y - s.h * 1.16 - 12 * grown, high)
-            let at = Self.fit(s.x - 6, grown > 1.2 ? high : over, half * grown), outline = Stroke(color: Color(0, 0.47), width: 3)
+            let half = isMine ? 52 : max(Double(name.count) * 3.6 + (isLong ? 5 : 14), Double(g.brief.count) * 2.95)
+            // A pal's stays over the pal: any higher and there's only room in the middle, where it names yours instead.
+            // "Your new" is one line, so on a small wheel it goes above his eyes.
+            let high = -72 + (big - 13) * 1.6, over = max(s.y - s.h * 1.16 - 12 * grown, high)
+            let at = Self.fit(s.x - 6, isMine && grown > 1.2 ? high : over, half * grown), outline = Stroke(color: Color(0, 0.47), width: 3)
             text("tag", (isMine ? "Your new " : name + "’s") + (isLong ? "" : (isMine ? "" : " ") + g.kind.emoji), big, outline, at, seen)
             if !g.brief.isEmpty { text("tag.when", g.brief, small, outline, Point(at.x, at.y + big), seen) }
         }

@@ -336,6 +336,20 @@ struct ShowTests {
         }
     }
 
+    /// Over your poo's head, a pal's name would say yours is theirs.
+    @Test(arguments: ["Jo", "Felix", "Bartholomew"]) func aNameIsOverWhoseItIs(name: String) {
+        var show = Show(seed: 1)
+        show.enter(at: 0, saying: "Hi")
+        show.expect([.init(name: name, kind: .stanky, when: "20 minutes ago", brief: "20 min. ago")], at: 3)
+        run(&show, to: 8)
+        let mine = show.stance(show.me, 8).x, theirs = show.stance(show.guest!, 8).x
+        for points in [0.59, 0.67, 0.77, 1.02] {
+            for case .text(let tag) in show.frame(at: 8, points: points).items where tag.id.hasPrefix("tag") {
+                #expect(abs(tag.transform.tx - theirs) < abs(tag.transform.tx - mine) / 2, "\(tag.text) at \(tag.transform.tx), on a wheel of \(points)")
+            }
+        }
+    }
+
     // MARK: Curtain up
 
     @Test(arguments: 0..<20) func aHintIsAlwaysSaid(seed: Int) {
