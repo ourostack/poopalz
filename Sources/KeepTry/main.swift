@@ -21,8 +21,10 @@ let ids = (0..<30).map { _ in UUID() }
 /// Dates outside 1900 to 2199, or near 2001, are left to `JSONDecoder`.
 func ordinary(_ t: Double) -> Bool { t >= -2_208_988_800 && t < 7_258_118_399 && abs(t - 978_307_200) > 33_600_000 }
 func allOrdinary(_ l: GutLog) -> Bool {
-    let all = l.entries.flatMap { [$0.at, $0.editedAt, $0.shownAt] } + (l.deleted ?? [:]).values.map { $0 } + [l.bowl?.at, l.forgot]
-    return all.allSatisfy { $0.map { ordinary($0.timeIntervalSince1970) } ?? true }
+    var all: [Date?] = [l.bowl?.at, l.forgot]
+    for e in l.entries { all += [e.at, e.editedAt, e.shownAt] }
+    for gone in (l.deleted ?? [:]).values { all.append(gone) }
+    return all.allSatisfy { d in d == nil || ordinary(d!.timeIntervalSince1970) }
 }
 func when(_ d: inout Dice) -> Date {
     let near = Date(timeIntervalSince1970: 1.8e9 + Double(Int.random(in: 0..<40, using: &d)) * 0.001)
