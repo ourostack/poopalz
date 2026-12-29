@@ -44,6 +44,7 @@ import bot.ouro.ui.app.OuroApp
 import bot.ouro.ui.app.OuroAppPart
 import bot.ouro.ui.app.OuroAppScreen
 import bot.ouro.ui.app.OuroBrain
+import bot.ouro.ui.app.OuroPacket
 import bot.ouro.ui.hx.OuroBadge
 import bot.ouro.ui.hx.OuroButton
 import bot.ouro.ui.hx.OuroSize
@@ -73,7 +74,8 @@ private object Marks {
         if (name in EARLY) early[name] = now else latest?.stages?.putIfAbsent(name, now)
     }
 
-    private val EARLY = setOf("delivered", "pressed", "taken", "sent")
+    private val EARLY = setOf("delivered", "pressed", "taken", "sent", "turn")
+    fun note(name: String, long: Long) { early[name] = long }
     private var taps = 0
     private val ways = ConcurrentHashMap<Int, Way>()
     private class Turn(val took: Long, val working: Long, val speed: Int)
@@ -83,7 +85,7 @@ private object Marks {
     fun byHand() { ways[++taps] = Way(touched, System.nanoTime(), System.nanoTime(), false).also { it.stages += early; latest = it } }
 
     /** The Swift brain answered a message. Only the brain's own thread comes here. */
-    fun answered(message: String, from: Long, to: Long, working: Long, saving: Boolean) {
+    fun answered(message: String, reply: String, from: Long, to: Long, working: Long, saving: Boolean) {
         val head = message.take(160)
         val kind = Regex("\"type\":\"([a-z]+)\"").find(head)?.groupValues?.get(1) ?: "?"
         if (kind == "event" && "\"id\":\"react-" in message) Way(touched, from, to, saving).let { it.stages += early; latest = it; ways[++taps] = it }
@@ -91,7 +93,7 @@ private object Marks {
         val speed = if (kind != "wake" || to - from > 8_000_000) runCatching {
             java.io.File("/sys/devices/system/cpu/cpu${SwiftBrain.core()}/cpufreq/scaling_cur_freq").readText().trim().toInt() / 1000
         }.getOrDefault(0) else 0
-        val name = if (kind == "answer") "answer ${if ("file-write" in head) "write" else "read"}" else kind
+        val name = if (kind == "answer") "answer ${if ("file-write" in head) "write" else "read"}" else if (kind == "wake" && "\"kind\":\"file-write\"" in reply.take(200)) "wake that hands the file over" else kind
         brain.getOrPut(name) { mutableListOf() } += Turn(to - from, working, speed)
         if (kind == "event" && "\"id\":\"react-" !in message) {
             for ((k, all) in brain) all.sortedBy { it.took }.let { for (t in listOf(it[it.size / 2], it[it.size - 1 - it.size / 20], it.last())) log("brain $k|${it.size}|${it.count { b -> b.took > 16_000_000 }}|${t.took}|${t.working}|${t.speed}") }
@@ -110,19 +112,25 @@ private object Marks {
 }
 
 class SwiftBrain : OuroBrain {
-    override suspend fun reply(message: String): String {
+    override suspend fun reply(message: String) = reply(OuroPacket(message, emptyList()), false).json
+    override suspend fun reply(packet: OuroPacket) = reply(packet, true)
+
+    private fun reply(packet: OuroPacket, beside: Boolean): OuroPacket {
+        val message = packet.json
         val from = System.nanoTime()
         val before = saving()
         val busy = Debug.threadCpuTimeNanos()
-        val reply = on(message.encodeToByteArray()).decodeToString()
+        val reply = on(message.encodeToByteArray(), packet.bytes.firstOrNull(), beside).decodeToString()
+        val bytes = listOfNotNull(if (beside) beside() else null)
         val to = System.nanoTime()
-        Marks.answered(message, from, to, Debug.threadCpuTimeNanos() - busy, before)
-        return reply
+        Marks.answered(message, reply, from, to, Debug.threadCpuTimeNanos() - busy, before)
+        return OuroPacket(reply, bytes)
     }
 
     companion object {
         init { System.loadLibrary("Tap") }
-        @JvmStatic external fun on(message: ByteArray): ByteArray
+        @JvmStatic external fun on(message: ByteArray, file: ByteArray?, beside: Boolean): ByteArray
+        @JvmStatic external fun beside(): ByteArray?
         @JvmStatic external fun saving(): Boolean
         @JvmStatic external fun saves(): Int
         @JvmStatic external fun core(): Int
@@ -135,6 +143,8 @@ class SpeedApp : Application() {
 
 private fun words(description: String) = mapOf("description" to description, "required" to true, "type" to mapOf("kind" to "string"))
 private val inside = "children" to mapOf("description" to "What is in it.", "type" to mapOf("kind" to "children"))
+/** Whether each drop draws in a layer of its own. */
+@Volatile private var layers = false
 private val tints = listOf(0xFFFFD6E0, 0xFFFFE8B8, 0xFFD5F0D0, 0xFFD2E6FF, 0xFFE6D9FF).map { Color(it) }
 
 private val parts = mapOf(
@@ -148,7 +158,7 @@ private val parts = mapOf(
     },
     "App.Drop" to OuroAppPart(mapOf("description" to "One drop.", "props" to mapOf("face" to words("Its emoji."), "tint" to words("Which colour."), inside))) {
         Row(
-            (if (Tune.on) Modifier.graphicsLayer() else Modifier).fillMaxWidth().background(tints[(props["tint"] as String).toInt()], RoundedCornerShape(24.dp)).padding(16.dp),
+            (if (layers) Modifier.graphicsLayer() else Modifier).fillMaxWidth().background(tints[(props["tint"] as String).toInt()], RoundedCornerShape(24.dp)).padding(16.dp),
             Arrangement.spacedBy(12.dp),
         ) {
             BasicText(props["face"] as String, style = TextStyle(fontSize = 40.sp))
@@ -211,6 +221,8 @@ class TapActivity : ComponentActivity() {
         enableEdgeToEdge()
         Tune.on = intent.getBooleanExtra("on", false)
         Tune.mark = Marks::stage
+        Tune.note = Marks::note
+        layers = intent.getBooleanExtra("layers", false)
         window.addOnFrameMetricsAvailableListener({ _, m, _ ->
             val begun = m.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP)
             Marks.frame(begun, begun + m.getMetric(FrameMetrics.TOTAL_DURATION))

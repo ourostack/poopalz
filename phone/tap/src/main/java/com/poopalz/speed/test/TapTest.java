@@ -35,8 +35,8 @@ public class TapTest {
     private final Instrumentation in = InstrumentationRegistry.getInstrumentation();
     private final UiDevice phone = UiDevice.getInstance(in);
     private final Random dice = new Random(7);
-    /** In order: the app has the touch, the press is known, the host takes it, has checked it, the brain is asked, it answers, its text is read, unchanged parts are found, it's checked, it's on the main thread, its nodes are made, it's composed, it's drawn, the frame is ready. */
-    private static final String[] STAGES = {"delivered", "pressed", "taken", "sent", "asked", "brain", "read", "shared", "checked", "composing", "nodes", "composed", "drawn", "ready"};
+    /** In order: the app has the touch, the press is known, the host takes it, has checked it, the brain's thread is free for it, the brain is asked, it answers, its text is read, unchanged parts are found, it's checked, it's on the main thread, its nodes are made, it's composed, it's drawn, the frame is ready. */
+    private static final String[] STAGES = {"delivered", "pressed", "taken", "sent", "turn", "asked", "brain", "read", "shared", "checked", "composing", "nodes", "composed", "drawn", "ready"};
     private String layer = "";
     private int tapped = 0;
 
@@ -96,6 +96,7 @@ public class TapTest {
         // Each stage's share is the time since the one before it.
         Map<String, List<Double>> stages = new LinkedHashMap<>();
         for (String s : STAGES) stages.put(s, new ArrayList<>());
+        List<Double> swift = new ArrayList<>(), text = new ArrayList<>();
         int during = 0, answered = 0;
         for (String line : phone.executeShellCommand("logcat -d -s -v raw TAP").split("\n")) {
             if (line.startsWith("problem")) say(line);
@@ -109,6 +110,7 @@ public class TapTest {
             ready.add((double) ended - up);
             Map<String, Long> at0 = new HashMap<>();
             for (int k = 8; k < w.length; k++) at0.put(w[k].split("=")[0], Long.parseLong(w[k].split("=")[1]));
+            if (at0.containsKey("behind-swift")) { swift.add((double) at0.get("behind-swift")); text.add((double) at0.get("behind-text")); }
             at0.put("asked", from); at0.put("brain", to); at0.put("drawn", drawn); at0.put("ready", ended);
             long last = up;
             for (String s : STAGES) if (at0.containsKey(s)) { stages.get(s).add((double) at0.get(s) - last); last = at0.get(s); }
@@ -121,6 +123,8 @@ public class TapTest {
         say("  " + name + ": finger up to shown on the screen: " + spread(total));
         say("  " + name + ": finger up to the frame being ready: " + spread(ready));
         for (String s : STAGES) if (!stages.get(s).isEmpty()) say("  " + name + ": of that, " + s + ": " + spread(stages.get(s)));
+        if (!swift.isEmpty()) say("  " + name + ": in the wait for the brain's thread, Swift worked " + spread(swift));
+        if (!text.isEmpty()) say("  " + name + ": in that wait, the host worked on text and bytes " + spread(text));
         say("  " + name + ": then until the screen showed it: " + spread(show));
         assertTrue(name + ": only " + answered + " of " + count + " taps were answered", answered >= count * 9 / 10);
         if (saving) assertTrue(name + ": only " + during + " taps landed mid-save", during >= count * 8 / 10);
@@ -143,12 +147,15 @@ public class TapTest {
         say(Build.MODEL + ", Android " + Build.VERSION.RELEASE + ", " + Build.SUPPORTED_ABIS[0]);
         // As the phone itself does with an app that's been used for a while.
         say("made ready: " + phone.executeShellCommand("cmd package compile -m speed -f " + APP).trim());
-        way("by hand", "--ez hand true");
-        way("as it is", "--ez on false");
-        way("only what changed", "--ez on true");
+        // The new way goes first: the phone may be cooler, or its app newer, on the first than on the last.
+        way("new", "--ez on true --ez layers true", true);
+        way("new without layers", "--ez on true", false);
+        way("as it is", "--ez on false", true);
+        way("as it is with layers", "--ez on false --ez layers true", false);
+        way("by hand", "--ez hand true", false);
     }
 
-    private void way(String name, String how) throws Exception {
+    private void way(String name, String how, boolean saves) throws Exception {
         phone.executeShellCommand("am force-stop " + APP);
         SystemClock.sleep(1_000);
         tapped = 0;
@@ -161,7 +168,7 @@ public class TapTest {
         if (places.size() > 1) places.remove(places.size() - 1);
         for (String line : phone.executeShellCommand("dumpsys SurfaceFlinger --list").split("\n")) if (line.contains(APP + "/")) layer = line.trim();
         phase(name + ", no save", places, 25, false);
-        if (how.contains("hand")) return;
+        if (!saves) return;
         press("Save");
         phase(name + ", saving", places, 40, true);
         press("Rest");

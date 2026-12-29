@@ -11,7 +11,15 @@ import TapJava
 
 /// What this needs of a message from the host.
 private struct Message: Decodable {
-    struct Result: Decodable { var ok: Bool, value: String?, error: String? }
+    struct Result: Decodable {
+        var ok: Bool, value: String?, error: String?
+        enum CodingKeys: CodingKey { case ok, value, error }
+        init(from d: any Decoder) throws {
+            let c = try d.container(keyedBy: CodingKeys.self)
+            // The bytes themselves in base64, or their place beside the message.
+            (ok, value, error) = (try c.decode(Bool.self, forKey: .ok), try? c.decode(String.self, forKey: .value), try c.decodeIfPresent(String.self, forKey: .error))
+        }
+    }
     var type: String, now: Double, id: String?, result: Result?
 }
 
@@ -27,11 +35,16 @@ public struct TapBrain {
     public private(set) var saves = 0
     private var jobs: [String] = []
     private var drawn = false
+    /// Whether bytes go beside the JSON, as the next host rule says, or in it as base64. A message or a reply here has one lot at most.
+    private var beside = false, came: [UInt8]?
+    public private(set) var sent: [UInt8]?
 
     public init() {}
     public var saving: Bool { save != nil }
 
-    public mutating func reply(_ message: [UInt8]) -> [UInt8] {
+    public mutating func reply(_ message: [UInt8], bytes: [UInt8]? = nil, beside: Bool = false) -> [UInt8] {
+        (self.beside, came, sent) = (beside, bytes, nil)
+        defer { came = nil }
         guard let m = try? JSONDecoder().decode(Message.self, from: Data(message)) else { fatalError("a message that can't be read") }
         jobs = []; drawn = false
         switch m.type {
@@ -85,6 +98,9 @@ public struct TapBrain {
         switch want {
         case .pause: waiting = true
         case .read: ask("file-read", "")
+        case .write(let bytes) where beside:
+            sent = bytes
+            ask("file-write", ",\"bytes\":0")
         case .write(let bytes): ask("file-write", ",\"bytes\":\"\(Data(bytes).base64EncodedString())\"")
         case .saved: save = nil; saves += 1
         case .failed, .setAside: fatalError("a save stopped")
@@ -99,6 +115,7 @@ public struct TapBrain {
     private mutating func answered(_ id: String, _ r: Message.Result) {
         guard id.hasPrefix("\(opened)-") else { return }
         if id.contains("file-write") { return go(r.ok ? .done : .refused) }
+        if r.ok, let bytes = came { came = nil; return go(.file(bytes)) }
         if r.ok, let text = r.value, let bytes = Data(base64Encoded: text) { return go(.file(Array(bytes))) }
         go(r.error == "missing" ? .file(nil) : .refused)
     }
@@ -155,12 +172,16 @@ public struct TapBrain {
 
 // The host asks one thing at a time, always on the same thread.
 nonisolated(unsafe) private var brain = TapBrain()
+nonisolated(unsafe) private var more: UnsafeMutableBufferPointer<UInt8>?
 nonisolated(unsafe) private var answer: UnsafeMutableBufferPointer<UInt8> = .allocate(capacity: 1)
-@_cdecl("tap_on") public func tapOn(_ message: UnsafePointer<UInt8>, _ count: Int32) -> Int32 {
-    let bytes = brain.reply(Array(UnsafeBufferPointer(start: message, count: Int(count))))
+@_cdecl("tap_on") public func tapOn(_ message: UnsafePointer<UInt8>, _ count: Int32, _ file: UnsafePointer<UInt8>?, _ fileCount: Int32, _ beside: Int32) -> Int32 {
+    let bytes = brain.reply(Array(UnsafeBufferPointer(start: message, count: Int(count))), bytes: file.map { Array(UnsafeBufferPointer(start: $0, count: Int(fileCount))) }, beside: beside != 0)
+    more?.deallocate(); more = brain.sent.map { let to = UnsafeMutableBufferPointer<UInt8>.allocate(capacity: $0.count); _ = to.initialize(from: $0); return to }
     answer.deallocate(); answer = .allocate(capacity: bytes.count); _ = answer.initialize(from: bytes)
     return Int32(bytes.count)
 }
 @_cdecl("tap_reply") public func tapReply() -> UnsafePointer<UInt8> { UnsafePointer(answer.baseAddress!) }
+@_cdecl("tap_beside") public func tapBeside() -> UnsafePointer<UInt8>? { more.flatMap { UnsafePointer($0.baseAddress) } }
+@_cdecl("tap_beside_count") public func tapBesideCount() -> Int32 { more.map { Int32($0.count) } ?? -1 }
 @_cdecl("tap_saving") public func tapSaving() -> Int32 { brain.saving ? 1 : 0 }
 @_cdecl("tap_saves") public func tapSaves() -> Int32 { Int32(brain.saves) }

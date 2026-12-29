@@ -1,5 +1,55 @@
+diff --git a/ouro-app/src/main/kotlin/bot/ouro/ui/app/HostJobs.kt b/ouro-app/src/main/kotlin/bot/ouro/ui/app/HostJobs.kt
+index db37b54..622b8b4 100644
+--- a/ouro-app/src/main/kotlin/bot/ouro/ui/app/HostJobs.kt
++++ b/ouro-app/src/main/kotlin/bot/ouro/ui/app/HostJobs.kt
+@@ -2,6 +2,7 @@ package bot.ouro.ui.app
+ 
+ import java.security.SecureRandom
+ import kotlin.coroutines.EmptyCoroutineContext
++import bot.ouro.ui.hx.composed.Tune
+ import kotlin.io.encoding.Base64
+ import kotlinx.coroutines.CancellationException
+ import kotlinx.coroutines.CompletableDeferred
+@@ -137,13 +138,13 @@ internal class HostJobs(
+         appJobs[kind]?.let { return it.run(input, item.asking) }
+         val fields = HostMessages.obj(input).orEmpty()
+         fun text(name: String) = fields[name] as String
+-        fun bytes() = Base64.decode(text("bytes"))
++        fun bytes() = fields["bytes"] as? ByteArray ?: Base64.decode(text("bytes"))
+         return when (kind) {
+             "request" -> requests.send(fields) { stop ->
+                 item.stopWith = stop
+                 if (item.over.isCompleted) stop()
+             }
+-            "file-read" -> Base64.encode(store.readFile(text("path")))
++            "file-read" -> store.readFile(text("path")).let { if (Tune.on) it else Base64.encode(it) }
+             "file-write" -> nothing { store.writeFile(text("path"), bytes(), item.save) }
+             "file-delete" -> nothing { store.deleteFile(text("path"), item.save) }
+             "setting-read" -> store.readSetting(text("key"))
+diff --git a/ouro-app/src/main/kotlin/bot/ouro/ui/app/HostMessages.kt b/ouro-app/src/main/kotlin/bot/ouro/ui/app/HostMessages.kt
+index e9c5fda..5a99660 100644
+--- a/ouro-app/src/main/kotlin/bot/ouro/ui/app/HostMessages.kt
++++ b/ouro-app/src/main/kotlin/bot/ouro/ui/app/HostMessages.kt
+@@ -148,7 +148,7 @@ private fun isBase64(s: String): Boolean {
+     }
+     return BASE64.matches(s.substring(end))
+ }
+-private val bytes = check("expected canonical base64") { it is String && isBase64(it) }
++private val bytes = check("expected canonical base64") { it is ByteArray || it is String && isBase64(it) }
+ private val seed = check("expected 32 bytes in canonical base64") { it is String && it.length == 44 && it.endsWith("=") && !it.endsWith("==") && isBase64(it) }
+ 
+ private fun oneOf(values: List<String>) = check("expected ${values.joinToString(" or ")}") { it in values }
+@@ -175,7 +175,7 @@ private val json: Check = { v, at, p -> jsonAt(v, at, 0, p) }
+ 
+ private fun jsonAt(v: Any?, at: String, depth: Int, p: Problems) {
+     when (v) {
+-        null, is String, is Boolean, is Long, is Int, is Short, is Byte -> {}
++        null, is String, is Boolean, is Long, is Int, is Short, is Byte, is ByteArray -> {}
+         is Double -> if (!v.isFinite()) p.add(at, "expected a finite number")
+             else if (v % 1.0 == 0.0 && HostMessages.whole(v) == null) p.add(at, "integer lost precision")
+         else -> {
 diff --git a/ouro-app/src/main/kotlin/bot/ouro/ui/app/HostRuntime.kt b/ouro-app/src/main/kotlin/bot/ouro/ui/app/HostRuntime.kt
-index 401166c..b5d50b2 100644
+index 401166c..258f275 100644
 --- a/ouro-app/src/main/kotlin/bot/ouro/ui/app/HostRuntime.kt
 +++ b/ouro-app/src/main/kotlin/bot/ouro/ui/app/HostRuntime.kt
 @@ -1,6 +1,7 @@
@@ -26,7 +76,7 @@ index 401166c..b5d50b2 100644
                      brain = BrainThread(effect.generation)
                  }
                  asked = effect.message
-+                if (effect.message["type"] == "event") Tune.mark("sent")
++                if (effect.message["type"] == "event") { Tune.sentAt = System.nanoTime(); Tune.mark("sent") }
                  brain?.ask(effect.message)
              }
              is HostEffect.DropBrain -> {
@@ -43,7 +93,7 @@ index 401166c..b5d50b2 100644
              is HostEffect.Fallback -> screen.value = HostScreen.Fallback(effect.reason, canCarryOn = false)
              is HostEffect.OfferTakeover -> screen.value = HostScreen.Fallback(FallbackReason.StoreInUse, canCarryOn = true)
              is HostEffect.AskTakeover -> store.askToCarryOn()
-@@ -501,6 +510,7 @@ internal class HostRuntime(
+@@ -501,17 +510,33 @@ internal class HostRuntime(
          private var brain: OuroBrain? = null
          private val asking = AtomicReference<Job?>()
          @Volatile private var dropped = false
@@ -51,12 +101,19 @@ index 401166c..b5d50b2 100644
  
          fun ask(message: Json) = thread.execute {
              try {
-@@ -510,7 +520,16 @@ internal class HostRuntime(
++                val from = System.nanoTime()
++                if (message["type"] == "event") Tune.reached(from)
+                 val made = brain ?: newBrain().also { brain = it }
++                val packet = if (Tune.on) OuroPacket.of(message) else OuroPacket(ComposedJson.stringify(message), emptyList())
++                val asked = System.nanoTime()
+                 val reply = runBlocking {
+                     asking.set(coroutineContext.job)
                      if (dropped) throw CancellationException("dropped")
-                     made.reply(ComposedJson.stringify(message))
-                 }
--                val parsed = runCatching { ComposedJson.parse(reply) }.getOrElse { "text that isn't JSON" }
-+                var parsed = runCatching { ComposedJson.parse(reply) }.getOrElse { "text that isn't JSON" }
+-                    made.reply(ComposedJson.stringify(message))
++                    if (Tune.on) made.reply(packet) else OuroPacket(made.reply(packet.json), emptyList())
++                }
++                val answered = System.nanoTime()
++                var parsed = runCatching { reply.unpackInto(ComposedJson.parse(reply.json)) }.getOrElse { "text that isn't JSON" }
 +                val tree = (parsed as? Map<*, *>)?.get("tree")
 +                if (tree != null) {
 +                    Tune.mark("read")
@@ -65,10 +122,52 @@ index 401166c..b5d50b2 100644
 +                        parsed = LinkedHashMap(parsed as Map<*, *>).also { it["tree"] = lastTree }
 +                        Tune.mark("shared")
 +                    } else lastTree = tree
-+                }
+                 }
+-                val parsed = runCatching { ComposedJson.parse(reply) }.getOrElse { "text that isn't JSON" }
                  if (!dropped) post { replied(parsed, generation) }
++                Tune.turn(from, asked, answered, System.nanoTime())
              } catch (failure: Throwable) {
                  if (!dropped) post {
+                     tell("the app's shared code stopped: $failure", failure)
+diff --git a/ouro-app/src/main/kotlin/bot/ouro/ui/app/OuroBrain.kt b/ouro-app/src/main/kotlin/bot/ouro/ui/app/OuroBrain.kt
+index 3e41732..144a260 100644
+--- a/ouro-app/src/main/kotlin/bot/ouro/ui/app/OuroBrain.kt
++++ b/ouro-app/src/main/kotlin/bot/ouro/ui/app/OuroBrain.kt
+@@ -9,4 +9,34 @@ package bot.ouro.ui.app
+  */
+ fun interface OuroBrain {
+     suspend fun reply(message: String): String
++
++    /** The same, with the bytes beside the JSON. */
++    suspend fun reply(packet: OuroPacket): OuroPacket = OuroPacket(reply(packet.json), emptyList())
++}
++
++/** For measuring: JSON whose byte fields hold a place in [bytes]. */
++class OuroPacket(val json: String, val bytes: List<ByteArray>) {
++    internal companion object {
++        fun of(message: Json): OuroPacket {
++            val bytes = ArrayList<ByteArray>()
++            fun pack(v: Any?): Any? = when (v) {
++                is ByteArray -> { bytes += v; bytes.size - 1L }
++                is Map<*, *> -> v.mapValues { pack(it.value) }
++                is List<*> -> v.map(::pack)
++                else -> v
++            }
++            return OuroPacket(bot.ouro.ui.hx.composed.ComposedJson.stringify(pack(message)), bytes)
++        }
++    }
++
++    internal fun unpackInto(reply: Any?): Any? {
++        val jobs = HostMessages.obj(reply)?.get("jobs") as? List<*> ?: return reply
++        return HostMessages.obj(reply)!! + ("jobs" to jobs.map { one ->
++            val job = HostMessages.obj(one)
++            val field = when (job?.get("kind")) { "file-write", "key-write" -> "bytes"; "request" -> "body"; else -> return@map one }
++            val input = HostMessages.obj(job["input"]) ?: return@map one
++            val at = (input[field] as? Long)?.let { bytes.getOrNull(it.toInt()) } ?: return@map one
++            job + ("input" to input + (field to at))
++        })
++    }
+ }
 diff --git a/ouro-hx/src/main/kotlin/bot/ouro/ui/hx/OuroScreen.kt b/ouro-hx/src/main/kotlin/bot/ouro/ui/hx/OuroScreen.kt
 index a0ae4a2..6ad53a3 100644
 --- a/ouro-hx/src/main/kotlin/bot/ouro/ui/hx/OuroScreen.kt
@@ -190,10 +289,10 @@ index 2442eac..caaaed7 100644
          val extra = e.keys.firstOrNull { it !in listOf("id", "event", "value", "origin") }
 diff --git a/ouro-hx/src/main/kotlin/bot/ouro/ui/hx/composed/Tune.kt b/ouro-hx/src/main/kotlin/bot/ouro/ui/hx/composed/Tune.kt
 new file mode 100644
-index 0000000..dd74a17
+index 0000000..a16fba6
 --- /dev/null
 +++ b/ouro-hx/src/main/kotlin/bot/ouro/ui/hx/composed/Tune.kt
-@@ -0,0 +1,40 @@
+@@ -0,0 +1,59 @@
 +package bot.ouro.ui.hx.composed
 +
 +import java.util.Collections
@@ -203,6 +302,25 @@ index 0000000..dd74a17
 +object Tune {
 +    @Volatile @JvmField var on = false
 +    @Volatile @JvmField var mark: (String) -> Unit = {}
++    @Volatile @JvmField var note: (String, Long) -> Unit = { _, _ -> }
++
++    /** When the host last handed the brain's thread something a person did. */
++    @Volatile @JvmField var sentAt = 0L
++    /** The brain's thread's last turns: when each began, asked Swift, was answered and ended. Only that thread comes here. */
++    private val turns = ArrayDeque<LongArray>()
++
++    fun turn(from: Long, asked: Long, answered: Long, to: Long) {
++        turns.addLast(longArrayOf(from, asked, answered, to))
++        while (turns.size > 20) turns.removeFirst()
++    }
++
++    /** What a person did has its turn at last. Says what the thread did while it waited: Swift's own work, or the host's on the text. */
++    fun reached(now: Long) {
++        fun shared(from: Long, to: Long) = maxOf(0L, minOf(to, now) - maxOf(from, sentAt))
++        note("behind-swift", turns.sumOf { shared(it[1], it[2]) })
++        note("behind-text", turns.sumOf { shared(it[0], it[1]) + shared(it[2], it[3]) })
++        mark("turn")
++    }
 +
 +    /** The nodes of the last good tree. */
 +    @Volatile internal var sound: Set<Any> = emptySet()
