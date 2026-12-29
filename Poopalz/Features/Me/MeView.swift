@@ -159,6 +159,7 @@ enum Links {
     static let checkup = URL(string: "https://poopalz.org/checkup")!
     static let club45 = URL(string: "https://poopalz.org/45")!
     static let privacy = URL(string: "https://poopalz.org/privacy")!
+    static let healthPrivacy = URL(string: "https://poopalz.org/health-privacy")!
     static let findingPals = URL(string: "https://poopalz.org/privacy#finding-pals")!
     static let support = URL(string: "https://poopalz.com/support")!
     /// An email, with the version on it.
