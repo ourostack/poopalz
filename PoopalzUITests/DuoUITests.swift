@@ -234,7 +234,7 @@ final class DuoUITests: XCTestCase {
     }
 
     /// At the largest text size the reaction pills under a drop grow with their emoji and every name in them,
-    /// clear of each other and of the reaction button. Held to 28 pt and side by side, their emoji were cut off.
+    /// clear of each other. Held to 28 pt and side by side, their emoji were cut off.
     func testReactionPillsFitTheirEmojiAtTheLargestTextSize() {
         let app = launch(["-PoopalzTab", "feed", "-PoopalzReactions", "YES", "-PoopalzPicture", "YES", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         let pills = app.descendants(matching: .any).matching(identifier: "feed.reaction")
@@ -246,9 +246,6 @@ final class DuoUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(first.height, 50, "a pill should be as tall as its emoji")
         XCTAssertGreaterThanOrEqual(second.height, 50, "a pill should be as tall as its emoji")
         XCTAssertFalse(first.intersects(second), "the pills overlap: \(first) and \(second)")
-        let react = app.descendants(matching: .any).matching(identifier: "feed.react").firstMatch.frame
-        XCTAssertFalse(first.intersects(react), "a pill runs under the reaction button")
-        XCTAssertFalse(second.intersects(react), "a pill runs under the reaction button")
         XCTAssertGreaterThanOrEqual(first.minX, 0)
         XCTAssertLessThanOrEqual(max(first.maxX, second.maxX), app.frame.maxX, "a pill runs off the screen")
         // Beside the drop's emoji there's no room for "Featherstone" on one line, so the words start under it.

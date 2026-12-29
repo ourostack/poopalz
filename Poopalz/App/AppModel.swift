@@ -1648,12 +1648,6 @@ final class AppModel {
         } catch { noteFailure(error, for: id, in: session) }
     }
 
-    /// Your own poo, as you drew it.
-    func draw(_ drawing: Pick, for item: FeedItem) async throws {
-        let drawn = try await pictures.chosen(drawing, about: item.id)
-        if let index = feed.firstIndex(where: { $0.id == item.id }) { feed[index].picture = drawn.picture }
-    }
-
     /// Your one reaction on a drop: a new emoji replaces your old one, and the same emoji again takes it off.
     func react(to item: FeedItem, with emoji: Chosen) async throws {
         guard let index = feed.firstIndex(where: { $0.id == item.id }) else { return }
