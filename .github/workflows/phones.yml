@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       phone:
-        description: Which phone to measure on. "none" only signs in and lists them.
+        description: Which phone to measure on. "none" only signs in and lists them. MediumPhone.arm is virtual, for trying a change without spending a real run.
         type: choice
-        options: [none, a10, a12, cubs]
+        options: [none, MediumPhone.arm, a10, a12, cubs]
         default: none
       ref:
         description: The branch or commit whose phone/build.sh makes the app
@@ -39,13 +39,20 @@ jobs:
           service_account: phone-tests@poopalz.iam.gserviceaccount.com
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
       - name: List the phones we measure on
+        env:
+          PHONE: ${{ inputs.phone }}
         run: |
           set -euo pipefail
           gcloud firebase test android models list --format=json > android.json
           gcloud firebase test ios models list --format=json > ios.json
-          jq -r '.[] | select(.id | IN("a10", "a12", "cubs")) | [.id, .name, .form, (.supportedVersionIds | join(" ")), (.supportedAbis // [] | join(" "))] | @tsv' android.json | tee phones.txt
+          jq -r '.[] | select(.id | IN("MediumPhone.arm", "a10", "a12", "cubs")) | [.id, .name, .form, (.supportedVersionIds | join(" ")), (.supportedAbis // [] | join(" "))] | @tsv' android.json | tee phones.txt
           jq -r '.[] | select(.id == "iphonese3") | [.id, .name, .formFactor, (.supportedVersionIds | join(" "))] | @tsv' ios.json | tee -a phones.txt
-          for id in a10 a12 cubs iphonese3; do grep -q "^$id" phones.txt || { echo "::error::$id isn't in Test Lab's list any more"; exit 1; }; done
+          has() { awk -F '\t' -v id="$1" -v v="$2" '$1 == id && index(" " $4 " ", " " v " ") { found = 1 } END { exit !found }' phones.txt; }
+          for pair in MediumPhone.arm:33 a10:29 a12:31 cubs:37 iphonese3:26.3; do
+            has "${pair%%:*}" "${pair#*:}" && continue
+            [ "${pair%%:*}" = "$PHONE" ] && { echo "::error::Test Lab has no $pair, so nothing was sent to it"; exit 1; }
+            echo "::warning::Test Lab has no $pair"
+          done
 
   # Runs whatever the chosen branch holds, so it must never be able to sign in.
   build:
@@ -64,15 +71,17 @@ jobs:
           path: phone/*.apk
 
   # Hands the built app to Google and prints what the phone said. It never runs the app itself.
+  # Running this job again uses another phone run. If only the last part failed, the results are at the place it printed.
   android:
     needs: [access, build]
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 120
     permissions:
       contents: read
       id-token: write
     steps:
-      - uses: actions/download-artifact@v4
+      # v4 let a crafted zip write outside its folder, and so into the code that signs in (GHSA-6jrj-vc65-c983).
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: phone
           path: phone
@@ -88,13 +97,16 @@ jobs:
           RESULTS: ${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           set -euo pipefail
-          case "$PHONE" in a10) version=29 ;; a12) version=31 ;; cubs) version=37 ;; *) exit 1 ;; esac
+          case "$PHONE" in MediumPhone.arm) version=33 ;; a10) version=29 ;; a12) version=31 ;; cubs) version=37 ;; *) exit 1 ;; esac
           code=0
           gcloud firebase test android run --type instrumentation --app phone/app.apk --test phone/test.apk \
             --device "model=$PHONE,version=$version,locale=en,orientation=portrait" --timeout 10m \
             --results-dir "$RESULTS" --no-auto-google-login --no-record-video --no-performance-metrics 2>&1 | tee run.txt || code=$?
-          bucket=$(grep -oE 'test-lab-[a-z0-9-]+' run.txt | head -1)
-          gcloud storage cp "gs://$bucket/$RESULTS/**/instrumentation.results" results.txt
-          grep -a '^PHONE ' results.txt | tee said.txt
+          bucket=$(grep -oE 'storage/browser/[a-z0-9._-]+' run.txt | head -1 | cut -d/ -f3) || true
+          [ -n "$bucket" ] || { echo "::error::gcloud stopped with $code before naming a bucket"; exit 1; }
+          where="gs://$bucket/$RESULTS"
+          echo "Results: $where" | tee -a "$GITHUB_STEP_SUMMARY"
+          gcloud storage cp "$where/**/instrumentation.results" results.txt || { gcloud storage ls "$where/**" || true; echo "::error::No results file to copy; gcloud ended with $code"; exit 1; }
+          if grep -a '^PHONE ' results.txt > said.txt; then cat said.txt; else echo "::error::The phone sent no PHONE lines"; tail -n 60 results.txt; [ "$code" != 0 ] || code=1; fi
           { echo '```'; cat said.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit "$code"
