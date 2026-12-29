@@ -53,6 +53,7 @@ struct RootView: View {
 struct MainTabs: View {
     @Environment(AppModel.self) private var model
     @Environment(\.ouroToast) private var toast
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         @Bindable var model = model
@@ -72,6 +73,9 @@ struct MainTabs: View {
         }
         .tint(Palette.accent)
         .sensoryFeedback(.success, trigger: model.justJoined) { $1 != nil }
+        .onChange(of: scenePhase == .active && model.tooOld > 0, initial: true) { _, isNews in
+            if isNews, let words = model.sayTooOld() { toast(words, tone: .warning) }
+        }
         .onChange(of: model.justJoined) { _, pal in
             guard let pal else { return }
             toast("\(pal.name) joined! You're a duo 🙌", tone: .success)

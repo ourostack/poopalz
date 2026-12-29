@@ -351,6 +351,9 @@ async function createDrop(c: Ctx): Promise<Response> {
   let landed = await landing();
   // It landed already, on another phone of theirs.
   if (landed && !landed.now && recipients.length === 0) return already(c, landed, account.name);
+  // Or the same one got here twice at once, from the app and from iOS, and the other landed it.
+  const twin = landed && !landed.now && clientId ? await existingDrop(db, account.id, clientId) : null;
+  if (twin && twin.type !== "warning") return already(c, twin, account.name);
   let id: string = crypto.randomUUID();
   while (!landed?.now) try {
     // Unless it was deleted since we looked, or it's what a deleted 🚨 turned out to be. Then the rest finds no drop to go with.
@@ -546,14 +549,15 @@ async function feed(c: Ctx): Promise<Response> {
   if (rows.length > 0) {
     const ids = rows.map((r) => r.id);
     const placeholders = ids.map((_, i) => `?${i + 2}`).join(",");
-    // Show a reaction to me if I sent the drop, I reacted, or the reactor is the dropper or my pal.
+    // Show a reaction to me if I sent the drop, I reacted, or the reactor is my pal. Older apps let people react to their
+    // own, and those are left out for everybody.
     const { results } = await db
       .prepare(
-        `SELECT r.drop_id, r.emoji, r.picture, r.at, a.id AS from_id, a.name AS from_name, d.from_id AS dropper
+        `SELECT r.drop_id, r.emoji, r.picture, r.at, a.id AS from_id, a.name AS from_name
          FROM reactions r JOIN accounts a ON a.id = r.from_id JOIN drops d ON d.id = r.drop_id
          WHERE r.drop_id IN (${placeholders})
-           AND (d.from_id = ?1 OR r.from_id = ?1 OR r.from_id = d.from_id
-                OR r.from_id IN (SELECT pal_id FROM pals WHERE account_id = ?1))
+           AND r.from_id != d.from_id
+           AND (d.from_id = ?1 OR r.from_id = ?1 OR r.from_id IN (SELECT pal_id FROM pals WHERE account_id = ?1))
          ORDER BY r.at ASC`,
       )
       .bind(account.id, ...ids)
@@ -609,6 +613,9 @@ async function react(c: Ctx): Promise<Response> {
   if (body.picture !== undefined && !(await isTheirPicture(db, body.picture, dropId, account.id))) throw new ApiError(400, "invalid_picture", "No such picture.");
   const picture = (body.picture as string | undefined) ?? null;
   const now = nowIso();
+  const answer = (at: string) => json({ reaction: { dropId, from: { id: account.id, name: account.name }, emoji, ...(picture && { picture }), at } }, 201);
+  // Nobody reacts to their own. Older apps still offer it and show an error if it fails, so they hear yes and it isn't kept.
+  if (drop.from_id === account.id) return answer(now);
   // A new one keeps the time of the first: changing your mind isn't another reaction.
   const { at } = (await db
     .prepare(
@@ -617,20 +624,18 @@ async function react(c: Ctx): Promise<Response> {
     )
     .bind(dropId, account.id, emoji, now, picture)
     .first<{ at: string }>())!;
-  if (drop.from_id !== account.id) {
-    // The reaction is saved, so asking again wouldn't tell them. They hear now, without the streak if that failed.
-    const [, streak] = await rise(db, drop.from_id, account.id, () => answered(db, dropId, account.id)).catch((err) => {
-      console.error("streak failed", err);
-      later(c, () => again(() => answered(db, dropId, account.id)));
-      return [null, 0] as const;
-    });
-    const seen = await reacted(c.env, dropId, account.name, emoji, picture, at, body.thrown === true);
-    later(c, () => addOne(db, picture ? "reacted_picture" : (REACTION_EMOJI as readonly string[]).includes(emoji) ? "reacted_quick" : "reacted_any"));
-    // Changing your mind isn't news.
-    const kind = picture ? "picture" : "reaction";
-    if (!seen && at === now) notify(c, [drop.from_id], account.id, kind, (line) => buildReactionPush(account.name, emoji, dropId, kind, line, streak));
-  }
-  return json({ reaction: { dropId, from: { id: account.id, name: account.name }, emoji, ...(picture && { picture }), at } }, 201);
+  // The reaction is saved, so asking again wouldn't tell them. They hear now, without the streak if that failed.
+  const [, streak] = await rise(db, drop.from_id, account.id, () => answered(db, dropId, account.id)).catch((err) => {
+    console.error("streak failed", err);
+    later(c, () => again(() => answered(db, dropId, account.id)));
+    return [null, 0] as const;
+  });
+  const seen = await reacted(c.env, dropId, account.name, emoji, picture, at, body.thrown === true);
+  later(c, () => addOne(db, picture ? "reacted_picture" : (REACTION_EMOJI as readonly string[]).includes(emoji) ? "reacted_quick" : "reacted_any"));
+  // Changing your mind isn't news.
+  const kind = picture ? "picture" : "reaction";
+  if (!seen && at === now) notify(c, [drop.from_id], account.id, kind, (line) => buildReactionPush(account.name, emoji, dropId, kind, line, streak));
+  return answer(at);
 }
 
 async function unreact(c: Ctx): Promise<Response> {

@@ -270,7 +270,127 @@ struct ShowTests {
         #expect(show.memory.wasPoked && show.remembered > before)
     }
 
+    /// The 🚨 can go while you're writing for something else.
+    @Test func aWarningGetsHimBackFromWriting() {
+        var show = Show(seed: 1)
+        show.enter(at: 0, saying: "Hi")
+        show.write(at: 3, true)
+        show.warn(at: 4)
+        run(&show, to: 200)
+        #expect(show.isFastAsleep(at: 200))
+    }
+
+    /// He says it got there once it has, however long that takes, and the loo comes up as he jumps.
+    @Test func heWaitsToHearHowItWent() {
+        for (heard, ending) in [(0.2, Show.Ending.arrived), (9, .arrived), (9, .waits), (0.2, .onlyLogged)] {
+            var show = Show(seed: 1)
+            show.enter(at: 0, saying: "Hi")
+            show.send(at: 3)
+            for i in 0..<Int(heard * 10) {
+                show.tick(at: 3 + Double(i) / 10)
+                #expect(show.me.doing.act != .jump && !Show.Lines.sent.contains(show.said(at: 3 + Double(i) / 10)?.text ?? ""))
+            }
+            show.tick(at: 3 + heard)
+            let comes = show.sent(at: 3 + heard, ending)
+            #expect(comes < 2.3)
+            run(&show, to: 3 + heard + comes)
+            #expect(show.me.doing.act == .jump, "in the air after \(heard)")
+            show.again(at: 20)
+            run(&show, to: 200)
+            #expect(show.isFastAsleep(at: 200))
+        }
+    }
+
+    @Test func whoeverIsWaitingStillComesWhenAnotherHasBeen() {
+        var show = Show(seed: 1), came: [String] = []
+        show.enter(at: 0, saying: "Hi")
+        show.expect([pal("Felix"), pal("Maya"), pal("Theo")], at: 3)
+        for i in 0..<400 {
+            show.tick(at: Double(i))
+            if i == 20 { show.expect([pal("Dana"), pal("Theo")], at: 20) }
+            if let name = show.guest?.name, name != came.last { came.append(name) }
+            if show.phase == .asleep { show.touch(at: Double(i)) }
+        }
+        #expect(came == ["Felix", "Dana", "Theo", "Maya"])
+    }
+
+    @Test func howLongAgoKeepsUp() {
+        var show = Show(seed: 1)
+        show.enter(at: 0, saying: "Hi")
+        show.expect([.init(name: "Sam", kind: .goodOl, when: "just now", at: 5)], at: 3)
+        run(&show, to: 8)
+        show.retell { ("\(Int($0)) minutes ago", "\(Int($0)) min") }
+        #expect(show.spoken.contains("5 minutes ago"))
+        #expect(show.frame(at: 8).items.contains { if case .text(let text) = $0 { text.text == "5 min" } else { false } })
+    }
+
+    /// Who's visiting and since when are big enough to read, on a wheel as small as a shut Duo's.
+    @Test func theWordsStayReadable() {
+        var show = Show(seed: 1)
+        show.enter(at: 0, saying: "Hi")
+        show.expect([pal("Sam")], at: 3)
+        run(&show, to: 8)
+        for points in [0.59, 0.67, 1.02] {
+            let sizes = show.frame(at: 8, points: points).items.compactMap { if case .text(let text) = $0, text.id.hasPrefix("tag") { text.size * points } else { nil } }
+            #expect(sizes.count == 2 && sizes.allSatisfy { $0 > 10.4 }, "\(sizes)")
+        }
+    }
+
+    /// Over your poo's head, a pal's name would say yours is theirs.
+    @Test(arguments: ["Jo", "Felix", "Bartholomew"]) func aNameIsOverWhoseItIs(name: String) {
+        var show = Show(seed: 1)
+        show.enter(at: 0, saying: "Hi")
+        show.expect([.init(name: name, kind: .stanky, when: "20 minutes ago", brief: "20 min. ago")], at: 3)
+        run(&show, to: 8)
+        let mine = show.stance(show.me, 8).x, theirs = show.stance(show.guest!, 8).x
+        for points in [0.59, 0.67, 0.77, 1.02] {
+            for case .text(let tag) in show.frame(at: 8, points: points).items where tag.id.hasPrefix("tag") {
+                #expect(abs(tag.transform.tx - theirs) < abs(tag.transform.tx - mine) / 2, "\(tag.text) at \(tag.transform.tx), on a wheel of \(points)")
+            }
+        }
+    }
+
     // MARK: Curtain up
+
+    @Test(arguments: 0..<20) func aHintIsAlwaysSaid(seed: Int) {
+        for arrives in [0.2, 1.4, 2, 3.4, 5] {
+            var show = Show(seed: seed), opening = Show.Opening(name: "Ari", hour: 9, day: seed), when: Double?
+            opening.adds = "Lift the lid."
+            show.open(at: 0, opening)
+            for i in 0..<300 {
+                let t = Double(i) / 10
+                if i == Int(arrives * 10) { show.expect([pal("Sam")], at: t + 1) }
+                if i == 32 { show.poke(at: t, 0, 20) }
+                show.tick(at: t)
+                if when == nil, show.said(at: t)?.text == "Lift the lid." { when = t }
+                if when == nil { #expect(show.guest == nil) }
+            }
+            #expect((when ?? 99) < 12, "arrives \(arrives)")
+            #expect(show.guest != nil)
+        }
+    }
+
+    /// He may nod off while he waits for an answer, and asks again when woken.
+    @Test func aQuestionIsNotForgotten() {
+        var show = Show(seed: 1), opening = Show.Opening(name: "Ari", hour: 9, day: 3)
+        opening.asks = "Shall I?"
+        show.open(at: 0, opening)
+        run(&show, to: 200)
+        #expect(show.isFastAsleep(at: 200))
+        show.touch(at: 200)
+        run(&show, to: 204)
+        #expect(show.said(at: 204)?.text == "Shall I?")
+        show.answer(at: 205, "Lovely.")
+        #expect(show.said(at: 205)?.text == "Lovely." && !show.isWaiting)
+        // Asked while he's still climbing out of the loo.
+        show.send(at: 210)
+        show.tick(at: 211)
+        run(&show, to: 211 + show.sent(at: 211, .arrived))
+        show.again(at: 215)
+        show.ask(at: 215.1, "Shall I?")
+        run(&show, to: 219)
+        #expect(show.said(at: 219)?.text == "Shall I?")
+    }
 
     @Test func whatMattersMostIsSaidFirst() {
         func first(_ change: (inout Show.Opening) -> Void) -> Show {

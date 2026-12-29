@@ -60,7 +60,8 @@ extension Show {
         return Point(clamp(x, -room, room), y)
     }
 
-    public func frame(at t: Double, isNight: Bool = false) -> Frame {
+    /// `points` is how many each of its hundred gets, so that who's visiting and since when stay big enough to read.
+    public func frame(at t: Double, isNight: Bool = false, points: Double = 1) -> Frame {
         let isCalm = settled > 0 && t >= settled && ![.out, .send, .asleep, .write].contains(phase) && me.doing.act != .sleep
         let stage = Self.stage, scene = isCalm ? kind : nil
         var items = [Self.shine]
@@ -90,7 +91,7 @@ extension Show {
         let dark = max(isNight ? 0.18 : 0, sleepiness(t) * 0.5)
         if dark > 0 { items.append(.shape(Shape(id: "dark", path: .everywhere, fill: .flat(Color(0x0B1030)), opacity: dark))) }
         fly(t, &items)
-        words(t, &items)
+        words(t, &items, points)
         return Frame(background: phase == .send ? Color(0x61AFAE) : Self.color(of: kind), items: items)
     }
 
@@ -114,7 +115,7 @@ extension Show {
     }
 
     /// Whose the visitor is and since when, and the noises they make.
-    private func words(_ t: Double, _ items: inout [Item]) {
+    private func words(_ t: Double, _ items: inout [Item], _ points: Double) {
         func text(_ id: String, _ words: String, _ size: Double, _ outline: Stroke, _ at: Point, _ opacity: Double) {
             if opacity > 0 { items.append(.text(Text(id: id, text: words, size: size * 0.94, color: Color(0xFFFFFF), outline: outline, transform: Self.stage * .move(at.x, at.y), opacity: opacity))) }
         }
@@ -122,9 +123,17 @@ extension Show {
             let s = stance(g, t), isMine = g.who == .friend
             let isNoisy = heardNow.contains { $0.who == g.who && t >= $0.at && t < $0.at + 1 }, isBusy = [.slap, .panic, .run, .tumble, .jump].contains(g.doing.act)
             let seen = isNoisy || isBusy || s.x < -100 ? 0 : Self.clamp((t - g.came - (isMine ? 0.1 : 0.7)) * 4, 0, 1)
-            let at = Self.fit(s.x - 6, s.y - s.h * 1.16 - 12, (isMine ? 32 : Double(g.name.count) * 3.6) + 20), outline = Stroke(color: Color(0, 0.47), width: 3)
-            text("tag", (isMine ? "Your new " : g.name + "’s ") + g.kind.emoji, 13, outline, at, seen)
-            if !g.when.isEmpty { text("tag.when", g.when, 11, outline, Point(at.x, at.y + 13), seen) }
+            let big = max(13, 11.5 / 0.94 / max(points, 0.3)), small = max(11, 10.5 / 0.94 / max(points, 0.3)), grown = big / 13
+            // On a small wheel a long name goes without its emoji, as he's standing there, and then without its end.
+            let room = 52 / (grown * grown), holds = max(6, Self.whole((room - 8) / 3.6)), isLong = !isMine && Double(g.name.count) * 3.6 + 14 > room
+            let name = isLong && g.name.count > holds ? g.name.prefix(holds - 1) + "…" : g.name[...]
+            let half = isMine ? 52 : max(Double(name.count) * 3.6 + (isLong ? 5 : 14), Double(g.brief.count) * 2.95)
+            // A pal's stays over the pal: any higher and there's only room in the middle, where it names yours instead.
+            // "Your new" is one line, so on a small wheel it goes above his eyes.
+            let high = -72 + (big - 13) * 1.6, over = max(s.y - s.h * 1.16 - 12 * grown, high)
+            let at = Self.fit(s.x - 6, isMine && grown > 1.2 ? high : over, half * grown), outline = Stroke(color: Color(0, 0.47), width: 3)
+            text("tag", (isMine ? "Your new " : name + "’s") + (isLong ? "" : (isMine ? "" : " ") + g.kind.emoji), big, outline, at, seen)
+            if !g.brief.isEmpty { text("tag.when", g.brief, small, outline, Point(at.x, at.y + big), seen) }
         }
         for sound in heardNow where t >= sound.at && t < sound.at + 1 {
             guard let a = one(sound.who) else { continue }

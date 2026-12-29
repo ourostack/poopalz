@@ -98,8 +98,9 @@ jobs:
           mkdir -p build
           tests() {
             xcrun simctl bootstatus "$SIM" -b > /dev/null
+            # Signed for this Mac only: iOS refuses every background send from an unsigned app (#365).
             xcodebuild test -quiet -project Poopalz.xcodeproj -scheme Poopalz -destination "id=$SIM" \
-              -resultBundlePath build/Test.xcresult CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$RUNNER_TEMP/test.log"
+              -resultBundlePath build/Test.xcresult CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO 2>&1 | tee "$RUNNER_TEMP/test.log"
           }
           # -quiet names a failed test but not the line or the reason, so they're read from the results.
           why() {
@@ -189,7 +190,7 @@ jobs:
         with: { node-version: 22 }
       - name: Drawing an idea in pencil still works
         run: cd scripts/idea-drawing && npm ci --no-audit --no-fund && npm test
-      - name: Test each Worker that has a package.json
+      - name: Check the types of each Worker that has a package.json, and test it
         run: |
           set -euo pipefail
           found=0
@@ -197,7 +198,7 @@ jobs:
             [[ -f "$dir/package.json" ]] || continue
             found=1
             echo "::group::$dir"
-            (cd "$dir" && npm ci --no-audit --no-fund && npm test --if-present)
+            (cd "$dir" && npm ci --no-audit --no-fund && npm run typecheck --if-present && npm test --if-present)
             echo "::endgroup::"
           done
           [[ $found == 1 ]] || echo "No Workers yet."

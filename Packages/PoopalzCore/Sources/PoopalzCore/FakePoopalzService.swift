@@ -652,6 +652,7 @@ public actor FakePoopalzService: PoopalzService {
         guard let index = items.firstIndex(where: { $0.id == dropID }) else {
             throw PoopalzServiceError.api(status: 404, code: "not_found", message: "That drop is gone.")
         }
+        if items[index].mine { return }
         let me = account!
         items[index].reactions.removeAll { $0.from.id == me.id }
         items[index].reactions.append(Reaction(from: PersonRef(id: me.id, name: me.name), emoji: emoji, at: Date()))

@@ -13,7 +13,7 @@ extension Show {
         public var isOffline = false
         /// Something he should ask rather than chat, such as whether you want pings. The buttons for it are on the page.
         public var asks: String?
-        /// Something short to say once he has said hello, in place of what he thinks of his outfit.
+        /// Something you ought to know, said once he has said hello, and before anybody visits.
         public var adds: String?
         /// Pals who have been, newest first.
         public var visitors: [Visitor] = []
@@ -33,21 +33,32 @@ extension Show {
     /// Curtain up, with whatever matters most said first.
     public mutating func open(at t: Double, _ o: Opening) {
         (outfit, today) = (Self.outfit(on: o.day), o.day)
-        isWaiting = o.asks != nil
-        if let asks = o.asks { return enter(at: t, saying: asks, for: 60) }
+        greet(t, o)
+        if let asks = o.asks { ask(from: t + 0.6, asks) }
+        if let hint = o.adds { say(from: t + 3.4, hint: hint) }
+    }
+
+    private mutating func greet(_ t: Double, _ o: Opening) {
+        if o.asks != nil { return enter(at: t, saying: "") }
         if o.isFirst { return enter(at: t, saying: "Hi, \(o.name)! I’m your poo. Give me a spin.", for: 2.5) }
         if o.isOffline { return enter(at: t, saying: "No signal. I’ll hold it. So to speak.", for: 6) }
         let isAsleep = o.part == .night && o.visitors.isEmpty && !o.isAlone
         enter(at: t, saying: pick("hello.\(o.part)", Lines.hello[o.part] ?? Lines.back), for: isAsleep ? 0 : 2.4, asleep: isAsleep)
         if isAsleep { return }
         guard o.visitors.isEmpty else { return expect(o.visitors, at: t + 2.6) }
-        if let more = o.adds ?? Lines.outfits[outfit]?.say { add(at: t + 3.4, line: more) }
+        if o.adds == nil, let more = Lines.outfits[outfit]?.say { add(at: t + 3.4, line: more) }
         if !o.isAlone { add(at: t + 7.4, line: pick("quiet", Lines.quiet)) }
+    }
+
+    /// Asks, and waits for ``answer(at:_:)``. The buttons are on the page.
+    public mutating func ask(at t: Double, _ question: String) {
+        self.question = question
+        say(at: t, question, for: 60)
     }
 
     /// He has had his answer.
     public mutating func answer(at t: Double, _ line: String) {
-        isWaiting = false
+        question = nil
         say(at: t, line, for: 1.5)
         touch(at: t)
     }
@@ -61,7 +72,14 @@ extension Show {
     /// The phone was folded shut on a drop you've just had.
     public mutating func shut(at t: Double) { say(at: t, "Lid down. Nicely done.", for: 3) }
 
+    /// Off it goes. ``sent(at:_:)`` says how that went.
     public mutating func send(at t: Double, toNobody: Bool = false, waits: Bool = false) {
-        send(at: t, saying: toNobody ? pick("logged", Lines.logged) : waits ? "No signal. It’s coming down with me." : pick("sent", Lines.sent), toNobody: toNobody, waits: waits)
+        send(at: t, saying: toNobody ? pick("logged", Lines.logged) : waits ? Lines.waits : "", toNobody: toNobody, waits: waits, isSure: toNobody || waits)
+    }
+
+    public enum Ending: Sendable { case arrived, waits, onlyLogged }
+    /// How it went, and how long until the loo should come up to catch him.
+    public mutating func sent(at t: Double, _ ending: Ending) -> Double {
+        sent(at: t, saying: ending == .waits ? Lines.waits : ending == .arrived ? pick("sent", Lines.sent) : pick("logged", Lines.logged), waits: ending == .waits)
     }
 }

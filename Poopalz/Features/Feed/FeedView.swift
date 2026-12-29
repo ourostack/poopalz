@@ -173,12 +173,6 @@ extension FeedView {
     /// Sends a reaction; the pals high-five on the drop while it goes.
     private func react(to item: FeedItem, with pick: Pick) {
         withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { reacting = nil }
-        if item.mine, case .drawing = pick {
-            Task {
-                do { try await model.draw(pick, for: item) } catch { toast("Couldn't send your drawing", description: "It's still there when you tap ✏️ again.", tone: .warning) }
-            }
-            return
-        }
         highFive = item.id
         Task {
             try? await Task.sleep(for: .seconds(HighFivePop.seconds))
@@ -301,20 +295,23 @@ struct FeedCard: View {
                     .onRowColour()
                     if !textSize.isAccessibilitySize { details }
                 }
-                Spacer(minLength: 0)
-                ReactionWheelButton(open: open, onToggle: onToggle)
-                    .opacity(highFive ? 0 : 1)
-                    .animation(.easeOut(duration: 0.2), value: highFive)
-                    .frame(width: Self.trailingSlot, alignment: .trailing)
-                    // The pals take the button's place: as wide as the slot plus most of the row's trailing padding, and
-                    // no wider, so they stay inside the row and clear of the text at any width or text size.
-                    .overlay(alignment: .trailing) {
-                        if highFive {
-                            HighFivePop(width: Self.trailingSlot + 14)
-                                .offset(x: 14)
-                                .transition(.opacity)
+                // Reactions are for pals' poos.
+                if !item.mine {
+                    Spacer(minLength: 0)
+                    ReactionWheelButton(open: open, onToggle: onToggle)
+                        .opacity(highFive ? 0 : 1)
+                        .animation(.easeOut(duration: 0.2), value: highFive)
+                        .frame(width: Self.trailingSlot, alignment: .trailing)
+                        // The pals take the button's place: as wide as the slot plus most of the row's trailing padding, and
+                        // no wider, so they stay inside the row and clear of the text at any width or text size.
+                        .overlay(alignment: .trailing) {
+                            if highFive {
+                                HighFivePop(width: Self.trailingSlot + 14)
+                                    .offset(x: 14)
+                                    .transition(.opacity)
+                            }
                         }
-                    }
+                }
             }
             // At the largest text sizes the words get the whole row. Beside the emoji and the button, names split mid-word.
             if textSize.isAccessibilitySize {
