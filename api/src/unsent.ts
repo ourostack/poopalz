@@ -10,8 +10,8 @@ const TRIES_EVERY_MS = 60_000;
  * news, and it's counted with what a phone missed for as long.
  */
 export class Unsent extends DurableObject<Env> {
-  async keep(notes: Note[]): Promise<void> {
-    for (const note of notes) this.ctx.storage.put(keyOf(note), note);
+  async keep(note: Note): Promise<void> {
+    this.ctx.storage.put(`${note.at} ${note.id}`, note);
     if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + TRIES_EVERY_MS);
   }
 
@@ -19,20 +19,15 @@ export class Unsent extends DurableObject<Env> {
     // First, so being cut off part way still leaves another go.
     await this.ctx.storage.setAlarm(Date.now() + TRIES_EVERY_MS);
     for (const [key, note] of await this.ctx.storage.list<Note>()) {
-      let left: Note[] = [];
       try {
-        left = await tell({ env: this.env, exec: this.ctx }, note, true);
+        await tell({ env: this.env, exec: this.ctx }, note, true);
       } catch (err) {
         console.error("still can't tell them", err);
         return;
       }
       this.ctx.storage.delete(key);
-      for (const one of left) this.ctx.storage.put(keyOf(one), one);
       await this.ctx.storage.sync();
-      if (left.length > 0) return;
     }
     if ((await this.ctx.storage.list({ limit: 1 })).size === 0) await this.ctx.storage.deleteAlarm();
   }
 }
-
-const keyOf = (note: Note) => `${note.at} ${note.id}`;

@@ -1,6 +1,6 @@
 import type { Env } from "./env";
 import { base64url } from "./http";
-import { PATIENCE, again, inTime, type Answer, type PushMessage } from "./push";
+import { PATIENCE, again, type Answer, type PushMessage } from "./push";
 
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 
@@ -104,7 +104,7 @@ export async function sendFcm(env: Env, tokens: string[], message: PushMessage, 
           console.log(`fcm: 200 ${message.payload.kind}`);
         } else if (await isGone(res)) {
           answers.set(token, "gone");
-          await inTime(until, () => again(() => env.DB.prepare("DELETE FROM devices WHERE apns_token = ?1").bind(token).run(), until));
+          await again(() => env.DB.prepare("DELETE FROM devices WHERE apns_token = ?1").bind(token).run(), until);
         } else {
           answers.set(token, isBusy(res.status) ? "no_answer" : "refused");
           // It may have been taken back early, so the next push asks for a new one.

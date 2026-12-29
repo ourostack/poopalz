@@ -1,7 +1,7 @@
 import type { Env } from "./env";
 import { ApiError, nowIso, sha256Hex } from "./http";
 import { addOne } from "./telemetry";
-import { again, inTime, NEWS, patience, pauses, pushConfigured, sendPush, type Answer, type Device, type News, type PushMessage } from "./push";
+import { again, buildReactionPush, inTime, NEWS, patience, pauses, pushConfigured, sendPush, type Answer, type Device, type News, type PushMessage } from "./push";
 
 export interface Account {
   id: string;
@@ -47,44 +47,42 @@ export interface Note {
   from: string;
   /** Null for a drop, which says the same to everybody. */
   news: News | null;
-  /** What it says in each of its lines. With only one, that's what everybody gets. */
+  /** What it says in each of its lines. */
   messages: PushMessage[];
   /** When it happened, which for a poo sent late was a while ago. */
   at: string;
-  /** Its name in `missed` and `taken`. */
-  ping: string;
-  /** Which go at sending what was missed took it, when one did. That one counted how telling them went already. */
-  go?: string;
 }
 
 /**
  * Tells people about something `from` did, after the response. Leaves out anyone who muted them. When it reaches none
  * of someone's phones, such as before they allow notifications, it's kept for `sendMissed`. When the database can't say
- * whose phones to tell, or can't keep what was missed, `Unsent` has it until it can.
+ * whose phones to tell, `Unsent` has it until it can.
  */
 export function notify(c: Ctx, to: string[], from: string, news: News | null, build: (line: number) => PushMessage, at = nowIso()): void {
   if (!pushConfigured(c.env)) return;
   // The same id every time it's tried: Apple or Google may have taken a try whose answer got lost, and the next takes its place.
   const collapseId = crypto.randomUUID();
   const messages = (news ? NEWS[news] : [null]).map((_, line) => ({ collapseId, ...build(line) }));
-  const note: Note = { id: crypto.randomUUID(), to, from, news, messages, at, ping: crypto.randomUUID() };
+  const note: Note = { id: crypto.randomUUID(), to, from, news, messages, at };
   later(c, async () => {
     // Cloudflare stops this after 30 seconds, and `tell` leaves some of them.
     const until = Date.now() + pauses.patience + 5000;
-    const left = await tell(c, note).catch((err) => {
+    try {
+      await tell(c, note);
+    } catch (err) {
+      // Company is only news while they're there.
+      if (news === "company") throw err;
       console.error("could not look up who to tell", err);
-      return [note];
-    });
-    // Company is only news while they're there.
-    if (left.length > 0 && news !== "company") await keepUnsent(c.env, from, left, until);
+      await keepUnsent(c.env, note, until);
+    }
   });
 }
 
 /** Leaves it with `Unsent`, however many goes that takes before `until`. */
-async function keepUnsent(env: Env, from: string, left: Note[], until: number): Promise<void> {
+async function keepUnsent(env: Env, note: Note, until: number): Promise<void> {
   for (;;) {
     try {
-      return await inTime(until, () => env.UNSENT.getByName(from).keep(left));
+      return await inTime(until, () => env.UNSENT.getByName(note.from).keep(note));
     } catch (err) {
       if (Date.now() + 1000 > until) throw err;
       console.error("could not keep it for later", err);
@@ -93,105 +91,80 @@ async function keepUnsent(env: Env, from: string, left: Note[], until: number): 
   }
 }
 
-/** Whether the app was opened and took this ping from `missed` in another go than `go`. */
-const taken = (who: string, ping: string, go: string) => `EXISTS (SELECT 1 FROM taken WHERE account_id = ${who} AND ping = ${ping} AND go <> ${go})`;
-
 /**
- * One go at telling people. Gives back what's left of it: whoever wasn't reached and couldn't be saved as missed. It
- * throws only before anything is sent. `late`: `Unsent` has had it since, so anybody it's no longer for is left out,
- * and it's given up on and counted once it's too old.
+ * Tells everybody it's for, and keeps what none of someone's phones took. It throws only before anything is sent, so
+ * then it's safe to do again. `late`: `Unsent` has had it since, so anybody it's no longer for is left out, and it's
+ * given up on and counted once it's too old.
  */
-export async function tell(c: Pick<Ctx, "env"> & Later, note: Note, late = false): Promise<Note[]> {
+export async function tell(c: Pick<Ctx, "env"> & Later, note: Note, late = false): Promise<void> {
   const db = c.env.DB;
   const until = patience();
-  const { from, news, at, ping, go = "" } = note;
+  const { from, news, at } = note;
   const to = JSON.stringify(note.to);
-  const { kind, dropId = null, type = null } = note.messages[0].payload;
   const lookUp = (also = "") => `SELECT t.value AS account_id, d.apns_token, d.environment${also} FROM json_each(?1) t LEFT JOIN devices d ON d.account_id = t.value
     WHERE t.value NOT IN (SELECT account_id FROM pals WHERE pal_id = ?2 AND muted = 1)`;
   const { results } = await inTime(until, () => again(async () => {
-    if (!late) return db.prepare(lookUp()).bind(to, from).all<Phone>();
-    // Saving it as missed may have worked and only the answer got lost. It's told from here now, so it mustn't wait there
-    // too, and the app may have been opened and sent it already.
-    // Details taken back before they heard are news again if they're shown again.
-    const [, , , found] = await db.batch<Phone>([
-      db.prepare("DELETE FROM missed WHERE ping = ?2 AND account_id IN (SELECT value FROM json_each(?1))").bind(to, ping),
-      db.prepare(`UPDATE drop_recipients SET details_told = 0 WHERE ?3 = 'details' AND drop_id = ?2 AND details IS NULL AND to_id IN (SELECT value FROM json_each(?1)) AND NOT ${taken("to_id", "?4", "?5")}`)
-        .bind(to, dropId, news, ping, go),
-      db.prepare(`INSERT OR REPLACE INTO taken (account_id, ping, go, at) SELECT to_id, ?4, 'taken back', ?5 FROM drop_recipients
-        WHERE ?3 = 'details' AND drop_id = ?2 AND details IS NULL AND to_id IN (SELECT value FROM json_each(?1))`).bind(to, dropId, news, ping, nowIso()),
-      db.prepare(`${lookUp(", (SELECT words IS NULL FROM drops WHERE id = ?4) AS wordless")} AND NOT ${taken("t.value", "?7", "?8")} AND ${STILL_NEWS}`)
-        .bind(to, from, news ?? "drop", dropId, at, type, ping, go),
+    if (!late) return db.prepare(lookUp()).bind(to, from).all<Phone & Partial<Since>>();
+    const { dropId = null, type = null } = note.messages[0].payload;
+    const [, found] = await db.batch<Phone & Since>([
+      // Details taken back before they heard are news again if they're shown again.
+      db.prepare("UPDATE drop_recipients SET details_told = 0 WHERE ?3 = 'details' AND drop_id = ?2 AND details IS NULL AND to_id IN (SELECT value FROM json_each(?1))")
+        .bind(to, dropId, news),
+      db.prepare(`${lookUp(`, (SELECT words IS NULL FROM drops WHERE id = ?4) AS wordless, (SELECT name FROM accounts WHERE id = ?2) AS name,
+        (SELECT emoji FROM reactions WHERE drop_id = ?4 AND from_id = ?2) AS emoji, (SELECT picture FROM reactions WHERE drop_id = ?4 AND from_id = ?2) AS picture`)} AND ${STILL_NEWS}`)
+        .bind(to, from, news ?? "drop", dropId, at, type),
     ]);
     return found;
   }, until));
   const phones = Map.groupBy(results, (row) => row.account_id);
   if (late && at <= missedSince()) {
     if (phones.size > 0) await addOne(db, "missed_too_old", "api", phones.size);
-    return [];
+    return;
   }
-  const line = news && note.messages.length > 1
-    ? await inTime(until, () => again(() => nextLines(db, [...phones.keys()], news, note.messages.length), until))
-    : new Map<string, number>();
-  const left = await Promise.all([...Map.groupBy(phones.keys(), (id) => line.get(id) ?? 0)].map(async ([n, ids]): Promise<Note[]> => {
-    const message = results[0].wordless ? sayWithout(note.messages[n]) : note.messages[n];
+  const line = news ? await inTime(until, () => again(() => nextLines(db, [...phones.keys()], news), until)) : new Map<string, number>();
+  const told = await Promise.allSettled([...Map.groupBy(phones.keys(), (id) => line.get(id) ?? 0)].map(async ([n, ids]) => {
+    const message = late ? asItIsNow(note.messages[n], n, results[0] as Since) : note.messages[n];
     const devices = ids.flatMap((id) => phones.get(id)!).filter((r): r is Phone & Device => r.apns_token !== null);
     const answers = await sendPush(c.env, devices, { ...message, staleAt: Date.parse(at) + MISSED_FOR_MS }, until);
     const told = new Set(devices.filter((r) => answers.get(r.apns_token) === "reached").map((r) => r.account_id));
     if (told.size > 0) for (const what of message.counts) later(c, () => addOne(db, `pushed_${what}`, "api", told.size));
-    if (kind === "company") return [];
-    const count = (who: string[]) => {
-      if (note.go) return;
-      for (const [end, all] of Map.groupBy(who, (id) => howItWent(phones.get(id)!.map((row) => answers.get(row.apns_token ?? ""))))) {
-        later(c, () => addOne(db, `told_${end}`, "api", all.length));
-      }
-    };
-    count([...told]);
     const missed = ids.filter((id) => !told.has(id));
-    if (missed.length === 0) return [];
-    const saveBy = until + 2000;
-    try {
-      await inTime(saveBy, () => again(() => saveMissed(db, note, missed, message), saveBy));
-    } catch (err) {
-      console.error("could not keep what was missed", err);
-      return [{ ...note, id: crypto.randomUUID(), to: missed, messages: [message] }];
+    if (message.payload.kind === "company") return;
+    for (const [end, who] of Map.groupBy(ids, (id) => howItWent(phones.get(id)!.map((row) => answers.get(row.apns_token ?? ""))))) {
+      later(c, () => addOne(db, `told_${end}`, "api", who.length));
     }
-    count(missed);
-    return [];
+    if (missed.length === 0) return;
+    await again(() => db
+      .prepare(
+        `INSERT INTO missed (account_id, from_id, kind, payload, created_at) SELECT value, ?2, ?3, ?4, ?5 FROM json_each(?1) WHERE true
+         ON CONFLICT DO UPDATE SET payload = excluded.payload, created_at = excluded.created_at WHERE excluded.created_at >= created_at`,
+      )
+      .bind(JSON.stringify(missed), from, message.payload.kind, JSON.stringify({ ...message.payload, collapseId: message.collapseId }), at)
+      .run());
   }));
-  return left.flat();
+  // Some have heard, so it can't all be done again.
+  for (const one of told) if (one.status === "rejected") console.error("could not finish telling them", one.reason);
 }
 
-interface Phone { account_id: string; apns_token: string | null; environment: Device["environment"]; wordless?: number | null }
+interface Phone { account_id: string; apns_token: string | null; environment: Device["environment"] }
+/** What has changed since it was written: whether their own words have gone, and what they react with now. */
+interface Since { wordless: number | null; emoji: string | null; picture: string | null; name: string }
 
-/** The same push with one of our lines, once their own words have been taken away. */
-function sayWithout({ withoutWords, ...message }: PushMessage): PushMessage {
-  return withoutWords ? { ...message, payload: { ...message.payload, aps: { ...(message.payload.aps as object), alert: withoutWords } } } : message;
-}
-
-/**
- * Keeps what none of someone's phones took, unless the app has been opened and took it since an earlier try at this.
- * `back`: it was here before, so whatever took its place meanwhile stays.
- */
-function saveMissed(db: D1Database, { from, news, at, ping, go = "" }: Note, to: string[], { payload, collapseId, withoutWords }: PushMessage, back = false): Promise<unknown> {
-  const who = JSON.stringify(to);
-  return db.batch([
-    db.prepare(
-      `INSERT INTO missed (account_id, from_id, kind, payload, created_at, ping) SELECT t.value, ?2, ?3, ?4, ?5, ?6 FROM json_each(?1) t WHERE NOT ${taken("t.value", "?6", "?7")}
-       ON CONFLICT DO UPDATE SET payload = excluded.payload, created_at = excluded.created_at, ping = excluded.ping
-         WHERE excluded.created_at > created_at OR (excluded.created_at = created_at AND ?8 = 0)`,
-    ).bind(who, from, payload.kind, JSON.stringify({ ...payload, collapseId, news, withoutWords }), at, ping, go, back ? 1 : 0),
-    // Whoever opens the app next can take it again.
-    db.prepare("DELETE FROM taken WHERE ping = ?2 AND go = ?3 AND account_id IN (SELECT value FROM json_each(?1))").bind(who, ping, go),
-  ]);
+/** The same push, with one of our lines if their own words have been taken away, and what they've changed their reaction to. */
+function asItIsNow(message: PushMessage, line: number, { wordless, emoji, picture, name }: Since): PushMessage {
+  const { payload, withoutWords } = message;
+  if (wordless && withoutWords) return { ...message, payload: { ...payload, aps: { ...(payload.aps as object), alert: withoutWords } } };
+  if (payload.kind !== "reaction" || !emoji || emoji === payload.emoji) return message;
+  return { ...message, payload: buildReactionPush(name, emoji, payload.dropId as string, picture ? "picture" : "reaction", line).payload };
 }
 
 /**
  * Whether something kept a while is still for them. Parting takes away what they were told of each other's poos, so pals
- * who part and pair up again don't hear of anything from before. ?3 is what it is, ?4 its drop, ?5 when it happened, and
- * ?6 what kind of poo it says.
+ * who part and pair up again don't hear of anything from before. Signing in can move `from` to another account, and
+ * then who muted them can't be told from here. ?3 is what it is, ?4 its drop, ?5 when it happened, and ?6 what kind of
+ * poo it says.
  */
-const STILL_NEWS = `CASE ?3
+const STILL_NEWS = `EXISTS (SELECT 1 FROM accounts WHERE id = ?2) AND CASE ?3
   WHEN 'ask' THEN EXISTS (SELECT 1 FROM requests WHERE from_id = ?2 AND to_id = t.value AND declined_at IS NULL AND created_at <= ?5)
   WHEN 'signup' THEN EXISTS (SELECT 1 FROM requests WHERE from_id = t.value AND to_id = ?2 AND declined_at IS NULL AND created_at <= ?5)
   WHEN 'pal' THEN EXISTS (SELECT 1 FROM pals WHERE account_id = t.value AND pal_id = ?2 AND created_at <= ?5)
@@ -199,7 +172,8 @@ const STILL_NEWS = `CASE ?3
   WHEN 'drop' THEN EXISTS (SELECT 1 FROM drop_recipients r JOIN drops d ON d.id = r.drop_id WHERE d.id = ?4 AND r.to_id = t.value
     -- Whoever answered a 🚨 has been told how it ended, and sometimes so has everybody.
     AND (d.type = ?6 OR NOT (d.landed_to_all OR EXISTS (SELECT 1 FROM answers WHERE drop_id = d.id AND account_id = t.value))))
-  ELSE EXISTS (SELECT 1 FROM drop_recipients WHERE drop_id = ?4 AND to_id = ?2) END`;
+  -- Taken back and done again, it's the later one that's news.
+  ELSE EXISTS (SELECT 1 FROM drop_recipients WHERE drop_id = ?4 AND to_id = ?2) AND EXISTS (SELECT 1 FROM reactions WHERE drop_id = ?4 AND from_id = ?2 AND at <= ?5) END`;
 
 /** How telling one person went, over all their phones: the best of them, and a fault before a phone that's gone. */
 function howItWent(answers: Array<Answer | undefined>): Exclude<Answer, "gone"> | "no_phone" {
@@ -207,18 +181,18 @@ function howItWent(answers: Array<Answer | undefined>): Exclude<Answer, "gone"> 
 }
 
 /** The line each of these people gets: the one after what they had last time. */
-async function nextLines(db: D1Database, to: string[], kind: News, lines: number): Promise<Map<string, number>> {
+async function nextLines(db: D1Database, to: string[], kind: News): Promise<Map<string, number>> {
   const { results } = await db
     .prepare(
       `INSERT INTO said (account_id, kind, line) SELECT id, ?2, 0 FROM accounts WHERE id IN (SELECT value FROM json_each(?1))
        ON CONFLICT DO UPDATE SET line = (line + 1) % ?3 RETURNING account_id, line`,
     )
-    .bind(JSON.stringify(to), kind, lines)
+    .bind(JSON.stringify(to), kind, NEWS[kind].length)
     .all<{ account_id: string; line: number }>();
   return new Map(results.map((row) => [row.account_id, row.line]));
 }
 
-interface Missed { from_id: string; kind: string; payload: string; created_at: string; ping: string }
+interface Missed { from_id: string; kind: string; payload: string; created_at: string }
 
 /** A phone can get pushes now: sends it the newest three things it missed, oldest first, and forgets the rest. What doesn't go is kept. */
 export async function sendMissed(env: Env, accountId: string, device: Device): Promise<void> {
@@ -230,40 +204,26 @@ export async function sendMissed(env: Env, accountId: string, device: Device): P
      AND NOT EXISTS (SELECT 1 FROM pals WHERE account_id = ?1 AND pal_id = m.from_id AND muted = 1)
      AND (kind <> 'details' OR EXISTS (SELECT 1 FROM drop_recipients WHERE drop_id = json_extract(m.payload, '$.dropId') AND to_id = ?1 AND details IS NOT NULL))
      ORDER BY created_at DESC LIMIT 3`;
-  const [, , kept] = await env.DB.batch<Missed>([
-    // From before they had names.
-    env.DB.prepare("UPDATE missed SET ping = lower(hex(randomblob(16))) WHERE account_id = ?1 AND ping IS NULL").bind(accountId),
+  const [, kept] = await env.DB.batch<Missed>([
     env.DB.prepare(`DELETE FROM missed WHERE account_id = ?1 AND rowid NOT IN (${fresh})`).bind(accountId, missedSince()),
-    env.DB.prepare("SELECT from_id, kind, payload, created_at, ping FROM missed WHERE account_id = ?1 ORDER BY created_at").bind(accountId),
+    env.DB.prepare("SELECT from_id, kind, payload, created_at FROM missed WHERE account_id = ?1 ORDER BY created_at").bind(accountId),
   ]);
   for (const row of kept.results) {
-    const { collapseId, withoutWords, news = row.kind === "drop" ? null : row.kind, ...payload } = JSON.parse(row.payload);
-    const message: PushMessage = { payload, collapseId, withoutWords, counts: [] };
-    const note: Note = { id: crypto.randomUUID(), to: [accountId], from: row.from_id, news, messages: [message], at: row.created_at, ping: row.ping, go: crypto.randomUUID() };
-    try {
-      // One at a time, so being cut off loses no more than the one on its way. Whoever takes it sends it.
-      if (!(await inTime(until, () => again(() => take(env.DB, accountId, note), until)))) continue;
-      const answers = await sendPush(env, [device], { ...message, staleAt: Date.parse(row.created_at) + MISSED_FOR_MS }, until);
-      const how = answers.get(device.apns_token);
-      if (how === "reached") continue;
-      await inTime(until + 2000, () => again(() => saveMissed(env.DB, note, note.to, message, true), until + 2000));
-      // Refused may be only this one, so the next gets its go.
-      if (how !== "refused") return;
-    } catch (err) {
-      console.error("could not take or put back what was missed", err);
-      return keepUnsent(env, row.from_id, [note], until + 5000);
-    }
+    // One at a time, so being cut off loses no more than the one on its way. Whoever deletes it sends it.
+    const taken = await env.DB.prepare("DELETE FROM missed WHERE account_id = ?1 AND from_id = ?2 AND kind = ?3 AND created_at = ?4")
+      .bind(accountId, row.from_id, row.kind, row.created_at).run();
+    if (taken.meta.changes === 0) continue;
+    const { collapseId, ...payload } = JSON.parse(row.payload);
+    const answers = await sendPush(env, [device], { payload, collapseId, staleAt: Date.parse(row.created_at) + MISSED_FOR_MS, counts: [] }, until);
+    const how = answers.get(device.apns_token);
+    if (how === "reached") continue;
+    // Something newer from them may have been missed meanwhile, and that one stays.
+    await again(() => env.DB
+      .prepare("INSERT OR IGNORE INTO missed (account_id, from_id, kind, payload, created_at) VALUES (?1, ?2, ?3, ?4, ?5)")
+      .bind(accountId, row.from_id, row.kind, row.payload, row.created_at).run());
+    // Refused may be only this one, so the next gets its go.
+    if (how !== "refused") return;
   }
-}
-
-/** Takes one ping from `missed`, and says whether this go is the one that has it. `Unsent` may have it too, and sees here that it's gone. */
-async function take(db: D1Database, accountId: string, { ping, go }: Note): Promise<boolean> {
-  const [, , mine] = await db.batch([
-    db.prepare("INSERT OR IGNORE INTO taken (account_id, ping, go, at) SELECT account_id, ping, ?3, ?4 FROM missed WHERE account_id = ?1 AND ping = ?2").bind(accountId, ping, go, nowIso()),
-    db.prepare("DELETE FROM missed WHERE account_id = ?1 AND ping = ?2").bind(accountId, ping),
-    db.prepare("SELECT 1 FROM taken WHERE account_id = ?1 AND ping = ?2 AND go = ?3").bind(accountId, ping, go),
-  ]);
-  return mine.results.length > 0;
 }
 
 /** What happened by then is too old to be news. */
@@ -273,8 +233,6 @@ const missedSince = () => new Date(Date.now() - MISSED_FOR_MS).toISOString();
 export async function forgetOld(db: D1Database, accountId: string | null = null): Promise<void> {
   const { meta } = await db.prepare("DELETE FROM missed WHERE created_at <= ?1 AND (?2 IS NULL OR account_id = ?2)").bind(missedSince(), accountId).run();
   if (meta.changes > 0) await addOne(db, "missed_too_old", "api", meta.changes).catch((err) => console.error("could not count what got too old", err));
-  // `Unsent` has given up on it by now too.
-  if (accountId === null) await db.prepare("DELETE FROM taken WHERE at <= ?1").bind(missedSince()).run();
 }
 
 /** What `later` needs: a request, or a Durable Object. */

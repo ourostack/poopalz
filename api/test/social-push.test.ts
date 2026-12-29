@@ -409,7 +409,6 @@ describe("when it doesn't work the first time", () => {
 describe("while the database is down", () => {
   const FINDING_PHONES = "LEFT JOIN devices";
   const KEEPING_MISSED = "INSERT INTO missed";
-  const TAKING_MISSED = "INSERT OR IGNORE INTO taken";
   /** A database where every statement like one of these fails. */
   const down = (...like: string[]) => ({
     prepare: (text: string) => {
@@ -422,29 +421,6 @@ describe("while the database is down", () => {
   const whileDown = async (work: () => Promise<unknown>, ...like: string[]) => {
     const usual = pushEnv;
     pushEnv = { ...usual, DB: down(...(like.length > 0 ? like : [FINDING_PHONES])) };
-    try {
-      await work();
-    } finally {
-      pushEnv = usual;
-    }
-  };
-  /** Does `work` with a database that does what it's told, and whose answer gets lost for every statement like this one. */
-  const whileAnswersGetLost = async (work: () => Promise<unknown>, like = KEEPING_MISSED, meanwhile?: () => Promise<unknown>) => {
-    const usual = pushEnv;
-    const lost = new WeakSet<D1PreparedStatement>();
-    pushEnv = { ...usual, DB: {
-      prepare: (text: string) => {
-        const real = env.DB.prepare(text);
-        return text.includes(like) ? { bind: (...all: unknown[]) => { const one = real.bind(...all); lost.add(one); return one; } } : real;
-      },
-      batch: async (all: D1PreparedStatement[]) => {
-        const results = await env.DB.batch(all);
-        if (!all.some((one) => lost.has(one))) return results;
-        await meanwhile?.();
-        meanwhile = undefined;
-        throw new Error("D1_ERROR: Network connection lost.");
-      },
-    } as unknown as D1Database };
     try {
       await work();
     } finally {
@@ -468,9 +444,6 @@ describe("while the database is down", () => {
     await allowPushes(ari);
     return [ari, sam];
   };
-  /** A phone that can be pinged, without the app asking for what was missed. */
-  const addPhone = (who: TestAccount) => env.DB.prepare("INSERT INTO devices (apns_token, account_id, environment, updated_at) VALUES (?1, ?2, 'production', ?3)")
-    .bind((++phones).toString(16).padStart(64, "0"), who.id, new Date().toISOString()).run();
   beforeEach(async () => void (await env.DB.prepare("DELETE FROM event_counts").run()));
 
   it.each(EVENTS)("Ari hears once it's back, and only once, when Sam $what", async ({ before, act, says }) => {
@@ -528,33 +501,6 @@ describe("while the database is down", () => {
     expect(sent).toEqual([expect.stringContaining("Sam has cleared the room")]);
   });
 
-  it("what can't be kept as missed isn't lost, and nobody who heard hears again", async () => {
-    const [ari, sam] = await pals();
-    const kim = await account("Kim");
-    await palUp(sam, kim);
-    await whileDown(() => drop(sam, "stanky", "all", pushEnv), KEEPING_MISSED);
-    expect(sent).toHaveLength(1);
-    expect(await counts()).toEqual({ told_reached: 1 });
-    await allowPushes(kim);
-    expect(sent).toHaveLength(1);
-    await aMinuteLater(sam);
-    expect(tries.map((one) => one.phone)).toEqual([tries[0].phone, phones.toString(16).padStart(64, "0")]);
-    expect(await counts()).toEqual({ told_reached: 2 });
-    await allowPushes(ari);
-    await allowPushes(kim);
-    expect(sent).toHaveLength(2);
-  });
-
-  it("isn't told twice when it was kept as missed and only the answer got lost", async () => {
-    const [ari, sam] = [await account("Ari"), await account("Sam")];
-    await palUp(ari, sam);
-    await whileAnswersGetLost(() => drop(sam, "stanky", "all", pushEnv));
-    await addPhone(ari);
-    await aMinuteLater(sam);
-    await allowPushes(ari);
-    expect(sent).toHaveLength(1);
-  });
-
   it.each<[string, (ari: TestAccount, sam: TestAccount) => Promise<unknown>]>([
     ["parted", (ari, sam) => call(`/v1/pals/${sam.id}`, { method: "DELETE", token: ari.token })],
     ["muted them", (ari, sam) => call(`/v1/pals/${sam.id}`, { method: "PATCH", token: ari.token, body: { muted: true } })],
@@ -581,74 +527,6 @@ describe("while the database is down", () => {
     expect(sent).toEqual([]);
   });
 
-  it("isn't told twice when the app opens first and sends what was kept as missed", async () => {
-    for (const refused of [false, true]) {
-      const [ari, sam] = [await account("Ari"), await account("Sam")];
-      await palUp(ari, sam);
-      await whileAnswersGetLost(() => drop(sam, "stanky", "all", pushEnv));
-      sent = [];
-      if (refused) answer = () => new Response("{}", { status: 413 });
-      await allowPushes(ari);
-      answer = () => new Response(null, { status: 200 });
-      await aMinuteLater(sam);
-      expect(sent).toHaveLength(1);
-      await allowPushes(ari);
-      expect(sent).toHaveLength(1);
-    }
-  });
-
-  it("isn't told twice when the app opens while it's still being kept, and everybody else still hears", async () => {
-    const [ari, sam, kim] = [await account("Ari"), await account("Sam"), await account("Kim")];
-    for (const pal of [ari, kim]) await palUp(sam, pal);
-    const usual = pushEnv;
-    await whileAnswersGetLost(() => drop(sam, "stanky", "all", pushEnv), KEEPING_MISSED, async () => {
-      expect((await call("/v1/devices", { token: ari.token, body: { apnsToken: "e".repeat(64), environment: "production" }, env: usual })).status).toBe(201);
-    });
-    expect(sent).toHaveLength(1);
-    await aMinuteLater(sam);
-    await allowPushes(ari);
-    expect(sent).toHaveLength(1);
-    await allowPushes(kim);
-    expect(sent).toHaveLength(2);
-    expect(await aMinuteLater(sam)).toBe(false);
-  });
-
-  it.each([KEEPING_MISSED, TAKING_MISSED].flatMap((like) => [true, false].flatMap((answerLost) => [true, false].map((appFirst) => ({ like, answerLost, appFirst })))))(
-    "what was missed is told once when the app opens and the database fails: $like, answer lost: $answerLost, opened again first: $appFirst", async ({ like, answerLost, appFirst }) => {
-      const [ari, sam] = [await account("Ari"), await account("Sam")];
-      await palUp(ari, sam);
-      await drop(sam, "stanky", "all", pushEnv);
-      if (like === KEEPING_MISSED) answer = () => new Response(null, { status: 503 });
-      const open = () => allowPushes(ari);
-      await (answerLost ? whileAnswersGetLost(open, like) : whileDown(open, like));
-      answer = () => new Response(null, { status: 200 });
-      expect(sent).toEqual([]);
-      if (appFirst) await allowPushes(ari);
-      await aMinuteLater(sam);
-      expect(sent).toHaveLength(1);
-      await allowPushes(ari);
-      expect(sent).toHaveLength(1);
-      expect(await aMinuteLater(sam)).toBe(false);
-      expect(await counts()).toEqual({ told_no_phone: 1 });
-    });
-
-  it("details kept twice are told once, however often they're taken back and shown again", async () => {
-    for (const heardFirst of [true, false]) {
-      const [ari, sam] = [await account("Ari"), await account("Sam")];
-      await palUp(ari, sam);
-      const theirs = await drop(sam);
-      await whileAnswersGetLost(() => setDetails(sam, theirs.id, { [ari.id]: LOCKED }));
-      await (heardFirst ? allowPushes(ari) : addPhone(ari));
-      expect(sent).toHaveLength(heardFirst ? 1 : 0);
-      await setDetails(sam, theirs.id, {});
-      if (heardFirst) await aMinuteLater(sam);
-      await setDetails(sam, theirs.id, { [ari.id]: LOCKED });
-      if (!heardFirst) await aMinuteLater(sam);
-      expect(sent).toHaveLength(1);
-      sent = [];
-    }
-  });
-
   it("details taken back while they waited are told when they're shown again", async () => {
     for (const waits of [true, false]) {
       const [ari, sam] = await pals();
@@ -667,27 +545,14 @@ describe("while the database is down", () => {
     }
   });
 
-  it.each([FINDING_PHONES, KEEPING_MISSED, "DELETE FROM devices", "push_refused"])("a database that never answers loses nothing: %s", async (hangs) => {
-    const [ari, sam, kim, lee] = [await account("Ari"), await account("Sam"), await account("Kim"), await account("Lee")];
-    for (const pal of [ari, kim, lee]) await palUp(sam, pal);
-    await allowPushes(ari);
-    await allowPushes(kim);
-    const kims = phones.toString(16).padStart(64, "0");
-    const bad = hangs === "push_refused" ? new Response("{}", { status: 413 }) : new Response("{}", { status: 410 });
-    answer = () => (tries.at(-1)!.phone === kims ? bad.clone() : new Response(null, { status: 200 }));
+  it("a database that never answers loses nothing", async () => {
+    const [, sam] = await pals();
     const usual = pushEnv;
     const never = () => new Promise(() => {});
-    const stuck = new WeakSet<object>();
-    pushEnv = { ...usual, DB: { batch: (all: D1PreparedStatement[]) => (all.some((one) => stuck.has(one)) ? never() : env.DB.batch(all)), prepare: (text: string) => {
-      const real = env.DB.prepare(text);
-      const bind = (...args: unknown[]) => {
-        if (!(text + JSON.stringify(args)).includes(hangs)) return real.bind(...args);
-        const one = { run: never, all: never, first: never };
-        stuck.add(one);
-        return one;
-      };
-      return { bind, all: () => real.all(), first: () => real.first(), run: () => real.run() };
-    } } as unknown as D1Database };
+    pushEnv = { ...usual, DB: {
+      batch: (all: D1PreparedStatement[]) => env.DB.batch(all),
+      prepare: (text: string) => (text.includes(FINDING_PHONES) ? { bind: () => ({ all: never }) } : env.DB.prepare(text)),
+    } as unknown as D1Database };
     const { patience } = pauses;
     pauses.patience = 300;
     try {
@@ -696,11 +561,54 @@ describe("while the database is down", () => {
       pauses.patience = patience;
       pushEnv = usual;
     }
-    answer = () => new Response(null, { status: 200 });
     await aMinuteLater(sam);
-    await allowPushes(lee);
-    if (hangs !== FINDING_PHONES) await allowPushes(kim);
-    expect(sent).toHaveLength(3);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("whoever was told isn't told again when what the others missed can't be kept", async () => {
+    const [, sam] = await pals();
+    await palUp(sam, await account("Kim"));
+    await whileDown(() => drop(sam, "stanky", "all", pushEnv), KEEPING_MISSED);
+    expect(sent).toHaveLength(1);
+    expect(await aMinuteLater(sam)).toBe(false);
+    await whileDown(() => drop(sam, "stanky", "all", pushEnv));
+    await aMinuteLater(sam, down(KEEPING_MISSED));
+    expect(sent).toHaveLength(2);
+    expect(await aMinuteLater(sam)).toBe(false);
+    expect(sent).toHaveLength(2);
+  });
+
+  it("a reaction taken back isn't told, and one that was changed or done again is told once, as it is now", async () => {
+    const [ari, sam] = await pals();
+    const react = (id: string, emoji: string) => post(sam, `/v1/drops/${id}/reactions`, { emoji });
+    const unreact = (id: string) => call(`/v1/drops/${id}/reactions`, { method: "DELETE", token: sam.token });
+    const tellsLate = async (work: (id: string) => Promise<unknown>) => {
+      sent = [];
+      const { id } = await drop(ari);
+      await whileDown(() => work(id));
+      while (await aMinuteLater(sam));
+      return sent;
+    };
+    expect(await tellsLate(async (id) => { await react(id, "🙌"); await unreact(id); })).toEqual([]);
+    for (const again of [false, true]) {
+      const told = await tellsLate(async (id) => { await react(id, "💩"); if (again) await unreact(id); await new Promise((done) => setTimeout(done, 5)); await react(id, "🔥"); });
+      expect(told).toEqual([expect.stringContaining("🔥")]);
+    }
+  });
+
+  it("somebody who muted them hears nothing when they've since signed in to another account", async () => {
+    const [ari, sam] = await pals();
+    await call(`/v1/pals/${sam.id}`, { method: "PATCH", token: ari.token, body: { muted: true } });
+    await whileDown(() => drop(sam, "stanky", "all", pushEnv));
+    const other = await account("Other");
+    await env.DB.batch([
+      env.DB.prepare("UPDATE drops SET from_id = ?2 WHERE from_id = ?1").bind(sam.id, other.id),
+      env.DB.prepare("UPDATE pals SET pal_id = ?2 WHERE pal_id = ?1").bind(sam.id, other.id),
+      env.DB.prepare("UPDATE pals SET account_id = ?2 WHERE account_id = ?1").bind(sam.id, other.id),
+      env.DB.prepare("DELETE FROM accounts WHERE id = ?1").bind(sam.id),
+    ]);
+    await aMinuteLater(sam);
+    expect(sent).toEqual([]);
   });
 
   it("is kept even when that takes a few goes", async () => {

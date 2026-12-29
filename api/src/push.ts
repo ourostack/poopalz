@@ -291,7 +291,7 @@ export async function sendPush(env: Env, devices: Device[], message: PushMessage
     await wait(pause);
     for (const [token, answer] of await send(left)) answers.set(token, answer);
   }
-  await countRefused(env, answers, until);
+  await countRefused(env, answers);
   return answers;
 }
 
@@ -342,7 +342,7 @@ async function sendApns(env: Env, devices: Device[], message: PushMessage & { co
         if (!gone) console.error(`apns: ${res.status} ${reason} for ${device.environment} device`);
         // A bad token is one of ours sent to the wrong place, so it counts as refused, and it's no use again either.
         if (gone || reason === "BadDeviceToken") {
-          await inTime(until, () => again(() => env.DB.prepare("DELETE FROM devices WHERE apns_token = ?1").bind(device.apns_token).run(), until));
+          await again(() => env.DB.prepare("DELETE FROM devices WHERE apns_token = ?1").bind(device.apns_token).run(), until);
         }
       } catch (err) {
         console.error("apns: send failed", err);
@@ -354,7 +354,7 @@ async function sendApns(env: Env, devices: Device[], message: PushMessage & { co
 }
 
 /** Every push Apple or Google should have taken and didn't, whatever it was for. The daily canary opens an issue for one. */
-async function countRefused(env: Env, answers: Map<string, Answer>, until: number): Promise<void> {
+async function countRefused(env: Env, answers: Map<string, Answer>): Promise<void> {
   const refused = [...answers.values()].filter((one) => one === "refused").length;
-  if (refused > 0) await inTime(until, () => addOne(env.DB, "push_refused", "api", refused)).catch((err) => console.error("push: could not count a refusal", err));
+  if (refused > 0) await addOne(env.DB, "push_refused", "api", refused).catch((err) => console.error("push: could not count a refusal", err));
 }

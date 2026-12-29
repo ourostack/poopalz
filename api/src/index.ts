@@ -164,7 +164,6 @@ async function deleteMe(c: Ctx): Promise<Response> {
     db.prepare("DELETE FROM hidden WHERE account_id = ?1 OR hidden_id = ?1").bind(account.id),
     db.prepare("DELETE FROM devices WHERE account_id = ?1").bind(account.id),
     db.prepare("DELETE FROM missed WHERE account_id = ?1 OR from_id = ?1").bind(account.id),
-    db.prepare("DELETE FROM taken WHERE account_id = ?1").bind(account.id),
     db.prepare("DELETE FROM said WHERE account_id = ?1").bind(account.id),
     db.prepare("DELETE FROM gut_logs WHERE account_id = ?1").bind(account.id),
     db.prepare("DELETE FROM bowl_keys WHERE account_id = ?1").bind(account.id),
