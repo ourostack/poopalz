@@ -197,10 +197,10 @@ export async function checkPings({ env = process.env, fetchImpl = fetch, log = c
   const counts = Object.fromEntries(rows.map((row) => [row.name, row.count]));
   const wrong = [
     counts.pings_broken && `${counts.pings_broken} time(s), a phone that allows pings couldn't register for them. Either iOS gave it no token (check the app's push entitlement and profile) or POST /v1/devices refused it (check the Worker's logs).`,
-    counts.push_refused && `${counts.push_refused} time(s), Apple refused a push it should have taken. The Worker's logs give the reason: search them for "apns:".`,
+    counts.push_refused && `${counts.push_refused} time(s), Apple or Google refused a push it should have taken. The Worker's logs give the reason: search them for "apns:" and "fcm:".`,
   ].filter(Boolean);
   if (wrong.length) return `Since ${since}: ${wrong.join(" ")} \`node scripts/how-its-going.mjs --days 2\` shows the totals.`;
-  log(`Pings: since ${since}, every phone that allows them could register, and Apple refused none.`);
+  log(`Pings: since ${since}, every phone that allows them could register, and Apple and Google refused none.`);
   return null;
 }
 
