@@ -13,16 +13,17 @@ on:
 
 permissions: {}
 
-concurrency: pages
+concurrency: pages-probe-736b
 
 jobs:
   pages:
     name: Save the pages
     permissions: { contents: read, issues: write, actions: read }
-    uses: ourostack/ouro-ui-apple/.github/workflows/feel-phones.yml@main
+    uses: ourostack/ouro-ui-apple/.github/workflows/feel-phones.yml@arimendelow/main-screen-fits-a-shut-duo
     with:
       name: Poopalz pages
       pages-only: true
+      tooling-ref: arimendelow/main-screen-fits-a-shut-duo
       app-ref: ${{ inputs.sha }}
       project: Poopalz.xcodeproj
       scheme: Poopalz
