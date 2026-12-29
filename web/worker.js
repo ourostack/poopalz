@@ -7,7 +7,7 @@ const open = async (f) => { const { wasi, i, ms } = await load(f); wasi.initiali
 onmessage = async ({ data: [file, what] }) => {
   let at = "opening";
   try {
-    if (what === "speed") { const { wasi, i, ms } = await load(file); say("speed ready in " + ms.toFixed(0) + " ms"); wasi.start(i); }
+    if (what.startsWith("speed")) { const { wasi, i, ms } = await load(file); say("speed ready in " + ms.toFixed(0) + " ms"); if (what === "speed after 30 s") await new Promise((r) => setTimeout(r, 30000)); wasi.start(i); }
     else {
       const { on, ms } = await open(file);
       if (what === "door") { let right = 0; const script = await (await fetch("/script.json")).json(); for (const [line, want] of script) { at = line; const got = on(line); if (got === want) right++; else say("wrong: " + line + " gave " + got + " and not " + want); } say("DOOR " + right + " of " + script.length + " right, ready in " + ms.toFixed(0) + " ms"); }

@@ -34,7 +34,7 @@ jobs:
           cp .w/release/DoorWeb.wasm web/DoorBig.wasm
           npm i --silent --prefix opt binaryen; W=opt/node_modules/.bin/wasm-opt
           swift build -c release --swift-sdk swift-6.4.4-RELEASE_wasm --scratch-path .wf --product Speed -Xswiftc -O 2>&1 | grep -E "error|Build" | tail
-          $W --strip-debug -O3 --all-features .w/release/Speed.wasm -o web/SpeedSmallOpt.wasm && $W --strip-debug -O3 --all-features .wf/release/Speed.wasm -o web/SpeedFastOpt.wasm; cp .wf/release/Speed.wasm web/SpeedFast.wasm
+          $W --strip-debug -O3 --mvp-features --enable-bulk-memory --enable-sign-ext --enable-mutable-globals --enable-nontrapping-float-to-int --enable-reference-types --enable-multivalue .w/release/Speed.wasm -o web/SpeedSmallOpt.wasm && $W --strip-debug -O3 --mvp-features --enable-bulk-memory --enable-sign-ext --enable-mutable-globals --enable-nontrapping-float-to-int --enable-reference-types --enable-multivalue .wf/release/Speed.wasm -o web/SpeedFastOpt.wasm; cp .wf/release/Speed.wasm web/SpeedFast.wasm
           for f in web/*.wasm; do echo "$f $(wc -c < $f) bytes, zipped $(gzip -9c $f | wc -c)"; done
       - uses: actions/upload-artifact@v4
         with: { name: web, path: web }
@@ -47,6 +47,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: web }
       - run: npm init -y >/dev/null && npm i --silent playwright@1.41.2 @bjorn3/browser_wasi_shim@0.4.2 && npx playwright install --with-deps >/dev/null 2>&1; node run.mjs
+      - run: npm i --silent playwright@latest && npx playwright install --with-deps >/dev/null 2>&1; node run.mjs
   android:
     continue-on-error: true
     runs-on: ubuntu-24.04

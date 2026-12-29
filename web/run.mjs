@@ -7,13 +7,13 @@ for (const kind of [chromium, firefox, webkit]) {
   let it = await kind.launch();
   const go = async (file, what) => {
     let lines;
-    try { const p = await it.newPage(); await p.goto("http://localhost:8123/"); lines = await within(what === "speed" ? 180000 : 30000, p.evaluate(([f, w]) => window.go(f, w), [file, what])); await within(5000, p.close()); }
+    try { const p = await it.newPage(); await p.goto("http://localhost:8123/"); lines = await within(what.startsWith("speed") ? 180000 : 30000, p.evaluate(([f, w]) => window.go(f, w), [file, what])); await within(5000, p.close()); }
     catch (e) { lines = [...(lines ?? []), "COUNT " + what + " " + e.message.split("\n")[0]]; within(3000, it.close()).catch(() => {}); it = await kind.launch(); }
     for (const l of lines) console.log("BROWSER", kind.name(), it.version(), file.slice(1, -5), l);
     return lines.join("\n");
   };
   await go("/DoorBig.wasm", "door");
-  for (const f of ["Speed", "SpeedSmallOpt", "SpeedFast", "SpeedFastOpt"]) await go("/" + f + ".wasm", "speed");
+  for (const f of ["Speed", "SpeedSmallOpt"]) for (const how of ["speed", "speed after 30 s"]) { console.log("BROWSER", kind.name(), f, how); await go("/" + f + ".wasm", how); }
   within(3000, it.close()).catch(() => {});
 }
 process.exit(0);
