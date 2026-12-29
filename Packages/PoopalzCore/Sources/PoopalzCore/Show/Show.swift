@@ -69,7 +69,7 @@ public struct Show: Sendable {
         var patience = 0.0, came = 0.0
     }
 
-    struct Speech: Sendable { var text = "", at = -9.0, until = -9.0, talks = 0.0 }
+    struct Speech: Sendable { var text = "", at = -9.0, until = -9.0 }
     struct Sound: Sendable { var who: Who, at: Double, text: String }
     struct Burst: Sendable { var at: Double, bit: Bit, count: Int, x, y, speed: Double, seed: Int }
 
@@ -242,7 +242,7 @@ public struct Show: Sendable {
 
     private mutating func say(_ t: Double, _ text: String, _ hold: Double = 0) {
         if t < speech.until, hold == 0 { return }
-        speech = Speech(text: text, at: t, until: t + hold, talks: Self.clamp(Double(text.count) * 0.05, 0.5, 2.2))
+        speech = Speech(text: text, at: t, until: t + hold)
     }
     private mutating func hush() { speech.until = -9 }
     private mutating func noise(_ who: Who, _ t: Double, _ text: String) {
@@ -1211,7 +1211,6 @@ public struct Show: Sendable {
         var x, y, h, sx, sy, spin, nod, skew, opacity: Double
         var pose: Pose
         var face: Face
-        var mouth: Mouth?
         var look: Point
         var blinks: Bool
     }
@@ -1230,16 +1229,11 @@ public struct Show: Sendable {
         }
         let breath = 1 + (isStill ? 0 : Self.breath(t, Self.hash(a.seed, 9), a.seed) * (a.doing.act == .sleep ? 0.024 : 0.012))
         let scale = now.h / Self.height, tall = 1 - py / 150 * (py < 0 ? 1 : 0.7)
-        // Whoever's talking moves his mouth, and his face goes with the words.
-        var face = now.face, mouth: Mouth?
+        var face = now.face
         if let making = a.making, t >= making.at, t < making.until, ![.sleep, .run, .tumble].contains(a.doing.act) { face = making.face }
-        if a.who == .me, speech.text != "…", !speech.text.hasPrefix("Zzz"), t >= speech.at, t < speech.at + speech.talks, phase != .out {
-            let u = t - speech.at
-            mouth = [.small, .grin, .oh, .grin, .small, .smile][Self.whole(u * 9 + Self.hash(Self.whole(u * 4.5), a.seed) * 2) % 6]
-        }
         let look = gaze(a, t)
         return Figure(who: a.who, x: now.x, y: now.y, h: now.h, sx: scale / max(0.4, squash * tall * breath).squareRoot(), sy: scale * squash * tall * breath, spin: now.spin, nod: nod,
-                      skew: -px * 0.42, opacity: now.opacity, pose: now.pose, face: face, mouth: mouth,
+                      skew: -px * 0.42, opacity: now.opacity, pose: now.pose, face: face,
                       look: Point((look.x + 0.5).rounded(.down), (look.y + 0.5).rounded(.down)), blinks: blinks(a, t))
     }
 
@@ -1251,7 +1245,7 @@ public struct Show: Sendable {
 
     /// Nothing's going on but breathing and blinking, so it can be drawn less often.
     public func isQuiet(at t: Double) -> Bool {
-        band == 0 && phase != .send && phase != .out && held == nil && t - lastTouch > 2 && t > speech.at + speech.talks
+        band == 0 && phase != .send && phase != .out && held == nil && t - lastTouch > 2 && t >= speech.at
             && !sounds.contains { t - $0.at < 1 } && !bursts.contains { t - $0.at < 1.4 }
             && all.allSatisfy { a in
                 [.home, .sleep].contains(a.doing.act) && t - a.doing.at > 1 && !(a.hits + a.nods).contains { t - $0.at < 2 } && a.pulled.map { t - $0.at > 2 } ?? true
