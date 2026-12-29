@@ -225,12 +225,9 @@ final class AppModel {
         static let whereStopSeen = "poopalz.whereStopSeen"
         /// Each account's own is this with its id on the end.
         static let toShow = "poopalz.toShow"
-<<<<<<< HEAD
         /// Each account's own is this with its id on the end.
         static let tooOld = "poopalz.tooOld"
-=======
         static let toDelete = "poopalz.toDelete"
->>>>>>> origin/main
         static let pendingInvite = "poopalz.pendingInvite"
         static let usedAnotherAPI = "poopalz.usedAnotherAPI"
     }
@@ -949,17 +946,12 @@ final class AppModel {
         // This says how it went itself.
         if let mine = brewing(room.dropID) { stillSaysWaiting[mine.id] = nil }
         let result = await drop(type, to: .pals([]), brewed: room.dropID)
-<<<<<<< HEAD
         let words = { [weak self] (outcome: DropOutcome) -> String in
             if case .sent(let recipients) = outcome, recipients != 0 { return "Your pals can see how it ended." }
             return self?.words(for: outcome, to: .pals([])) ?? ""
         }
         room.land(type, dropID: result.dropID, saying: words(result.outcome))
         sayWhenItStopsWaiting(result, in: room, words)
-=======
-        let words = if case .sent(let recipients) = result.outcome, recipients != 0 { "Your pals can see how it ended." } else { words(for: result.outcome, to: .pals([])) }
-        room.land(type, dropID: result.dropID, saying: words)
->>>>>>> origin/main
     }
 
     /// Whether your log keeps roughly where each one was. Off until you turn it on, and off again once any of your phones forgets.
@@ -1089,14 +1081,13 @@ final class AppModel {
     /// Sends what's waiting: on launch, on foreground, when the network comes back (`force`), and on each backoff.
     /// The client id makes a resend safe: the API answers a repeat with the original drop.
     func flushOutbox(force: Bool = false) async {
-<<<<<<< HEAD
-        await stayingAwake { await sendWaiting(force: force) }
+        await stayingAwake {
+            if force { await sendDeletes() }
+            await sendWaiting(force: force)
+        }
     }
 
     private func sendWaiting(force: Bool) async {
-=======
-        if force { await sendDeletes() }
->>>>>>> origin/main
         guard !outbox.isEmpty, let id = account?.id, flushing != id else { return }
         let session = session
         flushing = id
