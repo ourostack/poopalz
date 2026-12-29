@@ -165,6 +165,61 @@ final class TwoPhones: XCTestCase {
         try phone.post("done")
     }
 
+    /// Felix says "Not now" both times, and Nora sends one. Nora reads that it was sent, which is true, and Felix can see
+    /// that pings are off and turn them on.
+    @MainActor func testSender() async throws {
+        let phone = try OuroPhone(self)
+        try launch(phone, tapsNewest: false)
+        try await signUp(phone, as: "Nora")
+        try tap(phone, "duo.another")
+        try tap(phone, "invite.share")
+        copyFromTheShareSheet(app, patience: patience)
+        try tap(phone, "onboarding.skipNotify")
+        try tap(phone, "duo.solo")
+        try openTab(phone, "Pals")
+        let mine = app.buttons["pals.myCode"]
+        XCTAssertTrue(mine.waitForExistence(timeout: patience))
+        try phone.post("invite", XCTUnwrap(mine.label.split(separator: " ").last.map(String.init)))
+
+        try phone.wait(for: "said-no-twice", timeout: turn)
+        phone.goHome()
+        app.activate()
+        try openTab(phone, "Drop")
+        try tap(phone, "wheel.drop")
+        let words = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Sent to 1 pal.'")).firstMatch
+        XCTAssertTrue(words.waitForExistence(timeout: patience), "Nora should read that it was sent")
+        phone.shot("sent")
+        try phone.post("dropped")
+        try phone.wait(for: "done", timeout: turn)
+    }
+
+    @MainActor func testPingsOff() async throws {
+        let phone = try OuroPhone(self)
+        let code = try phone.wait(for: "invite", timeout: turn)
+        try launch(phone, tapsNewest: false)
+        app.open(try XCTUnwrap(URL(string: "poopalz://p/\(code)")))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Nora (@'")).firstMatch.waitForExistence(timeout: patience))
+        try await signUp(phone, as: "Felix")
+        try tap(phone, "onboarding.skipNotify")
+        try tap(phone, "wheel.drop")
+        try tap(phone, "celebration.done")
+        try tap(phone, "onboarding.skipNotify")
+        try phone.post("said-no-twice")
+
+        try phone.wait(for: "dropped", timeout: turn)
+        try openTab(phone, "Me")
+        let off = app.buttons.matching(NSPredicate(format: "identifier == 'me.pings' AND label BEGINSWITH 'Pings are off'")).firstMatch
+        XCTAssertTrue(off.waitForExistence(timeout: patience), "nothing tells Felix that pings are off")
+        phone.shot("pings-are-off")
+        off.tap()
+        try phone.allowNotifications(timeout: patience)
+        // GitHub's simulators can't register, so there it may say that instead.
+        XCTAssertTrue(off.waitForNonExistence(timeout: patience), "it still says they're off")
+        XCTAssertTrue(app.buttons["me.settings"].exists, "Felix isn't on Me any more")
+        phone.shot("pings-are-on")
+        try phone.post("done")
+    }
+
     /// A pal comes in from the push itself, on a Mac that gets real ones. scripts/walk-sender.mjs plays Riley, the sender:
     /// first while Riley is still there, then the same with the app closed for good, then after Riley has left.
     @MainActor func testPalComesInByPush() async throws {
@@ -422,11 +477,11 @@ final class TwoPhones: XCTestCase {
 
     // MARK: Steps both take
 
-    @MainActor private func launch(_ phone: OuroPhone) throws {
+    @MainActor private func launch(_ phone: OuroPhone, tapsNewest: Bool = true) throws {
         let api = try XCTUnwrap(phone.backendPort2)
         app.launchArguments = ["-PoopalzAPIBase", "http://127.0.0.1:\(api)", "-PoopalzReset", "YES", "-PoopalzPlayState", "YES"]
         // With no push to tap, coming back to the app does what tapping it does.
-        if !phone.getsPushes { app.launchArguments += ["-PoopalzTapNewest", "YES"] }
+        if tapsNewest, !phone.getsPushes { app.launchArguments += ["-PoopalzTapNewest", "YES"] }
         app.launch()
     }
 
