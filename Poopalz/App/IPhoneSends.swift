@@ -2,9 +2,9 @@ import Foundation
 import PoopalzCore
 import UIKit
 
-/// Gives iOS a copy of every drop that's waiting, so it goes when there's signal, even with the app asleep. The copy has the
-/// drop's own key, so however many get through the API makes one drop and tells each pal once. Swiping the app away
-/// is the one thing that takes the copies back.
+/// Gives iOS a copy of the drop that has waited longest, so it goes when there's signal, even with the app asleep. Then iOS
+/// wakes the app, which sends the rest. The copy has the drop's own key, so however many get through the API makes one drop
+/// and tells each pal once. Swiping the app away is the one thing that takes the copy back.
 @MainActor final class IPhoneSends: NSObject {
     /// How long the app's own try gets first.
     static let headStart: TimeInterval = 20
@@ -34,11 +34,12 @@ import UIKit
         session = URLSession(configuration: how, delegate: self, delegateQueue: .main)
     }
 
-    /// Makes iOS's copies the same as what's waiting: adds what's new, and takes back what has gone or changed.
+    /// Makes iOS's copy the same as the first of what's waiting, and takes back one that has gone or changed.
+    /// Only the first, as iOS sends several in any order, and a 🚨 would reach your pals before the poo that came before it.
     func keep(_ drops: [OutboxDrop]) {
         // Made now, while whoever is signed in is whose drops these are.
         var copies: [String: Copy] = [:]
-        for drop in drops { if let request = try? request(drop) { copies[Self.label(drop)] = Copy(drop: drop, request: request) } }
+        for drop in drops.prefix(1) { if let request = try? request(drop) { copies[Self.label(drop)] = Copy(drop: drop, request: request) } }
         wanted = copies
         guard matching == nil else { return }
         matching = Task {
