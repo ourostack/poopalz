@@ -13,9 +13,11 @@ struct PooWheel: View {
     var id = "wheel"
     /// False until somebody turns it or taps a kind, where the middle sends straight away: it waits, and says "Pick one".
     var isPicked: Binding<Bool> = .constant(true)
-    /// It's straining while this one is on its way, and drops out of the middle once it's gone.
+    /// Who's in the middle. With somebody in it the middle is theirs, and what sends is a button under them. Without, the
+    /// middle is the button.
+    var stage: ShowStage?
+    /// One's on its way.
     var isSending = false
-    var isAway = false
     var onDrop: () -> Void
 
     static let types = PooType.onTheWheel
@@ -27,6 +29,7 @@ struct PooWheel: View {
     @State private var lastSample = Date()
     @State private var dragDistance: CGFloat = 0
     @State private var coasting: Task<Void, Never>?
+    @State private var landing: Task<Void, Never>?
     /// The finger on the middle slid, as if to turn it.
     @State private var slid = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -40,10 +43,13 @@ struct PooWheel: View {
 
     private var current: Int { Self.index(for: rotation) }
 
-    /// The ring's inner edge, as a share of its outer radius (his `Segments circle`: 197 of 346.4).
-    static let innerRatio: CGFloat = 0.57
-    /// The teal centre's radius, as a share of the wheel's.
-    static let centreRatio: CGFloat = 0.5
+    /// The ring's outer edge, of the 200 there's room for, and its inner edge as a share of that.
+    static let outer: CGFloat = 188
+    static let innerRatio: CGFloat = 0.66
+    /// The middle's radius, as a share of the room there is.
+    static let centreRatio: CGFloat = 0.52
+    /// The same by night: the wheel is a thing on the page, with colours of its own.
+    static let cream = Color(hex: 0xFCF5EB)
 
     var body: some View {
         GeometryReader { geometry in
@@ -54,8 +60,9 @@ struct PooWheel: View {
             ZStack {
                 // The shadow is on a disc that never turns, so it stays put while the ring turns.
                 Circle()
-                    .fill(Palette.cream)
-                    .shadow(color: Palette.brown.opacity(0.22), radius: 16, y: 8)
+                    .fill(Self.cream)
+                    .frame(width: 384 * Self.unit(radius), height: 384 * Self.unit(radius))
+                    .shadow(color: Palette.brown.opacity(0.22), radius: 12, y: 6)
                     .accessibilityHidden(true)
                 ring(radius: radius)
                     .frame(width: side, height: side)
@@ -99,28 +106,72 @@ struct PooWheel: View {
 
     // MARK: Drawing
 
-    /// His ring: slices in his greens running to brown, cream gaps between them, each kind's emoji as text.
+    /// Points for each of the ring's 200, which leaves room for the slice you're on to stand out.
+    private static func unit(_ radius: CGFloat) -> CGFloat { radius / 200 }
+
+    /// A slice for each kind in its own colour, on cream. The one you're on stands out, and every emoji stays upright.
     private func ring(radius: CGFloat) -> some View {
-        let inner = radius * Self.innerRatio
-        let middle = (radius + inner) / 2
+        let unit = Self.unit(radius), middle = Self.outer * (1 + Self.innerRatio) / 2 * unit
         return ZStack {
             ForEach(Array(Self.types.enumerated()), id: \.element) { index, type in
-                let angle = Double(index) * Self.segment
-                RingSlice(start: .degrees(angle - Self.segment / 2 - 90), end: .degrees(angle + Self.segment / 2 - 90), innerRatio: Self.innerRatio)
-                    .fill(Color(hex: Palette.wheel[index % Palette.wheel.count]))
-                RingSlice(start: .degrees(angle - Self.segment / 2 - 90), end: .degrees(angle + Self.segment / 2 - 90), innerRatio: Self.innerRatio)
-                    .stroke(Palette.cream, lineWidth: max(2, radius * 0.018))
-                Text(type.emoji)
-                    .font(.system(size: radius * 0.17))
-                    .shadow(color: .black.opacity(0.15), radius: 1.5, y: 1)
-                    .rotationEffect(.degrees(angle))
-                    .position(x: radius + sin(angle * .pi / 180) * middle, y: radius - cos(angle * .pi / 180) * middle)
+                let angle = Double(index) * Self.segment, isOn = index == current, out = middle + (isOn ? 11 * unit : 0)
+                let slice = RingSlice(start: .degrees(angle - Self.segment / 2 - 90), end: .degrees(angle + Self.segment / 2 - 90), innerRatio: Self.innerRatio)
+                ZStack {
+                    slice.fill(Color(Show.color(of: type)))
+                        .overlay(slice.stroke(Self.cream, style: StrokeStyle(lineWidth: 4 * unit, lineJoin: .round)))
+                        .frame(width: Self.outer * 2 * unit, height: Self.outer * 2 * unit)
+                        .scaleEffect(isOn ? 1.055 : 1)
+                    Text(type.emoji)
+                        .font(.system(size: 31 * unit))
+                        .scaleEffect(isOn ? 1.3 : 1)
+                        .rotationEffect(.degrees(-rotation))
+                        .offset(x: sin(angle * .pi / 180) * out, y: -cos(angle * .pi / 180) * out)
+                }
+                .animation(reduceMotion ? nil : .snappy(duration: 0.18), value: isOn)
+                .zIndex(isOn ? 1 : 0)
             }
         }
     }
 
-    /// His teal centre (`Oval 161`): a disc with a point at the top that marks the kind you're on. It never turns.
-    private func centre(radius: CGFloat) -> some View {
+    /// The middle: a disc with a point at the top that marks the kind you're on. It never turns.
+    @ViewBuilder private func centre(radius: CGFloat) -> some View {
+        if let stage {
+            ShowWindow(stage: stage, unit: Self.unit(radius), id: "\(id).poo")
+            sendButton(unit: Self.unit(radius))
+        } else {
+            drop(radius: radius)
+        }
+    }
+
+    /// Across the bottom of the window, so the rest of it is his to be poked in.
+    private func sendButton(unit: CGFloat) -> some View {
+        let height = min(50, max(44, 57 * unit))
+        return Button(action: drop) {
+            VStack(spacing: 0) {
+                Text(action).font(.poopalz(size: min(17, max(14, 21 * unit)), weight: .heavy, relativeTo: .headline))
+                Text(selection.hashtag).font(.poopalz(size: min(13, max(11, 16 * unit)), weight: .bold, relativeTo: .caption))
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .foregroundStyle(Palette.cream)
+            .padding(.horizontal, 24)
+            // Any bigger and it covers him.
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            .frame(minWidth: 132 * unit)
+            .frame(height: height)
+            .background(Palette.accent, in: .capsule)
+            .shadow(color: .black.opacity(0.25), radius: 3, y: 3)
+            .contentShape(.capsule)
+        }
+        .buttonStyle(.ouroPress)
+        .fixedSize()
+        .offset(y: 123 * unit - height / 2)
+        .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { slid = hypot($0.translation.width, $0.translation.height) > 20 })
+        .accessibilityLabel("\(action), with \(selection.hashtag)")
+        .accessibilityIdentifier("\(id).drop")
+    }
+
+    private func drop(radius: CGFloat) -> some View {
         let disc = radius * Self.centreRatio
         return Button(action: drop) {
             VStack(spacing: radius * 0.02) {
@@ -128,11 +179,6 @@ struct PooWheel: View {
                     Text(selection.emoji)
                         .font(.system(size: radius * 0.24))
                         .contentTransition(.numericText())
-                        .scaleEffect(x: isSending ? 1.2 : 1, y: isSending ? 0.8 : 1, anchor: .bottom)
-                        .animation(isSending && !reduceMotion ? .easeInOut(duration: 0.09).repeatForever() : .snappy, value: isSending)
-                        .offset(y: isAway && !reduceMotion ? radius * 4 : 0)
-                        .animation(isAway ? .easeIn(duration: 0.4) : .bouncy, value: isAway)
-                        .zIndex(1)
                 }
                 Text(isPicked.wrappedValue ? selection.hashtag : "Pick one")
                     .font(.poopalz(size: radius * 0.13, weight: .medium, relativeTo: .title3))
@@ -151,8 +197,7 @@ struct PooWheel: View {
                         .minimumScaleFactor(0.6)
                         .padding(.horizontal, radius * 0.08)
                         .padding(.vertical, radius * 0.025)
-                        .background(Color(hex: 0xFCF5EB), in: .capsule)
-                        .opacity(isSending ? 0.6 : 1)
+                        .background(Self.cream, in: .capsule)
                 }
             }
             .padding(.horizontal, disc * 0.18)
@@ -160,9 +205,9 @@ struct PooWheel: View {
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             .frame(width: disc * 2, height: disc * 2)
             .background {
-                Teardrop(tip: (Self.innerRatio * radius + radius * 0.03) / disc)
+                Teardrop(tip: 1.25)
                     .fill(Palette.teal)
-                    .overlay(Teardrop(tip: (Self.innerRatio * radius + radius * 0.03) / disc).stroke(Palette.cream, lineWidth: max(3, radius * 0.03)))
+                    .overlay(Teardrop(tip: 1.25).stroke(Self.cream, lineWidth: max(3, radius * 0.03)))
                     .shadow(color: .black.opacity(0.18), radius: 6, y: 3)
             }
             .contentShape(.circle)
@@ -190,6 +235,7 @@ struct PooWheel: View {
         DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space))
             .onChanged { value in
                 coasting?.cancel()
+                landing?.cancel()
                 let angle = Self.angle(of: value.location, around: center)
                 let now = Date()
                 if let last = dragLast {
@@ -199,7 +245,9 @@ struct PooWheel: View {
                     rotation += delta
                     let dt = max(now.timeIntervalSince(lastSample), 1.0 / 240)
                     velocity = velocity * 0.6 + (delta / dt) * 0.4
+                    tell(velocity, by: delta)
                 } else {
+                    stage?.touch()
                     velocity = 0
                     dragDistance = 0
                 }
@@ -219,11 +267,16 @@ struct PooWheel: View {
             }
     }
 
+    /// Whoever's in the middle runs along with it.
+    private func tell(_ speed: Double, by degrees: Double) {
+        stage?.turn(to: Self.types[current], speed: max(2, abs(speed)), clockwise: speed >= 0, by: degrees)
+    }
+
     /// Tapping a segment turns the wheel to it.
     private func tap(at point: CGPoint, center: CGPoint) {
         // The middle is the button's, even if the tap got past it. The nearest kind to it is anybody's guess.
-        guard hypot(point.x - center.x, point.y - center.y) > center.x * Self.innerRatio else {
-            if isPicked.wrappedValue { drop() }
+        guard hypot(point.x - center.x, point.y - center.y) > Self.outer * Self.innerRatio * Self.unit(center.x) else {
+            if stage == nil, isPicked.wrappedValue { drop() }
             return
         }
         let angle = Self.angle(of: point, around: center)
@@ -256,6 +309,7 @@ struct PooWheel: View {
                 let dt = now.timeIntervalSince(last)
                 last = now
                 rotation += velocity * dt
+                tell(velocity, by: velocity * dt)
                 velocity *= pow(0.18, dt)
             }
             if !Task.isCancelled { settle(to: rotation) }
@@ -269,6 +323,14 @@ struct PooWheel: View {
         withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.38, dampingFraction: 0.55)) {
             rotation = snapped
             isPicked.wrappedValue = true
+        }
+        guard let stage else { return }
+        tell(2, by: 0)
+        landing?.cancel()
+        landing = Task {
+            // Once it has stopped wobbling.
+            try? await Task.sleep(for: .seconds(0.4))
+            if !Task.isCancelled { stage.land(on: Self.types[Self.index(for: snapped)]) }
         }
     }
 }

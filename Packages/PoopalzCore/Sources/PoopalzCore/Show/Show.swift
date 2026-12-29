@@ -91,6 +91,8 @@ public struct Show: Sendable {
     public private(set) var memory: Memory { didSet { if memory != oldValue { remembered += 1 } } }
     /// Counts up each time he's said something new worth keeping.
     public private(set) var remembered = 0
+    /// Counts up each time something lands or is slapped, for a phone to be felt.
+    public private(set) var thumps = 0
     /// Which day it is, for the brush.
     public var today = 0
 
@@ -451,6 +453,7 @@ public struct Show: Sendable {
         if hitOne == .friend { return hit(.friend, t, -6) }
         if t - (pokes.last ?? -9) > 2.6 { pokes = [] }
         pokes.append(t)
+        thumps += 1
         memory.wasPoked = true
         let n = pokes.count, now = stance(me, t), scale = now.h / Self.height
         // Where on him it was, in his own measure.
@@ -757,6 +760,7 @@ public struct Show: Sendable {
         switch what {
         case .line(let text, let hold): say(t, text, hold)
         case .landed(let by):
+            thumps += 1
             hit(.me, t, by)
             burst(t, by < -6 ? .star : .cloud, by < -6 ? 6 : 3, 0, 56)
         case .home(let who):
@@ -764,6 +768,7 @@ public struct Show: Sendable {
             if phase == .write { return start(who, .write, t) }
             if phase != .out && phase != .asleep && band < 2 || who != .me { start(who, .home, t) }
         case .thud:
+            thumps += 1
             hit(.me, t, 4)
             hit(.guest, t, -3)
         case .greet:
@@ -943,6 +948,7 @@ public struct Show: Sendable {
             rest(t)
         case .slap(let who): start(who, .slap, t)
         case .smack(let line):
+            thumps += 1
             for a in all { hit(a.who, t, -5) }
             burst(t, .paper, 30, 0, -40, 1.2)
             say(t, line, 1.5)
@@ -1153,6 +1159,9 @@ public struct Show: Sendable {
                 [.home, .sleep].contains(a.doing.act) && t - a.doing.at > 1 && !(a.hits + a.nods).contains { t - $0.at < 2 } && a.pulled.map { t - $0.at > 2 } ?? true
             }
     }
+
+    /// He's on his way to the loo, or in it, until ``again(at:)``.
+    public var isInTheLoo: Bool { phase == .send }
 
     /// He's been asleep long enough for the phone to rest too. Nothing changes until he's touched.
     public func isFastAsleep(at t: Double) -> Bool { phase == .asleep && guest == nil && cues.isEmpty && t - asleepAt > 12 }

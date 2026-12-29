@@ -45,6 +45,12 @@ extension Show {
         if !o.isAlone { add(at: t + 7.4, line: pick("quiet", Lines.quiet)) }
     }
 
+    /// Asks, and waits for ``answer(at:_:)``. The buttons are on the page.
+    public mutating func ask(at t: Double, _ question: String) {
+        isWaiting = true
+        say(at: t, question, for: 60)
+    }
+
     /// He has had his answer.
     public mutating func answer(at t: Double, _ line: String) {
         isWaiting = false

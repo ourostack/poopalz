@@ -61,12 +61,15 @@ final class FirstDropUITests: XCTestCase {
         start.press(forDuration: 0.02, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
     }
 
-    /// The wheel and its centre share one middle, so the ring turns about the teal disc's centre.
+    /// The wheel and its window share one middle, and Send is straight under it.
     private func assertWheelCentred(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         let wheel = app.otherElements["wheel"].firstMatch.frame
         let drop = app.buttons["wheel.drop"].frame
-        XCTAssertEqual(wheel.midX, drop.midX, accuracy: 1, "wheel \(wheel) vs centre \(drop)", file: file, line: line)
-        XCTAssertEqual(wheel.midY, drop.midY, accuracy: 1, "wheel \(wheel) vs centre \(drop)", file: file, line: line)
+        let window = app.descendants(matching: .any)["wheel.poo"].firstMatch.frame
+        XCTAssertEqual(wheel.midX, drop.midX, accuracy: 1, "wheel \(wheel) vs Send \(drop)", file: file, line: line)
+        XCTAssertEqual(wheel.midX, window.midX, accuracy: 1, "wheel \(wheel) vs window \(window)", file: file, line: line)
+        XCTAssertEqual(wheel.midY, window.midY, accuracy: 1, "wheel \(wheel) vs window \(window)", file: file, line: line)
+        XCTAssertGreaterThan(drop.minY, window.midY, "Send covers whoever's in the window", file: file, line: line)
         XCTAssertEqual(wheel.width, wheel.height, accuracy: 1, "the wheel should be square: \(wheel)", file: file, line: line)
     }
 
@@ -427,6 +430,28 @@ final class FirstDropUITests: XCTestCase {
         wait(for: "label == 'Send, with #gassy'", on: drop)
         proof("widget-kind")
         XCTAssertFalse(app.buttons["celebration.done"].waitForExistence(timeout: 2), "the widget sent something")
+    }
+
+    /// He comes on, says something, has something to say about being poked, and none of it sends.
+    func testPokingYourPoo() {
+        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES"])
+        let poo = app.descendants(matching: .any)["wheel.poo"].firstMatch, says = app.staticTexts["show.says"].firstMatch
+        XCTAssertTrue(poo.waitForExistence(timeout: patience))
+        XCTAssertTrue(says.waitForExistence(timeout: patience), "he never said a word")
+        frames("show-entrance", count: 5)
+        sleep(8)
+        frames("show-visitor", count: 4)
+        let ring = app.otherElements["wheel"].firstMatch, kind = ring.value as? String
+        for _ in 0..<4 { poo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)).tap() }
+        XCTAssertTrue(says.waitForExistence(timeout: patience))
+        frames("show-poked", count: 3)
+        poo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).press(forDuration: 0.1, thenDragTo: poo.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.2)))
+        frames("show-pulled", count: 2)
+        XCTAssertEqual(ring.value as? String, kind, "poking him turned the wheel")
+        XCTAssertFalse(app.buttons["celebration.done"].waitForExistence(timeout: 2), "poking him sent something")
+        app.buttons["wheel.drop"].tap()
+        frames("show-high-five", count: 6)
+        XCTAssertTrue(app.buttons["celebration.done"].waitForExistence(timeout: patience))
     }
 
     /// The loo says when somebody you don't know is there, and nothing about it when they're all pals.

@@ -215,9 +215,9 @@ final class DuoUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(newest.frame.minY, wheel.frame.maxY, "the strip belongs under the wheel")
         XCTAssertTrue(app.buttons["line.text"].isHittable, "you should see what it says before you tap")
         XCTAssertGreaterThanOrEqual(newest.frame.height, 44)
-        let hint = app.staticTexts["cover.hint"]
-        XCTAssertTrue(hint.exists, "a Duo that has never been opened should say what is inside")
-        XCTAssertEqual(hint.label, "Lift the lid: wheel and feed, side by side.")
+        // Your poo says it, once he has said hello.
+        let hint = app.staticTexts.matching(NSPredicate(format: "identifier == 'show.says' AND label BEGINSWITH 'Lift the lid'")).firstMatch
+        XCTAssertTrue(hint.waitForExistence(timeout: patience), "a Duo that has never been opened should say what is inside")
         keep(app, "duo-cover-strip")
         newest.tap()
         XCTAssertTrue(app.staticTexts["feed.name"].firstMatch.waitForExistence(timeout: patience), "tapping the newest drop should show the feed")
