@@ -228,6 +228,27 @@ struct AppModelTests {
         #expect(self.model().isOnboarded)
     }
 
+    /// Tests that close the app and open it again found the sign-in screen, or not, depending on how fast the Mac was (#387).
+    @Test func thePretendServerKnowsYouWhenTheAppOpensAgain() async throws {
+        let account = Account(id: "me-101", name: "Ari", handle: "poopalz_ari", inviteCode: "pal1", signIns: ["apple"])
+        // What the app leaves on the phone when it closes.
+        let left = UserDefaults(suiteName: "poopalz.fake")!
+        left.removePersistentDomain(forName: "poopalz.fake")
+        defer { left.removePersistentDomain(forName: "poopalz.fake") }
+        left.set(try JSONEncoder.poopalz.encode(account), forKey: "poopalz.account")
+        left.set(true, forKey: "poopalz.onboarded")
+        left.set(Data(#"{"off":false,"version":1}"#.utf8), forKey: "poopalz.backup.me-101")
+        let model = AppModel.live(config: AppConfig(
+            apiBase: AppConfig.unnamedAPIBase, fakeAPI: true, seedPals: true, invited: false, seedInvites: false, seedLog: false,
+            lostKey: false, skipOnboarding: true, reset: false, tab: nil, offline: false))
+        await model.refreshPals()
+        #expect(model.isOnboarded)
+        #expect(model.account?.id == account.id)
+        await model.syncLog()
+        await until { model.backup.status == .saved }
+        #expect(model.backup.status == .saved)
+    }
+
     @Test func comingBackOnlySignsIn() async throws {
         let account = Account(id: "u1", name: "Ari", handle: "ari_m", inviteCode: "code1234", signIns: ["apple"])
         let model = model(FakePoopalzService(seed: .crowd(), account: account))
