@@ -25,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -33,16 +34,29 @@ import bot.ouro.ui.app.OuroAppPart
 import bot.ouro.ui.app.OuroAppScreen
 import bot.ouro.ui.app.OuroBrain
 import bot.ouro.ui.hx.OuroTheme
+import bot.ouro.ui.hx.composed.Tune
 import bot.ouro.ui.hx.tokens.OuroThemeName
 import java.util.concurrent.ConcurrentHashMap
 
 private fun log(line: String) { Log.i("TAP", line) }
 
 /** Times along one tap's way, all by the phone's one steady clock, in nanoseconds. */
-private class Way(val touched: Long, val brainFrom: Long, val brainTo: Long, val saving: Boolean) { @Volatile var drawn = 0L }
+private class Way(val touched: Long, val brainFrom: Long, val brainTo: Long, val saving: Boolean) {
+    @Volatile var drawn = 0L
+    /** When each part of the kit's work on the answer was done. */
+    val stages = ConcurrentHashMap<String, Long>()
+}
 
 private object Marks {
     @Volatile var touched = 0L
+    @Volatile private var pressed = 0L
+    @Volatile private var latest: Way? = null
+
+    fun stage(name: String) {
+        val now = System.nanoTime()
+        if (name == "pressed") pressed = now else latest?.stages?.putIfAbsent(name, now)
+    }
+
     private var taps = 0
     private val ways = ConcurrentHashMap<Int, Way>()
     private val brain = HashMap<String, MutableList<Long>>()
@@ -51,7 +65,7 @@ private object Marks {
     fun answered(message: String, from: Long, to: Long, saving: Boolean) {
         val head = message.take(160)
         val kind = Regex("\"type\":\"([a-z]+)\"").find(head)?.groupValues?.get(1) ?: "?"
-        if (kind == "event" && "\"id\":\"react-" in message) ways[++taps] = Way(touched, from, to, saving)
+        if (kind == "event" && "\"id\":\"react-" in message) Way(touched, from, to, saving).let { it.stages["pressed"] = pressed; latest = it; ways[++taps] = it }
         val name = if (kind == "answer") "answer ${if ("file-write" in head) "write" else "read"}" else kind
         brain.getOrPut(name) { mutableListOf() } += to - from
         if (kind == "event" && "\"id\":\"react-" !in message) {
@@ -65,7 +79,7 @@ private object Marks {
     fun frame(begun: Long, ended: Long) {
         for ((tap, way) in ways) if (way.drawn in begun..ended) {
             ways.remove(tap)
-            log("tap $tap ${way.touched} ${way.brainFrom} ${way.brainTo} ${way.drawn} $ended ${if (way.saving) 1 else 0}")
+            log("tap $tap ${way.touched} ${way.brainFrom} ${way.brainTo} ${way.drawn} $ended ${if (way.saving) 1 else 0} ${way.stages.entries.joinToString(" ") { "${it.key}=${it.value}" }}")
         }
     }
 }
@@ -106,7 +120,7 @@ private val parts = mapOf(
     },
     "App.Drop" to OuroAppPart(mapOf("description" to "One drop.", "props" to mapOf("face" to words("Its emoji."), "tint" to words("Which colour."), inside))) {
         Row(
-            Modifier.fillMaxWidth().background(tints[(props["tint"] as String).toInt()], RoundedCornerShape(24.dp)).padding(16.dp),
+            (if (Tune.on) Modifier.graphicsLayer() else Modifier).fillMaxWidth().background(tints[(props["tint"] as String).toInt()], RoundedCornerShape(24.dp)).padding(16.dp),
             Arrangement.spacedBy(12.dp),
         ) {
             BasicText(props["face"] as String, style = TextStyle(fontSize = 40.sp))
@@ -121,6 +135,8 @@ class TapActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        Tune.on = intent.getBooleanExtra("on", false)
+        Tune.mark = Marks::stage
         window.addOnFrameMetricsAvailableListener({ _, m, _ ->
             val begun = m.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP)
             Marks.frame(begun, begun + m.getMetric(FrameMetrics.TOTAL_DURATION))

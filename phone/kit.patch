@@ -1,0 +1,216 @@
+diff --git a/ouro-app/src/main/kotlin/bot/ouro/ui/app/HostRuntime.kt b/ouro-app/src/main/kotlin/bot/ouro/ui/app/HostRuntime.kt
+index 401166c..e35c8d0 100644
+--- a/ouro-app/src/main/kotlin/bot/ouro/ui/app/HostRuntime.kt
++++ b/ouro-app/src/main/kotlin/bot/ouro/ui/app/HostRuntime.kt
+@@ -1,6 +1,7 @@
+ package bot.ouro.ui.app
+ 
+ import bot.ouro.ui.hx.composed.ComposedJson
++import bot.ouro.ui.hx.composed.Tune
+ import java.io.Closeable
+ import java.security.SecureRandom
+ import java.util.UUID
+@@ -455,7 +456,11 @@ internal class HostRuntime(
+                 InboxAction.Count -> store.count(effect.entry)
+                 InboxAction.Delete -> store.delete(effect.entry)
+             }
+-            is HostEffect.Draw -> screen.value = HostScreen.Tree(effect.tree)
++            is HostEffect.Draw -> {
++                Tune.trust(effect.tree)
++                Tune.mark("checked")
++                screen.value = HostScreen.Tree(effect.tree)
++            }
+             is HostEffect.Fallback -> screen.value = HostScreen.Fallback(effect.reason, canCarryOn = false)
+             is HostEffect.OfferTakeover -> screen.value = HostScreen.Fallback(FallbackReason.StoreInUse, canCarryOn = true)
+             is HostEffect.AskTakeover -> store.askToCarryOn()
+@@ -501,6 +506,7 @@ internal class HostRuntime(
+         private var brain: OuroBrain? = null
+         private val asking = AtomicReference<Job?>()
+         @Volatile private var dropped = false
++        private var lastTree: Any? = null
+ 
+         fun ask(message: Json) = thread.execute {
+             try {
+@@ -510,7 +516,16 @@ internal class HostRuntime(
+                     if (dropped) throw CancellationException("dropped")
+                     made.reply(ComposedJson.stringify(message))
+                 }
+-                val parsed = runCatching { ComposedJson.parse(reply) }.getOrElse { "text that isn't JSON" }
++                var parsed = runCatching { ComposedJson.parse(reply) }.getOrElse { "text that isn't JSON" }
++                val tree = (parsed as? Map<*, *>)?.get("tree")
++                if (tree != null) {
++                    Tune.mark("read")
++                    if (Tune.on) {
++                        lastTree = Tune.share(lastTree, tree)
++                        parsed = LinkedHashMap(parsed as Map<*, *>).also { it["tree"] = lastTree }
++                        Tune.mark("shared")
++                    } else lastTree = tree
++                }
+                 if (!dropped) post { replied(parsed, generation) }
+             } catch (failure: Throwable) {
+                 if (!dropped) post {
+diff --git a/ouro-hx/src/main/kotlin/bot/ouro/ui/hx/OuroScreen.kt b/ouro-hx/src/main/kotlin/bot/ouro/ui/hx/OuroScreen.kt
+index a0ae4a2..6ad53a3 100644
+--- a/ouro-hx/src/main/kotlin/bot/ouro/ui/hx/OuroScreen.kt
++++ b/ouro-hx/src/main/kotlin/bot/ouro/ui/hx/OuroScreen.kt
+@@ -29,6 +29,7 @@ import bot.ouro.ui.hx.composed.OuroComposed
+ import bot.ouro.ui.hx.composed.OuroScreenRules
+ import bot.ouro.ui.hx.composed.ScreenCatalog
+ import bot.ouro.ui.hx.composed.TreeProblem
++import bot.ouro.ui.hx.composed.Tune
+ import kotlinx.coroutines.channels.Channel
+ 
+ /** One thing a person did on a screen. */
+@@ -173,20 +174,39 @@ fun OuroScreenDrawing(
+     state: OuroScreenState = remember { OuroScreenState() },
+     image: OuroComposedImage = { url, description, m -> OuroRemoteImage(url, description, m) },
+ ) {
+-    val root = remember(tree) { tree as? ComposedNode ?: ComposedNode.fromJson(tree) }
++    Tune.mark("composing")
++    val made = remember { object { var nodes = java.util.IdentityHashMap<Any, ComposedNode>() } }
++    val root = remember(tree) {
++        if (!Tune.on) tree as? ComposedNode ?: ComposedNode.fromJson(tree)
++        else {
++            // A node that is the same object as before is drawn from the same ComposedNode, which Compose then skips.
++            val old = made.nodes
++            val new = java.util.IdentityHashMap<Any, ComposedNode>()
++            @Suppress("UNCHECKED_CAST")
++            fun node(n: Any?): ComposedNode {
++                val m = n as Map<String, Any?>
++                val children = (m["children"] as List<*>).map(::node)
++                return (old[m] ?: ComposedNode(m["id"] as String, m["component"] as String, m["props"] as Map<String, Any?>, children)).also { new[m] = it }
++            }
++            node(tree).also { made.nodes = new }
++        }
++    }
++    Tune.mark("nodes")
+     val tell by rememberUpdatedState(onEvent)
+-    val context = ScreenContext(tree, parts, state, image) { tell(it) }
++    val held = remember(parts, state) { ScreenContext(tree, parts, state, image) { tell(it) } }
++    val context = if (Tune.on) held else ScreenContext(tree, parts, state, image) { tell(it) }
++    SideEffect { held.drawn = tree; Tune.mark("composed") }
+     Box(modifier) { key(root.id) { ScreenNode(root, context) } }
+ }
+ 
+ private class ScreenContext(
+-    val drawn: Any,
++    @Volatile var drawn: Any,
+     val parts: Map<String, ScreenPartRenderer>,
+     val state: OuroScreenState,
+     val image: OuroComposedImage,
+     val tell: (OuroScreenEvent) -> Unit,
+ ) {
+-    fun send(id: String, event: String, value: Map<String, Any?>?, origin: OuroPressOrigin?) = tell(
++    fun send(id: String, event: String, value: Map<String, Any?>?, origin: OuroPressOrigin?) = Tune.mark("pressed").let { tell(
+         OuroScreenEvent(
+             buildMap {
+                 put("id", id)
+@@ -196,7 +216,7 @@ private class ScreenContext(
+             },
+             drawn,
+         ),
+-    )
++    ) }
+ }
+ 
+ @Composable
+diff --git a/ouro-hx/src/main/kotlin/bot/ouro/ui/hx/composed/Composed.kt b/ouro-hx/src/main/kotlin/bot/ouro/ui/hx/composed/Composed.kt
+index 5464802..2ce7256 100644
+--- a/ouro-hx/src/main/kotlin/bot/ouro/ui/hx/composed/Composed.kt
++++ b/ouro-hx/src/main/kotlin/bot/ouro/ui/hx/composed/Composed.kt
+@@ -614,7 +614,7 @@ object OuroComposed {
+ 
+     internal fun validateScreenTree(cat: ComposedCatalog, node: Any?, path: String = ""): List<TreeProblem> {
+         // Checked first, without recursion, so the walk below can't exhaust the stack.
+-        tooNested(node, path)?.let { return listOf(it) }
++        if (!Tune.on) tooNested(node, path)?.let { return listOf(it) }
+         val problems = mutableListOf<TreeProblem>()
+         fun visit(n: Any?, at: String, depth: Int) {
+             // No screen nests this deep; a tree that does is refused before it can exhaust the stack.
+@@ -622,6 +622,7 @@ object OuroComposed {
+                 problems += TreeProblem(at, "The tree nests more than $MAX_DEPTH components deep.")
+                 return
+             }
++            if (Tune.on && n != null && n in Tune.sound) return
+             val m = n as? Map<*, *>
+             if (m == null || m["id"] !is String || m["component"] !is String || m["props"] !is Map<*, *> || m["children"] !is List<*>) {
+                 problems += TreeProblem(at, "A node is { id, component, props, children }.")
+diff --git a/ouro-hx/src/main/kotlin/bot/ouro/ui/hx/composed/Screen.kt b/ouro-hx/src/main/kotlin/bot/ouro/ui/hx/composed/Screen.kt
+index 2442eac..caaaed7 100644
+--- a/ouro-hx/src/main/kotlin/bot/ouro/ui/hx/composed/Screen.kt
++++ b/ouro-hx/src/main/kotlin/bot/ouro/ui/hx/composed/Screen.kt
+@@ -151,7 +151,7 @@ object OuroScreenRules {
+     fun screenTreeProblems(catalog: ScreenCatalog, tree: Any?): List<TreeProblem> {
+         val root = tree(tree)
+         val problems = OuroComposed.validateScreenTree(ComposedCatalog("screen", catalog.components.mapValues { it.value.component }, emptyMap()), root).toMutableList()
+-        if (OuroComposed.tooNested(root) != null) return problems
++        if (!Tune.on && OuroComposed.tooNested(root) != null) return problems
+         val seen = mutableSetOf<String>()
+         fun visit(value: Any?, at: String) {
+             val n = node(value) ?: return
+@@ -159,6 +159,10 @@ object OuroScreenRules {
+             val component = n["component"] as String
+             val props = obj(n["props"])!!
+             if (!seen.add(id)) problems += TreeProblem("$at/id", "${json(id)} is another node's id. Fix: give each its own, and never one that meant something else.")
++            if (Tune.on && value!! in Tune.sound) {
++                (n["children"] as List<*>).forEachIndexed { i, child -> visit(child, "$at/children/$i") }
++                return
++            }
+             val part = catalog.components[component]
+             val namedBy = part?.raw?.get("namedBy") as? String
+             if (namedBy != null) {
+@@ -242,7 +246,7 @@ object OuroScreenRules {
+         val beforeTree = tree(drawn)
+         val root = node(latest)
+         val drawnRoot = node(beforeTree)
+-        if (root == null || drawnRoot == null || OuroComposed.tooNested(latest) != null || OuroComposed.tooNested(beforeTree) != null) return no("", "The newest screen and the one the person acted on are both trees that passed their check.")
++        if (root == null || drawnRoot == null || (!Tune.on && (OuroComposed.tooNested(latest) != null || OuroComposed.tooNested(beforeTree) != null))) return no("", "The newest screen and the one the person acted on are both trees that passed their check.")
+         val e = obj(event)
+         if (e == null || e["id"] !is String || e["event"] !is String) return no("", "An event is { id, event, value?, origin? }.")
+         val extra = e.keys.firstOrNull { it !in listOf("id", "event", "value", "origin") }
+diff --git a/ouro-hx/src/main/kotlin/bot/ouro/ui/hx/composed/Tune.kt b/ouro-hx/src/main/kotlin/bot/ouro/ui/hx/composed/Tune.kt
+new file mode 100644
+index 0000000..dd74a17
+--- /dev/null
++++ b/ouro-hx/src/main/kotlin/bot/ouro/ui/hx/composed/Tune.kt
+@@ -0,0 +1,40 @@
++package bot.ouro.ui.hx.composed
++
++import java.util.Collections
++import java.util.IdentityHashMap
++
++/** For measuring only: turns the new way on, and says when each part of a tap's way is done. */
++object Tune {
++    @Volatile @JvmField var on = false
++    @Volatile @JvmField var mark: (String) -> Unit = {}
++
++    /** The nodes of the last good tree. */
++    @Volatile internal var sound: Set<Any> = emptySet()
++    @Volatile internal var checked: Set<Any> = emptySet()
++
++    fun trust(tree: Any?) {
++        val all = Collections.newSetFromMap(IdentityHashMap<Any, Boolean>())
++        fun visit(n: Any?) {
++            if (n !is Map<*, *>) return
++            all += n
++            (n["children"] as? List<*>)?.forEach(::visit)
++        }
++        visit(tree)
++        sound = all
++    }
++
++    /** [new], with each node that says the same as [old]'s node in that place being that very object. */
++    fun share(old: Any?, new: Any?): Any? {
++        if (old !is Map<*, *> || new !is Map<*, *> || old["id"] != new["id"]) return new
++        val before = old["children"] as? List<*> ?: return new
++        val after = new["children"] as? List<*> ?: return new
++        val byId = if (before.size == after.size) null else before.associateBy { (it as? Map<*, *>)?.get("id") }
++        var same = before.size == after.size
++        val children = after.mapIndexed { i, c ->
++            val was = byId?.get((c as? Map<*, *>)?.get("id")) ?: before.getOrNull(i)
++            share(was, c).also { if (it !== before.getOrNull(i)) same = false }
++        }
++        if (same && old["component"] == new["component"] && old["props"] == new["props"] && old.size == new.size) return old
++        return LinkedHashMap(new).also { it["children"] = children }
++    }
++}

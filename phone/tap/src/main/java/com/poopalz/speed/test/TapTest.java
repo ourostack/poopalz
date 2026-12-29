@@ -19,6 +19,7 @@ import androidx.test.uiautomator.Until;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -35,6 +36,8 @@ public class TapTest {
     private final Instrumentation in = InstrumentationRegistry.getInstrumentation();
     private final UiDevice phone = UiDevice.getInstance(in);
     private final Random dice = new Random(7);
+    /** In order: the press is known, the brain is asked, it answers, its text is read, unchanged parts are found, it's checked, it's on the main thread, its nodes are made, it's composed, it's drawn, the frame is ready. */
+    private static final String[] STAGES = {"pressed", "asked", "brain", "read", "shared", "checked", "composing", "nodes", "composed", "drawn", "ready"};
     private String layer = "";
     private int tapped = 0;
 
@@ -90,7 +93,10 @@ public class TapTest {
             frames.put(tapped, shown);
         }
         SystemClock.sleep(500);
-        List<Double> total = new ArrayList<>(), ready = new ArrayList<>(), wait = new ArrayList<>(), brain = new ArrayList<>(), host = new ArrayList<>(), frame = new ArrayList<>(), show = new ArrayList<>();
+        List<Double> total = new ArrayList<>(), ready = new ArrayList<>(), show = new ArrayList<>();
+        // Each stage's share is the time since the one before it.
+        Map<String, List<Double>> stages = new LinkedHashMap<>();
+        for (String s : STAGES) stages.put(s, new ArrayList<>());
         int during = 0, answered = 0;
         for (String line : phone.executeShellCommand("logcat -d -s -v raw TAP").split("\n")) {
             if (line.startsWith("problem")) say(line);
@@ -101,7 +107,12 @@ public class TapTest {
             answered++;
             if (mid) during++;
             if (saving && !mid) continue;
-            wait.add((double) from - up); brain.add((double) to - from); host.add((double) drawn - to); frame.add((double) ended - drawn); ready.add((double) ended - up);
+            ready.add((double) ended - up);
+            Map<String, Long> at0 = new HashMap<>();
+            for (int k = 8; k < w.length; k++) at0.put(w[k].split("=")[0], Long.parseLong(w[k].split("=")[1]));
+            at0.put("asked", from); at0.put("brain", to); at0.put("drawn", drawn); at0.put("ready", ended);
+            long last = up;
+            for (String s : STAGES) if (at0.containsKey(s)) { stages.get(s).add((double) at0.get(s) - last); last = at0.get(s); }
             // The last frame handed over before this one's work ended is this one.
             long at = 0;
             for (long[] f : frames.getOrDefault(Integer.parseInt(w[1]), new ArrayList<>())) if (f[0] <= ended + 1_000_000 && f[0] > to && f[1] > to && f[1] < Long.MAX_VALUE) at = f[1];
@@ -110,10 +121,7 @@ public class TapTest {
         say(name + ": " + count + " taps, " + answered + " answered, " + during + " of them mid-save, " + total.size() + " seen on the screen");
         say("  " + name + ": finger up to shown on the screen: " + spread(total));
         say("  " + name + ": finger up to the frame being ready: " + spread(ready));
-        say("  " + name + ": of that, before the brain: " + spread(wait));
-        say("  " + name + ": of that, the brain: " + spread(brain));
-        say("  " + name + ": of that, from its answer to the page being drawn: " + spread(host));
-        say("  " + name + ": of that, finishing the frame: " + spread(frame));
+        for (String s : STAGES) if (!stages.get(s).isEmpty()) say("  " + name + ": of that, " + s + ": " + spread(stages.get(s)));
         say("  " + name + ": then until the screen showed it: " + spread(show));
         assertTrue(name + ": only " + answered + " of " + count + " taps were answered", answered >= count * 9 / 10);
         if (saving) assertTrue(name + ": only " + during + " taps landed mid-save", during >= count * 8 / 10);
@@ -137,21 +145,25 @@ public class TapTest {
         say(Build.MODEL + ", Android " + Build.VERSION.RELEASE + ", " + Build.SUPPORTED_ABIS[0]);
         // As the phone itself does with an app that's been used for a while.
         say("made ready: " + phone.executeShellCommand("cmd package compile -m speed -f " + APP).trim());
-        phone.executeShellCommand("am start -W -n " + APP + "/.TapActivity");
+        way("as it is", false);
+        way("only what changed", true);
+    }
+
+    private void way(String name, boolean on) throws Exception {
+        phone.executeShellCommand("am force-stop " + APP);
+        SystemClock.sleep(1_000);
+        tapped = 0;
+        phone.executeShellCommand("am start -W -n " + APP + "/.TapActivity --ez on " + on);
         button("React");
         SystemClock.sleep(3_000);
         List<Point> places = new ArrayList<>();
         for (UiObject2 b : phone.findObjects(By.text("React"))) places.add(b.getVisibleCenter());
         // One at the very edge could be under the system's own bar.
         if (places.size() > 1) places.remove(places.size() - 1);
-        for (String line : phone.executeShellCommand("dumpsys SurfaceFlinger --list").split("\n")) if (line.contains(APP + "/")) { say("layer " + line.trim()); layer = line.trim(); }
-        phase("first taps", places, 5, false);
-        phase("no save", places, 30, false);
+        for (String line : phone.executeShellCommand("dumpsys SurfaceFlinger --list").split("\n")) if (line.contains(APP + "/")) layer = line.trim();
+        phase(name + ", no save", places, 25, false);
         press("Save");
-        phase("saving a log of 1500", places, 40, true);
-        press("Rest");
-        press("Save full");
-        phase("saving a full log", places, 40, true);
+        phase(name + ", saving", places, 40, true);
         press("Rest");
     }
 }

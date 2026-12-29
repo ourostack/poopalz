@@ -3,5 +3,6 @@ phone/.gradle/
 .build/
 phone/tap/build/
 phone/build/
+phone/kit/
 out-*/
 .a-*/
