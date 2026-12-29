@@ -9,7 +9,7 @@ import Rules
 struct Dice: RandomNumberGenerator { var s: UInt64; mutating func next() -> UInt64 { s &+= 0x9E3779B97F4A7C15; var z = s; z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9; z = (z ^ (z >> 27)) &* 0x94D049BB133111EB; return z ^ (z >> 31) } }
 let rounds = CommandLine.arguments.count > 1 ? Int(CommandLine.arguments[1])! : 2000
 var wrong = 0
-func check(_ ok: Bool, _ what: @autoclosure () -> String) { if !ok { wrong += 1; if wrong < 12 { print("WRONG", what()) } } }
+@MainActor func check(_ ok: Bool, _ what: @autoclosure () -> String) { if !ok { wrong += 1; if wrong < 12 { print("WRONG", what()) } } }
 
 let words = ["", "ok", "Ten \"out\" of\\ten/", "line\nbreak\ttab\r", "💩 porridge é", "\u{1}\u{8}\u{c}\u{1f}\u{7f}", "\u{2028}ZWJ 👩‍👩‍👧", String(repeating: "long ", count: 30)]
 let ids = (0..<30).map { _ in UUID() }
@@ -142,4 +142,4 @@ for seed in 0..<rounds {
 }
 print("saves: \(rounds * 3), with \(meanwhile) drops logged during one, closed \(closed) times, \(refusals) refused, \(aside) damaged files moved aside")
 print(wrong == 0 ? "KEEP all right" : "KEEP \(wrong) wrong")
-exit(wrong == 0 ? 0 : 1)
+if wrong > 0 { fatalError("see above") }
