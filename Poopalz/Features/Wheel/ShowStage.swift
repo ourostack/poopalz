@@ -33,6 +33,13 @@ import UIKit
     @ObservationIgnored private var screens: Set<UUID> = []
     @ObservationIgnored private var saidAt = -1.0
     @ObservationIgnored private var saved = 0
+    /// Which minute the visitors' "ago"s were worked out in.
+    @ObservationIgnored private var minute = 0
+    /// A loo was over him when he was last seen, so that's where he's been.
+    @ObservationIgnored private var isBehind = false
+    /// What's being asked on the page, even if it came or went while nobody could see him.
+    @ObservationIgnored private var question: String?
+    @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let defaults: UserDefaults
     /// He holds one pose, for a page saved by a test to look the same each time.
     @ObservationIgnored let isPosing: Bool
@@ -41,8 +48,8 @@ import UIKit
     /// Away for longer than this, he makes an entrance again.
     static let longAway: TimeInterval = 600
 
-    init(defaults: UserDefaults, seed: Int, isStill: Bool = false, isPosing: Bool = false) {
-        (self.defaults, self.isPosing) = (defaults, isPosing)
+    init(defaults: UserDefaults, seed: Int, isStill: Bool = false, isPosing: Bool = false, now: @escaping () -> Date = { .now }) {
+        (self.defaults, self.isPosing, self.now) = (defaults, isPosing, now)
         let memory = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(Show.Memory.self, from: $0) }
         show = Show(seed: seed, isStill: isStill, memory: memory ?? .init())
         saved = show.remembered
@@ -57,36 +64,54 @@ import UIKit
 
     // MARK: Time
 
-    private func time(at date: Date = .now) -> Double { ran + (isPosing ? 0 : max(0, since.map(date.timeIntervalSince) ?? 0)) }
+    private func time(at date: Date? = nil) -> Double { ran + (isPosing ? 0 : max(0, since.map((date ?? now()).timeIntervalSince) ?? 0)) }
 
-    func frame(at date: Date) -> Show.Frame {
+    /// `points` is how many each of its hundred gets.
+    func frame(at date: Date, points: Double) -> Show.Frame {
         let hour = Calendar.current.component(.hour, from: date)
-        return show.frame(at: time(at: date), isNight: !isPosing && (hour >= 22 || hour < 6))
+        return show.frame(at: time(at: date), isNight: !isPosing && (hour >= 22 || hour < 6), points: points)
     }
 
-    /// Somebody can see it on this screen, or can't any more. `opening` is only asked for when he's to make an entrance.
-    func seen(on screen: UUID, _ isSeen: Bool, kind: PooType, isStill: Bool, now: Date = .now, opening: () -> Show.Opening) {
+    /// Somebody can see it on this screen, or can't any more, and then maybe because a loo is over it. `opening` is only
+    /// asked for when he's to make an entrance, and gives the news with it. Otherwise it's true if he's just back.
+    @discardableResult func seen(on screen: UUID, _ isSeen: Bool, isBehind: Bool = false, kind: PooType, isStill: Bool, opening: () -> Show.Opening) -> Bool {
+        let now = now()
         if isSeen { screens.insert(screen) } else { screens.remove(screen) }
         show.isStill = isStill
         if screens.isEmpty {
-            guard since != nil else { return }
+            // Put away with the loo still up, he's still in it.
+            self.isBehind = self.isBehind && since == nil || isBehind
+            guard since != nil else { return false }
             (ran, since, left, pace) = (time(at: now), nil, now, .off)
             driver?.cancel()
             save()
         } else if since == nil {
-            let isNew = left.map { now.timeIntervalSince($0) > Self.longAway } ?? true
-            since = now
+            let isNew = left.map { now.timeIntervalSince($0) > Self.longAway } ?? true, isBack = self.isBehind && show.isInTheLoo
+            (since, self.isBehind) = (now, false)
             show.turn(at: time(at: now), to: kind, speed: 0, clockwise: true)
-            if isNew {
-                let opening = opening()
-                act { $0.open(at: $1, opening) }
-            } else if show.isInTheLoo {
+            if isBack {
                 // Whoever saw him off left long ago.
                 ran += 5
                 act { $0.again(at: $1) }
-            } else {
-                run()
+            } else if isNew {
+                let opening = opening()
+                question = opening.asks
+                act { $0.open(at: $1, opening) }
+                return false
             }
+            retell(now)
+            if let question, !show.isWaiting { ask(question) } else if question == nil, show.isWaiting { answer("Where were we?") }
+            run()
+            return true
+        }
+        return false
+    }
+
+    private func retell(_ now: Date) {
+        minute = Int(now.timeIntervalSince1970 / 60)
+        show.retell { at in
+            let date = Date(timeIntervalSince1970: at)
+            return (timeAgo(date, now: now), timeAgo(date, now: now, isBrief: true))
         }
     }
 
@@ -117,8 +142,10 @@ import UIKit
     }
 
     /// What's due by now, and how long until there's more. Nil once nothing will happen until he's touched.
-    private func step() -> Double? {
-        let t = time()
+    func step() -> Double? {
+        guard since != nil else { return nil }
+        let t = time(), now = now()
+        if show.hasCompany, Int(now.timeIntervalSince1970 / 60) != minute { retell(now) }
         // A finger resting on the ring has stopped it, and iOS says nothing about that.
         if let turned, t - turned > 0.12 {
             self.turned = nil
@@ -190,26 +217,37 @@ import UIKit
         shutAt = date
         act { $0.shut(at: $1) }
     }
-    func ask(_ question: String) { act { $0.ask(at: $1, question) } }
-    func answer(_ line: String) { act { $0.answer(at: $1, line) } }
+    func ask(_ question: String) {
+        self.question = question
+        act { $0.ask(at: $1, question) }
+    }
+    func answer(_ line: String) {
+        question = nil
+        act { $0.answer(at: $1, line) }
+    }
 
-    /// The high five, and he's off to the loo. How long until it should come up to catch him.
-    func send(toNobody: Bool, waits: Bool) -> Double {
-        act { $0.send(at: $1, toNobody: toNobody, waits: waits) }
-        return since == nil || isPosing ? 0 : Show.sendsFor(toNobody: toNobody, waits: waits)
+    /// The high five.
+    func send(toNobody: Bool, waits: Bool) { act { $0.send(at: $1, toNobody: toNobody, waits: waits) } }
+
+    /// How it went, and he's off to the loo. How long until it should come up to catch him.
+    func sent(_ ending: Show.Ending) -> Double {
+        var comes = 0.0
+        act { comes = $0.sent(at: $1, ending) }
+        return isPosing ? 0 : comes
     }
 
     // MARK: News
 
     /// Pals who have been since he last told you, newest first, one each. He says each only once, and nothing that's a day old.
-    func news(in feed: [FeedItem], now: Date = .now) -> [Show.Visitor] {
+    func news(in feed: [FeedItem]) -> [Show.Visitor] {
+        let now = now()
         let told = defaults.object(forKey: Self.toldKey) as? Date ?? .distantPast
         var seen: Set<String> = []
         let new = feed.filter { !$0.mine && $0.at > told && now.timeIntervalSince($0.at) < 86400 && PooType.onTheWheel.contains($0.type) }
             .sorted { $0.at > $1.at }
             .filter { seen.insert($0.from.id).inserted }
         if let newest = new.first { defaults.set(newest.at, forKey: Self.toldKey) }
-        return new.prefix(3).map { Show.Visitor(name: Self.short($0.from.name), kind: $0.type, when: timeAgo($0.at, now: now)) }
+        return new.prefix(3).map { Show.Visitor(name: Self.short($0.from.name), kind: $0.type, when: timeAgo($0.at, now: now), brief: timeAgo($0.at, now: now, isBrief: true), at: $0.at.timeIntervalSince1970) }
     }
 
     /// There's only a window's width for it.

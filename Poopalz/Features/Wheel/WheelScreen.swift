@@ -155,10 +155,14 @@ struct WheelScreen: View {
         VStack(spacing: Self.spacing) {
             if isLarge { row }
             SendCard { choosing = model.visit }
-            // Its buttons take the row's place, so there's one thing to answer.
-            if model.pushAsk != nil { PushAskCard() } else if !isLarge { row }
+            if !isLarge { row }
+            // One thing at a time after that, so a shut Duo has room for it: the question, the newest drop, or how yours was.
+            if model.pushAsk != nil {
+                PushAskCard(isSmall: true)
+            } else if case .closed = posture, model.unasked == nil || model.feed.first?.mine != true {
+                CoverStrip()
             // Not about the one you're still sat on. It's there already when that loo slides off.
-            if !sending, celebration == nil, model.pushAsk == nil, let last = model.unasked {
+            } else if !sending, celebration == nil, let last = model.unasked {
                 Button {
                     asked = DetailsTarget(id: last.id, visit: model.visit, asking: true)
                     detailsFor = asked
@@ -173,8 +177,6 @@ struct WheelScreen: View {
                 .accessibilityIdentifier("wheel.howWasIt")
                 .transition(.identity)
             }
-            // The newest is the one it's asking about, or there's something else to answer: then the wheel gets the room.
-            if case .closed = posture, model.pushAsk == nil, model.unasked == nil || model.feed.first?.mine != true { CoverStrip() }
             if !model.outbox.isEmpty {
                 Label(model.outbox.count == 1 ? "1 drop waiting to tell your pals" : "\(model.outbox.count) drops waiting to tell your pals",
                       systemImage: "tray.and.arrow.up")
@@ -212,10 +214,9 @@ struct WheelScreen: View {
                 ScrollView {
                     around {
                         if !fit.isBeside { voice(points: true) }
-                        PooWheel(selection: Bindable(pick).type, action: action, stage: show, isSending: sending && !isWarning) { send(pick.type) }
+                        PooWheel(selection: Bindable(pick).type, action: action, stage: show, isSending: sending && !isWarning, who: pick.who(model)) { send(pick.type) }
                             .frame(maxWidth: fit.wheel)
                             .layoutPriority(1)
-                            .accessibilityHint(pick.who(model))
                         VStack(spacing: Self.spacing) {
                             if fit.isBeside, !isLarge { voice(points: false) }
                             under(isLarge: isLarge)
@@ -284,7 +285,8 @@ struct WheelScreen: View {
         }
         .onDisappear {
             isInFront = false
-            watch()
+            // As it goes, what it has just been told may not have reached it.
+            show.seen(on: id, false, isBehind: isCovered, kind: pick.type, isStill: reduceMotion) { opening }
             celebration?.room.disappeared(from: id)
             if let room = model.visiting { room.disappeared(from: id) { model.wandered(from: room) } }
         }
@@ -351,7 +353,7 @@ struct WheelScreen: View {
     // MARK: The show
 
     /// The question itself is on the page, with its buttons.
-    private static let question = "Quick question. It’s just down there."
+    private static let question = "Quick question, just down there. No ads. Ever."
 
     /// A loo is over the wheel.
     private var isCovered: Bool { celebration != nil || model.visiting != nil }
@@ -359,7 +361,8 @@ struct WheelScreen: View {
 
     /// He only gets on with it while you can see him.
     private func watch() {
-        show.seen(on: id, isWatched, kind: pick.type, isStill: reduceMotion) { opening }
+        let isBack = show.seen(on: id, isWatched, isBehind: isCovered, kind: pick.type, isStill: reduceMotion) { opening }
+        if isBack { show.expect(show.news(in: model.feed)) }
         if isWatched { lidDown() }
     }
 
@@ -467,13 +470,22 @@ struct WheelScreen: View {
         let (sending, celebration) = ($sending, $celebration)
         let (audience, says) = (pick.audience(of: model.pals), pick.says(for: type))
         (sending.wrappedValue, isWarning, pick.isWriting, pick.isSending) = (true, type == .warning, false, true)
-        // The high five. It's on its way to them already, and the loo comes up in time to catch him.
-        var comes = 1.2
-        if type == .warning { show.warn() } else { comes = show.send(toNobody: pick.isNobody(model), waits: model.offline) }
-        let caught = ContinuousClock.now + .seconds(comes)
+        // The high five. It's on its way to them already.
+        if type == .warning { show.warn() } else { show.send(toNobody: pick.isNobody(model), waits: model.offline) }
+        let panicked = ContinuousClock.now + .seconds(1.2)
         Task {
             let result = await model.drop(type, to: audience, says: says)
-            try? await Task.sleep(until: caught)
+            if type == .warning {
+                try? await Task.sleep(until: panicked)
+            } else {
+                // Only now can he say how it went, and the loo comes up in time to catch him.
+                let ending: Show.Ending = switch result.outcome {
+                case .sent: .arrived
+                case .queued: .waits
+                case .loggedOnly: .onlyLogged
+                }
+                try? await Task.sleep(for: .seconds(show.sent(ending)))
+            }
             // A push tapped meanwhile may have put you in a pal's. This is the one you're in now.
             model.leaveVisit()
             withAnimation(.smooth) { celebration.wrappedValue = model.celebration(of: type, result, to: audience, dropID: result.dropID) }

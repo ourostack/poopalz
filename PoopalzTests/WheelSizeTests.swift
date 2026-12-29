@@ -17,8 +17,9 @@ struct WheelSizeTests {
     }
 
     @Test func theWheelGivesWayBeforeAnythingIsPushedOffThePage() {
-        // An iPhone SE, one page of a Duo open wide, and a Duo shut, which has the newest drop under it too.
-        for (page, under) in [(CGSize(width: 375, height: 540), 148), (CGSize(width: 440, height: 497), 148), (CGSize(width: 466, height: 530), 196)] as [(CGSize, CGFloat)] {
+        // An iPhone SE, one page of a Duo open wide, and a Duo shut, which has the newest drop under it too. Shut, there's room
+        // as well for the one that's waiting for a signal, or for a question and its buttons.
+        for (page, under) in [(CGSize(width: 375, height: 540), 148), (CGSize(width: 440, height: 497), 148), (CGSize(width: 466, height: 530), 196), (CGSize(width: 466, height: 530), 218)] as [(CGSize, CGFloat)] {
             let fit = fit(page.width, page.height, under: under)
             #expect(fit.wheel >= WheelScreen.smallestWheel)
             #expect(height(fit, on: page.height, under: under) <= page.height)

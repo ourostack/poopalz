@@ -254,7 +254,7 @@ final class DuoUITests: XCTestCase {
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
         sleep(2)
         XCTAssertFalse(app.buttons["cover.newest"].exists)
-        XCTAssertFalse(app.staticTexts["cover.hint"].exists)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "identifier == 'show.says' AND label BEGINSWITH 'Lift the lid'")).firstMatch.waitForExistence(timeout: 6))
     }
 
     /// On a phone, Me links to the whole log: a day to a heading, newest first, and it says it is private.
@@ -375,7 +375,7 @@ final class DuoUITests: XCTestCase {
         for size in ["XL", "XXL", "XXXL", "AccessibilityM", "AccessibilityXXXL"] {
             let app = launch(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(size)", "-PoopalzLine", "0"])
             assertFeedAboveAndWheelBelow(app, posture: "open tall, text \(size)")
-            // In the largest text the line under "Something's brewing" says who, and the rest is a scroll away.
+            // In the largest text who gets it is a scroll away, under "One brewing?".
             if size != "AccessibilityXXXL" {
                 XCTAssertLessThan(app.buttons["send.who"].frame.minY + 44, app.buttons["page.wheel"].frame.minY, "open tall, text \(size): who gets it is off the page")
             }
@@ -502,7 +502,7 @@ final class DuoUITests: XCTestCase {
         XCTAssertTrue(newest.waitForExistence(timeout: patience), "shut, the newest drop should sit under the wheel")
         XCTAssertGreaterThanOrEqual(newest.frame.minY, wheel.frame.maxY, "the strip belongs under the wheel")
         XCTAssertLessThanOrEqual(newest.frame.maxY, app.windows.firstMatch.frame.maxY, "the strip should show without scrolling")
-        XCTAssertFalse(app.staticTexts["cover.hint"].exists, "a Duo that has been opened needs no hint about what is inside")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "identifier == 'show.says' AND label BEGINSWITH 'Lift the lid'")).firstMatch.exists, "a Duo that has been opened needs no hint about what is inside")
         try hinge.shot("journey-6-cover")
         try assertTheCoverClearsTheClockAndTabs(app, hinge: hinge)
 

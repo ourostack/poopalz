@@ -18,6 +18,8 @@ struct PooWheel: View {
     var stage: ShowStage?
     /// One's on its way.
     var isSending = false
+    /// Who it goes to, read out with the button that sends.
+    var who = ""
     var onDrop: () -> Void
 
     static let types = PooType.onTheWheel
@@ -28,6 +30,8 @@ struct PooWheel: View {
     @State private var velocity: Double = 0
     @State private var lastSample = Date()
     @State private var dragDistance: CGFloat = 0
+    /// iOS ends this one even when it takes the touch away, and then says nothing else.
+    @GestureState private var isTouching = false
     @State private var coasting: Task<Void, Never>?
     @State private var landing: Task<Void, Never>?
     /// The finger on the middle slid, as if to turn it.
@@ -100,6 +104,23 @@ struct PooWheel: View {
         .onAppear {
             if let index = Self.types.firstIndex(of: selection) { rotation = -Double(index) * Self.segment }
         }
+        .onChange(of: isTouching) {
+            guard !isTouching else { return }
+            // After `onEnded`, which leaves nothing to do.
+            Task {
+                guard !self.isTouching, dragLast != nil else { return }
+                dragLast = nil
+                settle(to: rotation)
+            }
+        }
+        .onDisappear {
+            // Gone mid-turn, such as when the Duo folds. The next one starts on the kind this was on.
+            guard dragLast != nil || coasting != nil || landing != nil else { return }
+            coasting?.cancel()
+            landing?.cancel()
+            (dragLast, coasting, landing) = (nil, nil, nil)
+            stage?.land(on: selection)
+        }
     }
 
     private static let space = "PooWheel"
@@ -148,26 +169,27 @@ struct PooWheel: View {
         let height = min(50, max(44, 57 * unit))
         return Button(action: drop) {
             VStack(spacing: 0) {
-                Text(action).font(.poopalz(size: min(17, max(14, 21 * unit)), weight: .heavy, relativeTo: .headline))
+                Text(isSending ? "Sending" : action).font(.poopalz(size: min(17, max(14, 21 * unit)), weight: .heavy, relativeTo: .headline))
                 Text(selection.hashtag).font(.poopalz(size: min(13, max(11, 16 * unit)), weight: .bold, relativeTo: .caption))
             }
             .lineLimit(1)
             .minimumScaleFactor(0.7)
             .foregroundStyle(Palette.cream)
-            .padding(.horizontal, 24)
+            .padding(.horizontal, 10)
             // Any bigger and it covers him.
             .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-            .frame(minWidth: 132 * unit)
-            .frame(height: height)
+            // The same for every kind, and clear of the slices either side: a slip there would pick another.
+            .frame(width: 168 * unit, height: height)
             .background(Palette.accent, in: .capsule)
+            .opacity(isSending ? 0.7 : 1)
             .shadow(color: .black.opacity(0.25), radius: 3, y: 3)
             .contentShape(.capsule)
         }
         .buttonStyle(.ouroPress)
-        .fixedSize()
         .offset(y: 123 * unit - height / 2)
         .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { slid = hypot($0.translation.width, $0.translation.height) > 20 })
-        .accessibilityLabel("\(action), with \(selection.hashtag)")
+        .accessibilityLabel(isSending ? "Sending" : "\(action), with \(selection.hashtag)")
+        .accessibilityHint(who)
         .accessibilityIdentifier("\(id).drop")
     }
 
@@ -233,6 +255,7 @@ struct PooWheel: View {
     /// Reads the finger in the wheel's own square, which doesn't turn, around its exact middle.
     private func drag(center: CGPoint) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space))
+            .updating($isTouching) { _, isTouching, _ in isTouching = true }
             .onChanged { value in
                 coasting?.cancel()
                 landing?.cancel()
@@ -301,6 +324,7 @@ struct PooWheel: View {
     /// Momentum after a flick: friction slows it, then it settles into the nearest detent.
     private func coast(from start: Double) {
         var velocity = max(-2400, min(2400, start))
+        landing?.cancel()
         coasting = Task { @MainActor in
             var last = Date()
             while abs(velocity) > 40, !Task.isCancelled {
@@ -330,7 +354,9 @@ struct PooWheel: View {
         landing = Task {
             // Once it has stopped wobbling.
             try? await Task.sleep(for: .seconds(0.4))
-            if !Task.isCancelled { stage.land(on: Self.types[Self.index(for: snapped)]) }
+            guard !Task.isCancelled else { return }
+            landing = nil
+            stage.land(on: Self.types[Self.index(for: snapped)])
         }
     }
 }

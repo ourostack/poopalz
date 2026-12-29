@@ -21,7 +21,11 @@ public struct Show: Sendable {
     /// A pal who has been: whose poo is visiting, and how long ago, in words. He says so, as it never means "right now".
     public struct Visitor: Sendable, Equatable {
         public var name: String, kind: PooType, when: String
-        public init(name: String, kind: PooType, when: String) { (self.name, self.kind, self.when) = (name, kind, when) }
+        /// The same in fewer letters, for the window, and the moment itself, to work both out again as time goes by.
+        public var brief: String, at: Double
+        public init(name: String, kind: PooType, when: String, brief: String? = nil, at: Double = 0) {
+            (self.name, self.kind, self.when, self.brief, self.at) = (name, kind, when, brief ?? when, at)
+        }
     }
 
     /// What he remembers from one time to the next. Keep it on the phone.
@@ -61,7 +65,7 @@ public struct Show: Sendable {
         var pokes = 0
         var name = ""
         var kind = PooType.goodOl
-        var when = ""
+        var when = "", brief = "", went = 0.0
         var patience = 0.0, came = 0.0
     }
 
@@ -72,7 +76,7 @@ public struct Show: Sendable {
     enum Go: Sendable {
         case line(String, Double), landed(Double), home(Who), thud, greet, gossip(Visitor), overheard, fidget, reply(Reply), bored(Int), nap, nod, shh, tiptoe, missed(String)
         case bye, byeWave, off, gone, nextUp, laugh, isItSafe(Bool), snigger, joinIn, hid, unhide, flee, sign(Bool), shrug, inCharge, comeBack, back
-        case slap(Who), smack(String), noSignal(String), down(Bool), plop(Bool), seeYou, friendOff, friendGone, offNow
+        case slap(Who), smack(String?), dawdle, hint, question(String), noSignal(String), down(Bool), plop(Bool), seeYou, friendOff, friendGone, offNow
     }
     struct Reply: Sendable {
         var who: Who, act: Act
@@ -80,7 +84,7 @@ public struct Show: Sendable {
         var noise: String?, hit = 0.0, see: Gaze?, seeFor = 1.2, till: Double?
     }
     /// Cues that go together can be called off together.
-    enum Group: Sendable { case none, hello, coming, visit, idle, chat, poke, dizzy, out, send, climb, leaving }
+    enum Group: Sendable { case none, hello, hint, coming, visit, idle, chat, poke, dizzy, out, send, dawdle, climb, leaving }
     struct Cue: Sendable { var at: Double, group: Group, number: Int, go: Go }
 
     let seed: Int
@@ -123,8 +127,13 @@ public struct Show: Sendable {
     private var shouted = -9.0, dizzyUntil = 0.0
     private var hasShownOutfit = false, hasBrush = false
     private var missed: String?
-    /// He's asked something, so he waits for the answer.
-    public var isWaiting = false
+    /// What he's asked, while he waits for the answer.
+    var question: String?
+    public var isWaiting: Bool { question != nil }
+    /// Something you ought to know. He gets it said before anybody visits, however long that takes.
+    var hint: String?
+    /// When the hands meet, while nobody knows yet if it got there, and when the loo is due.
+    private var smackAt: Double?, dueAt = 0.0
 
     public init(seed: Int, isStill: Bool = false, memory: Memory = Memory(), outfit: Outfit = .bare) {
         (self.seed, roll, self.isStill, self.memory, self.outfit) = (Int(Int32(truncatingIfNeeded: seed)), Int32(truncatingIfNeeded: seed), isStill, memory, outfit)
@@ -250,6 +259,7 @@ public struct Show: Sendable {
     public mutating func enter(at t: Double, saying line: String, for hold: Double = 2.6, asleep: Bool = false) {
         (cues, guest, friend, self.line, phase, hasSign, settled, landed) = ([], nil, nil, [], .on, false, t + 0.9, kind)
         (lastTouch, bore, pokes, held, band, speed) = (t, 0, [], nil, 0, 0)
+        (question, hint, smackAt) = (nil, nil, nil)
         (hasShownOutfit, hasToured, hasBrush) = (false, false, memory.brushDay != today)
         (me.pulled, me.doing, me.from, me.looking) = (nil, Doing(), nil, nil)
         hush()
@@ -281,8 +291,9 @@ public struct Show: Sendable {
     /// Pals who have been, newest first. They come one at a time, once nobody's touched anything for a moment.
     public mutating func expect(_ list: [Visitor], at t: Double) {
         drop(.coming)
-        line = list
-        if !list.isEmpty { cue(t, .nextUp, .coming) }
+        // Whoever was still to come gets their turn, unless they've been again since.
+        line = list + line.filter { old in !list.contains { $0.name == old.name } }
+        if !line.isEmpty { cue(t, .nextUp, .coming) }
     }
 
     /// Whoever's still to come. A nap or a send in the meantime only puts them off.
@@ -290,6 +301,14 @@ public struct Show: Sendable {
         drop(.coming)
         if !line.isEmpty { cue(t, .nextUp, .coming) }
     }
+
+    /// Time goes by, so says again how long ago each of them went.
+    public mutating func retell(_ words: (_ at: Double) -> (when: String, brief: String)) {
+        for i in line.indices { (line[i].when, line[i].brief) = words(line[i].at) }
+        if let went = guest?.went, went != 0 { (guest!.when, guest!.brief) = words(went) }
+    }
+    /// Somebody's here, or on their way.
+    public var hasCompany: Bool { guest != nil || !line.isEmpty }
 
     mutating func visit(at t: Double, _ list: [Visitor]) {
         line = list
@@ -301,7 +320,7 @@ public struct Show: Sendable {
         let visitor = line.removeFirst(), build = Build(visitor.kind)
         drop(.idle, .visit, .hello)
         var new = actor(.guest, build)
-        (new.name, new.kind, new.when, new.came) = (visitor.name, visitor.kind, visitor.when, t)
+        (new.name, new.kind, new.when, new.brief, new.went, new.came) = (visitor.name, visitor.kind, visitor.when, visitor.brief, visitor.at, t)
         new.doing = Doing(act: .walk, at: t, x0: -190, x: Self.spot, lasts: 1.3 / build.pace)
         new.patience = t + 26 + chance() * 16
         guest = new
@@ -342,6 +361,8 @@ public struct Show: Sendable {
             see(.me, t, .you, 2)
             if let missed { cue(t + 2, .missed(missed), .idle) }
             missed = nil
+            if let question { cue(t + 2, .question(question)) }
+            sayHint(t + 2.5)
             callNext(t + 4)
         }
         drop(.hello)
@@ -498,6 +519,7 @@ public struct Show: Sendable {
         guard var a = guest else { return }
         a.pokes += 1
         guest?.pokes = a.pokes
+        thumps += 1
         let n = a.pokes, now = stance(a, t)
         drop(.visit, .poke)
         hit(.guest, t, -8)
@@ -597,10 +619,14 @@ public struct Show: Sendable {
     /// It's on its way to your pals. A high five for the one you've just made, or from whoever's here already, and then down
     /// he goes for the loo to catch. Logged with nobody told, he only cheers. With no signal nobody celebrates: it goes down
     /// with him, to wait.
-    public mutating func send(at t: Double, saying line: String, toNobody: Bool = false, waits: Bool = false) {
+    ///
+    /// `isSure` is false when nobody knows yet whether it will get there. Then they have the high five and wait for
+    /// ``sent(at:saying:waits:)``, as he'd look daft saying it was delivered.
+    public mutating func send(at t: Double, saying line: String, toNobody: Bool = false, waits: Bool = false, isSure: Bool = true) {
         touch(at: t)
         fetch(t)
-        drop(.idle, .visit, .poke, .send, .coming, .chat, .climb, .leaving)
+        drop(.idle, .visit, .poke, .send, .dawdle, .coming, .chat, .climb, .leaving)
+        (smackAt, dueAt) = (nil, t + (toNobody ? 1.9 : waits ? 2.7 : 2.25))
         hush()
         phase = .send
         if toNobody {
@@ -626,12 +652,25 @@ public struct Show: Sendable {
         see(.me, t, .other, 2)
         see(pal, t, .other, 2)
         cue(t + 0.45, .slap(.me), .send)
-        cue(t + 0.95, .smack(line), .send)
-        cue(t + 1.95, .down(false), .send)
+        cue(t + 0.95, .smack(isSure ? line : nil), .send)
+        if isSure { return cue(t + 1.95, .down(false), .send) }
+        smackAt = t + 0.95
+        cue(t + 2.6, .dawdle, .dawdle)
     }
 
-    /// How long after sending the loo should come up to catch him: he's in the air by then.
-    public static func sendsFor(toNobody: Bool = false, waits: Bool = false) -> Double { toNobody ? 1.9 : waits ? 2.7 : 2.25 }
+    /// It got there, or it's waiting for a signal, so down he goes. How long until the loo should come up to catch him: he's
+    /// in the air by then.
+    public mutating func sent(at t: Double, saying line: String, waits: Bool = false) -> Double {
+        guard phase == .send else { return 0 }
+        guard let smack = smackAt else { return max(0, dueAt - t) }
+        let at = max(t, smack + 0.01)
+        smackAt = nil
+        drop(.dawdle)
+        cue(at, waits ? .noSignal(line) : .line(line, 1.5), .send)
+        cue(at + (waits ? 1.6 : 1), .down(waits && guest == nil), .send)
+        dueAt = at + (waits ? 1.9 : 1.3)
+        return dueAt - t
+    }
 
     /// You're back from the loo, or want a new one.
     public mutating func again(at t: Double) {
@@ -645,7 +684,7 @@ public struct Show: Sendable {
 
     private mutating func jump(_ t: Double, both: Bool) {
         guard phase != .out else { return }
-        drop(.send, .idle)
+        drop(.send, .dawdle, .idle)
         phase = .send
         start(.me, .jump, t)
         cue(t + 0.62, .plop(both), .send)
@@ -657,7 +696,7 @@ public struct Show: Sendable {
     }
 
     private mutating func climb(_ t: Double, _ line: String) {
-        drop(.send, .climb)
+        drop(.send, .dawdle, .climb)
         phase = .on
         start(.me, .climb, t)
         me.from = nil
@@ -679,7 +718,7 @@ public struct Show: Sendable {
     }
 
     private mutating func stop(_ t: Double) {
-        drop(.climb, .send, .poke, .dizzy)
+        drop(.climb, .send, .dawdle, .poke, .dizzy)
         phase = .on
         callNext(t + 3)
         if friend != nil {
@@ -691,6 +730,8 @@ public struct Show: Sendable {
 
     /// Something's brewing.
     public mutating func warn(at t: Double) {
+        // It can go while you're writing for something else.
+        if phase == .write { phase = .on }
         touch(at: t)
         fetch(t)
         drop(.visit, .poke)
@@ -758,9 +799,11 @@ public struct Show: Sendable {
     private mutating func go(_ what: Go, _ t: Double) {
         let isFree = phase == .on && band == 0
         switch what {
-        case .line(let text, let hold): say(t, text, hold)
+        // He has asked something, and it isn't to be talked over.
+        case .line(let text, let hold): if !isWaiting { say(t, text, hold) }
+        case .question(let text): if isWaiting { say(at: t, text, for: 60) }
+        case .hint: sayHint(t, isDue: true)
         case .landed(let by):
-            thumps += 1
             hit(.me, t, by)
             burst(t, by < -6 ? .star : .cloud, by < -6 ? 6 : 3, 0, 56)
         case .home(let who):
@@ -768,7 +811,6 @@ public struct Show: Sendable {
             if phase == .write { return start(who, .write, t) }
             if phase != .out && phase != .asleep && band < 2 || who != .me { start(who, .home, t) }
         case .thud:
-            thumps += 1
             hit(.me, t, 4)
             hit(.guest, t, -3)
         case .greet:
@@ -819,7 +861,6 @@ public struct Show: Sendable {
             bored(t)
             hit(.me, t, 3)
         case .nap:
-            if isWaiting { return }
             guard isFree, me.doing.act == .home else { return cue(t + 3, .nap, .idle) }
             (phase, asleepAt) = (.asleep, t)
             drop(.idle, .chat, .visit)
@@ -831,6 +872,7 @@ public struct Show: Sendable {
         case .nod:
             guard phase == .asleep else { return }
             start(.me, .sleep, t)
+            hush()
             say(t, "Zzz…")
         case .shh:
             guard phase == .asleep, guest != nil else { return }
@@ -877,7 +919,7 @@ public struct Show: Sendable {
         case .nextUp:
             // Asleep, he isn't to be disturbed: waking asks again.
             if phase == .asleep { return }
-            if isFree, !isWaiting, guest == nil, t - lastTouch > 2 { next(t) } else { callNext(t + 2) }
+            if isFree, !isWaiting, hint == nil, guest == nil, t - lastTouch > 2 { next(t) } else { callNext(t + 2) }
         case .laugh:
             guard guest != nil, isFree else { return }
             start(.guest, .poke, t) { $0.pull = .giggle }
@@ -951,8 +993,17 @@ public struct Show: Sendable {
             thumps += 1
             for a in all { hit(a.who, t, -5) }
             burst(t, .paper, 30, 0, -40, 1.2)
-            say(t, line, 1.5)
+            if let line { say(t, line, 1.5) }
             noise(partner, t, "SMACK!")
+        // It's taking its time.
+        case .dawdle:
+            guard phase == .send, smackAt != nil else { return }
+            say(at: t, pick("sending", Lines.sending))
+            for a in all {
+                start(a.who, .peer, t + (a.who == .me ? 0 : 0.3)) { $0.side = a.who == .me ? 1 : -1 }
+                cue(t + (a.who == .me ? 1.6 : 1.9), .home(a.who), .dawdle)
+            }
+            cue(t + 5, .dawdle, .dawdle)
         case .noSignal(let line):
             for a in all {
                 start(a.who, .shrug, t + (a.who == .me ? 0 : 0.15))
@@ -978,6 +1029,24 @@ public struct Show: Sendable {
         case .offNow: friend = nil
         case .friendGone: (guest, friend) = (nil, nil)
         }
+    }
+
+    private mutating func sayHint(_ t: Double, isDue: Bool = false) {
+        guard let hint else { return }
+        drop(.hint)
+        // Asleep, he says it when he wakes.
+        if isDue, phase == .asleep { return }
+        guard isDue, phase == .on, band == 0, !isWaiting, guest == nil, t >= speech.until, t - speech.at > 1.5 else { return cue(isDue ? t + 1.5 : t, .hint, .hint) }
+        self.hint = nil
+        say(at: t, hint, for: 3.5)
+    }
+    mutating func ask(from t: Double, _ question: String) {
+        self.question = question
+        cue(t, .question(question))
+    }
+    mutating func say(from t: Double, hint: String) {
+        self.hint = hint
+        sayHint(t)
     }
 
     /// Little things nobody asked for.

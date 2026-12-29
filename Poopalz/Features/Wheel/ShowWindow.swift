@@ -12,6 +12,8 @@ struct ShowWindow: View {
     private static let radius: CGFloat = 113
     @State private var isPulling = false
     @State private var isDown = false
+    /// iOS ends this one even when it takes the touch away, and then says nothing else.
+    @GestureState private var isTouching = false
 
     /// Points for each of the show's own hundred.
     private var scale: CGFloat { Self.radius * unit / 100 }
@@ -25,7 +27,7 @@ struct ShowWindow: View {
                 context.translateBy(x: size.width / 2, y: size.height / 2)
                 context.scaleBy(x: scale, y: scale)
                 context.stroke(Path(Show.window), with: .color(PooWheel.cream), style: StrokeStyle(lineWidth: 13, lineJoin: .round))
-                context.draw(stage.frame(at: time.date))
+                context.draw(stage.frame(at: time.date, points: scale))
             }
         }
         .frame(width: 300 * scale, height: 300 * scale)
@@ -44,12 +46,22 @@ struct ShowWindow: View {
                 .accessibilityIdentifier(id)
         }
         .sensoryFeedback(.impact(weight: .light), trigger: stage.thumps)
+        // After `onEnded`, which leaves nothing to do.
+        .onChange(of: isTouching) { if !isTouching { Task { if !isTouching { dropped() } } } }
+        .onDisappear(perform: dropped)
+    }
+
+    /// The finger has gone, however that came about.
+    private func dropped() {
+        if isPulling { stage.letGo() }
+        (isDown, isPulling) = (false, false)
     }
 
     private func inside(_ point: CGPoint) -> Show.Point { Show.inside(point.x / scale - 100, point.y / scale - 100) }
 
     private var touch: some Gesture {
         DragGesture(minimumDistance: 0)
+            .updating($isTouching) { _, isTouching, _ in isTouching = true }
             .onChanged { value in
                 if !isDown {
                     isDown = true
@@ -63,8 +75,8 @@ struct ShowWindow: View {
                 stage.pull(value.translation.width / scale, value.translation.height / scale)
             }
             .onEnded { value in
-                if isPulling { stage.letGo() } else { stage.poke(at: inside(value.location)) }
-                (isDown, isPulling) = (false, false)
+                if !isPulling { stage.poke(at: inside(value.location)) }
+                dropped()
             }
     }
 }
@@ -92,11 +104,15 @@ struct SpeechBubble: View {
                     Bubble(points: points).fill(Palette.dynamic(light: 0xFFFFFF, dark: 0xFCF5EB)).shadow(color: .black.opacity(0.13), radius: 6, y: 2)
                 }
                 .opacity(isTalking ? 1 : 0)
-                .accessibilityHidden(!isTalking)
-                .accessibilityIdentifier("show.says")
                 .id(stage.sayings)
                 .transition(reduceMotion ? .identity : .asymmetric(insertion: .scale(scale: 0.86, anchor: .bottom).combined(with: .opacity), removal: .identity))
         }
+        // One thing to VoiceOver, however often what's in it is changed, so it keeps its place there.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(stage.says)
+        .accessibilityAddTraits(.isStaticText)
+        .accessibilityHidden(!isTalking)
+        .accessibilityIdentifier("show.says")
         .font(.poopalz(size: 20, weight: .heavy, relativeTo: .title3))
         // Any bigger and it's most of the page.
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
