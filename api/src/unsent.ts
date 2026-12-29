@@ -15,16 +15,6 @@ export class Unsent extends DurableObject<Env> {
     if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + TRIES_EVERY_MS);
   }
 
-  /** They've been told this one from `missed`. */
-  async forget(to: string, kind: string, at: string): Promise<void> {
-    for (const [key, note] of await this.ctx.storage.list<Note>({ prefix: `${at} ` })) {
-      if (note.messages[0].payload.kind !== kind) continue;
-      const left = note.to.filter((one) => one !== to);
-      if (left.length > 0) this.ctx.storage.put(key, { ...note, to: left });
-      else this.ctx.storage.delete(key);
-    }
-  }
-
   override async alarm(): Promise<void> {
     // First, so being cut off part way still leaves another go.
     await this.ctx.storage.setAlarm(Date.now() + TRIES_EVERY_MS);

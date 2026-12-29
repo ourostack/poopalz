@@ -20,6 +20,10 @@ export interface Env {
   /** The Sign in with Apple key, used only to revoke a deleted account's sign-in. Skipped when absent. */
   APPLE_KEY_ID?: string;
   APPLE_KEY_P8?: string;
+  /** The web client ID the Android app signs in to Google with. Google sign-in answers 503 when absent. */
+  GOOGLE_CLIENT_ID?: string;
+  /** A Firebase service account's JSON key. Pushes to Android phones are skipped when absent. */
+  FCM_SERVICE_ACCOUNT?: string;
   /** Sends sign-in codes and links. Email sign-in answers 503 when absent. */
   EMAIL?: { send(mail: { from: { email: string; name: string }; to: string; replyTo?: string; subject: string; text: string; html?: string; attachments?: { disposition: "attachment"; filename: string; type: string; content: Uint8Array }[] }): Promise<unknown> };
   EMAIL_FROM?: string;

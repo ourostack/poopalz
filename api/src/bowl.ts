@@ -72,6 +72,12 @@ export async function putDetails(c: Ctx): Promise<Response> {
          (SELECT account_id FROM missed WHERE from_id = ?1 AND kind = 'details' AND json_extract(payload, '$.dropId') = ?2)`,
     ).bind(account.id, drop),
     db.prepare("UPDATE drop_recipients SET details_told = 1 WHERE drop_id = ?1 AND details IS NOT NULL AND details_told = 0 RETURNING to_id AS id, 1 AS shown").bind(drop),
+    // `Unsent` may have this ping too. If they're shown again, that's another one.
+    db.prepare(
+      `INSERT OR IGNORE INTO taken (account_id, ping, go, at) SELECT account_id, ping, 'taken back', ?3 FROM missed
+         WHERE from_id = ?1 AND kind = 'details' AND json_extract(payload, '$.dropId') = ?2 AND ping IS NOT NULL
+         AND account_id NOT IN (SELECT to_id FROM drop_recipients WHERE drop_id = ?2 AND details IS NOT NULL)`,
+    ).bind(account.id, drop, nowIso()),
     db.prepare(
       `DELETE FROM missed WHERE from_id = ?1 AND kind = 'details' AND json_extract(payload, '$.dropId') = ?2
          AND account_id NOT IN (SELECT to_id FROM drop_recipients WHERE drop_id = ?2 AND details IS NOT NULL)`,

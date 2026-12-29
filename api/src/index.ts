@@ -9,9 +9,9 @@ import { deleteLog, getLog, putLog } from "./gutlog";
 import { ApiError, INVITE_ALPHABET, errorResponse, json, nowIso, onlyKeys, randomFrom, readJson, sha256Hex } from "./http";
 import { acceptRequest, addPal, areMutualPals, askPal, blockAccount, cancelInvite, createInvite, declineRequest, getInvite, inviteSent, listPals, newInviteCode, patchPal, removePal } from "./pals";
 import { PICTURE_EMOJI, getPicture, isTheirPicture, postPicture } from "./pictures";
-import { again, buildCompanyPush, buildDropPush, buildReactionPush, named, ourLine, type Says } from "./push";
+import { again, buildCompanyPush, buildDropPush, buildReactionPush, named, ourLine, type Device, type Says } from "./push";
 import { LIMITS, clientIp, enforce } from "./ratelimit";
-import { deleteSession, postSignIn, postSignInCode, postSignInEmail, revokeSignIns, signInWith } from "./signin";
+import { addressOf, deleteSession, postSignIn, postSignInCode, postSignInEmail, revokeSignIns, signInWith } from "./signin";
 import { answered, dayOf, rise } from "./streaks";
 import { addOne, postDiagnostics, postEvents } from "./telemetry";
 import { LONGEST_MS, company, goIn, goToo, leave, reacted, visit, open, type MyDrop } from "./loo";
@@ -79,11 +79,11 @@ async function createAccount(c: Ctx): Promise<Response> {
         ).bind(id, tokenHash, name, handle, inviteCode, nowIso()),
         ...identityRows(c.env.DB, proof, id),
       ]);
-      await claimInvites(c, { id, name }, proof.kind === "apple" ? proof.email : proof.subject);
+      await claimInvites(c, { id, name }, addressOf(proof));
       // Only a build that shows the switch in sign-up asks for this. If it fails the account still stands, and the app shows it's off.
       const account = { id, findable: 0 };
       if (body.findable === true) await setFindable(c, account, true, true).catch((err) => console.error("findable at sign-up", err));
-      return json({ id, token, name, handle, inviteCode, signIns: [proof.kind, ...(proof.kind === "apple" && proof.email ? ["email"] : [])], findable: account.findable === 1, byPhone: account.findable === 1 && proof.kind === "phone" }, 201);
+      return json({ id, token, name, handle, inviteCode, signIns: [proof.kind, ...(proof.email ? ["email"] : [])], findable: account.findable === 1, byPhone: account.findable === 1 && proof.kind === "phone" }, 201);
     } catch (err) {
       if (chosen && handleTaken(err)) throw takenError(chosen);
       if (alreadyHasAccount(err)) throw new ApiError(409, "identity_taken", "You already have an account. Sign in again to open it.");
@@ -164,6 +164,7 @@ async function deleteMe(c: Ctx): Promise<Response> {
     db.prepare("DELETE FROM hidden WHERE account_id = ?1 OR hidden_id = ?1").bind(account.id),
     db.prepare("DELETE FROM devices WHERE account_id = ?1").bind(account.id),
     db.prepare("DELETE FROM missed WHERE account_id = ?1 OR from_id = ?1").bind(account.id),
+    db.prepare("DELETE FROM taken WHERE account_id = ?1").bind(account.id),
     db.prepare("DELETE FROM said WHERE account_id = ?1").bind(account.id),
     db.prepare("DELETE FROM gut_logs WHERE account_id = ?1").bind(account.id),
     db.prepare("DELETE FROM bowl_keys WHERE account_id = ?1").bind(account.id),
@@ -176,32 +177,44 @@ async function deleteMe(c: Ctx): Promise<Response> {
 }
 
 const APNS_TOKEN = /^[0-9a-fA-F]{32,200}$/;
+/** Firebase says only that a token is text. Today's have letters, digits, `:`, `-` and `_`. */
+const FCM_TOKEN = /^[A-Za-z0-9_:.-]{20,1024}$/;
 
-async function putDevice(c: Ctx): Promise<Response> {
-  const account = await authenticate(c);
-  const body = await readJson(c.request);
+/** What to register: an iPhone's `apnsToken` and `environment`, or an Android phone's `fcmToken`. */
+function readDevice(body: Record<string, unknown>): Device {
+  if (body.fcmToken !== undefined) {
+    if (typeof body.fcmToken !== "string" || !FCM_TOKEN.test(body.fcmToken)) throw new ApiError(400, "invalid_fcm_token", "fcmToken must be a Firebase registration token.");
+    return { apns_token: body.fcmToken, environment: "fcm" };
+  }
   const apnsToken = typeof body.apnsToken === "string" ? body.apnsToken.trim().toLowerCase() : "";
   if (!APNS_TOKEN.test(apnsToken)) throw new ApiError(400, "invalid_apns_token", "apnsToken must be a hex APNs device token.");
   const environment = body.environment ?? "production";
   if (environment !== "sandbox" && environment !== "production") {
     throw new ApiError(400, "invalid_environment", 'environment must be "sandbox" or "production".');
   }
+  return { apns_token: apnsToken, environment };
+}
+
+async function putDevice(c: Ctx): Promise<Response> {
+  const account = await authenticate(c);
+  const device = readDevice(await readJson(c.request));
   // A token belongs to one install; if it moved accounts, it moves with it.
   await c.env.DB.prepare(
     `INSERT INTO devices (apns_token, account_id, environment, updated_at) VALUES (?1, ?2, ?3, ?4)
      ON CONFLICT(apns_token) DO UPDATE SET account_id = excluded.account_id,
        environment = excluded.environment, updated_at = excluded.updated_at`,
   )
-    .bind(apnsToken, account.id, environment, nowIso())
+    .bind(device.apns_token, account.id, device.environment, nowIso())
     .run();
-  later(c, () => sendMissed(c.env, account.id, { apns_token: apnsToken, environment }));
-  return json({ device: { apnsToken, environment } }, 201);
+  later(c, () => sendMissed(c.env, account.id, device));
+  const { apns_token: token, environment } = device;
+  return json({ device: environment === "fcm" ? { fcmToken: token } : { apnsToken: token, environment } }, 201);
 }
 
 async function deleteDevice(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
-  const token = decodeURIComponent(c.params[0]).toLowerCase();
-  await c.env.DB.prepare("DELETE FROM devices WHERE apns_token = ?1 AND account_id = ?2").bind(token, account.id).run();
+  const token = decodeURIComponent(c.params[0]);
+  await c.env.DB.prepare("DELETE FROM devices WHERE apns_token IN (?1, lower(?1)) AND account_id = ?2").bind(token, account.id).run();
   return json({ ok: true });
 }
 
@@ -293,7 +306,7 @@ async function createDrop(c: Ctx): Promise<Response> {
   const words = body.words === undefined || (await isMuzzled(db, account.id)) ? null : cleanWords(body.words);
   const says: Says = { line: (body.line as number | undefined) ?? Math.floor(Math.random() * 100), ...(words && { words }) };
   const our_line = words ? null : ourLine(type, says.line);
-  const landing = () => (brewed && type !== "warning" ? land(db, account.id, brewed, type, clientId, body.words === undefined ? undefined : words, our_line, recipients) : null);
+  const landing = () => (brewed && type !== "warning" ? land(db, account.id, brewed, type, clientId, body.words === undefined ? undefined : words, our_line, recipients, recipients.length > 0 && !sameKey) : null);
   let landed = await landing();
   // It landed already, on another phone of theirs.
   if (landed && !landed.now && recipients.length === 0) return already(c, landed, account.name);
@@ -355,9 +368,10 @@ async function createDrop(c: Ctx): Promise<Response> {
 /**
  * Turns somebody's 🚨 into what it turned out to be: the same drop, at the same time, with the same reactions. `now` is
  * false when it had already landed. Null when this is a poo like any other: the 🚨 isn't one of theirs, or somebody who
- * heard it is being left out this time. `words` stay as they were when undefined, and never reach anybody new.
+ * heard it is being left out this time. `words` stay as they were when undefined, and never reach anybody new. `toAll`:
+ * everybody who was told of the 🚨 is told how it ended.
  */
-async function land(db: D1Database, accountId: string, id: string, type: PooType, clientId: string | null, words: string | null | undefined, ourLine: string | null, to: string[]) {
+async function land(db: D1Database, accountId: string, id: string, type: PooType, clientId: string | null, words: string | null | undefined, ourLine: string | null, to: string[], toAll: boolean) {
   const { results } = await db.prepare("SELECT to_id AS id FROM drop_recipients WHERE drop_id = ?1").bind(id).all<{ id: string }>();
   const told = results.map((row) => row.id);
   if (to.length > 0 && !told.every((one) => to.includes(one))) return null;
@@ -368,8 +382,8 @@ async function land(db: D1Database, accountId: string, id: string, type: PooType
   const [, landing, drops, answers] = await db.batch<unknown>([
     db.prepare(`INSERT OR IGNORE INTO drop_recipients (drop_id, to_id) SELECT ?1, value FROM json_each(?4) WHERE EXISTS (SELECT 1 FROM drops WHERE ${brewing})`)
       .bind(id, accountId, since, JSON.stringify(added)),
-    db.prepare(`UPDATE drops SET type = ?4, landed_id = ?5, words = CASE WHEN ?6 THEN words ELSE ?7 END, our_line = CASE WHEN ?6 AND words IS NOT NULL THEN NULL ELSE ?8 END WHERE ${brewing}`)
-      .bind(id, accountId, since, type, clientId, words === undefined && added.length === 0 ? 1 : 0, words ?? null, ourLine),
+    db.prepare(`UPDATE drops SET type = ?4, landed_id = ?5, words = CASE WHEN ?6 THEN words ELSE ?7 END, our_line = CASE WHEN ?6 AND words IS NOT NULL THEN NULL ELSE ?8 END, landed_to_all = ?9 WHERE ${brewing}`)
+      .bind(id, accountId, since, type, clientId, words === undefined && added.length === 0 ? 1 : 0, words ?? null, ourLine, toAll ? 1 : 0),
     db.prepare(`${A_DROP} WHERE d.from_id = ?1 AND d.id = ?2`).bind(accountId, id),
     db.prepare("SELECT account_id AS id FROM answers WHERE drop_id = ?1").bind(id),
   ]);
