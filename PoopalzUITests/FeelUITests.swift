@@ -188,6 +188,9 @@ final class FeelUITests: XCTestCase {
             handle.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4))
             type("ari", into: handle)
             XCTAssertTrue(app.buttons["profile.suggestion"].waitForExistence(timeout: patience), "@ari is still taken")
+            sleep(2)
+            shoot("in the handle")
+            if fits { reachable() }
             tapAfterTheWords(field)
             type("Grande of West Boca Raton", into: field)
             sleep(2)

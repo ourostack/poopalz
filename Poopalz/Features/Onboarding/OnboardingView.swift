@@ -20,7 +20,7 @@ struct OnboardingView: View {
     /// With less height than this, the name step closes up so its question and its button both show (#390). Above its keyboard an
     /// iPhone SE has 387 points, a 13 mini 418 and an iPhone 17 about 478.
     private static let tightHeight: CGFloat = 430
-    private static let titleID = "profile.title"
+    private static let titleID = "profile.title", stepID = "step"
 
     var body: some View {
         GeometryReader { screen in
@@ -41,6 +41,7 @@ struct OnboardingView: View {
                     .padding(.vertical, Self.stepPadding)
                     // At least the screen's height, so a short step sits in the middle and a tall one scrolls.
                     .frame(maxWidth: .infinity, minHeight: screen.size.height)
+                    .id(Self.stepID)
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .scrollDismissesKeyboard(.interactively)
@@ -157,19 +158,21 @@ struct OnboardingView: View {
             Group { if tight { oneLineTitle } else { profileTitle.stepTitle() } }
                 .id(Self.titleID)
             ProfileForm(name: model.appleName, handle: Handle.suggestion(from: model.appleName), saveLabel: "That's me", findable: $findable, tight: tight,
-                        reveal: { reveal($0, on: page) }) { name, handle in
+                        reveal: { reveal($0, on: page, tight: tight) }) { name, handle in
                 try await model.createAccount(name: name, handle: handle, findable: findable)
             }
         }
     }
 
-    /// In your name, the question at the top until there's an answer, and then the name's label. The button still shows under it when
-    /// there's room, with nothing to measure: on an iPhone Duo the page is told it has 16 points more than the keyboard leaves.
-    private func reveal(_ typing: ProfileForm.Typing, on page: ScrollViewProxy) {
+    /// To the button, where it and the question both fit. Where they're `tight`, to the question until you have a name, and then to the
+    /// name's label. Nothing here measures: on an iPhone Duo the page is told it has 16 points more than the keyboard leaves. For
+    /// the same reason the handle goes to the very end of the page, so that the padding is what gets covered.
+    private func reveal(_ typing: ProfileForm.Typing, on page: ScrollViewProxy, tight: Bool) {
         switch typing {
+        case _ where !tight: page.scrollTo(ProfileForm.saveID, anchor: .bottom)
         case .firstName: page.scrollTo(Self.titleID, anchor: .top)
         case .name: page.scrollTo(ProfileForm.nameID, anchor: .top)
-        case .handle: page.scrollTo(ProfileForm.saveID, anchor: .bottom)
+        case .handle: page.scrollTo(Self.stepID, anchor: .bottom)
         }
     }
 
