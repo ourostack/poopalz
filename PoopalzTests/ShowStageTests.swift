@@ -138,4 +138,30 @@ import Testing
         _ = stage.step()
         #expect(stage.spoken.contains("5 minutes ago"))
     }
+
+    private func spin(_ stage: ShowStage, to kind: PooType) {
+        stage.turn(to: kind, speed: 40, clockwise: true)
+        stage.land(on: kind)
+    }
+
+    @Test func theFirstSpinOfTheYearIsSpecialOnce() throws {
+        func at(_ year: Int, _ month: Int, _ day: Int) throws -> Date {
+            try #require(Calendar(identifier: .gregorian).date(from: DateComponents(year: year, month: month, day: day, hour: 9)))
+        }
+        let special = try #require(Show.special(on: try at(2027, 1, 1)))
+        for (date, isSpecial) in [(try at(2026, 12, 31), false), (try at(2027, 1, 1), true), (try at(2027, 1, 1), false), (try at(2027, 1, 2), false), (try at(2028, 1, 1), false)] {
+            clock.now = date
+            // Each time is a new launch, so it's kept.
+            let stage = stage()
+            look(stage)
+            wait(stage, 5)
+            #expect(stage.says != special, "not until it's spun")
+            spin(stage, to: .coffee)
+            #expect((stage.says == special) == isSpecial, "\(date)")
+            wait(stage, 5)
+            spin(stage, to: .beer)
+            #expect(stage.says != special, "only the first")
+            look(stage, false)
+        }
+    }
 }

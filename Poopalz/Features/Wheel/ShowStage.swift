@@ -45,6 +45,7 @@ import UIKit
     @ObservationIgnored let isPosing: Bool
     private static let key = "poopalz.show"
     private static let toldKey = "poopalz.showTold"
+    private static let specialKey = "poopalz.showSpecial"
     /// Away for longer than this, he makes an entrance again.
     static let longAway: TimeInterval = 600
 
@@ -166,7 +167,9 @@ import UIKit
     /// Only what has changed is told, as each of these draws the screen again.
     private func heard(_ t: Double) {
         if let said = show.said(at: t) {
-            if said.since != saidAt { (saidAt, says, sayings) = (said.since, said.text, sayings + 1) }
+            if said.since != saidAt { (saidAt, says, sayings) = (said.since, said.text, sayings + 1)
+                if said.text == Show.special(on: now()) { defaults.set(said.text, forKey: Self.specialKey) }
+            }
         } else if !says.isEmpty {
             says = ""
         }
@@ -199,6 +202,9 @@ import UIKit
     /// It has stopped on this one.
     func land(on kind: PooType) {
         turned = nil
+        // Said once, and not on a page saved by a test, which has to look the same every day.
+        let special = isPosing ? nil : Show.special(on: now())
+        show.special = special == defaults.string(forKey: Self.specialKey) ? nil : special
         act {
             $0.turn(at: $1, to: kind, speed: 0, clockwise: true)
             $0.land(at: $1)

@@ -418,4 +418,18 @@ struct ShowTests {
             #expect(!alone || !said.contains(where: Show.Lines.quiet.contains))
         }
     }
+
+    @Test func aSpecialLineWaitsUntilHeCanSayIt() {
+        var show = Show(seed: 1)
+        show.enter(at: 0, saying: "Hi")
+        show.special = "Special"
+        show.turn(at: 5, to: .coffee, speed: 1500, clockwise: true)
+        show.turn(at: 6, to: .beer, speed: 0, clockwise: true)
+        show.land(at: 6.1)
+        show.tick(at: 7)
+        #expect(show.said(at: 7)?.text != "Special", "he's still dizzy")
+        show.tick(at: 9)
+        #expect(show.said(at: 9)?.text == "Special")
+        #expect(show.special == nil)
+    }
 }

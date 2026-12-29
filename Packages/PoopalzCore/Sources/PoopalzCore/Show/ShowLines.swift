@@ -364,6 +364,7 @@ extension Show {
             "I’ll just stand here. In a wheel.",
             "It’s all right. I love silence. I hate silence.",
         ]
+        static let firstOf2027 = "First one of 2027. No pressure. Well, some."
         static let hint = [
             "You can poke me, you know.",
             "Go on. Spin me. Properly.",
