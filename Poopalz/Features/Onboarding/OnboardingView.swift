@@ -17,9 +17,9 @@ struct OnboardingView: View {
     /// The name step without its mascot. It starts at an iPhone 17's height, so the mascot doesn't flash up if the keyboard is already there.
     @State private var profileHeight: CGFloat = 404
     private static let stepPadding: CGFloat = 16
-    /// With less height than this, the name step closes up so its question stays in view (#390). An iPhone SE has 387 points
-    /// above its keyboard.
-    private static let tightHeight: CGFloat = 400
+    /// With less height than this, the name step closes up so its question and its button both show (#390). Above its keyboard an
+    /// iPhone SE has 387 points, a 13 mini 418 and an iPhone 17 about 478.
+    private static let tightHeight: CGFloat = 430
     private static let titleID = "profile.title"
 
     var body: some View {

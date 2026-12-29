@@ -120,7 +120,7 @@ final class FeelUITests: XCTestCase {
         look(at: "signin.failure")
     }
     /// An iPhone SE keeps 387 points above its keyboard. The name page's question scrolled off the top there, and then the
-    /// name's label (#390). One text size up, on an iPhone 13 mini too, it can't all fit, so there the question and the label come before the button.
+    /// name's label (#390). A 13 mini's question was cut in half. One text size up it can't all fit, so there the question and the label come before the button.
     func testYourNamePageFitsASmallPhone() throws {
         let larger = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXL"]
         for (arguments, name) in [([], "from scratch"), (["-PoopalzInvited", "YES"], "invited"), (larger, "larger text")] {
