@@ -1,6 +1,7 @@
 # Runs on real phones in Google's Firebase Test Lab, started by hand.
 # Google lets in only this file, on main, started by hand: renaming it or calling it from another workflow locks it out.
 # The project is on the free plan: 5 runs a day on real phones, 10 on virtual ones.
+# Google shuts Test Lab down on 30 September 2027. What replaces it needs billing turned on, so this is only for now.
 name: Phones
 
 on:
@@ -20,6 +21,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    # No checkout: nothing here needs the repository. If one is ever added, it goes before the sign-in, whose file it would delete.
     steps:
       - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
@@ -32,6 +34,6 @@ jobs:
           set -euo pipefail
           gcloud firebase test android models list --format=json > android.json
           gcloud firebase test ios models list --format=json > ios.json
-          jq -r '.[] | select(.id | IN("a10", "a12", "cubs")) | [.id, .name, .form, (.supportedVersionIds | join(" ")), (.supportedAbis | join(" "))] | @tsv' android.json | tee phones.txt
-          jq -r '.[] | select(.id == "iphonese3") | [.id, .name, .form, (.supportedVersionIds | join(" "))] | @tsv' ios.json | tee -a phones.txt
+          jq -r '.[] | select(.id | IN("a10", "a12", "cubs")) | [.id, .name, .form, (.supportedVersionIds | join(" ")), (.supportedAbis // [] | join(" "))] | @tsv' android.json | tee phones.txt
+          jq -r '.[] | select(.id == "iphonese3") | [.id, .name, .formFactor, (.supportedVersionIds | join(" "))] | @tsv' ios.json | tee -a phones.txt
           for id in a10 a12 cubs iphonese3; do grep -q "^$id" phones.txt || { echo "::error::$id isn't in Test Lab's list any more"; exit 1; }; done
