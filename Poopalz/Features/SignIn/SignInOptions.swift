@@ -82,7 +82,10 @@ struct SignInOptions: View {
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("signin.sent")
-        CodeField(code: $code, focused: $codeFocused, complete: use)
+        // Dashes, because the kit draws its example as dark as other fields' and zeros would look like a code already typed.
+        OuroOtpField("Six-digit code", text: $code, length: AccountCode.length, placeholder: "––––––", hideLabel: true, onValueComplete: use)
+            .focused($codeFocused)
+            .accessibilityIdentifier("signin.code")
             .onAppear { codeFocused = true }
         TimelineView(.periodic(from: sentAt, by: 1)) { time in
             let wait = Int((30 - time.date.timeIntervalSince(sentAt)).rounded(.up))
