@@ -75,6 +75,8 @@ final class FeelUITests: XCTestCase {
         }
         func tap(_ app: XCUIApplication, _ id: String) {
             XCTAssertTrue(app.buttons[id].waitForExistence(timeout: patience), "no \(id)")
+            // A tap lands where the button was when it was found, and a page sliding up can leave that spot before it does.
+            waitUntilStill(app.buttons[id])
             app.buttons[id].tap()
         }
         var app = open(["-PoopalzCrowd", "5"])
