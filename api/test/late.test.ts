@@ -76,7 +76,7 @@ const inWords = async (who: TestAccount) => (await waiting(who)).map((one) => `$
 const saw = (who: TestAccount, visits: any[]) =>
   call("/v1/waiting/seen", { token: who.token, body: { visits: visits.map((one) => ({ dropId: one.dropId, from: one.from.id, left: one.left })) } });
 const ago = (drop: string, ms: number) => env.DB.prepare("UPDATE drops SET at = ?2 WHERE id = ?1").bind(drop, new Date(Date.now() - ms).toISOString()).run();
-const rows = async () => (await env.DB.prepare("SELECT COUNT(*) AS n FROM late").first<{ n: number }>())!.n;
+const rows = async (drop: string) => (await env.DB.prepare("SELECT COUNT(*) AS n FROM late WHERE drop_id = ?1").bind(drop).first<{ n: number }>())!.n;
 const counted = async (name: string) => (await env.DB.prepare("SELECT SUM(count) AS n FROM event_counts WHERE name = ?1").bind(name).first<{ n: number | null }>())?.n ?? 0;
 
 describe("a pal who comes in too late", () => {
@@ -104,7 +104,7 @@ describe("a pal who comes in too late", () => {
     const drop = await went(riley);
     expect((await knock(jordan, drop, "loo=anyone")).status).toBe(409);
     expect((await knock(jordan, drop, "late=1")).status).toBe(409);
-    expect(await rows()).toBe(0);
+    expect([await rows(old), await rows(drop)]).toEqual([0, 0]);
     expect((await knock(jordan, drop)).status).toBe(101);
   });
 
@@ -148,7 +148,7 @@ describe("a pal who comes in too late", () => {
     await went(riley);
     const drop = await send(riley);
     expect((await knock(jordan, drop)).status).toBe(409);
-    expect(await rows()).toBe(0);
+    expect(await rows(drop)).toBe(0);
   });
 
   it("shares it with other late pals only if those two could share one, and it all waits together", async () => {
@@ -260,7 +260,7 @@ describe("going back in", () => {
     expect(await inWords(riley)).toEqual(["Jordan: 🌹"]);
     expect((await saw(riley, await waiting(riley))).status).toBe(200);
     expect(await waiting(riley)).toEqual([]);
-    expect(await env.DB.prepare("SELECT things FROM late").first("things")).toBe("[]");
+    expect(await env.DB.prepare("SELECT things FROM late WHERE drop_id = ?1").bind(drop).first("things")).toBe("[]");
   });
 
   it("finds a loo again when theirs closed while their line was down", async () => {
@@ -333,9 +333,9 @@ describe("what waits is gone", () => {
     const it = await left();
     await how(it);
     await soon(() => expect(it.two.closed).toBe(true));
-    expect(await rows()).toBe(0);
+    expect(await rows(it.drop)).toBe(0);
     expect((await knock(it.jordan, it.drop)).status).toBeGreaterThanOrEqual(400);
-    expect(await rows()).toBe(0);
+    expect(await rows(it.drop)).toBe(0);
   });
 
   it("after a week, and a day after it was seen, with its pictures kept until then", async () => {
@@ -343,18 +343,18 @@ describe("what waits is gone", () => {
     const id = crypto.randomUUID();
     const old = new Date(Date.now() - 2 * 86_400_000).toISOString();
     await env.DB.prepare("INSERT INTO pictures (id, drop_id, from_id, png, at) VALUES (?1, ?2, ?3, x'00', ?4)").bind(id, drop, riley.id, old).run();
-    await env.DB.prepare("UPDATE late SET came_at = ?1, things = json_array(json_object('id', '0', 'kind', 'goodOl', 'picture', ?2))").bind(old, id).run();
-    const clean = async () => { const exec = createExecutionContext(); await worker.scheduled({} as any, env, exec); await waitOnExecutionContext(exec); };
+    await env.DB.prepare("UPDATE late SET came_at = ?1, things = json_array(json_object('id', '0', 'kind', 'goodOl', 'picture', ?2)) WHERE drop_id = ?3").bind(old, id, drop).run();
+    const clean = () => worker.scheduled({} as any, env);
     const pictures = () => env.DB.prepare("SELECT COUNT(*) AS n FROM pictures WHERE id = ?1").bind(id).first("n");
     await clean();
-    expect([await rows(), await pictures()]).toEqual([1, 1]);
+    expect([await rows(drop), await pictures()]).toEqual([1, 1]);
     await saw(riley, await waiting(riley));
     await clean();
-    expect([await rows(), await pictures()]).toEqual([0, 0]);
+    expect([await rows(drop), await pictures()]).toEqual([0, 0]);
     await env.DB.prepare("INSERT INTO late (drop_id, account_id, came_at, left_at) SELECT id, from_id, ?1, ?1 FROM drops WHERE id = ?2").bind(new Date(Date.now() - 8 * 86_400_000).toISOString(), drop).run();
     expect(await waiting(riley)).toEqual([]);
     await clean();
-    expect(await rows()).toBe(0);
+    expect(await rows(drop)).toBe(0);
   });
 });
 
