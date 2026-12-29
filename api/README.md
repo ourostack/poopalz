@@ -158,6 +158,8 @@ Everything one person does to another goes through `notify` (`src/context.ts`). 
 
 ## Mail, Apple and Google
 
+Before adding either `FCM_SERVICE_ACCOUNT` or `GOOGLE_CLIENT_ID`, publish the updated privacy page and tell people in the app that Google will handle sign-in and Android notifications. Record where they were told in `privacy-changes/google.md` after the notice has reached them; the page alone is not that notice.
+
 Sign-in links go out through the `EMAIL` binding (Cloudflare Email Sending) from `EMAIL_FROM`. Without them, email sign-in answers `503 email_unavailable` and everything else works. With `APPLE_KEY_ID` and `APPLE_KEY_P8` set, deleting an account also revokes its Sign in with Apple; without them, each Apple sign-in logs an error.
 
 An Android phone signs in with Google. `GOOGLE_CLIENT_ID` is the *web* client ID the app asks with, not the Android one. Without it, Google sign-in answers `503 google_unavailable`. An address opens an account that already has it only when it's Gmail or a Google Workspace address, because Google can't say who has any other address today.
