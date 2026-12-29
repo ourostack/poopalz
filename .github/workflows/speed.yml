@@ -29,7 +29,9 @@ jobs:
           . ~/.local/share/swiftly/env.sh
           swift build -c release --swift-sdk swift-6.4.4-RELEASE_wasm --scratch-path .w --product Speed -Xswiftc -Osize 2>&1 | grep -E "error|Build" | tail
           swift build -c release --swift-sdk swift-6.4.4-RELEASE_wasm --scratch-path .w --product DoorWeb -Xswiftc -Osize -Xswiftc -Xclang-linker -Xswiftc -mexec-model=reactor -Xlinker --export-if-defined=__main_argc_argv 2>&1 | grep -E "error|Build" | tail
-          cp .w/release/Speed.wasm .w/release/DoorWeb.wasm web/; ls -l web
+          cp .w/release/Speed.wasm .w/release/DoorWeb.wasm web/
+          swift build -c release --swift-sdk swift-6.4.4-RELEASE_wasm --scratch-path .w --product DoorWeb -Xswiftc -Osize -Xswiftc -Xclang-linker -Xswiftc -mexec-model=reactor -Xlinker --export-if-defined=__main_argc_argv -Xlinker -z -Xlinker stack-size=4194304 2>&1 | grep -E "error|Build" | tail
+          cp .w/release/DoorWeb.wasm web/DoorBig.wasm; ls -l web
       - uses: actions/upload-artifact@v4
         with: { name: web, path: web }
   browsers:

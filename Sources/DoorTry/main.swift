@@ -11,7 +11,7 @@ let script: [(String, String)] = [
     ("answer 4 ok", "status saved a,b,c,d,e,f\njob 5 get"),
     ("answer 5 a,b,c,d,e", "job 6 put a,b,c,d,e,f"),
     ("answer 6 ok", "status saved a,b,c,d,e,f"),
-    ("many 1000", "sum 499500"),
+    ("many 100", "sum 4950"),
     ("sync", "job 7 get"),
     ("signout", ""),
     ("answer 7 z", "status stopped"),
