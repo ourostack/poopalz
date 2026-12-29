@@ -173,8 +173,9 @@ private func slow(_ b: [UInt8]) -> GutLog? { try? JSONDecoder.poopalz.decode(Gut
             }
             for _ in 0..<3 {
                 act(&d)
-                var save = try #require(keeper.save()), want = keeper.next(.go, of: save)!, steps = 0
-                #expect(keeper.save() == nil)
+                var save = keeper.save()!, want = keeper.next(.go, of: save)!, steps = 0
+                let another = keeper.save()
+                #expect(another == nil)
                 while want != .saved, want != .failed {
                     steps += 1
                     if steps < 300, Int.random(in: 0..<20, using: &d) == 0 { act(&d) }
@@ -236,38 +237,42 @@ private func slow(_ b: [UInt8]) -> GutLog? { try? JSONDecoder.poopalz.decode(Gut
         return nil
     }
 
-    @Test func aStoppedSaveWantsNothingMoreAndCantAnswerForTheNext() throws {
+    @Test func aStoppedSaveWantsNothingMoreAndCantAnswerForTheNext() {
         var keeper = LogKeeper(GutLog(), piece: 1)
         keeper.change { $0.add(GutLogEntry(type: .goodOl, at: Clock.now)) }
-        let first = try #require(keeper.save())
-        #expect(write(&keeper, first, nil) != nil)
+        let first = keeper.save()!, one = write(&keeper, first, nil)
+        #expect(one != nil)
         keeper.stop()
         #expect(!keeper.saving && keeper.kept == 0)
-        #expect(keeper.next(.done, of: first) == nil, "or it would write a deleted log back")
+        let afterStop = keeper.next(.done, of: first)
+        #expect(afterStop == nil, "or it would write a deleted log back")
         keeper.change { $0.add(GutLogEntry(type: .stanky, at: Clock.now)) }
-        let second = try #require(keeper.save())
-        #expect(write(&keeper, second, nil) != nil)
-        #expect(keeper.next(.done, of: first) == nil && keeper.kept == 0, "the first save's file isn't the second's")
-        #expect(keeper.next(.done, of: second) == .saved)
-        #expect(keeper.kept == 2)
+        let second = keeper.save()!, two = write(&keeper, second, nil)
+        #expect(two != nil)
+        let late = keeper.next(.done, of: first)
+        #expect(late == nil && keeper.kept == 0, "the first save's file isn't the second's")
+        let done = keeper.next(.done, of: second)
+        #expect(done == .saved && keeper.kept == 2)
     }
 
     @Test func aLogThatCouldntBeOpenedCanStillBeCleared() throws {
         let old = GutLog(entries: [GutLogEntry(type: .goodOl, at: Clock.now)])
         var keeper = LogKeeper(GutLog(), piece: 1)
         keeper.change { $0.removeAll(now: Clock.now) }
-        let save = try #require(keeper.save())
-        let bytes = try #require(write(&keeper, save, Array(try JSONEncoder.poopalz.encode(old))))
+        let save = keeper.save()!
+        let file = Array(try JSONEncoder.poopalz.encode(old)), written = write(&keeper, save, file)
+        let bytes = try #require(written)
         #expect(slow(bytes)?.entries == [] && keeper.log.entries.isEmpty)
         #expect(slow(bytes)?.deleted?.keys.contains(old.entries[0].id.uuidString) == true)
     }
 
-    @Test func aSpotThatIsntANumberLeavesTheFileAlone() throws {
+    @Test func aSpotThatIsntANumberLeavesTheFileAlone() {
         let entry = GutLogEntry(type: .goodOl, at: Clock.now)
         var keeper = LogKeeper(GutLog(entries: [entry]), piece: 1)
         keeper.change { $0.setSpot([.nan, 1], on: entry.id) }
-        let save = try #require(keeper.save())
-        #expect(write(&keeper, save, nil) == nil)
+        let save = keeper.save()!
+        let written = write(&keeper, save, nil)
+        #expect(written == nil)
         #expect(!keeper.saving && keeper.kept == 0)
     }
 }
