@@ -96,6 +96,8 @@ public protocol PoopalzService: LockedLogService {
     func picture(id: String) async throws -> Data
     /// Takes your reaction off a drop.
     func unreact(dropID: String) async throws
+    /// Deletes a drop of yours for everybody. The key is its id, or the `clientID` it was sent with. A late send of it is refused.
+    func deleteDrop(key: String) async throws
 }
 
 /// Why a call failed, in words a person can read.
@@ -443,6 +445,11 @@ public struct HTTPPoopalzService: PoopalzService {
     public func unreact(dropID: String) async throws {
         let id = dropID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? dropID
         let _: Empty? = try await sendOptional("DELETE", "/v1/drops/\(id)/reactions")
+    }
+
+    public func deleteDrop(key: String) async throws {
+        let key = key.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? key
+        let _: Empty? = try await sendOptional("DELETE", "/v1/drops/\(key)")
     }
 
     // MARK: Plumbing

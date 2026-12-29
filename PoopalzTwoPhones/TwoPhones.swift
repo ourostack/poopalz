@@ -220,6 +220,7 @@ final class TwoPhones: XCTestCase {
         try phone.post("done")
     }
 
+<<<<<<< HEAD
     /// Nora sends one with no signal and puts the phone away. The signal comes back, nobody touches the phone, and Felix
     /// gets it.
     @MainActor func testNoSignal() async throws {
@@ -301,6 +302,8 @@ final class TwoPhones: XCTestCase {
         try phone.wait(for: "done", timeout: turn)
     }
 
+=======
+>>>>>>> origin/main
     /// A pal comes in from the push itself, on a Mac that gets real ones. scripts/walk-sender.mjs plays Riley, the sender:
     /// first while Riley is still there, then the same with the app closed for good, then after Riley has left.
     @MainActor func testPalComesInByPush() async throws {

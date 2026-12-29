@@ -515,6 +515,7 @@ public actor FakePoopalzService: PoopalzService {
             await answer()
             throw error
         }
+        if let clientID, deletedKeys.contains(clientID) { throw PoopalzServiceError.api(status: 410, code: "drop_deleted", message: "You deleted that one.") }
         if let clientID, let existing = byClientID[clientID] { return existing }
         if let at, at < Date().addingTimeInterval(-86_400) {
             throw PoopalzServiceError.api(status: 400, code: "stale_drop", message: "That drop is more than a day old.")
@@ -674,5 +675,13 @@ public actor FakePoopalzService: PoopalzService {
         try check()
         let me = account!
         if let index = items.firstIndex(where: { $0.id == dropID }) { items[index].reactions.removeAll { $0.from.id == me.id } }
+    }
+
+    private var deletedKeys: Set<String> = []
+    public func deleteDrop(key: String) async throws {
+        try check()
+        let id = byClientID[key]?.id ?? key
+        deletedKeys.formUnion([key] + byClientID.filter { $0.value.id == id }.keys)
+        items.removeAll { $0.id == id && $0.mine }
     }
 }

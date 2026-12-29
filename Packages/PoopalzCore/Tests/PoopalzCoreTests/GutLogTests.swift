@@ -79,11 +79,15 @@ import Testing
         entry.editedAt = Clock.now
         entry.badges = ["elbowThigh"]
         entry.ateNote = "vindaloo"
+        entry.earlierDrops = ["d-0"]
         entry.spot = [51.51, -0.13]
         entry.shown = ["pal-1"]
         entry.shownAt = Clock.now
         var log = GutLog(entries: [GutLogEntry(type: .baby, at: Clock.daysAgo(9))])
         log.removeAll(now: Clock.daysAgo(8))
+        let oops = GutLogEntry(type: .baby, at: Clock.daysAgo(8), dropID: "d-9")
+        log.add(oops)
+        log.remove(oops.id, now: Clock.daysAgo(8))
         log.forgetSpots(now: Clock.daysAgo(7))
         log.setBowl(["pal-1"], now: Clock.now)
         log.add(entry)
@@ -191,6 +195,44 @@ import Testing
         // Someone who is usually on the hard side isn't flagged for being on the hard side.
         let entries = (0..<30).map { (Double($0) + 0.5, PooType.baby, BristolType?.none, Set<GutNotice>()) }
         #expect(RedFlag.check(log(entries), asOf: Clock.now, calendar: Clock.calendar).isEmpty)
+    }
+}
+
+@Suite struct DeletingOne {
+    @Test func itStaysDeletedOnEveryPhoneAndTheRestStay() {
+        let fast = Clock.now.addingTimeInterval(3600)
+        var here = GutLog(entries: [GutLogEntry(type: .baby, at: Clock.daysAgo(1)), GutLogEntry(type: .goodOl, at: Clock.now)])
+        let (kept, oops) = (here.entries[0].id, here.entries[1].id)
+        // Edited by a phone whose clock runs fast.
+        here.edit(oops, now: fast) { $0.bristol = .four }
+        let there = here
+        here.remove(oops, now: Clock.now)
+        #expect(here.entries.map(\.id) == [kept])
+        #expect(here.streak(asOf: Clock.now) == 1)
+        #expect(GutLog.merging(phone: there, server: here).entries.map(\.id) == [kept])
+        #expect(GutLog.merging(phone: here, server: there).entries.map(\.id) == [kept])
+    }
+
+    @Test func theDropsItWasAreKnownToWhicheverPhoneHearsLast() {
+        var here = GutLog(entries: [GutLogEntry(type: .warning, at: Clock.now.addingTimeInterval(-60))])
+        let id = here.entries[0].id
+        var there = here
+        // It went out from there, twice, while it was being deleted here.
+        // The answer about the second came after.
+        here.remove(id, now: Clock.now)
+        there.setDropID("d-1", on: id)
+        there.setDropID("d-2", on: id)
+        // A late answer about the first doesn't swap them back.
+        there.setDropID("d-1", on: id)
+        #expect(there.entries[0].dropID == "d-2")
+        for merged in [GutLog.merging(phone: there, server: here), GutLog.merging(phone: here, server: there)] {
+            #expect(merged.entries.isEmpty)
+            #expect(merged.deletedDrops == [id.uuidString: ["d-1", "d-2"]])
+        }
+        // Emptying the log leaves feeds alone.
+        var emptied = there
+        emptied.removeAll(now: Clock.now)
+        #expect(GutLog.merging(phone: there, server: emptied).deletedDrops == nil)
     }
 }
 

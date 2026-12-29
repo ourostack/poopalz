@@ -1230,6 +1230,29 @@ struct AppModelTests {
         await two.syncLog()
         await one.syncLog()
         #expect(await sees { $0 == [:] })
+
+        // One deleted there before this phone could send it doesn't go.
+        await fake.setFailNextDrops(100)
+        let late = await one.drop(.goodOl, to: .all).entry
+        #expect(one.outbox.count == 1)
+        await wait { two.log.entries.contains { $0.id == late } }
+        two.deletePoo(late)
+        await wait { one.log.count == 0 }
+        #expect(one.log.count == 0)
+        #expect(one.outbox.isEmpty)
+
+        // One deleted there while this phone was sending it is taken back, though the other never knew it was sent.
+        await fake.setFailNextDrops(0)
+        await fake.holdAnswers(true)
+        let sending = Task { await one.drop(.goodOl, to: .all) }
+        await wait { two.log.count == 1 }
+        #expect(two.log.entries.first?.dropID == nil)
+        await fake.holdAnswers(false)
+        let sent = try #require(await sending.value.dropID)
+        two.deletePoo(try #require(two.log.entries.first?.id))
+        await wait { (try? await fake.feed(before: nil, limit: 50).items.contains { $0.id == sent }) == false }
+        #expect(try await !fake.feed(before: nil, limit: 50).items.contains { $0.id == sent })
+        #expect(one.log.count == 0)
     }
 
     @Test func aBadgeIsEarnedOnce() async {
@@ -2242,6 +2265,64 @@ struct AppModelTests {
         model.deleteLog()
         #expect(model.log.count == 0)
         #expect(model.account != nil)
+    }
+
+    @Test func deletingOnePooTakesItFromTheLogAndEveryFeed() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        await join(model)
+        let kept = await model.drop(.goodOl, to: .all)
+        let oops = await model.drop(.stanky, to: .all)
+        let picture = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { $0.fill(CGRect(x: 0, y: 0, width: 8, height: 8)) }
+        try await model.keepPicture(picture, for: oops.entry)
+        let inFeed = { @MainActor in Set(model.feed.map(\.id)).intersection([kept.dropID, oops.dropID].compactMap(\.self)) }
+        await model.refreshFeed()
+        #expect(inFeed().count == 2)
+
+        // Offline, it's gone here at once, and the server hears after a relaunch.
+        await fake.setOffline(true)
+        model.deletePoo(oops.entry)
+        #expect(model.log.entries.map(\.id) == [kept.entry])
+        #expect(!model.privatePictures.has(oops.entry))
+        #expect(inFeed() == [kept.dropID])
+        await model.flushOutbox(force: true)
+        await fake.setOffline(false)
+        await model.refreshFeed()
+        #expect(inFeed() == [kept.dropID], "a feed from before the server heard doesn't bring it back")
+        #expect(try await fake.feed(before: nil, limit: 50).items.contains { $0.id == oops.dropID })
+        let again = self.model(fake)
+        await again.flushOutbox(force: true)
+        #expect(try await !fake.feed(before: nil, limit: 50).items.contains { $0.id == oops.dropID })
+        #expect(again.log.count == 1)
+        #expect(again.streak == 1)
+    }
+
+    @Test func aDeletedPooThatWasWaitingNeverGoes() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        await join(model)
+        await fake.setFailNextDrops(1)
+        let waiting = await model.drop(.goodOl, to: .all)
+        #expect(model.outbox.count == 1)
+        model.deletePoo(waiting.entry)
+        #expect(model.outbox.isEmpty)
+        await model.flushOutbox(force: true)
+        #expect(await fake.dropsMade == 0)
+    }
+
+    @Test func aPooDeletedOnItsWayIsTakenBack() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        await join(model)
+        await fake.holdAnswers(true)
+        let sending = Task { await model.drop(.goodOl, to: .all) }
+        try await wait { await fake.heldCount == 1 }
+        model.deletePoo(try #require(model.log.entries.last?.id))
+        await fake.holdAnswers(false)
+        let drop = try #require(await sending.value.dropID)
+        try await wait { (try? await fake.feed(before: nil, limit: 50).items.contains { $0.id == drop }) == false }
+        #expect(!model.feed.contains { $0.id == drop })
+        #expect(model.log.count == 0)
     }
 
     @Test func theWheelPicksTheSegmentUnderThePointer() {
