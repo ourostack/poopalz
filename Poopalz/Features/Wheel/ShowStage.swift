@@ -50,6 +50,8 @@ import UIKit
     private static let specialKey = "poopalz.showSpecial"
     /// Away for longer than this, he makes an entrance again.
     static let longAway: TimeInterval = 600
+    /// Away for less than this, he has the same on.
+    static let quickLook: TimeInterval = 30
 
     init(defaults: UserDefaults, seed: Int, isStill: Bool = false, isPosing: Bool = false, now: @escaping () -> Date = { .now }) {
         (self.defaults, self.isPosing, self.now) = (defaults, isPosing, now)
@@ -89,7 +91,7 @@ import UIKit
             driver?.cancel()
             save()
         } else if since == nil {
-            let isNew = left.map { now.timeIntervalSince($0) > Self.longAway } ?? true, isBack = self.isBehind && show.isInTheLoo
+            let away = left.map { now.timeIntervalSince($0) } ?? .infinity, isNew = away > Self.longAway, isBack = self.isBehind && show.isInTheLoo
             (since, self.isBehind) = (now, false)
             show.turn(at: time(at: now), to: kind, speed: 0, clockwise: true)
             if isBack {
@@ -102,6 +104,8 @@ import UIKit
                 act { $0.open(at: $1, opening) }
                 return false
             }
+            // Long enough gone to have changed while you weren't looking.
+            if !isBack, away > Self.quickLook { act { show, _ in show.change() } }
             retell(now)
             if let question, !show.isWaiting { ask(question) } else if question == nil, show.isWaiting { answer("Where were we?") }
             run()

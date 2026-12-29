@@ -45,10 +45,10 @@ extension Show {
         for (who, seed, old) in was {
             guard let a = one(who), a.seed == seed else { continue }
             let new = stance(a, t)
-            if new.face != old.face, new.face != .sleepy { change(who) { $0.shutUntil = max($0.shutUntil, t + 0.09) } }
+            if new.face != old.face, new.face != .sleepy { alter(who) { $0.shutUntil = max($0.shutUntil, t + 0.09) } }
             // Coming back on from the other side isn't a move to be shown.
             guard Self.isSeen(old), Self.isSeen(new), Self.isApart(old, new) else { continue }
-            change(who) { $0.shift = Shift(from: old, at: t) }
+            alter(who) { $0.shift = Shift(from: old, at: t) }
         }
         let color = phase == .send ? Color(0x61AFAE) : Self.color(of: kind)
         if color != tint.to { tint = { var new = Moving(color); (new.from, new.at) = (backdrop(t), t); return new }() }

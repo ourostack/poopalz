@@ -8,7 +8,7 @@
 /// their own time. Nobody is a prop.
 public struct Show: Sendable {
     /// What he's come as. A different one each day.
-    public enum Outfit: String, Sendable, CaseIterable, Codable { case roll, shades, tash, cape, plunger, wrap, snorkel, crown, bow, bare }
+    public enum Outfit: String, Sendable, CaseIterable, Codable { case roll, shades, tash, cape, plunger, wrap, snorkel, crown, bow, bare, party, chef, pirate, topHat, cowboy, headphones, duck, graduate, woolly, viking, halo }
     /// When in the day it is, for how he says hello.
     public enum Part: Sendable, Equatable { case morning, day, evening, night }
     enum Noise: Sendable { case hi, poked, laugh, heard, spun }
@@ -146,20 +146,13 @@ public struct Show: Sendable {
         me = actor(.me, Build(size: 118))
     }
 
-    /// All ten before any comes round again, in an order of their own each time.
-    public static func outfit(on day: Int) -> Outfit {
-        func order(_ round: Int) -> [Outfit] {
-            var all = Outfit.allCases, s = UInt32(truncatingIfNeeded: round &* 2_654_435_761)
-            for i in stride(from: all.count - 1, to: 0, by: -1) {
-                s = s &* 1_103_515_245 &+ 12345
-                all.swapAt(i, Int(s >> 8) % (i + 1))
-            }
-            return all
-        }
-        let round = day / 10 - (day % 10 < 0 ? 1 : 0), last = order(round - 1)[9]
-        var now = order(round)
-        if now[0] == last { now.append(now.removeFirst()) }
-        return now[(day % 10 + 10) % 10]
+    /// Something else on, and never while anybody's looking. He wears them all before any comes round again.
+    public mutating func change() { (outfit, hasShownOutfit) = (Outfit.allCases[pick("outfit", of: Outfit.allCases.count)], false) }
+
+    /// If he's to say anything about it, which is once a day.
+    mutating func tells(on day: Int) -> Bool {
+        defer { memory.said["outfit.day"] = [day] }
+        return memory.said["outfit.day"] != [day]
     }
 
     // MARK: Chance
@@ -212,7 +205,7 @@ public struct Show: Sendable {
         case .friend: friend
         }
     }
-    mutating func change(_ who: Who, _ go: (inout Actor) -> Void) {
+    mutating func alter(_ who: Who, _ go: (inout Actor) -> Void) {
         switch who {
         case .me: go(&me)
         case .guest: if guest != nil { go(&guest!) }
@@ -228,17 +221,17 @@ public struct Show: Sendable {
         let now = stance(actor, t)
         var doing = Doing(act: act, at: t, x0: now.x)
         more(&doing)
-        change(who) {
+        alter(who) {
             ($0.from, $0.doing, $0.shift) = (now, doing, nil)
             if [.home, .run, .tumble, .walk].contains(act) { $0.looking = nil }
         }
     }
-    private mutating func hit(_ who: Who, _ t: Double, _ by: Double) { change(who) { $0.hits = $0.hits.filter { t - $0.at < 2 } + [Jolt(at: t, by: by)] } }
-    private mutating func nod(_ who: Who, _ t: Double, _ by: Double) { change(who) { $0.nods = $0.nods.filter { t - $0.at < 2 } + [Jolt(at: t, by: by)] } }
+    private mutating func hit(_ who: Who, _ t: Double, _ by: Double) { alter(who) { $0.hits = $0.hits.filter { t - $0.at < 2 } + [Jolt(at: t, by: by)] } }
+    private mutating func nod(_ who: Who, _ t: Double, _ by: Double) { alter(who) { $0.nods = $0.nods.filter { t - $0.at < 2 } + [Jolt(at: t, by: by)] } }
     private mutating func see(_ who: Who, _ t: Double, _ to: Gaze, _ lasts: Double = 1.4) {
         guard let actor = one(who) else { return }
         let from = gaze(actor, t)
-        change(who) { $0.looking = Looking(to: to, at: t, until: t + lasts, from: from) }
+        alter(who) { $0.looking = Looking(to: to, at: t, until: t + lasts, from: from) }
     }
     private mutating func cue(_ at: Double, _ go: Go, _ group: Group = .none) { cues.append(Cue(at: at, group: group, number: cues.count, go: go)) }
     private mutating func drop(_ groups: Group...) { cues.removeAll { groups.contains($0.group) } }
@@ -278,9 +271,9 @@ public struct Show: Sendable {
             return say(t, line)
         }
         let (how, hits, home, talks): (Act, Double, Double, Double) = switch outfit {
-        case .cape: (.fly, 0.85, 1.4, 0.7)
-        case .snorkel, .plunger, .bow: (.peek, 1.4, 1.9, 0.3)
-        case .shades, .tash: (.slide, 0.6, 1.3, 0.5)
+        case .cape, .halo: (.fly, 0.85, 1.4, 0.7)
+        case .snorkel, .plunger, .bow, .duck, .pirate: (.peek, 1.4, 1.9, 0.3)
+        case .shades, .tash, .cowboy, .topHat: (.slide, 0.6, 1.3, 0.5)
         default: (.drip, 0.5, 1.5, 0.55)
         }
         me.doing = Doing(act: how, at: t)
@@ -525,7 +518,7 @@ public struct Show: Sendable {
             return say(t, pick("eye", Lines.eye))
         }
         let own = Lines.outfits[outfit]?.poke ?? ""
-        if by < 38 { return say(t, [.roll, .plunger, .crown].contains(outfit) ? own : pick("hair", Lines.hair)) }
+        if by < 38 { return say(t, [.roll, .plunger, .crown, .party, .chef, .pirate, .topHat, .cowboy, .duck, .graduate, .woolly, .viking, .halo].contains(outfit) ? own : pick("hair", Lines.hair)) }
         if !hasShownOutfit {
             hasShownOutfit = true
             return say(t, own)
@@ -582,10 +575,10 @@ public struct Show: Sendable {
 
     public mutating func pull(at t: Double, _ dx: Double, _ dy: Double) {
         guard let held else { return }
-        change(held) { $0.pulled = Pulled(x: Self.clamp(dx, -70, 70), y: Self.clamp(dy, -80, 60), isHeld: true, at: t) }
+        alter(held) { $0.pulled = Pulled(x: Self.clamp(dx, -70, 70), y: Self.clamp(dy, -80, 60), isHeld: true, at: t) }
         for a in all where a.who != held {
             see(a.who, t, .other, 0.8)
-            change(a.who) { $0.making = Making(face: .surprised, at: t, until: t + 0.5) }
+            alter(a.who) { $0.making = Making(face: .surprised, at: t, until: t + 0.5) }
         }
     }
 
@@ -594,7 +587,7 @@ public struct Show: Sendable {
         guard let who = held else { return }
         held = nil
         guard one(who)?.pulled != nil else { return }
-        change(who) { ($0.pulled!.isHeld, $0.pulled!.at) = (false, t) }
+        alter(who) { ($0.pulled!.isHeld, $0.pulled!.at) = (false, t) }
         touch(at: t)
         hush()
         if who == .me {
@@ -698,7 +691,10 @@ public struct Show: Sendable {
     public mutating func again(at t: Double) { smoothly(t) { $0.doAgain(at: t) } }
     private mutating func doAgain(at t: Double) {
         guard phase == .send else { return }
-        if me.doing.act == .jump { return climb(t, pick("climb", Lines.climb)) }
+        if me.doing.act == .jump {
+            change()
+            return climb(t, pick("climb", Lines.climb))
+        }
         stop(t)
         start(.me, .home, t)
         start(.guest, .home, t)
@@ -791,7 +787,7 @@ public struct Show: Sendable {
         for a in all { see(a.who, t, .at(Point(Double(count % 14) * 10 - 70, -150)), 1.6) }
         guard count > 0, count % 9 == 0 else { return }
         let who: Who = count % 18 != 0 && guest != nil ? .guest : .me
-        change(who) { $0.making = Making(face: .laugh, at: t, until: t + 1) }
+        alter(who) { $0.making = Making(face: .laugh, at: t, until: t + 1) }
         hit(who, t, -5)
         if who == .guest { noise(who, t, pickNoise(.laugh)) }
     }
@@ -1006,6 +1002,7 @@ public struct Show: Sendable {
             see(.guest, t, .you, 2)
             noise(.guest, t + 0.1, "Ta-da!")
         case .comeBack:
+            change()
             me.doing = Doing(act: .walk, at: t, x0: 240, x: guest == nil ? 0 : Self.aside, lasts: 1, face: .proud)
             me.from = nil
             guard guest != nil else { return }
