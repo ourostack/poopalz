@@ -892,6 +892,33 @@ struct AppModelTests {
         #expect(await model.drop(.coffee, to: .all, says: Says(words: "second")).outcome == .queued)
         #expect(await fake.said.isEmpty)
         #expect(model.outbox.items.map { $0.says?.words } == ["first", "second"])
+        #expect(model.outbox.items.map(\.attempts) == [2, 1], "The first was tried, and the second waited")
+    }
+
+    @Test func twoNewPoosKeepTheirOrder() async throws {
+        let (model, fake) = await oneWaiting()
+        await fake.holdAnswers(true)
+        let second = Task { await model.drop(.coffee, to: .all, says: Says(words: "second")).outcome }
+        try await wait { await fake.heldCount == 1 }
+        let third = Task { await model.drop(.giant, to: .all, says: Says(words: "third")).outcome }
+        try await wait { model.log.count == 3 }
+        #expect(await fake.heldCount == 1)
+        await fake.holdAnswers(false)
+        #expect(await second.value == .sent(recipients: 3))
+        #expect(await third.value == .sent(recipients: 3))
+        #expect(await fake.said.map(\.words) == ["first", "second", "third"])
+    }
+
+    @Test func aPooDeletedWhileItWaitsItsTurnIsNotSent() async throws {
+        let (model, fake) = await oneWaiting()
+        await fake.holdAnswers(true)
+        let second = Task { await model.drop(.coffee, to: .all, says: Says(words: "second")).outcome }
+        try await wait { await fake.heldCount == 1 }
+        model.deletePoo(try #require(model.log.entries.last?.id))
+        await fake.holdAnswers(false)
+        _ = await second.value
+        #expect(await fake.said.map(\.words) == ["first"])
+        #expect(model.outbox.isEmpty)
     }
 
     @Test func aNewPooGoesAfterOneThatsOnItsWay() async throws {
@@ -900,6 +927,7 @@ struct AppModelTests {
         let resending = Task { await model.flushOutbox(force: true) }
         try await wait { await fake.heldCount == 1 }
         let second = Task { await model.drop(.coffee, to: .all, says: Says(words: "second")).outcome }
+        try await wait { model.log.count == 2 }
         try await Task.sleep(for: .milliseconds(200))
         #expect(await fake.heldCount == 1, "The second went before the first was answered")
         await fake.holdAnswers(false)
@@ -1930,7 +1958,7 @@ struct AppModelTests {
         #expect(await fake.heldCount == 1)
         await fake.setOffline(true)
         let second = Task { await model.drop(.giant, to: .all) }
-        try await Task.sleep(for: .milliseconds(200))
+        try await wait { model.log.count == 2 }
         await fake.setOffline(false)
         await fake.holdAnswers(false)
         _ = await second.value

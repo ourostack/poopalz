@@ -794,7 +794,9 @@ final class AppModel {
     var outbox: Outbox { Outbox(items: queue.items.filter { !sending.contains($0.id) }) }
     /// Whose waiting drops are being sent. One person's slow send doesn't hold up the next one's. The task says whether the
     /// server could be reached.
-    private var flushing: (owner: String, run: Task<Bool, Never>)?
+    private var flushing: (owner: String, session: Int, run: Task<Bool, Never>)?
+    /// The newest drop's first try. The next one's waits for it.
+    @ObservationIgnored private var firstTry: (owner: String?, run: Task<(entry: UUID, outcome: DropOutcome, dropID: String?), Never>)?
     private var retry: Task<Void, Never>?
     private var network: NetworkWatcher?
 
@@ -893,37 +895,53 @@ final class AppModel {
         // Saved first, so a drop the app closes on is sent when it opens again. Its key keeps that from making a second one.
         sending.insert(queued.id)
         changeOutbox(of: owner) { $0.add(queued) }
+        let before = firstTry.flatMap { $0.owner == owner ? $0.run : nil }
+        let run = Task { [queued] in
+            _ = await before?.value
+            return await tryFirst(queued, entry: entry.id, live: live, too: too, for: owner, in: session)
+        }
+        firstTry = (owner, run)
+        return await run.value
+    }
+
+    private func tryFirst(_ queued: OutboxDrop, entry: UUID, live: String?, too: String?, for owner: String?, in session: Int) async -> (entry: UUID, outcome: DropOutcome, dropID: String?) {
+        let says = queued.says ?? Says()
         defer { sentByIPhone[queued.id] = nil }
         do {
-            guard await waitingWent(for: owner) else { throw PoopalzServiceError.unreachable }
-            if unsendable.contains(entry.id) { throw PoopalzServiceError.api(status: 410, code: "drop_deleted", message: "") }
-            let drop = try await api.sendDrop(type: type, to: queued.audience, clientID: queued.id, at: nil, live: live, too: too, loo: .anyone, says: says, brewed: queued.brewed)
+            // Whoever is signed in now may not be whose drop this is.
+            guard await waitingWent(for: owner), self.session == session else { throw PoopalzServiceError.unreachable }
+            if unsendable.contains(entry) { throw PoopalzServiceError.api(status: 410, code: "drop_deleted", message: "") }
+            if let drop = sentByIPhone[queued.id] { return sentAlready(drop, queued, entry: entry, for: owner) }
+            let drop = try await api.sendDrop(type: queued.type, to: queued.audience, clientID: queued.id, at: nil, live: live, too: too, loo: .anyone, says: says, brewed: queued.brewed)
             settle(queued, for: owner) { $0.remove(queued.id) }
-            if account?.id == owner { delivered(drop, logEntry: entry.id) }
+            if account?.id == owner { delivered(drop, logEntry: entry) }
             offline = false
             stopWaiting(queued, .sent(recipients: drop.recipientCount))
             noteWords(says.words, wentWith: drop)
-            return (entry.id, .sent(recipients: drop.recipientCount), drop.id)
+            return (entry, .sent(recipients: drop.recipientCount), drop.id)
         } catch {
             noteFailure(error, for: owner, in: session)
-            if let drop = sentByIPhone[queued.id] {
-                settle(queued, for: owner) { $0.remove(queued.id) }
-                if account?.id == owner { noteWords(says.words, wentWith: drop) }
-                return (entry.id, .sent(recipients: drop.recipientCount), drop.id)
-            }
+            if let drop = sentByIPhone[queued.id] { return sentAlready(drop, queued, entry: entry, for: owner) }
             switch Outbox.disposition(for: error) {
             case .retry:
                 // Finding out here that you're signed out, it waits until you're back.
                 settle(queued, for: owner) { $0.failed(queued.id, now: now()) }
                 if let words = says.words, account?.id == owner { remember(words) }
-                return (entry.id, .queued, nil)
+                return (entry, .queued, nil)
             case .drop:
                 settle(queued, for: owner) { $0.remove(queued.id) }
                 let outcome = DropOutcome.loggedOnly("Logged privately. \(error.localizedDescription)")
                 stopWaiting(queued, outcome)
-                return (entry.id, outcome, nil)
+                return (entry, outcome, nil)
             }
         }
+    }
+
+    /// iOS got there first.
+    private func sentAlready(_ drop: Drop, _ queued: OutboxDrop, entry: UUID, for owner: String?) -> (entry: UUID, outcome: DropOutcome, dropID: String?) {
+        settle(queued, for: owner) { $0.remove(queued.id) }
+        if account?.id == owner { noteWords(queued.says?.words, wentWith: drop) }
+        return (entry, .sent(recipients: drop.recipientCount), drop.id)
     }
 
     private func noteWords(_ words: String?, wentWith drop: Drop) {
@@ -1106,15 +1124,17 @@ final class AppModel {
         guard !outbox.isEmpty, let id = account?.id, flushing?.owner != id else { return true }
         let session = session
         let run = Task { await sendEach(force: force, for: id, in: session) }
-        flushing = (id, run)
+        flushing = (id, session, run)
         return await run.value
     }
 
     private func sendEach(force: Bool, for id: String, in session: Int) async -> Bool {
-        defer { if flushing?.owner == id { flushing = nil } }
-        guard account?.id == id else { return false }
+        defer { if flushing?.owner == id, flushing?.session == session { flushing = nil } }
+        guard self.session == session else { return false }
         var reached = true
         for item in outbox.due(now: now(), force: force) {
+            // Deleted since, or a 🚨 that turned into something.
+            guard queue.items.contains(item) else { continue }
             do {
                 let drop = try await api.sendDrop(type: item.type, to: item.audience, clientID: item.id, at: item.at, live: nil, too: item.too, loo: nil, says: item.says ?? Says(), brewed: item.brewed)
                 // Signed out meanwhile: it's still in their own outbox, and sending it again makes no second drop.
