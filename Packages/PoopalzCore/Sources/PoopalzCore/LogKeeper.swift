@@ -7,7 +7,7 @@
 /// To save, call ``save()``, then ``next(_:of:)`` with that number and `.go`. Do what it asks and tell it how that went,
 /// until it says `.saved`, `.failed` or nothing. The app does its file work one job at a time, in the order asked.
 public struct LogKeeper {
-    /// `.failed` leaves the file alone, and the log is still here to save later.
+    /// `.failed`: not everything is in the file yet. The log is still here to save later.
     public enum Want: Equatable, Sendable { case read, write([UInt8]), setAside, pause, saved, failed }
     /// `.file(nil)` means there is no file. One that's there but can't be read is `.refused`, or it would be written over.
     public enum Got: Sendable { case go, file([UInt8]?), done, refused }
@@ -17,7 +17,7 @@ public struct LogKeeper {
     /// How many changes there have been, and how many of them the file has.
     public private(set) var changes = 0, kept = 0
     private var number = 0, taken = 0, doing = Doing.nothing
-    /// The log when it was last sent to the file, and each change since. The file's entries are merged into the first, and
+    /// The log as it was when the last write began, or at the start, and each change since. The file's entries are merged into the first, and
     /// the changes made again on that. So clearing the log clears what only the file knew about too.
     private var base: GutLog, since: [(inout GutLog) -> Void] = []
     // Changed where they are: a copy of one would copy the whole log at every piece.
@@ -29,7 +29,11 @@ public struct LogKeeper {
 
     public var saving: Bool { doing != .nothing }
 
-    /// Changes the log. `how` runs again once the file's entries are in, so make ids and read the clock before this.
+    /// Changes the log. `how` can run twice, the second time on a log that holds more. So change what it's given and never
+    /// put another log in its place: for a backup, `$0 = GutLog.merging(phone: $0, server: backup)`. Find entries by id, make
+    /// new ids and read the clock before this, and do nothing else in there.
+    ///
+    /// Only this may write its file. An edit to an entry that something else deleted there would be lost.
     public mutating func change(_ how: @escaping (inout GutLog) -> Void) {
         how(&log); changes += 1
         since.append(how)
