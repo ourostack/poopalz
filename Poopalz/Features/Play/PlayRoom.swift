@@ -202,8 +202,15 @@ import SwiftUI
 
     /// You've had a feeling 🚨, and nothing yet.
     var isBrewing: Bool { isPooping && kind == .warning }
-    /// What to say once it has landed.
+    /// What to say once it has landed, or once one that was waiting to be sent isn't any more.
     private(set) var landed: String?
+
+    /// The one that was waiting to be sent has gone, or never will.
+    func stoppedWaiting(saying words: String) {
+        guard !hasLeft else { return }
+        landed = words
+        announce(words)
+    }
 
     /// It has. `dropID` is nil while it waits to be sent.
     func land(_ kind: PooType, dropID: String?, saying words: String) {
