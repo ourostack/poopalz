@@ -81,9 +81,9 @@ struct ProfileForm: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in revealIfItFits() }
         .onChange(of: focused) { revealIfItFits() }
         .onChange(of: check) { revealIfItFits() }
-        // A problem under a field makes the form taller, which can give the page room to scroll that it didn't have.
+        // Where it's tight, a problem under a field can give the page room to scroll that it didn't have.
         .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height = $0 }
-        .onChange(of: height) { revealIfItFits() }
+        .onChange(of: height) { if tight { revealIfItFits() } }
         .onAppear { if cleanName.isEmpty { focused = .name } }
         .onChange(of: name) {
             // Until you type your own, the handle follows your name.

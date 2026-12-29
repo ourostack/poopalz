@@ -164,7 +164,7 @@ struct OnboardingView: View {
         }
     }
 
-    /// To the button, where it and the question both fit. Where they're `tight`, to the question until you have a name, and then to the
+    /// To the button, unless it's `tight`: then to the question until you have a name, and then to the
     /// name's label. Nothing here measures: on an iPhone Duo the page is told it has 16 points more than the keyboard leaves. For
     /// the same reason the handle goes to the very end of the page, so that the padding is what gets covered.
     private func reveal(_ typing: ProfileForm.Typing, on page: ScrollViewProxy, tight: Bool) {
