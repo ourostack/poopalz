@@ -84,7 +84,7 @@ public final class DoorExecutor: SerialExecutor, TaskExecutor, @unchecked Sendab
 func apart(_ i: Int) async -> Int { await Task.yield(); return await one(i) }
 @Brain func many(_ n: Int) async -> Int {
     await withTaskGroup(of: Int.self) { g in
-        for i in 0..<n { g.addTask { await apart(i) } }
+        for i in 0..<n { g.addTask { @Sendable in await apart(i) } }
         var sum = 0
         for await i in g { sum += i }
         return sum
@@ -103,13 +103,14 @@ func apart(_ i: Int) async -> Int { await Task.yield(); return await one(i) }
     }
 }
 nonisolated(unsafe) private var taken: [String] = []
+@Brain private func take() { taken = Host.it.out; Host.it.out = [] }
 
 public func door(_ line: String) -> String {
     let e = Brain.executor
     e.enter(); defer { e.leave() }
-    Task(executorPreference: e) { @Brain in await handle(line) }
+    Task(executorPreference: e) { await handle(line) }
     e.drain()
-    Task(executorPreference: e) { @Brain in taken = Host.it.out; Host.it.out = [] }
+    Task(executorPreference: e) { await take() }
     e.drain()
     let n = e.strayed.withLock { $0 }
     return (taken + (n == 0 ? [] : ["STRAYED \(n)"])).joined(separator: "\n")
