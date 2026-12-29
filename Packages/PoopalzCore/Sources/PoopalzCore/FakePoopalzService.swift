@@ -111,6 +111,8 @@ public actor FakePoopalzService: PoopalzService {
         here = seed.here
         self.account = account
         signedInID.setToken(account?.id)
+        // Whoever signs up after this account is deleted mustn't get its id.
+        if let made = account?.id.split(separator: "-").last.flatMap({ Int($0) }) { nextID = max(nextID, made) }
     }
 
     /// Handles somebody else has.
@@ -515,6 +517,7 @@ public actor FakePoopalzService: PoopalzService {
             await answer()
             throw error
         }
+        if let clientID, deletedKeys.contains(clientID) { throw PoopalzServiceError.api(status: 410, code: "drop_deleted", message: "You deleted that one.") }
         if let clientID, let existing = byClientID[clientID] { return existing }
         if let at, at < Date().addingTimeInterval(-86_400) {
             throw PoopalzServiceError.api(status: 400, code: "stale_drop", message: "That drop is more than a day old.")
@@ -534,7 +537,11 @@ public actor FakePoopalzService: PoopalzService {
             items[index].type = type
             items[index].words = words ?? items[index].words
             items[index].ourLine = items[index].words == nil ? ourLine : nil
-            let drop = Drop(id: brewed, type: type, at: items[index].at, recipientCount: recipients, words: items[index].words, ourLine: items[index].ourLine)
+            // Everybody told of it, then and now.
+            var picked = Set(palList.map(\.id))
+            if case .pals(let ids) = audience { picked.formIntersection(ids) }
+            let everybody = (told[brewed] ?? Set(palList.map(\.id))).union(picked)
+            let drop = Drop(id: brewed, type: type, at: items[index].at, recipientCount: everybody.count, words: items[index].words, ourLine: items[index].ourLine)
             if let clientID { byClientID[clientID] = drop }
             await answer()
             return drop
@@ -647,6 +654,7 @@ public actor FakePoopalzService: PoopalzService {
         guard let index = items.firstIndex(where: { $0.id == dropID }) else {
             throw PoopalzServiceError.api(status: 404, code: "not_found", message: "That drop is gone.")
         }
+        if items[index].mine { return }
         let me = account!
         items[index].reactions.removeAll { $0.from.id == me.id }
         items[index].reactions.append(Reaction(from: PersonRef(id: me.id, name: me.name), emoji: emoji, at: Date()))
@@ -670,5 +678,13 @@ public actor FakePoopalzService: PoopalzService {
         try check()
         let me = account!
         if let index = items.firstIndex(where: { $0.id == dropID }) { items[index].reactions.removeAll { $0.from.id == me.id } }
+    }
+
+    private var deletedKeys: Set<String> = []
+    public func deleteDrop(key: String) async throws {
+        try check()
+        let id = byClientID[key]?.id ?? key
+        deletedKeys.formUnion([key] + byClientID.filter { $0.value.id == id }.keys)
+        items.removeAll { $0.id == id && $0.mine }
     }
 }

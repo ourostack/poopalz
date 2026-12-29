@@ -17,9 +17,10 @@ import { addOne, postDiagnostics, postEvents } from "./telemetry";
 import { LONGEST_MS, company, goIn, goToo, leave, reacted, visit, open, type MyDrop } from "./loo";
 import { Room, type Seated } from "./room";
 import { KINDS, POO_TYPES, REACTION_EMOJI, isPooType, normalizeEmoji, readable, type PooType } from "./types";
+import { Unsent } from "./unsent";
 
 export type { Env };
-export { Room };
+export { Room, Unsent };
 
 const NAME_MAX = 24;
 
@@ -155,6 +156,7 @@ async function deleteMe(c: Ctx): Promise<Response> {
     db.prepare("DELETE FROM reactions WHERE from_id = ?1 OR drop_id IN (SELECT id FROM drops WHERE from_id = ?1)").bind(account.id),
     db.prepare("DELETE FROM drop_recipients WHERE to_id = ?1 OR drop_id IN (SELECT id FROM drops WHERE from_id = ?1)").bind(account.id),
     db.prepare("DELETE FROM drops WHERE from_id = ?1").bind(account.id),
+    db.prepare("DELETE FROM deleted_drops WHERE from_id = ?1").bind(account.id),
     db.prepare("DELETE FROM pals WHERE account_id = ?1 OR pal_id = ?1").bind(account.id),
     db.prepare("DELETE FROM blocks WHERE account_id = ?1 OR blocked_id = ?1").bind(account.id),
     db.prepare("DELETE FROM requests WHERE from_id = ?1 OR to_id = ?1").bind(account.id),
@@ -220,6 +222,42 @@ async function deleteDevice(c: Ctx): Promise<Response> {
 const MAX_DROP_AGE_MS = 24 * 60 * 60 * 1000;
 const CLIENT_ID = /^[A-Za-z0-9_-]{8,64}$/;
 
+/**
+ * Deletes one of your poos and everything about it. `:id` can be the `clientId` it was sent with, as a phone that never
+ * heard back has nothing else. It's the same answer whether or not there was one, and a late retry of it is refused.
+ */
+async function deleteDrop(c: Ctx): Promise<Response> {
+  const account = await authenticate(c);
+  const db = c.env.DB;
+  const key = decodeURIComponent(c.params[0]);
+  if (!CLIENT_ID.test(key)) throw new ApiError(404, "drop_not_found", "No such drop.");
+  await enforce(db, [
+    [LIMITS.logWritesPerAccount, account.id],
+    [LIMITS.logWritesPerIp, clientIp(c.request)],
+  ]);
+  // Kept first, so a send still on its way can't bring it back.
+  await db.prepare("INSERT OR IGNORE INTO deleted_drops (from_id, key, at) VALUES (?1, ?2, ?3)").bind(account.id, key, nowIso()).run();
+  // One key can be two drops: a 🚨 their phone never heard about, and what it turned out to be for fewer pals.
+  const { results: drops } = await db.prepare(
+    `WITH mine AS (SELECT id, client_id, landed_id FROM drops WHERE from_id = ?1),
+      hit AS (SELECT * FROM mine WHERE id = ?2 OR client_id = ?2 OR landed_id = ?2)
+      SELECT id FROM hit UNION SELECT m.id FROM mine m JOIN hit h ON m.client_id = h.landed_id OR m.landed_id = h.client_id`,
+  ).bind(account.id, key).all<{ id: string }>();
+  for (const { id } of drops) {
+    // Before their place goes, which is how the room is found.
+    await leave(c.env, account.id, id).catch((err) => console.error("loo failed", err));
+    await db.batch([
+      db.prepare("INSERT OR IGNORE INTO deleted_drops (from_id, key, at) SELECT d.from_id, k.value, ?2 FROM drops d, json_each(json_array(d.id, d.client_id, d.landed_id)) k WHERE d.id = ?1 AND k.value IS NOT NULL").bind(id, nowIso()),
+      // Only while it's there, so doing this twice takes off one.
+      db.prepare("UPDATE accounts SET poo_count = MAX(poo_count - 1, 0) WHERE id = (SELECT from_id FROM drops WHERE id = ?1)").bind(id),
+      ...["here", "pictures", "reactions", "answers", "drop_recipients"].map((table) => db.prepare(`DELETE FROM ${table} WHERE drop_id = ?1`).bind(id)),
+      db.prepare("DELETE FROM missed WHERE json_extract(payload, '$.dropId') = ?1").bind(id),
+      db.prepare("DELETE FROM drops WHERE id = ?1").bind(id),
+    ]);
+  }
+  return json({ ok: true });
+}
+
 /** We changed their name, handle or words after a report. */
 const isMuzzled = async (db: D1Database, id: string): Promise<boolean> =>
   (await db.prepare("SELECT 1 FROM accounts WHERE id = ?1 AND muzzled = 1").bind(id).first()) !== null;
@@ -237,6 +275,8 @@ const existingDrop = (db: D1Database, accountId: string, clientId: string) =>
 const saying = ({ words, our_line }: Pick<DropRow, "words" | "our_line">, name: string) => (words !== null ? { words } : our_line !== null ? { ourLine: named(our_line, name) } : {});
 const answer = (c: Ctx, { id, type, at, recipient_count, ...said }: DropRow, name: string) => ({ id, type: readable(type, anyKind(c)), at, recipientCount: recipient_count, ...saying(said, name) });
 const already = (c: Ctx, drop: DropRow, name: string): Response => json({ drop: answer(c, drop, name), duplicate: true }, 200);
+
+const deletedOne = () => new ApiError(410, "drop_deleted", "You deleted that one.");
 
 async function createDrop(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
@@ -266,6 +306,9 @@ async function createDrop(c: Ctx): Promise<Response> {
       throw new ApiError(400, "invalid_client_id", "clientId must be 8 to 64 letters, digits, - or _.");
     }
     clientId = body.clientId;
+    if (await db.prepare("SELECT 1 FROM deleted_drops WHERE from_id = ?1 AND key = ?2").bind(account.id, clientId).first()) {
+      throw deletedOne();
+    }
     // A retry of a drop we already have: answer with the original, send nothing again.
     const again = await existingDrop(db, account.id, clientId);
     if (again?.type === "warning" && type !== "warning") [brewed, sameKey] = [again.id, true];
@@ -304,20 +347,26 @@ async function createDrop(c: Ctx): Promise<Response> {
   const words = body.words === undefined || (await isMuzzled(db, account.id)) ? null : cleanWords(body.words);
   const says: Says = { line: (body.line as number | undefined) ?? Math.floor(Math.random() * 100), ...(words && { words }) };
   const our_line = words ? null : ourLine(type, says.line);
-  const landing = () => (brewed && type !== "warning" ? land(db, account.id, brewed, type, clientId, body.words === undefined ? undefined : words, our_line, recipients) : null);
+  const landing = () => (brewed && type !== "warning" ? land(db, account.id, brewed, type, clientId, body.words === undefined ? undefined : words, our_line, recipients, recipients.length > 0 && !sameKey) : null);
   let landed = await landing();
   // It landed already, on another phone of theirs.
   if (landed && !landed.now && recipients.length === 0) return already(c, landed, account.name);
+  // Or the same one got here twice at once, from the app and from iOS, and the other landed it.
+  const twin = landed && !landed.now && clientId ? await existingDrop(db, account.id, clientId) : null;
+  if (twin && twin.type !== "warning") return already(c, twin, account.name);
   let id: string = crypto.randomUUID();
   while (!landed?.now) try {
-    await db.batch([
-      db.prepare("INSERT INTO drops (id, from_id, type, at, client_id, landed_id, day, words, our_line) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)")
-        .bind(id, account.id, type, at, sameKey ? null : clientId, sameKey ? clientId : null, dayOf(body.day, at), words, our_line),
-      ...recipients.map((to) => db.prepare("INSERT INTO drop_recipients (drop_id, to_id) VALUES (?1, ?2)").bind(id, to)),
-      db.prepare("UPDATE accounts SET poo_count = poo_count + 1 WHERE id = ?1").bind(account.id),
+    // Unless it was deleted since we looked, or it's what a deleted 🚨 turned out to be. Then the rest finds no drop to go with.
+    const [made] = await db.batch([
+      db.prepare("INSERT INTO drops (id, from_id, type, at, client_id, landed_id, day, words, our_line) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9 WHERE NOT EXISTS (SELECT 1 FROM deleted_drops WHERE from_id = ?2 AND key IN (?5, ?6, ?10))")
+        .bind(id, account.id, type, at, sameKey ? null : clientId, sameKey ? clientId : null, dayOf(body.day, at), words, our_line, brewed ?? null),
+      ...recipients.map((to) => db.prepare("INSERT INTO drop_recipients (drop_id, to_id) SELECT id, ?2 FROM drops WHERE id = ?1").bind(id, to)),
+      db.prepare("UPDATE accounts SET poo_count = poo_count + 1 WHERE id = ?1 AND EXISTS (SELECT 1 FROM drops WHERE id = ?2)").bind(account.id, id),
     ]);
+    if (made.meta.changes === 0) throw deletedOne();
     break;
   } catch (err) {
+    if (err instanceof ApiError) throw err;
     // Two with one key raced, and the unique index let one in. A retry is answered with it. A 🚨 lands.
     const again = clientId && (await existingDrop(db, account.id, clientId));
     if (!again) throw err;
@@ -366,9 +415,10 @@ async function createDrop(c: Ctx): Promise<Response> {
 /**
  * Turns somebody's 🚨 into what it turned out to be: the same drop, at the same time, with the same reactions. `now` is
  * false when it had already landed. Null when this is a poo like any other: the 🚨 isn't one of theirs, or somebody who
- * heard it is being left out this time. `words` stay as they were when undefined, and never reach anybody new.
+ * heard it is being left out this time. `words` stay as they were when undefined, and never reach anybody new. `toAll`:
+ * everybody who was told of the 🚨 is told how it ended.
  */
-async function land(db: D1Database, accountId: string, id: string, type: PooType, clientId: string | null, words: string | null | undefined, ourLine: string | null, to: string[]) {
+async function land(db: D1Database, accountId: string, id: string, type: PooType, clientId: string | null, words: string | null | undefined, ourLine: string | null, to: string[], toAll: boolean) {
   const { results } = await db.prepare("SELECT to_id AS id FROM drop_recipients WHERE drop_id = ?1").bind(id).all<{ id: string }>();
   const told = results.map((row) => row.id);
   if (to.length > 0 && !told.every((one) => to.includes(one))) return null;
@@ -379,8 +429,8 @@ async function land(db: D1Database, accountId: string, id: string, type: PooType
   const [, landing, drops, answers] = await db.batch<unknown>([
     db.prepare(`INSERT OR IGNORE INTO drop_recipients (drop_id, to_id) SELECT ?1, value FROM json_each(?4) WHERE EXISTS (SELECT 1 FROM drops WHERE ${brewing})`)
       .bind(id, accountId, since, JSON.stringify(added)),
-    db.prepare(`UPDATE drops SET type = ?4, landed_id = ?5, words = CASE WHEN ?6 THEN words ELSE ?7 END, our_line = CASE WHEN ?6 AND words IS NOT NULL THEN NULL ELSE ?8 END WHERE ${brewing}`)
-      .bind(id, accountId, since, type, clientId, words === undefined && added.length === 0 ? 1 : 0, words ?? null, ourLine),
+    db.prepare(`UPDATE drops SET type = ?4, landed_id = ?5, words = CASE WHEN ?6 THEN words ELSE ?7 END, our_line = CASE WHEN ?6 AND words IS NOT NULL THEN NULL ELSE ?8 END, landed_to_all = ?9 WHERE ${brewing}`)
+      .bind(id, accountId, since, type, clientId, words === undefined && added.length === 0 ? 1 : 0, words ?? null, ourLine, toAll ? 1 : 0),
     db.prepare(`${A_DROP} WHERE d.from_id = ?1 AND d.id = ?2`).bind(accountId, id),
     db.prepare("SELECT account_id AS id FROM answers WHERE drop_id = ?1").bind(id),
   ]);
@@ -499,14 +549,15 @@ async function feed(c: Ctx): Promise<Response> {
   if (rows.length > 0) {
     const ids = rows.map((r) => r.id);
     const placeholders = ids.map((_, i) => `?${i + 2}`).join(",");
-    // Show a reaction to me if I sent the drop, I reacted, or the reactor is the dropper or my pal.
+    // Show a reaction to me if I sent the drop, I reacted, or the reactor is my pal. Older apps let people react to their
+    // own, and those are left out for everybody.
     const { results } = await db
       .prepare(
-        `SELECT r.drop_id, r.emoji, r.picture, r.at, a.id AS from_id, a.name AS from_name, d.from_id AS dropper
+        `SELECT r.drop_id, r.emoji, r.picture, r.at, a.id AS from_id, a.name AS from_name
          FROM reactions r JOIN accounts a ON a.id = r.from_id JOIN drops d ON d.id = r.drop_id
          WHERE r.drop_id IN (${placeholders})
-           AND (d.from_id = ?1 OR r.from_id = ?1 OR r.from_id = d.from_id
-                OR r.from_id IN (SELECT pal_id FROM pals WHERE account_id = ?1))
+           AND r.from_id != d.from_id
+           AND (d.from_id = ?1 OR r.from_id = ?1 OR r.from_id IN (SELECT pal_id FROM pals WHERE account_id = ?1))
          ORDER BY r.at ASC`,
       )
       .bind(account.id, ...ids)
@@ -562,6 +613,9 @@ async function react(c: Ctx): Promise<Response> {
   if (body.picture !== undefined && !(await isTheirPicture(db, body.picture, dropId, account.id))) throw new ApiError(400, "invalid_picture", "No such picture.");
   const picture = (body.picture as string | undefined) ?? null;
   const now = nowIso();
+  const answer = (at: string) => json({ reaction: { dropId, from: { id: account.id, name: account.name }, emoji, ...(picture && { picture }), at } }, 201);
+  // Nobody reacts to their own. Older apps still offer it and show an error if it fails, so they hear yes and it isn't kept.
+  if (drop.from_id === account.id) return answer(now);
   // A new one keeps the time of the first: changing your mind isn't another reaction.
   const { at } = (await db
     .prepare(
@@ -570,20 +624,18 @@ async function react(c: Ctx): Promise<Response> {
     )
     .bind(dropId, account.id, emoji, now, picture)
     .first<{ at: string }>())!;
-  if (drop.from_id !== account.id) {
-    // The reaction is saved, so asking again wouldn't tell them. They hear now, without the streak if that failed.
-    const [, streak] = await rise(db, drop.from_id, account.id, () => answered(db, dropId, account.id)).catch((err) => {
-      console.error("streak failed", err);
-      later(c, () => again(() => answered(db, dropId, account.id)));
-      return [null, 0] as const;
-    });
-    const seen = await reacted(c.env, dropId, account.name, emoji, picture, at, body.thrown === true);
-    later(c, () => addOne(db, picture ? "reacted_picture" : (REACTION_EMOJI as readonly string[]).includes(emoji) ? "reacted_quick" : "reacted_any"));
-    // Changing your mind isn't news.
-    const kind = picture ? "picture" : "reaction";
-    if (!seen && at === now) notify(c, [drop.from_id], account.id, kind, (line) => buildReactionPush(account.name, emoji, dropId, kind, line, streak));
-  }
-  return json({ reaction: { dropId, from: { id: account.id, name: account.name }, emoji, ...(picture && { picture }), at } }, 201);
+  // The reaction is saved, so asking again wouldn't tell them. They hear now, without the streak if that failed.
+  const [, streak] = await rise(db, drop.from_id, account.id, () => answered(db, dropId, account.id)).catch((err) => {
+    console.error("streak failed", err);
+    later(c, () => again(() => answered(db, dropId, account.id)));
+    return [null, 0] as const;
+  });
+  const seen = await reacted(c.env, dropId, account.name, emoji, picture, at, body.thrown === true);
+  later(c, () => addOne(db, picture ? "reacted_picture" : (REACTION_EMOJI as readonly string[]).includes(emoji) ? "reacted_quick" : "reacted_any"));
+  // Changing your mind isn't news.
+  const kind = picture ? "picture" : "reaction";
+  if (!seen && at === now) notify(c, [drop.from_id], account.id, kind, (line) => buildReactionPush(account.name, emoji, dropId, kind, line, streak));
+  return answer(at);
 }
 
 async function unreact(c: Ctx): Promise<Response> {
@@ -636,6 +688,7 @@ const routes: Array<[string, RegExp, Handler]> = [
   ["DELETE", /^\/v1\/requests\/([^/]+)$/, declineRequest],
   ["POST", /^\/v1\/blocks$/, blockAccount],
   ["POST", /^\/v1\/drops$/, createDrop],
+  ["DELETE", /^\/v1\/drops\/([^/]+)$/, deleteDrop],
   ["GET", /^\/v1\/drops\/([^/]+)\/play$/, play],
   ["DELETE", /^\/v1\/drops\/([^/]+)\/play$/, stopPlaying],
   ["PUT", /^\/v1\/drops\/([^/]+)\/details$/, putDetails],
@@ -675,6 +728,8 @@ export default {
       env.DB.prepare("DELETE FROM here WHERE at < ?1").bind(new Date(Date.now() - LONGEST_MS).toISOString()),
       // A day is long enough for a loo, and for somebody to report one that was taken back.
       env.DB.prepare("DELETE FROM pictures WHERE at < ?1 AND id NOT IN (SELECT picture FROM reactions WHERE picture IS NOT NULL UNION SELECT picture FROM drops WHERE picture IS NOT NULL)").bind(new Date(Date.now() - 86_400_000).toISOString()),
+      // Nothing sends a poo more than a day after it happened.
+      env.DB.prepare("DELETE FROM deleted_drops WHERE at < ?1").bind(new Date(Date.now() - 2 * 86_400_000).toISOString()),
       env.DB.prepare("DELETE FROM diagnostics WHERE received_at < ?1").bind(new Date(Date.now() - 90 * 86_400_000).toISOString()),
       env.DB.prepare("UPDATE invites SET to_hash = NULL, to_phone_hash = NULL WHERE (to_hash IS NOT NULL OR to_phone_hash IS NOT NULL) AND (joined_id IS NOT NULL OR created_at < ?1)").bind(new Date(Date.now() - 90 * 86_400_000).toISOString()),
     ]);

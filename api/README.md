@@ -1,6 +1,6 @@
 # Poopalz API
 
-The social backend: accounts, sign-in, pals, drops, the feed, reactions and push. It runs as the Cloudflare Worker `poopalz-api` on D1 (database `poopalz`), with a Durable Object for each loo with somebody in it.
+The social backend: accounts, sign-in, pals, drops, the feed, reactions and push. It runs as the Cloudflare Worker `poopalz-api` on D1 (database `poopalz`), with a Durable Object for each loo with somebody in it, and one for each sender whose pings are waiting for the database.
 
 - Live: https://poopalz-api.mendelow-studio.workers.dev
 - Planned: https://api.poopalz.com, once the poopalz.com zone is active (see `wrangler.toml`)
@@ -49,10 +49,11 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 | `POST /v1/events` (no token) | `{name, build}` | `202 {ok:true}`. Adds one to today's count of `name`, one of those in `src/telemetry.ts`. |
 | `POST /v1/diagnostics` (no token) | a DiagnosticsKit report | `202 {ok:true}`. A crash or hang: where the code stopped, with no account or install ID. Kept 90 days. |
 | `POST /v1/drops` | `{type, to, clientId?, at?, with?, too?, day?, loo?, line?, words?, brewed?}` | `201 {drop:{id, type, at, recipientCount, words?, ourLine?}}`. Adds 1 to `pooCount`. `clientId` (8–64 of `A-Za-z0-9_-`) is the app's idempotency key, unique per account: a retry with the same one returns `200 {drop, duplicate:true}` with the original drop and sends nothing again. `at` is when it happened (an outbox send): up to a day old (`400 stale_drop` beyond), clamped to now if ahead. `loo` and `with` are below (`400 invalid_loo` and `invalid_with` for anything else). `too` is a drop in the feed you're answering with yours. `day` is the date where you are, `YYYY-MM-DD`, for streaks; one over a day from ours is ignored. `line` is which of our lines the sender saw; without it, any. `words` are their own instead, up to 100 characters: they go out under the sender's name and show in the feed. Slurs and longer ones are left behind, and the answer has no `words`; the poo always goes. `brewed` is your own 🚨 from the last day that this turned out to be: that drop changes kind and keeps its id, time, reactions and place in the loo, `to` may be empty, and only whoever answered it, or is in `to`, gets a push. If it isn't there, this is a new drop. |
+| `DELETE /v1/drops/:id` | | `200 {ok:true}`, whether or not there was one. Deletes a drop of yours with its words, pictures, reactions, answers and details, takes you out of its loo, and takes 1 off `pooCount`. `:id` can be the `clientId` you sent it with. For two days, a send with either key gets `410 drop_deleted`. A push that has already gone out can't be taken back. |
 | `GET /v1/drops/:id/play` | | `101`, a WebSocket to the loo of whoever dropped it (below), with `?loo=pals` or `?loo=anyone`, and `&back=<loo>` to come back to one. For them and the pals it went to. `404 drop_not_found` for anyone else, `409 not_there` when they've gone, `426 websocket_only` without an upgrade. |
 | `DELETE /v1/drops/:id/play` | | `200 {ok:true}`. You flushed, whether or not your line got to say so. Does nothing unless you're still in a loo with that drop. |
 | `GET /v1/feed?before=<iso>&limit=50` | | `200 {items:[{id, from:{id,name,handle}, type, at, mine, here, words?, ourLine?, reactions:[{from:{id,name}, emoji, picture?, at}]}], nextBefore}`. `words` are their own, or `ourLine` is the line of ours their pals were sent, with their name in it. A drop from before we kept lines has neither. `here`: whoever dropped it is still in their loo, and no block keeps you out of it. |
-| `POST /v1/drops/:id/reactions` | `{emoji, thrown?}` or `{picture, thrown?}` | `201 {reaction:{dropId, from:{id,name}, emoji, at}}`. One reaction per person per drop; a new one replaces the old. A `picture` shows as 👀 on builds that don't know it. It falls into the loo the dropper is in; `thrown: true` says it has already been thrown from inside it. |
+| `POST /v1/drops/:id/reactions` | `{emoji, thrown?}` or `{picture, thrown?}` | `201 {reaction:{dropId, from:{id,name}, emoji, at}}`. One reaction per person per drop; a new one replaces the old. One to your own drop gets the same answer, for older apps that still offer it, and isn't kept. A `picture` shows as 👀 on builds that don't know it. It falls into the loo the dropper is in; `thrown: true` says it has already been thrown from inside it. |
 | `DELETE /v1/drops/:id/reactions` | | `200 {ok:true}`. Removes your reaction, and its picture. |
 | `POST /v1/drops/:id/pictures` | a PNG, at most 256 by 256 and 200 KB | `201 {id}`. A genmoji, sticker or drawing about a drop you can see. Send the id as `picture` with a reaction, or on a thing thrown in the loo. One that is on no reaction goes after a day. |
 | `GET /v1/bowl` | | `{mine: [key], pals: {<pal id>: [key]}}`: the public keys that details are locked for (`src/bowl.ts`). |
@@ -73,7 +74,7 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 - **Poo types:** `warning gassy baby brick perfect watery coffee pizza beer stanky giant splash spicy explosive goodOl`. These match `PooType` in PoopalzCore. The first builds lose their whole feed over a kind they don't know, so `brick` and `splash` reach a phone as `goodOl` unless it sends `x-poopalz-kinds: any`, in the feed and in the loo. Newer builds send it, and show a kind they don't know as 💩.
 - **`to`:** either `"all"` (every current pal) or a non-empty array of pal ids. Any id that isn't your pal gets `400 not_a_pal`. `"all"` with no pals still logs the drop, with `recipientCount: 0`.
 - **Feed:** shows your own drops plus drops sent to you, newest first. Someone who isn't a recipient never sees a drop, and a pal added later doesn't see earlier drops. The default `limit` is 50 and the maximum is 90. To get the next page, pass the response's `nextBefore` as `before`. It is `null` on the last page.
-- **Reactions shown:** the dropper sees every reaction. A recipient sees reactions from the dropper, from themselves and from their own pals.
+- **Reactions shown:** the dropper sees every reaction from somebody else. A recipient sees reactions from themselves and from their own pals. Nobody sees one the dropper left on their own, which older apps allowed.
 - **Reaction emoji:** any one emoji. The app offers 🙌 👏 😂 🤢 🫡 🔥 💪 🧻 first; on those a trailing U+FE0F is removed. You can react only to drops you can see; any other drop gets `404 drop_not_found`.
 - **Rate limits (per hour, 429 `rate_limited` with `Retry-After`):**
 
@@ -141,6 +142,8 @@ One thing that happened makes one push. When a pal goes because you did, or sits
 
 A push Apple or Google doesn't answer is tried again after 1, 3 and 6 seconds, and so is finding whose phones to tell. Every try carries the same `apns-collapse-id`, or `tag` on Android, so if an earlier one was taken after all, the next takes its place. After that it waits for the app to be opened, like anything a phone missed, and the catch-up carries the same id. Two days after it happened it's too old to be news: it's forgotten, and `missed_too_old` counts it. `apns-expiration`, or `ttl` on Android, says the same for a phone that's off.
 
+When the database is down for longer than those tries, `notify` can't find whose phones to tell. `Unsent` (`src/unsent.ts`), a Durable Object for each sender with storage of its own, keeps the ping and tries every minute until the database is back, oldest first. It then leaves out whoever has since muted the sender, parted from them, answered the ask, had the details or the reaction taken back, or been told how a 🚨 ended. Words that were changed or taken away are replaced by one of our lines, and a reaction that was changed says the new one. After two days it gives up, and `missed_too_old` counts whoever it was still for. Company isn't kept. A ping goes to `Unsent` only when nobody has been told yet. From there it's told like any other, and whoever has no phone that takes it waits in `missed`. If that can't be saved, `Unsent` keeps it for them and tries again.
+
 Everybody told counts once, after the last try, by how it went: `told_reached`, `told_no_phone`, `told_refused` when Apple or Google should have taken it, or `told_no_answer`. Company in a loo isn't counted. The app says `pings_on`, `pings_off`, `pings_never_asked` or `pings_broken`, each at most once a day. The daily canary opens an issue for `pings_broken` and for `push_refused`, which is every push Apple or Google should have taken and didn't, company and catch-ups included; somebody having pings off is fine.
 
 Each push goes to the APNs environment stored with its device token (`api.sandbox.push.apple.com` or `api.push.apple.com`). It uses HTTP/2 with an ES256 provider token signed with WebCrypto and reused for 40 minutes, `apns-topic: com.poopalz.app` and `apns-push-type: alert`. The payload carries `kind` (`drop`, `reaction` or `pal`) and, except for `pal`, `dropId` and `type` or `emoji`, so the app can route a tap.
@@ -151,7 +154,16 @@ An Android phone gets the same words through Firebase Cloud Messaging (`src/fcm.
 
 The daily canary (`scripts/canary.mjs push`) sends a silent push to the owner's phone with the token the app registered, and opens an issue unless Apple answers 200. Its repository secrets: `APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID` and `PUSH_CANARY_ACCOUNT` (an account id).
 
-Everything one person does to another goes through `notify` (`src/context.ts`). When it reaches none of someone's phones, such as before they allow notifications, it's kept in `missed` for two days, one of each kind per person, and `POST /v1/devices` sends the newest three, keeping any that won't go. `test/social-push.test.ts` fails when a social event sends no push, or when a new route isn't listed there as sending one or staying quiet. Push to iPhones is skipped without an error when `APNS_KEY_P8` or `APNS_KEY_ID` is missing, and to Android phones when `FCM_SERVICE_ACCOUNT` is.
+Everything one person does to another goes through `notify` (`src/context.ts`). When it reaches none of someone's phones, such as before they allow notifications, it's kept in `missed` for two days, one of each kind per person, and `POST /v1/devices` sends the newest three that are still true, keeping any that won't go. It forgets what's over by then, and says what has changed as it is now, by the same rules as `Unsent`. `test/social-push.test.ts` fails when a social event sends no push, or when a new route isn't listed there as sending one or staying quiet. Push to iPhones is skipped without an error when `APNS_KEY_P8` or `APNS_KEY_ID` is missing, and to Android phones when `FCM_SERVICE_ACCOUNT` is.
+
+## Before anything goes to Google
+
+Google gets nothing until `FCM_SERVICE_ACCOUNT` or `GOOGLE_CLIENT_ID` is set. The [privacy page](https://poopalz.org/privacy) says what it gets after that, and both privacy pages promise that people hear about a new company first. So don't add either until the page is live and this is true:
+
+- **`FCM_SERVICE_ACCOUNT`:** every push to an Android phone is locked with a key from that phone ([RFC 8291](https://datatracker.ietf.org/doc/html/rfc8291)), ids and labels included, and a phone that registers without a key is refused. Today `src/fcm.ts` sends names and words that Google can read. The app also asks about notifications before Firebase starts, and the question says Google carries them and what it can see.
+- **`GOOGLE_CLIENT_ID`:** the line under the Google button says Google will know you use Poopalz.
+
+Then change `privacy-changes/google.md` to `Asked in the app: ` and where. People on iPhones need no notice, but only because of the lock: what they send a pal on Android goes through Google, which can't read it or tell who it's from.
 
 ## Mail, Apple and Google
 
@@ -207,9 +219,9 @@ That uses one simulator: `scripts/walk-joiner.mjs` plays the pal who joins, thro
 
 A change to what a tapped push opens needs the pal's side with real pushes too: `--a PoopalzTwoPhones/TwoPhones/testPalComesInByPush --b-command "node scripts/walk-sender.mjs"`. A script plays the sender, and the pal taps in while the sender is there, again with the app closed, and once after they've gone.
 
-Finding a pal by number is a walk of its own, for a change to who can be found: `--a PoopalzTwoPhones/TwoPhones/testFinder --b PoopalzTwoPhones/TwoPhones/testFound`. One joins with only a number, and the other picks them from contacts.
+Finding a pal by number is a walk of its own, for a change to who can be found: `--a PoopalzTwoPhones/TwoPhones/testFinder --b PoopalzTwoPhones/TwoPhones/testFound`. One joins with only a number, and the other picks them from contacts. So is a pal with pings off, for a change to what the sender reads or how pings are turned on: `testSender` with `testPingsOff`. And so is a poo sent with no signal, for a change to what waits and when it goes: `testNoSignal` with `testGetsItAnyway`, run without the APNs key and `--push`, because then the backend stands in for Apple and counts the pings. The backend cuts the phones off from the API and lets them back on, and its log says how long iOS took.
 
-`scripts/walk-api.mjs` is the backend: this Worker with an empty database, the sign-in codes it emails and texts, and a relay to Apple's sandbox. The local runtime can't speak HTTP/2, so `APNS_RELAY` points pushes at that relay. It's never set in production.
+`scripts/walk-api.mjs` is the backend: this Worker with an empty database, the sign-in codes it emails and texts, and a relay to Apple's sandbox, or a stand-in for Apple when it has no key. The local runtime can't speak HTTP/2, so `APNS_RELAY` points pushes at that relay. It's never set in production.
 
 ## Deploy
 

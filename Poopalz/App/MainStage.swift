@@ -8,6 +8,7 @@ struct MainStage: View {
     @Environment(AppModel.self) private var model
     @State private var pick = WheelPick()
     @State private var lid = LidMemory.live()
+    @State private var show = ShowStage.live()
 
     var body: some View {
         FoldStage { stage, hinge in
@@ -26,6 +27,7 @@ struct MainStage: View {
         .onChange(of: model.lastLines, initial: true) { pick.sent(model.lastLines) }
         .environment(pick)
         .environment(lid)
+        .environment(show)
     }
 }
 
@@ -75,7 +77,14 @@ struct MainStage: View {
         return isNobody(model) ? "To nobody. It still goes in your log." : "To \(them(model))"
     }
 
-    /// Under "Something's brewing". A 🚨 has lines of its own, so one of ours on the card isn't what they get. Your own words are.
+    /// What "One brewing?" does, on its button: "Warn Felix", "Warn them" or, with nobody to tell, "Log it".
+    func warns(_ model: AppModel) -> String {
+        if isNobody(model) { return "Log it" }
+        let few = few(of: model.pals), told = few.isEmpty ? model.pals : few
+        return told.count == 1 ? "Warn \(ShowStage.short(told[0].name))" : "Warn them"
+    }
+
+    /// What VoiceOver adds to "One brewing?". A 🚨 has lines of its own, so one of ours on the card isn't what they get. Your own words are.
     func brewing(_ model: AppModel) -> String {
         if isNobody(model) { return "Goes in your log right away. Nobody is told." }
         let warning = says(for: .warning).words == nil ? "a poo warning instead" : "a poo warning with your words"

@@ -212,7 +212,7 @@ describe("push delivery", () => {
     expect(heard("a1")[lines]).toBe(heard("a1")[0]);
   });
 
-  it("a reaction pushes the dropper, but not when reacting to yourself", async () => {
+  it("a reaction pushes the dropper, but not when an older app reacts to its own", async () => {
     const a = await account("Ari");
     const b = await account("Sam");
     await palUp(a, b);

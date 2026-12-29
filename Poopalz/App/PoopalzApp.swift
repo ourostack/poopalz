@@ -61,11 +61,17 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         }
     }
 
+    /// iOS sent something that was waiting, and woke the app to hear what came of it.
+    func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String, completionHandler: @escaping () -> Void) {
+        if let sends = model.iPhoneSends { sends.woken = completionHandler } else { completionHandler() }
+    }
+
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         Task { @MainActor in await model.didRegister(deviceToken: deviceToken) }
     }
 
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error) {
-        // No aps-environment entitlement (a local or simulator build): the app works without push.
+        // Always, in a build with no aps-environment entitlement. The app works without push.
+        Task { @MainActor in model.didFailToRegister(error) }
     }
 }

@@ -3,8 +3,9 @@ import test from "node:test";
 import { EventEmitter } from "node:events";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
+import http from "node:http";
 import path from "node:path";
-import { camera, codeReader } from "./walk-api.mjs";
+import { appOn, camera, codeReader, wire } from "./walk-api.mjs";
 
 test("finds each address's newest code, however the output is cut up", () => {
   const reader = codeReader();
@@ -41,4 +42,31 @@ test("films the walk's phones, and only those, and finishes each film", async ()
   assert.deepEqual(signals, ["SIGINT"]);
   await camera(undefined, { list, start }).start();
   assert.equal(started.length, 1);
+});
+
+test("the signal can go and come back", async () => {
+  const api = http.createServer((_, response) => response.end("here")).listen(0, "127.0.0.1");
+  await new Promise((resolve) => api.once("listening", resolve));
+  const spare = http.createServer().listen(0, "127.0.0.1");
+  await new Promise((resolve) => spare.once("listening", resolve));
+  const { port } = spare.address();
+  await new Promise((resolve) => spare.close(resolve));
+  const ask = () => fetch(`http://127.0.0.1:${port}/`).then((response) => response.text());
+  const signal = wire(port, api.address().port);
+  await signal.mend();
+  assert.equal(await ask(), "here");
+  await signal.cut();
+  await assert.rejects(ask);
+  await signal.mend();
+  assert.equal(await ask(), "here");
+  await signal.cut();
+  api.close();
+  api.closeAllConnections();
+});
+
+test("puts only Poopalz to sleep, and only on the simulator that asked", () => {
+  const at = (pid, simulator, rest) => `${String(pid).padStart(5)} /Users/runner/Library/Developer/CoreSimulator/Devices/${simulator}/data/Containers/Bundle/Application/X/${rest}`;
+  const [nora, felix] = ["7BA30EB6-6D89-4018-8460-C8CD49528ADE", "0855071C-3749-4E74-9561-6BB2DCEA78B7"];
+  const list = [at(41, nora, "Poopalz.app/Poopalz -PoopalzReset YES"), at(42, felix, "Poopalz.app/Poopalz"), at(43, nora, "PoopalzTwoPhones-Runner.app/PoopalzTwoPhones-Runner"), at(44, nora, "Poopalz.app/PlugIns/Widgets.appex/Widgets")].join("\n");
+  assert.deepEqual(appOn(nora, list), [41]);
 });
