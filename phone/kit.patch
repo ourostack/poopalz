@@ -1,5 +1,5 @@
 diff --git a/ouro-app/src/main/kotlin/bot/ouro/ui/app/HostRuntime.kt b/ouro-app/src/main/kotlin/bot/ouro/ui/app/HostRuntime.kt
-index 401166c..e35c8d0 100644
+index 401166c..b5d50b2 100644
 --- a/ouro-app/src/main/kotlin/bot/ouro/ui/app/HostRuntime.kt
 +++ b/ouro-app/src/main/kotlin/bot/ouro/ui/app/HostRuntime.kt
 @@ -1,6 +1,7 @@
@@ -10,7 +10,27 @@ index 401166c..e35c8d0 100644
  import java.io.Closeable
  import java.security.SecureRandom
  import java.util.UUID
-@@ -455,7 +456,11 @@ internal class HostRuntime(
+@@ -162,7 +163,10 @@ internal class HostRuntime(
+         val now = device.now()
+         val message = envelope(now, "event", "id" to id, "event" to event) +
+             listOfNotNull(value?.let { "value" to it }, origin?.let { "origin" to it })
+-        post { step(HostInput.Event(message, drawn)) }
++        post {
++            Tune.mark("taken")
++            step(HostInput.Event(message, drawn))
++        }
+     }
+ 
+     /**
+@@ -436,6 +440,7 @@ internal class HostRuntime(
+                     brain = BrainThread(effect.generation)
+                 }
+                 asked = effect.message
++                if (effect.message["type"] == "event") Tune.mark("sent")
+                 brain?.ask(effect.message)
+             }
+             is HostEffect.DropBrain -> {
+@@ -455,7 +460,11 @@ internal class HostRuntime(
                  InboxAction.Count -> store.count(effect.entry)
                  InboxAction.Delete -> store.delete(effect.entry)
              }
@@ -23,7 +43,7 @@ index 401166c..e35c8d0 100644
              is HostEffect.Fallback -> screen.value = HostScreen.Fallback(effect.reason, canCarryOn = false)
              is HostEffect.OfferTakeover -> screen.value = HostScreen.Fallback(FallbackReason.StoreInUse, canCarryOn = true)
              is HostEffect.AskTakeover -> store.askToCarryOn()
-@@ -501,6 +506,7 @@ internal class HostRuntime(
+@@ -501,6 +510,7 @@ internal class HostRuntime(
          private var brain: OuroBrain? = null
          private val asking = AtomicReference<Job?>()
          @Volatile private var dropped = false
@@ -31,7 +51,7 @@ index 401166c..e35c8d0 100644
  
          fun ask(message: Json) = thread.execute {
              try {
-@@ -510,7 +516,16 @@ internal class HostRuntime(
+@@ -510,7 +520,16 @@ internal class HostRuntime(
                      if (dropped) throw CancellationException("dropped")
                      made.reply(ComposedJson.stringify(message))
                  }

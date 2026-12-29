@@ -17,7 +17,6 @@ import androidx.test.uiautomator.UiDevice;
 import androidx.test.uiautomator.UiObject2;
 import androidx.test.uiautomator.Until;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -36,8 +35,8 @@ public class TapTest {
     private final Instrumentation in = InstrumentationRegistry.getInstrumentation();
     private final UiDevice phone = UiDevice.getInstance(in);
     private final Random dice = new Random(7);
-    /** In order: the press is known, the brain is asked, it answers, its text is read, unchanged parts are found, it's checked, it's on the main thread, its nodes are made, it's composed, it's drawn, the frame is ready. */
-    private static final String[] STAGES = {"pressed", "asked", "brain", "read", "shared", "checked", "composing", "nodes", "composed", "drawn", "ready"};
+    /** In order: the app has the touch, the press is known, the host takes it, has checked it, the brain is asked, it answers, its text is read, unchanged parts are found, it's checked, it's on the main thread, its nodes are made, it's composed, it's drawn, the frame is ready. */
+    private static final String[] STAGES = {"delivered", "pressed", "taken", "sent", "asked", "brain", "read", "shared", "checked", "composing", "nodes", "composed", "drawn", "ready"};
     private String layer = "";
     private int tapped = 0;
 
@@ -84,7 +83,7 @@ public class TapTest {
             SystemClock.sleep(300 + dice.nextInt(400));
             tap(places.get(i % places.size()));
             tapped++;
-            SystemClock.sleep(800);
+            SystemClock.sleep(600);
             List<long[]> shown = new ArrayList<>();
             for (String line : phone.executeShellCommand("dumpsys SurfaceFlinger --latency " + layer).split("\n")) {
                 String[] w = line.trim().split("\\s+");
@@ -130,13 +129,12 @@ public class TapTest {
     private void press(String label) throws Exception {
         phone.executeShellCommand("logcat -c");
         tap(button(label));
-        SystemClock.sleep(6_000);
+        SystemClock.sleep(4_000);
         // What the brain spent on each kind of message since the last press here.
         for (String line : phone.executeShellCommand("logcat -d -s -v raw TAP").split("\n")) {
-            String[] w = line.trim().split(" ");
-            int n = w.length;
+            String[] w = line.trim().split("\\|");
             if (line.startsWith("problem")) say(line);
-            if (w[0].equals("brain")) say("  up to " + label + ", the brain on " + String.join(" ", Arrays.copyOfRange(w, 1, n - 3)) + ": " + w[n - 3] + " times, median " + ms(Double.parseDouble(w[n - 2])) + " ms, worst " + ms(Double.parseDouble(w[n - 1])) + " ms");
+            if (w[0].startsWith("brain ")) say("  up to " + label + ", the " + w[0] + ": " + w[1] + " times, " + w[2] + " over 16 ms; median, slowest 1 in 20 or worst: " + ms(Double.parseDouble(w[3])) + " ms, " + ms(Double.parseDouble(w[4])) + " of it working, at " + w[5] + " MHz");
         }
     }
 
@@ -145,15 +143,16 @@ public class TapTest {
         say(Build.MODEL + ", Android " + Build.VERSION.RELEASE + ", " + Build.SUPPORTED_ABIS[0]);
         // As the phone itself does with an app that's been used for a while.
         say("made ready: " + phone.executeShellCommand("cmd package compile -m speed -f " + APP).trim());
-        way("as it is", false);
-        way("only what changed", true);
+        way("by hand", "--ez hand true");
+        way("as it is", "--ez on false");
+        way("only what changed", "--ez on true");
     }
 
-    private void way(String name, boolean on) throws Exception {
+    private void way(String name, String how) throws Exception {
         phone.executeShellCommand("am force-stop " + APP);
         SystemClock.sleep(1_000);
         tapped = 0;
-        phone.executeShellCommand("am start -W -n " + APP + "/.TapActivity --ez on " + on);
+        phone.executeShellCommand("am start -W -n " + APP + "/.TapActivity " + how);
         button("React");
         SystemClock.sleep(3_000);
         List<Point> places = new ArrayList<>();
@@ -162,8 +161,12 @@ public class TapTest {
         if (places.size() > 1) places.remove(places.size() - 1);
         for (String line : phone.executeShellCommand("dumpsys SurfaceFlinger --list").split("\n")) if (line.contains(APP + "/")) layer = line.trim();
         phase(name + ", no save", places, 25, false);
+        if (how.contains("hand")) return;
         press("Save");
         phase(name + ", saving", places, 40, true);
+        press("Rest");
+        press("Save full");
+        phase(name + ", saving a full log", places, 25, true);
         press("Rest");
     }
 }
