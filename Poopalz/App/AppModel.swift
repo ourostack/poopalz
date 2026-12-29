@@ -795,8 +795,8 @@ final class AppModel {
     /// Whose waiting drops are being sent. One person's slow send doesn't hold up the next one's. The task says whether the
     /// server could be reached.
     private var flushing: (owner: String, session: Int, run: Task<Bool, Never>)?
-    /// The newest drop's first try. The next one's waits for it.
-    @ObservationIgnored private var firstTry: (owner: String?, run: Task<(entry: UUID, outcome: DropOutcome, dropID: String?), Never>)?
+    /// Each person's newest first try. Their next one waits for it.
+    @ObservationIgnored private var firstTries: [String: Task<(entry: UUID, outcome: DropOutcome, dropID: String?), Never>] = [:]
     private var retry: Task<Void, Never>?
     private var network: NetworkWatcher?
 
@@ -875,7 +875,7 @@ final class AppModel {
                 // A line of ours was about the 🚨. Your own words still hold.
                 if says.words == nil, let before = waiting.says, before.words != nil { says = before }
             }
-        } else if audience == .pals([]), queued.brewed == nil {
+        } else if audience == .pals([]), queued.brewed == nil, !(isLanding && queue.items.contains { $0.logEntry == entry.id }) {
             return (entry.id, .loggedOnly("Logged privately."), nil)
         }
         // Siri and "Me too!" pick none.
@@ -888,20 +888,43 @@ final class AppModel {
         queued.says = says
         // A goodbye that's still trying would flush the loo this lands in.
         if let landing = queued.brewed { PlayRoom.goodbyes.removeValue(forKey: landing)?.cancel() }
-        guard account != nil else {
+        guard let person = owner, account != nil else {
             changeOutbox(of: owner) { $0.add(queued); $0.failed(queued.id, now: now()) }
             return (entry.id, .queued, nil)
         }
         // Saved first, so a drop the app closes on is sent when it opens again. Its key keeps that from making a second one.
         sending.insert(queued.id)
         changeOutbox(of: owner) { $0.add(queued) }
-        let before = firstTry.flatMap { $0.owner == owner ? $0.run : nil }
+        let before = firstTries[person]
         let run = Task { [queued] in
             _ = await before?.value
-            return await tryFirst(queued, entry: entry.id, live: live, too: too, for: owner, in: session)
+            let next = isLanding && self.session == session ? asItsWarning(queued, for: person) : queued
+            return await tryFirst(next, entry: entry.id, live: live, too: too, for: person, in: session)
         }
-        firstTry = (owner, run)
+        firstTries[person] = run
         return await run.value
+    }
+
+    /// The 🚨 this came from may have been waiting its turn too. By now it has gone, or failed and is waiting. This must
+    /// turn that one into something, or your pals would hear of two.
+    private func asItsWarning(_ landing: OutboxDrop, for owner: String) -> OutboxDrop {
+        guard landing.brewed == nil else { return landing }
+        var landing = landing
+        let old = landing.id
+        if let waiting = outbox.items.first(where: { $0.logEntry == landing.logEntry }) {
+            landing.id = waiting.id
+            if landing.audience == .pals([]) {
+                landing.audience = waiting.audience
+                if landing.says?.words == nil, waiting.says?.words != nil { landing.says = waiting.says }
+            }
+        } else if let sent = log.entries.first(where: { $0.id == landing.logEntry })?.dropID {
+            landing.brewed = sent
+        }
+        guard landing.id != old || landing.brewed != nil else { return landing }
+        sending.remove(old)
+        sending.insert(landing.id)
+        changeOutbox(of: owner) { $0.remove(old); $0.remove(landing.id); $0.add(landing) }
+        return landing
     }
 
     private func tryFirst(_ queued: OutboxDrop, entry: UUID, live: String?, too: String?, for owner: String?, in session: Int) async -> (entry: UUID, outcome: DropOutcome, dropID: String?) {

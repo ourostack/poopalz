@@ -902,11 +902,44 @@ struct AppModelTests {
         try await wait { await fake.heldCount == 1 }
         let third = Task { await model.drop(.giant, to: .all, says: Says(words: "third")).outcome }
         try await wait { model.log.count == 3 }
-        #expect(await fake.heldCount == 1)
+        await fake.answerOne()
+        try await wait { await fake.said.count == 2 }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(await fake.said.map(\.words) == ["first", "second"], "The third went before the second was answered")
         await fake.holdAnswers(false)
         #expect(await second.value == .sent(recipients: 3))
         #expect(await third.value == .sent(recipients: 3))
         #expect(await fake.said.map(\.words) == ["first", "second", "third"])
+    }
+
+    @Test func aWarningWaitingItsTurnStillBecomesWhatItTurnedOutToBe() async throws {
+        let (model, fake) = await oneWaiting()
+        await fake.holdAnswers(true)
+        let warning = Task { await model.drop(.warning, to: .all).dropID }
+        try await wait { await fake.heldCount == 1 && model.log.count == 2 }
+        let landing = Task { await model.drop(.pizza, to: .all).dropID }
+        try await wait { model.log.entries.contains { $0.type == .pizza } }
+        await fake.holdAnswers(false)
+        let warned = await warning.value
+        #expect(warned != nil)
+        #expect(await landing.value == warned)
+        #expect(model.feed.filter(\.mine).map(\.type) == [.pizza, .goodOl])
+        #expect(model.outbox.isEmpty)
+    }
+
+    @Test func aWarningThatFailsBeforeItsTurnGoesOnceAsWhatItTurnedOutToBe() async throws {
+        let (model, fake) = await oneWaiting()
+        await fake.holdAnswers(true)
+        await fake.setFailNextDrops(1)
+        let warning = Task { await model.drop(.warning, to: .all).outcome }
+        try await wait { await fake.heldCount == 1 && model.log.count == 2 }
+        let landing = Task { await model.drop(.pizza, to: .all).outcome }
+        try await wait { model.log.entries.contains { $0.type == .pizza } }
+        await fake.holdAnswers(false)
+        #expect(await warning.value == .queued)
+        #expect(await landing.value == .sent(recipients: 3))
+        #expect(await fake.dropsMade == 2)
+        #expect(model.outbox.isEmpty)
     }
 
     @Test func aPooDeletedWhileItWaitsItsTurnIsNotSent() async throws {
