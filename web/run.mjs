@@ -12,11 +12,8 @@ for (const kind of [chromium, firefox, webkit]) {
     for (const l of lines) console.log("BROWSER", kind.name(), it.version(), file.slice(1, -5), l);
     return lines.join("\n");
   };
-  for (const file of ["/DoorWeb.wasm", "/DoorBig.wasm"]) {
-    await go(file, "door"); await go(file, "door"); await go(file, "talk");
-    for (const how of ["many", "group"]) for (const n of [100, 200, 400, 700, 1000, 2000, 4000]) if (!/sum/.test(await go(file, how + " " + n))) break;
-  }
-  await go("/Speed.wasm", "speed");
+  await go("/DoorBig.wasm", "door");
+  for (const f of ["Speed", "SpeedSmallOpt", "SpeedFast", "SpeedFastOpt"]) await go("/" + f + ".wasm", "speed");
   within(3000, it.close()).catch(() => {});
 }
 process.exit(0);
