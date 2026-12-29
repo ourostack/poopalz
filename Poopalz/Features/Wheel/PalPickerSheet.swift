@@ -55,7 +55,7 @@ struct SendCard: View {
                     // Two lines' room whatever it says, so nothing moves as the wheel turns.
                     ZStack(alignment: .leading) {
                         Text("\n").hidden()
-                        Text(pick.words.isEmpty ? Says.line(pick.line, for: pick.type, name: model.displayName ?? "You") : pick.words)
+                        Text(pick.words.isEmpty ? Says.line(pick.number(for: pick.type), for: pick.type, name: model.displayName ?? "You") : pick.words)
                             .lineLimit(pick.words.isEmpty && !textSize.isAccessibilitySize ? 2 : nil)
                             .minimumScaleFactor(0.8)
                             .multilineTextAlignment(.leading)
@@ -71,7 +71,7 @@ struct SendCard: View {
             .accessibilityHint("Write your own")
             .accessibilityIdentifier("line.text")
             // One of ours again, if you'd written your own.
-            Button { withAnimation(.snappy) { (pick.words, pick.line) = ("", pick.line + 1) } } label: {
+            Button { withAnimation(.snappy) { (pick.words, pick.rolls) = ("", pick.rolls + 1) } } label: {
                 Text("🎲").font(.title2).fixedSize().frame(minWidth: 44, minHeight: 44).contentShape(.rect)
             }
             .buttonStyle(.ouroPress)
@@ -79,7 +79,7 @@ struct SendCard: View {
             .accessibilityIdentifier("line.another")
             .padding(.trailing, -8)
         }
-        .sensoryFeedback(.selection, trigger: pick.line)
+        .sensoryFeedback(.selection, trigger: pick.rolls)
     }
 
     private var writing: some View {

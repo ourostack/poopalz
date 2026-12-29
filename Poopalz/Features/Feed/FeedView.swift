@@ -347,6 +347,12 @@ struct FeedCard: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .onRowColour()
                 .accessibilityIdentifier("feed.words")
+        } else if let line = item.ourLine {
+            Text(verbatim: line)
+                .font(.poopalz(.body, weight: .bold))
+                .fixedSize(horizontal: false, vertical: true)
+                .onRowColour()
+                .accessibilityIdentifier("feed.line")
         }
         if let shown {
             VStack(alignment: .leading, spacing: 1) {

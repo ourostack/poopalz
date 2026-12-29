@@ -21,7 +21,7 @@ packages:
     exactVersion: 1.25.0
   PoopalzCore:
     path: Packages/PoopalzCore
-  # Sign-in, crash reports and showing the API it's the real app. The API uses the same version (api/package.json).
+  # Sign-in, crash reports and showing the API it's the real app. The API can be on a newer version (api/package.json) when only the server half changed.
   AppServices:
     url: https://github.com/ourostack/app-services
     exactVersion: 0.1.0

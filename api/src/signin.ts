@@ -1,4 +1,4 @@
-import { accountFor, identityRows, keepProof, newSecret, normalizeEmail, prove, revokeAppleToken, sendSignIn, type SignIn } from "app-services";
+import { accountFor, identityRows, keepProof, newSecret, normalizeEmail, prove, revokeAppleToken, sendSignIn, type Proof, type SignIn } from "app-services";
 import { authenticate, bearer, later, me, type Account, type Ctx } from "./context";
 import { claimInvites } from "./findpals";
 import { ApiError, json, nowIso, onlyKeys, readJson, sha256Hex } from "./http";
@@ -18,8 +18,12 @@ export function signInWith({ env, exec }: Pick<Ctx, "env" | "exec">): SignIn {
     email: EMAIL && EMAIL_FROM ? { linkHost: "poopalz.com", send: (to, mail) => EMAIL.send({ from: { email: EMAIL_FROM, name: "Poopalz" }, to, ...mail }) } : null,
     text: keySid && keySecret && serviceSid ? { keySid, keySecret, serviceSid, templateSid, relay } : null,
     apple: { clientIds: [BUNDLE_ID], key: APPLE_KEY_ID && privateKey && teamId ? { keyId: APPLE_KEY_ID, privateKey, teamId, clientId: BUNDLE_ID } : null },
+    google: env.GOOGLE_CLIENT_ID ? { clientIds: [env.GOOGLE_CLIENT_ID] } : null,
   };
 }
+
+/** The email address or phone number a sign-in proved, which a pal could have for them. Apple and Google can leave it out. */
+export const addressOf = (proof: Proof): string | null => (proof.kind === "email" || proof.kind === "phone" ? proof.subject : proof.email);
 
 /**
  * Moves an account made before sign-in into the one its owner signed in to, so the pals and drops made on this phone
@@ -48,7 +52,7 @@ async function merge(db: D1Database, from: string, into: string): Promise<void> 
 }
 
 /**
- * Signs in with `{apple: {identityToken, nonce, code}}`, `{code, verifier}` or `{link, verifier}`. A token on the request is the account already on
+ * Signs in with `{apple: {identityToken, nonce, code}}`, `{google: {idToken, nonce}}`, `{code, verifier}` or `{link, verifier}`. A token on the request is the account already on
  * this phone, which the sign-in then belongs to. Someone new gets `{proof}` to make their account with.
  */
 export async function postSignIn(c: Ctx): Promise<Response> {
@@ -64,10 +68,10 @@ export async function postSignIn(c: Ctx): Promise<Response> {
   const account = id ? await db.prepare("SELECT id, name, handle, invite_code, poo_count, findable FROM accounts WHERE id = ?1").bind(id).first<Account>() : here;
   if (!account) {
     // What a pal could find them by, for the switch in sign-up to say.
-    return json({ proof: await keepProof(db, proof), foundBy: proof.kind !== "apple" ? [proof.kind] : proof.email ? ["email"] : [] });
+    return json({ proof: await keepProof(db, proof), foundBy: proof.kind === "phone" ? ["phone"] : addressOf(proof) ? ["email"] : [] });
   }
   if (!id) await db.batch(identityRows(db, proof, account.id));
-  if (!known) await claimInvites(c, account, proof.kind === "apple" ? proof.email : proof.subject);
+  if (!known) await claimInvites(c, account, addressOf(proof));
 
   if (here?.id === account.id) return json({ token: bearer(c.request), me: await me(c, account) });
   if (here) {
