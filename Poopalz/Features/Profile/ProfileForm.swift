@@ -13,7 +13,7 @@ struct ProfileForm: View {
     let findable: Binding<Bool>?
     /// Closes up the gaps, where the keyboard leaves little room.
     let tight: Bool
-    /// Scrolls the page, clear of the keyboard, when you're joining: to `saveID`, unless `Typing` says that hides too much.
+    /// Scrolls the page to what you're typing in, clear of the keyboard, when you're joining.
     let reveal: (Typing) -> Void
     let save: (_ name: String, _ handle: String) async throws -> Void
 
@@ -30,13 +30,8 @@ struct ProfileForm: View {
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var height: CGFloat = 0
     static let saveID = "profile.save", nameID = "profile.name"
-    /// Where you are in the form when it asks to be scrolled.
-    struct Typing {
-        let inName: Bool
-        /// There's a name in it already.
-        let started: Bool
-        let formHeight: CGFloat
-    }
+    /// Where you are in the form when it asks to be scrolled. `firstName` is the name while it's still empty.
+    enum Typing { case firstName, name, handle }
     private enum Field { case name, handle }
 
     private var cleanName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -86,7 +81,7 @@ struct ProfileForm: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in revealIfItFits() }
         .onChange(of: focused) { revealIfItFits() }
         .onChange(of: check) { revealIfItFits() }
-        // A problem under a field makes the form taller. Scrolling waits for the new height: read where it's set, it can still be the old one.
+        // A problem under a field makes the form taller, which can give the page room to scroll that it didn't have.
         .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height = $0 }
         .onChange(of: height) { revealIfItFits() }
         .onAppear { if cleanName.isEmpty { focused = .name } }
@@ -104,7 +99,7 @@ struct ProfileForm: View {
 
     private func revealIfItFits() {
         guard findable != nil, let focused, focused == .handle ? !textSize.isAccessibilitySize : textSize <= .xLarge else { return }
-        withAnimation(.smooth) { reveal(Typing(inName: focused == .name, started: !cleanName.isEmpty, formHeight: height)) }
+        withAnimation(.smooth) { reveal(focused == .handle ? .handle : cleanName.isEmpty ? .firstName : .name) }
     }
 
     private var handleProblem: String? {

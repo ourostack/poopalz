@@ -130,8 +130,8 @@ final class FeelUITests: XCTestCase {
             app.launch()
             let window = app.windows.firstMatch.frame, height = window.height
             try XCTSkipIf(height > 820, "only a small iPhone is this short of room")
-            // How far the clock comes down, and the gap from the question to the name's label. An iPhone Duo's clock is at the side.
-            let (clock, gap): (CGFloat, CGFloat) = window.width > 450 ? (0, 10) : height < 700 ? (20, 10) : (50, 20)
+            // How far the clock comes down. An iPhone Duo's is at the side.
+            let clock: CGFloat = window.width > 450 ? 0 : height < 700 ? 20 : 50
             func shoot(_ what: String) {
                 let shot = XCTAttachment(screenshot: app.screenshot())
                 shot.name = "your-name-\(what)-\(name)"
@@ -174,7 +174,8 @@ final class FeelUITests: XCTestCase {
             XCTAssertTrue(app.buttons["profile.suggestion"].waitForExistence(timeout: patience), "@ari is taken")
             sleep(2)
             shoot("taken")
-            func labelShows() { meets("the name's label is behind the clock") { title.frame.maxY + gap >= clock - 1 } }
+            // The field's frame starts at its label.
+            func labelShows() { meets("the name's label is behind the clock") { field.frame.minY >= clock - 1 } }
             labelShows()
             if fits { reachable() }
 

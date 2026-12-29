@@ -157,20 +157,19 @@ struct OnboardingView: View {
             Group { if tight { oneLineTitle } else { profileTitle.stepTitle() } }
                 .id(Self.titleID)
             ProfileForm(name: model.appleName, handle: Handle.suggestion(from: model.appleName), saveLabel: "That's me", findable: $findable, tight: tight,
-                        reveal: { reveal($0, on: page, height: height) }) { name, handle in
+                        reveal: { reveal($0, on: page) }) { name, handle in
                 try await model.createAccount(name: name, handle: handle, findable: findable)
             }
         }
     }
 
-    /// Down to the button, unless that hides the question before you've answered it, or the label of the name you're typing.
-    private func reveal(_ typing: ProfileForm.Typing, on page: ScrollViewProxy, height: CGFloat) {
-        if typing.inName, !typing.started, profileHeight > height {
-            page.scrollTo(Self.titleID, anchor: .top)
-        } else if typing.inName, typing.formHeight > height {
-            page.scrollTo(ProfileForm.nameID, anchor: .top)
-        } else {
-            page.scrollTo(ProfileForm.saveID, anchor: .bottom)
+    /// In your name, the question at the top until there's an answer, and then the name's label. The button still shows under it when
+    /// there's room, with nothing to measure: on an iPhone Duo the page is told it has 16 points more than the keyboard leaves.
+    private func reveal(_ typing: ProfileForm.Typing, on page: ScrollViewProxy) {
+        switch typing {
+        case .firstName: page.scrollTo(Self.titleID, anchor: .top)
+        case .name: page.scrollTo(ProfileForm.nameID, anchor: .top)
+        case .handle: page.scrollTo(ProfileForm.saveID, anchor: .bottom)
         }
     }
 
