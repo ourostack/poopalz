@@ -274,7 +274,8 @@ public struct HTTPPoopalzService: PoopalzService {
     }
 
     public func inviter(code: String) async throws -> Inviter {
-        let body: InviterBody = try await send("GET", "/v1/invites/\(code)", authorized: false)
+        // Says who's asking when it can: whoever made it hears it was opened, unless it's their own.
+        let body: InviterBody = try await send("GET", "/v1/invites/\(code)", authorized: tokens.token() != nil)
         return body.from
     }
 

@@ -71,7 +71,7 @@ show("Reactions sent", pick({ reacted_quick: "one of the eight", reacted_any: "a
 show("How much gets chucked?", pick({ chucked_by_sender: "by poopers", chucked_by_pal: "by visitors" }));
 show("Phones' owners told that", pick({
   pushed_drop: "a pal went", pushed_drop_too: "a pal is going too", pushed_company: "company came in", pushed_reaction: "a pal reacted", pushed_picture: "a pal made them something", pushed_details: "a pal showed them how it went",
-  pushed_pal: "they've a new pal", pushed_ask: "somebody asked", pushed_signup: "an invite signed up", pushed_streak: "(and their streak went up)",
+  pushed_pal: "they've a new pal", pushed_ask: "somebody asked", pushed_opened: "an invite was opened", pushed_signup: "an invite signed up", pushed_streak: "(and their streak went up)",
 }));
 show("Did telling somebody work? People told, except of company", pick({
   told_reached: "their phone was sent it", told_no_phone: "no phone to ping", told_refused: "Apple or Google refused it", told_no_answer: "Apple or Google didn't answer",

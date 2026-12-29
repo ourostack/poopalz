@@ -58,7 +58,7 @@ export interface Note {
  * of someone's phones, such as before they allow notifications, it's kept for `sendMissed`. When the database can't say
  * whose phones to tell, `Unsent` has it until it can.
  */
-export function notify(c: Ctx, to: string[], from: string, news: News | null, build: (line: number) => PushMessage, at = nowIso()): void {
+export function notify(c: Pick<Ctx, "env"> & Later, to: string[], from: string, news: News | null, build: (line: number) => PushMessage, at = nowIso()): void {
   if (!pushConfigured(c.env)) return;
   // The same id every time it's tried: Apple or Google may have taken a try whose answer got lost, and the next takes its place.
   const collapseId = crypto.randomUUID();
@@ -102,7 +102,7 @@ export async function tell(c: Pick<Ctx, "env"> & Later, note: Note, late = false
   const to = JSON.stringify(note.to);
   const lookUp = (also = "") => `SELECT t.value AS account_id, d.apns_token, d.environment${also} FROM json_each(?1) t LEFT JOIN devices d ON d.account_id = t.value
     WHERE t.value NOT IN (SELECT account_id FROM pals WHERE pal_id = ?2 AND muted = 1)`;
-  const { dropId = null, type = null } = note.messages[0].payload;
+  const { dropId = null, type = null, invite = null } = note.messages[0].payload;
   const { results } = await inTime(until, () => again(async () => {
     if (!late) return db.prepare(lookUp()).bind(to, from).all<Phone & Partial<Since>>();
     const [, found] = await db.batch<Phone & Since>([
@@ -111,7 +111,7 @@ export async function tell(c: Pick<Ctx, "env"> & Later, note: Note, late = false
         .bind(to, from, note.messages[0].collapseId, at),
       db.prepare(`${lookUp(`, (SELECT words FROM drops WHERE id = ?4) AS words, (SELECT name FROM accounts WHERE id = ?2) AS name,
         (SELECT emoji FROM reactions WHERE drop_id = ?4 AND from_id = ?2) AS emoji, (SELECT picture FROM reactions WHERE drop_id = ?4 AND from_id = ?2) AS picture`)} AND ${STILL_NEWS}`)
-        .bind(to, from, news ?? "drop", dropId, at, type),
+        .bind(to, from, news ?? "drop", dropId ?? invite, at, type),
     ]);
     return found;
   }, until));
@@ -190,11 +190,12 @@ function asItIsNow(message: PushMessage, line: number, news: News | null, { word
  * Whether something kept a while is still for `to`. Parting takes away what they were told of each other's poos, so pals
  * who part and pair up again don't hear of anything from before. Signing in can move `from` to another account, and
  * then who muted them can't be told from here. Each of these is SQL: `at` is when it happened, and `type` what kind of
- * poo it says.
+ * poo it says. An opened invite has its code where the others have a poo.
  */
 const stillNews = ({ to, from, news, dropId, at, type }: Record<"to" | "from" | "news" | "dropId" | "at" | "type", string>) => `(EXISTS (SELECT 1 FROM accounts WHERE id = ${from}) AND CASE ${news}
   WHEN 'ask' THEN EXISTS (SELECT 1 FROM requests WHERE from_id = ${from} AND to_id = ${to} AND declined_at IS NULL AND created_at <= ${at})
   WHEN 'signup' THEN EXISTS (SELECT 1 FROM requests WHERE from_id = ${to} AND to_id = ${from} AND declined_at IS NULL AND created_at <= ${at})
+  WHEN 'opened' THEN EXISTS (SELECT 1 FROM invites WHERE code = ${dropId} AND account_id = ${to} AND joined_id IS NULL)
   WHEN 'pal' THEN EXISTS (SELECT 1 FROM pals WHERE account_id = ${to} AND pal_id = ${from} AND created_at <= ${at})
   WHEN 'details' THEN EXISTS (SELECT 1 FROM drop_recipients WHERE drop_id = ${dropId} AND to_id = ${to} AND details IS NOT NULL)
   WHEN 'drop' THEN EXISTS (SELECT 1 FROM drop_recipients r JOIN drops d ON d.id = r.drop_id WHERE d.id = ${dropId} AND r.to_id = ${to}
@@ -206,7 +207,7 @@ const stillNews = ({ to, from, news, dropId, at, type }: Record<"to" | "from" | 
 const STILL_NEWS = stillNews({ to: "t.value", from: "?2", news: "?3", dropId: "?4", at: "?5", type: "?6" });
 
 const missedIs = (news: string) => stillNews({
-  to: "m.account_id", from: "m.from_id", news, dropId: "json_extract(m.payload, '$.dropId')", at: "m.created_at", type: "json_extract(m.payload, '$.type')",
+  to: "m.account_id", from: "m.from_id", news, dropId: "COALESCE(json_extract(m.payload, '$.dropId'), json_extract(m.payload, '$.invite'))", at: "m.created_at", type: "json_extract(m.payload, '$.type')",
 });
 /** The same for a row `m` of `missed`. Rows from before 30 December 2026 don't say if a `pal` is an ask, a sign-up or a yes, so any of them will do. */
 const MISSED_IS_NEWS = `(${missedIs("COALESCE(json_extract(m.payload, '$.kept.news'), m.kind)")}

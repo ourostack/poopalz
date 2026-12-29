@@ -53,6 +53,12 @@ export const NEWS = {
     "🧻 {name} popped in to your loo.",
     "🪑 {name} pulled up a seat in your loo.",
   ],
+  // Never who: we don't know who they sent it to. Their phone does, unless they sent it without picking anybody.
+  opened: [
+    "👀 Somebody opened your invite! It's marked in My Pals.",
+    "📬 Your invite just got opened. Have a look in My Pals.",
+    "🚪 Somebody's at the door! They opened your invite. Take a look in My Pals.",
+  ],
   signup: [
     "👋 Somebody you invited just signed up! You're pals once they say yes.",
     "🚪 Somebody you invited is here! You're pals once they say yes.",
@@ -155,6 +161,15 @@ export function buildDetailsPush(name: string, dropId: string, line: number): Pu
  */
 export function buildPalPush({ id, name }: { id: string; name: string }, kind: "pal" | "ask" | "signup", line: number): PushMessage {
   return { counts: [kind], collapseId: `pal-${id}`, payload: { aps: { alert: { title: "Poopalz", body: fill(NEWS[kind], line, { name }) }, sound: "default", "thread-id": "pals" }, kind: "pal" } };
+}
+
+/** Somebody opened an invite you made for one person. `invite` takes a tap to My Pals, in an app new enough to know it. */
+export function buildOpenedPush(code: string, line: number): PushMessage {
+  return {
+    counts: ["opened"],
+    collapseId: `invite-${code}`,
+    payload: { aps: { alert: { title: "Poopalz", body: fill(NEWS.opened, line, {}) }, sound: "default", "thread-id": "pals" }, kind: "pal", invite: code },
+  };
 }
 
 /**
