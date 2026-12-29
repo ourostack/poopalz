@@ -1,1 +1,1 @@
-Settings has a link to what we do with your health data.
+You can read what we do with your health data. In Me, open Settings and tap Your health data at the bottom.
