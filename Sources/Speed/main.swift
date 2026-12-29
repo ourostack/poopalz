@@ -60,10 +60,10 @@ func draw(_ drops: [Drop]) -> Node {
     Node(id: "app", component: "AppShell", props: [("tab", .text("feed"))], children: [Node(id: "feed", component: "Rows", props: [("refresh", .text("refresh")), ("more", .text("older"))], children: drops.enumerated().map { row($1, $0) })])
 }
 let clock = ContinuousClock()
-func time(_ name: String, _ times: Int, _ work: (Int) -> Void) {
-    var took: [Double] = []
-    for i in 0..<times { let d = clock.measure { work(i) }; took.append(Double(d.components.seconds) * 1000 + Double(d.components.attoseconds) / 1e15) }
-    took.sort()
+func inMs(_ d: Duration) -> Double { Double(d.components.seconds) * 1000 + Double(d.components.attoseconds) / 1e15 }
+func time(_ name: String, _ times: Int, _ work: (Int) -> Void) { say(name, (0..<times).map { i in inMs(clock.measure { work(i) }) }) }
+func say(_ name: String, _ all: [Double]) {
+    let took = all.sorted(), times = took.count
     func ms(_ d: Double) -> String { String((d * 100).rounded() / 100) }
     // The slowest 1 in 20 is the 95th in 100: 1 in 20 took that long or longer.
     print("\(name): \(times) times, median \(ms(took[times / 2])) ms, slowest 1 in 20 \(ms(took[(times * 19 + 19) / 20 - 1])) ms, worst \(ms(took[times - 1])) ms")
@@ -99,7 +99,51 @@ time("  that save, then one tap with 50 drops", 60) { i in
     feed[i % 50].mine = "🔥"
     var out: [UInt8] = []; write(draw(feed), &out)
 }
-time("  read once", 20) { _ in _ = try! JSONDecoder.poopalz.decode(GutLog.self, from: saved) }
+// The same save in pieces, on that log and on one with everything filled in, as today's code and by the new way.
+var full = GutLog(entries: (0..<1500).map { i in GutLogEntry(type: .stanky, at: start.addingTimeInterval(-Double(i) * 20000), bristol: .init(rawValue: i % 7 + 1), notices: [.cramps, .strained, .bloating], dropID: "drop-\(i)-0123456789abcdef", ate: [.coffee, .spicy, .veg]) })
+full.setBowl(["acct-0123456789", "acct-9876543210"], now: start)
+for e in full.entries { full.edit(e.id, now: start) { $0.ateNote = "Ten out of ten. I'd like to thank the porridge." }; full.show(e.id, to: ["acct-0123456789", "acct-9876543210"], now: start) }
+let piece = 50
+func whole<P: InPieces>(_ p: P) -> P { var p = p; while !p.step(100_000) {}; return p }
+for (name, one) in [("that log", log), ("a full log", full)] {
+    let bytes = Array(try JSONEncoder.poopalz.encode(one)), reader = whole(LogReader(bytes)), read = try reader.get()
+    guard !reader.fellBack, read == one, whole(LogWriter(read)).bytes.count == bytes.count else { fatalError("the new way is wrong") }
+    print("\(name), \(bytes.count / 1024) KB")
+    time("  \(name): today's read once", 20) { _ in _ = try! JSONDecoder.poopalz.decode(GutLog.self, from: Data(bytes)) }
+    time("  \(name): today's merge", 20) { _ in _ = GutLog.merging(phone: one, server: read) }
+    time("  \(name): today's write", 20) { _ in _ = try! JSONEncoder.poopalz.encode(one) }
+    time("  \(name): new read", 60) { _ in _ = whole(LogReader(bytes)) }
+    time("  \(name): new merge", 60) { _ in _ = whole(LogMerger(phone: one, server: read)) }
+    time("  \(name): new write", 60) { _ in _ = whole(LogWriter(one)) }
+    // Whole saves by the keeper, one drop added each time. A tap lands at a random moment of each, and waits for the piece under way.
+    var keeper = LogKeeper(one, piece: piece), file = bytes, all: [Double] = [], longest: [Double] = [], waits: [Double] = [], dice = SystemRandomNumberGenerator()
+    for i in 0..<60 {
+        keeper.change { $0.add(GutLogEntry(type: .goodOl, at: start.addingTimeInterval(Double(i)))) }
+        var got = LogKeeper.Got.go, took: [Double] = [], pick = all.last.map { Double.random(in: 0..<$0, using: &dice) } ?? 0, tapped = false
+        while true {
+            var want = LogKeeper.Want.pause
+            let d = inMs(clock.measure { want = keeper.next(got) })
+            took.append(d)
+            if !tapped, pick < d {
+                tapped = true
+                waits.append(d - pick + inMs(clock.measure { feed[i % 50].mine = "🔥"; var out: [UInt8] = []; write(draw(feed), &out) }))
+            } else { pick -= d }
+            if want == .saved { break }
+            switch want {
+            case .read: got = .file(file)
+            case .write(let b): file = b; got = .done
+            case .pause: got = .go
+            default: fatalError("the save stopped")
+            }
+        }
+        all.append(took.reduce(0, +)); longest.append(took.max()!)
+        if i == 0 { print("  \(name): \(took.count) pieces, up to \(piece) entries each") }
+    }
+    time("  \(name): adding one drop to it mid-save", 20) { i in let other = keeper.log; keeper.change { $0.add(GutLogEntry(type: .goodOl, at: start.addingTimeInterval(99999 + Double(i)))) }; if other.entries.isEmpty { fatalError() } }
+    say("  \(name): new save, all its pieces", all)
+    say("  \(name): new save, its longest piece", longest)
+    say("  \(name): a tap that lands mid-save, waits, then is done", waits)
+}
 // Joining a full loo: 120 things, each thrown up to 12 seconds ago.
 let things = (0..<120).map { i in PlayThing(id: "thing\(i)", kind: .goodOl, x: 0.1 + Double(i % 8) * 0.1, y: 0.2, vx: Double(i % 5) - 2, vy: -2, age: Double(i % 12)) }
 time("  a loo of 120 thrown up to 12 s ago", 20) { _ in
