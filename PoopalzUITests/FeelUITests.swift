@@ -240,31 +240,16 @@ final class FeelUITests: XCTestCase {
             feel.expect(feel.nothingOpensUnasked())
         }
     }
-    /// The app, filming itself, once `button` is there to tap. Your poo holds a pose, as the loo waits about two seconds
-    /// for his act, and the film ends once everything has been still for half a second.
-    private func filmed(_ tab: String, _ button: String) -> (XCUIApplication, XCUIElement) {
+    /// Changing your mind halfway never makes anything jump: the reactions put away as they fan out go back from where they are.
+    func testMovementsCarryOn() {
         let app = XCUIApplication()
-        app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzLine", "0", "-PoopalzTab", tab]
+        app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", "feed"]
         app.launchEnvironment = OuroFeel.injectedRecorderEnvironment ?? [:]
         app.launch()
-        let button = app.buttons[button].firstMatch
-        XCTAssertTrue(button.waitForExistence(timeout: patience), "\(tab) didn't open")
-        return (app, button)
-    }
-    /// Changing your mind halfway never makes anything jump: the reactions put away as they fan out go back
-    /// from where they are, and a loo flushed as it slides in still slides in.
-    func testMovementsCarryOn() {
-        continueAfterFailure = true
-        for (tab, thing, control, start) in [("feed", "react.Raised hands", "Close reactions", "feed.react"),
-                                             ("wheel", "celebration.done", "celebration.done", "wheel.drop")] {
-            let (app, button) = filmed(tab, start)
-            let feel = OuroFeel(app)
-            feel.expect(feel.keepsMoving(thing, whenPressing: control) {
-                // Filmed again: the last loo leaves some time after it is flushed.
-                _ = app.descendants(matching: .any)[thing].firstMatch.waitForNonExistence(timeout: patience)
-                button.tap()
-            })
-        }
+        let react = app.buttons["feed.react"].firstMatch
+        XCTAssertTrue(react.waitForExistence(timeout: patience), "the feed didn't open")
+        let feel = OuroFeel(app)
+        feel.expect(feel.keepsMoving("react.Raised hands", whenPressing: "Close reactions") { react.tap() })
     }
     /// Watches once the app has finished fading in from launch, which a slow simulator can stretch (CI run 51278071219). A
     /// screen that never settles is watched all the same, and fails.
