@@ -111,6 +111,8 @@ public struct GutLog: Codable, Sendable, Equatable {
     /// Even then its time only just moves on: a drop that waited to be sent mustn't bring back an entry deleted meanwhile.
     public mutating func setDropID(_ dropID: String, on id: UUID) {
         guard let index = entries.firstIndex(where: { $0.id == id }), entries[index].dropID != dropID else { return }
+        // A late answer about one that was replaced already. Going back to it would have two phones swap for ever.
+        guard entries[index].earlierDrops?.contains(dropID) != true else { return }
         guard let before = entries[index].dropID else { return entries[index].dropID = dropID }
         edit(id, now: entries[index].editedAt ?? entries[index].at) {
             $0.earlierDrops = ($0.earlierDrops ?? []).union([before])

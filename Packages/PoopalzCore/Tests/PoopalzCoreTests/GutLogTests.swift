@@ -222,6 +222,9 @@ import Testing
         here.remove(id, now: Clock.now)
         there.setDropID("d-1", on: id)
         there.setDropID("d-2", on: id)
+        // A late answer about the first doesn't swap them back.
+        there.setDropID("d-1", on: id)
+        #expect(there.entries[0].dropID == "d-2")
         for merged in [GutLog.merging(phone: there, server: here), GutLog.merging(phone: here, server: there)] {
             #expect(merged.entries.isEmpty)
             #expect(merged.deletedDrops == [id.uuidString: ["d-1", "d-2"]])
