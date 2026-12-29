@@ -862,6 +862,36 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertFalse(app.buttons["me.whereStopped"].exists, "once you know, Me stops saying it")
     }
 
+    /// Pings that are off, or not getting through, are said on Me and in Settings, and turned on from there.
+    func testPingsAreOff() {
+        let args = ["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", "me", "-PoopalzPings"]
+        var app = launch(args + ["broken"])
+        let row = { (id: String) in app.buttons[id].firstMatch }
+        XCTAssertTrue(row("me.pings").waitForExistence(timeout: patience))
+        XCTAssertTrue(row("me.pings").label.hasPrefix("Pings aren't getting through"), row("me.pings").label)
+        proof("pings-broken")
+        app.terminate()
+
+        app = launch(args + ["never_asked"])
+        XCTAssertTrue(row("me.pings").waitForExistence(timeout: patience))
+        XCTAssertTrue(row("me.pings").label.hasPrefix("Pings are off"), row("me.pings").label)
+        proof("pings-off-me")
+        app.buttons["me.settings"].tap()
+        XCTAssertTrue(row("settings.pings").waitForExistence(timeout: patience))
+        proof("pings-off-settings")
+        row("settings.pings").tap()
+        XCTAssertTrue(row("settings.pings").waitForNonExistence(timeout: patience), "it should go once they're on")
+        app.buttons["bar.back"].tap()
+        XCTAssertTrue(app.buttons["me.settings"].waitForExistence(timeout: patience))
+        XCTAssertFalse(row("me.pings").exists)
+        app.terminate()
+
+        app = launch(args + ["off"])
+        XCTAssertTrue(row("me.pings").waitForExistence(timeout: patience))
+        row("me.pings").tap()
+        XCTAssertTrue(XCUIApplication(bundleIdentifier: "com.apple.Preferences").wait(for: .runningForeground, timeout: patience), "it should open the iPhone's Settings")
+    }
+
     /// The app icon on the home screen, then the launch screen as the app opens from it.
     func testLaunchScreenAndHomeIcon() {
         let app = launch(["-PoopalzSkipOnboarding", "YES"])
@@ -1037,8 +1067,11 @@ final class FirstDropUITests: XCTestCase {
         proof("few-wheel")
         // Two fast taps are one poo.
         app.buttons["wheel.drop"].doubleTap()
-        let told = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH '2 pals have been told'")).firstMatch
+        let told = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Sent to 2 pals.'")).firstMatch
         XCTAssertTrue(told.waitForExistence(timeout: patience))
+        let canTap = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: app.buttons["celebration.done"])
+        XCTAssertEqual(XCTWaiter.wait(for: [canTap], timeout: patience), .completed)
+        proof("few-sent")
         app.buttons["celebration.done"].tap()
         XCTAssertTrue(app.buttons["celebration.done"].waitForNonExistence(timeout: patience))
         XCTAssertTrue(who.label.hasPrefix("To all 3 pals"), who.label)

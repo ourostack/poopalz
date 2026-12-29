@@ -10,11 +10,12 @@ final class Telemetry {
     private static let offKey = "poopalz.telemetryOff"
     private static let comingBackKey = "poopalz.comingBack"
     private static let unsentKey = "poopalz.unsentCounts"
+    private static let onceADayKey = "poopalz.countedOn"
 
     var isOn: Bool {
         didSet {
             defaults.set(!isOn, forKey: Self.offKey)
-            if !isOn { [Self.comingBackKey, Self.unsentKey].forEach(defaults.removeObject) }
+            if !isOn { [Self.comingBackKey, Self.unsentKey, Self.onceADayKey].forEach(defaults.removeObject) }
             Task { await reporter.flush() }
         }
     }
@@ -47,6 +48,21 @@ final class Telemetry {
         guard [.neverConnected, .neverGotBack, .couldntComeIn].contains(event) else { return tell(event) }
         defaults.set((defaults.stringArray(forKey: Self.unsentKey) ?? []) + [event.rawValue], forKey: Self.unsentKey)
         tellUnsent()
+    }
+
+    /// Adds one to today's count, unless this phone has today. Days are the server's, in UTC.
+    func countOnceADay(_ event: ProductEvent, at now: Date) {
+        let day = now.formatted(.iso8601.year().month().day())
+        guard isOn, countedOn[event.rawValue] != day else { return }
+        countedOn[event.rawValue] = day
+        Task {
+            do { try await api.count(event, build: "0") } catch { countedOn[event.rawValue] = nil }
+        }
+    }
+
+    private var countedOn: [String: String] {
+        get { defaults.dictionary(forKey: Self.onceADayKey) as? [String: String] ?? [:] }
+        set { defaults.set(newValue, forKey: Self.onceADayKey) }
     }
 
     private func tell(_ event: ProductEvent) { Task { try? await api.count(event, build: "0") } }
