@@ -65,13 +65,18 @@ func time(_ name: String, _ times: Int, _ work: (Int) -> Void) {
     for i in 0..<times { let d = clock.measure { work(i) }; took.append(Double(d.components.seconds) * 1000 + Double(d.components.attoseconds) / 1e15) }
     took.sort()
     func ms(_ d: Double) -> String { String((d * 100).rounded() / 100) }
-    print("\(name): median \(ms(took[times / 2])) ms, worst \(ms(took[times - 1])) ms")
+    // The slowest 1 in 20 is the 95th in 100: 1 in 20 took that long or longer.
+    print("\(name): \(times) times, median \(ms(took[times / 2])) ms, slowest 1 in 20 \(ms(took[(times * 19 + 19) / 20 - 1])) ms, worst \(ms(took[times - 1])) ms")
+    #if !LEAN
+    fflush(nil)
+    #endif
 }
 let kinds = ["stanky", "coffee", "perfect", "gassy", "brick"]
 for n in [50, 200] {
     var drops = (0..<n).map { i in Drop(id: "drop-\(i)", name: "Pal \(i % 9)", kind: kinds[i % 5], at: 1.8e12 - Double(i) * 6e5, words: i % 3 != 0 ? nil : "Ten out of ten. I'd like to thank the porridge.", reactions: [Reaction(emoji: "😂", names: ["Riley", "Maya"]), Reaction(emoji: "🙌", names: ["Jordan"])], mine: nil) }
     var size = 0
-    time("  \(n) drops, one tap: change, draw, hand over as text", 60) { i in
+    time("  \(n) drops, one tap: change, draw, hand over as text", 200) { i in
+        if i >= n { drops[i % n].reactions.removeLast() }
         drops[i % n].reactions.append(Reaction(emoji: "🔥", names: ["You"]))
         var out: [UInt8] = []; write(draw(drops), &out); size = out.count
     }
@@ -82,9 +87,17 @@ let start = Date(timeIntervalSince1970: 1.8e9)
 var log = GutLog(entries: (0..<1500).map { GutLogEntry(type: .goodOl, at: start.addingTimeInterval(-Double($0) * 20000), bristol: nil, notices: [], ate: [.coffee, .spicy]) })
 let saved = try JSONEncoder.poopalz.encode(log)
 print("a log of 1500, \(saved.count / 1024) KB")
-time("  read twice, merge, write, with today's code", 20) { _ in
+time("  read twice, merge, write, with today's code", 100) { _ in
     let a = try! JSONDecoder.poopalz.decode(GutLog.self, from: saved), b = try! JSONDecoder.poopalz.decode(GutLog.self, from: saved)
     _ = try! JSONEncoder.poopalz.encode(GutLog.merging(phone: a, server: b))
+}
+// A tap that comes just as a save starts, and has to wait for all of it.
+var feed = (0..<50).map { i in Drop(id: "drop-\(i)", name: "Pal \(i % 9)", kind: kinds[i % 5], at: 1.8e12 - Double(i) * 6e5, words: i % 3 != 0 ? nil : "Ten out of ten.", reactions: [Reaction(emoji: "😂", names: ["Pal 1"])], mine: nil) }
+time("  that save, then one tap with 50 drops", 60) { i in
+    let a = try! JSONDecoder.poopalz.decode(GutLog.self, from: saved), b = try! JSONDecoder.poopalz.decode(GutLog.self, from: saved)
+    _ = try! JSONEncoder.poopalz.encode(GutLog.merging(phone: a, server: b))
+    feed[i % 50].mine = "🔥"
+    var out: [UInt8] = []; write(draw(feed), &out)
 }
 time("  read once", 20) { _ in _ = try! JSONDecoder.poopalz.decode(GutLog.self, from: saved) }
 // Joining a full loo: 120 things, each thrown up to 12 seconds ago.
