@@ -190,7 +190,7 @@ struct WheelScreen: View {
         .frame(maxWidth: 420)
     }
 
-    private var screen: some View {
+    private var stack: some View {
         // In very large text each line's height is its own, and the wheel mustn't change size as you turn it.
         let fit = Self.fit(page: page, voice: voiceHeight, under: textSize.isAccessibilitySize && !model.isAlone ? .infinity : underHeight)
         // In very large text it can be taller than the wheel, so "One brewing?" comes first. The text size decides, as the
@@ -288,28 +288,6 @@ struct WheelScreen: View {
             celebration?.room.disappeared(from: id)
             if let room = model.visiting { room.disappeared(from: id) { model.wandered(from: room) } }
         }
-        .onChange(of: scenePhase) { watch() }
-        .onChange(of: reduceMotion) { watch() }
-        .onChange(of: isCovered) { _, isCovered in
-            guard isCovered else { return watch() }
-            // Not before the loo has slid all the way over him.
-            Task {
-                try? await Task.sleep(for: .seconds(1))
-                watch()
-            }
-        }
-        .onChange(of: model.feed.first?.id) { if isWatched { show.expect(show.news(in: model.feed)) } }
-        .onChange(of: memory.lid.shutAt) { lidDown() }
-        .onChange(of: model.pushAsk != nil) { _, asks in
-            if asks { show.ask(Self.question) } else { show.answer("Lovely. Where were we?") }
-        }
-        .onChange(of: pick.isWriting) { _, isWriting in
-            // Sent as it was, and he's off.
-            guard !sending else { return }
-            show.write(isWriting)
-            if !isWriting, !pick.words.isEmpty { show.wrote() }
-        }
-        .onChange(of: pick.words) { if pick.isWriting { show.typed(pick.words.count) } }
         .task { await model.refreshPals() }
         // One loo at a time.
         .onChange(of: model.visiting?.id) {
@@ -383,6 +361,33 @@ struct WheelScreen: View {
     private func watch() {
         show.seen(on: id, isWatched, kind: pick.type, isStill: reduceMotion) { opening }
         if isWatched { lidDown() }
+    }
+
+    /// The page, telling him what happens on it.
+    private var screen: some View {
+        stack
+            .onChange(of: scenePhase) { watch() }
+            .onChange(of: reduceMotion) { watch() }
+            .onChange(of: isCovered) { _, isCovered in
+                guard isCovered else { return watch() }
+                // Not before the loo has slid all the way over him.
+                Task {
+                    try? await Task.sleep(for: .seconds(1))
+                    watch()
+                }
+            }
+            .onChange(of: model.feed.first?.id) { if isWatched { show.expect(show.news(in: model.feed)) } }
+            .onChange(of: memory.lid.shutAt) { lidDown() }
+            .onChange(of: model.pushAsk != nil) { _, asks in
+                if asks { show.ask(Self.question) } else { show.answer("Lovely. Where were we?") }
+            }
+            .onChange(of: pick.isWriting) { _, isWriting in
+                // Sent as it was, and he's off.
+                guard !sending else { return }
+                show.write(isWriting)
+                if !isWriting, !pick.words.isEmpty { show.wrote() }
+            }
+            .onChange(of: pick.words) { if pick.isWriting { show.typed(pick.words.count) } }
     }
 
     private var opening: Show.Opening {
