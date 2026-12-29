@@ -86,8 +86,9 @@ struct ProfileForm: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in revealIfItFits() }
         .onChange(of: focused) { revealIfItFits() }
         .onChange(of: check) { revealIfItFits() }
-        // A problem under a field makes the form taller.
-        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height = $0; revealIfItFits() }
+        // A problem under a field makes the form taller. Scrolling waits for the new height: read where it's set, it can still be the old one.
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height = $0 }
+        .onChange(of: height) { revealIfItFits() }
         .onAppear { if cleanName.isEmpty { focused = .name } }
         .onChange(of: name) {
             // Until you type your own, the handle follows your name.

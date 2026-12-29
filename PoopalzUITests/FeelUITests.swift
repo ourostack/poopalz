@@ -162,10 +162,11 @@ final class FeelUITests: XCTestCase {
             sleep(2)
             shoot("arrives")
             meets("the question is behind the clock") { title.frame.minY >= clock }
+            // The keyboard's frame leaves out the 44 points of suggestions above its keys.
             func reachable() {
                 for id in ["profile.save", "findable"] {
                     let control = app.descendants(matching: .any)[id].firstMatch
-                    meets("the keyboard covers \(id)") { control.frame.maxY <= keys.frame.minY }
+                    meets("the keyboard covers \(id)") { control.frame.maxY <= keys.frame.minY - 44 }
                 }
             }
             if fits { reachable() }
@@ -187,7 +188,7 @@ final class FeelUITests: XCTestCase {
             type("ari", into: handle)
             XCTAssertTrue(app.buttons["profile.suggestion"].waitForExistence(timeout: patience), "@ari is still taken")
             tapAfterTheWords(field)
-            type("ana Grande of West Boca Raton", into: field)
+            type("Grande of West Boca Raton", into: field)
             sleep(2)
             shoot("both wrong")
             labelShows()
