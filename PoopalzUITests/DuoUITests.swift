@@ -177,6 +177,7 @@ final class DuoUITests: XCTestCase {
         let done = app.buttons["celebration.done"]
         XCTAssertTrue(done.waitForExistence(timeout: patience), "the drop should be celebrated")
         keep(app, "duo-tabletop-celebration")
+        waitUntilStill(done)
         done.tap()
         // Newest first: your drop is now the feed's top row.
         let top = app.staticTexts["feed.name"].firstMatch
@@ -225,9 +226,9 @@ final class DuoUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(newest.frame.minY, wheel.frame.maxY, "the strip belongs under the wheel")
         XCTAssertTrue(app.buttons["line.text"].isHittable, "you should see what it says before you tap")
         XCTAssertGreaterThanOrEqual(newest.frame.height, 44)
-        let hint = app.staticTexts["cover.hint"]
-        XCTAssertTrue(hint.exists, "a Duo that has never been opened should say what is inside")
-        XCTAssertEqual(hint.label, "Lift the lid: wheel and feed, side by side.")
+        // Your poo says it, once he has said hello.
+        let hint = app.staticTexts.matching(NSPredicate(format: "identifier == 'show.says' AND label BEGINSWITH 'Lift the lid'")).firstMatch
+        XCTAssertTrue(hint.waitForExistence(timeout: patience), "a Duo that has never been opened should say what is inside")
         keep(app, "duo-cover-strip")
         newest.tap()
         XCTAssertTrue(app.staticTexts["feed.name"].firstMatch.waitForExistence(timeout: patience), "tapping the newest drop should show the feed")
@@ -261,7 +262,7 @@ final class DuoUITests: XCTestCase {
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
         sleep(2)
         XCTAssertFalse(app.buttons["cover.newest"].exists)
-        XCTAssertFalse(app.staticTexts["cover.hint"].exists)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "identifier == 'show.says' AND label BEGINSWITH 'Lift the lid'")).firstMatch.waitForExistence(timeout: 6))
     }
 
     /// On a phone, Me links to the whole log: a day to a heading, newest first, and it says it is private.
@@ -382,7 +383,7 @@ final class DuoUITests: XCTestCase {
         for size in ["XL", "XXL", "XXXL", "AccessibilityM", "AccessibilityXXXL"] {
             let app = launch(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(size)", "-PoopalzLine", "0"])
             assertFeedAboveAndWheelBelow(app, posture: "open tall, text \(size)")
-            // In the largest text the line under "Something's brewing" says who, and the rest is a scroll away.
+            // In the largest text who gets it is a scroll away, under "One brewing?".
             if size != "AccessibilityXXXL" {
                 XCTAssertLessThan(app.buttons["send.who"].frame.minY + 44, app.buttons["page.wheel"].frame.minY, "open tall, text \(size): who gets it is off the page")
             }
@@ -509,7 +510,7 @@ final class DuoUITests: XCTestCase {
         XCTAssertTrue(newest.waitForExistence(timeout: patience), "shut, the newest drop should sit under the wheel")
         XCTAssertGreaterThanOrEqual(newest.frame.minY, wheel.frame.maxY, "the strip belongs under the wheel")
         XCTAssertLessThanOrEqual(newest.frame.maxY, app.windows.firstMatch.frame.maxY, "the strip should show without scrolling")
-        XCTAssertFalse(app.staticTexts["cover.hint"].exists, "a Duo that has been opened needs no hint about what is inside")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "identifier == 'show.says' AND label BEGINSWITH 'Lift the lid'")).firstMatch.exists, "a Duo that has been opened needs no hint about what is inside")
         try hinge.shot("journey-6-cover")
         try assertTheCoverClearsTheClockAndTabs(app, hinge: hinge)
 

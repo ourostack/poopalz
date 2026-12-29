@@ -16,9 +16,9 @@ struct TimeAgo<Content: View>: View {
 }
 
 /// The first minute is "just now": seconds would tick on every row, and be old as soon as you'd read them.
-func timeAgo(_ date: Date, now: Date = .now) -> String {
+func timeAgo(_ date: Date, now: Date = .now, isBrief: Bool = false) -> String {
     // Whole minutes gone by, because the format rounds to the nearest. The clock can wake a hair short of the minute.
     let minutes = ((now.timeIntervalSince(date) + 0.5) / 60).rounded(.down)
     guard minutes >= 1 else { return "just now" }
-    return Date.AnchoredRelativeFormatStyle(anchor: date, presentation: .named).format(date.addingTimeInterval(minutes * 60))
+    return Date.AnchoredRelativeFormatStyle(anchor: date, presentation: .named, unitsStyle: isBrief ? .abbreviated : .wide).format(date.addingTimeInterval(minutes * 60))
 }

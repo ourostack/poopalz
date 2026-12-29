@@ -391,6 +391,9 @@ extension Show {
             "Colin’s asleep. Keep your voice down.",
             "Big news. Colin waved.",
         ]
+        static let waits = "No signal. It’s coming down with me."
+        /// It's taking a while, and he doesn't know yet if it'll get there.
+        static let sending = ["Still going. Long pipe.", "Nearly there. Slow plumbing.", "Any second now.", "It’s in there somewhere."]
         static let sent = [
             "High five! Wash it first.",
             "And it’s gone. They’ll never be the same.",

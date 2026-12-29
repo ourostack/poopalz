@@ -50,9 +50,24 @@ struct PushAskButtons: View {
 /// iOS only asks its own once you tap yes.
 struct PushAskCard: View {
     @Environment(AppModel.self) private var model
+    /// A line and its buttons, where there isn't room for a card.
+    var isSmall = false
 
     var body: some View {
-        if let ask = model.pushAsk {
+        if let ask = model.pushAsk, isSmall {
+            VStack(spacing: 0) {
+                Text(ask.question)
+                    .font(.poopalz(.footnote, weight: .semibold))
+                    .foregroundStyle(Palette.cocoa)
+                    .multilineTextAlignment(.center)
+                    .accessibilityIdentifier("push.question")
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { buttons }
+                    VStack(spacing: 4) { buttons }
+                }
+            }
+            .transition(.opacity)
+        } else if let ask = model.pushAsk {
             PoopalzCard {
                 VStack(spacing: 10) {
                     Text(ask.question)
