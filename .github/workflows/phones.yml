@@ -6,6 +6,15 @@ name: Phones
 
 on:
   workflow_dispatch:
+    inputs:
+      phone:
+        description: Which phone to measure on. "none" only signs in and lists them.
+        type: choice
+        options: [none, a10, a12, cubs]
+        default: none
+      ref:
+        description: The branch or commit whose phone/build.sh makes the app
+        default: main
 
 permissions:
   contents: read
@@ -37,3 +46,56 @@ jobs:
           jq -r '.[] | select(.id | IN("a10", "a12", "cubs")) | [.id, .name, .form, (.supportedVersionIds | join(" ")), (.supportedAbis // [] | join(" "))] | @tsv' android.json | tee phones.txt
           jq -r '.[] | select(.id == "iphonese3") | [.id, .name, .formFactor, (.supportedVersionIds | join(" "))] | @tsv' ios.json | tee -a phones.txt
           for id in a10 a12 cubs iphonese3; do grep -q "^$id" phones.txt || { echo "::error::$id isn't in Test Lab's list any more"; exit 1; }; done
+
+  # Runs whatever the chosen branch holds, so it must never be able to sign in.
+  build:
+    if: inputs.phone != 'none'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - run: bash phone/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phone
+          path: phone/*.apk
+
+  # Hands the built app to Google and prints what the phone said. It never runs the app itself.
+  android:
+    needs: [access, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: phone
+          path: phone
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          project_id: poopalz
+          workload_identity_provider: projects/1023093783464/locations/global/workloadIdentityPools/github-poopalz/providers/phones
+          service_account: phone-tests@poopalz.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+      - name: Run it on the phone
+        env:
+          PHONE: ${{ inputs.phone }}
+          RESULTS: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          case "$PHONE" in a10) version=29 ;; a12) version=31 ;; cubs) version=37 ;; *) exit 1 ;; esac
+          bucket=$(gcloud storage buckets list --format='value(name)' | grep '^test-lab-' | head -1 || true)
+          code=0
+          gcloud firebase test android run --type instrumentation --app phone/app.apk --test phone/test.apk \
+            --device "model=$PHONE,version=$version,locale=en,orientation=portrait" --timeout 10m \
+            --results-dir "$RESULTS" --no-auto-google-login --no-record-video --no-performance-metrics 2>&1 | tee run.txt || code=$?
+          bucket=$(grep -oE 'test-lab-[a-z0-9-]+' run.txt | head -1 || echo "$bucket")
+          gcloud storage cp "gs://$bucket/$RESULTS/**/logcat" logcat.txt
+          grep -a ' PHONE *: ' logcat.txt | sed 's/^.* PHONE *: //' | tee said.txt
+          { echo '```'; cat said.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
