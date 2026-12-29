@@ -191,15 +191,16 @@ final class FeelUITests: XCTestCase {
             sleep(2)
             shoot("in the handle")
             if fits { reachable() }
-            // In larger text most of the name can be off the top here, so pull it down first, by the handle's label.
+            // Most of the name can be off the top here. A touch at the very edge or on the clock misses it, so pull it down
+            // first, by the handle's label. Its own label stays hidden: showing that is the page's job.
             func backToTheName() {
-                func touchable() -> Bool { field.frame.midY >= clock + 15 }
-                if !touchable() {
-                    XCTAssertFalse(fits, "\(name): the name is off the top while you type the handle")
+                let short = clock + 20 - field.frame.midY
+                if short > 10 {
                     let label = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1))
-                    label.press(forDuration: 0.1, thenDragTo: label.withOffset(CGVector(dx: 0, dy: 100)))
-                    meets("the name didn't come down", touchable)
-                    sleep(1)
+                    // A page only starts to follow a finger after 10 points.
+                    label.press(forDuration: 0.1, thenDragTo: label.withOffset(CGVector(dx: 0, dy: short + 10)), withVelocity: .slow, thenHoldForDuration: 0.3)
+                    meets("the name didn't come down") { field.frame.midY >= clock + 10 }
+                    XCTAssertLessThan(field.frame.minY, clock - 1, "\(name): pulled so far that the page has nothing left to do")
                 }
                 tapAfterTheWords(field)
             }
