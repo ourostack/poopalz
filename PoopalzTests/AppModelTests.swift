@@ -26,9 +26,12 @@ struct AppModelTests {
         var says = true
         var asked = 0
         var registered = 0
+        var openedSettings = 0
         var permission: PushPermission {
-            PushPermission(canAsk: { !self.answered }, ask: { self.asked += 1; self.answered = true; return self.says },
-                           register: { if self.answered && self.says { self.registered += 1 } })
+            PushPermission(status: { !self.answered ? .neverAsked : self.says ? .on : .off },
+                           ask: { self.asked += 1; self.answered = true; return self.says },
+                           register: { if self.answered && self.says { self.registered += 1 } },
+                           openSettings: { self.openedSettings += 1 })
         }
     }
 
@@ -99,6 +102,88 @@ struct AppModelTests {
         model.skipNotifications()
         await model.askForPushAfterDrop()
         #expect(model.pushAsk == nil)
+    }
+
+    /// Whoever has pings off can see that and turn them on, wherever iOS keeps the switch.
+    @Test func pingsThatAreOffSayHowToTurnThemOn() async throws {
+        let phone = Phone()
+        let model = model(FakePoopalzService(), phone)
+        await join(model)
+        await until { model.pings != nil }
+        #expect(model.pings == .neverAsked)
+        phone.says = false
+        await model.turnOnPings()
+        #expect(phone.asked == 1)
+        #expect(model.pings == .off)
+        await model.turnOnPings()
+        #expect((phone.asked, phone.openedSettings) == (1, 1))
+        // They turned them on in Settings and came back.
+        phone.says = true
+        await model.registerForPushIfAllowed()
+        #expect(model.pings == .on)
+        #expect(phone.registered == 1)
+        model.wipeLocal()
+        #expect(model.pings == nil)
+    }
+
+    @Test func aPhoneThatCouldntRegisterSaysSoUntilItCan() async throws {
+        let phone = Phone()
+        phone.answered = true
+        let fake = FakePoopalzService()
+        let model = model(fake, phone)
+        await join(model)
+        await until { model.pings == .on }
+        // No signal is nobody's fault.
+        model.didFailToRegister(URLError(.notConnectedToInternet))
+        await fake.setOffline(true)
+        await model.didRegister(deviceToken: Data([1]))
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(model.pings == .on)
+        model.didFailToRegister(NSError(domain: NSCocoaErrorDomain, code: 3000))
+        await until { model.pings == .broken }
+        #expect(model.pings == .broken)
+        let before = phone.registered
+        await model.turnOnPings()
+        #expect(phone.registered == before + 1)
+        await fake.setOffline(false)
+        await model.didRegister(deviceToken: Data([1]))
+        #expect(model.pings == .on)
+        #expect(Pings.broken.event(environment: "production")?.rawValue == "pings_broken")
+        #expect(Pings.broken.event(environment: "sandbox") == nil)
+    }
+
+    @Test func pingsAreCountedOnceADay() async throws {
+        let phone = Phone()
+        (phone.answered, phone.says) = (true, false)
+        let fake = FakePoopalzService()
+        let off = ProductEvent(rawValue: "pings_off")
+        var today = Date.now
+        let model = AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, permission: phone.permission, now: { today })
+        await join(model)
+        for _ in 0..<3 { await model.registerForPushIfAllowed() }
+        try await wait { await fake.counted.contains(off) }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(await fake.counted.count { $0 == off } == 1)
+        // Allowed is counted once this phone has registered, not each time the app opens.
+        phone.says = true
+        await model.registerForPushIfAllowed()
+        #expect(model.pings == .on)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(await !fake.counted.contains(ProductEvent(rawValue: "pings_on")))
+        await model.noteRegistered(true)
+        try await wait { await fake.counted.contains(ProductEvent(rawValue: "pings_on")) }
+        phone.says = false
+        today += 86_400
+        await model.registerForPushIfAllowed()
+        try await wait { await fake.counted.count { $0 == off } == 2 }
+    }
+
+    /// The same words whoever can be pinged, so they never say who can't.
+    @Test func whatTheSenderReadsIsOnlyThatItWasSent() async {
+        let model = model()
+        await join(model)
+        #expect(model.words(for: .sent(recipients: 1), to: .all) == "Sent to 1 pal.")
+        #expect(model.words(for: .sent(recipients: 2), to: .all) == "Sent to 2 pals.")
     }
 
     @Test func aReactionFromTheNotificationNeedsNoFeed() async throws {
@@ -452,7 +537,9 @@ struct AppModelTests {
 
     @Test func countsStopWhenTurnedOff() async throws {
         let fake = FakePoopalzService()
-        let model = model(fake)
+        let phone = Phone()
+        phone.answered = true
+        let model = model(fake, phone)
         await join(model)
         _ = await model.drop(.goodOl, to: .all)
         try await wait { await fake.counted.sorted { $0.rawValue < $1.rawValue } == [.dropLogged, ProductEvent(rawValue: "first_app"), .opened, .signupDone] }
@@ -549,7 +636,7 @@ struct AppModelTests {
         room.appeared(on: UUID())
         await until { !room.people.isEmpty }
         await model.land(.pizza, in: room)
-        #expect(!room.isBrewing && room.kind == .pizza && room.landed == "Pals who reacted or joined you will be told.")
+        #expect(!room.isBrewing && room.kind == .pizza && room.landed == "Your pals can see how it ended.")
         // Your face too: this stand-in never says it back.
         #expect(room.people.map(\.kind) == [.pizza])
         #expect(model.log.entries.map(\.type) == [.pizza])
