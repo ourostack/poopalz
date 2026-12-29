@@ -440,10 +440,12 @@ describe("while the database is down", () => {
       pushEnv = usual;
     }
   };
+  /** Reaches into what's waiting about `who`. */
+  const inside = (who: TestAccount, how: (it: any, state: DurableObjectState) => unknown): Promise<any> => runInDurableObject(env.UNSENT.getByName(who.id) as any, how as any);
   /** The next go at what's waiting about `who`. False when nothing is. */
   const aMinuteLater = async (who: TestAccount, db = env.DB) => {
-    await runInDurableObject(env.UNSENT.getByName(who.id) as any, (it: any) => { it.env = { ...pushEnv, DB: db }; });
-    return runDurableObjectAlarm(env.UNSENT.getByName(who.id));
+    await inside(who, (it) => { it.env = { ...pushEnv, DB: db }; });
+    return runDurableObjectAlarm(env.UNSENT.getByName(who.id) as any);
   };
   const counts = async () => {
     const { results } = await env.DB.prepare("SELECT name, SUM(count) AS n FROM event_counts WHERE name LIKE 'told_%' OR name = 'missed_too_old' GROUP BY name").all<{ name: string; n: number }>();
@@ -488,9 +490,9 @@ describe("while the database is down", () => {
   it("a go that's cut off after Apple took it sends the same one again, in its place", async () => {
     const [ari, sam] = await pals();
     await whileDown(() => drop(sam, "stanky", "all", pushEnv));
-    const kept = await runInDurableObject(env.UNSENT.getByName(sam.id) as any, async (_it: any, state) => [...await state.storage.list()]);
+    const kept = await inside(sam, async (_it, state) => [...await state.storage.list()]);
     await aMinuteLater(sam);
-    await runInDurableObject(env.UNSENT.getByName(sam.id) as any, async (_it: any, state) => {
+    await inside(sam, async (_it, state) => {
       for (const [key, note] of kept) await state.storage.put(key, note);
       await state.storage.setAlarm(Date.now() + 60_000);
     });
@@ -705,7 +707,7 @@ describe("while the database is down", () => {
     for (const pal of [kim, lee]) await palUp(sam, pal);
     await call(`/v1/pals/${sam.id}`, { method: "PATCH", token: kim.token, body: { muted: true } });
     await whileDown(() => drop(sam, "stanky", "all", pushEnv));
-    await runInDurableObject(env.UNSENT.getByName(sam.id) as any, async (_it: any, state) => {
+    await inside(sam, async (_it, state) => {
       for (const [key, note] of await state.storage.list<{ at: string }>()) await state.storage.put(key, { ...note, at: new Date(Date.now() - 2 * 86_400_000).toISOString() });
     });
     await call(`/v1/pals/${sam.id}`, { method: "DELETE", token: lee.token });
