@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 import android.os.Build;
+import android.os.Bundle;
 import android.util.Log;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -12,9 +13,16 @@ import java.io.InputStreamReader;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-/** Runs the two programs on the phone and writes what they print to its log, each line starting with PHONE. */
+/** Runs the two programs on the phone and sends what they print back with the test's results, each line starting with PHONE. */
 @RunWith(AndroidJUnit4.class)
 public class SpeedTest {
+    private static void say(String line) {
+        Log.i("PHONE", line);
+        Bundle b = new Bundle();
+        b.putString("stream", "\nPHONE " + line);
+        InstrumentationRegistry.getInstrumentation().sendStatus(0, b);
+    }
+
     private String run(String program) throws Exception {
         String dir = InstrumentationRegistry.getInstrumentation().getTargetContext().getApplicationInfo().nativeLibraryDir;
         ProcessBuilder b = new ProcessBuilder(dir + "/lib" + program + ".so").redirectErrorStream(true);
@@ -23,7 +31,7 @@ public class SpeedTest {
         StringBuilder all = new StringBuilder();
         try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
             for (String line; (line = r.readLine()) != null; ) {
-                Log.i("PHONE", line);
+                say(line);
                 all.append(line).append('\n');
             }
         }
@@ -33,7 +41,7 @@ public class SpeedTest {
 
     @Test
     public void waitingCodeWorks() throws Exception {
-        Log.i("PHONE", Build.MODEL + ", Android " + Build.VERSION.RELEASE + ", " + Build.SUPPORTED_ABIS[0]);
+        say(Build.MODEL + ", Android " + Build.VERSION.RELEASE + ", " + Build.SUPPORTED_ABIS[0]);
         String said = run("DoorTry");
         assertTrue(said, said.matches("(?s).*DOOR (\\d+) of \\1 right.*"));
     }
