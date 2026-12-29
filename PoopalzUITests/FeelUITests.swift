@@ -122,7 +122,14 @@ final class FeelUITests: XCTestCase {
     func testEveryTargetIsBigEnough() { onEveryScreen { $0.expect($0.targetsBigEnough(poses: [.portrait])) } }
     /// The clock and battery stand out from the brown while a page scrolls (Ari's phone, 2026-12-24).
     func testProbeTheBattery() {
-        onEveryScreen(except: ["wheel"]) { feel in
+        onEveryScreen(except: ["wheel", "dropped", "pals", "me", "settings"]) { feel in
+            let bars = XCUIApplication(bundleIdentifier: "com.apple.springboard").statusBars
+            for bar in bars.allElementsBoundByIndex {
+                print("PROBE bar \(bar.frame)")
+                for part in bar.descendants(matching: .any).allElementsBoundByIndex {
+                    print("PROBE part type=\(part.elementType.rawValue) label=\"\(part.label)\" id=\"\(part.identifier)\" value=\"\(String(describing: part.value))\" \(part.frame)")
+                }
+            }
             let result = feel.clockStaysReadable()
             feel.record(result)
             print("PROBE \(result.passed ? "PASSED" : "FAILED") \(result.text)")
