@@ -7,7 +7,7 @@ jobs:
     uses: ourostack/ouro-ui-apple/.github/workflows/feel-phones.yml@main
     with:
       name: Battery before duo
-      app-ref: e812036bab3e06308124a15492d170273458104c
+      app-ref: 46935adda20972b45d95503c687e120c9e4f1e2c
       project: Poopalz.xcodeproj
       scheme: Poopalz
       only-testing: PoopalzUITests/FeelUITests/testProbeTheBattery
@@ -18,7 +18,7 @@ jobs:
     uses: ourostack/ouro-ui-apple/.github/workflows/feel-phones.yml@main
     with:
       name: Battery before plain
-      app-ref: e812036bab3e06308124a15492d170273458104c
+      app-ref: 46935adda20972b45d95503c687e120c9e4f1e2c
       project: Poopalz.xcodeproj
       scheme: Poopalz
       only-testing: PoopalzUITests/FeelUITests/testProbeTheBattery
@@ -29,7 +29,7 @@ jobs:
     uses: ourostack/ouro-ui-apple/.github/workflows/feel-phones.yml@main
     with:
       name: Battery after duo
-      app-ref: d98e22f2ccf6e47cd6945e883252b9e2a22ff7cd
+      app-ref: 862c5cc91aa009f33482251c994ed0bd61ab3595
       project: Poopalz.xcodeproj
       scheme: Poopalz
       only-testing: PoopalzUITests/FeelUITests/testProbeTheBattery
@@ -40,7 +40,7 @@ jobs:
     uses: ourostack/ouro-ui-apple/.github/workflows/feel-phones.yml@main
     with:
       name: Battery after plain
-      app-ref: d98e22f2ccf6e47cd6945e883252b9e2a22ff7cd
+      app-ref: 862c5cc91aa009f33482251c994ed0bd61ab3595
       project: Poopalz.xcodeproj
       scheme: Poopalz
       only-testing: PoopalzUITests/FeelUITests/testProbeTheBattery
