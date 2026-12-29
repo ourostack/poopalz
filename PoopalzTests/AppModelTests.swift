@@ -688,6 +688,26 @@ struct AppModelTests {
         #expect(model.tooOld == 0)
     }
 
+    /// iOS got it there while the app's own first try was still open, and then that try failed.
+    @Test func whatIOSSentCountsWhileTheFirstTryIsStillOpen() async throws {
+        let fake = service(for: "ari")
+        let model = try await signIn(as: "ari", on: fake)
+        var copies: [OutboxDrop] = []
+        model.handOver = { copies = $0 }
+        await fake.setFailNextDrops(1)
+        await fake.holdAnswers(true)
+        let dropping = Task { await model.drop(.coffee, to: .all) }
+        try await wait { await fake.heldCount == 1 }
+        let copy = try #require(copies.first)
+        await model.iPhoneSent(IPhoneSends.label(copy), answer: try JSONEncoder.poopalz.encode(["drop": Drop(id: "d-ios", type: copy.type, at: copy.at, recipientCount: 2)]))
+        await fake.holdAnswers(false)
+        let result = await dropping.value
+        #expect(result.outcome == .sent(recipients: 2))
+        #expect(result.dropID == "d-ios")
+        #expect(model.log.entries.last?.dropID == "d-ios")
+        #expect(copies.isEmpty)
+    }
+
     /// The loo you're still in says so once yours isn't waiting any more, however that came about.
     @Test(arguments: ["iOS sent it", "the app sent it", "refused", "too old"]) func theLooStopsSayingItsWaiting(_ how: String) async throws {
         let fake = FakePoopalzService(seed: .crowd())

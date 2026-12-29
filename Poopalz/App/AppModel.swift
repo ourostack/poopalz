@@ -714,6 +714,8 @@ final class AppModel {
     @ObservationIgnored private(set) var iPhoneSends: IPhoneSends?
     /// Drops on their way for the first time. They're saved in case the app closes, but they aren't waiting.
     private var sending: Set<String> = []
+    /// Those of them iOS has already got there.
+    private var sentByIPhone: [String: Drop] = [:]
     /// Drops waiting to be sent.
     var outbox: Outbox { Outbox(items: queue.items.filter { !sending.contains($0.id) }) }
     /// Whose drops are being sent. One person's slow send doesn't hold up the next one's.
@@ -730,7 +732,8 @@ final class AppModel {
 
     /// iOS is done with its copy of one. If the API took it, that's noted now, as asking again might not get through.
     func iPhoneSent(_ label: String, answer: Data?) async {
-        if let answer, let drop = HTTPPoopalzService.drop(in: answer), let item = outbox.items.first(where: { IPhoneSends.label($0) == label }) {
+        if let answer, let drop = HTTPPoopalzService.drop(in: answer), let item = queue.items.first(where: { IPhoneSends.label($0) == label }) {
+            if sending.contains(item.id) { sentByIPhone[item.id] = drop }
             changeOutbox(of: account?.id) { $0.remove(item.id) }
             delivered(drop, logEntry: item.logEntry)
             offline = false
@@ -815,16 +818,22 @@ final class AppModel {
         // Saved first, so a drop the app closes on is sent when it opens again. Its key keeps that from making a second one.
         sending.insert(queued.id)
         changeOutbox(of: owner) { $0.add(queued) }
+        defer { sentByIPhone[queued.id] = nil }
         do {
             let drop = try await api.sendDrop(type: type, to: queued.audience, clientID: queued.id, at: nil, live: live, too: too, loo: .anyone, says: says, brewed: queued.brewed)
             settle(queued, for: owner) { $0.remove(queued.id) }
             if account?.id == owner { delivered(drop, logEntry: entry.id) }
             offline = false
             stopWaiting(queued, .sent(recipients: drop.recipientCount))
-            if let words = says.words { if drop.words == nil { leftBehind = drop.id } else { remember(words) } }
+            noteWords(says.words, wentWith: drop)
             return (entry.id, .sent(recipients: drop.recipientCount), drop.id)
         } catch {
             noteFailure(error, for: owner, in: session)
+            if let drop = sentByIPhone[queued.id] {
+                settle(queued, for: owner) { $0.remove(queued.id) }
+                if account?.id == owner { noteWords(says.words, wentWith: drop) }
+                return (entry.id, .sent(recipients: drop.recipientCount), drop.id)
+            }
             switch Outbox.disposition(for: error) {
             case .retry:
                 // Finding out here that you're signed out, it waits until you're back.
@@ -838,6 +847,11 @@ final class AppModel {
                 return (entry.id, outcome, nil)
             }
         }
+    }
+
+    private func noteWords(_ words: String?, wentWith drop: Drop) {
+        guard let words else { return }
+        if drop.words == nil { leftBehind = drop.id } else { remember(words) }
     }
 
     /// The drop whose words didn't go with it.
