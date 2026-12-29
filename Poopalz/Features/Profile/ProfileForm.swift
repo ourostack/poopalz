@@ -11,8 +11,10 @@ struct ProfileForm: View {
     let saveLabel: String
     /// "Let pals find me", when you're joining.
     let findable: Binding<Bool>?
-    /// Scrolls the page to `ProfileForm.saveID`, clear of the keyboard, when you're joining.
-    let reveal: () -> Void
+    /// Closes up the gaps, where the keyboard leaves little room.
+    let tight: Bool
+    /// Scrolls the page, clear of the keyboard, when you're joining: to `saveID`, unless `Typing` says that hides too much.
+    let reveal: (Typing) -> Void
     let save: (_ name: String, _ handle: String) async throws -> Void
 
     private enum Check: Equatable {
@@ -26,7 +28,15 @@ struct ProfileForm: View {
     @OuroKeptState private var saving = false
     @FocusState private var focused: Field?
     @Environment(\.dynamicTypeSize) private var textSize
-    static let saveID = "profile.save"
+    @State private var height: CGFloat = 0
+    static let saveID = "profile.save", nameID = "profile.name"
+    /// Where you are in the form when it asks to be scrolled.
+    struct Typing {
+        let inName: Bool
+        /// There's a name in it already.
+        let started: Bool
+        let formHeight: CGFloat
+    }
     private enum Field { case name, handle }
 
     private var cleanName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -38,22 +48,24 @@ struct ProfileForm: View {
         return check != .checking
     }
 
-    init(name: String, handle: String, saveLabel: String, findable: Binding<Bool>? = nil, reveal: @escaping () -> Void = {}, save: @escaping (_ name: String, _ handle: String) async throws -> Void) {
+    init(name: String, handle: String, saveLabel: String, findable: Binding<Bool>? = nil, tight: Bool = false, reveal: @escaping (Typing) -> Void = { _ in }, save: @escaping (_ name: String, _ handle: String) async throws -> Void) {
         _name = OuroKeptState(wrappedValue: name)
         _handle = OuroKeptState(wrappedValue: handle)
         self.saveLabel = saveLabel
         self.findable = findable
+        self.tight = tight
         self.reveal = reveal
         self.save = save
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: tight ? 10 : 16) {
             OuroTextField("Name", text: $name, placeholder: "What your pals call you", error: nameProblem) { focused = .handle }
                 .focused($focused, equals: .name)
                 .textInputAutocapitalization(.words)
                 .accessibilityIdentifier("profile.name")
-            VStack(alignment: .leading, spacing: 8) {
+                .id(Self.nameID)
+            VStack(alignment: .leading, spacing: tight ? 4 : 8) {
                 OuroTextField("Handle", text: $handle, placeholder: "Like turd_ferguson", error: handleProblem) { if sawTheSwitch { submit() } else { focused = nil } }
                     .focused($focused, equals: .handle)
                     .textInputAutocapitalization(.never)
@@ -67,13 +79,15 @@ struct ProfileForm: View {
                 .disabled(!ready)
                 .accessibilityIdentifier("profile.save")
                 // Not flush with the keyboard.
-                .padding(.bottom, findable == nil ? 0 : 12)
+                .padding(.bottom, findable == nil ? 0 : tight ? 4 : 12)
                 .id(Self.saveID)
         }
         // While you type, the switch and the button show under what you're typing in, if the words are small enough.
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in revealIfItFits() }
         .onChange(of: focused) { revealIfItFits() }
         .onChange(of: check) { revealIfItFits() }
+        // A problem under a field makes the form taller.
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height = $0; revealIfItFits() }
         .onAppear { if cleanName.isEmpty { focused = .name } }
         .onChange(of: name) {
             // Until you type your own, the handle follows your name.
@@ -89,7 +103,7 @@ struct ProfileForm: View {
 
     private func revealIfItFits() {
         guard findable != nil, let focused, focused == .handle ? !textSize.isAccessibilitySize : textSize <= .xLarge else { return }
-        withAnimation(.smooth) { reveal() }
+        withAnimation(.smooth) { reveal(Typing(inName: focused == .name, started: !cleanName.isEmpty, formHeight: height)) }
     }
 
     private var handleProblem: String? {

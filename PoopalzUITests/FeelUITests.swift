@@ -119,6 +119,85 @@ final class FeelUITests: XCTestCase {
         app.buttons["signin.send"].tap()
         look(at: "signin.failure")
     }
+    /// An iPhone SE keeps 387 points above its keyboard. The name page's question scrolled off the top there, and then the
+    /// name's label (#390). One text size up, on an iPhone 13 mini too, it can't all fit, so there the question and the label come before the button.
+    func testYourNamePageFitsASmallPhone() throws {
+        let larger = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXL"]
+        for (arguments, name) in [([], "from scratch"), (["-PoopalzInvited", "YES"], "invited"), (larger, "larger text")] {
+            let fits = arguments != larger
+            let app = XCUIApplication()
+            app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES"] + arguments
+            app.launch()
+            let height = app.windows.firstMatch.frame.height
+            try XCTSkipIf(height > 820, "only a small iPhone is this short of room")
+            // How far the clock comes down, and the gap from the question to the name's label.
+            let (clock, gap): (CGFloat, CGFloat) = height < 700 ? (20, 10) : (50, 20)
+            func shoot(_ what: String) {
+                let shot = XCTAttachment(screenshot: app.screenshot())
+                shot.name = "your-name-\(what)-\(name)"
+                shot.lifetime = .keepAlways
+                add(shot)
+            }
+            func meets(_ what: String, _ condition: @escaping () -> Bool) {
+                let end = Date(timeIntervalSinceNow: 30)
+                while !condition(), Date() < end { usleep(300_000) }
+                XCTAssertTrue(condition(), "\(name): \(what)")
+            }
+            XCTAssertTrue(app.buttons["onboarding.start"].waitForExistence(timeout: patience))
+            app.buttons["onboarding.start"].tap()
+            let contact = app.textFields["signin.contact"].firstMatch
+            XCTAssertTrue(contact.waitForExistence(timeout: patience))
+            contact.tap()
+            type("(555) 201-0123", into: contact)
+            app.buttons["signin.send"].tap()
+            let code = app.textFields["signin.code"].firstMatch
+            XCTAssertTrue(code.waitForExistence(timeout: patience))
+            code.tap()
+            code.typeText("123456")
+
+            let field = app.textFields["profile.name"].firstMatch, keys = app.keyboards.firstMatch
+            let title = app.staticTexts["What should your pals call you?"].firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: patience))
+            XCTAssertTrue(keys.waitForExistence(timeout: patience))
+            sleep(2)
+            shoot("arrives")
+            meets("the question is behind the clock") { title.frame.minY >= clock }
+            func reachable() {
+                for id in ["profile.save", "findable"] {
+                    let control = app.descendants(matching: .any)[id].firstMatch
+                    meets("the keyboard covers \(id)") { control.frame.maxY <= keys.frame.minY }
+                }
+            }
+            if fits { reachable() }
+            type("Ari", into: field)
+            XCTAssertTrue(app.buttons["profile.suggestion"].waitForExistence(timeout: patience), "@ari is taken")
+            sleep(2)
+            shoot("taken")
+            func labelShows() { meets("the name's label is behind the clock") { title.frame.maxY + gap >= clock - 1 } }
+            labelShows()
+            if fits { reachable() }
+
+            // Both fields wrong at once. A handle you've typed in stops following the name, so it stays taken.
+            func tapAfterTheWords(_ field: XCUIElement) { field.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap() }
+            let handle = app.textFields["profile.handle"].firstMatch
+            tapAfterTheWords(handle)
+            type("x", into: handle)
+            handle.typeText(XCUIKeyboardKey.delete.rawValue)
+            XCTAssertTrue(app.buttons["profile.suggestion"].waitForExistence(timeout: patience), "@ari is still taken")
+            tapAfterTheWords(field)
+            type("ana Grande of Boca Raton", into: field)
+            sleep(2)
+            shoot("both wrong")
+            labelShows()
+            // And coming back to the name with both showing.
+            tapAfterTheWords(handle)
+            sleep(2)
+            tapAfterTheWords(field)
+            sleep(2)
+            shoot("back to the name")
+            labelShows()
+        }
+    }
     func testEveryTargetIsBigEnough() { onEveryScreen { $0.expect($0.targetsBigEnough(poses: [.portrait])) } }
     /// The clock and battery stand out from the brown while a page scrolls (Ari's phone, 2026-12-24).
     func testTheClockStaysReadable() { onEveryScreen(except: ["wheel"]) { $0.expect($0.clockStaysReadable()) } }
