@@ -93,7 +93,7 @@ export async function palUp(a: TestAccount, b: TestAccount): Promise<void> {
 export async function drop(from: TestAccount, type = "goodOl", to: string[] | "all" = "all", e?: Env) {
   const res = await call("/v1/drops", { token: from.token, body: { type, to, line: 0 }, env: e });
   if (res.status !== 201) throw new Error(`drop failed: ${res.status} ${JSON.stringify(res.body)}`);
-  return res.body.drop as { id: string; type: string; at: string };
+  return res.body.drop as { id: string; type: string; at: string; ourLine: string };
 }
 
 /** A real P-256 key in PKCS#8 PEM, shaped like an Apple .p8. */
