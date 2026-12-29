@@ -190,7 +190,7 @@ jobs:
         with: { node-version: 22 }
       - name: Drawing an idea in pencil still works
         run: cd scripts/idea-drawing && npm ci --no-audit --no-fund && npm test
-      - name: Test each Worker that has a package.json
+      - name: Check the types of each Worker that has a package.json, and test it
         run: |
           set -euo pipefail
           found=0
@@ -198,7 +198,7 @@ jobs:
             [[ -f "$dir/package.json" ]] || continue
             found=1
             echo "::group::$dir"
-            (cd "$dir" && npm ci --no-audit --no-fund && npm test --if-present)
+            (cd "$dir" && npm ci --no-audit --no-fund && npm run typecheck --if-present && npm test --if-present)
             echo "::endgroup::"
           done
           [[ $found == 1 ]] || echo "No Workers yet."
