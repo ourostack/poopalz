@@ -9,4 +9,9 @@ struct TimeAgoTests {
     func keepsUp(seconds: Int, words: String) {
         #expect(timeAgo(then, now: then.addingTimeInterval(Double(seconds))) == words)
     }
+
+    @Test func itIsShorterWhereThereIsLittleRoom() {
+        #expect(timeAgo(then, now: then.addingTimeInterval(120), isBrief: true).count < "2 minutes ago".count)
+        #expect(timeAgo(then, now: then.addingTimeInterval(5), isBrief: true) == "just now")
+    }
 }

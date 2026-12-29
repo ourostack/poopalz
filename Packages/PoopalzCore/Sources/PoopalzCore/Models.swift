@@ -147,9 +147,11 @@ public struct Drop: Codable, Sendable, Equatable {
     public var recipientCount: Int?
     /// Your own words, if they went with it.
     public var words: String?
+    /// The line of ours your pals were sent, when they weren't your own words.
+    public var ourLine: String?
 
-    public init(id: String, type: PooType, at: Date, recipientCount: Int? = nil, words: String? = nil) {
-        self.words = words
+    public init(id: String, type: PooType, at: Date, recipientCount: Int? = nil, words: String? = nil, ourLine: String? = nil) {
+        (self.words, self.ourLine) = (words, ourLine)
         self.id = id
         self.type = type
         self.at = at
@@ -260,6 +262,8 @@ public struct FeedItem: Codable, Sendable, Equatable, Identifiable {
     public var reactions: [Reaction]
     /// What they wrote about it.
     public var words: String?
+    /// The line of ours their pals were sent, when they wrote nothing. Nil on one from before the API kept it.
+    public var ourLine: String?
     /// The picture they drew of it.
     public var picture: String?
     /// How it went, if you're in their inner bowl: locked for each of your phones' keys, by key id.
@@ -269,8 +273,8 @@ public struct FeedItem: Codable, Sendable, Equatable, Identifiable {
     /// Whoever dropped it is still in their loo, so you can go in. Nil from an API that doesn't say.
     public var here: Bool?
 
-    public init(id: String, from: PersonRef, type: PooType, at: Date, mine: Bool, reactions: [Reaction] = [], words: String? = nil, picture: String? = nil, here: Bool? = nil) {
-        (self.words, self.picture) = (words, picture)
+    public init(id: String, from: PersonRef, type: PooType, at: Date, mine: Bool, reactions: [Reaction] = [], words: String? = nil, ourLine: String? = nil, picture: String? = nil, here: Bool? = nil) {
+        (self.words, self.ourLine, self.picture) = (words, ourLine, picture)
         self.id = id
         self.from = from
         self.type = type

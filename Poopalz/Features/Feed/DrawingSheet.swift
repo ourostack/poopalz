@@ -18,7 +18,14 @@ struct DrawingSheet: View {
             Text("Draw your own")
                 .font(.poopalz(.title2, weight: .heavy))
                 .foregroundStyle(Palette.cocoa)
+                .multilineTextAlignment(.center)
+                // Bigger than this takes the paper's room.
+                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("draw.title")
+                // Room for Close, and as much on the other side so it stays in the middle.
+                .padding(.horizontal, 44)
                 .frame(maxWidth: .infinity)
                 .overlay(alignment: .trailing) {
                     SheetCloseButton(id: "draw.close")
@@ -54,6 +61,8 @@ struct DrawingSheet: View {
                 OuroButton("Done", shape: .pill) { if let png = drawing.png { onDone(png) } }
                     .accessibilityIdentifier("draw.done")
             }
+            // Any bigger and the words break in the middle.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
             .disabled(drawing.strokes.isEmpty)
         }
         .padding(20)

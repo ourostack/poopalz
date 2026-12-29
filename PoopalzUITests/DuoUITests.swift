@@ -110,6 +110,64 @@ final class DuoUITests: XCTestCase {
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience), "Drop should come back")
     }
 
+    /// Open tall, you can write your own words, above the fold and clear of the keyboard. The layout is asked for here, so
+    /// it can't change: the hang that came of the keyboard changing it (#366) only shows on a real or simulated Duo, in
+    /// `testARealDuoThroughEveryPose`.
+    func testYouCanWriteYourOwnWordsOpenTall() throws {
+        for posture in ["tall", "tabletop"] {
+            let app = launch(["-PoopalzPosture", posture])
+            try assertYouCanWriteYourOwnWords(app, posture: posture)
+            keep(app, "duo-\(posture)-own-words")
+        }
+    }
+
+    /// Taps the line, types, and finds the words on the card, with the box above the fold and clear of the keyboard.
+    /// `writing` runs while the box is up.
+    private func assertYouCanWriteYourOwnWords(_ app: XCUIApplication, posture: String, writing: () throws -> Void = {},
+                                               file: StaticString = #filePath, line: UInt = #line) throws {
+        let card = app.buttons["line.text"], field = app.textFields["line.own"], keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: patience), "\(posture): the line should be on screen", file: file, line: line)
+        // On an ordinary iPhone's half it's below the wheel. Dragged by the margin, as dragging the wheel turns it.
+        let window = app.windows.firstMatch
+        for _ in 0..<4 where !card.isHittable {
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.8))
+                .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.62)))
+        }
+        card.tap()
+        guard field.waitForExistence(timeout: patience), keyboard.waitForExistence(timeout: patience) else {
+            return XCTFail("\(posture): tapping the line should bring up a box and the keyboard", file: file, line: line)
+        }
+        // It used to come and go without end, so once isn't enough. One look that misses it isn't either: a recording has
+        // shown the box on screen all through a look that said it had gone.
+        var looks = 0, missed = 0
+        let end = Date(timeIntervalSinceNow: 5)
+        while Date() < end || looks < 5 {
+            looks += 1
+            if !field.exists { missed += 1 }
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.3))
+        }
+        XCTAssertLessThanOrEqual(missed, 1, "\(posture): the box went away by itself, in \(missed) of \(looks) looks", file: file, line: line)
+        guard field.waitForExistence(timeout: 5) else {
+            return XCTFail("\(posture): the box went away by itself and stayed away", file: file, line: line)
+        }
+        XCTAssertTrue(keyboard.exists, "\(posture): the keyboard went away by itself", file: file, line: line)
+        let fold = element(app, "ouro.fold").frame
+        XCTAssertFalse(fold.isEmpty, "\(posture): the screen should stay split at the fold", file: file, line: line)
+        XCTAssertLessThanOrEqual(field.frame.maxY, min(fold.minY, keyboard.frame.minY), "\(posture): the box should be above the fold and the keyboard", file: file, line: line)
+        XCTAssertTrue(field.isHittable, "\(posture): the box can't be tapped", file: file, line: line)
+        type("Avada cadabra", into: field, file: file, line: line)
+        try writing()
+        app.typeText("\n")
+        let kept = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == 'Avada cadabra'"), object: card)
+        XCTAssertEqual(XCTWaiter().wait(for: [kept], timeout: patience), .completed, "\(posture): the card should say your words", file: file, line: line)
+        let name = app.staticTexts["feed.name"].firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: patience), "\(posture): the feed should come back", file: file, line: line)
+        XCTAssertGreaterThanOrEqual(app.buttons["page.wheel"].frame.minY, element(app, "ouro.fold").frame.maxY,
+                                    "\(posture): once written, the page should be back below the fold", file: file, line: line)
+        // On an ordinary iPhone's half the wheel is still scrolled up from finding the line.
+        if app.windows.firstMatch.frame.width >= 600 { assertFeedAboveAndWheelBelow(app, posture: "\(posture), once written", file: file, line: line) }
+    }
+
     /// Stood on a table: the same split, and a drop sent from the lower half lands in the feed on the upper half.
     func testADropFromTheTabletopLandsInTheFeedAbove() {
         let app = launch(["-PoopalzPosture", "tabletop"])
@@ -119,6 +177,7 @@ final class DuoUITests: XCTestCase {
         let done = app.buttons["celebration.done"]
         XCTAssertTrue(done.waitForExistence(timeout: patience), "the drop should be celebrated")
         keep(app, "duo-tabletop-celebration")
+        waitUntilStill(done)
         done.tap()
         // Newest first: your drop is now the feed's top row.
         let top = app.staticTexts["feed.name"].firstMatch
@@ -167,16 +226,16 @@ final class DuoUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(newest.frame.minY, wheel.frame.maxY, "the strip belongs under the wheel")
         XCTAssertTrue(app.buttons["line.text"].isHittable, "you should see what it says before you tap")
         XCTAssertGreaterThanOrEqual(newest.frame.height, 44)
-        let hint = app.staticTexts["cover.hint"]
-        XCTAssertTrue(hint.exists, "a Duo that has never been opened should say what is inside")
-        XCTAssertEqual(hint.label, "Lift the lid: wheel and feed, side by side.")
+        // Your poo says it, once he has said hello.
+        let hint = app.staticTexts.matching(NSPredicate(format: "identifier == 'show.says' AND label BEGINSWITH 'Lift the lid'")).firstMatch
+        XCTAssertTrue(hint.waitForExistence(timeout: patience), "a Duo that has never been opened should say what is inside")
         keep(app, "duo-cover-strip")
         newest.tap()
         XCTAssertTrue(app.staticTexts["feed.name"].firstMatch.waitForExistence(timeout: patience), "tapping the newest drop should show the feed")
     }
 
     /// At the largest text size the reaction pills under a drop grow with their emoji and every name in them,
-    /// clear of each other and of the reaction button. Held to 28 pt and side by side, their emoji were cut off.
+    /// clear of each other. Held to 28 pt and side by side, their emoji were cut off.
     func testReactionPillsFitTheirEmojiAtTheLargestTextSize() {
         let app = launch(["-PoopalzTab", "feed", "-PoopalzReactions", "YES", "-PoopalzPicture", "YES", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         let pills = app.descendants(matching: .any).matching(identifier: "feed.reaction")
@@ -188,9 +247,6 @@ final class DuoUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(first.height, 50, "a pill should be as tall as its emoji")
         XCTAssertGreaterThanOrEqual(second.height, 50, "a pill should be as tall as its emoji")
         XCTAssertFalse(first.intersects(second), "the pills overlap: \(first) and \(second)")
-        let react = app.descendants(matching: .any).matching(identifier: "feed.react").firstMatch.frame
-        XCTAssertFalse(first.intersects(react), "a pill runs under the reaction button")
-        XCTAssertFalse(second.intersects(react), "a pill runs under the reaction button")
         XCTAssertGreaterThanOrEqual(first.minX, 0)
         XCTAssertLessThanOrEqual(max(first.maxX, second.maxX), app.frame.maxX, "a pill runs off the screen")
         // Beside the drop's emoji there's no room for "Featherstone" on one line, so the words start under it.
@@ -206,7 +262,7 @@ final class DuoUITests: XCTestCase {
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
         sleep(2)
         XCTAssertFalse(app.buttons["cover.newest"].exists)
-        XCTAssertFalse(app.staticTexts["cover.hint"].exists)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "identifier == 'show.says' AND label BEGINSWITH 'Lift the lid'")).firstMatch.waitForExistence(timeout: 6))
     }
 
     /// On a phone, Me links to the whole log: a day to a heading, newest first, and it says it is private.
@@ -327,7 +383,7 @@ final class DuoUITests: XCTestCase {
         for size in ["XL", "XXL", "XXXL", "AccessibilityM", "AccessibilityXXXL"] {
             let app = launch(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(size)", "-PoopalzLine", "0"])
             assertFeedAboveAndWheelBelow(app, posture: "open tall, text \(size)")
-            // In the largest text the line under "Something's brewing" says who, and the rest is a scroll away.
+            // In the largest text who gets it is a scroll away, under "One brewing?".
             if size != "AccessibilityXXXL" {
                 XCTAssertLessThan(app.buttons["send.who"].frame.minY + 44, app.buttons["page.wheel"].frame.minY, "open tall, text \(size): who gets it is off the page")
             }
@@ -438,6 +494,7 @@ final class DuoUITests: XCTestCase {
         assertFeedAboveAndWheelBelow(app, posture: "open tall")
         assertTallClearOfTheFold(app, fixed: ["wheel", "wheel.drop"], posture: "open tall")
         try hinge.shot("journey-5-tall")
+        try assertYouCanWriteYourOwnWords(app, posture: "open tall") { try hinge.shot("journey-5-tall-writing") }
 
         // Shut: the cover screen is the phone, with your pick kept.
         try hinge.set(.closed)
@@ -453,7 +510,7 @@ final class DuoUITests: XCTestCase {
         XCTAssertTrue(newest.waitForExistence(timeout: patience), "shut, the newest drop should sit under the wheel")
         XCTAssertGreaterThanOrEqual(newest.frame.minY, wheel.frame.maxY, "the strip belongs under the wheel")
         XCTAssertLessThanOrEqual(newest.frame.maxY, app.windows.firstMatch.frame.maxY, "the strip should show without scrolling")
-        XCTAssertFalse(app.staticTexts["cover.hint"].exists, "a Duo that has been opened needs no hint about what is inside")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "identifier == 'show.says' AND label BEGINSWITH 'Lift the lid'")).firstMatch.exists, "a Duo that has been opened needs no hint about what is inside")
         try hinge.shot("journey-6-cover")
         try assertTheCoverClearsTheClockAndTabs(app, hinge: hinge)
 

@@ -1,5 +1,7 @@
 import { base64url } from "./http";
+import { addOne } from "./telemetry";
 import type { Env } from "./env";
+import { sendFcm } from "./fcm";
 import lines from "../../Packages/PoopalzCore/Sources/PoopalzCore/Resources/lines.json";
 import { DROP_EMOJI, type PooType } from "./types";
 
@@ -57,17 +59,17 @@ export const NEWS = {
   ],
 } satisfies Record<string, string[]>;
 
-function fill(all: string[], line: number, blanks: Record<string, string>): string {
-  return all[line % all.length].replace(/\{(name|emoji)\}/g, (_, blank: string) => blanks[blank]);
-}
+const put = (text: string, blanks: Record<string, string>) => text.replace(/\{(name|emoji)\}/g, (_, blank: string) => blanks[blank]);
+const fill = (all: string[], line: number, blanks: Record<string, string>) => put(all[line % all.length], blanks);
 
+/** A line as it's kept with the drop, before the sender's name goes in. */
+export const ourLine = (type: PooType, line: number) => LINES[type][line % LINES[type].length];
+export const named = (text: string, name: string) => put(text, { name });
 /** The line the sender saw. */
-export const dropLine = (name: string, type: PooType, line: number) => fill(LINES[type], line, { name });
+export const dropLine = (name: string, type: PooType, line: number) => named(ourLine(type, line), name);
 
-/** Which list a push takes its line from. `line` is the one its sender saw, when they saw one. */
-export interface Lines { kind: PooType | keyof typeof NEWS; line?: number }
-
-export const linesIn = (kind: Lines["kind"]) => (kind in NEWS ? NEWS[kind as keyof typeof NEWS] : LINES[kind as PooType]).length;
+/** Which list a push takes its line from. A drop's is its sender's to pick, so it has none of these. */
+export type News = keyof typeof NEWS;
 
 const PARTIES: Record<number, string> = { 3: "It's a thing now!", 7: "A whole week!", 14: "Two weeks! Very regular.", 30: "A month! Doctors love you.", 100: "Call the papers!" };
 
@@ -75,6 +77,12 @@ export interface PushMessage {
   payload: Record<string, unknown>;
   /** A newer push with the same one takes its place. */
   collapseId?: string;
+  /** When it stops being news, in ms, so Apple or Google doesn't hold it any longer for a phone that's off. */
+  staleAt?: number;
+  /** Their own words, when they're in it, and what it says instead if those have changed or gone before it goes. */
+  theirs?: { words: string; without: { title: string; body: string } };
+  /** What a reaction made their streak, to say it again if the reaction has changed before it goes. */
+  streak?: number;
   /** What to count it as, each under `pushed_`. */
   counts: string[];
 }
@@ -92,12 +100,16 @@ export interface Says { line: number; words?: string }
  * `too`: they went because you did, or came to sit with you, and `streak` is what that made it.
  */
 export function buildDropPush(senderName: string, type: PooType, dropId: string, { line, words }: Says, { liveDropId, too = false, streak = 0 }: { liveDropId?: string; too?: boolean; streak?: number } = {}): PushMessage {
-  const title = too ? `${senderName} is going too ${DROP_EMOJI[type]}` : words ? `${senderName} ${DROP_EMOJI[type]}` : "Poopalz";
+  const alert = (words?: string) => ({
+    title: too ? `${senderName} is going too ${DROP_EMOJI[type]}` : words ? `${senderName} ${DROP_EMOJI[type]}` : "Poopalz",
+    body: (words ?? dropLine(senderName, type, line)) + fired(senderName, streak),
+  });
   return {
     counts: counted(too ? "drop_too" : "drop", streak),
+    ...(words && { theirs: { words, without: alert() } }),
     payload: {
       aps: {
-        alert: { title, body: (words ?? dropLine(senderName, type, line)) + fired(senderName, streak) },
+        alert: alert(words),
         sound: "default",
         "thread-id": "drops",
         // Holding it down offers a few reactions, in an app new enough to know this.
@@ -114,6 +126,7 @@ export function buildDropPush(senderName: string, type: PooType, dropId: string,
 export function buildReactionPush(reactorName: string, emoji: string, dropId: string, kind: "reaction" | "picture", line: number, streak = 0): PushMessage {
   return {
     counts: counted(kind, streak),
+    streak,
     payload: {
       aps: {
         alert: { title: "Poopalz", body: fill(NEWS[kind], line, { name: reactorName, emoji }) + fired(reactorName, streak) },
@@ -162,16 +175,21 @@ export function buildCompanyPush(names: string[], dropId: string, line: number, 
 }
 
 export interface Device {
+  /** An Android phone's is its Firebase token. */
   apns_token: string;
-  environment: "sandbox" | "production";
+  environment: "sandbox" | "production" | "fcm";
 }
 
 export function apnsHost(environment: Device["environment"]): string {
   return environment === "production" ? "api.push.apple.com" : "api.sandbox.push.apple.com";
 }
 
-export function pushConfigured(env: Env): boolean {
-  return Boolean(env.APNS_KEY_P8 && env.APNS_KEY_ID);
+const apnsConfigured = (env: Env) => Boolean(env.APNS_KEY_P8 && env.APNS_KEY_ID);
+
+/** Whether we can push at all, or to this phone. */
+export function pushConfigured(env: Env, device?: Device): boolean {
+  const fcm = Boolean(env.FCM_SERVICE_ACCOUNT);
+  return device ? (device.environment === "fcm" ? fcm : apnsConfigured(env)) : fcm || apnsConfigured(env);
 }
 
 let cachedJwt: { key: string; token: string; issuedAt: number } | undefined;
@@ -214,19 +232,83 @@ export async function providerToken(env: Env, nowSeconds = Math.floor(Date.now()
   return token;
 }
 
+/** How long to wait before each new try, in ms. With `PATIENCE` it all fits in the 30 seconds Cloudflare gives work after a response. `patience` is when to stop trying, so there's time left to save what didn't go. Tests make them nothing. */
+export const pauses = { ms: [1000, 3000, 6000], patience: 24_000 };
+/** How long Apple or Google gets to answer one try. */
+export const PATIENCE = 3000;
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+/** When work that starts now has to stop trying. */
+export const patience = () => Date.now() + pauses.patience;
+
+/** Tries `work` until it doesn't throw, and gives up after the last pause or at `until`. It has to be safe to do twice. */
+export async function again<T>(work: () => Promise<T>, until = Infinity): Promise<T> {
+  for (const pause of pauses.ms) {
+    if (Date.now() + pause > until) break;
+    try {
+      return await work();
+    } catch (err) {
+      console.error("trying again", err);
+      await wait(pause);
+    }
+  }
+  return work();
+}
+
+/** Gives up waiting for the database at `until`, or in half a second if that's gone, so there's time left to put things somewhere safe. */
+export async function inTime<T>(until: number, work: () => Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const tooLong = new Promise<never>((_, fail) => { timer = setTimeout(() => fail(new Error("the database took too long")), Math.max(until - Date.now(), 500)); });
+  try {
+    return await Promise.race([work(), tooLong]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
- * Sends one message to each device and returns the tokens APNs accepted it for. Devices APNs reports as gone
- * (410, or 400 BadDeviceToken) are deleted. Never throws.
+ * What came of a push to one phone. `gone`: the app isn't there any more, or its pings are off. `refused`: Apple or Google
+ * should have taken it, so something of ours is wrong. `no_answer`: they were busy or couldn't be reached, however often we tried.
  */
-export async function sendPush(env: Env, devices: Device[], message: PushMessage): Promise<Set<string>> {
-  const reached = new Set<string>();
-  if (!pushConfigured(env) || devices.length === 0) return reached;
+export type Answer = "reached" | "gone" | "refused" | "no_answer";
+
+/**
+ * Sends one message to each device, iPhone or Android, and returns what came of each, by token. One that got no answer
+ * is tried again. Never throws.
+ */
+export async function sendPush(env: Env, devices: Device[], message: PushMessage, until = patience()): Promise<Map<string, Answer>> {
+  // A try whose answer got lost may have been taken. With the same id, the next one takes its place on the phone.
+  const same = { ...message, collapseId: message.collapseId ?? crypto.randomUUID() };
+  const isAndroid = (device: Device) => device.environment === "fcm";
+  const send = async (to: Device[]) => {
+    const [apns, fcm] = await Promise.all([
+      sendApns(env, to.filter((device) => !isAndroid(device)), same, until),
+      sendFcm(env, to.filter(isAndroid).map((device) => device.apns_token), same, until),
+    ]);
+    return [...apns, ...fcm];
+  };
+  const answers = new Map(await send(devices));
+  for (const pause of pauses.ms) {
+    const left = devices.filter((device) => answers.get(device.apns_token) === "no_answer");
+    if (left.length === 0 || Date.now() + pause + PATIENCE > until) break;
+    await wait(pause);
+    for (const [token, answer] of await send(left)) answers.set(token, answer);
+  }
+  await countRefused(env, answers);
+  return answers;
+}
+
+/** Tries each iPhone once. Those APNs reports as gone (410, or 400 BadDeviceToken) are deleted. Never throws. */
+async function sendApns(env: Env, devices: Device[], message: PushMessage & { collapseId: string }, until: number): Promise<Map<string, Answer>> {
+  const answers = new Map<string, Answer>();
+  if (!apnsConfigured(env) || devices.length === 0) return answers;
   let jwt: string;
   try {
     jwt = await providerToken(env);
   } catch (err) {
     console.error("apns: could not sign provider token", err);
-    return reached;
+    for (const device of devices) answers.set(device.apns_token, "refused");
+    return answers;
   }
   const body = JSON.stringify(message.payload);
   await Promise.all(
@@ -238,15 +320,17 @@ export async function sendPush(env: Env, devices: Device[], message: PushMessage
           "apns-push-type": "alert",
           "apns-priority": "10",
           "content-type": "application/json",
+          "apns-collapse-id": message.collapseId,
+          ...(message.staleAt === undefined ? {} : { "apns-expiration": String(Math.floor(message.staleAt / 1000)) }),
         };
-        if (message.collapseId) headers["apns-collapse-id"] = message.collapseId;
         const res = await fetch(`${env.APNS_RELAY || `https://${apnsHost(device.environment)}`}/3/device/${device.apns_token}`, {
           method: "POST",
           headers,
           body,
+          signal: AbortSignal.timeout(PATIENCE),
         });
         if (res.ok) {
-          reached.add(device.apns_token);
+          answers.set(device.apns_token, "reached");
           console.log(`apns: 200 ${message.payload.kind} to a ${device.environment} device`);
           return;
         }
@@ -256,15 +340,24 @@ export async function sendPush(env: Env, devices: Device[], message: PushMessage
         } catch {
           // no body
         }
-        if (res.status === 410 || reason === "BadDeviceToken" || reason === "Unregistered") {
-          await env.DB.prepare("DELETE FROM devices WHERE apns_token = ?1").bind(device.apns_token).run();
-          return;
+        const gone = res.status === 410 || reason === "Unregistered";
+        answers.set(device.apns_token, gone ? "gone" : res.status === 429 || res.status >= 500 ? "no_answer" : "refused");
+        if (!gone) console.error(`apns: ${res.status} ${reason} for ${device.environment} device`);
+        // A bad token is one of ours sent to the wrong place, so it counts as refused, and it's no use again either.
+        if (gone || reason === "BadDeviceToken") {
+          await again(() => env.DB.prepare("DELETE FROM devices WHERE apns_token = ?1").bind(device.apns_token).run(), until);
         }
-        console.error(`apns: ${res.status} ${reason} for ${device.environment} device`);
       } catch (err) {
         console.error("apns: send failed", err);
+        if (!answers.has(device.apns_token)) answers.set(device.apns_token, "no_answer");
       }
     }),
   );
-  return reached;
+  return answers;
+}
+
+/** Every push Apple or Google should have taken and didn't, whatever it was for. The daily canary opens an issue for one. */
+async function countRefused(env: Env, answers: Map<string, Answer>): Promise<void> {
+  const refused = [...answers.values()].filter((one) => one === "refused").length;
+  if (refused > 0) await addOne(env.DB, "push_refused", "api", refused).catch((err) => console.error("push: could not count a refusal", err));
 }

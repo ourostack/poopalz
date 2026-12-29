@@ -8,13 +8,24 @@
 // With WALK_FILMS set to a folder, GET /film/start films every booted simulator of the walk into it, and GET /film/stop
 // finishes the films.
 //
+// The phones reach the API through a wire this holds. GET /signal/off cuts it and GET /signal/on mends it. Then GET /dropped
+// answers 200 once a drop has arrived, with how many seconds after the mend that was.
+//
+// A test keeps the app it drives awake in the background, where iOS would put it to sleep. GET /sleep/<simulator> stops
+// Poopalz on that simulator from running at all, and GET /wake/<simulator> lets it carry on.
+//
+// Without a key for Apple's pushes, it stands in for Apple: GET /phone/<name> gives that person a pretend phone, and GET /pings
+// answers with how many pushes pretend phones have been sent.
+//
 // A walk gives it ports of its own in OURO_BACKEND_PORT (this helper) and OURO_BACKEND_PORT_2 (the API).
 //
-// APNS_KEY_P8, APNS_KEY_ID and APNS_TEAM_ID in the environment turn pushes on. It never touches production.
+// APNS_KEY_P8, APNS_KEY_ID and APNS_TEAM_ID in the environment send pushes to real phones. It never touches production.
 import { spawn, spawnSync } from "node:child_process";
+import { generateKeyPairSync } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import http2 from "node:http2";
+import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,6 +40,7 @@ export function codeReader() {
   return {
     codes,
     device: false,
+    dropped: null,
     read(text) {
       const lines = (rest + text).split("\n");
       rest = lines.pop();
@@ -37,10 +49,39 @@ export function codeReader() {
         const code = /^Subject: (\d{6}) is your /.exec(line.trim())?.[1];
         if (code && to) codes.set(to, code);
         if (line.includes("POST /v1/devices 201")) this.device = true;
+        if (line.includes("POST /v1/drops 201")) this.dropped = Date.now();
       }
     },
   };
 }
+
+/** Passes everything between two ports on this computer, until it's cut. A cut one refuses everybody. */
+export function wire(from, to) {
+  const ends = new Set();
+  const server = net.createServer((phone) => {
+    const api = net.connect(to, "127.0.0.1");
+    for (const [end, other] of [[phone, api], [api, phone]]) {
+      ends.add(end);
+      end.on("error", () => {});
+      end.on("close", () => { ends.delete(end); other.destroy(); });
+      end.pipe(other);
+    }
+  });
+  return {
+    mend: () => new Promise((resolve, reject) => { server.once("error", reject).listen(from, "127.0.0.1", resolve); }),
+    cut: () => new Promise((resolve) => { server.close(resolve); for (const end of ends) end.destroy(); }),
+  };
+}
+
+/** Poopalz's own process on one simulator, from what `ps -axo pid=,command=` prints. */
+export function appOn(simulator, list) {
+  return list.split("\n").filter((line) => line.includes(`/Devices/${simulator}/`) && /\/Poopalz\.app\/Poopalz(\s|$)/.test(line)).map((line) => parseInt(line, 10));
+}
+
+/** Gives whoever has this name a phone that can be pinged. It answers with one row when there's somebody to give it to. */
+export const pretendPhone = (name) => `INSERT INTO devices (apns_token, account_id, environment, updated_at) SELECT lower(hex(randomblob(32))), id, 'sandbox', datetime('now') FROM accounts WHERE name = '${name}' RETURNING apns_token`;
+
+const freePort = () => new Promise((resolve) => { const server = net.createServer().listen(0, "127.0.0.1", () => { const { port } = server.address(); server.close(() => resolve(port)); }); });
 
 /** Films the walk's simulators, each to its own file. Does nothing without a folder, and a film that fails stops nothing. */
 export function camera(folder, { list = () => spawnSync("xcrun", ["simctl", "list", "devices", "booted", "-j"], { encoding: "utf8" }).stdout, start = spawn } = {}) {
@@ -89,24 +130,30 @@ function relay(device, headers, body) {
   });
 }
 
-function main() {
+async function main() {
   const api = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "api");
   const state = mkdtempSync(path.join(tmpdir(), "poopalz-walk-"));
   const secrets = path.join(state, "env");
   const names = ["APNS_KEY_P8", "APNS_KEY_ID", "APNS_TEAM_ID"].filter((name) => process.env[name]);
-  const values = names.map((name) => `${name}="${process.env[name].replace(/\r?\n/g, "\\n")}"`);
+  const madeUp = { APNS_KEY_P8: generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ type: "pkcs8", format: "pem" }), APNS_KEY_ID: "WALKWALK00", APNS_TEAM_ID: "WALKWALK00" };
+  const values = Object.entries(names.length ? Object.fromEntries(names.map((name) => [name, process.env[name]])) : madeUp).map(([name, value]) => `${name}="${value.replace(/\r?\n/g, "\\n")}"`);
   // In a file only this user can read, never on a command line, where any process could see the key.
   writeFileSync(secrets, [`CONTACT_PEPPER="walk"`, `APNS_RELAY="http://127.0.0.1:${HELPER}/apns"`, `TEXT_RELAY="http://127.0.0.1:${HELPER}/texts"`, ...["TWILIO_KEY_SID", "TWILIO_KEY_SECRET", "TWILIO_VERIFY_SERVICE"].map((name) => `${name}="walk"`), ...values, ""].join("\n"), { mode: 0o600 });
   const env = { ...process.env, CLOUDFLARE_API_TOKEN: "", CI: "1" };
   for (const name of names) delete env[name];
+  const pretends = names.length === 0;
 
   const local = ["--local", "--persist-to", path.join(state, "db")];
   const migrated = spawnSync("npx", ["wrangler", "d1", "migrations", "apply", "poopalz", ...local], { cwd: api, env, stdio: "inherit" });
   if (migrated.status !== 0) { rmSync(state, { recursive: true, force: true }); process.exit(1); }
 
   const reader = codeReader();
+  const inside = await freePort();
+  const signal = wire(API, inside);
+  await signal.mend();
+  let [mended, pings] = [0, 0];
   const films = camera(process.env.WALK_FILMS);
-  const worker = spawn("npx", ["wrangler", "dev", ...local, "--ip", "127.0.0.1", "--port", String(API), "--env-file", secrets], { cwd: api, env, detached: true, stdio: ["ignore", "pipe", "inherit"] });
+  const worker = spawn("npx", ["wrangler", "dev", ...local, "--ip", "127.0.0.1", "--port", String(inside), "--env-file", secrets], { cwd: api, env, detached: true, stdio: ["ignore", "pipe", "inherit"] });
   worker.stdout.setEncoding("utf8").on("data", (text) => { process.stdout.write(text); reader.read(text); });
 
   const helper = http.createServer(async (request, response) => {
@@ -119,6 +166,30 @@ function main() {
     }
     if (url.pathname === "/film/start") return films.start().then(() => answer(200), (error) => { console.error(error); answer(500); });
     if (url.pathname === "/film/stop") return films.stop().then(() => answer(200));
+    if (url.pathname === "/signal/off") return signal.cut().then(() => { reader.dropped = null; answer(200); });
+    if (url.pathname === "/signal/on") return signal.mend().then(() => { mended = Date.now(); answer(200); }, (error) => { console.error(error); answer(500); });
+    if (url.pathname === "/dropped") {
+      if (!reader.dropped) return answer(404);
+      const took = String(Math.round((reader.dropped - mended) / 1000));
+      console.log(`walk: the drop came ${took} s after the signal`);
+      return answer(200, took);
+    }
+    const nap = /^\/(sleep|wake)\/([0-9A-F-]{36})$/.exec(url.pathname);
+    if (nap) {
+      const apps = appOn(nap[2], spawnSync("ps", ["-axo", "pid=,command="], { encoding: "utf8", maxBuffer: 1 << 26 }).stdout);
+      if (apps.length !== 1) return answer(404);
+      process.kill(apps[0], nap[1] === "sleep" ? "SIGSTOP" : "SIGCONT");
+      const state = spawnSync("ps", ["-o", "stat=", "-p", String(apps[0])], { encoding: "utf8" }).stdout.trim();
+      console.log(`walk: ${nap[1]} ${apps[0]}, now ${state}`);
+      return answer(200, state);
+    }
+    const whose = /^\/phone\/([A-Za-z]+)$/.exec(url.pathname)?.[1];
+    if (whose && pretends) {
+      const made = spawnSync("npx", ["wrangler", "d1", "execute", "poopalz", ...local, "--json", "--command", pretendPhone(whose)], { cwd: api, env, encoding: "utf8" });
+      if (made.status !== 0) console.error(made.stdout, made.stderr);
+      return answer(made.status === 0 && JSON.parse(made.stdout)[0].results.length === 1 ? 200 : 404);
+    }
+    if (url.pathname === "/pings") return pings ? answer(200, String(pings)) : answer(404);
     if (url.pathname === "/device") return answer(reader.device ? 200 : 404);
     if (url.pathname.startsWith("/texts/")) {
       let sent = "";
@@ -131,6 +202,11 @@ function main() {
     if (request.method !== "POST" || !device) return answer(404);
     let body = "";
     for await (const chunk of request) body += chunk;
+    if (pretends) {
+      pings += 1;
+      console.log(`walk: push ${pings} to a pretend phone: ${JSON.stringify(JSON.parse(body).aps?.alert ?? "a silent push")}`);
+      return answer(200);
+    }
     try {
       const sent = await relay(device, request.headers, body);
       console.log(`walk: Apple answered ${sent.status} ${sent.answer} to ${JSON.stringify(JSON.parse(body).aps?.alert ?? "a silent push")}`);
@@ -154,7 +230,7 @@ function main() {
   };
   worker.on("exit", (code) => stop(code || 1));
   helper.on("error", (error) => { console.error(error.message); stop(1); });
-  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => stop(0));
+  for (const end of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(end, () => stop(0));
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) main();
+if (process.argv[1] === fileURLToPath(import.meta.url)) await main();

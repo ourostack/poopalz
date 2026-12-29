@@ -18,8 +18,8 @@ import pick
 PHONES, TOUR = (pick.NOT_THE_APP, pick.NOT_A_FIX), (pick.NOT_ON_SCREEN, pick.NOT_A_TOUR_FIX)
 
 # None of this is the app, but a pull request that changes how things are checked gets every check. PoopalzCore's tests
-# read the log vectors too.
-CHECKS = re.compile(r"^((scripts|\.github/(actions|scripts|workflows))/|api/test/log-vectors\.json$)")
+# read the log vectors too. phones.yml is no check: it's started by hand, and nothing here runs or reads it.
+CHECKS = re.compile(r"^((scripts|\.github/(actions|scripts|workflows(?!/phones\.yml$)))/|api/test/log-vectors\.json$)")
 # The two-phone walk runs against the API too.
 API = re.compile(r"^api/(?!.*\.md$)")
 

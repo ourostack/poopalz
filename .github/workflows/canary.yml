@@ -1,7 +1,8 @@
 name: Contract canaries
 
 # Daily, and on every push to main: App Store Connect and Cloudflare still accept the keys TestFlight and the Worker
-# deploys use, and Apple takes a real (silent) push to the owner's phone (scripts/canary.mjs). A failing canary opens one issue, "Canary failing: <name>" (label `canary`), comments
+# deploys use, Apple takes a real (silent) push to the owner's phone, and nobody's phone went without pings through a
+# fault of ours (scripts/canary.mjs). A failing canary opens one issue, "Canary failing: <name>" (label `canary`), comments
 # on it while it keeps failing and closes it when it passes again (ourostack/.github's canary-reusable.yml).
 # To prove a canary fails, dispatch this workflow with `break` set: that check uses a bogus key or token.
 on:
@@ -67,4 +68,15 @@ jobs:
     with:
       name: Push to a real phone
       command: CANARY_BREAK='${{ inputs.break }}' node scripts/canary.mjs push
+    secrets: inherit
+
+  pings:
+    if: github.event_name != 'pull_request'
+    permissions:
+      contents: read
+      issues: write
+    uses: ourostack/.github/.github/workflows/canary-reusable.yml@main
+    with:
+      name: Pings reach phones that allow them
+      command: node scripts/canary.mjs pings
     secrets: inherit

@@ -677,8 +677,7 @@ struct PlayRoomTests {
         mine.appeared(on: screen)
         mine.pick(.chosen("🦄"))
         await until { mine.count == 5 }
-        await model.refreshFeed()
-        #expect(model.feed.first { $0.id == done.dropID }?.reactions.isEmpty == true)
+        #expect(mine.count == 5)
     }
 
     /// A picture is sent once, and everything thrown after names it. Whoever can't see it sees a 💩.

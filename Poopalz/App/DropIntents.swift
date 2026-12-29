@@ -1,5 +1,6 @@
 import AppIntents
 import PoopalzCore
+import UIKit
 
 /// The wheel's kinds and 🚨, for Siri and Shortcuts. App Intents reads these names while the app builds, so they're spelled out here.
 enum PooKind: String, AppEnum {
@@ -31,7 +32,7 @@ struct DropIntent: AppIntent {
             // You may have been signed out while it asked.
             guard model.isOnboarded else { throw DropIntentError.signedOut }
         }
-        let words = model.words(for: await model.drop(kind.type, to: .all).outcome, to: .all)
+        let words = model.words(for: await model.drop(kind.type, to: .all).outcome, to: .all, asleep: UIApplication.shared.applicationState == .background)
         return .result(dialog: "\(words)")
     }
 }
