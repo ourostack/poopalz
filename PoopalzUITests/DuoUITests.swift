@@ -177,6 +177,7 @@ final class DuoUITests: XCTestCase {
         let done = app.buttons["celebration.done"]
         XCTAssertTrue(done.waitForExistence(timeout: patience), "the drop should be celebrated")
         keep(app, "duo-tabletop-celebration")
+        waitUntilStill(done)
         done.tap()
         // Newest first: your drop is now the feed's top row.
         let top = app.staticTexts["feed.name"].firstMatch

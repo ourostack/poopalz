@@ -110,19 +110,6 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [met], timeout: patience), .completed, "\(element) never met \(condition)")
     }
 
-    /// Waits until something has stayed in one place for half a second. A snapshot that can't be read counts as moving.
-    private func waitUntilStill(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
-        let end = Date(timeIntervalSinceNow: patience)
-        var last: CGRect?
-        repeat {
-            let now = MainActor.assumeIsolated { (try? element.snapshot())?.frame }
-            if let now, !now.isEmpty, now == last { return }
-            last = now
-            usleep(500_000)
-        } while Date() < end
-        XCTFail("\(element) never stopped moving", file: file, line: line)
-    }
-
     /// The one on the sign-in screen looked right and did nothing.
     func testBothPrivacyLinksOpenThePage() {
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
@@ -486,6 +473,7 @@ final class FirstDropUITests: XCTestCase {
             }
             proof("loo-\(many)")
             let flush = app.buttons["celebration.done"]
+            waitUntilStill(flush)
             let now = [flush.frame, app.buttons["play.area"].frame]
             XCTAssertEqual(now, places ?? now, "\(many) in the loo moved something")
             places = now
@@ -540,6 +528,7 @@ final class FirstDropUITests: XCTestCase {
         let flush = app.buttons["celebration.done"]
         XCTAssertTrue(flush.waitForExistence(timeout: patience))
         proof("celebration")
+        waitUntilStill(flush)
         flush.tap()
 
         // Whoever said "not now" is asked once more, after their first drop.
@@ -645,6 +634,7 @@ final class FirstDropUITests: XCTestCase {
         openTab("Drop", in: app)
         app.buttons["wheel.drop"].tap()
         XCTAssertTrue(app.buttons["celebration.done"].waitForExistence(timeout: patience))
+        waitUntilStill(app.buttons["celebration.done"])
         app.buttons["celebration.done"].tap()
         XCTAssertTrue(app.buttons["celebration.done"].waitForNonExistence(timeout: patience))
         openTab("Me", in: app)
@@ -790,6 +780,7 @@ final class FirstDropUITests: XCTestCase {
         openTab("Drop", in: app)
         app.buttons["wheel.drop"].tap()
         XCTAssertTrue(app.buttons["celebration.done"].waitForExistence(timeout: patience))
+        waitUntilStill(app.buttons["celebration.done"])
         app.buttons["celebration.done"].tap()
         XCTAssertTrue(app.buttons["celebration.done"].waitForNonExistence(timeout: patience))
         openTab("Me", in: app)
@@ -871,6 +862,7 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
         app.buttons["wheel.drop"].tap()
         XCTAssertTrue(app.buttons["celebration.done"].waitForExistence(timeout: patience))
+        waitUntilStill(app.buttons["celebration.done"])
         XCTAssertFalse(springboard.alerts.firstMatch.exists, "a poo is no time for iOS's question")
         app.buttons["celebration.done"].tap()
         XCTAssertTrue(app.buttons["celebration.done"].waitForNonExistence(timeout: patience))
@@ -1064,6 +1056,11 @@ final class FirstDropUITests: XCTestCase {
         proof("wheel-largest-text")
         XCTAssertTrue(app.buttons["wheel.drop"].isHittable)
         XCTAssertTrue(app.buttons["send.who"].isHittable)
+        // The ring turns under a finger, as ever. From him, the page scrolls.
+        let place = app.buttons["send.who"].frame.minY, him = app.descendants(matching: .any)["wheel.poo"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        him.press(forDuration: 0.05, thenDragTo: him.withOffset(CGVector(dx: 0, dy: -200)))
+        waitUntilStill(app.buttons["send.who"])
+        XCTAssertLessThan(app.buttons["send.who"].frame.minY, place - 50, "a swipe that starts on him doesn't scroll the page")
         for id in ["line.text", "wheel.brewing"] {
             for _ in 0..<4 where !app.buttons[id].isHittable { app.swipeUp(velocity: .slow) }
             XCTAssertTrue(app.buttons[id].isHittable, "\(id) can't be reached")
@@ -1138,6 +1135,7 @@ final class FirstDropUITests: XCTestCase {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", "feed"])
         func pick(_ opener: XCUIElement, _ name: String) {
             XCTAssertTrue(opener.waitForExistence(timeout: patience))
+            waitUntilStill(opener)
             opener.tap()
             let any = app.buttons["react.any"]
             XCTAssertTrue(any.waitForExistence(timeout: patience))
@@ -1173,6 +1171,7 @@ final class FirstDropUITests: XCTestCase {
         app.buttons["wheel.drop"].tap()
         let loo = app.buttons["play.area"]
         XCTAssertTrue(loo.waitForExistence(timeout: patience))
+        waitUntilStill(app.buttons["play.react"])
         app.buttons["play.react"].tap()
         XCTAssertTrue(app.buttons["react.any"].waitForExistence(timeout: patience))
         XCTAssertTrue(loo.waitForNonExistence(timeout: 5), "with the ring up, the loo should be out of the way")
@@ -1232,6 +1231,7 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
         app.buttons["wheel.drop"].tap()
         XCTAssertTrue(app.buttons["celebration.done"].waitForExistence(timeout: patience))
+        waitUntilStill(app.buttons["celebration.done"])
         app.buttons["celebration.done"].tap()
         // The line is there behind the loo, which takes the tap until it's gone.
         XCTAssertTrue(app.buttons["celebration.done"].waitForNonExistence(timeout: patience))
@@ -1281,6 +1281,7 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
         app.buttons["wheel.drop"].tap()
         XCTAssertTrue(app.buttons["celebration.done"].waitForExistence(timeout: patience))
+        waitUntilStill(app.buttons["celebration.done"])
         app.buttons["celebration.done"].tap()
         XCTAssertTrue(app.buttons["celebration.done"].waitForNonExistence(timeout: patience))
         let line = app.buttons["wheel.howWasIt"]
@@ -1332,6 +1333,7 @@ final class FirstDropUITests: XCTestCase {
             XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
             app.buttons["wheel.drop"].tap()
             XCTAssertTrue(app.buttons["play.react"].waitForExistence(timeout: patience))
+            waitUntilStill(app.buttons["play.react"])
             app.buttons["play.react"].tap()
             XCTAssertTrue(app.buttons["react.draw"].waitForExistence(timeout: patience))
             app.buttons["react.draw"].tap()
@@ -1351,6 +1353,7 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
         app.buttons["wheel.drop"].tap()
         XCTAssertTrue(app.buttons["play.react"].waitForExistence(timeout: patience))
+        waitUntilStill(app.buttons["play.react"])
         app.buttons["play.react"].tap()
         XCTAssertTrue(app.buttons["react.draw"].waitForExistence(timeout: patience))
         proof("draw-ring")
@@ -1467,6 +1470,7 @@ final class FirstDropUITests: XCTestCase {
         app.buttons["wheel.drop"].tap()
         let flush = app.buttons["celebration.done"]
         XCTAssertTrue(flush.waitForExistence(timeout: patience))
+        waitUntilStill(flush)
         flush.tap()
         XCTAssertTrue(flush.waitForNonExistence(timeout: patience))
         openTab("Feed", in: app)
