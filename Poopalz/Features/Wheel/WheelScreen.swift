@@ -199,6 +199,8 @@ struct WheelScreen: View {
     private var stack: some View {
         // In very large text each line's height is its own, and the wheel mustn't change size as you turn it.
         let fit = Self.fit(page: page, voice: voiceHeight, under: textSize.isAccessibilitySize && !model.isAlone ? .infinity : underHeight)
+        // With no room over the wheel for what he says, it goes beside or under it.
+        let isShort = page.height < Self.shortPage
         // In very large text it can be taller than the wheel, so "One brewing?" comes first. The text size decides, as the
         // height changes with what it says, and the button mustn't jump as you turn the wheel.
         let isLarge = fit.isBeside && textSize.isAccessibilitySize
@@ -217,12 +219,12 @@ struct WheelScreen: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     around {
-                        if !fit.isBeside { voice(points: true) }
+                        if !isShort { voice(points: true) }
                         PooWheel(selection: Bindable(pick).type, action: action, stage: show, isSending: sending && !isWarning, who: pick.who(model)) { send(pick.type) }
                             .frame(maxWidth: fit.wheel)
                             .layoutPriority(1)
                         VStack(spacing: Self.spacing) {
-                            if fit.isBeside, !isLarge { voice(points: false) }
+                            if isShort, !isLarge { voice(points: false) }
                             under(isLarge: isLarge)
                                 .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height in
                                     if !pick.isWriting { withAnimation(underHeight == 0 ? nil : .smooth) { underHeight = height } }

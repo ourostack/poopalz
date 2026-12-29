@@ -1404,6 +1404,7 @@ final class FirstDropUITests: XCTestCase {
         let landed = app.buttons["brewing.landed"]
         XCTAssertTrue(landed.waitForExistence(timeout: patience))
         proof("brewing-waiting")
+        waitUntilStill(landed)
         let place = landed.frame
         landed.tap()
         let its = app.buttons["meToo.drop"]

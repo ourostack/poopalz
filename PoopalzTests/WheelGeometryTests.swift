@@ -49,8 +49,8 @@ struct WheelGeometryTests {
     @Test func everyKindHasOneOfAriSColours() {
         let colours = PooWheel.types.map { Show.color(of: $0).hex }
         #expect(Set(colours).count == colours.count, "two kinds share a colour")
-        // 🧱 and 🌊 are mixed from their neighbours.
-        for his in [0x9C9A1E, 0x81A02F, 0x54A260, 0x704221] as [UInt32] { #expect(colours.contains(his)) }
+        // His five friend-row colours are among them.
+        for his in [0x4EAC63, 0x6B8166, 0x61AFAE, 0x51554D, 0x9C9B00] as [UInt32] { #expect(colours.contains(his)) }
     }
 
     @Test func anglesAreClockwiseFromTwelve() {

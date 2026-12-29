@@ -8,6 +8,8 @@ struct ShowWindow: View {
     let unit: CGFloat
     let id: String
 
+    /// In very large text the page scrolls, and a swipe that starts on him has to scroll it. So he's poked, not pulled.
+    @Environment(\.dynamicTypeSize.isAccessibilitySize) private var scrolls
     /// The window's radius on the wheel.
     private static let radius: CGFloat = 113
     @State private var isPulling = false
@@ -38,7 +40,8 @@ struct ShowWindow: View {
                 .fill(.clear)
                 .frame(width: 200 * scale, height: 200 * scale)
                 .contentShape(.circle)
-                .gesture(touch)
+                .gesture(scrolls ? nil : touch)
+                .gesture(scrolls ? SpatialTapGesture().onEnded { stage.poke(at: inside($0.location)) } : nil)
                 .accessibilityElement()
                 .accessibilityLabel(stage.spoken)
                 .accessibilityAddTraits(.isImage)
