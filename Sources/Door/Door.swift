@@ -60,7 +60,11 @@ public final class DoorExecutor: SerialExecutor, @unchecked Sendable {
     case "log": Backup.it.log.insert(w[1])
     case "signout": Backup.it.signedIn = false
     case "answer": Host.it.answer(Int(w[1])!, w.count > 2 ? w[2] : "")
-    case "many": await withTaskGroup(of: Int.self) { g in for i in 0..<Int(w[1])! { g.addTask { @Brain in await Task.yield(); return i } }; var n = 0; for await i in g { n += i }; Host.it.out.append("sum \(n)") }
+    case "many":
+        let all = (0..<Int(w[1])!).map { i in Task { @Brain in await Task.yield(); return i } }
+        var n = 0
+        for one in all { n += await one.value }
+        Host.it.out.append("sum \(n)")
     default: Host.it.out.append("unknown")
     }
 }

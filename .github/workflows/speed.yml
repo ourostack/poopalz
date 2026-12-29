@@ -59,7 +59,7 @@ jobs:
           curl -fsSo ndk.zip https://dl.google.com/android/repository/android-ndk-r30-Linux.zip && unzip -qo ndk.zip; export ANDROID_NDK_HOME=$PWD/android-ndk-r30
           B=$(find ~/.config/swiftpm/swift-sdks ~/.swiftpm -name 'swift-sdk.json' 2>/dev/null | grep -i android | head -1); echo "TRIPLES $(grep -oE '"[a-z0-9_]+-unknown-linux-android(eabi)?[0-9]*"' "$B" | sort -u | tr '\n' ' ')"
           export PATH=$PATH:$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin
-          for t in x86_64-unknown-linux-android28 aarch64-unknown-linux-android28 armv7-unknown-linux-androideabi28; do
+          for t in x86_64-unknown-linux-android28 aarch64-unknown-linux-android28; do
             a=${t%%-*}; for x in DoorTry Speed; do swift build -c release --swift-sdk swift-6.4.4-RELEASE_android --triple $t --scratch-path .a-$a --product $x -Xswiftc -Osize 2>&1 | grep -E "error|Build" | tail -4 | sed "s/^/$a $x: /"; done
             mkdir -p out-$a; for x in DoorTry Speed; do f=$(find .a-$a -name $x -type f -perm -u+x | head -1); [ -n "$f" ] && cp $f out-$a/; done
             L=$(dirname "$(find ~/.config/swiftpm/swift-sdks ~/.swiftpm -path "*$a*" -name libswiftCore.so 2>/dev/null | head -1)"); N=$(find $ANDROID_NDK_HOME -name libc++_shared.so -path "*${a%v7}*" | head -1)
