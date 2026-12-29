@@ -3,8 +3,9 @@ import PoopalzCore
 import UIKit
 
 /// Gives iOS a copy of the drop that has waited longest, so it goes when there's signal, even with the app asleep. Then iOS
-/// wakes the app, which sends the rest. With Background App Refresh off it won't, so it gets them all. The copy has the drop's own key, so however many get through the API makes one drop
-/// and tells each pal once. Swiping the app away is the one thing that takes the copy back.
+/// wakes the app, which sends the rest. With Background App Refresh off it won't, so it gets them all. A copy has the
+/// drop's own key, so however many get through the API makes one drop and tells each pal once. Swiping the app away
+/// is the one thing that takes the copies back.
 @MainActor final class IPhoneSends: NSObject {
     /// How long the app's own try gets first.
     static let headStart: TimeInterval = 20
