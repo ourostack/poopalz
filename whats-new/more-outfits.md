@@ -1,1 +1,1 @@
-Your poo has eleven more outfits and changes every time you come back, and he slides from one kind to the next as you turn the wheel.
+Your poo has eleven more outfits, and nothing jumps as he goes from one kind to the next. Turn the wheel slowly to watch him change, and come back later to see what he has on.
