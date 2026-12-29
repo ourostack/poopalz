@@ -191,7 +191,19 @@ final class FeelUITests: XCTestCase {
             sleep(2)
             shoot("in the handle")
             if fits { reachable() }
-            tapAfterTheWords(field)
+            // In larger text most of the name can be off the top here, so pull it down first, by the handle's label.
+            func backToTheName() {
+                func touchable() -> Bool { field.frame.midY >= clock + 15 }
+                if !touchable() {
+                    XCTAssertFalse(fits, "\(name): the name is off the top while you type the handle")
+                    let label = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1))
+                    label.press(forDuration: 0.1, thenDragTo: label.withOffset(CGVector(dx: 0, dy: 100)))
+                    meets("the name didn't come down", touchable)
+                    sleep(1)
+                }
+                tapAfterTheWords(field)
+            }
+            backToTheName()
             type("Grande of West Boca Raton", into: field)
             sleep(2)
             shoot("both wrong")
@@ -199,7 +211,7 @@ final class FeelUITests: XCTestCase {
             // And coming back to the name with both showing.
             tapAfterTheWords(handle)
             sleep(2)
-            tapAfterTheWords(field)
+            backToTheName()
             sleep(2)
             shoot("back to the name")
             labelShows()
