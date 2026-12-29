@@ -15,8 +15,18 @@ let script: [(String, String)] = [
     ("sync", "job 7 get"),
     ("signout", ""),
     ("answer 7 z", "status stopped"),
-    ("answer 7 z", "late 7")
+    ("answer 7 z", "late 7"),
+    ("pause", "job 8 wake 500"),
+    ("answer 8 ok", "woke"),
+    ("pause", "job 9 wake 500"),
+    ("cancel", ""),
+    ("answer 9 ok", "cancelled"),
+    ("listen", ""),
+    ("say hi", "heard hi"),
+    ("say there", "heard there"),
+    ("hangup", "line closed")
 ]
 var wrong = 0
 for (line, want) in script { let got = door(line); if got != want { wrong += 1; print("DOOR wrong: \(line) gave \(got) and not \(want)") } }
 print("DOOR \(script.count - wrong) of \(script.count) right, Int is \(Int.bitWidth) bits")
+print("GROUP", door("group 10"))

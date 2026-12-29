@@ -10,6 +10,7 @@ try {
   const script = await (await fetch("/script.json")).json(); let wrong = 0;
   for (const [line, want] of script) { const got = on(line); if (got !== want) { wrong++; lines.push("wrong: " + line + " gave " + got + " and not " + want); } }
   lines.push("DOOR " + (script.length - wrong) + " of " + script.length + " right, ready in " + ms.toFixed(0) + " ms");
+  try { lines.push("GROUP " + on("group 10")); } catch (e) { lines.push("GROUP threw " + e.message); }
 } catch (e) { lines.push("DOOR threw " + e.stack); }
 try { const { wasi, i, ms } = await load("/Speed.wasm"); lines.push("speed ready in " + ms.toFixed(0) + " ms"); wasi.start(i); } catch (e) { lines.push("speed threw " + e.stack); }
 window.done = lines;

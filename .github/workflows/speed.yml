@@ -67,11 +67,9 @@ jobs:
             for r in 1 2 3 4 5; do for f in out-$a/*; do for n in $(llvm-readelf -d $f 2>/dev/null | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p'); do [ -f "$L/$n" ] && [ ! -f out-$a/$n ] && cp $L/$n out-$a/; [ $n = libc++_shared.so ] && cp $N out-$a/; done; done; done
             llvm-strip out-$a/*; echo "BUILT $a: $(file -b out-$a/Speed | cut -c1-60), $(cat out-$a/* | wc -c) bytes, zipped $(cat out-$a/* | gzip -9 | wc -c)"
           done; true
-      - name: Run it on an Android 10 emulator
+      - name: Let the emulator use the machine's own virtual processor
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
-          M=$ANDROID_HOME/cmdline-tools/latest/bin; yes | $M/sdkmanager "platform-tools" "emulator" "system-images;android-29;default;x86_64" >/dev/null
-          echo no | $M/avdmanager create avd -n t -k "system-images;android-29;default;x86_64" --force >/dev/null
-          timeout 900 $ANDROID_HOME/emulator/emulator -avd t -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect >/dev/null 2>&1 &
-          A=$ANDROID_HOME/platform-tools/adb; timeout 400 $A wait-for-device; timeout 300 bash -c "until [ \"\$($A shell getprop sys.boot_completed | tr -d '\r')\" = 1 ]; do sleep 3; done"
-          $A push out-x86_64 /data/local/tmp/b >/dev/null; for x in DoorTry Speed; do timeout 180 $A shell "cd /data/local/tmp/b && chmod +x $x && LD_LIBRARY_PATH=. ./$x; echo EXIT \$?" | sed 's/^/EMULATOR /'; done | tee o.txt; $A emu kill || true; grep -q "DOOR 16 of 16" o.txt
+          printf '%s\n' 'adb push out-x86_64 /data/local/tmp/b >/dev/null' 'for x in DoorTry Speed; do timeout 180 adb shell "cd /data/local/tmp/b && chmod +x $x && LD_LIBRARY_PATH=. ./$x; echo EXIT \$?" | sed "s/^/EMULATOR /"; done | tee o.txt' 'grep -qE "DOOR ([0-9]+) of \1 right" o.txt' > phone.sh; cat phone.sh
+      - uses: reactivecircus/android-emulator-runner@v2
+        with: { api-level: 29, arch: x86_64, emulator-boot-timeout: 600, emulator-options: "-no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none", script: bash phone.sh }

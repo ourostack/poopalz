@@ -80,8 +80,13 @@ public final class DoorExecutor: SerialExecutor, TaskExecutor, @unchecked Sendab
     }
 }
 
-@Brain func one(_ i: Int) async -> Int { await Task.yield(); return i }
-func apart(_ i: Int) async -> Int { await Task.yield(); return await one(i) }
+@Brain func one(_ i: Int) async -> Int { i }
+/// The only way code in the brain starts a task. A bare `Task { }` goes back to Swift's shared threads when an answer resumes it.
+@Brain @discardableResult func go<T: Sendable>(_ work: @escaping @Brain @Sendable () async -> T) -> Task<T, Never> {
+    Task(executorPreference: Brain.executor) { await work() }
+}
+@Brain final class Room { static let it = Room(); var waiting: Task<Void, Never>?; var say: AsyncStream<String>.Continuation? }
+func apart(_ i: Int) async -> Int { await one(i) }
 @Brain func many(_ n: Int) async -> Int {
     await withTaskGroup(of: Int.self) { g in
         for i in 0..<n { g.addTask { @Sendable in await apart(i) } }
@@ -98,7 +103,21 @@ func apart(_ i: Int) async -> Int { await Task.yield(); return await one(i) }
     case "log": Backup.it.log.insert(w[1])
     case "signout": Backup.it.signedIn = false
     case "answer": Host.it.answer(Int(w[1])!, w.count > 2 ? w[2] : "")
-    case "many": Host.it.out.append("sum \(await many(Int(w[1])!))")
+    case "many": // nested plain tasks, as the app starts them
+        let all = (0..<Int(w[1])!).map { i in go { await one(i) } }
+        var n = 0
+        for one in all { n += await one.value }
+        Host.it.out.append("sum \(n)")
+    case "group": Host.it.out.append("sum \(await many(Int(w[1])!))")
+    case "pause": // a pause is a job, never Task.sleep
+        Room.it.waiting = go { do { _ = try await Host.it.ask("wake 500"); Host.it.out.append(Task.isCancelled ? "cancelled" : "woke") } catch { Host.it.out.append("stopped") } }
+    case "cancel": Room.it.waiting?.cancel()
+    case "listen":
+        let (heard, say) = AsyncStream.makeStream(of: String.self)
+        Room.it.say = say
+        go { for await m in heard { Host.it.out.append("heard \(m)") }; Host.it.out.append("line closed") }
+    case "say": Room.it.say?.yield(w[1])
+    case "hangup": Room.it.say?.finish()
     default: Host.it.out.append("unknown")
     }
 }
