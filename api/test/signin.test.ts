@@ -115,6 +115,27 @@ describe("signing in with Apple", () => {
     expect((await call("/v1/me", { token: two.token })).status).toBe(401);
   });
 
+  it("of two things missed that joining makes one, the newer stays", async () => {
+    const [one, two, bo, cy] = [await account("One"), await account("Two"), await account("Bo"), await account("Cy")];
+    const missed = (to: TestAccount, from: TestAccount, what: string, minute: number) =>
+      env.DB.prepare("INSERT INTO missed (account_id, from_id, kind, payload, created_at) VALUES (?1, ?2, 'pal', ?3, ?4)")
+        .bind(to.id, from.id, JSON.stringify({ what }), new Date(Date.now() - 3_600_000 + minute * 60_000).toISOString()).run();
+    await missed(two, bo, "older", 1);
+    await missed(one, bo, "newer", 2);
+    await missed(one, cy, "older", 1);
+    await missed(two, cy, "newer", 2);
+    await missed(bo, two, "older", 1);
+    await missed(bo, one, "newer", 2);
+    await missed(cy, one, "older", 1);
+    await missed(cy, two, "newer", 2);
+    await apple("merge-2", { token: one.token });
+    await apple("merge-2", { token: two.token });
+    const { results } = await env.DB.prepare("SELECT account_id AS \"to\", from_id AS \"from\", json_extract(payload, '$.what') AS what FROM missed").all();
+    const kept = [[one, bo], [one, cy], [bo, one], [cy, one]].map(([to, from]) => ({ to: to.id, from: from.id, what: "newer" }));
+    expect(results).toHaveLength(4);
+    expect(results).toEqual(expect.arrayContaining(kept));
+  });
+
   it("a token the last owner left on a phone never opens or joins their account", async () => {
     const [a, b] = [await account(), await account()];
     await apple("owner-1", { token: a.token });

@@ -44,7 +44,10 @@ async function merge(db: D1Database, from: string, into: string): Promise<void> 
     move("UPDATE OR IGNORE answers SET account_id = ?2 WHERE account_id = ?1"),
     move("UPDATE accounts SET muzzled = 1 WHERE id = ?2 AND EXISTS (SELECT 1 FROM accounts WHERE id = ?1 AND muzzled = 1)"),
     move("UPDATE devices SET account_id = ?2 WHERE account_id = ?1"),
+    // Of two things missed that become one, the newer stays.
+    move("DELETE FROM missed WHERE account_id = ?1 AND EXISTS (SELECT 1 FROM missed n WHERE n.account_id = ?2 AND n.from_id = missed.from_id AND n.kind = missed.kind AND n.created_at > missed.created_at)"),
     move("UPDATE OR REPLACE missed SET account_id = ?2 WHERE account_id = ?1 AND from_id <> ?2"),
+    move("DELETE FROM missed WHERE from_id = ?1 AND EXISTS (SELECT 1 FROM missed n WHERE n.from_id = ?2 AND n.account_id = missed.account_id AND n.kind = missed.kind AND n.created_at > missed.created_at)"),
     move("UPDATE OR REPLACE missed SET from_id = ?2 WHERE from_id = ?1 AND account_id <> ?2"),
     move("UPDATE accounts SET poo_count = poo_count + (SELECT poo_count FROM accounts WHERE id = ?1) WHERE id = ?2"),
     move("DELETE FROM accounts WHERE id = ?1 AND ?2 IS NOT NULL"),
