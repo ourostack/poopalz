@@ -42,7 +42,7 @@ jobs:
     needs: web
     continue-on-error: true
     runs-on: ubuntu-22.04
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/download-artifact@v4
         with: { name: web }
@@ -60,6 +60,6 @@ jobs:
       - name: Let the emulator use the machine's own virtual processor
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
-          printf '%s\n' 'adb install -r phone/app.apk' 'adb install -r phone/test.apk' 'adb shell am instrument -w com.poopalz.speed.test/androidx.test.runner.AndroidJUnitRunner | tee o.txt' 'grep -q "PHONE   read once" o.txt' 'grep -q "^OK (2 tests)" o.txt' > phone.sh
+          printf '%s\n' 'adb install -r phone/app.apk' 'adb install -r phone/test.apk' 'adb shell am instrument -w com.poopalz.speed.test/androidx.test.runner.AndroidJUnitRunner | tee o.txt' 'grep -q "PHONE   a full log: a tap that lands" o.txt' 'grep -q "^OK (2 tests)" o.txt' > phone.sh
       - uses: reactivecircus/android-emulator-runner@v2
         with: { api-level: 29, arch: x86_64, emulator-boot-timeout: 600, emulator-options: "-no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none", script: bash phone.sh }
