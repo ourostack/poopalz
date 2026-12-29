@@ -32,13 +32,14 @@ extension Show {
         // Behind yours, he isn't anywhere to be named.
         seen = min(seen, Self.clamp((-20 - s.x) / 12, 0, 1))
         guard seen > 0 else { return }
-        let big = Self.big(points), small = Self.small(points), row = Self.clamp(s.y - s.h * 1.16 - 12 * big / 13, -46, -20)
+        let big = Self.big(points), small = Self.small(points), row = Self.clamp(s.y - s.h * 1.16 - 12 * big / 13, -46, -20), rests = Self.clamp(62 - g.build.size * 1.16 - 12 * big / 13, -46, -20)
         // Between the window's edge and where his hand hangs.
         func edge(_ y: Double) -> Double { let high = abs(y - 15) + 9; return -max(0, 104 * 104 - high * high).squareRoot() + 2 }
-        let mine = besides, wall = min(0, mine.x - 0.48 * mine.h - 5)
+        let wall = -13.5
         func half(_ words: String, _ size: Double) -> Double { Self.width(words) / 100 * size * 0.94 / 2 }
         // The whole name if it can be read, without its emoji if need be, as he's standing there, and then without its end.
-        let room = (wall - edge(row)) / 2
+        // Always the same words, however he's standing just now.
+        let room = (wall - edge(rests)) / 2
         var name = g.name + "’s " + g.kind.emoji, size = big
         if half(name, small) > room { name = g.name + "’s" }
         var letters = g.name[...]
@@ -46,7 +47,7 @@ extension Show {
         if half(name, size) > room { size *= room / half(name, size) }
         var lines = [(id: "tag", words: name, size: size, y: row)]
         let under = row + big
-        let fits = (wall - edge(under)) / 2 / half(g.brief, small)
+        let fits = (wall - edge(rests + big)) / 2 / half(g.brief, small)
         if !g.brief.isEmpty, fits > 0.94 { lines.append(("tag.when", g.brief, small * min(1, fits), under)) }
         let left = lines.map { edge($0.y) + half($0.words, $0.size) }.max()!, right = lines.map { wall - half($0.words, $0.size) }.min()!
         let x = min(max(s.x - 6, left), right)

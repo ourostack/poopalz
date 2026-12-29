@@ -61,6 +61,7 @@ public struct Show: Sendable {
         var pulled: Pulled?
         var making: Making?
         var shutUntil = 0.0
+        var shift: Shift?
         // A visitor's.
         var pokes = 0
         var name = ""
@@ -105,6 +106,8 @@ public struct Show: Sendable {
     private var band = 0
     /// When the wheel stopped on this kind, or 0 while it hasn't.
     var settled = 0.0
+    /// What's behind him, and what's out on stage with him.
+    var tint = Moving(Show.color(of: .goodOl)), props: [Prop] = []
     private var landed: PooType?
     private var toured = 0.0, hasToured = false
     private(set) var cues: [Cue] = []
@@ -209,7 +212,7 @@ public struct Show: Sendable {
         case .friend: friend
         }
     }
-    private mutating func change(_ who: Who, _ go: (inout Actor) -> Void) {
+    mutating func change(_ who: Who, _ go: (inout Actor) -> Void) {
         switch who {
         case .me: go(&me)
         case .guest: if guest != nil { go(&guest!) }
@@ -226,7 +229,7 @@ public struct Show: Sendable {
         var doing = Doing(act: act, at: t, x0: now.x)
         more(&doing)
         change(who) {
-            ($0.from, $0.doing) = (now, doing)
+            ($0.from, $0.doing, $0.shift) = (now, doing, nil)
             if [.home, .run, .tumble, .walk].contains(act) { $0.looking = nil }
         }
     }
@@ -259,11 +262,16 @@ public struct Show: Sendable {
 
     /// Curtain up. He comes on a different way in different outfits. Asleep, it's the night and you've crept in on him.
     public mutating func enter(at t: Double, saying line: String, for hold: Double = 2.6, asleep: Bool = false) {
+        doEnter(at: t, saying: line, for: hold, asleep: asleep)
+        smoothly(t) { _ in }
+    }
+    private mutating func doEnter(at t: Double, saying line: String, for hold: Double, asleep: Bool) {
         (cues, guest, friend, self.line, phase, hasSign, settled, landed) = ([], nil, nil, [], .on, false, t + 0.9, kind)
         (lastTouch, bore, pokes, held, band, speed) = (t, 0, [], nil, 0, 0)
         (question, hint, smackAt) = (nil, nil, nil)
         (hasShownOutfit, hasToured, hasBrush) = (false, false, memory.brushDay != today)
-        (me.pulled, me.doing, me.from, me.looking) = (nil, Doing(), nil, nil)
+        (me.pulled, me.doing, me.from, me.looking, me.shift) = (nil, Doing(), nil, nil, nil)
+        (tint, props) = (Moving(Self.color(of: kind)), [])
         hush()
         if asleep {
             (me.doing.act, phase, asleepAt) = (.sleep, .asleep, t - 9)
@@ -351,7 +359,8 @@ public struct Show: Sendable {
     }
 
     /// Something was touched. True if that only woke him.
-    @discardableResult public mutating func touch(at t: Double) -> Bool {
+    @discardableResult public mutating func touch(at t: Double) -> Bool { smoothly(t) { $0.doTouch(at: t) } }
+    private mutating func doTouch(at t: Double) -> Bool {
         let wasAsleep = phase == .asleep
         lastTouch = t
         if let guest { self.guest?.patience = min(guest.came + 75, max(guest.patience, t + 12)) }
@@ -380,7 +389,8 @@ public struct Show: Sendable {
     }
 
     /// The wheel's turning, this fast in degrees a second and on this kind. No speed is stopped.
-    public mutating func turn(at t: Double, to kind: PooType, speed: Double, clockwise: Bool, by degrees: Double = 0) {
+    public mutating func turn(at t: Double, to kind: PooType, speed: Double, clockwise: Bool, by degrees: Double = 0) { smoothly(t) { $0.doTurn(at: t, to: kind, speed: speed, clockwise: clockwise, by: degrees) } }
+    private mutating func doTurn(at t: Double, to kind: PooType, speed: Double, clockwise: Bool, by degrees: Double = 0) {
         toured += degrees
         if kind != self.kind {
             self.kind = kind
@@ -427,7 +437,8 @@ public struct Show: Sendable {
     }
 
     /// It's stopped on one.
-    public mutating func land(at t: Double) {
+    public mutating func land(at t: Double) { smoothly(t) { $0.doLand(at: t) } }
+    private mutating func doLand(at t: Double) {
         let was = landed
         (settled, landed) = (t, kind)
         rest(t)
@@ -465,7 +476,8 @@ public struct Show: Sendable {
         return nil
     }
 
-    public mutating func poke(at t: Double, _ x: Double, _ y: Double) {
+    public mutating func poke(at t: Double, _ x: Double, _ y: Double) { smoothly(t) { $0.doPoke(at: t, x, y) } }
+    private mutating func doPoke(at t: Double, _ x: Double, _ y: Double) {
         let hitOne = who(at: t, x, y) ?? (phase == .out ? nil : .me)
         if touch(at: t) { return }
         finger(at: t, x, y)
@@ -577,7 +589,8 @@ public struct Show: Sendable {
         }
     }
 
-    public mutating func letGo(at t: Double) {
+    public mutating func letGo(at t: Double) { smoothly(t) { $0.doLetGo(at: t) } }
+    private mutating func doLetGo(at t: Double) {
         guard let who = held else { return }
         held = nil
         guard one(who)?.pulled != nil else { return }
@@ -629,7 +642,8 @@ public struct Show: Sendable {
     ///
     /// `isSure` is false when nobody knows yet whether it will get there. Then they have the high five and wait for
     /// ``sent(at:saying:waits:)``, as he'd look daft saying it was delivered.
-    public mutating func send(at t: Double, saying line: String, toNobody: Bool = false, waits: Bool = false, isSure: Bool = true) {
+    public mutating func send(at t: Double, saying line: String, toNobody: Bool = false, waits: Bool = false, isSure: Bool = true) { smoothly(t) { $0.doSend(at: t, saying: line, toNobody: toNobody, waits: waits, isSure: isSure) } }
+    private mutating func doSend(at t: Double, saying line: String, toNobody: Bool = false, waits: Bool = false, isSure: Bool = true) {
         touch(at: t)
         fetch(t)
         drop(.idle, .visit, .poke, .send, .dawdle, .coming, .chat, .climb, .leaving)
@@ -667,7 +681,8 @@ public struct Show: Sendable {
 
     /// It got there, or it's waiting for a signal, so down he goes. How long until the loo should come up to catch him: he's
     /// in the air by then.
-    public mutating func sent(at t: Double, saying line: String, waits: Bool = false) -> Double {
+    public mutating func sent(at t: Double, saying line: String, waits: Bool = false) -> Double { smoothly(t) { $0.doSent(at: t, saying: line, waits: waits) } }
+    private mutating func doSent(at t: Double, saying line: String, waits: Bool = false) -> Double {
         guard phase == .send else { return 0 }
         guard let smack = smackAt else { return max(0, dueAt - t) }
         let at = max(t, smack + 0.01)
@@ -680,7 +695,8 @@ public struct Show: Sendable {
     }
 
     /// You're back from the loo, or want a new one.
-    public mutating func again(at t: Double) {
+    public mutating func again(at t: Double) { smoothly(t) { $0.doAgain(at: t) } }
+    private mutating func doAgain(at t: Double) {
         guard phase == .send else { return }
         if me.doing.act == .jump { return climb(t, pick("climb", Lines.climb)) }
         stop(t)
@@ -736,7 +752,8 @@ public struct Show: Sendable {
     }
 
     /// Something's brewing.
-    public mutating func warn(at t: Double) {
+    public mutating func warn(at t: Double) { smoothly(t) { $0.doWarn(at: t) } }
+    private mutating func doWarn(at t: Double) {
         // It can go while you're writing for something else.
         if phase == .write { phase = .on }
         touch(at: t)
@@ -754,7 +771,8 @@ public struct Show: Sendable {
     }
 
     /// You've started or finished writing your own words.
-    public mutating func write(at t: Double, _ on: Bool) {
+    public mutating func write(at t: Double, _ on: Bool) { smoothly(t) { $0.doWrite(at: t, on) } }
+    private mutating func doWrite(at t: Double, _ on: Bool) {
         touch(at: t)
         fetch(t)
         drop(.visit, .poke, .chat)
@@ -778,7 +796,8 @@ public struct Show: Sendable {
         if who == .guest { noise(who, t, pickNoise(.laugh)) }
     }
 
-    public mutating func wrote(at t: Double) {
+    public mutating func wrote(at t: Double) { smoothly(t) { $0.doWrote(at: t) } }
+    private mutating func doWrote(at t: Double) {
         hush()
         say(t, pick("wrote", Lines.wrote))
         for a in all {
@@ -801,7 +820,7 @@ public struct Show: Sendable {
             }
             let cue = cues.remove(at: next)
             finishSpecial(cue.at)
-            go(cue.go, cue.at)
+            smoothly(cue.at) { $0.go(cue.go, cue.at) }
         }
     }
 
@@ -1251,9 +1270,10 @@ public struct Show: Sendable {
     /// Nothing's going on but breathing and blinking, so it can be drawn less often.
     public func isQuiet(at t: Double) -> Bool {
         band == 0 && phase != .send && phase != .out && held == nil && t - lastTouch > 2 && t >= speech.at
+            && t - tint.at > 0.7 && !props.contains { t - $0.there.at < 0.7 }
             && !sounds.contains { t - $0.at < 1 } && !bursts.contains { t - $0.at < 1.4 }
             && all.allSatisfy { a in
-                [.home, .sleep].contains(a.doing.act) && t - a.doing.at > 1 && !(a.hits + a.nods).contains { t - $0.at < 2 } && a.pulled.map { t - $0.at > 2 } ?? true
+                [.home, .sleep].contains(a.doing.act) && t - a.doing.at > 1 && a.shift.map { t - $0.at > 0.7 } ?? true && !(a.hits + a.nods).contains { t - $0.at < 2 } && a.pulled.map { t - $0.at > 2 } ?? true
             }
     }
 

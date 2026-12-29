@@ -48,7 +48,7 @@ extension Show {
     }
 
     private static let shine = Item.shape(Shape(id: "shine", path: .everywhere, fill: .radial([.init(at: 0, color: Color(0xFFFFFF, 0.34)), .init(at: 1, color: Color(0xFFFFFF, 0))], center: Point(0, -45), radius: 225)))
-    private static let floor = Item.shape(Shape(id: "floor", path: .arc(0, 104, 130, 46), fill: .flat(Color(0)), opacity: 0.1))
+    private static let floor = Path.arc(0, 104, 130, 46)
     private static let card = Path("M-46 -28L46 -28L46 16L-46 16Z"), paper = Path(Art.paper)
 
     /// What he's saying, and a number that goes up each time he says something.
@@ -62,14 +62,19 @@ extension Show {
 
     /// `points` is how many each of its hundred gets, so that who's visiting and since when stay big enough to read.
     public func frame(at t: Double, isNight: Bool = false, points: Double = 1) -> Frame {
-        let isCalm = settled > 0 && t >= settled && ![.out, .send, .asleep, .write].contains(phase) && me.doing.act != .sleep
-        let stage = Self.stage, scene = isCalm ? kind : nil
+        let stage = Self.stage, things = props.map { ($0.kind, now($0.there, t)) }.filter { $0.1 > 0 }
         var items = [Self.shine]
-        if scene != .giant { items.append(Self.floor) }
-        func put(_ id: String, _ pieces: [Piece]?, _ at: Transform) {
-            for (i, piece) in (pieces ?? []).enumerated() { items.append(piece.item("\(id)\(i)", in: at, at: t, still: isStill)) }
+        // He's too big to be standing on anything.
+        let ground = 1 - there(.giant, t)
+        if ground > 0 { items.append(.shape(Shape(id: "floor", path: Self.floor, fill: .flat(Color(0)), opacity: 0.1 * ground))) }
+        func put(_ id: String, _ kind: PooType, _ q: Double, _ pieces: [Piece]?, _ at: Transform) {
+            guard let pieces else { return }
+            for (i, piece) in pieces.enumerated() {
+                let way = isStill ? (at: Transform(), seen: q) : Self.arrives(kind, q, i, of: pieces.count)
+                if way.seen > 0 { items.append(piece.item("\(id).\(kind)\(i)", in: at * way.at, at: t, still: isStill, opacity: way.seen)) }
+            }
         }
-        if let scene { put("behind.\(scene)", Art.behind[scene], stage) }
+        for (kind, q) in things { put("behind", kind, q, Art.behind[kind], stage) }
         let sign = signs, shown = Self.ease((t - sign.at) * 6), signed = sign.on ? shown : 1 - shown
         if signed > 0 {
             let at = stage * .move(guest == nil ? 0 : 36, 0)
@@ -78,21 +83,21 @@ extension Show {
         }
         // Yours stands in front, unless he's enormous.
         let mine = figure(me, t), others = [guest, friend].compactMap { $0 }.map { figure($0, t) }
-        for f in isHeavy ? [mine] + others : others + [mine] {
+        for f in mine.h > 150 ? [mine] + others : others + [mine] {
             items += Self.draw(f, wearing: f.who == .me ? outfit : .bare, asleep: f.who == .me && sleepiness(t) > 0.5, at: t, still: isStill, in: stage)
         }
-        if let scene {
-            if let held = Art.held[scene] {
+        for (kind, q) in things {
+            if let held = Art.held[kind] {
                 let hand = Self.handTip(mine.pose, right: true)
-                put("held.\(scene)", held, stage * .move(mine.x + (hand.x - Self.feet.x) * mine.sx, mine.y + (hand.y - Self.feet.y) * mine.sy))
+                put("held", kind, q, held, stage * .move(mine.x + (hand.x - Self.feet.x) * mine.sx, mine.y + (hand.y - Self.feet.y) * mine.sy))
             }
-            put("front.\(scene)", Art.inFront[scene], stage)
+            put("front", kind, q, Art.inFront[kind], stage)
         }
         let dark = max(isNight ? 0.18 : 0, sleepiness(t) * 0.5)
         if dark > 0 { items.append(.shape(Shape(id: "dark", path: .everywhere, fill: .flat(Color(0x0B1030)), opacity: dark))) }
         fly(t, &items)
         words(t, &items, points)
-        return Frame(background: phase == .send ? Color(0x61AFAE) : Self.color(of: kind), items: items)
+        return Frame(background: backdrop(t), items: items)
     }
 
     private func fly(_ t: Double, _ items: inout [Item]) {

@@ -164,14 +164,23 @@ extension Show {
 
     /// Somebody at a moment, on their way out of what they did before.
     func stance(_ a: Actor, _ t: Double) -> Stance {
+        let now = acting(a, t)
+        guard let shift = a.shift, t < shift.at + 0.7 else { return now }
+        return isStill ? still(shift.from, now, t - shift.at) : between(shift.from, now, Self.settle(t - shift.at))
+    }
+
+    private func acting(_ a: Actor, _ t: Double) -> Stance {
         guard let old = a.from else { return at(a, t) }
         guard t >= a.doing.at else { return old }
         let now = at(a, t), e = 1 - exp(-a.doing.act.snap * (t - a.doing.at))
-        if e > 0.999 || isStill { return now }
+        if isStill { return still(old, now, t - a.doing.at) }
+        if e > 0.999 { return now }
         func mix(_ a: Double, _ b: Double) -> Double { a + (b - a) * e }
+        // He weighs something, so he grows and rises from a standstill.
+        let k = a.doing.act.snap * (t - a.doing.at), heavy = 1 - (1 + k) * exp(-k)
         // The short way back up.
         let turned = (old.spin + 180).truncatingRemainder(dividingBy: 360), left = (turned + 360).truncatingRemainder(dividingBy: 360) - 180
-        return Stance(pose: old.pose.toward(now.pose, e), x: mix(old.x, now.x), y: mix(old.y, now.y), h: mix(old.h, now.h), spin: now.spin != 0 ? now.spin : left * (1 - e),
+        return Stance(pose: old.pose.toward(now.pose, e), x: mix(old.x, now.x), y: old.y + (now.y - old.y) * heavy, h: old.h + (now.h - old.h) * heavy, spin: now.spin != 0 ? now.spin : left * (1 - e),
                       opacity: mix(old.opacity, now.opacity), face: now.face, look: now.look)
     }
 
@@ -339,9 +348,11 @@ extension Show {
             }
         }
         // He's waiting, so he does what people do: arms down, a wave now and then, a sip.
-        if w > 4, w.truncatingRemainder(dividingBy: 11) > 2.4, [.goodOl, .splash, .explosive, .gassy, .perfect, .brick].contains(kind) {
-            (pose.left, pose.right) = (.loose, .loose)
-            if kind == .perfect || kind == .brick { pose.tilt = 0 } else { (pose.legL, pose.legR) = (0, 0) }
+        let p = w.truncatingRemainder(dividingBy: 11), down = w < 4 ? 0 : Self.ease((w - 4) / 0.4) * Self.ease((p - 2.4) / 0.4) * (1 - Self.ease((p - 10.6) / 0.4))
+        if down > 0, [.goodOl, .splash, .explosive, .gassy, .perfect, .brick].contains(kind) {
+            var rested = pose.arms(.loose, .loose)
+            if kind == .perfect || kind == .brick { rested.tilt = 0 } else { (rested.legL, rested.legR) = (0, 0) }
+            pose = pose.toward(rested, down)
         }
         if c.holds, w > 2 {
             let q = isStill ? 0 : Self.ease(sin(Self.clamp(w.truncatingRemainder(dividingBy: 6.5) - 3, 0, 1.5) / 1.5 * .pi) * 1.4)
@@ -357,10 +368,11 @@ extension Show {
 
     /// Company, making of it what they will.
     private func visitor(_ a: Actor, _ t: Double) -> Move {
-        let u = t - settled - a.slow, hasSeen = settled > 0 && u > 0, r = hasSeen ? Self.reaction(kind) : .stand
-        let isWild = u < 3.2 || hasSeen && u.truncatingRemainder(dividingBy: 11) < 2.4
-        var pose = isWild ? r : Pose(tilt: r.tilt * 0.4), x = Self.spot, y = 62.0, h: Double?
-        if isWild, hasSeen, !isStill {
+        let u = t - settled - a.slow, hasSeen = settled > 0 && u > 0, r = Self.reaction(kind), p = u.truncatingRemainder(dividingBy: 11)
+        // He takes it in, settles down, and every so often it gets him again.
+        let wild = !hasSeen ? 0 : Self.ease((u < 3.2 ? u : p) / 0.3) * (1 - Self.ease(((u < 3.2 ? u - 2.8 : p - 2)) / 0.4))
+        var pose = r, x = Self.spot, y = 62.0, h: Double?
+        if wild > 0, !isStill {
             switch kind {
             case .perfect:
                 let clap = Arm(118 + sin(u * 15) * 12, 38)
@@ -370,6 +382,8 @@ extension Show {
             default: break
             }
         }
+        pose = Pose(tilt: hasSeen ? r.tilt * 0.4 * Self.ease(u / 0.3) : 0).toward(pose, wild)
+        if wild < 0.5 { pose.face = .happy }
         if !isStill {
             if a.build.sways || hasSeen && kind == .beer { pose.tilt += sin(t * 2.1 + 1) * 7 }
             if a.build.shakes { x += sin(t * 41) * 1.2 }
@@ -377,7 +391,7 @@ extension Show {
         if a.build.floats { y = 54 + (isStill ? 0 : sin(t * 1.9) * 5) }
         if settled > 0 {
             if kind == .giant { (x, h) = (-74, a.build.size * 0.86) }
-            if kind == .explosive, isWild { x = -70 }
+            if kind == .explosive { x -= 14 * wild }
             if kind == .splash { y = 66 }
         }
         return Move(pose: pose, x: x, y: y, h: h)
