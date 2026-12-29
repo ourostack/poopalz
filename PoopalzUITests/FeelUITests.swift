@@ -128,10 +128,10 @@ final class FeelUITests: XCTestCase {
             let app = XCUIApplication()
             app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES"] + arguments
             app.launch()
-            let height = app.windows.firstMatch.frame.height
+            let window = app.windows.firstMatch.frame, height = window.height
             try XCTSkipIf(height > 820, "only a small iPhone is this short of room")
-            // How far the clock comes down, and the gap from the question to the name's label.
-            let (clock, gap): (CGFloat, CGFloat) = height < 700 ? (20, 10) : (50, 20)
+            // How far the clock comes down, and the gap from the question to the name's label. An iPhone Duo's clock is at the side.
+            let (clock, gap): (CGFloat, CGFloat) = window.width > 450 ? (0, 10) : height < 700 ? (20, 10) : (50, 20)
             func shoot(_ what: String) {
                 let shot = XCTAttachment(screenshot: app.screenshot())
                 shot.name = "your-name-\(what)-\(name)"
@@ -177,15 +177,17 @@ final class FeelUITests: XCTestCase {
             labelShows()
             if fits { reachable() }
 
-            // Both fields wrong at once. A handle you've typed in stops following the name, so it stays taken.
+            // Both fields wrong at once. A handle you've typed in stops following the name, so it stays taken. Touching a word iOS
+            // takes for a misspelling can select it, so the handle is typed again from nothing, and the name is too long either way.
             func tapAfterTheWords(_ field: XCUIElement) { field.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap() }
             let handle = app.textFields["profile.handle"].firstMatch
             tapAfterTheWords(handle)
             type("x", into: handle)
-            handle.typeText(XCUIKeyboardKey.delete.rawValue)
+            handle.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4))
+            type("ari", into: handle)
             XCTAssertTrue(app.buttons["profile.suggestion"].waitForExistence(timeout: patience), "@ari is still taken")
             tapAfterTheWords(field)
-            type("ana Grande of Boca Raton", into: field)
+            type("ana Grande of West Boca Raton", into: field)
             sleep(2)
             shoot("both wrong")
             labelShows()
