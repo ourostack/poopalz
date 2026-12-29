@@ -117,8 +117,8 @@ export async function tell(c: Pick<Ctx, "env"> & Later, note: Note, late = false
   }, until));
   const phones = Map.groupBy(results, (row) => row.account_id);
   if (late && at <= missedSince()) {
-    // They never heard, so details are news if they're shown again.
-    if (news === "details") await inTime(until, () => again(() => db.prepare("UPDATE drop_recipients SET details_told = 0 WHERE drop_id = ?2 AND to_id IN (SELECT value FROM json_each(?1))").bind(to, dropId).run(), until));
+    // Whoever they were taken back from never heard, so they're news again if they're shown again.
+    if (news === "details") await inTime(until, () => again(() => db.prepare("UPDATE drop_recipients SET details_told = 0 WHERE drop_id = ?2 AND details IS NULL AND to_id IN (SELECT value FROM json_each(?1))").bind(to, dropId).run(), until));
     if (phones.size > 0) await addOne(db, "missed_too_old", "api", phones.size);
     return [];
   }

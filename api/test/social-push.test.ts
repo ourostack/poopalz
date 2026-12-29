@@ -659,6 +659,19 @@ describe("while the database is down", () => {
     }
   });
 
+  it("details given up on while they show aren't told when who else sees them changes", async () => {
+    const [ari, sam] = await pals();
+    const theirs = await drop(sam);
+    await whileDown(() => setDetails(sam, theirs.id, { [ari.id]: LOCKED }));
+    await inside(sam, async (_it: any, state: any) => {
+      for (const [key, note] of await state.storage.list()) await state.storage.put(key, { ...note, at: new Date(Date.now() - 2 * 86_400_000 - 1000).toISOString() });
+    });
+    await aMinuteLater(sam);
+    expect(await counts()).toEqual({ missed_too_old: 1 });
+    await setDetails(sam, theirs.id, { [ari.id]: LOCKED });
+    expect(sent).toEqual([]);
+  });
+
   it("a reaction changed while it waits says and counts what it is now, streak and all", async () => {
     const [ari, sam] = await pals();
     const pushed = async () => {
