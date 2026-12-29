@@ -137,9 +137,19 @@ final class DuoUITests: XCTestCase {
         guard field.waitForExistence(timeout: patience), keyboard.waitForExistence(timeout: patience) else {
             return XCTFail("\(posture): tapping the line should bring up a box and the keyboard", file: file, line: line)
         }
-        // It used to come and go, so once isn't enough.
-        XCTAssertFalse(field.waitForNonExistence(timeout: 5), "\(posture): the box went away by itself", file: file, line: line)
-        guard field.exists else { return }
+        // It used to come and go without end, so once isn't enough. One look that misses it isn't either: a recording has
+        // shown the box on screen all through a look that said it had gone.
+        var looks = 0, missed = 0
+        let end = Date(timeIntervalSinceNow: 5)
+        while Date() < end || looks < 5 {
+            looks += 1
+            if !field.exists { missed += 1 }
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.3))
+        }
+        XCTAssertLessThanOrEqual(missed, 1, "\(posture): the box went away by itself, in \(missed) of \(looks) looks", file: file, line: line)
+        guard field.waitForExistence(timeout: 5) else {
+            return XCTFail("\(posture): the box went away by itself and stayed away", file: file, line: line)
+        }
         XCTAssertTrue(keyboard.exists, "\(posture): the keyboard went away by itself", file: file, line: line)
         let fold = element(app, "ouro.fold").frame
         XCTAssertFalse(fold.isEmpty, "\(posture): the screen should stay split at the fold", file: file, line: line)
