@@ -28,6 +28,7 @@ struct MeView: View {
                     if model.log.count > 0, !besideTheLog { logLink }
                     if model.isSignedIn, let id = model.account?.id, let trouble = model.backup.trouble(accountID: id) { backupTrouble(trouble) }
                     if model.saysWhereStopped { whereStopped }
+                    PingsRow(id: "me.pings")
                     if !model.redFlags.isEmpty { RedFlagCard(flags: model.redFlags) }
                     GutReportCard(report: model.report, hasLog: model.log.count > 0)
                     VStack(spacing: 0) {
@@ -166,19 +167,47 @@ enum Links {
     static let tellUs = URL(string: "mailto:support@poopalz.com?subject=\("Poopalz idea (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"))".addingPercentEncoding(withAllowedCharacters: .alphanumerics)!)")!
 }
 
+/// Says this phone doesn't hear about your pals, and turns that on. Gone once it does. Off is a fine answer, so nothing
+/// opens by itself and nothing asks again.
+struct PingsRow: View {
+    @Environment(AppModel.self) private var model
+    let id: String
+
+    var body: some View {
+        if let pings = model.pings, pings != .on {
+            Button { Task { await model.turnOnPings() } } label: {
+                if pings == .broken {
+                    MeRow("Pings aren't getting through", detail: "Tap to try again.", systemImage: "bell.badge.slash.fill")
+                } else {
+                    MeRow("Pings are off", detail: "Tap to hear when a pal drops one.", systemImage: "bell.slash.fill")
+                }
+            }
+            .buttonStyle(.ouroPress)
+            .accessibilityHint(pings == .off ? "Opens the iPhone's Settings" : "")
+            .accessibilityIdentifier(id)
+        }
+    }
+}
+
 /// A row on Me that goes somewhere.
 private struct MeRow: View {
     let title: String
+    let detail: String?
     let systemImage: String
 
-    init(_ title: String, systemImage: String) {
-        (self.title, self.systemImage) = (title, systemImage)
+    init(_ title: String, detail: String? = nil, systemImage: String) {
+        (self.title, self.detail, self.systemImage) = (title, detail, systemImage)
     }
 
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: systemImage).accessibilityHidden(true)
-            Text(title).multilineTextAlignment(.leading)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                if let detail { Text(detail).font(.poopalz(.footnote, weight: .regular)).foregroundStyle(Palette.muted) }
+            }
+            .multilineTextAlignment(.leading)
+            .padding(.vertical, detail == nil ? 0 : 10)
             Spacer(minLength: 0)
             Image(systemName: "chevron.right").font(.footnote.weight(.bold)).accessibilityHidden(true)
         }
