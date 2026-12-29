@@ -17,7 +17,7 @@ for t in x86_64-unknown-linux-android28 aarch64-unknown-linux-android28 armv7-un
   mkdir -p out-$a; for x in DoorTry Speed; do f=$(find .a-$a -name $x -type f -perm -u+x | head -1); [ -n "$f" ] && cp $f out-$a/; done
   L=$(dirname "$(find ~/.config/swiftpm/swift-sdks ~/.swiftpm -path "*$a*" -name libswiftCore.so 2>/dev/null | head -1)"); N=$(find $ANDROID_NDK_HOME -name libc++_shared.so -path "*/${a%v7}-linux*" | head -1)
   for r in 1 2 3 4 5; do for f in out-$a/*; do for n in $(llvm-readelf -d $f 2>/dev/null | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p'); do [ -f "$L/$n" ] && [ ! -f out-$a/$n ] && cp $L/$n out-$a/; [ $n = libc++_shared.so ] && cp $N out-$a/; done; done; done
-  llvm-strip out-$a/*; abi=$(case $a in armv7) echo armeabi-v7a;; aarch64) echo arm64-v8a;; *) echo $a;; esac); J=phone/app/src/main/jniLibs/$abi; mkdir -p $J; for f in out-$a/*; do n=$(basename $f); case $n in *.so) cp $f $J/;; *) cp $f $J/lib$n.so;; esac; done; echo "BUILT $a: $(file -b out-$a/Speed | cut -c1-60), $(cat out-$a/* | wc -c) bytes, zipped $(cat out-$a/* | gzip -9 | wc -c)"
+  llvm-strip out-$a/*; case $a in armv7) abi=armeabi-v7a;; aarch64) abi=arm64-v8a;; *) abi=$a;; esac; J=phone/app/src/main/jniLibs/$abi; mkdir -p $J; for f in out-$a/*; do n=$(basename $f); case $n in *.so) cp $f $J/;; *) cp $f $J/lib$n.so;; esac; done; echo "BUILT $a: $(file -b out-$a/Speed | cut -c1-60), $(cat out-$a/* | wc -c) bytes, zipped $(cat out-$a/* | gzip -9 | wc -c)"
 done
 for abi in armeabi-v7a arm64-v8a x86_64; do for x in DoorTry Speed; do [ -f phone/app/src/main/jniLibs/$abi/lib$x.so ] || { echo "$x is missing for $abi"; exit 1; }; done; done
 set -e
