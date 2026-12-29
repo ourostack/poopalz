@@ -405,9 +405,8 @@ final class FirstDropUITests: XCTestCase {
         proof("backup-on")
         // The note above it went, so the switch may be under the title.
         app.swipeDown(velocity: .slow)
-        app.switches["me.backup"].firstMatch.switches.firstMatch.tap()
         let stop = app.buttons["Stop"]
-        XCTAssertTrue(stop.waitForExistence(timeout: patience))
+        flip(app.switches["me.backup"].firstMatch, in: app, toBring: stop, "Poopalz should ask before it stops the backup")
         proof("backup-stop")
         stop.tap()
         XCTAssertTrue(app.buttons["me.backedUp"].waitForNonExistence(timeout: patience))
@@ -730,10 +729,9 @@ final class FirstDropUITests: XCTestCase {
             for _ in 0..<4 where !remember.isHittable { app.swipeUp() }
             return remember
         }
-        func flip(_ toggle: XCUIElement) { toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap() }
-        func answer(_ label: String, saving name: String) {
+        func turnOn(_ toggle: XCUIElement, in app: XCUIApplication, answering label: String, saving name: String) {
             let button = springboard.alerts.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch
-            XCTAssertTrue(button.waitForExistence(timeout: patience), "iOS should ask")
+            flip(toggle, in: app, toBring: button, "iOS should ask")
             proof(name)
             button.tap()
         }
@@ -746,8 +744,7 @@ final class FirstDropUITests: XCTestCase {
         var remember = openSettings(app)
         XCTAssertEqual(remember.value as? String, "0")
         proof("where-switch")
-        flip(remember)
-        answer("Don", saving: "where-ios-asks")
+        turnOn(remember, in: app, answering: "Don", saving: "where-ios-asks")
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Turn on Location'")).firstMatch.waitForExistence(timeout: patience))
         wait(for: "value == '0'", on: remember)
         sleep(1)
@@ -759,8 +756,7 @@ final class FirstDropUITests: XCTestCase {
         app = launch(args)
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
         remember = openSettings(app)
-        flip(remember)
-        answer("Allow While", saving: "where-ios-asks-again")
+        turnOn(remember, in: app, answering: "Allow While", saving: "where-ios-asks-again")
         wait(for: "value == '1'", on: remember)
         openTab("Drop", in: app)
         app.buttons["wheel.drop"].tap()
@@ -802,9 +798,8 @@ final class FirstDropUITests: XCTestCase {
         // Forgotten, all of it: no map left to swipe to.
         wait(for: "isHittable == true", on: app.buttons["me.review"])
         remember = openSettings(app)
-        flip(remember)
         let forget = app.buttons["Forget"].firstMatch
-        XCTAssertTrue(forget.waitForExistence(timeout: patience))
+        flip(remember, in: app, toBring: forget, "Poopalz should ask before it forgets")
         proof("where-forget")
         forget.tap()
         wait(for: "value == '0'", on: remember)
@@ -831,9 +826,8 @@ final class FirstDropUITests: XCTestCase {
         XCUIApplication().resetAuthorizationStatus(for: .location)
         var app = launch(args + ["-PoopalzTab", "me"])
         var remember = openSettings(app, through: "me.settings")
-        remember.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
         let once = springboard.alerts.buttons["Allow Once"]
-        XCTAssertTrue(once.waitForExistence(timeout: patience), "iOS should ask")
+        flip(remember, in: app, toBring: once, "iOS should ask")
         once.tap()
         wait(for: "value == '1'", on: remember)
 

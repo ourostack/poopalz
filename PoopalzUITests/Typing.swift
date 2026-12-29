@@ -12,4 +12,19 @@ extension XCTestCase {
         let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", text), object: field)
         XCTAssertEqual(XCTWaiter().wait(for: [typed], timeout: 120), .completed, "\"\(text)\" never reached the field", file: file, line: line)
     }
+
+    /// Touches a switch, then waits for the question it brings. It holds for 0.2 seconds because iOS's switch often ignores a
+    /// touch the app sees last 60 ms or less. `tap()` lasts about 70, and on a busy Mac the app can hear of its start 40 late (#387).
+    /// It touches once: a second touch could hide a freeze, or land on a question that had only just come.
+    func flip(_ toggle: XCUIElement, in app: XCUIApplication, toBring question: XCUIElement, _ missing: String, file: StaticString = #filePath, line: UInt = #line) {
+        func fail(_ what: String) {
+            guard MainActor.assumeIsolated({ (try? app.snapshot()) != nil }) else { return XCTFail("\(what), and the app isn't answering", file: file, line: line) }
+            let value = toggle.exists ? toggle.value as? String ?? "nothing" : "nothing, because it's gone"
+            XCTFail("\(what). The app is answering, and the switch says \(value)", file: file, line: line)
+        }
+        let reachable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: toggle)
+        guard XCTWaiter().wait(for: [reachable], timeout: patience) == .completed else { return fail("The switch can't be touched") }
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).press(forDuration: 0.2)
+        if !question.waitForExistence(timeout: patience) { fail(missing) }
+    }
 }
