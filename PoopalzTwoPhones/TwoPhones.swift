@@ -4,7 +4,7 @@ import XCTest
 /// The whole first run, by two people at once on two iPhones, against the real API on this computer
 /// (scripts/walk-api.mjs). Riley signs up and shares a link; Jordan opens it, joins, and Riley hears about it. Riley
 /// drops one, and Jordan hears and comes to mess about in Riley's loo until they've both flushed. Then Jordan reacts, and Riley
-/// hears that too. Where there are pushes, each "hears" is a real one from
+/// hears that too, and sends the same line again. Where there are pushes, each "hears" is a real one from
 /// Apple, with the app closed. On GitHub's Macs no push can come, so there it's what the app shows when you come back.
 final class TwoPhones: XCTestCase {
     /// How long to wait for anything on screen. A wait ends as soon as it's met, and GitHub's Macs can be very slow.
@@ -46,6 +46,9 @@ final class TwoPhones: XCTestCase {
         try phone.wait(for: "away", timeout: turn)
         try openTab(phone, "Drop")
         await record(phone, "start")
+        let line = app.buttons["line.text"]
+        XCTAssertTrue(line.waitForExistence(timeout: patience))
+        let picked = line.label
         try tap(phone, "wheel.drop")
         XCTAssertTrue(app.buttons["celebration.done"].waitForExistence(timeout: patience))
         phone.shot("dropped")
@@ -62,6 +65,27 @@ final class TwoPhones: XCTestCase {
         let fire = app.descendants(matching: .any).matching(NSPredicate(format: "label == '🔥 from Jordan'")).firstMatch
         XCTAssertTrue(fire.waitForExistence(timeout: patience), "Riley's feed doesn't say Jordan reacted")
         phone.shot("jordan-reacted")
+
+        // The same line again. The card offers another first, and 🎲 gets back to it.
+        try openTab(phone, "Drop")
+        XCTAssertTrue(line.waitForExistence(timeout: patience))
+        XCTAssertNotEqual(line.label, picked, "the card offers what Riley just sent")
+        for _ in 0..<10 where line.label != picked {
+            let before = line.label
+            try tap(phone, "line.another")
+            let rolled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@", before), object: line)
+            XCTAssertEqual(XCTWaiter().wait(for: [rolled], timeout: patience), .completed, "🎲 did nothing")
+        }
+        XCTAssertEqual(line.label, picked, "🎲 never came back round to it")
+        phone.shot("same-line-again")
+        try tap(phone, "wheel.drop")
+        try tap(phone, "celebration.done")
+        XCTAssertTrue(app.buttons["play.area"].waitForNonExistence(timeout: patience))
+        try openTab(phone, "Feed")
+        try saysTwice(picked)
+        phone.shot("both-say-it")
+        try phone.post("sent-again", picked)
+        try phone.wait(for: "read-both", timeout: turn)
         try phone.post("done")
     }
 
@@ -92,7 +116,15 @@ final class TwoPhones: XCTestCase {
         try tap(phone, "react.Fire")
         XCTAssertTrue(app.buttons["react.Fire"].waitForNonExistence(timeout: patience))
         phone.shot("reacted")
+        phone.goHome()
         try phone.post("reacted")
+
+        let picked = try phone.wait(for: "sent-again", timeout: turn)
+        try hear(phone, picked)
+        try openTab(phone, "Feed")
+        try saysTwice(picked)
+        phone.shot("both-say-it")
+        try phone.post("read-both")
         // Riley's test still needs this one: when either ends, the other stops waiting.
         try phone.wait(for: "done", timeout: turn)
     }
@@ -452,6 +484,12 @@ final class TwoPhones: XCTestCase {
         try tap(phone, "details.done")
         try openTab(phone, "Feed")
         XCTAssertTrue(app.buttons["feed.react"].firstMatch.waitForExistence(timeout: patience))
+    }
+
+    /// Riley sent this line twice, and The Toilet shows it on both.
+    @MainActor private func saysTwice(_ line: String) throws {
+        let both = app.staticTexts.matching(NSPredicate(format: "identifier == 'feed.line' AND label == %@", line)).element(boundBy: 1)
+        XCTAssertTrue(both.waitForExistence(timeout: patience), "The Toilet doesn't show \"\(line)\" on both of Riley's")
     }
 
     /// The row of faces reads as one line.

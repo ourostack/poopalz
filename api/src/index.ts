@@ -2,16 +2,16 @@ import { alreadyHasAccount, clearExpired, identityRows, newSecret, postChallenge
 import PostalMime from "postal-mime";
 import type { Env } from "./env";
 import { getBowl, putBowlKey, putDetails } from "./bowl";
-import { authenticate, later, me, missedSince, notify, sendMissed, type Account, type Ctx } from "./context";
+import { authenticate, forgetOld, later, me, notify, sendMissed, type Account, type Ctx } from "./context";
 import { claimInvites, findPals, hideSuggestion, setFindable } from "./findpals";
 import { assertKind, cleanHandle, suggestHandle, cleanWords } from "./handles";
 import { deleteLog, getLog, putLog } from "./gutlog";
 import { ApiError, INVITE_ALPHABET, errorResponse, json, nowIso, onlyKeys, randomFrom, readJson, sha256Hex } from "./http";
 import { acceptRequest, addPal, areMutualPals, askPal, blockAccount, cancelInvite, createInvite, declineRequest, getInvite, inviteSent, listPals, newInviteCode, patchPal, removePal } from "./pals";
 import { PICTURE_EMOJI, getPicture, isTheirPicture, postPicture } from "./pictures";
-import { buildCompanyPush, buildDropPush, buildReactionPush, type Says } from "./push";
+import { again, buildCompanyPush, buildDropPush, buildReactionPush, named, ourLine, type Device, type Says } from "./push";
 import { LIMITS, clientIp, enforce } from "./ratelimit";
-import { deleteSession, postSignIn, postSignInCode, postSignInEmail, revokeSignIns, signInWith } from "./signin";
+import { addressOf, deleteSession, postSignIn, postSignInCode, postSignInEmail, revokeSignIns, signInWith } from "./signin";
 import { answered, dayOf, rise } from "./streaks";
 import { addOne, postDiagnostics, postEvents } from "./telemetry";
 import { LONGEST_MS, company, goIn, goToo, leave, reacted, visit, open, type MyDrop } from "./loo";
@@ -78,11 +78,11 @@ async function createAccount(c: Ctx): Promise<Response> {
         ).bind(id, tokenHash, name, handle, inviteCode, nowIso()),
         ...identityRows(c.env.DB, proof, id),
       ]);
-      await claimInvites(c, { id, name }, proof.kind === "apple" ? proof.email : proof.subject);
+      await claimInvites(c, { id, name }, addressOf(proof));
       // Only a build that shows the switch in sign-up asks for this. If it fails the account still stands, and the app shows it's off.
       const account = { id, findable: 0 };
       if (body.findable === true) await setFindable(c, account, true, true).catch((err) => console.error("findable at sign-up", err));
-      return json({ id, token, name, handle, inviteCode, signIns: [proof.kind, ...(proof.kind === "apple" && proof.email ? ["email"] : [])], findable: account.findable === 1, byPhone: account.findable === 1 && proof.kind === "phone" }, 201);
+      return json({ id, token, name, handle, inviteCode, signIns: [proof.kind, ...(proof.email ? ["email"] : [])], findable: account.findable === 1, byPhone: account.findable === 1 && proof.kind === "phone" }, 201);
     } catch (err) {
       if (chosen && handleTaken(err)) throw takenError(chosen);
       if (alreadyHasAccount(err)) throw new ApiError(409, "identity_taken", "You already have an account. Sign in again to open it.");
@@ -175,32 +175,44 @@ async function deleteMe(c: Ctx): Promise<Response> {
 }
 
 const APNS_TOKEN = /^[0-9a-fA-F]{32,200}$/;
+/** Firebase says only that a token is text. Today's have letters, digits, `:`, `-` and `_`. */
+const FCM_TOKEN = /^[A-Za-z0-9_:.-]{20,1024}$/;
 
-async function putDevice(c: Ctx): Promise<Response> {
-  const account = await authenticate(c);
-  const body = await readJson(c.request);
+/** What to register: an iPhone's `apnsToken` and `environment`, or an Android phone's `fcmToken`. */
+function readDevice(body: Record<string, unknown>): Device {
+  if (body.fcmToken !== undefined) {
+    if (typeof body.fcmToken !== "string" || !FCM_TOKEN.test(body.fcmToken)) throw new ApiError(400, "invalid_fcm_token", "fcmToken must be a Firebase registration token.");
+    return { apns_token: body.fcmToken, environment: "fcm" };
+  }
   const apnsToken = typeof body.apnsToken === "string" ? body.apnsToken.trim().toLowerCase() : "";
   if (!APNS_TOKEN.test(apnsToken)) throw new ApiError(400, "invalid_apns_token", "apnsToken must be a hex APNs device token.");
   const environment = body.environment ?? "production";
   if (environment !== "sandbox" && environment !== "production") {
     throw new ApiError(400, "invalid_environment", 'environment must be "sandbox" or "production".');
   }
+  return { apns_token: apnsToken, environment };
+}
+
+async function putDevice(c: Ctx): Promise<Response> {
+  const account = await authenticate(c);
+  const device = readDevice(await readJson(c.request));
   // A token belongs to one install; if it moved accounts, it moves with it.
   await c.env.DB.prepare(
     `INSERT INTO devices (apns_token, account_id, environment, updated_at) VALUES (?1, ?2, ?3, ?4)
      ON CONFLICT(apns_token) DO UPDATE SET account_id = excluded.account_id,
        environment = excluded.environment, updated_at = excluded.updated_at`,
   )
-    .bind(apnsToken, account.id, environment, nowIso())
+    .bind(device.apns_token, account.id, device.environment, nowIso())
     .run();
-  later(c, () => sendMissed(c.env, account.id, { apns_token: apnsToken, environment }));
-  return json({ device: { apnsToken, environment } }, 201);
+  later(c, () => sendMissed(c.env, account.id, device));
+  const { apns_token: token, environment } = device;
+  return json({ device: environment === "fcm" ? { fcmToken: token } : { apnsToken: token, environment } }, 201);
 }
 
 async function deleteDevice(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
-  const token = decodeURIComponent(c.params[0]).toLowerCase();
-  await c.env.DB.prepare("DELETE FROM devices WHERE apns_token = ?1 AND account_id = ?2").bind(token, account.id).run();
+  const token = decodeURIComponent(c.params[0]);
+  await c.env.DB.prepare("DELETE FROM devices WHERE apns_token IN (?1, lower(?1)) AND account_id = ?2").bind(token, account.id).run();
   return json({ ok: true });
 }
 
@@ -212,8 +224,8 @@ const CLIENT_ID = /^[A-Za-z0-9_-]{8,64}$/;
 const isMuzzled = async (db: D1Database, id: string): Promise<boolean> =>
   (await db.prepare("SELECT 1 FROM accounts WHERE id = ?1 AND muzzled = 1").bind(id).first()) !== null;
 
-interface DropRow { id: string; type: PooType; at: string; words: string | null; recipient_count: number }
-const A_DROP = "SELECT d.id, d.type, d.at, d.words, (SELECT COUNT(*) FROM drop_recipients r WHERE r.drop_id = d.id) AS recipient_count FROM drops d";
+interface DropRow { id: string; type: PooType; at: string; words: string | null; our_line: string | null; recipient_count: number }
+const A_DROP = "SELECT d.id, d.type, d.at, d.words, d.our_line, (SELECT COUNT(*) FROM drop_recipients r WHERE r.drop_id = d.id) AS recipient_count FROM drops d";
 
 /** Their build can read a kind it doesn't know. */
 const anyKind = (c: Ctx): boolean => c.request.headers.get(KINDS) === "any";
@@ -221,8 +233,10 @@ const anyKind = (c: Ctx): boolean => c.request.headers.get(KINDS) === "any";
 const existingDrop = (db: D1Database, accountId: string, clientId: string) =>
   db.prepare(`${A_DROP} WHERE d.from_id = ?1 AND (d.client_id = ?2 OR d.landed_id = ?2) ORDER BY d.landed_id IS ?2 DESC LIMIT 1`).bind(accountId, clientId).first<DropRow>();
 
-const answer = (c: Ctx, { id, type, at, words, recipient_count }: DropRow) => ({ id, type: readable(type, anyKind(c)), at, recipientCount: recipient_count, ...(words !== null && { words }) });
-const already = (c: Ctx, drop: DropRow): Response => json({ drop: answer(c, drop), duplicate: true }, 200);
+/** What a drop said, with its sender's name in it: their own words, or our line. Neither on one from before we kept lines. */
+const saying = ({ words, our_line }: Pick<DropRow, "words" | "our_line">, name: string) => (words !== null ? { words } : our_line !== null ? { ourLine: named(our_line, name) } : {});
+const answer = (c: Ctx, { id, type, at, recipient_count, ...said }: DropRow, name: string) => ({ id, type: readable(type, anyKind(c)), at, recipientCount: recipient_count, ...saying(said, name) });
+const already = (c: Ctx, drop: DropRow, name: string): Response => json({ drop: answer(c, drop, name), duplicate: true }, 200);
 
 async function createDrop(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
@@ -255,7 +269,7 @@ async function createDrop(c: Ctx): Promise<Response> {
     // A retry of a drop we already have: answer with the original, send nothing again.
     const again = await existingDrop(db, account.id, clientId);
     if (again?.type === "warning" && type !== "warning") [brewed, sameKey] = [again.id, true];
-    else if (again) return already(c, again);
+    else if (again) return already(c, again, account.name);
   }
 
   let at = nowIso();
@@ -289,18 +303,19 @@ async function createDrop(c: Ctx): Promise<Response> {
   // A poo always goes out. Words that can't go with it are left behind, and the answer says so.
   const words = body.words === undefined || (await isMuzzled(db, account.id)) ? null : cleanWords(body.words);
   const says: Says = { line: (body.line as number | undefined) ?? Math.floor(Math.random() * 100), ...(words && { words }) };
-  const landing = () => (brewed && type !== "warning" ? land(db, account.id, brewed, type, clientId, body.words === undefined ? undefined : words, recipients) : null);
+  const our_line = words ? null : ourLine(type, says.line);
+  const landing = () => (brewed && type !== "warning" ? land(db, account.id, brewed, type, clientId, body.words === undefined ? undefined : words, our_line, recipients) : null);
   let landed = await landing();
   // It landed already, on another phone of theirs.
-  if (landed && !landed.now && recipients.length === 0) return already(c, landed);
+  if (landed && !landed.now && recipients.length === 0) return already(c, landed, account.name);
   // Or the same one got here twice at once, from the app and from iOS, and the other landed it.
   const twin = landed && !landed.now && clientId ? await existingDrop(db, account.id, clientId) : null;
-  if (twin && twin.type !== "warning") return already(c, twin);
+  if (twin && twin.type !== "warning") return already(c, twin, account.name);
   let id: string = crypto.randomUUID();
   while (!landed?.now) try {
     await db.batch([
-      db.prepare("INSERT INTO drops (id, from_id, type, at, client_id, landed_id, day, words) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")
-        .bind(id, account.id, type, at, sameKey ? null : clientId, sameKey ? clientId : null, dayOf(body.day, at), words),
+      db.prepare("INSERT INTO drops (id, from_id, type, at, client_id, landed_id, day, words, our_line) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)")
+        .bind(id, account.id, type, at, sameKey ? null : clientId, sameKey ? clientId : null, dayOf(body.day, at), words, our_line),
       ...recipients.map((to) => db.prepare("INSERT INTO drop_recipients (drop_id, to_id) VALUES (?1, ?2)").bind(id, to)),
       db.prepare("UPDATE accounts SET poo_count = poo_count + 1 WHERE id = ?1").bind(account.id),
     ]);
@@ -309,7 +324,7 @@ async function createDrop(c: Ctx): Promise<Response> {
     // Two with one key raced, and the unique index let one in. A retry is answered with it. A 🚨 lands.
     const again = clientId && (await existingDrop(db, account.id, clientId));
     if (!again) throw err;
-    if (sameKey || again.type !== "warning" || type === "warning") return already(c, again);
+    if (sameKey || again.type !== "warning" || type === "warning") return already(c, again, account.name);
     [brewed, sameKey] = [again.id, true];
     landed = await landing();
   }
@@ -341,14 +356,14 @@ async function createDrop(c: Ctx): Promise<Response> {
     console.error("loo failed", err);
   }
   // Somebody whose 🚨 has landed was in there already.
-  await tell(c, account, mine, says, toTell, seated, because, landed?.now === true);
+  await tell(c, account, mine, landed?.now && landed.words ? { ...says, words: landed.words } : says, toTell, seated, because, landed?.now === true);
   if (landed?.now) {
     later(c, () => addOne(db, "brewed_landed"));
-    return json({ drop: answer(c, landed) }, 201);
+    return json({ drop: answer(c, landed, account.name) }, 201);
   }
   later(c, () => addOne(db, words ? "sent_own_words" : "sent_our_line"));
   if (type === "warning") later(c, () => addOne(db, "brewed"));
-  return json({ drop: answer(c, { id, type, at, words, recipient_count: recipients.length }) }, 201);
+  return json({ drop: answer(c, { id, type, at, words, our_line, recipient_count: recipients.length }, account.name) }, 201);
 }
 
 /**
@@ -356,22 +371,25 @@ async function createDrop(c: Ctx): Promise<Response> {
  * false when it had already landed. Null when this is a poo like any other: the 🚨 isn't one of theirs, or somebody who
  * heard it is being left out this time. `words` stay as they were when undefined, and never reach anybody new.
  */
-async function land(db: D1Database, accountId: string, id: string, type: PooType, clientId: string | null, words: string | null | undefined, to: string[]) {
+async function land(db: D1Database, accountId: string, id: string, type: PooType, clientId: string | null, words: string | null | undefined, ourLine: string | null, to: string[]) {
   const { results } = await db.prepare("SELECT to_id AS id FROM drop_recipients WHERE drop_id = ?1").bind(id).all<{ id: string }>();
   const told = results.map((row) => row.id);
   if (to.length > 0 && !told.every((one) => to.includes(one))) return null;
   const added = to.filter((one) => !told.includes(one));
-  const { meta } = await db
-    .prepare("UPDATE drops SET type = ?3, landed_id = ?4, words = CASE WHEN ?5 THEN words ELSE ?6 END WHERE id = ?1 AND from_id = ?2 AND type = 'warning' AND at > ?7")
-    .bind(id, accountId, type, clientId, words === undefined && added.length === 0 ? 1 : 0, words ?? null, new Date(Date.now() - MAX_DROP_AGE_MS).toISOString())
-    .run();
-  const now = meta.changes === 1;
-  if (now && added.length > 0) await db.batch(added.map((one) => db.prepare("INSERT OR IGNORE INTO drop_recipients (drop_id, to_id) VALUES (?1, ?2)").bind(id, one)));
-  const [drop, answered] = await Promise.all([
-    db.prepare(`${A_DROP} WHERE d.from_id = ?1 AND d.id = ?2`).bind(accountId, id).first<DropRow>(),
-    db.prepare("SELECT account_id AS id FROM answers WHERE drop_id = ?1").bind(id).all<{ id: string }>(),
+  const brewing = "id = ?1 AND from_id = ?2 AND type = 'warning' AND at > ?3";
+  const since = new Date(Date.now() - MAX_DROP_AGE_MS).toISOString();
+  // All or nothing: once it has landed, sending it again tells nobody, so whoever has to hear is found in the same go.
+  const [, landing, drops, answers] = await db.batch<unknown>([
+    db.prepare(`INSERT OR IGNORE INTO drop_recipients (drop_id, to_id) SELECT ?1, value FROM json_each(?4) WHERE EXISTS (SELECT 1 FROM drops WHERE ${brewing})`)
+      .bind(id, accountId, since, JSON.stringify(added)),
+    db.prepare(`UPDATE drops SET type = ?4, landed_id = ?5, words = CASE WHEN ?6 THEN words ELSE ?7 END, our_line = CASE WHEN ?6 AND words IS NOT NULL THEN NULL ELSE ?8 END WHERE ${brewing}`)
+      .bind(id, accountId, since, type, clientId, words === undefined && added.length === 0 ? 1 : 0, words ?? null, ourLine),
+    db.prepare(`${A_DROP} WHERE d.from_id = ?1 AND d.id = ?2`).bind(accountId, id),
+    db.prepare("SELECT account_id AS id FROM answers WHERE drop_id = ?1").bind(id),
   ]);
-  return drop && { ...drop, now, added, told: [...told, ...added], answered: answered.results.map((row) => row.id) };
+  const now = landing.meta.changes === 1;
+  const drop = drops.results[0] as DropRow | undefined;
+  return drop ? { ...drop, now, added, told: [...told, ...added], answered: (answers.results as { id: string }[]).map((row) => row.id) } : null;
 }
 
 /** The pal they went because of, and what that made their streak. */
@@ -382,12 +400,16 @@ async function tell(c: Ctx, account: Account, drop: MyDrop, says: Says, recipien
   const away = recipients.filter((to) => !seated?.see.includes(to));
   // Builds from before loos can only join the first person there, if they were told about that drop.
   const first = seated?.first && seated.first !== drop.id ? seated.first : null;
+  // If this fails they're still told, and an older build opens the feed.
   const { results } = first
-    ? await c.env.DB.prepare("SELECT to_id AS id FROM drop_recipients WHERE drop_id = ?1 UNION SELECT from_id FROM drops WHERE id = ?1").bind(first).all<{ id: string }>()
+    ? await c.env.DB.prepare("SELECT to_id AS id FROM drop_recipients WHERE drop_id = ?1 UNION SELECT from_id FROM drops WHERE id = ?1").bind(first).all<{ id: string }>().catch((err) => {
+      console.error("who was told failed", err);
+      return { results: [] as { id: string }[] };
+    })
     : { results: [] };
   const invited = new Set(results.map((row) => row.id));
   const push = (to: string[], more: { liveDropId?: string; too?: boolean; streak?: number } = {}) => {
-    if (to.length > 0) notify(c, to, account.id, says.words ? null : { kind: drop.type, line: says.line }, (line) => buildDropPush(account.name, drop.type, drop.id, { ...says, line }, more));
+    if (to.length > 0) notify(c, to, account.id, null, () => buildDropPush(account.name, drop.type, drop.id, says, more), drop.at);
   };
   const sat = new Set(landed ? [] : [...(because ? [because.of] : []), ...(seated?.asleep ?? [])]);
   const live = (to: string) => (first && invited.has(to) ? first : undefined);
@@ -427,7 +449,7 @@ async function tellCompany(c: Ctx, account: Account, because: Because): Promise<
   for (const { id, drop, who } of await company(c.env, account.id)) {
     const { results } = await c.env.DB.prepare("SELECT pal_id AS id FROM pals WHERE account_id = ?1 AND muted = 1").bind(id).all<{ id: string }>();
     const names = who.filter((one) => !results.some((muted) => muted.id === one.id)).map((one) => one.name);
-    if (names.length > 0) notify(c, [id], account.id, { kind: "company" }, (line) => buildCompanyPush(names, drop, line, id === because.of ? because.streak : 0));
+    if (names.length > 0) notify(c, [id], account.id, "company", (line) => buildCompanyPush(names, drop, line, id === because.of ? because.streak : 0));
   }
 }
 
@@ -443,6 +465,7 @@ interface FeedRow {
   type: string;
   at: string;
   words: string | null;
+  our_line: string | null;
   picture: string | null;
   details: string | null;
   from_id: string;
@@ -462,7 +485,7 @@ async function feed(c: Ctx): Promise<Response> {
 
   const { results: rows } = await db
     .prepare(
-      `SELECT d.id, d.type, d.at, d.words, d.picture, (SELECT details FROM drop_recipients WHERE drop_id = d.id AND to_id = ?1) AS details, a.id AS from_id, a.name AS from_name, a.handle AS from_handle,
+      `SELECT d.id, d.type, d.at, d.words, d.our_line, d.picture, (SELECT details FROM drop_recipients WHERE drop_id = d.id AND to_id = ?1) AS details, a.id AS from_id, a.name AS from_name, a.handle AS from_handle,
               EXISTS (SELECT 1 FROM here h WHERE h.drop_id = d.id AND h.at > ?4 AND NOT EXISTS (
                 SELECT 1 FROM here x JOIN blocks b
                   ON (b.account_id = ?1 AND b.blocked_id = x.account_id) OR (b.account_id = x.account_id AND b.blocked_id = ?1)
@@ -504,7 +527,7 @@ async function feed(c: Ctx): Promise<Response> {
     type: readable(r.type, anyKind(c)),
     at: r.at,
     mine: r.from_id === account.id,
-    ...(r.words !== null && { words: r.words }),
+    ...saying(r, r.from_name),
     ...(r.picture !== null && { picture: r.picture }),
     // Only ever the ones locked for whoever is asking.
     ...(r.details !== null && { details: JSON.parse(r.details) }),
@@ -551,12 +574,17 @@ async function react(c: Ctx): Promise<Response> {
     .bind(dropId, account.id, emoji, now, picture)
     .first<{ at: string }>())!;
   if (drop.from_id !== account.id) {
-    const [, streak] = await rise(db, drop.from_id, account.id, () => answered(db, dropId, account.id));
+    // The reaction is saved, so asking again wouldn't tell them. They hear now, without the streak if that failed.
+    const [, streak] = await rise(db, drop.from_id, account.id, () => answered(db, dropId, account.id)).catch((err) => {
+      console.error("streak failed", err);
+      later(c, () => again(() => answered(db, dropId, account.id)));
+      return [null, 0] as const;
+    });
     const seen = await reacted(c.env, dropId, account.name, emoji, picture, at, body.thrown === true);
     later(c, () => addOne(db, picture ? "reacted_picture" : (REACTION_EMOJI as readonly string[]).includes(emoji) ? "reacted_quick" : "reacted_any"));
     // Changing your mind isn't news.
     const kind = picture ? "picture" : "reaction";
-    if (!seen && at === now) notify(c, [drop.from_id], account.id, { kind }, (line) => buildReactionPush(account.name, emoji, dropId, kind, line, streak));
+    if (!seen && at === now) notify(c, [drop.from_id], account.id, kind, (line) => buildReactionPush(account.name, emoji, dropId, kind, line, streak));
   }
   return json({ reaction: { dropId, from: { id: account.id, name: account.name }, emoji, ...(picture && { picture }), at } }, 201);
 }
@@ -644,12 +672,12 @@ export default {
 
   /** Clears out what has expired: sign-in proofs, app keys no phone uses any more, pictures that were only thrown or have been taken back, rate-limit counts with their IP addresses, crash reports, and who old invites went to. */
   async scheduled(_event: ScheduledController, env: Env): Promise<void> {
+    await forgetOld(env.DB);
     await env.DB.batch([
       ...clearExpired({ db: env.DB }),
       env.DB.prepare("DELETE FROM here WHERE at < ?1").bind(new Date(Date.now() - LONGEST_MS).toISOString()),
       // A day is long enough for a loo, and for somebody to report one that was taken back.
       env.DB.prepare("DELETE FROM pictures WHERE at < ?1 AND id NOT IN (SELECT picture FROM reactions WHERE picture IS NOT NULL UNION SELECT picture FROM drops WHERE picture IS NOT NULL)").bind(new Date(Date.now() - 86_400_000).toISOString()),
-      env.DB.prepare("DELETE FROM missed WHERE created_at < ?1").bind(missedSince()),
       env.DB.prepare("DELETE FROM diagnostics WHERE received_at < ?1").bind(new Date(Date.now() - 90 * 86_400_000).toISOString()),
       env.DB.prepare("UPDATE invites SET to_hash = NULL, to_phone_hash = NULL WHERE (to_hash IS NOT NULL OR to_phone_hash IS NOT NULL) AND (joined_id IS NOT NULL OR created_at < ?1)").bind(new Date(Date.now() - 90 * 86_400_000).toISOString()),
     ]);

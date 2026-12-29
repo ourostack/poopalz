@@ -182,6 +182,7 @@ final class AppModel {
         bowl = InnerBowl(keys: logKeys, defaults: defaults)
         telemetry = Telemetry(api: api, defaults: defaults, folder: logFile.url.deletingLastPathComponent())
         pictures = Pictures(api: api)
+        lastLines = defaults.dictionary(forKey: Keys.lastLines) as? [String: Int] ?? [:]
         displayName = defaults.string(forKey: Keys.name)
         pendingInvite = defaults.string(forKey: Keys.pendingInvite)
         if let data = defaults.data(forKey: Keys.account) { account = try? JSONDecoder.poopalz.decode(Account.self, from: data) }
@@ -207,6 +208,7 @@ final class AppModel {
         static let sawReactions = "poopalz.sawReactions"
         static let sawStreaks = "poopalz.sawStreaks"
         static let ownWords = "poopalz.ownWords"
+        static let lastLines = "poopalz.lastLines"
         /// Each account's own is this with its id on the end. Builds up to 1.0 kept one for the whole phone.
         static let invited = "poopalz.invited"
         /// Whose the main log file is.
@@ -449,6 +451,8 @@ final class AppModel {
         defaults.removeObject(forKey: Keys.sawReactions)
         defaults.removeObject(forKey: Keys.sawStreaks)
         defaults.removeObject(forKey: Keys.ownWords)
+        defaults.removeObject(forKey: Keys.lastLines)
+        lastLines = [:]
         defaults.removeObject(forKey: Keys.pals)
         knowsPals = false
         (pals, requests, suggestions, waiting, asked, joinedIDs, justJoined) = ([], [], [], [], [], [], nil)
@@ -788,12 +792,20 @@ final class AppModel {
             queued.id = waiting.id
             if audience == .pals([]) {
                 queued.audience = waiting.audience
-                if says.words == nil { says = waiting.says ?? says }
-                queued.says = says
+                // A line of ours was about the 🚨. Your own words still hold.
+                if says.words == nil, let before = waiting.says, before.words != nil { says = before }
             }
         } else if audience == .pals([]), queued.brewed == nil {
             return (entry.id, .loggedOnly("Logged privately."), nil)
         }
+        // Siri and "Me too!" pick none.
+        if says.words == nil {
+            let line = says.line ?? Says.any(for: type, after: lastLines[type.rawValue])
+            says.line = line
+            lastLines[type.rawValue] = line
+            defaults.set(lastLines, forKey: Keys.lastLines)
+        }
+        queued.says = says
         // A goodbye that's still trying would flush the loo this lands in.
         if let landing = queued.brewed { PlayRoom.goodbyes.removeValue(forKey: landing)?.cancel() }
         guard account != nil else {
@@ -830,6 +842,9 @@ final class AppModel {
 
     /// The drop whose words didn't go with it.
     @ObservationIgnored private var leftBehind: String?
+
+    /// The line of ours you last sent for each kind, so the card starts at another.
+    private(set) var lastLines: [String: Int] = [:]
 
     /// The last three you wrote, newest first.
     var ownWords: [String] { defaults.stringArray(forKey: Keys.ownWords) ?? [] }
@@ -946,9 +961,9 @@ final class AppModel {
         }
         let me = account.map { PersonRef(id: $0.id, name: $0.name, handle: $0.handle) } ?? PersonRef(id: "me", name: displayName ?? "You")
         if let index = feed.firstIndex(where: { $0.id == drop.id }) {
-            (feed[index].type, feed[index].words) = (drop.type, drop.words)
+            (feed[index].type, feed[index].words, feed[index].ourLine) = (drop.type, drop.words, drop.ourLine)
         } else {
-            feed.insert(FeedItem(id: drop.id, from: me, type: drop.type, at: drop.at, mine: true, words: drop.words), at: 0)
+            feed.insert(FeedItem(id: drop.id, from: me, type: drop.type, at: drop.at, mine: true, words: drop.words, ourLine: drop.ourLine), at: 0)
             feed.sort { $0.at > $1.at }
         }
     }

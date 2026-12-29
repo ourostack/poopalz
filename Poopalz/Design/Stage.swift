@@ -29,6 +29,14 @@ enum Stage: Equatable {
         }
     }
 
+    /// The size to lay out for: `measured` without the keyboard. When the phone has been turned since, `visible` knows first,
+    /// and what iOS keeps below it (`below`), a keyboard included, is added back.
+    static func whole(_ measured: CGSize?, visible: CGSize, below: CGFloat) -> CGSize {
+        guard let measured else { return visible }
+        guard measured.width == visible.width else { return CGSize(width: visible.width, height: visible.height + below) }
+        return CGSize(width: visible.width, height: max(measured.height, visible.height))
+    }
+
     /// The stage for a container of `size`, given the hinge and the fold regions iOS reports in that container.
     static func resolve(size: CGSize, hinge: OuroHinge, regions: [OuroFoldRegion], forced: Forced? = nil) -> Stage {
         var hinge = hinge

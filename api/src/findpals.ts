@@ -33,7 +33,7 @@ export async function claimInvites(c: Ctx, account: { id: string; name: string }
        AND NOT EXISTS (SELECT 1 FROM blocks WHERE (account_id = ?1 AND blocked_id = invites.account_id) OR (account_id = invites.account_id AND blocked_id = ?1))
      GROUP BY account_id RETURNING from_id AS id`,
   ).bind(account.id, nowIso(), await keep(c.env, await sha256Hex(address)), code).all<{ id: string }>();
-  if (results.length > 0) notify(c, results.map((row) => row.id), account.id, { kind: "signup" }, (line) => buildPalPush(account, "signup", line));
+  if (results.length > 0) notify(c, results.map((row) => row.id), account.id, "signup", (line) => buildPalPush(account, "signup", line));
 }
 
 /** An invite whose phone was offline when the text went: whoever joined with it in the meantime is asked now. */
