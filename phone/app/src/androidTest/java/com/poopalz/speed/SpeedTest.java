@@ -20,7 +20,7 @@ public class SpeedTest {
         Log.i("PHONE", line);
         Bundle b = new Bundle();
         b.putString("stream", "\nPHONE " + line);
-        InstrumentationRegistry.getInstrumentation().sendStatus(0, b);
+        InstrumentationRegistry.getInstrumentation().sendStatus(2, b);
     }
 
     private String run(String program) throws Exception {
