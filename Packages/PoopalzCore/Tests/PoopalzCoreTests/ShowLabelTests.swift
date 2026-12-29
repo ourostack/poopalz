@@ -41,19 +41,20 @@ struct ShowLabelTests {
 
     /// Every kind he can be, waving, dancing, poked and pulled, with visitors of every size, on a shut Duo's wheel and an open one's.
     @Test(arguments: ShowTests.kinds) func theLabelIsNeverOverHim(kind: PooType) {
-        for (name, brief) in [("Felix", "6m ago"), ("Bartholomew", "59m ago")] {
+        for (name, brief) in [("Felix", "6m ago"), ("Bartholomew", "59m ago"), ("Jo🎉🎉", "yesterday")] {
             for guest in [PooType.goodOl, .giant, .baby, .gassy] {
                 var show = Show(seed: 3), seen = 0, waiting = 0
                 show.enter(at: 0, saying: "Hi")
                 show.turn(at: 1, to: kind, speed: 0, clockwise: true)
                 show.land(at: 1)
                 show.visit(at: 2, [.init(name: name, kind: guest, when: "a while ago", brief: brief)])
-                for i in 10..<115 {
+                for i in 10..<150 {
                     let t = Double(i) / 5
                     show.tick(at: t)
                     if i == 60 { show.poke(at: t, 40, 0) }
                     if i == 85 { show.grab(at: t, 40, 20); show.pull(at: t, -60, 0) }
                     if i == 90 { show.letGo(at: t) }
+                    if i == 120 { show.send(at: t, saying: "Off you go") }
                     for points in [0.67, 1.02] {
                         let frame = show.frame(at: t, points: points), him = Self.outline(frame)
                         var lines = 0
@@ -61,7 +62,8 @@ struct ShowLabelTests {
                             let box = Self.box(text)
                             let isClear = him.allSatisfy { $0.at.y + $0.half < box.top || $0.at.y - $0.half > box.bottom || $0.at.x - $0.half > box.right }
                             #expect(isClear, "\(text.text) by \(guest) at \(t) on a wheel of \(points), over his \(show.me.doing.act)")
-                            #expect(box.left > -101, "\(text.text) is cut by the window")
+                            let high = max(abs(box.top), abs(box.bottom)), edge = -(100 * 100 - high * high).squareRoot()
+                            #expect(box.left > edge - 1, "\(text.text) is cut by the window at \(edge), from \(box.left)")
                             if text.opacity > 0.9 { lines += 1 }
                         }
                         if i > 20, i < 60, show.me.doing.act == .home { waiting += 1; seen += lines == 2 ? 1 : 0 }
@@ -71,6 +73,46 @@ struct ShowLabelTests {
                 #expect(kind == .giant || Double(seen) > 0.7 * Double(waiting), "\(name)’s \(guest): only up for \(seen) of \(waiting)")
             }
         }
+    }
+
+    /// Poked enough, a visitor hides behind yours, and his name goes with him.
+    @Test func theLabelIsNotLeftOverNobody() {
+        var show = Show(seed: 3)
+        show.enter(at: 0, saying: "Hi")
+        show.turn(at: 1, to: .goodOl, speed: 0, clockwise: true)
+        show.land(at: 1)
+        show.visit(at: 2, [.init(name: "Felix", kind: .goodOl, when: "a while ago", brief: "6m ago")])
+        var hides = false
+        for i in 20..<130 {
+            let t = Double(i) / 10
+            show.tick(at: t)
+            if [70, 75, 80].contains(i), let guest = show.guest { show.poke(at: t, show.stance(guest, t).x, 30) }
+            guard let guest = show.guest, guest.doing.act == .hide else { continue }
+            hides = true
+            #expect(!show.frame(at: t).items.contains { if case .text(let text) = $0 { text.id.hasPrefix("tag") && text.opacity > 0 } else { false } })
+        }
+        #expect(hides)
+    }
+
+    /// Company makes yours smaller and moves him over. He gets there, and back, without a jump.
+    @Test(arguments: ShowTests.kinds) func heMakesRoomWithoutAJump(kind: PooType) {
+        var show = Show(seed: 3), last: (x: Double, h: Double)?, came = 0.0, left = 0.0
+        show.enter(at: 0, saying: "Hi")
+        show.turn(at: 1, to: kind, speed: 0, clockwise: true)
+        show.land(at: 1)
+        show.expect([.init(name: "Felix", kind: .goodOl, when: "a while ago", brief: "6m ago")], at: 5)
+        for i in 60..<6000 where left == 0 || Double(i) / 60 < left + 1 {
+            let t = Double(i) / 60
+            show.tick(at: t)
+            if came == 0, show.guest != nil { came = t }
+            if came > 0, left == 0, show.guest == nil { left = t }
+            let now = show.stance(show.me, t)
+            if let last, came > 0, t < came + 1 || left > 0 {
+                #expect(abs(now.h - last.h) < 13 && abs(now.x - last.x) < 13, "from \(last) to (\(now.x), \(now.h)) at \(t), with him there from \(came) to \(left)")
+            }
+            last = (now.x, now.h)
+        }
+        #expect(came > 0 && left > came)
     }
 }
 #endif

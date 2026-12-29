@@ -8,7 +8,7 @@ extension Show {
     /// How wide these letters are in Avenir Next Heavy, a hundred to its size. Anything not in here is as wide as they get.
     static func width(_ text: some StringProtocol) -> Double {
         text.reduce(0) { sum, letter in
-            sum + Double(widths[letter] ?? 110)
+            sum + Double(widths[letter] ?? (letter.unicodeScalars.first?.properties.isEmojiPresentation == true ? 130 : 110))
         }
     }
     private static let widths: [Character: Int] = {
@@ -29,6 +29,8 @@ extension Show {
     func label(_ g: Actor, _ t: Double, _ items: inout [Item], _ points: Double) {
         let s = stance(g, t)
         var seen = isBusy(g, t) || [.dance, .bump, .nudge].contains(me.doing.act) ? 0 : Self.clamp((t - g.came - 0.7) * 4, 0, 1)
+        // Behind yours, he isn't anywhere to be named.
+        seen = min(seen, Self.clamp((-20 - s.x) / 12, 0, 1))
         guard seen > 0 else { return }
         let big = Self.big(points), small = Self.small(points), row = Self.clamp(s.y - s.h * 1.16 - 12 * big / 13, -46, -20)
         // Between the window's edge and where his hand hangs.
@@ -44,7 +46,8 @@ extension Show {
         if half(name, size) > room { size *= room / half(name, size) }
         var lines = [(id: "tag", words: name, size: size, y: row)]
         let under = row + big
-        if !g.brief.isEmpty, half(g.brief, small) <= (wall - edge(under)) / 2 { lines.append(("tag.when", g.brief, small, under)) }
+        let fits = (wall - edge(under)) / 2 / half(g.brief, small)
+        if !g.brief.isEmpty, fits > 0.94 { lines.append(("tag.when", g.brief, small * min(1, fits), under)) }
         let left = lines.map { edge($0.y) + half($0.words, $0.size) }.max()!, right = lines.map { wall - half($0.words, $0.size) }.min()!
         let x = min(max(s.x - 6, left), right)
         // He throws his arms about, or gets pulled. It's gone before he touches it.

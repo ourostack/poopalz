@@ -157,6 +157,9 @@ extension Show {
     /// Where he stands beside company, and how tall. With a cup out to the side he takes up more of it.
     var besides: (x: Double, h: Double) { Self.scene(kind).holds ? (28, 76) : (Self.aside, min(Self.scene(kind).h, Self.beside)) }
 
+    /// How tall he is for a high five.
+    var tall: Double { guest == nil || isHeavy ? 108 : Self.beside }
+
     // MARK: Where they are
 
     /// Somebody at a moment, on their way out of what they did before.
@@ -271,7 +274,7 @@ extension Show {
         case .over: return Move(pose: Pose(right: Arm(30, -20), tilt: isMe ? -12 : 13, face: .surprised), y: 62, look: Point(4, 7))
         // The high five: a run-up, the slap, and a laugh.
         case .slap:
-            let tall = guest == nil || isHeavy ? 108 : Self.beside, q = isStill ? 1 : Self.ease((u - 0.25) / 0.22) * (1 - Self.ease((u - 0.62) / 0.25)), pose = five(isMe ? -1 : 1, q, u)
+            let q = isStill ? 1 : Self.ease((u - 0.25) / 0.22) * (1 - Self.ease((u - 0.62) / 0.25)), pose = five(isMe ? -1 : 1, q, u)
             if isMe { return Move(pose: pose, x: 46 - 10 * q, y: 62, h: tall) }
             // Whatever size he is, he jumps until the hands meet.
             let mine = Self.handTip(five(-1, 1, 0.5), right: false), his = Self.handTip(five(1, 1, 0.5), right: true)

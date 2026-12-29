@@ -319,7 +319,7 @@ public struct Show: Sendable {
 
     private mutating func next(_ t: Double) {
         guard phase == .on, !line.isEmpty else { return }
-        let visitor = line.removeFirst(), build = Build(visitor.kind)
+        let visitor = line.removeFirst(), build = Build(visitor.kind), was = stance(me, t)
         drop(.idle, .visit, .hello)
         var new = actor(.guest, build)
         (new.name, new.kind, new.when, new.brief, new.went, new.came) = (visitor.name, visitor.kind, visitor.when, visitor.brief, visitor.at, t)
@@ -330,7 +330,9 @@ public struct Show: Sendable {
         see(.me, t + 0.15, .other, there - t + 1)
         me.making = Making(face: .surprised, at: t, until: t + 0.8)
         hit(.me, t + 0.1, 3)
-        start(.me, .walk, t + 0.25) { ($0.x, $0.lasts) = (Self.aside, 0.7) }
+        start(.me, .walk, t + 0.25) { ($0.x0, $0.x, $0.lasts) = (was.x, Self.aside, 0.7) }
+        // Company makes him smaller, so he sets off from how he was without it.
+        me.from = was
         if build.stomps { for i in 1..<4 { cue(t + Double(i) * 0.45 / build.pace, .thud, .visit) } }
         cue(there, .greet, .visit)
         cue(there + 0.9, .gossip(visitor), .visit)
@@ -919,9 +921,11 @@ public struct Show: Sendable {
             cue(t + 0.5, .home(.me), .visit)
             cue(t + lasts, .gone, .leaving)
         case .gone:
+            let was = stance(me, t)
             if let guest, guest.doing.act == .walk, guest.doing.x < -100 { self.guest = nil }
             guard phase == .on else { return }
             start(.me, .home, t)
+            me.from = was
             callNext(t + 1.6)
             rest(t)
         case .nextUp:
@@ -1000,7 +1004,8 @@ public struct Show: Sendable {
         case .smack(let line):
             thumps += 1
             for a in all { hit(a.who, t, -5) }
-            burst(t, .paper, 30, 0, -40, 1.2)
+            // Where their hands meet, which is lower when he's smaller.
+            burst(t, .paper, 30, 0, 62 - 102 * tall / 108, 1.2)
             if let line { say(t, line, 1.5) }
             noise(partner, t, "SMACK!")
         // It's taking its time.
