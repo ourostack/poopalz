@@ -27,8 +27,8 @@
   --link: #2f6b6a;
   --success: var(--link);
   --poo: #71421d;
-  --font-sans: "Atkinson Hyperlegible Next", "Figtree", -apple-system, system-ui, sans-serif;
-  --font-heading: "Avenir Next", "Avenir", "Figtree", -apple-system, system-ui, sans-serif;
+  --font-sans: "Atkinson Hyperlegible Next", "Figtree", -apple-system, system-ui, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  --font-heading: "Avenir Next", "Avenir", "Figtree", -apple-system, system-ui, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
   --ouro-heading-weight: 800;
   color-scheme: light;
 }
@@ -237,3 +237,5 @@ main > section + .faq { margin-top: 0; }
 #android-status { margin-bottom: -1rem; }
 .art { display: block; width: 8rem; margin-bottom: 2rem; }
 @media (min-width: 640px) { .art { width: 11rem; } }
+.after { margin-top: 1.5rem; }
+.toc { display: flex; flex-wrap: wrap; gap: .25rem .75rem; margin: 1.5rem 0 0 -.75rem; }

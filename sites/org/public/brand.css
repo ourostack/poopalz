@@ -27,8 +27,8 @@
   --link: #2f6b6a;
   --success: var(--link);
   --poo: #71421d;
-  --font-sans: "Atkinson Hyperlegible Next", "Figtree", -apple-system, system-ui, sans-serif;
-  --font-heading: "Avenir Next", "Avenir", "Figtree", -apple-system, system-ui, sans-serif;
+  --font-sans: "Atkinson Hyperlegible Next", "Figtree", -apple-system, system-ui, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  --font-heading: "Avenir Next", "Avenir", "Figtree", -apple-system, system-ui, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
   --ouro-heading-weight: 800;
   color-scheme: light;
 }
