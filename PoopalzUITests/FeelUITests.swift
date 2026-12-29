@@ -240,10 +240,11 @@ final class FeelUITests: XCTestCase {
             feel.expect(feel.nothingOpensUnasked())
         }
     }
-    /// The app, filming itself, once `button` is there to tap.
+    /// The app, filming itself, once `button` is there to tap. Your poo holds a pose, as the loo waits about two seconds
+    /// for his act, and the film ends once everything has been still for half a second.
     private func filmed(_ tab: String, _ button: String) -> (XCUIApplication, XCUIElement) {
         let app = XCUIApplication()
-        app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", tab]
+        app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzLine", "0", "-PoopalzTab", tab]
         app.launchEnvironment = OuroFeel.injectedRecorderEnvironment ?? [:]
         app.launch()
         let button = app.buttons[button].firstMatch
