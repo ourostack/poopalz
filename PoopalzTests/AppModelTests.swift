@@ -228,6 +228,21 @@ struct AppModelTests {
         #expect(self.model().isOnboarded)
     }
 
+    /// Tests that close the app and open it again found the sign-in screen, or not, depending on how fast the Mac was (#387).
+    @Test func thePretendServerKnowsYouWhenTheAppOpensAgain() async {
+        var config = AppConfig(apiBase: AppConfig.unnamedAPIBase, fakeAPI: true, seedPals: true, invited: false, seedInvites: false,
+                               seedLog: false, lostKey: false, skipOnboarding: true, reset: true, tab: nil, offline: false)
+        let first = AppModel.live(config: config)
+        await until { first.isOnboarded }
+        #expect(first.isOnboarded)
+        (config.reset, config.skipOnboarding) = (false, false)
+        let again = AppModel.live(config: config)
+        await again.refreshPals()
+        #expect(again.isOnboarded)
+        #expect(again.account?.id == first.account?.id)
+        UserDefaults().removePersistentDomain(forName: "poopalz.fake")
+    }
+
     @Test func comingBackOnlySignsIn() async throws {
         let account = Account(id: "u1", name: "Ari", handle: "ari_m", inviteCode: "code1234", signIns: ["apple"])
         let model = model(FakePoopalzService(seed: .crowd(), account: account))
