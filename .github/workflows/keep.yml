@@ -16,5 +16,5 @@ jobs:
           swiftly install 6.4.4 --use --assume-yes --post-install-file post.sh; hash -r; sudo apt-get update -q >/dev/null; if [ -f post.sh ]; then sudo bash post.sh || true; fi
       - run: |
           . ~/.local/share/swiftly/env.sh; set -o pipefail
-          swift build -c release --product KeepTry 2>&1 | grep -vE "^\[|warning" | tail -40
-          timeout 900 .build/release/KeepTry 3000 | cut -c1-1500 | tee out.txt; grep -q 'KEEP all right' out.txt
+          timeout 1200 swift test 2>&1 | tee out.txt | grep -aE "error|recorded an issue|passed after|failed after|Fatal" | cut -c1-500 | head -70 || true
+          grep -aq 'Test run with .* passed' out.txt

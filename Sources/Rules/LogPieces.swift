@@ -4,7 +4,8 @@ import FoundationEssentials
 import Foundation
 #endif
 
-// The log read, merged and written a few entries at a time, so a tap can be answered in between.
+// The log read, merged and written a few entries at a time, so a tap can be answered in between. What was deleted, and
+// a log too unusual to read here, go in one piece.
 // Each does the ordinary case by hand. Anything it doesn't expect goes to `JSONDecoder` or `GutLog.merging`,
 // so those stay the rules, and these only have to agree with them.
 
@@ -186,8 +187,8 @@ public struct LogReader: InPieces {
             let start = i
             while i < bytes.count, bytes[i] == 45 || bytes[i] == 46 || (bytes[i] >= 48 && bytes[i] <= 57) { i += 1 }
             let digits = bytes[start..<i].drop { $0 == 45 }
-            // Only plain numbers such as -0.13. JSON has no 01, .5 or 5.
-            guard let f = digits.first, let l = digits.last, f != 46, l != 46, f != 48 || digits.count == 1 || digits.dropFirst().first == 46,
+            // Only plain numbers such as -0.13. JSON has no 01, .5 or 5., and a very long one can be too big or small for a Double.
+            guard digits.count <= 32, let f = digits.first, let l = digits.last, f != 46, l != 46, f != 48 || digits.count == 1 || digits.dropFirst().first == 46,
                   let d = Double(String(decoding: bytes[start..<i], as: UTF8.self)) else { throw Odd() }
             all.append(d)
         }
@@ -355,11 +356,13 @@ public struct LogMerger: InPieces {
 
 // MARK: Writing
 
-/// Writes just what `JSONEncoder.poopalz` does.
+/// Writes just what `JSONEncoder.poopalz` does. Where that throws, this has ``failed``.
 public struct LogWriter: InPieces {
     private let log: GutLog
     private var i = -1
     public private(set) var bytes: [UInt8] = []
+    /// A spot that isn't a number, which JSON can't hold. Never save these bytes.
+    public private(set) var failed = false
 
     public init(_ log: GutLog) { self.log = log; bytes.reserveCapacity(log.entries.count * 180 + 256) }
 
@@ -398,6 +401,7 @@ public struct LogWriter: InPieces {
             put(",\"spot\":[")
             for (k, d) in v.enumerated() {
                 if k > 0 { put(",") }
+                if !d.isFinite { failed = true }
                 let s = d.description
                 bytes.append(contentsOf: (s.hasSuffix(".0") ? String(s.dropLast(2)) : s).utf8)
             }

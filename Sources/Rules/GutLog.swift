@@ -162,7 +162,11 @@ public struct GutLog: Codable, Sendable, Equatable {
     }
 
     public mutating func removeAll(now: Date = Date()) {
-        for entry in entries { deleted = (deleted ?? [:]).merging([entry.id.uuidString: max(now.toTheMillisecond, entry.editedAt ?? .distantPast)], uniquingKeysWith: max) }
+        // All in one go: a copy of `deleted` for each entry would hold up a slow phone.
+        if !entries.isEmpty {
+            let gone = entries.map { ($0.id.uuidString, max(now.toTheMillisecond, $0.editedAt ?? .distantPast)) }
+            deleted = (deleted ?? [:]).merging(gone, uniquingKeysWith: max)
+        }
         entries.removeAll()
     }
 

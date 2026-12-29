@@ -5,7 +5,7 @@ let lean: [SwiftSetting] = Context.environment["FULL"] == nil ? [.define("LEAN")
 let package = Package(name: "SwiftBrain", platforms: [.macOS(.v15)], targets: [
     .target(name: "Rules", swiftSettings: lean),
     .executableTarget(name: "Speed", dependencies: ["Rules"], swiftSettings: lean),
-    .executableTarget(name: "KeepTry", dependencies: ["Rules"], swiftSettings: lean),
+    .testTarget(name: "RulesTests", dependencies: ["Rules"]),
     .target(name: "Door", swiftSettings: [.enableUpcomingFeature("NonisolatedNonsendingByDefault"), .enableExperimentalFeature("Extern")]),
     .executableTarget(name: "DoorTry", dependencies: ["Door"]),
     .executableTarget(name: "DoorWeb", dependencies: ["Door"]),

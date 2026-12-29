@@ -118,11 +118,13 @@ for (name, one) in [("that log", log), ("a full log", full)] {
     // Whole saves by the keeper, one drop added each time. A tap lands at a random moment of each, and waits for the piece under way.
     var keeper = LogKeeper(one, piece: piece), file = bytes, all: [Double] = [], longest: [Double] = [], waits: [Double] = [], dice = SystemRandomNumberGenerator()
     for i in 0..<60 {
-        keeper.change { $0.add(GutLogEntry(type: .goodOl, at: start.addingTimeInterval(Double(i)))) }
+        let new = GutLogEntry(type: .goodOl, at: start.addingTimeInterval(Double(i)))
+        keeper.change { $0.add(new) }
+        let save = keeper.save()!
         var got = LogKeeper.Got.go, took: [Double] = [], pick = all.last.map { Double.random(in: 0..<$0, using: &dice) } ?? 0, tapped = false
         while true {
             var want = LogKeeper.Want.pause
-            let d = inMs(clock.measure { want = keeper.next(got) })
+            let d = inMs(clock.measure { want = keeper.next(got, of: save)! })
             took.append(d)
             if !tapped, pick < d {
                 tapped = true
@@ -139,11 +141,36 @@ for (name, one) in [("that log", log), ("a full log", full)] {
         all.append(took.reduce(0, +)); longest.append(took.max()!)
         if i == 0 { print("  \(name): \(took.count) pieces, up to \(piece) entries each") }
     }
-    time("  \(name): adding one drop to it mid-save", 20) { i in let other = keeper.log; keeper.change { $0.add(GutLogEntry(type: .goodOl, at: start.addingTimeInterval(99999 + Double(i)))) }; if other.entries.isEmpty { fatalError() } }
+    time("  \(name): adding one drop to it mid-save", 20) { i in let other = keeper.log; let new = GutLogEntry(type: .goodOl, at: start.addingTimeInterval(99999 + Double(i))); keeper.change { $0.add(new) }; if other.entries.isEmpty { fatalError() } }
     say("  \(name): new save, all its pieces", all)
     say("  \(name): new save, its longest piece", longest)
     say("  \(name): a tap that lands mid-save, waits, then is done", waits)
 }
+// Clearing that log. What's deleted is read, merged and written in one piece.
+time("  clearing a log of 1500", 20) { _ in var l = log; l.removeAll(now: start) }
+var cleared = log; cleared.removeAll(now: start)
+var clearedFile = Array(try JSONEncoder.poopalz.encode(cleared)), clearedPieces: [Double] = []
+var clearing = LogKeeper(cleared, piece: piece)
+for i in 0..<20 {
+    let new = GutLogEntry(type: .goodOl, at: start.addingTimeInterval(Double(i)))
+    clearing.change { $0.add(new) }
+    let save = clearing.save()!
+    var got = LogKeeper.Got.go, longest = 0.0
+    loop: while true {
+        var want = LogKeeper.Want.pause
+        longest = max(longest, inMs(clock.measure { want = clearing.next(got, of: save)! }))
+        switch want {
+        case .read: got = .file(clearedFile)
+        case .write(let b): clearedFile = b; got = .done
+        case .pause: got = .go
+        case .saved: break loop
+        default: fatalError("the save stopped")
+        }
+    }
+    clearedPieces.append(longest)
+}
+say("  1500 deleted: a save's longest piece", clearedPieces)
+
 // Joining a full loo: 120 things, each thrown up to 12 seconds ago.
 let things = (0..<120).map { i in PlayThing(id: "thing\(i)", kind: .goodOl, x: 0.1 + Double(i % 8) * 0.1, y: 0.2, vx: Double(i % 5) - 2, vy: -2, age: Double(i % 12)) }
 time("  a loo of 120 thrown up to 12 s ago", 20) { _ in
