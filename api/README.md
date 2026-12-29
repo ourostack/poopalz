@@ -156,6 +156,15 @@ The daily canary (`scripts/canary.mjs push`) sends a silent push to the owner's 
 
 Everything one person does to another goes through `notify` (`src/context.ts`). When it reaches none of someone's phones, such as before they allow notifications, it's kept in `missed` for two days, one of each kind per person, and `POST /v1/devices` sends the newest three, keeping any that won't go. `test/social-push.test.ts` fails when a social event sends no push, or when a new route isn't listed there as sending one or staying quiet. Push to iPhones is skipped without an error when `APNS_KEY_P8` or `APNS_KEY_ID` is missing, and to Android phones when `FCM_SERVICE_ACCOUNT` is.
 
+## Before anything goes to Google
+
+Google gets nothing until `FCM_SERVICE_ACCOUNT` or `GOOGLE_CLIENT_ID` is set. The [privacy page](https://poopalz.org/privacy) says what it gets after that, and both privacy pages promise that people hear about a new company first. So don't add either until the page is live and this is true:
+
+- **`FCM_SERVICE_ACCOUNT`:** every push to an Android phone is locked with a key from that phone ([RFC 8291](https://datatracker.ietf.org/doc/html/rfc8291)), ids and labels included, and a phone that registers without a key is refused. Today `src/fcm.ts` sends names and words that Google can read. The app also asks about notifications before Firebase starts, and the question says Google carries them and what it can see.
+- **`GOOGLE_CLIENT_ID`:** the line under the Google button says Google will know you use Poopalz.
+
+Then change `privacy-changes/google.md` to `Asked in the app: ` and where. People on iPhones need no notice, but only because of the lock: what they send a pal on Android goes through Google, which can't read it or tell who it's from.
+
 ## Mail, Apple and Google
 
 Sign-in links go out through the `EMAIL` binding (Cloudflare Email Sending) from `EMAIL_FROM`. Without them, email sign-in answers `503 email_unavailable` and everything else works. With `APPLE_KEY_ID` and `APPLE_KEY_P8` set, deleting an account also revokes its Sign in with Apple; without them, each Apple sign-in logs an error.
