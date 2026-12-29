@@ -151,4 +151,151 @@ struct ShowTests {
             #expect(a.x == b.x && a.y == b.y && a.pose.hop == b.pose.hop, "at \(t)")
         }
     }
+
+    // MARK: Things that went wrong once
+
+    private func run(_ show: inout Show, to end: Double) { while show.nextChange <= end { show.tick(at: show.nextChange) } }
+    private func pal(_ name: String) -> Show.Visitor { .init(name: name, kind: .goodOl, when: "an hour ago") }
+
+    @Test func noTimeSeedOrDayCrashesIt() {
+        for seed in [Int.min, -1, .max] {
+            var show = Show(seed: seed, outfit: Show.outfit(on: seed))
+            show.enter(at: 0, saying: "Hi")
+            show.visit(at: 1, [pal("Jo")])
+            for t in [Double.nan, .infinity, -.infinity, 1e20, -5] {
+                _ = show.frame(at: t)
+                show.finger(at: t, 0, 0)
+            }
+            #expect(show.pick("none", []).isEmpty)
+        }
+        #expect(Show.outfit(on: -1) != Show.outfit(on: -2))
+    }
+
+    /// He naps if nobody touches him, but not before everybody has been.
+    @Test func everybodyExpectedComes() {
+        for seed in 0..<60 {
+            var show = Show(seed: seed), came: Set<String> = []
+            show.enter(at: 0, saying: "Hi")
+            show.expect([pal("Sam"), pal("Jo")], at: 3)
+            for i in 0..<400 {
+                show.tick(at: Double(i))
+                if let guest = show.guest { came.insert(guest.name) }
+                if show.phase == .asleep { show.touch(at: Double(i)) }
+            }
+            #expect(came == ["Sam", "Jo"], "seed \(seed)")
+        }
+    }
+
+    @Test func sendingOnlyPutsOffWhoeverIsNext() {
+        var show = Show(seed: 1)
+        show.enter(at: 0, saying: "Hi")
+        show.expect([pal("Sam"), pal("Jo")], at: 3)
+        run(&show, to: 8)
+        #expect(show.guest?.name == "Sam")
+        show.send(at: 8, saying: "Gone.")
+        run(&show, to: 15)
+        show.again(at: 15)
+        run(&show, to: 25)
+        #expect(show.guest?.name == "Jo")
+    }
+
+    @Test func nobodyIsSwappedForSomebodyElse() {
+        var show = Show(seed: 1)
+        show.enter(at: 0, saying: "Hi")
+        show.expect([pal("Sam")], at: 3)
+        run(&show, to: 8)
+        show.expect([pal("Jo")], at: 9)
+        run(&show, to: 14)
+        #expect(show.guest?.name == "Sam")
+    }
+
+    @Test func aNewOneStaysForItsHighFive() {
+        var show = Show(seed: 1)
+        show.enter(at: 0, saying: "Hi")
+        show.send(at: 3, saying: "Gone.")
+        run(&show, to: 4)
+        show.again(at: 4)
+        show.send(at: 4.2, saying: "Gone.")
+        run(&show, to: 5.2)
+        #expect(show.friend != nil)
+    }
+
+    @Test func pokedWhileYouWriteHeReadsOn() {
+        var show = Show(seed: 1)
+        show.enter(at: 0, saying: "Hi")
+        show.write(at: 3, true)
+        show.poke(at: 4, 0, 40)
+        run(&show, to: 8)
+        #expect(show.me.doing.act == .write)
+    }
+
+    @Test func heIsNotQuietWhileHeTalks() {
+        var show = Show(seed: 1)
+        show.enter(at: 0, saying: "Hi")
+        for i in 0..<1200 {
+            let t = Double(i) / 10
+            show.tick(at: t)
+            #expect(!show.isQuiet(at: t) || show.figure(show.me, t).mouth == nil, "at \(t)")
+        }
+    }
+
+    @Test func newsDoesNotKeepAPhoneAwake() {
+        var show = Show(seed: 1)
+        show.enter(at: 0, saying: "Zzz…", asleep: true)
+        show.expect([pal("Sam")], at: 3)
+        run(&show, to: 20)
+        #expect(show.isFastAsleep(at: 20))
+        show.touch(at: 21)
+        run(&show, to: 30)
+        #expect(show.guest?.name == "Sam")
+    }
+
+    /// Never as if they were here now.
+    @Test func spokenItSaysWhenTheyWent() {
+        var show = Show(seed: 1)
+        show.enter(at: 0, saying: "Hi")
+        show.expect([pal("Sam")], at: 3)
+        run(&show, to: 8)
+        #expect(show.spoken == "Your poo, with Sam’s #good'ol, from an hour ago.")
+        for i in 0..<10 { show.poke(at: 8 + Double(i) / 4, show.stance(show.me, 8).x, 40) }
+        #expect(show.phase == .out)
+        #expect(show.spoken.contains("an hour ago"))
+    }
+
+    @Test func heRemembersHavingBeenPoked() {
+        var show = Show(seed: 1)
+        show.enter(at: 0, saying: "Hi")
+        let before = show.remembered
+        show.poke(at: 3, 0, 0)
+        #expect(show.memory.wasPoked && show.remembered > before)
+    }
+
+    // MARK: Curtain up
+
+    @Test func whatMattersMostIsSaidFirst() {
+        func first(_ change: (inout Show.Opening) -> Void) -> Show {
+            var show = Show(seed: 1), opening = Show.Opening(name: "Ari", hour: 9, day: 3)
+            change(&opening)
+            show.open(at: 0, opening)
+            run(&show, to: 2)
+            return show
+        }
+        #expect(first { ($0.asks, $0.isOffline) = ("Shall I ping you?", true) }.said(at: 2)?.text == "Shall I ping you?")
+        #expect(first { $0.isFirst = true }.said(at: 2)?.text.hasPrefix("Hi, Ari!") == true)
+        #expect(first { $0.isOffline = true }.said(at: 2)?.text.hasPrefix("No signal.") == true)
+        #expect(first { $0.hour = 3 }.phase == .asleep)
+        #expect(first { ($0.hour, $0.visitors) = (3, [self.pal("Sam")]) }.phase == .on, "up for news")
+        #expect(first { ($0.hour, $0.isFirst) = (3, true) }.phase == .on, "up to meet you")
+    }
+
+    @Test func itIsSpokenRightThrough() {
+        for alone in [false, true] {
+            var show = Show(seed: 1), opening = Show.Opening(name: "Ari", hour: 9, day: 3), said: [String] = []
+            opening.isAlone = alone
+            show.open(at: 0, opening)
+            for i in 0..<120 { show.tick(at: Double(i) / 10); if let now = show.said(at: Double(i) / 10)?.text, now != said.last { said.append(now) } }
+            #expect(said.count >= (alone ? 2 : 3))
+            #expect(!alone || !said.contains(where: Show.Lines.quiet.contains))
+        }
+    }
 }

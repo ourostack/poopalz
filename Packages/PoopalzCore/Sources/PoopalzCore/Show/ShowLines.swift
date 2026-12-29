@@ -116,7 +116,7 @@ extension Show {
             Pair(.spicy, .splash): "Ahhh. That’s better.",
             Pair(.stanky, .perfect): "Smelled awful. Looked gorgeous.",
             Pair(.coffee, .beer): "From flat white to flat out.",
-            Pair(.beer, .coffee): "Morning, hero.",
+            Pair(.beer, .coffee): "Up you get, hero.",
             Pair(.explosive, .perfect): "Miracles do happen.",
             Pair(.explosive, .goodOl): "Phew. Back to normal.",
             Pair(.goodOl, .gassy): "And so it begins.",
@@ -171,7 +171,7 @@ extension Show {
                 "{n}’s been. A solid, honest effort.",
             ],
             .gassy: [
-                "{n} went. Mostly air. Typical {n}.",
+                "{n} went. Mostly air. Lovely breeze.",
                 "{n}’s was all talk.",
             ],
             .baby: [
@@ -191,12 +191,12 @@ extension Show {
                 "{n} went. We won’t discuss it.",
             ],
             .coffee: [
-                "{n} had one coffee. ONE. And off.",
+                "{n}’s came in at a run. Didn’t stop.",
                 "{n} beat the kettle.",
             ],
             .beer: [
-                "{n} says last night was worth it.",
-                "{n} went. {n} regrets the last pint.",
+                "{n}’s walked in sideways.",
+                "{n}’s needs a sit down and a kebab.",
             ],
             .stanky: [
                 "{n} went. Stay back. Stay WAY back.",
@@ -207,15 +207,15 @@ extension Show {
                 "{n} went. They’ve named it.",
             ],
             .splash: [
-                "{n} got splashed. Karma.",
+                "{n}’s made a splash. I’m still damp.",
                 "{n} went. {n} is drying off.",
             ],
             .spicy: [
-                "{n} had the hot sauce. Pray for {n}.",
+                "{n}’s set off the smoke alarm.",
                 "{n}’s was a spicy one. I could hear it.",
             ],
             .explosive: [
-                "{n} exploded. {n} says hi.",
+                "{n}’s went off. I felt the draught.",
                 "{n} went. The ceiling’s fine. Mostly.",
             ],
         ]
@@ -457,8 +457,8 @@ extension Show {
             "Where are we GOING?",
         ]
         static let quiet = [
-            "No news from the pals. Suspicious.",
-            "The pals are quiet. Too quiet.",
+            "Just us two today. Cosy.",
+            "So quiet I can hear my own swirl.",
         ]
         static let heSays = [
             "He says hi. He says it a lot.",
@@ -472,7 +472,7 @@ extension Show {
         static let company = [
             "Say something. It’s gone quiet.",
             "We’re fine. We’re just standing here.",
-            "Is {n}’s stopping for tea?",
+            "Do we think he’s stopping for tea?",
             "Two of us in here, and no window.",
             "He’s been before. I can tell.",
         ]
@@ -483,8 +483,8 @@ extension Show {
             "Bye! …I thought he’d never go.",
         ]
         static let missed = [
-            "Where’s {n}’s gone? Was I snoring?",
-            "Did {n}’s leave? Without saying bye?",
+            "Where did he go? Was I snoring?",
+            "He left? Without saying bye?",
         ]
         static let hide = [
             "Behind me. BEHIND ME. I’ll handle this.",

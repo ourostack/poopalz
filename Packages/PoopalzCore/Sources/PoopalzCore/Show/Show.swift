@@ -80,7 +80,7 @@ public struct Show: Sendable {
         var noise: String?, hit = 0.0, see: Gaze?, seeFor = 1.2, till: Double?
     }
     /// Cues that go together can be called off together.
-    enum Group: Sendable { case none, hello, coming, visit, idle, chat, poke, dizzy, out, send, climb }
+    enum Group: Sendable { case none, hello, coming, visit, idle, chat, poke, dizzy, out, send, climb, leaving }
     struct Cue: Sendable { var at: Double, group: Group, number: Int, go: Go }
 
     let seed: Int
@@ -88,7 +88,7 @@ public struct Show: Sendable {
     /// Reduce Motion: they live by changing face and pose, and nobody travels, bobs or flies.
     public var isStill: Bool
     public var outfit: Outfit
-    public private(set) var memory: Memory
+    public private(set) var memory: Memory { didSet { if memory != oldValue { remembered += 1 } } }
     /// Counts up each time he's said something new worth keeping.
     public private(set) var remembered = 0
     /// Which day it is, for the brush.
@@ -125,7 +125,7 @@ public struct Show: Sendable {
     public var isWaiting = false
 
     public init(seed: Int, isStill: Bool = false, memory: Memory = Memory(), outfit: Outfit = .bare) {
-        (self.seed, roll, self.isStill, self.memory, self.outfit) = (seed, Int32(truncatingIfNeeded: seed), isStill, memory, outfit)
+        (self.seed, roll, self.isStill, self.memory, self.outfit) = (Int(Int32(truncatingIfNeeded: seed)), Int32(truncatingIfNeeded: seed), isStill, memory, outfit)
         me = Actor(who: .me, build: Build(size: 118), seed: 0, slow: 0)
         me = actor(.me, Build(size: 118))
     }
@@ -140,10 +140,10 @@ public struct Show: Sendable {
             }
             return all
         }
-        let round = Int((Double(day) / 10).rounded(.down)), last = order(round - 1)[9]
+        let round = day / 10 - (day % 10 < 0 ? 1 : 0), last = order(round - 1)[9]
         var now = order(round)
         if now[0] == last { now.append(now.removeFirst()) }
-        return now[day - round * 10]
+        return now[(day % 10 + 10) % 10]
     }
 
     // MARK: Chance
@@ -163,6 +163,9 @@ public struct Show: Sendable {
         return Double(UInt32(bitPattern: x) ^ (UInt32(bitPattern: x) >> 16)) / 4_294_967_296
     }
 
+    /// Rounded down. A time that's no time at all is 0, where `Int` would crash.
+    static func whole(_ x: Double) -> Int { x.isFinite ? Int(clamp(x.rounded(.down), -1e9, 1e9)) : 0 }
+
     /// Any that hasn't been picked since the rest were.
     private mutating func pick(_ key: String, of count: Int) -> Int {
         var said = memory.said[key] ?? [], left = (0..<count).filter { !said.contains($0) }
@@ -172,11 +175,10 @@ public struct Show: Sendable {
         }
         let one = left[Int(chance() * Double(left.count))]
         memory.said[key] = said + [one]
-        remembered += 1
         return one
     }
 
-    public mutating func pick(_ key: String, _ list: [String]) -> String { list[pick(key, of: list.count)] }
+    public mutating func pick(_ key: String, _ list: [String]) -> String { list.isEmpty ? "" : list[pick(key, of: list.count)] }
     private mutating func pickNoise(_ noise: Noise) -> String { pick("noise.\(noise)", Lines.noises[noise] ?? ["Hm."]) }
 
     // MARK: Small doings
@@ -281,6 +283,12 @@ public struct Show: Sendable {
         if !list.isEmpty { cue(t, .nextUp, .coming) }
     }
 
+    /// Whoever's still to come. A nap or a send in the meantime only puts them off.
+    private mutating func callNext(_ t: Double) {
+        drop(.coming)
+        if !line.isEmpty { cue(t, .nextUp, .coming) }
+    }
+
     mutating func visit(at t: Double, _ list: [Visitor]) {
         line = list
         next(t)
@@ -332,6 +340,7 @@ public struct Show: Sendable {
             see(.me, t, .you, 2)
             if let missed { cue(t + 2, .missed(missed), .idle) }
             missed = nil
+            callNext(t + 4)
         }
         drop(.hello)
         rest(t)
@@ -409,7 +418,6 @@ public struct Show: Sendable {
             let key = "next.\(was.rawValue).\(kind.rawValue)", isNew = memory.said[key] == nil
             if isNew || chance() < 0.35 {
                 memory.said[key] = [0]
-                remembered += 1
                 return say(t, next)
             }
         }
@@ -589,7 +597,7 @@ public struct Show: Sendable {
     public mutating func send(at t: Double, saying line: String, toNobody: Bool = false, waits: Bool = false) {
         touch(at: t)
         fetch(t)
-        drop(.idle, .visit, .poke, .send, .coming, .chat)
+        drop(.idle, .visit, .poke, .send, .coming, .chat, .climb, .leaving)
         hush()
         phase = .send
         if toNobody {
@@ -659,19 +667,21 @@ public struct Show: Sendable {
         }
         if friend != nil {
             start(.friend, .walk, t) { ($0.x, $0.lasts, $0.runs) = (-190, 0.7, true) }
-            cue(t + 0.7, .offNow)
+            cue(t + 0.7, .offNow, .leaving)
         }
         cue(t + 0.7, .line(line, 1.4))
         cue(t + 1.2, .home(.me))
+        callNext(t + 4)
         rest(t + 1)
     }
 
     private mutating func stop(_ t: Double) {
         drop(.climb, .send, .poke, .dizzy)
         phase = .on
+        callNext(t + 3)
         if friend != nil {
             start(.friend, .walk, t) { ($0.x, $0.lasts, $0.runs, $0.face) = (-190, 0.6, true, .surprised) }
-            cue(t + 0.6, .offNow)
+            cue(t + 0.6, .offNow, .leaving)
         }
         if me.doing.act == .jump || me.doing.act == .climb { me.from = nil }
     }
@@ -750,7 +760,9 @@ public struct Show: Sendable {
             hit(.me, t, by)
             burst(t, by < -6 ? .star : .cloud, by < -6 ? 6 : 3, 0, 56)
         case .home(let who):
-            if phase != .out && phase != .write && phase != .asleep && band < 2 || who != .me { start(who, .home, t) }
+            // While you write they read along, so that's what they go back to.
+            if phase == .write { return start(who, .write, t) }
+            if phase != .out && phase != .asleep && band < 2 || who != .me { start(who, .home, t) }
         case .thud:
             hit(.me, t, 4)
             hit(.guest, t, -3)
@@ -825,7 +837,7 @@ public struct Show: Sendable {
             guard let guest else { return }
             missed = guest.name
             start(.guest, .walk, t) { ($0.x, $0.lasts, $0.sneaks) = (-190, 2.6, true) }
-            cue(t + 2.6, .gone)
+            cue(t + 2.6, .gone, .leaving)
         case .missed(let name): if isFree { say(t, Self.fill(pick("missed", Lines.missed), name), 2) }
         case .bye:
             guard let guest else { return }
@@ -850,15 +862,17 @@ public struct Show: Sendable {
             let lasts = 1.4 / guest.build.pace
             start(.guest, .walk, t) { ($0.x, $0.lasts) = (-190, lasts) }
             cue(t + 0.5, .home(.me), .visit)
-            cue(t + lasts, .gone)
+            cue(t + lasts, .gone, .leaving)
         case .gone:
             if let guest, guest.doing.act == .walk, guest.doing.x < -100 { self.guest = nil }
             guard phase == .on else { return }
             start(.me, .home, t)
-            if !line.isEmpty { cue(t + 1.6, .nextUp, .visit) }
+            callNext(t + 1.6)
             rest(t)
         case .nextUp:
-            if isFree, !isWaiting, t - lastTouch > 2 { next(t) } else if !line.isEmpty { cue(t + 2, .nextUp, .coming) }
+            // Asleep, he isn't to be disturbed: waking asks again.
+            if phase == .asleep { return }
+            if isFree, !isWaiting, guest == nil, t - lastTouch > 2 { next(t) } else { callNext(t + 2) }
         case .laugh:
             guard guest != nil, isFree else { return }
             start(.guest, .poke, t) { $0.pull = .giggle }
@@ -898,7 +912,7 @@ public struct Show: Sendable {
         case .flee:
             guest?.pokes = 0
             start(.guest, .walk, t) { ($0.x, $0.lasts, $0.runs, $0.face) = (-190, 0.6, true, .surprised) }
-            cue(t + 0.6, .gone)
+            cue(t + 0.6, .gone, .leaving)
         case .sign(let on):
             (hasSign, signAt) = (on, t)
             guard on else { return }
@@ -1045,7 +1059,6 @@ public struct Show: Sendable {
         if hasBrush {
             say(t, Lines.brush[memory.brush % Lines.brush.count], 2.5)
             (hasBrush, memory.brush, memory.brushDay) = (false, (memory.brush + 1) % Lines.brush.count, today)
-            remembered += 1
             return
         }
         say(t, pick("idle", Lines.idle))
@@ -1070,7 +1083,7 @@ public struct Show: Sendable {
         if let look = a.looking, t >= look.at, t < look.until { return glide(look.from, toward(look.to), 1 - Self.fade(16 * (t - look.at))) }
         if let look = now.look { return look }
         // Left to themselves, their eyes wander: mostly to you, sometimes to each other, sometimes up at the wheel.
-        let length = 2.1 + Self.hash(a.seed, 3) * 0.9, n = Int((t / length).rounded(.down))
+        let length = 2.1 + Self.hash(a.seed, 3) * 0.9, n = Self.whole(t / length)
         func glance(_ n: Int) -> Point {
             let r = Self.hash(n, a.seed)
             if r < 0.5 { return Point(0, 0) }
@@ -1083,7 +1096,7 @@ public struct Show: Sendable {
     private func blinks(_ a: Actor, _ t: Double) -> Bool {
         if a.shutUntil > t { return true }
         if a.doing.act == .stare { return false }
-        let length = 3.1 + Self.hash(a.seed, 5), n = Int((t / length).rounded(.down)), u = t - Double(n) * length
+        let length = 3.1 + Self.hash(a.seed, 5), n = Self.whole(t / length), u = t - Double(n) * length
         let at = 0.4 + Self.hash(n, a.seed + 11) * (length - 1)
         return u > at && u < at + 0.12 || Self.hash(n, a.seed + 13) < 0.18 && u > at + 0.24 && u < at + 0.35
     }
@@ -1118,7 +1131,7 @@ public struct Show: Sendable {
         if let making = a.making, t >= making.at, t < making.until, ![.sleep, .run, .tumble].contains(a.doing.act) { face = making.face }
         if a.who == .me, speech.text != "…", !speech.text.hasPrefix("Zzz"), t >= speech.at, t < speech.at + speech.talks, phase != .out {
             let u = t - speech.at
-            mouth = [.small, .grin, .oh, .grin, .small, .smile][Int(u * 9 + Self.hash(Int(u * 4.5), a.seed) * 2) % 6]
+            mouth = [.small, .grin, .oh, .grin, .small, .smile][Self.whole(u * 9 + Self.hash(Self.whole(u * 4.5), a.seed) * 2) % 6]
         }
         let look = gaze(a, t)
         return Figure(who: a.who, x: now.x, y: now.y, h: now.h, sx: scale / max(0.4, squash * tall * breath).squareRoot(), sy: scale * squash * tall * breath, spin: now.spin, nod: nod,
@@ -1134,7 +1147,11 @@ public struct Show: Sendable {
 
     /// Nothing's going on but breathing and blinking, so it can be drawn less often.
     public func isQuiet(at t: Double) -> Bool {
-        band == 0 && phase != .send && phase != .out && held == nil && t - lastTouch > 2 && all.allSatisfy { [.home, .sleep].contains($0.doing.act) && t - $0.doing.at > 1 }
+        band == 0 && phase != .send && phase != .out && held == nil && t - lastTouch > 2 && t > speech.at + speech.talks
+            && !sounds.contains { t - $0.at < 1 } && !bursts.contains { t - $0.at < 1.4 }
+            && all.allSatisfy { a in
+                [.home, .sleep].contains(a.doing.act) && t - a.doing.at > 1 && !(a.hits + a.nods).contains { t - $0.at < 2 } && a.pulled.map { t - $0.at > 2 } ?? true
+            }
     }
 
     /// He's been asleep long enough for the phone to rest too. Nothing changes until he's touched.

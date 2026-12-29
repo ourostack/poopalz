@@ -136,10 +136,11 @@ extension Show {
 
     /// What VoiceOver says is going on.
     public var spoken: String {
+        func whose(_ guest: Actor) -> String { "\(guest.name)’s \(guest.kind.hashtag)" + (guest.when.isEmpty ? "" : ", from \(guest.when)") }
         switch phase {
-        case .out: return guest.map { "Your poo has popped out. \($0.name)’s is in charge." } ?? "Your poo has popped out. Back in five."
+        case .out: return guest.map { "Your poo has popped out. In charge: \(whose($0))." } ?? "Your poo has popped out. Back in five."
         case .asleep: return "Your poo is asleep."
-        default: return guest.map { "Your poo, with \($0.name)’s \($0.kind.hashtag), from \($0.when)." } ?? "Your poo."
+        default: return guest.map { "Your poo, with \(whose($0))." } ?? "Your poo."
         }
     }
 }
