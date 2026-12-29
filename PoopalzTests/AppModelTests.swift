@@ -630,15 +630,16 @@ struct AppModelTests {
             return request
         }, answered: { _, _ in heard += 1 })
         var drop = OutboxDrop(id: "c1", type: .coffee, audience: .all, at: .now)
-        (drop.attempts, drop.nextAttempt) = (1, .now)
+        // Late enough that neither has gone when one is taken back.
+        (drop.attempts, drop.nextAttempt) = (1, .now + 10)
         var gone = drop
-        (gone.id, gone.nextAttempt) = ("c2", .now + 5)
+        gone.id = "c2"
         sends.keep([drop, gone])
-        try await Task.sleep(for: .seconds(1))
+        await sends.settled()
         sends.keep([drop])
         for _ in 0..<600 where heard == 0 { try await Task.sleep(for: .milliseconds(100)) }
+        try await Task.sleep(for: .seconds(5))
         #expect(heard == 1)
-        try await Task.sleep(for: .seconds(7))
         #expect(await server.bodies == ["c1"])
     }
 
