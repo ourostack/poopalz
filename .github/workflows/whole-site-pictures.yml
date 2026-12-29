@@ -1,0 +1,32 @@
+name: Whole site pictures (probe)
+
+# A probe, never merged: both sites from top to bottom, for fresh readers.
+on:
+  push:
+    branches: [probe/whole-site-pictures]
+
+permissions: { contents: read }
+
+jobs:
+  pictures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { site: com, pages: / /p/k7qp2xwm /p /android /beta /support /signin /brand /nope }
+          - { site: org, pages: / /checkup /45 /sources /privacy /health-privacy /about /nope }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: |
+          set -euo pipefail
+          mkdir shots && cp .github/whole.mjs shots/ && cd shots && npm init -y > /dev/null && npm i --no-audit --no-fund playwright && npx playwright install --with-deps chromium webkit
+          node whole.mjs ${{ matrix.site }} ${{ matrix.pages }}
+          echo "Pictures taken." >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "whole-${{ matrix.site }}", path: shots/out, retention-days: 14 }
