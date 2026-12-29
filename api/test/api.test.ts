@@ -651,7 +651,7 @@ describe("reactions", () => {
     expect((await call(`/v1/drops/nope/reactions`, { token: b.token, body: { emoji: "🙌" } })).status).toBe(404);
   });
 
-  it("a recipient sees reactions from the dropper and their own pals only", async () => {
+  it("a recipient sees reactions from their own pals only", async () => {
     const a = await account("Ari");
     const b = await account("Sam");
     const c = await account("Cal");
@@ -659,11 +659,29 @@ describe("reactions", () => {
     await palUp(a, c); // B and C are not pals with each other
     const d = await drop(a, "spicy", "all");
     await call(`/v1/drops/${d.id}/reactions`, { token: c.token, body: { emoji: "🤢" } });
-    await call(`/v1/drops/${d.id}/reactions`, { token: a.token, body: { emoji: "💪" } });
+    await call(`/v1/drops/${d.id}/reactions`, { token: b.token, body: { emoji: "🔥" } });
     const bFeed = await call("/v1/feed", { token: b.token });
-    expect(bFeed.body.items[0].reactions.map((r: any) => r.from.id)).toEqual([a.id]);
+    expect(bFeed.body.items[0].reactions.map((r: any) => r.from.id)).toEqual([b.id]);
     const aFeed = await call("/v1/feed", { token: a.token });
     expect(aFeed.body.items[0].reactions).toHaveLength(2);
+  });
+
+  it("nobody reacts to their own: an older app hears yes, nothing is kept, and one from before is gone from every feed", async () => {
+    const [a, b] = [await account("Ari"), await account("Sam")];
+    await palUp(a, b);
+    const [old, d] = [await drop(a, "spicy", "all"), await drop(a, "giant", "all")];
+    await env.DB.prepare("INSERT INTO reactions (drop_id, from_id, emoji, at) VALUES (?1, ?2, '💪', ?3)").bind(old.id, a.id, new Date().toISOString()).run();
+    for (const { id } of [old, d]) {
+      await call(`/v1/drops/${id}/reactions`, { token: b.token, body: { emoji: "🔥" } });
+      const res = await call(`/v1/drops/${id}/reactions`, { token: a.token, body: { emoji: "🙌" } });
+      expect(res.status).toBe(201);
+      expect(res.body.reaction).toMatchObject({ dropId: id, from: { id: a.id }, emoji: "🙌" });
+    }
+    expect(await env.DB.prepare("SELECT 1 FROM reactions WHERE drop_id = ?1 AND from_id = ?2").bind(d.id, a.id).first()).toBeNull();
+    for (const who of [a, b]) {
+      const { items } = (await call("/v1/feed", { token: who.token })).body;
+      expect(items.map((item: any) => item.reactions.map((r: any) => r.from.id))).toEqual([[b.id], [b.id]]);
+    }
   });
 });
 

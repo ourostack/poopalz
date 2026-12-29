@@ -1132,14 +1132,20 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(pill("😂 from Oren").exists)
         XCTAssertTrue(pill("A picture from Felix").exists)
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'dropped an explosive one'")).firstMatch.exists)
+        // The top one is yours: it shows what pals reacted with, and only theirs under it can be reacted to.
+        let names = app.staticTexts.matching(identifier: "feed.name")
+        XCTAssertEqual(names.element(boundBy: 0).label.lowercased(), "you")
+        let react = app.buttons["feed.react"].firstMatch
+        XCTAssertGreaterThan(react.frame.minY, pill("😂 from Oren").frame.maxY, "your own poo has a reaction button")
         proof("who-reacted")
-        app.buttons["feed.react"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["react.Fire"].waitForExistence(timeout: patience))
-        waitUntilStill(app.buttons["react.Fire"])
-        wait(for: "isHittable == true", on: app.buttons["react.Fire"])
-        app.buttons["react.Fire"].tap()
-        XCTAssertTrue(pill("🔥 from You and Theo").waitForExistence(timeout: patience))
-        XCTAssertTrue(app.buttons["react.Fire"].waitForNonExistence(timeout: patience))
+        react.tap()
+        let joy = app.buttons["react.Tears of joy"]
+        XCTAssertTrue(joy.waitForExistence(timeout: patience))
+        waitUntilStill(joy)
+        wait(for: "isHittable == true", on: joy)
+        joy.tap()
+        XCTAssertTrue(pill("😂 from You and Theo").waitForExistence(timeout: patience))
+        XCTAssertTrue(joy.waitForNonExistence(timeout: patience))
         proof("who-reacted-you")
     }
 

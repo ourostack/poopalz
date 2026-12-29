@@ -212,7 +212,7 @@ describe("push delivery", () => {
     expect(heard("a1")[lines]).toBe(heard("a1")[0]);
   });
 
-  it("a reaction pushes the dropper, but not when reacting to yourself", async () => {
+  it("a reaction pushes the dropper", async () => {
     const a = await account("Ari");
     const b = await account("Sam");
     await palUp(a, b);
@@ -222,8 +222,6 @@ describe("push delivery", () => {
     await call(`/v1/drops/${d.id}/reactions`, { token: b.token, body: { emoji: "🙌" }, env: pushEnv });
     expect(calls).toHaveLength(1);
     expect(calls[0].body.aps.alert.body).toBe("Sam 🙌 your 💩");
-    await call(`/v1/drops/${d.id}/reactions`, { token: a.token, body: { emoji: "💪" }, env: pushEnv });
-    expect(calls).toHaveLength(1);
   });
 
   it("a muted pal's drops and reactions don't push, and unmuting brings them back", async () => {

@@ -111,8 +111,8 @@ final class TwoPhones: XCTestCase {
         try hear(phone, "Riley")
         try await visit(phone)
         await record(phone, "stop")
-        // Jordan's own is on top now, and Riley's is under it.
-        try phone.tap(app.buttons.matching(identifier: "feed.react").element(boundBy: 1), "Riley's drop", timeout: patience)
+        // Jordan's own is on top now, and only Riley's under it can be reacted to.
+        try phone.tap(app.buttons["feed.react"].firstMatch, "Riley's drop", timeout: patience)
         try tap(phone, "react.Fire")
         XCTAssertTrue(app.buttons["react.Fire"].waitForNonExistence(timeout: patience))
         phone.shot("reacted")
