@@ -127,15 +127,11 @@ final class FeelUITests: XCTestCase {
             feel.record(result)
             print("PROBE \(result.passed ? "PASSED" : "FAILED") \(result.text)")
             let window = XCUIApplication().windows.firstMatch
-            var shots = 0
+            let shots = ProbeShots()
             let timer = Timer(timeInterval: 0.4, repeats: true) { _ in
                 MainActor.assumeIsolated {
-                    guard shots < 14 else { return }
-                    let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-                    shot.name = "pull-\(shots)"
-                    shot.lifetime = .keepAlways
-                    self.add(shot)
-                    shots += 1
+                    guard shots.taken.count < 14 else { return }
+                    shots.taken.append(XCUIScreen.main.screenshot())
                 }
             }
             RunLoop.main.add(timer, forMode: .common)
@@ -144,6 +140,12 @@ final class FeelUITests: XCTestCase {
             window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
                 .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)), withVelocity: .slow, thenHoldForDuration: 1)
             timer.invalidate()
+            for (index, taken) in shots.taken.enumerated() {
+                let shot = XCTAttachment(screenshot: taken)
+                shot.name = "pull-\(index)"
+                shot.lifetime = .keepAlways
+                self.add(shot)
+            }
         }
     }
     func testTheClockStaysReadable() { onEveryScreen(except: ["wheel"]) { $0.expect($0.clockStaysReadable()) } }
@@ -167,3 +169,5 @@ final class FeelUITests: XCTestCase {
         }
     }
 }
+
+@MainActor private final class ProbeShots { var taken: [XCUIScreenshot] = [] }
