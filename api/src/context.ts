@@ -157,7 +157,10 @@ export async function tell(c: Pick<Ctx, "env"> & Later, note: Note, late = false
           `INSERT INTO missed (account_id, from_id, kind, payload, created_at) SELECT value, ?2, ?3, ?4, ?5 FROM json_each(?1) WHERE true
            ON CONFLICT DO UPDATE SET payload = excluded.payload, created_at = excluded.created_at WHERE excluded.created_at >= created_at`,
         )
-        .bind(JSON.stringify(missed), from, message.payload.kind, JSON.stringify({ ...message.payload, collapseId: message.collapseId }), at)
+        .bind(JSON.stringify(missed), from, message.payload.kind, JSON.stringify({ ...message.payload, collapseId: message.collapseId, kept: {
+          // A reaction may have become a picture, or stopped being one, and what it's counted as says which.
+          news: news ? message.counts[0] as News : null, line: n, theirs: message.theirs, streak: message.streak,
+        } satisfies Kept }), at)
         .run());
     } catch (err) {
       console.error("could not keep what was missed", err);
@@ -184,21 +187,30 @@ function asItIsNow(message: PushMessage, line: number, news: News | null, { word
 }
 
 /**
- * Whether something kept a while is still for them. Parting takes away what they were told of each other's poos, so pals
+ * Whether something kept a while is still for `to`. Parting takes away what they were told of each other's poos, so pals
  * who part and pair up again don't hear of anything from before. Signing in can move `from` to another account, and
- * then who muted them can't be told from here. ?3 is what it is, ?4 its drop, ?5 when it happened, and ?6 what kind of
+ * then who muted them can't be told from here. Each of these is SQL: `at` is when it happened, and `type` what kind of
  * poo it says.
  */
-const STILL_NEWS = `EXISTS (SELECT 1 FROM accounts WHERE id = ?2) AND CASE ?3
-  WHEN 'ask' THEN EXISTS (SELECT 1 FROM requests WHERE from_id = ?2 AND to_id = t.value AND declined_at IS NULL AND created_at <= ?5)
-  WHEN 'signup' THEN EXISTS (SELECT 1 FROM requests WHERE from_id = t.value AND to_id = ?2 AND declined_at IS NULL AND created_at <= ?5)
-  WHEN 'pal' THEN EXISTS (SELECT 1 FROM pals WHERE account_id = t.value AND pal_id = ?2 AND created_at <= ?5)
-  WHEN 'details' THEN EXISTS (SELECT 1 FROM drop_recipients WHERE drop_id = ?4 AND to_id = t.value AND details IS NOT NULL)
-  WHEN 'drop' THEN EXISTS (SELECT 1 FROM drop_recipients r JOIN drops d ON d.id = r.drop_id WHERE d.id = ?4 AND r.to_id = t.value
+const stillNews = ({ to, from, news, dropId, at, type }: Record<"to" | "from" | "news" | "dropId" | "at" | "type", string>) => `(EXISTS (SELECT 1 FROM accounts WHERE id = ${from}) AND CASE ${news}
+  WHEN 'ask' THEN EXISTS (SELECT 1 FROM requests WHERE from_id = ${from} AND to_id = ${to} AND declined_at IS NULL AND created_at <= ${at})
+  WHEN 'signup' THEN EXISTS (SELECT 1 FROM requests WHERE from_id = ${to} AND to_id = ${from} AND declined_at IS NULL AND created_at <= ${at})
+  WHEN 'pal' THEN EXISTS (SELECT 1 FROM pals WHERE account_id = ${to} AND pal_id = ${from} AND created_at <= ${at})
+  WHEN 'details' THEN EXISTS (SELECT 1 FROM drop_recipients WHERE drop_id = ${dropId} AND to_id = ${to} AND details IS NOT NULL)
+  WHEN 'drop' THEN EXISTS (SELECT 1 FROM drop_recipients r JOIN drops d ON d.id = r.drop_id WHERE d.id = ${dropId} AND r.to_id = ${to}
     -- Whoever answered a 🚨 has been told how it ended, and sometimes so has everybody.
-    AND (d.type = ?6 OR NOT (d.landed_to_all OR EXISTS (SELECT 1 FROM answers WHERE drop_id = d.id AND account_id = t.value))))
+    AND (d.type = ${type} OR NOT (d.landed_to_all OR EXISTS (SELECT 1 FROM answers WHERE drop_id = d.id AND account_id = ${to}))))
   -- Taken back and done again, it's the later one that's news.
-  ELSE EXISTS (SELECT 1 FROM drop_recipients WHERE drop_id = ?4 AND to_id = ?2) AND EXISTS (SELECT 1 FROM reactions WHERE drop_id = ?4 AND from_id = ?2 AND at <= ?5) END`;
+  ELSE EXISTS (SELECT 1 FROM drop_recipients WHERE drop_id = ${dropId} AND to_id = ${from}) AND EXISTS (SELECT 1 FROM reactions WHERE drop_id = ${dropId} AND from_id = ${from} AND at <= ${at}) END)`;
+
+const STILL_NEWS = stillNews({ to: "t.value", from: "?2", news: "?3", dropId: "?4", at: "?5", type: "?6" });
+
+const missedIs = (news: string) => stillNews({
+  to: "m.account_id", from: "m.from_id", news, dropId: "json_extract(m.payload, '$.dropId')", at: "m.created_at", type: "json_extract(m.payload, '$.type')",
+});
+/** The same for a row `m` of `missed`. Rows from before 30 December 2026 don't say if a `pal` is an ask, a sign-up or a yes, so any of them will do. */
+const MISSED_IS_NEWS = `(${missedIs("COALESCE(json_extract(m.payload, '$.kept.news'), m.kind)")}
+  OR (m.kind = 'pal' AND json_type(m.payload, '$.kept') IS NULL AND (${missedIs("'ask'")} OR ${missedIs("'signup'")})))`;
 
 /** How telling one person went, over all their phones: the best of them, and a fault before a phone that's gone. */
 function howItWent(answers: Array<Answer | undefined>): Exclude<Answer, "gone"> | "no_phone" {
@@ -218,29 +230,36 @@ async function nextLines(db: D1Database, to: string[], kind: News): Promise<Map<
 }
 
 interface Missed { from_id: string; kind: string; payload: string; created_at: string }
+/** What's saved in a missed push's payload to say it as it is by then. It's taken out before it goes. */
+interface Kept extends Pick<PushMessage, "theirs" | "streak"> { news: News | null; line: number }
 
 /** A phone can get pushes now: sends it the newest three things it missed, oldest first, and forgets the rest. What doesn't go is kept. */
 export async function sendMissed(env: Env, accountId: string, device: Device): Promise<void> {
   if (!pushConfigured(env, device)) return;
   const until = patience();
   await forgetOld(env.DB, accountId);
-  // Not from somebody they've muted since, or about details that have been taken back or a poo that's been deleted.
+  // Not from somebody they've muted since, or about what's over by now.
   const fresh = `SELECT rowid FROM missed m WHERE account_id = ?1 AND created_at > ?2
      AND NOT EXISTS (SELECT 1 FROM pals WHERE account_id = ?1 AND pal_id = m.from_id AND muted = 1)
-     AND (json_extract(m.payload, '$.dropId') IS NULL OR EXISTS (SELECT 1 FROM drops WHERE id = json_extract(m.payload, '$.dropId')))
-     AND (kind <> 'details' OR EXISTS (SELECT 1 FROM drop_recipients WHERE drop_id = json_extract(m.payload, '$.dropId') AND to_id = ?1 AND details IS NOT NULL))
+     AND ${MISSED_IS_NEWS}
      ORDER BY created_at DESC LIMIT 3`;
-  const [, kept] = await env.DB.batch<Missed>([
+  const [, left] = await env.DB.batch<Missed & Since>([
     env.DB.prepare(`DELETE FROM missed WHERE account_id = ?1 AND rowid NOT IN (${fresh})`).bind(accountId, missedSince()),
-    env.DB.prepare("SELECT from_id, kind, payload, created_at FROM missed WHERE account_id = ?1 ORDER BY created_at").bind(accountId),
+    env.DB.prepare(
+      `SELECT m.from_id, m.kind, m.payload, m.created_at, a.name, d.words, r.emoji, r.picture FROM missed m JOIN accounts a ON a.id = m.from_id
+       LEFT JOIN drops d ON d.id = json_extract(m.payload, '$.dropId') LEFT JOIN reactions r ON r.drop_id = d.id AND r.from_id = m.from_id
+       WHERE m.account_id = ?1 ORDER BY m.created_at`,
+    ).bind(accountId),
   ]);
-  for (const row of kept.results) {
+  for (const row of left.results) {
     // One at a time, so being cut off loses no more than the one on its way. Whoever deletes it sends it.
     const taken = await env.DB.prepare("DELETE FROM missed WHERE account_id = ?1 AND from_id = ?2 AND kind = ?3 AND created_at = ?4")
       .bind(accountId, row.from_id, row.kind, row.created_at).run();
     if (taken.meta.changes === 0) continue;
-    const { collapseId, ...payload } = JSON.parse(row.payload);
-    const answers = await sendPush(env, [device], { payload, collapseId, staleAt: Date.parse(row.created_at) + MISSED_FOR_MS, counts: [] }, until);
+    const { collapseId, kept, ...payload } = JSON.parse(row.payload) as Record<string, unknown> & { collapseId?: string; kept?: Kept };
+    const was: PushMessage = { payload, collapseId, theirs: kept?.theirs, streak: kept?.streak, counts: [] };
+    const message = kept ? asItIsNow(was, kept.line, kept.news, row) : was;
+    const answers = await sendPush(env, [device], { ...message, staleAt: Date.parse(row.created_at) + MISSED_FOR_MS }, until);
     const how = answers.get(device.apns_token);
     if (how === "reached") continue;
     // Something newer from them may have been missed meanwhile, and that one stays.
