@@ -792,8 +792,9 @@ final class AppModel {
     private var sentByIPhone: [String: Drop] = [:]
     /// Drops waiting to be sent.
     var outbox: Outbox { Outbox(items: queue.items.filter { !sending.contains($0.id) }) }
-    /// Whose drops are being sent. One person's slow send doesn't hold up the next one's.
-    private var flushing: String?
+    /// Whose waiting drops are being sent. One person's slow send doesn't hold up the next one's. The task says whether the
+    /// server could be reached.
+    private var flushing: (owner: String, run: Task<Bool, Never>)?
     private var retry: Task<Void, Never>?
     private var network: NetworkWatcher?
 
@@ -894,6 +895,8 @@ final class AppModel {
         changeOutbox(of: owner) { $0.add(queued) }
         defer { sentByIPhone[queued.id] = nil }
         do {
+            guard await waitingWent(for: owner) else { throw PoopalzServiceError.unreachable }
+            if unsendable.contains(entry.id) { throw PoopalzServiceError.api(status: 410, code: "drop_deleted", message: "") }
             let drop = try await api.sendDrop(type: type, to: queued.audience, clientID: queued.id, at: nil, live: live, too: too, loo: .anyone, says: says, brewed: queued.brewed)
             settle(queued, for: owner) { $0.remove(queued.id) }
             if account?.id == owner { delivered(drop, logEntry: entry.id) }
@@ -1091,16 +1094,31 @@ final class AppModel {
         }
     }
 
-    private func sendWaiting(force: Bool) async {
-        guard !outbox.isEmpty, let id = account?.id, flushing != id else { return }
+    /// Those already waiting go before a new one, so your pals hear in the order things happened. One the server fails on
+    /// doesn't hold up the rest, as it could for a day. False when the server can't be reached, or they've signed out.
+    private func waitingWent(for owner: String?) async -> Bool {
+        while let flushing, flushing.owner == owner { guard await flushing.run.value else { return false } }
+        guard account?.id == owner else { return false }
+        return await sendWaiting(force: true)
+    }
+
+    @discardableResult private func sendWaiting(force: Bool) async -> Bool {
+        guard !outbox.isEmpty, let id = account?.id, flushing?.owner != id else { return true }
         let session = session
-        flushing = id
-        defer { if flushing == id { flushing = nil } }
+        let run = Task { await sendEach(force: force, for: id, in: session) }
+        flushing = (id, run)
+        return await run.value
+    }
+
+    private func sendEach(force: Bool, for id: String, in session: Int) async -> Bool {
+        defer { if flushing?.owner == id { flushing = nil } }
+        guard account?.id == id else { return false }
+        var reached = true
         for item in outbox.due(now: now(), force: force) {
             do {
                 let drop = try await api.sendDrop(type: item.type, to: item.audience, clientID: item.id, at: item.at, live: nil, too: item.too, loo: nil, says: item.says ?? Says(), brewed: item.brewed)
                 // Signed out meanwhile: it's still in their own outbox, and sending it again makes no second drop.
-                guard account?.id == id else { return }
+                guard account?.id == id else { return false }
                 offline = false
                 // A 🚨 that turned into something on the way: that goes under the same key, and is still to be sent.
                 guard queue.items.contains(item) else {
@@ -1111,11 +1129,11 @@ final class AppModel {
                 delivered(drop, logEntry: item.logEntry)
                 stopWaiting(item, .sent(recipients: drop.recipientCount))
             } catch {
-                guard account?.id == id else { return }
+                guard account?.id == id else { return false }
                 guard queue.items.contains(item) else { continue }
                 noteFailure(error, for: id, in: session)
                 // Signed out by the answer: the rest wait for them too.
-                guard account?.id == id else { return }
+                guard account?.id == id else { return false }
                 switch Outbox.disposition(for: error) {
                 case .retry: queue.failed(item.id, now: now())
                 case .drop:
@@ -1134,6 +1152,7 @@ final class AppModel {
                     let stale = queue.pruneStale(now: now())
                     tooOld += stale.count
                     for one in stale { stopWaiting(one, .loggedOnly(Self.tooOldWords)) }
+                    reached = false
                     break
                 }
             }
@@ -1141,6 +1160,7 @@ final class AppModel {
         }
         saveOutbox()
         scheduleRetry()
+        return reached
     }
 
     /// How many of yours got too old to send, and you haven't been told.
