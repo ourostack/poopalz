@@ -75,6 +75,7 @@ final class FeelUITests: XCTestCase {
         }
         func tap(_ app: XCUIApplication, _ id: String) {
             XCTAssertTrue(app.buttons[id].waitForExistence(timeout: patience), "no \(id)")
+            waitUntilStill(app.buttons[id]) // The loo slides up, and a tap on the way misses.
             app.buttons[id].tap()
         }
         var app = open(["-PoopalzCrowd", "5"])
