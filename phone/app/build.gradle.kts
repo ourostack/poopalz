@@ -1,19 +1,25 @@
-plugins { id("com.android.application") version "9.5.1" }
+// 50 drops drawn by Ouro HX and run by OuroApp, whose brain is Swift. Built as a shipped app is, not as a debug one.
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
 android {
     namespace = "com.poopalz.speed"
-    compileSdk = 36
+    compileSdk = 37
     defaultConfig {
         applicationId = "com.poopalz.speed"
         minSdk = 28
         targetSdk = 36
         versionCode = 1
         versionName = "1"
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
-    // The phone unpacks these files, so the test can start the two programs among them.
+    buildTypes { release { signingConfig = signingConfigs.getByName("debug") } }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    buildFeatures { compose = true }
     packaging { jniLibs { useLegacyPackaging = true; keepDebugSymbols += "**/*.so" } }
+    lint { checkReleaseBuilds = false }
 }
-dependencies {
-    androidTestImplementation("androidx.test:runner:1.7.0")
-    androidTestImplementation("androidx.test.ext:junit:1.3.0")
-}
+dependencies { implementation("bot.ouro.ui:ouro-app:0.19.0") }

@@ -1,6 +1,6 @@
 # Throwaway: does Swift's async work through one plain door on Android and in old browsers, and does 32-bit Android build. Not for merging.
 name: Brain door probe
-on: { push: { branches: [probe/brain-door], paths: ['Sources/Speed/**', 'Sources/Door/**', 'Sources/DoorTry/**', 'Sources/DoorWeb/**', 'phone/**', 'web/**', '.github/workflows/speed.yml'] } }
+on: { push: { branches: [probe/brain-door], paths: ['Sources/Speed/**', 'Sources/Door/**', 'Sources/DoorTry/**', 'Sources/DoorWeb/**', 'web/**'] } }
 concurrency: { group: brain-door, cancel-in-progress: true }
 permissions: { contents: read }
 jobs:
@@ -48,18 +48,3 @@ jobs:
         with: { name: web }
       - run: npm init -y >/dev/null && npm i --silent playwright@1.41.2 @bjorn3/browser_wasi_shim@0.4.2 && npx playwright install --with-deps >/dev/null 2>&1; node run.mjs
       - run: npm i --silent playwright@latest && npx playwright install --with-deps >/dev/null 2>&1; node run.mjs
-  android:
-    continue-on-error: true
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-      - run: bash phone/build.sh
-      - uses: actions/upload-artifact@v4
-        with: { name: phone, path: phone/*.apk }
-      - name: Let the emulator use the machine's own virtual processor
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
-          printf '%s\n' 'adb install -r phone/app.apk' 'adb install -r phone/test.apk' 'adb shell am instrument -w com.poopalz.speed.test/androidx.test.runner.AndroidJUnitRunner | tee o.txt' 'grep -q "PHONE   a full log: a tap that lands" o.txt' 'grep -q "^OK (2 tests)" o.txt' > phone.sh
-      - uses: reactivecircus/android-emulator-runner@v2
-        with: { api-level: 29, arch: x86_64, emulator-boot-timeout: 600, emulator-options: "-no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none", script: bash phone.sh }
