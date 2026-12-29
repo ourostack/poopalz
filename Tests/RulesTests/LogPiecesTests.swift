@@ -32,7 +32,7 @@ private func allOrdinary(_ l: GutLog) -> Bool {
 }
 private func when(_ d: inout Dice) -> Date {
     let near = Date(timeIntervalSince1970: 1.8e9 + Double(Int.random(in: 0..<40, using: &d)) * 0.001)
-    let far = Date(timeIntervalSince1970: Double.random(in: -2.3e9...7.4e9, using: &d))
+    let far = Date(timeIntervalSince1970: Double.random(in: -2.3e9...7.2e9, using: &d))
     return Int.random(in: 0..<4, using: &d) == 0 ? far : near
 }
 private func some(_ from: [String], _ d: inout Dice) -> [String] { from.filter { _ in Bool.random(using: &d) } }
@@ -73,7 +73,8 @@ private func slow(_ b: [UInt8]) -> GutLog? { try? JSONDecoder.poopalz.decode(Gut
             let read = run(LogReader(plain), n)
             #expect(try read.get() == slow(plain), "seed \(seed)")
             #expect(!read.fellBack || !allOrdinary(a), "seed \(seed)")
-            #expect(run(LogMerger(phone: a, server: b), n).log == GutLog.merging(phone: a, server: b), "seed \(seed)")
+            let both = run(LogMerger(phone: a, server: b), n)
+            #expect(both.log == GutLog.merging(phone: a, server: b) && !both.fellBack, "seed \(seed)")
             #expect(run(LogMerger(phone: a, server: a), n).log == GutLog.merging(phone: a, server: a), "seed \(seed)")
         }
     }
@@ -148,7 +149,8 @@ private func slow(_ b: [UInt8]) -> GutLog? { try? JSONDecoder.poopalz.decode(Gut
             var keeper = LogKeeper(seed % 3 == 0 ? GutLog() : slow(disk!) ?? GutLog(), piece: Int.random(in: 1...9, using: &d))
             func act(_ d: inout Dice) {
                 serial += 1
-                let at = Date(timeIntervalSince1970: 8e9 + Double(serial)), one = keeper.log.entries.randomElement(using: &d)?.id
+                // Later than anything in the log, and still a date the fast reader takes.
+                let at = Date(timeIntervalSince1970: 7.21e9 + Double(serial)), one = keeper.log.entries.randomElement(using: &d)?.id
                 switch Int.random(in: 0..<10, using: &d) {
                 case 0:
                     keeper.change { $0.removeAll(now: at) }
@@ -196,7 +198,11 @@ private func slow(_ b: [UInt8]) -> GutLog? { try? JSONDecoder.poopalz.decode(Gut
                     var got = LogKeeper.Got.go
                     let refuses = Int.random(in: 0..<20, using: &d) == 0
                     switch want {
-                    case .read where refuses, .write where refuses, .setAside where refuses: got = .refused; seen["refused", default: 0] += 1
+                    case .write(let bytes) where refuses:
+                        // Some land all the same.
+                        if Bool.random(using: &d) { disk = bytes; seen["landed", default: 0] += 1 }
+                        got = .refused
+                    case .read where refuses, .setAside where refuses: got = .refused; seen["refused", default: 0] += 1
                     case .read: got = .file(disk)
                     case .write(let bytes): disk = bytes; got = .done
                     case .setAside: disk = nil; got = .done; seen["set aside", default: 0] += 1
@@ -223,7 +229,7 @@ private func slow(_ b: [UInt8]) -> GutLog? { try? JSONDecoder.poopalz.decode(Gut
                 }
             }
         }
-        for what in ["logged", "edited", "deleted", "cleared", "closed", "refused", "set aside"] { #expect(seen[what, default: 0] > 20, "\(what)") }
+        for what in ["logged", "edited", "deleted", "cleared", "closed", "refused", "landed", "set aside"] { #expect(seen[what, default: 0] > 20, "\(what)") }
     }
 
     private func write(_ keeper: inout LogKeeper, _ save: Int, _ file: [UInt8]?) -> [UInt8]? {

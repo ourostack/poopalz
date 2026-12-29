@@ -297,6 +297,8 @@ public struct LogMerger: InPieces {
     private var out: [GutLogEntry] = [], inOrder = true
     private var deleted: [String: Date], drops: [String: Set<String>], forgot: Date?
     public private(set) var log = GutLog()
+    /// An id was in one copy twice, so `GutLog.merging` did this one.
+    public private(set) var fellBack = false
 
     public init(phone: GutLog, server: GutLog) {
         (self.phone, self.server, merged) = (phone, server, server.entries)
@@ -308,7 +310,7 @@ public struct LogMerger: InPieces {
     }
 
     /// An id twice in one copy should never happen. The plain rules decide.
-    private mutating func giveUp() -> Bool { log = GutLog.merging(phone: phone, server: server); place = .done; return true }
+    private mutating func giveUp() -> Bool { fellBack = true; log = GutLog.merging(phone: phone, server: server); place = .done; return true }
 
     public mutating func step(_ count: Int) -> Bool {
         var left = count
