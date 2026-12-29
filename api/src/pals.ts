@@ -200,6 +200,10 @@ const partWays = (db: D1Database, a: string, b: string): D1PreparedStatement[] =
   db.prepare("DELETE FROM requests WHERE (from_id = ?1 AND to_id = ?2) OR (from_id = ?2 AND to_id = ?1)").bind(a, b),
   db.prepare("DELETE FROM missed WHERE (account_id = ?1 AND from_id = ?2) OR (account_id = ?2 AND from_id = ?1)").bind(a, b),
   db.prepare(
+    `DELETE FROM late WHERE (account_id = ?1 AND drop_id IN (SELECT id FROM drops WHERE from_id = ?2))
+       OR (account_id = ?2 AND drop_id IN (SELECT id FROM drops WHERE from_id = ?1))`,
+  ).bind(a, b),
+  db.prepare(
     `DELETE FROM drop_recipients WHERE (to_id = ?1 AND drop_id IN (SELECT id FROM drops WHERE from_id = ?2))
        OR (to_id = ?2 AND drop_id IN (SELECT id FROM drops WHERE from_id = ?1))`,
   ).bind(a, b),

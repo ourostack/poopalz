@@ -10,7 +10,8 @@ import { isPooType, normalizeEmoji, readable, type PooType } from "./types";
  * costs nothing.
  *
  * Somebody pooping is in until they flush. When their phone goes away they fall asleep instead, and their place stays for
- * `ASLEEP_FOR_MS`. It closes when nobody pooping is left.
+ * `ASLEEP_FOR_MS`. It closes when nobody pooping is left, unless it's one for pals who came `late`, after whoever they
+ * came to see had flushed. That one stays while any of them do, or whoever it was has come `back` without a new poo.
  *
  * Builds from before loos (`v` 1) hear the messages they know, and end when the first person here leaves.
  */
@@ -25,6 +26,8 @@ export class Room extends DurableObject<Env> {
   private parted: Array<[string, string]> = [];
   /** A loo that has closed never opens again, so nobody walks in while it's being cleared away. */
   private closed = false;
+  /** The last thing being written for a late pal. */
+  private turn: Promise<void> = Promise.resolve();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -57,6 +60,12 @@ export class Room extends DurableObject<Env> {
         if (ties.blocked.has(one.id) || this.parted.some((pair) => pair.includes(one.id) && pair.includes(guest.id))) return null;
         if (!ties.pals.has(one.id) && !(guest.strangers && one.strangers) && !(guest.v === 1 && one.v === 1)) return null;
       }
+      const { late } = guest;
+      if (late) {
+        if (this.parted.some((pair) => pair.includes(late.host) && pair.includes(guest.id))) return null;
+        // Whoever they came to see may be in somebody else's loo by now. Only their own is this pal's to walk in to.
+        if (people.length > 0 && !people.some((one) => one.late?.drop === late.drop || (one.id === late.host && one.back))) return null;
+      }
       if (guest.visiting) {
         const pal = people.find((one) => one.drop === guest.visiting && one.arrived);
         // An old build takes the first person here for the one it came to see.
@@ -65,8 +74,10 @@ export class Room extends DurableObject<Env> {
       const seat = this.loo.next++;
       const me: Person = {
         id: guest.id, name: guest.name, drop: guest.drop, kind: guest.kind, picture: guest.picture, v: guest.v, strangers: guest.strangers, anyKind: guest.anyKind,
-        seat, hue: this.freeHue(), arrived: false, came: Date.now(), left: Date.now(), pals: [], told: [],
+        seat, hue: this.freeHue(), arrived: false, came: Date.now(), left: Date.now(), pals: [], told: [], late, back: guest.back,
       };
+      // Not late after all: that poo had only lost its line.
+      if (me.drop) for (const one of people) if (one.late?.drop === me.drop) one.late = undefined;
       for (const one of people) {
         if (!ties.pals.has(one.id)) continue;
         me.pals.push(one.seat);
@@ -78,6 +89,11 @@ export class Room extends DurableObject<Env> {
       await this.save();
       return this.seated(me);
     }
+  }
+
+  /** Whether whoever has this poo is in here, their phone too. */
+  async isIn(drop: string): Promise<boolean> {
+    return this.loo.people.some((one) => one.drop === drop && one.arrived);
   }
 
   /** Lets in the phone of somebody who has a place. */
@@ -96,7 +112,7 @@ export class Room extends DurableObject<Env> {
     if (me.v === 1) {
       say(server, { t: "hi", you: me.seat, kind: readable(this.loo.people.find((one) => one.seat === 0)?.kind ?? "goodOl", me.anyKind), people: this.others(me).map((one) => ({ seat: one.seat, name: this.name(one, me) })) });
     } else {
-      say(server, { t: "hi", you: me.seat, loo: this.loo.name, f: this.loo.f, people: this.look(me), drop: me.drop ?? undefined, score: this.loo.score, mine: this.loo.scores[me.id] ?? 0 });
+      say(server, { t: "hi", you: me.seat, loo: this.loo.name, f: this.loo.f, people: this.look(me), drop: me.drop ?? undefined, score: this.loo.score, mine: this.loo.scores[me.id] ?? 0, late: me.late?.name, back: me.back });
     }
     for (const one of this.others(me)) {
       if (one.v !== 1) continue;
@@ -107,9 +123,11 @@ export class Room extends DurableObject<Env> {
     const host = this.others(me).find((one) => one.v === 2 && this.socket(one.seat));
     if (host) this.tell(host, { t: "hand", to: me.seat });
 
-    this.loo.most = Math.max(this.loo.most, this.lines().length);
+    // How full loos get is about people going.
+    if (this.loo.people.some((one) => one.drop !== null)) this.loo.most = Math.max(this.loo.most, this.lines().length);
     await this.save();
     await this.count(me, chucked);
+    await this.met();
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -172,6 +190,58 @@ export class Room extends DurableObject<Env> {
     this.parted.push([a, b]);
     const [stays, goes] = [this.person(a), this.person(b)];
     if (stays && goes) await this.remove(goes, { over: goes.drop === null || goes.v === 1 });
+    await this.notLate((one) => (one.id === a && one.late!.host === b) || (one.id === b && one.late!.host === a));
+  }
+
+  /** The poo they came late for has been deleted. */
+  async deleted(drop: string): Promise<void> {
+    await this.notLate((one) => one.late!.drop === drop);
+  }
+
+  /** What these came for isn't theirs to see any more. Whoever has a poo of their own on the go only loses that. */
+  private async notLate(which: (one: Person) => boolean): Promise<void> {
+    for (const one of this.loo.people.filter((one) => one.late && which(one))) {
+      if (one.drop === null) await this.remove(one, { over: true });
+      else one.late = undefined;
+    }
+    if (this.loo.people.length > 0) await this.save();
+  }
+
+  /** Whoever they came late to see, if they're looking. */
+  private hostOf(one: Person): Person | undefined {
+    return one.late && this.others(one).find((other) => other.id === one.late!.host && this.socket(other.seat));
+  }
+
+  /** Whoever came late and is on the screen with the pal they came to see has been seen, and so has what they chucked. */
+  private async met(): Promise<void> {
+    const seen = this.loo.people.filter((one) => this.socket(one.seat) && this.hostOf(one));
+    if (seen.length === 0) return;
+    // After what's still being kept, or that would wait for somebody who has just watched it land.
+    await this.inTurn(() => this.env.DB.batch(seen.map((one) => this.env.DB.prepare("UPDATE late SET seen = 1, things = '[]' WHERE drop_id = ?1 AND account_id = ?2").bind(one.late!.drop, one.id))));
+  }
+
+  /** Keeps a few of the things a late pal chucks, for when whoever they came to see is back. */
+  private keep(me: Person, { id, kind, emoji, picture }: Thing): Promise<void> {
+    const thing: Waiting = { id, kind, ...(emoji && { emoji }), ...(picture && { picture }) };
+    return this.inTurn(async () => {
+      if (!me.late || this.hostOf(me)) return;
+      const db = this.env.DB;
+      const { drop } = me.late;
+      const row = await db.prepare("SELECT things, seen FROM late WHERE drop_id = ?1 AND account_id = ?2").bind(drop, me.id).first<{ things: string; seen: number }>();
+      if (!row) return;
+      const things = withThing(row.seen ? [] : JSON.parse(row.things), thing);
+      if (!things) return;
+      await db
+        .prepare("UPDATE late SET things = ?3, left_at = ?4, came_at = CASE seen WHEN 1 THEN ?4 ELSE came_at END, seen = 0 WHERE drop_id = ?1 AND account_id = ?2")
+        .bind(drop, me.id, JSON.stringify(things), new Date().toISOString())
+        .run();
+    });
+  }
+
+  /** One at a time, as each reads what the last one wrote. One that fails only costs that. */
+  private inTurn(what: () => Promise<unknown>): Promise<void> {
+    this.turn = this.turn.then(what).then(() => {}, (error) => console.error("late pal's things failed", error));
+    return this.turn;
   }
 
   /** Who has this seat, for somebody else here. */
@@ -211,6 +281,7 @@ export class Room extends DurableObject<Env> {
       if (!thing) return;
       if (message.chucked === true) socket.serializeAttachment({ ...line, chucked: line.chucked + 1 } satisfies Line);
       for (const [other, { seat }] of this.lines()) if (other !== socket) say(other, { t: "put", thing: this.asReadBy(seat, thing) });
+      if (message.chucked === true && me.late) await this.keep(me, thing);
     } else if (message.t === "all" && Array.isArray(message.things)) {
       const things = message.things.slice(0, 100).map((thing) => cleanThing(thing, this.loo.f, me.v === 1 ? 0 : undefined)).filter((thing) => thing !== null);
       if (things.length === 0) return;
@@ -264,7 +335,7 @@ export class Room extends DurableObject<Env> {
   private look(viewer: Person): Face[] {
     return this.loo.people.filter((one) => one.arrived).map((one) => {
       const face: Face = { seat: one.seat, hue: one.hue, poo: isPooping(one), asleep: this.socket(one.seat) === undefined };
-      if (this.sees(viewer, one)) return { ...face, name: one.name, kind: one.kind ? readable(one.kind, viewer.anyKind) : undefined, picture: one.picture };
+      if (this.sees(viewer, one)) return { ...face, ...(one.id === viewer.late?.host && { host: true }), name: one.name, kind: one.kind ? readable(one.kind, viewer.anyKind) : undefined, picture: one.picture };
       // A pal who left you out looks like anybody else you don't know.
       const pal = this.others(viewer).find((between) => between !== one && this.sees(viewer, between) && between.pals.includes(one.seat));
       return { ...face, pal: pal?.name };
@@ -394,9 +465,11 @@ export class Room extends DurableObject<Env> {
         this.tell(one, { t: "left", seat: me.seat });
       }
     }
-    if (this.loo.people.some((one) => one.drop !== null)) {
+    if (this.loo.people.some(keepsOpen)) {
       await this.save();
       this.tellAll();
+      // Whoever came to see somebody who went in here, when only late pals are left.
+      if (!this.loo.people.some((one) => one.drop !== null)) for (const one of this.loo.people.filter((one) => !keepsOpen(one))) await this.remove(one, { over: true });
       if (me.seat === 0) for (const one of this.loo.people.filter((one) => one.v === 1)) await this.remove(one, { over: true });
     } else {
       await this.close();
@@ -408,7 +481,7 @@ export class Room extends DurableObject<Env> {
     if (flush && !moved && me.arrived) await this.total("flushed");
   }
 
-  /** Nobody pooping is left. */
+  /** Nobody is left who keeps it open. */
   private async close(): Promise<void> {
     const { people, name, most, score } = this.loo;
     this.loo = empty();
@@ -436,10 +509,10 @@ export class Room extends DurableObject<Env> {
   }
 
   /** How long somebody was here, as one of four lengths. */
-  private async stayed({ arrived, came, left, drop }: Person): Promise<void> {
+  private async stayed({ arrived, came, left, drop, late, back }: Person): Promise<void> {
     if (!arrived) return;
     const minutes = ((left ?? Date.now()) - came) / 60_000;
-    await this.total(`${drop === null ? "visited" : "sat"}_${minutes < 1 ? "under_1" : minutes < 5 ? "1_to_5" : minutes < 15 ? "5_to_15" : "over_15"}_min`);
+    await this.total(`${drop !== null ? "sat" : late ? "visited_late" : back ? "came_back" : "visited"}_${minutes < 1 ? "under_1" : minutes < 5 ? "1_to_5" : minutes < 15 ? "5_to_15" : "over_15"}_min`);
   }
 
   /** A lost count is only a lost count: it must never keep somebody in, or a room open. */
@@ -472,6 +545,8 @@ const HUES = 8;
 /** Somebody with one brewing 🚨 keeps the loo open too, but hasn't started, and has nothing to flush. On an older build it's a poo like any other. */
 const isPooping = (one: Person) => one.drop !== null && (one.kind !== "warning" || one.v === 1);
 
+const keepsOpen = (one: Person) => one.drop !== null || one.late !== undefined || one.back === true;
+
 const keptUntil = (one: Person) => (one.left ?? 0) + (!one.arrived ? ON_THE_WAY_MS : one.drop === null ? BACK_WITHIN_MS : ASLEEP_FOR_MS);
 
 /** The header that says whose phone it is, from the API to the room. */
@@ -488,6 +563,10 @@ export interface Guest {
   picture?: string;
   /** The drop they tapped, when they're visiting. */
   visiting?: string;
+  /** That one was flushed before they got here (loo.ts). */
+  late?: Late;
+  /** They flushed, and are back to see who came. */
+  back?: true;
   /** 2 for builds that know about loos. */
   v: 1 | 2;
   /** Their build has told them that strangers can turn up. */
@@ -496,7 +575,15 @@ export interface Guest {
   anyKind: boolean;
 }
 
+/** The poo somebody came late for, and whose it is. */
+export interface Late { drop: string; host: string; name: string }
+
+/** A thing that waits for whoever it was chucked at: only what it looked like. */
+export interface Waiting { id: string; kind: string; emoji?: string; picture?: string }
+
 export interface Seated {
+  /** They've come late, and not only got their line back. */
+  late?: true;
   /** Who is looking at the screen and sees them there by name, so needs no push. */
   see: string[];
   /** Who is pooping in here with their phone away, and may know they're here. */
@@ -546,6 +633,8 @@ interface Person {
   /** The seats of their pals, and of the ones who were told about their drop. */
   pals: number[];
   told: number[];
+  late?: Late;
+  back?: true;
   /** Who has come in while their phone was away, so nobody coming and going tells them twice. */
   heard?: string[];
 }
@@ -563,6 +652,8 @@ interface Face {
   hue: number;
   poo: boolean;
   asleep: boolean;
+  /** Whoever a late pal came to see: they're back. */
+  host?: true;
   name?: string;
   kind?: PooType;
   /** What they drew their poo as. Phones that can't get it draw the kind. */
@@ -596,6 +687,22 @@ interface Thing {
 }
 
 const PICTURE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+/** How many wait, for each poo a pal came late for. */
+const WAIT_AT_MOST = 10;
+
+/**
+ * With one more, or null if there's nothing to add. Once it's full, one of a kind takes the place of one there are several
+ * of, so somebody who pours 💩 for a minute and then sends a 🌹 has left a 🌹.
+ */
+export function withThing(things: Waiting[], thing: Waiting): Waiting[] | null {
+  if (things.length < WAIT_AT_MOST) return [...things, thing];
+  const look = ({ kind, emoji, picture }: Waiting) => picture ?? emoji ?? kind;
+  if (things.some((one) => look(one) === look(thing))) return null;
+  const often = things.map((one) => things.filter((other) => look(other) === look(one)).length);
+  const most = Math.max(...often);
+  return most === 1 ? null : [...things.filter((_, i) => i !== often.lastIndexOf(most)), thing];
+}
 
 const empty = (): Loo => ({ name: "", people: [], next: 0, f: 0, most: 0, score: 0, scores: {} });
 

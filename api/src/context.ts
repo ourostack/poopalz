@@ -70,8 +70,8 @@ export function notify(c: Ctx, to: string[], from: string, news: News | null, bu
     try {
       await tell(c, note);
     } catch (err) {
-      // Company is only news while they're there.
-      if (news === "company") throw err;
+      // Company is only news while they're there, and what a late pal leaves waits by itself.
+      if (news === "company" || news === "late") throw err;
       console.error("could not look up who to tell", err);
       await keepUnsent(c.env, note, until);
     }
@@ -143,7 +143,7 @@ export async function tell(c: Pick<Ctx, "env"> & Later, note: Note, late = false
     const told = new Set(devices.filter((r) => answers.get(r.apns_token) === "reached").map((r) => r.account_id));
     if (told.size > 0) for (const what of message.counts) later(c, () => addOne(db, `pushed_${what}`, "api", told.size));
     const missed = ids.filter((id) => !told.has(id));
-    if (message.payload.kind === "company") return [];
+    if (news === "company" || news === "late") return [];
     const count = (who: string[]) => {
       for (const [end, all] of Map.groupBy(who, (id) => howItWent(phones.get(id)!.map((row) => answers.get(row.apns_token ?? ""))))) {
         later(c, () => addOne(db, `told_${end}`, "api", all.length));
