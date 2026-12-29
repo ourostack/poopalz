@@ -9,9 +9,9 @@ import { deleteLog, getLog, putLog } from "./gutlog";
 import { ApiError, INVITE_ALPHABET, errorResponse, json, nowIso, onlyKeys, randomFrom, readJson, sha256Hex } from "./http";
 import { acceptRequest, addPal, areMutualPals, askPal, blockAccount, cancelInvite, createInvite, declineRequest, getInvite, inviteSent, listPals, newInviteCode, patchPal, removePal } from "./pals";
 import { PICTURE_EMOJI, getPicture, isTheirPicture, postPicture } from "./pictures";
-import { again, buildCompanyPush, buildDropPush, buildReactionPush, named, ourLine, type Says } from "./push";
+import { again, buildCompanyPush, buildDropPush, buildReactionPush, named, ourLine, type Device, type Says } from "./push";
 import { LIMITS, clientIp, enforce } from "./ratelimit";
-import { deleteSession, postSignIn, postSignInCode, postSignInEmail, revokeSignIns, signInWith } from "./signin";
+import { addressOf, deleteSession, postSignIn, postSignInCode, postSignInEmail, revokeSignIns, signInWith } from "./signin";
 import { answered, dayOf, rise } from "./streaks";
 import { addOne, postDiagnostics, postEvents } from "./telemetry";
 import { LONGEST_MS, company, goIn, goToo, leave, reacted, visit, open, type MyDrop } from "./loo";
@@ -78,11 +78,11 @@ async function createAccount(c: Ctx): Promise<Response> {
         ).bind(id, tokenHash, name, handle, inviteCode, nowIso()),
         ...identityRows(c.env.DB, proof, id),
       ]);
-      await claimInvites(c, { id, name }, proof.kind === "apple" ? proof.email : proof.subject);
+      await claimInvites(c, { id, name }, addressOf(proof));
       // Only a build that shows the switch in sign-up asks for this. If it fails the account still stands, and the app shows it's off.
       const account = { id, findable: 0 };
       if (body.findable === true) await setFindable(c, account, true, true).catch((err) => console.error("findable at sign-up", err));
-      return json({ id, token, name, handle, inviteCode, signIns: [proof.kind, ...(proof.kind === "apple" && proof.email ? ["email"] : [])], findable: account.findable === 1, byPhone: account.findable === 1 && proof.kind === "phone" }, 201);
+      return json({ id, token, name, handle, inviteCode, signIns: [proof.kind, ...(proof.email ? ["email"] : [])], findable: account.findable === 1, byPhone: account.findable === 1 && proof.kind === "phone" }, 201);
     } catch (err) {
       if (chosen && handleTaken(err)) throw takenError(chosen);
       if (alreadyHasAccount(err)) throw new ApiError(409, "identity_taken", "You already have an account. Sign in again to open it.");
@@ -176,32 +176,44 @@ async function deleteMe(c: Ctx): Promise<Response> {
 }
 
 const APNS_TOKEN = /^[0-9a-fA-F]{32,200}$/;
+/** Firebase says only that a token is text. Today's have letters, digits, `:`, `-` and `_`. */
+const FCM_TOKEN = /^[A-Za-z0-9_:.-]{20,1024}$/;
 
-async function putDevice(c: Ctx): Promise<Response> {
-  const account = await authenticate(c);
-  const body = await readJson(c.request);
+/** What to register: an iPhone's `apnsToken` and `environment`, or an Android phone's `fcmToken`. */
+function readDevice(body: Record<string, unknown>): Device {
+  if (body.fcmToken !== undefined) {
+    if (typeof body.fcmToken !== "string" || !FCM_TOKEN.test(body.fcmToken)) throw new ApiError(400, "invalid_fcm_token", "fcmToken must be a Firebase registration token.");
+    return { apns_token: body.fcmToken, environment: "fcm" };
+  }
   const apnsToken = typeof body.apnsToken === "string" ? body.apnsToken.trim().toLowerCase() : "";
   if (!APNS_TOKEN.test(apnsToken)) throw new ApiError(400, "invalid_apns_token", "apnsToken must be a hex APNs device token.");
   const environment = body.environment ?? "production";
   if (environment !== "sandbox" && environment !== "production") {
     throw new ApiError(400, "invalid_environment", 'environment must be "sandbox" or "production".');
   }
+  return { apns_token: apnsToken, environment };
+}
+
+async function putDevice(c: Ctx): Promise<Response> {
+  const account = await authenticate(c);
+  const device = readDevice(await readJson(c.request));
   // A token belongs to one install; if it moved accounts, it moves with it.
   await c.env.DB.prepare(
     `INSERT INTO devices (apns_token, account_id, environment, updated_at) VALUES (?1, ?2, ?3, ?4)
      ON CONFLICT(apns_token) DO UPDATE SET account_id = excluded.account_id,
        environment = excluded.environment, updated_at = excluded.updated_at`,
   )
-    .bind(apnsToken, account.id, environment, nowIso())
+    .bind(device.apns_token, account.id, device.environment, nowIso())
     .run();
-  later(c, () => sendMissed(c.env, account.id, { apns_token: apnsToken, environment }));
-  return json({ device: { apnsToken, environment } }, 201);
+  later(c, () => sendMissed(c.env, account.id, device));
+  const { apns_token: token, environment } = device;
+  return json({ device: environment === "fcm" ? { fcmToken: token } : { apnsToken: token, environment } }, 201);
 }
 
 async function deleteDevice(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
-  const token = decodeURIComponent(c.params[0]).toLowerCase();
-  await c.env.DB.prepare("DELETE FROM devices WHERE apns_token = ?1 AND account_id = ?2").bind(token, account.id).run();
+  const token = decodeURIComponent(c.params[0]);
+  await c.env.DB.prepare("DELETE FROM devices WHERE apns_token IN (?1, lower(?1)) AND account_id = ?2").bind(token, account.id).run();
   return json({ ok: true });
 }
 

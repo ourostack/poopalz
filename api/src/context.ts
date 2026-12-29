@@ -61,7 +61,7 @@ export function notify(c: Ctx, to: string[], from: string, news: News | null, bu
     const line = news ? await again(() => nextLines(db, [...phones.keys()], news), until) : new Map<string, number>();
     await Promise.all([...Map.groupBy(phones.keys(), (id) => line.get(id) ?? 0)].map(async ([n, ids]) => {
       const built = build(n);
-      // Kept with it if it's missed: Apple may have taken a try whose answer got lost, and the catch-up takes its place.
+      // Kept with it if it's missed: Apple or Google may have taken a try whose answer got lost, and the catch-up takes its place.
       const message = { ...built, collapseId: built.collapseId ?? crypto.randomUUID(), staleAt: Date.parse(at) + MISSED_FOR_MS };
       const devices = ids.flatMap((id) => phones.get(id)!).filter((r): r is typeof r & Device => r.apns_token !== null);
       const answers = await sendPush(c.env, devices, message, until);
@@ -106,7 +106,7 @@ interface Missed { from_id: string; kind: string; payload: string; created_at: s
 
 /** A phone can get pushes now: sends it the newest three things it missed, oldest first, and forgets the rest. What doesn't go is kept. */
 export async function sendMissed(env: Env, accountId: string, device: Device): Promise<void> {
-  if (!pushConfigured(env)) return;
+  if (!pushConfigured(env, device)) return;
   const until = patience();
   await forgetOld(env.DB, accountId);
   // Not from somebody they've muted since, or about details that have been taken back or a poo that's been deleted.
@@ -166,7 +166,7 @@ export async function me(c: Ctx, account: Account) {
     pooCount: account.poo_count,
     palCount: pals?.n ?? 0,
     findable: account.findable === 1,
-    byPhone: !!kept && kept === signIns.filter((kind) => kind !== "apple").length,
+    byPhone: !!kept && kept === signIns.filter((kind) => kind === "email" || kind === "phone").length,
     signIns,
   };
 }
