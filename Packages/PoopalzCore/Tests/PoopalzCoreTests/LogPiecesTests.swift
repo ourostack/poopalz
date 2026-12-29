@@ -3,7 +3,7 @@ import Testing
 @testable import PoopalzCore
 
 /// The log read, merged and written in pieces has to agree with `JSONDecoder`, `JSONEncoder` and `GutLog.merging`.
-/// What's random comes from the seed a failure names.
+/// What's random comes from the seed a failure names, apart from the order inside a set.
 private struct Dice: RandomNumberGenerator {
     var s: UInt64
     mutating func next() -> UInt64 {
@@ -105,66 +105,169 @@ private func slow(_ b: [UInt8]) -> GutLog? { try? JSONDecoder.poopalz.decode(Gut
         }
     }
 
-    /// Drops logged, the app closed and the file refusing, between any two steps of a save.
-    @Test func aSaveInPiecesLosesNothing() throws {
-        var meanwhile = 0, closed = 0, aside = 0, refused = 0
+    @Test func anIdTwiceInOneCopyMergesAsBefore() throws {
+        for seed in 0..<100 {
+            var d = Dice(s: UInt64(seed) &+ 900)
+            var a = random(&d), b = random(&d)
+            if let e = a.entries.randomElement(using: &d) { a.add(e) }
+            if seed % 2 == 0, let e = b.entries.randomElement(using: &d) { b.add(e) }
+            #expect(run(LogMerger(phone: a, server: b), 5).log == GutLog.merging(phone: a, server: b), "seed \(seed)")
+        }
+    }
+
+    @Test func numbersThatDontFitAreRefusedAsBefore() throws {
+        let entry = GutLogEntry(type: .goodOl, at: Clock.now)
+        var log = GutLog(entries: [entry]); log.setSpot([1, 2.5], on: entry.id)
+        let text = String(decoding: try JSONEncoder.poopalz.encode(log), as: UTF8.self)
+        #expect(text.contains("[1,2.5]"))
+        for number in ["1" + String(repeating: "0", count: 400), "0." + String(repeating: "0", count: 400) + "1", "-0", "01", "1.", "1e3"] {
+            let odd = Array(text.replacingOccurrences(of: "[1,2.5]", with: "[1,\(number)]").utf8)
+            #expect((try? run(LogReader(odd), 1).get()) == slow(odd), "\(number.prefix(9))")
+        }
+        for number in [Double.nan, .infinity] {
+            var log = GutLog(entries: [entry]); log.setSpot([1, number], on: entry.id)
+            #expect(run(LogWriter(log), 1).failed)
+            #expect(throws: (any Error).self) { try JSONEncoder.poopalz.encode(log) }
+        }
+    }
+
+    /// Drops logged, changed, deleted and cleared, the app closed and the file refusing, between any two steps of a save.
+    @Test func aSaveInPiecesKeepsEveryChange() throws {
+        /// What the person did, and what each finished save has to have kept.
+        struct Person { var drops: Set<UUID> = [], gone: Set<UUID> = [], notes: [UUID: String] = [:] }
+        var seen: [String: Int] = [:]
         for seed in 0..<400 {
-            var d = Dice(s: UInt64(seed) &+ 99_999)
+            var d = Dice(s: UInt64(seed) &+ 99_999), serial = 0
             var disk: [UInt8]? = Array(try JSONEncoder.poopalz.encode(random(&d)))
-            // Every drop whose save has ended.
-            var promised = Set(slow(disk!)!.entries.map(\.id)), waiting: [(UUID, Int)] = []
-            // The log couldn't be opened, so memory starts with nothing.
-            var keeper = LogKeeper(GutLog(), piece: Int.random(in: 1...9, using: &d))
-            func drop(_ d: inout Dice) {
-                let e = GutLogEntry(type: .stanky, at: Date(timeIntervalSince1970: 1.8e9 + Double(Int.random(in: 0..<9999, using: &d))))
-                keeper.change { $0.add(e) }
-                waiting.append((e.id, keeper.changes))
+            let damaged = seed % 6 == 0
+            if damaged { disk!.removeLast(3) }
+            var now = Person(drops: Set((slow(disk!) ?? GutLog()).entries.map(\.id))), kept = now, waiting: [(Person, Int)] = []
+            // Every third time the log couldn't be opened, so memory starts with nothing.
+            var keeper = LogKeeper(seed % 3 == 0 ? GutLog() : slow(disk!) ?? GutLog(), piece: Int.random(in: 1...9, using: &d))
+            func act(_ d: inout Dice) {
+                serial += 1
+                let at = Date(timeIntervalSince1970: 8e9 + Double(serial)), one = keeper.log.entries.randomElement(using: &d)?.id
+                switch Int.random(in: 0..<10, using: &d) {
+                case 0:
+                    keeper.change { $0.removeAll(now: at) }
+                    now.gone.formUnion(now.drops); (now.drops, now.notes) = ([], [:]); seen["cleared", default: 0] += 1
+                case 1, 2:
+                    guard let one else { return }
+                    keeper.change { $0.remove(one, now: at) }
+                    now.gone.insert(one); now.drops.remove(one); now.notes[one] = nil; seen["deleted", default: 0] += 1
+                case 3, 4:
+                    guard let one else { return }
+                    let note = "note \(serial)"
+                    keeper.change { $0.edit(one, now: at) { $0.ateNote = note } }
+                    now.notes[one] = note; seen["edited", default: 0] += 1
+                default:
+                    let e = GutLogEntry(type: .stanky, at: Date(timeIntervalSince1970: 1.8e9 + Double(Int.random(in: 0..<9999, using: &d))))
+                    keeper.change { $0.add(e) }
+                    now.drops.insert(e.id); seen["logged", default: 0] += 1
+                }
+                waiting.append((now, keeper.changes))
             }
-            if seed % 6 == 0 { disk!.removeLast(3); promised = [] }
+            func has(_ log: GutLog, _ p: Person) -> Bool {
+                let ids = log.entries.map(\.id)
+                return Set(ids).count == ids.count && p.drops.isSubset(of: ids)
+            }
             for _ in 0..<3 {
-                drop(&d)
-                var want = keeper.next(.go), got = LogKeeper.Got.go, steps = 0
+                act(&d)
+                var save = try #require(keeper.save()), want = keeper.next(.go, of: save)!, steps = 0
+                #expect(keeper.save() == nil)
                 while want != .saved, want != .failed {
                     steps += 1
-                    if steps < 400, Int.random(in: 0..<25, using: &d) == 0 { drop(&d); meanwhile += 1 }
-                    if Int.random(in: 0..<120, using: &d) == 0 {
-                        // Closed: what's in memory is gone, and the next launch reads the file.
-                        closed += 1
-                        keeper = LogKeeper(disk.flatMap(slow) ?? GutLog(), piece: 4); waiting = []
-                        drop(&d)
-                        want = keeper.next(.go); continue
+                    if steps < 300, Int.random(in: 0..<20, using: &d) == 0 { act(&d) }
+                    if Int.random(in: 0..<150, using: &d) == 0 {
+                        // Closed: what's in memory is gone, and the next launch opens the file.
+                        seen["closed", default: 0] += 1
+                        let whole = disk.flatMap(slow) ?? GutLog()
+                        keeper = LogKeeper(whole, piece: 4); waiting = []
+                        // A write can have landed that the save hadn't heard of yet. Either way the file is what counts now.
+                        now = Person(drops: Set(whole.entries.map(\.id)), gone: kept.gone, notes: Dictionary(uniqueKeysWithValues: whole.entries.compactMap { e in e.ateNote.map { (e.id, $0) } }))
+                        kept = now
+                        act(&d)
+                        save = keeper.save()!; want = keeper.next(.go, of: save)!
+                        continue
                     }
+                    var got = LogKeeper.Got.go
                     let refuses = Int.random(in: 0..<20, using: &d) == 0
                     switch want {
-                    case .read where refuses, .write where refuses: got = .refused; refused += 1
+                    case .read where refuses, .write where refuses, .setAside where refuses: got = .refused; seen["refused", default: 0] += 1
                     case .read: got = .file(disk)
                     case .write(let bytes): disk = bytes; got = .done
-                    case .setAside: disk = nil; aside += 1; got = .done
-                    default: got = .go
+                    case .setAside: disk = nil; got = .done; seen["set aside", default: 0] += 1
+                    default: break
                     }
-                    want = keeper.next(got)
-                    promised.formUnion(waiting.filter { $0.1 <= keeper.kept }.map(\.0))
+                    want = keeper.next(got, of: save)!
+                    if let last = waiting.last(where: { $0.1 <= keeper.kept }) { kept = last.0 }
                     waiting.removeAll { $0.1 <= keeper.kept }
-                    // The file is always a whole log with everything promised, or one that was damaged from the start.
-                    #expect(promised.isSubset(of: Set((disk.flatMap(slow) ?? GutLog()).entries.map(\.id))), "seed \(seed)")
+                    // The file is a whole log with everything kept, unless it was damaged from the start and is still there.
+                    if let bytes = disk {
+                        let log = slow(bytes)
+                        #expect(log != nil || damaged, "seed \(seed)")
+                        // Later changes may be in it as well: a write lands before the save hears of it.
+                        if let log { #expect(has(log, Person(drops: kept.drops.subtracting(now.gone))), "seed \(seed)") }
+                    }
                 }
                 #expect(!keeper.saving)
+                #expect(has(keeper.log, now) || want == .failed, "seed \(seed)")
                 if want == .saved {
-                    #expect(waiting.isEmpty && slow(disk!) == keeper.log, "seed \(seed)")
+                    let log = slow(disk!)!
+                    #expect(waiting.isEmpty && log == keeper.log, "seed \(seed)")
+                    #expect(has(log, now) && now.gone.isDisjoint(with: log.entries.map(\.id)), "seed \(seed)")
+                    for (id, note) in now.notes { #expect(log.entries.first { $0.id == id }?.ateNote == note, "seed \(seed)") }
                 }
             }
         }
-        #expect(meanwhile > 100 && closed > 50 && aside > 20 && refused > 50)
+        for what in ["logged", "edited", "deleted", "cleared", "closed", "refused", "set aside"] { #expect(seen[what, default: 0] > 20, "\(what)") }
     }
 
-    @Test func aSaveThatsDroppedWritesNothingMore() throws {
+    private func write(_ keeper: inout LogKeeper, _ save: Int, _ file: [UInt8]?) -> [UInt8]? {
+        var want = keeper.next(.go, of: save)
+        while let now = want {
+            switch now {
+            case .read: want = keeper.next(.file(file), of: save)
+            case .pause: want = keeper.next(.go, of: save)
+            case .write(let bytes): return bytes
+            default: return nil
+            }
+        }
+        return nil
+    }
+
+    @Test func aStoppedSaveWantsNothingMoreAndCantAnswerForTheNext() throws {
         var keeper = LogKeeper(GutLog(), piece: 1)
         keeper.change { $0.add(GutLogEntry(type: .goodOl, at: Clock.now)) }
-        #expect(keeper.next(.go) == .read)
-        #expect(keeper.next(.file(nil)) == .pause)
-        #expect(keeper.saving)
+        let first = try #require(keeper.save())
+        #expect(write(&keeper, first, nil) != nil)
         keeper.stop()
         #expect(!keeper.saving && keeper.kept == 0)
-        #expect(keeper.next(.go) == .read, "the next save starts from the beginning")
+        #expect(keeper.next(.done, of: first) == nil, "or it would write a deleted log back")
+        keeper.change { $0.add(GutLogEntry(type: .stanky, at: Clock.now)) }
+        let second = try #require(keeper.save())
+        #expect(write(&keeper, second, nil) != nil)
+        #expect(keeper.next(.done, of: first) == nil && keeper.kept == 0, "the first save's file isn't the second's")
+        #expect(keeper.next(.done, of: second) == .saved)
+        #expect(keeper.kept == 2)
+    }
+
+    @Test func aLogThatCouldntBeOpenedCanStillBeCleared() throws {
+        let old = GutLog(entries: [GutLogEntry(type: .goodOl, at: Clock.now)])
+        var keeper = LogKeeper(GutLog(), piece: 1)
+        keeper.change { $0.removeAll(now: Clock.now) }
+        let save = try #require(keeper.save())
+        let bytes = try #require(write(&keeper, save, Array(try JSONEncoder.poopalz.encode(old))))
+        #expect(slow(bytes)?.entries == [] && keeper.log.entries.isEmpty)
+        #expect(slow(bytes)?.deleted?.keys.contains(old.entries[0].id.uuidString) == true)
+    }
+
+    @Test func aSpotThatIsntANumberLeavesTheFileAlone() throws {
+        let entry = GutLogEntry(type: .goodOl, at: Clock.now)
+        var keeper = LogKeeper(GutLog(entries: [entry]), piece: 1)
+        keeper.change { $0.setSpot([.nan, 1], on: entry.id) }
+        let save = try #require(keeper.save())
+        #expect(write(&keeper, save, nil) == nil)
+        #expect(!keeper.saving && keeper.kept == 0)
     }
 }
