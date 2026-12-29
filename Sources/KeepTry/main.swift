@@ -18,6 +18,12 @@ var wrong = 0, kinds: [String: Int] = [:]
 
 let words = ["", "ok", "Ten \"out\" of\\ten/", "line\nbreak\ttab\r", "💩 porridge é", "\u{1}\u{8}\u{c}\u{1f}\u{7f}", "\u{2028}ZWJ 👩‍👩‍👧", String(repeating: "long ", count: 30)]
 let ids = (0..<30).map { _ in UUID() }
+/// Dates outside 1900 to 2199, or near 2001, are left to `JSONDecoder`.
+func ordinary(_ t: Double) -> Bool { t >= -2_208_988_800 && t < 7_258_118_399 && abs(t - 978_307_200) > 33_600_000 }
+func allOrdinary(_ l: GutLog) -> Bool {
+    let all = l.entries.flatMap { [$0.at, $0.editedAt, $0.shownAt] } + (l.deleted ?? [:]).values.map { $0 } + [l.bowl?.at, l.forgot]
+    return all.allSatisfy { $0.map { ordinary($0.timeIntervalSince1970) } ?? true }
+}
 func when(_ d: inout Dice) -> Date {
     let near = Date(timeIntervalSince1970: 1.8e9 + Double(Int.random(in: 0..<40, using: &d)) * 0.001)
     let far = Date(timeIntervalSince1970: Double.random(in: -2.3e9...7.4e9, using: &d))
@@ -50,7 +56,7 @@ func random(_ d: inout Dice, tidy: Bool = true) -> GutLog {
 func run<P: InPieces>(_ p: P, _ n: Int) -> P { var p = p; while !p.step(n) {}; return p }
 func slow(_ b: [UInt8]) -> GutLog? { try? JSONDecoder.poopalz.decode(GutLog.self, from: Data(b)) }
 
-var odd = 0, unread = 0
+var odd = 0, unread = 0, handed = 0
 for seed in 0..<rounds {
     var d = Dice(s: UInt64(seed)); let n = [1, 2, 7, 1000].randomElement(using: &d)!
     let a = random(&d, tidy: seed % 5 != 0), b = random(&d, tidy: seed % 7 != 0)
@@ -62,7 +68,8 @@ for seed in 0..<rounds {
     check(fast == plain, "writer, seed \(seed)\n\(String(decoding: fast, as: UTF8.self))\n\(String(decoding: plain, as: UTF8.self))")
     #endif
     let read = run(LogReader(plain), n)
-    check(!read.fellBack, "reader fell back, seed \(seed)")
+    if read.fellBack { handed += 1 }
+    check(!read.fellBack || !allOrdinary(a), "reader fell back, seed \(seed)")
     check((try? read.get()) == slow(plain), "reader, seed \(seed)")
     check(run(LogMerger(phone: a, server: b), n).log == GutLog.merging(phone: a, server: b), "merge, seed \(seed)")
     check(run(LogMerger(phone: a, server: a), n).log == GutLog.merging(phone: a, server: a), "merge with itself, seed \(seed)")
@@ -86,7 +93,7 @@ for seed in 0..<rounds {
         if want == nil { unread += 1 }
     }
 }
-print("same as today's code: \(rounds) logs; of \(rounds * 12) damaged files \(unread) can't be read and \(odd) went to JSONDecoder")
+print("same as today's code: \(rounds) logs; of \(rounds * 12) damaged files \(unread) can't be read and \(odd) went to JSONDecoder; so did \(handed) logs with dates out of range")
 
 // Dates, to the last bit.
 var dd = Dice(s: 7)
@@ -98,7 +105,7 @@ for k in 0..<(rounds * 20) {
     check(text == fast, "date written \(ms)")
     let r = run(LogReader(text), 9)
     let x = try! r.get().entries[0].at.timeIntervalSinceReferenceDate, y = slow(text)!.entries[0].at.timeIntervalSinceReferenceDate
-    check(!r.fellBack && x.bitPattern == y.bitPattern, "date read \(ms): \(x) not \(y)")
+    check((!r.fellBack || !ordinary(e.at.timeIntervalSince1970)) && x.bitPattern == y.bitPattern, "date read \(ms): \(x) not \(y)")
 }
 print("dates: \(rounds * 20)")
 

@@ -277,8 +277,11 @@ public struct LogReader: InPieces {
         }
         let (y, m, d) = (try n(1, 4), try n(6, 2), try n(9, 2)), (h, min, s) = (try n(12, 2), try n(15, 2), try n(18, 2)), ms = try n(21, 3)
         guard y >= 1900, y < 2200, m >= 1, m <= 12, d >= 1, d <= 28 || QuickDate.days(y, m, d) < (m == 12 ? QuickDate.days(y + 1, 1, 1) : QuickDate.days(y, m + 1, 1)), h < 24, min < 60, s < 60 else { throw Odd() }
+        let seconds = Int64(QuickDate.days(y, m, d)) * 86400 + Int64(h * 3600 + min * 60 + s)
+        // Within a year or so of 2001, where a Date counts from, the last bit can differ from Foundation's.
+        guard abs(seconds - 978_307_200) > 1 << 25 else { throw Odd() }
         i += 26
-        return QuickDate.date(seconds: Int64(QuickDate.days(y, m, d)) * 86400 + Int64(h * 3600 + min * 60 + s), ms: ms)
+        return QuickDate.date(seconds: seconds, ms: ms)
     }
 }
 
