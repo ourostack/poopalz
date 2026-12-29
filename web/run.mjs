@@ -4,14 +4,17 @@ const page = `<script type="module">
 import { WASI, File, OpenFile, ConsoleStdout } from "/shim/index.js";
 const lines = []; const out = () => ConsoleStdout.lineBuffered((l) => lines.push(l));
 const load = async (f) => { const t = performance.now(); const wasi = new WASI(["x"], [], [new OpenFile(new File([])), out(), out()]); const m = await WebAssembly.compileStreaming(fetch(f)); const i = await WebAssembly.instantiate(m, { wasi_snapshot_preview1: wasi.wasiImport }); return { wasi, i, ms: performance.now() - t }; };
-try {
-  const { wasi, i, ms } = await load("/DoorWeb.wasm"); wasi.initialize(i); const x = i.exports; lines.push("exports " + Object.keys(x).join(" ")); (x.__main_argc_argv ?? x.main)?.(0, 0);
-  const on = (s) => { const b = new TextEncoder().encode(s); const p = x.brain_room(b.length || 1); new Uint8Array(x.memory.buffer, p, b.length).set(b); const n = x.brain_on(b.length); return new TextDecoder().decode(new Uint8Array(x.memory.buffer, x.brain_reply(), n)); };
-  const script = await (await fetch("/script.json")).json(); let wrong = 0;
-  for (const [line, want] of script) { const got = on(line); if (got !== want) { wrong++; lines.push("wrong: " + line + " gave " + got + " and not " + want); } }
-  lines.push("DOOR " + (script.length - wrong) + " of " + script.length + " right, ready in " + ms.toFixed(0) + " ms");
-  try { lines.push("GROUP " + on("group 10")); } catch (e) { lines.push("GROUP threw " + e.message); }
-} catch (e) { lines.push("DOOR threw " + e.stack); }
+const open = async () => { const { wasi, i, ms } = await load("/DoorWeb.wasm"); wasi.initialize(i); const x = i.exports;
+  return { ms, on: (s) => { const b = new TextEncoder().encode(s); const p = x.brain_room(b.length || 1); new Uint8Array(x.memory.buffer, p, b.length).set(b); const n = x.brain_on(b.length); return new TextDecoder().decode(new Uint8Array(x.memory.buffer, x.brain_reply(), n)); } }; };
+const script = await (await fetch("/script.json")).json();
+for (const tries of [1, 2, 3]) {
+  let at = "opening", wrong = 0;
+  try { const { on, ms } = await open(); for (const [line, want] of script) { at = line; const got = on(line); if (got !== want) { wrong++; lines.push("wrong: " + line + " gave " + got + " and not " + want); } }
+    lines.push("DOOR " + (script.length - wrong) + " of " + script.length + " right, ready in " + ms.toFixed(0) + " ms"); }
+  catch (e) { lines.push("DOOR threw at '" + at + "': " + e.name + ": " + e.message); }
+}
+for (const how of ["many", "group"]) for (const n of [10, 50, 100, 200, 400, 700, 1000, 3000, 10000]) { try { const { on } = await open(); lines.push("COUNT " + how + " " + n + " " + on(how + " " + n)); } catch (e) { lines.push("COUNT " + how + " " + n + " threw " + e.name + ": " + e.message); } }
+try { const { on } = await open(); on("listen"); for (let k = 0; k < 20000; k++) on("say x"); lines.push("COUNT 20000 messages one after another, last " + on("say y")); } catch (e) { lines.push("COUNT messages threw " + e.message); }
 try { const { wasi, i, ms } = await load("/Speed.wasm"); lines.push("speed ready in " + ms.toFixed(0) + " ms"); wasi.start(i); } catch (e) { lines.push("speed threw " + e.stack); }
 window.done = lines;
 </script>`;
