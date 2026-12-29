@@ -154,7 +154,7 @@ An Android phone gets the same words through Firebase Cloud Messaging (`src/fcm.
 
 The daily canary (`scripts/canary.mjs push`) sends a silent push to the owner's phone with the token the app registered, and opens an issue unless Apple answers 200. Its repository secrets: `APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID` and `PUSH_CANARY_ACCOUNT` (an account id).
 
-Everything one person does to another goes through `notify` (`src/context.ts`). When it reaches none of someone's phones, such as before they allow notifications, it's kept in `missed` for two days, one of each kind per person, and `POST /v1/devices` sends the newest three, keeping any that won't go. `test/social-push.test.ts` fails when a social event sends no push, or when a new route isn't listed there as sending one or staying quiet. Push to iPhones is skipped without an error when `APNS_KEY_P8` or `APNS_KEY_ID` is missing, and to Android phones when `FCM_SERVICE_ACCOUNT` is.
+Everything one person does to another goes through `notify` (`src/context.ts`). When it reaches none of someone's phones, such as before they allow notifications, it's kept in `missed` for two days, one of each kind per person, and `POST /v1/devices` sends the newest three that are still true, keeping any that won't go. It forgets what's over by then, and says what has changed as it is now, by the same rules as `Unsent`. `test/social-push.test.ts` fails when a social event sends no push, or when a new route isn't listed there as sending one or staying quiet. Push to iPhones is skipped without an error when `APNS_KEY_P8` or `APNS_KEY_ID` is missing, and to Android phones when `FCM_SERVICE_ACCOUNT` is.
 
 ## Before anything goes to Google
 
