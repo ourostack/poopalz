@@ -1,0 +1,20 @@
+# Throwaway: does reading, merging and writing the log in pieces agree with today's code, and does a save in pieces lose anything. Not for merging.
+name: Log in pieces
+on: { push: { branches: [probe/brain-door] } }
+concurrency: { group: log-in-pieces, cancel-in-progress: true }
+permissions: { contents: read }
+jobs:
+  keep:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          curl -fsSO https://download.swift.org/swiftly/linux/swiftly-$(uname -m).tar.gz && tar xzf swiftly-$(uname -m).tar.gz
+          ./swiftly init --quiet-shell-followup --assume-yes --skip-install
+          . ~/.local/share/swiftly/env.sh
+          swiftly install 6.4.4 --use --assume-yes --post-install-file post.sh; hash -r; sudo apt-get update -q >/dev/null; if [ -f post.sh ]; then sudo bash post.sh || true; fi
+      - run: |
+          . ~/.local/share/swiftly/env.sh; set -o pipefail
+          swift build -c release --product KeepTry 2>&1 | grep -vE "^\[|warning" | tail -40
+          timeout 900 .build/release/KeepTry 3000 | cut -c1-1500

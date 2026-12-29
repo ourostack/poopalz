@@ -1,6 +1,6 @@
 # Throwaway: does Swift's async work through one plain door on Android and in old browsers, and does 32-bit Android build. Not for merging.
 name: Brain door probe
-on: { push: { branches: [probe/brain-door] } }
+on: { push: { branches: [probe/brain-door], paths: ['Sources/Speed/**', 'Sources/Door/**', 'Sources/DoorTry/**', 'Sources/DoorWeb/**', 'phone/**', 'web/**', '.github/workflows/speed.yml'] } }
 concurrency: { group: brain-door, cancel-in-progress: true }
 permissions: { contents: read }
 jobs:
