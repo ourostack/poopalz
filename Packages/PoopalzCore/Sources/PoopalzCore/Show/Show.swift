@@ -132,7 +132,7 @@ public struct Show: Sendable {
     public var isWaiting: Bool { question != nil }
     /// Something you ought to know. He gets it said before anybody visits, however long that takes.
     var hint: String?
-    /// For the next time the wheel stops, in place of what he'd have said about it. He keeps it until he can get it out.
+    /// For the next time the wheel stops, in place of what he'd have said about it. He keeps it until it has been up long enough to read.
     public var special: String?
     /// When the hands meet, while nobody knows yet if it got there, and when the loo is due.
     private var smackAt: Double?, dueAt = 0.0
@@ -794,9 +794,11 @@ public struct Show: Sendable {
         for _ in 0..<60 {
             guard let next = cues.indices.filter({ cues[$0].at <= t }).min(by: { (cues[$0].at, cues[$0].number) < (cues[$1].at, cues[$1].number) }) else {
                 if cues.isEmpty, phase == .on, band == 0 { rest(t) }
+                finishSpecial(t)
                 return
             }
             let cue = cues.remove(at: next)
+            finishSpecial(cue.at)
             go(cue.go, cue.at)
         }
     }
@@ -808,7 +810,7 @@ public struct Show: Sendable {
         case .line(let text, let hold): if !isWaiting { say(t, text, hold) }
         case .question(let text): if isWaiting { say(at: t, text, for: 60) }
         case .hint: sayHint(t, isDue: true)
-        case .special: if phase == .on, !isWaiting { saySpecial(t) }
+        case .special: if isFree, !isWaiting, t >= dizzyUntil { saySpecial(t) }
         case .landed(let by):
             hit(.me, t, by)
             burst(t, by < -6 ? .star : .cloud, by < -6 ? 6 : 3, 0, 56)
@@ -1039,11 +1041,23 @@ public struct Show: Sendable {
 
     private mutating func saySpecial(_ t: Double) {
         guard let line = special else { return }
-        special = nil
-        drop(.idle, .hello)
-        say(at: t, line, for: 3)
+        let hold = 3.0
+        drop(.hello)
+        // Company waits till he's done.
+        for i in cues.indices {
+            switch (cues[i].group, cues[i].go) {
+            case (.visit, _), (.leaving, _), (.coming, _), (.chat, .line): cues[i].at += hold
+            default: break
+            }
+        }
+        rest(t)
+        say(at: t, line, for: hold)
         start(.me, .cheer, t)
         cue(t + 1.6, .home(.me), .poke)
+    }
+
+    private mutating func finishSpecial(_ t: Double) {
+        if speech.text == special, speech.until > speech.at, t >= speech.at + 2 { special = nil }
     }
 
     private mutating func sayHint(_ t: Double, isDue: Bool = false) {
