@@ -246,6 +246,100 @@ describe("what a phone missed", () => {
     expect(sent.filter((words) => words.includes("Sam"))).toEqual([]);
   });
 
+  /** Does `work` while Apple takes nothing, so what Ari would have heard waits. */
+  const unheard = async <T>(ari: TestAccount, work: () => Promise<T>): Promise<T> => {
+    answer = () => new Response(JSON.stringify({ reason: "InternalServerError" }), { status: 500 });
+    const done = await work();
+    answer = () => new Response(null, { status: 200 });
+    expect(await waiting(ari)).toBe(1);
+    await new Promise((then) => setTimeout(then, 5));
+    return done;
+  };
+  const waiting = (who: TestAccount) => env.DB.prepare("SELECT COUNT(*) AS n FROM missed WHERE account_id = ?1").bind(who.id).first<number>("n");
+
+  it.each(["everybody was told how it ended", "they answered it", "nobody was told how it ended"])("about a 🚨 that's over, when %s", async (when) => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    await palUp(ari, sam);
+    await allowPushes(ari);
+    const brewing = await unheard(ari, () => drop(sam, "warning", "all", pushEnv));
+    if (when === "they answered it") await post(ari, `/v1/drops/${brewing.id}/reactions`, { emoji: "🙌" });
+    await post(sam, "/v1/drops", { type: "stanky", to: when.startsWith("everybody") ? "all" : [], line: 0, brewed: brewing.id });
+    const heardTheEnd = !when.startsWith("nobody");
+    expect(sent).toEqual(heardTheEnd ? [expect.stringContaining("Sam has cleared the room")] : []);
+    await allowPushes(ari);
+    expect(sent).toHaveLength(1);
+    expect(await waiting(ari)).toBe(0);
+  });
+
+  it.each([["nobody has answered", 1], ["they said yes", 0], ["they said no", 0]])("about somebody they invited signing up, when %s", async (when, times) => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    await env.DB.prepare("INSERT INTO requests (from_id, to_id, created_at) VALUES (?1, ?2, ?3)").bind(ari.id, sam.id, new Date().toISOString()).run();
+    await allowPushes(ari);
+    await unheard(ari, async () => {
+      const ctx = createExecutionContext();
+      notify({ env: pushEnv, exec: ctx } as any, [ari.id], sam.id, "signup", (line) => buildPalPush(sam, "signup", line));
+      await waitOnExecutionContext(ctx);
+    });
+    if (when === "they said yes") {
+      await post(sam, `/v1/requests/${ari.id}/accept`);
+      expect(sent).toEqual([expect.stringContaining("Sam said yes")]);
+    }
+    if (when === "they said no") await call(`/v1/requests/${ari.id}`, { method: "DELETE", token: sam.token });
+    sent = [];
+    await allowPushes(ari);
+    expect(sent).toHaveLength(times);
+    expect(await waiting(ari)).toBe(0);
+  });
+
+  it("about somebody asking, when they're pals by the time two accounts became one", async () => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    await allowPushes(ari);
+    await unheard(ari, () => post(sam, "/v1/requests", { handle: ari.handle }));
+    // Joining accounts moves what was missed and who was a pal already, but not what was asked.
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM requests WHERE to_id = ?1").bind(ari.id),
+      env.DB.prepare("INSERT INTO pals (account_id, pal_id, created_at) VALUES (?1, ?2, '2026-01-01T00:00:00.000Z')").bind(ari.id, sam.id),
+    ]);
+    await allowPushes(ari);
+    expect(sent).toEqual([]);
+  });
+
+  it("says a poo's words only while it has them, and nothing we kept for ourselves", async () => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    await palUp(ari, sam);
+    await allowPushes(ari);
+    const brewing = await unheard(ari, async () => (await post(sam, "/v1/drops", { type: "warning", to: "all", words: "Stand back" })).body.drop);
+    await post(sam, "/v1/drops", { type: "stanky", to: [], brewed: brewing.id, words: "False alarm" });
+    const push = vi.mocked(globalThis.fetch);
+    push.mockClear();
+    await allowPushes(ari);
+    expect(sent).toEqual([expect.stringContaining("Sam")]);
+    expect(sent[0]).not.toContain("Stand back");
+    expect(Object.keys(JSON.parse(String(push.mock.calls[0][1]?.body))).sort()).toEqual(["aps", "dropId", "kind", "type"]);
+  });
+
+  it("still tells of an ask that waited since before we kept what it was", async () => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    await allowPushes(ari);
+    await unheard(ari, () => post(sam, "/v1/requests", { handle: ari.handle }));
+    await env.DB.prepare("UPDATE missed SET payload = json_remove(payload, '$.kept') WHERE account_id = ?1").bind(ari.id).run();
+    await allowPushes(ari);
+    expect(sent).toEqual([expect.stringContaining("Sam wants to be your pal")]);
+  });
+
+  it.each([["still there", ["🙌"]], ["changed", ["🔥"]], ["taken back", []], ["taken back and done again", ["🔥"]]])("about a reaction that's %s", async (now, told) => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    await palUp(ari, sam);
+    const mine = await drop(ari);
+    await allowPushes(ari);
+    await unheard(ari, () => post(sam, `/v1/drops/${mine.id}/reactions`, { emoji: "🙌" }));
+    if (now.startsWith("taken back")) await call(`/v1/drops/${mine.id}/reactions`, { method: "DELETE", token: sam.token });
+    if (told[0] === "🔥") await post(sam, `/v1/drops/${mine.id}/reactions`, { emoji: "🔥" });
+    await allowPushes(ari);
+    expect(sent).toEqual(told.map((emoji) => expect.stringContaining(emoji)));
+    expect(await waiting(ari)).toBe(0);
+  });
+
   it("is dropped after two days, when they part ways, when it's answered, and when they're muted", async () => {
     const [ari, sam] = [await account("Ari"), await account("Sam")];
     await post(sam, "/v1/pals", { inviteCode: ari.inviteCode });

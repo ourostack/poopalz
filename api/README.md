@@ -154,7 +154,7 @@ An Android phone gets the same words through Firebase Cloud Messaging (`src/fcm.
 
 The daily canary (`scripts/canary.mjs push`) sends a silent push to the owner's phone with the token the app registered, and opens an issue unless Apple answers 200. Its repository secrets: `APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID` and `PUSH_CANARY_ACCOUNT` (an account id).
 
-Everything one person does to another goes through `notify` (`src/context.ts`). When it reaches none of someone's phones, such as before they allow notifications, it's kept in `missed` for two days, one of each kind per person, and `POST /v1/devices` sends the newest three, keeping any that won't go. `test/social-push.test.ts` fails when a social event sends no push, or when a new route isn't listed there as sending one or staying quiet. Push to iPhones is skipped without an error when `APNS_KEY_P8` or `APNS_KEY_ID` is missing, and to Android phones when `FCM_SERVICE_ACCOUNT` is.
+Everything one person does to another goes through `notify` (`src/context.ts`). When it reaches none of someone's phones, such as before they allow notifications, it's kept in `missed` for two days, one of each kind per person, and `POST /v1/devices` sends the newest three that are still true, keeping any that won't go. It forgets what's over by then, and says what has changed as it is now, by the same rules as `Unsent`. `test/social-push.test.ts` fails when a social event sends no push, or when a new route isn't listed there as sending one or staying quiet. Push to iPhones is skipped without an error when `APNS_KEY_P8` or `APNS_KEY_ID` is missing, and to Android phones when `FCM_SERVICE_ACCOUNT` is.
 
 ## Before anything goes to Google
 
@@ -219,9 +219,9 @@ That uses one simulator: `scripts/walk-joiner.mjs` plays the pal who joins, thro
 
 A change to what a tapped push opens needs the pal's side with real pushes too: `--a PoopalzTwoPhones/TwoPhones/testPalComesInByPush --b-command "node scripts/walk-sender.mjs"`. A script plays the sender, and the pal taps in while the sender is there, again with the app closed, and once after they've gone.
 
-Finding a pal by number is a walk of its own, for a change to who can be found: `--a PoopalzTwoPhones/TwoPhones/testFinder --b PoopalzTwoPhones/TwoPhones/testFound`. One joins with only a number, and the other picks them from contacts. So is a pal with pings off, for a change to what the sender reads or how pings are turned on: `testSender` with `testPingsOff`.
+Finding a pal by number is a walk of its own, for a change to who can be found: `--a PoopalzTwoPhones/TwoPhones/testFinder --b PoopalzTwoPhones/TwoPhones/testFound`. One joins with only a number, and the other picks them from contacts. So is a pal with pings off, for a change to what the sender reads or how pings are turned on: `testSender` with `testPingsOff`. And so is a poo sent with no signal, for a change to what waits and when it goes: `testNoSignal` with `testGetsItAnyway`, run without the APNs key and `--push`, because then the backend stands in for Apple and counts the pings. The backend cuts the phones off from the API and lets them back on, and its log says how long iOS took.
 
-`scripts/walk-api.mjs` is the backend: this Worker with an empty database, the sign-in codes it emails and texts, and a relay to Apple's sandbox. The local runtime can't speak HTTP/2, so `APNS_RELAY` points pushes at that relay. It's never set in production.
+`scripts/walk-api.mjs` is the backend: this Worker with an empty database, the sign-in codes it emails and texts, and a relay to Apple's sandbox, or a stand-in for Apple when it has no key. The local runtime can't speak HTTP/2, so `APNS_RELAY` points pushes at that relay. It's never set in production.
 
 ## Deploy
 
