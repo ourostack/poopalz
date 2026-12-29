@@ -78,6 +78,8 @@ export interface PushMessage {
   collapseId?: string;
   /** When it stops being news, in ms, so Apple doesn't hold it any longer for a phone that's off. */
   staleAt?: number;
+  /** It has their own words in it, which can be taken back before it goes. */
+  theirWords?: true;
   /** What to count it as, each under `pushed_`. */
   counts: string[];
 }
@@ -98,6 +100,7 @@ export function buildDropPush(senderName: string, type: PooType, dropId: string,
   const title = too ? `${senderName} is going too ${DROP_EMOJI[type]}` : words ? `${senderName} ${DROP_EMOJI[type]}` : "Poopalz";
   return {
     counts: counted(too ? "drop_too" : "drop", streak),
+    ...(words && { theirWords: true }),
     payload: {
       aps: {
         alert: { title, body: (words ?? dropLine(senderName, type, line)) + fired(senderName, streak) },
@@ -217,14 +220,14 @@ export async function providerToken(env: Env, nowSeconds = Math.floor(Date.now()
   return token;
 }
 
-/** How long to wait before each new try, in ms. With `PATIENCE` it all fits in the 30 seconds Cloudflare gives work after a response. Tests make them nothing. */
-export const pauses = { ms: [1000, 3000, 6000] };
+/** How long to wait before each new try, in ms. With `PATIENCE` it all fits in the 30 seconds Cloudflare gives work after a response. `patience` is when to stop trying, so there's time left to save what didn't go. Tests make them nothing. */
+export const pauses = { ms: [1000, 3000, 6000], patience: 24_000 };
 /** How long Apple gets to answer one try. */
 const PATIENCE = 3000;
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
-/** When work that starts now has to stop trying, so there's time left to save what didn't go. */
-export const patience = () => Date.now() + 24_000;
+/** When work that starts now has to stop trying. */
+export const patience = () => Date.now() + pauses.patience;
 
 /** Tries `work` until it doesn't throw, and gives up after the last pause or at `until`. It has to be safe to do twice. */
 export async function again<T>(work: () => Promise<T>, until = Infinity): Promise<T> {
@@ -238,6 +241,17 @@ export async function again<T>(work: () => Promise<T>, until = Infinity): Promis
     }
   }
   return work();
+}
+
+/** Gives up waiting for the database at `until`, or in half a second if that's gone, so there's time left to put things somewhere safe. */
+export async function inTime<T>(until: number, work: () => Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const tooLong = new Promise<never>((_, fail) => { timer = setTimeout(() => fail(new Error("the database took too long")), Math.max(until - Date.now(), 500)); });
+  try {
+    return await Promise.race([work(), tooLong]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
@@ -259,7 +273,7 @@ export async function sendPush(env: Env, devices: Device[], message: PushMessage
   } catch (err) {
     console.error("apns: could not sign provider token", err);
     for (const device of devices) answers.set(device.apns_token, "refused");
-    await countRefused(env, answers);
+    await countRefused(env, answers, until);
     return answers;
   }
   const body = JSON.stringify(message.payload);
@@ -299,7 +313,7 @@ export async function sendPush(env: Env, devices: Device[], message: PushMessage
         if (!gone) console.error(`apns: ${res.status} ${reason} for ${device.environment} device`);
         // A bad token is one of ours sent to the wrong place, so it counts as refused, and it's no use again either.
         if (gone || reason === "BadDeviceToken") {
-          await again(() => env.DB.prepare("DELETE FROM devices WHERE apns_token = ?1").bind(device.apns_token).run(), until);
+          await inTime(until, () => again(() => env.DB.prepare("DELETE FROM devices WHERE apns_token = ?1").bind(device.apns_token).run(), until));
         }
       } catch (err) {
         console.error("apns: send failed", err);
@@ -314,12 +328,12 @@ export async function sendPush(env: Env, devices: Device[], message: PushMessage
     await wait(pause);
     await send(left);
   }
-  await countRefused(env, answers);
+  await countRefused(env, answers, until);
   return answers;
 }
 
 /** Every push Apple should have taken and didn't, whatever it was for. The daily canary opens an issue for one. */
-async function countRefused(env: Env, answers: Map<string, Answer>): Promise<void> {
+async function countRefused(env: Env, answers: Map<string, Answer>, until: number): Promise<void> {
   const refused = [...answers.values()].filter((one) => one === "refused").length;
-  if (refused > 0) await addOne(env.DB, "push_refused", "api", refused).catch((err) => console.error("apns: could not count a refusal", err));
+  if (refused > 0) await inTime(until, () => addOne(env.DB, "push_refused", "api", refused)).catch((err) => console.error("apns: could not count a refusal", err));
 }

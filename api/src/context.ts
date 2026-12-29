@@ -1,7 +1,7 @@
 import type { Env } from "./env";
 import { ApiError, nowIso, sha256Hex } from "./http";
 import { addOne } from "./telemetry";
-import { again, NEWS, patience, pushConfigured, sendPush, type Answer, type Device, type News, type PushMessage } from "./push";
+import { again, inTime, NEWS, patience, pauses, pushConfigured, sendPush, type Answer, type Device, type News, type PushMessage } from "./push";
 
 export interface Account {
   id: string;
@@ -65,38 +65,55 @@ export function notify(c: Ctx, to: string[], from: string, news: News | null, bu
   const messages = (news ? NEWS[news] : [null]).map((_, line) => ({ collapseId, ...build(line) }));
   const note: Note = { id: crypto.randomUUID(), to, from, news, messages, at };
   later(c, async () => {
+    // Cloudflare stops this after 30 seconds, and `tell` leaves some of them.
+    const until = Date.now() + pauses.patience + 5000;
     const left = await tell(c, note).catch((err) => {
       console.error("could not look up who to tell", err);
       return [note];
     });
     // Company is only news while they're there.
     if (left.length === 0 || news === "company") return;
-    await again(() => c.env.UNSENT.getByName(from).keep(left), Date.now() + 3000);
+    for (;;) {
+      try {
+        return await inTime(until, () => c.env.UNSENT.getByName(from).keep(left));
+      } catch (err) {
+        if (Date.now() + 1000 > until) throw err;
+        console.error("could not keep it for later", err);
+        await new Promise((done) => setTimeout(done, 1000));
+      }
+    }
   });
 }
 
 /**
  * One go at telling people. Gives back what's left of it: whoever wasn't reached and couldn't be saved as missed. It
- * throws only before anything is sent. `late`: `Unsent` has had it since, so anybody it's no longer for is left out.
+ * throws only before anything is sent. `late`: `Unsent` has had it since, so anybody it's no longer for is left out,
+ * and it's given up on and counted once it's too old.
  */
 export async function tell(c: Pick<Ctx, "env"> & Later, note: Note, late = false): Promise<Note[]> {
   const db = c.env.DB;
   const until = patience();
   const { from, news, at } = note;
   const to = JSON.stringify(note.to);
-  const { kind, dropId = null } = note.messages[0].payload;
+  const { theirWords = false, payload: { kind, dropId = null, type = null } } = note.messages[0];
   const lookUp = `SELECT t.value AS account_id, d.apns_token, d.environment FROM json_each(?1) t LEFT JOIN devices d ON d.account_id = t.value
     WHERE t.value NOT IN (SELECT account_id FROM pals WHERE pal_id = ?2 AND muted = 1)`;
   const { results } = await inTime(until, () => again(async () => {
     if (!late) return db.prepare(lookUp).bind(to, from).all<Phone>();
     // Saving it as missed may have worked and only the answer got lost. It's told from here now, so it mustn't wait there too.
-    const [, found] = await db.batch<Phone>([
+    // Details taken back before they heard are news again if they're shown again.
+    const [, , found] = await db.batch<Phone>([
       db.prepare("DELETE FROM missed WHERE account_id IN (SELECT value FROM json_each(?1)) AND from_id = ?2 AND kind = ?3 AND created_at = ?4").bind(to, from, kind, at),
-      db.prepare(`${lookUp} AND ${STILL_NEWS}`).bind(to, from, news ?? "drop", dropId),
+      db.prepare("UPDATE drop_recipients SET details_told = 0 WHERE ?3 = 'details' AND drop_id = ?2 AND details IS NULL AND to_id IN (SELECT value FROM json_each(?1))").bind(to, dropId, news),
+      db.prepare(`${lookUp} AND ${STILL_NEWS}`).bind(to, from, news ?? "drop", dropId, at, theirWords ? 1 : 0, type),
     ]);
     return found;
   }, until));
   const phones = Map.groupBy(results, (row) => row.account_id);
+  if (late && at <= missedSince()) {
+    if (phones.size > 0) await addOne(db, "missed_too_old", "api", phones.size);
+    return [];
+  }
   const line = news && note.messages.length > 1
     ? await inTime(until, () => again(() => nextLines(db, [...phones.keys()], news, note.messages.length), until))
     : new Map<string, number>();
@@ -136,23 +153,21 @@ export async function tell(c: Pick<Ctx, "env"> & Later, note: Note, late = false
 
 interface Phone { account_id: string; apns_token: string | null; environment: Device["environment"] }
 
-/** Whether something kept a while is still for them: they haven't parted, answered it, or had the details taken back. ?3 is what it is, ?4 its drop. */
+/**
+ * Whether something kept a while is still for them. Parting takes away what they were told of each other's poos, so pals
+ * who part and pair up again don't hear of anything from before. ?3 is what it is, ?4 its drop, ?5 when it happened, ?6
+ * whether it's in the sender's own words, and ?7 what kind of poo it says.
+ */
 const STILL_NEWS = `CASE ?3
-  WHEN 'ask' THEN EXISTS (SELECT 1 FROM requests WHERE from_id = ?2 AND to_id = t.value AND declined_at IS NULL)
-  WHEN 'signup' THEN EXISTS (SELECT 1 FROM requests WHERE from_id = t.value AND to_id = ?2 AND declined_at IS NULL)
+  WHEN 'ask' THEN EXISTS (SELECT 1 FROM requests WHERE from_id = ?2 AND to_id = t.value AND declined_at IS NULL AND created_at <= ?5)
+  WHEN 'signup' THEN EXISTS (SELECT 1 FROM requests WHERE from_id = t.value AND to_id = ?2 AND declined_at IS NULL AND created_at <= ?5)
+  WHEN 'pal' THEN EXISTS (SELECT 1 FROM pals WHERE account_id = t.value AND pal_id = ?2 AND created_at <= ?5)
   WHEN 'details' THEN EXISTS (SELECT 1 FROM drop_recipients WHERE drop_id = ?4 AND to_id = t.value AND details IS NOT NULL)
-  ELSE EXISTS (SELECT 1 FROM pals WHERE account_id = t.value AND pal_id = ?2) END`;
-
-/** Gives up waiting for the database at `until`, so there's time left to put things somewhere safe. */
-async function inTime<T>(until: number, work: () => Promise<T>): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const tooLong = new Promise<never>((_, fail) => { timer = setTimeout(() => fail(new Error("the database took too long")), until - Date.now()); });
-  try {
-    return await Promise.race([work(), tooLong]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
+  WHEN 'drop' THEN EXISTS (SELECT 1 FROM drop_recipients r JOIN drops d ON d.id = r.drop_id WHERE d.id = ?4 AND r.to_id = t.value
+    AND (?6 = 0 OR d.words IS NOT NULL)
+    -- Whoever answered a 🚨 has been told how it ended.
+    AND (d.type = ?7 OR NOT EXISTS (SELECT 1 FROM answers WHERE drop_id = d.id AND account_id = t.value)))
+  ELSE EXISTS (SELECT 1 FROM drop_recipients WHERE drop_id = ?4 AND to_id = ?2) END`;
 
 /** How telling one person went, over all their phones: the best of them, and a fault before a phone that's gone. */
 function howItWent(answers: Array<Answer | undefined>): Exclude<Answer, "gone"> | "no_phone" {
@@ -193,6 +208,8 @@ export async function sendMissed(env: Env, accountId: string, device: Device): P
       .bind(accountId, row.from_id, row.kind, row.created_at).run();
     if (taken.meta.changes === 0) continue;
     const { collapseId, ...payload } = JSON.parse(row.payload);
+    // `Unsent` has it too if the answer to saving it got lost.
+    await inTime(Date.now() + 2000, () => env.UNSENT.getByName(row.from_id).forget(accountId, row.kind, row.created_at)).catch((err) => console.error("could not say it's told", err));
     const answers = await sendPush(env, [device], { payload, collapseId, staleAt: Date.parse(row.created_at) + MISSED_FOR_MS, counts: [] }, until);
     const how = answers.get(device.apns_token);
     if (how === "reached") continue;
@@ -206,7 +223,7 @@ export async function sendMissed(env: Env, accountId: string, device: Device): P
 }
 
 /** What happened by then is too old to be news. */
-export const missedSince = () => new Date(Date.now() - MISSED_FOR_MS).toISOString();
+const missedSince = () => new Date(Date.now() - MISSED_FOR_MS).toISOString();
 
 /** Gives up on what's too old to be news, one person's or everybody's, and counts it. */
 export async function forgetOld(db: D1Database, accountId: string | null = null): Promise<void> {

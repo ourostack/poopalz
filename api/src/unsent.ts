@@ -1,7 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
-import { missedSince, tell, type Note } from "./context";
+import { tell, type Note } from "./context";
 import type { Env } from "./env";
-import { addOne } from "./telemetry";
 
 const TRIES_EVERY_MS = 60_000;
 
@@ -16,14 +15,23 @@ export class Unsent extends DurableObject<Env> {
     if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + TRIES_EVERY_MS);
   }
 
+  /** They've been told this one from `missed`. */
+  async forget(to: string, kind: string, at: string): Promise<void> {
+    for (const [key, note] of await this.ctx.storage.list<Note>({ prefix: `${at} ` })) {
+      if (note.messages[0].payload.kind !== kind) continue;
+      const left = note.to.filter((one) => one !== to);
+      if (left.length > 0) this.ctx.storage.put(key, { ...note, to: left });
+      else this.ctx.storage.delete(key);
+    }
+  }
+
   override async alarm(): Promise<void> {
     // First, so being cut off part way still leaves another go.
     await this.ctx.storage.setAlarm(Date.now() + TRIES_EVERY_MS);
     for (const [key, note] of await this.ctx.storage.list<Note>()) {
       let left: Note[] = [];
       try {
-        if (note.at <= missedSince()) await addOne(this.env.DB, "missed_too_old", "api", note.to.length);
-        else left = await tell({ env: this.env, exec: this.ctx }, note, true);
+        left = await tell({ env: this.env, exec: this.ctx }, note, true);
       } catch (err) {
         console.error("still can't tell them", err);
         return;
