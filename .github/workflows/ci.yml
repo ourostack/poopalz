@@ -59,7 +59,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/select-xcode
       - run: swift test --package-path Packages/PoopalzCore
-      - run: swift test --package-path Packages/AppServices
 
   app:
     name: App tests (simulator)
@@ -99,8 +98,9 @@ jobs:
           mkdir -p build
           tests() {
             xcrun simctl bootstatus "$SIM" -b > /dev/null
+            # Signed for this Mac only: iOS refuses every background send from an unsigned app (#365).
             xcodebuild test -quiet -project Poopalz.xcodeproj -scheme Poopalz -destination "id=$SIM" \
-              -resultBundlePath build/Test.xcresult CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$RUNNER_TEMP/test.log"
+              -resultBundlePath build/Test.xcresult CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO 2>&1 | tee "$RUNNER_TEMP/test.log"
           }
           # -quiet names a failed test but not the line or the reason, so they're read from the results.
           why() {
@@ -181,6 +181,11 @@ jobs:
       - name: A change to the app says what's new for testers
         if: github.event_name == 'pull_request'
         run: python3 -I .github/scripts/testflight/notes.py check
+      - name: The privacy promise's own check works
+        run: python3 .github/scripts/privacy/promise.test.py
+      - name: A change to what we keep says whether people are told
+        if: github.event_name == 'pull_request'
+        run: python3 -I .github/scripts/privacy/promise.py
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - name: Drawing an idea in pencil still works
@@ -215,7 +220,7 @@ jobs:
         include:
           # /p/k7qp2xwm is a pal invite with a code (the codes' own alphabet); /p is one without; /nope is the 404 page.
           - { site: com, pages: / /beta /android /support /signin /p/k7qp2xwm /p /brand /nope }
-          - { site: org, pages: / /checkup /45 /sources /privacy /about /nope }
+          - { site: org, pages: / /checkup /45 /sources /privacy /health-privacy /about /nope }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

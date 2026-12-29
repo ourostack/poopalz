@@ -13,24 +13,35 @@ beforeAll(async () => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-/** Signs in with an Apple account named `sub`, with Apple's servers faked. */
-async function apple(sub: string, opts: { token?: string; email?: string; isPrivate?: boolean; env?: typeof env } = {}) {
+/** Signs in with a token signed the way Apple's and Google's are, with their servers faked. */
+async function signedIn(claims: object, body: (token: string) => object, opts: { token?: string; env?: typeof env; refresh?: string } = {}) {
   const jwk = (await crypto.subtle.exportKey("jwk", pair.publicKey)) as JsonWebKey;
   calls = [];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
     calls.push(String(input));
-    return Response.json({ keys: [{ ...jwk, kid: "k1" }], refresh_token: `refresh-${sub}` });
+    return Response.json({ keys: [{ ...jwk, kid: "k1" }], refresh_token: opts.refresh });
   });
   const now = Date.now() / 1000;
-  const claims = {
-    iss: "https://appleid.apple.com", aud: "com.poopalz.app", sub, exp: now + 600, iat: now, nonce: await sha256Hex("raw"),
-    email: opts.email, email_verified: true, is_private_email: opts.isPrivate ?? false,
-  };
-  const unsigned = `${json64({ alg: "RS256", kid: "k1" })}.${json64(claims)}`;
+  const unsigned = `${json64({ alg: "RS256", kid: "k1" })}.${json64({ exp: now + 600, iat: now, nonce: await sha256Hex("raw"), email_verified: true, ...claims })}`;
   const signature = await crypto.subtle.sign(rsa.name, pair.privateKey, new TextEncoder().encode(unsigned));
-  const identityToken = `${unsigned}.${base64url(new Uint8Array(signature))}`;
-  return call("/v1/signin", { token: opts.token, env: opts.env, body: { apple: { identityToken, nonce: "raw", code: "c1" } } });
+  return call("/v1/signin", { token: opts.token, env: opts.env, body: body(`${unsigned}.${base64url(new Uint8Array(signature))}`) });
 }
+
+/** Signs in with an Apple account named `sub`. */
+const apple = (sub: string, opts: { token?: string; email?: string; isPrivate?: boolean; env?: typeof env } = {}) =>
+  signedIn(
+    { iss: "https://appleid.apple.com", aud: "com.poopalz.app", sub, email: opts.email, is_private_email: opts.isPrivate ?? false },
+    (identityToken) => ({ apple: { identityToken, nonce: "raw", code: "c1" } }),
+    { ...opts, refresh: `refresh-${sub}` },
+  );
+
+/** Signs in with a Google account named `sub`, as an Android phone does. */
+const google = (sub: string, opts: { token?: string; email?: string } = {}) =>
+  signedIn(
+    { iss: "https://accounts.google.com", aud: "web.apps.googleusercontent.com", sub, email: opts.email },
+    (idToken) => ({ google: { idToken, nonce: "raw" } }),
+    { token: opts.token, env: { ...env, GOOGLE_CLIENT_ID: "web.apps.googleusercontent.com" } },
+  );
 
 function mailbox() {
   const sent: { to: string; subject: string; text: string }[] = [];
@@ -102,6 +113,27 @@ describe("signing in with Apple", () => {
     const { items } = (await call("/v1/feed", { token: res.body.token })).body;
     expect(items.map((i: { from: { id: string } }) => i.from.id).sort()).toEqual([one.id, one.id, cy.id].sort());
     expect((await call("/v1/me", { token: two.token })).status).toBe(401);
+  });
+
+  it("of two things missed that joining makes one, the newer stays", async () => {
+    const [one, two, bo, cy] = [await account("One"), await account("Two"), await account("Bo"), await account("Cy")];
+    const missed = (to: TestAccount, from: TestAccount, what: string, minute: number) =>
+      env.DB.prepare("INSERT INTO missed (account_id, from_id, kind, payload, created_at) VALUES (?1, ?2, 'pal', ?3, ?4)")
+        .bind(to.id, from.id, JSON.stringify({ what }), new Date(Date.now() - 3_600_000 + minute * 60_000).toISOString()).run();
+    await missed(two, bo, "older", 1);
+    await missed(one, bo, "newer", 2);
+    await missed(one, cy, "older", 1);
+    await missed(two, cy, "newer", 2);
+    await missed(bo, two, "older", 1);
+    await missed(bo, one, "newer", 2);
+    await missed(cy, one, "older", 1);
+    await missed(cy, two, "newer", 2);
+    await apple("merge-2", { token: one.token });
+    await apple("merge-2", { token: two.token });
+    const { results } = await env.DB.prepare("SELECT account_id AS \"to\", from_id AS \"from\", json_extract(payload, '$.what') AS what FROM missed").all();
+    const kept = [[one, bo], [one, cy], [bo, one], [cy, one]].map(([to, from]) => ({ to: to.id, from: from.id, what: "newer" }));
+    expect(results).toHaveLength(4);
+    expect(results).toEqual(expect.arrayContaining(kept));
   });
 
   it("a token the last owner left on a phone never opens or joins their account", async () => {
@@ -234,13 +266,15 @@ describe("signing in by email", () => {
   it("checks the address, limits mail to it, and says when mail is off", async () => {
     const box = mailbox();
     const challenge = await sha256Hex("s");
-    const ask = (email: string, e = box.env as typeof env) => call("/v1/signin/email", { env: e, body: { email, challenge } });
+    const ask = (email: string, e = box.env as typeof env) => call("/v1/signin/email", { env: e, ip: "203.0.113.9", body: { email, challenge } });
     expect((await ask("nope")).body.error.code).toBe("invalid_email");
     expect((await call("/v1/signin/email", { env: box.env, body: { email: "a@example.com" } })).body.error.code).toBe("invalid_challenge");
     expect((await ask("off@example.com", { ...env, EMAIL: undefined })).status).toBe(503);
     for (let i = 0; i < 5; i++) expect((await ask("busy@example.com")).status).toBe(202);
     expect((await ask("busy@example.com")).status).toBe(429);
     expect(box.sent).toHaveLength(5);
+    // Somebody else asking doesn't use up yours.
+    expect((await call("/v1/signin/email", { env: box.env, body: { email: "busy@example.com", challenge } })).status).toBe(202);
   });
 });
 
@@ -454,5 +488,41 @@ describe("mail to support", () => {
     const { forward, done } = arrives({ ...mailbox().env, EMAIL: { send: () => Promise.reject(new Error("down")) } });
     await expect(done).rejects.toThrow("down");
     expect(forward).toHaveBeenCalledOnce();
+  });
+});
+
+describe("signing in with Google", () => {
+  it("someone new makes an account, and a new phone or their Gmail address finds it", async () => {
+    const email = `g-${crypto.randomUUID()}@gmail.com`;
+    const first = await google("g-1", { email });
+    expect(first.body).toEqual({ proof: expect.any(String), foundBy: ["email"] });
+    const made = await signUp(first.body.proof);
+    expect(made.body.signIns).toEqual(["google", "email"]);
+    expect((await google("g-1", { email })).body.me).toMatchObject({ id: made.body.id, signIns: ["email", "google"] });
+    vi.restoreAllMocks();
+    expect((await openLink(await emailLink(email))).body.me.id).toBe(made.body.id);
+  });
+
+  it("opens the account an iPhone made with the same Gmail address, and no other address", async () => {
+    const [gmail, other] = [`h-${crypto.randomUUID()}@gmail.com`, `h-${crypto.randomUUID()}@example.com`];
+    const made = await signUp((await apple("a-with-gmail", { email: gmail })).body.proof);
+    expect((await google("g-2", { email: gmail })).body.me).toMatchObject({ id: made.body.id, signIns: ["apple", "email", "google"] });
+    await signUp((await apple("a-with-other", { email: other })).body.proof);
+    expect((await google("g-3", { email: other })).body).toEqual({ proof: expect.any(String), foundBy: [] });
+  });
+
+  it("asks whoever invited their address to be pals", async () => {
+    const email = `i-${crypto.randomUUID()}@gmail.com`;
+    const inviter = (await signUp(await newProof())).body;
+    const e = { ...env, CONTACT_PEPPER: "p" };
+    const { code } = (await call("/v1/invites", { token: inviter.token, env: e, body: {} })).body.invite;
+    await call(`/v1/invites/${code}/sent`, { token: inviter.token, env: e, body: { toHash: await sha256Hex(email) } });
+    const { proof } = (await google("g-4", { email })).body;
+    const made = await call("/v1/accounts", { env: e, body: { name: "Sam", proof } });
+    expect((await call("/v1/pals", { token: made.body.token })).body.requests.map((r: { id: string }) => r.id)).toEqual([inviter.id]);
+  });
+
+  it("is off without a client ID", async () => {
+    expect((await call("/v1/signin", { env: { ...env, GOOGLE_CLIENT_ID: undefined }, body: { google: { idToken: "x", nonce: "raw" } } })).body.error.code).toBe("google_unavailable");
   });
 });

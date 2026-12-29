@@ -5,8 +5,10 @@ import SwiftUI
 /// The signed-in app, laid out for the way the phone is held: the four tabs on an ordinary iPhone and on the Duo's
 /// cover screen, two pages around the fold when the Duo is open.
 struct MainStage: View {
+    @Environment(AppModel.self) private var model
     @State private var pick = WheelPick()
     @State private var lid = LidMemory.live()
+    @State private var show = ShowStage.live()
 
     var body: some View {
         FoldStage { stage, hinge in
@@ -22,8 +24,10 @@ struct MainStage: View {
             }
             .onChange(of: stage, initial: true) { old, new in lid.moved(from: old, to: new) }
         }
+        .onChange(of: model.lastLines, initial: true) { pick.sent(model.lastLines) }
         .environment(pick)
         .environment(lid)
+        .environment(show)
     }
 }
 
@@ -34,7 +38,13 @@ struct MainStage: View {
     /// The pals you've picked. Nobody in here means all of them, which is where each new one starts.
     var chosen: Set<String> = []
     /// Which of our lines they'll get, unless you've written your own.
-    var line = WheelPick.anyLine
+    private var line = WheelPick.anyLine
+    /// How many times you've asked for another.
+    var rolls = 0
+    /// What you last sent for each kind. The card starts at another, and 🎲 still gets to it.
+    private var last: [String: Int] = [:]
+    /// The one on the card is going. It keeps its line until `startAgain`, so you never see it change.
+    var isSending = false
     var words = ""
     var isWriting = false
 
@@ -67,23 +77,40 @@ struct MainStage: View {
         return isNobody(model) ? "To nobody. It still goes in your log." : "To \(them(model))"
     }
 
-    /// Under "Something's brewing". A 🚨 has lines of its own, so one of ours on the card isn't what they get. Your own words are.
+    /// What "One brewing?" does, on its button: "Warn Felix", "Warn them" or, with nobody to tell, "Log it".
+    func warns(_ model: AppModel) -> String {
+        if isNobody(model) { return "Log it" }
+        let few = few(of: model.pals), told = few.isEmpty ? model.pals : few
+        return told.count == 1 ? "Warn \(ShowStage.short(told[0].name))" : "Warn them"
+    }
+
+    /// What VoiceOver adds to "One brewing?". A 🚨 has lines of its own, so one of ours on the card isn't what they get. Your own words are.
     func brewing(_ model: AppModel) -> String {
         if isNobody(model) { return "Goes in your log right away. Nobody is told." }
         let warning = says(for: .warning).words == nil ? "a poo warning instead" : "a poo warning with your words"
         return "Sends \(them(model)) \(warning), \(model.offline ? "once you're back online" : "right away")"
     }
 
-    func says(for type: PooType) -> Says {
-        let own = words.trimmingCharacters(in: .whitespacesAndNewlines)
-        return Says(line: line % max(1, Says.count(for: type)), words: own.isEmpty ? nil : own)
+    /// Which of our lines the card shows for a kind.
+    func number(for type: PooType) -> Int {
+        let count = max(1, Says.count(for: type)), first = line % count
+        return (first + (first == last[type.rawValue] && !Self.isFixed ? 1 : 0) + rolls) % count
     }
 
+    func says(for type: PooType) -> Says {
+        let own = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        return Says(line: number(for: type), words: own.isEmpty ? nil : own)
+    }
+
+    /// One went by any way: this card, "Me too!", "It's happening!" or Siri.
+    func sent(_ last: [String: Int]) { if !isSending { self.last = last } }
+
     /// Once it's sent, the next one starts at all your pals, with another line.
-    func startAgain() { (chosen, words, line) = ([], "", Self.anyLine) }
+    func startAgain(after last: [String: Int] = [:]) { (chosen, words, line, rolls, self.last, isSending) = ([], "", Self.anyLine, 0, last, false) }
 
     /// `-PoopalzLine 0` starts every poo at that line, so a page saved by a test says the same each time.
-    private static var anyLine: Int { UserDefaults.standard.object(forKey: "PoopalzLine") == nil ? .random(in: 0..<100) : UserDefaults.standard.integer(forKey: "PoopalzLine") }
+    private static var anyLine: Int { isFixed ? UserDefaults.standard.integer(forKey: "PoopalzLine") : .random(in: 0..<100) }
+    private static var isFixed: Bool { UserDefaults.standard.object(forKey: "PoopalzLine") != nil }
 }
 
 /// Open wide: the wheel (or Pals) on the left page and the feed on the right, with the fold between them. Me is a
@@ -110,19 +137,32 @@ struct BookSpread: View {
 
 /// Open tall: the feed above the fold and the wheel (or Pals, or Me) below it, where your thumbs are. Stood on a table,
 /// the wheel lies flat like a board-game spinner and the feed stands up facing you.
+///
+/// The keyboard takes up nearly all of the lower half. So while you write your own words the page rests above the fold, over
+/// the feed, with the keyboard below it like a laptop's.
 struct TallSpread: View {
+    @Environment(AppModel.self) private var model
+    @Environment(WheelPick.self) private var pick
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let split: OuroFoldSplit
     let bend: Double
 
     var body: some View {
-        VStack(spacing: 0) {
-            FeedView()
-                .frame(height: split.first.height)
-            Spine(direction: .across, bend: bend)
-                .frame(height: split.fold.height)
+        // Turning to Pals or Me leaves the box, which is there again when you come back, unless your last pal has gone.
+        let isWriting = pick.isWriting && !model.isAlone && (model.tab == .wheel || model.tab == .feed)
+        ZStack(alignment: .top) {
+            VStack(spacing: 0) {
+                FeedView()
+                    .frame(height: split.first.height)
+                    .accessibilityHidden(isWriting)
+                Spine(direction: .across, bend: bend)
+                    .frame(height: split.fold.height)
+            }
             TurningPage()
-                .frame(height: split.second.height)
+                .frame(height: isWriting ? split.first.height : split.second.height)
+                .padding(.top, isWriting ? 0 : split.second.minY)
         }
+        .animation(reduceMotion ? nil : .smooth, value: isWriting)
     }
 }
 

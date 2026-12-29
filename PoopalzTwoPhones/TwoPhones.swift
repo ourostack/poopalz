@@ -4,7 +4,7 @@ import XCTest
 /// The whole first run, by two people at once on two iPhones, against the real API on this computer
 /// (scripts/walk-api.mjs). Riley signs up and shares a link; Jordan opens it, joins, and Riley hears about it. Riley
 /// drops one, and Jordan hears and comes to mess about in Riley's loo until they've both flushed. Then Jordan reacts, and Riley
-/// hears that too. Where there are pushes, each "hears" is a real one from
+/// hears that too, and sends the same line again. Where there are pushes, each "hears" is a real one from
 /// Apple, with the app closed. On GitHub's Macs no push can come, so there it's what the app shows when you come back.
 final class TwoPhones: XCTestCase {
     /// How long to wait for anything on screen. A wait ends as soon as it's met, and GitHub's Macs can be very slow.
@@ -46,6 +46,9 @@ final class TwoPhones: XCTestCase {
         try phone.wait(for: "away", timeout: turn)
         try openTab(phone, "Drop")
         await record(phone, "start")
+        let line = app.buttons["line.text"]
+        XCTAssertTrue(line.waitForExistence(timeout: patience))
+        let picked = line.label
         try tap(phone, "wheel.drop")
         XCTAssertTrue(app.buttons["celebration.done"].waitForExistence(timeout: patience))
         phone.shot("dropped")
@@ -62,6 +65,27 @@ final class TwoPhones: XCTestCase {
         let fire = app.descendants(matching: .any).matching(NSPredicate(format: "label == '🔥 from Jordan'")).firstMatch
         XCTAssertTrue(fire.waitForExistence(timeout: patience), "Riley's feed doesn't say Jordan reacted")
         phone.shot("jordan-reacted")
+
+        // The same line again. The card offers another first, and 🎲 gets back to it.
+        try openTab(phone, "Drop")
+        XCTAssertTrue(line.waitForExistence(timeout: patience))
+        XCTAssertNotEqual(line.label, picked, "the card offers what Riley just sent")
+        for _ in 0..<10 where line.label != picked {
+            let before = line.label
+            try tap(phone, "line.another")
+            let rolled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@", before), object: line)
+            XCTAssertEqual(XCTWaiter().wait(for: [rolled], timeout: patience), .completed, "🎲 did nothing")
+        }
+        XCTAssertEqual(line.label, picked, "🎲 never came back round to it")
+        phone.shot("same-line-again")
+        try tap(phone, "wheel.drop")
+        try tap(phone, "celebration.done")
+        XCTAssertTrue(app.buttons["play.area"].waitForNonExistence(timeout: patience))
+        try openTab(phone, "Feed")
+        try saysTwice(picked)
+        phone.shot("both-say-it")
+        try phone.post("sent-again", picked)
+        try phone.wait(for: "read-both", timeout: turn)
         try phone.post("done")
     }
 
@@ -87,12 +111,20 @@ final class TwoPhones: XCTestCase {
         try hear(phone, "Riley")
         try await visit(phone)
         await record(phone, "stop")
-        // Jordan's own is on top now, and Riley's is under it.
-        try phone.tap(app.buttons.matching(identifier: "feed.react").element(boundBy: 1), "Riley's drop", timeout: patience)
+        // Jordan's own is on top now, and only Riley's under it can be reacted to.
+        try phone.tap(app.buttons["feed.react"].firstMatch, "Riley's drop", timeout: patience)
         try tap(phone, "react.Fire")
         XCTAssertTrue(app.buttons["react.Fire"].waitForNonExistence(timeout: patience))
         phone.shot("reacted")
+        phone.goHome()
         try phone.post("reacted")
+
+        let picked = try phone.wait(for: "sent-again", timeout: turn)
+        try hear(phone, picked)
+        try openTab(phone, "Feed")
+        try saysTwice(picked)
+        phone.shot("both-say-it")
+        try phone.post("read-both")
         // Riley's test still needs this one: when either ends, the other stops waiting.
         try phone.wait(for: "done", timeout: turn)
     }
@@ -131,6 +163,142 @@ final class TwoPhones: XCTestCase {
         XCTAssertTrue(app.buttons["pals.accept"].firstMatch.waitForExistence(timeout: patience), "Riley's request isn't there")
         phone.shot("asked-by-riley")
         try phone.post("done")
+    }
+
+    /// Felix says "Not now" both times, and Nora sends one. Nora reads that it was sent, which is true, and Felix can see
+    /// that pings are off and turn them on.
+    @MainActor func testSender() async throws {
+        let phone = try OuroPhone(self)
+        try launch(phone, tapsNewest: false)
+        try await signUp(phone, as: "Nora")
+        try tap(phone, "duo.another")
+        try tap(phone, "invite.share")
+        copyFromTheShareSheet(app, patience: patience)
+        try tap(phone, "onboarding.skipNotify")
+        try tap(phone, "duo.solo")
+        try openTab(phone, "Pals")
+        let mine = app.buttons["pals.myCode"]
+        XCTAssertTrue(mine.waitForExistence(timeout: patience))
+        try phone.post("invite", XCTUnwrap(mine.label.split(separator: " ").last.map(String.init)))
+
+        try phone.wait(for: "said-no-twice", timeout: turn)
+        phone.goHome()
+        app.activate()
+        try openTab(phone, "Drop")
+        try tap(phone, "wheel.drop")
+        let words = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Sent to 1 pal.'")).firstMatch
+        XCTAssertTrue(words.waitForExistence(timeout: patience), "Nora should read that it was sent")
+        phone.shot("sent")
+        try phone.post("dropped")
+        try phone.wait(for: "done", timeout: turn)
+    }
+
+    @MainActor func testPingsOff() async throws {
+        let phone = try OuroPhone(self)
+        let code = try phone.wait(for: "invite", timeout: turn)
+        try launch(phone, tapsNewest: false)
+        app.open(try XCTUnwrap(URL(string: "poopalz://p/\(code)")))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Nora (@'")).firstMatch.waitForExistence(timeout: patience))
+        try await signUp(phone, as: "Felix")
+        try tap(phone, "onboarding.skipNotify")
+        try tap(phone, "wheel.drop")
+        try tap(phone, "celebration.done")
+        try tap(phone, "onboarding.skipNotify")
+        try phone.post("said-no-twice")
+
+        try phone.wait(for: "dropped", timeout: turn)
+        try openTab(phone, "Me")
+        let off = app.buttons.matching(NSPredicate(format: "identifier == 'me.pings' AND label BEGINSWITH 'Pings are off'")).firstMatch
+        XCTAssertTrue(off.waitForExistence(timeout: patience), "nothing tells Felix that pings are off")
+        phone.shot("pings-are-off")
+        off.tap()
+        try phone.allowNotifications(timeout: patience)
+        // GitHub's simulators can't register, so there it may say that instead.
+        XCTAssertTrue(off.waitForNonExistence(timeout: patience), "it still says they're off")
+        XCTAssertTrue(app.buttons["me.settings"].exists, "Felix isn't on Me any more")
+        phone.shot("pings-are-on")
+        try phone.post("done")
+    }
+
+    /// Nora sends one with no signal and puts the phone away. The signal comes back, nobody touches the phone, and Felix
+    /// gets it.
+    @MainActor func testNoSignal() async throws {
+        let phone = try OuroPhone(self)
+        let port = try XCTUnwrap(phone.backendPort)
+        try launch(phone, tapsNewest: false)
+        try await signUp(phone, as: "Nora")
+        try tap(phone, "duo.another")
+        try tap(phone, "invite.share")
+        copyFromTheShareSheet(app, patience: patience)
+        try tap(phone, "onboarding.skipNotify")
+        try tap(phone, "duo.solo")
+        try openTab(phone, "Pals")
+        let mine = app.buttons["pals.myCode"]
+        XCTAssertTrue(mine.waitForExistence(timeout: patience))
+        try phone.post("invite", XCTUnwrap(mine.label.split(separator: " ").last.map(String.init)))
+        try phone.wait(for: "joined", timeout: turn)
+        try openTab(phone, "Drop")
+        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
+
+        // GitHub's Macs can't get a push, so the helper gives Felix a phone and takes its pushes itself.
+        _ = try await Self.ask("phone/Felix", port: port, or: "Felix got no phone")
+        _ = try await Self.ask("signal/off", port: port, or: "the signal wouldn't go")
+        try tap(phone, "wheel.drop")
+        let words = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Will tell your pals when'")).firstMatch
+        XCTAssertTrue(words.waitForExistence(timeout: patience), "Nora should read that it's waiting")
+        phone.shot("waiting")
+        phone.goHome()
+        // Past the half a minute an app gets to finish up. A test keeps the app awake after that, so the Mac stops it, and
+        // only iOS can send it.
+        try await Task.sleep(for: .seconds(40))
+        let simulator = try XCTUnwrap(ProcessInfo.processInfo.environment["SIMULATOR_UDID"])
+        let asleep = try await Self.ask("sleep/\(simulator)", port: port, for: 20, or: "Poopalz wasn't running to be put to sleep")
+        XCTAssertTrue(asleep.hasPrefix("T"), "Poopalz is still awake: \(asleep)")
+        _ = try await Self.ask("signal/on", port: port, or: "the signal wouldn't come back")
+        let took = try await Self.ask("dropped", port: port, for: turn, or: "the poo never went by itself")
+        print("walk: it went \(took) s after the signal")
+        let pinged = try await Self.ask("pings", port: port, for: 30, or: "Felix was never pinged")
+        XCTAssertEqual(pinged, "1", "before anybody opened anything")
+        _ = try await Self.ask("wake/\(simulator)", port: port, for: 20, or: "Poopalz wouldn't wake")
+        XCTAssertNotEqual(app.state, .runningForeground)
+        try phone.post("sent")
+        try phone.wait(for: "seen", timeout: turn)
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: patience))
+        // Still in the loo she left, then the wheel under it.
+        let sent = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Sent to 1 pal.'")).firstMatch
+        XCTAssertTrue(sent.waitForExistence(timeout: patience), "Nora's loo should say it was sent")
+        XCTAssertFalse(words.exists, "Nora's loo still says it's waiting")
+        phone.shot("sent-by-itself")
+        try tap(phone, "celebration.done")
+        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'waiting to tell your pals'")).firstMatch.exists, "The wheel still says one is waiting")
+        // Long enough for a second one to turn up.
+        try await Task.sleep(for: .seconds(10))
+        let after = try await Self.ask("pings", port: port, or: "Felix was never pinged")
+        XCTAssertEqual(after, "1", "with Nora's app awake and open again")
+        try phone.post("done")
+    }
+
+    @MainActor func testGetsItAnyway() async throws {
+        let phone = try OuroPhone(self)
+        let code = try phone.wait(for: "invite", timeout: turn)
+        try launch(phone, tapsNewest: false)
+        app.open(try XCTUnwrap(URL(string: "poopalz://p/\(code)")))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Nora (@'")).firstMatch.waitForExistence(timeout: patience))
+        try await signUp(phone, as: "Felix")
+        try tap(phone, "onboarding.skipNotify")
+        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
+        phone.goHome()
+        try phone.post("joined")
+        try phone.wait(for: "sent", timeout: turn * 2)
+        app.activate()
+        try openTab(phone, "Feed")
+        XCTAssertTrue(app.buttons["feed.react"].firstMatch.waitForExistence(timeout: patience), "Nora's isn't in Felix's feed")
+        XCTAssertEqual(app.buttons.matching(identifier: "feed.react").count, 1)
+        phone.shot("noras-came")
+        try phone.post("seen")
+        try phone.wait(for: "done", timeout: turn)
     }
 
     /// A pal comes in from the push itself, on a Mac that gets real ones. scripts/walk-sender.mjs plays Riley, the sender:
@@ -318,6 +486,12 @@ final class TwoPhones: XCTestCase {
         XCTAssertTrue(app.buttons["feed.react"].firstMatch.waitForExistence(timeout: patience))
     }
 
+    /// Riley sent this line twice, and The Toilet shows it on both.
+    @MainActor private func saysTwice(_ line: String) throws {
+        let both = app.staticTexts.matching(NSPredicate(format: "identifier == 'feed.line' AND label == %@", line)).element(boundBy: 1)
+        XCTAssertTrue(both.waitForExistence(timeout: patience), "The Toilet doesn't show \"\(line)\" on both of Riley's")
+    }
+
     /// The row of faces reads as one line.
     @MainActor private func seeInTheRow(_ words: String) throws {
         let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'play.here' AND label CONTAINS %@", words)).firstMatch
@@ -384,11 +558,11 @@ final class TwoPhones: XCTestCase {
 
     // MARK: Steps both take
 
-    @MainActor private func launch(_ phone: OuroPhone) throws {
+    @MainActor private func launch(_ phone: OuroPhone, tapsNewest: Bool = true) throws {
         let api = try XCTUnwrap(phone.backendPort2)
         app.launchArguments = ["-PoopalzAPIBase", "http://127.0.0.1:\(api)", "-PoopalzReset", "YES", "-PoopalzPlayState", "YES"]
         // With no push to tap, coming back to the app does what tapping it does.
-        if !phone.getsPushes { app.launchArguments += ["-PoopalzTapNewest", "YES"] }
+        if tapsNewest, !phone.getsPushes { app.launchArguments += ["-PoopalzTapNewest", "YES"] }
         app.launch()
     }
 
@@ -440,9 +614,9 @@ final class TwoPhones: XCTestCase {
     @MainActor private func openTab(_ phone: OuroPhone, _ name: String) throws { try phone.tap(app.tabBars.buttons[name], "the \(name) tab", timeout: patience) }
 
     /// Asks scripts/walk-api.mjs until it has an answer.
-    private nonisolated static func ask(_ path: String, port: Int, or problem: String) async throws -> String {
+    private nonisolated static func ask(_ path: String, port: Int, for time: TimeInterval = 180, or problem: String) async throws -> String {
         let address = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/\(path)"))
-        for _ in 0..<360 {
+        for _ in 0..<Int(time * 2) {
             let (data, response) = try await URLSession.shared.data(from: address)
             if (response as? HTTPURLResponse)?.statusCode == 200 { return String(decoding: data, as: UTF8.self) }
             try await Task.sleep(for: .milliseconds(500))

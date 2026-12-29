@@ -5,11 +5,39 @@ extension XCTestCase {
     /// came up in the end have taken 27 seconds.
     var patience: TimeInterval { 180 }
 
+    /// Waits until something has stayed in one place for half a second. A snapshot that can't be read counts as moving.
+    func waitUntilStill(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        let end = Date(timeIntervalSinceNow: patience)
+        var last: CGRect?
+        repeat {
+            let now = MainActor.assumeIsolated { (try? element.snapshot())?.frame }
+            if let now, !now.isEmpty, now == last { return }
+            last = now
+            usleep(500_000)
+        } while Date() < end
+        XCTFail("\(element) never stopped moving", file: file, line: line)
+    }
+
     /// Types, then waits for the field to have it: on a slow runner the next tap can beat the last letters, or all of them.
     /// Two minutes, because the letters wait for iOS's keyboard process: a simulator once took 49 seconds to restart it.
     func type(_ text: String, into field: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         field.typeText(text)
         let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", text), object: field)
         XCTAssertEqual(XCTWaiter().wait(for: [typed], timeout: 120), .completed, "\"\(text)\" never reached the field", file: file, line: line)
+    }
+
+    /// Touches a switch, then waits for the question it brings. It holds for 0.2 seconds because iOS's switch often ignores a
+    /// touch the app sees last 60 ms or less. `tap()` lasts about 70, and on a busy Mac the app can hear of its start 40 late (#387).
+    /// It touches once: a second touch could hide a freeze, or land on a question that had only just come.
+    func flip(_ toggle: XCUIElement, in app: XCUIApplication, toBring question: XCUIElement, _ missing: String, file: StaticString = #filePath, line: UInt = #line) {
+        func fail(_ what: String) {
+            guard MainActor.assumeIsolated({ (try? app.snapshot()) != nil }) else { return XCTFail("\(what), and the app isn't answering", file: file, line: line) }
+            let value = toggle.exists ? toggle.value as? String ?? "nothing" : "nothing, because it's gone"
+            XCTFail("\(what). The app is answering, and the switch says \(value)", file: file, line: line)
+        }
+        let reachable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: toggle)
+        guard XCTWaiter().wait(for: [reachable], timeout: patience) == .completed else { return fail("The switch can't be touched") }
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).press(forDuration: 0.2)
+        if !question.waitForExistence(timeout: patience) { fail(missing) }
     }
 }

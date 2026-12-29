@@ -13,73 +13,69 @@ struct SendCard: View {
     @FocusState private var isFocused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(spacing: 0) {
             // With one pal there's nobody else to pick, unless it isn't going to them.
             if model.pals.count > 1 || (pick.isNobody(model) && !model.isAlone) {
                 Button(action: choose) {
-                    // One above the other in very large text, which has no room for both.
-                    let row = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
-                    row {
-                        who.frame(maxWidth: .infinity, alignment: .leading)
-                        HStack(spacing: 6) {
-                            Text("change")
-                            Image(systemName: "chevron.right").imageScale(.small).accessibilityHidden(true)
-                        }
-                        .foregroundStyle(Palette.muted)
+                    HStack(spacing: 6) {
+                        who
+                        Image(systemName: "chevron.down").imageScale(.small).accessibilityHidden(true)
                     }
                     .frame(minHeight: 44)
                     .contentShape(.rect)
                 }
                 .buttonStyle(.ouroPress)
+                .accessibilityHint("Pick who gets it")
                 .accessibilityIdentifier("send.who")
             } else {
-                who.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                who.frame(minHeight: 44)
             }
             if !model.isAlone {
-                Divider().padding(.horizontal, -16)
-                if pick.isWriting { writing.padding(.vertical, 12).id(Self.writing) } else { line.padding(.vertical, 4) }
+                if pick.isWriting { writing.padding(.vertical, 12).id(Self.writing) } else { line }
             }
         }
-        .font(.poopalz(.subheadline, weight: .semibold))
-        .foregroundStyle(Palette.cocoa)
-        .padding(.horizontal, 16)
-        .background(Palette.card, in: .rect(cornerRadius: 18, style: .continuous))
+        .frame(maxWidth: .infinity)
     }
 
-    private var who: some View { Text(pick.who(model)).multilineTextAlignment(.leading).contentTransition(.opacity) }
+    private var who: some View {
+        Text(pick.who(model))
+            .font(.poopalz(.subheadline, weight: .semibold))
+            .foregroundStyle(Palette.muted)
+            .multilineTextAlignment(.center)
+            .contentTransition(.opacity)
+    }
 
+    /// With its last emoji on the same line as the word before it.
+    static func kept(_ words: String) -> String {
+        guard let space = words.lastIndex(of: " "), words[space...].count == 2 else { return words }
+        return words.replacingCharacters(in: space...space, with: "\u{00A0}")
+    }
+
+    /// What they'll get.
     private var line: some View {
-        HStack(spacing: 0) {
-            Button { pick.isWriting = true } label: {
-                HStack(spacing: 8) {
-                    // Two lines' room whatever it says, so nothing moves as the wheel turns.
-                    ZStack(alignment: .leading) {
-                        Text("\n").hidden()
-                        Text(pick.words.isEmpty ? Says.line(pick.line, for: pick.type, name: model.displayName ?? "You") : pick.words)
-                            .lineLimit(pick.words.isEmpty && !textSize.isAccessibilitySize ? 2 : nil)
-                            .minimumScaleFactor(0.8)
-                            .multilineTextAlignment(.leading)
-                            .contentTransition(.opacity)
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: "pencil").foregroundStyle(Palette.muted)
+        let words = pick.words.isEmpty ? Says.line(pick.number(for: pick.type), for: pick.type, name: model.displayName ?? "You") : pick.words
+        return Button { pick.isWriting = true } label: {
+            HStack(spacing: 8) {
+                // Two lines' room whatever it says, so nothing moves as the wheel turns.
+                ZStack {
+                    Text("\n").hidden().accessibilityHidden(true)
+                    Text("“\(Self.kept(words))”")
+                        .lineLimit(pick.words.isEmpty && !textSize.isAccessibilitySize ? 2 : nil)
+                        .minimumScaleFactor(0.8)
+                        .multilineTextAlignment(.center)
+                        .contentTransition(.opacity)
                 }
-                .frame(minHeight: 44)
-                .contentShape(.rect)
+                Image(systemName: "pencil").foregroundStyle(Palette.muted).accessibilityHidden(true)
             }
-            .buttonStyle(.ouroPress)
-            .accessibilityHint("Write your own")
-            .accessibilityIdentifier("line.text")
-            // One of ours again, if you'd written your own.
-            Button { withAnimation(.snappy) { (pick.words, pick.line) = ("", pick.line + 1) } } label: {
-                Text("🎲").font(.title2).fixedSize().frame(minWidth: 44, minHeight: 44).contentShape(.rect)
-            }
-            .buttonStyle(.ouroPress)
-            .accessibilityLabel("Another line")
-            .accessibilityIdentifier("line.another")
-            .padding(.trailing, -8)
+            .font(.poopalz(.body, weight: .bold))
+            .foregroundStyle(Palette.cocoa)
+            .frame(minHeight: 44)
+            .contentShape(.rect)
         }
-        .sensoryFeedback(.selection, trigger: pick.line)
+        .buttonStyle(.ouroPress)
+        .accessibilityLabel(words)
+        .accessibilityHint("Write your own")
+        .accessibilityIdentifier("line.text")
     }
 
     private var writing: some View {

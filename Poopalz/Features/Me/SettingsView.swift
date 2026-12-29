@@ -10,6 +10,7 @@ struct SettingsView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
+                PingsRow(id: "settings.pings")
                 switches
                 VStack(spacing: 8) {
                     OuroButton("Sign out", systemImage: "rectangle.portrait.and.arrow.right", variant: .soft, shape: .pill, fullWidth: true) { asking = .signOut }
@@ -41,6 +42,7 @@ struct SettingsView: View {
 
     @ViewBuilder private var links: some View {
         Link(destination: Links.privacy) { Text("Privacy at Poopalz").frame(minHeight: 44) }
+        Link(destination: Links.healthPrivacy) { Text("Your health data").frame(minHeight: 44) }
         Link(destination: Links.support) { Text("Get help").frame(minHeight: 44) }
         Link(destination: Links.tellUs) { Text("Tell us something").frame(minHeight: 44) }
             .accessibilityIdentifier("settings.tellUs")

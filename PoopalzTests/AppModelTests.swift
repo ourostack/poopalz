@@ -26,9 +26,12 @@ struct AppModelTests {
         var says = true
         var asked = 0
         var registered = 0
+        var openedSettings = 0
         var permission: PushPermission {
-            PushPermission(canAsk: { !self.answered }, ask: { self.asked += 1; self.answered = true; return self.says },
-                           register: { if self.answered && self.says { self.registered += 1 } })
+            PushPermission(status: { !self.answered ? .neverAsked : self.says ? .on : .off },
+                           ask: { self.asked += 1; self.answered = true; return self.says },
+                           register: { if self.answered && self.says { self.registered += 1 } },
+                           openSettings: { self.openedSettings += 1 })
         }
     }
 
@@ -99,6 +102,88 @@ struct AppModelTests {
         model.skipNotifications()
         await model.askForPushAfterDrop()
         #expect(model.pushAsk == nil)
+    }
+
+    /// Whoever has pings off can see that and turn them on, wherever iOS keeps the switch.
+    @Test func pingsThatAreOffSayHowToTurnThemOn() async throws {
+        let phone = Phone()
+        let model = model(FakePoopalzService(), phone)
+        await join(model)
+        await until { model.pings != nil }
+        #expect(model.pings == .neverAsked)
+        phone.says = false
+        await model.turnOnPings()
+        #expect(phone.asked == 1)
+        #expect(model.pings == .off)
+        await model.turnOnPings()
+        #expect((phone.asked, phone.openedSettings) == (1, 1))
+        // They turned them on in Settings and came back.
+        phone.says = true
+        await model.registerForPushIfAllowed()
+        #expect(model.pings == .on)
+        #expect(phone.registered == 1)
+        model.wipeLocal()
+        #expect(model.pings == nil)
+    }
+
+    @Test func aPhoneThatCouldntRegisterSaysSoUntilItCan() async throws {
+        let phone = Phone()
+        phone.answered = true
+        let fake = FakePoopalzService()
+        let model = model(fake, phone)
+        await join(model)
+        await until { model.pings == .on }
+        // No signal is nobody's fault.
+        model.didFailToRegister(URLError(.notConnectedToInternet))
+        await fake.setOffline(true)
+        await model.didRegister(deviceToken: Data([1]))
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(model.pings == .on)
+        model.didFailToRegister(NSError(domain: NSCocoaErrorDomain, code: 3000))
+        await until { model.pings == .broken }
+        #expect(model.pings == .broken)
+        let before = phone.registered
+        await model.turnOnPings()
+        #expect(phone.registered == before + 1)
+        await fake.setOffline(false)
+        await model.didRegister(deviceToken: Data([1]))
+        #expect(model.pings == .on)
+        #expect(Pings.broken.event(environment: "production")?.rawValue == "pings_broken")
+        #expect(Pings.broken.event(environment: "sandbox") == nil)
+    }
+
+    @Test func pingsAreCountedOnceADay() async throws {
+        let phone = Phone()
+        (phone.answered, phone.says) = (true, false)
+        let fake = FakePoopalzService()
+        let off = ProductEvent(rawValue: "pings_off")
+        var today = Date.now
+        let model = AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, permission: phone.permission, now: { today })
+        await join(model)
+        for _ in 0..<3 { await model.registerForPushIfAllowed() }
+        try await wait { await fake.counted.contains(off) }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(await fake.counted.count { $0 == off } == 1)
+        // Allowed is counted once this phone has registered, not each time the app opens.
+        phone.says = true
+        await model.registerForPushIfAllowed()
+        #expect(model.pings == .on)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(await !fake.counted.contains(ProductEvent(rawValue: "pings_on")))
+        await model.noteRegistered(true)
+        try await wait { await fake.counted.contains(ProductEvent(rawValue: "pings_on")) }
+        phone.says = false
+        today += 86_400
+        await model.registerForPushIfAllowed()
+        try await wait { await fake.counted.count { $0 == off } == 2 }
+    }
+
+    /// The same words whoever can be pinged, so they never say who can't.
+    @Test func whatTheSenderReadsIsOnlyThatItWasSent() async {
+        let model = model()
+        await join(model)
+        #expect(model.words(for: .sent(recipients: 1), to: .all) == "Sent to 1 pal.")
+        #expect(model.words(for: .sent(recipients: 2), to: .all) == "Sent to 2 pals.")
     }
 
     @Test func aReactionFromTheNotificationNeedsNoFeed() async throws {
@@ -452,7 +537,9 @@ struct AppModelTests {
 
     @Test func countsStopWhenTurnedOff() async throws {
         let fake = FakePoopalzService()
-        let model = model(fake)
+        let phone = Phone()
+        phone.answered = true
+        let model = model(fake, phone)
         await join(model)
         _ = await model.drop(.goodOl, to: .all)
         try await wait { await fake.counted.sorted { $0.rawValue < $1.rawValue } == [.dropLogged, ProductEvent(rawValue: "first_app"), .opened, .signupDone] }
@@ -507,6 +594,206 @@ struct AppModelTests {
         #expect(model.outbox.count == 1)
     }
 
+    /// From the tap until your pals have it, so locking the phone halfway or losing the signal can't stop it.
+    @Test func iOSHasADropUntilItHasGone() async {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        await join(model)
+        var given: [[OutboxDrop]] = []
+        model.handOver = { given.append($0) }
+        _ = await model.drop(.goodOl, to: .all)
+        #expect(given.map(\.count) == [0, 1, 0])
+        await fake.setOffline(true)
+        _ = await model.drop(.coffee, to: .all)
+        #expect(given.last?.map(\.id) == model.outbox.items.map(\.id))
+        #expect(given.last?.count == 1)
+        await model.signOut()
+        #expect(given.last?.isEmpty == true)
+    }
+
+    @Test func iOSsCopyChangesOnlyWithWhatYourPalsWouldGet() {
+        var drop = OutboxDrop(id: "c1", type: .warning, audience: .all, at: Date(timeIntervalSince1970: 1_800_000_000))
+        let label = IPhoneSends.label(drop)
+        (drop.attempts, drop.nextAttempt) = (3, .now)
+        #expect(IPhoneSends.label(drop) == label)
+        drop.type = .stanky
+        #expect(IPhoneSends.label(drop) != label)
+    }
+
+    /// The real thing: iOS sends it with a session of its own, and says so.
+    @Test func iOSSendsWhatItWasGiven() async throws {
+        let server = try await OneAnswer()
+        var heard = 0
+        let sends = IPhoneSends(name: "test-\(UUID().uuidString)", request: { drop in
+            var request = URLRequest(url: server.url)
+            (request.httpMethod, request.httpBody) = ("POST", Data(drop.id.utf8))
+            return request
+        }, answered: { _, _ in heard += 1 })
+        var drop = OutboxDrop(id: "c1", type: .coffee, audience: .all, at: .now)
+        // Late enough that neither has gone when one is taken back.
+        (drop.attempts, drop.nextAttempt) = (1, .now + 10)
+        var gone = drop
+        gone.id = "c2"
+        sends.keep([drop, gone])
+        await sends.settled()
+        sends.keep([drop])
+        for _ in 0..<600 where heard == 0 { try await Task.sleep(for: .milliseconds(100)) }
+        try await Task.sleep(for: .seconds(5))
+        #expect(heard == 1)
+        #expect(await server.bodies == ["c1"])
+    }
+
+    @Test func iOSNeverSendsOneAsSomebodyElse() async throws {
+        let server = try await OneAnswer()
+        var (who, heard) = ("nora", 0)
+        let sends = IPhoneSends(name: "test-\(UUID().uuidString)", request: { _ in
+            var request = URLRequest(url: server.url)
+            (request.httpMethod, request.httpBody) = ("POST", Data(who.utf8))
+            return request
+        }, answered: { _, _ in heard += 1 })
+        var drop = OutboxDrop(id: "c1", type: .coffee, audience: .all, at: .now)
+        (drop.attempts, drop.nextAttempt) = (1, .now)
+        sends.keep([drop])
+        who = "felix"
+        for _ in 0..<600 where heard == 0 { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(await server.bodies == ["nora"])
+        // Signed out straight after tapping.
+        drop.id = "c2"
+        sends.keep([drop])
+        sends.keep([])
+        await sends.settled()
+        try await Task.sleep(for: .seconds(3))
+        #expect(await server.bodies == ["nora"])
+    }
+
+    /// iOS got it there, then the signal went again before the app could ask.
+    @Test func whatIOSSentIsDoneWithEvenOffline() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        var clock = Date()
+        let model = AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, now: { clock })
+        await join(model)
+        await fake.setOffline(true)
+        _ = await model.drop(.goodOl, to: .all)
+        let waiting = try #require(model.outbox.items.first)
+        let answer = try JSONEncoder.poopalz.encode(["drop": Drop(id: "d-ios", type: waiting.type, at: waiting.at)])
+        await model.iPhoneSent("some other drop", answer: answer)
+        #expect(model.outbox.count == 1)
+        #expect(model.offline)
+        await model.iPhoneSent(IPhoneSends.label(waiting), answer: answer)
+        #expect(model.outbox.isEmpty)
+        #expect(!model.offline)
+        #expect(model.log.entries[0].dropID == "d-ios")
+        clock += 25 * 3600
+        await model.flushOutbox(force: true)
+        #expect(model.tooOld == 0)
+    }
+
+    /// iOS got it there while the app's own first try was still open, and then that try failed.
+    @Test func whatIOSSentCountsWhileTheFirstTryIsStillOpen() async throws {
+        let fake = service(for: "ari")
+        let model = try await signIn(as: "ari", on: fake)
+        var copies: [OutboxDrop] = []
+        model.handOver = { copies = $0 }
+        await fake.setFailNextDrops(1)
+        await fake.holdAnswers(true)
+        let dropping = Task { await model.drop(.coffee, to: .all) }
+        try await wait { await fake.heldCount == 1 }
+        let copy = try #require(copies.first)
+        await model.iPhoneSent(IPhoneSends.label(copy), answer: try JSONEncoder.poopalz.encode(["drop": Drop(id: "d-ios", type: copy.type, at: copy.at, recipientCount: 2)]))
+        await fake.holdAnswers(false)
+        let result = await dropping.value
+        #expect(result.outcome == .sent(recipients: 2))
+        #expect(result.dropID == "d-ios")
+        #expect(model.log.entries.last?.dropID == "d-ios")
+        #expect(copies.isEmpty)
+    }
+
+    /// The loo you're still in says so once yours isn't waiting any more, however that came about.
+    @Test(arguments: ["iOS sent it", "the app sent it", "refused", "too old"]) func theLooStopsSayingItsWaiting(_ how: String) async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        var clock = Date()
+        let model = AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, now: { clock })
+        await join(model)
+        await fake.setOffline(true)
+        let pal = try #require(model.pals.first)
+        let audience = Audience.pals([pal.id])
+        let result = await model.drop(.goodOl, to: audience)
+        let loo = model.celebration(of: .goodOl, result, to: audience, dropID: nil)
+        #expect(loo.message == AppModel.queuedWords && loo.room.landed == nil)
+        let waiting = try #require(model.outbox.items.first)
+        switch how {
+        case "iOS sent it":
+            await model.iPhoneSent(IPhoneSends.label(waiting), answer: try JSONEncoder.poopalz.encode(["drop": Drop(id: "d-ios", type: waiting.type, at: waiting.at, recipientCount: 1)]))
+            #expect(loo.room.landed == "Sent to 1 pal.")
+        case "the app sent it":
+            await fake.setOffline(false)
+            await model.flushOutbox(force: true)
+            #expect(loo.room.landed == "Sent to 1 pal.")
+        case "refused":
+            await fake.setOffline(false)
+            await fake.setFailNextDrops(1, with: .api(status: 400, code: "not_a_pal", message: "You can only drop on your pals."))
+            await model.flushOutbox(force: true)
+            #expect(try #require(loo.room.landed).hasPrefix("Logged privately."))
+        default:
+            clock += 25 * 3600
+            await model.flushOutbox(force: true)
+            #expect(loo.room.landed == AppModel.tooOldWords)
+        }
+        #expect(model.outbox.isEmpty)
+    }
+
+    /// Its loo is still up when Siri logs how the 🚨 ended, and that's what sends it.
+    @Test func theLooStopsSayingItsWaitingWhenSiriLandsIt() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults)
+        await join(model)
+        await fake.setOffline(true)
+        let warned = await model.drop(.warning, to: .all)
+        let loo = model.celebration(of: .warning, warned, to: .all, dropID: nil)
+        #expect(loo.message == AppModel.queuedWords)
+        await fake.setOffline(false)
+        let landed = await model.drop(.goodOl, to: .all)
+        #expect(landed.entry == warned.entry && model.outbox.isEmpty)
+        #expect(try #require(loo.room.landed).hasPrefix("Sent to "))
+    }
+
+    /// iOS got it there, and the app never heard. A day later it still isn't one that never went.
+    @Test func oneIOSGotThereIsNeverTooOld() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        var clock = Date()
+        let model = AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, now: { clock })
+        await join(model)
+        await fake.setOffline(true)
+        _ = await model.drop(.goodOl, to: .all)
+        let waiting = try #require(model.outbox.items.first)
+        await fake.setOffline(false)
+        _ = try await fake.sendDrop(type: waiting.type, to: waiting.audience, clientID: waiting.id, at: waiting.at, live: nil, too: nil, loo: nil, says: Says(), brewed: nil)
+        clock += 25 * 3600
+        await model.flushOutbox(force: true)
+        #expect(model.outbox.isEmpty)
+        #expect(model.tooOld == 0)
+        #expect(model.log.entries[0].dropID != nil)
+        #expect(await fake.dropsMade == 1)
+    }
+
+    @Test func oneTooOldToSendSaysSoOnceToItsOwner() async {
+        let fake = FakePoopalzService(seed: .crowd())
+        var clock = Date()
+        let model = AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, now: { clock })
+        await join(model)
+        await fake.setOffline(true)
+        let words = model.words(for: await model.drop(.goodOl, to: .all).outcome, to: .all)
+        #expect(words == AppModel.queuedWords)
+        #expect(model.sayTooOld() == nil)
+        clock += 25 * 3600
+        await model.flushOutbox(force: true)
+        #expect(model.outbox.isEmpty)
+        #expect(self.model(fake).tooOld == 1)
+        #expect(model.sayTooOld()?.contains("still in your log") == true)
+        #expect(model.sayTooOld() == nil)
+        #expect(self.model(fake).tooOld == 0)
+    }
+
     @Test func theOutboxSendsOnceWhenBackOnline() async {
         let fake = FakePoopalzService(seed: .crowd())
         let model = model(fake)
@@ -549,7 +836,7 @@ struct AppModelTests {
         room.appeared(on: UUID())
         await until { !room.people.isEmpty }
         await model.land(.pizza, in: room)
-        #expect(!room.isBrewing && room.kind == .pizza && room.landed == "Pals who reacted or joined you will be told.")
+        #expect(!room.isBrewing && room.kind == .pizza && room.landed == "Your pals can see how it ended.")
         // Your face too: this stand-in never says it back.
         #expect(room.people.map(\.kind) == [.pizza])
         #expect(model.log.entries.map(\.type) == [.pizza])
@@ -586,6 +873,51 @@ struct AppModelTests {
         // To whoever the 🚨 was for, in the words it had.
         #expect(await fake.sentTo == [sam])
         #expect(await fake.said == [Says(line: 2, words: "Pray for me")])
+    }
+
+    /// A line about a 🚨 is no good for the 🍕 it became.
+    @Test func ourLineIsAboutWhatItTurnedOutToBe() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        await join(model)
+        // One after another, so it's never the last 🍕 line again.
+        for last in 0..<Says.count(for: .pizza) {
+            _ = await model.drop(.pizza, to: .all, says: Says(line: last))
+            await fake.setFailNextDrops(1)
+            let warned = await model.drop(.warning, to: .all, says: Says(line: last))
+            await model.land(.pizza, in: model.celebration(of: .warning, warned, to: .all, dropID: warned.dropID).room)
+            let sent = try #require(await fake.said.last?.line)
+            #expect(sent != last)
+            #expect(model.feed.first?.ourLine == Says.line(sent, for: .pizza, name: "Ari"))
+        }
+    }
+
+    /// Sent with no signal, it's still the line you saw. The next one starts at another, and 🎲 gets back to it.
+    @Test func theLineYouPickedWaitsWithItAndIsntOfferedNext() async {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake), pick = WheelPick()
+        await join(model)
+        await fake.setOffline(true)
+        for _ in 0..<20 {
+            let says = pick.says(for: .goodOl)
+            _ = await model.drop(.goodOl, to: .all, says: says)
+            #expect(model.outbox.items.last?.says == says)
+            pick.isSending = true
+            pick.sent(model.lastLines)
+            #expect(pick.says(for: .goodOl) == says)
+            pick.startAgain(after: model.lastLines)
+            #expect(pick.number(for: .goodOl) != says.line)
+            var offered: Set<Int> = []
+            for _ in 0..<Says.count(for: .goodOl) { offered.insert(pick.number(for: .goodOl)); pick.rolls += 1 }
+            #expect(offered.count == Says.count(for: .goodOl))
+        }
+        // Siri picks one itself, and the card steers round that too.
+        for _ in 0..<20 {
+            pick.startAgain(after: model.lastLines)
+            _ = await model.drop(.pizza, to: .all)
+            pick.sent(model.lastLines)
+            #expect(pick.number(for: .pizza) != model.lastLines["pizza"])
+        }
     }
 
     /// Off the screen it brewed on, it's one from the last hour or it's another.
@@ -898,6 +1230,29 @@ struct AppModelTests {
         await two.syncLog()
         await one.syncLog()
         #expect(await sees { $0 == [:] })
+
+        // One deleted there before this phone could send it doesn't go.
+        await fake.setFailNextDrops(100)
+        let late = await one.drop(.goodOl, to: .all).entry
+        #expect(one.outbox.count == 1)
+        await wait { two.log.entries.contains { $0.id == late } }
+        two.deletePoo(late)
+        await wait { one.log.count == 0 }
+        #expect(one.log.count == 0)
+        #expect(one.outbox.isEmpty)
+
+        // One deleted there while this phone was sending it is taken back, though the other never knew it was sent.
+        await fake.setFailNextDrops(0)
+        await fake.holdAnswers(true)
+        let sending = Task { await one.drop(.goodOl, to: .all) }
+        await wait { two.log.count == 1 }
+        #expect(two.log.entries.first?.dropID == nil)
+        await fake.holdAnswers(false)
+        let sent = try #require(await sending.value.dropID)
+        two.deletePoo(try #require(two.log.entries.first?.id))
+        await wait { (try? await fake.feed(before: nil, limit: 50).items.contains { $0.id == sent }) == false }
+        #expect(try await !fake.feed(before: nil, limit: 50).items.contains { $0.id == sent })
+        #expect(one.log.count == 0)
     }
 
     @Test func aBadgeIsEarnedOnce() async {
@@ -1297,8 +1652,10 @@ struct AppModelTests {
     @Test func aDropRefusedForSigningInAgainWaitsForItsOwner() async throws {
         _ = try await signIn(as: "ari")
         let ended = model(FakePoopalzService())
-        #expect(await ended.drop(.coffee, to: .all).outcome == .queued)
+        let outcome = await ended.drop(.coffee, to: .all).outcome
+        #expect(outcome == .queued)
         #expect(ended.account == nil)
+        #expect(ended.words(for: outcome, to: .all) == AppModel.signedOutWords)
         let theirs = service(for: "guest")
         let guest = try await signIn(as: "guest", on: theirs)
         await guest.flushOutbox(force: true)
@@ -1908,6 +2265,64 @@ struct AppModelTests {
         model.deleteLog()
         #expect(model.log.count == 0)
         #expect(model.account != nil)
+    }
+
+    @Test func deletingOnePooTakesItFromTheLogAndEveryFeed() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        await join(model)
+        let kept = await model.drop(.goodOl, to: .all)
+        let oops = await model.drop(.stanky, to: .all)
+        let picture = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { $0.fill(CGRect(x: 0, y: 0, width: 8, height: 8)) }
+        try await model.keepPicture(picture, for: oops.entry)
+        let inFeed = { @MainActor in Set(model.feed.map(\.id)).intersection([kept.dropID, oops.dropID].compactMap(\.self)) }
+        await model.refreshFeed()
+        #expect(inFeed().count == 2)
+
+        // Offline, it's gone here at once, and the server hears after a relaunch.
+        await fake.setOffline(true)
+        model.deletePoo(oops.entry)
+        #expect(model.log.entries.map(\.id) == [kept.entry])
+        #expect(!model.privatePictures.has(oops.entry))
+        #expect(inFeed() == [kept.dropID])
+        await model.flushOutbox(force: true)
+        await fake.setOffline(false)
+        await model.refreshFeed()
+        #expect(inFeed() == [kept.dropID], "a feed from before the server heard doesn't bring it back")
+        #expect(try await fake.feed(before: nil, limit: 50).items.contains { $0.id == oops.dropID })
+        let again = self.model(fake)
+        await again.flushOutbox(force: true)
+        #expect(try await !fake.feed(before: nil, limit: 50).items.contains { $0.id == oops.dropID })
+        #expect(again.log.count == 1)
+        #expect(again.streak == 1)
+    }
+
+    @Test func aDeletedPooThatWasWaitingNeverGoes() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        await join(model)
+        await fake.setFailNextDrops(1)
+        let waiting = await model.drop(.goodOl, to: .all)
+        #expect(model.outbox.count == 1)
+        model.deletePoo(waiting.entry)
+        #expect(model.outbox.isEmpty)
+        await model.flushOutbox(force: true)
+        #expect(await fake.dropsMade == 0)
+    }
+
+    @Test func aPooDeletedOnItsWayIsTakenBack() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        await join(model)
+        await fake.holdAnswers(true)
+        let sending = Task { await model.drop(.goodOl, to: .all) }
+        try await wait { await fake.heldCount == 1 }
+        model.deletePoo(try #require(model.log.entries.last?.id))
+        await fake.holdAnswers(false)
+        let drop = try #require(await sending.value.dropID)
+        try await wait { (try? await fake.feed(before: nil, limit: 50).items.contains { $0.id == drop }) == false }
+        #expect(!model.feed.contains { $0.id == drop })
+        #expect(model.log.count == 0)
     }
 
     @Test func theWheelPicksTheSegmentUnderThePointer() {

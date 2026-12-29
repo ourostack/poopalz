@@ -1,9 +1,12 @@
 import type { Room } from "./room";
+import type { Unsent } from "./unsent";
 
 export interface Env {
   DB: D1Database;
   /** The loos, by name. */
   ROOMS: DurableObjectNamespace<Room>;
+  /** Pings that wait for the database to come back, by who they're about. */
+  UNSENT: DurableObjectNamespace<Unsent>;
   /** Which app a proof has to come from (src/attest.ts). */
   APP_ATTEST_ID?: string;
   APNS_TEAM_ID?: string;
@@ -17,6 +20,10 @@ export interface Env {
   /** The Sign in with Apple key, used only to revoke a deleted account's sign-in. Skipped when absent. */
   APPLE_KEY_ID?: string;
   APPLE_KEY_P8?: string;
+  /** The web client ID the Android app signs in to Google with. Google sign-in answers 503 when absent. */
+  GOOGLE_CLIENT_ID?: string;
+  /** A Firebase service account's JSON key. Pushes to Android phones are skipped when absent. */
+  FCM_SERVICE_ACCOUNT?: string;
   /** Sends sign-in codes and links. Email sign-in answers 503 when absent. */
   EMAIL?: { send(mail: { from: { email: string; name: string }; to: string; replyTo?: string; subject: string; text: string; html?: string; attachments?: { disposition: "attachment"; filename: string; type: string; content: Uint8Array }[] }): Promise<unknown> };
   EMAIL_FROM?: string;

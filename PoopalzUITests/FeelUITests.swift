@@ -8,13 +8,13 @@ final class FeelUITests: XCTestCase {
     /// What `-PoopalzTab` opens, and what shows once it has.
     private static let screens = [("wheel", "wheel.drop"), ("dropped", "celebration.done"), ("feed", "feed.react"), ("pals", "pals.addButton"), ("me", "me.count"), ("settings", "me.telemetry")]
 
-    private func onEveryScreen(except skipped: Set<String> = [], picture: Bool = false, _ check: (OuroFeel) -> Void) {
+    private func onEveryScreen(except skipped: Set<String> = [], adding arguments: [String] = [], picture: Bool = false, _ check: (OuroFeel) -> Void) {
         continueAfterFailure = true
         for (tab, landmark) in Self.screens where !skipped.contains(tab) {
             XCTContext.runActivity(named: tab) { _ in
                 let app = XCUIApplication()
                 app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES",
-                                       "-PoopalzSeedPals", "YES", "-PoopalzSeedLog", "YES", "-PoopalzTab", ["dropped": "wheel", "settings": "me"][tab] ?? tab]
+                                       "-PoopalzSeedPals", "YES", "-PoopalzSeedLog", "YES", "-PoopalzTab", ["dropped": "wheel", "settings": "me"][tab] ?? tab] + arguments
                 app.launch()
                 // The loo, which covers the wheel once you've dropped.
                 if tab == "dropped" {
@@ -27,7 +27,8 @@ final class FeelUITests: XCTestCase {
                     // A slow Mac once took 10.6 (#304), so the limit is where that freeze begins.
                     let tapped = Date()
                     app.buttons["me.settings"].tap()
-                    XCTAssertTrue(app.descendants(matching: .any)[landmark].firstMatch.waitForExistence(timeout: patience), "Settings didn't open")
+                    // Not open by now is a longer freeze, or a tap the simulator lost while Poopalz went on answering (#358).
+                    guard app.descendants(matching: .any)[landmark].firstMatch.waitForExistence(timeout: patience) else { return XCTFail("Settings didn't open in \(Int(patience)) s") }
                     XCTAssertLessThan(Date().timeIntervalSince(tapped), 15, "Settings froze as it opened")
                 }
                 XCTAssertTrue(app.descendants(matching: .any)[landmark].firstMatch.waitForExistence(timeout: patience), "\(tab) didn't open")
@@ -133,8 +134,10 @@ final class FeelUITests: XCTestCase {
     }
     /// Watches once the app has finished fading in from launch, which a slow simulator can stretch (CI run 51278071219). A
     /// screen that never settles is watched all the same, and fails.
+    ///
+    /// Your poo in the wheel fidgets, as he's meant to, so here he holds a pose: this is about everything around him.
     func testNothingMovesAtRest() {
-        onEveryScreen { feel in
+        onEveryScreen(adding: ["-PoopalzLine", "0"]) { feel in
             var tries = 0
             while tries < 5, !feel.stillWhileIdle(for: 1, poses: [.portrait]).passed { tries += 1 }
             feel.expect(feel.stillWhileIdle(poses: [.portrait]))

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { signedText } from "../src/attest";
+import { testPhone } from "app-services/testing";
 import { base64url, sha256Hex } from "../src/http";
 import real from "./real-attestation.json";
 import { account, call, env, newProof } from "./helpers";
@@ -7,8 +7,6 @@ import { account, call, env, newProof } from "./helpers";
 const APP = "743GT2AJ24.com.poopalz.app";
 const db = env.DB;
 const base64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
-const text = (s: string) => new TextEncoder().encode(s);
-const sha256 = async (bytes: Uint8Array) => new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
 
 async function counts(): Promise<Record<string, number>> {
   const { results } = await db.prepare("SELECT name, count FROM event_counts WHERE name LIKE 'proof_%'").all<{ name: string; count: number }>();
@@ -17,34 +15,7 @@ async function counts(): Promise<Record<string, number>> {
 
 const challenge = async () => (await call("/v1/app/challenge", { method: "POST" })).body.challenge as string;
 
-/** A phone whose key we already have. It signs the way the Secure Enclave does. */
-async function phone(app = APP) {
-  const pair = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"])) as CryptoKeyPair;
-  const spki = base64(new Uint8Array((await crypto.subtle.exportKey("spki", pair.publicKey)) as ArrayBuffer));
-  const key = base64(crypto.getRandomValues(new Uint8Array(32)));
-  await db.prepare("INSERT INTO app_keys (key_id, public_key, used_on) VALUES (?1, ?2, ?3)").bind(key, `-----BEGIN PUBLIC KEY-----\n${spki}\n-----END PUBLIC KEY-----`, new Date().toISOString().slice(0, 10)).run();
-  let counter = 0;
-  return {
-    key,
-    async sign(path: string, body: unknown, challenged: string): Promise<string> {
-      const data = new Uint8Array(37);
-      data.set(await sha256(text(app)));
-      new DataView(data.buffer).setInt32(33, ++counter);
-      const hash = await sha256(text(await signedText(challenged, "POST", path, text(JSON.stringify(body)).buffer as ArrayBuffer)));
-      const raw = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, pair.privateKey, await sha256(new Uint8Array([...data, ...hash]))));
-      const whole = (half: Uint8Array) => {
-        let start = 0;
-        while (start < 31 && half[start] === 0) start++;
-        const kept = [...(half[start] > 127 ? [0] : []), ...half.slice(start)];
-        return [2, kept.length, ...kept];
-      };
-      const pairOf = [...whole(raw.slice(0, 32)), ...whole(raw.slice(32))];
-      const signature = [0x30, pairOf.length, ...pairOf];
-      const assertion = new Uint8Array([0xa2, 0x69, ...text("signature"), 0x58, signature.length, ...signature, 0x71, ...text("authenticatorData"), 0x58, data.length, ...data]);
-      return btoa(JSON.stringify({ key, challenge: challenged, assertion: base64(assertion) }));
-    },
-  };
-}
+const phone = (app = APP) => testPhone(db, app);
 
 const signUp = async (proof?: string, body?: unknown) =>
   call("/v1/accounts", { body: body ?? { name: "Ari", proof: await newProof() }, headers: proof === undefined ? {} : { "x-app-proof": proof } });
