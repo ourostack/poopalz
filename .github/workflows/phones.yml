@@ -13,14 +13,17 @@ on:
         options: [none, MediumPhone.arm, a10, a12, cubs]
         default: none
       ref:
-        description: The branch or commit whose phone/build.sh makes the app
-        default: main
+        description: The branch or commit whose phone/build.sh makes the app. Needed when you pick a phone.
+      results:
+        description: The gs:// place an earlier run printed. Fetches that run's answer and starts no phone.
 
 permissions:
   contents: read
 
+# One at a time, and nobody's waiting run is dropped for a newer one.
 concurrency:
   group: phones
+  queue: max
 
 jobs:
   # Shows that the sign-in works, without using up a phone run. No code from a branch may run in a job that can sign in.
@@ -56,10 +59,15 @@ jobs:
 
   # Runs whatever the chosen branch holds, so it must never be able to sign in.
   build:
-    if: inputs.phone != 'none'
+    if: inputs.phone != 'none' && inputs.results == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    # A run started on main can write main's cache, and jobs with more rights read that cache.
+    cache-mode: none
     steps:
+      - name: Say which branch to build
+        if: inputs.ref == ''
+        run: echo "::error::Give ref, the branch whose phone/build.sh makes the app"; exit 1
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref }}
@@ -69,11 +77,13 @@ jobs:
         with:
           name: phone
           path: phone/*.apk
+          if-no-files-found: error
 
   # Hands the built app to Google and prints what the phone said. It never runs the app itself.
-  # Running this job again uses another phone run. If only the last part failed, the results are at the place it printed.
+  # Running this job again uses another phone run. To fetch an answer it missed, start the workflow with `results` instead.
   android:
     needs: [access, build]
+    if: ${{ !cancelled() && needs.access.result == 'success' && (needs.build.result == 'success' || inputs.results != '') }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:
@@ -85,6 +95,7 @@ jobs:
         with:
           name: phone
           path: phone
+        if: inputs.results == ''
       - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
           project_id: poopalz
@@ -94,19 +105,37 @@ jobs:
       - name: Run it on the phone
         env:
           PHONE: ${{ inputs.phone }}
+          EARLIER: ${{ inputs.results }}
           RESULTS: ${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           set -euo pipefail
-          case "$PHONE" in MediumPhone.arm) version=33 ;; a10) version=29 ;; a12) version=31 ;; cubs) version=37 ;; *) exit 1 ;; esac
-          code=0
-          gcloud firebase test android run --type instrumentation --app phone/app.apk --test phone/test.apk \
-            --device "model=$PHONE,version=$version,locale=en,orientation=portrait" --timeout 10m \
-            --results-dir "$RESULTS" --no-auto-google-login --no-record-video --no-performance-metrics 2>&1 | tee run.txt || code=$?
-          bucket=$(grep -oE 'storage/browser/[a-z0-9._-]+' run.txt | head -1 | cut -d/ -f3) || true
-          [ -n "$bucket" ] || { echo "::error::gcloud stopped with $code before naming a bucket"; exit 1; }
-          where="gs://$bucket/$RESULTS"
+          code=0 tries=1 where=$EARLIER
+          if [ -z "$where" ]; then
+            case "$PHONE" in MediumPhone.arm) version=33 ;; a10) version=29 ;; a12) version=31 ;; cubs) version=37 ;; *) exit 1 ;; esac
+            gcloud firebase test android run --type instrumentation --app phone/app.apk --test phone/test.apk \
+              --device "model=$PHONE,version=$version,locale=en,orientation=portrait" --timeout 10m \
+              --results-dir "$RESULTS" --no-auto-google-login --no-record-video --no-performance-metrics 2>&1 | tee run.txt || code=$?
+            bucket=$(grep -oE 'storage/browser/[a-z0-9._-]+' run.txt | head -1 | cut -d/ -f3) || true
+            [ -n "$bucket" ] || { echo "::error::gcloud stopped with $code before naming a bucket"; exit 1; }
+            where="gs://$bucket/$RESULTS"
+            # Any other code can mean gcloud gave up asking while the phone was still running, so its answer is still to come.
+            case "$code" in 0|10|15|18|19|20) ;; *) tries=30 ;; esac
+          fi
           echo "Results: $where" | tee -a "$GITHUB_STEP_SUMMARY"
-          gcloud storage cp "$where/**/instrumentation.results" results.txt || { gcloud storage ls "$where/**" || true; echo "::error::No results file to copy; gcloud ended with $code"; exit 1; }
-          if grep -a '^PHONE ' results.txt > said.txt; then cat said.txt; else echo "::error::The phone sent no PHONE lines"; tail -n 60 results.txt; [ "$code" != 0 ] || code=1; fi
+          until gcloud storage cp "$where/**/instrumentation.results" results.txt; do
+            tries=$((tries - 1))
+            [ "$tries" -gt 0 ] || { gcloud storage ls "$where/**" || true; echo "::error::No answer at $where yet; gcloud ended with $code. Start this again with that as results to look later."; exit 1; }
+            sleep 60
+          done
+          grep -a '^PHONE ' results.txt > said.txt || { echo "::error::The phone sent no PHONE lines"; [ "$code" != 0 ] || code=1; }
+          # Fetching an earlier answer, there's no code from gcloud to go by.
+          [ -z "$EARLIER" ] || grep -aq '^OK (' results.txt || code=10
+          # The app wrote these lines, so none of them may count as a command to GitHub.
+          quiet=$(uuidgen)
+          echo "::stop-commands::$quiet"
+          cat said.txt
+          [ "$code" = 0 ] || tail -n 80 results.txt
+          echo "::$quiet::"
           { echo '```'; cat said.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          [ "$code" = 0 ] || echo "::error::Ended with $code (10 a test failed, 15 no verdict, 18 this phone can't run it, 19 cancelled, 20 Google's fault); what the phone said is above"
           exit "$code"
