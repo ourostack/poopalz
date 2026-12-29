@@ -220,6 +220,7 @@ class TapActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         Tune.on = intent.getBooleanExtra("on", false)
+        Tune.beside = Tune.on && !intent.getBooleanExtra("base64", false)
         Tune.mark = Marks::stage
         Tune.note = Marks::note
         layers = intent.getBooleanExtra("layers", false)

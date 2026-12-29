@@ -148,14 +148,18 @@ public class TapTest {
         // As the phone itself does with an app that's been used for a while.
         say("made ready: " + phone.executeShellCommand("cmd package compile -m speed -f " + APP).trim());
         // The new way goes first: the phone may be cooler, or its app newer, on the first than on the last.
-        way("new", "--ez on true --ez layers true", true);
-        way("new without layers", "--ez on true", false);
-        way("as it is", "--ez on false", true);
-        way("as it is with layers", "--ez on false --ez layers true", false);
-        way("by hand", "--ez hand true", false);
+        way("new", "--ez on true --ez layers true", Saves.BOTH);
+        // Only the bytes differ, so this says what they give a tap.
+        way("new with base64", "--ez on true --ez layers true --ez base64 true", Saves.FULL);
+        way("new without layers", "--ez on true", Saves.NONE);
+        way("as it is", "--ez on false", Saves.BOTH);
+        way("as it is with layers", "--ez on false --ez layers true", Saves.NONE);
+        way("by hand", "--ez hand true", Saves.NONE);
     }
 
-    private void way(String name, String how, boolean saves) throws Exception {
+    private enum Saves { NONE, FULL, BOTH }
+
+    private void way(String name, String how, Saves saves) throws Exception {
         phone.executeShellCommand("am force-stop " + APP);
         SystemClock.sleep(1_000);
         tapped = 0;
@@ -168,10 +172,12 @@ public class TapTest {
         if (places.size() > 1) places.remove(places.size() - 1);
         for (String line : phone.executeShellCommand("dumpsys SurfaceFlinger --list").split("\n")) if (line.contains(APP + "/")) layer = line.trim();
         phase(name + ", no save", places, 25, false);
-        if (!saves) return;
-        press("Save");
-        phase(name + ", saving", places, 40, true);
-        press("Rest");
+        if (saves == Saves.NONE) return;
+        if (saves == Saves.BOTH) {
+            press("Save");
+            phase(name + ", saving", places, 40, true);
+            press("Rest");
+        }
         press("Save full");
         phase(name + ", saving a full log", places, 25, true);
         press("Rest");

@@ -22,7 +22,7 @@ index db37b54..622b8b4 100644
                  if (item.over.isCompleted) stop()
              }
 -            "file-read" -> Base64.encode(store.readFile(text("path")))
-+            "file-read" -> store.readFile(text("path")).let { if (Tune.on) it else Base64.encode(it) }
++            "file-read" -> store.readFile(text("path")).let { if (Tune.beside) it else Base64.encode(it) }
              "file-write" -> nothing { store.writeFile(text("path"), bytes(), item.save) }
              "file-delete" -> nothing { store.deleteFile(text("path"), item.save) }
              "setting-read" -> store.readSetting(text("key"))
@@ -104,13 +104,13 @@ index 401166c..258f275 100644
 +                val from = System.nanoTime()
 +                if (message["type"] == "event") Tune.reached(from)
                  val made = brain ?: newBrain().also { brain = it }
-+                val packet = if (Tune.on) OuroPacket.of(message) else OuroPacket(ComposedJson.stringify(message), emptyList())
++                val packet = if (Tune.beside) OuroPacket.of(message) else OuroPacket(ComposedJson.stringify(message), emptyList())
 +                val asked = System.nanoTime()
                  val reply = runBlocking {
                      asking.set(coroutineContext.job)
                      if (dropped) throw CancellationException("dropped")
 -                    made.reply(ComposedJson.stringify(message))
-+                    if (Tune.on) made.reply(packet) else OuroPacket(made.reply(packet.json), emptyList())
++                    if (Tune.beside) made.reply(packet) else OuroPacket(made.reply(packet.json), emptyList())
 +                }
 +                val answered = System.nanoTime()
 +                var parsed = runCatching { reply.unpackInto(ComposedJson.parse(reply.json)) }.getOrElse { "text that isn't JSON" }
@@ -292,7 +292,7 @@ new file mode 100644
 index 0000000..a16fba6
 --- /dev/null
 +++ b/ouro-hx/src/main/kotlin/bot/ouro/ui/hx/composed/Tune.kt
-@@ -0,0 +1,59 @@
+@@ -0,0 +1,61 @@
 +package bot.ouro.ui.hx.composed
 +
 +import java.util.Collections
@@ -301,6 +301,8 @@ index 0000000..a16fba6
 +/** For measuring only: turns the new way on, and says when each part of a tap's way is done. */
 +object Tune {
 +    @Volatile @JvmField var on = false
++    /** Whether bytes go beside the JSON, or in it as base64. */
++    @Volatile @JvmField var beside = false
 +    @Volatile @JvmField var mark: (String) -> Unit = {}
 +    @Volatile @JvmField var note: (String, Long) -> Unit = { _, _ -> }
 +
