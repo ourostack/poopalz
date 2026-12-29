@@ -18,6 +18,15 @@ extension XCTestCase {
         XCTFail("\(element) never stopped moving", file: file, line: line)
     }
 
+    /// Presses Send once it stays put. While the app opens it can be read before the wheel is laid out, too high up, and a
+    /// tap there pokes the poo in the middle and sends nothing.
+    func pressSend(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let send = app.buttons["wheel.drop"].firstMatch
+        XCTAssertTrue(send.waitForExistence(timeout: patience), "the wheel didn't open", file: file, line: line)
+        waitUntilStill(send, file: file, line: line)
+        send.tap()
+    }
+
     /// Types, then waits for the field to have it: on a slow runner the next tap can beat the last letters, or all of them.
     /// Two minutes, because the letters wait for iOS's keyboard process: a simulator once took 49 seconds to restart it.
     func type(_ text: String, into field: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {

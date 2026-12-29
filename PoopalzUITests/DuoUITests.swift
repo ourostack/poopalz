@@ -173,7 +173,7 @@ final class DuoUITests: XCTestCase {
         let app = launch(["-PoopalzPosture", "tabletop"])
         assertFeedAboveAndWheelBelow(app, posture: "tabletop")
         assertTallClearOfTheFold(app, fixed: ["wheel", "wheel.drop"], posture: "tabletop")
-        app.buttons["wheel.drop"].tap()
+        pressSend(in: app)
         let done = app.buttons["celebration.done"]
         XCTAssertTrue(done.waitForExistence(timeout: patience), "the drop should be celebrated")
         keep(app, "duo-tabletop-celebration")
@@ -191,7 +191,7 @@ final class DuoUITests: XCTestCase {
     func testACrowdFitsOnEveryScreen() {
         for (posture, many) in [("closed", 3), ("closed", 8), ("closed", 30), ("book", 3), ("tall", 30)] {
             let app = launch(["-PoopalzPosture", posture, "-PoopalzCrowd", "\(many)"])
-            app.buttons["wheel.drop"].firstMatch.tap()
+            pressSend(in: app)
             let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'play.here' AND label BEGINSWITH 'Here: you, Felix'")).firstMatch
             XCTAssertTrue(row.waitForExistence(timeout: patience), "\(posture), \(many): nobody came")
             let window = app.windows.firstMatch.frame
@@ -563,7 +563,7 @@ final class DuoUITests: XCTestCase {
         XCTAssertTrue(app.buttons["send.who"].label.hasPrefix("To Felix"), app.buttons["send.who"].label)
         let flush = app.buttons["celebration.done"]
         XCTAssertFalse(flush.waitForExistence(timeout: 3), "picking pals should send nothing")
-        app.buttons["wheel.drop"].tap()
+        pressSend(in: app)
         XCTAssertTrue(flush.waitForExistence(timeout: 15), "in a book, one tap should send it")
         try hinge.shot("journey-10-book-sent")
 
