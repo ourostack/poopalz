@@ -854,6 +854,69 @@ struct AppModelTests {
         #expect(model.feed.first?.mine == true)
     }
 
+    /// Someone with one poo waiting for signal, which says "first". The signal is back, and the app hasn't noticed.
+    private func oneWaiting(tries: Int = 1, now: @escaping () -> Date = Date.init) async -> (AppModel, FakePoopalzService) {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, now: now)
+        await join(model)
+        await fake.setOffline(true)
+        _ = await model.drop(.goodOl, to: .all, says: Says(words: "first"))
+        for _ in 1..<tries { await model.flushOutbox(force: true) }
+        await fake.setOffline(false)
+        return (model, fake)
+    }
+
+    /// The first has the longer wait before it's tried again.
+    @Test func whenALaterPooIsDueTheOneBeforeItGoesFirst() async {
+        var clock = Date.now
+        let (model, fake) = await oneWaiting(tries: 6) { clock }
+        await fake.setOffline(true)
+        _ = await model.drop(.coffee, to: .all, says: Says(words: "second"))
+        await fake.setOffline(false)
+        clock += 6
+        await model.flushOutbox()
+        #expect(await fake.said.map(\.words) == ["first", "second"])
+        #expect(model.outbox.isEmpty)
+    }
+
+    @Test func aNewPooGoesAfterTheOneThatsWaiting() async {
+        let (model, fake) = await oneWaiting()
+        #expect(await model.drop(.coffee, to: .all, says: Says(words: "second")).outcome == .sent(recipients: 3))
+        #expect(await fake.said.map(\.words) == ["first", "second"])
+        #expect(model.outbox.isEmpty)
+    }
+
+    @Test func aNewPooWaitsWhenTheOneBeforeItCantGetThrough() async {
+        let (model, fake) = await oneWaiting()
+        await fake.setFailNextDrops(1)
+        #expect(await model.drop(.coffee, to: .all, says: Says(words: "second")).outcome == .queued)
+        #expect(await fake.said.isEmpty)
+        #expect(model.outbox.items.map { $0.says?.words } == ["first", "second"])
+    }
+
+    @Test func aNewPooGoesAfterOneThatsOnItsWay() async throws {
+        let (model, fake) = await oneWaiting()
+        await fake.holdAnswers(true)
+        let resending = Task { await model.flushOutbox(force: true) }
+        try await wait { await fake.heldCount == 1 }
+        let second = Task { await model.drop(.coffee, to: .all, says: Says(words: "second")).outcome }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(await fake.heldCount == 1, "The second went before the first was answered")
+        await fake.holdAnswers(false)
+        await resending.value
+        #expect(await second.value == .sent(recipients: 3))
+        #expect(await fake.said.map(\.words) == ["first", "second"])
+    }
+
+    /// Otherwise one the server keeps failing on would hold up the rest for a day.
+    @Test func aPooTheServerFailsOnDoesntHoldUpTheNext() async {
+        let (model, fake) = await oneWaiting()
+        await fake.setFailNextDrops(1, with: .api(status: 500, code: "internal", message: ""))
+        #expect(await model.drop(.coffee, to: .all, says: Says(words: "second")).outcome == .sent(recipients: 3))
+        #expect(await fake.said.map(\.words) == ["second"])
+        #expect(model.outbox.items.map { $0.says?.words } == ["first"])
+    }
+
     /// What you wrote waits with the poo, and the pal it answers does too.
     @Test func yourWordsAndWhoYouAnsweredWaitWithIt() async throws {
         let fake = FakePoopalzService(seed: .crowd())
@@ -1866,9 +1929,11 @@ struct AppModelTests {
         for _ in 0..<150 where await fake.heldCount == 0 { try await Task.sleep(for: .milliseconds(100)) }
         #expect(await fake.heldCount == 1)
         await fake.setOffline(true)
-        #expect(await model.drop(.giant, to: .all).outcome == .queued)
+        let second = Task { await model.drop(.giant, to: .all) }
+        try await Task.sleep(for: .milliseconds(200))
         await fake.setOffline(false)
         await fake.holdAnswers(false)
+        _ = await second.value
         await until { !model.outbox.items.contains { $0.id == first } }
         #expect(!model.outbox.items.contains { $0.id == first })
     }
