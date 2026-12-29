@@ -71,7 +71,8 @@ private func slow(_ b: [UInt8]) -> GutLog? { try? JSONDecoder.poopalz.decode(Gut
             let read = run(LogReader(plain), n)
             #expect(try read.get() == slow(plain), "seed \(seed)")
             #expect(!read.fellBack || !allOrdinary(a), "seed \(seed)")
-            #expect(run(LogMerger(phone: a, server: b), n).log == GutLog.merging(phone: a, server: b), "seed \(seed)")
+            let both = run(LogMerger(phone: a, server: b), n)
+            #expect(both.log == GutLog.merging(phone: a, server: b) && !both.fellBack, "seed \(seed)")
             #expect(run(LogMerger(phone: a, server: a), n).log == GutLog.merging(phone: a, server: a), "seed \(seed)")
         }
     }
