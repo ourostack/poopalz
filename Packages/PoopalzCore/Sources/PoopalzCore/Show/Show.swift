@@ -76,7 +76,7 @@ public struct Show: Sendable {
     enum Go: Sendable {
         case line(String, Double), landed(Double), home(Who), thud, greet, gossip(Visitor), overheard, fidget, reply(Reply), bored(Int), nap, nod, shh, tiptoe, missed(String)
         case bye, byeWave, off, gone, nextUp, laugh, isItSafe(Bool), snigger, joinIn, hid, unhide, flee, sign(Bool), shrug, inCharge, comeBack, back
-        case slap(Who), smack(String?), dawdle, hint, question(String), noSignal(String), down(Bool), plop(Bool), seeYou, friendOff, friendGone, offNow
+        case slap(Who), smack(String?), dawdle, hint, special, question(String), noSignal(String), down(Bool), plop(Bool), seeYou, friendOff, friendGone, offNow
     }
     struct Reply: Sendable {
         var who: Who, act: Act
@@ -132,6 +132,8 @@ public struct Show: Sendable {
     public var isWaiting: Bool { question != nil }
     /// Something you ought to know. He gets it said before anybody visits, however long that takes.
     var hint: String?
+    /// For the next time the wheel stops, in place of what he'd have said about it. He keeps it until it has been up long enough to read.
+    public var special: String?
     /// When the hands meet, while nobody knows yet if it got there, and when the loo is due.
     private var smackAt: Double?, dueAt = 0.0
 
@@ -427,6 +429,9 @@ public struct Show: Sendable {
         let was = landed
         (settled, landed) = (t, kind)
         rest(t)
+        if special != nil, phase == .on, !isWaiting {
+            return t < dizzyUntil ? cue(dizzyUntil + 0.15, .special, .dizzy) : saySpecial(t)
+        }
         guard phase == .on, t >= dizzyUntil, was != kind else { return }
         hit(.me, t, isHeavy ? -2 : -2.2)
         if let guest {
@@ -789,9 +794,11 @@ public struct Show: Sendable {
         for _ in 0..<60 {
             guard let next = cues.indices.filter({ cues[$0].at <= t }).min(by: { (cues[$0].at, cues[$0].number) < (cues[$1].at, cues[$1].number) }) else {
                 if cues.isEmpty, phase == .on, band == 0 { rest(t) }
+                finishSpecial(t)
                 return
             }
             let cue = cues.remove(at: next)
+            finishSpecial(cue.at)
             go(cue.go, cue.at)
         }
     }
@@ -803,6 +810,7 @@ public struct Show: Sendable {
         case .line(let text, let hold): if !isWaiting { say(t, text, hold) }
         case .question(let text): if isWaiting { say(at: t, text, for: 60) }
         case .hint: sayHint(t, isDue: true)
+        case .special: if isFree, !isWaiting, t >= dizzyUntil { saySpecial(t) }
         case .landed(let by):
             hit(.me, t, by)
             burst(t, by < -6 ? .star : .cloud, by < -6 ? 6 : 3, 0, 56)
@@ -1029,6 +1037,27 @@ public struct Show: Sendable {
         case .offNow: friend = nil
         case .friendGone: (guest, friend) = (nil, nil)
         }
+    }
+
+    private mutating func saySpecial(_ t: Double) {
+        guard let line = special else { return }
+        let hold = 3.0
+        drop(.hello)
+        // Company waits till he's done.
+        for i in cues.indices {
+            switch (cues[i].group, cues[i].go) {
+            case (.visit, _), (.leaving, _), (.coming, _), (.chat, .line): cues[i].at += hold
+            default: break
+            }
+        }
+        rest(t)
+        say(at: t, line, for: hold)
+        start(.me, .cheer, t)
+        cue(t + 1.6, .home(.me), .poke)
+    }
+
+    private mutating func finishSpecial(_ t: Double) {
+        if speech.text == special, speech.until > speech.at, t >= speech.at + 2 { special = nil }
     }
 
     private mutating func sayHint(_ t: Double, isDue: Bool = false) {

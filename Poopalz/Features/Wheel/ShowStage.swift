@@ -32,6 +32,8 @@ import UIKit
     /// The wheel screens showing it. A fold can put up the new one before it takes down the old.
     @ObservationIgnored private var screens: Set<UUID> = []
     @ObservationIgnored private var saidAt = -1.0
+    /// What he still has to say when the wheel stops, until he's said it.
+    @ObservationIgnored private var special: String?
     @ObservationIgnored private var saved = 0
     /// Which minute the visitors' "ago"s were worked out in.
     @ObservationIgnored private var minute = 0
@@ -45,6 +47,7 @@ import UIKit
     @ObservationIgnored let isPosing: Bool
     private static let key = "poopalz.show"
     private static let toldKey = "poopalz.showTold"
+    private static let specialKey = "poopalz.showSpecial"
     /// Away for longer than this, he makes an entrance again.
     static let longAway: TimeInterval = 600
 
@@ -170,6 +173,10 @@ import UIKit
         } else if !says.isEmpty {
             says = ""
         }
+        if let special, show.special == nil {
+            defaults.set(special, forKey: Self.specialKey)
+            self.special = nil
+        }
         if spoken != show.spoken { spoken = show.spoken }
         if thumps != show.thumps { thumps = show.thumps }
         if saved != show.remembered, show.isQuiet(at: t) { save() }
@@ -199,6 +206,10 @@ import UIKit
     /// It has stopped on this one.
     func land(on kind: PooType) {
         turned = nil
+        // Said once, and not on a page saved by a test, which has to look the same every day.
+        let line = isPosing ? nil : Show.special(on: now())
+        special = line == defaults.string(forKey: Self.specialKey) ? nil : line
+        show.special = special
         act {
             $0.turn(at: $1, to: kind, speed: 0, clockwise: true)
             $0.land(at: $1)

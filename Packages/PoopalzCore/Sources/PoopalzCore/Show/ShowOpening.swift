@@ -1,3 +1,5 @@
+import Foundation
+
 /// How he greets you, and what else he has to say at the big moments.
 extension Show {
     /// What he should know as the curtain goes up.
@@ -48,6 +50,12 @@ extension Show {
         guard o.visitors.isEmpty else { return expect(o.visitors, at: t + 2.6) }
         if o.adds == nil, let more = Lines.outfits[outfit]?.say { add(at: t + 3.4, line: more) }
         if !o.isAlone { add(at: t + 7.4, line: pick("quiet", Lines.quiet)) }
+    }
+
+    /// What he says about the first spin of the day, if there's anything special about it. The caller sees to it that it's said once.
+    public static func special(on date: Date, in calendar: Calendar = .init(identifier: .gregorian)) -> String? {
+        let day = calendar.dateComponents([.year, .month, .day], from: date)
+        return day.year == 2027 && day.month == 1 && day.day == 1 ? Lines.firstOf2027 : nil
     }
 
     /// Asks, and waits for ``answer(at:_:)``. The buttons are on the page.

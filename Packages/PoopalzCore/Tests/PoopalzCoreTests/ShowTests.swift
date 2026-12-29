@@ -418,4 +418,71 @@ struct ShowTests {
             #expect(!alone || !said.contains(where: Show.Lines.quiet.contains))
         }
     }
+
+    @Test func aSpecialLineWaitsUntilHeCanSayIt() {
+        var show = Show(seed: 1)
+        show.enter(at: 0, saying: "Hi")
+        show.special = "Special"
+        show.turn(at: 5, to: .coffee, speed: 1500, clockwise: true)
+        show.turn(at: 6, to: .beer, speed: 0, clockwise: true)
+        show.land(at: 6.1)
+        show.tick(at: 7)
+        #expect(show.said(at: 7)?.text != "Special", "he's still dizzy")
+        show.tick(at: 9)
+        #expect(show.said(at: 9)?.text == "Special")
+        show.tick(at: 11)
+        #expect(show.special == nil)
+    }
+
+    @Test func aSpecialLineIsKeptWhenItIsCutShort() {
+        var show = Show(seed: 1)
+        show.enter(at: 0, saying: "Hi")
+        show.special = "Special"
+        show.turn(at: 5, to: .coffee, speed: 0, clockwise: true)
+        show.land(at: 5)
+        show.tick(at: 6)
+        show.poke(at: 6, 0, 20)
+        #expect(show.said(at: 6)?.text != "Special")
+        run(&show, to: 10)
+        #expect(show.special != nil)
+        show.turn(at: 10, to: .beer, speed: 0, clockwise: true)
+        show.land(at: 10)
+        #expect(show.said(at: 10)?.text == "Special")
+    }
+
+    @Test func aSpecialLineIsNotSaidMidSpin() {
+        var show = Show(seed: 1)
+        show.enter(at: 0, saying: "Hi")
+        show.special = "Special"
+        show.turn(at: 5, to: .coffee, speed: 1500, clockwise: true)
+        show.turn(at: 6, to: .beer, speed: 0, clockwise: true)
+        show.land(at: 6.1)
+        show.turn(at: 7.8, to: .coffee, speed: 1500, clockwise: true)
+        show.tick(at: 9)
+        #expect(show.said(at: 9)?.text != "Special")
+        #expect(show.special != nil)
+    }
+
+    /// Whatever a visitor is in the middle of, from walking in to waving goodbye.
+    @Test func nobodyTalksOverASpecialLine() {
+        for tenths in stride(from: 30, to: 700, by: 3) {
+            var show = Show(seed: tenths)
+            show.enter(at: 0, saying: "Hi")
+            show.expect([pal("Sam"), pal("Jo")], at: 3)
+            let t = Double(tenths) / 10
+            run(&show, to: t)
+            guard show.phase == .on else { continue }
+            show.special = "Special"
+            show.turn(at: t, to: .coffee, speed: 0, clockwise: true)
+            show.land(at: t)
+            for i in 1..<29 {
+                show.tick(at: t + Double(i) / 10)
+                #expect(show.said(at: t + Double(i) / 10)?.text == "Special", "landed at \(t)")
+            }
+            #expect(show.special == nil)
+            // Nobody's left standing about.
+            run(&show, to: t + 150)
+            #expect(show.guest == nil, "landed at \(t)")
+        }
+    }
 }

@@ -78,6 +78,7 @@ struct PooWheel: View {
                     .accessibilityValue("\(selection.emoji) \(selection.name)")
                     .accessibilityHint("Pick your poo: swipe up or down, or turn the wheel or tap a kind")
                     .accessibilityAdjustableAction { direction in
+                        stage?.touch()
                         switch direction {
                         case .increment: settle(to: rotation - Self.segment)
                         case .decrement: settle(to: rotation + Self.segment)
