@@ -1,6 +1,7 @@
 # Throwaway: does Swift's async work through one plain door on Android and in old browsers, and does 32-bit Android build. Not for merging.
 name: Brain door probe
 on: { push: { branches: [probe/brain-door] } }
+concurrency: { group: brain-door, cancel-in-progress: true }
 permissions: { contents: read }
 jobs:
   web:
@@ -21,7 +22,7 @@ jobs:
       - name: Linux
         run: |
           . ~/.local/share/swiftly/env.sh; set -o pipefail
-          swift build -c release --scratch-path .n --product DoorTry 2>&1 | grep -E "error|warning: var|Build" | tail -30; .n/release/DoorTry
+          swift build -c release --scratch-path .n --product DoorTry 2>&1 | grep -E "error|warning: var|Build" | tail -30; timeout 60 .n/release/DoorTry
       - name: Web files
         run: |
           . ~/.local/share/swiftly/env.sh
@@ -40,7 +41,7 @@ jobs:
       - run: npm init -y >/dev/null && npm i --silent playwright@1.41.2 @bjorn3/browser_wasi_shim@0.4.2 && npx playwright install --with-deps >/dev/null 2>&1; node run.mjs
   android:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Swift 6.4.4 with its Android and web kits
@@ -73,4 +74,4 @@ jobs:
           echo no | $M/avdmanager create avd -n t -k "system-images;android-29;default;x86_64" --force >/dev/null
           timeout 900 $ANDROID_HOME/emulator/emulator -avd t -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect >/dev/null 2>&1 &
           A=$ANDROID_HOME/platform-tools/adb; timeout 400 $A wait-for-device; timeout 300 bash -c "until [ \"\$($A shell getprop sys.boot_completed | tr -d '\r')\" = 1 ]; do sleep 3; done"
-          $A push out-x86_64 /data/local/tmp/b >/dev/null; for x in DoorTry Speed; do $A shell "cd /data/local/tmp/b && chmod +x $x && LD_LIBRARY_PATH=. ./$x; echo EXIT \$?" | sed 's/^/EMULATOR /'; done | tee o.txt; $A emu kill || true; grep -q "DOOR 16 of 16" o.txt
+          $A push out-x86_64 /data/local/tmp/b >/dev/null; for x in DoorTry Speed; do timeout 180 $A shell "cd /data/local/tmp/b && chmod +x $x && LD_LIBRARY_PATH=. ./$x; echo EXIT \$?" | sed 's/^/EMULATOR /'; done | tee o.txt; $A emu kill || true; grep -q "DOOR 16 of 16" o.txt

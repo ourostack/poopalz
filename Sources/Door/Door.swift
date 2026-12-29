@@ -1,10 +1,37 @@
+import Synchronization
+#if canImport(Glibc)
+import Glibc
+#elseif canImport(Android)
+import Android
+#endif
+func thread() -> UInt {
+#if arch(wasm32)
+    0
+#elseif canImport(Glibc)
+    UInt(pthread_self())
+#else
+    UInt(bitPattern: pthread_self())
+#endif
+}
 // The door: the host hands in one line, everything that can run does, and the lines that come out are handed back.
 // All the brain's code is on one actor whose executor is a plain queue, so async code runs only while the host is in here.
-public final class DoorExecutor: SerialExecutor, @unchecked Sendable {
-    private var queue: [UnownedJob] = []
-    public func enqueue(_ job: consuming ExecutorJob) { queue.append(UnownedJob(job)) }
+public final class DoorExecutor: SerialExecutor, TaskExecutor, @unchecked Sendable {
+    private let queue = Mutex<[UnownedJob]>([])
+    private let inside = Mutex<UInt?>(nil)
+    /// Jobs that came from anywhere but the thread at the door. There should never be one.
+    let strayed = Mutex(0)
+    func enter() { inside.withLock { $0 = thread() } }
+    func leave() { inside.withLock { $0 = nil } }
+    public func enqueue(_ job: consuming ExecutorJob) {
+        let job = UnownedJob(job)
+        if inside.withLock({ $0 }) != thread() { strayed.withLock { $0 += 1 } }
+        queue.withLock { $0.append(job) }
+    }
     public func asUnownedSerialExecutor() -> UnownedSerialExecutor { UnownedSerialExecutor(ordinary: self) }
-    func drain() { while !queue.isEmpty { queue.removeFirst().runSynchronously(on: asUnownedSerialExecutor()) } }
+    public func asUnownedTaskExecutor() -> UnownedTaskExecutor { UnownedTaskExecutor(ordinary: self) }
+    func drain() {
+        while let job = queue.withLock({ $0.isEmpty ? nil : $0.removeFirst() }) { job.runSynchronously(isolatedTo: asUnownedSerialExecutor(), taskExecutor: asUnownedTaskExecutor()) }
+    }
 }
 @globalActor public actor Brain {
     public static let shared = Brain()
@@ -53,6 +80,17 @@ public final class DoorExecutor: SerialExecutor, @unchecked Sendable {
     }
 }
 
+@Brain func one(_ i: Int) async -> Int { await Task.yield(); return i }
+func apart(_ i: Int) async -> Int { await Task.yield(); return await one(i) }
+@Brain func many(_ n: Int) async -> Int {
+    await withTaskGroup(of: Int.self) { g in
+        for i in 0..<n { g.addTask { await apart(i) } }
+        var sum = 0
+        for await i in g { sum += i }
+        return sum
+    }
+}
+
 @Brain func handle(_ line: String) async {
     let w = line.split(separator: " ", maxSplits: 2).map(String.init)
     switch w[0] {
@@ -60,23 +98,21 @@ public final class DoorExecutor: SerialExecutor, @unchecked Sendable {
     case "log": Backup.it.log.insert(w[1])
     case "signout": Backup.it.signedIn = false
     case "answer": Host.it.answer(Int(w[1])!, w.count > 2 ? w[2] : "")
-    case "many":
-        let all = (0..<Int(w[1])!).map { i in Task { @Brain in await Task.yield(); return i } }
-        var n = 0
-        for one in all { n += await one.value }
-        Host.it.out.append("sum \(n)")
+    case "many": Host.it.out.append("sum \(await many(Int(w[1])!))")
     default: Host.it.out.append("unknown")
     }
 }
-@Brain private func take() { taken = Host.it.out; Host.it.out = [] }
 nonisolated(unsafe) private var taken: [String] = []
 
 public func door(_ line: String) -> String {
-    Task { @Brain in await handle(line) }
-    Brain.executor.drain()
-    Task { @Brain in take() }
-    Brain.executor.drain()
-    return taken.joined(separator: "\n")
+    let e = Brain.executor
+    e.enter(); defer { e.leave() }
+    Task(executorPreference: e) { @Brain in await handle(line) }
+    e.drain()
+    Task(executorPreference: e) { @Brain in taken = Host.it.out; Host.it.out = [] }
+    e.drain()
+    let n = e.strayed.withLock { $0 }
+    return (taken + (n == 0 ? [] : ["STRAYED \(n)"])).joined(separator: "\n")
 }
 
 // The same call as two C functions, for a browser and for Android's Java side.
