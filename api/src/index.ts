@@ -17,9 +17,10 @@ import { addOne, postDiagnostics, postEvents } from "./telemetry";
 import { LONGEST_MS, company, goIn, goToo, leave, reacted, visit, open, type MyDrop } from "./loo";
 import { Room, type Seated } from "./room";
 import { KINDS, POO_TYPES, REACTION_EMOJI, isPooType, normalizeEmoji, readable, type PooType } from "./types";
+import { Unsent } from "./unsent";
 
 export type { Env };
-export { Room };
+export { Room, Unsent };
 
 const NAME_MAX = 24;
 

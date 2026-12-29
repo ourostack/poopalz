@@ -1,9 +1,12 @@
 import type { Room } from "./room";
+import type { Unsent } from "./unsent";
 
 export interface Env {
   DB: D1Database;
   /** The loos, by name. */
   ROOMS: DurableObjectNamespace<Room>;
+  /** Pings that wait for the database to come back, by who they're about. */
+  UNSENT: DurableObjectNamespace<Unsent>;
   /** Which app a proof has to come from (src/attest.ts). */
   APP_ATTEST_ID?: string;
   APNS_TEAM_ID?: string;
