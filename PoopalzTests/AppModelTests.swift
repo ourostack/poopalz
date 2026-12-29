@@ -235,11 +235,15 @@ struct AppModelTests {
         let first = AppModel.live(config: config)
         await until { first.isOnboarded }
         #expect(first.isOnboarded)
+        await first.syncLog()
+        #expect(first.backup.status == .saved)
         (config.reset, config.skipOnboarding) = (false, false)
         let again = AppModel.live(config: config)
         await again.refreshPals()
         #expect(again.isOnboarded)
         #expect(again.account?.id == first.account?.id)
+        await again.syncLog()
+        #expect(again.backup.status == .saved)
         UserDefaults().removePersistentDomain(forName: "poopalz.fake")
     }
 

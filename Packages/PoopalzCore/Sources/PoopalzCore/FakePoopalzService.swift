@@ -111,6 +111,8 @@ public actor FakePoopalzService: PoopalzService {
         here = seed.here
         self.account = account
         signedInID.setToken(account?.id)
+        // Whoever signs up after this account is deleted mustn't get its id.
+        if let made = account?.id.split(separator: "-").last.flatMap({ Int($0) }) { nextID = max(nextID, made) }
     }
 
     /// Handles somebody else has.
