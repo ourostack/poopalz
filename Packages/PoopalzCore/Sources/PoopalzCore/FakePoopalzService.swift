@@ -534,7 +534,11 @@ public actor FakePoopalzService: PoopalzService {
             items[index].type = type
             items[index].words = words ?? items[index].words
             items[index].ourLine = items[index].words == nil ? ourLine : nil
-            let drop = Drop(id: brewed, type: type, at: items[index].at, recipientCount: recipients, words: items[index].words, ourLine: items[index].ourLine)
+            // Everybody told of it, then and now.
+            var picked = Set(palList.map(\.id))
+            if case .pals(let ids) = audience { picked.formIntersection(ids) }
+            let everybody = (told[brewed] ?? Set(palList.map(\.id))).union(picked)
+            let drop = Drop(id: brewed, type: type, at: items[index].at, recipientCount: everybody.count, words: items[index].words, ourLine: items[index].ourLine)
             if let clientID { byClientID[clientID] = drop }
             await answer()
             return drop
