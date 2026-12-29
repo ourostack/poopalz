@@ -17,9 +17,10 @@ import { addOne, postDiagnostics, postEvents } from "./telemetry";
 import { LONGEST_MS, company, goIn, goToo, leave, reacted, visit, open, type MyDrop } from "./loo";
 import { Room, type Seated } from "./room";
 import { KINDS, POO_TYPES, REACTION_EMOJI, isPooType, normalizeEmoji, readable, type PooType } from "./types";
+import { Unsent } from "./unsent";
 
 export type { Env };
-export { Room };
+export { Room, Unsent };
 
 const NAME_MAX = 24;
 
@@ -304,7 +305,7 @@ async function createDrop(c: Ctx): Promise<Response> {
   const words = body.words === undefined || (await isMuzzled(db, account.id)) ? null : cleanWords(body.words);
   const says: Says = { line: (body.line as number | undefined) ?? Math.floor(Math.random() * 100), ...(words && { words }) };
   const our_line = words ? null : ourLine(type, says.line);
-  const landing = () => (brewed && type !== "warning" ? land(db, account.id, brewed, type, clientId, body.words === undefined ? undefined : words, our_line, recipients) : null);
+  const landing = () => (brewed && type !== "warning" ? land(db, account.id, brewed, type, clientId, body.words === undefined ? undefined : words, our_line, recipients, recipients.length > 0 && !sameKey) : null);
   let landed = await landing();
   // It landed already, on another phone of theirs.
   if (landed && !landed.now && recipients.length === 0) return already(c, landed, account.name);
@@ -369,9 +370,10 @@ async function createDrop(c: Ctx): Promise<Response> {
 /**
  * Turns somebody's 🚨 into what it turned out to be: the same drop, at the same time, with the same reactions. `now` is
  * false when it had already landed. Null when this is a poo like any other: the 🚨 isn't one of theirs, or somebody who
- * heard it is being left out this time. `words` stay as they were when undefined, and never reach anybody new.
+ * heard it is being left out this time. `words` stay as they were when undefined, and never reach anybody new. `toAll`:
+ * everybody who was told of the 🚨 is told how it ended.
  */
-async function land(db: D1Database, accountId: string, id: string, type: PooType, clientId: string | null, words: string | null | undefined, ourLine: string | null, to: string[]) {
+async function land(db: D1Database, accountId: string, id: string, type: PooType, clientId: string | null, words: string | null | undefined, ourLine: string | null, to: string[], toAll: boolean) {
   const { results } = await db.prepare("SELECT to_id AS id FROM drop_recipients WHERE drop_id = ?1").bind(id).all<{ id: string }>();
   const told = results.map((row) => row.id);
   if (to.length > 0 && !told.every((one) => to.includes(one))) return null;
@@ -382,8 +384,8 @@ async function land(db: D1Database, accountId: string, id: string, type: PooType
   const [, landing, drops, answers] = await db.batch<unknown>([
     db.prepare(`INSERT OR IGNORE INTO drop_recipients (drop_id, to_id) SELECT ?1, value FROM json_each(?4) WHERE EXISTS (SELECT 1 FROM drops WHERE ${brewing})`)
       .bind(id, accountId, since, JSON.stringify(added)),
-    db.prepare(`UPDATE drops SET type = ?4, landed_id = ?5, words = CASE WHEN ?6 THEN words ELSE ?7 END, our_line = CASE WHEN ?6 AND words IS NOT NULL THEN NULL ELSE ?8 END WHERE ${brewing}`)
-      .bind(id, accountId, since, type, clientId, words === undefined && added.length === 0 ? 1 : 0, words ?? null, ourLine),
+    db.prepare(`UPDATE drops SET type = ?4, landed_id = ?5, words = CASE WHEN ?6 THEN words ELSE ?7 END, our_line = CASE WHEN ?6 AND words IS NOT NULL THEN NULL ELSE ?8 END, landed_to_all = ?9 WHERE ${brewing}`)
+      .bind(id, accountId, since, type, clientId, words === undefined && added.length === 0 ? 1 : 0, words ?? null, ourLine, toAll ? 1 : 0),
     db.prepare(`${A_DROP} WHERE d.from_id = ?1 AND d.id = ?2`).bind(accountId, id),
     db.prepare("SELECT account_id AS id FROM answers WHERE drop_id = ?1").bind(id),
   ]);

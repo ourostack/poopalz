@@ -79,6 +79,10 @@ export interface PushMessage {
   collapseId?: string;
   /** When it stops being news, in ms, so Apple or Google doesn't hold it any longer for a phone that's off. */
   staleAt?: number;
+  /** Their own words, when they're in it, and what it says instead if those have changed or gone before it goes. */
+  theirs?: { words: string; without: { title: string; body: string } };
+  /** What a reaction made their streak, to say it again if the reaction has changed before it goes. */
+  streak?: number;
   /** What to count it as, each under `pushed_`. */
   counts: string[];
 }
@@ -96,12 +100,16 @@ export interface Says { line: number; words?: string }
  * `too`: they went because you did, or came to sit with you, and `streak` is what that made it.
  */
 export function buildDropPush(senderName: string, type: PooType, dropId: string, { line, words }: Says, { liveDropId, too = false, streak = 0 }: { liveDropId?: string; too?: boolean; streak?: number } = {}): PushMessage {
-  const title = too ? `${senderName} is going too ${DROP_EMOJI[type]}` : words ? `${senderName} ${DROP_EMOJI[type]}` : "Poopalz";
+  const alert = (words?: string) => ({
+    title: too ? `${senderName} is going too ${DROP_EMOJI[type]}` : words ? `${senderName} ${DROP_EMOJI[type]}` : "Poopalz",
+    body: (words ?? dropLine(senderName, type, line)) + fired(senderName, streak),
+  });
   return {
     counts: counted(too ? "drop_too" : "drop", streak),
+    ...(words && { theirs: { words, without: alert() } }),
     payload: {
       aps: {
-        alert: { title, body: (words ?? dropLine(senderName, type, line)) + fired(senderName, streak) },
+        alert: alert(words),
         sound: "default",
         "thread-id": "drops",
         // Holding it down offers a few reactions, in an app new enough to know this.
@@ -118,6 +126,7 @@ export function buildDropPush(senderName: string, type: PooType, dropId: string,
 export function buildReactionPush(reactorName: string, emoji: string, dropId: string, kind: "reaction" | "picture", line: number, streak = 0): PushMessage {
   return {
     counts: counted(kind, streak),
+    streak,
     payload: {
       aps: {
         alert: { title: "Poopalz", body: fill(NEWS[kind], line, { name: reactorName, emoji }) + fired(reactorName, streak) },
@@ -223,14 +232,14 @@ export async function providerToken(env: Env, nowSeconds = Math.floor(Date.now()
   return token;
 }
 
-/** How long to wait before each new try, in ms. With `PATIENCE` it all fits in the 30 seconds Cloudflare gives work after a response. Tests make them nothing. */
-export const pauses = { ms: [1000, 3000, 6000] };
+/** How long to wait before each new try, in ms. With `PATIENCE` it all fits in the 30 seconds Cloudflare gives work after a response. `patience` is when to stop trying, so there's time left to save what didn't go. Tests make them nothing. */
+export const pauses = { ms: [1000, 3000, 6000], patience: 24_000 };
 /** How long Apple or Google gets to answer one try. */
 export const PATIENCE = 3000;
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
-/** When work that starts now has to stop trying, so there's time left to save what didn't go. */
-export const patience = () => Date.now() + 24_000;
+/** When work that starts now has to stop trying. */
+export const patience = () => Date.now() + pauses.patience;
 
 /** Tries `work` until it doesn't throw, and gives up after the last pause or at `until`. It has to be safe to do twice. */
 export async function again<T>(work: () => Promise<T>, until = Infinity): Promise<T> {
@@ -244,6 +253,17 @@ export async function again<T>(work: () => Promise<T>, until = Infinity): Promis
     }
   }
   return work();
+}
+
+/** Gives up waiting for the database at `until`, or in half a second if that's gone, so there's time left to put things somewhere safe. */
+export async function inTime<T>(until: number, work: () => Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const tooLong = new Promise<never>((_, fail) => { timer = setTimeout(() => fail(new Error("the database took too long")), Math.max(until - Date.now(), 500)); });
+  try {
+    return await Promise.race([work(), tooLong]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
