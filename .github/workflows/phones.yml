@@ -89,13 +89,12 @@ jobs:
         run: |
           set -euo pipefail
           case "$PHONE" in a10) version=29 ;; a12) version=31 ;; cubs) version=37 ;; *) exit 1 ;; esac
-          bucket=$(gcloud storage buckets list --format='value(name)' | grep '^test-lab-' | head -1 || true)
           code=0
           gcloud firebase test android run --type instrumentation --app phone/app.apk --test phone/test.apk \
             --device "model=$PHONE,version=$version,locale=en,orientation=portrait" --timeout 10m \
             --results-dir "$RESULTS" --no-auto-google-login --no-record-video --no-performance-metrics 2>&1 | tee run.txt || code=$?
-          bucket=$(grep -oE 'test-lab-[a-z0-9-]+' run.txt | head -1 || echo "$bucket")
-          gcloud storage cp "gs://$bucket/$RESULTS/**/logcat" logcat.txt
-          grep -a ' PHONE *: ' logcat.txt | sed 's/^.* PHONE *: //' | tee said.txt
+          bucket=$(grep -oE 'test-lab-[a-z0-9-]+' run.txt | head -1)
+          gcloud storage cp "gs://$bucket/$RESULTS/**/instrumentation.results" results.txt
+          grep -a '^PHONE ' results.txt | tee said.txt
           { echo '```'; cat said.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit "$code"
