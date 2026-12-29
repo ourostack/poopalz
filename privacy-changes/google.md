@@ -1,1 +1,1 @@
-Nobody needs telling: this page describes a future change; before either setting is added, people must be told in the app that Google will handle sign-in and Android notifications.
+Nobody needs telling: Google gets nothing yet. The Android app asks before it does, as "Before anything goes to Google" in api/README.md says.
