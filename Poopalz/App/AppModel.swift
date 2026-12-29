@@ -221,6 +221,7 @@ final class AppModel {
         static let whereStopSeen = "poopalz.whereStopSeen"
         /// Each account's own is this with its id on the end.
         static let toShow = "poopalz.toShow"
+        static let toDelete = "poopalz.toDelete"
         static let pendingInvite = "poopalz.pendingInvite"
         static let usedAnotherAPI = "poopalz.usedAnotherAPI"
     }
@@ -549,6 +550,7 @@ final class AppModel {
         bowl.forget(accountID: id)
         rememberingWhere[id] = nil
         defaults.removeObject(forKey: toShowKey(id))
+        defaults.removeObject(forKey: toDeleteKey(id))
         eraseLog(of: id)
         forgetWaiting(of: id)
     }
@@ -658,6 +660,74 @@ final class AppModel {
         showAgain(log.entries.filter { $0.shown?.isEmpty == false }.compactMap(\.dropID))
         log.removeAll(now: now())
         saveLog()
+    }
+
+    /// Deletes one poo from your log, on all your phones, and from your pals' feeds if they were told.
+    func deletePoo(_ id: UUID) {
+        guard let entry = log.entries.first(where: { $0.id == id }) else { return }
+        privatePictures.delete([id])
+        neverGot[id] = nil
+        log.remove(id, now: now())
+        saveLog()
+        // Its details go from the server with it.
+        for drop in entry.drops { toShow.remove(drop) }
+        deleteDrops(entry.drops + stopSending([id]))
+    }
+
+    /// Takes what's still to be sent about these out of the outbox. Returns the keys, as a try may have got there unheard.
+    private func stopSending(_ entries: Set<UUID>) -> [String] {
+        unsendable.formUnion(entries)
+        var keys: [String] = []
+        changeOutbox(of: owner) { box in
+            for item in box.items where item.logEntry.map(entries.contains) == true {
+                keys.append(item.id)
+                box.remove(item.id)
+            }
+        }
+        return keys
+    }
+
+    /// Deleted from the log since the app opened, so an answer that comes back about one doesn't put it in the feed.
+    @ObservationIgnored private var unsendable: Set<UUID> = []
+    /// Drops deleted since the app opened. A feed that was on its way may still have them.
+    @ObservationIgnored private var gone: Set<String> = []
+
+    /// Drops the server hasn't heard are deleted, kept until it has.
+    private var toDelete: Set<String> {
+        get { Set(defaults.stringArray(forKey: toDeleteKey(owner)) ?? []) }
+        set { defaults.set(newValue.isEmpty ? nil : Array(newValue), forKey: toDeleteKey(owner)) }
+    }
+    private func toDeleteKey(_ owner: String?) -> String { "\(Keys.toDelete).\(owner ?? "")" }
+
+    private func deleteDrops(_ keys: some Collection<String>) {
+        guard !keys.isEmpty else { return }
+        gone.formUnion(keys)
+        toDelete.formUnion(keys)
+        feed.removeAll { gone.contains($0.id) }
+        Task { await sendDeletes() }
+    }
+
+    /// Without the ones you've deleted, whether or not the server knows yet.
+    private func withoutDeleted(_ items: [FeedItem]) -> [FeedItem] {
+        let deleted = gone.union(toDelete)
+        return deleted.isEmpty ? items : items.filter { !deleted.contains($0.id) }
+    }
+
+    private func sendDeletes() async {
+        guard let id = account?.id else { return }
+        let session = session
+        for key in toDelete {
+            do {
+                try await api.deleteDrop(key: key)
+            } catch {
+                guard account?.id == id, self.session == session else { return }
+                noteFailure(error, for: id, in: session)
+                // It's kept, and tried again when the app opens or the network comes back.
+                if Outbox.disposition(for: error) == .retry { return }
+            }
+            guard account?.id == id, self.session == session else { return }
+            toDelete.remove(key)
+        }
     }
 
     func wipeLocal() {
@@ -878,10 +948,12 @@ final class AppModel {
     }
 
     private func delivered(_ drop: Drop, logEntry: UUID?) {
+        // Deleted while it was on its way.
+        if let logEntry, unsendable.contains(logEntry) { return deleteDrops([drop.id]) }
         if let logEntry {
             // A 🚨 may have become another drop, or gone to more pals.
             let before = log.entries.first { $0.id == logEntry }
-            log.setDropID(drop.id, on: logEntry, now: now())
+            log.setDropID(drop.id, on: logEntry)
             // Whoever missed it may have it now. Showing them is still yours to do.
             neverGot[logEntry] = nil
             if before?.shown != nil { showAgain([before?.dropID, drop.id].compactMap(\.self)) }
@@ -923,6 +995,7 @@ final class AppModel {
     /// Sends what's waiting: on launch, on foreground, when the network comes back (`force`), and on each backoff.
     /// The client id makes a resend safe: the API answers a repeat with the original drop.
     func flushOutbox(force: Bool = false) async {
+        if force { await sendDeletes() }
         guard !outbox.isEmpty, let id = account?.id, flushing != id else { return }
         let session = session
         flushing = id
@@ -935,7 +1008,10 @@ final class AppModel {
                 guard account?.id == id else { return }
                 offline = false
                 // A 🚨 that turned into something on the way: that goes under the same key, and is still to be sent.
-                guard queue.items.contains(item) else { continue }
+                guard queue.items.contains(item) else {
+                    if let entry = item.logEntry, unsendable.contains(entry) { deleteDrops([drop.id]) }
+                    continue
+                }
                 queue.remove(item.id)
                 delivered(drop, logEntry: item.logEntry)
             } catch {
@@ -976,6 +1052,8 @@ final class AppModel {
 
     /// "How'd it go?" was up, and they closed it.
     func asked(_ id: UUID) {
+        // They deleted it from there.
+        guard log.entries.contains(where: { $0.id == id }) else { return }
         let saved = log.entries.first { $0.id == id }?.hasDetails == true || privatePictures.has(id)
         if !saved {
             skipped = id
@@ -1131,14 +1209,17 @@ final class AppModel {
         let session = session
         await backup.sync(accountID: id, log: { self.session == session && self.account?.id == id ? self.log : nil }) { merged in
             guard merged != self.log else { return }
-            // Another phone of yours emptied the log.
-            self.privatePictures.delete(Set(self.log.entries.map(\.id)).subtracting(merged.entries.map(\.id)))
+            let removed = Set(self.log.entries.map(\.id)).subtracting(merged.entries.map(\.id))
+            self.privatePictures.delete(removed)
+            // Ones another phone of yours deleted by themselves. It couldn't know if this one was sending any, or had just sent it.
+            let drops = { (log: GutLog) in Set((log.deletedDrops ?? [:]).values.joined()) }
+            self.deleteDrops(drops(merged).subtracting(drops(self.log)) + self.stopSending(removed.filter { merged.deletedDrops?[$0.uuidString] != nil }))
             // Another phone of yours changed or deleted one that pals see, and may not have known that they do.
             let now = Dictionary(merged.entries.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
             let changed = self.log.entries.filter { old in (old.shown ?? now[old.id]?.shown) != nil && now[old.id] != old }
             self.log = merged
             self.writeLog()
-            self.showAgain(changed.flatMap { [$0.dropID, now[$0.id]?.dropID].compactMap(\.self) })
+            self.showAgain(changed.flatMap { [$0.dropID, now[$0.id]?.dropID].compactMap(\.self) }.filter { !self.gone.contains($0) })
         }
     }
 
@@ -1429,7 +1510,7 @@ final class AppModel {
                 items += page.items
             }
             guard account?.id == id else { return false }
-            feed = items
+            feed = withoutDeleted(items)
             if tab == .feed { sawReactions() }
             // Or the feed would jump there later, while you're reading it.
             if sought != nil, focusedDrop == sought, !isThere() { focusedDrop = nil }
@@ -1448,7 +1529,7 @@ final class AppModel {
             let page = try await api.feed(before: nextBefore, limit: Self.pageSize)
             // Refreshed meanwhile, so this may not be what comes next.
             guard account?.id == id, self.nextBefore == nextBefore else { return }
-            feed += page.items.filter { item in !feed.contains { $0.id == item.id } }
+            feed += withoutDeleted(page.items).filter { item in !feed.contains { $0.id == item.id } }
             self.nextBefore = page.nextBefore
             feedExhausted = page.nextBefore == nil
         } catch { noteFailure(error, for: id, in: session) }
