@@ -232,16 +232,16 @@ describe("what a phone missed", () => {
   });
 
   it("is dropped when the poo it's about is deleted", async () => {
-    const [ari, sam] = [await account("Ari"), await account("Sam")];
-    await palUp(ari, sam);
+    const [ari, sam, kim] = [await account("Ari"), await account("Sam"), await account("Kim")];
+    for (const pal of [sam, kim]) await palUp(ari, pal);
     await allowPushes(ari);
     await call(`/v1/devices/${phones.toString(16).padStart(64, "0")}`, { method: "DELETE", token: ari.token });
-    const [gone] = [await drop(sam, "stanky", "all", pushEnv), await drop(sam, "beer", "all", pushEnv)];
+    const [gone] = [await drop(sam, "stanky", "all", pushEnv), await drop(kim, "stanky", "all", pushEnv)];
     await call(`/v1/drops/${gone.id}`, { method: "DELETE", token: sam.token, env: pushEnv });
     sent = [];
     await allowPushes(ari);
-    expect(sent.filter((words) => words.includes("cleared the room"))).toEqual([]);
-    expect(sent.some((words) => words.includes("Sam"))).toBe(true);
+    expect(sent.some((words) => words.includes("Kim"))).toBe(true);
+    expect(sent.filter((words) => words.includes("Sam"))).toEqual([]);
   });
 
   it("is dropped after two days, when they part ways, when it's answered, and when they're muted", async () => {

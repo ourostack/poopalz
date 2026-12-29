@@ -1,4 +1,5 @@
 import { cleanWords } from "../src/handles";
+import type { Env } from "../src/env";
 import { describe, expect, it } from "vitest";
 import { sha256Hex } from "../src/http";
 import { POO_TYPES, REACTION_EMOJI } from "../src/types";
@@ -494,6 +495,37 @@ describe("deleting one", () => {
     for (const key of ["delete-0001", "delete-0002", "delete-0003"]) expect(await send(ari, key)).toMatchObject({ status: 410, body: { error: { code: "drop_deleted" } } });
     expect(await pooCount(ari.id)).toBe(0);
     expect((await send(sam, "delete-0001")).status).toBe(201);
+  });
+
+  it("takes a 🚨 their phone never heard about, with what it turned out to be", async () => {
+    const [ari, sam, kim] = [await account("Ari"), await account("Sam"), await account("Kim")];
+    for (const pal of [sam, kim]) await palUp(ari, pal);
+    const send = (type: string, to: unknown) => call("/v1/drops", { token: ari.token, body: { type, to, clientId: "delete-0004" } });
+    const brewing = (await send("warning", "all")).body.drop.id;
+    const landed = (await send("goodOl", [sam.id])).body.drop.id;
+    expect(landed).not.toBe(brewing);
+    await remove(ari.token, landed);
+    for (const id of [brewing, landed]) expect(await left("drops", id, "id")).toBe(0);
+    expect(await pooCount(ari.id)).toBe(0);
+  });
+
+  it("stops one that's being sent at the same moment", async () => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    await palUp(ari, sam);
+    // Deleted after the send has looked, and before it's kept.
+    let deleted = false;
+    const DB = new Proxy(env.DB, {
+      get: (db, name) => name === "batch" ? async (statements: D1PreparedStatement[]) => {
+        if (!deleted) {
+          deleted = true;
+          await remove(ari.token, "delete-0005");
+        }
+        return db.batch(statements);
+      } : typeof (db as any)[name] === "function" ? (db as any)[name].bind(db) : (db as any)[name],
+    });
+    expect(await call("/v1/drops", { token: ari.token, env: { ...env, DB } as Env, body: { type: "goodOl", to: "all", clientId: "delete-0005" } })).toMatchObject({ status: 410 });
+    expect(await left("drops", ari.id, "from_id")).toBe(0);
+    expect(await pooCount(ari.id)).toBe(0);
   });
 });
 

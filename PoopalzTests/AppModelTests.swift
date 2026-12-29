@@ -953,6 +953,19 @@ struct AppModelTests {
         await wait { one.log.count == 0 }
         #expect(one.log.count == 0)
         #expect(one.outbox.isEmpty)
+
+        // One deleted there while this phone was sending it is taken back, though the other never knew it was sent.
+        await fake.setFailNextDrops(0)
+        await fake.holdAnswers(true)
+        let sending = Task { await one.drop(.goodOl, to: .all) }
+        await wait { two.log.count == 1 }
+        #expect(two.log.entries.first?.dropID == nil)
+        await fake.holdAnswers(false)
+        let sent = try #require(await sending.value.dropID)
+        two.deletePoo(try #require(two.log.entries.first?.id))
+        await wait { (try? await fake.feed(before: nil, limit: 50).items.contains { $0.id == sent }) == false }
+        #expect(try await !fake.feed(before: nil, limit: 50).items.contains { $0.id == sent })
+        #expect(one.log.count == 0)
     }
 
     @Test func aBadgeIsEarnedOnce() async {

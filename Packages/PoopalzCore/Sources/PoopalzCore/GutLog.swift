@@ -27,6 +27,8 @@ public struct GutLogEntry: Codable, Sendable, Identifiable, Equatable {
     fileprivate var noticed: Set<String>?
     /// The shared drop's server id, when it was sent to pals.
     public var dropID: String?
+    /// The ones it was before that, as a 🚨 sent again to fewer pals leaves its first drop where it was.
+    public internal(set) var earlierDrops: Set<String>?
     /// When its details last changed. Nil until they do.
     public var editedAt: Date?
     /// The ``Badge``s it earned, by name, so a badge from a newer app can't stop an older one reading the log.
@@ -54,8 +56,11 @@ public struct GutLogEntry: Codable, Sendable, Identifiable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, kind = "type", at, bristol, plainNotices = "notices", noticed, dropID, editedAt, badges, ate, ateNote, spot, shown, shownAt
+        case id, kind = "type", at, bristol, plainNotices = "notices", noticed, dropID, earlierDrops, editedAt, badges, ate, ateNote, spot, shown, shownAt
     }
+
+    /// Every shared drop it has been.
+    public var drops: Set<String> { (earlierDrops ?? []).union([dropID].compactMap(\.self)) }
 
     public var hasDetails: Bool { bristol != nil || !notices.isEmpty || ate?.isEmpty == false || ateNote?.isEmpty == false }
 
@@ -71,6 +76,9 @@ public struct GutLog: Codable, Sendable, Equatable {
     public internal(set) var entries: [GutLogEntry]
     /// When each deleted entry went, by id, so another phone's copy can't bring it back.
     public private(set) var deleted: [String: Date]?
+    /// The shared drops of each entry deleted by itself, by the entry's id. Those go from everybody's feed, and a phone
+    /// may only learn of one after the entry has gone. Emptying the whole log leaves feeds alone, so it adds none.
+    public private(set) var deletedDrops: [String: Set<String>]?
     /// Who's in your inner bowl.
     public private(set) var bowl: Bowl?
     /// When they last had every place forgotten. Nothing logged up to then keeps one, whichever phone it comes from.
@@ -102,7 +110,11 @@ public struct GutLog: Codable, Sendable, Equatable {
     /// Notes the shared drop an entry became. Not an edit, unless it was another one before, which older copies still say.
     public mutating func setDropID(_ dropID: String, on id: UUID, now: Date = Date()) {
         guard let index = entries.firstIndex(where: { $0.id == id }), entries[index].dropID != dropID else { return }
-        if entries[index].dropID == nil { entries[index].dropID = dropID } else { edit(id, now: now) { $0.dropID = dropID } }
+        guard let before = entries[index].dropID else { return entries[index].dropID = dropID }
+        edit(id, now: now) {
+            $0.earlierDrops = ($0.earlierDrops ?? []).union([before])
+            $0.dropID = dropID
+        }
     }
 
     /// Changes who can see how an entry went. Not an edit.
@@ -148,6 +160,7 @@ public struct GutLog: Codable, Sendable, Equatable {
     public mutating func remove(_ id: UUID, now: Date = Date()) {
         guard let entry = entries.first(where: { $0.id == id }) else { return }
         deleted = (deleted ?? [:]).merging([id.uuidString: max(now.toTheMillisecond, entry.editedAt ?? .distantPast)], uniquingKeysWith: max)
+        deletedDrops = (deletedDrops ?? [:]).merging([id.uuidString: entry.drops]) { $0.union($1) }
         entries.removeAll { $0.id == id }
     }
 
@@ -157,15 +170,19 @@ public struct GutLog: Codable, Sendable, Equatable {
         let entries = Dictionary(phone.entries.map { ($0.id, $0) }, uniquingKeysWith: { $1 }).merging(server.entries.map { ($0.id, $0) }) { mine, theirs in
             var (kept, other) = (mine.editedAt ?? .distantPast) > (theirs.editedAt ?? .distantPast) ? (mine, theirs) : (theirs, mine)
             kept.dropID = kept.dropID ?? other.dropID
+            if let earlier = other.earlierDrops { kept.earlierDrops = earlier.union(kept.earlierDrops ?? []) }
             if let badges = other.badges { kept.badges = badges.union(kept.badges ?? []) }
             (kept.ate, kept.ateNote, kept.noticed, kept.spot) = (kept.ate ?? other.ate, kept.ateNote ?? other.ateNote, kept.noticed ?? other.noticed, kept.spot ?? other.spot)
             if (other.shownAt ?? .distantPast) > (kept.shownAt ?? .distantPast) { (kept.shown, kept.shownAt) = (other.shown, other.shownAt) }
             return kept
         }
+        var deletedDrops = (phone.deletedDrops ?? [:]).merging(server.deletedDrops ?? [:]) { $0.union($1) }
         var log = GutLog(entries: entries.values.filter { entry in
-            guard let gone = deleted[entry.id.uuidString] else { return true }
-            return (entry.editedAt ?? .distantPast) > gone
+            guard let gone = deleted[entry.id.uuidString], (entry.editedAt ?? .distantPast) <= gone else { return true }
+            deletedDrops[entry.id.uuidString]?.formUnion(entry.drops)
+            return false
         })
+        log.deletedDrops = deletedDrops.isEmpty ? nil : deletedDrops
         log.deleted = deleted.isEmpty ? nil : deleted
         log.bowl = [server.bowl, phone.bowl].compactMap(\.self).max { $0.at < $1.at }
         log.forgot = [server.forgot, phone.forgot].compactMap(\.self).max()

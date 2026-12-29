@@ -141,9 +141,12 @@ struct DetailsSheet: View {
     }
 
     private var whatGoes: String {
-        let words = entry?.dropID == nil ? "It goes from your log, on all your phones."
-            : "It goes from your log and your pals' feeds, reactions and all. A notification they already got stays on their phone."
-        return entry?.earned.isEmpty == false ? "\(words) So does the badge it earned." : words
+        let sent = entry?.dropID != nil
+        return [
+            sent ? "It goes from your log and your pals' feeds, reactions and all." : "It goes from your log, on all your phones.",
+            entry?.earned.isEmpty == false ? "The badge it earned goes too." : nil,
+            sent ? "A notification they already got stays on their phone." : nil,
+        ].compactMap(\.self).joined(separator: " ")
     }
 
     private var sources: [HealthSource] {

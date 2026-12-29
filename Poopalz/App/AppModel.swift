@@ -670,8 +670,8 @@ final class AppModel {
         log.remove(id, now: now())
         saveLog()
         // Its details go from the server with it.
-        if let drop = entry.dropID { toShow.remove(drop) }
-        deleteDrops([entry.dropID].compactMap(\.self) + stopSending([id]))
+        for drop in entry.drops { toShow.remove(drop) }
+        deleteDrops(entry.drops + stopSending([id]))
     }
 
     /// Takes what's still to be sent about these out of the outbox. Returns the keys, as a try may have got there unheard.
@@ -699,7 +699,7 @@ final class AppModel {
     }
     private func toDeleteKey(_ owner: String?) -> String { "\(Keys.toDelete).\(owner ?? "")" }
 
-    private func deleteDrops(_ keys: [String]) {
+    private func deleteDrops(_ keys: some Collection<String>) {
         guard !keys.isEmpty else { return }
         gone.formUnion(keys)
         toDelete.formUnion(keys)
@@ -1209,16 +1209,17 @@ final class AppModel {
         let session = session
         await backup.sync(accountID: id, log: { self.session == session && self.account?.id == id ? self.log : nil }) { merged in
             guard merged != self.log else { return }
-            // Another phone of yours deleted these. It couldn't know if this one was still sending any.
             let removed = Set(self.log.entries.map(\.id)).subtracting(merged.entries.map(\.id))
             self.privatePictures.delete(removed)
-            self.deleteDrops(self.stopSending(removed))
+            // Ones another phone of yours deleted by themselves. It couldn't know if this one was sending any, or had just sent it.
+            let drops = { (log: GutLog) in Set((log.deletedDrops ?? [:]).values.joined()) }
+            self.deleteDrops(drops(merged).subtracting(drops(self.log)) + self.stopSending(removed.filter { merged.deletedDrops?[$0.uuidString] != nil }))
             // Another phone of yours changed or deleted one that pals see, and may not have known that they do.
             let now = Dictionary(merged.entries.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
             let changed = self.log.entries.filter { old in (old.shown ?? now[old.id]?.shown) != nil && now[old.id] != old }
             self.log = merged
             self.writeLog()
-            self.showAgain(changed.flatMap { [$0.dropID, now[$0.id]?.dropID].compactMap(\.self) })
+            self.showAgain(changed.flatMap { [$0.dropID, now[$0.id]?.dropID].compactMap(\.self) }.filter { !self.gone.contains($0) })
         }
     }
 

@@ -224,22 +224,24 @@ async function deleteDrop(c: Ctx): Promise<Response> {
   ]);
   // Kept first, so a send still on its way can't bring it back.
   await db.prepare("INSERT OR IGNORE INTO deleted_drops (from_id, key, at) VALUES (?1, ?2, ?3)").bind(account.id, key, nowIso()).run();
-  const drop = await db.prepare("SELECT id FROM drops WHERE from_id = ?1 AND (id = ?2 OR client_id = ?2 OR landed_id = ?2)").bind(account.id, key).first<{ id: string }>();
-  if (!drop) return json({ ok: true });
-  // Before their place goes, which is how the room is found.
-  await leave(c.env, account.id, drop.id).catch((err) => console.error("loo failed", err));
-  await db.batch([
-    db.prepare("INSERT OR IGNORE INTO deleted_drops (from_id, key, at) SELECT d.from_id, k.value, ?2 FROM drops d, json_each(json_array(d.client_id, d.landed_id)) k WHERE d.id = ?1 AND k.value IS NOT NULL").bind(drop.id, nowIso()),
-    // Only while it's there, so doing this twice takes off one.
-    db.prepare("UPDATE accounts SET poo_count = MAX(poo_count - 1, 0) WHERE id = (SELECT from_id FROM drops WHERE id = ?1)").bind(drop.id),
-    db.prepare("DELETE FROM here WHERE drop_id = ?1").bind(drop.id),
-    db.prepare("DELETE FROM pictures WHERE drop_id = ?1").bind(drop.id),
-    db.prepare("DELETE FROM reactions WHERE drop_id = ?1").bind(drop.id),
-    db.prepare("DELETE FROM answers WHERE drop_id = ?1").bind(drop.id),
-    db.prepare("DELETE FROM drop_recipients WHERE drop_id = ?1").bind(drop.id),
-    db.prepare("DELETE FROM missed WHERE json_extract(payload, '$.dropId') = ?1").bind(drop.id),
-    db.prepare("DELETE FROM drops WHERE id = ?1").bind(drop.id),
-  ]);
+  // One key can be two drops: a 🚨 their phone never heard about, and what it turned out to be for fewer pals.
+  const { results: drops } = await db.prepare(
+    `WITH mine AS (SELECT id, client_id, landed_id FROM drops WHERE from_id = ?1),
+      hit AS (SELECT * FROM mine WHERE id = ?2 OR client_id = ?2 OR landed_id = ?2)
+      SELECT id FROM hit UNION SELECT m.id FROM mine m JOIN hit h ON m.client_id = h.landed_id OR m.landed_id = h.client_id`,
+  ).bind(account.id, key).all<{ id: string }>();
+  for (const { id } of drops) {
+    // Before their place goes, which is how the room is found.
+    await leave(c.env, account.id, id).catch((err) => console.error("loo failed", err));
+    await db.batch([
+      db.prepare("INSERT OR IGNORE INTO deleted_drops (from_id, key, at) SELECT d.from_id, k.value, ?2 FROM drops d, json_each(json_array(d.client_id, d.landed_id)) k WHERE d.id = ?1 AND k.value IS NOT NULL").bind(id, nowIso()),
+      // Only while it's there, so doing this twice takes off one.
+      db.prepare("UPDATE accounts SET poo_count = MAX(poo_count - 1, 0) WHERE id = (SELECT from_id FROM drops WHERE id = ?1)").bind(id),
+      ...["here", "pictures", "reactions", "answers", "drop_recipients"].map((table) => db.prepare(`DELETE FROM ${table} WHERE drop_id = ?1`).bind(id)),
+      db.prepare("DELETE FROM missed WHERE json_extract(payload, '$.dropId') = ?1").bind(id),
+      db.prepare("DELETE FROM drops WHERE id = ?1").bind(id),
+    ]);
+  }
   return json({ ok: true });
 }
 
@@ -260,6 +262,8 @@ const existingDrop = (db: D1Database, accountId: string, clientId: string) =>
 const saying = ({ words, our_line }: Pick<DropRow, "words" | "our_line">, name: string) => (words !== null ? { words } : our_line !== null ? { ourLine: named(our_line, name) } : {});
 const answer = (c: Ctx, { id, type, at, recipient_count, ...said }: DropRow, name: string) => ({ id, type: readable(type, anyKind(c)), at, recipientCount: recipient_count, ...saying(said, name) });
 const already = (c: Ctx, drop: DropRow, name: string): Response => json({ drop: answer(c, drop, name), duplicate: true }, 200);
+
+const deletedOne = () => new ApiError(410, "drop_deleted", "You deleted that one.");
 
 async function createDrop(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
@@ -290,7 +294,7 @@ async function createDrop(c: Ctx): Promise<Response> {
     }
     clientId = body.clientId;
     if (await db.prepare("SELECT 1 FROM deleted_drops WHERE from_id = ?1 AND key = ?2").bind(account.id, clientId).first()) {
-      throw new ApiError(410, "drop_deleted", "You deleted that one.");
+      throw deletedOne();
     }
     // A retry of a drop we already have: answer with the original, send nothing again.
     const again = await existingDrop(db, account.id, clientId);
@@ -336,14 +340,17 @@ async function createDrop(c: Ctx): Promise<Response> {
   if (landed && !landed.now && recipients.length === 0) return already(c, landed, account.name);
   let id: string = crypto.randomUUID();
   while (!landed?.now) try {
-    await db.batch([
-      db.prepare("INSERT INTO drops (id, from_id, type, at, client_id, landed_id, day, words, our_line) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)")
+    // Unless it was deleted since we looked. Then the rest finds no drop to go with.
+    const [made] = await db.batch([
+      db.prepare("INSERT INTO drops (id, from_id, type, at, client_id, landed_id, day, words, our_line) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9 WHERE NOT EXISTS (SELECT 1 FROM deleted_drops WHERE from_id = ?2 AND key IN (?5, ?6))")
         .bind(id, account.id, type, at, sameKey ? null : clientId, sameKey ? clientId : null, dayOf(body.day, at), words, our_line),
-      ...recipients.map((to) => db.prepare("INSERT INTO drop_recipients (drop_id, to_id) VALUES (?1, ?2)").bind(id, to)),
-      db.prepare("UPDATE accounts SET poo_count = poo_count + 1 WHERE id = ?1").bind(account.id),
+      ...recipients.map((to) => db.prepare("INSERT INTO drop_recipients (drop_id, to_id) SELECT id, ?2 FROM drops WHERE id = ?1").bind(id, to)),
+      db.prepare("UPDATE accounts SET poo_count = poo_count + 1 WHERE id = ?1 AND EXISTS (SELECT 1 FROM drops WHERE id = ?2)").bind(account.id, id),
     ]);
+    if (made.meta.changes === 0) throw deletedOne();
     break;
   } catch (err) {
+    if (err instanceof ApiError) throw err;
     // Two with one key raced, and the unique index let one in. A retry is answered with it. A 🚨 lands.
     const again = clientId && (await existingDrop(db, account.id, clientId));
     if (!again) throw err;

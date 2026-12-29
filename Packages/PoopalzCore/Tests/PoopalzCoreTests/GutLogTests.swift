@@ -208,6 +208,24 @@ import Testing
         #expect(GutLog.merging(phone: there, server: here).entries.map(\.id) == [kept])
         #expect(GutLog.merging(phone: here, server: there).entries.map(\.id) == [kept])
     }
+
+    @Test func theDropsItWasAreKnownToWhicheverPhoneHearsLast() {
+        var here = GutLog(entries: [GutLogEntry(type: .warning, at: Clock.now)])
+        let id = here.entries[0].id
+        var there = here
+        // It went out from there, twice, while it was being deleted here.
+        there.setDropID("d-1", on: id, now: Clock.now.addingTimeInterval(-60))
+        there.setDropID("d-2", on: id, now: Clock.now.addingTimeInterval(-60))
+        here.remove(id, now: Clock.now)
+        for merged in [GutLog.merging(phone: there, server: here), GutLog.merging(phone: here, server: there)] {
+            #expect(merged.entries.isEmpty)
+            #expect(merged.deletedDrops == [id.uuidString: ["d-1", "d-2"]])
+        }
+        // Emptying the log leaves feeds alone.
+        var emptied = there
+        emptied.removeAll(now: Clock.now)
+        #expect(GutLog.merging(phone: there, server: emptied).deletedDrops == nil)
+    }
 }
 
 @Suite struct Export {
