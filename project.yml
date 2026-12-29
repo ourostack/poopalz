@@ -104,6 +104,9 @@ targets:
         product: OuroFeelCore
       - package: OuroUIApple
         product: OuroHXTesting
+      # Films a movement from inside the app, for `testMovementsCarryOn`.
+      - package: OuroUIApple
+        product: OuroFeelRecorderInjectable
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.poopalz.app.uitests
