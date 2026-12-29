@@ -93,7 +93,8 @@ struct SpeechBubble: View {
         ZStack(alignment: .bottom) {
             // Two lines' room.
             Text("\n").padding(.vertical, 9).hidden().accessibilityHidden(true)
-            Text(stage.says)
+            // An "I" never ends a line on its own.
+            Text(stage.says.replacingOccurrences(of: " I ", with: " I\u{00A0}"))
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
                 .minimumScaleFactor(0.6)

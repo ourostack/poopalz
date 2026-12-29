@@ -129,7 +129,7 @@ extension Show {
             let name = isLong && g.name.count > holds ? g.name.prefix(holds - 1) + "…" : g.name[...]
             let half = isMine ? 52 : Double(name.count) * 3.6 + (isLong ? 8 : 20)
             // Big for its wheel, it goes over his head too, or it's across his eyes.
-            let high = -72 + (big - 13) * 1.6, over = max(s.y - s.h * 1.16 - 12 * grown, high)
+            let high = (isMine ? -72 : -79) + (big - 13) * 1.6, over = max(s.y - s.h * 1.16 - 12 * grown, high)
             let at = Self.fit(s.x - 6, grown > 1.2 ? high : over, half * grown), outline = Stroke(color: Color(0, 0.47), width: 3)
             text("tag", (isMine ? "Your new " : name + "’s") + (isLong ? "" : (isMine ? "" : " ") + g.kind.emoji), big, outline, at, seen)
             if !g.brief.isEmpty { text("tag.when", g.brief, small, outline, Point(at.x, at.y + big), seen) }

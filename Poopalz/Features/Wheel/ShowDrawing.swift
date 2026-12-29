@@ -34,7 +34,8 @@ extension GraphicsContext {
         var here = self
         here.concatenate(CGAffineTransform(text.transform))
         here.opacity *= text.opacity
-        let words = SwiftUI.Text(text.text).font(.poopalz(size: text.size, weight: .heavy))
+        // Part of the picture, so it grows with the wheel. In very large text it would cover his face.
+        let words = SwiftUI.Text(text.text).font(.custom(AvenirNext.face(.heavy), fixedSize: text.size))
         if let outline = text.outline {
             // Round the letters, as SwiftUI can't stroke them.
             let edge = here.resolve(words.foregroundStyle(Color(Show.Color(outline.color.hex))))

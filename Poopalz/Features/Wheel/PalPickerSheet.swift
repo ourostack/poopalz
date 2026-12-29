@@ -45,6 +45,12 @@ struct SendCard: View {
             .contentTransition(.opacity)
     }
 
+    /// With its last emoji on the same line as the word before it.
+    static func kept(_ words: String) -> String {
+        guard let space = words.lastIndex(of: " "), words[space...].count == 2 else { return words }
+        return words.replacingCharacters(in: space...space, with: "\u{00A0}")
+    }
+
     /// What they'll get.
     private var line: some View {
         let words = pick.words.isEmpty ? Says.line(pick.number(for: pick.type), for: pick.type, name: model.displayName ?? "You") : pick.words
@@ -53,7 +59,7 @@ struct SendCard: View {
                 // Two lines' room whatever it says, so nothing moves as the wheel turns.
                 ZStack {
                     Text("\n").hidden().accessibilityHidden(true)
-                    Text("“\(words)”")
+                    Text("“\(Self.kept(words))”")
                         .lineLimit(pick.words.isEmpty && !textSize.isAccessibilitySize ? 2 : nil)
                         .minimumScaleFactor(0.8)
                         .multilineTextAlignment(.center)

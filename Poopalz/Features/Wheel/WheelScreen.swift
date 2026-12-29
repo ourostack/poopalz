@@ -144,7 +144,11 @@ struct WheelScreen: View {
         // The 🚨 never sits on a line of its own.
         OuroButton("One brewing? \(pick.warns(model))\u{00A0}🚨", variant: .soft, size: .sm, shape: .pill, loading: sending && isWarning) { send(.warning) }
             .lineLimit(fits ? 1 : nil)
+            // Or a rounded-off point turns the 🚨 into "…".
+            .minimumScaleFactor(fits ? 0.9 : 1)
             .fixedSize(horizontal: fits, vertical: false)
+            // Any bigger and the words take four lines and spill out of the button.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
             // Read with the button, even with hints turned off.
             .accessibilityValue(sending && isWarning ? "Sending" : pick.brewing(model))
             .accessibilityIdentifier("wheel.brewing")
