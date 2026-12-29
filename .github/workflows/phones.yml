@@ -1,0 +1,37 @@
+# Runs on real phones in Google's Firebase Test Lab, started by hand.
+# Google lets in only this file, on main, started by hand: renaming it or calling it from another workflow locks it out.
+# The project is on the free plan: 5 runs a day on real phones, 10 on virtual ones.
+name: Phones
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phones
+
+jobs:
+  # Shows that the sign-in works, without using up a phone run. No code from a branch may run in a job that can sign in.
+  access:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          project_id: poopalz
+          workload_identity_provider: projects/1023093783464/locations/global/workloadIdentityPools/github-poopalz/providers/phones
+          service_account: phone-tests@poopalz.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+      - name: List the phones we measure on
+        run: |
+          set -euo pipefail
+          gcloud firebase test android models list --format=json > android.json
+          gcloud firebase test ios models list --format=json > ios.json
+          jq -r '.[] | select(.id | IN("a10", "a12", "cubs")) | [.id, .name, .form, (.supportedVersionIds | join(" ")), (.supportedAbis | join(" "))] | @tsv' android.json | tee phones.txt
+          jq -r '.[] | select(.id == "iphonese3") | [.id, .name, .form, (.supportedVersionIds | join(" "))] | @tsv' ios.json | tee -a phones.txt
+          for id in a10 a12 cubs iphonese3; do grep -q "^$id" phones.txt || { echo "::error::$id isn't in Test Lab's list any more"; exit 1; }; done
