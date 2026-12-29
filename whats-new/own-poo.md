@@ -1,1 +1,1 @@
-Your own poos in Feed have no reaction button any more. You still see who reacted, and you can react to your pals' poos as before. To draw your own poo, tap the smiley beside Flush, then the pencil, before you leave the loo.
+No more reacting to your own poo in Feed. You still see who reacted, and can still react to your pals'. To draw yours, tap the smiley beside Flush, then the pencil, before leaving the loo.
