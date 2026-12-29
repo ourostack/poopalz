@@ -163,7 +163,7 @@ Google gets nothing until `FCM_SERVICE_ACCOUNT` or `GOOGLE_CLIENT_ID` is set. Th
 - **`FCM_SERVICE_ACCOUNT`:** every push to an Android phone is locked with a key from that phone ([RFC 8291](https://datatracker.ietf.org/doc/html/rfc8291)), ids and labels included, and a phone that registers without a key is refused. Today `src/fcm.ts` sends names and words that Google can read. The app also asks about notifications before Firebase starts, and the question says Google carries them and what it can see.
 - **`GOOGLE_CLIENT_ID`:** the line under the Google button says Google will know you use Poopalz.
 
-Then change `privacy-changes/google.md` to `Asked in the app: ` and where. iPhones never use Google, so people on them need no notice.
+Then change `privacy-changes/google.md` to `Asked in the app: ` and where. People on iPhones need no notice, but only because of the lock: what they send a pal on Android goes through Google, which can't read it or tell who it's from.
 
 ## Mail, Apple and Google
 
