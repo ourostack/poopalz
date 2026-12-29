@@ -617,6 +617,48 @@ describe("while the database is down", () => {
     expect(sent).toHaveLength(1);
   });
 
+  it("an older ping that waited doesn't take away newer news from the same pal", async () => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    await whileDown(() => post(sam, "/v1/requests", { handle: ari.handle }));
+    await post(sam, "/v1/pals", { inviteCode: ari.inviteCode });
+    await aMinuteLater(sam);
+    await allowPushes(ari);
+    expect(sent).toEqual([expect.stringContaining("Sam said yes")]);
+  });
+
+  it("details taken back unheard are told once when shown again, however the go in between went", async () => {
+    for (const how of ["resetting fails", "shown in between", "too old"]) {
+      sent = [];
+      const [ari, sam] = await pals();
+      const theirs = await drop(sam);
+      const show = () => setDetails(sam, theirs.id, { [ari.id]: LOCKED });
+      await whileDown(show);
+      await setDetails(sam, theirs.id, {});
+      if (how === "resetting fails") await aMinuteLater(sam, down("SET details_told = 0"));
+      if (how === "shown in between") {
+        let shown = false;
+        await aMinuteLater(sam, {
+          prepare: (text: string) => env.DB.prepare(text),
+          batch: async (all: D1PreparedStatement[]) => {
+            const done = await env.DB.batch(all);
+            if (!shown) { shown = true; await show(); }
+            return done;
+          },
+        } as unknown as D1Database);
+        expect(shown).toBe(true);
+      }
+      if (how === "too old") {
+        await inside(sam, async (_it: any, state: any) => {
+          for (const [key, note] of await state.storage.list()) await state.storage.put(key, { ...note, at: new Date(Date.now() - 2 * 86_400_000 - 1000).toISOString() });
+        });
+        await aMinuteLater(sam);
+      }
+      if (how !== "shown in between") await show();
+      await aMinuteLater(sam);
+      expect(sent, how).toHaveLength(1);
+    }
+  });
+
   it("a reaction changed while it waits says and counts what it is now, streak and all", async () => {
     const [ari, sam] = await pals();
     const pushed = async () => {

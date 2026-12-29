@@ -93,8 +93,7 @@ async function keepUnsent(env: Env, note: Note, until: number): Promise<void> {
 
 /**
  * Tells everybody it's for, and keeps what none of someone's phones took. It throws only before anything is sent, so
- * then it's safe to do again. Gives back whoever it neither told nor could keep it for. `late`: `Unsent` has had it
- * since, so anybody it's no longer for is left out, and it's given up on and counted once it's too old.
+ * then it's safe to do again. `late`: `Unsent` has had it since, and is given back whoever still has to hear, so anybody it's no longer for is left out, and it's given up on and counted once it's too old.
  */
 export async function tell(c: Pick<Ctx, "env"> & Later, note: Note, late = false): Promise<string[]> {
   const db = c.env.DB;
@@ -108,8 +107,8 @@ export async function tell(c: Pick<Ctx, "env"> & Later, note: Note, late = false
     if (!late) return db.prepare(lookUp()).bind(to, from).all<Phone & Partial<Since>>();
     const [, found] = await db.batch<Phone & Since>([
       // Keeping it may have worked last time and only the answer got lost. It's told from here now, so it mustn't wait there too.
-      db.prepare("DELETE FROM missed WHERE from_id = ?2 AND json_extract(payload, '$.collapseId') = ?3 AND account_id IN (SELECT value FROM json_each(?1))")
-        .bind(to, from, note.messages[0].collapseId),
+      db.prepare("DELETE FROM missed WHERE from_id = ?2 AND json_extract(payload, '$.collapseId') = ?3 AND created_at = ?4 AND account_id IN (SELECT value FROM json_each(?1))")
+        .bind(to, from, note.messages[0].collapseId, at),
       db.prepare(`${lookUp(`, (SELECT words FROM drops WHERE id = ?4) AS words, (SELECT name FROM accounts WHERE id = ?2) AS name,
         (SELECT emoji FROM reactions WHERE drop_id = ?4 AND from_id = ?2) AS emoji, (SELECT picture FROM reactions WHERE drop_id = ?4 AND from_id = ?2) AS picture`)} AND ${STILL_NEWS}`)
         .bind(to, from, news ?? "drop", dropId, at, type),
@@ -118,15 +117,21 @@ export async function tell(c: Pick<Ctx, "env"> & Later, note: Note, late = false
   }, until));
   const phones = Map.groupBy(results, (row) => row.account_id);
   if (late && at <= missedSince()) {
+    // They never heard, so details are news if they're shown again.
+    if (news === "details") await inTime(until, () => again(() => db.prepare("UPDATE drop_recipients SET details_told = 0 WHERE drop_id = ?2 AND to_id IN (SELECT value FROM json_each(?1))").bind(to, dropId).run(), until));
     if (phones.size > 0) await addOne(db, "missed_too_old", "api", phones.size);
     return [];
   }
   const line = news ? await inTime(until, () => again(() => nextLines(db, [...phones.keys()], news), until)) : new Map<string, number>();
+  let shownAgain: string[] = [];
   if (late && news === "details") {
-    // Taken back before they heard, so they're news again if they're shown again. This is the last anybody hears of them from here.
+    // Taken back before they heard, so they're news again if they're shown again. Whoever was shown them again since the lookup wasn't told of it, so they wait for the next go.
     const gone = JSON.stringify(note.to.filter((id) => !phones.has(id)));
-    await inTime(until, () => again(() => db.prepare("UPDATE drop_recipients SET details_told = 0 WHERE drop_id = ?2 AND details IS NULL AND to_id IN (SELECT value FROM json_each(?1))").bind(gone, dropId).run(), until))
-      .catch((err) => console.error("could not make them news again", err));
+    const [, found] = await inTime(until, () => again(() => db.batch<Phone>([
+      db.prepare("UPDATE drop_recipients SET details_told = 0 WHERE drop_id = ?2 AND details IS NULL AND to_id IN (SELECT value FROM json_each(?1))").bind(gone, dropId),
+      db.prepare(`${lookUp()} AND ${STILL_NEWS}`).bind(gone, from, news, dropId, at, type),
+    ]), until));
+    shownAgain = [...new Set(found.results.map((row) => row.account_id))];
   }
   const left = await Promise.all([...Map.groupBy(phones.keys(), (id) => line.get(id) ?? 0)].map(async ([n, ids]) => {
     const message = late ? asItIsNow(note.messages[n], n, news, results[0] as Since) : note.messages[n];
@@ -162,7 +167,7 @@ export async function tell(c: Pick<Ctx, "env"> & Later, note: Note, late = false
     count(missed);
     return [];
   }));
-  return left.flat();
+  return [...shownAgain, ...left.flat()];
 }
 
 interface Phone { account_id: string; apns_token: string | null; environment: Device["environment"] }
