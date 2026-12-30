@@ -368,7 +368,7 @@ final class TwoPhones: XCTestCase {
         phone.goHome()
         try phone.post("away-again")
 
-        // Riley has gone: the push still opens Riley's loo, which says so, with "Me too!" on it.
+        // Riley has gone: the push still opens Riley's loo, which says so, with "I'm pooing now!" on it.
         try phone.wait(for: "gone", timeout: turn)
         try hear(phone, "Ring of fire! Riley")
         try isTooLate(phone, "after-riley-left")

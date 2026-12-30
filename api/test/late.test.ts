@@ -553,8 +553,8 @@ describe("the ping", () => {
     await env.DB.prepare("INSERT INTO blocks (account_id, blocked_id, created_at) VALUES (?1, ?2, ?3)").bind(riley.id, jordan.id, new Date().toISOString()).run();
     await enter(sam, drop, NEW, pushEnv);
     expect(heard).toHaveLength(2);
-    expect(heard[1].aps.alert.body).toContain("Sam");
-    expect(heard[1].aps.alert.body).not.toContain("Jordan");
+    expect(heard[1].aps.alert.title).toContain("Sam");
+    expect(heard[1].aps.alert.title).not.toContain("Jordan");
     expect(await inWords(riley)).toEqual(["Sam: "]);
   });
 });

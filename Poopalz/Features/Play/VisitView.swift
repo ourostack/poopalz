@@ -40,7 +40,7 @@ struct VisitView: View {
         if room.isOver { return "" }
         if room.visit != nil, let words = PlayWords.whoCame(room) { return words }
         if let words = [room.landed, told].compactMap(\.self).first(where: { !$0.isEmpty }) { return words }
-        if let pal = room.awaited { return "\(isAlone ? "You missed them, but chuck" : "\(pal) has flushed. Chuck") something in and it'll be here for them to find." }
+        if let pal = room.awaited { return (isAlone ? "" : "\(pal) has flushed. ") + "Chuck something in and it'll be here for them to find." }
         return PlayWords.whoCame(room) ?? (isWaiting && !room.isBack ? "" : PlayWords.under(room))
     }
 

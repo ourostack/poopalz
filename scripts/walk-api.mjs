@@ -198,7 +198,10 @@ async function main() {
       const push = newest;
       newest = null;
       const told = spawnSync("xcrun", ["simctl", "spawn", shown, "defaults", "write", "com.poopalz.app", "PoopalzAPIBase", `http://127.0.0.1:${API}`], { encoding: "utf8" });
-      if (told.status !== 0) console.log(`walk: couldn't tell the app where the API is: ${told.stderr}`);
+      if (told.status !== 0) {
+        console.log(`walk: couldn't tell the app where the API is: ${told.stderr}`);
+        return answer(500);
+      }
       const put = spawnSync("xcrun", ["simctl", "push", shown, "com.poopalz.app", "-"], { input: push, encoding: "utf8" });
       console.log(`walk: showed it on ${shown}: ${put.status} ${put.stdout}${put.stderr}`);
       const { title, body } = JSON.parse(push).aps.alert;
