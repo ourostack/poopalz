@@ -2672,7 +2672,8 @@ struct AppModelTests {
         #expect(model.waitingToTell == 0)
         try await wait { model.log.entries.first?.dropID != nil }
         #expect(model.outbox.isEmpty)
-        #expect(await fake.dropsMade == 1 && fake.sentEarlier.count == 1)
+        #expect(await fake.dropsMade == 1)
+        #expect(await fake.sentEarlier.count == 1)
         #expect(model.feed.last?.type == .giant && model.feed.last?.ourLine == nil)
         #expect(abs(try #require(model.feed.last).at.timeIntervalSince(at)) < 0.01)
         // Kept to yourself, it goes nowhere.
@@ -2720,7 +2721,8 @@ struct AppModelTests {
         // Never later than now, and nothing was sent again.
         model.changeTime(of: second.entry, to: .now.addingTimeInterval(86_400))
         #expect(try #require(model.log.entries.last?.at) <= .now)
-        #expect(await fake.dropsMade == 2 && fake.sentEarlier.isEmpty)
+        #expect(await fake.dropsMade == 2)
+        #expect(await fake.sentEarlier.isEmpty)
     }
 
     @Test func aTimeChangedWhileItsOnItsWayWins() async throws {
