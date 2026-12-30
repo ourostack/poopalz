@@ -12,23 +12,23 @@ main > section { padding-block: calc(var(--spacing) * 8); }
 main > section > .ouro-page > h2:first-child, main h2:first-child { margin-top: 0; }
 
 /* Home's first screen. Ari's 2016 drawing is cut off at its top, left and bottom, so it sits in a panel that runs to the
-   window's edge and does the cutting. On a phone the words come first. */
+   window's edge and does the cutting. The notification stays off the toilet and the jeans, which are the joke. */
 .first { display: grid; padding-block: 0 !important; }
-.first .words { container-type: inline-size; padding-block: 0 calc(var(--spacing) * 8); }
+.first .words { container-type: inline-size; padding-block: calc(var(--spacing) * 6) calc(var(--spacing) * 8); }
 .tag { font-family: var(--font-heading); font-size: 1.25rem; }
-.sitting { position: relative; background: var(--accent); }
-.sitting > img { display: block; width: 100%; height: auto; }
-.sitting .notice { position: absolute; right: max(1rem, env(safe-area-inset-right, 0px)); bottom: 1rem; width: min(17rem, 100% - 2rem); }
+.sitting { position: relative; order: -1; background: var(--accent); }
+/* On a phone it comes first, with the notification over the shirt, and on a short one a little of its top gives way so the button still shows. */
+.sitting > img { display: block; width: 100%; height: clamp(66vw, 38svh, 75.6vw); object-fit: cover; object-position: 50% 100%; }
+.sitting .notice { position: absolute; left: max(1rem, env(safe-area-inset-left, 0px)); top: 1rem; width: clamp(15rem, 100% - 7rem, 19rem); }
 @media (min-width: 960px) {
   /* The words end where the page's column ends, and the drawing has all the room to the left of them. It's never drawn so
      tall that its top or bottom is lost: past that, the panel shows beside it. */
   .first { --column: min(72rem, 100vw - 8rem); --margin: max(4rem, (100vw - var(--column)) / 2); --tall: max(52rem, 65svh); grid-template-columns: minmax(0, 1fr) calc(var(--margin) + var(--column) * .42 + 5rem); align-items: stretch; }
-  .first .sitting { order: -1; }
   .first .words { align-self: center; max-width: none; padding-block: calc(var(--spacing) * 12); }
   /* .ouro-page sets its margins with !important in this layer, where !important beats any outside it. */
   @layer base { .first .words { padding-inline: calc(var(--spacing) * 20) var(--margin) !important; } }
   .sitting > img { object-fit: cover; object-position: 100% 0; max-width: calc(var(--tall) * 1800 / 1362); height: 100%; min-height: 36rem; max-height: var(--tall); }
-  .sitting .notice { right: -2rem; bottom: 38%; width: 19rem; }
+  .sitting .notice { left: auto; right: -2rem; top: auto; bottom: 38%; width: 19rem; }
 }
 @media (min-width: 2000px) { .first { --column: 84rem; } }
 .get { margin-top: calc(var(--spacing) * 6); }
@@ -60,21 +60,32 @@ main > section > .ouro-page > h2:first-child, main h2:first-child { margin-top: 
   .lock li + li { display: grid; }
 }
 
-/* Ari's 2019 wheel as a dial: his ring turns (app.js rotates it with the SVG transform attribute, which pivots
-   on the viewBox origin, the ring's exact centre). His teal centre doesn't turn: it's the Send button, over the dial. */
-.wheel { position: relative; width: min(100%, 26rem); aspect-ratio: 1; }
-.dial { height: 100%; border-radius: 50%; outline-offset: 4px; }
-.dial svg { width: 100%; height: 100%; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+/* The app's wheel (PooWheel.swift), in its own measure: the wheel is 400 across, so a hundredth of its width is 4. The ring
+   turns (app.js rotates it with the SVG transform attribute, which pivots on the viewBox origin, the ring's exact centre).
+   The middle doesn't: it's the Send button, over the dial. The colors are the same at night, as the app's are. */
+.wheel { --background: #fcf5eb; --primary: #71421d; --primary-foreground: #fcf5eb; position: relative; width: min(100%, 26rem); aspect-ratio: 1; container-type: inline-size; }
+.dial { position: relative; height: 100%; border-radius: 50%; outline-offset: 4px; }
+.dial::before { content: ""; position: absolute; inset: 2%; border-radius: 50%; background: var(--background); box-shadow: var(--ouro-shadow-float); }
+.dial svg { position: relative; display: block; width: 100%; height: 100%; overflow: visible; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
 .dial svg:active { cursor: grabbing; }
-.dial path { stroke: var(--muted); stroke-width: 2.5; }
+.dial path { stroke: var(--background); stroke-width: 4; }
+.dial .kind.on path { transform: scale(1.055); }
+.dial .kind.on > g { translate: var(--out); }
+.dial .kind.on .emoji { transform: scale(1.3); }
 .dial:focus-visible { outline: 2px solid var(--ring); }
-.wheel .send { --foreground: #2c1a0d; --background: #fcf5eb; --secondary: #e7e0d5; --accent: #61afae; position: absolute; inset: 26.6%; isolation: isolate; display: grid; place-content: center; justify-items: center; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--foreground); font-family: var(--font-heading); font-size: 1.25rem; line-height: 1.1; text-align: center; cursor: pointer; outline-offset: 2px; -webkit-tap-highlight-color: transparent; }
+.wheel .send { --window: #61afae; position: absolute; inset: 21.75%; isolation: isolate; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--primary-foreground); font-family: var(--font-heading); line-height: 1.15; text-align: center; cursor: pointer; outline-offset: 2px; -webkit-tap-highlight-color: transparent; }
 .wheel .send:focus-visible { outline: 2px solid var(--ring); }
-/* The app's teardrop (PooWheel.swift): one smooth shape, so the tip grows out of the circle. It flicks as each kind passes. */
-.send .drop { position: absolute; z-index: -1; left: 0; bottom: 0; width: 100%; height: 112.5%; fill: var(--accent); transform-origin: 50% 55.56%; }
-.send .pick { font-size: 1.875rem; line-height: 1; }
-.send .go { margin-top: calc(var(--spacing) * 1.5); padding: calc(var(--spacing) * 1.5) calc(var(--spacing) * 5); border-radius: 999px; background: var(--background); font-weight: 800; }
-.send:active .go { background: var(--secondary); }
+/* The app's window (ShowArt.swift): its tip points at the kind you're on, and flicks as each one passes. */
+.send .drop { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.send .drop .edge { fill: var(--window); stroke: var(--background); stroke-width: 13; stroke-linejoin: round; paint-order: stroke; }
+/* Send keeps its size as the wheel shrinks, so the character stands on Send's own height (3.34rem, 4.5% below the middle)
+   and a gap, not on a share of the wheel. */
+.send .poo { position: absolute; inset-inline: 0; bottom: calc(3.34rem + .625rem - 4.5%); width: min(84%, 100% - 2rem); height: auto; margin-inline: auto; }
+.send .hooray, .send.cheers .poo { visibility: hidden; }
+.send.cheers .hooray { visibility: visible; }
+.send .go { position: absolute; left: 50%; bottom: -4.5%; translate: -50% 0; display: grid; box-sizing: border-box; min-width: max(42cqi, 9.5rem); padding: calc(var(--spacing) * 1.5) calc(var(--spacing) * 3); border-radius: 999px; background: var(--primary); box-shadow: var(--shadow-sm); font-size: 1rem; font-weight: 800; }
+.send .go b { font-size: 1.25rem; }
+.send:active .go { background: color-mix(in srgb, var(--primary) 80%, black); }
 
 /* Two pictures of the app beside each other, at every width. */
 .shots { display: grid; grid-template-columns: 1fr 1fr; gap: calc(var(--spacing) * 4) calc(var(--spacing) * 6); margin: 0; padding: 0; list-style: none; }
@@ -94,6 +105,8 @@ main > section > .ouro-page > h2:first-child, main h2:first-child { margin-top: 
   .highfive .pal-r { --lean: rotate(5deg); }
   .highfive.again :is(.pal-l, .pal-r) { animation: lean .5s cubic-bezier(.3, .7, .3, 1.4) both; }
   .highfive.again .burst { animation: pop .5s .12s cubic-bezier(.2, .9, .3, 1.6) both; }
+  .dial .kind :is(path, .emoji) { transition: transform .18s cubic-bezier(.2, .9, .3, 1.2); }
+  .dial .kind > g { transition: translate .18s cubic-bezier(.2, .9, .3, 1.2); }
   .send.tick .drop { animation: tick .16s ease-out; }
   .send.landed { animation: landed .34s cubic-bezier(.2, .9, .3, 1.5); }
   .sitting .notice { animation: arrive .5s .4s cubic-bezier(.2, .9, .3, 1.2) both; }
