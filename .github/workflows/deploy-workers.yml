@@ -25,6 +25,8 @@ jobs:
     timeout-minutes: 15
     strategy:
       fail-fast: false
+      # In order: poopalz.com calls the API, and can't deploy before the part of it that it calls.
+      max-parallel: 1
       matrix:
         dir: [api, sites/com, sites/org]
     env:

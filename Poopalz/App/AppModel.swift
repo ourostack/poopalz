@@ -1752,12 +1752,12 @@ final class AppModel {
         }
     }
 
-    /// A notification was tapped: show its drop in the feed.
+    /// A notification was tapped: show its drop in the feed, or who opened your invite in My Pals.
     func open(push route: PushRoute) {
         knocking?.cancel()
-        tab = .feed
+        tab = route.invite == nil ? .feed : .pals
         focusedDrop = route.dropID
-        Task { await refreshFeed() }
+        Task { if route.invite == nil { await refreshFeed() } else { await refreshPals() } }
         guard route.kind == .drop, let dropID = route.dropID else {
             resumeLoo()
             return

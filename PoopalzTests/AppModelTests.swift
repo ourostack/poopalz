@@ -1537,6 +1537,14 @@ struct AppModelTests {
         #expect(model.focusedDrop == "d2")
     }
 
+    @Test func anOpenedInviteTapOpensMyPals() {
+        let model = model()
+        model.open(push: PushRoute(userInfo: ["kind": "pal", "invite": "k7qp2xwmab"])!)
+        #expect(model.tab == .pals)
+        model.open(push: PushRoute(userInfo: ["kind": "pal"])!)
+        #expect(model.tab == .feed)
+    }
+
     @Test func aPushAboutAnOldPooLoadsTheFeedDownToIt() async throws {
         let felix = PersonRef(id: "pal-felix", name: "Felix", handle: "felixflushes")
         let feed = (0..<70).map { FeedItem(id: "old\($0)", from: felix, type: .goodOl, at: Date().addingTimeInterval(-Double($0) * 3600), mine: false) }
