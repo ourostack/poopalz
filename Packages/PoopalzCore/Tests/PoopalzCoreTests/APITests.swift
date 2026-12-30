@@ -502,6 +502,10 @@ private actor CountingProver: RequestProver {
         #expect(route?.dropID == nil)
     }
 
+    @Test func newsFromTheIdeaBoardNeedsNone() {
+        #expect(PushRoute(userInfo: ["kind": "ideas"]) == PushRoute(kind: .ideas, dropID: nil))
+    }
+
     @Test func anythingElseIsIgnored() {
         #expect(PushRoute(userInfo: ["kind": "party", "dropId": "d2"]) == nil)
         #expect(PushRoute(userInfo: ["kind": "drop"]) == nil)

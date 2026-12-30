@@ -53,6 +53,11 @@ struct MeView: View {
             .navigationDestination(isPresented: model.sheet($inSettings)) { PushedPage { SettingsView(asking: $asking) } }
             .navigationDestination(isPresented: model.sheet($inIdeas)) { PushedPage { if let ideas = model.ideas { IdeaBoardPage(ideas: ideas) } } }
         }
+        .onChange(of: model.ideasAsked && model.ideas != nil, initial: true) { _, isReady in
+            guard isReady else { return }
+            model.ideasAsked = false
+            inIdeas = model.visit
+        }
         .settingsQuestions($asking)
         .onChange(of: model.visit) { asking = nil }
         .ouroFoldSheet(isPresented: model.sheet($exporting), surface: Palette.cream) {

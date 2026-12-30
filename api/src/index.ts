@@ -7,7 +7,7 @@ import { authenticate, forgetOld, later, me, notify, sendMissed, type Account, t
 import { claimInvites, findPals, hideSuggestion, setFindable } from "./findpals";
 import { assertKind, cleanHandle, suggestHandle, cleanWords } from "./handles";
 import { deleteLog, getLog, putLog } from "./gutlog";
-import { deleteIdeas, ideasCode, ideasGo } from "./ideas";
+import { deleteIdeas, ideasGo, ideasIds, ideasNews } from "./ideas";
 import { ApiError, INVITE_ALPHABET, errorResponse, json, nowIso, onlyKeys, randomFrom, readJson, sha256Hex } from "./http";
 import { acceptRequest, addPal, areMutualPals, askPal, blockAccount, cancelInvite, createInvite, declineRequest, getInvite, inviteOpened, inviteSent, listPals, newInviteCode, patchPal, removePal } from "./pals";
 import { PICTURE_EMOJI, getPicture, isTheirPicture, postPicture } from "./pictures";
@@ -92,7 +92,7 @@ async function createAccount(c: Ctx): Promise<Response> {
       // Only a build that shows the switch in sign-up asks for this. If it fails the account still stands, and the app shows it's off.
       const account = { id, findable: 0 };
       if (body.findable === true) await setFindable(c, account, true, true).catch((err) => console.error("findable at sign-up", err));
-      return json({ id, token, name, handle, inviteCode, signIns: [proof.kind, ...(proof.email ? ["email"] : [])], findable: account.findable === 1, byPhone: account.findable === 1 && proof.kind === "phone", ideasCode: await ideasCode(c.env.DB, id).catch(() => null) }, 201);
+      return json({ id, token, name, handle, inviteCode, signIns: [proof.kind, ...(proof.email ? ["email"] : [])], findable: account.findable === 1, byPhone: account.findable === 1 && proof.kind === "phone", ...await ideasIds(c.env.DB, id).catch(() => null) }, 201);
     } catch (err) {
       if (chosen && handleTaken(err)) throw takenError(chosen);
       if (alreadyHasAccount(err)) throw new ApiError(409, "identity_taken", "You already have an account. Sign in again to open it.");
@@ -791,6 +791,7 @@ const routes: Array<[string, RegExp, Handler]> = [
   ["DELETE", /^\/v1\/log$/, deleteLog],
   ["GET", /^\/v1\/bowl$/, getBowl],
   ["PUT", /^\/v1\/bowl\/key$/, putBowlKey],
+  ["POST", /^\/v1\/ideas\/news$/, ideasNews],
   ["POST", /^\/v1\/devices$/, putDevice],
   ["DELETE", /^\/v1\/devices\/([^/]+)$/, deleteDevice],
   ["POST", /^\/v1\/pals$/, addPal],

@@ -155,6 +155,19 @@ export function buildReactionPush(reactorName: string, emoji: string, dropId: st
   };
 }
 
+/** What the idea board has for you. It goes to whoever sent an idea and whoever only wanted it, so it never says "your idea". */
+const IDEAS = {
+  answer: "💡 There's an answer for you on the idea board. Come and see.",
+  in: "💡 Something you wanted is in Poopalz now. Come and see.",
+  update: "💡 Something you wanted is in the newest Poopalz. Update to get it.",
+};
+
+/** A tap opens the board. The same news twice shows once. */
+export function buildIdeasPush(kind: "answer" | "in", update: boolean): PushMessage {
+  const body = IDEAS[kind === "in" && update ? "update" : kind];
+  return { counts: [], collapseId: `ideas-${kind}`, payload: { aps: { alert: { title: "Poopalz", body }, sound: "default", "thread-id": "ideas" }, kind: "ideas" } };
+}
+
 /** A pal has shown you how a drop of theirs went. A tap opens it in the feed. */
 export function buildDetailsPush(name: string, dropId: string, line: number): PushMessage {
   return {
