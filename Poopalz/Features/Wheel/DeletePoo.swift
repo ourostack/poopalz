@@ -79,7 +79,8 @@ struct SlideToDelete: ViewModifier {
         if #available(iOS 27, *), let ask {
             content.swipeActions {
                 // Not the destructive role: that takes the row away at once, before you've answered.
-                Button("Delete", systemImage: "trash", action: ask).tint(.red)
+                // Labelled, because iOS 27.1 otherwise reads the picture and the word: "Delete, Delete".
+                Button("Delete", systemImage: "trash", action: ask).tint(.red).accessibilityLabel("Delete")
             }
         } else {
             content
