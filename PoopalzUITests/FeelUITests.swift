@@ -81,7 +81,7 @@ final class FeelUITests: XCTestCase {
             app.buttons[id].tap()
         }
         var app = open(["-PoopalzCrowd", "5"])
-        tap(app, "wheel.drop")
+        pressSend(in: app)
         tap(app, "play.react")
         tap(app, "react.draw")
         look(app, at: app.descendants(matching: .any)["draw.paper"], "drawing")

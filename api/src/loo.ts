@@ -2,7 +2,7 @@ import type { Account } from "./context";
 import type { Env } from "./env";
 import { nowIso } from "./http";
 import { GUEST, type Company, type Guest, type Seated } from "./room";
-import { met } from "./streaks";
+import { answered, met } from "./streaks";
 import type { PooType } from "./types";
 
 // The way into a loo. The database only suggests one: the room has the last word (room.ts).
@@ -79,12 +79,18 @@ export async function goIn(env: Env, account: Account, drop: MyDrop, build: Buil
       const seated = await sit(env, loo, guest);
       if (seated) return seated;
     }
+    // Their line was down so long that a pal came in and was told they'd flushed.
+    for (const loo of await lateLoos(env, drop.id, account.id)) {
+      const seated = await sit(env, loo, guest);
+      if (seated) return seated;
+    }
   }
   return sit(env, own, guest);
 }
 
-/** Comes in on a pal's drop: to the loo that pal is in, or back to the one they were visiting. */
-export async function visit(env: Env, account: Account, dropId: string, build: Build, back: string | null): Promise<Seated | null> {
+/** Comes in on a pal's drop: to the loo that pal is in, or back to the one they were visiting. `late`: even if that pal has gone. */
+export async function visit(env: Env, account: Account, drop: TheirDrop, build: Build, back: string | null, late: boolean): Promise<Seated | null> {
+  const dropId = drop.id;
   const guest: Guest = { id: account.id, name: account.name, drop: null, kind: null, visiting: dropId, ...build };
   const [there, mine] = await Promise.all([
     env.DB.prepare("SELECT loo FROM here WHERE drop_id = ?1").bind(dropId).first<{ loo: string }>(),
@@ -96,7 +102,133 @@ export async function visit(env: Env, account: Account, dropId: string, build: B
     const own = mine.drop_id && (await env.DB.prepare("SELECT type FROM drops WHERE id = ?1").bind(mine.drop_id).first<{ type: PooType }>());
     return sit(env, mine.loo, own ? { ...guest, visiting: undefined, drop: mine.drop_id, kind: own.type } : guest);
   }
-  return there && sit(env, there.loo, guest);
+  const seated = there && (await sit(env, there.loo, guest));
+  // Somebody on the loo themselves stays there.
+  if (seated || !late || mine?.drop_id) return seated;
+  // They're still going. If it's a block that keeps this one out, it looks as if they've gone, as it does in the feed: a
+  // block must never show.
+  if (there && !(await room(env, there.loo).hides(dropId, account.id))) return null;
+  return comeLate(env, account, drop, guest);
+}
+
+type TheirDrop = MyDrop & { from_id: string };
+
+/** The loos with a late pal in them for a drop, whoever's it is first if they're back in one. */
+async function lateLoos(env: Env, dropId: string, hostId: string): Promise<string[]> {
+  const { results } = await env.DB
+    .prepare(
+      `SELECT h.loo, MAX(h.account_id = ?2) AS host, COUNT(*) AS many FROM here h
+       WHERE (h.account_id = ?2 AND h.drop_id IS NULL) OR EXISTS (SELECT 1 FROM late l WHERE l.loo = h.loo AND l.account_id = h.account_id AND l.drop_id = ?1)
+       GROUP BY h.loo ORDER BY host DESC, many DESC LIMIT 3`,
+    )
+    .bind(dropId, hostId)
+    .all<{ loo: string }>();
+  return results.map((row) => row.loo);
+}
+
+/**
+ * Whoever they came to see has flushed. If that pal is on a newer poo they told this one about, it's that loo. If not,
+ * it's a loo with nobody pooping in it, and what's chucked in there waits. Nobody comes late to a 🚨, as nothing says how
+ * that ended, or to somebody whose app couldn't show them who came.
+ */
+async function comeLate(env: Env, account: Account, drop: TheirDrop, guest: Guest): Promise<Seated | null> {
+  const db = env.DB;
+  if (Date.now() - Date.parse(drop.at) > LATE_WITHIN_MS) return null;
+  const newer = await db
+    .prepare("SELECT h.loo, h.drop_id AS id FROM here h JOIN drop_recipients r ON r.drop_id = h.drop_id AND r.to_id = ?2 WHERE h.account_id = ?1 AND h.drop_id <> ?3")
+    .bind(drop.from_id, account.id, drop.id)
+    .first<{ loo: string; id: string }>();
+  const seated = newer && (await sit(env, newer.loo, { ...guest, visiting: newer.id }));
+  if (seated) return seated;
+  // With the pal who dropped it not there to be asked, this is where a block or a parting keeps somebody out.
+  const host = await db
+    .prepare(
+      `SELECT a.name FROM drops d JOIN accounts a ON a.id = d.from_id AND a.comes_back = 1
+         JOIN drop_recipients r ON r.drop_id = d.id AND r.to_id = ?2 JOIN pals p ON p.account_id = d.from_id AND p.pal_id = ?2
+       WHERE d.id = ?1 AND d.type <> 'warning'
+         AND NOT EXISTS (SELECT 1 FROM blocks WHERE (account_id = d.from_id AND blocked_id = ?2) OR (account_id = ?2 AND blocked_id = d.from_id))`,
+    )
+    .bind(drop.id, account.id)
+    .first<{ name: string }>();
+  if (!host) return null;
+  const late: Guest = { ...guest, visiting: undefined, late: { drop: drop.id, host: drop.from_id, name: host.name } };
+  const place = await meetUp(env, drop.id, await lateLoos(env, drop.id, drop.from_id), late);
+  // Already in there with them, as somebody's visitor or late for somebody else's.
+  if (place?.late !== drop.id) return place;
+  const loo = (await whereIs(env, account.id))?.loo;
+  // Only if they haven't parted since: that deletes what's kept. When they came is said once their phone gets there.
+  const { meta } = await db
+    .prepare(
+      `INSERT INTO late (drop_id, account_id, loo, came_at, left_at) SELECT drop_id, to_id, ?3, '', '' FROM drop_recipients WHERE drop_id = ?1 AND to_id = ?2
+       ON CONFLICT (drop_id, account_id) DO UPDATE SET loo = excluded.loo`,
+    )
+    .bind(drop.id, account.id, loo ?? "")
+    .run();
+  if (!meta.changes) {
+    if (loo) await room(env, loo).out(account.id);
+    return null;
+  }
+  await answered(db, drop.id, account.id);
+  return place;
+}
+
+/**
+ * Into one of these, or else the one set aside for this poo, so people who come at the same moment meet. Once that one has
+ * closed, or keeps this one out, the next is set aside. Failing all of them, one of their own.
+ */
+async function meetUp(env: Env, dropId: string, loos: string[], guest: Guest): Promise<Seated | null> {
+  for (const loo of loos) {
+    const seated = await sit(env, loo, guest);
+    if (seated) return seated;
+  }
+  const setAside = () => env.DB.prepare("SELECT late_loo FROM drops WHERE id = ?1").bind(dropId).first<string | null>("late_loo");
+  const tried: Array<string | null> = [null, ...loos];
+  for (let go = 0; go < 3; go++) {
+    let loo = await setAside();
+    if (tried.includes(loo)) {
+      await env.DB.prepare("UPDATE drops SET late_loo = ?3 WHERE id = ?1 AND late_loo IS ?2").bind(dropId, loo, crypto.randomUUID()).run();
+      loo = await setAside();
+    }
+    if (loo === null) break;
+    const seated = await sit(env, loo, guest);
+    if (seated) return seated;
+    tried.push(loo);
+  }
+  return sit(env, crypto.randomUUID(), guest);
+}
+
+/**
+ * Back in to see who came after they flushed. It's no poo: they're only somebody who is there. If they're on another one
+ * by now, they stay in that loo, and what waits is shown there.
+ */
+export async function comeBack(env: Env, account: Account, drop: MyDrop, build: Build, back: string | null): Promise<Seated | null> {
+  if (Date.now() - Date.parse(drop.at) > WAITS_FOR_MS) return null;
+  const mine = await whereIs(env, account.id);
+  if (mine?.drop_id) {
+    const own = await env.DB.prepare("SELECT id, type, at FROM drops WHERE id = ?1").bind(mine.drop_id).first<MyDrop>();
+    return own && goIn(env, account, own, build);
+  }
+  const guest: Guest = { id: account.id, name: account.name, drop: null, kind: null, back: true, ...build };
+  const still = mine && mine.loo === back && (await sit(env, back, guest));
+  if (still) return still;
+  // Whoever is there now, on this poo first.
+  const { results } = await env.DB
+    .prepare(
+      `SELECT h.loo FROM here h JOIN late l ON l.loo = h.loo AND l.account_id = h.account_id JOIN drops d ON d.id = l.drop_id
+       WHERE d.from_id = ?1 GROUP BY h.loo ORDER BY MAX(d.id = ?2) DESC, COUNT(*) DESC LIMIT 3`,
+    )
+    .bind(account.id, drop.id)
+    .all<{ loo: string }>();
+  return meetUp(env, drop.id, results.map((row) => row.loo), guest);
+}
+
+/** A drop, or everything somebody dropped, is about to be deleted, so nobody stays in a loo they came late to for it. */
+export async function deleting(env: Env, which: { drop: string } | { from: string }): Promise<void> {
+  const { results } = await env.DB
+    .prepare(`SELECT DISTINCT h.loo, l.drop_id AS id FROM late l JOIN here h ON h.loo = l.loo AND h.account_id = l.account_id JOIN drops d ON d.id = l.drop_id WHERE ${"drop" in which ? "d.id" : "d.from_id"} = ?1`)
+    .bind("drop" in which ? which.drop : which.from)
+    .all<{ loo: string; id: string }>();
+  await Promise.all(results.map(({ loo, id }) => room(env, loo).deleted(id)));
 }
 
 /** Opens the line of somebody who has a place. */
@@ -166,3 +298,7 @@ export async function leave(env: Env, accountId: string, dropId?: string): Promi
 
 /** Nobody sits this long. Past it, a place is one whose room never heard about it. */
 export const LONGEST_MS = 6 * 3_600_000;
+/** How long after a poo a pal can still come in on it. */
+const LATE_WITHIN_MS = 86_400_000;
+/** How long what they left waits to be seen. */
+export const WAITS_FOR_MS = 7 * 86_400_000;

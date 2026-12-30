@@ -14,11 +14,11 @@ export async function inviter(code, env) {
   }
 }
 
-/** They tapped Get Poopalz, so whoever invited them can see it was opened. A link preview never gets here. */
+/** They tapped Get Poopalz, or joined the Android list, so whoever invited them hears it was opened. A link preview never gets here. */
 export async function markOpened(code, env) {
   if (!CODE.test(code ?? "")) return;
   try {
-    await env.DB.prepare("UPDATE invites SET opened_at = ?1 WHERE code = ?2 AND opened_at IS NULL").bind(new Date().toISOString(), code.toLowerCase()).run();
+    await env.INVITES.opened(code.toLowerCase());
   } catch (err) {
     console.error("couldn't mark the invite opened", err?.message);
   }

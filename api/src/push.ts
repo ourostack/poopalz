@@ -53,6 +53,18 @@ export const NEWS = {
     "🧻 {name} popped in to your loo.",
     "🪑 {name} pulled up a seat in your loo.",
   ],
+  // Never who: we don't know who they sent it to. Their phone does, unless they sent it without picking anybody.
+  opened: [
+    "👀 Somebody opened your invite! It's marked in My Pals.",
+    "📬 Your invite just got opened. Have a look in My Pals.",
+    "🚪 Somebody's at the door! They opened your invite. Take a look in My Pals.",
+  ],
+  // It has to say who, where, and what a tap does, and stay true when they've gone again. One name or several.
+  late: [
+    "🚪 {name} came into your loo after you'd flushed. Tap to go back in, no new poo needed.",
+    "🧻 {name} turned up in your loo and you'd gone. Tap to go back in. It won't count as another poo.",
+    "👋 {name} came looking for you in your loo. Tap to go back in, no new poo needed.",
+  ],
   signup: [
     "👋 Somebody you invited just signed up! You're pals once they say yes.",
     "🚪 Somebody you invited is here! You're pals once they say yes.",
@@ -86,6 +98,8 @@ export interface PushMessage {
   /** What to count it as, each under `pushed_`. */
   counts: string[];
 }
+
+const listed = (names: string[]) => (names.length < 3 ? names.join(" and ") : `${names[0]} and ${names.length - 1} more`);
 
 /** Your streak has just gone up with whoever this is about. In words, because "You + Sam 🔥 7" means little off its screen. */
 const fired = (name: string, streak: number) => (streak > 1 ? `\n🔥 ${streak}-day streak with ${name}!${PARTIES[streak] ? ` ${PARTIES[streak]}` : ""}` : "");
@@ -157,20 +171,37 @@ export function buildPalPush({ id, name }: { id: string; name: string }, kind: "
   return { counts: [kind], collapseId: `pal-${id}`, payload: { aps: { alert: { title: "Poopalz", body: fill(NEWS[kind], line, { name }) }, sound: "default", "thread-id": "pals" }, kind: "pal" } };
 }
 
+/** Somebody opened an invite you made for one person. `invite` takes a tap to My Pals, in an app new enough to know it. */
+export function buildOpenedPush(code: string, line: number): PushMessage {
+  return {
+    counts: ["opened"],
+    collapseId: `invite-${code}`,
+    payload: { aps: { alert: { title: "Poopalz", body: fill(NEWS.opened, line, {}) }, sound: "default", "thread-id": "pals" }, kind: "pal", invite: code },
+  };
+}
+
 /**
  * Pals came into your loo while your phone was away. The one who has just done so is first, and the streak is with them. The app doesn't know this kind, so a tap opens it
  * where you left it, which is the loo. The next one in takes this one's place.
  */
 export function buildCompanyPush(names: string[], dropId: string, line: number, streak = 0): PushMessage {
-  const who = names.length < 3 ? names.join(" and ") : `${names[0]} and ${names.length - 1} more`;
   return {
     counts: counted("company", streak),
     collapseId: `company-${dropId}`,
     payload: {
-      aps: { alert: { title: "Poopalz", body: fill(NEWS.company, line, { name: who }) + fired(names[0], streak) }, sound: "default", "thread-id": "drops" },
+      aps: { alert: { title: "Poopalz", body: fill(NEWS.company, line, { name: listed(names) }) + fired(names[0], streak) }, sound: "default", "thread-id": "drops" },
       kind: "company",
       dropId,
     },
+  };
+}
+
+/** Pals came in after somebody flushed, the newest first. A tap takes them back in. The next one in takes this one's place, and says all their names. */
+export function buildLatePush(names: string[], dropId: string, line: number): PushMessage {
+  return {
+    counts: ["late"],
+    collapseId: `late-${dropId}`,
+    payload: { aps: { alert: { title: "Poopalz", body: fill(NEWS.late, line, { name: listed(names) }) }, sound: "default", "thread-id": "drops" }, kind: "late", dropId },
   };
 }
 
