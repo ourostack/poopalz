@@ -159,6 +159,7 @@ final class AppModel {
     /// One writer per file, so a save keeps its owner's file across sign-in changes.
     @ObservationIgnored private var savedLog: SavedLog?
     @ObservationIgnored private var savedLogs: [String: SavedLog] = [:]
+    @ObservationIgnored private var initialLogLoads: [String: UUID] = [:]
     @ObservationIgnored private var saveTimes: [String: ExtraTime] = [:]
     private let outboxFile: OutboxFile
     private let defaults: UserDefaults
@@ -201,9 +202,12 @@ final class AppModel {
         }
         let initialFile = file(of: logID)
         let initialWriter = makeSavedLog(file: initialFile, log: log)
+        let initialPath = initialFile.url.standardizedFileURL.path
+        let initialLoad = UUID()
         savedLog = initialWriter
-        savedLogs[initialFile.url.standardizedFileURL.path] = initialWriter
-        Task { await loadInitially(initialFile, into: initialWriter) }
+        savedLogs[initialPath] = initialWriter
+        initialLogLoads[initialPath] = initialLoad
+        Task { await loadInitially(initialFile, into: initialWriter, load: initialLoad) }
     }
 
     var isSignedIn: Bool { account?.signIns?.isEmpty == false }
@@ -584,33 +588,34 @@ final class AppModel {
         let primary = file(of: id)
         let shelf = id.map(logFile.shelf)
         let primaryPath = primary.url.standardizedFileURL.path
+        initialLogLoads[primaryPath] = nil
+        let persisted = await readLog(primary)
         let writer: SavedLog
         if let existing = savedLogs[primaryPath] {
             writer = existing
         } else {
-            writer = makeSavedLog(file: primary, log: await readLog(primary) ?? GutLog())
+            writer = makeSavedLog(file: primary, log: persisted ?? GutLog())
             savedLogs[primaryPath] = writer
         }
-        var entriesToForget = writer.log.entries.map(\.id)
-        if let shelf, shelf.url.standardizedFileURL.path != primaryPath,
-           let shelvedLog = await readLog(shelf) {
-            entriesToForget += shelvedLog.entries.map(\.id)
+        var entriesToForget = writer.log.entries.map(\.id) + (persisted?.entries.map(\.id) ?? [])
+        var shelfWriter: SavedLog?
+        if let shelf {
+            let path = shelf.url.standardizedFileURL.path
+            if path != primaryPath {
+                initialLogLoads[path] = nil
+                let shelvedLog = await readLog(shelf)
+                entriesToForget += shelvedLog?.entries.map(\.id) ?? []
+                let shelved = savedLogs[path] ?? makeSavedLog(file: shelf, log: shelvedLog ?? GutLog())
+                entriesToForget += shelved.log.entries.map(\.id)
+                savedLogs[path] = shelved
+                shelfWriter = shelved
+            }
         }
         privatePictures.delete(entriesToForget)
         let main = defaults.string(forKey: Keys.logOwner) == id
         do {
             try await writer.erase()
-            if let shelf, shelf.url.standardizedFileURL.path != primaryPath {
-                let path = shelf.url.standardizedFileURL.path
-                let shelved: SavedLog
-                if let existing = savedLogs[path] {
-                    shelved = existing
-                } else {
-                    shelved = makeSavedLog(file: shelf, log: await readLog(shelf) ?? GutLog())
-                    savedLogs[path] = shelved
-                }
-                try await shelved.erase()
-            }
+            try await shelfWriter?.erase()
         } catch {
             return
         }
@@ -674,8 +679,11 @@ final class AppModel {
         try? await Task.detached { try file.load() }.value
     }
 
-    private func loadInitially(_ file: GutLogFile, into writer: SavedLog) async {
-        guard let loaded = await readLog(file), savedLogs[file.url.standardizedFileURL.path] === writer else { return }
+    private func loadInitially(_ file: GutLogFile, into writer: SavedLog, load: UUID) async {
+        let path = file.url.standardizedFileURL.path
+        guard let loaded = await readLog(file), initialLogLoads[path] == load,
+              savedLogs[path] === writer else { return }
+        initialLogLoads[path] = nil
         guard GutLog.merging(phone: writer.log, server: loaded) != writer.log else { return }
         writer.change { $0 = GutLog.merging(phone: $0, server: loaded) }
     }
@@ -702,32 +710,50 @@ final class AppModel {
     /// Opens the log of whoever has signed in. One from before anyone had signed in goes to the first who does.
     private func claimLog() async {
         guard let id = account?.id, isSignedIn else { return }
+        let claimingSession = session
         let previous = logID
         let (isNew, shelf) = (previous != id, logFile.shelf(for: id))
         // Builds up to 27 could leave a log on its shelf and call the main file its owner's.
         guard isNew || (file(of: id).url == logFile.url && shelf.exists) else { return }
         var others = [shelf]
+        let owner = defaults.string(forKey: Keys.logOwner)
+        let claimsMain = previous == nil && owner == nil
         if previous == nil {
-            if defaults.string(forKey: Keys.logOwner) == nil { defaults.set(id, forKey: Keys.logOwner) }
             others.append(logFile.loose)
         }
-        logID = id
-        let own = file(of: id)
+        let own = id == owner || claimsMain ? logFile : shelf
         let path = own.url.standardizedFileURL.path
+        let loaded = await readLog(own) ?? GutLog()
+        guard session == claimingSession, account?.id == id, isSignedIn else { return }
+        if claimsMain { defaults.set(id, forKey: Keys.logOwner) }
+        logID = id
         let writer: SavedLog
         if let existing = savedLogs[path] {
             writer = existing
         } else {
-            writer = makeSavedLog(file: own, log: await readLog(own) ?? GutLog())
+            writer = makeSavedLog(file: own, log: loaded)
             savedLogs[path] = writer
         }
         use(writer)
-        var imported = await readLog(own) ?? GutLog()
-        var toDelete: [GutLogFile] = []
+        var imported = loaded
+        var toDelete: [(GutLogFile, SavedLog?)] = []
         for other in others where other.url != own.url {
-            if let found = await readLog(other) {
+            let found = await readLog(other)
+            guard session == claimingSession, account?.id == id, isSignedIn else { return }
+            let otherPath = other.url.standardizedFileURL.path
+            let source = savedLogs[otherPath]
+            if let found, let source {
+                initialLogLoads[otherPath] = nil
+                imported = GutLog.merging(phone: imported, server: GutLog.merging(phone: source.log, server: found))
+                toDelete.append((other, source))
+            } else if let found {
+                initialLogLoads[otherPath] = nil
                 imported = GutLog.merging(phone: imported, server: found)
-                toDelete.append(other)
+                toDelete.append((other, nil))
+            } else if !other.exists, let source {
+                initialLogLoads[otherPath] = nil
+                imported = GutLog.merging(phone: imported, server: source.log)
+                toDelete.append((other, source))
             }
         }
         let merged = GutLog.merging(phone: writer.log, server: imported)
@@ -737,8 +763,12 @@ final class AppModel {
         if !toDelete.isEmpty {
             Task {
                 guard await writer.saved() else { return }
-                for other in toDelete {
-                    try? await Task.detached { try other.delete() }.value
+                for (other, source) in toDelete {
+                    if let source {
+                        try? await source.erase()
+                    } else {
+                        try? await Task.detached { try other.delete() }.value
+                    }
                 }
             }
         }

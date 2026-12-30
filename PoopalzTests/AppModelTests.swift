@@ -1585,6 +1585,29 @@ struct AppModelTests {
         #expect(try savedLog(of: first).count == 1)
     }
 
+    @Test func aPrivateDropBeforeFirstSignInMovesFromTheLiveLooseWriter() async throws {
+        let fake = service(for: "ari")
+        let model = model(fake)
+        let entry = model.logPrivately(.coffee)
+        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        #expect(model.log.entries.map(\.id) == [entry.id])
+        #expect(await model.saved())
+        await until { !GutLogFile(url: dir.appendingPathComponent("log.json")).loose.exists }
+        #expect(try GutLogFile(url: dir.appendingPathComponent("log.json")).load().entries.map(\.id) == [entry.id])
+    }
+
+    @Test func wipingDuringInitialLoadDoesNotRestoreTheDeletedLog() async throws {
+        defaults.set("ari", forKey: "poopalz.logOwner")
+        defaults.set("ari", forKey: "poopalz.lastHere")
+        let file = GutLogFile(url: dir.appendingPathComponent("log.json"))
+        try file.save(GutLog(entries: [GutLogEntry(type: .pizza, at: Date())]))
+        let model = model()
+        await model.wipeLocal()
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(!file.exists)
+        #expect(model.log.entries.isEmpty)
+    }
+
     private func service(for id: String) -> FakePoopalzService {
         FakePoopalzService(seed: .crowd(), account: Account(id: id, name: id, handle: id, inviteCode: "code\(id)", signIns: ["apple"]))
     }
