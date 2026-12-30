@@ -1748,8 +1748,8 @@ struct AppModelTests {
     }
 
     @Test func aNewAccountIsOfferedPoopingUntilItAnswers() async throws {
-        let phone = Phone()
-        let first = model(phone)
+        let (phone, fake) = (Phone(), FakePoopalzService())
+        let first = model(phone, on: fake)
         await join(first)
         #expect(first.isOnboarded && first.offersPooping)
         await first.letPoopingDropDown()
@@ -1757,16 +1757,16 @@ struct AppModelTests {
         first.wentToAddPooping()
 
         // iOS closed Poopalz while they were in Shortcuts.
-        let second = model(phone)
+        let second = model(phone, on: fake)
         #expect(second.isCheckingPoopingOffer, "neither the wheel nor a card shows until the phone has said")
         await second.cameToFront()
         #expect(second.offersPooping && second.poopingOffer == .beenToShortcuts && second.dropDown == .shows)
         second.answerPoopingOffer()
         #expect(!second.offersPooping)
-        let third = model(phone)
+        let third = model(phone, on: fake)
         #expect(!third.isCheckingPoopingOffer)
         await third.cameToFront()
-        #expect(!third.offersPooping)
+        #expect(third.isOnboarded && !third.offersPooping)
     }
 
     /// The shortcut works from that page, and tapping what it shows leads to the wheel.
@@ -1789,12 +1789,13 @@ struct AppModelTests {
     @Test func nobodyElseIsOfferedPooping() async throws {
         let phone = Phone()
         phone.answered = true
-        let old = model(phone, readyMade: false)
+        let fake = FakePoopalzService()
+        let old = model(phone, readyMade: false, on: fake)
         await join(old)
         #expect(!old.offersPooping)
-        let later = model(phone)
+        let later = model(phone, on: fake)
         await later.cameToFront()
-        #expect(!later.offersPooping && !later.isCheckingPoopingOffer, "iOS 27 came later")
+        #expect(later.isOnboarded && !later.offersPooping && !later.isCheckingPoopingOffer, "iOS 27 came later")
 
         await old.signOut()
         let back = model(phone, on: service(for: "u-sam"))
@@ -1836,8 +1837,9 @@ struct AppModelTests {
 
     /// Whatever somebody taps while the page is up is what they see. Nobody is in a pal's loo behind it.
     @Test func whatYouTapComesBeforeThePoopingPage() async throws {
-        func offered(_ fake: FakePoopalzService = FakePoopalzService()) async -> AppModel {
-            let phone = Phone()
+        func offered() async -> AppModel {
+            let (phone, fake) = (Phone(), FakePoopalzService(seed: .crowd()))
+            await fake.setLive(["d1"])
             phone.answered = true
             let model = model(phone, on: fake)
             await join(model)
@@ -1876,7 +1878,7 @@ struct AppModelTests {
     @Test func anInviteTappedDuringFirstRunLeavesThePoopingPage() async throws {
         let phone = Phone()
         phone.answered = true
-        let model = model(phone)
+        let model = model(phone, on: FakePoopalzService(seed: .crowd()))
         try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
         try await model.createAccount(name: "Ari", handle: "poopalz_ari")
         let before = model.pals.count
