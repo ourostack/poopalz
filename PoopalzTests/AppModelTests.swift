@@ -2616,12 +2616,14 @@ struct AppModelTests {
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: own.url.path)
         let (new, file) = try phone("new")
         #expect(new.log.count == 0)
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: own.url.path)
         await fake.holdBackups(true)
         try await signsIn("ari", new, fake)
         let syncing = Task { await new.syncLog() }
         try await wait { await fake.heldBackupCount > 0 }
         new.logPrivately(.coffee)
+        await new.logSaved()
+        #expect(new.logUnsaved)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: own.url.path)
         await fake.holdBackups(false)
         // The moment it's here, with its save under way.
         for _ in 0..<100_000 where !new.log.entries.contains(where: { $0.type == .goodOl }) { await Task.yield() }
@@ -2634,13 +2636,18 @@ struct AppModelTests {
         #expect(try file.load() == new.log)
     }
 
+    @MainActor private final class Seen { var saving = false }
+
     @Test func anAccountDeletedDuringASaveLeavesNothing() async throws {
         let fake = service(for: "ari")
         let model = try await ariHasALongLog(fake)
         model.logPrivately(.pizza)
         #expect(model.isSaving)
         #expect(model.savingTime != nil, "iOS could put the app to sleep halfway")
+        let seen = Seen()
+        withObservationTracking { _ = model.account } onChange: { MainActor.assumeIsolated { seen.saving = model.isSaving } }
         try await model.deleteAccount()
+        #expect(seen.saving, "The save was over before the log was deleted, so this shows nothing")
         await until { !model.isSaving }
         #expect(model.savingTime == nil)
         #expect(model.log.count == 0)
@@ -2656,6 +2663,7 @@ struct AppModelTests {
         model.logPrivately(.pizza)
         let deleting = Task { try await model.deleteAccount() }
         for _ in 0..<100_000 where model.account != nil { await Task.yield() }
+        #expect(model.isSaving, "It was deleted before anyone else signed in, so this shows nothing")
         try await signsIn("guest", model, fake)
         model.logPrivately(.coffee)
         try await deleting.value
@@ -2717,7 +2725,10 @@ struct AppModelTests {
             #expect(model.log.entries.map(\.type) == [.coffee])
             await model.logSaved()
             #expect(model.logUnsaved)
-            if reopened { model = self.model(fake) }
+            if reopened {
+                model = self.model(fake)
+                #expect(model.log.entries.map(\.type) == [.coffee], "It isn't there until something else fetches")
+            }
             await model.signOut()
             try await signsIn("guest", model, fake)
             #expect(model.log.count == 0)
@@ -2731,6 +2742,116 @@ struct AppModelTests {
         #expect(try savedLog(of: "ari").entries.map(\.type) == [.coffee])
         await until { !mainLog.loose.exists }
         #expect(!mainLog.loose.exists)
+    }
+
+    /// Ari's log has what was logged before the sign-in, but the file that came from can't be deleted.
+    private func ariLeavesALooseFile(_ fake: FakePoopalzService) async throws -> AppModel {
+        defaults.set("someone", forKey: "poopalz.logOwner")
+        defaults.set("", forKey: "poopalz.lastHere")
+        try mainLog.loose.save(GutLog(entries: [GutLogEntry(type: .coffee, at: Date(timeIntervalSince1970: 1_000_000))]))
+        try keepsLoose(true)
+        let model = try await signIn(as: "ari", on: fake)
+        await model.syncLog()
+        #expect(try savedLog(of: "ari").entries.map(\.type) == [.coffee])
+        #expect(mainLog.loose.exists)
+        #expect(defaults.string(forKey: "poopalz.looseOwner") == "ari")
+        return model
+    }
+
+    private func keepsLoose(_ on: Bool) throws { try FileManager.default.setAttributes([.immutable: on], ofItemAtPath: mainLog.loose.url.path) }
+
+    @Test func whatYouDeleteNeverComesBackFromALeftoverFile() async throws {
+        let fake = service(for: "ari")
+        let model = try await ariLeavesALooseFile(fake)
+        model.deletePoo(model.log.entries[0].id)
+        await model.logSaved()
+        let again = self.model(fake)
+        #expect(again.log.count == 0)
+        try keepsLoose(false)
+        await again.syncLog()
+        await until { !mainLog.loose.exists }
+        #expect(!mainLog.loose.exists && again.log.count == 0)
+        #expect(try savedLog(of: "ari").count == 0)
+    }
+
+    @Test(arguments: [false, true]) func aLeftoverFileGoesWithItsAccount(deletedElsewhere: Bool) async throws {
+        let fake = service(for: "ari")
+        let model = try await ariLeavesALooseFile(fake)
+        if deletedElsewhere {
+            await model.signOut()
+            try await signsIn("guest", model, fake)
+            await fake.deleteElsewhere("ari")
+            try mainLog.shelf(for: "ari").delete()
+            defaults.removeObject(forKey: "poopalz.backup.ari")
+        } else {
+            try await model.deleteAccount()
+            #expect(model.log.count == 0)
+            #expect(mainLog.loose.exists && !mainLog.shelf(for: "ari").exists)
+        }
+        try keepsLoose(false)
+        let again = self.model(fake)
+        #expect(again.log.count == 0)
+        await again.forgetDeletedAccounts()
+        #expect(!mainLog.loose.exists)
+        #expect(defaults.object(forKey: "poopalz.looseOwner") == nil)
+        #expect(again.log.count == 0)
+    }
+
+    @Test func signingInClaimsNoLooseLogWhenThereIsNone() async throws {
+        defaults.set("someone", forKey: "poopalz.logOwner")
+        defaults.set("", forKey: "poopalz.lastHere")
+        let fake = service(for: "guest")
+        let model = try await signIn(as: "guest", on: fake)
+        #expect(defaults.object(forKey: "poopalz.looseOwner") == nil)
+        await model.signOut()
+        try await signsIn("kid", model, fake)
+        try await model.deleteAccount()
+        model.logPrivately(.coffee)
+        #expect(model.log.entries.map(\.type) == [.coffee])
+        await model.logSaved()
+        #expect(self.model(fake).log.entries.map(\.type) == [.coffee])
+    }
+
+    /// The network came back while the log was still being saved.
+    @Test func oneSentDuringItsSaveIsNotSaidToBeWaiting() async throws {
+        let fake = service(for: "ari")
+        let model = try await ariHasALongLog(fake)
+        await model.logSaved()
+        await fake.setOffline(true)
+        let dropping = Task { await model.drop(.pizza, to: .all) }
+        for _ in 0..<100_000 where !model.offline { await Task.yield() }
+        await fake.setOffline(false)
+        await model.flushOutbox(force: true)
+        #expect(model.outbox.isEmpty && model.isSaving)
+        let result = await dropping.value
+        #expect(result.outcome != .queued && result.dropID != nil)
+        let loo = model.celebration(of: .pizza, result, to: .all, dropID: result.dropID)
+        #expect(loo.sent && loo.message != AppModel.queuedWords)
+    }
+
+    @Test func oneSentBeforeItsLooOpensIsNotLeftWaiting() async throws {
+        let fake = service(for: "ari")
+        let model = try await ariLogsOne(fake)
+        await fake.setOffline(true)
+        let result = await model.drop(.pizza, to: .all)
+        #expect(result.outcome == .queued)
+        await fake.setOffline(false)
+        await model.flushOutbox(force: true)
+        let loo = model.celebration(of: .pizza, result, to: .all, dropID: nil)
+        await until { loo.room.landed != nil }
+        #expect(try #require(loo.room.landed) != AppModel.queuedWords)
+    }
+
+    @Test func aWarningThatWentSaysNothingAboutHowItEnded() async throws {
+        let fake = service(for: "ari")
+        let model = try await ariLogsOne(fake)
+        await fake.setOffline(true)
+        #expect(await model.drop(.warning, to: .all).outcome == .queued)
+        await fake.setOffline(false)
+        await model.flushOutbox(force: true)
+        #expect(model.outbox.isEmpty)
+        await fake.setOffline(true)
+        #expect(await model.drop(.goodOl, to: .all).outcome == .queued)
     }
 
     @Test func aShelfThatCannotBeReadYetComesBackWhenItCan() async throws {

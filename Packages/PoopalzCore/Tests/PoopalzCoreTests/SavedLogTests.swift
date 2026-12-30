@@ -68,7 +68,8 @@ import Testing
         let late = entry(30)
         try await atEveryStep { $0.change { $0.add(late) } } check: { saved, file, old, added in
             #expect(ids(saved.log) == ids(old).union([added.id, late.id]))
-            #expect(try file.load() == saved.log)
+            let kept = try file.load()
+            #expect(kept == saved.log)
         }
     }
 
@@ -83,7 +84,8 @@ import Testing
         let new = entry(30)
         try await atEveryStep { $0.erase(); $0.change { $0.add(new) } } check: { saved, file, _, _ in
             #expect(ids(saved.log) == [new.id])
-            #expect(try file.load() == saved.log)
+            let kept = try file.load()
+            #expect(kept == saved.log)
         }
     }
 

@@ -53,7 +53,8 @@ import PoopalzCore
         #expect(!model.logUnsaved)
         #expect(try file.load().count == 1_501)
         print("Longest hold of the main thread to save 1,500 entries: \(whole) ms whole, \(pieces) ms in pieces")
-        #expect(pieces < whole)
+        // It aims for well under a 16 ms frame. Next to the whole save, a slow machine can't fail it.
+        #expect(pieces < whole / 10)
     }
 
     @Test func howLongABackupOfALongLogHoldsTheMainThread() async throws {

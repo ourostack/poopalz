@@ -29,7 +29,7 @@ public struct GutLogFile: Sendable {
         GutLogFile(url: url.deletingLastPathComponent().appendingPathComponent("gut-log-\(accountID).json"))
     }
 
-    /// Where drops logged by nobody in particular wait for whoever signs in, when ``url`` is already someone's.
+    /// Where drops logged by nobody in particular wait for whoever signs in, if ``url`` was someone's when the first was logged.
     public var loose: GutLogFile { GutLogFile(url: url.deletingLastPathComponent().appendingPathComponent("loose-gut-log.json")) }
 
     /// Everyone with a shelf here.

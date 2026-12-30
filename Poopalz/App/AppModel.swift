@@ -200,6 +200,8 @@ final class AppModel {
         if logID != nil, isSignedIn { logID = account?.id }
         if !logFile.loose.exists { defaults.removeObject(forKey: Keys.looseOwner) }
         use(file(of: logID))
+        // The app closed before all of theirs was in one file. Whoever hasn't claimed theirs yet waits for `syncLog`.
+        if logID != nil { claimLog() }
         loadWaiting()
         isOnboarded = account?.signIns?.isEmpty == false && defaults.bool(forKey: Keys.onboarded)
         if account != nil, !isOnboarded { step = isSignedIn ? .duo : .signIn }
@@ -566,7 +568,7 @@ final class AppModel {
     func forgetDeletedAccounts() async {
         guard !defaults.bool(forKey: Keys.usedAnotherAPI) else { return }
         let names = defaults.dictionaryRepresentation().keys.filter { $0.hasPrefix(invitedKey("")) }.map { String($0.dropFirst(invitedKey("").count)) }
-        let owners = [defaults.string(forKey: Keys.logOwner), logID].compactMap(\.self)
+        let owners = [defaults.string(forKey: Keys.logOwner), defaults.string(forKey: Keys.looseOwner), logID].compactMap(\.self)
         for id in Set(names + outboxFile.shelved + logFile.shelved + backup.remembered + owners) where id != account?.id {
             guard (try? await api.accountExists(id: id)) == false, id != account?.id else { continue }
             // Builds up to 1.0 left an export behind on signing out.
@@ -698,7 +700,11 @@ final class AppModel {
         if isNew { backUpLog() }
     }
 
-    private func isHere(_ file: GutLogFile) -> Bool { savers[file.url] != nil || file.exists }
+    /// Whether there's a file, or something that couldn't be saved to it yet.
+    private func isHere(_ file: GutLogFile) -> Bool {
+        if let open = savers[file.url], open.busy || open.failed { return true }
+        return file.exists
+    }
 
     /// Adds what's in another file of theirs to their log. The file goes only once all it held is safely in `mine`, and one
     /// that can't be read yet waits for the next time.
@@ -893,6 +899,9 @@ final class AppModel {
     /// What tells the loo you're still in that yours isn't waiting any more, for each that is, by its log entry.
     @ObservationIgnored private var stillSaysWaiting: [UUID: Waiting] = [:]
 
+    /// How it ended for one that stopped waiting before anything was up to say so.
+    @ObservationIgnored private var stoppedUnheard: [UUID: DropOutcome] = [:]
+
     @MainActor private final class Waiting {
         let say: (DropOutcome) -> Void
         init(say: @escaping (DropOutcome) -> Void) { self.say = say }
@@ -901,15 +910,20 @@ final class AppModel {
     private func sayWhenItStopsWaiting(_ result: (entry: UUID, outcome: DropOutcome, dropID: String?), in room: PlayRoom, _ words: @escaping (DropOutcome) -> String) {
         guard result.outcome == .queued else { return }
         stillSaysWaiting[result.entry] = Waiting { [weak room] in room?.stoppedWaiting(saying: words($0)) }
+        if let outcome = stoppedUnheard[result.entry] { stopWaiting(result.entry, outcome) }
     }
 
     private func stopWaiting(_ item: OutboxDrop, _ outcome: DropOutcome) {
-        guard let entry = item.logEntry, let waiting = stillSaysWaiting[entry], let mine = saver else { return }
+        if let entry = item.logEntry { stopWaiting(entry, outcome) }
+    }
+
+    private func stopWaiting(_ entry: UUID, _ outcome: DropOutcome) {
+        guard let waiting = stillSaysWaiting[entry], let mine = saver else { return stoppedUnheard[entry] = outcome }
         // The words say if the log couldn't be saved. By then another drop from that room may have its own.
         Task {
             await mine.saved()
             guard stillSaysWaiting[entry] === waiting else { return }
-            stillSaysWaiting[entry] = nil
+            (stillSaysWaiting[entry], stoppedUnheard[entry]) = (nil, nil)
             waiting.say(outcome)
         }
     }
@@ -940,7 +954,9 @@ final class AppModel {
             let mine: SavedLog = saver
             let result = await log(type, andTell: audience, live: live, too: too, says: says, brewed: brewed)
             await mine.saved()
-            return result
+            // It may have gone, or been refused, while the log was being saved.
+            guard let outcome = stoppedUnheard.removeValue(forKey: result.entry), result.outcome == .queued else { return result }
+            return (result.entry, outcome, log.entries.first { $0.id == result.entry }?.dropID)
         }
     }
 
@@ -979,6 +995,7 @@ final class AppModel {
         if let landing = queued.brewed { PlayRoom.goodbyes.removeValue(forKey: landing)?.cancel() }
         guard let person = owner, account != nil else {
             changeOutbox(of: owner) { $0.add(queued); $0.failed(queued.id, now: now()) }
+            stoppedUnheard[entry.id] = nil
             return (entry.id, .queued, nil)
         }
         // Saved first, so a drop the app closes on is sent when it opens again. Its key keeps that from making a second one.
@@ -1039,6 +1056,8 @@ final class AppModel {
                 // Finding out here that you're signed out, it waits until you're back.
                 settle(queued, for: owner) { $0.failed(queued.id, now: now()) }
                 if let words = says.words, account?.id == owner { remember(words) }
+                // That was about the 🚨 this came from.
+                stoppedUnheard[entry] = nil
                 return (entry, .queued, nil)
             case .drop:
                 settle(queued, for: owner) { $0.remove(queued.id) }
