@@ -88,6 +88,7 @@ final class InviteTexter: NSObject, CNContactPickerDelegate, MFMessageComposeVie
 
     /// One person who isn't here goes straight to Messages. Otherwise you get a list to add or text them from.
     private func look(for people: [(AppModel.Invitee, [String])]) async {
+        let visit = model?.visit
         let ways = people.flatMap(\.1)
         let found = ways.isEmpty ? [] : (try? await model?.api.findPals(ways)) ?? []
         let list = people.map { person, ways in
@@ -96,8 +97,10 @@ final class InviteTexter: NSObject, CNContactPickerDelegate, MFMessageComposeVie
         }
         // A sheet opened before the picker is gone never shows.
         while page?.presentedViewController != nil { try? await Task.sleep(for: .milliseconds(50)) }
+        // They've gone to another page, or tapped "pooping?".
+        guard model?.visit == visit else { return }
         if list.count == 1, list[0].handle == nil { return await invite(list[0].person) }
-        (picked, visit) = (list, model?.visit)
+        (picked, self.visit) = (list, visit)
     }
 
     /// Your one link, any way you like. Unlike `ShareLink`, this hears whether it went anywhere.
@@ -110,11 +113,12 @@ final class InviteTexter: NSObject, CNContactPickerDelegate, MFMessageComposeVie
     func invite(_ person: AppModel.Invitee) async {
         do {
             guard let model else { return }
-            let account = model.account?.id
+            let (account, visit) = (model.account?.id, model.visit)
             let invite = try await model.invite(person)
             await UIViewController.settle()
             // Someone else has signed in by now: this isn't theirs to see or send.
             guard model.account?.id == account else { return }
+            guard model.visit == visit else { return try await model.cancelInvite(invite.code) }
             compose("\(words) \(InviteLink.url(for: invite.code, contact: person.contact))", to: person.contact) { sent in
                 if sent { model.inviteSent(invite) } else { Task { try? await model.cancelInvite(invite.code) } }
             }
@@ -131,6 +135,7 @@ final class InviteTexter: NSObject, CNContactPickerDelegate, MFMessageComposeVie
             return closed(true)
         }
         self.closed = closed
+        Self.texting = self
         let sheet = MFMessageComposeViewController()
         sheet.recipients = contact.map { [$0] }
         sheet.body = body
@@ -141,8 +146,29 @@ final class InviteTexter: NSObject, CNContactPickerDelegate, MFMessageComposeVie
     nonisolated func messageComposeViewController(_ controller: MFMessageComposeViewController, didFinishWith result: MessageComposeResult) {
         MainActor.assumeIsolated {
             controller.dismiss(animated: true)
-            closed(result == .sent)
-            closed = { _ in }
+            finish(sent: result == .sent)
+        }
+    }
+
+    private func finish(sent: Bool) {
+        let closed = closed
+        self.closed = { _ in }
+        closed(sent)
+    }
+
+    /// Whoever has a text open.
+    private static weak var texting: InviteTexter?
+
+    /// Closes Apple's screens, which sit over the whole app, for somebody who asked for the wheel. An unsent text counts as one you closed.
+    static func putAway() {
+        texting?.finish(sent: false)
+        Task {
+            await UIViewController.settle()
+            var front = UIViewController.top
+            while let screen = front {
+                front = screen.presentingViewController
+                if screen is CNContactPickerViewController || screen is MFMessageComposeViewController || screen is UIActivityViewController { front?.dismiss(animated: true) }
+            }
         }
     }
 

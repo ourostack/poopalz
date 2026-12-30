@@ -14,6 +14,13 @@ for (const site of ["com", "org"]) {
   test(`poopalz.${site} fonts stay no-transform`, () => {
     assert.match(headers.split(/^\/fonts\/\*$/m)[1], /Cache-Control: [^\n]*\bno-transform\b/);
   });
+  test(`poopalz.${site} stylesheets, scripts and drawings can be compressed`, () => {
+    for (const path of ["/_astro/*.css", "/*.js", "/*.svg"]) {
+      const rule = headers.split(`\n${path}\n`)[1].split(/^\//m)[0];
+      assert.match(rule, /! Cache-Control\n\s+Cache-Control: public/);
+      assert.doesNotMatch(rule, /no-transform/);
+    }
+  });
   test(`poopalz.${site} Permissions-Policy has no interest-cohort`, () => {
     assert.doesNotMatch(headers, /interest-cohort/);
   });

@@ -6,7 +6,7 @@ import XCTest
 @MainActor
 final class FeelUITests: XCTestCase {
     /// What `-PoopalzTab` opens, and what shows once it has.
-    private static let screens = [("wheel", "wheel.drop"), ("dropped", "celebration.done"), ("feed", "feed.react"), ("pals", "pals.addButton"), ("me", "me.count"), ("settings", "me.telemetry")]
+    private static let screens = [("wheel", "wheel.drop"), ("dropped", "celebration.done"), ("feed", "feed.react"), ("pals", "pals.addButton"), ("me", "me.count"), ("settings", "me.telemetry"), ("pooping", "pooping.try")]
 
     private func onEveryScreen(except skipped: Set<String> = [], adding arguments: [String] = [], picture: Bool = false, _ check: (OuroFeel) -> Void) {
         continueAfterFailure = true
@@ -14,7 +14,7 @@ final class FeelUITests: XCTestCase {
             XCTContext.runActivity(named: tab) { _ in
                 let app = XCUIApplication()
                 app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES",
-                                       "-PoopalzSeedPals", "YES", "-PoopalzSeedLog", "YES", "-PoopalzTab", ["dropped": "wheel", "settings": "me"][tab] ?? tab] + arguments
+                                       "-PoopalzSeedPals", "YES", "-PoopalzSeedLog", "YES", "-PoopalzTab", ["dropped": "wheel", "settings": "me", "pooping": "me"][tab] ?? tab] + arguments
                 app.launch()
                 // The loo, which covers the wheel once you've dropped.
                 if tab == "dropped" {
@@ -29,6 +29,13 @@ final class FeelUITests: XCTestCase {
                     // Not open by now is a longer freeze, or a tap the simulator lost while Poopalz went on answering (#358).
                     guard app.descendants(matching: .any)[landmark].firstMatch.waitForExistence(timeout: patience) else { return XCTFail("Settings didn't open in \(Int(patience)) s") }
                     XCTAssertLessThan(Date().timeIntervalSince(tapped), 15, "Settings froze as it opened")
+                }
+                if tab == "pooping" {
+                    XCTAssertTrue(app.buttons["me.settings"].waitForExistence(timeout: patience), "Me didn't open")
+                    app.buttons["me.settings"].tap()
+                    XCTAssertTrue(app.buttons["settings.pooping"].waitForExistence(timeout: patience), "Settings has no row for it")
+                    waitUntilStill(app.buttons["settings.pooping"])
+                    app.buttons["settings.pooping"].tap()
                 }
                 XCTAssertTrue(app.descendants(matching: .any)[landmark].firstMatch.waitForExistence(timeout: patience), "\(tab) didn't open")
                 // By name alone: on the iPhone Duo's cover the tabs are plain buttons, with no tab bar around them.
@@ -79,7 +86,7 @@ final class FeelUITests: XCTestCase {
             app.buttons[id].tap()
         }
         var app = open(["-PoopalzCrowd", "5"])
-        tap(app, "wheel.drop")
+        pressSend(in: app)
         tap(app, "play.react")
         tap(app, "react.draw")
         look(app, at: app.descendants(matching: .any)["draw.paper"], "drawing")
@@ -224,6 +231,67 @@ final class FeelUITests: XCTestCase {
             sleep(2)
             shoot("back to the name")
             labelCameBack()
+        }
+    }
+
+    /// The same with the keyboard up, wherever you type: a shut iPhone Duo keeps little room above the keys, and nothing
+    /// else looked at these.
+    func testTypingReadsWell() {
+        continueAfterFailure = true
+        func open(_ arguments: [String]) -> XCUIApplication {
+            let app = XCUIApplication()
+            app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES"] + arguments
+            app.launch()
+            return app
+        }
+        func tap(_ app: XCUIApplication, _ id: String) -> Bool {
+            let button = app.descendants(matching: .any)[id].firstMatch
+            guard button.waitForExistence(timeout: patience) else { XCTFail("no \(id), so what's behind it wasn't checked"); return false }
+            button.tap()
+            return true
+        }
+        /// Types, then looks while the keyboard is still up.
+        func look(_ app: XCUIApplication, typing words: String, into id: String, _ name: String) {
+            let field = app.textFields[id].firstMatch
+            guard field.waitForExistence(timeout: patience) else { return XCTFail("\(name) didn't open, so it wasn't checked") }
+            field.tap()
+            guard app.keyboards.firstMatch.waitForExistence(timeout: patience) else { return XCTFail("\(name): no keyboard, so it wasn't checked") }
+            type(words, into: field)
+            sleep(1)
+            XCTAssertTrue(app.keyboards.firstMatch.exists, "\(name): the keyboard left before the look")
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "typing-\(name)"
+            shot.lifetime = .keepAlways
+            add(shot)
+            let feel = OuroFeel(app)
+            feel.expect(feel.look())
+        }
+        let joined = ["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzSeedLog", "YES", "-PoopalzTab"]
+        XCTContext.runActivity(named: "own words") { _ in
+            let app = open(joined + ["wheel"])
+            if tap(app, "line.text") { look(app, typing: "Avada cadabra", into: "line.own", "own words") }
+        }
+        XCTContext.runActivity(named: "add a pal") { _ in
+            let app = open(joined + ["pals"])
+            if tap(app, "pals.addButton") { look(app, typing: "nina4242", into: "pals.code", "add a pal") }
+        }
+        XCTContext.runActivity(named: "what you had") { _ in
+            let app = open(joined + ["me"])
+            guard tap(app, "me.log"), tap(app, "log.row") else { return }
+            let note = app.textFields["ate.note"].firstMatch
+            XCTAssertTrue(app.buttons["details.done"].waitForExistence(timeout: patience), "the details didn't open")
+            for _ in 0..<6 where !(note.exists && note.isHittable) { app.swipeUp() }
+            look(app, typing: "Curry", into: "ate.note", "what you had")
+        }
+        XCTContext.runActivity(named: "first run") { _ in
+            let app = open([])
+            guard tap(app, "onboarding.start") else { return }
+            look(app, typing: "(555) 201-0123", into: "signin.contact", "sign in")
+            guard tap(app, "signin.send") else { return }
+            // Three digits, because the sixth sends it.
+            look(app, typing: "123", into: "signin.code", "the code")
+            app.textFields["signin.code"].firstMatch.typeText("456")
+            look(app, typing: "Nina", into: "profile.name", "your name")
         }
     }
     func testEveryTargetIsBigEnough() { onEveryScreen { $0.expect($0.targetsBigEnough(poses: [.portrait])) } }

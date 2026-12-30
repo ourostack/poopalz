@@ -519,7 +519,7 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(app.buttons["send.who"].label.hasPrefix("To all 3 pals"), app.buttons["send.who"].label)
         XCTAssertTrue(app.buttons["line.text"].isHittable)
         proof("wheel-first")
-        drop.tap()
+        pressSend(in: app)
 
         // The celebration, caught while the pals pop in for the high-five, then at rest.
         frames("celebration-pop", count: 5)
@@ -1080,7 +1080,7 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertEqual(app.buttons["wheel.brewing"].value as? String, "Sends Felix and Maya a poo warning instead, right away")
         proof("few-wheel")
         // Two fast taps are one poo.
-        app.buttons["wheel.drop"].doubleTap()
+        sendInItsPlace(in: app).doubleTap()
         let told = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Sent to 2 pals.'")).firstMatch
         XCTAssertTrue(told.waitForExistence(timeout: patience))
         let canTap = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: app.buttons["celebration.done"])
@@ -1357,9 +1357,10 @@ final class FirstDropUITests: XCTestCase {
         app.buttons["Red"].tap()
         at(0.1, 0.1).press(forDuration: 0.05, thenDragTo: at(0.9, 0.2))
         // A slow simulator finishes a line seconds after the finger lifts. Nobody undoes or closes before they see it.
-        wait(for: "isEnabled == true", on: app.buttons["draw.undo"])
+        wait(for: "value == '4 lines'", on: paper)
         app.buttons["draw.undo"].tap()
-        wait(for: "isEnabled == true", on: app.buttons["draw.done"])
+        wait(for: "value == '3 lines'", on: paper)
+        XCTAssertTrue(app.buttons["draw.done"].isEnabled)
         proof("draw-paper")
         // Changed your mind? It's still there if you change it back.
         app.buttons["draw.close"].tap()

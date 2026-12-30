@@ -1,0 +1,53 @@
+---
+import Site from "@/layouts/Site.astro";
+import { Button } from "@/components/ouro/button/button";
+import "../styles/site.css";
+---
+<Site
+  title="You've got a Poopalz pal invite"
+  description="A pal wants to high-five you on Poopalz. Open the invite in the app, or get Poopalz."
+  path="/p/"
+  current="app"
+>
+  <script slot="head" is:inline src="/app.js" defer></script>
+  <div class="hero">
+    <div>
+      <h1 data-invite-title>A pal saved you a seat</h1>
+      <p class="ouro-lede" data-invite-words>Poopalz tells your pals when you poop, and they high-five you for it. A pal wants you in.</p>
+      <div data-invite>
+        <p><Button size="lg" href="/get" data-get>Get Poopalz with this invite</Button></p>
+        <p>Free<span data-ouro-until="google-play">, for iPhone</span>. <strong>Once it's in, tap the link in your pal's message again</strong> and you're pals. This button copies the invite too, in case you'd rather paste it.</p>
+        <p><strong>Already have Poopalz?</strong> Tap that link in the message and it opens the app. Your pal's code is <strong data-invite-code></strong>.</p>
+        <p>Pals see what you send, and so can we. Your phone locks your private log before backing it up, and we can't read it. <a href="https://poopalz.org/privacy">Privacy, in plain words</a>.</p>
+        <p data-ouro-until="google-play">On Android? There's no app yet. <a href="/android" data-android>Hear when there is</a>.</p>
+        <p data-ouro-until="app-store">For now it installs through TestFlight, Apple's free app for trying new apps. Your phone walks you through it.</p>
+      </div>
+      <div data-invite-dead hidden>
+        <p>No need to hold it. Poopalz is free<span data-ouro-until="google-play">, for iPhone</span>: get it now, and tap your pal's new link on your phone once it's in.</p>
+        <p><Button size="lg" href="/#get">Get Poopalz</Button></p>
+        <p class="on-desk">It goes on your phone, so the button takes you to a code to scan with it.</p>
+        <p data-ouro-until="app-store">For now it installs through TestFlight, Apple's free app for trying new apps. Your phone walks you through it.</p>
+        <p data-ouro-until="google-play">On Android? There's no app yet. <a href="/android">Hear when there is</a>.</p>
+      </div>
+    </div>
+    <div class="seat"><img data-invite src="/img/pals-high-five.svg" alt="" width="480" height="272" data-ouro-allow="dark-art" data-ouro-allow-why="The card is the same teal at night, so the pals on it are the same too.">
+      <div data-invite-dead hidden><img src="/img/pose-oh.svg" alt="" width="348" height="300" data-ouro-allow="dark-art" data-ouro-allow-why="The card is the same teal at night, so the pals on it are the same too."></div>
+      <div class="on-desk" data-invite><img class="qr" data-invite-qr src="/img/qr-get.svg" alt="QR code for this invite" width="200" height="200"><p>Point your phone's camera here to open the invite on it.</p></div>
+    </div>
+  </div>
+  <script is:inline src="/invite.js" defer></script>
+  <section class="split" aria-labelledby="what-h">
+    <div>
+      <h2 id="what-h">Tell your pals you're pooping</h2>
+      <p class="ouro-lede">Pick your poo on the wheel and tap Send. Your pals hear about it and send back a&nbsp;high-five.</p>
+      <h3>What do pals see?</h3>
+      <p>Your name, your handle, which poo you dropped and when, and any words or pictures you send with it.</p>
+      <h3>What do strangers see?</h3>
+      <p>While you're on the loo in the app, people you don't know can turn up on the same screen. They can't see your name, words or pictures, but they can see you come and go, and might guess it's you. <a href="https://poopalz.org/privacy#strangers">All of what they see</a>.</p>
+    </div>
+    <ul class="shots">
+  <li><picture><source srcset="/img/app-wheel-night.webp" media="(prefers-color-scheme: dark)"><img class="shot" src="/img/app-wheel.webp" alt="The app's wheel, asking you to pick your poo" width="750" height="1631"></picture><p>Pick your poo.</p></li>
+  <li><picture><source srcset="/img/app-toilet-night.webp" media="(prefers-color-scheme: dark)"><img class="shot" src="/img/app-toilet.webp" alt="The Toilet, the app's feed, with drops from three pals" width="750" height="1631"></picture><p>See who else has gone.</p></li>
+</ul>
+  </section>
+</Site>

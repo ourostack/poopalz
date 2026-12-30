@@ -8,6 +8,7 @@ struct DrawingSheet: View {
     @Binding var drawing: PKDrawing
     let onDone: (Data) -> Void
     @State private var ink = 0
+    @State private var pen = Pen()
 
     private static let inks: [(name: String, hex: UInt32)] = [
         ("Brown", 0x71421D), ("Black", 0x1E140E), ("White", 0xFFFFFF), ("Red", 0xE0483B), ("Yellow", 0xF5C33B), ("Green", 0x4EAC63), ("Blue", 0x4A90D9),
@@ -30,12 +31,13 @@ struct DrawingSheet: View {
                 .overlay(alignment: .trailing) {
                     SheetCloseButton(id: "draw.close")
                 }
-            Paper(drawing: $drawing, ink: UIColor(hex: Self.inks[ink].hex))
+            Paper(drawing: $drawing, pen: pen, ink: UIColor(hex: Self.inks[ink].hex))
                 .aspectRatio(1, contentMode: .fit)
                 .background(Color(hex: 0xE7E0D5))
                 .clipShape(.rect(cornerRadius: 26, style: .continuous))
                 .accessibilityElement()
                 .accessibilityLabel("Paper")
+                .accessibilityValue(drawing.strokes.count == 1 ? "1 line" : "\(drawing.strokes.count) lines")
                 .accessibilityAddTraits(.allowsDirectInteraction)
                 .accessibilityIdentifier("draw.paper")
             HStack(spacing: 0) {
@@ -56,9 +58,9 @@ struct DrawingSheet: View {
                 }
             }
             HStack(spacing: 12) {
-                OuroButton("Undo", systemImage: "arrow.uturn.backward", variant: .soft, shape: .pill) { drawing.strokes.removeLast() }
+                OuroButton("Undo", systemImage: "arrow.uturn.backward", variant: .soft, shape: .pill) { pen.undo() }
                     .accessibilityIdentifier("draw.undo")
-                OuroButton("Done", shape: .pill) { if let png = drawing.png { onDone(png) } }
+                OuroButton("Done", shape: .pill) { if let png = pen.finished().png { onDone(png) } }
                     .accessibilityIdentifier("draw.done")
             }
             // Any bigger and the words break in the middle.
@@ -85,6 +87,7 @@ struct DrawingSheet: View {
 
 private struct Paper: UIViewRepresentable {
     @Binding var drawing: PKDrawing
+    let pen: Pen
     let ink: UIColor
 
     func makeUIView(context: Context) -> PKCanvasView {
@@ -94,25 +97,62 @@ private struct Paper: UIViewRepresentable {
         canvas.isScrollEnabled = false
         canvas.backgroundColor = .clear
         canvas.isOpaque = false
-        canvas.drawing = drawing
-        canvas.delegate = context.coordinator
+        pen.pick(up: canvas, for: $drawing)
         return canvas
     }
 
     func updateUIView(_ canvas: PKCanvasView, context: Context) {
-        context.coordinator.paper = self
         canvas.tool = PKInkingTool(.monoline, color: ink, width: 16)
-        // Only an undo is news to it.
-        if canvas.drawing.strokes.count > drawing.strokes.count { canvas.drawing = drawing }
+        pen.follow($drawing)
+    }
+}
+
+/// Keeps the page the same as the paper. The paper is always right, as it can have lines the page hasn't heard of yet,
+/// unless something else has changed the page, such as sending what was on it.
+@MainActor final class Pen: NSObject, PKCanvasViewDelegate {
+    private var canvas: PKCanvasView?
+    private var page: Binding<PKDrawing>?
+    /// What it last put on the page.
+    private var told = PKDrawing()
+    private var isFollowing = false
+
+    func pick(up canvas: PKCanvasView, for page: Binding<PKDrawing>) {
+        (self.canvas, self.page, told) = (canvas, page, page.wrappedValue)
+        canvas.drawing = told
+        canvas.delegate = self
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator(paper: self) }
+    func undo() {
+        guard let canvas, !canvas.drawing.strokes.isEmpty else { return }
+        canvas.drawing.strokes.removeLast()
+        tell()
+    }
 
-    final class Coordinator: NSObject, PKCanvasViewDelegate {
-        var paper: Paper
-        init(paper: Paper) { self.paper = paper }
-        func canvasViewDrawingDidChange(_ canvas: PKCanvasView) {
-            if canvas.drawing.strokes.count != paper.drawing.strokes.count { paper.drawing = canvas.drawing }
-        }
+    /// All that's on the paper, which the page now has too.
+    func finished() -> PKDrawing {
+        tell()
+        return told
+    }
+
+    /// Takes what's on the page if somebody else put it there. While the screen is being drawn, a page it was given
+    /// earlier still reads as it was then, so it needs the one being drawn.
+    func follow(_ page: Binding<PKDrawing>) {
+        self.page = page
+        guard let canvas, page.wrappedValue != told else { return }
+        told = page.wrappedValue
+        isFollowing = true
+        canvas.drawing = told
+        isFollowing = false
+    }
+
+    func canvasViewDrawingDidChange(_ canvas: PKCanvasView) {
+        // Not while the screen is being drawn.
+        if !isFollowing { tell() }
+    }
+
+    private func tell() {
+        guard let canvas, let page, canvas.drawing != told else { return }
+        told = canvas.drawing
+        page.wrappedValue = told
     }
 }
