@@ -313,18 +313,179 @@ private struct Vectors: Decodable {
         #expect(phone.log == other.log)
     }
 
-    /// You asked for a backup of this phone, and there's nothing to lose any more.
-    @Test func startingOverAfterAnotherPhoneStoppedMakesTheFirstBackup() async throws {
+    /// A phone that can't open the backup. `savedBefore` says whether it has ever backed up itself.
+    private func phoneLockedOut(_ api: FakePoopalzService, savedBefore: Bool) async throws -> (phone: Phone, other: Phone) {
+        if savedBefore {
+            let made = try await phoneWithoutTheKey(api)
+            return (made.phone, made.other)
+        }
+        let (phone, other) = (Phone(api, MemoryLogKeyStore()), Phone(api, MemoryLogKeyStore()))
+        other.drop(.spicy)
+        await other.sync()
+        phone.drop()
+        await phone.sync()
+        #expect(phone.backup.status == .needsKey)
+        return (phone, other)
+    }
+
+    private func expectOffUntilTurnedOn(_ phone: Phone, _ api: FakePoopalzService) async {
+        await phone.sync()
+        #expect(phone.backup.status == .off)
+        #expect(phone.backup.isOff(accountID: account))
+        #expect(await api.lockedLog == nil, "A backup somebody stopped came back")
+        phone.backup.turnOn(accountID: account)
+        await phone.sync()
+        #expect(phone.backup.status == .saved)
+    }
+
+    private func held(_ count: Int, _ api: FakePoopalzService) async throws {
+        for _ in 0..<2000 where await api.heldBackupCount != count { try await Task.sleep(for: .milliseconds(1)) }
+        #expect(await api.heldBackupCount == count)
+    }
+
+    /// Your other phone stops the backup while this one asks if you're sure (#487).
+    @Test(arguments: [true, false], [true, false])
+    func aBackupStoppedWhileYouWereAskedStaysOff(_ savedBefore: Bool, _ syncsFirst: Bool) async throws {
         let api = FakePoopalzService(account: Account(id: "acct-1", name: "Ari", handle: "ari_g", inviteCode: "x"))
-        let (phone, other, _) = try await phoneWithoutTheKey(api)
+        let (phone, other) = try await phoneLockedOut(api, savedBefore: savedBefore)
         let asked = try #require(phone.backup.lockedOut)
         try await other.backup.turnOff(accountID: account)
+        if syncsFirst { await phone.sync() }
+        await #expect(throws: LogBackup.Stopped.self) { try await phone.startOver(losing: asked) }
+        await expectOffUntilTurnedOn(phone, api)
+    }
+
+    /// Starting over didn't get through, or its answer didn't. Then your other phone stops the backup.
+    @Test(arguments: [true, false], [FakePoopalzService.StartOverTrouble.neverArrives, .signalGone])
+    func aBackupStoppedAfterStartingOverFailedStaysOff(_ savedBefore: Bool, _ trouble: FakePoopalzService.StartOverTrouble) async throws {
+        let api = FakePoopalzService(account: Account(id: "acct-1", name: "Ari", handle: "ari_g", inviteCode: "x"))
+        let (phone, other) = try await phoneLockedOut(api, savedBefore: savedBefore)
+        await api.failNextStartOver(trouble)
+        await #expect(throws: PoopalzServiceError.unreachable) { try await phone.startOver(losing: #require(phone.backup.lockedOut)) }
+        await api.setOffline(false)
+        phone.relaunch()
+        try await other.backup.turnOff(accountID: account)
+        await expectOffUntilTurnedOn(phone, api)
+    }
+
+    @Test func aBackupStoppedBeforeThisPhoneHadItsKeyStaysOff() async throws {
+        let api = FakePoopalzService(account: Account(id: "acct-1", name: "Ari", handle: "ari_g", inviteCode: "x"))
+        let (phone, other) = try await phoneLockedOut(api, savedBefore: false)
+        try await other.backup.turnOff(accountID: account)
+        await expectOffUntilTurnedOn(phone, api)
+    }
+
+    /// You cancel while starting over is on its way to the server, and stop backing up instead.
+    @Test(arguments: [true, false]) func stoppingWhileStartingOverIsOnItsWayWins(_ turnsOnAgain: Bool) async throws {
+        let api = FakePoopalzService(account: Account(id: "acct-1", name: "Ari", handle: "ari_g", inviteCode: "x"))
+        let (phone, _) = try await phoneLockedOut(api, savedBefore: false)
+        let asked = try #require(phone.backup.lockedOut)
+        await api.holdBackups(true)
+        let startingOver = Task { try await phone.startOver(losing: asked) }
+        try await held(1, api)
+        await api.letBackupsGo()
+        try await held(1, api)
+        await api.holdNoMoreBackups()
+        try await phone.backup.turnOff(accountID: account)
+        if turnsOnAgain { phone.backup.turnOn(accountID: account) }
+        await api.letBackupsGo()
+        if turnsOnAgain {
+            try await startingOver.value
+            await phone.sync()
+            #expect(phone.backup.status == .saved)
+        } else {
+            await #expect(throws: LogBackup.Stopped.self) { try await startingOver.value }
+            await expectOffUntilTurnedOn(phone, api)
+        }
+    }
+
+    /// A sync asked before you stopped the backup, and hears only after you've turned it on again.
+    @Test func turningItOnAgainDuringASyncKeepsItOn() async throws {
+        let api = FakePoopalzService(account: Account(id: "acct-1", name: "Ari", handle: "ari_g", inviteCode: "x"))
+        let (phone, _) = try await phoneLockedOut(api, savedBefore: false)
+        await api.holdBackups(true)
+        let syncing = Task { await phone.sync() }
+        try await held(1, api)
+        await api.holdNoMoreBackups()
+        try await phone.backup.turnOff(accountID: account)
+        phone.backup.turnOn(accountID: account)
+        await api.letBackupsGo()
+        await syncing.value
+        await phone.sync()
+        #expect(phone.backup.status == .saved)
+    }
+
+    /// iCloud Keychain brings the key after this phone said it couldn't open the backup (#487).
+    @Test(arguments: [true, false]) func aBackupWhoseKeyHasArrivedIsOpenedNotReplaced(_ syncsFirst: Bool) async throws {
+        let api = FakePoopalzService(account: Account(id: "acct-1", name: "Ari", handle: "ari_g", inviteCode: "x"))
+        let (old, new) = (Phone(api, MemoryLogKeyStore()), Phone(api, MemoryLogKeyStore()))
+        old.drop()
+        old.drop(.spicy)
+        await old.sync()
+        new.drop()
+        await new.sync()
+        let asked = try #require(new.backup.lockedOut)
+        #expect(try new.backup.paste(#require(old.backup.keyToCopy(accountID: account)), accountID: account))
+        if syncsFirst { await new.sync() }
+        try await new.startOver(losing: asked)
+        await new.sync()
+        #expect(new.backup.status == .saved)
+        #expect(new.log.count == 3)
+        await old.sync()
+        #expect(old.backup.status == .saved, "The old phone was locked out")
+        #expect(old.log.count == 3)
+    }
+
+    @Test func aWrongKeyDoesntStopYouStartingOver() async throws {
+        let api = FakePoopalzService(account: Account(id: "acct-1", name: "Ari", handle: "ari_g", inviteCode: "x"))
+        let (phone, _) = try await phoneLockedOut(api, savedBefore: false)
+        let lost = await api.lockedLog?.keyId
+        #expect(try phone.backup.paste(String(repeating: "A", count: 43), accountID: account))
+        try await phone.startOver(losing: #require(phone.backup.lockedOut))
+        await phone.sync()
+        #expect(phone.backup.status == .saved)
+        #expect(await api.lockedLog?.keyId != lost)
+    }
+
+    /// The first try landed and the answer got lost, so the backup there is this phone's own.
+    @Test(arguments: [true, false]) func startingOverAgainFindsWhatTheFirstTrySaved(_ relaunches: Bool) async throws {
+        let api = FakePoopalzService(account: Account(id: "acct-1", name: "Ari", handle: "ari_g", inviteCode: "x"))
+        let (phone, _) = try await phoneLockedOut(api, savedBefore: false)
+        let asked = try #require(phone.backup.lockedOut)
+        await api.failNextStartOver(.signalGone)
+        await #expect(throws: PoopalzServiceError.unreachable) { try await phone.startOver(losing: asked) }
+        await api.setOffline(false)
+        if relaunches { phone.relaunch() }
+        phone.drop()
         try await phone.startOver(losing: asked)
         await phone.sync()
         #expect(phone.backup.status == .saved)
-        await other.sync()
-        #expect(other.backup.status == .off)
-        #expect(await api.lockedLog != nil)
+        try await expectAnotherPhoneGets(2, from: phone, api)
+    }
+
+    /// You cancel a slow try and confirm again, and both reach the server.
+    @Test func startingOverTwiceAtOnceIsStartingOverOnce() async throws {
+        let api = FakePoopalzService(account: Account(id: "acct-1", name: "Ari", handle: "ari_g", inviteCode: "x"))
+        let (phone, _) = try await phoneLockedOut(api, savedBefore: false)
+        let asked = try #require(phone.backup.lockedOut)
+        await api.holdBackups(true)
+        let tries = [Task { try await phone.startOver(losing: asked) }, Task { try await phone.startOver(losing: asked) }]
+        try await held(2, api)
+        await api.letBackupsGo()
+        try await held(2, api)
+        await api.holdBackups(false)
+        for one in tries { try await one.value }
+        await phone.sync()
+        #expect(phone.backup.status == .saved)
+        try await expectAnotherPhoneGets(1, from: phone, api)
+    }
+
+    private func expectAnotherPhoneGets(_ count: Int, from phone: Phone, _ api: FakePoopalzService) async throws {
+        let next = Phone(api, MemoryLogKeyStore())
+        #expect(try next.backup.paste(#require(phone.backup.keyToCopy(accountID: account)), accountID: account))
+        await next.sync()
+        #expect(next.backup.status == .saved)
+        #expect(next.log.count == count)
     }
 
     @Test func turnedOffOnOnePhoneIsOffOnBoth() async throws {

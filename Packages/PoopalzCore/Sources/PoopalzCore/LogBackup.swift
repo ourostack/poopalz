@@ -73,6 +73,7 @@ public final class LogBackup {
     /// What this phone remembers about one account's backup.
     private struct Memory: Codable {
         var keyID: String?
+        /// The last version it saw, with or without the key. When that backup is gone, somebody stopped it.
         var version: Int?
         var off = false
         /// The version that starting over was deleting, in builds that deleted it first. Read once, for a phone that updates in the middle.
@@ -177,7 +178,7 @@ public final class LogBackup {
         let accountID = run.accountID
         for _ in 0..<5 {
             let remote = try await run.api.backedUpLog()
-            guard var toSave = run.log() else { return nil }
+            guard self.run === run, var toSave = run.log() else { return nil }
             // Read after the answer: it may have been turned off meanwhile.
             var memory = memory(accountID)
             guard !memory.off else { return .off }
@@ -194,6 +195,8 @@ public final class LogBackup {
             let key: SymmetricKey
             if let remote {
                 guard let held = try keys.key(remote.keyId, accountID: accountID) else {
+                    memory.version = remote.version
+                    remember(memory, accountID)
                     run.lockedOut = remote.version
                     return .needsKey
                 }
@@ -258,6 +261,8 @@ public final class LogBackup {
     /// Forgets what came before, so the next sync starts afresh.
     public func turnOn(accountID: String) {
         show(accountID)
+        // One still going may bring an answer from before backup was stopped.
+        run = nil
         remember(Memory(), accountID)
         show(.idle, accountID)
     }
@@ -267,40 +272,66 @@ public final class LogBackup {
         public var errorDescription: String? { "Your other phone just saved a newer backup, so we kept it. To delete that one, tap Cancel, then Start over again." }
     }
 
+    /// Somebody stopped the backup after you were asked about replacing it.
+    public struct Stopped: LocalizedError {
+        public var errorDescription: String? { "Backup has been turned off, so we left it off. To back up this phone, tap Cancel, then turn it on." }
+    }
+
     /// Swaps a backup this phone can't open for this phone's log, with a new key. `losing` is the version the person agreed to
     /// lose, and any other is left alone. It's one save, because another phone that found the backup gone would turn its own off.
+    /// When this phone turns out to have the key, nothing is replaced and the next sync opens the backup.
     /// `log` is as in `sync`, and like a sync this keeps to the account it started with.
     public func startOver(accountID: String, losing version: Int, log: () -> GutLog?) async throws {
         show(accountID)
-        guard let mine = log() else { return }
         let api = api.lockedLogOfThisSession()
+        let found = try await api.backedUpLog()
+        guard let mine = log() else { return }
+        var memory = memory(accountID)
+        guard let found, !memory.off else { return try leaveOff(accountID) }
+        if try canOpen(found, accountID) { return show(.idle, accountID) }
+        guard found.version == version else { throw newer(found, accountID) }
+        memory.version = version
+        remember(memory, accountID)
         // Kept before it's sent, so if the answer gets lost, the next sync can open what landed.
         let key = try newKey(accountID)
         let keyID = LogSeal.keyID(key)
         let blob = try LogSeal.lock(mine, key: key, accountID: accountID)
-        var saved: Int?
+        let saved: Int
         do { saved = try await api.replaceBackedUpLog(version: version, with: blob, keyID: keyID) } catch let problem {
             let refused = if case PoopalzServiceError.api(409, _, _) = problem { true } else { false }
             let left: LockedLog?
             do { left = try await api.backedUpLog() } catch { throw problem }
-            if left?.keyId == keyID {
-                saved = left?.version
-            } else if !refused {
+            if refused, left?.keyId != keyID { try? keys.delete(keyID, accountID: accountID) }
+            guard let left else { return try leaveOff(accountID) }
+            if left.keyId == keyID {
+                saved = left.version
+            } else if try canOpen(left, accountID) {
+                return show(.idle, accountID)
+            } else {
+                if refused { throw newer(left, accountID) }
                 throw problem
-            } else if let left {
-                try? keys.delete(keyID, accountID: accountID)
-                if current == accountID, status == .needsKey { lockedOut = left.version }
-                throw NewerBackup()
             }
-            // Refused with nothing there: another phone stopped the backup. You asked for one, so the next sync makes the first.
         }
-        started(Memory(keyID: keyID, version: saved), accountID, stillHere: log() != nil)
+        if self.memory(accountID).off { return try leaveOff(accountID) }
+        // Any other version means this phone's memory was erased, or that a sync or turning backup on has moved it on since.
+        if self.memory(accountID).version == version { remember(Memory(keyID: keyID, version: saved), accountID) }
+        show(.idle, accountID)
     }
 
-    /// Someone who signed out on the way, and whose memory was erased, isn't written down again. The key opens the backup if they're back.
-    private func started(_ memory: Memory, _ accountID: String, stillHere: Bool) {
-        if stillHere || remembered.contains(accountID) { remember(memory, accountID) }
-        show(.idle, accountID)
+    private func canOpen(_ backup: LockedLog, _ accountID: String) throws -> Bool { try keys.key(backup.keyId, accountID: accountID) != nil }
+
+    private func newer(_ backup: LockedLog, _ accountID: String) -> NewerBackup {
+        if current == accountID, status == .needsKey { lockedOut = backup.version }
+        return NewerBackup()
+    }
+
+    /// The backup was stopped, so starting over doesn't bring it back. Unless it has been turned on since: then the next sync does.
+    private func leaveOff(_ accountID: String) throws {
+        let memory = memory(accountID)
+        guard memory.off || memory.version != nil else { return show(.idle, accountID) }
+        remember(Memory(off: true), accountID)
+        show(.off, accountID)
+        throw Stopped()
     }
 
     /// Says so, if it's still this account's `status`.

@@ -2524,6 +2524,9 @@ struct AppModelTests {
         #expect(model.backup.status == .needsKey)
         await fake.holdBackups(true)
         let startingOver = Task { try? await model.startBackupOver(losing: 1) }
+        // It reads the backup, then swaps it. The swap is on its way when the guest signs in.
+        try await wait { await fake.heldBackupCount == 1 }
+        await fake.letBackupsGo()
         try await aGuestLogsOneBeforeTheBackupAnswers(model, fake)
         await startingOver.value
         let aris = await fake.lockedLog(of: "ari")
