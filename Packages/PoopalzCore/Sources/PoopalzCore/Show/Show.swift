@@ -7,7 +7,7 @@
 /// Everybody on stage is the same kind of actor: they all blink, breathe, look at things, wobble when poked and get bored in
 /// their own time. Nobody is a prop.
 public struct Show: Sendable {
-    /// What he's come as. A different one each day.
+    /// What he's come as. He changes whenever you aren't looking, and wears all of them before any comes round again.
     public enum Outfit: String, Sendable, CaseIterable, Codable { case roll, shades, tash, cape, plunger, wrap, snorkel, crown, bow, bare, party, chef, pirate, topHat, cowboy, headphones, duck, graduate, woolly, viking, halo }
     /// When in the day it is, for how he says hello.
     public enum Part: Sendable, Equatable { case morning, day, evening, night }
