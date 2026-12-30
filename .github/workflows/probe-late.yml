@@ -1,0 +1,33 @@
+name: Ask the recorder what it left out
+on: { push: { branches: [probe/435-late-frames] } }
+permissions: { contents: read }
+jobs:
+  late:
+    strategy: { fail-fast: false, matrix: { load: [0, 6] } }
+    runs-on: xcode-27
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/select-xcode
+      - continue-on-error: true
+        run: |
+          set -uo pipefail
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/x.sh" https://raw.githubusercontent.com/ourostack/ouro-ui-apple/c033da3a75dcb42bddb8e678777a69ac922a3212/scripts/install-xcodegen.sh
+          bash "$RUNNER_TEMP/x.sh" --prefix "$RUNNER_TEMP/xcodegen"; export PATH="$RUNNER_TEMP/xcodegen/bin:$PATH"
+          xcodegen generate
+          RT="$(xcrun simctl list runtimes -j | jq -r '[.runtimes[]|select(.isAvailable and (.identifier|test("iOS-[0-9-]+$")))]|last.identifier')"
+          SIM="$(xcrun simctl create probe-duo "iPhone Duo" "$RT")"; echo "$RT $SIM"
+          xcrun simctl boot "$SIM"; xcrun simctl bootstatus "$SIM" -b >/dev/null
+          mkdir -p out
+          D=(-project Poopalz.xcodeproj -scheme Poopalz -destination "id=$SIM" -only-testing:PoopalzUITests/LateProbe CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO)
+          xcodebuild build-for-testing -quiet "${D[@]}" > out/build.txt 2>&1 || true; grep "error:" out/build.txt | sort -u | head
+          for ((i = 0; i < ${{ matrix.load }}; i++)); do yes > /dev/null & done
+          xcodebuild test-without-building "${D[@]}" -resultBundlePath out/T.xcresult > out/log.txt 2>&1 || true
+          killall yes 2>/dev/null; sysctl -n hw.ncpu vm.loadavg
+          grep -E "PROBE|error:" out/log.txt | sort -u | head -60 || true
+          xcrun xcresulttool export attachments --path out/T.xcresult --output-path out/all || true
+          jq -r '.[].attachments[] | "\(.exportedFileName)\t\(.suggestedHumanReadableName)"' out/all/manifest.json | while IFS=$'\t' read -r f n; do case "$f" in *.txt) cp "out/all/$f" "out/$n";; esac; done
+          rm -rf out/all out/T.xcresult; true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "late-${{ matrix.load }}", path: out }
