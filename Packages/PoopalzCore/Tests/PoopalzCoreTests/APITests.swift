@@ -198,6 +198,7 @@ private actor CountingProver: RequestProver {
         tokens.setToken(nil)
         _ = try await api.inviter(code: "k7qp2xwmab")
         #expect(StubProtocol.requests.map { $0.value(forHTTPHeaderField: "Authorization") } == ["Bearer t0k", nil])
+        #expect(StubProtocol.requests.map { $0.url?.query } == [nil, "signedOut=1"])
     }
 
     @Test func aTextedInviteSaysWhoItWentToAsHashesOnly() async throws {

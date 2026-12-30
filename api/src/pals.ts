@@ -48,23 +48,27 @@ async function pairUp(c: Ctx, account: Account, pal: Person, code: string | null
  * they're signed in: your own invite, a pal's and one across a block don't count. The website can't tell who it is.
  */
 export async function inviteOpened(c: Parameters<typeof notify>[0], code: string, openerId: string | null = null): Promise<void> {
+  const at = nowIso();
+  let tries = 0;
+  // The first try may have worked and only the answer got lost, so the next one takes its own mark for a yes.
   const opened = await again(() => c.env.DB.prepare(
-    `UPDATE invites SET opened_at = ?1 WHERE code = ?2 AND opened_at IS NULL AND (?3 IS NULL OR (account_id <> ?3
+    `UPDATE invites SET opened_at = ?1 WHERE code = ?2 AND (opened_at IS NULL OR (?4 > 0 AND opened_at = ?1)) AND (?3 IS NULL OR (account_id <> ?3
        AND NOT EXISTS (SELECT 1 FROM pals WHERE account_id = ?3 AND pal_id = invites.account_id)
        AND NOT EXISTS (SELECT 1 FROM blocks WHERE (account_id = ?3 AND blocked_id = invites.account_id) OR (account_id = invites.account_id AND blocked_id = ?3))))
      RETURNING code, account_id, joined_id`,
-  ).bind(nowIso(), code.toLowerCase(), openerId).first<{ code: string; account_id: string; joined_id: string | null }>());
+  ).bind(at, code.toLowerCase(), openerId, tries++).first<{ code: string; account_id: string; joined_id: string | null }>());
   // Whoever it was for may have joined some other way, and that was the bigger news.
   if (opened && !opened.joined_id) notify(c, [opened.account_id], openerId ?? opened.account_id, "opened", (line) => buildOpenedPush(opened.code, line));
 }
 
-/** Who an invite is from, so the app can say so before you accept. Only someone holding the code can ask. A signed-in app asking has opened it. */
+/** Who an invite is from, so the app can say so before you accept. Only someone holding the code can ask. An app that says who's asking, or that nobody is signed in, has opened it. */
 export async function getInvite(c: Ctx): Promise<Response> {
   await enforce(c.env.DB, [[LIMITS.palsPerIp, clientIp(c.request)]]);
   const from = await inviterOf(c.env.DB, decodeURIComponent(c.params[0]).toLowerCase());
   if (!from) throw new ApiError(404, "invite_not_found", "No pal has that invite code.");
-  // Builds that don't say who's asking may be asking about their own.
-  if (bearer(c.request)) later(c, async () => inviteOpened(c, decodeURIComponent(c.params[0]), (await authenticate(c)).id));
+  // Builds from before 30 December 2026 say neither, so they may be asking about their own.
+  const signedIn = !!bearer(c.request);
+  if (signedIn || new URL(c.request.url).searchParams.has("signedOut")) later(c, async () => inviteOpened(c, decodeURIComponent(c.params[0]), signedIn ? (await authenticate(c)).id : null));
   return json({ from: { name: from.name, handle: from.handle } });
 }
 

@@ -155,7 +155,7 @@ describe("an invite that's opened", () => {
 
   it("isn't told when it's your own, a pal's or across a block, or when the app doesn't say who's asking", async () => {
     const [ari, sam, kim, lee] = [await account("Ari"), await account("Sam"), await account("Kim"), await account("Lee")];
-    await palUp(ari, sam);
+    for (const pal of [sam, kim, lee]) await palUp(ari, pal);
     await post(ari, "/v1/blocks", { id: kim.id });
     await post(lee, "/v1/blocks", { id: ari.id });
     await allowPushes(ari);
@@ -165,6 +165,53 @@ describe("an invite that's opened", () => {
     expect(await openedAt(code)).toBeNull();
     await openInApp(code, await account("Max"));
     expect(sent).toHaveLength(1);
+  });
+
+  it("is told when somebody opens it before they've signed in", async () => {
+    const ari = await account("Ari");
+    await allowPushes(ari);
+    const code = await invited(ari);
+    for (let i = 0; i < 2; i++) expect((await call(`/v1/invites/${code}?signedOut=1`, { env: pushEnv })).status).toBe(200);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("is told once when the database marked it and only the answer got lost, or never got to it", async () => {
+    const ari = await account("Ari");
+    await allowPushes(ari);
+    for (const marks of [true, false]) {
+      sent = [];
+      let lost = 0;
+      const prepare = (text: string) => {
+        const real = env.DB.prepare(text);
+        if (!text.startsWith("UPDATE invites SET opened_at") || lost) return real;
+        return { bind: (...values: unknown[]) => ({ first: async () => {
+          lost++;
+          if (marks) await real.bind(...values).first();
+          throw new Error("the answer got lost");
+        } }) };
+      };
+      const ctx = createExecutionContext();
+      const code = await invited(ari);
+      await inviteOpened({ env: { ...pushEnv, DB: { prepare, batch: (all: D1PreparedStatement[]) => env.DB.batch(all) } as unknown as D1Database }, exec: ctx }, code);
+      await waitOnExecutionContext(ctx);
+      await openOnTheWeb(code);
+      expect(lost).toBe(1);
+      expect(sent).toHaveLength(1);
+    }
+  });
+
+  it("waits beside what else happened until Ari can be told, and takes the place of none of it", async () => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    const [one, two, back] = [await invited(ari), await invited(ari), await invited(ari)];
+    await post(sam, "/v1/requests", { handle: ari.handle });
+    await openInApp(one, sam);
+    await openOnTheWeb(two);
+    await openOnTheWeb(back);
+    await call(`/v1/invites/${back}`, { method: "DELETE", token: ari.token });
+    await allowPushes(ari);
+    expect(sent.filter((words) => words.includes("wants to be your pal"))).toHaveLength(1);
+    expect(sent.filter((words) => words.includes("invite"))).toHaveLength(2);
+    expect(sent).toHaveLength(3);
   });
 
   it("isn't told of a link anybody can use, one taken back, or one they've already joined with", async () => {

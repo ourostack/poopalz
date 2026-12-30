@@ -157,7 +157,8 @@ export async function tell(c: Pick<Ctx, "env"> & Later, note: Note, late = false
           `INSERT INTO missed (account_id, from_id, kind, payload, created_at) SELECT value, ?2, ?3, ?4, ?5 FROM json_each(?1) WHERE true
            ON CONFLICT DO UPDATE SET payload = excluded.payload, created_at = excluded.created_at WHERE excluded.created_at >= created_at`,
         )
-        .bind(JSON.stringify(missed), from, message.payload.kind, JSON.stringify({ ...message.payload, collapseId: message.collapseId, kept: {
+        // Each invite has a place of its own, so hearing it was opened never costs you what else they did, or another one.
+        .bind(JSON.stringify(missed), from, invite ? `invite ${invite}` : message.payload.kind, JSON.stringify({ ...message.payload, collapseId: message.collapseId, kept: {
           // A reaction may have become a picture, or stopped being one, and what it's counted as says which.
           news: news ? message.counts[0] as News : null, line: n, theirs: message.theirs, streak: message.streak,
         } satisfies Kept }), at)
