@@ -7,7 +7,7 @@ sys.path.insert(0, str(here))
 import again, pick, untested
 
 os.environ.pop("GITHUB_OUTPUT", None); os.environ.pop("GITHUB_STEP_SUMMARY", None)
-A, T = "Poopalz/A.swift", "Duo tour / Duo tour / Poopalz on an iPhone Duo"
+A, T, DUO = "Poopalz/A.swift", "Duo tour / Duo tour / Poopalz on an iPhone Duo", "Ouro Feel, shut Duo / Poopalz Duo on iPhone Duo"
 
 
 def sh(*args): return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args], check=True, capture_output=True, text=True).stdout.strip()
@@ -54,7 +54,7 @@ class History:
         def job(name, runs): return {"id": n, "name": name, "status": "completed", "html_url": "u", "steps": [1], "started_at": str(n), "run_attempt": 1,
                                      "conclusion": "skipped" if not runs else "failure" if name in fails else "cancelled" if name in limit else "success"}
         phones, tour = "phones: yes" in asked, "tour: yes" in asked
-        self.jobs[n] = [job(pick.ASKS, True), job(pick.PHONE, phones), job("Sites", True), job(T if tour else pick.TOUR, tour)]
+        self.jobs[n] = [job(pick.ASKS, True), job(pick.PHONE, phones), job(DUO, phones), job("Sites", True), job(T if tour else pick.TOUR, tour)]
         self.runs.append({"id": n, "head_sha": sha, "event": "push", "status": "completed", "run_attempt": 1, "html_url": "u", "created_at": f"{n:03}"})
         return n
 
@@ -62,6 +62,13 @@ class History:
         self.runs[run - 1]["run_attempt"] = attempt
         self.say(again, str(run), str(attempt))
     def ships(self): return self.say(pick).startswith("Publishing")
+    def felt(self):
+        """Whether TestFlight can go without running Ouro Feel on a shut Duo itself."""
+        with tempfile.NamedTemporaryFile("r") as f:
+            os.environ["GITHUB_OUTPUT"] = f.name
+            try: self.say(pick)
+            finally: del os.environ["GITHUB_OUTPUT"]
+            return "felt=true" in f.read()
 
 
 def check(what, ok): assert ok, what; print("ok  ", what)
@@ -93,6 +100,12 @@ pick.api = stale
 check("nor when it starts again just after pick.py listed the runs", not h.ships())
 pick.api = h.api; n = h.push("sites/x.html")
 check("and a site change meanwhile takes no Mac for the phones", h.jobs[n][1]["conclusion"] == "skipped")
+h = History(); h.push("Poopalz/B.swift"); h.push("sites/x.html")
+check("a build takes CI's Ouro Feel on a shut Duo, though a site changed since", h.ships() and h.felt())
+h = History(); a = h.push("Poopalz/B.swift", fails=[DUO])
+check("and a shut Duo that fails holds the app", not h.ships())
+h = History(); a = h.push("Poopalz/B.swift"); h.jobs[a] = [j for j in h.jobs[a] if j["name"] != DUO]
+check("without one in CI, TestFlight runs it, and the tour doesn't stand in for it", h.ships() and not h.felt())
 h = History(); h.push("Poopalz/B.swift", fails=[pick.ASKS])
 check("when the job that decides what runs fails, the tests still count", h.ships())
 h = History(); a = h.push("Poopalz/B.swift", limit=[pick.PHONE]); h.after(a)

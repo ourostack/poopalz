@@ -6,7 +6,10 @@ for a commit whose app is the same as the one it ran on, and a run that left the
 Every start works the answer out again from GitHub's records, so a missed, cancelled or unfinished run never holds back
 a later commit.
 
-    pick.py <owner/repo>    writes publish= and sha= to $GITHUB_OUTPUT, and why to the run's summary
+The kit wants Ouro Feel on a shut iPhone Duo on the very commit that goes out. main's CI does that too, so among commits with
+the same app the one that has it goes, and the build doesn't wait for one more Mac (#460).
+
+    pick.py <owner/repo>    writes publish=, sha= and felt= to $GITHUB_OUTPUT, and why to the run's summary
 """
 import json, os, re, subprocess, sys
 
@@ -27,7 +30,7 @@ PHONE, TOUR, ASKS = "App tests (simulator)", "Duo tour", "Is this app untested?"
 
 def choose(commits, last, ci, tours, changed, attempts=lambda sha: 0):
     """(sha or None, why). commits: main's since the last build, newest first. ci and tours: finished runs, newest first,
-    each {sha, passed, url}, and again=True while one that finished runs again. changed(a, b): the paths that differ.
+    each {sha, passed, url}, and again=True while one that finished runs again. A CI run has felt=True when the shut Duo passed in it. changed(a, b): the paths that differ.
     attempts(sha): how many times this commit's publish has started."""
     def app(a, b): return [p for p in changed(a, b) if not (NOT_THE_APP.match(p) or TESTS.match(p))]
     def screen(a, b): return [p for p in changed(a, b) if not (NOT_ON_SCREEN.match(p) or TESTS.match(p))]
@@ -46,6 +49,8 @@ def choose(commits, last, ci, tours, changed, attempts=lambda sha: 0):
         if not (tour and tour["passed"] and run and run["passed"]): continue
         # A publish that keeps failing would otherwise take a Mac at every check, with a new upload each time.
         if attempts(sha) >= 2: return None, f"No build: publishing {sha[:7]} has already been tried twice. Start TestFlight by hand to try again."
+        # Only until it has been tried: a publish that failed may have been fixed since, in a change that isn't the app.
+        if run.get("felt") and not attempts(run["sha"]): sha = run["sha"]
         def on(r): return "it" if r["sha"] == sha else f"{r['sha'][:7]}, where the app is the same"
         return sha, f"For {sha[:7]}, [CI]({run['url']}) passed on {on(run)}, and the [Duo tour]({tour['url']}) passed on {on(tour)}."
     return None, f"No build: {', and '.join(stopped)}." if stopped else waiting
@@ -61,6 +66,12 @@ def runs_on_main(repo, workflow, ours):
     """This workflow's runs on main, newest first. A pull request's run never counts, whatever its branch is called."""
     return [r for r in api(f"repos/{repo}/actions/workflows/{workflow}/runs?branch=main&per_page=100")["workflow_runs"]
             if r["event"] in ("push", "workflow_dispatch") and r["head_sha"] in ours]
+
+
+def felt(jobs):
+    """Did Ouro Feel pass on a shut Duo here? By the name the kit goes by; the tour's says "on an iPhone Duo"."""
+    ends = {j["conclusion"] for j in jobs if " on iPhone Duo" in j["name"]} - {"skipped"}
+    return ends == {"success"}
 
 
 def is_tour(job): return job["name"].split(" / ")[0] == TOUR
@@ -92,7 +103,8 @@ def halves(repo, runs):
             if v == "running" and n == 1: continue
             # What had passed isn't what is running again.
             if v == "running" and verdict(jobs(n - 1), tour) == "passed": v = "passed"
-            if v: into.append({"sha": r["head_sha"], "passed": v == "passed", "again": v == "running", "url": r["html_url"], "at": r["created_at"]})
+            if v: into.append({"sha": r["head_sha"], "passed": v == "passed", "again": v == "running", "url": r["html_url"], "at": r["created_at"],
+                                **({} if tour else {"felt": felt(now)})})
     return ci, tours
 
 
@@ -121,7 +133,7 @@ def main():
                       lambda a, b: git("diff", "--name-only", "--no-renames", a, b),
                       # testflight.yml leaves one pending status on the commit each time it starts a publish.
                       lambda sha: sum(x["context"] == "TestFlight" and x["state"] == "pending" for x in api(f"repos/{repo}/commits/{sha}/statuses?per_page=100")))
-    with open(os.environ.get("GITHUB_OUTPUT", "/dev/null"), "a") as f: f.write(f"publish={'true' if sha else 'false'}\nsha={sha or ''}\n")
+    with open(os.environ.get("GITHUB_OUTPUT", "/dev/null"), "a") as f: f.write(f"publish={'true' if sha else 'false'}\nsha={sha or ''}\nfelt={'true' if any(r['sha'] == sha and r['felt'] for r in ci) else 'false'}\n")
     with open(os.environ.get("GITHUB_STEP_SUMMARY", "/dev/null"), "a") as f: f.write(why + "\n")
     print(f"{'Publishing ' + sha if sha else 'No new build'}. {why} Last build: {tag or 'none'}.")
     # The title is what the list of waits goes by: ourostack/.github tools/waiting/waiting.mjs.

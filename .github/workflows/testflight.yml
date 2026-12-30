@@ -44,6 +44,7 @@ jobs:
       publish: ${{ steps.pick.outputs.publish }}
       sha: ${{ steps.pick.outputs.sha }}
       last: ${{ steps.last.outputs.sha }}
+      felt: ${{ steps.pick.outputs.felt }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -80,11 +81,12 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state=pending -f context=TestFlight -f description="Publishing to TestFlight" \
             -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --silent
 
-  # On the very commit that goes out. The kit sends no iPhone build without it, not even one started by hand.
+  # On the very commit that goes out, unless main's CI did it there (felt). The kit sends no iPhone build without it, not even
+  # one started by hand.
   feel:
     name: Ouro Feel
     needs: pick
-    if: needs.pick.outputs.publish == 'true'
+    if: needs.pick.outputs.publish == 'true' && needs.pick.outputs.felt != 'true'
     permissions: { contents: read, issues: write } # a phone that stalls goes on an issue here (ouro-ui-apple#558)
     uses: ourostack/ouro-ui-apple/.github/workflows/feel-phones.yml@main
     with:
@@ -101,7 +103,7 @@ jobs:
   publish:
     name: Publish to TestFlight
     needs: [pick, feel]
-    if: needs.pick.outputs.publish == 'true'
+    if: ${{ !cancelled() && needs.pick.outputs.publish == 'true' && (needs.feel.result == 'success' || needs.pick.outputs.felt == 'true') }}
     permissions: { contents: write, checks: read, actions: read }
     # Xcode 27.1 is the first with the iPhone Duo's hinge APIs: an older one builds the app without its Duo layout.
     runs-on: xcode-27
@@ -252,7 +254,7 @@ jobs:
         run: |
           # tags.py reads these words back.
           if [[ "$OUT" == success ]]; then state=success; says="Build $BUILD is on TestFlight"
-          elif [[ "$FEEL" != success ]]; then state=failure; says="Not sent: Ouro Feel didn't pass"; else state=failure; says="Publishing to TestFlight failed"; fi
+          elif [[ "$FEEL" != success && "$FEEL" != skipped ]]; then state=failure; says="Not sent: Ouro Feel didn't pass"; else state=failure; says="Publishing to TestFlight failed"; fi
           gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state="$state" -f context=TestFlight -f description="$says" \
             -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --silent
       # A run of its own, so the next build never waits for it.
