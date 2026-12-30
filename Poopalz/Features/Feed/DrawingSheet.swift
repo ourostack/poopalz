@@ -103,7 +103,7 @@ private struct Paper: UIViewRepresentable {
 
     func updateUIView(_ canvas: PKCanvasView, context: Context) {
         canvas.tool = PKInkingTool(.monoline, color: ink, width: 16)
-        pen.follow()
+        pen.follow($drawing)
     }
 }
 
@@ -134,9 +134,11 @@ private struct Paper: UIViewRepresentable {
         return told
     }
 
-    /// Takes what's on the page if somebody else put it there.
-    func follow() {
-        guard let canvas, let page, page.wrappedValue != told else { return }
+    /// Takes what's on the page if somebody else put it there. While the screen is being drawn, a page it was given
+    /// earlier still reads as it was then, so it needs the one being drawn.
+    func follow(_ page: Binding<PKDrawing>) {
+        self.page = page
+        guard let canvas, page.wrappedValue != told else { return }
         told = page.wrappedValue
         isFollowing = true
         canvas.drawing = told
