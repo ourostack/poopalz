@@ -50,6 +50,18 @@ struct AppModelTests {
         #expect(model.ideas?.draft == "")
     }
 
+    /// Everybody who updates is already signed in, with an account saved before our server gave out codes.
+    @Test func updatingTheAppBringsTheIdeaBoard() async throws {
+        var ari = Account(id: "a", name: "Ari", handle: "ari_g", inviteCode: "x", signIns: ["apple"])
+        defaults.set(try JSONEncoder.poopalz.encode(ari), forKey: "poopalz.account")
+        ari.ideasCode = String(repeating: "a", count: 64)
+        let model = AppModel(api: FakePoopalzService(account: ari), tokens: MemoryTokenStore("t"), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, ideaBoards: .pretend())
+        #expect(model.account?.id == "a")
+        #expect(model.ideas == nil)
+        await model.findIdeas()
+        #expect(model.ideas != nil)
+    }
+
     @Test func nothingYouWriteIsLookedUpBeforeYouSendIt() {
         #expect(IdeaBoards.service("rehearsal", at: URL(string: "http://127.0.0.1:9")!).store(String(repeating: "a", count: 64)).find == nil)
     }

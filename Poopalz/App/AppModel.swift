@@ -590,6 +590,16 @@ final class AppModel {
         ideas = Ideas(words: IdeaBoards.words, store: ideaBoards.store(code))
     }
 
+    /// Whoever signed in on a build from before the idea board has no code here yet.
+    func findIdeas() async {
+        guard isSignedIn, let id = account?.id, account?.ideasCode == nil else { return }
+        let session = session
+        do {
+            let me = try await api.me()
+            if account?.id == id, self.session == session { refresh(me) }
+        } catch { noteFailure(error, for: id, in: session) }
+    }
+
     private func eraseLog(of id: String?) {
         let theirs = logID == id ? log : (try? file(of: id).load()) ?? GutLog()
         privatePictures.delete(theirs.entries.map(\.id))
@@ -2182,6 +2192,7 @@ final class AppModel {
         Task { await forgetDeletedAccounts() }
         guard isOnboarded else { return }
         noteZone()
+        Task { await findIdeas() }
         await registerForPushIfAllowed()
         await flushOutbox(force: true)
         await refreshFeed()
