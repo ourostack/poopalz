@@ -59,18 +59,21 @@ export const NEWS = {
     "📬 Your invite just got opened. Have a look in My Pals.",
     "🚪 Somebody's at the door! They opened your invite. Take a look in My Pals.",
   ],
-  // Its title says what a tap does. This says who and where, and stays true when they've gone again. One name or several.
-  // A banner shows about 83 characters and cuts off the rest, so these leave room for two of the longest names.
+  // Its title: who came and where, still true when they've gone again. One name or several. `LATE` goes under it. Never "too
+  // late": people read that as somebody who didn't make it to the toilet in time.
   late: [
-    "🚪 {name} came to your loo too late.",
-    "🧻 {name} got to your loo too late.",
-    "👋 {name} found you'd left your loo.",
+    "🚪 {name} popped into your loo",
+    "👋 {name} came by your loo",
+    "🧻 {name} turned up in your loo",
   ],
   signup: [
     "👋 Somebody you invited just signed up! You're pals once they say yes.",
     "🚪 Somebody you invited is here! You're pals once they say yes.",
   ],
 } satisfies Record<string, string[]>;
+
+/** Why you missed them, and what a tap does. It can't promise they're still there. */
+export const LATE = "You'd already flushed! Tap to see if they're still in there.";
 
 const put = (text: string, blanks: Record<string, string>) => text.replace(/\{(name|emoji)\}/g, (_, blank: string) => blanks[blank]);
 const fill = (all: string[], line: number, blanks: Record<string, string>) => put(all[line % all.length], blanks);
@@ -202,7 +205,7 @@ export function buildLatePush(names: string[], dropId: string, line: number): Pu
   return {
     counts: ["late"],
     collapseId: `late-${dropId}`,
-    payload: { aps: { alert: { title: "Tap to go back in, no poo needed", body: fill(NEWS.late, line, { name: listed(names) }) }, sound: "default", "thread-id": "drops" }, kind: "late", dropId },
+    payload: { aps: { alert: { title: fill(NEWS.late, line, { name: listed(names) }), body: LATE }, sound: "default", "thread-id": "drops" }, kind: "late", dropId },
   };
 }
 

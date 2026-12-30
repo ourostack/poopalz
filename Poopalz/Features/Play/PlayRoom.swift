@@ -32,7 +32,7 @@ import SwiftUI
     /// Whose loo you came in to, when it isn't yours.
     var host: String?
     /// The pal you came to see, if they'd flushed by then.
-    private var late: String?
+    private(set) var late: String?
     /// You'd flushed, and came back to see who had come. It isn't another poo.
     private let returning: Bool
     var isBack: Bool { returning && !isPooping }
