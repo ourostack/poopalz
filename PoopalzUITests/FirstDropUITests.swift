@@ -422,7 +422,7 @@ final class FirstDropUITests: XCTestCase {
     func testADeadInviteSaysSo() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", "pals"])
         XCTAssertTrue(app.buttons["pals.addButton"].firstMatch.waitForExistence(timeout: patience))
-        app.open(URL(string: "poopalz://p/goneaway")!)
+        tapLink("poopalz://p/goneaway")
         let note = app.staticTexts["This invite has gone down the drain"].firstMatch
         XCTAssertTrue(note.waitForExistence(timeout: patience))
         XCTAssertFalse(app.staticTexts["Add a pal?"].exists)
@@ -447,7 +447,7 @@ final class FirstDropUITests: XCTestCase {
         // One that works gets its question the same way.
         add.tap()
         XCTAssertTrue(app.textFields["pals.code"].firstMatch.waitForExistence(timeout: patience))
-        app.open(URL(string: "poopalz://p/nina4242")!)
+        tapLink("poopalz://p/nina4242")
         let offer = app.staticTexts["Add a pal?"].firstMatch
         XCTAssertTrue(offer.waitForExistence(timeout: patience))
         wait(for: "isHittable == true", on: offer)
@@ -466,9 +466,17 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(solo.isHittable, "the step can't be reached under the note")
     }
 
+    /// Opens a link as if tapped in a text, with the app as it was left. `app.open` would start the app over.
+    private func tapLink(_ link: String) {
+        XCUIDevice.shared.system.open(URL(string: link)!)
+        // Some versions of iOS ask first.
+        let yes = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Open"].firstMatch
+        if yes.waitForExistence(timeout: 3) { yes.tap() }
+    }
+
     /// Opens an old invite link and waits until the note can be touched.
     private func openDeadInvite(_ app: XCUIApplication) {
-        app.open(URL(string: "poopalz://p/goneaway")!)
+        tapLink("poopalz://p/goneaway")
         let note = app.staticTexts["This invite has gone down the drain"].firstMatch
         XCTAssertTrue(note.waitForExistence(timeout: patience))
         wait(for: "isHittable == true", on: note)
@@ -517,14 +525,14 @@ final class FirstDropUITests: XCTestCase {
         proof("dead-invite-duo")
         // An answer that takes its time leaves what you've opened since alone, and is there when you close it.
         let note = app.staticTexts["This invite has gone down the drain"].firstMatch
-        app.open(URL(string: "poopalz://p/goneslowly")!)
+        tapLink("poopalz://p/goneslowly")
         XCTAssertTrue(note.waitForNonExistence(timeout: patience))
         app.buttons["duo.code"].tap()
         let code = app.textFields["pals.code"].firstMatch
         XCTAssertTrue(code.waitForExistence(timeout: patience))
         code.tap()
         type("nina", into: code)
-        XCTAssertFalse(code.waitForNonExistence(timeout: 8), "the late answer closed it")
+        XCTAssertFalse(code.waitForNonExistence(timeout: 16), "the late answer closed it")
         XCTAssertEqual(code.value as? String, "nina", "what you typed stays")
         app.buttons["pals.addClose"].firstMatch.tap()
         XCTAssertTrue(note.waitForExistence(timeout: patience))
