@@ -5,7 +5,7 @@ on:
   pull_request:
     paths: &paths [Packages/PoopalzPages/**, Packages/PoopalzCore/Package.swift, Packages/PoopalzCore/Sources/PoopalzRules/**, pages/**, .github/workflows/the-toilet.yml]
   push:
-    branches: [main, the-toilet]
+    branches: [main]
     paths: *paths
 
 permissions:
