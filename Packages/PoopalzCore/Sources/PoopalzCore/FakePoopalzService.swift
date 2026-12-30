@@ -596,10 +596,40 @@ public actor FakePoopalzService: PoopalzService {
         stopped.append(dropID)
     }
 
-    public func play(dropID: String, loo: Company, back: String?) async throws -> any PlayLine {
+    /// Pals' drops whose loo is empty and can still be gone in to.
+    private var flushed: Set<String> = []
+    public func setFlushed(_ ids: Set<String>) { flushed = ids }
+    /// Whether each `play` was coming back to see who came.
+    public private(set) var returns: [Bool] = []
+    private var visits: [LateVisit] = []
+    public func setWaiting(_ visits: [LateVisit]) { self.visits = visits }
+    public private(set) var seen: [LateVisit] = []
+    private var seenErrors: [PoopalzServiceError] = []
+    public func setSeenErrors(_ errors: [PoopalzServiceError]) { seenErrors = errors }
+
+    public func waiting() async throws -> [LateVisit] {
+        try check()
+        return visits
+    }
+
+    public func seen(_ visits: [LateVisit]) async throws {
+        try check()
+        if !seenErrors.isEmpty { throw seenErrors.removeFirst() }
+        seen += visits
+        self.visits.removeAll(where: visits.contains)
+    }
+
+    public func play(dropID: String, loo: Company, back: String?, returning: Bool, late: Bool) async throws -> any PlayLine {
         try check()
         backs.append(back)
+        returns.append(returning)
         guard let item = items.first(where: { $0.id == dropID }) else { throw PoopalzServiceError.api(status: 404, code: "drop_not_found", message: "No such drop.") }
+        if item.mine ? returning : late && flushed.contains(dropID) && !live.contains(dropID) {
+            let line = FakeLine()
+            lines.append(line)
+            line.hear(.hi(you: 0, loo: "loo-\(dropID)", f: 0, people: [PlayPerson(seat: 0, name: account?.name)], late: item.mine ? nil : item.from.name))
+            return line
+        }
         guard item.mine || live.contains(dropID) else { throw PoopalzServiceError.api(status: 409, code: "not_there", message: "They've finished.") }
         let line = FakeLine()
         lines.append(line)

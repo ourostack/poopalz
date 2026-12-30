@@ -72,7 +72,7 @@ struct PalsView: View {
                 }
                 .sharedBackgroundVisibility(.hidden)
             }
-            .task { await model.refreshPals() }
+            .task { if model.isInFront { await model.refreshPals() } }
         }
         .ouroFoldSheet(isPresented: model.sheet($addSheet), surface: Palette.cream, closeLabel: nil) { AddPalSheet() }
         .ouroFoldSheet(isPresented: model.sheet($showingCode), surface: Palette.cream) { if let account = model.account { InviteCodeSheet(account: account) } }

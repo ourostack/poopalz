@@ -9,6 +9,7 @@ struct MainStage: View {
     @State private var pick = WheelPick()
     @State private var lid = LidMemory.live()
     @State private var show = ShowStage.live()
+    @Environment(\.ouroToast) private var toast
 
     var body: some View {
         FoldStage { stage, hinge in
@@ -25,6 +26,11 @@ struct MainStage: View {
             .onChange(of: stage, initial: true) { old, new in lid.moved(from: old, to: new) }
         }
         .onChange(of: model.lastLines, initial: true) { pick.sent(model.lastLines) }
+        .onChange(of: model.poopingRun, initial: true) { _, run in
+            guard let run, !model.poopingPageIsUp else { return }
+            toast(run.words, tone: run == .worked ? .success : .warning)
+            model.saidPoopingRun()
+        }
         .environment(pick)
         .environment(lid)
         .environment(show)
