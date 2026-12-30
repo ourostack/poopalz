@@ -32,11 +32,12 @@ test("an invite that lost its code is a broken one", async (t) => {
   t.mock.method(globalThis, "fetch", async () => Response.json({ results: [] }));
   const said = {};
   globalThis.HTMLRewriter = class {
-    on(selector, { element }) { element({ setInnerContent: (words) => { said[selector] = words; }, setAttribute() {}, remove: () => { said[selector] = null; } }); return this; }
+    on(selector, { element }) { element({ setInnerContent: (words) => { said[selector] = words; }, setAttribute() {}, remove: () => { said[selector] = null; }, removeAttribute: (name) => { said[selector] = `no longer ${name}`; } }); return this; }
     transform(page) { return page; }
   };
   t.after(() => { delete globalThis.HTMLRewriter; });
   await worker.fetch(new Request("https://poopalz.com/p"), { ASSETS: { fetch: async () => new Response("the invite page") } });
   assert.equal(said["[data-invite-title]"], BROKEN.title);
   assert.equal(said["[data-invite]"], null);
+  assert.equal(said["[data-invite-dead]"], "no longer hidden");
 });

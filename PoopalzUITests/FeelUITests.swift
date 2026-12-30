@@ -18,8 +18,7 @@ final class FeelUITests: XCTestCase {
                 app.launch()
                 // The loo, which covers the wheel once you've dropped.
                 if tab == "dropped" {
-                    XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience), "the wheel didn't open")
-                    app.buttons["wheel.drop"].tap()
+                    pressSend(in: app)
                 }
                 if tab == "settings" {
                     XCTAssertTrue(app.buttons["me.settings"].waitForExistence(timeout: patience), "Me didn't open")
@@ -239,6 +238,17 @@ final class FeelUITests: XCTestCase {
             let feel = OuroFeel(app)
             feel.expect(feel.nothingOpensUnasked())
         }
+    }
+    /// Changing your mind halfway never makes anything jump: the reactions put away as they fan out go back from where they are.
+    func testMovementsCarryOn() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", "feed"]
+        app.launchEnvironment = OuroFeel.injectedRecorderEnvironment ?? [:]
+        app.launch()
+        let react = app.buttons["feed.react"].firstMatch
+        XCTAssertTrue(react.waitForExistence(timeout: patience), "the feed didn't open")
+        let feel = OuroFeel(app)
+        feel.expect(feel.keepsMoving("react.Raised hands", whenPressing: "Close reactions") { react.tap() })
     }
     /// Watches once the app has finished fading in from launch, which a slow simulator can stretch (CI run 51278071219). A
     /// screen that never settles is watched all the same, and fails.
