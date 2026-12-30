@@ -24,7 +24,7 @@ concurrency:
 
 env:
   # Ouro UI's script, at a fixed commit.
-  SCRIPT: https://raw.githubusercontent.com/ourostack/ouro-ui-apple/ddd33bc925271216f8f01c8b00a628fd9684ddb4/scripts/site-pictures.sh
+  SCRIPT: https://raw.githubusercontent.com/ourostack/ouro-ui-apple/12e9f5a892c2b4d3cab0e32db382ea68832377e8/scripts/site-pictures.sh
 
 jobs:
   take:

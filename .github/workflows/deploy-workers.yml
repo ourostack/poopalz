@@ -51,7 +51,7 @@ jobs:
         if: steps.has.outputs.yes && startsWith(matrix.dir, 'sites/')
         run: |
           curl -fsSL --retry 5 -o "$RUNNER_TEMP/site-pictures.sh" \
-            https://raw.githubusercontent.com/ourostack/ouro-ui-apple/ddd33bc925271216f8f01c8b00a628fd9684ddb4/scripts/site-pictures.sh
+            https://raw.githubusercontent.com/ourostack/ouro-ui-apple/12e9f5a892c2b4d3cab0e32db382ea68832377e8/scripts/site-pictures.sh
           sh "$RUNNER_TEMP/site-pictures.sh" fetch app-pictures "${{ matrix.dir }}/public"
       - name: Build the site
         if: steps.has.outputs.yes && startsWith(matrix.dir, 'sites/')
