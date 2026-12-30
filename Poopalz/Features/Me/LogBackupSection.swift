@@ -71,8 +71,9 @@ struct LogBackupSection: View {
     }
 
     private func paste(_ key: String) {
+        let pasted = model.pasteBackupKey(key)
         Task {
-            switch await model.pasteBackupKey(key) {
+            switch await pasted.value {
             case .taken: break
             case .notAKey: toast("That isn't a Poopalz key.", tone: .destructive)
             case .forAnotherLog: toast("That key is for a different log.", tone: .destructive)

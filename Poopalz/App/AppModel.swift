@@ -1422,14 +1422,18 @@ final class AppModel {
 
     enum PastedKey { case taken, notAKey, forAnotherLog }
 
-    /// Tries a backup key copied from your other phone.
-    func pasteBackupKey(_ key: String) async -> PastedKey {
-        guard let id = account?.id, (try? backup.paste(key, accountID: id)) == true else { return .notAKey }
-        let session = session
-        await syncLog()
-        // Signing out stops the sync before it tries the key.
-        guard self.session == session, account?.id == id else { return .taken }
-        return backup.status == .needsKey ? .forAnotherLog : .taken
+    /// Keeps a backup key copied from your other phone, then tries it. Nothing is said once you've signed out.
+    func pasteBackupKey(_ key: String) -> Task<PastedKey, Never> {
+        let (id, session) = (account?.id, session)
+        let isKey = id.map { (try? backup.paste(key, accountID: $0)) == true }
+        return Task {
+            guard let isKey else { return .taken }
+            guard isKey else { return .notAKey }
+            await syncLog()
+            // Signing out stops the sync before it tries the key.
+            guard self.session == session, account?.id == id else { return .taken }
+            return backup.status == .needsKey ? .forAnotherLog : .taken
+        }
     }
 
     /// If it fails once you've signed out, whoever is here now isn't told: it wasn't theirs.

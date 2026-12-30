@@ -2453,11 +2453,13 @@ struct AppModelTests {
         await until { model.backup.status == .needsKey }
         #expect(model.backup.status == .needsKey)
         await fake.holdBackups(true)
-        let pasting = Task { await model.pasteBackupKey(String(repeating: "A", count: 43)) }
+        let key = String(repeating: "A", count: 43)
+        let pasting = model.pasteBackupKey(key)
         try await wait { await fake.heldBackupCount > 0 }
         if !stays { await model.signOut() }
         await fake.holdBackups(false)
         #expect(await pasting.value == (stays ? .forAnotherLog : .taken))
+        #expect(await model.pasteBackupKey("not a key").value == (stays ? .notAKey : .taken))
     }
 
     /// Signing out stops a backup that's going, so signing back in starts another.
