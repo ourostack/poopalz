@@ -1698,12 +1698,15 @@ struct AppModelTests {
     @Test func onlyOpeningTheAppTalksToTheServer() async throws {
         let phone = Phone()
         phone.answered = true
-        let fake = FakePoopalzService()
-        let model = try await onboarded(phone, on: fake, now: { today(10) })
-        let (registered, counted) = (phone.registered, await fake.counted.count)
-        await fake.setOffline(true)
-        _ = await model.drop(.coffee, to: .all)
-        await fake.setOffline(false)
+        // Signed up, and dropped one with no signal, before iOS closed the app. That launch has a phone and a server of its own,
+        // because what it starts can end after the next one has begun.
+        let before = FakePoopalzService()
+        let earlier = try await onboarded(Phone(), on: before, now: { today(10) })
+        await before.setOffline(true)
+        _ = await earlier.drop(.coffee, to: .all)
+        let fake = FakePoopalzService(account: try #require(earlier.account))
+        let model = AppModel(api: fake, tokens: MemoryTokenStore("t"), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, permission: phone.permission, now: { today(10) })
+        #expect(model.isOnboarded)
         var given: [[OutboxDrop]] = []
         model.handOver = { given.append($0) }
         #expect(!model.isInFront)
@@ -1712,13 +1715,13 @@ struct AppModelTests {
         #expect(phone.showedPooping == 1, "just been")
         #expect(given.isEmpty)
         #expect(model.outbox.items.count == 1)
-        #expect(phone.registered == registered)
-        #expect(await fake.counted.count == counted)
+        #expect(phone.registered == 0)
+        #expect(await fake.counted.isEmpty)
         #expect(!model.feedLoaded)
         await model.cameToFront()
         #expect(given.first?.count == 1)
         #expect(model.outbox.items.isEmpty)
-        #expect(phone.registered == registered + 1)
+        #expect(phone.registered == 1)
         #expect(model.feedLoaded)
         #expect(model.dropDown == .shows)
         model.wentAway()
