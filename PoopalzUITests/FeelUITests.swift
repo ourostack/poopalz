@@ -306,7 +306,7 @@ final class FeelUITests: XCTestCase {
         continueAfterFailure = true
         for (tab, thing, control) in [("feed", "react.Raised hands", "Close reactions"), ("wheel", "celebration.done", "celebration.done")] {
             let app = XCUIApplication()
-            // Your poo holds a pose: the loo waits about two seconds for his act, and the film ends after half a second of stillness.
+            // Your poo holds a pose: the loo waits about two seconds for his act, and the film gives it three to come up.
             app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzLine", "0", "-PoopalzTab", tab]
             app.launchEnvironment = OuroFeel.injectedRecorderEnvironment ?? [:]
             app.launch()
