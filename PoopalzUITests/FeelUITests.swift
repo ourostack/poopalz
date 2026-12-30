@@ -300,16 +300,25 @@ final class FeelUITests: XCTestCase {
             feel.expect(feel.nothingOpensUnasked())
         }
     }
-    /// Changing your mind halfway never makes anything jump: the reactions put away as they fan out go back from where they are.
+    /// Changing your mind halfway never makes anything jump: the reactions put away as they fan out go back from where they
+    /// are, and a loo flushed as it slides in still slides in.
     func testMovementsCarryOn() {
-        let app = XCUIApplication()
-        app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", "feed"]
-        app.launchEnvironment = OuroFeel.injectedRecorderEnvironment ?? [:]
-        app.launch()
-        let react = app.buttons["feed.react"].firstMatch
-        XCTAssertTrue(react.waitForExistence(timeout: patience), "the feed didn't open")
-        let feel = OuroFeel(app)
-        feel.expect(feel.keepsMoving("react.Raised hands", whenPressing: "Close reactions") { react.tap() })
+        continueAfterFailure = true
+        for (tab, thing, control) in [("feed", "react.Raised hands", "Close reactions"), ("wheel", "celebration.done", "celebration.done")] {
+            let app = XCUIApplication()
+            // Your poo holds a pose: the loo waits about two seconds for his act, and the film ends after half a second of stillness.
+            app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzLine", "0", "-PoopalzTab", tab]
+            app.launchEnvironment = OuroFeel.injectedRecorderEnvironment ?? [:]
+            app.launch()
+            let start = tab == "wheel" ? sendInItsPlace(in: app) : app.buttons["feed.react"].firstMatch
+            XCTAssertTrue(start.waitForExistence(timeout: patience), "\(tab) didn't open")
+            let feel = OuroFeel(app)
+            feel.expect(feel.keepsMoving(thing, whenPressing: control) {
+                // Filmed again: the last loo leaves some time after it is flushed.
+                _ = app.descendants(matching: .any)[thing].firstMatch.waitForNonExistence(timeout: patience)
+                start.tap()
+            })
+        }
     }
     /// Watches once the app has finished fading in from launch, which a slow simulator can stretch (CI run 51278071219). A
     /// screen that never settles is watched all the same, and fails.
