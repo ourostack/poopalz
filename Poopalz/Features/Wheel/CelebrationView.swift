@@ -23,8 +23,6 @@ struct CelebrationView: View {
                 room.open(with: own)
                 AccessibilityNotification.Announcement("\(celebration.sent ? "Dropped" : "Logged"). \(celebration.message)").post()
                 await room.rain()
-                // Once it has said how sending this one went.
-                room.showWhoCame(after: 5)
             }
     }
 

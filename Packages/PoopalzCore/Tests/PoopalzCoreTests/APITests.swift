@@ -172,7 +172,8 @@ private actor CountingProver: RequestProver {
         try await api.seen(visits)
         let sent = try #require(StubProtocol.requests.last)
         #expect(sent.url?.path == "/v1/waiting/seen")
-        #expect(try JSONDecoder().decode([String: [[String: String]]].self, from: #require(sent.httpBody)) == ["visits": [["dropId": "d1", "from": "a1", "left": "2026-12-29T09:42:07.123Z"]]])
+        let body = try #require(JSONSerialization.jsonObject(with: #require(sent.httpBody)) as? NSDictionary)
+        #expect(body == ["visits": [["dropId": "d1", "from": "a1", "left": "2026-12-29T09:42:07.123Z", "things": ["0a1b2c3d"]]]])
     }
 
     /// A backup that's still going when the phone changes hands never reads or changes the next person's.

@@ -1757,8 +1757,8 @@ final class AppModel {
         tappedDrop = dropID
         // A pal came after you'd flushed. Whether or not they're still there, you're back in your own loo.
         if route.kind == .late { return goIn(on: dropID, counting: nil) }
-        // The pal who sent it. If they've gone, `liveDropID` is somebody else in the loo they were in. The feed is already
-        // there, so if nobody is there's nothing to wait for or explain.
+        // The pal who sent it. If they've gone, `liveDropID` is somebody else in the loo they were in. If nobody is, you're in
+        // theirs late. The feed is already there, so if that's shut too there's nothing to wait for or explain.
         goIn(on: dropID, or: route.liveDropID, counting: .cameIn)
     }
 
@@ -1777,12 +1777,22 @@ final class AppModel {
         visiting?.hangUp()
         let session = session
         knocking = Task {
-            var room = room(dropID, isPooping: false, returning: event == nil)
-            if event != nil { room.host = feed.first { $0.id == dropID }?.from.name }
-            var knock = await room.knock()
-            if knock != .isIn, let other, other != dropID {
+            func own() -> PlayRoom {
+                let room = self.room(dropID, isPooping: false, returning: event == nil)
+                if event != nil { room.host = feed.first { $0.id == dropID }?.from.name }
+                return room
+            }
+            var room = own()
+            let other = other == dropID ? nil : other
+            var knock = await room.knock(late: other == nil)
+            // Somebody may still be in the loo they were in, which beats having theirs to yourself.
+            if knock != .isIn, let other {
                 room = self.room(other, isPooping: false)
-                knock = await room.knock()
+                knock = await room.knock(late: false)
+                if knock != .isIn {
+                    room = own()
+                    knock = await room.knock()
+                }
             }
             guard !Task.isCancelled else { return room.quit() }
             if event == .cameIn, knock != .isIn { telemetry.count(knock == .gone ? .cameTooLate : .couldntComeIn) }

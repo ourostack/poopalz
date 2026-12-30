@@ -387,7 +387,8 @@ final class TwoPhones: XCTestCase {
         try phone.wait(for: "chucked", timeout: turn)
         try await tapTheLatePing(phone, "ping")
         try seeInTheRow("Jordan")
-        try see("what Jordan chucked isn't there") { !$0.things.isEmpty }
+        // Five flew up by themselves, and Jordan chucked three more.
+        try see("what Jordan chucked isn't there") { $0.things.count >= 8 }
         try isBackInOwnLoo()
         phone.shot("back-in-with-jordan")
         try phone.post("back")
@@ -404,6 +405,8 @@ final class TwoPhones: XCTestCase {
         try isBackInOwnLoo()
         XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'play.here' AND label CONTAINS 'Jordan'")).firstMatch.exists, "Jordan has left, and looks as if they're there")
         phone.shot("back-in-after-jordan-left")
+        // Once it has been up long enough to read, it isn't said again next time.
+        Thread.sleep(forTimeInterval: 6)
         try tap(phone, "visit.done")
         XCTAssertTrue(app.buttons["play.area"].waitForNonExistence(timeout: patience))
 
@@ -416,6 +419,9 @@ final class TwoPhones: XCTestCase {
         XCTAssertTrue(jordanCameBy.waitForExistence(timeout: patience), "the next loo doesn't say Jordan came")
         XCTAssertTrue(app.buttons["celebration.done"].exists, "this one is a poo, with a flush")
         phone.shot("the-next-visit")
+        // With two visits to tell about it would soon say something else.
+        Thread.sleep(forTimeInterval: 12)
+        XCTAssertTrue(jordanCameBy.exists, "the visit from before was told again")
         try tap(phone, "celebration.done")
         XCTAssertTrue(app.buttons["play.area"].waitForNonExistence(timeout: patience))
         try expectLog(phone, "See all 4 drops", "four-poos")
@@ -441,7 +447,14 @@ final class TwoPhones: XCTestCase {
         try seeInTheRow("Riley")
         phone.shot("riley-is-back")
         try phone.post("saw-riley")
-        try leave(phone)
+        try leave(phone, home: false)
+        // Riley coming back told nobody anything new.
+        try openTab(phone, "Feed")
+        let pals = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'feed.name' AND label BEGINSWITH[c] 'Riley'"))
+        XCTAssertTrue(pals.firstMatch.waitForExistence(timeout: patience))
+        XCTAssertEqual(pals.count, 1, "coming back looks like another poo in Jordan's feed")
+        phone.shot("one-poo-in-jordans-feed")
+        phone.goHome()
 
         try phone.wait(for: "flushed-again", timeout: turn)
         try comeLate(phone, "late-again")
@@ -494,10 +507,10 @@ final class TwoPhones: XCTestCase {
         phone.shot("\(shot)-chucked")
     }
 
-    @MainActor private func leave(_ phone: OuroPhone) throws {
+    @MainActor private func leave(_ phone: OuroPhone, home: Bool = true) throws {
         try tap(phone, "visit.done")
         XCTAssertTrue(app.buttons["play.area"].waitForNonExistence(timeout: patience))
-        phone.goHome()
+        if home { phone.goHome() }
     }
 
     /// In Riley's loo, which says Riley has gone.

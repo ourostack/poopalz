@@ -385,7 +385,19 @@ describe("going back in", () => {
     await saw(riley, shown);
     await saw(sam, await waiting(riley));
     expect(await inWords(riley)).toEqual(["Jordan: 🌹 🍕"]);
-    expect((await call("/v1/waiting/seen", { token: riley.token, body: { visits: [{}] } })).status).toBe(400);
+    // Saying which ones were shown leaves only the rest.
+    const [{ dropId, from, left, things }] = shown;
+    const say = (ids: unknown, who = riley) => call("/v1/waiting/seen", { token: who.token, body: { visits: [{ dropId, from: from.id, left, things: ids }] } });
+    const ids = things.map((one: any) => one.id);
+    expect((await say(ids, sam)).status).toBe(200);
+    expect(await inWords(riley)).toEqual(["Jordan: 🌹 🍕"]);
+    expect((await say(ids)).status).toBe(200);
+    expect(await inWords(riley)).toEqual(["Jordan: 🍕"]);
+    await saw(riley, await waiting(riley));
+    expect(await waiting(riley)).toEqual([]);
+    for (const bad of [{}, { dropId, from: from.id, left, things: "all" }, { dropId, from: from.id, left, things: [1] }]) {
+      expect((await call("/v1/waiting/seen", { token: riley.token, body: { visits: [bad] } })).status).toBe(400);
+    }
   });
 });
 

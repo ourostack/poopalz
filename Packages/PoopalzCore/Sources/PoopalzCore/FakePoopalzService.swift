@@ -590,12 +590,12 @@ public actor FakePoopalzService: PoopalzService {
         self.visits.removeAll(where: visits.contains)
     }
 
-    public func play(dropID: String, loo: Company, back: String?, returning: Bool) async throws -> any PlayLine {
+    public func play(dropID: String, loo: Company, back: String?, returning: Bool, late: Bool) async throws -> any PlayLine {
         try check()
         backs.append(back)
         returns.append(returning)
         guard let item = items.first(where: { $0.id == dropID }) else { throw PoopalzServiceError.api(status: 404, code: "drop_not_found", message: "No such drop.") }
-        if item.mine ? returning : flushed.contains(dropID) && !live.contains(dropID) {
+        if item.mine ? returning : late && flushed.contains(dropID) && !live.contains(dropID) {
             let line = FakeLine()
             lines.append(line)
             line.hear(.hi(you: 0, loo: "loo-\(dropID)", f: 0, people: [PlayPerson(seat: 0, name: account?.name)], late: item.mine ? nil : item.from.name))

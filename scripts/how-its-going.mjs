@@ -94,6 +94,9 @@ show("Do they come back? Phones that", pick({
   first_drawing: "first drew something", again_w1_drawing: "again a week later", again_w2_drawing: "two weeks later", again_w4_drawing: "four", again_w8_drawing: "eight",
 }));
 show("Where do they drop off?", pick({ opened: "opened the app", send_sheet: "opened the send page (older apps)", drop_logged: "sent or logged it", push_tapped: "tapped a pal's push", came_in: "and got in", came_too_late: "but they'd gone", couldnt_come_in: "but couldn't get a line", barged_in: "got in from the feed" }));
+show("Pals who came after the flush", pick({
+  late_alone: "got in, and they'd gone", late_met: "got in, and they were back", came_back_to_pal: "times the pooper came back and the pal was there", came_back_after_pal: "and the pal had gone",
+}));
 show("\"How'd it go?\", once it was open", pick({ details_saved: "answered", details_skipped: "closed empty", shown_details: "(poos shown to an inner bowl)", kept_picture: "(private pictures added)" }));
 show("Badges", pick({ badge_earned: "earned", badge_tapped: "tapped, to see what it's for" }));
 show("Your year, or month", pick({ saw_review: "opened" }));

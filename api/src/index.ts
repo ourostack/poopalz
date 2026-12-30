@@ -548,26 +548,36 @@ async function waiting(c: Ctx): Promise<Response> {
   });
 }
 
-/** Their phone has shown them these. Anything chucked in since then still waits. */
+/** Their phone has shown them these. Anything chucked in since then still waits, without the `things` they've been shown. */
 async function sawWaiting(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
   const body = await readJson(c.request);
   onlyKeys(body, ["visits"]);
   const visits = body.visits;
-  if (!Array.isArray(visits) || visits.length > 50 || !visits.every((one) => [one?.dropId, one?.from, one?.left].every((it) => typeof it === "string"))) {
-    throw new ApiError(400, "invalid_visits", "visits must be up to 50 of {dropId, from, left}.");
+  if (!Array.isArray(visits) || visits.length > 50 || !visits.every((one) => [one?.dropId, one?.from, one?.left].every((it) => typeof it === "string") && isShown(one.things))) {
+    throw new ApiError(400, "invalid_visits", "visits must be up to 50 of {dropId, from, left, things?}.");
   }
   await enforce(c.env.DB, [
     [LIMITS.logWritesPerAccount, account.id],
     [LIMITS.logWritesPerIp, clientIp(c.request)],
   ]);
   if (visits.length > 0) {
-    await c.env.DB.batch(visits.map((one) => c.env.DB
-      .prepare("UPDATE late SET seen = 1, things = '[]' WHERE drop_id = ?1 AND account_id = ?2 AND left_at <= ?3 AND drop_id IN (SELECT id FROM drops WHERE from_id = ?4)")
-      .bind(one.dropId, one.from, one.left, account.id)));
+    await c.env.DB.batch(visits.flatMap((one) => [
+      c.env.DB
+        .prepare("UPDATE late SET seen = 1, things = '[]' WHERE drop_id = ?1 AND account_id = ?2 AND left_at <= ?3 AND drop_id IN (SELECT id FROM drops WHERE from_id = ?4)")
+        .bind(one.dropId, one.from, one.left, account.id),
+      c.env.DB
+        .prepare(
+          `UPDATE late SET things = (SELECT json_group_array(json(value)) FROM json_each(late.things) WHERE json_extract(value, '$.id') NOT IN (SELECT value FROM json_each(?5)))
+           WHERE drop_id = ?1 AND account_id = ?2 AND left_at > ?3 AND drop_id IN (SELECT id FROM drops WHERE from_id = ?4)`,
+        )
+        .bind(one.dropId, one.from, one.left, account.id, JSON.stringify(one.things ?? [])),
+    ]));
   }
   return json({ ok: true });
 }
+
+const isShown = (things: unknown) => things === undefined || (Array.isArray(things) && things.length <= 50 && things.every((id) => typeof id === "string" && id.length <= 64));
 
 async function letIn(c: Ctx, account: Account, seated: Seated | null): Promise<Response> {
   const line = seated && (await open(c.env, account.id));

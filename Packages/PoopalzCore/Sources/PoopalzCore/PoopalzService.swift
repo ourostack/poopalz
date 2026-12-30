@@ -84,7 +84,7 @@ public protocol PoopalzService: LockedLogService {
     /// Goes in to the loo of whoever dropped this, or back to the one called `back`. Throws `not_there` when they've
     /// gone, and `drop_not_found` when it wasn't sent to you. For a while after they've gone you still get in.
     /// `returning` is for a drop of your own that you've flushed: you're back to see who came, and it isn't another poo.
-    func play(dropID: String, loo: Company, back: String?, returning: Bool) async throws -> any PlayLine
+    func play(dropID: String, loo: Company, back: String?, returning: Bool, late: Bool) async throws -> any PlayLine
     /// Pals who came after you'd flushed and haven't been shown to you yet, oldest first.
     func waiting() async throws -> [LateVisit]
     /// You've been shown these. One that has had more chucked in since stays.
@@ -202,7 +202,7 @@ public struct HTTPPoopalzService: PoopalzService {
     private struct PictureAnswer: Decodable { var id: String }
     private struct WaitingAnswer: Decodable { var visits: [LateVisit] }
     private struct SeenBody: Encodable {
-        struct Visit: Encodable { var dropId: String; var from: String; var left: String }
+        struct Visit: Encodable { var dropId: String; var from: String; var left: String; var things: [String] }
         var visits: [Visit]
     }
     private struct InviterBody: Decodable { var from: Inviter }
@@ -413,12 +413,12 @@ public struct HTTPPoopalzService: PoopalzService {
 
     private static func day(_ at: Date) -> String { Date.ISO8601FormatStyle(timeZone: .current).year().month().day().format(at) }
 
-    public func play(dropID: String, loo: Company, back: String?, returning: Bool) async throws -> any PlayLine {
+    public func play(dropID: String, loo: Company, back: String?, returning: Bool, late: Bool) async throws -> any PlayLine {
         let id = dropID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? dropID
         var request = try request("GET", "/v1/drops/\(id)/play", body: Optional<Int>.none, authorized: true)
         var parts = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!
         parts.scheme = parts.scheme == "http" ? "ws" : "wss"
-        parts.queryItems = [URLQueryItem(name: "loo", value: loo.rawValue), URLQueryItem(name: "late", value: "1")] + (returning ? [URLQueryItem(name: "return", value: "1")] : []) + (back.map { [URLQueryItem(name: "back", value: $0)] } ?? [])
+        parts.queryItems = [URLQueryItem(name: "loo", value: loo.rawValue)] + (late ? [URLQueryItem(name: "late", value: "1")] : []) + (returning ? [URLQueryItem(name: "return", value: "1")] : []) + (back.map { [URLQueryItem(name: "back", value: $0)] } ?? [])
         request.url = parts.url
         return try await SocketLine.open(session.webSocketTask(with: request))
     }
@@ -429,7 +429,7 @@ public struct HTTPPoopalzService: PoopalzService {
     }
 
     public func seen(_ visits: [LateVisit]) async throws {
-        let _: Empty? = try await sendOptional("POST", "/v1/waiting/seen", body: SeenBody(visits: visits.map { SeenBody.Visit(dropId: $0.dropID, from: $0.from.id, left: $0.left) }), repeatable: true)
+        let _: Empty? = try await sendOptional("POST", "/v1/waiting/seen", body: SeenBody(visits: visits.map { SeenBody.Visit(dropId: $0.dropID, from: $0.from.id, left: $0.left, things: $0.things.map(\.id)) }), repeatable: true)
     }
 
     public func stopPlaying(dropID: String) async throws {
