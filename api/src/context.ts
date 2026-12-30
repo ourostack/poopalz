@@ -39,6 +39,8 @@ export async function authenticate(c: Ctx): Promise<Account> {
 }
 
 const MISSED_FOR_MS = 2 * 86_400_000;
+/** "Tap to go back in" is no use to them long after the pal has left. */
+const LATE_NEWS_FOR_MS = 3_600_000;
 
 /** Something `from` did, and who still has to hear. It's plain data, so `Unsent` can keep it while the database is down. */
 export interface Note {
@@ -136,7 +138,7 @@ export async function tell(c: Pick<Ctx, "env"> & Later, note: Note, late = false
   const left = await Promise.all([...Map.groupBy(phones.keys(), (id) => line.get(id) ?? 0)].map(async ([n, ids]) => {
     const message = late ? asItIsNow(note.messages[n], n, news, results[0] as Since) : note.messages[n];
     const devices = ids.flatMap((id) => phones.get(id)!).filter((r): r is Phone & Device => r.apns_token !== null);
-    const answers = await sendPush(c.env, devices, { ...message, staleAt: Date.parse(at) + MISSED_FOR_MS }, until).catch((err) => {
+    const answers = await sendPush(c.env, devices, { ...message, staleAt: Date.parse(at) + (news === "late" ? LATE_NEWS_FOR_MS : MISSED_FOR_MS) }, until).catch((err) => {
       console.error("could not send it", err);
       return new Map<string, Answer>();
     });

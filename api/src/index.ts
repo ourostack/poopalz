@@ -487,30 +487,30 @@ async function play(c: Ctx): Promise<Response> {
   const late = build.v === 2 && c.url.searchParams.get("late") === "1";
   const back = c.url.searchParams.get("back");
   if (drop.from_id === account.id) {
-    if (late) later(c, () => c.env.DB.prepare("UPDATE accounts SET comes_back = 1 WHERE id = ?1 AND comes_back = 0").bind(account.id).run());
+    // Whichever build they last went with, as one from before this couldn't show them who came.
+    later(c, () => c.env.DB.prepare("UPDATE accounts SET comes_back = ?2 WHERE id = ?1 AND comes_back <> ?2").bind(account.id, late ? 1 : 0).run());
     if (!late || c.url.searchParams.get("return") !== "1") return letIn(c, account, await goIn(c.env, account, drop, build));
     const seated = await comeBack(c.env, account, drop, build, back);
     const line = await letIn(c, account, seated);
-    if (back === null) later(c, () => addOne(c.env.DB, seated!.see.length > 0 ? "came_back_to_pal" : "came_back_after_pal"));
+    if (back === null) later(c, () => addOne(c.env.DB, seated!.met ? "came_back_to_pal" : "came_back_after_pal"));
     return line;
   }
   const [seated, streak] = await rise(c.env.DB, drop.from_id, account.id, () => visit(c.env, account, drop, build, back, late));
   const line = await letIn(c, account, seated);
-  later(c, () => (seated!.late ? tellLate(c, account, drop, seated!) : tellCompany(c, account, { of: drop.from_id, streak })));
+  later(c, () => (seated!.late === drop.id ? tellLate(c, account, drop, seated!) : tellCompany(c, account, { of: drop.from_id, streak })));
   return line;
 }
 
 /** How long after a poo a pal coming in on it is worth a ping. */
 const LATE_PING_WITHIN_MS = 3_600_000;
 
-/** A pal came in after they'd flushed. They hear once for each pal and poo, unless they muted that pal, are looking, or are on another poo by now. */
+/** A pal came in after they'd flushed. They hear once for each pal and poo, unless they muted that pal, have been in there with them, are looking, or are on another poo by now. */
 async function tellLate(c: Ctx, account: Account, drop: MyDrop & { from_id: string }, seated: Seated): Promise<void> {
   const db = c.env.DB;
-  later(c, () => addOne(db, seated.see.includes(drop.from_id) ? "late_met" : "late_alone"));
-  if (Date.now() - Date.parse(drop.at) > LATE_PING_WITHIN_MS || seated.see.includes(drop.from_id)) return;
+  if (Date.now() - Date.parse(drop.at) > LATE_PING_WITHIN_MS || seated.met) return;
   const { meta } = await db
     .prepare(
-      `UPDATE late SET pinged = 1 WHERE drop_id = ?1 AND account_id = ?2 AND pinged = 0
+      `UPDATE late SET pinged = 1 WHERE drop_id = ?1 AND account_id = ?2 AND pinged = 0 AND seen = 0
          AND NOT EXISTS (SELECT 1 FROM pals WHERE account_id = ?3 AND pal_id = ?2 AND muted = 1)
          AND NOT EXISTS (SELECT 1 FROM here WHERE account_id = ?3 AND drop_id IS NOT NULL)`,
     )
@@ -520,7 +520,8 @@ async function tellLate(c: Ctx, account: Account, drop: MyDrop & { from_id: stri
   const { results } = await db
     .prepare(
       `SELECT a.name FROM late l JOIN accounts a ON a.id = l.account_id JOIN pals p ON p.account_id = ?3 AND p.pal_id = l.account_id AND p.muted = 0
-       WHERE l.drop_id = ?1 AND l.pinged = 1 AND (l.seen = 0 OR l.account_id = ?2) ORDER BY l.account_id = ?2 DESC, l.came_at DESC`,
+       WHERE l.drop_id = ?1 AND l.pinged = 1 AND (l.seen = 0 OR l.account_id = ?2)
+         AND NOT EXISTS (SELECT 1 FROM blocks WHERE (account_id = ?3 AND blocked_id = l.account_id) OR (account_id = l.account_id AND blocked_id = ?3)) ORDER BY l.account_id = ?2 DESC, l.came_at DESC`,
     )
     .bind(drop.id, account.id, drop.from_id)
     .all<{ name: string }>();
@@ -534,7 +535,8 @@ async function waiting(c: Ctx): Promise<Response> {
     .prepare(
       `SELECT l.drop_id, l.account_id, a.name, l.came_at, l.left_at, l.things, d.type, d.at FROM late l
          JOIN drops d ON d.id = l.drop_id JOIN accounts a ON a.id = l.account_id JOIN pals p ON p.account_id = ?1 AND p.pal_id = l.account_id
-       WHERE d.from_id = ?1 AND l.seen = 0 AND l.came_at > ?2 ORDER BY l.came_at LIMIT 50`,
+       WHERE d.from_id = ?1 AND l.seen = 0 AND l.came_at > ?2
+         AND NOT EXISTS (SELECT 1 FROM blocks WHERE (account_id = ?1 AND blocked_id = l.account_id) OR (account_id = l.account_id AND blocked_id = ?1)) ORDER BY l.came_at LIMIT 50`,
     )
     .bind(account.id, new Date(Date.now() - WAITS_FOR_MS).toISOString())
     .all<{ drop_id: string; account_id: string; name: string; came_at: string; left_at: string; things: string; type: PooType; at: string }>();
