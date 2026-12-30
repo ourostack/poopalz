@@ -87,6 +87,8 @@ public final class LogBackup {
     private var current: String?
     /// The one going now.
     private var run: Run?
+    /// A delete is on its way, so a backup that is still there may be about to go.
+    private var startingOver = false
 
     public init(api: any PoopalzService, keys: any LogKeyStore, defaults: UserDefaults, now: @escaping () -> Date = { .now }) {
         self.api = api
@@ -162,7 +164,7 @@ public final class LogBackup {
     private func syncOnce(_ run: Run) async throws -> Status? {
         let accountID = run.accountID
         for _ in 0..<5 {
-            let asked = memory(accountID).deleting
+            let asked = startingOver ? nil : memory(accountID).deleting
             let remote = try await run.api.backedUpLog()
             guard var toSave = run.log() else { return nil }
             // Read after the answer: it may have been turned off meanwhile.
@@ -255,6 +257,8 @@ public final class LogBackup {
             memory.deleting = version
             remember(memory, accountID)
         }
+        startingOver = true
+        defer { startingOver = false }
         note(remote.version)
         do { try await api.deleteBackedUpLog(version: remote.version) } catch {
             if case PoopalzServiceError.api(409, _, _) = error {
