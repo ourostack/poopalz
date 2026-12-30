@@ -51,6 +51,7 @@ struct MeView: View {
             .navigationDestination(isPresented: model.sheet($inSettings)) { PushedPage { SettingsView(asking: $asking) } }
         }
         .settingsQuestions($asking)
+        .onChange(of: model.visit) { asking = nil }
         .ouroFoldSheet(isPresented: model.sheet($exporting), surface: Palette.cream) {
             ExportSheet(log: model.log, name: model.displayName ?? "Me")
                 .presentationDetents([.medium])

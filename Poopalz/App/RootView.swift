@@ -22,31 +22,10 @@ struct RootView: View {
         .animation(.smooth(duration: 0.45), value: model.isOnboarded)
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { model.wentAway() }
-            guard phase == .active else { return }
-            model.opened()
-            Task { await model.forgetDeletedAccounts() }
-            guard model.isOnboarded else { return }
-            Task {
-                await model.registerForPushIfAllowed()
-                await model.flushOutbox(force: true)
-                await model.refreshFeed()
-                #if DEBUG
-                model.tapNewestDrop()
-                #endif
-                await model.refreshPals()
-                await model.syncLog()
-                await model.syncBowl()
-            }
+            if phase == .active { Task { await model.cameToFront() } }
         }
-        .task {
-            model.telemetry.start()
-            // Reacting from a notification starts the app without anybody opening it.
-            if scenePhase == .active { model.opened() }
-            Task { await model.forgetDeletedAccounts() }
-            guard model.isOnboarded else { return }
-            await model.flushOutbox(force: true)
-            await model.registerForPushIfAllowed()
-        }
+        // When it was already in front as this first drew, nothing changes to say so.
+        .task { if scenePhase == .active, !model.isInFront { await model.cameToFront() } }
     }
 }
 
@@ -73,6 +52,11 @@ struct MainTabs: View {
         }
         .tint(Palette.accent)
         .sensoryFeedback(.success, trigger: model.justJoined) { $1 != nil }
+        .onChange(of: model.poopingRun, initial: true) { _, run in
+            guard let run, !model.poopingPageIsUp else { return }
+            toast(run.words, tone: run == .worked ? .success : .warning)
+            model.saidPoopingRun()
+        }
         .onChange(of: scenePhase == .active && model.tooOld > 0, initial: true) { _, isNews in
             if isNews, let words = model.sayTooOld() { toast(words, tone: .warning) }
         }
