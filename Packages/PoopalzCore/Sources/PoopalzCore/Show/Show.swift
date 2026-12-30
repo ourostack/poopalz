@@ -152,9 +152,11 @@ public struct Show: Sendable {
     /// Something else on, and never while anybody's looking. He wears them all before any comes round again.
     public mutating func change() { (outfit, hasShownOutfit) = (Outfit.allCases[pick("outfit", of: Outfit.allCases.count)], false) }
 
-    /// You've been away for a while. Off behind his sign, he's about to change anyway.
-    public mutating func changeWhileAway() {
-        if !cues.contains(where: { if case .comeBack = $0.go { true } else { false } }) { change() }
+    /// You've been away for a while. Off behind his sign he's about to change anyway, or he has and you haven't seen it.
+    public mutating func changeWhileAway(at t: Double) {
+        let now = stance(me, t), isUnseen = abs(now.x) > 150 || now.opacity < 0.05
+        if phase == .out, isUnseen || cues.contains(where: { if case .comeBack = $0.go { true } else { false } }) { return }
+        change()
     }
 
     /// If he's to say anything about it, which is once a day.
@@ -411,6 +413,8 @@ public struct Show: Sendable {
         if now > 0 { lastTouch = t }
         // Turned slowly, he's each kind as you reach it. Any quicker and he'd never get there. On his way in, that waits for him.
         if now >= 2 { settled = 0 } else if speed < 100, isNew || settled == 0 { settled = max(t, settled) } else if isNew { settled = 0 }
+        // Without a move to carry him over, he drops what he's doing to be the next one.
+        if isNew, isStill, now < 2, phase == .on, me.doing.act != .home { start(.me, .home, t) }
         guard now != was, phase != .out, phase != .asleep else { return }
         if now >= 2, phase != .on { stop(t) }
         let pair = [Who.me, .guest].filter { one($0) != nil }

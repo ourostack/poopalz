@@ -153,11 +153,13 @@ struct ShowMovesTests {
 
     /// With Reduce Motion he fades out and in once, however quickly the wheel stops after the turn.
     @Test(arguments: ShowTests.kinds, [0.05, 0.1, 0.2, 0.3, 0.6]) func theCalmWayFadesOnce(kind: PooType, after: Double) {
-        for to in ShowTests.kinds where to != kind {
+        for to in ShowTests.kinds where to != kind { for isPoked in [false, true] {
             var show = Show(seed: 4, isStill: true), goings = 0, last = 1.0, isGoing = false
             show.enter(at: 0, saying: "Hi")
             show.turn(at: 0.1, to: kind, speed: 0, clockwise: true)
             show.land(at: 2)
+            // Turned while he's still laughing about it.
+            if isPoked { show.tick(at: 8.4); show.poke(at: 8.4, 0, 30) }
             show.tick(at: 9)
             show.turn(at: 9, to: to, speed: 60, clockwise: true, by: 30)
             for i in 0..<120 {
@@ -168,10 +170,10 @@ struct ShowMovesTests {
                 }
                 show.tick(at: t)
                 let now = show.stance(show.me, t).opacity
-                if now < last - 0.001, !isGoing { (goings, isGoing) = (goings + 1, true) } else if now > last + 0.001 { isGoing = false }
+                if now < last - 0.001, !isGoing { (goings, isGoing) = (goings + 1, true); #expect(t < 9.05, "\(kind) to \(to) went late") } else if now > last + 0.001 { isGoing = false }
                 last = now
             }
-            #expect(goings == 1 && last > 0.99, "\(kind) to \(to)")
-        }
+            #expect(goings == 1 && last > 0.99, "\(kind) to \(to), poked \(isPoked)")
+        } }
     }
 }
