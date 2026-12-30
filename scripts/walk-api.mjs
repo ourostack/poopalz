@@ -139,7 +139,7 @@ async function main() {
   const madeUp = { APNS_KEY_P8: generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ type: "pkcs8", format: "pem" }), APNS_KEY_ID: "WALKWALK00", APNS_TEAM_ID: "WALKWALK00" };
   const values = Object.entries(names.length ? Object.fromEntries(names.map((name) => [name, process.env[name]])) : madeUp).map(([name, value]) => `${name}="${value.replace(/\r?\n/g, "\\n")}"`);
   // In a file only this user can read, never on a command line, where any process could see the key.
-  writeFileSync(secrets, [`CONTACT_PEPPER="walk"`, `APNS_RELAY="http://127.0.0.1:${HELPER}/apns"`, `TEXT_RELAY="http://127.0.0.1:${HELPER}/texts"`, ...["TWILIO_KEY_SID", "TWILIO_KEY_SECRET", "TWILIO_VERIFY_SERVICE"].map((name) => `${name}="walk"`), ...values, ""].join("\n"), { mode: 0o600 });
+  writeFileSync(secrets, [`CONTACT_PEPPER="walk"`, `IDEAS_BOARD=""`, `APNS_RELAY="http://127.0.0.1:${HELPER}/apns"`, `TEXT_RELAY="http://127.0.0.1:${HELPER}/texts"`, ...["TWILIO_KEY_SID", "TWILIO_KEY_SECRET", "TWILIO_VERIFY_SERVICE"].map((name) => `${name}="walk"`), ...values, ""].join("\n"), { mode: 0o600 });
   const env = { ...process.env, CLOUDFLARE_API_TOKEN: "", CI: "1" };
   for (const name of names) delete env[name];
   const pretends = names.length === 0;

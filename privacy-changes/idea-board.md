@@ -1,1 +1,1 @@
-Told in the app: the line above Send says everyone can see the idea, without your name, and whose AI reads it first. Nothing is kept or shared until you press Send.
+Told in the app: once you start writing an idea, a line under the paper says everyone can see it, without your name, and whose AI reads it first. What you write stays on the phone until you press Send, and "I want this" and Report send only that.

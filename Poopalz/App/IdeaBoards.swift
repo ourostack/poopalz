@@ -1,16 +1,12 @@
-import AccountKit
 import Foundation
 import OuroIdeas
 import OuroIdeasService
 
 /// "Got an idea?": the screens and the calls are Ouro UI's. Poopalz brings its questions and whose board it is.
-///
-/// Your ideas go with your account, so whoever signs in next on this phone doesn't get them, and your next phone does.
 struct IdeaBoards: Sendable {
-    /// The board as this account sees it.
-    var store: @Sendable (_ accountID: String) -> IdeasStore
-    /// Drops what says which ideas are this account's.
-    var forget: @Sendable (_ accountID: String) throws -> Void
+    /// The board as one person sees it. Their code comes from our server with their account, so all their phones have the
+    /// same ideas, and whoever signs in next on this one doesn't.
+    var store: @Sendable (_ code: String) -> IdeasStore
 
     static let words = IdeasWords(
         app: "Poopalz",
@@ -20,25 +16,18 @@ struct IdeaBoards: Sendable {
 
     /// The board called `board` on our own service.
     static func service(_ board: String, at address: URL) -> IdeaBoards {
-        IdeaBoards(store: { .service(board: board, phoneID: phoneID(for: $0, on: board), at: address) },
-                   forget: { try keychain(for: $0, on: board).delete() })
-    }
-
-    /// A random code that says which ideas are whose. iCloud Keychain brings it to your next phone, and our own servers
-    /// never get it, so they can't tell which ideas are yours.
-    private static func keychain(for accountID: String, on board: String) -> AccountKeychain {
-        AccountKeychain(service: "com.poopalz.app.ideas", account: "\(accountID).\(board)", synced: true)
-    }
-
-    private static func phoneID(for accountID: String, on board: String) -> IdeasPhoneID {
-        let item = keychain(for: accountID, on: board)
-        return IdeasPhoneID(read: { try item.read().map { String(decoding: $0, as: UTF8.self) } }, keep: { try item.save(Data($0.utf8)) })
+        IdeaBoards { code in
+            var store = IdeasStore.service(board: board, phoneID: IdeasPhoneID(read: { code }, keep: { _ in }), at: address)
+            // It looks up what you're still writing. Nothing you write leaves your phone before you press Send.
+            store.find = nil
+            return store
+        }
     }
 
     /// A made-up board on this phone, for tests and pictures. An idea you send has its answer the next time it's looked at.
     static func pretend(offline: Bool = false) -> IdeaBoards {
         let board = PretendIdeas(offline: offline)
-        return IdeaBoards(store: { _ in board.store }, forget: { _ in })
+        return IdeaBoards { _ in board.store }
     }
 }
 

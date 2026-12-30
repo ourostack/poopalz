@@ -146,7 +146,7 @@ final class AppModel {
     let backup: LogBackup
     let bowl: InnerBowl
     let privatePictures: PrivatePictures
-    /// Your idea board. Nil while nobody's signed in.
+    /// Your idea board. Nil while nobody's signed in, or our server hasn't said which one is yours.
     private(set) var ideas: Ideas?
     private let ideaBoards: IdeaBoards?
     private var showing: Task<Void, Never>?
@@ -234,8 +234,6 @@ final class AppModel {
         /// Each account's own is this with its id on the end.
         static let tooOld = "poopalz.tooOld"
         static let toDelete = "poopalz.toDelete"
-        /// The deleted accounts whose ideas haven't come down yet.
-        static let ideasToTakeBack = "poopalz.ideasToTakeBack"
         static let pendingInvite = "poopalz.pendingInvite"
         static let askedPooping = "poopalz.askedPooping"
         static let ranPooping = "poopalz.ranPooping"
@@ -489,14 +487,15 @@ final class AppModel {
 
     private func setAccount(_ account: Account?) {
         let someoneElse = account?.id != self.account?.id
+        let otherIdeas = someoneElse || account?.ideasCode != self.account?.ideasCode || isSignedIn != (account?.signIns?.isEmpty == false)
         self.account = account
+        if otherIdeas { openIdeas() }
         if let account, let data = try? JSONEncoder.poopalz.encode(account) {
             defaults.set(data, forKey: Keys.account)
         } else {
             defaults.removeObject(forKey: Keys.account)
         }
         if someoneElse {
-            openIdeas()
             loadWaiting()
             scheduleRetry()
         }
@@ -575,7 +574,6 @@ final class AppModel {
     /// Erases everything kept under a deleted account's id.
     private func forgetKept(for id: String) {
         deleted.insert(id)
-        takeBackIdeas(of: id)
         backup.forget(accountID: id)
         bowl.forget(accountID: id)
         rememberingWhere[id] = nil
@@ -588,27 +586,8 @@ final class AppModel {
 
     /// Everybody gets their own board, so a half-written idea never shows to whoever signs in next.
     private func openIdeas() {
-        ideas = account.flatMap { account in ideaBoards.map { Ideas(words: IdeaBoards.words, store: $0.store(account.id)) } }
-    }
-
-    /// An account that's gone takes its ideas with it. They're on a service of their own, which may not answer just now, so
-    /// this is remembered until it has.
-    private func takeBackIdeas(of id: String) {
-        guard ideaBoards != nil else { return }
-        let waiting = defaults.stringArray(forKey: Keys.ideasToTakeBack) ?? []
-        if !waiting.contains(id) { defaults.set(waiting + [id], forKey: Keys.ideasToTakeBack) }
-        Task { await takeBackIdeas() }
-    }
-
-    func takeBackIdeas() async {
-        guard let ideaBoards else { return }
-        for id in defaults.stringArray(forKey: Keys.ideasToTakeBack) ?? [] {
-            do {
-                try await ideaBoards.store(id).takeAllBack()
-                try ideaBoards.forget(id)
-            } catch { continue }
-            defaults.set((defaults.stringArray(forKey: Keys.ideasToTakeBack) ?? []).filter { $0 != id }, forKey: Keys.ideasToTakeBack)
-        }
+        guard isSignedIn, let ideaBoards, let code = account?.ideasCode else { return ideas = nil }
+        ideas = Ideas(words: IdeaBoards.words, store: ideaBoards.store(code))
     }
 
     private func eraseLog(of id: String?) {
@@ -2201,7 +2180,6 @@ final class AppModel {
         }
         opened()
         Task { await forgetDeletedAccounts() }
-        Task { await takeBackIdeas() }
         guard isOnboarded else { return }
         noteZone()
         await registerForPushIfAllowed()

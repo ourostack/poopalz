@@ -1,4 +1,5 @@
 import Foundation
+import os
 import PencilKit
 import SwiftUI
 import Testing
@@ -20,67 +21,46 @@ struct AppModelTests {
         AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults)
     }
 
-    /// Which accounts' ideas were asked for and deleted, and whether their service answers.
-    actor IdeaDesk {
-        var deleted: [String] = []
-        var isDown = false
-        func setDown(_ down: Bool) { isDown = down }
-        func delete(_ id: String) throws { if isDown { throw URLError(.cannotConnectToHost) }; deleted.append(id) }
-
-        nonisolated var boards: IdeaBoards {
-            IdeaBoards(store: { id in
-                var store = PretendIdeas(offline: false).store
-                store.takeAllBack = { try await self.delete(id) }
-                return store
-            }, forget: { _ in })
-        }
-    }
-
-    func model(_ fake: FakePoopalzService, _ desk: IdeaDesk) -> AppModel {
-        AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, ideaBoards: desk.boards)
-    }
-
-    /// What one person was writing never shows to the next one on this phone.
+    /// What one person was writing never shows to the next one on this phone, and each opens the board with their own code.
     @Test func everybodyHasTheirOwnIdeaBoard() async throws {
-        let model = model(FakePoopalzService(seed: .crowd()), IdeaDesk())
+        let opened = OSAllocatedUnfairLock(initialState: [String]())
+        let boards = IdeaBoards { code in
+            opened.withLock { $0.append(code) }
+            return PretendIdeas(offline: false).store
+        }
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, ideaBoards: boards)
         #expect(model.ideas == nil)
         await join(model)
-        let mine = try #require(model.ideas)
+        let him = try await fake.me()
+        let ari = try #require(him.ideasCode), mine = try #require(model.ideas)
+        #expect(opened.withLock { $0 } == [ari])
         mine.draft = "a poo with a hat"
+        // Looking again at the same account keeps what you were writing.
+        try await model.updateProfile(name: "Ari M", handle: "poopalz_ari")
+        #expect(model.ideas === mine)
         await model.signOut()
         #expect(model.ideas == nil)
-        await join(model)
-        #expect(model.ideas !== mine)
+
+        let theirs = String(repeating: "b", count: 64)
+        await fake.setAccount(Account(id: "someone-else", name: "Nina", handle: "nina_p", inviteCode: "x", signIns: ["apple"], ideasCode: theirs))
+        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        #expect(model.account?.id == "someone-else")
+        #expect(opened.withLock { $0 } == [ari, theirs])
         #expect(model.ideas?.draft == "")
     }
 
-    @Test func deletingYourAccountTakesYourIdeasDown() async throws {
-        let desk = IdeaDesk()
-        let model = model(FakePoopalzService(seed: .crowd()), desk)
-        await join(model)
-        let id = try #require(model.account?.id)
-        try await model.deleteAccount()
-        for _ in 0..<200 where await desk.deleted.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
-        #expect(await desk.deleted == [id])
-        await model.takeBackIdeas()
-        #expect(await desk.deleted == [id], "it asks once")
+    @Test func nothingYouWriteIsLookedUpBeforeYouSendIt() {
+        #expect(IdeaBoards.service("rehearsal", at: URL(string: "http://127.0.0.1:9")!).store(String(repeating: "a", count: 64)).find == nil)
     }
 
-    /// Their service can be down when the account goes. The account still goes, and the ideas follow.
-    @Test func ideasThatCouldNotComeDownAreTriedAgain() async throws {
-        let desk = IdeaDesk()
-        await desk.setDown(true)
-        let first = model(FakePoopalzService(seed: .crowd()), desk)
-        await join(first)
-        let id = try #require(first.account?.id)
-        try await first.deleteAccount()
-        await first.takeBackIdeas()
-        #expect(first.account == nil)
-        #expect(await desk.deleted == [])
-        await desk.setDown(false)
-        // The app opened again.
-        await model(FakePoopalzService(seed: .crowd()), desk).takeBackIdeas()
-        #expect(await desk.deleted.contains(id))
+    /// Until our server has said which board is yours, there's no row.
+    @Test func noCodeMeansNoIdeaBoard() async throws {
+        let fake = FakePoopalzService(account: Account(id: "a", name: "Ari", handle: "ari_g", inviteCode: "x", signIns: ["apple"]))
+        let model = AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, ideaBoards: .pretend())
+        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        #expect(model.account != nil)
+        #expect(model.ideas == nil)
     }
 
     /// iOS's side of notifications, remembering what it was asked.

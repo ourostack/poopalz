@@ -88,7 +88,7 @@ final class IdeasUITests: XCTestCase {
         // Whatever goes wrong, it goes on to take the idea down, so nobody meets a test on the board.
         continueAfterFailure = true
         let app = launch(["-PoopalzIdeasBoard", board])
-        let idea = ProcessInfo.processInfo.environment["POOPALZ_IDEA"] ?? "a made up idea from our own test, a poo with a little hat"
+        let idea = ProcessInfo.processInfo.environment["POOPALZ_IDEA"] ?? "a poo wearing a tiny party hat"
         send(idea, in: app)
         // An answer takes minutes. The page looks again each time it opens.
         let waiting = says("You'll usually get an answer in a few minutes.", in: app), end = Date(timeIntervalSinceNow: 40 * 60)
