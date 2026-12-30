@@ -233,6 +233,67 @@ final class FeelUITests: XCTestCase {
             labelCameBack()
         }
     }
+
+    /// The same with the keyboard up, wherever you type: a shut iPhone Duo keeps little room above the keys, and nothing
+    /// else looked at these.
+    func testTypingReadsWell() {
+        continueAfterFailure = true
+        func open(_ arguments: [String]) -> XCUIApplication {
+            let app = XCUIApplication()
+            app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES"] + arguments
+            app.launch()
+            return app
+        }
+        func tap(_ app: XCUIApplication, _ id: String) -> Bool {
+            let button = app.descendants(matching: .any)[id].firstMatch
+            guard button.waitForExistence(timeout: patience) else { XCTFail("no \(id), so what's behind it wasn't checked"); return false }
+            button.tap()
+            return true
+        }
+        /// Types, then looks while the keyboard is still up.
+        func look(_ app: XCUIApplication, typing words: String, into id: String, _ name: String) {
+            let field = app.textFields[id].firstMatch
+            guard field.waitForExistence(timeout: patience) else { return XCTFail("\(name) didn't open, so it wasn't checked") }
+            field.tap()
+            guard app.keyboards.firstMatch.waitForExistence(timeout: patience) else { return XCTFail("\(name): no keyboard, so it wasn't checked") }
+            type(words, into: field)
+            sleep(1)
+            XCTAssertTrue(app.keyboards.firstMatch.exists, "\(name): the keyboard left before the look")
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "typing-\(name)"
+            shot.lifetime = .keepAlways
+            add(shot)
+            let feel = OuroFeel(app)
+            feel.expect(feel.look())
+        }
+        let joined = ["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzSeedLog", "YES", "-PoopalzTab"]
+        XCTContext.runActivity(named: "own words") { _ in
+            let app = open(joined + ["wheel"])
+            if tap(app, "line.text") { look(app, typing: "Avada cadabra", into: "line.own", "own words") }
+        }
+        XCTContext.runActivity(named: "add a pal") { _ in
+            let app = open(joined + ["pals"])
+            if tap(app, "pals.addButton") { look(app, typing: "nina4242", into: "pals.code", "add a pal") }
+        }
+        XCTContext.runActivity(named: "what you had") { _ in
+            let app = open(joined + ["me"])
+            guard tap(app, "me.log"), tap(app, "log.row") else { return }
+            let note = app.textFields["ate.note"].firstMatch
+            XCTAssertTrue(app.buttons["details.done"].waitForExistence(timeout: patience), "the details didn't open")
+            for _ in 0..<6 where !(note.exists && note.isHittable) { app.swipeUp() }
+            look(app, typing: "Curry", into: "ate.note", "what you had")
+        }
+        XCTContext.runActivity(named: "first run") { _ in
+            let app = open([])
+            guard tap(app, "onboarding.start") else { return }
+            look(app, typing: "(555) 201-0123", into: "signin.contact", "sign in")
+            guard tap(app, "signin.send") else { return }
+            // Three digits, because the sixth sends it.
+            look(app, typing: "123", into: "signin.code", "the code")
+            app.textFields["signin.code"].firstMatch.typeText("456")
+            look(app, typing: "Nina", into: "profile.name", "your name")
+        }
+    }
     func testEveryTargetIsBigEnough() { onEveryScreen { $0.expect($0.targetsBigEnough(poses: [.portrait])) } }
     /// The clock and battery stand out from the brown while a page scrolls (Ari's phone, 2026-12-24).
     func testTheClockStaysReadable() { onEveryScreen(except: ["wheel"]) { $0.expect($0.clockStaysReadable()) } }
