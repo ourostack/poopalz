@@ -25,6 +25,7 @@ struct PoopingAskTests {
     @Test func asksOnceADay() {
         #expect(!asks(june(15, 9), lastAsked: june(15, 7)))
         #expect(!asks(june(15, 23, 59), lastAsked: june(15, 7)))
+        #expect(!asks(june(16, 2, 59), after: nights.map { $0 + 3 * 3600 }, lastAsked: june(15, 7)))
         #expect(asks(june(16, 7), lastAsked: june(15, 9)))
         // A date the phone's clock was wrong about doesn't stop it for days.
         #expect(asks(june(15, 9), lastAsked: june(25, 9)))
@@ -33,8 +34,14 @@ struct PoopingAskTests {
     @Test func aNightIsOneDay() {
         #expect(!asks(june(16, 0, 5), after: nights, lastAsked: june(15, 23, 55)))
         #expect(asks(june(16, 23, 30), after: nights, lastAsked: june(15, 23, 55)))
-        #expect(!asks(june(16, 3, 59), after: nights.map { $0 + 4 * 3600 }, lastAsked: june(15, 7)))
         #expect(!asks(june(16, 4, 30), after: nights.map { $0 + 4 * 3600 }, lastAsked: june(15, 23, 55)))
+    }
+
+    @Test func aSteadyTimeIsAskedAboutEveryDay() {
+        for hour in 0..<24 {
+            let usual = (9...13).map { june($0, hour) }
+            #expect(asks(june(15, hour) - 600, after: usual, lastAsked: june(14, hour) + 600), "\(hour)")
+        }
     }
 
     @Test func aFlightDoesNotBringTwoAsksTogether() {

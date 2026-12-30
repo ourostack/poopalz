@@ -52,11 +52,6 @@ struct MainTabs: View {
         }
         .tint(Palette.accent)
         .sensoryFeedback(.success, trigger: model.justJoined) { $1 != nil }
-        .onChange(of: model.poopingRun, initial: true) { _, run in
-            guard let run, !model.poopingPageIsUp else { return }
-            toast(run.words, tone: run == .worked ? .success : .warning)
-            model.saidPoopingRun()
-        }
         .onChange(of: scenePhase == .active && model.tooOld > 0, initial: true) { _, isNews in
             if isNews, let words = model.sayTooOld() { toast(words, tone: .warning) }
         }

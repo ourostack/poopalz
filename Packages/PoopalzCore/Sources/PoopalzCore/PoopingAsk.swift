@@ -7,6 +7,8 @@ public enum PoopingAsk {
     static let quiet: TimeInterval = 4 * 3600
     /// The least time between two asks, so a flight or a late night can't bring two together.
     static let between: TimeInterval = 8 * 3600
+    /// After this long it's another day, whatever the date. Somebody who goes at four is asked at ten past, then at ten to.
+    static let aDay: TimeInterval = 20 * 3600
     /// When its day begins. Somebody asked just before midnight is still on the same night after it.
     static let dayBegins = 4
     /// How far from a usual time still counts as around it, in minutes. Poos closer together than this are one sitting.
@@ -19,7 +21,10 @@ public enum PoopingAsk {
 
     /// Whether to ask now. `lastAsked` is the last time it did, and `zones` is where the phone's clock has been.
     public static func shouldAsk(at now: Date, log: [GutLogEntry], lastAsked: Date?, zones: [ZoneStay] = [], calendar: Calendar = .current) -> Bool {
-        if let lastAsked, abs(now.timeIntervalSince(lastAsked)) < between || day(of: lastAsked, calendar) == day(of: now, calendar) { return false }
+        if let lastAsked {
+            let gap = abs(now.timeIntervalSince(lastAsked))
+            if gap < between || (gap < aDay && day(of: lastAsked, calendar) == day(of: now, calendar)) { return false }
+        }
         guard !log.contains(where: { abs(now.timeIntervalSince($0.at)) < quiet }) else { return false }
         // A 🚨 is only a poo once it lands, and then the log says which kind.
         let sittings = sittings(log.filter { $0.type != .warning }.map(\.at).filter { (0...lookBack).contains(now.timeIntervalSince($0)) })

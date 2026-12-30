@@ -230,8 +230,7 @@ final class AppModel {
         static let toDelete = "poopalz.toDelete"
         static let pendingInvite = "poopalz.pendingInvite"
         static let askedPooping = "poopalz.askedPooping"
-        static let tryingPooping = "poopalz.tryingPooping"
-        static let poopingShowed = "poopalz.poopingShowed"
+        static let ranPooping = "poopalz.ranPooping"
         static let zones = "poopalz.zones"
         static let usedAnotherAPI = "poopalz.usedAnotherAPI"
     }
@@ -468,8 +467,7 @@ final class AppModel {
         feedLoaded = false
         leaveVisit()
         (landed, tappedDrop, joinedIn, pushAsk, pings, dropDown, registered) = (nil, nil, [], nil, nil, nil, nil)
-        forgetTrying()
-        defaults.removeObject(forKey: Keys.zones)
+        defaults.removeObject(forKey: Keys.ranPooping)
         LogDocuments.forget()
         pictures.forget()
         step = .signIn
@@ -573,6 +571,7 @@ final class AppModel {
         rememberingWhere[id] = nil
         defaults.removeObject(forKey: toShowKey(id))
         defaults.removeObject(forKey: toDeleteKey(id))
+        defaults.removeObject(forKey: zonesKey(id))
         eraseLog(of: id)
         forgetWaiting(of: id)
     }
@@ -789,7 +788,7 @@ final class AppModel {
     /// health details.
     private var queue = Outbox() { didSet { if queue != oldValue { handOver?(queue.items) } } }
     /// Told what's waiting whenever that changes, for iOS to send if the app can't.
-    @ObservationIgnored var handOver: (([OutboxDrop]) -> Void)? { didSet { handOver?(queue.items) } }
+    @ObservationIgnored var handOver: (([OutboxDrop]) -> Void)?
     /// Sends what's waiting while the app is asleep. None in a fake run.
     @ObservationIgnored private(set) var iPhoneSends: IPhoneSends?
     /// Drops on their way for the first time. They're saved in case the app closes, but they aren't waiting.
@@ -1569,10 +1568,15 @@ final class AppModel {
             // Already on the wheel, this still closes a sheet that's up there. See `sheet(_:)`.
             if tab == .wheel { visit += 1 } else { tab = .wheel }
             clearsWheel = true
+            InviteTexter.putAway()
             quickPick = QuickDrop.kind(in: url)
             return
         }
-        if url.scheme == "poopalz", url.host() == "pooping" { return poopingRan(url.lastPathComponent == "worked") }
+        if url.scheme == "poopalz", url.host() == "pooping" {
+            let worked = url.lastPathComponent == "worked"
+            Task { await poopingRan(worked) }
+            return
+        }
         if let link = AccountEmailLink.token(in: url, hosts: [InviteLink.host, "www.\(InviteLink.host)"]) {
             Task { await openSignInLink(link) }
             return
@@ -1983,19 +1987,24 @@ final class AppModel {
     func askIfPooping() async {
         guard isOnboarded else { return }
         noteZone()
-        guard await permission.dropDown() == .shows, isOnboarded else { return }
-        // They pressed "Run it once", so it shows whatever the time, and today's ask is still to come.
-        if let tried = defaults.object(forKey: Keys.tryingPooping) as? Date {
-            defaults.removeObject(forKey: Keys.tryingPooping)
-            if (0..<Self.tryingLasts).contains(now().timeIntervalSince(tried)) {
-                return defaults.set(await permission.showPooping(), forKey: Keys.poopingShowed)
-            }
-        }
+        guard await permission.dropDown() == .shows, isOnboarded else { return defaults.removeObject(forKey: Keys.ranPooping) }
         let last = defaults.object(forKey: Keys.askedPooping) as? Date
-        guard PoopingAsk.shouldAsk(at: now(), log: log.entries, lastAsked: last, zones: zones) else { return }
-        // Before it shows, so two apps opened together ask once.
-        defaults.set(now(), forKey: Keys.askedPooping)
-        if await !permission.showPooping() { defaults.set(last, forKey: Keys.askedPooping) }
+        var showed = PoopingAsk.shouldAsk(at: now(), log: log.entries, lastAsked: last, zones: zones)
+        if showed {
+            // Before it shows, so two apps opened together ask once.
+            defaults.set(now(), forKey: Keys.askedPooping)
+            showed = await permission.showPooping()
+            if !showed { defaults.set(last, forKey: Keys.askedPooping) }
+        }
+        defaults.set(try? JSONEncoder().encode(PoopingAskRun(at: now(), showed: showed, before: last)), forKey: Keys.ranPooping)
+    }
+
+    /// The last time the shortcut ran, and which ask came before it. Saved, because iOS can close Poopalz while Shortcuts
+    /// asks whether to allow it.
+    private struct PoopingAskRun: Codable {
+        let at: Date
+        let showed: Bool
+        let before: Date?
     }
 
     /// iOS asks once. After that, only its Settings can let it drop down.
@@ -2006,14 +2015,7 @@ final class AppModel {
     /// Shows it once so they can see it. Today's ask is still to come.
     func tryPooping() async { _ = await permission.showPooping() }
 
-    /// Kept in `defaults`, because iOS can close Poopalz while Shortcuts asks whether to allow it.
-    func tryPoopingShortcut() {
-        poopingRun = nil
-        defaults.removeObject(forKey: Keys.poopingShowed)
-        defaults.set(now(), forKey: Keys.tryingPooping)
-    }
-
-    private static let tryingLasts: TimeInterval = 15 * 60
+    func tryPoopingShortcut() { poopingRun = nil }
 
     /// How "Run it once" went. `quiet`: the shortcut ran, but no question showed.
     enum PoopingRun { case worked, quiet, failed }
@@ -2022,29 +2024,34 @@ final class AppModel {
     @ObservationIgnored var poopingPageIsUp = false { didSet { if !poopingPageIsUp { poopingRun = nil } } }
     func saidPoopingRun() { poopingRun = nil }
 
-    private func poopingRan(_ worked: Bool) {
+    /// Shortcuts comes back as soon as "Run it once" is over, so the last run is that one. iOS doesn't say whether somebody or an
+    /// automation started a run, so it went by the usual rules. Where they kept it quiet it shows now, and where it showed,
+    /// today's ask is given back.
+    private func poopingRan(_ worked: Bool) async {
         guard isOnboarded else { return }
-        poopingRun = !worked ? .failed : defaults.bool(forKey: Keys.poopingShowed) ? .worked : .quiet
-        forgetTrying()
-    }
-
-    private func forgetTrying() { [Keys.tryingPooping, Keys.poopingShowed].forEach(defaults.removeObject) }
-
-    /// Back without Shortcuts saying how it went, so it never ran. Its answer can come just after the app does.
-    private func endUnusedTry() {
-        guard let tried = defaults.object(forKey: Keys.tryingPooping) as? Date else { return }
-        Task {
-            try? await Task.sleep(for: .seconds(3))
-            if defaults.object(forKey: Keys.tryingPooping) as? Date == tried { forgetTrying() }
+        let ran = defaults.data(forKey: Keys.ranPooping).flatMap { try? JSONDecoder().decode(PoopingAskRun.self, from: $0) }
+        defaults.removeObject(forKey: Keys.ranPooping)
+        guard worked else { return poopingRun = .failed }
+        guard let ran, abs(now().timeIntervalSince(ran.at)) < 5 * 60 else { return poopingRun = .quiet }
+        if ran.showed {
+            defaults.set(ran.before, forKey: Keys.askedPooping)
+            poopingRun = .worked
+        } else {
+            let showed = await permission.showPooping()
+            guard isOnboarded else { return }
+            poopingRun = showed ? .worked : .quiet
         }
     }
 
     /// Which time zones this phone has been in lately, to know what time of day a poo was. Kept here and sent nowhere.
-    private var zones: [ZoneStay] { defaults.data(forKey: Keys.zones).flatMap { try? JSONDecoder().decode([ZoneStay].self, from: $0) } ?? [] }
+    /// They're under whoever was here, so signing back in finds them and the next person doesn't.
+    private var zones: [ZoneStay] { account.flatMap { defaults.data(forKey: zonesKey($0.id)) }.flatMap { try? JSONDecoder().decode([ZoneStay].self, from: $0) } ?? [] }
+    private func zonesKey(_ id: String) -> String { "\(Keys.zones).\(id)" }
 
     private func noteZone() {
+        guard let account else { return }
         let (known, noted) = (zones, ZoneStay.noting(TimeZone.current.identifier, at: now(), in: zones))
-        if noted != known { defaults.set(try? JSONEncoder().encode(noted), forKey: Keys.zones) }
+        if noted != known { defaults.set(try? JSONEncoder().encode(noted), forKey: zonesKey(account.id)) }
     }
 
     // MARK: Opening
@@ -2056,13 +2063,14 @@ final class AppModel {
 
     /// Somebody opened the app, or came back to it.
     func cameToFront() async {
-        if !isInFront { endUnusedTry() }
         isInFront = true
         if !hasBeenInFront {
             hasBeenInFront = true
             telemetry.start()
             // Whoever is signed in needs it only to look for pals, and that gets it ready itself.
             if tokens.token() == nil { realApp?.prepare() }
+            // iOS kept its copies, unless the app was swiped away.
+            handOver?(queue.items)
             Task { await resumeInvite() }
         }
         opened()

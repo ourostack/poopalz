@@ -20,7 +20,7 @@ import UIKit
     private let answered: @MainActor (String, Data?) async -> Void
     /// Whether iOS wakes the app once it has sent one.
     private let wakes: @MainActor () -> Bool
-    private var given: [OutboxDrop] = []
+    private var given: [OutboxDrop]?
     private var answers: [Int: Data] = [:]
     private var session: URLSession!
     private var wanted: [String: Copy]?
@@ -39,7 +39,7 @@ import UIKit
         NotificationCenter.default.addObserver(self, selector: #selector(wakingChanged), name: UIApplication.backgroundRefreshStatusDidChangeNotification, object: nil)
     }
 
-    @objc private func wakingChanged() { keep(given) }
+    @objc private func wakingChanged() { if let given { keep(given) } }
 
     /// Makes iOS's copies the same as what it should send: adds what's new, and takes back what has gone or changed.
     /// Only the first if it can be, as iOS sends several in any order, and a 🚨 would reach your pals before the poo that came before it.
