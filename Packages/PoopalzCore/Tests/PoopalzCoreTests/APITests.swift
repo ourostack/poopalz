@@ -173,7 +173,8 @@ private actor CountingProver: RequestProver {
         try await api.seen(visits)
         let sent = try #require(StubProtocol.requests.last)
         #expect(sent.url?.path == "/v1/waiting/seen")
-        let body = try #require(JSONSerialization.jsonObject(with: #require(sent.httpBody)) as? NSDictionary)
+        let posted = try #require(sent.httpBody)
+        let body = try #require(JSONSerialization.jsonObject(with: posted) as? NSDictionary)
         #expect(body == ["visits": [["dropId": "d1", "from": "a1", "left": "2026-12-29T09:42:07.123Z", "things": [["id": "0a1b2c3d", "kind": "pizza", "emoji": "🦄"]]]]])
     }
 
