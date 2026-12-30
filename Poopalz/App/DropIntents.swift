@@ -86,5 +86,9 @@ struct PoopalzShortcuts: AppShortcutsProvider {
             "Log one privately in \(.applicationName)",
             "Log a \(\.$kind) one privately in \(.applicationName)",
         ], shortTitle: "Log Privately", systemImageName: "lock")
+        // iOS 26 only finds it for a new automation if it's here (`PoopingAskPage`).
+        AppShortcut(intent: AskPoopingIntent(), phrases: [
+            "Ask if I'm pooping in \(.applicationName)",
+        ], shortTitle: "Ask If I'm Pooping", systemImageName: "questionmark.bubble")
     }
 }

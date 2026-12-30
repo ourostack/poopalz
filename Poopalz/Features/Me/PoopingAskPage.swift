@@ -116,7 +116,7 @@ struct PoopingAskPage: View {
                 Step("Tap **Automation**, then **+**.")
                 Step("Pick **App**, then tap **Choose**. Tick the apps you scroll, such as \(Self.apps).")
                 Step("Keep **Is Opened** ticked, pick **Run Immediately** and tap **Next**.")
-                Step("Tap **Create New Shortcut**, search for **Ask If I’m Pooping** and tap it. Then tap the tick.")
+                Step("Search for **Poopalz** and tap **Ask If I’m Pooping**.")
                 OuroButton("Open Shortcuts", systemImage: "square.stack.3d.up.fill", shape: .pill, fullWidth: true) { openURL(Links.shortcuts) }
                     .accessibilityIdentifier("pooping.open")
             }
