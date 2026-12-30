@@ -1,0 +1,93 @@
+---
+import { SkipLink } from "@/components/ouro/skip-link/skip-link";
+import { Button } from "@/components/ouro/button/button";
+
+interface Props {
+  title: string;
+  description: string;
+  /** The page's address on its own site, such as `/privacy`. */
+  path: string;
+  /** The menu item the page is under. */
+  current?: "app" | "gut" | "help";
+  shareTitle?: string;
+  shareAlt?: string;
+  noindex?: boolean;
+  /** Stays light at night. */
+  light?: boolean;
+  /** Its sections run to the window's edges, so each one sets its own column. */
+  wide?: boolean;
+}
+
+const {
+  title, description, path, current,
+  shareTitle = title,
+  shareAlt = "The PooPalz wordmark: two poo pals high-fiving as the two O's, with the line Because sharing is caring.",
+  noindex = false, light = false, wide = false,
+} = Astro.props;
+
+const site = Astro.site!.origin;
+const org = site.endsWith(".org");
+const address = site + path;
+/** An address on the site you're on is short, so following it never leaves for the same site. */
+const com = (to: string) => (org ? "https://poopalz.com" : "") + to;
+const gut = (to: string) => (org ? "" : "https://poopalz.org") + to;
+
+const menu = [
+  { id: "app", name: "The app", href: com("/") },
+  { id: "gut", name: "Gut health", href: gut("/") },
+  { id: "help", name: "Help", href: com("/support") },
+];
+const footer = [
+  { id: "foot-app", name: "The app", links: [["Get Poopalz", com("/#get")], ["Help", com("/support")], ["Brand", com("/brand")], ["Privacy", gut("/privacy")], ["Health data", gut("/health-privacy")], ["About", gut("/about")]] },
+  { id: "foot-gut", name: "Gut health", links: [["Is my poo normal?", gut("/")], ["When to see a doctor", gut("/checkup")], ["The 45 Club", gut("/45")], ["Sources", gut("/sources")]] },
+];
+/** The page itself, or only the part of the site it's in. */
+const here = (item: { id: string; href: string }) => item.id !== current ? undefined : item.href === path ? "page" : "true";
+---
+<!doctype html>
+<html lang="en" class={light ? "light" : undefined}>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{title}</title>
+<meta name="description" content={description}>
+{noindex && <meta name="robots" content="noindex">}
+<link rel="canonical" href={address}>
+{light ? <meta name="theme-color" content="#fcf5eb"> : <Fragment><meta name="theme-color" content="#fcf5eb" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#1e140e" media="(prefers-color-scheme: dark)"></Fragment>}
+<meta property="og:type" content="website">
+<meta property="og:site_name" content={org ? "Poopalz.org" : "Poopalz"}>
+<meta property="og:title" content={shareTitle}>
+<meta property="og:description" content={description}>
+<meta property="og:url" content={address}>
+<meta property="og:image" content={`${site}/og.png`}>
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content={shareAlt}>
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" href="/fonts/atkinson-next.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/figtree.woff2" as="font" type="font/woff2" crossorigin>
+<slot name="head" />
+</head>
+<body class="ouro-site">
+<script is:inline src="/ouro/ouro-fragment-focus.js"></script>
+<SkipLink>Skip to content</SkipLink>
+<header class="ouro-page ouro-site-head">
+  <a class="logo" href="/">{light ? <img src="/img/wordmark.svg" alt="PooPalz home" width="1292" height="300"> : <picture><source srcset="/img/wordmark-on-dark.svg" media="(prefers-color-scheme: dark)"><img src="/img/wordmark.svg" alt={org ? "PooPalz.org home" : "PooPalz home"} width="1292" height="300"></picture>}{org && <span aria-hidden="true">.org</span>}</a>
+  <nav aria-label="Main">
+    {menu.map((item) => <a class="ouro-nav-link" href={item.href} aria-current={here(item)}>{item.name}</a>)}
+  </nav>
+  <Button size="lg" tone="secondary" href={com("/#get")}>Get Poopalz</Button>
+</header>
+<main id="main" tabindex="-1" class:list={[!wide && "ouro-page", "ouro-focus-target"]}>
+<slot />
+</main>
+<footer class="ouro-site-foot">
+  <div class="ouro-page">
+    {footer.map((list) => <nav aria-labelledby={list.id}><h2 id={list.id}>{list.name}</h2>{list.links.map(([name, href]) => <a class="ouro-nav-link" href={href}>{name}</a>)}</nav>)}
+    <p class="fine">Poopalz is for fun and everyday wellness. It doesn't diagnose anything. If something feels wrong, talk to a doctor. No ads, no trackers.</p>
+  </div>
+</footer>
+</body>
+</html>

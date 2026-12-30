@@ -9,3 +9,5 @@ Poopalz.xcodeproj/
 node_modules/
 .wrangler/
 .dev.vars
+.astro/
+sites/*/dist/

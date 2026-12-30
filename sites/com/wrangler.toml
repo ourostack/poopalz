@@ -10,7 +10,7 @@ routes = [
 ]
 
 [assets]
-directory = "./public"
+directory = "./dist"
 binding = "ASSETS"
 not_found_handling = "404-page"
 html_handling = "drop-trailing-slash"
@@ -39,6 +39,12 @@ TURNSTILE_SITEKEY = ""
 binding = "DB"
 database_name = "poopalz"
 database_id = "a1a6af58-3759-43ab-b1b7-7a00309d0232"
+
+# The API marks an invite opened and tells whoever made it (`Invites` in api/src/index.ts).
+[[services]]
+binding = "INVITES"
+service = "poopalz-api"
+entrypoint = "Invites"
 
 # 5 invite attempts per IP per minute.
 [[ratelimits]]

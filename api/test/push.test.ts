@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
-import { NEWS, buildCompanyPush, buildDropPush, buildPalPush, buildReactionPush, dropLine, providerToken, resetJwtCache } from "../src/push";
+import { NEWS, buildCompanyPush, buildLatePush, buildDropPush, buildPalPush, buildReactionPush, dropLine, providerToken, resetJwtCache } from "../src/push";
 import { POO_TYPES } from "../src/types";
 import { account, call, drop, env, makeP8, palUp } from "./helpers";
 
@@ -69,6 +69,7 @@ describe("push payloads", () => {
       pal: bodies("pal", (line) => buildPalPush({ id: "a1", name: "{emoji} $&" }, "pal", line)),
       ask: bodies("ask", (line) => buildPalPush({ id: "a1", name: "{emoji} $&" }, "ask", line)),
       company: bodies("company", (line) => buildCompanyPush(["{emoji} $&"], "d1", line)),
+      late: bodies("late", (line) => buildLatePush(["{emoji} $&"], "d1", line)),
     };
     for (const lines of Object.values(all)) {
       expect(new Set(lines).size).toBe(lines.length);

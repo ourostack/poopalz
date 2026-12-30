@@ -194,7 +194,7 @@ jobs:
         run: |
           set -euo pipefail
           found=0
-          for dir in api sites/com sites/org; do
+          for dir in api sites; do
             [[ -f "$dir/package.json" ]] || continue
             found=1
             echo "::group::$dir"
@@ -230,7 +230,7 @@ jobs:
         id: serve
         run: |
           set -euo pipefail
-          (cd "sites/${{ matrix.site }}" && if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; fi)
+          (cd sites && npm ci --no-audit --no-fund && npm run build:${{ matrix.site }})
           (cd "sites/${{ matrix.site }}" && nohup npx --yes wrangler@4.176.0 dev --ip 127.0.0.1 --port 8787 > "$RUNNER_TEMP/site.log" 2>&1 &)
           curl -sf -o /dev/null --retry 90 --retry-delay 1 --retry-all-errors http://127.0.0.1:8787/ || { cat "$RUNNER_TEMP/site.log"; exit 1; }
           printf 'pages=' >> "$GITHUB_OUTPUT"; printf 'http://127.0.0.1:8787%s ' ${{ matrix.pages }} >> "$GITHUB_OUTPUT"
