@@ -1,8 +1,8 @@
 name: CI
 
 # Every pull request and every push to main: PoopalzCore's logic, the app's tests on a simulator, the Workers' tests
-# (sites/ and api/) when they exist, and Ouro check on both websites. main also does Ouro Feel on six iPhones and the Duo
-# tour here, so an app change gets them all on one commit (#236). A finished run on main starts TestFlight (testflight.yml).
+# (sites/ and api/) when they exist, and Ouro check on both websites. main also does Ouro Feel on six iPhones and a shut Duo, and the
+# Duo tour, here, so an app change gets them all on one commit (#236). A finished run on main starts TestFlight (testflight.yml).
 on:
   pull_request:
   push:
@@ -161,6 +161,24 @@ jobs:
       project: Poopalz.xcodeproj
       scheme: Poopalz
       only-testing: PoopalzUITests/FeelUITests PoopalzUITests/DuoUITests/testAddAPalCoversNothing
+      prepare: |
+        xcodegen generate
+
+  # The kit sends no build without this on its commit. Here it waits for a Mac beside the others; in testflight.yml it waited
+  # after them, up to 97 minutes more (#460). pick.py and the kit read the phone's job by its name, "... on iPhone Duo".
+  shut-duo:
+    name: Ouro Feel, shut Duo
+    permissions: { contents: read, issues: write } # a phone that stalls goes on an issue here (ouro-ui-apple#558)
+    needs: untested
+    if: ${{ !cancelled() && github.event_name == 'push' && needs.untested.outputs.phones != 'no' }}
+    uses: ourostack/ouro-ui-apple/.github/workflows/feel-phones.yml@main
+    with:
+      name: Poopalz Duo # its artifacts go by this, so it isn't the six phones' name
+      project: Poopalz.xcodeproj
+      scheme: Poopalz
+      only-testing: PoopalzUITests/FeelUITests PoopalzUITests/DuoUITests/testAddAPalCoversNothing
+      phones: '["iPhone Duo"]'
+      runner: xcode-27
       prepare: |
         xcodegen generate
 
