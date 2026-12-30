@@ -11,16 +11,21 @@ All the art is Ari's own, copied from `brand/original/` (rebuild it there, then 
 
 | In `brand/original/` | In the sites |
 |---|---|
-| `svg/wordmark.svg` | `*/public/img/wordmark.svg` (header) |
+| `svg/wordmark.svg`, `svg/wordmark-on-dark.svg` | `*/public/img/` (header, light and dark) |
 | `svg/pal-wave.svg`, `svg/pal-sleepy.svg` | `*/public/img/` |
-| `svg/pal-cheer.svg`, `svg/pals-high-five.svg` | `com/public/img/` (beta box states, `/p/`) |
-| `svg/pals-high-five.svg` | inlined in `com/public/index.html` as the hero, with each pal and the high-five lines wrapped in `<g class="pal-l">`, `<g class="pal-r">` and `<g class="burst">` for the animation |
+| `svg/pal-cheer.svg`, `svg/pals-high-five.svg` | `com/public/img/` (`/p/` and its preview picture) |
+| `svg/pals-high-five.svg` | also inlined in `com/public/index.html`, with each pal and the high-five lines wrapped in `<g class="pal-l">`, `<g class="pal-r">` and `<g class="burst">` for the animation |
 | `svg/favicon.svg` | `*/public/favicon.svg` |
 | `png/apple-touch-icon-180.png` | `*/public/apple-touch-icon.png` |
 | `png/og-pals-1200x630.png` | `*/public/og.png` |
-| `palette.json` `wheel` and `wheelCentre` | the wheel colours in `com/public/app.js` |
 
-Type: headings use Avenir Next, the face of the wordmark, which every iPhone and Mac has. Elsewhere they fall back to Figtree (self-hosted, OFL). Body text is Atkinson Hyperlegible Next.
+Three kinds of picture come from elsewhere:
+
+- `com/public/img/on-the-toilet*.webp`, the home page's hero, is Ari's 2016 drawing at 900, 1800 and 2500 wide. The original has a notification painted into it with a person's full name on it. Export from a copy with that notification painted out, at every width, because the page draws its own in HTML.
+- `*/public/img/app-*.webp` are the real app in the simulator, with made-up pals. Each has a `-night` twin taken in dark mode for visitors whose device is dark. Take both in one run, so the clock and the pals match.
+- `*/public/img/pose-*.svg` are the pals' poses from `brand/rig/svg`, some with a `-night` twin whose outline shows on the dark page. `com/public/img/qr-get.svg` opens `poopalz.com/get`.
+
+Type: headings use Avenir Next, the face of the wordmark, which every iPhone and Mac has. Elsewhere they fall back to Figtree (self-hosted, OFL). Body text is Atkinson Hyperlegible Next, except its digits, which Figtree draws because Atkinson slashes every zero.
 
 Animating SVG: an SVG element transforms from the viewBox's `0 0` by default, not its own middle. Give every animated SVG element `transform-box: fill-box` and an explicit `transform-origin` (the wheel disc turns on `center`; the pals and their high-five lines pivot on `50% 100%`). A CSS `transform` also replaces an element's `transform` attribute, so animate a wrapper `<g>` that has none.
 

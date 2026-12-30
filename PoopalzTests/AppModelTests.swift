@@ -655,13 +655,34 @@ struct AppModelTests {
         (drop.attempts, drop.nextAttempt) = (1, .now + 10)
         var gone = drop
         gone.id = "c2"
-        sends.keep([drop, gone])
+        sends.keep([gone])
         await sends.settled()
         sends.keep([drop])
         for _ in 0..<600 where heard == 0 { try await Task.sleep(for: .milliseconds(100)) }
         try await Task.sleep(for: .seconds(5))
         #expect(heard == 1)
         #expect(await server.bodies == ["c1"])
+    }
+
+    /// Given two, iOS picks which goes first. If it won't wake the app for the second, both going matters more.
+    @Test(arguments: [true, false]) func iOSHasOnlyTheOneThatWaitedLongestIfItWakesTheApp(_ wakes: Bool) async throws {
+        let server = try await OneAnswer()
+        let waiting = ["first", "second"].map { id in
+            var drop = OutboxDrop(id: id, type: .coffee, audience: .all, at: .now)
+            (drop.attempts, drop.nextAttempt) = (1, .now)
+            return drop
+        }
+        let expected = wakes ? ["first"] : ["first", "second"]
+        var heard = 0
+        let sends = IPhoneSends(name: "test-\(UUID().uuidString)", request: { drop in
+            var request = URLRequest(url: server.url)
+            (request.httpMethod, request.httpBody) = ("POST", Data(drop.id.utf8))
+            return request
+        }, wakes: { wakes }, answered: { _, _ in heard += 1 })
+        sends.keep(waiting)
+        for _ in 0..<600 where heard < expected.count { try await Task.sleep(for: .milliseconds(100)) }
+        try await Task.sleep(for: .seconds(3))
+        #expect(await server.bodies.sorted() == expected)
     }
 
     @Test func iOSNeverSendsOneAsSomebodyElse() async throws {

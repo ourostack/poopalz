@@ -1,0 +1,92 @@
+/// Whose the visitor is, and since when. It goes over him and never over yours, whatever yours is doing.
+extension Show {
+    static let outline = Stroke(color: Color(0, 0.47), width: 3)
+    /// A name's size, and the least anybody can read, on a wheel with this many points to each of the show's hundred.
+    static func big(_ points: Double) -> Double { max(13, small(points) * 11.5 / 10.5) }
+    private static func small(_ points: Double) -> Double { max(11, 10.5 / 0.94 / max(points, 0.3)) }
+
+    /// How wide these letters are in Avenir Next Heavy, a hundred to its size. Anything not in here is as wide as they get.
+    static func width(_ text: some StringProtocol) -> Double {
+        text.reduce(0) { sum, letter in
+            sum + Double(widths[letter] ?? (letter.unicodeScalars.first?.properties.isEmojiPresentation == true ? 130 : 110))
+        }
+    }
+    private static let widths: [Character: Int] = {
+        var all: [Character: Int] = [:]
+        for (letters, width) in [(" ", 25), ("'’-il", 34), (".,Ij", 37), ("ft", 42), ("r", 45), ("sc", 53), ("zaETJLF", 60), ("vyeéèouüöøáàäåS", 66), ("hknñxZPbdpqB", 69),
+                                 ("gCR0123456789", 71), ("ßVY", 74), ("GKAUDNÉ", 79), ("HXOQÖÜ", 86), ("wm", 98), ("MW", 108)] {
+            for letter in letters { all[letter] = width }
+        }
+        return all
+    }()
+
+    /// Hidden while they're too busy to be read about.
+    func isBusy(_ a: Actor, _ t: Double) -> Bool {
+        heardNow.contains { $0.who == a.who && t >= $0.at && t < $0.at + 1 } || a.who != .me && stance(a, t).x < -100
+            || [.slap, .panic, .run, .tumble, .jump].contains(a.doing.act)
+    }
+
+    func label(_ g: Actor, _ t: Double, _ items: inout [Item], _ points: Double) {
+        let s = stance(g, t)
+        var seen = isBusy(g, t) || [.dance, .bump, .nudge].contains(me.doing.act) ? 0 : Self.clamp((t - g.came - 0.7) * 4, 0, 1)
+        // Behind yours, he isn't anywhere to be named.
+        seen = min(seen, Self.clamp((-20 - s.x) / 12, 0, 1))
+        guard seen > 0 else { return }
+        let big = Self.big(points), small = Self.small(points), row = Self.clamp(s.y - s.h * 1.16 - 12 * big / 13, -46, -20)
+        // Between the window's edge and where his hand hangs.
+        func edge(_ y: Double) -> Double { let high = abs(y - 15) + 9; return -max(0, 104 * 104 - high * high).squareRoot() + 2 }
+        let mine = besides, wall = min(0, mine.x - 0.48 * mine.h - 5)
+        func half(_ words: String, _ size: Double) -> Double { Self.width(words) / 100 * size * 0.94 / 2 }
+        // The whole name if it can be read, without its emoji if need be, as he's standing there, and then without its end.
+        let room = (wall - edge(row)) / 2
+        var name = g.name + "’s " + g.kind.emoji, size = big
+        if half(name, small) > room { name = g.name + "’s" }
+        var letters = g.name[...]
+        while half(name, small) > room, letters.count > 1 { letters = letters.dropLast(); name = letters + "…’s" }
+        if half(name, size) > room { size *= room / half(name, size) }
+        var lines = [(id: "tag", words: name, size: size, y: row)]
+        let under = row + big
+        let fits = (wall - edge(under)) / 2 / half(g.brief, small)
+        if !g.brief.isEmpty, fits > 0.94 { lines.append(("tag.when", g.brief, small * min(1, fits), under)) }
+        let left = lines.map { edge($0.y) + half($0.words, $0.size) }.max()!, right = lines.map { wall - half($0.words, $0.size) }.min()!
+        let x = min(max(s.x - 6, left), right)
+        // He throws his arms about, or gets pulled. It's gone before he touches it.
+        for line in lines {
+            let end = Self.stage(Point(x + half(line.words, line.size) + 1.5, 0)).x, middle = Self.stage(Point(0, line.y)).y, high = line.size * 0.47 + 1.5
+            seen = min(seen, Self.clamp((Self.reach(items, middle - high, middle + high) - end - 1) / 3, 0, 1))
+        }
+        guard seen > 0 else { return }
+        for line in lines {
+            items.append(.text(Text(id: line.id, text: line.words, size: line.size * 0.94, color: Color(0xFFFFFF), outline: Self.outline, transform: Self.stage * .move(x, line.y), opacity: seen)))
+        }
+    }
+
+    /// How far left yours comes between two heights, in the window's measure.
+    static func reach(_ items: [Item], _ top: Double, _ bottom: Double) -> Double {
+        var left = Double.infinity
+        for case .shape(let shape) in items where shape.id.hasPrefix("me.") && shape.opacity > 0 {
+            let at = shape.transform, half = (shape.stroke?.width ?? 0) / 2 * (at.a * at.a + at.b * at.b).squareRoot()
+            var last = Point(0, 0)
+            func see(_ p: Point) { if p.y > top - half, p.y < bottom + half { left = min(left, p.x - half) } }
+            for step in shape.path.steps {
+                switch step {
+                case .move(let p): last = at(p)
+                case .line(let p):
+                    let end = at(p)
+                    for i in 0...8 { let u = Double(i) / 8; see(Point(last.x + (end.x - last.x) * u, last.y + (end.y - last.y) * u)) }
+                    last = end
+                case .curve(let a, let b, let p):
+                    let (a, b, end) = (at(a), at(b), at(p))
+                    for i in 0...6 {
+                        let u = Double(i) / 6, v = 1 - u
+                        func mix(_ of: (Point) -> Double) -> Double { v * v * v * of(last) + 3 * v * v * u * of(a) + 3 * v * u * u * of(b) + u * u * u * of(end) }
+                        see(Point(mix { $0.x }, mix { $0.y }))
+                    }
+                    last = end
+                case .close: break
+                }
+            }
+        }
+        return left
+    }
+}

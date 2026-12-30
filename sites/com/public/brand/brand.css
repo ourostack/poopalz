@@ -3,7 +3,7 @@
 
 .toc { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; margin-bottom: 1.5rem; }
 .toc a, .files a, .card a { display: inline-flex; align-items: center; min-height: 2.75rem; }
-.hero-stage svg, .stage svg, .loop svg { display: block; width: 100%; height: auto; overflow: visible; }
+.hero-stage :is(img, svg), .stage svg, .loop svg { display: block; width: 100%; height: auto; overflow: visible; }
 
 /* Cards of one kind, as many across as fit. */
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr)); gap: 1.5rem; margin: 0 0 1.5rem; padding: 0; list-style: none; }

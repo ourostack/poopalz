@@ -435,7 +435,7 @@ final class FirstDropUITests: XCTestCase {
         frames("show-pulled", count: 2)
         XCTAssertEqual(ring.value as? String, kind, "poking him turned the wheel")
         XCTAssertFalse(app.buttons["celebration.done"].waitForExistence(timeout: 2), "poking him sent something")
-        app.buttons["wheel.drop"].tap()
+        pressSend(in: app)
         frames("show-high-five", count: 6)
         XCTAssertTrue(app.buttons["celebration.done"].waitForExistence(timeout: patience))
     }
@@ -458,8 +458,7 @@ final class FirstDropUITests: XCTestCase {
         var places: [CGRect]?
         for (many, stranger) in [(1, false), (3, false), (8, true)] {
             let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzCrowd", "\(many)"])
-            XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
-            app.buttons["wheel.drop"].tap()
+            pressSend(in: app)
             let here = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'play.here' AND label \(many == 1 ? "==" : "BEGINSWITH") 'Here: you\(many == 1 ? "" : ", ")'")).firstMatch
             XCTAssertTrue(here.waitForExistence(timeout: patience))
             let words = app.staticTexts["play.strangers"]
@@ -520,7 +519,7 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(app.buttons["send.who"].label.hasPrefix("To all 3 pals"), app.buttons["send.who"].label)
         XCTAssertTrue(app.buttons["line.text"].isHittable)
         proof("wheel-first")
-        drop.tap()
+        pressSend(in: app)
 
         // The celebration, caught while the pals pop in for the high-five, then at rest.
         frames("celebration-pop", count: 5)
@@ -631,7 +630,7 @@ final class FirstDropUITests: XCTestCase {
 
         // One your pals got says that it goes from their feeds too.
         openTab("Drop", in: app)
-        app.buttons["wheel.drop"].tap()
+        pressSend(in: app)
         XCTAssertTrue(app.buttons["celebration.done"].waitForExistence(timeout: patience))
         waitUntilStill(app.buttons["celebration.done"])
         app.buttons["celebration.done"].tap()
@@ -774,7 +773,7 @@ final class FirstDropUITests: XCTestCase {
         turnOn(remember, in: app, answering: "Allow While", saving: "where-ios-asks-again")
         wait(for: "value == '1'", on: remember)
         openTab("Drop", in: app)
-        app.buttons["wheel.drop"].tap()
+        pressSend(in: app)
         XCTAssertTrue(app.buttons["celebration.done"].waitForExistence(timeout: patience))
         waitUntilStill(app.buttons["celebration.done"])
         app.buttons["celebration.done"].tap()
@@ -853,8 +852,7 @@ final class FirstDropUITests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-PoopalzFakeAPI", "YES"] + args
         app.launch()
-        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
-        app.buttons["wheel.drop"].tap()
+        pressSend(in: app)
         XCTAssertTrue(app.buttons["celebration.done"].waitForExistence(timeout: patience))
         waitUntilStill(app.buttons["celebration.done"])
         XCTAssertFalse(springboard.alerts.firstMatch.exists, "a poo is no time for iOS's question")
@@ -1082,7 +1080,7 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertEqual(app.buttons["wheel.brewing"].value as? String, "Sends Felix and Maya a poo warning instead, right away")
         proof("few-wheel")
         // Two fast taps are one poo.
-        app.buttons["wheel.drop"].doubleTap()
+        sendInItsPlace(in: app).doubleTap()
         let told = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Sent to 2 pals.'")).firstMatch
         XCTAssertTrue(told.waitForExistence(timeout: patience))
         let canTap = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: app.buttons["celebration.done"])
@@ -1152,8 +1150,7 @@ final class FirstDropUITests: XCTestCase {
         proof("any-emoji-feed")
 
         openTab("Drop", in: app)
-        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
-        app.buttons["wheel.drop"].tap()
+        pressSend(in: app)
         pick(app.buttons["play.react"], "loo")
         frames("any-emoji-loo", count: 4)
     }
@@ -1161,8 +1158,7 @@ final class FirstDropUITests: XCTestCase {
     /// VoiceOver found the loo behind the open ring.
     func testVoiceOverStaysWithTheRing() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES"])
-        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
-        app.buttons["wheel.drop"].tap()
+        pressSend(in: app)
         let loo = app.buttons["play.area"]
         XCTAssertTrue(loo.waitForExistence(timeout: patience))
         waitUntilStill(app.buttons["play.react"])
@@ -1207,8 +1203,7 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(picture.waitForExistence(timeout: patience))
         proof("picture-feed")
         openTab("Drop", in: app)
-        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
-        app.buttons["wheel.drop"].tap()
+        pressSend(in: app)
         XCTAssertTrue(app.buttons["play.react"].waitForExistence(timeout: patience))
         frames("picture-loo", count: 6)
     }
@@ -1220,7 +1215,7 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertEqual(app.buttons["wheel.drop"].label, "Log it, with #good'ol")
         XCTAssertEqual(app.buttons["wheel.brewing"].value as? String, "Goes in your log right away. Nobody is told.")
         proof("no-pals")
-        app.buttons["wheel.drop"].tap()
+        pressSend(in: app)
         XCTAssertTrue(app.buttons["celebration.invite"].waitForExistence(timeout: patience))
         proof("dropped-alone")
     }
@@ -1228,8 +1223,7 @@ final class FirstDropUITests: XCTestCase {
     /// Felix shows you how his went, and you show him yours.
     func testTheInnerBowl() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzBowl", "YES"])
-        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
-        app.buttons["wheel.drop"].tap()
+        pressSend(in: app)
         XCTAssertTrue(app.buttons["celebration.done"].waitForExistence(timeout: patience))
         waitUntilStill(app.buttons["celebration.done"])
         app.buttons["celebration.done"].tap()
@@ -1278,8 +1272,7 @@ final class FirstDropUITests: XCTestCase {
     /// One picture for your own log: chosen, blurred until you tap it, and gone when you say so.
     func testAPrivatePicture() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzBowl", "YES"])
-        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
-        app.buttons["wheel.drop"].tap()
+        pressSend(in: app)
         XCTAssertTrue(app.buttons["celebration.done"].waitForExistence(timeout: patience))
         waitUntilStill(app.buttons["celebration.done"])
         app.buttons["celebration.done"].tap()
@@ -1330,8 +1323,7 @@ final class FirstDropUITests: XCTestCase {
     func testDrawYourOwnFitsAtLargeText() {
         for size in ["L", "AccessibilityL", "AccessibilityXXXL"] {
             let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzCrowd", "5", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(size)"])
-            XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
-            app.buttons["wheel.drop"].tap()
+            pressSend(in: app)
             XCTAssertTrue(app.buttons["play.react"].waitForExistence(timeout: patience))
             waitUntilStill(app.buttons["play.react"])
             app.buttons["play.react"].tap()
@@ -1350,8 +1342,7 @@ final class FirstDropUITests: XCTestCase {
     /// Drawn while you're sat there, thrown about, and what your poo looks like in the feed.
     func testDrawYourOwn() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzCrowd", "5"])
-        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
-        app.buttons["wheel.drop"].tap()
+        pressSend(in: app)
         XCTAssertTrue(app.buttons["play.react"].waitForExistence(timeout: patience))
         waitUntilStill(app.buttons["play.react"])
         app.buttons["play.react"].tap()
@@ -1467,7 +1458,7 @@ final class FirstDropUITests: XCTestCase {
         proof("own-words-writing")
         app.typeText("\n")
         wait(for: "label == 'Avada cadabra'", on: app.buttons["line.text"])
-        app.buttons["wheel.drop"].tap()
+        pressSend(in: app)
         let flush = app.buttons["celebration.done"]
         XCTAssertTrue(flush.waitForExistence(timeout: patience))
         waitUntilStill(flush)
