@@ -11,7 +11,7 @@ mkdirSync(out, { recursive: true });
 // 137 is a 412-wide phone with the browser's own zoom at 300%, which narrows the page instead of growing the rem.
 const cases = [
   { text: 1, widths: [137, 320, 412] },
-  { text: 1.3, widths: [320, 360, 412] },
+  { text: 1.25, widths: [320, 360, 412] },
   { text: 2, widths: [320, 360, 412] },
   { text: 3, widths: [320, 360, 412] },
 ];
