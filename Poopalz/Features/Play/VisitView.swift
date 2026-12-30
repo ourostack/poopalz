@@ -18,6 +18,7 @@ struct VisitView: View {
 
     var main: LooButton {
         if room.isBrewing, !room.endedElsewhere { return .landing(isBusy: isBusy, isOff: room.isOver, action: onMeToo) }
+        if room.isBack { return LooButton(words: room.isOver ? "Done" : "Bye!", id: "visit.done", action: onDone) }
         if !room.isPooping, room.isOver, !isBusy { return LooButton(words: "Done", id: "visit.done", action: onDone) }
         if !room.isPooping, told == nil || isBusy { return LooButton(words: "Me too!", id: "visit.meToo", isBusy: isBusy, action: onMeToo) }
         return .flush(room, id: "visit.done", action: onDone)
@@ -29,14 +30,20 @@ struct VisitView: View {
     }
 
     private var title: String {
-        if room.isOver { return room.isBrewing ? PlayWords.falseAlarm : room.isPooping ? "Flushed! 🚽" : PlayWords.over(room.lastOut, room.people) }
+        if room.isOver { return room.isBrewing ? PlayWords.falseAlarm : room.isPooping ? "Flushed! 🚽" : room.overWords }
+        if isAlone, let pal = room.awaited { return "\(pal) has flushed! 🚽" }
         return isWaiting ? "Just you for now" : PlayWords.company(room.people, you: room.seat)
     }
 
     private var message: String {
         if room.isOver { return "" }
-        return [room.landed, told].compactMap(\.self).first { !$0.isEmpty } ?? (isWaiting ? "" : PlayWords.under(room))
+        if room.visit != nil, let words = PlayWords.whoCame(room) { return words }
+        if let words = [room.landed, told].compactMap(\.self).first(where: { !$0.isEmpty }) { return words }
+        if let pal = room.awaited { return isAlone ? "What you chuck in waits here for them." : "\(pal) has flushed, and what you chuck in waits for them." }
+        return PlayWords.whoCame(room) ?? (isWaiting && !room.isBack ? "" : PlayWords.under(room))
     }
+
+    private var isAlone: Bool { !room.others.contains { !$0.asleep } }
 
     /// Not your loo, and nobody else is in it.
     private var isWaiting: Bool { !room.isPooping && room.others.isEmpty }
