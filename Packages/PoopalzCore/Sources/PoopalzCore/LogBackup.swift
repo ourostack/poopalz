@@ -73,6 +73,8 @@ public final class LogBackup {
         var keyID: String?
         var version: Int?
         var off = false
+        /// The version starting over asked to delete, until we know if it went.
+        var deleting: Int?
         /// When saving started to fail. Nil while it works.
         var failingSince: Date?
     }
@@ -85,6 +87,8 @@ public final class LogBackup {
     private var current: String?
     /// The one going now.
     private var run: Run?
+    /// Whose delete is on its way, so a backup that is still there may be about to go.
+    private var startingOver: String?
 
     public init(api: any PoopalzService, keys: any LogKeyStore, defaults: UserDefaults, now: @escaping () -> Date = { .now }) {
         self.api = api
@@ -169,11 +173,21 @@ public final class LogBackup {
     private func syncOnce(_ run: Run) async throws -> Status? {
         let accountID = run.accountID
         for _ in 0..<5 {
+            let asked = startingOver == accountID ? nil : memory(accountID).deleting
             let remote = try await run.api.backedUpLog()
             guard var toSave = run.log() else { return nil }
             // Read after the answer: it may have been turned off meanwhile.
             var memory = memory(accountID)
             guard !memory.off else { return .off }
+            if remote == nil, memory.deleting != nil {
+                // Starting over deleted it, and we never heard.
+                memory = Memory(failingSince: memory.failingSince)
+                remember(memory, accountID)
+            } else if remote != nil, asked != nil, asked == memory.deleting {
+                // It's still there after we asked, so it wasn't deleted.
+                memory.deleting = nil
+                remember(memory, accountID)
+            }
             if remote == nil, memory.version != nil {
                 // Another phone turned backup off. It stays off until you turn it on again.
                 remember(Memory(off: true), accountID)
@@ -237,14 +251,44 @@ public final class LogBackup {
     /// Forgets what came before, so the next sync starts afresh. `droppingBackup` deletes a backup this phone can't open.
     public func turnOn(accountID: String, droppingBackup: Bool = false) async throws {
         show(accountID)
-        if droppingBackup { try await deleteBackup() }
+        if droppingBackup { try await startOver(accountID) }
         remember(Memory(), accountID)
         if current == accountID { status = .idle }
     }
 
+    /// Deletes the backup. If the answer gets lost, it looks whether the backup went, and if it can't, the next sync does. Otherwise
+    /// a missing backup would read as another phone turning it off.
+    private func startOver(_ accountID: String) async throws {
+        let api = api.lockedLogOfThisSession()
+        guard let remote = try await api.backedUpLog() else { return }
+        func note(_ version: Int?) {
+            var memory = memory(accountID)
+            memory.deleting = version
+            remember(memory, accountID)
+        }
+        startingOver = accountID
+        defer { startingOver = nil }
+        note(remote.version)
+        do { try await api.deleteBackedUpLog(version: remote.version) } catch {
+            if case PoopalzServiceError.api(409, _, _) = error {
+                note(nil)
+                throw error
+            }
+            let left: LockedLog?
+            do { left = try await api.backedUpLog() } catch let unheard {
+                note(remote.version)
+                throw unheard
+            }
+            guard left != nil else { return }
+            note(nil)
+            throw error
+        }
+    }
+
     private func deleteBackup() async throws {
         let api = api.lockedLogOfThisSession()
-        if let remote = try await api.backedUpLog() { try await api.deleteBackedUpLog(version: remote.version) }
+        guard let remote = try await api.backedUpLog() else { return }
+        try await api.deleteBackedUpLog(version: remote.version)
     }
 
     /// This account's key, to carry to a phone that iCloud Keychain doesn't reach.
