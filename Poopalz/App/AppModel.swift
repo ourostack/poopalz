@@ -47,6 +47,8 @@ final class AppModel {
     /// The latest time an invite was asked about, while its offer still waits a moment for the answer: a dead one never shows it.
     private var asking: Int?
     private var asks = 0
+    /// How long the offer waits.
+    var answerPatience: Duration = .seconds(1)
     /// Whether to ask if you want the pal behind `pendingInvite`.
     var offersInvite: Bool { pendingInvite != nil && asking == nil }
     /// Why the last sign-in or invite link didn't work, for the step you're on.
@@ -1662,8 +1664,8 @@ final class AppModel {
         if let code, code == account?.inviteCode { return }
         (pendingInvite, inviter, inviteIsDead) = (code, nil, false)
         InviteTexter.putAway()
-        // Already on My Pals, this still closes a sheet that's up there. See `sheet(_:)`.
-        if isOnboarded { if tab == .pals { visit += 1 } else { tab = .pals } }
+        // In first run or already on My Pals, this still closes a sheet that's up there. See `sheet(_:)`.
+        if isOnboarded, tab != .pals { tab = .pals } else { visit += 1 }
         // No code could look like that.
         if code == nil { return sayInviteIsDead() }
         askWhoInvited()
@@ -1674,8 +1676,9 @@ final class AppModel {
         asks += 1
         let ask = asks
         asking = ask
+        let patience = answerPatience
         Task {
-            try? await Task.sleep(for: .seconds(1))
+            try? await Task.sleep(for: patience)
             if asking == ask { asking = nil }
         }
     }

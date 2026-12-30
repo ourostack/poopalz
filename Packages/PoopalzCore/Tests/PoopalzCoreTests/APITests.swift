@@ -12,6 +12,7 @@ import Testing
         ("https://www.poopalz.com/p/K3X9QA2M/", "k3x9qa2m"),
         ("http://poopalz.com/p/k3x9qa2m?ref=x", "k3x9qa2m"),
         ("poopalz://p/k3x9qa2m", "k3x9qa2m"),
+        ("POOPALZ://p/k3x9qa2m", "k3x9qa2m"),
     ])
     func linksParse(url: String, code: String) {
         #expect(InviteLink.code(from: URL(string: url)!) == code)

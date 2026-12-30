@@ -429,7 +429,7 @@ final class FirstDropUITests: XCTestCase {
         proof("dead-invite")
         app.buttons["Dismiss"].firstMatch.tap()
         XCTAssertTrue(note.waitForNonExistence(timeout: patience))
-        // Whatever is up would cover it: a sheet, a question and Apple's own screens.
+        // Whatever is up would cover it: a sheet, or a question.
         let add = app.buttons["pals.addButton"].firstMatch
         add.tap()
         XCTAssertTrue(app.textFields["pals.code"].firstMatch.waitForExistence(timeout: patience))
@@ -444,6 +444,26 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(question.waitForExistence(timeout: patience))
         openDeadInvite(app)
         XCTAssertTrue(question.waitForNonExistence(timeout: patience))
+        // One that works gets its question the same way.
+        add.tap()
+        XCTAssertTrue(app.textFields["pals.code"].firstMatch.waitForExistence(timeout: patience))
+        app.open(URL(string: "poopalz://p/nina4242")!)
+        let offer = app.staticTexts["Add a pal?"].firstMatch
+        XCTAssertTrue(offer.waitForExistence(timeout: patience))
+        wait(for: "isHittable == true", on: offer)
+    }
+
+    /// In the largest text the note is taller than some screens, so it scrolls with the step.
+    func testADeadInviteInTheLargestText() {
+        let app = launch(["-PoopalzSeedInvites", "YES", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        XCTAssertTrue(app.staticTexts["Your invites are out"].waitForExistence(timeout: patience))
+        app.swipeUp()
+        openDeadInvite(app)
+        XCTAssertTrue(app.buttons["Dismiss"].firstMatch.isHittable)
+        proof("dead-invite-largest-text")
+        let solo = app.buttons["duo.solo"].firstMatch
+        for _ in 0..<12 where !solo.isHittable { app.swipeUp() }
+        XCTAssertTrue(solo.isHittable, "the step can't be reached under the note")
     }
 
     /// Opens an old invite link and waits until the note can be touched.
@@ -476,10 +496,20 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(another.waitForExistence(timeout: patience))
         another.tap()
         app.buttons["invite.share"].tap()
-        let share = app.otherElements["ActivityListView"].firstMatch
+        let share = app.descendants(matching: .any)["Copy"].firstMatch
         XCTAssertTrue(share.waitForExistence(timeout: patience))
         openDeadInvite(app)
         XCTAssertTrue(share.waitForNonExistence(timeout: patience), "the share sheet covers it")
+        app.buttons["Dismiss"].firstMatch.tap()
+        app.buttons["invite.text"].firstMatch.tap()
+        tapInFront(app.staticTexts, "Anna Haro")
+        tapInFront(app.staticTexts, "Kate Bell")
+        tapInFront(app.buttons, "Done")
+        let picks = app.buttons["picked.done"].firstMatch
+        XCTAssertTrue(picks.waitForExistence(timeout: patience))
+        openDeadInvite(app)
+        XCTAssertTrue(picks.waitForNonExistence(timeout: patience), "your picks cover it")
+        app.buttons["Dismiss"].firstMatch.tap()
         app.buttons["duo.code"].tap()
         XCTAssertTrue(app.textFields["pals.code"].firstMatch.waitForExistence(timeout: patience))
         openDeadInvite(app)

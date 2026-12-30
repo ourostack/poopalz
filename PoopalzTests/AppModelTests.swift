@@ -1673,12 +1673,13 @@ struct AppModelTests {
         await join(model)
         await fake.holdAnswers(true)
         let link = URL(string: "https://poopalz.com/p/goneaway")!
+        model.answerPatience = .milliseconds(100)
         model.open(link)
-        try await Task.sleep(for: .milliseconds(900))
+        // The second tap's wait outlasts the test, however slow the machine.
+        model.answerPatience = .seconds(600)
         model.open(link)
-        // Past the first tap's second, and inside the second tap's.
-        try await Task.sleep(for: .milliseconds(300))
-        #expect(!model.offersInvite)
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(!model.offersInvite, "the first tap's wait ended the second's")
         await fake.holdAnswers(false)
         try await wait { model.inviteIsDead }
         #expect(!model.offersInvite)
@@ -1687,16 +1688,19 @@ struct AppModelTests {
     @Test func aPastedInviteReplacesALinkStillBeingAskedAbout() async throws {
         let fake = FakePoopalzService(seed: .init(invites: FakePoopalzService.Seed.crowd().invites))
         let model = model(fake)
+        model.answerPatience = .seconds(600)
         await fake.holdAnswers(true)
         model.open(URL(string: "https://poopalz.com/p/goneaway")!)
         try await wait { await fake.heldCount == 1 }
-        async let pasted = model.claimInvite("nina4242")
-        try await wait { await fake.heldCount == 2 }
+        await fake.holdNoMoreAnswers()
+        #expect(await model.claimInvite("nina4242"))
+        #expect(model.offersInvite)
+        // The link's answer comes too late to matter.
         await fake.holdAnswers(false)
-        #expect(await pasted)
+        try await Task.sleep(for: .milliseconds(100))
         #expect(model.offersInvite)
         #expect(model.inviter?.name == "Nina")
-        #expect(!model.inviteIsDead, "the first link's answer came too late to matter")
+        #expect(!model.inviteIsDead)
     }
 
     @Test func aDeadInviteLinkSaysSoDuringFirstRun() async throws {

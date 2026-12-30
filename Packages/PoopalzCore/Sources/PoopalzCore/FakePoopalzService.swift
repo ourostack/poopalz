@@ -163,6 +163,9 @@ public actor FakePoopalzService: PoopalzService {
     /// Gives the answer held longest, and goes on holding the rest.
     public func answerOne() { if !held.isEmpty { held.removeFirst().resume() } }
 
+    /// From now on nothing more is held. What already is stays held.
+    public func holdNoMoreAnswers() { holding = false }
+
     private var holdingBackups = false
     private var heldBackups: [CheckedContinuation<Void, Never>] = []
     public var heldBackupCount: Int { heldBackups.count }

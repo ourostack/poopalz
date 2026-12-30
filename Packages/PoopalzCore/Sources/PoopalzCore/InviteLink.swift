@@ -26,7 +26,7 @@ public enum InviteLink {
     /// The invite code in a link the app was opened with (https://poopalz.com/p/CODE, www., or poopalz://p/CODE).
     public static func code(from url: URL) -> String? {
         let parts = url.pathComponents.filter { $0 != "/" }
-        if url.scheme == "poopalz" {
+        if url.scheme?.lowercased() == "poopalz" {
             // poopalz://p/CODE puts "p" in the host.
             if url.host == "p", let code = parts.first { return clean(code) }
             if parts.count >= 2, parts[0] == "p" { return clean(parts[1]) }
