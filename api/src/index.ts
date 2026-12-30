@@ -469,7 +469,7 @@ async function land(db: D1Database, accountId: string, id: string, type: PooType
   const told = results.map((row) => row.id);
   if (to.length > 0 && !told.every((one) => to.includes(one))) return null;
   const added = to.filter((one) => !told.includes(one));
-  const brewing = "id = ?1 AND from_id = ?2 AND type = 'warning' AND at > ?3";
+  const brewing = "id = ?1 AND from_id = ?2 AND type = 'warning' AND COALESCE(first_at, at) > ?3";
   const since = new Date(Date.now() - MAX_DROP_AGE_MS).toISOString();
   // All or nothing: once it has landed, sending it again tells nobody, so whoever has to hear is found in the same go.
   const [, landing, drops, answers] = await db.batch<unknown>([
@@ -672,8 +672,10 @@ async function feed(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
   const db = c.env.DB;
   const before = c.url.searchParams.get("before");
-  if (before && Number.isNaN(Date.parse(before))) throw new ApiError(400, "invalid_before", "before must be an ISO 8601 time.");
-  const beforeIso = before ? new Date(before).toISOString() : "9999-12-31T23:59:59.999Z";
+  // The last one's time and id, as people pick round times and two can be at the same one. Older apps' pages may have only a time.
+  const [time, last = ""] = before?.split("_") ?? [];
+  if (time && Number.isNaN(Date.parse(time))) throw new ApiError(400, "invalid_before", "before must be a page's nextBefore.");
+  const beforeIso = time ? new Date(time).toISOString() : "9999-12-31T23:59:59.999Z";
   const rawLimit = Number(c.url.searchParams.get("limit") ?? 50);
   const limit = Number.isFinite(rawLimit) ? Math.min(90, Math.max(1, Math.floor(rawLimit))) : 50;
 
@@ -685,11 +687,11 @@ async function feed(c: Ctx): Promise<Response> {
                   ON (b.account_id = ?1 AND b.blocked_id = x.account_id) OR (b.account_id = x.account_id AND b.blocked_id = ?1)
                 WHERE x.loo = h.loo)) AS here
        FROM drops d JOIN accounts a ON a.id = d.from_id
-       WHERE d.at < ?2 AND (d.from_id = ?1 OR d.id IN (SELECT drop_id FROM drop_recipients WHERE to_id = ?1))
+       WHERE (d.at < ?2 OR (d.at = ?2 AND d.id < ?5)) AND (d.from_id = ?1 OR d.id IN (SELECT drop_id FROM drop_recipients WHERE to_id = ?1))
        ORDER BY d.at DESC, d.id DESC
        LIMIT ?3`,
     )
-    .bind(account.id, beforeIso, limit, new Date(Date.now() - LONGEST_MS).toISOString())
+    .bind(account.id, beforeIso, limit, new Date(Date.now() - LONGEST_MS).toISOString(), last)
     .all<FeedRow>();
 
   const reactionsByDrop = new Map<string, Array<{ from: { id: string; name: string }; emoji: string; picture?: string; at: string }>>();
@@ -730,7 +732,8 @@ async function feed(c: Ctx): Promise<Response> {
     here: r.here === 1,
     reactions: reactionsByDrop.get(r.id) ?? [],
   }));
-  const nextBefore = rows.length === limit ? rows[rows.length - 1].at : null;
+  const end = rows.length === limit ? rows[rows.length - 1] : null;
+  const nextBefore = end && `${end.at}_${end.id}`;
   return json({ items, nextBefore });
 }
 

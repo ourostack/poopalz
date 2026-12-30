@@ -60,9 +60,10 @@ struct EarlierSheet: View {
 struct WhenField: View {
     @Binding var at: Date
     let id: String
+    var note: String?
 
     var body: some View {
-        OuroField("When was it?") {
+        OuroField("When was it?", description: note) {
             DatePicker("When was it?", selection: $at, in: ...Date.now)
                 .labelsHidden()
                 .datePickerStyle(.compact)

@@ -119,11 +119,15 @@ describe("streaks", () => {
 
   it("isn't ended by one added from earlier, which counts once it's answered", async () => {
     const [riley, jordan] = await trio();
-    await react(jordan, await went(riley, 0));
+    const old = await went(riley, 10);
+    await env.DB.prepare("INSERT INTO answers (drop_id, account_id) VALUES (?1, ?2)").bind(old, jordan.id).run();
     const earlier = (days: number) => went(riley, 0, { earlier: true, at: ago(days), day: ago(days).slice(0, 10) });
-    // Too long ago to answer. Two dates like these end a streak when somebody was told about them.
+    // Too long ago to answer, on dates after the last answered one. Two like these end a streak when somebody was told.
     for (const days of [9, 8, 7, 6, 5]) await earlier(days);
     expect(await between(riley, jordan)).toEqual({ streak: 1, best: 1 });
+    await env.DB.prepare("UPDATE drops SET earlier = 0").run();
+    expect(await between(riley, jordan)).toEqual({ streak: 0, best: 1 });
+    await env.DB.prepare("UPDATE drops SET earlier = 1 WHERE id <> ?1").bind(old).run();
     const yesterday = await earlier(1);
     expect(await between(riley, jordan)).toEqual({ streak: 1, best: 1 });
     await react(jordan, yesterday);
@@ -138,7 +142,10 @@ describe("streaks", () => {
     await env.DB.prepare("UPDATE drops SET day = NULL WHERE id = ?1").bind(two).run();
     for (const drop of [one, two]) await env.DB.prepare("INSERT INTO answers (drop_id, account_id) VALUES (?1, ?2)").bind(drop, jordan.id).run();
     expect(await between(riley, jordan)).toEqual({ streak: 2, best: 2 });
+    const dates = async () => (await env.DB.prepare("SELECT COALESCE(day, substr(at, 1, 10)) AS day FROM drops WHERE from_id = ?1 ORDER BY day").bind(riley.id).all<{ day: string }>()).results.map((row) => row.day);
+    const before = await dates();
     for (const drop of [one, two, three]) await move(drop, 8);
+    expect(await dates()).toEqual(before);
     await move(three, 9);
     expect(await between(riley, jordan)).toEqual({ streak: 2, best: 2 });
     await react(jordan, three);

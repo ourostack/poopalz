@@ -58,7 +58,8 @@ struct DetailsSheet: View {
                         OuroBanner("Not saved", description: AppModel.unsavedWords, tone: .warning) { EmptyView() }
                     }
                     if !asking, let entry {
-                        WhenField(at: Binding(get: { at ?? entry.at }, set: { at = $0 }), id: "details.when")
+                        WhenField(at: Binding(get: { at ?? entry.at }, set: { at = $0 }), id: "details.when",
+                                  note: entry.dropID != nil && !model.pals.isEmpty ? "Change it and your pals see the new time. Nobody gets a ping." : nil)
                             .task(id: at) {
                                 guard at != nil, (try? await Task.sleep(for: .seconds(1))) != nil else { return }
                                 saveTime()

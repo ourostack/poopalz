@@ -479,6 +479,30 @@ describe("one from earlier, and changing when one was", () => {
     expect(await feed(sam.token)).toHaveLength(1);
   });
 
+  it("shows both of two at the same time, however the pages fall", async () => {
+    const ari = await account("Ari");
+    const at = ago(5);
+    const ids = [1, 2, 3].map(async (n) => (await add(ari.token, { at, clientId: `same-time-${n}` })).body.drop.id as string);
+    const all = (await Promise.all(ids)).sort().reverse();
+    const seen: string[] = [];
+    let before: string | null = "";
+    while (before !== null) {
+      const page = (await call(`/v1/feed?limit=1${before && `&before=${encodeURIComponent(before)}`}`, { token: ari.token })).body as { items: { id: string }[]; nextBefore: string | null };
+      seen.push(...page.items.map((item) => item.id));
+      before = page.nextBefore;
+    }
+    expect(seen).toEqual(all);
+  });
+
+  it("lands a 🚨 whose time was changed as the same one", async () => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    await palUp(ari, sam);
+    const brewing = await drop(ari, "warning");
+    expect((await move(ari.token, brewing.id, ago(3))).status).toBe(200);
+    expect((await call("/v1/drops", { token: ari.token, body: { type: "giant", to: "all", brewed: brewing.id } })).body.drop.id).toBe(brewing.id);
+    expect((await feed(sam.token)).map((item) => item.id)).toEqual([brewing.id]);
+  });
+
   it("needs a time, isn't in the future, and is nobody's answer, loo or 🚨", async () => {
     const [ari, sam] = [await account("Ari"), await account("Sam")];
     await palUp(ari, sam);

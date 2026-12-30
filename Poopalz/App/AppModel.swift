@@ -781,7 +781,7 @@ final class AppModel {
         log.move(id, to: min(at, now()), now: now())
         guard let entry = log.entries.first(where: { $0.id == id }), entry.at != before else { return }
         saveLog()
-        changeOutbox(of: owner) { $0.move(id, to: entry.at, now: now()) }
+        changeOutbox(of: owner) { $0.move(id, to: entry.at) }
         toMove.insert(id.uuidString)
         for index in feed.indices where entry.drops.contains(feed[index].id) { feed[index].at = entry.at }
         feed.sort { $0.at > $1.at }

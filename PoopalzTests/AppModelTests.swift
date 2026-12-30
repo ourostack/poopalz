@@ -2735,6 +2735,19 @@ struct AppModelTests {
         #expect(model.outbox.isEmpty)
     }
 
+    /// It isn't too old to send: it was only just sent. Its new time follows it.
+    @Test func changingTheTimeOfOneThatWaitsStillTellsYourPals() async throws {
+        let (model, fake) = await oneWaiting()
+        let at = Date.now.addingTimeInterval(-86_400 + 600)
+        model.changeTime(of: try #require(model.log.entries.last?.id), to: at)
+        #expect(model.waitingToTell == 1)
+        await model.flushOutbox(force: true)
+        #expect(model.outbox.isEmpty && model.tooOld == 0)
+        #expect(await fake.said.map(\.words) == ["first"])
+        try await wait { abs(await self.onServer(fake).first?.at.timeIntervalSince(at) ?? 9) < 0.01 }
+        #expect(await fake.sentEarlier.isEmpty)
+    }
+
     @Test func oneFromEarlierStartsAnHourAgoOnARoundTime() {
         let now = Date(timeIntervalSince1970: 1_797_789_600 + 7 * 60 + 12)
         #expect(EarlierSheet.start(from: now) == Date(timeIntervalSince1970: 1_797_789_600 - 3600 + 5 * 60))

@@ -73,16 +73,16 @@ import Testing
 
     @Test func changingTheTimeOfOneThatWaits() {
         var outbox = Outbox()
-        let (one, two) = (UUID(), UUID())
-        for id in [one, two] { outbox.add(OutboxDrop(id: id.uuidString, type: .baby, audience: .all, at: now, logEntry: id, too: "theirs", says: Says(words: "mine"))) }
-        // Within the day it's still news. Further back it isn't, so it goes without a ping instead of not at all.
-        outbox.move(one, to: now.addingTimeInterval(-3600), now: now)
-        outbox.move(two, to: now.addingTimeInterval(-3 * 86_400), now: now)
-        #expect(outbox.items.map(\.earlier) == [nil, true])
-        #expect(outbox.items.map(\.too) == ["theirs", nil])
-        #expect(outbox.items.map(\.at) == [now.addingTimeInterval(-3600), now.addingTimeInterval(-3 * 86_400)])
-        #expect(outbox.items.allSatisfy { $0.says?.words == "mine" })
-        #expect(outbox.pruneStale(now: now).isEmpty)
+        let (news, warning, earlier) = (UUID(), UUID(), UUID())
+        outbox.add(OutboxDrop(id: "news", type: .baby, audience: .all, at: now, logEntry: news, too: "theirs"))
+        outbox.add(OutboxDrop(id: "warning", type: .warning, audience: .all, at: now, logEntry: warning))
+        outbox.add(OutboxDrop(id: "earlier", type: .baby, audience: .all, at: now, logEntry: earlier, earlier: true))
+        let before = outbox
+        for id in [news, warning] { outbox.move(id, to: now.addingTimeInterval(-86_000)) }
+        #expect(outbox == before)
+        outbox.move(earlier, to: now.addingTimeInterval(-3 * 86_400))
+        #expect(outbox.items.last?.at == now.addingTimeInterval(-3 * 86_400))
+        #expect(outbox.pruneStale(now: now.addingTimeInterval(3600)).isEmpty)
     }
 
     @Test func whatToDoAfterAFailure() {

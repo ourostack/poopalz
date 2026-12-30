@@ -56,12 +56,10 @@ public struct Outbox: Codable, Sendable, Equatable {
 
     public mutating func removeAll() { items.removeAll() }
 
-    /// Changes when a waiting one was. Moved back past a day, it goes as one from earlier.
-    public mutating func move(_ entry: UUID, to at: Date, now: Date) {
-        for index in items.indices where items[index].logEntry == entry {
-            items[index].at = at
-            if now.timeIntervalSince(at) > Self.maxAge { (items[index].earlier, items[index].too, items[index].brewed) = (true, nil, nil) }
-        }
+    /// Changes when a waiting one from earlier was. Any other is news from when it was sent, so it goes as it is, and the
+    /// API hears its new time once it's there. Otherwise it could be too old to go, or count for another date in a streak.
+    public mutating func move(_ entry: UUID, to at: Date) {
+        for index in items.indices where items[index].logEntry == entry && items[index].earlier == true { items[index].at = at }
     }
 
     /// Lets go of drops too old for the API to take. Returns them.

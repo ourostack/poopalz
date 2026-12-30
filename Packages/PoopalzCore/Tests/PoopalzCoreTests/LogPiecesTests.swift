@@ -24,7 +24,7 @@ private let ids = (0..<30).map { k in
 private func ordinary(_ t: Double) -> Bool { t >= -2_208_988_800 && t < 7_258_118_399 && abs(t - 978_307_200) > 33_600_000 }
 private func allOrdinary(_ l: GutLog) -> Bool {
     var all: [Date?] = [l.bowl?.at, l.forgot]
-    for e in l.entries { all += [e.at, e.editedAt, e.shownAt] }
+    for e in l.entries { all += [e.at, e.editedAt, e.shownAt, e.movedAt] }
     for gone in (l.deleted ?? [:]).values { all.append(gone) }
     return all.allSatisfy { d in d == nil || ordinary(d!.timeIntervalSince1970) }
 }
@@ -46,7 +46,7 @@ private func random(_ d: inout Dice, tidy: Bool = true) -> GutLog {
         f += maybe("\"dropID\":\(j(["d1", "d2", "d3"].randomElement(using: &d)!))", &d) + maybe("\"earlierDrops\":\(j(some(["d1", "d2", "d3"], &d)))", &d)
         f += maybe("\"editedAt\":\(j(when(&d)))", &d) + maybe("\"badges\":\(j(some(["elbowThigh", "x"], &d)))", &d) + maybe("\"ate\":\(j(some(["spicy", "kale"], &d)))", &d)
         f += maybe("\"ateNote\":\(j(words.randomElement(using: &d)!))", &d) + maybe("\"spot\":[\(Double.random(in: -90...90, using: &d)),\(Int.random(in: -180...180, using: &d))]", &d)
-        f += maybe("\"shown\":\(j(some(["p1", "p2"], &d)))", &d) + maybe("\"shownAt\":\(j(when(&d)))", &d)
+        f += maybe("\"shown\":\(j(some(["p1", "p2"], &d)))", &d) + maybe("\"shownAt\":\(j(when(&d)))", &d) + maybe("\"movedAt\":\(j(when(&d)))", &d)
         return "{" + f.shuffled(using: &d).joined(separator: ",") + "}"
     }
     func gone(_ v: (inout Dice) -> String, _ d: inout Dice) -> String { "{" + ids.filter { _ in Int.random(in: 0..<5, using: &d) == 0 }.map { "\(j($0)):\(v(&d))" }.joined(separator: ",") + "}" }

@@ -38,6 +38,8 @@ struct LogScreen: View {
     }
 
     private func add(_ kind: PooType, at: Date, showPals: Bool) {
+        // A second tap as it closes isn't another poo.
+        guard adding != nil else { return }
         adding = nil
         model.addEarlier(kind, at: at, showing: showPals ? .all : .pals([]))
         if model.logUnsaved { return toast(AppModel.unsavedWords, tone: .destructive) }

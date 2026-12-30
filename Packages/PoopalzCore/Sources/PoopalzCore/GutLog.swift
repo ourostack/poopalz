@@ -10,6 +10,8 @@ public struct GutLogEntry: Codable, Sendable, Identifiable, Equatable {
     /// The `type`, by name, so one from a newer app is still itself when this app saves the log.
     var kind: String
     public var at: Date
+    /// When they last changed `at`. Its own time, so an edit on a phone that hasn't heard can't undo it.
+    public internal(set) var movedAt: Date?
     /// The person's own Bristol pick, if they added details.
     public var bristol: BristolType?
     /// Anything they noticed. Private, but for the pals in `shown`.
@@ -59,7 +61,7 @@ public struct GutLogEntry: Codable, Sendable, Identifiable, Equatable {
     static let blank = GutLogEntry(type: .goodOl, at: Date(timeIntervalSince1970: 0))
 
     private enum CodingKeys: String, CodingKey {
-        case id, kind = "type", at, bristol, plainNotices = "notices", noticed, dropID, earlierDrops, editedAt, badges, ate, ateNote, spot, shown, shownAt
+        case id, kind = "type", at, movedAt, bristol, plainNotices = "notices", noticed, dropID, earlierDrops, editedAt, badges, ate, ateNote, spot, shown, shownAt
     }
 
     /// Every shared drop it has been.
@@ -113,7 +115,10 @@ public struct GutLog: Codable, Sendable, Equatable {
     /// Changes when one was. An edit like any other, so it reaches your other phones.
     public mutating func move(_ id: UUID, to at: Date, now: Date = Date()) {
         guard entries.first(where: { $0.id == id }).map({ $0.at != at.toTheMillisecond }) == true else { return }
-        edit(id, now: now) { $0.at = at.toTheMillisecond }
+        edit(id, now: now) {
+            $0.at = at.toTheMillisecond
+            $0.movedAt = max(now.toTheMillisecond, $0.movedAt.map { $0.addingTimeInterval(0.0015).toTheMillisecond } ?? .distantPast)
+        }
         entries.sort(by: Self.inOrder)
         dropForgotten()
     }
@@ -192,6 +197,7 @@ public struct GutLog: Codable, Sendable, Equatable {
         kept.earlierDrops = earlier.isEmpty ? nil : earlier
         if let badges = other.badges { kept.badges = badges.union(kept.badges ?? []) }
         (kept.ate, kept.ateNote, kept.noticed, kept.spot) = (kept.ate ?? other.ate, kept.ateNote ?? other.ateNote, kept.noticed ?? other.noticed, kept.spot ?? other.spot)
+        if (other.movedAt ?? .distantPast) > (kept.movedAt ?? .distantPast) { (kept.at, kept.movedAt) = (other.at, other.movedAt) }
         if (other.shownAt ?? .distantPast) > (kept.shownAt ?? .distantPast) { (kept.shown, kept.shownAt) = (other.shown, other.shownAt) }
         return kept
     }
