@@ -8,52 +8,52 @@
 
 .small { color: var(--muted-foreground); }
 .small li:target { background: var(--muted); }
-.art { display: block; width: 8rem; margin-bottom: 2rem; }
+.art { display: block; width: 8rem; margin-bottom: calc(var(--spacing) * 8); }
 @media (min-width: 640px) { .art { width: 11rem; } }
 .art.two { width: min(100%, 18rem); }
 .keep { white-space: nowrap; }
-main > section { margin-top: 4rem; }
+main > section { margin-top: calc(var(--spacing) * 16); }
 main > section > h2:first-child { margin-top: 0; }
 
 /* The seven shapes, in the app's drawings and words (BristolShape.swift, Bristol.swift). Three groups, sized by how many
    shapes each holds. */
-.bands { display: grid; gap: 1rem; margin-block: 2rem 0; }
-.bands > section { padding: 1.5rem 1rem; border-radius: var(--radius-ouro-3xl); background: var(--muted); }
+.bands { display: grid; gap: calc(var(--spacing) * 4); margin-block: calc(var(--spacing) * 8) 0; }
+.bands > section { padding: calc(var(--spacing) * 6) calc(var(--spacing) * 4); border-radius: var(--radius-ouro-3xl); background: var(--muted); }
 .bands h2 { margin: 0; font-size: 1.5rem; }
-.bands ul { display: flex; flex-wrap: wrap; gap: 1rem .5rem; margin: 1rem 0; padding: 0; list-style: none; }
+.bands ul { display: flex; flex-wrap: wrap; gap: calc(var(--spacing) * 4) calc(var(--spacing) * 2); margin: calc(var(--spacing) * 4) 0; padding: 0; list-style: none; }
 .bands li { flex: 1 1 6rem; margin: 0; text-align: center; font-size: 1rem; line-height: 1.35; text-wrap: balance; }
-.bands svg { display: block; width: 100%; max-width: 8rem; height: auto; margin: 0 auto .5rem; fill: var(--poo); }
+.bands svg { display: block; width: 100%; max-width: 8rem; height: auto; margin: 0 auto calc(var(--spacing) * 2); fill: var(--poo); }
 .bands .crack { stroke: var(--muted); }
 .bands .snake { fill: none; stroke: var(--poo); }
-.bands p { margin: .5rem 0 0; }
-@media (min-width: 640px) { .bands > section { padding: 1.5rem; } }
+.bands p { margin: calc(var(--spacing) * 2) 0 0; }
+@media (min-width: 640px) { .bands > section { padding: calc(var(--spacing) * 6); } }
 @media (min-width: 960px) { .bands { grid-template-columns: 2fr 3fr 2fr; } }
 
-.facts { display: grid; gap: 1.25rem; margin-block: 2rem; padding: 0; list-style: none; }
-.facts li { display: grid; gap: 0 1rem; align-items: baseline; margin: 0; }
+.facts { display: grid; gap: calc(var(--spacing) * 5); margin-block: calc(var(--spacing) * 8); padding: 0; list-style: none; }
+.facts li { display: grid; gap: 0 calc(var(--spacing) * 4); align-items: baseline; margin: 0; }
 @media (min-width: 480px) { .facts li { grid-template-columns: 9.5rem minmax(0, 1fr); } }
 .facts strong { font-family: var(--font-heading); font-size: 1.875rem; line-height: 1.2; color: var(--primary); }
 
-.note, .urgent { margin-block: 1.5rem 0; padding: 1.25rem; border-radius: var(--radius-ouro-xl); background: var(--muted); }
+.note, .urgent { margin-block: calc(var(--spacing) * 6) 0; padding: calc(var(--spacing) * 5); border-radius: var(--radius-ouro-xl); background: var(--muted); }
 .note p, .urgent p { margin: 0; }
 .urgent { background: color-mix(in oklab, var(--destructive) 12%, var(--background)); }
 .urgent strong { color: var(--destructive); }
 
-.club { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 3rem; }
+.club { display: flex; flex-wrap: wrap; align-items: center; gap: calc(var(--spacing) * 4) calc(var(--spacing) * 12); }
 .club > div { flex: 1 1 18rem; }
 .club .num { font-family: var(--font-heading); font-size: 8rem; font-weight: 800; line-height: .8; letter-spacing: -.04em; color: var(--primary); }
 
 /* The policy, with its sections beside it on a laptop and above it on a phone. */
-.policy { display: grid; gap: 2rem 4rem; margin-top: 2rem; }
+.policy { display: grid; gap: calc(var(--spacing) * 8) calc(var(--spacing) * 16); margin-top: calc(var(--spacing) * 8); }
 .policy > * { min-width: 0; }
 .policy > div > h2:first-child { margin-top: 0; }
-.policy nav { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; }
+.policy nav { display: flex; flex-wrap: wrap; gap: calc(var(--spacing) * 1) calc(var(--spacing) * 5); }
 .policy h2 { scroll-margin-top: 1.5rem; }
 @media (pointer: coarse) { .policy nav a { display: inline-flex; align-items: center; min-height: 2.75rem; } }
 @media (min-width: 960px) {
   .policy { grid-template-columns: 14rem minmax(0, 1fr); align-items: start; }
-  .policy nav { position: sticky; top: 2rem; flex-direction: column; gap: .75rem; }
+  .policy nav { position: sticky; top: 2rem; flex-direction: column; gap: calc(var(--spacing) * 3); }
 }
 
 table { width: 100%; border-collapse: collapse; }
-th, td { padding: .5rem 1rem .5rem 0; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+th, td { padding: calc(var(--spacing) * 2) calc(var(--spacing) * 4) calc(var(--spacing) * 2) 0; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
