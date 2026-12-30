@@ -21,8 +21,12 @@ extension XCTestCase {
             (proof.name, proof.lifetime) = (shot, .keepAlways)
             add(proof)
         }
-        // Below the field and above the calendar's foot there's always the page behind it.
-        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.04)).tap()
+        // Beside it, on the field's own label. A tap on the clock above a sheet shuts it on some phones and does nothing on others.
+        let beside = field.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 20, dy: -14))
+        for _ in 0..<3 where before.exists {
+            beside.tap()
+            if before.waitForNonExistence(timeout: 10) { break }
+        }
         XCTAssertTrue(before.waitForNonExistence(timeout: patience), "the calendar didn't shut", file: file, line: line)
     }
 }
