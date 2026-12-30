@@ -165,7 +165,7 @@ enum Links {
     static let support = URL(string: "https://poopalz.com/support")!
     static let shortcuts = URL(string: "shortcuts://")!
     /// The ready-made "pooping?" (`shortcut/README.md`).
-    static let poopingShortcut = URL(string: "https://www.icloud.com/shortcuts/")!
+    static let poopingShortcut = URL(string: "https://www.icloud.com/shortcuts/6a7f225299e84df89d7615f5d7a2e19f")!
     /// Runs "pooping?" and comes back to say how it went.
     static let runPoopingShortcut = URL(string: "shortcuts://x-callback-url/run-shortcut?name=pooping%3F&x-success=poopalz%3A%2F%2Fpooping%2Fworked&x-cancel=poopalz%3A%2F%2Fpooping%2Ffailed&x-error=poopalz%3A%2F%2Fpooping%2Ffailed")!
     /// An email, with the version on it.
