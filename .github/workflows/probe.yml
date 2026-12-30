@@ -10,7 +10,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
       - run: |
-          curl -fsSL --retry 5 -o "$RUNNER_TEMP/s.sh" https://raw.githubusercontent.com/ourostack/ouro-ui-apple/1ce82a9a93e5a025b990955c3e1e0018aaa01fe6/scripts/site-pictures.sh
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/s.sh" https://raw.githubusercontent.com/ourostack/ouro-ui-apple/ddd33bc925271216f8f01c8b00a628fd9684ddb4/scripts/site-pictures.sh
           sh "$RUNNER_TEMP/s.sh" fetch app-pictures sites/com/public
       - id: serve
         run: |
