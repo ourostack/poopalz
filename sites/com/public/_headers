@@ -9,7 +9,14 @@
 /fonts/*
   ! Cache-Control
   Cache-Control: public, max-age=31536000, immutable, no-transform
-# Each build names these after what is in them.
-/_astro/*
+# Cloudflare compresses nothing marked no-transform, and puts its beacon only in pages. So what a page loads goes without it.
+/*.js
   ! Cache-Control
-  Cache-Control: public, max-age=31536000, immutable, no-transform
+  Cache-Control: public, max-age=0, must-revalidate
+/*.svg
+  ! Cache-Control
+  Cache-Control: public, max-age=0, must-revalidate
+# Each build names these after what is in them. The path isn't /_astro/*, so a .js file there can't match two rules.
+/_astro/*.css
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
