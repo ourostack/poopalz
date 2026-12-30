@@ -353,8 +353,8 @@ struct ShowTests {
     // MARK: Curtain up
 
     @Test(arguments: 0..<20) func aHintIsAlwaysSaid(seed: Int) {
-        for arrives in [0.2, 1.4, 2, 3.4, 5] {
-            var show = Show(seed: seed), opening = Show.Opening(name: "Ari", hour: 9, day: seed), when: Double?
+        for (arrives, hour) in [(0.2, 9), (1.4, 23), (2, 9), (3.4, 23), (5, 9)] {
+            var show = Show(seed: seed), opening = Show.Opening(name: "Ari", hour: hour, day: seed), when: Double?
             opening.adds = "Lift the lid."
             show.open(at: 0, opening)
             for i in 0..<300 {
@@ -406,6 +406,7 @@ struct ShowTests {
         #expect(first { $0.hour = 3 }.phase == .asleep)
         #expect(first { ($0.hour, $0.visitors) = (3, [self.pal("Sam")]) }.phase == .on, "up for news")
         #expect(first { ($0.hour, $0.isFirst) = (3, true) }.phase == .on, "up to meet you")
+        #expect(first { ($0.hour, $0.adds) = (3, "Lift the lid.") }.phase == .on, "up to tell you")
     }
 
     @Test func itIsSpokenRightThrough() {

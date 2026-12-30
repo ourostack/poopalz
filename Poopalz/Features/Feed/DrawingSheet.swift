@@ -36,6 +36,7 @@ struct DrawingSheet: View {
                 .clipShape(.rect(cornerRadius: 26, style: .continuous))
                 .accessibilityElement()
                 .accessibilityLabel("Paper")
+                .accessibilityValue(drawing.strokes.count == 1 ? "1 line" : "\(drawing.strokes.count) lines")
                 .accessibilityAddTraits(.allowsDirectInteraction)
                 .accessibilityIdentifier("draw.paper")
             HStack(spacing: 0) {
@@ -100,19 +101,41 @@ private struct Paper: UIViewRepresentable {
     }
 
     func updateUIView(_ canvas: PKCanvasView, context: Context) {
-        context.coordinator.paper = self
+        context.coordinator.drawing = $drawing
         canvas.tool = PKInkingTool(.monoline, color: ink, width: 16)
-        // Only an undo is news to it.
-        if canvas.drawing.strokes.count > drawing.strokes.count { canvas.drawing = drawing }
+        context.coordinator.undo(on: canvas)
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator(paper: self) }
+    func makeCoordinator() -> Pen { Pen($drawing) }
+}
 
-    final class Coordinator: NSObject, PKCanvasViewDelegate {
-        var paper: Paper
-        init(paper: Paper) { self.paper = paper }
-        func canvasViewDrawingDidChange(_ canvas: PKCanvasView) {
-            if canvas.drawing.strokes.count != paper.drawing.strokes.count { paper.drawing = canvas.drawing }
-        }
+/// Keeps the paper and what's on it the same.
+@MainActor final class Pen: NSObject, PKCanvasViewDelegate {
+    var drawing: Binding<PKDrawing>
+    /// How many lines it last told us of. The paper can have more, just drawn, and those aren't undone.
+    private var told: Int
+    private var isUndoing = false
+
+    init(_ drawing: Binding<PKDrawing>) { (self.drawing, told) = (drawing, drawing.wrappedValue.strokes.count) }
+
+    /// Takes off as many lines as have been undone since.
+    func undo(on canvas: PKCanvasView) {
+        let undone = told - drawing.wrappedValue.strokes.count
+        guard undone > 0 else { return }
+        told -= undone
+        isUndoing = true
+        canvas.drawing.strokes.removeLast(min(undone, canvas.drawing.strokes.count))
+        isUndoing = false
+        // Not while the screen is being drawn.
+        Task { tell(canvas) }
+    }
+
+    func canvasViewDrawingDidChange(_ canvas: PKCanvasView) {
+        if !isUndoing, canvas.drawing.strokes.count > told { tell(canvas) }
+    }
+
+    private func tell(_ canvas: PKCanvasView) {
+        told = canvas.drawing.strokes.count
+        if drawing.wrappedValue.strokes.count != told { drawing.wrappedValue = canvas.drawing }
     }
 }

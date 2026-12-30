@@ -44,7 +44,7 @@ extension Show {
         if o.asks != nil { return enter(at: t, saying: "") }
         if o.isFirst { return enter(at: t, saying: "Hi, \(o.name)! I’m your poo. Give me a spin.", for: 2.5) }
         if o.isOffline { return enter(at: t, saying: "No signal. I’ll hold it. So to speak.", for: 6) }
-        let isAsleep = o.part == .night && o.visitors.isEmpty && !o.isAlone
+        let isAsleep = o.part == .night && o.visitors.isEmpty && !o.isAlone && o.adds == nil
         enter(at: t, saying: pick("hello.\(o.part)", Lines.hello[o.part] ?? Lines.back), for: isAsleep ? 0 : 2.4, asleep: isAsleep)
         if isAsleep { return }
         guard o.visitors.isEmpty else { return expect(o.visitors, at: t + 2.6) }
