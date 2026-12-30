@@ -1,1 +1,1 @@
-Signing out while a poo is still being sent no longer makes your log forget it was sent, so deleting it takes it out of your pals' feeds too.
+Sign out while a poo is still sending, and your log still knows it was sent. Sign back in and delete it from your log, and it goes from your pals' feeds too.
