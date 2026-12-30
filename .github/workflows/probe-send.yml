@@ -1,0 +1,49 @@
+name: Send with the old jump and without
+on: { push: { branches: [probe/631-send] } }
+permissions: { contents: read }
+jobs:
+  send:
+    runs-on: xcode-27
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/select-xcode
+      - continue-on-error: true
+        timeout-minutes: 110
+        run: |
+          set +e -uo pipefail
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/x.sh" https://raw.githubusercontent.com/ourostack/ouro-ui-apple/c033da3a75dcb42bddb8e678777a69ac922a3212/scripts/install-xcodegen.sh
+          bash "$RUNNER_TEMP/x.sh" --prefix "$RUNNER_TEMP/xcodegen"; export PATH="$RUNNER_TEMP/xcodegen/bin:$PATH"
+          xcodegen generate
+          xcrun simctl list runtimes -j > "$RUNNER_TEMP/rt.json"
+          jq -r '.runtimes[]|select(.isAvailable)|"\(.version) \(.bundlePath) duo:\(any(.supportedDeviceTypes[]; .name=="iPhone Duo"))"' "$RUNNER_TEMP/rt.json"
+          RT="$(jq -r '[.runtimes[]|select(.isAvailable and any(.supportedDeviceTypes[]; .name=="iPhone Duo"))|. + {v:(.version|split(".")|map(tonumber))}] | ([.[]|select(.v[0:2] <= [27,1])] | if length>0 then . else empty end) // . | max_by(.v).bundlePath' "$RUNNER_TEMP/rt.json")"
+          SIM="$(xcrun simctl create probe-duo "iPhone Duo" "$RT")"; echo "$RT $SIM"
+          xcrun simctl boot "$SIM"; xcrun simctl bootstatus "$SIM" -b >/dev/null
+          mkdir -p out; python3 show.py
+          T=PoopalzUITests/FeelUITests
+          D=(-project Poopalz.xcodeproj -scheme Poopalz -destination "id=$SIM" CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO)
+          xcodebuild build-for-testing -quiet "${D[@]}" > out/look-build.txt 2>&1 || true; grep "error:" out/look-build.txt | sort -u | head
+          TEST_RUNNER_TREE=1 xcodebuild test-without-building "${D[@]}" -only-testing:PoopalzUITests/FeelUITests/testNothingJumpsAsYouSend -resultBundlePath out/look.xcresult > out/look.txt 2>&1 || true
+          xcrun xcresulttool export attachments --path out/look.xcresult --output-path out/look >/dev/null || true; rm -rf out/look.xcresult
+          grep -E "^TREE|error:|^Test Case.*(passed|failed)" out/look.txt | cut -c1-300 | head -250
+          grep -q "No way back" out/look.txt && { echo "STOPPED: no way back to the wheel"; exit 0; }
+          for what in fixed leaves early delayed; do
+            git checkout -q -- Poopalz
+            [ $what = leaves ] && python3 leaves.py
+            [ $what = early -o $what = delayed ] && python3 jump.py
+            [ $what = delayed ] && python3 delay.py
+            git diff -- Poopalz | grep "^[+-]"
+            xcodebuild build-for-testing -quiet "${D[@]}" > "out/$what-build.txt" 2>&1 || true; grep "error:" "out/$what-build.txt" | sort -u | head
+            tests="FeelUITests/testWhatsUnderSendStaysAsYouSend FeelUITests/testNothingJumpsAsYouSend"
+            for how in $tests; do
+              again=""; [ $what = fixed ] && again="-test-iterations 3"
+              f="out/$what-${how#*/}"
+              xcodebuild test-without-building $again "${D[@]}" -only-testing:PoopalzUITests/$how -resultBundlePath "$f.xcresult" > "$f.txt" 2>&1 || true
+              echo "== $what $how"; grep -E "^Test Case.*(passed|failed)|error:|ouro-feel. +-|^FILM" "$f.txt" | cut -c1-2500 || true
+              rm -rf "$f.xcresult"
+            done
+          done
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: send, path: out }
