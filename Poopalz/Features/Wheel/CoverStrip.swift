@@ -29,7 +29,7 @@ struct CoverStrip: View {
                 .accessibilityIdentifier("cover.newest")
             }
         }
-        .task { await model.refreshFeed() }
+        .task { if model.isInFront { await model.refreshFeed() } }
     }
 }
 

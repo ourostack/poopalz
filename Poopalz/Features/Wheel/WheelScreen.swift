@@ -298,7 +298,7 @@ struct WheelScreen: View {
             celebration?.room.disappeared(from: id)
             if let room = model.visiting { room.disappeared(from: id) { model.wandered(from: room) } }
         }
-        .task { await model.refreshPals() }
+        .task { if model.isInFront { await model.refreshPals() } }
         // One loo at a time.
         .onChange(of: model.visiting?.id) {
             told = nil
@@ -316,11 +316,15 @@ struct WheelScreen: View {
         }
         // Taps meant for the loo mustn't land on Send as it goes.
         .onChange(of: celebration == nil && model.visiting == nil) { back = .now }
-        .onChange(of: model.quickPick, initial: true) { _, kind in
-            guard let kind else { return }
+        .onChange(of: model.clearsWheel, initial: true) { _, clears in
+            guard clears else { return }
             if let celebration { finish(celebration) }
             model.leaveVisit()
-            (detailsFor, choosing) = (nil, nil)
+            (detailsFor, choosing, pickingToo) = (nil, nil, nil)
+            model.clearsWheel = false
+        }
+        .onChange(of: model.quickPick, initial: true) { _, kind in
+            guard let kind else { return }
             if PooType.onTheWheel.contains(kind) { pick.type = kind }
             model.quickPick = nil
         }
