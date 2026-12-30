@@ -157,8 +157,12 @@ struct ShowTests {
         let was = show.outfit
         show.changeWhileAway()
         #expect(show.outfit == was)
-        for i in 0..<80 { show.tick(at: 9 + Double(i) / 10) }
-        #expect(show.outfit != was)
+        // Out again with something else on, but not done coming back. You've seen that one.
+        for i in 0..<80 where show.outfit == was { show.tick(at: 9 + Double(i) / 10) }
+        let seen = show.outfit
+        #expect(seen != was && show.phase == .out)
+        show.changeWhileAway()
+        #expect(show.outfit != seen)
     }
 
     @Test func heTalksAboutItOnceADay() {

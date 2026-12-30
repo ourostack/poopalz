@@ -55,6 +55,8 @@ extension Show {
         var face: Face?
         /// How far his legs have run or he has turned over, up to `woundAt`. Kept as it goes, as the wheel's speed changes under him.
         var wound = 0.0, woundAt = -9.0
+        /// Which kind the wheel was on when it began.
+        var being: PooType?
     }
 
     struct Stance: Sendable, Equatable {
@@ -63,6 +65,8 @@ extension Show {
         var spin = 0.0, opacity = 1.0
         var face: Face
         var look: Point?
+        /// Which kind yours is. Halfway through something else, he's still the one he was when he began it.
+        var being: PooType?
     }
 
     private struct Move {
@@ -211,14 +215,14 @@ extension Show {
         let k = a.doing.act.snap * (t - a.doing.at), heavy = 1 - (1 + k) * exp(-k)
         let left = Self.short(old.spin)
         return Stance(pose: old.pose.toward(now.pose, e), x: mix(old.x, now.x), y: old.y + (now.y - old.y) * heavy, h: old.h + (now.h - old.h) * heavy, spin: a.doing.act == .tumble ? now.spin : left * (1 - e),
-                      opacity: mix(old.opacity, now.opacity), face: now.face, look: now.look)
+                      opacity: mix(old.opacity, now.opacity), face: now.face, look: now.look, being: now.being)
     }
 
     private func at(_ a: Actor, _ t: Double) -> Stance {
         let isMe = a.who == .me, m = move(a, t - a.doing.at, t)
         let home = isMe ? mySpot : Self.spot
         let h = m.h ?? (isMe ? (guest == nil ? 118 : 112) : a.build.size)
-        return Stance(pose: m.pose, x: m.x ?? home, y: m.y ?? 62, h: isMe && guest != nil && !isHeavy ? min(h, Self.beside) : h, spin: m.spin, opacity: m.opacity, face: m.face ?? m.pose.face, look: m.look)
+        return Stance(pose: m.pose, x: m.x ?? home, y: m.y ?? 62, h: isMe && guest != nil && !isHeavy ? min(h, Self.beside) : h, spin: m.spin, opacity: m.opacity, face: m.face ?? m.pose.face, look: m.look, being: isMe ? a.doing.act == .home ? kind : a.doing.being : nil)
     }
 
     private static func striding(_ phase: Double, _ reach: Double, _ pose: Pose) -> Pose {

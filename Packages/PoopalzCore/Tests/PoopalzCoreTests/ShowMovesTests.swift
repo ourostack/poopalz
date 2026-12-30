@@ -171,7 +171,7 @@ struct ShowMovesTests {
                 if now < last - 0.001, !isGoing { (goings, isGoing) = (goings + 1, true) } else if now > last + 0.001 { isGoing = false }
                 last = now
             }
-            #expect(goings <= 1 && last > 0.99, "\(kind) to \(to)")
+            #expect(goings == 1 && last > 0.99, "\(kind) to \(to)")
         }
     }
 }

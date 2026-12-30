@@ -152,8 +152,10 @@ public struct Show: Sendable {
     /// Something else on, and never while anybody's looking. He wears them all before any comes round again.
     public mutating func change() { (outfit, hasShownOutfit) = (Outfit.allCases[pick("outfit", of: Outfit.allCases.count)], false) }
 
-    /// You've been away for a while. Off behind his sign, he's changing already.
-    public mutating func changeWhileAway() { if phase != .out { change() } }
+    /// You've been away for a while. Off behind his sign, he's about to change anyway.
+    public mutating func changeWhileAway() {
+        if !cues.contains(where: { if case .comeBack = $0.go { true } else { false } }) { change() }
+    }
 
     /// If he's to say anything about it, which is once a day.
     mutating func tells(on day: Int) -> Bool {
@@ -227,7 +229,7 @@ public struct Show: Sendable {
         let now = stance(actor, t)
         var doing = Doing(act: act, at: t, x0: now.x)
         more(&doing)
-        (doing.woundAt, doing.wound) = (t, act == .tumble ? Self.short(now.spin) / Self.over(who) : 0)
+        (doing.being, doing.woundAt, doing.wound) = (kind, t, act == .tumble ? Self.short(now.spin) / Self.over(who) : 0)
         alter(who) {
             ($0.from, $0.doing, $0.shift) = (now, doing, nil)
             if [.home, .run, .tumble, .walk].contains(act) { $0.looking = nil }

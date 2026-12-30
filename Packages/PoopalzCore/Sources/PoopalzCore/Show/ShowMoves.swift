@@ -52,7 +52,7 @@ extension Show {
             // Coming back on from the other side isn't a move to be shown.
             guard isOn(old), isOn(acting(a, t)) else { continue }
             let turned = isStill ? 0 : Self.short(old.spin - new.spin)
-            guard Self.isApart(old, new) || abs(turned) > 1 else { continue }
+            guard Self.isApart(old, new) || abs(turned) > 1 || isStill && Self.isAnother(old, new) else { continue }
             alter(who) { $0.shift = Shift(from: old, at: t, turned: turned) }
         }
         let color = phase == .send ? Color(0x61AFAE) : Self.color(of: kind)
@@ -75,6 +75,8 @@ extension Show {
 
     /// With Reduce Motion he can be on stage and on his way in, and not to be seen yet.
     private func isOn(_ s: Stance) -> Bool { (isStill || s.opacity > 0.02) && abs(s.x) < 150 && s.y - s.h < 105 }
+    /// One kind and then the next, however alike they stand.
+    private static func isAnother(_ a: Stance, _ b: Stance) -> Bool { a.being != nil && b.being != nil && a.being != b.being }
     private static func isApart(_ a: Stance, _ b: Stance) -> Bool {
         func far(_ x: Double, _ y: Double, _ by: Double) -> Bool { abs(x - y) > by }
         func far(_ x: Arm, _ y: Arm) -> Bool { far(x.raise, y.raise, 2) || far(x.bend, y.bend, 2) || far(x.wrist, y.wrist, 2) || far(x.hand, y.hand, 0.1) }
@@ -85,7 +87,7 @@ extension Show {
     /// Part of the way from one stance to another.
     func between(_ old: Stance, _ now: Stance, _ e: Double) -> Stance {
         func mix(_ a: Double, _ b: Double) -> Double { a + (b - a) * e }
-        return Stance(pose: old.pose.toward(now.pose, e), x: mix(old.x, now.x), y: mix(old.y, now.y), h: mix(old.h, now.h), spin: now.spin, opacity: mix(old.opacity, now.opacity), face: now.face, look: now.look)
+        return Stance(pose: old.pose.toward(now.pose, e), x: mix(old.x, now.x), y: mix(old.y, now.y), h: mix(old.h, now.h), spin: now.spin, opacity: mix(old.opacity, now.opacity), face: now.face, look: now.look, being: now.being)
     }
 
     /// With Reduce Motion nobody slides, grows or shrinks. He's gone for a moment, and there again as the next one. If he's only
@@ -93,7 +95,7 @@ extension Show {
     func still(_ old: Stance, _ now: Stance, _ u: Double) -> Stance {
         guard u < 0.4 else { return now }
         var out = now
-        if abs(old.x - now.x) < 6, abs(old.y - now.y) < 6, abs(old.h - now.h) < 9 {
+        if !Self.isAnother(old, now), abs(old.x - now.x) < 6, abs(old.y - now.y) < 6, abs(old.h - now.h) < 9 {
             let to = old.pose.toward(now.pose, Self.ease(u / 0.4))
             (out.pose.left, out.pose.right, out.pose.legL, out.pose.legR, out.pose.tilt) = (to.left, to.right, to.legL, to.legR, to.tilt)
             // Caught on his way in, he carries on.
