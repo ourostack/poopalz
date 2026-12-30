@@ -15,7 +15,10 @@ struct PoopingOfferPage: View {
         ViewThatFits(in: .vertical) {
             page(pal: 110)
             page(pal: 0)
-            ScrollView { page(pal: 0) }.accessibilityIdentifier("pooping.scrolls")
+            ScrollView { page(pal: 0) }
+                // Each step starts at its title, however far down the last one's button was.
+                .id(step)
+                .accessibilityIdentifier("pooping.scrolls")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .safeAreaInset(edge: .bottom, spacing: 0) { way }
@@ -32,6 +35,9 @@ struct PoopingOfferPage: View {
     }
 
     private var isBack: Bool { model.poopingOffer == .beenToShortcuts && model.dropDown == .shows }
+
+    private enum Step { case pings, add, run }
+    private var step: Step { isBack ? .run : model.dropDown == .shows ? .add : .pings }
 
     private func page(pal: CGFloat) -> some View {
         VStack(spacing: 12) {

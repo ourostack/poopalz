@@ -282,6 +282,8 @@ final class AppModel {
             let pretendPings = askedPings.flatMap(Pings.init) ?? (config.skipOnboarding && askedPings != "real" ? .on : nil)
             let model = AppModel(api: fake, tokens: MemoryTokenStore("fake-token"), logFile: GutLogFile(url: dir.appendingPathComponent("gut-log.json")), defaults: defaults, permission: pretendPings.map { .pretend($0) } ?? .system,
                                  hasReadyMade: UserDefaults.standard.object(forKey: "PoopalzReadyMade") == nil ? systemHasReadyMade : UserDefaults.standard.bool(forKey: "PoopalzReadyMade"), now: fakeNow())
+            // As if Shortcuts had just run it, which no test here can make it do.
+            if UserDefaults.standard.bool(forKey: "PoopalzRanPooping") { defaults.set(try? JSONEncoder().encode(PoopingAskRun(at: .now, showed: true, before: nil)), forKey: Keys.ranPooping) }
             // The new fake has no backup, which would look like another phone turning it off.
             if let id = saved?.id, !model.backup.isOff(accountID: id) { model.backup.forget(accountID: id) }
             let crowd = UserDefaults.standard.integer(forKey: "PoopalzCrowd")
@@ -2009,6 +2011,12 @@ final class AppModel {
         open(push: PushRoute(kind: .drop, dropID: newest.id))
     }
 
+    /// Kim, invited by `-PoopalzSeedInvites`, joins while you're looking at another app.
+    private func joinedWhileAway() async {
+        guard UserDefaults.standard.bool(forKey: "PoopalzJoinsAway"), isOnboarded, !pals.contains(where: { $0.id == "pal-kim" }) else { return }
+        await (api as? FakePoopalzService)?.palJoins(Pal(id: "pal-kim", name: "Kim", handle: "kim"))
+    }
+
     /// The same for the ping about a pal who came after you'd flushed.
     func tapLatePing() async {
         guard UserDefaults.standard.bool(forKey: "PoopalzTapLate"), let visit = try? await api.waiting().last, visit.dropID != tappedDrop else { return }
@@ -2235,6 +2243,9 @@ final class AppModel {
     /// Somebody opened the app, or came back to it.
     func cameToFront() async {
         isInFront = true
+        #if DEBUG
+        if hasBeenInFront { await joinedWhileAway() }
+        #endif
         if !hasBeenInFront {
             hasBeenInFront = true
             telemetry.start()

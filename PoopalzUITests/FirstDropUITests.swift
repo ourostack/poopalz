@@ -291,7 +291,7 @@ final class FirstDropUITests: XCTestCase {
         let asNew = ["-PoopalzFakeAPI", "YES", "-PoopalzSeedInvites", "YES", "-PoopalzPings", "never_asked", "-PoopalzReadyMade", "YES"]
         app.launchArguments = asNew + ["-PoopalzReset", "YES"]
         app.launch()
-        let solo = app.buttons["duo.solo"], notNow = app.buttons["pooping.notNow"]
+        let solo = app.buttons["duo.solo"]
         XCTAssertTrue(solo.waitForExistence(timeout: patience))
         solo.tap()
         XCTAssertTrue(app.buttons["pooping.pings"].waitForExistence(timeout: patience), "nobody asked for pings")
@@ -319,12 +319,50 @@ final class FirstDropUITests: XCTestCase {
         app.open(URL(string: "poopalz://pooping/worked")!)
         wait(for: "label BEGINSWITH 'The shortcut ran, but'", on: result)
         assertAllShows(app, "pooping.again", as: "first-run-pooping-quiet")
-        notNow.tap()
+        XCTAssertFalse(app.buttons["pooping.done"].exists)
+
+        app.terminate()
+        app.launchArguments += ["-PoopalzRanPooping", "YES"]
+        app.launch()
+        XCTAssertTrue(app.buttons["pooping.run"].waitForExistence(timeout: patience), "a run that didn't work ended the offer")
+        app.open(URL(string: "poopalz://pooping/worked")!)
+        let done = app.buttons["pooping.done"]
+        XCTAssertTrue(done.waitForExistence(timeout: patience), "it ran, and there's no way on")
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'It runs.'")).count, 1, "it's said once, on the page")
+        assertAllShows(app, "pooping.again", over: "pooping.done", as: "first-run-pooping-worked")
+        done.tap()
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
         app.terminate()
         app.launch()
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
-        XCTAssertFalse(notNow.exists)
+        XCTAssertFalse(app.staticTexts["pooping.title"].exists)
+    }
+
+    /// Kim joins while you're in another app. It's said once, over the page that ends first run and over the tabs.
+    @MainActor func testAPalJoiningIsSaidOverWhateverIsUp() {
+        for page in ["pooping.notNow", "wheel.drop"] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSeedInvites", "YES", "-PoopalzJoinsAway", "YES", "-PoopalzPings", "on",
+                                   "-PoopalzReadyMade", page == "pooping.notNow" ? "YES" : "NO"]
+            app.launch()
+            let solo = app.buttons["duo.solo"]
+            XCTAssertTrue(solo.waitForExistence(timeout: patience))
+            solo.tap()
+            XCTAssertTrue(app.buttons[page].waitForExistence(timeout: patience))
+            XCUIDevice.shared.press(.home)
+            XCTAssertTrue(app.wait(for: .runningBackground, timeout: patience) || app.state == .runningBackgroundSuspended)
+            app.activate()
+            let joined = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Kim joined!'")).firstMatch
+            XCTAssertTrue(joined.waitForExistence(timeout: patience), "\(page): nobody said Kim joined")
+            proof("joined-over-\(page)")
+            XCTAssertTrue(joined.waitForNonExistence(timeout: patience))
+            if page == "pooping.notNow" {
+                app.buttons[page].tap()
+                XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
+                XCTAssertFalse(joined.waitForExistence(timeout: 3), "said twice")
+            }
+            app.terminate()
+        }
     }
 
     /// In the largest text it scrolls, and every button can still be reached with "Not now" in view.
@@ -352,20 +390,25 @@ final class FirstDropUITests: XCTestCase {
         app.buttons["pooping.add"].tap()
         XCTAssertTrue(app.wait(for: .runningBackground, timeout: patience) || app.state == .runningBackgroundSuspended, "Shortcuts didn't open")
         app.activate()
+        XCTAssertTrue(app.buttons["pooping.run"].waitForExistence(timeout: patience))
+        XCTAssertTrue(app.staticTexts["pooping.title"].isHittable, "it came back partway down the page")
         reach("pooping.run")
         reach("pooping.again")
         app.buttons["pooping.notNow"].tap()
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
     }
 
-    /// From the title to `last`, with "Not now" under it.
-    @MainActor private func assertAllShows(_ app: XCUIApplication, _ last: String, as name: String) {
+    /// From the title to `last`, with the way on under it. Nor does it say how often it asks, which may change.
+    @MainActor private func assertAllShows(_ app: XCUIApplication, _ last: String, over way: String = "pooping.notNow", as name: String) {
         waitUntilStill(app.buttons[last])
         proof(name)
-        let title = app.staticTexts["pooping.title"], notNow = app.buttons["pooping.notNow"], card = app.buttons[last]
+        let title = app.staticTexts["pooping.title"], on = app.buttons[way], card = app.buttons[last]
         XCTAssertGreaterThanOrEqual(title.frame.minY, 20, "\(name): the title is behind the clock")
-        XCTAssertLessThan(card.frame.maxY, notNow.frame.minY, "\(name): it runs behind Not now")
-        XCTAssertTrue(card.isHittable && notNow.isHittable, name)
+        XCTAssertLessThan(card.frame.maxY, on.frame.minY, "\(name): it runs behind the way on")
+        XCTAssertTrue(card.isHittable && on.isHittable, name)
+        for often in ["once a day", "in the morning", "you usually go"] {
+            XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", often)).firstMatch.exists, "\(name): it says \(often)")
+        }
         XCTAssertFalse(app.scrollViews["pooping.scrolls"].exists, "\(name): it has to scroll")
     }
 
