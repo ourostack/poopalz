@@ -116,6 +116,8 @@ public final class LogBackup {
         let log: () -> GutLog?
         let adopt: (GutLog) -> Void
         var again = false
+        /// Those who asked for a sync while this one was going.
+        var waiting: [CheckedContinuation<Void, Never>] = []
 
         init(_ accountID: String, _ api: any LockedLogService, log: @escaping () -> GutLog?, adopt: @escaping (GutLog) -> Void) {
             (self.accountID, self.api, self.log, self.adopt) = (accountID, api, log, adopt)
@@ -124,13 +126,20 @@ public final class LogBackup {
 
     /// Brings this phone's log and the backup together. `log` is read again after the network, since you may have logged
     /// a drop meanwhile. It gives nil once `accountID` has signed out, even if they're back since: then this stops.
+    /// Asked while one is going, it has that one go round again and returns when it's done, so `status` can be read then.
     public func sync(accountID: String, log: @escaping () -> GutLog?, adopt: @escaping (GutLog) -> Void) async {
         show(accountID)
         guard !memory(accountID).off else { return status = .off }
-        if let run, run.accountID == accountID, run.log() != nil { return run.again = true }
+        if let run, run.accountID == accountID, run.log() != nil {
+            run.again = true
+            return await withCheckedContinuation { run.waiting.append($0) }
+        }
         let mine = Run(accountID, api.lockedLogOfThisSession(), log: log, adopt: adopt)
         run = mine
-        defer { if run === mine { run = nil } }
+        defer {
+            if run === mine { run = nil }
+            mine.waiting.forEach { $0.resume() }
+        }
         repeat {
             mine.again = false
             let result: Status?
