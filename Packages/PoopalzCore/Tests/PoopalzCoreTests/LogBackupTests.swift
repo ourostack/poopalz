@@ -83,6 +83,7 @@ private struct Vectors: Decodable {
         func relaunch() { backup = start(self) }
         func drop(_ type: PooType = .perfect) { log.add(GutLogEntry(type: type, at: Date())) }
         func sync() async { await backup.sync(accountID: "acct-1", log: { self.log }, adopt: { self.log = $0 }) }
+        func startOver(losing version: Int) async throws { try await backup.startOver(accountID: "acct-1", losing: version) { self.log } }
     }
 
     @Test func aNewPhoneGetsTheLogBack() async throws {
@@ -182,19 +183,20 @@ private struct Vectors: Decodable {
         let new = Phone(api, MemoryLogKeyStore())
         new.drop()
         await new.sync()
-        try await new.backup.turnOn(accountID: account, droppingBackup: true)
+        try await new.startOver(losing: #require(new.backup.lockedOut))
         await new.sync()
         #expect(new.backup.status == .saved)
+        #expect(new.backup.lockedOut == nil)
         #expect(await api.lockedLog?.keyId != lost)
     }
 
-    /// A sync has asked for the backup, and its answer comes only after you've deleted that one.
+    /// A sync has asked for the backup, and its answer comes only after you've replaced that one.
     @Test func startingOverDuringASyncStillBacksUp() async throws {
         let api = FakePoopalzService(account: Account(id: "acct-1", name: "Ari", handle: "ari_g", inviteCode: "x"))
         let old = Phone(api, MemoryLogKeyStore())
         old.drop()
         await old.sync()
-        let lost = await api.lockedLog?.keyId
+        let lost = try #require(await api.lockedLog)
         let new = Phone(api, MemoryLogKeyStore())
         new.drop()
         await api.holdBackups(true)
@@ -202,13 +204,13 @@ private struct Vectors: Decodable {
         for _ in 0..<2000 where await api.heldBackupCount != 1 { try await Task.sleep(for: .milliseconds(1)) }
         #expect(await api.heldBackupCount == 1)
         await api.holdNoMoreBackups()
-        try await new.backup.turnOn(accountID: account, droppingBackup: true)
+        try await new.startOver(losing: lost.version)
         await new.sync()
         await api.letBackupsGo()
         await syncing.value
         #expect(new.backup.status == .saved)
         let saved = await api.lockedLog?.keyId
-        #expect(saved != nil && saved != lost)
+        #expect(saved != nil && saved != lost.keyId)
     }
 
     /// A phone that has backed up before, then another phone started a backup over with a key this one doesn't have.
@@ -217,47 +219,112 @@ private struct Vectors: Decodable {
         phone.drop()
         await phone.sync()
         let first = try #require(await api.lockedLog?.keyId)
-        try await other.backup.turnOn(accountID: account, droppingBackup: true)
+        await other.sync()
+        try await other.startOver(losing: #require(other.backup.lockedOut))
         await other.sync()
         await phone.sync()
         #expect(phone.backup.status == .needsKey)
         return (phone, other, [first, try #require(await api.lockedLog?.keyId)])
     }
 
-    /// The old backup is deleted but the phone doesn't hear. That isn't another phone turning backup off.
-    @Test(arguments: [FakePoopalzService.DeleteTrouble.replyLost, .signalGone])
-    func losingTheReplyToStartingOverStillBacksUp(_ trouble: FakePoopalzService.DeleteTrouble) async throws {
+    /// The backup is replaced but the phone doesn't hear.
+    @Test(arguments: [FakePoopalzService.StartOverTrouble.replyLost, .signalGone])
+    func losingTheReplyToStartingOverStillBacksUp(_ trouble: FakePoopalzService.StartOverTrouble) async throws {
         let api = FakePoopalzService(account: Account(id: "acct-1", name: "Ari", handle: "ari_g", inviteCode: "x"))
         let (phone, _, keyIDs) = try await phoneWithoutTheKey(api)
-        await api.failNextDelete(trouble)
+        let old = try #require(phone.backup.lockedOut)
+        await api.failNextStartOver(trouble)
         if trouble == .replyLost {
-            try await phone.backup.turnOn(accountID: account, droppingBackup: true)
+            try await phone.startOver(losing: old)
         } else {
-            await #expect(throws: PoopalzServiceError.self) { try await phone.backup.turnOn(accountID: account, droppingBackup: true) }
+            await #expect(throws: PoopalzServiceError.unreachable) { try await phone.startOver(losing: old) }
             await api.setOffline(false)
             phone.relaunch()
         }
-        #expect(await api.lockedLog == nil)
         await phone.sync()
         #expect(phone.backup.status == .saved)
+        #expect(phone.backup.keyToCopy(accountID: account) != nil)
         let saved = try #require(await api.lockedLog?.keyId)
         #expect(!keyIDs.contains(saved), "Starting over makes a new key")
     }
 
-    /// Starting over deleted nothing, so another phone turning backup off afterwards still counts.
-    @Test(arguments: [FakePoopalzService.DeleteTrouble.refused, .neverArrives])
-    func startingOverThatDeletedNothingStillHearsAnotherPhoneTurnBackupOff(_ trouble: FakePoopalzService.DeleteTrouble) async throws {
+    /// Starting over changed nothing, so another phone turning backup off afterwards still counts.
+    @Test func startingOverThatNeverArrivesStillHearsAnotherPhoneTurnBackupOff() async throws {
         let api = FakePoopalzService(account: Account(id: "acct-1", name: "Ari", handle: "ari_g", inviteCode: "x"))
         let (phone, other, _) = try await phoneWithoutTheKey(api)
-        await api.failNextDelete(trouble)
-        await #expect(throws: PoopalzServiceError.self) { try await phone.backup.turnOn(accountID: account, droppingBackup: true) }
-        #expect(await api.lockedLog != nil)
+        let old = await api.lockedLog
+        await api.failNextStartOver(.neverArrives)
+        await #expect(throws: PoopalzServiceError.unreachable) { try await phone.startOver(losing: #require(phone.backup.lockedOut)) }
+        #expect(await api.lockedLog == old)
         phone.relaunch()
         try await other.backup.turnOff(accountID: account)
         await phone.sync()
         #expect(phone.backup.status == .off)
         #expect(await api.lockedLog == nil)
         #expect(phone.log.count == 1)
+    }
+
+    /// Your other phone saves while this one asks if you're sure. You agreed to lose the backup from before that (#487).
+    @Test(arguments: [true, false]) func aBackupSavedWhileYouWereAskedIsKept(_ startedOver: Bool) async throws {
+        let api = FakePoopalzService(account: Account(id: "acct-1", name: "Ari", handle: "ari_g", inviteCode: "x"))
+        let (phone, other, _) = try await phoneWithoutTheKey(api)
+        let asked = try #require(phone.backup.lockedOut)
+        if startedOver {
+            let third = Phone(api, MemoryLogKeyStore())
+            third.drop(.spicy)
+            await third.sync()
+            try await third.startOver(losing: #require(third.backup.lockedOut))
+        } else {
+            other.drop(.spicy)
+            await other.sync()
+        }
+        let newer = try #require(await api.lockedLog)
+        #expect(newer.version > asked)
+        await #expect(throws: LogBackup.NewerBackup.self) { try await phone.startOver(losing: asked) }
+        #expect(await api.lockedLog == newer)
+        #expect(phone.backup.status == .needsKey)
+        // Asked again, you're asked about the newer one.
+        #expect(phone.backup.lockedOut == newer.version)
+        try await phone.startOver(losing: newer.version)
+        await phone.sync()
+        #expect(phone.backup.status == .saved)
+        #expect(await api.lockedLog?.keyId != newer.keyId)
+    }
+
+    /// Starting over isn't turning backup off, so your other phone asks for the new key and then has both logs (#487).
+    @Test func startingOverLeavesBackupOnOnYourOtherPhone() async throws {
+        let api = FakePoopalzService(account: Account(id: "acct-1", name: "Ari", handle: "ari_g", inviteCode: "x"))
+        let (phone, other) = (Phone(api, MemoryLogKeyStore()), Phone(api, MemoryLogKeyStore()))
+        other.drop(.spicy)
+        await other.sync()
+        #expect(other.backup.status == .saved)
+        phone.drop()
+        await phone.sync()
+        try await phone.startOver(losing: #require(phone.backup.lockedOut))
+        // Before the phone that started over has synced.
+        await other.sync()
+        #expect(other.backup.status == .needsKey)
+        #expect(!other.backup.isOff(accountID: account))
+        #expect(try other.backup.paste(#require(phone.backup.keyToCopy(accountID: account)), accountID: account))
+        await other.sync()
+        await phone.sync()
+        #expect(other.backup.status == .saved)
+        #expect(other.log.count == 2)
+        #expect(phone.log == other.log)
+    }
+
+    /// You asked for a backup of this phone, and there's nothing to lose any more.
+    @Test func startingOverAfterAnotherPhoneStoppedMakesTheFirstBackup() async throws {
+        let api = FakePoopalzService(account: Account(id: "acct-1", name: "Ari", handle: "ari_g", inviteCode: "x"))
+        let (phone, other, _) = try await phoneWithoutTheKey(api)
+        let asked = try #require(phone.backup.lockedOut)
+        try await other.backup.turnOff(accountID: account)
+        try await phone.startOver(losing: asked)
+        await phone.sync()
+        #expect(phone.backup.status == .saved)
+        await other.sync()
+        #expect(other.backup.status == .off)
+        #expect(await api.lockedLog != nil)
     }
 
     @Test func turnedOffOnOnePhoneIsOffOnBoth() async throws {
@@ -272,7 +339,7 @@ private struct Vectors: Decodable {
         #expect(two.backup.status == .off)
         #expect(await api.lockedLog == nil)
         #expect(two.log.count == 1)
-        try await two.backup.turnOn(accountID: account)
+        two.backup.turnOn(accountID: account)
         await two.sync()
         #expect(two.backup.status == .saved)
     }

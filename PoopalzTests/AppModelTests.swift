@@ -2523,11 +2523,17 @@ struct AppModelTests {
         await until { model.backup.status == .needsKey }
         #expect(model.backup.status == .needsKey)
         await fake.holdBackups(true)
-        let startingOver = Task { try? await model.turnOnBackup(droppingBackup: true) }
+        let startingOver = Task { try? await model.startBackupOver(losing: 1) }
         try await aGuestLogsOneBeforeTheBackupAnswers(model, fake)
         await startingOver.value
-        #expect(await fake.lockedLog(of: "ari") == nil, "Ari's old backup is still there")
+        let aris = await fake.lockedLog(of: "ari")
+        #expect(aris?.version == 2)
+        #expect(aris?.keyId != "0123456789abcdef", "Ari's old backup is still there")
         try await expectTheGuestIsBackedUp(model, fake)
+        await model.signOut()
+        try await signsIn("ari", model, fake)
+        await until { model.backup.status == .saved }
+        #expect(model.backup.status == .saved, "Ari's phone can't open the backup it made")
     }
 
     /// A sync stops when you sign out, so the key was never tried and there's nothing to say about it.

@@ -67,13 +67,15 @@ public final class LogBackup {
     }
 
     public private(set) var status = Status.idle
+    /// With `needsKey`, the version of the backup this phone can't open: the one you're asked about before starting over.
+    public private(set) var lockedOut: Int?
 
     /// What this phone remembers about one account's backup.
     private struct Memory: Codable {
         var keyID: String?
         var version: Int?
         var off = false
-        /// The version starting over asked to delete, until we know if it went.
+        /// The version that starting over was deleting, in builds that deleted it first. Read once, for a phone that updates in the middle.
         var deleting: Int?
         /// When saving started to fail. Nil while it works.
         var failingSince: Date?
@@ -87,8 +89,6 @@ public final class LogBackup {
     private var current: String?
     /// The one going now.
     private var run: Run?
-    /// Whose delete is on its way, so a backup that is still there may be about to go.
-    private var startingOver: String?
 
     public init(api: any PoopalzService, keys: any LogKeyStore, defaults: UserDefaults, now: @escaping () -> Date = { .now }) {
         self.api = api
@@ -120,6 +120,8 @@ public final class LogBackup {
         let log: () -> GutLog?
         let adopt: (GutLog) -> Void
         var again = false
+        /// The version it found and has no key for.
+        var lockedOut: Int?
         /// Those who asked for a sync while this one was going.
         var waiting: [CheckedContinuation<Void, Never>] = []
 
@@ -146,12 +148,13 @@ public final class LogBackup {
         }
         repeat {
             mine.again = false
+            mine.lockedOut = nil
             let result: Status?
             do { result = try await syncOnce(mine) } catch { result = .failed(error.localizedDescription) }
             guard let result, run === mine, mine.log() != nil else { return }
             noteFailing(result, accountID)
-            status = result
-            // Without the key, the answer may be about a backup that starting over has deleted since.
+            (status, lockedOut) = (result, mine.lockedOut)
+            // Without the key, the answer may be about a backup that starting over has replaced since.
         } while mine.again && (status == .saved || status == .needsKey)
     }
 
@@ -165,7 +168,7 @@ public final class LogBackup {
 
     /// Makes `status` about this account.
     private func show(_ accountID: String) {
-        if current != accountID { status = .idle }
+        if current != accountID { (status, lockedOut) = (.idle, nil) }
         current = accountID
     }
 
@@ -173,19 +176,14 @@ public final class LogBackup {
     private func syncOnce(_ run: Run) async throws -> Status? {
         let accountID = run.accountID
         for _ in 0..<5 {
-            let asked = startingOver == accountID ? nil : memory(accountID).deleting
             let remote = try await run.api.backedUpLog()
             guard var toSave = run.log() else { return nil }
             // Read after the answer: it may have been turned off meanwhile.
             var memory = memory(accountID)
             guard !memory.off else { return .off }
-            if remote == nil, memory.deleting != nil {
-                // Starting over deleted it, and we never heard.
-                memory = Memory(failingSince: memory.failingSince)
-                remember(memory, accountID)
-            } else if remote != nil, asked != nil, asked == memory.deleting {
-                // It's still there after we asked, so it wasn't deleted.
-                memory.deleting = nil
+            if memory.deleting != nil {
+                // Gone means it was deleted to start over, not that another phone turned backup off.
+                if remote == nil { memory = Memory(failingSince: memory.failingSince) } else { memory.deleting = nil }
                 remember(memory, accountID)
             }
             if remote == nil, memory.version != nil {
@@ -195,7 +193,10 @@ public final class LogBackup {
             }
             let key: SymmetricKey
             if let remote {
-                guard let held = try keys.key(remote.keyId, accountID: accountID) else { return .needsKey }
+                guard let held = try keys.key(remote.keyId, accountID: accountID) else {
+                    run.lockedOut = remote.version
+                    return .needsKey
+                }
                 key = SymmetricKey(data: held)
                 let server: GutLog
                 do { server = try LogSeal.open(remote.blob, key: key, accountID: accountID) } catch is LogSeal.TooNew { return .needsUpdate }
@@ -233,62 +234,79 @@ public final class LogBackup {
     /// The key is saved before anything is locked with it. One made before a failed first backup is used again.
     private func firstKey(_ memory: inout Memory, _ accountID: String) throws -> SymmetricKey {
         if let keyID = memory.keyID, let held = try keys.key(keyID, accountID: accountID) { return SymmetricKey(data: held) }
-        let key = SymmetricKey(size: .bits256)
+        let key = try newKey(accountID)
         memory.keyID = LogSeal.keyID(key)
-        try keys.save(key.withUnsafeBytes { Data($0) }, keyID: memory.keyID!, accountID: accountID)
         remember(memory, accountID)
+        return key
+    }
+
+    private func newKey(_ accountID: String) throws -> SymmetricKey {
+        let key = SymmetricKey(size: .bits256)
+        try keys.save(key.withUnsafeBytes { Data($0) }, keyID: LogSeal.keyID(key), accountID: accountID)
         return key
     }
 
     /// Deletes the backup and stops. Your phones keep their logs. Like a sync, it keeps to the account it started with.
     public func turnOff(accountID: String) async throws {
         show(accountID)
-        try await deleteBackup()
+        let api = api.lockedLogOfThisSession()
+        if let remote = try await api.backedUpLog() { try await api.deleteBackedUpLog(version: remote.version) }
         remember(Memory(off: true), accountID)
-        if current == accountID { status = .off }
+        show(.off, accountID)
     }
 
-    /// Forgets what came before, so the next sync starts afresh. `droppingBackup` deletes a backup this phone can't open.
-    public func turnOn(accountID: String, droppingBackup: Bool = false) async throws {
+    /// Forgets what came before, so the next sync starts afresh.
+    public func turnOn(accountID: String) {
         show(accountID)
-        if droppingBackup { try await startOver(accountID) }
         remember(Memory(), accountID)
-        if current == accountID { status = .idle }
+        show(.idle, accountID)
     }
 
-    /// Deletes the backup. If the answer gets lost, it looks whether the backup went, and if it can't, the next sync does. Otherwise
-    /// a missing backup would read as another phone turning it off.
-    private func startOver(_ accountID: String) async throws {
+    /// Another phone saved a backup after you were asked about losing the one before it.
+    public struct NewerBackup: LocalizedError {
+        public var errorDescription: String? { "Your other phone just saved a newer backup, so we kept it. To delete that one, tap Cancel, then Start over again." }
+    }
+
+    /// Swaps a backup this phone can't open for this phone's log, with a new key. `losing` is the version the person agreed to
+    /// lose, and any other is left alone. It's one save, because another phone that found the backup gone would turn its own off.
+    /// `log` is as in `sync`, and like a sync this keeps to the account it started with.
+    public func startOver(accountID: String, losing version: Int, log: () -> GutLog?) async throws {
+        show(accountID)
+        guard let mine = log() else { return }
         let api = api.lockedLogOfThisSession()
-        guard let remote = try await api.backedUpLog() else { return }
-        func note(_ version: Int?) {
-            var memory = memory(accountID)
-            memory.deleting = version
-            remember(memory, accountID)
-        }
-        startingOver = accountID
-        defer { startingOver = nil }
-        note(remote.version)
-        do { try await api.deleteBackedUpLog(version: remote.version) } catch {
-            if case PoopalzServiceError.api(409, _, _) = error {
-                note(nil)
-                throw error
-            }
+        // Kept before it's sent, so if the answer gets lost, the next sync can open what landed.
+        let key = try newKey(accountID)
+        let keyID = LogSeal.keyID(key)
+        let blob = try LogSeal.lock(mine, key: key, accountID: accountID)
+        var saved: Int?
+        do { saved = try await api.replaceBackedUpLog(version: version, with: blob, keyID: keyID) } catch let problem {
+            let refused = if case PoopalzServiceError.api(409, _, _) = problem { true } else { false }
             let left: LockedLog?
-            do { left = try await api.backedUpLog() } catch let unheard {
-                note(remote.version)
-                throw unheard
+            do { left = try await api.backedUpLog() } catch { throw problem }
+            if left?.keyId == keyID {
+                saved = left?.version
+            } else if !refused {
+                throw problem
+            } else if let left {
+                try? keys.delete(keyID, accountID: accountID)
+                if current == accountID, status == .needsKey { lockedOut = left.version }
+                throw NewerBackup()
             }
-            guard left != nil else { return }
-            note(nil)
-            throw error
+            // Refused with nothing there: another phone stopped the backup. You asked for one, so the next sync makes the first.
         }
+        started(Memory(keyID: keyID, version: saved), accountID, stillHere: log() != nil)
     }
 
-    private func deleteBackup() async throws {
-        let api = api.lockedLogOfThisSession()
-        guard let remote = try await api.backedUpLog() else { return }
-        try await api.deleteBackedUpLog(version: remote.version)
+    /// Someone who signed out on the way, and whose memory was erased, isn't written down again. The key opens the backup if they're back.
+    private func started(_ memory: Memory, _ accountID: String, stillHere: Bool) {
+        if stillHere || remembered.contains(accountID) { remember(memory, accountID) }
+        show(.idle, accountID)
+    }
+
+    /// Says so, if it's still this account's `status`.
+    private func show(_ status: Status, _ accountID: String) {
+        guard current == accountID else { return }
+        (self.status, lockedOut) = (status, nil)
     }
 
     /// This account's key, to carry to a phone that iCloud Keychain doesn't reach.
@@ -312,7 +330,7 @@ public final class LogBackup {
     public func forget(accountID: String) {
         if let keyID = memory(accountID).keyID { try? keys.delete(keyID, accountID: accountID) }
         defaults.removeObject(forKey: Self.name(accountID))
-        if current == accountID { status = .idle }
+        show(.idle, accountID)
     }
 
     private static func name(_ accountID: String) -> String { "poopalz.backup.\(accountID)" }
