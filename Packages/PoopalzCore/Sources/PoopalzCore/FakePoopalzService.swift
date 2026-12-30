@@ -186,6 +186,19 @@ public actor FakePoopalzService: PoopalzService {
         heldBackups = []
     }
 
+    private var holdingNextSaved = false
+    private var heldSaved: CheckedContinuation<Void, Never>?
+    public var isHoldingSaved: Bool { heldSaved != nil }
+
+    /// Holds the answer to the next save of the locked log once it has landed.
+    public func holdNextSaved() { holdingNextSaved = true }
+
+    public func letSavedGo() {
+        holdingNextSaved = false
+        heldSaved?.resume()
+        heldSaved = nil
+    }
+
     private func answerBackup() async { if holdingBackups { await withCheckedContinuation { heldBackups.append($0) } } }
 
     private func answer() async { if holding { await withCheckedContinuation { held.append($0) } } }
@@ -411,6 +424,10 @@ public actor FakePoopalzService: PoopalzService {
         if base == 0 { lastVersion += 1000 }
         let version = base == 0 ? lastVersion : base + 1
         logs[id] = LockedLog(version: version, keyId: keyID, blob: blob)
+        if holdingNextSaved {
+            holdingNextSaved = false
+            await withCheckedContinuation { heldSaved = $0 }
+        }
         return version
     }
 
@@ -420,6 +437,10 @@ public actor FakePoopalzService: PoopalzService {
         let trouble = startOverTrouble
         startOverTrouble = nil
         if trouble == .neverArrives { throw PoopalzServiceError.unreachable }
+        if trouble == .landsLate {
+            lateStartOver = (id, version, LockedLog(version: version + 1, keyId: keyID, blob: blob))
+            throw PoopalzServiceError.unreachable
+        }
         guard logs[id]?.version == version else { throw Self.conflict }
         logs[id] = LockedLog(version: version + 1, keyId: keyID, blob: blob)
         if trouble == .signalGone { offline = true }
@@ -435,6 +456,8 @@ public actor FakePoopalzService: PoopalzService {
 
     public enum StartOverTrouble: Sendable {
         case neverArrives
+        /// The phone gives up waiting, and it lands at `landLateStartOver()`.
+        case landsLate
         /// It lands, and the phone never hears. With `signalGone` the phone is offline after it.
         case replyLost, signalGone
     }
@@ -442,6 +465,12 @@ public actor FakePoopalzService: PoopalzService {
     private var startOverTrouble: StartOverTrouble?
     /// What goes wrong the next time a backup is started over.
     public func failNextStartOver(_ trouble: StartOverTrouble) { startOverTrouble = trouble }
+
+    private var lateStartOver: (id: String, losing: Int, log: LockedLog)?
+    public func landLateStartOver() {
+        if let late = lateStartOver, logs[late.id]?.version == late.losing { logs[late.id] = late.log }
+        lateStartOver = nil
+    }
 
     private static let conflict = PoopalzServiceError.api(status: 409, code: "log_conflict", message: "Another phone saved this log first. Read it again.")
 

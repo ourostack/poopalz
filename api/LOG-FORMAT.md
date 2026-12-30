@@ -57,7 +57,7 @@ Read, merge, then save with the version you read as `baseVersion`. On `409 log_c
 - **Starting over swaps the backup in one save.** Read the backup again first, because it may have changed while you asked. If it's still the version the person was asked about and you still don't have its key, make a new key, keep it, and save this phone's log with it and `startOver: true`, with that version as `baseVersion`. Don't use `DELETE /v1/log` for this: another phone that looks in between turns its own backup off. After a `409`, or when the answer gets lost, read the backup once more. What you find, before or after, decides what happens:
   - **You have its key,** the new one or one that has arrived since: replace nothing more. Read, merge and save as usual, and backup stays on.
   - **It's a newer backup you can't open:** keep it, and ask the person again about that one.
-  - **It's the same one, and the answer got lost:** nothing changed. Say it didn't work, and let the person try again.
+  - **It's the same one, and the answer got lost:** the save may still land. Say it didn't get through, keep the new key in case it does, and let the person try again.
   - **There's none:** somebody stopped it. Don't make a new one. Say so, and leave backup off until the person turns it on.
-  - **You can't read it:** say it didn't work, and keep the new key, because the save may have landed.
-- **A deleted backup stays deleted.** When this phone has seen a backup, with or without its key, and `GET /v1/log` returns null, somebody deleted it. Stop backing up until the person turns it on again.
+  - **You can't read it:** say it didn't get through, and keep the new key, because the save may have landed.
+- **A deleted backup stays deleted.** When this phone has seen a backup, even one it couldn't open or save over, and `GET /v1/log` returns null, somebody deleted it. Stop backing up until the person turns it on again. Once they do, ignore the answer to anything you asked before that.
