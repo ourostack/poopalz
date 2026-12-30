@@ -470,7 +470,8 @@ final class FirstDropUITests: XCTestCase {
         // Some versions of iOS ask first, however late on a slow machine.
         let yes = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Open"].firstMatch
         let end = Date().addingTimeInterval(patience)
-        while !shown.waitForExistence(timeout: 1), Date() < end { if yes.exists { yes.tap() } }
+        var answered = false
+        while !shown.waitForExistence(timeout: 1), Date() < end { if !answered, yes.exists { yes.tap(); answered = true } }
         XCTAssertTrue(shown.exists, "\(link) never got there")
     }
 

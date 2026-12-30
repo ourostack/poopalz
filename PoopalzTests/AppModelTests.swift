@@ -1766,7 +1766,7 @@ struct AppModelTests {
         #expect(!model.offersInvite)
         // iOS may close the app before you've been to My Pals.
         #expect(self.model(fake).inviteIsDead)
-        model.closeDeadInvite()
+        if leaves { await model.signOut() } else { model.closeDeadInvite() }
         #expect(!self.model(fake).inviteIsDead)
     }
 

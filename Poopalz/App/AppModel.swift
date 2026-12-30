@@ -498,6 +498,8 @@ final class AppModel {
         defaults.removeObject(forKey: Keys.ranPooping)
         LogDocuments.forget()
         pictures.forget()
+        // Whoever signs in next didn't tap it.
+        closeDeadInvite()
         step = .signIn
         tab = .wheel
     }
