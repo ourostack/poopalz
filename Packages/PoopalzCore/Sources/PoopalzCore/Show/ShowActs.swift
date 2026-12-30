@@ -336,7 +336,7 @@ extension Show {
         let c = Self.scene(kind)
         guard settled > 0 || isStill else { return Move(pose: .stand, x: guest == nil ? 0 : Self.aside, y: 62, h: guest == nil ? 118 : 112) }
         var pose = c.pose, x = c.x, y = c.y, face: Face?
-        let w = t - settled
+        let w = settled > 0 ? t - settled : 0
         if !isStill {
             switch kind {
             case .gassy: y += sin(t * 1.67) * 7

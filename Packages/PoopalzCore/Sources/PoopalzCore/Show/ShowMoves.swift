@@ -84,9 +84,11 @@ extension Show {
     func still(_ old: Stance, _ now: Stance, _ u: Double) -> Stance {
         guard u < 0.4 else { return now }
         var out = now
-        if abs(old.x - now.x) < 6, abs(old.y - now.y) < 6, abs(old.h - now.h) < 9, abs(old.opacity - now.opacity) < 0.05 {
+        if abs(old.x - now.x) < 6, abs(old.y - now.y) < 6, abs(old.h - now.h) < 9 {
             let to = old.pose.toward(now.pose, Self.ease(u / 0.4))
-            (out.pose.left, out.pose.right, out.pose.tilt) = (to.left, to.right, to.tilt)
+            (out.pose.left, out.pose.right, out.pose.legL, out.pose.legR, out.pose.tilt) = (to.left, to.right, to.legL, to.legR, to.tilt)
+            // Caught on his way in, he carries on.
+            out.opacity = old.opacity + (now.opacity - old.opacity) * Self.ease(u / 0.24)
         } else if u < 0.16 {
             out = old
             out.opacity *= 1 - Self.ease(u / 0.16)
