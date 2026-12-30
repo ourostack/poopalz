@@ -21,9 +21,9 @@ const [from, before] = [back(days - 1).slice(0, 10), back(2 * days - 1).slice(0,
 const windows = `WITH spans(span, start, stop) AS (VALUES ('now', '${from}', '9999'), ('before', '${before}', '${from}'))`;
 // How soon the first pal reacted, for poos somebody was told about at least a day ago.
 const answers = `${windows}, first AS (
-    SELECT s.span, (julianday((SELECT MIN(at) FROM reactions WHERE drop_id = d.id AND from_id <> d.from_id)) - julianday(d.at)) * 1440 AS minutes
-    FROM drops d JOIN spans s ON d.at >= s.start AND d.at < s.stop
-    WHERE d.at < '${back(1)}' AND EXISTS (SELECT 1 FROM drop_recipients WHERE drop_id = d.id))
+    SELECT s.span, (julianday((SELECT MIN(at) FROM reactions WHERE drop_id = d.id AND from_id <> d.from_id)) - julianday(COALESCE(d.first_at, d.at))) * 1440 AS minutes
+    FROM drops d JOIN spans s ON COALESCE(d.first_at, d.at) >= s.start AND COALESCE(d.first_at, d.at) < s.stop
+    WHERE d.earlier = 0 AND COALESCE(d.first_at, d.at) < '${back(1)}' AND EXISTS (SELECT 1 FROM drop_recipients WHERE drop_id = d.id))
   SELECT span, CASE WHEN minutes IS NULL THEN 'never' WHEN minutes < 5 THEN 'under 5 min' WHEN minutes < 60 THEN 'under an hour'
     WHEN minutes < 1440 THEN 'under a day' ELSE 'later' END AS name, COUNT(*) AS count FROM first GROUP BY 1, 2`;
 const people = `${windows}, each AS (
@@ -66,6 +66,7 @@ show("And how long a visitor stayed", pick(lengths("visited")));
 show("Which toy? Visits where somebody", pick({ had_company: "had company", chucked: "chucked", poured: "poured", flung: "flung", reacted: "picked an emoji", left_something: "found what a pal left", streak_up: "saw a streak go up", got_one_in: "got one in the 🚽", splatted: "got somebody in the face" }));
 show("Loos where", pick({ loo_filled: "they filled it (25)" }));
 show("Poos sent with", pick({ sent_own_words: "their own words", sent_our_line: "one of our lines" }));
+show("Poos they'd forgotten", pick({ added_earlier: "added later, for pals to see" }));
 show("Something's brewing 🚨", pick({ brewed: "sent", brewed_landed: "and landed" }));
 show("Reactions sent", pick({ reacted_quick: "one of the eight", reacted_any: "any other emoji", reacted_picture: "a genmoji, sticker or drawing", drew_poo: "(and drew their own poo)", reacted_from_push: "(from the notification itself)" }));
 show("How much gets chucked?", pick({ chucked_by_sender: "by poopers", chucked_by_pal: "by visitors" }));
