@@ -1,6 +1,7 @@
 #!/bin/bash
 # Swift on a GitHub Linux machine, with the kit that builds for `android` or `wasm`, or with neither.
-# Builds then name the native build system: 6.4.4's new one crashed on Linux.
+# The tests and the web then name the native build system, because 6.4.4's new one crashed on Linux. Android can't: the
+# native one doesn't find jni.h.
 set -eo pipefail
 version=6.4.4
 from=https://download.swift.org

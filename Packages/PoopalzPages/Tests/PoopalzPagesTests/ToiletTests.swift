@@ -20,8 +20,12 @@ import Testing
         #expect(try words(&brain, message("wake", after: 60))[2] == "dropped a stanky one · 7 minutes ago")
     }
 
-    @Test(arguments: [(0.0, "just now"), (59, "just now"), (60, "1 minute ago"), (59 * 60, "59 minutes ago"), (3600, "1 hour ago"),
-                      (23 * 3600, "23 hours ago"), (24 * 3600, "yesterday"), (3 * 86400, "3 days ago"), (-90, "just now")])
+    static let ages: [(seconds: Double, says: String)] = [
+        (0, "just now"), (59, "just now"), (60, "1 minute ago"), (3_540, "59 minutes ago"), (3_600, "1 hour ago"),
+        (82_800, "23 hours ago"), (86_400, "yesterday"), (259_200, "3 days ago"), (-90, "just now"),
+    ]
+
+    @Test(arguments: ages)
     func howLongAgo(seconds: Double, says: String) {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         #expect(timeAgo(now.addingTimeInterval(-seconds), now: now) == says)
