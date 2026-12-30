@@ -73,11 +73,29 @@ public struct GutLogFile: Sendable {
 
     private static let damaged = "damaged-"
 
-    /// Deletes the log, and any damaged one moved aside from here.
-    public func delete() throws {
+    /// The damaged logs moved aside from here.
+    private var asides: [URL] {
         let folder = url.deletingLastPathComponent()
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-        for name in names where name.hasPrefix("\(url.lastPathComponent).\(Self.damaged)") { try FileManager.default.removeItem(at: folder.appendingPathComponent(name)) }
+        return names.filter { $0.hasPrefix("\(url.lastPathComponent).\(Self.damaged)") }.map(folder.appendingPathComponent)
+    }
+
+    /// Which of these entries are, or ever were, in this log. It looks for their ids in the text, so a damaged log still
+    /// says. Throws when a file can't be read at all.
+    public func mentions(of ids: Set<String>) throws -> Set<String> {
+        var found: Set<String> = []
+        for file in asides + (exists ? [url] : []) {
+            let text = try Data(contentsOf: file)
+            found.formUnion(ids.subtracting(found).filter { text.range(of: Data($0.utf8)) != nil })
+        }
+        return found
+    }
+
+    public var isReadable: Bool { (try? mentions(of: [])) != nil }
+
+    /// Deletes the log, and any damaged one moved aside from here.
+    public func delete() throws {
+        for file in asides { try FileManager.default.removeItem(at: file) }
         if exists { try FileManager.default.removeItem(at: url) }
     }
 }

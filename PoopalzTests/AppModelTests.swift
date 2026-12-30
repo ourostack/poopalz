@@ -968,7 +968,7 @@ struct AppModelTests {
         #expect(!said.contains("Sent to"))
     }
 
-    @Test(arguments: [false, true]) func aLooSaysADeletedPooWontBeSent(deletedFirst: Bool) async throws {
+    @Test(arguments: [false, true]) func aLooSaysAWaitingPooWasDeleted(deletedFirst: Bool) async throws {
         let fake = FakePoopalzService(seed: .crowd())
         let model = model(fake)
         await join(model)
@@ -989,6 +989,30 @@ struct AppModelTests {
         await fake.setOffline(false)
         await model.flushOutbox(force: true)
         #expect(await fake.dropsMade == 0)
+    }
+
+    /// The server has it, but its answer hasn't come yet. So the loo can't say it won't be sent.
+    @Test func aLooSaysOnlyThatAPooWasDeletedWhileItWasBeingSent() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        await join(model)
+        await fake.setOffline(true)
+        let result = await model.drop(.goodOl, to: .all)
+        let loo = model.celebration(of: .goodOl, result, to: .all, dropID: nil)
+        await fake.setOffline(false)
+        await fake.holdAnswers(true)
+        let sending = Task { await model.flushOutbox(force: true) }
+        for _ in 0..<500 where await fake.heldCount == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(await fake.dropsMade == 1)
+        model.deletePoo(result.entry)
+        await until { loo.room.landed != nil }
+        #expect(loo.room.landed == "You deleted this one.")
+        await fake.holdAnswers(false)
+        _ = await sending.value
+        #expect(loo.room.landed == "You deleted this one.")
+        #expect(model.outbox.isEmpty)
+        for _ in 0..<500 where try await fake.feed(before: nil, limit: 50).items.contains(where: \.mine) { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(try await !fake.feed(before: nil, limit: 50).items.contains(where: \.mine))
     }
 
     @Test func onePooDeletedWhileItsFirstTryFailsIsNotLeftWaiting() async throws {
@@ -3844,7 +3868,6 @@ struct AppModelTests {
         await model.logSaved()
         #expect(try savedLog(of: "guest").count == 0)
         try await model.deleteAccount()
-        #expect(mainLog.loose.exists, "It went with somebody else's account")
         try await signsIn("ari", model, fake)
         #expect(model.log.count == (deleted ? 0 : 1))
         await until { !mainLog.loose.exists }
@@ -3874,7 +3897,92 @@ struct AppModelTests {
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: shelf)
         let again = model(fake)
         #expect(again.log.entries.map(\.id) == (aris ? [] : [oldCoffee.id]))
-        #expect(defaults.object(forKey: "poopalz.looseNext") == nil)
+    }
+
+    private let laterBeer = GutLogEntry(type: .beer, at: Date(timeIntervalSince1970: 1_000_100))
+
+    /// Ari had the coffee. Nobody has had the beer, whether it was in the file already or logged before anyone signed in.
+    @Test(arguments: [false, true], [false, true]) func eachEntryOfALooseFileGoesToWhoeverHadIt(loggedNow: Bool, deleted: Bool) async throws {
+        try anOlderBuildLeftAris(oldCoffee, onAShelf: true, deleted: deleted)
+        if !loggedNow { try mainLog.loose.save(GutLog(entries: [oldCoffee, laterBeer])) }
+        let fake = service(for: "guest")
+        let model = model(fake)
+        if loggedNow { model.logPrivately(.beer) }
+        #expect(model.log.entries.map(\.type) == [.beer])
+        try await signsIn("guest", model, fake)
+        await model.syncLog()
+        await until { !mainLog.loose.exists }
+        #expect(try savedLog(of: "guest").entries.map(\.type) == [.beer])
+        await model.signOut()
+        try await signsIn("ari", model, fake)
+        await model.logSaved()
+        #expect(try savedLog(of: "ari").entries.map(\.type) == (deleted ? [] : [.coffee]))
+        #expect(!mainLog.loose.exists)
+    }
+
+    /// Ari's log can't be read when an account on the phone goes: the guest's, or Ari's on another phone.
+    @Test(arguments: [false, true]) func aDeletedAccountNeverSettlesWhoseALooseFileIs(aris: Bool) async throws {
+        try anOlderBuildLeftAris(oldCoffee, onAShelf: true)
+        let shelf = mainLog.shelf(for: "ari").url.path
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: shelf)
+        let fake = service(for: "guest")
+        let model = try await signIn(as: "guest", on: fake)
+        if aris {
+            await fake.deleteElsewhere("ari")
+            await model.forgetDeletedAccounts()
+        } else {
+            try await model.deleteAccount()
+        }
+        #expect(mainLog.loose.exists && mainLog.shelf(for: "ari").exists)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: shelf)
+        if aris {
+            await model.forgetDeletedAccounts()
+            await model.syncLog()
+            await model.logSaved()
+            #expect(model.log.count == 0)
+            #expect(try savedLog(of: "guest").count == 0)
+            #expect(!mainLog.shelf(for: "ari").exists)
+        } else {
+            try await signsIn("ari", model, fake)
+            await model.logSaved()
+            #expect(model.log.entries.map(\.id) == [oldCoffee.id])
+        }
+        await until { !mainLog.loose.exists }
+        #expect(!mainLog.loose.exists)
+    }
+
+    /// The loose file can't be deleted, and by the next time the app opens, the log that showed whose it was is gone.
+    @Test func aLeftoverFileOutlivingItsAccountIsStillNobodyElses() async throws {
+        try anOlderBuildLeftAris(oldCoffee, onAShelf: true)
+        try keepsLoose(true)
+        defer { try? keepsLoose(false) }
+        let fake = service(for: "ari")
+        let model = try await signIn(as: "ari", on: fake)
+        try await model.deleteAccount()
+        #expect(mainLog.loose.exists && !mainLog.shelf(for: "ari").exists)
+        await fake.setAccount(Account(id: "guest", name: "guest", handle: "guest", inviteCode: "codeguest", signIns: ["apple"]))
+        let guest = try await signIn(as: "guest", on: fake)
+        await guest.syncLog()
+        await guest.logSaved()
+        #expect(guest.log.count == 0)
+        #expect(try savedLog(of: "guest").count == 0)
+    }
+
+    /// A damaged log still holds the ids of what was in it, so its owner gets those back and nobody else does.
+    @Test(arguments: [false, true]) func aDamagedLogStillSaysWhatWasInIt(aris: Bool) async throws {
+        try anOlderBuildLeftAris(oldCoffee, alsoHad: aris, onAShelf: true)
+        let shelf = mainLog.shelf(for: "ari").url
+        try (Data(contentsOf: shelf).dropLast() + Data("oops".utf8)).write(to: shelf)
+        #expect(throws: (any Error).self) { try mainLog.shelf(for: "ari").load() }
+        let fake = service(for: "guest")
+        let model = try await signIn(as: "guest", on: fake)
+        await model.syncLog()
+        await until { !mainLog.loose.exists }
+        #expect(!mainLog.loose.exists)
+        #expect(model.log.entries.map(\.id) == (aris ? [] : [oldCoffee.id]))
+        await model.signOut()
+        try await signsIn("ari", model, fake)
+        #expect(model.log.entries.map(\.id) == (aris ? [oldCoffee.id] : []))
     }
 
     @Test(arguments: [false, true]) func aLeftoverFileGoesWithItsAccount(deletedElsewhere: Bool) async throws {

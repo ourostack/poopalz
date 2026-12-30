@@ -187,6 +187,16 @@ public struct GutLog: Codable, Sendable, Equatable {
         entries.removeAll { $0.id == id }
     }
 
+    /// Every entry it has or had.
+    public var ids: Set<String> { Set(entries.map(\.id.uuidString)).union((deleted ?? [:]).keys) }
+
+    /// Takes these out as if they had never been here. Unlike a deletion, that says nothing to another copy.
+    public mutating func leaveOut(_ ids: Set<String>) {
+        entries.removeAll { ids.contains($0.id.uuidString) }
+        deleted = deleted?.filter { !ids.contains($0.key) }
+        deletedDrops = deletedDrops?.filter { !ids.contains($0.key) }
+    }
+
     /// One entry out of two copies of it.
     static func oneOf(mine: GutLogEntry, theirs: GutLogEntry) -> GutLogEntry {
         var (kept, other) = (mine.editedAt ?? .distantPast) > (theirs.editedAt ?? .distantPast) ? (mine, theirs) : (theirs, mine)
