@@ -695,6 +695,15 @@ final class AppModel {
         deleteDrops(entry.drops + stopSending([id]))
     }
 
+    /// The same, for one picked in the feed. It leaves everybody's feed even when it isn't in your log.
+    func deletePoo(drop: String) {
+        if let entry = logEntry(ofDrop: drop) { return deletePoo(entry.id) }
+        toShow.remove(drop)
+        deleteDrops([drop])
+    }
+
+    func logEntry(ofDrop id: String) -> GutLogEntry? { log.entries.first { $0.drops.contains(id) } }
+
     /// Takes what's still to be sent about these out of the outbox. Returns the keys, as a try may have got there unheard.
     private func stopSending(_ entries: Set<UUID>) -> [String] {
         unsendable.formUnion(entries)

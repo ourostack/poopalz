@@ -31,10 +31,9 @@ struct DetailsSheet: View {
     @Environment(AppModel.self) private var model
     // Not `dismiss`: on a book's page the sheet is not a presentation of its own.
     @Environment(\.ouroFoldSheetClose) private var close
-    @Environment(\.ouroToast) private var toast
     @State private var isPicking = false
     @State private var isDeletingPicture = false
-    @State private var isDeleting = false
+    @State private var deleting = DeletePooQuestion()
     /// What you had, as you type it. Saved when you stop.
     @State private var ateNote = ""
     @FocusState private var isTyping: Bool
@@ -103,7 +102,7 @@ struct DetailsSheet: View {
                             .foregroundStyle(Palette.muted)
                         SourceLink(source: .bristol)
                     }
-                    OuroButton("Delete this poo", systemImage: "trash", tone: .destructive, variant: .plain, size: .sm) { isDeleting = true }
+                    OuroButton("Delete this poo", systemImage: "trash", tone: .destructive, variant: .plain, size: .sm) { deleting.ask(aboutEntry: id, in: model) }
                         .accessibilityIdentifier("details.delete")
                 }
                 .padding(20)
@@ -133,20 +132,9 @@ struct DetailsSheet: View {
         }
         .ouroConfirmDialog("Delete this picture?", isPresented: $isDeletingPicture, description: "Poopalz can't get it back.",
                            confirmLabel: "Delete picture", tone: .destructive) { model.privatePictures.delete([id]) }
-        .ouroConfirmDialog("Delete this poo?", isPresented: $isDeleting, description: whatGoes, confirmLabel: "Delete poo", tone: .destructive) {
-            model.deletePoo(id)
-            if model.logUnsaved { toast(AppModel.unsavedWords, tone: .destructive) }
-            close()
-        }
-    }
-
-    private var whatGoes: String {
-        let sent = entry?.dropID != nil
-        return [
-            sent ? "It goes from your log and your pals' feeds, reactions and all." : "It goes from your log, on all your phones.",
-            entry?.earned.isEmpty == false ? "The badge it earned goes too." : nil,
-            sent ? "A notification they already got stays on their phone." : nil,
-        ].compactMap(\.self).joined(separator: " ")
+        .deletePooDialog($deleting) { close() }
+        // Deleted from The Toilet beside it on an open Duo, or on another phone.
+        .onChange(of: entry == nil) { _, isGone in if isGone { close() } }
     }
 
     private var sources: [HealthSource] {
