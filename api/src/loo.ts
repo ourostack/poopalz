@@ -105,9 +105,9 @@ export async function visit(env: Env, account: Account, drop: TheirDrop, build: 
   const seated = there && (await sit(env, there.loo, guest));
   // Somebody on the loo themselves stays there.
   if (seated || !late || mine?.drop_id) return seated;
-  // Their phone is still on its way in. If it's there and the room said no, it looks as if they've gone, as it does in the
-  // feed: a block must never show.
-  if (there && !(await room(env, there.loo).isIn(dropId))) return null;
+  // They're still going. If it's a block that keeps this one out, it looks as if they've gone, as it does in the feed: a
+  // block must never show.
+  if (there && !(await room(env, there.loo).hides(dropId, account.id))) return null;
   return comeLate(env, account, drop, guest);
 }
 
@@ -140,7 +140,6 @@ async function comeLate(env: Env, account: Account, drop: TheirDrop, guest: Gues
     .first<{ loo: string; id: string }>();
   const seated = newer && (await sit(env, newer.loo, { ...guest, visiting: newer.id }));
   if (seated) return seated;
-  const at = nowIso();
   // With the pal who dropped it not there to be asked, this is where a block or a parting keeps somebody out.
   const host = await db
     .prepare(
@@ -153,25 +152,49 @@ async function comeLate(env: Env, account: Account, drop: TheirDrop, guest: Gues
     .first<{ name: string }>();
   if (!host) return null;
   const late: Guest = { ...guest, visiting: undefined, late: { drop: drop.id, host: drop.from_id, name: host.name } };
-  for (const loo of [...(await lateLoos(env, drop.id, drop.from_id)), crypto.randomUUID()]) {
-    const place = await sit(env, loo, late);
-    if (!place) continue;
-    // Only if they haven't parted since: that deletes what's kept.
-    const { meta } = await db
-      .prepare(
-        `INSERT INTO late (drop_id, account_id, loo, came_at, left_at) SELECT drop_id, to_id, ?3, ?4, ?4 FROM drop_recipients WHERE drop_id = ?1 AND to_id = ?2
-         ON CONFLICT (drop_id, account_id) DO UPDATE SET loo = excluded.loo`,
-      )
-      .bind(drop.id, account.id, loo, at)
-      .run();
-    if (!meta.changes) {
-      await room(env, loo).out(account.id);
-      return null;
-    }
-    await answered(db, drop.id, account.id);
-    return { ...place, late: true };
+  const place = await meetUp(env, drop.id, await lateLoos(env, drop.id, drop.from_id), late);
+  // Already in there with them as somebody's visitor.
+  if (!place?.late) return place;
+  const loo = (await whereIs(env, account.id))?.loo;
+  // Only if they haven't parted since: that deletes what's kept. When they came is said once their phone gets there.
+  const { meta } = await db
+    .prepare(
+      `INSERT INTO late (drop_id, account_id, loo, came_at, left_at) SELECT drop_id, to_id, ?3, '', '' FROM drop_recipients WHERE drop_id = ?1 AND to_id = ?2
+       ON CONFLICT (drop_id, account_id) DO UPDATE SET loo = excluded.loo`,
+    )
+    .bind(drop.id, account.id, loo ?? "")
+    .run();
+  if (!meta.changes) {
+    if (loo) await room(env, loo).out(account.id);
+    return null;
   }
-  return null;
+  await answered(db, drop.id, account.id);
+  return place;
+}
+
+/**
+ * Into one of these, or else the one set aside for this poo, so people who come at the same moment meet. Once that one has
+ * closed, or keeps this one out, the next is set aside. Failing all of them, one of their own.
+ */
+async function meetUp(env: Env, dropId: string, loos: string[], guest: Guest): Promise<Seated | null> {
+  for (const loo of loos) {
+    const seated = await sit(env, loo, guest);
+    if (seated) return seated;
+  }
+  const setAside = () => env.DB.prepare("SELECT late_loo FROM drops WHERE id = ?1").bind(dropId).first<string | null>("late_loo");
+  const tried: Array<string | null> = [null, ...loos];
+  for (let go = 0; go < 3; go++) {
+    let loo = await setAside();
+    if (tried.includes(loo)) {
+      await env.DB.prepare("UPDATE drops SET late_loo = ?3 WHERE id = ?1 AND late_loo IS ?2").bind(dropId, loo, crypto.randomUUID()).run();
+      loo = await setAside();
+    }
+    if (loo === null) break;
+    const seated = await sit(env, loo, guest);
+    if (seated) return seated;
+    tried.push(loo);
+  }
+  return sit(env, crypto.randomUUID(), guest);
 }
 
 /**
@@ -196,11 +219,7 @@ export async function comeBack(env: Env, account: Account, drop: MyDrop, build: 
     )
     .bind(account.id, drop.id)
     .all<{ loo: string }>();
-  for (const loo of [...results.map((row) => row.loo), crypto.randomUUID()]) {
-    const seated = await sit(env, loo, guest);
-    if (seated) return seated;
-  }
-  return null;
+  return meetUp(env, drop.id, results.map((row) => row.loo), guest);
 }
 
 /** A drop, or everything somebody dropped, is about to be deleted, so nobody stays in a loo they came late to for it. */

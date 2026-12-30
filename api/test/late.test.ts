@@ -106,6 +106,22 @@ describe("a pal who comes in too late", () => {
     expect((await knock(jordan, drop, "late=1")).status).toBe(409);
     expect([await rows(old), await rows(drop)]).toEqual([0, 0]);
     expect((await knock(jordan, drop)).status).toBe(101);
+    // They've gone back to a build that can't show them who came.
+    await went(riley, {}, "loo=anyone");
+    const sam = await account("Sam");
+    await palUp(riley, sam);
+    const last = await went(riley, {}, "loo=anyone");
+    expect((await knock(sam, last)).status).toBe(409);
+  });
+
+  it("isn't too late while they're still going, however full it is", async () => {
+    const [riley, jordan] = await pals("Riley", "Jordan");
+    const one = await enter(riley, await send(riley), NEW);
+    await change(one.hi.loo, (it) => {
+      for (let i = 1; i < 30; i++) it.loo.people.push({ ...it.loo.people[0], id: `fake-${i}`, seat: 100 + i, pals: [], told: [], drop: null });
+    });
+    expect((await knock(jordan, one.drop)).status).toBe(409);
+    expect(await rows(one.drop)).toBe(0);
   });
 
   it("goes straight in to a newer one they were told about, and isn't told of one they weren't", async () => {
@@ -238,7 +254,8 @@ describe("going back in", () => {
     two.chuck({ emoji: "🌹" });
     await soon(async () => expect(await inWords(riley)).toEqual(["Jordan: 🌹"]));
     const one = await enter(riley, drop, BACK);
-    expect(await waiting(riley)).toEqual([]);
+    expect(await inWords(riley)).toEqual(["Jordan: 🌹"]);
+    await saw(riley, await waiting(riley));
     two.chuck({ emoji: "🍕" });
     await soon(() => expect(one.heard.some((m) => m.t === "put" && m.thing.emoji === "🍕")).toBe(true));
     expect(await waiting(riley)).toEqual([]);
@@ -261,6 +278,67 @@ describe("going back in", () => {
     expect((await saw(riley, await waiting(riley))).status).toBe(200);
     expect(await waiting(riley)).toEqual([]);
     expect(await env.DB.prepare("SELECT things FROM late WHERE drop_id = ?1").bind(drop).first("things")).toBe("[]");
+  });
+
+  it("still shows them what was left before the pal went out and came in again", async () => {
+    const [riley, jordan] = await pals("Riley", "Jordan");
+    const drop = await went(riley);
+    const two = await enter(jordan, drop);
+    two.chuck({ emoji: "🌹" });
+    await soon(async () => expect(await waiting(riley)).toHaveLength(1));
+    await leave(two);
+    const again = await enter(jordan, drop);
+    const one = await enter(riley, drop, BACK);
+    expect(one.hi.loo).toBe(again.hi.loo);
+    expect(await inWords(riley)).toEqual(["Jordan: 🌹"]);
+  });
+
+  it("counts a visit that left nothing as seen once they're in there together", async () => {
+    const [riley, jordan] = await pals("Riley", "Jordan");
+    const drop = await went(riley);
+    await enter(jordan, drop);
+    await soon(async () => expect(await inWords(riley)).toEqual(["Jordan: "]));
+    await enter(riley, drop, BACK);
+    await soon(async () => expect(await waiting(riley)).toEqual([]));
+  });
+
+  it("keeps what lands while their phone has no signal", async () => {
+    const [riley, jordan] = await pals("Riley", "Jordan");
+    const drop = await went(riley);
+    const one = await enter(riley, drop, BACK);
+    await change(one.hi.loo, (it) => {
+      for (const [socket, line] of it.lines()) socket.serializeAttachment({ ...line, since: line.since - 20_000 });
+    });
+    const two = await enter(jordan, drop);
+    expect(two.hi.loo).toBe(one.hi.loo);
+    two.chuck({ emoji: "🌹" });
+    await soon(async () => expect(await inWords(riley)).toEqual(["Jordan: 🌹"]));
+  });
+
+  it("puts everybody who comes at the same moment in one loo", async () => {
+    const [riley, jordan, sam] = await pals("Riley", "Jordan", "Sam");
+    const drop = await went(riley);
+    for (let again = 0; again < 2; again++) {
+      const all = await Promise.all([enter(jordan, drop), enter(sam, drop), enter(riley, drop, BACK)]);
+      expect(new Set(all.map((one) => one.hi.loo)).size).toBe(1);
+      for (const one of all) await leave(one);
+    }
+  });
+
+  it("walks in on no poo they weren't told about, nor hears any more from whoever is having it", async () => {
+    const [riley, jordan, sam, lee] = await pals("Riley", "Jordan", "Sam", "Lee");
+    const drop = await went(riley);
+    const two = await enter(jordan, drop);
+    two.chuck({ emoji: "🌹" });
+    await soon(async () => expect(await inWords(riley)).toEqual(["Jordan: 🌹"]));
+    await send(jordan, { to: [lee.id], with: drop });
+    await soon(() => expect(two.here.some((one) => one.poo)).toBe(true));
+    two.chuck({ emoji: "🍕" });
+    const three = await enter(sam, drop);
+    const one = await enter(riley, drop, BACK);
+    expect(three.hi.loo).not.toBe(two.hi.loo);
+    expect(one.hi.loo).toBe(three.hi.loo);
+    expect(await inWords(riley)).toEqual(["Jordan: 🌹"]);
   });
 
   it("finds a loo again when theirs closed while their line was down", async () => {
@@ -292,7 +370,7 @@ describe("going back in", () => {
     expect(two.hi.late).toBe("Riley");
     const again = await enter(riley, drop, NEW);
     expect(again.hi).toMatchObject({ loo: two.hi.loo, drop });
-    await soon(() => expect(two.others).toMatchObject([{ name: "Riley", poo: true }]));
+    await soon(() => expect(two.others).toMatchObject([{ name: "Riley", poo: true, host: true }]));
   });
 
   it("only shows them what they've been shown as seen", async () => {
@@ -369,7 +447,7 @@ describe("the ping", () => {
     const token = "ab".repeat(32);
     await call("/v1/devices", { token: who.token, body: { apnsToken: token, environment: "sandbox" } });
     vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
-      if (String(url).endsWith(token)) heard.push({ ...JSON.parse(String(init?.body)), replaces: new Headers(init?.headers).get("apns-collapse-id") });
+      if (String(url).endsWith(token)) heard.push({ ...JSON.parse(String(init?.body)), replaces: new Headers(init?.headers).get("apns-collapse-id"), until: Number(new Headers(init?.headers).get("apns-expiration")) * 1000 });
       return new Response(null, { status: 200 });
     });
     return heard;
@@ -386,6 +464,7 @@ describe("the ping", () => {
     expect(heard).toHaveLength(2);
     expect(heard[0]).toMatchObject({ kind: "late", dropId: drop });
     expect(heard[0].aps.alert.body).toMatch(/Jordan.*Tap to go back in/s);
+    expect(Math.abs(heard[0].until - Date.now() - 60 * MINUTE)).toBeLessThan(MINUTE);
     expect(heard[1].aps.alert.body).toContain("Sam and Jordan");
     expect(heard[1].replaces).toBe(heard[0].replaces);
     expect(await counted("pushed_late")).toBeGreaterThanOrEqual(2);

@@ -44,6 +44,8 @@ export class Room extends DurableObject<Env> {
     const back = this.person(guest.id);
     if (back && back.drop === guest.drop) {
       Object.assign(back, { v: guest.v, strangers: guest.strangers, anyKind: guest.anyKind });
+      // Late for another of that pal's by now, so that's the one what they chuck is about.
+      if (guest.late && guest.late.host === back.late?.host) back.late = guest.late;
       return this.seated(back);
     }
     for (;;) {
@@ -61,6 +63,8 @@ export class Room extends DurableObject<Env> {
         if (!ties.pals.has(one.id) && !(guest.strangers && one.strangers) && !(guest.v === 1 && one.v === 1)) return null;
       }
       const { late } = guest;
+      // Neither may walk in on a poo they weren't told about.
+      if ((late || guest.back) && people.some((one) => one.drop && !ties.toldMe.has(one.drop))) return null;
       if (late) {
         if (this.parted.some((pair) => pair.includes(late.host) && pair.includes(guest.id))) return null;
         // Whoever they came to see may be in somebody else's loo by now. Only their own is this pal's to walk in to.
@@ -76,8 +80,6 @@ export class Room extends DurableObject<Env> {
         id: guest.id, name: guest.name, drop: guest.drop, kind: guest.kind, picture: guest.picture, v: guest.v, strangers: guest.strangers, anyKind: guest.anyKind,
         seat, hue: this.freeHue(), arrived: false, came: Date.now(), left: Date.now(), pals: [], told: [], late, back: guest.back,
       };
-      // Not late after all: that poo had only lost its line.
-      if (me.drop) for (const one of people) if (one.late?.drop === me.drop) one.late = undefined;
       for (const one of people) {
         if (!ties.pals.has(one.id)) continue;
         me.pals.push(one.seat);
@@ -91,9 +93,11 @@ export class Room extends DurableObject<Env> {
     }
   }
 
-  /** Whether whoever has this poo is in here, their phone too. */
-  async isIn(drop: string): Promise<boolean> {
-    return this.loo.people.some((one) => one.drop === drop && one.arrived);
+  /** Whether whoever has this poo is in here, their phone too, but so is somebody this one can't meet because of a block. */
+  async hides(drop: string, id: string): Promise<boolean> {
+    if (!this.loo.people.some((one) => one.drop === drop && one.arrived)) return false;
+    const { blocked } = await this.ties({ id, drop: null }, this.loo.people);
+    return this.loo.people.some((one) => blocked.has(one.id) || this.parted.some((pair) => pair.includes(one.id) && pair.includes(id)));
   }
 
   /** Lets in the phone of somebody who has a place. */
@@ -127,6 +131,7 @@ export class Room extends DurableObject<Env> {
     if (this.loo.people.some((one) => one.drop !== null)) this.loo.most = Math.max(this.loo.most, this.lines().length);
     await this.save();
     await this.count(me, chucked);
+    await this.came(me);
     await this.met();
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -136,6 +141,8 @@ export class Room extends DurableObject<Env> {
     const me = this.person(id);
     const landed = me?.drop === drop;
     if (!me || (!landed && !this.socket(me.seat))) return null;
+    // Nothing more waits for somebody who wasn't told about this one: it would say who that is.
+    if (me.late && !told.includes(me.late.host)) me.late = undefined;
     Object.assign(me, { drop, kind, told: this.loo.people.filter((one) => told.includes(one.id)).map((one) => one.seat) });
     await this.save();
     // To an older build that says the two of them are pooping. It only knows the first person's as theirs to answer.
@@ -209,15 +216,37 @@ export class Room extends DurableObject<Env> {
 
   /** Whoever they came late to see, if they're looking. */
   private hostOf(one: Person): Person | undefined {
-    return one.late && this.others(one).find((other) => other.id === one.late!.host && this.socket(other.seat));
+    return one.late && this.others(one).find((other) => other.id === one.late!.host && this.isLooking(other));
   }
 
-  /** Whoever came late and is on the screen with the pal they came to see has been seen, and so has what they chucked. */
+  /** Their phone has been heard from lately. One that has lost its signal still has a line for a while. */
+  private isLooking(one: Person): boolean {
+    const [socket, line] = this.lines().find(([, line]) => line.seat === one.seat) ?? [];
+    return socket !== undefined && Date.now() - this.heard(socket, line!) < LOOKING_FOR_MS;
+  }
+
+  /** When a phone last said it was there. The app pings every 10 seconds. */
+  private heard(socket: WebSocket, { since }: Line): number {
+    return Math.max(since, this.ctx.getWebSocketAutoResponseTimestamp(socket)?.getTime() ?? 0);
+  }
+
+  /** The phone of somebody late has got here, so now they came. */
+  private async came(me: Person): Promise<void> {
+    const { late } = me;
+    if (!late) return;
+    const how = this.hostOf(me) ? "late_met" : "late_alone";
+    await this.inTurn(async () => {
+      const { meta } = await this.env.DB.prepare("UPDATE late SET came_at = ?3, left_at = ?3 WHERE drop_id = ?1 AND account_id = ?2 AND came_at = ''").bind(late.drop, me.id, new Date().toISOString()).run();
+      if (meta.changes) await this.total(how);
+    });
+  }
+
+  /** Whoever came late and is on the screen with the pal they came to see has been seen. What they chucked before that waits until it's been shown. */
   private async met(): Promise<void> {
     const seen = this.loo.people.filter((one) => this.socket(one.seat) && this.hostOf(one));
     if (seen.length === 0) return;
     // After what's still being kept, or that would wait for somebody who has just watched it land.
-    await this.inTurn(() => this.env.DB.batch(seen.map((one) => this.env.DB.prepare("UPDATE late SET seen = 1, things = '[]' WHERE drop_id = ?1 AND account_id = ?2").bind(one.late!.drop, one.id))));
+    await this.inTurn(() => this.env.DB.batch(seen.map((one) => this.env.DB.prepare("UPDATE late SET seen = 1 WHERE drop_id = ?1 AND account_id = ?2 AND things = '[]'").bind(one.late!.drop, one.id))));
   }
 
   /** Keeps a few of the things a late pal chucks, for when whoever they came to see is back. */
@@ -299,11 +328,7 @@ export class Room extends DurableObject<Env> {
 
   /** Who has stopped answering, and whose place has been kept long enough? A phone that loses its signal never says goodbye. */
   async alarm(): Promise<void> {
-    for (const [socket, { since }] of this.lines()) {
-      // The app pings every 10 seconds.
-      const heard = Math.max(since, this.ctx.getWebSocketAutoResponseTimestamp(socket)?.getTime() ?? 0);
-      if (Date.now() - heard >= SILENT_FOR_MS) await this.gone(socket);
-    }
+    for (const [socket, line] of this.lines()) if (Date.now() - this.heard(socket, line) >= SILENT_FOR_MS) await this.gone(socket);
     for (const one of [...this.loo.people]) if (one.left !== null && Date.now() >= keptUntil(one)) {
       await this.remove(one);
       if (one.arrived && isPooping(one)) await this.total("nodded_off");
@@ -348,6 +373,8 @@ export class Room extends DurableObject<Env> {
 
   private seated(me: Person): Seated {
     return {
+      late: me.late !== undefined,
+      met: me.back ? this.loo.people.some((one) => one.late?.host === me.id && one.arrived && this.isLooking(one)) : this.hostOf(me) !== undefined,
       see: this.others(me).filter((one) => this.sees(one, me) && this.socket(one.seat)).map((one) => one.id),
       asleep: this.others(me).filter((one) => isPooping(one) && this.sees(one, me) && !this.socket(one.seat)).map((one) => one.id),
       first: this.loo.people.find((one) => one.seat === 0)?.drop ?? null,
@@ -361,7 +388,7 @@ export class Room extends DurableObject<Env> {
   }
 
   /** How `guest` stands to everybody here. */
-  private async ties(guest: Guest, others: Person[]) {
+  private async ties(guest: Pick<Guest, "id" | "drop">, others: Person[]) {
     const db = this.env.DB;
     const ids = JSON.stringify(others.map((one) => one.id));
     const drops = JSON.stringify(others.flatMap((one) => one.drop ?? []));
@@ -535,6 +562,8 @@ const BACK_WITHIN_MS = 20_000;
 const ON_THE_WAY_MS = 30_000;
 const CHECK_EVERY_MS = 20_000;
 const SILENT_FOR_MS = 35_000;
+/** Longer than one ping of the app's, and shorter than two. */
+const LOOKING_FOR_MS = 15_000;
 /** How many it takes for the 🚽 to flush itself. */
 const FILLS_IT = 25;
 const FILLS_AGAIN_MS = 5000;
@@ -582,8 +611,10 @@ export interface Late { drop: string; host: string; name: string }
 export interface Waiting { id: string; kind: string; emoji?: string; picture?: string }
 
 export interface Seated {
-  /** They've come late, and not only got their line back. */
-  late?: true;
+  /** They came late. */
+  late: boolean;
+  /** The pal they came late to see is looking. For somebody who's back, a pal who came late to see them is. */
+  met: boolean;
   /** Who is looking at the screen and sees them there by name, so needs no push. */
   see: string[];
   /** Who is pooping in here with their phone away, and may know they're here. */
