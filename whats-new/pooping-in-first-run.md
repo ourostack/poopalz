@@ -1,1 +1,1 @@
-New here? First run now ends by offering "pooping?", the nudge that drops down when you open an app you scroll on the loo. On iOS 27, sign up as somebody new, or find it in Me, Settings, Ask me "pooping?".
+New here? First run now ends by offering "pooping?", the nudge over an app you scroll on the loo. On iOS 27, sign up as somebody new, or go to Me, Settings, Ask me "pooping?".
