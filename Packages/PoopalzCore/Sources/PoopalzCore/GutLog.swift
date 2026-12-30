@@ -98,14 +98,22 @@ public struct GutLog: Codable, Sendable, Equatable {
     static func inOrder(_ a: GutLogEntry, _ b: GutLogEntry) -> Bool { a.at != b.at ? a.at < b.at : a.id.comesBefore(b.id) }
 
     public mutating func add(_ entry: GutLogEntry) {
-        let index = entries.firstIndex { Self.inOrder(entry, $0) } ?? entries.endIndex
-        entries.insert(entry, at: index)
+        for index in entries.indices {
+            if entries[index].id == entry.id { return }
+            if Self.inOrder(entry, entries[index]) {
+                entries.insert(entry, at: index)
+                return
+            }
+        }
+        entries.append(entry)
     }
 
     /// Changes an entry's details. Its time moves on, so this edit beats an older copy on another phone.
     public mutating func edit(_ id: UUID, now: Date = Date(), _ change: (inout GutLogEntry) -> Void) {
         guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
+        let before = entries[index]
         change(&entries[index])
+        guard entries[index] != before else { return }
         let next = entries[index].editedAt.map { $0.addingTimeInterval(0.0015).toTheMillisecond }
         entries[index].editedAt = max(now.toTheMillisecond, next ?? .distantPast)
     }
@@ -126,6 +134,7 @@ public struct GutLog: Codable, Sendable, Equatable {
     /// Changes who can see how an entry went. Not an edit.
     public mutating func show(_ id: UUID, to pals: Set<String>, now: Date = Date()) {
         guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
+        if entries[index].shown == pals, (entries[index].shownAt ?? .distantPast) >= now.toTheMillisecond { return }
         entries[index].shownAt = max(now.toTheMillisecond, entries[index].shownAt.map { $0.addingTimeInterval(0.0015).toTheMillisecond } ?? .distantPast)
         entries[index].shown = pals
     }
@@ -154,6 +163,7 @@ public struct GutLog: Codable, Sendable, Equatable {
 
     /// Changes who's in your inner bowl. What they've been shown already stays.
     public mutating func setBowl(_ pals: Set<String>, now: Date = Date()) {
+        if bowl?.pals == pals, (bowl?.at ?? .distantPast) >= now.toTheMillisecond { return }
         bowl = Bowl(pals: pals, at: max(now.toTheMillisecond, bowl.map { $0.at.addingTimeInterval(0.0015).toTheMillisecond } ?? .distantPast))
     }
 

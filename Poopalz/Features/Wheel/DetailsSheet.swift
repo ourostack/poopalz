@@ -134,7 +134,7 @@ struct DetailsSheet: View {
         .ouroConfirmDialog("Delete this picture?", isPresented: $isDeletingPicture, description: "Poopalz can't get it back.",
                            confirmLabel: "Delete picture", tone: .destructive) { model.privatePictures.delete([id]) }
         .ouroConfirmDialog("Delete this poo?", isPresented: $isDeleting, description: whatGoes, confirmLabel: "Delete poo", tone: .destructive) {
-            model.deletePoo(id)
+            await model.deletePoo(id)
             if model.logUnsaved { toast(AppModel.unsavedWords, tone: .destructive) }
             close()
         }

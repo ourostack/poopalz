@@ -70,7 +70,7 @@ struct AppModelTests {
         link.linkShared()
         await until { link.pushAsk != nil }
         #expect(link.pushAsk == .pals)
-        link.wipeLocal()
+        await link.wipeLocal()
         #expect(link.pushAsk == nil)
         await join(link)
         try await link.ask(handle: "ari")
@@ -122,7 +122,7 @@ struct AppModelTests {
         await model.registerForPushIfAllowed()
         #expect(model.pings == .on)
         #expect(phone.registered == 1)
-        model.wipeLocal()
+        await model.wipeLocal()
         #expect(model.pings == nil)
     }
 
@@ -1127,7 +1127,7 @@ struct AppModelTests {
         model.show(id, to: ["pal-maya"])
         #expect(await seen()?.keys.sorted() == ["pal-maya"])
         // Emptying your log takes it back too.
-        model.deleteLog()
+        await model.deleteLog()
         #expect(await seen() == [:])
     }
 
@@ -1143,7 +1143,7 @@ struct AppModelTests {
         #expect(self.model().privatePictures.picture(of: first)?.size == CGSize(width: 1600, height: 400))
         // It counts as an answer to "How'd it go?".
         #expect(model.unasked == nil)
-        model.deleteLog()
+        await model.deleteLog()
         #expect(!model.privatePictures.has(first))
         // One that was still loading when the log went.
         try await model.keepPicture(big, for: first)
@@ -1172,9 +1172,10 @@ struct AppModelTests {
         model.logPrivately(.pizza)
         await until { model.log.entries.last?.spot != nil }
         #expect(model.log.entries.map(\.spot) == [nil, [51.51, -0.13]])
+        #expect(await model.saved())
         let saved = GutLogFile(url: folder.appendingPathComponent("log.json"))
         #expect(try saved.load().entries.map(\.spot) == [nil, [51.51, -0.13]])
-        model.forgetWhere()
+        await model.forgetWhere()
         #expect(model.log.entries.allSatisfy { $0.spot == nil })
         #expect(try !saved.load().hasSpots)
         #expect(!model.remembersWhere)
@@ -1207,7 +1208,7 @@ struct AppModelTests {
         #expect(model.saysWhereStopped)
         // The places are still there to forget, and forgetting them is your own no.
         #expect(model.log.hasSpots)
-        model.forgetWhere()
+        await model.forgetWhere()
         #expect(!model.log.hasSpots)
         #expect(!model.stoppedRememberingWhere)
     }
@@ -1268,7 +1269,7 @@ struct AppModelTests {
         await one.syncLog()
         await two.syncLog()
         #expect(await sees { $0?["pal-felix"].map { $0.notices == nil } == true })
-        two.deleteLog()
+        await two.deleteLog()
         await two.syncLog()
         await one.syncLog()
         #expect(await sees { $0 == [:] })
@@ -1278,7 +1279,7 @@ struct AppModelTests {
         let late = await one.drop(.goodOl, to: .all).entry
         #expect(one.outbox.count == 1)
         await wait { two.log.entries.contains { $0.id == late } }
-        two.deletePoo(late)
+        await two.deletePoo(late)
         await wait { one.log.count == 0 }
         #expect(one.log.count == 0)
         #expect(one.outbox.isEmpty)
@@ -1291,7 +1292,7 @@ struct AppModelTests {
         #expect(two.log.entries.first?.dropID == nil)
         await fake.holdAnswers(false)
         let sent = try #require(await sending.value.dropID)
-        two.deletePoo(try #require(two.log.entries.first?.id))
+        await two.deletePoo(try #require(two.log.entries.first?.id))
         await wait { (try? await fake.feed(before: nil, limit: 50).items.contains { $0.id == sent }) == false }
         #expect(try await !fake.feed(before: nil, limit: 50).items.contains { $0.id == sent })
         #expect(one.log.count == 0)
@@ -1580,6 +1581,7 @@ struct AppModelTests {
         let second = self.model(FakePoopalzService(seed: .crowd(), account: sam))
         try await second.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
         #expect(second.log.count == 0)
+        #expect(await model.saved())
         #expect(try savedLog(of: first).count == 1)
     }
 
@@ -1609,7 +1611,7 @@ struct AppModelTests {
         try await aGuestCameAndWent()
         let ari = try await signIn(as: "ari")
         #expect(ari.log.count == 3)
-        ari.deleteLog()
+        await ari.deleteLog()
         await ari.signOut()
         let again = try await signIn(as: "ari")
         #expect(again.log.count == 0, "What you delete stays deleted")
@@ -2134,6 +2136,55 @@ struct AppModelTests {
         #expect(await fake.lockedLog(of: "ari")?.keyId == before?.keyId)
     }
 
+    @Test func aDropDuringBackupAdoptionIsKept() async throws {
+        let fake = service(for: "ari")
+        let keys = MemoryLogKeyStore()
+        let first = AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("first/log.json")), defaults: UserDefaults(suiteName: "poopalz.tests.\(UUID().uuidString)")!, logKeys: keys)
+        try await first.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        first.logPrivately(.goodOl)
+        await first.syncLog()
+        #expect(await fake.lockedLog(of: "ari") != nil)
+
+        let model = AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("second/log.json")), defaults: UserDefaults(suiteName: "poopalz.tests.\(UUID().uuidString)")!, logKeys: keys)
+        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        await fake.holdBackups(true)
+        let syncing = Task { await model.syncLog() }
+        try await wait { await fake.heldBackupCount > 0 }
+        model.logPrivately(.coffee)
+        await fake.holdBackups(false)
+        await syncing.value
+        #expect(Set(model.log.entries.map(\.type)) == [.goodOl, .coffee])
+        #expect(await model.saved())
+        #expect(try Set(GutLogFile(url: dir.appendingPathComponent("second/log.json")).load().entries.map(\.type)) == [.goodOl, .coffee])
+    }
+
+    @Test func aSaveStaysWithItsPersonAcrossSignInAndBack() async throws {
+        let fake = service(for: "ari")
+        defaults.set("ari", forKey: "poopalz.logOwner")
+        defaults.set("ari", forKey: "poopalz.lastHere")
+        try mainLog.save(GutLog(entries: (0..<1500).map {
+            GutLogEntry(type: .goodOl, at: Date(timeIntervalSince1970: Double($0)))
+        }))
+        let model = model(fake)
+        try await signsIn("ari", model, fake)
+        #expect(model.log.count == 1500)
+        model.logPrivately(.pizza)
+        try await wait { model.savingLog }
+        await model.signOut()
+        try await signsIn("guest", model, fake)
+        model.logPrivately(.coffee)
+        await model.signOut()
+        try await signsIn("ari", model, fake)
+        #expect(model.log.count == 1501)
+        #expect(model.log.entries.last?.type == .pizza)
+        #expect(await model.saved())
+        #expect(try savedLog(of: "ari").count == 1501)
+        await model.signOut()
+        try await signsIn("guest", model, fake)
+        #expect(model.log.entries.map(\.type) == [.coffee])
+        #expect(await model.saved())
+    }
+
     /// Ari said yes to deleting it, so Ari's goes and the guest's stays.
     @Test func turningABackupOffIsOnlyEverForWhoeverAsked() async throws {
         let fake = service(for: "ari")
@@ -2230,11 +2281,11 @@ struct AppModelTests {
         let model = try await ariLogsOne(fake)
         try await whileNothingCanBeSaved {
             let outcome = await model.drop(.pizza, to: .all).outcome
-            #expect(model.words(for: outcome, to: .all).contains("couldn't save"))
+            #expect((await model.savedWords(for: outcome, to: .all)).contains("couldn't save"))
         }
         await model.syncLog()
         #expect(try savedLog(of: "ari").count == 2)
-        #expect(!model.words(for: .queued, to: .all).contains("couldn't save"))
+        #expect(!(await model.savedWords(for: .queued, to: .all)).contains("couldn't save"))
     }
 
     /// A log that can't be read, damaged or not, may still be worth something to someone.
@@ -2245,6 +2296,7 @@ struct AppModelTests {
         try broken.write(to: mainLog.url)
         let ari = try await signIn(as: "ari", on: fake)
         ari.logPrivately(.pizza)
+        #expect(await ari.saved())
         #expect(try savedLog(of: "ari").entries.map(\.type).contains(.pizza))
         let files = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
         #expect(files.contains { (try? Data(contentsOf: $0)) == broken })
@@ -2296,7 +2348,7 @@ struct AppModelTests {
         await until { model.backup.status == .saved }
         #expect(model.backup.status == .saved)
         #expect(await fake.lockedLog != nil)
-        model.deleteLog()
+        await model.deleteLog()
         #expect(model.log.deleted?.count == 1)
     }
 
@@ -2304,7 +2356,7 @@ struct AppModelTests {
         let model = model()
         await join(model)
         _ = await model.drop(.goodOl, to: .all)
-        model.deleteLog()
+        await model.deleteLog()
         #expect(model.log.count == 0)
         #expect(model.account != nil)
     }
@@ -2323,7 +2375,7 @@ struct AppModelTests {
 
         // Offline, it's gone here at once, and the server hears after a relaunch.
         await fake.setOffline(true)
-        model.deletePoo(oops.entry)
+        await model.deletePoo(oops.entry)
         #expect(model.log.entries.map(\.id) == [kept.entry])
         #expect(!model.privatePictures.has(oops.entry))
         #expect(inFeed() == [kept.dropID])
@@ -2346,7 +2398,7 @@ struct AppModelTests {
         await fake.setFailNextDrops(1)
         let waiting = await model.drop(.goodOl, to: .all)
         #expect(model.outbox.count == 1)
-        model.deletePoo(waiting.entry)
+        await model.deletePoo(waiting.entry)
         #expect(model.outbox.isEmpty)
         await model.flushOutbox(force: true)
         #expect(await fake.dropsMade == 0)
@@ -2359,7 +2411,7 @@ struct AppModelTests {
         await fake.holdAnswers(true)
         let sending = Task { await model.drop(.goodOl, to: .all) }
         try await wait { await fake.heldCount == 1 }
-        model.deletePoo(try #require(model.log.entries.last?.id))
+        await model.deletePoo(try #require(model.log.entries.last?.id))
         await fake.holdAnswers(false)
         let drop = try #require(await sending.value.dropID)
         try await wait { (try? await fake.feed(before: nil, limit: 50).items.contains { $0.id == drop }) == false }

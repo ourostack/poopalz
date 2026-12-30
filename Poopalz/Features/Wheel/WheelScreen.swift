@@ -494,7 +494,8 @@ struct WheelScreen: View {
             }
             // A push tapped meanwhile may have put you in a pal's. This is the one you're in now.
             model.leaveVisit()
-            withAnimation(.smooth) { celebration.wrappedValue = model.celebration(of: type, result, to: audience, dropID: result.dropID) }
+            let done = await model.savedCelebration(of: type, result, to: audience, dropID: result.dropID)
+            withAnimation(.smooth) { celebration.wrappedValue = done }
             // Not before, or "How was the … one?" is there for a moment and everything under it jumps.
             sending.wrappedValue = false
             // Once the loo is over it, so you never see the one you sent change.

@@ -10,7 +10,7 @@ import Foundation
     private var duringErase: [(inout GutLog) -> Void] = []
     private let io: IO
     private let onLog: @MainActor (GutLog) -> Void
-    private let onSaving: @MainActor (Bool) -> Void
+    private let onSaving: @MainActor (Bool, Bool) -> Void
     private let onStep: @MainActor (LogKeeper.Want) async -> Void
 
     public private(set) var failed = false
@@ -19,7 +19,7 @@ import Foundation
 
     public convenience init(file: GutLogFile, log: GutLog = GutLog(), piece: Int,
                             onLog: @escaping @MainActor (GutLog) -> Void = { _ in },
-                            onSaving: @escaping @MainActor (Bool) -> Void = { _ in }) {
+                            onSaving: @escaping @MainActor (Bool, Bool) -> Void = { _, _ in }) {
         self.init(file: file, log: log, piece: piece, io: IO(file), onLog: onLog, onSaving: onSaving)
     }
 
@@ -55,7 +55,7 @@ import Foundation
 
     init(file: GutLogFile, log: GutLog, piece: Int, io: IO,
          onLog: @escaping @MainActor (GutLog) -> Void = { _ in },
-         onSaving: @escaping @MainActor (Bool) -> Void = { _ in },
+         onSaving: @escaping @MainActor (Bool, Bool) -> Void = { _, _ in },
          onStep: @escaping @MainActor (LogKeeper.Want) async -> Void = { _ in }) {
         self.file = file
         keeper = LogKeeper(log, piece: piece)
@@ -75,9 +75,11 @@ import Foundation
         if !erasing { start() }
     }
 
+    public func retry() { if !erasing { start() } }
+
     private func start() {
         guard task == nil, let number = keeper.save() else { return }
-        onSaving(true)
+        onSaving(true, failed)
         task = Task { await run(number) }
     }
 
@@ -89,8 +91,7 @@ import Foundation
             case .saved, .failed:
                 failed = want == .failed
                 task = nil
-                onSaving(false)
-                if !failed && keeper.changes != keeper.kept && !erasing { start() }
+                onSaving(false, failed)
                 return
             default: break
             }
@@ -116,7 +117,7 @@ import Foundation
             }
         }
         task = nil
-        onSaving(false)
+        onSaving(false, failed)
     }
 
     /// Waits for the current save, including changes made while it is running.
@@ -143,9 +144,12 @@ import Foundation
             onLog(keeper.log)
             if !changes.isEmpty { start() }
         } catch {
+            let kept = keeper.log
+            keeper = LogKeeper(kept, piece: piece)
             duringErase = []
             erasing = false
-            if keeper.changes != keeper.kept { failed = true }
+            failed = true
+            start()
             throw error
         }
     }

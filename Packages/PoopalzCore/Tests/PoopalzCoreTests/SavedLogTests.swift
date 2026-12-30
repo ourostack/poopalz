@@ -148,6 +148,7 @@ import Testing
             try await saved.erase()
             Issue.record("The delete should have failed")
         } catch {}
+        #expect(await saved.saved())
         #expect(saved.log.entries.map(\.id) == [one.id])
         #expect(try disk.load() == saved.log)
     }

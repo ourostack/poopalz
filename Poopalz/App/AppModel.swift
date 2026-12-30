@@ -156,8 +156,10 @@ final class AppModel {
     private var logID: String? { didSet { defaults.set(logID ?? "", forKey: Keys.lastHere) } }
     /// Whether `log` has something in it that its file doesn't, as when the phone is full.
     private(set) var logUnsaved = false
-    /// The same for people who have signed out since, by account.
-    private var unsaved: [String: GutLog] = [:]
+    /// One writer per file, so a save keeps its owner's file across sign-in changes.
+    @ObservationIgnored private var savedLog: SavedLog?
+    @ObservationIgnored private var savedLogs: [String: SavedLog] = [:]
+    @ObservationIgnored private var saveTimes: [String: ExtraTime] = [:]
     private let outboxFile: OutboxFile
     private let defaults: UserDefaults
     private let now: () -> Date
@@ -189,7 +191,7 @@ final class AppModel {
         if let data = defaults.data(forKey: Keys.pals), let saved = try? JSONDecoder.poopalz.decode([Pal].self, from: data) { (pals, knowsPals) = (saved, true) }
         logID = defaults.string(forKey: Keys.lastHere).map { $0.isEmpty ? nil : $0 } ?? defaults.string(forKey: Keys.logOwner)
         if logID != nil, isSignedIn { logID = account?.id }
-        log = (try? file(of: logID).load()) ?? GutLog()
+        log = GutLog()
         loadWaiting()
         isOnboarded = account?.signIns?.isEmpty == false && defaults.bool(forKey: Keys.onboarded)
         if account != nil, !isOnboarded { step = isSignedIn ? .duo : .signIn }
@@ -197,6 +199,11 @@ final class AppModel {
             self?.telemetry.used(.drawing)
             self?.earn(.poocasso)
         }
+        let initialFile = file(of: logID)
+        let initialWriter = makeSavedLog(file: initialFile, log: log)
+        savedLog = initialWriter
+        savedLogs[initialFile.url.standardizedFileURL.path] = initialWriter
+        Task { await loadInitially(initialFile, into: initialWriter) }
     }
 
     var isSignedIn: Bool { account?.signIns?.isEmpty == false }
@@ -325,7 +332,7 @@ final class AppModel {
         let model = AppModel(api: api, tokens: tokens, logFile: file, defaults: .standard, logKeys: KeychainLogKeyStore())
         model.noteAPI(config.apiBase)
         model.realApp = RealApp(proof)
-        if config.reset { model.wipeLocal() }
+        if config.reset { Task { await model.wipeLocal() } }
         // Whoever is signed in needs it only to look for pals, and that gets it ready itself.
         if tokens.token() == nil { model.realApp?.prepare() }
         model.watchNetwork()
@@ -347,6 +354,7 @@ final class AppModel {
             if let old = self.account, !isSignedIn, old.id != account.id { moveWaiting(from: old.id, to: account.id) }
             session += 1
             setAccount(account)
+            await claimLog()
             // Signing out stopped any backup that was going, even if it's the same person back.
             backUpLog()
             setName(account.name)
@@ -398,6 +406,7 @@ final class AppModel {
             saved.token = nil
             session += 1
             setAccount(saved)
+            await claimLog()
         } catch let error as PoopalzServiceError where error.isProofExpired {
             self.proof = nil
             stepError = error.localizedDescription
@@ -488,7 +497,6 @@ final class AppModel {
             loadWaiting()
             scheduleRetry()
         }
-        claimLog()
     }
 
     /// Takes a change to the account you're in. An answer that comes after someone else signed in isn't theirs.
@@ -556,32 +564,65 @@ final class AppModel {
             guard (try? await api.accountExists(id: id)) == false, id != account?.id else { continue }
             // Builds up to 1.0 left an export behind on signing out.
             if logID == id { LogDocuments.forget() }
-            forgetKept(for: id)
+            await forgetKept(for: id)
         }
     }
 
     /// Erases everything kept under a deleted account's id.
-    private func forgetKept(for id: String) {
+    private func forgetKept(for id: String) async {
         deleted.insert(id)
         backup.forget(accountID: id)
         bowl.forget(accountID: id)
         rememberingWhere[id] = nil
         defaults.removeObject(forKey: toShowKey(id))
         defaults.removeObject(forKey: toDeleteKey(id))
-        eraseLog(of: id)
+        await eraseLog(of: id)
         forgetWaiting(of: id)
     }
 
-    private func eraseLog(of id: String?) {
-        let theirs = logID == id ? log : (try? file(of: id).load()) ?? GutLog()
-        privatePictures.delete(theirs.entries.map(\.id))
-        if logID == id { (log, logUnsaved) = (GutLog(), false) }
-        if let id { unsaved[id] = nil }
+    private func eraseLog(of id: String?) async {
+        let primary = file(of: id)
+        let shelf = id.map(logFile.shelf)
+        let primaryPath = primary.url.standardizedFileURL.path
+        let writer: SavedLog
+        if let existing = savedLogs[primaryPath] {
+            writer = existing
+        } else {
+            writer = makeSavedLog(file: primary, log: await readLog(primary) ?? GutLog())
+            savedLogs[primaryPath] = writer
+        }
+        var entriesToForget = writer.log.entries.map(\.id)
+        if let shelf, shelf.url.standardizedFileURL.path != primaryPath,
+           let shelvedLog = await readLog(shelf) {
+            entriesToForget += shelvedLog.entries.map(\.id)
+        }
+        privatePictures.delete(entriesToForget)
         let main = defaults.string(forKey: Keys.logOwner) == id
-        // If it can't be deleted it keeps its owner, so it's tried again later and never becomes the next person's.
-        if (try? file(of: id).delete()) != nil, main { defaults.removeObject(forKey: Keys.logOwner) }
-        if let id { try? logFile.shelf(for: id).delete() }
-        if logID == id { logID = nil }
+        do {
+            try await writer.erase()
+            if let shelf, shelf.url.standardizedFileURL.path != primaryPath {
+                let path = shelf.url.standardizedFileURL.path
+                let shelved: SavedLog
+                if let existing = savedLogs[path] {
+                    shelved = existing
+                } else {
+                    shelved = makeSavedLog(file: shelf, log: await readLog(shelf) ?? GutLog())
+                    savedLogs[path] = shelved
+                }
+                try await shelved.erase()
+            }
+        } catch {
+            return
+        }
+        if main { defaults.removeObject(forKey: Keys.logOwner) }
+        if logID == id {
+            logID = nil
+            let loose = logFile.loose
+            let path = loose.url.standardizedFileURL.path
+            let next = savedLogs[path] ?? makeSavedLog(file: loose, log: GutLog())
+            savedLogs[path] = next
+            use(next)
+        }
     }
 
     /// Changes who someone has invited, whether or not they're still the one signed in.
@@ -611,44 +652,97 @@ final class AppModel {
         return id.map(logFile.shelf) ?? logFile.loose
     }
 
+    private static let savePiece = 32
+
+    private func makeSavedLog(file: GutLogFile, log: GutLog) -> SavedLog {
+        let path = file.url.standardizedFileURL.path
+        return SavedLog(file: file, log: log, piece: Self.savePiece, onLog: { [weak self] next in
+            guard let self, self.savedLog?.file.url.standardizedFileURL.path == path else { return }
+            if self.log != next { self.log = next }
+        }, onSaving: { [weak self] saving, failed in
+            guard let self else { return }
+            if saving {
+                if self.saveTimes[path] == nil { self.saveTimes[path] = ExtraTime() }
+            } else {
+                self.saveTimes.removeValue(forKey: path)?.end()
+                if self.savedLog?.file.url.standardizedFileURL.path == path { self.logUnsaved = failed }
+            }
+        })
+    }
+
+    private func readLog(_ file: GutLogFile) async -> GutLog? {
+        try? await Task.detached { try file.load() }.value
+    }
+
+    private func loadInitially(_ file: GutLogFile, into writer: SavedLog) async {
+        guard let loaded = await readLog(file), savedLogs[file.url.standardizedFileURL.path] === writer else { return }
+        guard GutLog.merging(phone: writer.log, server: loaded) != writer.log else { return }
+        writer.change { $0 = GutLog.merging(phone: $0, server: loaded) }
+    }
+
+    private func use(_ writer: SavedLog) {
+        savedLog = writer
+        if log != writer.log { log = writer.log }
+        logUnsaved = writer.failed
+    }
+
+    private func changeLog(_ change: @escaping (inout GutLog) -> Void) {
+        if let savedLog {
+            savedLog.change(change)
+        } else {
+            var next = log
+            change(&next)
+            if log != next { log = next }
+        }
+    }
+
+    func saved() async -> Bool { await savedLog?.saved() ?? true }
+    var savingLog: Bool { savedLog?.saving ?? false }
+
     /// Opens the log of whoever has signed in. One from before anyone had signed in goes to the first who does.
-    private func claimLog() {
+    private func claimLog() async {
         guard let id = account?.id, isSignedIn else { return }
-        let (isNew, shelf) = (logID != id, logFile.shelf(for: id))
+        let previous = logID
+        let (isNew, shelf) = (previous != id, logFile.shelf(for: id))
         // Builds up to 27 could leave a log on its shelf and call the main file its owner's.
         guard isNew || (file(of: id).url == logFile.url && shelf.exists) else { return }
         var others = [shelf]
-        if let logID, isNew {
-            if logUnsaved { unsaved[logID] = log }
-            log = GutLog()
-        } else if logID == nil {
+        if previous == nil {
             if defaults.string(forKey: Keys.logOwner) == nil { defaults.set(id, forKey: Keys.logOwner) }
             others.append(logFile.loose)
         }
-        if isNew { logUnsaved = false }
         logID = id
         let own = file(of: id)
-        let saved = (try? own.load()) ?? GutLog()
-        log = GutLog.merging(phone: log, server: saved)
-        if let mine = unsaved.removeValue(forKey: id) { log = GutLog.merging(phone: mine, server: log) }
-        others = others.filter { other in
-            guard other.url != own.url, other.exists, let found = try? other.load() else { return false }
-            log = GutLog.merging(phone: log, server: found)
-            return true
+        let path = own.url.standardizedFileURL.path
+        let writer: SavedLog
+        if let existing = savedLogs[path] {
+            writer = existing
+        } else {
+            writer = makeSavedLog(file: own, log: await readLog(own) ?? GutLog())
+            savedLogs[path] = writer
         }
-        // The others go only once what they held is safely in this one.
-        if log == saved || writeLog() { for other in others { try? other.delete() } }
+        use(writer)
+        var imported = await readLog(own) ?? GutLog()
+        var toDelete: [GutLogFile] = []
+        for other in others where other.url != own.url {
+            if let found = await readLog(other) {
+                imported = GutLog.merging(phone: imported, server: found)
+                toDelete.append(other)
+            }
+        }
+        let merged = GutLog.merging(phone: writer.log, server: imported)
+        if merged != writer.log {
+            writer.change { $0 = GutLog.merging(phone: $0, server: imported) }
+        }
+        if !toDelete.isEmpty {
+            Task {
+                guard await writer.saved() else { return }
+                for other in toDelete {
+                    try? await Task.detached { try other.delete() }.value
+                }
+            }
+        }
         if isNew { backUpLog() }
-    }
-
-    /// Saves `log` in its own file. What can't be saved stays here, and is tried again whenever the app comes back.
-    @discardableResult private func writeLog() -> Bool {
-        do {
-            let saved = try file(of: logID).add(log)
-            if saved != log { log = saved }
-            logUnsaved = false
-        } catch { logUnsaved = true }
-        return !logUnsaved
     }
 
     func updateProfile(name: String, handle: String) async throws {
@@ -667,28 +761,32 @@ final class AppModel {
             }
         }
         // If someone else has signed in meanwhile, the rest of this phone is theirs.
-        if account == nil || account?.id == id { wipeLocal() }
-        if let id { forgetKept(for: id) }
+        if account == nil || account?.id == id { await wipeLocal() }
+        if let id { await forgetKept(for: id) }
     }
 
     /// Deletes every entry in the private log, here and on your other phones.
-    func deleteLog() {
+    func deleteLog() async {
         privatePictures.delete(log.entries.map(\.id))
         showAgain(log.entries.filter { $0.shown?.isEmpty == false }.compactMap(\.dropID))
-        log.removeAll(now: now())
+        let at = now()
+        changeLog { $0.removeAll(now: at) }
         saveLog()
+        _ = await saved()
     }
 
     /// Deletes one poo from your log, on all your phones, and from your pals' feeds if they were told.
-    func deletePoo(_ id: UUID) {
+    func deletePoo(_ id: UUID) async {
         guard let entry = log.entries.first(where: { $0.id == id }) else { return }
         privatePictures.delete([id])
         neverGot[id] = nil
-        log.remove(id, now: now())
+        let at = now()
+        changeLog { $0.remove(id, now: at) }
         saveLog()
         // Its details go from the server with it.
         for drop in entry.drops { toShow.remove(drop) }
         deleteDrops(entry.drops + stopSending([id]))
+        _ = await saved()
     }
 
     /// Takes what's still to be sent about these out of the outbox. Returns the keys, as a try may have got there unheard.
@@ -747,7 +845,7 @@ final class AppModel {
         }
     }
 
-    func wipeLocal() {
+    func wipeLocal() async {
         realApp?.startOver()
         forgetAccount()
         tokens.setToken(nil)
@@ -756,7 +854,7 @@ final class AppModel {
         defaults.removeObject(forKey: Keys.name)
         defaults.removeObject(forKey: Keys.pushAsked)
         defaults.removeObject(forKey: Keys.pushAskedAtDrop)
-        eraseLog(of: logID)
+        await eraseLog(of: logID)
         try? outboxFile.delete()
         step = .hello
     }
@@ -817,16 +915,18 @@ final class AppModel {
     }
 
     /// What tells the loo you're still in that yours isn't waiting any more, for each that is, by its log entry.
-    @ObservationIgnored private var stillSaysWaiting: [UUID: (DropOutcome) -> Void] = [:]
+    @ObservationIgnored private var stillSaysWaiting: [UUID: @MainActor (DropOutcome) async -> Void] = [:]
 
-    private func sayWhenItStopsWaiting(_ result: (entry: UUID, outcome: DropOutcome, dropID: String?), in room: PlayRoom, _ words: @escaping (DropOutcome) -> String) {
+    private func sayWhenItStopsWaiting(_ result: (entry: UUID, outcome: DropOutcome, dropID: String?), in room: PlayRoom, _ words: @escaping @MainActor (DropOutcome) async -> String) {
         guard result.outcome == .queued else { return }
-        stillSaysWaiting[result.entry] = { [weak room] in room?.stoppedWaiting(saying: words($0)) }
+        stillSaysWaiting[result.entry] = { [weak room] outcome in
+            room?.stoppedWaiting(saying: await words(outcome))
+        }
     }
 
     private func stopWaiting(_ item: OutboxDrop, _ outcome: DropOutcome) {
         guard let entry = item.logEntry else { return }
-        stillSaysWaiting.removeValue(forKey: entry)?(outcome)
+        if let say = stillSaysWaiting.removeValue(forKey: entry) { Task { await say(outcome) } }
     }
 
     /// Asks iOS not to put the app to sleep halfway, when you lock the phone right after tapping.
@@ -950,11 +1050,11 @@ final class AppModel {
         // This says how it went itself.
         if let mine = brewing(room.dropID) { stillSaysWaiting[mine.id] = nil }
         let result = await drop(type, to: .pals([]), brewed: room.dropID)
-        let words = { [weak self] (outcome: DropOutcome) -> String in
+        let words: @MainActor (DropOutcome) async -> String = { [weak self] outcome in
             if case .sent(let recipients) = outcome, recipients != 0 { return "Your pals can see how it ended." }
-            return self?.words(for: outcome, to: .pals([])) ?? ""
+            return await self?.savedWords(for: outcome, to: .pals([])) ?? ""
         }
-        room.land(type, dropID: result.dropID, saying: words(result.outcome))
+        room.land(type, dropID: result.dropID, saying: await words(result.outcome))
         sayWhenItStopsWaiting(result, in: room, words)
     }
 
@@ -985,10 +1085,12 @@ final class AppModel {
     }
 
     /// Stops, and forgets where all the others were, on all your phones.
-    func forgetWhere() {
+    func forgetWhere() async {
         rememberingWhere[logID ?? ""] = nil
-        log.forgetSpots(now: now())
+        let at = now()
+        changeLog { $0.forgetSpots(now: at) }
         saveLog()
+        _ = await saved()
     }
 
     private func noteWhere(_ entry: UUID) {
@@ -998,7 +1100,7 @@ final class AppModel {
             // Turned off in the iPhone's Settings, or "Allow Once" ran out, so the switch says so too.
             if found == .notAllowed, rememberingWhere[id] != nil { (rememberingWhere[id], whereStopped[id]) = (nil, now()) }
             guard case .here(let spot) = found, remembersWhere, log.entries.contains(where: { $0.id == entry }) else { return }
-            log.setSpot(spot, on: entry)
+            changeLog { $0.setSpot(spot, on: entry) }
             saveLog()
         }
     }
@@ -1009,13 +1111,14 @@ final class AppModel {
     /// Adds a drop to the log and tells nobody. One you had brewing becomes this one.
     @discardableResult func logPrivately(_ type: PooType, brewed: String? = nil) -> GutLogEntry {
         if type != .warning, var landing = brewing(brewed) {
-            log.edit(landing.id, now: now()) { $0.type = type }
+            let (id, at) = (landing.id, now())
+            changeLog { $0.edit(id, now: at) { $0.type = type } }
             saveLog()
             landing.type = type
             return landing
         }
         let entry = GutLogEntry(type: type, at: now())
-        log.add(entry)
+        changeLog { $0.add(entry) }
         saveLog()
         noteWhere(entry.id)
         return entry
@@ -1035,6 +1138,11 @@ final class AppModel {
             default: "Sent to \(count) pals."
             }
         }
+
+        func savedWords(for outcome: DropOutcome, to audience: Audience, asleep: Bool = false) async -> String {
+            _ = await saved()
+            return words(for: outcome, to: audience, asleep: asleep)
+        }
     }
 
     private func delivered(_ drop: Drop, logEntry: UUID?) {
@@ -1043,7 +1151,7 @@ final class AppModel {
         if let logEntry {
             // A 🚨 may have become another drop, or gone to more pals.
             let before = log.entries.first { $0.id == logEntry }
-            log.setDropID(drop.id, on: logEntry)
+            changeLog { $0.setDropID(drop.id, on: logEntry) }
             // Whoever missed it may have it now. Showing them is still yours to do.
             neverGot[logEntry] = nil
             if before?.shown != nil { showAgain([before?.dropID, drop.id].compactMap(\.self)) }
@@ -1200,8 +1308,9 @@ final class AppModel {
     }
 
     /// The pals who can see it see the change too.
-    func changeDetails(of id: UUID, _ change: (inout GutLogEntry) -> Void) {
-        log.edit(id, now: now(), change)
+    func changeDetails(of id: UUID, _ change: @escaping (inout GutLogEntry) -> Void) {
+        let at = now()
+        changeLog { $0.edit(id, now: at, change) }
         guard let entry = log.entries.first(where: { $0.id == id }) else { return }
         if entry.shown?.isEmpty == false { showAgain([entry.dropID].compactMap(\.self)) }
         saveLog()
@@ -1217,9 +1326,10 @@ final class AppModel {
 
     /// Shows one of your drops to exactly these pals, now or next week. Each of them hears once that you did, never what.
     func show(_ id: UUID, to ids: Set<String>) {
-        if !ids.isEmpty, log.bowl?.pals != ids { log.setBowl(ids, now: now()) }
+        let at = now()
+        changeLog { if !ids.isEmpty, $0.bowl?.pals != ids { $0.setBowl(ids, now: at) } }
         neverGot[id] = nil
-        log.show(id, to: ids, now: now())
+        changeLog { $0.show(id, to: ids, now: at) }
         showAgain(log.entries.filter { $0.id == id }.compactMap(\.dropID))
         saveLog()
     }
@@ -1285,7 +1395,8 @@ final class AppModel {
                 let left = Set(locked.keys).subtracting(seen)
                 if let entry, !left.isEmpty {
                     neverGot[entry.id] = left
-                    log.show(entry.id, to: (entry.shown ?? []).subtracting(left), now: now())
+                    let at = now()
+                    changeLog { $0.show(entry.id, to: (entry.shown ?? []).subtracting(left), now: at) }
                     saveLog()
                 }
             }
@@ -1296,13 +1407,14 @@ final class AppModel {
 
     /// On the poo you're having, so a badge goes wherever your log does.
     private func earn(_ badge: Badge) {
-        guard let last = log.entries.last, now().timeIntervalSince(last.at) < 7200, log.earn(badge, on: last.id) else { return }
+        guard let last = log.entries.last, now().timeIntervalSince(last.at) < 7200, !log.badges.contains(badge) else { return }
+        let id = last.id
+        changeLog { $0.earn(badge, on: id) }
         telemetry.count(.badgeEarned)
         saveLog()
     }
 
     private func saveLog() {
-        writeLog()
         backUpLog(after: .seconds(3))
     }
 
@@ -1319,9 +1431,12 @@ final class AppModel {
 
     func syncLog() async {
         // Someone who updated while signed in hasn't claimed theirs yet.
-        claimLog()
-        if logUnsaved { writeLog() }
-        for (id, log) in unsaved where (try? file(of: id).add(log)) != nil { unsaved[id] = nil }
+        await claimLog()
+        for writer in Array(savedLogs.values) where writer.failed {
+            writer.retry()
+            _ = await writer.saved()
+        }
+        _ = await savedLog?.saved()
         guard let id = account?.id, isSignedIn, logID == id else { return }
         let session = session
         await backup.sync(accountID: id, log: { self.session == session && self.account?.id == id ? self.log : nil }) { merged in
@@ -1334,8 +1449,7 @@ final class AppModel {
             // Another phone of yours changed or deleted one that pals see, and may not have known that they do.
             let now = Dictionary(merged.entries.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
             let changed = self.log.entries.filter { old in (old.shown ?? now[old.id]?.shown) != nil && now[old.id] != old }
-            self.log = merged
-            self.writeLog()
+            self.changeLog { $0 = GutLog.merging(phone: $0, server: merged) }
             self.showAgain(changed.flatMap { [$0.dropID, now[$0.id]?.dropID].compactMap(\.self) }.filter { !self.gone.contains($0) })
         }
     }
@@ -1841,9 +1955,9 @@ final class AppModel {
         let result = await drop(type, to: .all, live: live ? dropID : nil, too: live ? nil : dropID)
         joinedIn.insert(dropID)
         if let mine = result.dropID { room?.went(type, dropID: mine) }
-        let done = celebration(of: type, result, to: .all, dropID: live ? nil : result.dropID)
+        let done = await savedCelebration(of: type, result, to: .all, dropID: live ? nil : result.dropID)
         // You stay in theirs, so that's where it's said.
-        if let room { sayWhenItStopsWaiting(result, in: room) { [weak self] in self?.words(for: $0, to: .all) ?? "" } }
+        if let room { sayWhenItStopsWaiting(result, in: room) { [weak self] in await self?.savedWords(for: $0, to: .all) ?? "" } }
         return done
     }
 
@@ -1853,8 +1967,13 @@ final class AppModel {
         let told = result.outcome != .sent(recipients: 0)
         let room = room(told ? dropID : nil, type, isPooping: true)
         if dropID != nil { sitting = room }
-        sayWhenItStopsWaiting(result, in: room) { [weak self] in self?.words(for: $0, to: audience) ?? "" }
+        sayWhenItStopsWaiting(result, in: room) { [weak self] in await self?.savedWords(for: $0, to: audience) ?? "" }
         return WheelScreen.Celebration(type: type, message: words(for: result.outcome, to: audience) + (dropID != nil && leftBehind == dropID ? " Your words didn't fit, so they got one of ours." : "") + (sent && streak > 1 ? " 🔥 \(streak) days in a row!" : ""), sent: sent, isAlone: pals.isEmpty, room: room)
+    }
+
+    func savedCelebration(of type: PooType, _ result: (entry: UUID, outcome: DropOutcome, dropID: String?), to audience: Audience, dropID: String?) async -> WheelScreen.Celebration {
+        _ = await saved()
+        return celebration(of: type, result, to: audience, dropID: dropID)
     }
 
     #if DEBUG
@@ -1993,14 +2112,21 @@ final class AppModel {
         guard log.entries.isEmpty else { return }
         let types: [PooType] = [.goodOl, .perfect, .coffee, .goodOl, .pizza, .giant, .goodOl, .beer, .perfect, .spicy, .goodOl, .gassy]
         let start = now()
+        var entries: [GutLogEntry] = []
+        var spots: [UUID: [Double]] = [:]
         for day in 1..<30 {
             let type = types[day % types.count]
             let bristol: BristolType? = day % 3 == 0 ? (day % 2 == 0 ? .four : .three) : nil
-            log.add(GutLogEntry(type: type, at: start.addingTimeInterval(-Double(day) * 86_400 + 3600), bristol: bristol))
+            entries.append(GutLogEntry(type: type, at: start.addingTimeInterval(-Double(day) * 86_400 + 3600), bristol: bristol))
         }
-        // London, mostly, and a trip to Paris.
-        for (index, entry) in log.entries.enumerated() { log.setSpot(index % 6 == 0 ? [48.86, 2.35] : index % 3 == 0 ? [51.45, -0.10] : [51.51, -0.13], on: entry.id) }
-        log.add(GutLogEntry(type: .watery, at: start.addingTimeInterval(-3 * 3600), bristol: .six))
+        entries.append(GutLogEntry(type: .watery, at: start.addingTimeInterval(-3 * 3600), bristol: .six))
+        for (index, entry) in entries.enumerated() {
+            spots[entry.id] = index % 6 == 0 ? [48.86, 2.35] : index % 3 == 0 ? [51.45, -0.10] : [51.51, -0.13]
+        }
+        changeLog { log in
+            for entry in entries { log.add(entry) }
+            for (id, spot) in spots { log.setSpot(spot, on: id) }
+        }
         saveLog()
     }
 }

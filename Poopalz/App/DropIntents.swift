@@ -32,7 +32,7 @@ struct DropIntent: AppIntent {
             // You may have been signed out while it asked.
             guard model.isOnboarded else { throw DropIntentError.signedOut }
         }
-        let words = model.words(for: await model.drop(kind.type, to: .all).outcome, to: .all, asleep: UIApplication.shared.applicationState == .background)
+        let words = await model.savedWords(for: await model.drop(kind.type, to: .all).outcome, to: .all, asleep: UIApplication.shared.applicationState == .background)
         return .result(dialog: "\(words)")
     }
 }
@@ -50,6 +50,7 @@ struct LogPrivatelyIntent: AppIntent {
     @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
         guard model.isOnboarded else { throw DropIntentError.signedOut }
         model.logPrivately(kind.type)
+        _ = await model.saved()
         return .result(dialog: "\(model.logUnsaved ? AppModel.unsavedWords : "Logged. Just between us.")")
     }
 }
