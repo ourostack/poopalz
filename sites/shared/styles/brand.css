@@ -13,6 +13,7 @@
   --secondary: #e7e0d5;
   --secondary-foreground: #2c1a0d;
   --border: #e7e0d5;
+  --input: #d2d2d7;
   --primary: #71421d;
   --primary-foreground: #fcf5eb;
   --accent: #61afae;
@@ -25,6 +26,7 @@
   --font-sans: "Atkinson Hyperlegible Next", "Figtree", -apple-system, system-ui, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
   --font-heading: "Avenir Next", "Avenir", "Figtree", -apple-system, system-ui, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
   --ouro-heading-weight: 800;
+  --radius: 1.125rem;
   color-scheme: light;
 }
 /* The app's own dark colours (Poopalz/Design/Palette.swift). /brand stays light: it shows colours as they are. */
@@ -39,6 +41,7 @@
     --secondary: #4a3526;
     --secondary-foreground: #f7ead7;
     --border: #4a3526;
+    --input: #48484a;
     --primary: #d9a272;
     --primary-foreground: #1e140e;
     --destructive: #f2a08e;
@@ -50,6 +53,13 @@
     --poo: #b57b4c;
     color-scheme: dark;
   }
+}
+
+/* What Tailwind's reset takes away and reading needs. */
+@layer base {
+  main a { text-decoration-line: underline; }
+  main ul { list-style: disc; }
+  main ol { list-style: decimal; }
 }
 
 h1, h2, h3 { color: var(--primary); }

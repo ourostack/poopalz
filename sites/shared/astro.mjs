@@ -3,7 +3,6 @@ import { fileURLToPath } from "node:url";
 import react from "@astrojs/react";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "astro/config";
-import { squircleCorners } from "./lib/ouro/squircle-corners.ts";
 import { systemDark } from "./system-dark.mjs";
 
 export const site = (address) => defineConfig({
@@ -18,7 +17,7 @@ export const site = (address) => defineConfig({
   vite: {
     resolve: { alias: { "@": fileURLToPath(new URL(".", import.meta.url)) } },
     build: { assetsInlineLimit: 0, cssTarget: ["chrome111", "edge111", "firefox114", "safari16.4", "ios16.4"] },
-    css: { postcss: { plugins: [squircleCorners(), systemDark()] } },
+    css: { postcss: { plugins: [systemDark()] } },
     plugins: [tailwindcss()],
   },
 });

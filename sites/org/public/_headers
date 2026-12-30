@@ -9,3 +9,7 @@
 /fonts/*
   ! Cache-Control
   Cache-Control: public, max-age=31536000, immutable, no-transform
+# Each build names these after what is in them.
+/_astro/*
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable, no-transform
