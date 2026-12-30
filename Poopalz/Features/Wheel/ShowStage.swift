@@ -45,24 +45,30 @@ import UIKit
     @ObservationIgnored private let defaults: UserDefaults
     /// He holds one pose, for a page saved by a test to look the same each time.
     @ObservationIgnored let isPosing: Bool
+    /// He stops for good once he says something that starts like this, for a test that may look seconds later.
+    @ObservationIgnored private let holds: String?
     private static let key = "poopalz.show"
     private static let toldKey = "poopalz.showTold"
     private static let specialKey = "poopalz.showSpecial"
     /// Away for longer than this, he makes an entrance again.
     static let longAway: TimeInterval = 600
 
-    init(defaults: UserDefaults, seed: Int, isStill: Bool = false, isPosing: Bool = false, now: @escaping () -> Date = { .now }) {
-        (self.defaults, self.isPosing, self.now) = (defaults, isPosing, now)
+    init(defaults: UserDefaults, seed: Int, isStill: Bool = false, isPosing: Bool = false, holds: String? = nil, now: @escaping () -> Date = { .now }) {
+        (self.defaults, self.isPosing, self.holds, self.now) = (defaults, isPosing, holds, now)
         let memory = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(Show.Memory.self, from: $0) }
         show = Show(seed: seed, isStill: isStill, memory: memory ?? .init())
         saved = show.remembered
     }
 
-    /// `-PoopalzLine` makes a page say the same each time, and him too.
+    /// `-PoopalzLine` makes a page say the same each time, and him too. `-PoopalzHold "Lift the lid"` keeps him saying that.
     static func live(config: AppConfig = .current()) -> ShowStage {
         let isPosing = UserDefaults.standard.object(forKey: "PoopalzLine") != nil
+        var holds: String?
+        #if DEBUG
+        holds = UserDefaults.standard.string(forKey: "PoopalzHold")
+        #endif
         return ShowStage(defaults: config.fakeAPI ? UserDefaults(suiteName: "poopalz.fake") ?? .standard : .standard,
-                         seed: isPosing ? 1 : Int(Date.now.timeIntervalSince1970), isPosing: isPosing)
+                         seed: isPosing ? 1 : Int(Date.now.timeIntervalSince1970), isPosing: isPosing, holds: holds)
     }
 
     // MARK: Time
@@ -156,6 +162,10 @@ import UIKit
         }
         show.tick(at: t)
         heard(t)
+        if let holds, says.hasPrefix(holds) {
+            (ran, since, pace) = (t, nil, .off)
+            return nil
+        }
         guard !show.isFastAsleep(at: t) else {
             pace = .off
             return nil
