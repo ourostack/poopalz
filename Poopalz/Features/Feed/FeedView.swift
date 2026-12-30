@@ -20,6 +20,7 @@ struct FeedView: View {
     /// Whose words you're about to report.
     @State private var reported: (pal: Pal, drop: String, picture: String?)?
     @State private var isReporting = false
+    @State private var deleting = DeletePooQuestion()
 
     var body: some View {
         PoopalzStack {
@@ -57,10 +58,15 @@ struct FeedView: View {
                                 FeedCard(item: item, index: index, me: model.account?.id, open: reacting == item.id, focused: model.focusedDrop == item.id,
                                          highFive: highFive == item.id, onMeToo: canJoin(item) ? { (joining, pickingToo) = (item.id, model.visit) } : nil,
                                          shown: model.bowl.details(of: item)?.words,
-                                         onBargeIn: item.here == true && !item.mine && model.visiting == nil ? { bargeIn(on: item) } : nil) {
+                                         onBargeIn: item.here == true && !item.mine && model.visiting == nil ? { bargeIn(on: item) } : nil,
+                                         onDelete: item.mine ? { deleting.ask(aboutDrop: item.id, in: model) } : nil) {
                                     withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { reacting = reacting == item.id ? nil : item.id }
                                 }
+                                .slideToDelete(item.mine ? { deleting.ask(aboutDrop: item.id, in: model) } : nil)
                                 .contextMenu {
+                                    if item.mine, SlideToDelete.isInMenu {
+                                        Button("Delete", systemImage: "trash", role: .destructive) { deleting.ask(aboutDrop: item.id, in: model) }
+                                    }
                                     if item.words != nil || item.picture != nil, let pal = model.pals.first(where: { $0.id == item.from.id }) {
                                         Button("Report", systemImage: "flag", role: .destructive) { (reported, isReporting) = ((pal, item.id, item.picture), true) }
                                     }
@@ -102,6 +108,7 @@ struct FeedView: View {
                     }
                 }
             }
+            .rowsSlide()
             .background(Palette.cream)
             .poopalzTopBar("The Toilet")
             .onAppear { model.lookedAtFeed() }
@@ -119,6 +126,7 @@ struct FeedView: View {
             .onChange(of: model.focusedDrop) { focus(proxy) }
             }
         }
+        .deletePooDialog($deleting)
         .poopalzConfirm("Report \(reported?.pal.name ?? "them")?", isPresented: $isReporting,
                         description: "We'll look at what they sent within a day. You'll be blocked from each other too. We won't tell them it was you.",
                         confirmLabel: "Report and block", tone: .destructive) {
@@ -261,6 +269,8 @@ struct FeedCard: View {
     var shown: String?
     /// Shown as a "Barge in" button when set.
     var onBargeIn: (() -> Void)?
+    /// For VoiceOver on one of yours. Everyone else slides the row.
+    var onDelete: (() -> Void)?
     let onToggle: () -> Void
 
     /// The trailing slot the reaction button sits in. A little wider than the button, so the high-five pals have room
@@ -290,6 +300,7 @@ struct FeedCard: View {
                             .textCase(.uppercase)
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
+                            .accessibilityActions { if let onDelete { Button("Delete", action: onDelete) } }
                             .accessibilityIdentifier("feed.name")
                         if !textSize.isAccessibilitySize { subline }
                     }

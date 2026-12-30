@@ -1381,7 +1381,7 @@ struct AppModelTests {
         one.addDetails(to: id, bristol: .six, notices: [.blood])
         await one.syncLog()
         let two = try await phone("two")
-        // A sync asked for while one is going returns before it's done, so each wait asks again.
+        // A change may not be there the first time, so each wait asks again.
         func wait(until ready: @MainActor () async -> Bool) async {
             for _ in 0..<50 where !(await ready()) {
                 try? await Task.sleep(for: .milliseconds(100))
@@ -1837,7 +1837,8 @@ struct AppModelTests {
         await before.setOffline(true)
         _ = await earlier.drop(.coffee, to: .all)
         let fake = FakePoopalzService(account: try #require(earlier.account))
-        let model = AppModel(api: fake, tokens: MemoryTokenStore("t"), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, permission: phone.permission, now: { today(10) })
+        // An hour on, so the one waiting is due to go again.
+        let model = AppModel(api: fake, tokens: MemoryTokenStore("t"), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, permission: phone.permission, now: { today(11) })
         #expect(model.isOnboarded)
         var given: [[OutboxDrop]] = []
         model.handOver = { given.append($0) }
@@ -1845,12 +1846,15 @@ struct AppModelTests {
         await model.tryPooping()
         await model.askIfPooping()
         #expect(phone.showedPooping == 1, "just been")
+        // Longer than anything the run could have put off: a backup of the log waits 3 seconds, and a waiting drop's next try at least one.
+        try await Task.sleep(for: .seconds(4))
+        #expect(await fake.requestCount == 0)
         #expect(given.isEmpty)
         #expect(model.outbox.items.count == 1)
         #expect(phone.registered == 0)
-        #expect(await fake.counted.isEmpty)
         #expect(!model.feedLoaded)
         await model.cameToFront()
+        #expect(await fake.requestCount > 0)
         #expect(given.first?.count == 1)
         #expect(model.outbox.items.isEmpty)
         #expect(phone.registered == 1)
@@ -2620,6 +2624,47 @@ struct AppModelTests {
         #expect(try await !fake.feed(before: nil, limit: 50).items.contains { $0.id == oops.dropID })
         #expect(again.log.count == 1)
         #expect(again.streak == 1)
+    }
+
+    @Test func onePickedInTheFeedGoesFromTheLogToo() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        await join(model)
+        let logged = await model.drop(.goodOl, to: .all)
+        let drop = try #require(logged.dropID)
+        let again = await model.drop(.stanky, to: .all)
+        let other = try #require(again.dropID)
+        #expect(model.logEntry(ofDrop: drop)?.id == logged.entry)
+        model.deletePoo(drop: drop)
+        #expect(model.log.entries.map(\.id) == [again.entry])
+        try await wait { (try? await fake.feed(before: nil, limit: 50).items.contains { $0.id == drop }) == false }
+        #expect(try await fake.feed(before: nil, limit: 50).items.contains { $0.id == other })
+    }
+
+    @Test func oneThatIsntInTheLogStillLeavesEveryFeed() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        await join(model)
+        let drop = try #require(await model.drop(.goodOl, to: .all).dropID)
+        model.deleteLog()
+        await model.refreshFeed()
+        #expect(model.feed.contains { $0.id == drop })
+        #expect(model.logEntry(ofDrop: drop) == nil)
+        await fake.setOffline(true)
+        model.deletePoo(drop: drop)
+        #expect(!model.feed.contains { $0.id == drop })
+        await fake.setOffline(false)
+        await model.flushOutbox(force: true)
+        try await wait { (try? await fake.feed(before: nil, limit: 50).items.contains { $0.id == drop }) == false }
+    }
+
+    @Test func theDeleteQuestionSaysOnlyWhatGoes() {
+        let sent = DeletePooQuestion.whatGoes(with: GutLogEntry(type: .goodOl, at: .now, dropID: "d"))
+        #expect(sent.contains("your log and your pals' feeds") && sent.contains("notification"))
+        let kept = DeletePooQuestion.whatGoes(with: GutLogEntry(type: .goodOl, at: .now))
+        #expect(kept.contains("your log") && !kept.contains("pals"))
+        let unlogged = DeletePooQuestion.whatGoes(with: nil)
+        #expect(!unlogged.contains("log") && unlogged.contains("your pals' feeds") && unlogged.contains("notification"))
     }
 
     @Test func aDeletedPooThatWasWaitingNeverGoes() async throws {

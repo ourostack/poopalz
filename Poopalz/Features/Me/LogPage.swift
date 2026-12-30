@@ -20,10 +20,12 @@ struct LogScreen: View {
     var pushed = false
     @Environment(AppModel.self) private var model
     @OuroKeptState private var details: DetailsTarget? = nil
+    @State private var deleting = DeletePooQuestion()
 
     var body: some View {
-        LogList(entries: entries) { details = DetailsTarget(id: $0.id, visit: model.visit) }
+        LogList(entries: entries) { details = DetailsTarget(id: $0.id, visit: model.visit) } onDelete: { deleting.ask(aboutEntry: $0.id, in: model) }
             .detailsSheet($details, visit: model.visit)
+            .deletePooDialog($deleting)
             .background(Palette.cream)
             .poopalzTopBar("Your log", pushed: pushed)
     }
@@ -71,6 +73,7 @@ struct LogDay: Identifiable, Equatable {
 struct LogList: View {
     let entries: [GutLogEntry]
     let onOpen: (GutLogEntry) -> Void
+    let onDelete: (GutLogEntry) -> Void
 
     var body: some View {
         let days = LogDay.days(of: entries)
@@ -98,13 +101,19 @@ struct LogList: View {
                         ForEach(day.entries) { entry in
                             Button { onOpen(entry) } label: { LogRow(entry: entry) }
                                 .buttonStyle(.ouroPress)
+                                .accessibilityAction(named: "Delete") { onDelete(entry) }
                                 .accessibilityIdentifier("log.row")
+                                .slideToDelete { onDelete(entry) }
+                                .contextMenu {
+                                    if SlideToDelete.isInMenu { Button("Delete", systemImage: "trash", role: .destructive) { onDelete(entry) } }
+                                }
                         }
                     }
                 }
             }
             .padding(.bottom, 24)
         }
+        .rowsSlide()
     }
 }
 
