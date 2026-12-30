@@ -69,7 +69,7 @@ struct PalsView: View {
                 .padding(.bottom, 24)
             }
             .scrollPosition($scroll)
-            .onChange(of: model.inviteIsDead) { if model.inviteIsDead { scroll.scrollTo(edge: .top) } }
+            .onChange(of: model.deadInvites) { scroll.scrollTo(edge: .top) }
             .background(Palette.cream)
             .refreshable { await model.refreshPals() }
             .poopalzTopBar("My Pals")
@@ -84,6 +84,8 @@ struct PalsView: View {
         }
         .ouroFoldSheet(isPresented: model.sheet($addSheet), surface: Palette.cream, closeLabel: nil) { AddPalSheet() }
         .ouroFoldSheet(isPresented: model.sheet($showingCode), surface: Palette.cream) { if let account = model.account { InviteCodeSheet(account: account) } }
+        // Turning the page, or opening an invite, is a no to whatever was being asked.
+        .onChange(of: model.visit) { (asking, replacingLink) = (false, false) }
         .poopalzConfirm("Get a new link?", isPresented: $replacingLink, description: "Your old link and code stop working. Your pals stay your pals.", confirmLabel: "Get a new link") {
             try await model.newInviteLink()
             toast("New link, who dis", tone: .success)

@@ -152,7 +152,7 @@ public actor FakePoopalzService: PoopalzService {
     /// How many calls are waiting for their answer.
     public var heldCount: Int { held.count }
 
-    /// Holds the answers to new and failing drops, invites and findable until it's turned off, as on a slow connection.
+    /// Holds the answers to new and failing drops, invites, who an invite is from, and findable until it's turned off, as on a slow connection.
     public func holdAnswers(_ on: Bool) {
         holding = on
         guard !on else { return }
@@ -282,6 +282,7 @@ public actor FakePoopalzService: PoopalzService {
 
     public func inviter(code: String) async throws -> Inviter {
         try check(signedIn: false)
+        await answer()
         guard let pal = invites[code.lowercased()] else {
             throw PoopalzServiceError.api(status: 404, code: "invite_not_found", message: "No pal has that invite code.")
         }

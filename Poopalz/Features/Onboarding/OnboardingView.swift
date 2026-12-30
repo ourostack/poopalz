@@ -55,6 +55,14 @@ struct OnboardingView: View {
                 }
             }
         }
+        // Above the steps, so every one shows it however far it's scrolled.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if model.inviteIsDead {
+                DeadInviteNote()
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 8)
+            }
+        }
         .background(Palette.cream.ignoresSafeArea())
     }
 
@@ -81,7 +89,6 @@ struct OnboardingView: View {
             }
             .opacity(arrived ? 1 : 0)
             .offset(y: arrived ? 0 : 12)
-            if model.inviteIsDead { DeadInviteNote() }
             Text(model.inviter.map { "\($0.name) (@\($0.handle)) wants to be your pal. You'll each know when the other one goes." }
                 ?? "Take a 💩. Tell a pal. High-five about it. And keep a private log of your gut.")
                 .stepWords()
@@ -114,7 +121,6 @@ struct OnboardingView: View {
                         .stepWords()
                 }
             }
-            if model.inviteIsDead { DeadInviteNote() }
             if let error = model.stepError { OuroBanner(error, tone: .destructive) }
             SignInOptions(
                 codeSent: $codeSent,
@@ -231,7 +237,6 @@ private struct DuoStep: View {
 
     var body: some View {
         VStack(spacing: 20) {
-            if model.inviteIsDead { DeadInviteNote() }
             if let pal = model.pals.last {
                 DuoGreeting(pal: pal, asks: !model.pushAsked)
                 if model.inviteList.contains(where: { $0.status != .pals }) { invited }
@@ -286,6 +291,7 @@ private struct DuoStep: View {
         .animation(.spring(response: 0.5, dampingFraction: 0.6), value: model.pals.isEmpty)
         .sensoryFeedback(.success, trigger: model.pals.isEmpty)
         .ouroFoldSheet(isPresented: $addingByCode, surface: Palette.cream, closeLabel: nil) { AddPalSheet() }
+        .onChange(of: model.deadInvites) { addingByCode = false }
         .task {
             while !Task.isCancelled {
                 await model.refreshPals()

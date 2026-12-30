@@ -429,12 +429,62 @@ final class FirstDropUITests: XCTestCase {
         proof("dead-invite")
         app.buttons["Dismiss"].firstMatch.tap()
         XCTAssertTrue(note.waitForNonExistence(timeout: patience))
-        // A sheet that's up would cover it.
-        app.buttons["pals.addButton"].firstMatch.tap()
-        wait(for: "isHittable == false", on: app.buttons["pals.addButton"].firstMatch)
+        // Whatever is up would cover it: a sheet, a question and Apple's own screens.
+        let add = app.buttons["pals.addButton"].firstMatch
+        add.tap()
+        XCTAssertTrue(app.textFields["pals.code"].firstMatch.waitForExistence(timeout: patience))
+        openDeadInvite(app)
+        XCTAssertFalse(app.textFields["pals.code"].firstMatch.isHittable)
+        app.buttons["Dismiss"].firstMatch.tap()
+        let code = app.buttons["pals.myCode"].firstMatch
+        for _ in 0..<4 where !code.isHittable { app.swipeUp(velocity: .slow) }
+        code.tap()
+        app.buttons["Get a new link"].firstMatch.tap()
+        let question = app.staticTexts["Get a new link?"].firstMatch
+        XCTAssertTrue(question.waitForExistence(timeout: patience))
+        openDeadInvite(app)
+        XCTAssertTrue(question.waitForNonExistence(timeout: patience))
+    }
+
+    /// Opens an old invite link and waits until the note can be touched.
+    private func openDeadInvite(_ app: XCUIApplication) {
         app.open(URL(string: "poopalz://p/goneaway")!)
+        let note = app.staticTexts["This invite has gone down the drain"].firstMatch
         XCTAssertTrue(note.waitForExistence(timeout: patience))
         wait(for: "isHittable == true", on: note)
+    }
+
+    /// The same in first run: over the keyboard with your name half typed, and over the sheet on the pals step.
+    func testADeadInviteSaysSoInFirstRun() {
+        let app = launch()
+        signIn(app)
+        let name = app.textFields["profile.name"].firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: patience))
+        name.tap()
+        type("Ari", into: name)
+        openDeadInvite(app)
+        XCTAssertEqual(name.value as? String, "Ari", "what you typed stays")
+        proof("dead-invite-name")
+        app.buttons["Dismiss"].firstMatch.tap()
+        let suggestion = app.buttons["profile.suggestion"]
+        XCTAssertTrue(suggestion.waitForExistence(timeout: patience))
+        suggestion.tap()
+        let save = app.buttons["profile.save"]
+        wait(for: "isEnabled == true", on: save)
+        save.tap()
+        let another = app.buttons["duo.another"]
+        XCTAssertTrue(another.waitForExistence(timeout: patience))
+        another.tap()
+        app.buttons["invite.share"].tap()
+        let share = app.otherElements["ActivityListView"].firstMatch
+        XCTAssertTrue(share.waitForExistence(timeout: patience))
+        openDeadInvite(app)
+        XCTAssertTrue(share.waitForNonExistence(timeout: patience), "the share sheet covers it")
+        app.buttons["duo.code"].tap()
+        XCTAssertTrue(app.textFields["pals.code"].firstMatch.waitForExistence(timeout: patience))
+        openDeadInvite(app)
+        XCTAssertTrue(app.textFields["pals.code"].firstMatch.waitForNonExistence(timeout: patience))
+        proof("dead-invite-duo")
     }
 
     /// He comes on, says something, has something to say about being poked, and none of it sends.

@@ -38,6 +38,16 @@ public enum InviteLink {
         return clean(parts[1])
     }
 
+    /// Whether this is a pal's invite link, even one so mangled that `code(from:)` finds no code in it.
+    public static func isInvite(_ url: URL) -> Bool {
+        let parts = url.pathComponents.filter { $0 != "/" }
+        switch url.scheme?.lowercased() {
+        case "poopalz": return url.host == "p" || (url.host ?? "").isEmpty && parts.first == "p"
+        case "https", "http": return [host, "www.\(host)"].contains(url.host?.lowercased()) && parts.first == "p"
+        default: return false
+        }
+    }
+
     /// A code typed or pasted by a person: a bare code or a whole link.
     public static func code(fromInput input: String) -> String? {
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)

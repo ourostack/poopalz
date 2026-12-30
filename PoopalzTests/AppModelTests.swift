@@ -1648,6 +1648,57 @@ struct AppModelTests {
         }
     }
 
+    @Test func aMangledInviteLinkIsDeadToo() async throws {
+        let model = model()
+        for joined in [false, true] {
+            if joined { await join(model) }
+            for link in ["https://poopalz.com/p/nina4242)", "https://poopalz.com/p/", "poopalz://p/n!"] {
+                model.closeDeadInvite()
+                model.pendingInvite = "nina4242"
+                model.open(URL(string: link)!)
+                #expect(model.inviteIsDead, "\(link)")
+                #expect(model.pendingInvite == nil, "the older invite went with it")
+            }
+        }
+        model.closeDeadInvite()
+        for link in ["https://poopalz.com/p/\(model.account!.inviteCode)", "https://example.com/p/nina)", "poopalz://drop/coffee"] {
+            model.open(URL(string: link)!)
+            #expect(!model.inviteIsDead, "\(link)")
+        }
+    }
+
+    @Test func tappingADeadLinkAgainNeverOffersIt() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        await join(model)
+        await fake.holdAnswers(true)
+        let link = URL(string: "https://poopalz.com/p/goneaway")!
+        model.open(link)
+        try await Task.sleep(for: .milliseconds(900))
+        model.open(link)
+        // Past the first tap's second, and inside the second tap's.
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(!model.offersInvite)
+        await fake.holdAnswers(false)
+        try await wait { model.inviteIsDead }
+        #expect(!model.offersInvite)
+    }
+
+    @Test func aPastedInviteReplacesALinkStillBeingAskedAbout() async throws {
+        let fake = FakePoopalzService(seed: .init(invites: FakePoopalzService.Seed.crowd().invites))
+        let model = model(fake)
+        await fake.holdAnswers(true)
+        model.open(URL(string: "https://poopalz.com/p/goneaway")!)
+        try await wait { await fake.heldCount == 1 }
+        async let pasted = model.claimInvite("nina4242")
+        try await wait { await fake.heldCount == 2 }
+        await fake.holdAnswers(false)
+        #expect(await pasted)
+        #expect(model.offersInvite)
+        #expect(model.inviter?.name == "Nina")
+        #expect(!model.inviteIsDead, "the first link's answer came too late to matter")
+    }
+
     @Test func aDeadInviteLinkSaysSoDuringFirstRun() async throws {
         let model = model(FakePoopalzService())
         model.open(URL(string: "https://poopalz.com/p/goneaway")!)

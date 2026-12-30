@@ -22,6 +22,17 @@ import Testing
         #expect(InviteLink.code(from: URL(string: url)!) == nil)
     }
 
+    @Test(arguments: ["https://poopalz.com/p/", "https://www.poopalz.com/p/k3x9qa2m)", "poopalz://p/k!", "poopalz://p"])
+    func aMangledInviteIsStillAnInvite(url: String) {
+        #expect(InviteLink.isInvite(URL(string: url)!))
+        #expect(InviteLink.code(from: URL(string: url)!) == nil)
+    }
+
+    @Test(arguments: ["https://example.com/p/k3x9qa2m", "https://poopalz.com/q/k3x9qa2m", "https://poopalz.com/", "poopalz://drop/coffee", "poopalz://pooping/worked"])
+    func noOtherLinkIsAnInvite(url: String) {
+        #expect(!InviteLink.isInvite(URL(string: url)!))
+    }
+
     @Test func emailsGoOutAsTheHashTheAPIExpects() {
         // printf sam@example.com | shasum -a 256
         #expect(EmailHash.of(" Sam@Example.com ") == "cd25a6171969f2a3c6e35c7667e3908ef1bd2424241db04411a0eec454ca6c16")

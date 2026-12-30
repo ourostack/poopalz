@@ -42,10 +42,13 @@ final class AppModel {
     private(set) var inviter: Inviter?
     /// The invite you opened is old or was changed. The page you're on says so until you close it.
     private(set) var inviteIsDead = false
-    /// Just asked who an invite is from. The offer waits a moment for the answer, so a dead one never shows it.
-    private var askingWhoInvited = false
+    /// Counts dead invites, so the page comes back to the note when another one is opened.
+    private(set) var deadInvites = 0
+    /// The latest time an invite was asked about, while its offer still waits a moment for the answer: a dead one never shows it.
+    private var asking: Int?
+    private var asks = 0
     /// Whether to ask if you want the pal behind `pendingInvite`.
-    var offersInvite: Bool { pendingInvite != nil && !askingWhoInvited }
+    var offersInvite: Bool { pendingInvite != nil && asking == nil }
     /// Why the last sign-in or invite link didn't work, for the step you're on.
     private(set) var stepError: String?
     /// Proves who you are while you pick a name and handle.
@@ -431,8 +434,9 @@ final class AppModel {
             _ = try await addPal(code: code)
             pendingInvite = nil
         } catch let error as PoopalzServiceError where error.isUnknownInvite {
-            stepError = nil
             inviteDied(code)
+            // You've moved on while it was asking, so the wheel would hide it.
+            if isOnboarded, inviteIsDead { tab = .pals }
         } catch {
             stepError = error.localizedDescription
             if Outbox.disposition(for: error) == .drop { pendingInvite = nil }
@@ -1653,23 +1657,41 @@ final class AppModel {
             Task { await openSignInLink(link) }
             return
         }
-        guard let code = InviteLink.code(from: url) else { return }
-        if code == account?.inviteCode { return }
-        pendingInvite = code
-        inviter = nil
-        inviteIsDead = false
-        if isOnboarded {
-            askingWhoInvited = true
-            // Already on My Pals, this still closes a sheet that's up there. See `sheet(_:)`.
-            if tab == .pals { visit += 1 } else { tab = .pals }
-        }
+        guard InviteLink.isInvite(url) else { return }
+        let code = InviteLink.code(from: url)
+        if let code, code == account?.inviteCode { return }
+        (pendingInvite, inviter, inviteIsDead) = (code, nil, false)
+        InviteTexter.putAway()
+        // Already on My Pals, this still closes a sheet that's up there. See `sheet(_:)`.
+        if isOnboarded { if tab == .pals { visit += 1 } else { tab = .pals } }
+        // No code could look like that.
+        if code == nil { return sayInviteIsDead() }
+        askWhoInvited()
         Task { await resumeInvite() }
+    }
+
+    private func askWhoInvited() {
+        asks += 1
+        let ask = asks
+        asking = ask
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            if asking == ask { asking = nil }
+        }
     }
 
     /// Takes the offer away and says the invite is dead, unless another one has come since.
     func inviteDied(_ code: String) {
         guard pendingInvite == code else { return }
-        (pendingInvite, inviter, inviteIsDead) = (nil, nil, true)
+        (pendingInvite, inviter) = (nil, nil)
+        sayInviteIsDead()
+    }
+
+    private func sayInviteIsDead() {
+        inviteIsDead = true
+        deadInvites += 1
+        // Once you've joined, it's about an invite too, and an earlier one.
+        if account != nil { stepError = nil }
     }
 
     func closeDeadInvite() { inviteIsDead = false }
@@ -1682,18 +1704,13 @@ final class AppModel {
             return
         }
         guard inviter == nil else { return }
-        askingWhoInvited = true
-        Task {
-            try? await Task.sleep(for: .seconds(1))
-            if pendingInvite == code { askingWhoInvited = false }
-        }
-        defer { if pendingInvite == code || pendingInvite == nil { askingWhoInvited = false } }
+        if asking == nil { askWhoInvited() }
         // On a poor connection it keeps asking, so the name shows up when the network does.
         var pause = 1
         while pendingInvite == code, inviter == nil {
             do {
                 let from = try await api.inviter(code: code)
-                if pendingInvite == code { inviter = from }
+                if pendingInvite == code { (inviter, asking) = (from, nil) }
             } catch PoopalzServiceError.unreachable {
                 guard (try? await Task.sleep(for: .seconds(pause))) != nil else { return }
                 pause = min(pause * 2, 30)
@@ -1706,7 +1723,7 @@ final class AppModel {
     /// An invite pasted on first run, before there's an account. False when no pal is behind it.
     func claimInvite(_ pasted: String) async -> Bool {
         guard let code = InviteLink.code(fromInput: pasted), let from = try? await api.inviter(code: code) else { return false }
-        (pendingInvite, inviter, inviteIsDead) = (code, from, false)
+        (pendingInvite, inviter, inviteIsDead, asking) = (code, from, false, nil)
         return true
     }
 
