@@ -153,8 +153,8 @@ async function comeLate(env: Env, account: Account, drop: TheirDrop, guest: Gues
   if (!host) return null;
   const late: Guest = { ...guest, visiting: undefined, late: { drop: drop.id, host: drop.from_id, name: host.name } };
   const place = await meetUp(env, drop.id, await lateLoos(env, drop.id, drop.from_id), late);
-  // Already in there with them as somebody's visitor.
-  if (!place?.late) return place;
+  // Already in there with them, as somebody's visitor or late for somebody else's.
+  if (place?.late !== drop.id) return place;
   const loo = (await whereIs(env, account.id))?.loo;
   // Only if they haven't parted since: that deletes what's kept. When they came is said once their phone gets there.
   const { meta } = await db

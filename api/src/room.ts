@@ -44,8 +44,9 @@ export class Room extends DurableObject<Env> {
     const back = this.person(guest.id);
     if (back && back.drop === guest.drop) {
       Object.assign(back, { v: guest.v, strangers: guest.strangers, anyKind: guest.anyKind });
-      // Late for another of that pal's by now, so that's the one what they chuck is about.
-      if (guest.late && guest.late.host === back.late?.host) back.late = guest.late;
+      // Late for another poo by now, so that's the one what they chuck is about, unless whoever had it is in here with them.
+      const { late } = guest;
+      if (late && back.late && (late.host === back.late.host || !this.loo.people.some((one) => one.id === late.host))) back.late = late;
       return this.seated(back);
     }
     for (;;) {
@@ -373,7 +374,7 @@ export class Room extends DurableObject<Env> {
 
   private seated(me: Person): Seated {
     return {
-      late: me.late !== undefined,
+      late: me.late?.drop ?? null,
       met: me.back ? this.loo.people.some((one) => one.late?.host === me.id && one.arrived && this.isLooking(one)) : this.hostOf(me) !== undefined,
       see: this.others(me).filter((one) => this.sees(one, me) && this.socket(one.seat)).map((one) => one.id),
       asleep: this.others(me).filter((one) => isPooping(one) && this.sees(one, me) && !this.socket(one.seat)).map((one) => one.id),
@@ -611,8 +612,8 @@ export interface Late { drop: string; host: string; name: string }
 export interface Waiting { id: string; kind: string; emoji?: string; picture?: string }
 
 export interface Seated {
-  /** They came late. */
-  late: boolean;
+  /** The drop they came late for. */
+  late: string | null;
   /** The pal they came late to see is looking. For somebody who's back, a pal who came late to see them is. */
   met: boolean;
   /** Who is looking at the screen and sees them there by name, so needs no push. */

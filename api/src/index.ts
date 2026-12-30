@@ -497,20 +497,20 @@ async function play(c: Ctx): Promise<Response> {
   }
   const [seated, streak] = await rise(c.env.DB, drop.from_id, account.id, () => visit(c.env, account, drop, build, back, late));
   const line = await letIn(c, account, seated);
-  later(c, () => (seated!.late ? tellLate(c, account, drop, seated!) : tellCompany(c, account, { of: drop.from_id, streak })));
+  later(c, () => (seated!.late === drop.id ? tellLate(c, account, drop, seated!) : tellCompany(c, account, { of: drop.from_id, streak })));
   return line;
 }
 
 /** How long after a poo a pal coming in on it is worth a ping. */
 const LATE_PING_WITHIN_MS = 3_600_000;
 
-/** A pal came in after they'd flushed. They hear once for each pal and poo, unless they muted that pal, are looking, or are on another poo by now. */
+/** A pal came in after they'd flushed. They hear once for each pal and poo, unless they muted that pal, have been in there with them, are looking, or are on another poo by now. */
 async function tellLate(c: Ctx, account: Account, drop: MyDrop & { from_id: string }, seated: Seated): Promise<void> {
   const db = c.env.DB;
   if (Date.now() - Date.parse(drop.at) > LATE_PING_WITHIN_MS || seated.met) return;
   const { meta } = await db
     .prepare(
-      `UPDATE late SET pinged = 1 WHERE drop_id = ?1 AND account_id = ?2 AND pinged = 0
+      `UPDATE late SET pinged = 1 WHERE drop_id = ?1 AND account_id = ?2 AND pinged = 0 AND seen = 0
          AND NOT EXISTS (SELECT 1 FROM pals WHERE account_id = ?3 AND pal_id = ?2 AND muted = 1)
          AND NOT EXISTS (SELECT 1 FROM here WHERE account_id = ?3 AND drop_id IS NOT NULL)`,
     )
@@ -520,7 +520,8 @@ async function tellLate(c: Ctx, account: Account, drop: MyDrop & { from_id: stri
   const { results } = await db
     .prepare(
       `SELECT a.name FROM late l JOIN accounts a ON a.id = l.account_id JOIN pals p ON p.account_id = ?3 AND p.pal_id = l.account_id AND p.muted = 0
-       WHERE l.drop_id = ?1 AND l.pinged = 1 AND (l.seen = 0 OR l.account_id = ?2) ORDER BY l.account_id = ?2 DESC, l.came_at DESC`,
+       WHERE l.drop_id = ?1 AND l.pinged = 1 AND (l.seen = 0 OR l.account_id = ?2)
+         AND NOT EXISTS (SELECT 1 FROM blocks WHERE (account_id = ?3 AND blocked_id = l.account_id) OR (account_id = l.account_id AND blocked_id = ?3)) ORDER BY l.account_id = ?2 DESC, l.came_at DESC`,
     )
     .bind(drop.id, account.id, drop.from_id)
     .all<{ name: string }>();

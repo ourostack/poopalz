@@ -488,4 +488,42 @@ describe("the ping", () => {
     await enter(cal, drop, NEW, pushEnv);
     expect(heard).toEqual([]);
   });
+
+  it("isn't sent about a pal who is in there with them already, or has been", async () => {
+    const [riley, jordan, sam] = await pals("Riley", "Jordan", "Sam");
+    const sams = await went(sam);
+    const drop = await went(riley);
+    const two = await enter(jordan, drop);
+    const three = await enter(sam, drop);
+    expect(three.hi.loo).toBe(two.hi.loo);
+    const toSam = await listen(sam);
+    const again = await enter(jordan, sams, NEW, pushEnv);
+    expect(again.hi).toMatchObject({ loo: two.hi.loo, late: "Riley" });
+    expect(toSam).toEqual([]);
+    expect(await rows(sams)).toBe(0);
+
+    const next = await went(riley);
+    const one = await enter(riley, next, BACK);
+    const four = await enter(jordan, next);
+    expect(four.hi.loo).toBe(one.hi.loo);
+    await soon(async () => expect(await env.DB.prepare("SELECT seen FROM late WHERE drop_id = ?1").bind(next).first("seen")).toBe(1));
+    await leave(one);
+    const toRiley = await listen(riley);
+    await enter(jordan, next, `${NEW}&back=${four.hi.loo}`, pushEnv);
+    expect(toRiley).toEqual([]);
+  });
+
+  it("names nobody they've blocked, and nor does what waits", async () => {
+    const [riley, jordan, sam] = await pals("Riley", "Jordan", "Sam");
+    const drop = await went(riley);
+    const heard = await listen(riley);
+    await leave(await enter(jordan, drop, NEW, pushEnv));
+    // A block of somebody whose name they couldn't see leaves the two of them pals.
+    await env.DB.prepare("INSERT INTO blocks (account_id, blocked_id, created_at) VALUES (?1, ?2, ?3)").bind(riley.id, jordan.id, new Date().toISOString()).run();
+    await enter(sam, drop, NEW, pushEnv);
+    expect(heard).toHaveLength(2);
+    expect(heard[1].aps.alert.body).toContain("Sam");
+    expect(heard[1].aps.alert.body).not.toContain("Jordan");
+    expect(await inWords(riley)).toEqual(["Sam: "]);
+  });
 });
