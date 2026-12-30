@@ -294,6 +294,9 @@ final class AppModel {
                 }
             }
             if config.offline { Task { await fake.setOffline(true) } }
+            // No signal, found out as you send.
+            let failing = UserDefaults.standard.integer(forKey: "PoopalzFailDrops")
+            if failing > 0 { Task { await fake.setFailNextDrops(failing) } }
             model.watchNetwork()
             if config.seedLog { model.seedDemoLog() }
             Task {
