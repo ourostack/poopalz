@@ -1,0 +1,58 @@
+name: Probe the pooping set-up on iOS 27
+on: { push: { branches: [probe/435-no-icloud] } }
+permissions: { contents: read }
+jobs:
+  walk:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: xcode-27, test: testArrow, go: 1 }
+          - { runner: xcode-27, test: testAgain, go: 1 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/select-xcode
+      - continue-on-error: true
+        run: |
+          set -uo pipefail
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/x.sh" https://raw.githubusercontent.com/ourostack/ouro-ui-apple/c033da3a75dcb42bddb8e678777a69ac922a3212/scripts/install-xcodegen.sh
+          bash "$RUNNER_TEMP/x.sh" --prefix "$RUNNER_TEMP/xcodegen"; export PATH="$RUNNER_TEMP/xcodegen/bin:$PATH"
+          xcodegen generate
+          SIM="$(xcrun simctl list devices available -j | python3 -c '
+          import json,re,sys
+          d=json.load(sys.stdin)["devices"]
+          for k in sorted([k for k in d if re.search(r"iOS-[\d-]+$", k)], key=lambda k:[int(x) for x in k.split("iOS-")[-1].split("-")], reverse=True):
+              for v in d[k]:
+                  if v["name"].startswith("iPhone 1"): print(v["udid"]); sys.stderr.write(k+" "+v["name"]+"\n"); sys.exit()
+          ')"
+          xcrun simctl boot "$SIM"; xcrun simctl bootstatus "$SIM" -b >/dev/null
+          mkdir -p out; rm -f /tmp/icloud-*
+          openssl req -x509 -newkey rsa:2048 -nodes -days 3 -keyout /tmp/k.pem -out /tmp/c.pem -subj "/CN=www.icloud.com" -addext "subjectAltName=DNS:www.icloud.com,DNS:icloud.com" -addext "basicConstraints=critical,CA:TRUE" -addext "extendedKeyUsage=serverAuth" 2>/dev/null
+          xcrun simctl keychain "$SIM" add-root-cert /tmp/c.pem
+          sudo cp /etc/hosts /tmp/hosts.was
+          (sudo python3 down.py > out/icloud.txt 2>&1 &)
+          (while true; do
+            if [ -e /tmp/icloud-down ]; then rm -f /tmp/icloud-down; { cat /tmp/hosts.was; echo "127.0.0.1 www.icloud.com icloud.com"; } | sudo tee /etc/hosts >/dev/null; echo "$(date +%T) down" >> out/switch.txt; touch /tmp/icloud-done; fi
+            if [ -e /tmp/icloud-up ]; then rm -f /tmp/icloud-up; sudo cp /tmp/hosts.was /etc/hosts; echo "$(date +%T) up" >> out/switch.txt; touch /tmp/icloud-done; fi
+            sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder; sleep 2
+          done > /dev/null 2>&1 &)
+          xcodebuild test -project Poopalz.xcodeproj -scheme Poopalz -destination "id=$SIM" -only-testing:PoopalzUITests/PoopingProbe/${{ matrix.test }} -resultBundlePath out/T.xcresult CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO > out/log.txt 2>&1 || true
+          sudo cp /tmp/hosts.was /etc/hosts; cat out/icloud.txt out/switch.txt
+          grep -E "PROBE|error:" out/log.txt | head -120 || true
+          C="$(xcrun simctl get_app_container "$SIM" com.poopalz.app data)"; for p in "$C"/Library/Preferences/*.plist; do echo "== $p"; plutil -p "$p" | grep -i pooping; done
+          python3 -c "import plistlib,sys,glob
+          for p in glob.glob(sys.argv[1]+"/Library/Preferences/*.plist"):
+              for k,v in plistlib.load(open(p,"rb")).items():
+                  if "ooping" in k: print(k, v)" "$C" || true
+          xcrun simctl spawn "$SIM" log show --last 12m --style compact --predicate "(process == \"SpringBoard\" OR process == \"Poopalz\" OR process == \"usernotificationsd\") AND eventMessage CONTAINS \"com.poopalz.app\"" 2>/dev/null | grep -iE "notif|banner|intent|present|deliver|suspend|terminat" > out/system.txt || true
+          xcrun xcresulttool export attachments --path out/T.xcresult --output-path out/all || true
+          jq -r '.[].attachments[] | "\(.exportedFileName)\t\(.suggestedHumanReadableName)"' out/all/manifest.json | while IFS=$'\t' read -r f n; do
+            n="$(echo "$n" | sed -E 's/_[0-9]+_[0-9A-F-]+(\.[a-z]+)$/\1/')"
+            case "$n" in [0-9][0-9]-*) ;; *) continue;; esac; case "$f" in *.png) sips -s format jpeg --resampleWidth 500 "out/all/$f" --out "out/${n%.png}.jpg" >/dev/null;; *.txt) cp "out/all/$f" "out/$n";; esac
+          done
+          rm -rf out/all out/T.xcresult; true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "walk-${{ matrix.test }}-${{ matrix.go }}", path: out }
