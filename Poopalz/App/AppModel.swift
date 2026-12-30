@@ -271,7 +271,9 @@ final class AppModel {
             let fake = FakePoopalzService(seed: seed, account: saved, holdingReads: config.holdAnswers)
             if config.holdAnswers {
                 var token: Int32 = 0
-                notify_register_dispatch(AppConfig.letAnswersGo, &token, .main) { _ in Task { await fake.letReadsGo() } }
+                notify_register_dispatch(AppConfig.letAnswersGo, &token, .main) { _ in
+                    Task { if await fake.letReadsGo() > 0 { notify_post(AppConfig.answersWent) } }
+                }
             }
             let pretendPings = UserDefaults.standard.string(forKey: "PoopalzPings").flatMap(Pings.init) ?? (config.skipOnboarding ? .on : nil)
             let model = AppModel(api: fake, tokens: MemoryTokenStore("fake-token"), logFile: GutLogFile(url: dir.appendingPathComponent("gut-log.json")), defaults: defaults, permission: pretendPings.map { .pretend($0) } ?? .system, now: fakeNow())

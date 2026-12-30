@@ -42,6 +42,8 @@ struct AppConfig {
     /// The fake's reads don't answer until ``letAnswersGo`` is posted, so a test can see what the app says before it has heard.
     var holdAnswers = false
     static let letAnswersGo = "com.poopalz.letAnswersGo"
+    /// Posted back once answers that were waiting have gone.
+    static let answersWent = "com.poopalz.answersWent"
 
     static func current(_ defaults: UserDefaults = .standard) -> AppConfig {
         let base = defaults.string(forKey: "PoopalzAPIBase").flatMap(URL.init(string:)) ?? unnamedAPIBase

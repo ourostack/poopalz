@@ -253,10 +253,11 @@ final class FeelUITests: XCTestCase {
                     XCTAssertTrue(app.buttons["Me"].firstMatch.waitForExistence(timeout: patience), "\(tab) didn't open")
                     let feel = OuroFeel(app)
                     let known = feel.record(feel.saysOnlyWhatItKnows(when: "\(tab), \(when)") {
+                        // A remembered launch draws its saved pals before any answer, so the app says when it let them go.
+                        let went = XCTDarwinNotificationExpectation(notificationName: "com.poopalz.answersWent")
                         notify_post("com.poopalz.letAnswersGo")
-                        // The wheel shows nothing only an answer brings.
-                        guard !answer.isEmpty else { Thread.sleep(forTimeInterval: 3); return true }
-                        return app.descendants(matching: .any)[answer].firstMatch.waitForExistence(timeout: patience)
+                        guard XCTWaiter().wait(for: [went], timeout: patience) == .completed else { return false }
+                        return answer.isEmpty || app.descendants(matching: .any)[answer].firstMatch.waitForExistence(timeout: patience)
                     }, name: "says only what it knows, \(tab), \(when)")
                     // Whoever reads the report judges what it finds, but it has to have looked.
                     XCTAssertFalse(known.findings.contains(where: \.unchecked), known.text)

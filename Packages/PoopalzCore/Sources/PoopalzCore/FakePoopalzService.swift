@@ -190,11 +190,13 @@ public actor FakePoopalzService: PoopalzService {
     private var holdingReads: Bool
     private var heldReads: [CheckedContinuation<Void, Never>] = []
 
-    /// Lets the held reads answer, and holds no more.
-    public func letReadsGo() {
+    /// Lets the held reads answer, and holds no more. Returns how many were waiting.
+    @discardableResult
+    public func letReadsGo() -> Int {
+        defer { heldReads = [] }
         holdingReads = false
         for read in heldReads { read.resume() }
-        heldReads = []
+        return heldReads.count
     }
 
     private func read() async { if holdingReads { await withCheckedContinuation { heldReads.append($0) } } }
