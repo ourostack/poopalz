@@ -204,6 +204,6 @@ import Testing
         #expect(heard == [true])
         #expect(await saved.saved())
         #expect(heard.last == false)
-        #expect(heard.dropLast().allSatisfy(\.self))
+        #expect(!heard.dropLast().contains(false))
     }
 }

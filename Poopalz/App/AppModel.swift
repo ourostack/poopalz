@@ -160,8 +160,12 @@ final class AppModel {
     @ObservationIgnored private var saver: SavedLog!
     /// That one, and any other with something left to do, such as a log whose person has signed out since. By file.
     @ObservationIgnored private var savers: [URL: SavedLog] = [:]
-    /// Held while any of them is busy.
-    @ObservationIgnored private var savingTime: ExtraTime?
+    /// Whether any of them has something to save or delete now.
+    var isSaving: Bool { savers.values.contains(where: \.busy) }
+    /// Held while one has.
+    @ObservationIgnored private(set) var savingTime: ExtraTime?
+    /// How many entries of a log to save between two chances for a tap.
+    private let savedAtOnce: Int
     private let outboxFile: OutboxFile
     private let defaults: UserDefaults
     private let now: () -> Date
@@ -169,7 +173,7 @@ final class AppModel {
     /// Shows the API this is the real app. Nil when the API is a fake.
     @ObservationIgnored var realApp: RealApp?
 
-    init(api: any PoopalzService, tokens: any TokenStore, logFile: GutLogFile, defaults: UserDefaults, logKeys: any LogKeyStore = MemoryLogKeyStore(), permission: PushPermission = .system, whereabouts: @escaping @MainActor (_ asking: Bool) async -> Whereabouts = Whereabouts.now(asking:), now: @escaping () -> Date = Date.init) {
+    init(api: any PoopalzService, tokens: any TokenStore, logFile: GutLogFile, defaults: UserDefaults, logKeys: any LogKeyStore = MemoryLogKeyStore(), permission: PushPermission = .system, whereabouts: @escaping @MainActor (_ asking: Bool) async -> Whereabouts = Whereabouts.now(asking:), now: @escaping () -> Date = Date.init, savedAtOnce: Int = 32) {
         self.api = api
         self.tokens = tokens
         self.permission = permission
@@ -181,6 +185,7 @@ final class AppModel {
         outboxFile = OutboxFile(url: logFile.url.deletingLastPathComponent().appendingPathComponent("outbox.json"))
         self.defaults = defaults
         self.now = now
+        self.savedAtOnce = savedAtOnce
         backup = LogBackup(api: api, keys: logKeys, defaults: defaults, now: now)
         privatePictures = PrivatePictures(beside: logFile.url)
         bowl = InnerBowl(keys: logKeys, defaults: defaults)
@@ -193,6 +198,7 @@ final class AppModel {
         if let data = defaults.data(forKey: Keys.pals), let saved = try? JSONDecoder.poopalz.decode([Pal].self, from: data) { (pals, knowsPals) = (saved, true) }
         logID = defaults.string(forKey: Keys.lastHere).map { $0.isEmpty ? nil : $0 } ?? defaults.string(forKey: Keys.logOwner)
         if logID != nil, isSignedIn { logID = account?.id }
+        if !logFile.loose.exists { defaults.removeObject(forKey: Keys.looseOwner) }
         use(file(of: logID))
         loadWaiting()
         isOnboarded = account?.signIns?.isEmpty == false && defaults.bool(forKey: Keys.onboarded)
@@ -219,6 +225,8 @@ final class AppModel {
         static let logOwner = "poopalz.logOwner"
         /// Whose log was open last, or "" for nobody's.
         static let lastHere = "poopalz.lastHere"
+        /// Who the loose log is going to, from when they sign in until it's all in theirs.
+        static let looseOwner = "poopalz.looseOwner"
         static let pushAsked = "poopalz.pushAsked"
         static let pushAskedAtDrop = "poopalz.pushAskedAtDrop"
         static let onboarded = "poopalz.onboarded"
@@ -581,8 +589,10 @@ final class AppModel {
     }
 
     private func eraseLog(of id: String?) -> Task<Void, Never> {
-        let own = file(of: id)
-        let theirs = [own, id.map(logFile.shelf)].compactMap(\.self).map(saver(of:))
+        // For nobody, that's both of the files they could have used, unless someone has them.
+        let files = [defaults.string(forKey: Keys.logOwner) == id ? logFile : nil, id.map(logFile.shelf),
+                     defaults.string(forKey: Keys.looseOwner) == id ? logFile.loose : nil].compactMap(\.self)
+        let theirs = files.map(saver(of:))
         for one in theirs {
             privatePictures.delete(one.log.entries.map(\.id))
             one.erase()
@@ -594,8 +604,9 @@ final class AppModel {
         return Task {
             var gone = true
             for one in theirs where await !one.saved() { gone = false }
-            // If it can't be deleted it keeps its owner, so it's tried again later and never becomes the next person's.
-            if gone, own.url == logFile.url, logID != id, defaults.string(forKey: Keys.logOwner) == id { defaults.removeObject(forKey: Keys.logOwner) }
+            // What can't be deleted keeps its owner, so it's tried again later and never becomes the next person's.
+            guard gone, let id, logID != id else { return }
+            for key in [Keys.logOwner, Keys.looseOwner] where defaults.string(forKey: key) == id { defaults.removeObject(forKey: key) }
         }
     }
 
@@ -622,24 +633,23 @@ final class AppModel {
     /// Where someone's log is saved. The main file is for whoever signed in first, and everyone else has a shelf. Neither
     /// ever moves when someone else signs in, so a full phone can't leave one person's log in another's hands.
     private func file(of id: String?) -> GutLogFile {
-        if id == defaults.string(forKey: Keys.logOwner) { return logFile }
-        return id.map(logFile.shelf) ?? logFile.loose
+        let owner = defaults.string(forKey: Keys.logOwner)
+        if let id { return id == owner ? logFile : logFile.shelf(for: id) }
+        // Nobody's stays in the loose one if it began there, even once the main file has no owner.
+        return owner == nil && (logFile.exists || !logFile.loose.exists) ? logFile : logFile.loose
     }
 
     /// The one that saves this file. There's never a second.
     private func saver(of file: GutLogFile) -> SavedLog {
         if let open = savers[file.url] { return open }
-        let new = SavedLog(file, piece: Self.savedAtOnce) { [weak self] in self?.heard(from: $0) }
+        let new = SavedLog(file, piece: savedAtOnce) { [weak self] in self?.heard(from: $0) }
         savers[file.url] = new
         return new
     }
 
-    /// How many entries of a log to save between two chances for a tap.
-    static let savedAtOnce = 32
-
     private func heard(from one: SavedLog) {
         if one === saver { showLog() }
-        if savers.values.contains(where: \.busy) {
+        if isSaving {
             savingTime = savingTime ?? ExtraTime()
         } else {
             savingTime?.end()
@@ -648,14 +658,17 @@ final class AppModel {
         letGo(of: one)
     }
 
-    /// Nobody else's log stays open once it's saved.
+    /// Nobody else's log stays open once there's nothing left to do for it.
     private func letGo(of one: SavedLog) {
         if one !== saver, !one.busy, !one.failed { savers[one.file.url] = nil }
     }
 
     /// Only what's new, as every screen that shows the log is drawn again for it.
     private func showLog() {
-        if log != saver.log { log = saver.log }
+        // Nobody is here, and the loose log is already someone's.
+        let hidden = logID == nil && saver.file.url == logFile.loose.url && defaults.string(forKey: Keys.looseOwner) != nil
+        let new = hidden ? GutLog() : saver.log
+        if log != new { log = new }
         if logUnsaved != saver.failed { logUnsaved = saver.failed }
     }
 
@@ -670,32 +683,38 @@ final class AppModel {
     /// Opens the log of whoever has signed in. One from before anyone had signed in goes to the first who does.
     private func claimLog() {
         guard let id = account?.id, isSignedIn else { return }
-        let (isNew, shelf) = (logID != id, logFile.shelf(for: id))
-        // Builds up to 27 could leave a log on its shelf and call the main file its owner's.
-        guard isNew || (file(of: id).url == logFile.url && shelf.exists && savers[shelf.url] == nil) else { return }
-        var others = [shelf]
+        let isNew = logID != id
         if logID == nil {
             if defaults.string(forKey: Keys.logOwner) == nil { defaults.set(id, forKey: Keys.logOwner) }
-            others.append(logFile.loose)
+            // Said before anything moves, so if the app closes halfway the rest still goes to them, and to nobody else.
+            if defaults.string(forKey: Keys.looseOwner) == nil, isHere(logFile.loose) { defaults.set(id, forKey: Keys.looseOwner) }
         }
         logID = id
-        let found = others.filter { $0.url != file(of: id).url && ($0.exists || savers[$0.url] != nil) }.map { (file: $0, log: saver(of: $0).log) }
-        use(file(of: id))
-        for (_, theirs) in found where GutLog.merging(phone: log, server: theirs) != log {
-            saver.change { $0 = GutLog.merging(phone: $0, server: theirs) }
-        }
-        let mine: SavedLog = saver
-        if !found.isEmpty {
-            Task {
-                // The others go only once what they held is safely in this one.
-                guard await mine.saved() else { return }
-                for (file, log) in found {
-                    let other = saver(of: file)
-                    if !other.unread, other.log == log { other.erase() }
-                }
-            }
-        }
+        let own = file(of: id)
+        if isNew { use(own) }
+        // Builds up to 27 could leave a log on its shelf and call the main file its owner's.
+        let others = [logFile.shelf(for: id), defaults.string(forKey: Keys.looseOwner) == id ? logFile.loose : nil].compactMap(\.self)
+        for file in others where file.url != own.url && isHere(file) { fold(file, into: saver, of: id) }
         if isNew { backUpLog() }
+    }
+
+    private func isHere(_ file: GutLogFile) -> Bool { savers[file.url] != nil || file.exists }
+
+    /// Adds what's in another file of theirs to their log. The file goes only once all it held is safely in `mine`, and one
+    /// that can't be read yet waits for the next time.
+    private func fold(_ file: GutLogFile, into mine: SavedLog, of id: String) {
+        let other = saver(of: file)
+        let (found, readable) = (other.log, !other.unread)
+        letGo(of: other)
+        guard readable else { return }
+        if GutLog.merging(phone: mine.log, server: found) != mine.log { mine.change { $0 = GutLog.merging(phone: $0, server: found) } }
+        Task {
+            guard await mine.saved() else { return }
+            let other = saver(of: file)
+            guard !other.unread, other.log == found else { return letGo(of: other) }
+            other.erase()
+            if await other.saved(), file.url == logFile.loose.url, defaults.string(forKey: Keys.looseOwner) == id { defaults.removeObject(forKey: Keys.looseOwner) }
+        }
     }
 
     /// Waits until the log is in its file, or couldn't be. Then `logUnsaved` says which.
@@ -872,16 +891,27 @@ final class AppModel {
     }
 
     /// What tells the loo you're still in that yours isn't waiting any more, for each that is, by its log entry.
-    @ObservationIgnored private var stillSaysWaiting: [UUID: (DropOutcome) -> Void] = [:]
+    @ObservationIgnored private var stillSaysWaiting: [UUID: Waiting] = [:]
+
+    @MainActor private final class Waiting {
+        let say: (DropOutcome) -> Void
+        init(say: @escaping (DropOutcome) -> Void) { self.say = say }
+    }
 
     private func sayWhenItStopsWaiting(_ result: (entry: UUID, outcome: DropOutcome, dropID: String?), in room: PlayRoom, _ words: @escaping (DropOutcome) -> String) {
         guard result.outcome == .queued else { return }
-        stillSaysWaiting[result.entry] = { [weak room] in room?.stoppedWaiting(saying: words($0)) }
+        stillSaysWaiting[result.entry] = Waiting { [weak room] in room?.stoppedWaiting(saying: words($0)) }
     }
 
     private func stopWaiting(_ item: OutboxDrop, _ outcome: DropOutcome) {
-        guard let entry = item.logEntry else { return }
-        stillSaysWaiting.removeValue(forKey: entry)?(outcome)
+        guard let entry = item.logEntry, let waiting = stillSaysWaiting[entry], let mine = saver else { return }
+        // The words say if the log couldn't be saved. By then another drop from that room may have its own.
+        Task {
+            await mine.saved()
+            guard stillSaysWaiting[entry] === waiting else { return }
+            stillSaysWaiting[entry] = nil
+            waiting.say(outcome)
+        }
     }
 
     /// Asks iOS not to put the app to sleep halfway, when you lock the phone right after tapping.
@@ -907,8 +937,9 @@ final class AppModel {
     /// screen it was sent from. If you've had one brewing 🚨, that one becomes this. `brewed` says which, from its screen.
     func drop(_ type: PooType, to audience: Audience, live: String? = nil, too: String? = nil, says: Says = Says(), brewed: String? = nil) async -> (entry: UUID, outcome: DropOutcome, dropID: String?) {
         await stayingAwake {
+            let mine: SavedLog = saver
             let result = await log(type, andTell: audience, live: live, too: too, says: says, brewed: brewed)
-            await logSaved()
+            await mine.saved()
             return result
         }
     }

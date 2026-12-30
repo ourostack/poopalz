@@ -8,22 +8,30 @@ import PoopalzCore
     private let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     private let log = GutLog(entries: (0..<1_500).map { GutLogEntry(type: .goodOl, at: Date(timeIntervalSince1970: Double($0) * 3600)) })
 
-    /// The longest the main run loop went without a turn, in milliseconds.
-    private func longestHold(_ work: () async throws -> Void) async rethrows -> Double {
-        let clock = ContinuousClock()
-        var (last, longest) = (clock.now, Duration.zero)
+    /// The longest the main run loop went without a turn.
+    @MainActor private final class Beat {
+        private let clock = ContinuousClock()
+        private lazy var last = clock.now
+        private(set) var longest = Duration.zero
+
         func beat() {
             let now = clock.now
             (last, longest) = (now, max(longest, now - last))
         }
-        let timer = Timer(timeInterval: 0.001, repeats: true) { _ in MainActor.assumeIsolated { beat() } }
+        func start() { (last, longest) = (clock.now, .zero) }
+    }
+
+    /// In milliseconds.
+    private func longestHold(_ work: () async throws -> Void) async rethrows -> Double {
+        let beat = Beat()
+        let timer = Timer(timeInterval: 0.001, repeats: true) { _ in MainActor.assumeIsolated { beat.beat() } }
         RunLoop.main.add(timer, forMode: .common)
         try? await Task.sleep(for: .milliseconds(50))
-        (last, longest) = (clock.now, .zero)
+        beat.start()
         try await work()
         try? await Task.sleep(for: .milliseconds(20))
         timer.invalidate()
-        return longest / .milliseconds(1)
+        return beat.longest / .milliseconds(1)
     }
 
     @Test func aTapDoesNotWaitForALongLogToSave() async throws {
