@@ -57,8 +57,8 @@ export async function inviteOpened(c: Parameters<typeof notify>[0], code: string
        AND NOT EXISTS (SELECT 1 FROM blocks WHERE (account_id = ?3 AND blocked_id = invites.account_id) OR (account_id = invites.account_id AND blocked_id = ?3))))
      RETURNING code, account_id, joined_id`,
   ).bind(at, code.toLowerCase(), openerId, tries++).first<{ code: string; account_id: string; joined_id: string | null }>());
-  // Whoever it was for may have joined some other way, and that was the bigger news.
-  if (opened && !opened.joined_id) notify(c, [opened.account_id], openerId ?? opened.account_id, "opened", (line) => buildOpenedPush(opened.code, line));
+  // Whoever it was for may have joined some other way, and that was the bigger news. One that waits keeps who it's from, so it isn't said to be from whoever opened it.
+  if (opened && !opened.joined_id) notify(c, [opened.account_id], opened.account_id, "opened", (line) => buildOpenedPush(opened.code, line));
 }
 
 /** Who an invite is from, so the app can say so before you accept. Only someone holding the code can ask. An app that says who's asking, or that nobody is signed in, has opened it. */

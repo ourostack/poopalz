@@ -209,6 +209,8 @@ describe("an invite that's opened", () => {
     await openOnTheWeb(two);
     await openOnTheWeb(back);
     await call(`/v1/invites/${back}`, { method: "DELETE", token: ari.token });
+    // What waits doesn't say who opened it.
+    expect((await env.DB.prepare("SELECT DISTINCT from_id FROM missed WHERE account_id = ?1 AND kind LIKE 'invite %'").bind(ari.id).all()).results).toEqual([{ from_id: ari.id }]);
     await allowPushes(ari);
     expect(sent.filter((words) => words.includes("wants to be your pal"))).toHaveLength(1);
     expect(sent.filter((words) => words.includes("invite"))).toHaveLength(2);
