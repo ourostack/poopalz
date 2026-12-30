@@ -442,9 +442,8 @@ final class AppModel {
             if pendingInvite == code { stepError = PoopalzServiceError.unreachable.localizedDescription }
             return false
         } catch let error as PoopalzServiceError where error.isUnknownInvite {
+            // If you've moved on while it was asking, the note waits on My Pals. Turning the page would close what you've opened.
             inviteDied(code)
-            // You've moved on while it was asking, so the wheel would hide it.
-            if isOnboarded, inviteIsDead { tab = .pals }
         } catch {
             stepError = error.localizedDescription
             if Outbox.disposition(for: error) == .drop, pendingInvite == code { pendingInvite = nil }
