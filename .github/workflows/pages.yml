@@ -32,3 +32,8 @@ jobs:
         xcodegen generate
       # Somebody with Reduce Motion on: a mascot that bobs on the Me page reads as a page still scrolling, and its end is never found.
       before-tests: xcrun simctl spawn "$UDID" defaults write com.apple.Accessibility ReduceMotionEnabled -bool true
+      # All that the reader of the pages' words is told, a model that has never seen the app (ouro-ui-apple#744).
+      purpose: an app that tells your friends when you're pooping, with a small picture of a poo, and keeps a private log
+      reader: somebody with this app on their iPhone, and two friends who have it too
+    secrets:
+      COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
