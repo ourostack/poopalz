@@ -103,7 +103,7 @@ jobs:
   publish:
     name: Publish to TestFlight
     needs: [pick, feel]
-    if: ${{ !cancelled() && needs.pick.outputs.publish == 'true' && (needs.feel.result == 'success' || needs.pick.outputs.felt == 'true') }}
+    if: ${{ !cancelled() && needs.pick.result == 'success' && needs.pick.outputs.publish == 'true' && (needs.feel.result == 'success' || needs.pick.outputs.felt == 'true') }}
     permissions: { contents: write, checks: read, actions: read }
     # Xcode 27.1 is the first with the iPhone Duo's hinge APIs: an older one builds the app without its Duo layout.
     runs-on: xcode-27

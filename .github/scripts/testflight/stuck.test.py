@@ -102,6 +102,8 @@ pick.api = h.api; n = h.push("sites/x.html")
 check("and a site change meanwhile takes no Mac for the phones", h.jobs[n][1]["conclusion"] == "skipped")
 h = History(); h.push("Poopalz/B.swift"); h.push("sites/x.html")
 check("a build takes CI's Ouro Feel on a shut Duo, though a site changed since", h.ships() and h.felt())
+h = History(); h.push("Poopalz/B.swift"); h.push("whats-new/b.md")
+check("but a newer note for testers goes with the build, and TestFlight runs it", h.ships() and not h.felt())
 h = History(); a = h.push("Poopalz/B.swift", fails=[DUO])
 check("and a shut Duo that fails holds the app", not h.ships())
 h = History(); a = h.push("Poopalz/B.swift"); h.jobs[a] = [j for j in h.jobs[a] if j["name"] != DUO]

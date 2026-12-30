@@ -49,8 +49,9 @@ def choose(commits, last, ci, tours, changed, attempts=lambda sha: 0):
         if not (tour and tour["passed"] and run and run["passed"]): continue
         # A publish that keeps failing would otherwise take a Mac at every check, with a new upload each time.
         if attempts(sha) >= 2: return None, f"No build: publishing {sha[:7]} has already been tried twice. Start TestFlight by hand to try again."
-        # Only until it has been tried: a publish that failed may have been fixed since, in a change that isn't the app.
-        if run.get("felt") and not attempts(run["sha"]): sha = run["sha"]
+        # Not once it has been tried: a publish that failed may have been fixed since, in a change that isn't the app. And not
+        # past a newer note for testers, which goes out from the commit itself.
+        if run.get("felt") and not attempts(run["sha"]) and not any(p.startswith("whats-new/") for p in changed(run["sha"], sha)): sha = run["sha"]
         def on(r): return "it" if r["sha"] == sha else f"{r['sha'][:7]}, where the app is the same"
         return sha, f"For {sha[:7]}, [CI]({run['url']}) passed on {on(run)}, and the [Duo tour]({tour['url']}) passed on {on(tour)}."
     return None, f"No build: {', and '.join(stopped)}." if stopped else waiting
