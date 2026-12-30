@@ -39,6 +39,15 @@ extension XCTestCase {
         return send
     }
 
+    /// From Me, scrolling to the row if it's further down.
+    @MainActor func openTheIdeaBoard(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let row = app.buttons["me.ideas"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: patience), "Me has no \"Got an idea?\"", file: file, line: line)
+        for _ in 0..<4 where !row.isHittable { app.swipeUp() }
+        waitUntilStill(row, file: file, line: line)
+        row.tap()
+    }
+
     /// Types, then waits for the field to have it: on a slow runner the next tap can beat the last letters, or all of them.
     /// Two minutes, because the letters wait for iOS's keyboard process: a simulator once took 49 seconds to restart it.
     func type(_ text: String, into field: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {

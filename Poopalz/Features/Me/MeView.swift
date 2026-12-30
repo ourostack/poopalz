@@ -10,6 +10,7 @@ struct MeView: View {
     @OuroKeptState private var showingSources: Int? = nil
     @OuroKeptState private var reviewing: Int? = nil
     @OuroKeptState private var inSettings: Int? = nil
+    @OuroKeptState private var inIdeas: Int? = nil
     @State private var asking: SettingsQuestion?
     /// True on the open Duo's Me spread, where the log is the facing page and needs no link.
     var besideTheLog = false
@@ -29,6 +30,7 @@ struct MeView: View {
                     if model.isSignedIn, let id = model.account?.id, let trouble = model.backup.trouble(accountID: id) { backupTrouble(trouble) }
                     if model.saysWhereStopped { whereStopped }
                     PingsRow(id: "me.pings")
+                    IdeasMeRow { inIdeas = model.visit }
                     if !model.redFlags.isEmpty { RedFlagCard(flags: model.redFlags) }
                     GutReportCard(report: model.report, hasLog: model.log.count > 0)
                     VStack(spacing: 0) {
@@ -49,6 +51,7 @@ struct MeView: View {
             .background(Palette.cream)
             .poopalzTopBar("Me")
             .navigationDestination(isPresented: model.sheet($inSettings)) { PushedPage { SettingsView(asking: $asking) } }
+            .navigationDestination(isPresented: model.sheet($inIdeas)) { PushedPage { if let ideas = model.ideas { IdeaBoardPage(ideas: ideas) } } }
         }
         .settingsQuestions($asking)
         .onChange(of: model.visit) { asking = nil }
@@ -169,8 +172,6 @@ enum Links {
     static let poopingShortcut = URL(string: "https://www.icloud.com/shortcuts/6a7f225299e84df89d7615f5d7a2e19f")!
     /// Runs "pooping?" and comes back to say how it went.
     static let runPoopingShortcut = URL(string: "shortcuts://x-callback-url/run-shortcut?name=pooping%3F&x-success=poopalz%3A%2F%2Fpooping%2Fworked&x-cancel=poopalz%3A%2F%2Fpooping%2Ffailed&x-error=poopalz%3A%2F%2Fpooping%2Ffailed")!
-    /// An email, with the version on it.
-    static let tellUs = URL(string: "mailto:support@poopalz.com?subject=\("Poopalz idea (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"))".addingPercentEncoding(withAllowedCharacters: .alphanumerics)!)")!
 }
 
 /// Says this phone doesn't hear about your pals, and turns that on. Gone once it does. Off is a fine answer, so nothing

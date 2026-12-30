@@ -7,6 +7,7 @@ import { authenticate, forgetOld, later, me, notify, sendMissed, type Account, t
 import { claimInvites, findPals, hideSuggestion, setFindable } from "./findpals";
 import { assertKind, cleanHandle, suggestHandle, cleanWords } from "./handles";
 import { deleteLog, getLog, putLog } from "./gutlog";
+import { deleteIdeas, ideasCode, ideasGo } from "./ideas";
 import { ApiError, INVITE_ALPHABET, errorResponse, json, nowIso, onlyKeys, randomFrom, readJson, sha256Hex } from "./http";
 import { acceptRequest, addPal, areMutualPals, askPal, blockAccount, cancelInvite, createInvite, declineRequest, getInvite, inviteOpened, inviteSent, listPals, newInviteCode, patchPal, removePal } from "./pals";
 import { PICTURE_EMOJI, getPicture, isTheirPicture, postPicture } from "./pictures";
@@ -93,7 +94,7 @@ async function createAccount(c: Ctx): Promise<Response> {
       // Only a build that shows the switch in sign-up asks for this. If it fails the account still stands, and the app shows it's off.
       const account = { id, findable: 0 };
       if (body.findable === true) await setFindable(c, account, true, true).catch((err) => console.error("findable at sign-up", err));
-      return json({ id, token, name, handle, inviteCode, signIns: [proof.kind, ...(proof.email ? ["email"] : [])], findable: account.findable === 1, byPhone: account.findable === 1 && proof.kind === "phone" }, 201);
+      return json({ id, token, name, handle, inviteCode, signIns: [proof.kind, ...(proof.email ? ["email"] : [])], findable: account.findable === 1, byPhone: account.findable === 1 && proof.kind === "phone", ideasCode: await ideasCode(c.env.DB, id).catch(() => null) }, 201);
     } catch (err) {
       const clash = chosen !== undefined && handleTaken(err);
       // A second try can overtake a first whose answer never arrived, and then the handle in the way is their own.
@@ -188,8 +189,11 @@ async function deleteMe(c: Ctx): Promise<Response> {
     db.prepare("DELETE FROM sessions WHERE account_id = ?1").bind(account.id),
     db.prepare("DELETE FROM proofs WHERE subject IN (SELECT subject FROM identities WHERE account_id = ?1)").bind(account.id),
     db.prepare("DELETE FROM identities WHERE account_id = ?1").bind(account.id),
+    // Before the account, which is what says which are theirs.
+    ideasGo(db, account.id),
     db.prepare("DELETE FROM accounts WHERE id = ?1").bind(account.id),
   ]);
+  later(c, () => deleteIdeas(c.env));
   return json({ ok: true, deleted: true });
 }
 
@@ -841,8 +845,9 @@ export default {
     if (failed) throw failed.reason;
   },
 
-  /** Clears out what has expired: sign-in proofs, app keys no phone uses any more, pictures that were only thrown or have been taken back, rate-limit counts with their IP addresses, crash reports, and who old invites went to. */
+  /** Takes down what deleted accounts left on the idea board, and clears out what has expired: sign-in proofs, app keys no phone uses any more, pictures that were only thrown or have been taken back, rate-limit counts with their IP addresses, crash reports, and who old invites went to. */
   async scheduled(_event: ScheduledController, env: Env): Promise<void> {
+    await deleteIdeas(env).catch((err) => console.error("ideas not deleted yet", err));
     await forgetOld(env.DB);
     await env.DB.batch([
       ...clearExpired({ db: env.DB }),

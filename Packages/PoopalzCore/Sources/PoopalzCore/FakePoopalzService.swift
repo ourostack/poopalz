@@ -128,6 +128,15 @@ public actor FakePoopalzService: PoopalzService {
 
     public func setOffline(_ offline: Bool) { self.offline = offline }
 
+    private var losesProfileAnswer = false
+    /// The next new account or profile change is saved, and the phone never hears.
+    public func loseNextProfileAnswer() { losesProfileAnswer = true }
+    private func answerProfile() throws -> Account {
+        defer { losesProfileAnswer = false }
+        if losesProfileAnswer { throw PoopalzServiceError.unreachable }
+        return account!
+    }
+
     /// Signs someone else in, as when the phone's token changes hands.
     public func setAccount(_ account: Account?) { self.account = account }
 
@@ -261,17 +270,23 @@ public actor FakePoopalzService: PoopalzService {
         try check(signedIn: false)
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw PoopalzServiceError.api(status: 400, code: "invalid_name", message: "Pick a name first.") }
+        // Making an account uses the sign-in up.
+        guard account == nil else { throw PoopalzServiceError.api(status: 401, code: "proof_expired", message: "You already have an account. Sign in again to open it.") }
         try checkFree(handle)
-        let created = Account(id: makeID("me"), token: "fake-token", name: trimmed, handle: handle, inviteCode: "pal\(nextID % 100)", signIns: [way], findable: findable, byPhone: findable && way == "phone")
+        let created = Account(id: makeID("me"), token: "fake-token", name: trimmed, handle: handle, inviteCode: "pal\(nextID % 100)", signIns: [way], findable: findable, byPhone: findable && way == "phone",
+                              ideasCode: Self.ideasCode())
         account = created
         if let waiting = logs.removeValue(forKey: "") { logs[created.id] = waiting }
-        return created
+        return try answerProfile()
     }
 
     public func me() async throws -> Account {
         try check()
+        if account!.ideasCode == nil { account!.ideasCode = Self.ideasCode() }
         return account!
     }
+
+    private static func ideasCode() -> String { (UUID().uuidString + UUID().uuidString).replacingOccurrences(of: "-", with: "").lowercased() }
 
     private func checkFree(_ handle: String) throws {
         if let problem = Handle.problem(handle) { throw PoopalzServiceError.api(status: 400, code: "invalid_handle", message: problem) }
@@ -282,6 +297,8 @@ public actor FakePoopalzService: PoopalzService {
 
     public func checkHandle(_ handle: String) async throws -> HandleCheck {
         try check(signedIn: false)
+        // Nobody signs in to ask, so your own is taken too.
+        if handle == account?.handle { return HandleCheck(available: false, reason: "@\(handle) is taken.", suggestion: "\(handle)2") }
         do { try checkFree(handle) } catch PoopalzServiceError.api(_, let code, let message) {
             return HandleCheck(available: false, reason: message, suggestion: code == "handle_taken" ? "\(handle)2" : nil)
         }
@@ -303,7 +320,7 @@ public actor FakePoopalzService: PoopalzService {
             account!.handle = handle
         }
         account!.name = name
-        return account!
+        return try answerProfile()
     }
 
     public func deleteMe() async throws {
