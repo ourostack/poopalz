@@ -154,7 +154,7 @@ final class AppModel {
     let privatePictures: PrivatePictures
     /// Your idea board. Nil while nobody's signed in, or our server hasn't said which one is yours.
     private(set) var ideas: Ideas?
-    /// A tap on its news. Me opens it once it's there, unless you've turned to another page by then.
+    /// A tap on its news. Me opens it once it's there, unless you've turned to another page or left by then.
     var ideasAsked = false
     private let ideaBoards: IdeaBoards?
     private var showing: Task<Void, Never>?
@@ -1957,7 +1957,7 @@ final class AppModel {
 
     /// Since when the app has been away, or nil while it's up.
     private var away: Date? = .distantPast
-    func wentAway() { (away, isInFront) = (now(), false) }
+    func wentAway() { (away, isInFront, ideasAsked) = (now(), false, false) }
 
     /// The app came to the front. A quick look at something else in between isn't another visit.
     func opened() {
@@ -1980,10 +1980,9 @@ final class AppModel {
     func open(push route: PushRoute) {
         knocking?.cancel()
         if route.kind == .ideas {
+            guard isOnboarded else { return }
             tab = .me
             ideasAsked = true
-            // It may be open already.
-            Task { await ideas?.refresh() }
             return resumeLoo()
         }
         tab = route.invite == nil ? .feed : .pals

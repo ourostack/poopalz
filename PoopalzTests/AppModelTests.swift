@@ -97,6 +97,13 @@ struct AppModelTests {
         #expect(model.ideasAsked)
         model.tab = .feed
         #expect(!model.ideasAsked)
+        model.open(push: PushRoute(kind: .ideas, dropID: nil))
+        model.wentAway()
+        #expect(!model.ideasAsked)
+        // An old one tapped after signing out isn't for whoever signs in next.
+        await model.signOut()
+        model.open(push: PushRoute(kind: .ideas, dropID: nil))
+        #expect(!model.ideasAsked)
     }
 
     @Test func nothingYouWriteIsLookedUpBeforeYouSendIt() {

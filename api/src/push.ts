@@ -157,9 +157,10 @@ export function buildReactionPush(reactorName: string, emoji: string, dropId: st
 
 /** What the idea board has for you. It goes to whoever sent an idea and whoever only wanted it, so it never says "your idea". */
 const IDEAS = {
-  answer: "💡 There's an answer for you on the idea board. Come and see.",
-  in: "💡 Something you wanted is in Poopalz now. Come and see.",
-  update: "💡 Something you wanted is in the newest Poopalz. Update to get it.",
+  answer: "💡 There's news on an idea you sent or wanted. Come and see.",
+  // Another phone of theirs may not have the new version yet, so it doesn't say "now".
+  in: "💡 Something you asked for is ready. Come and see.",
+  update: "💡 Something you asked for is in the newest Poopalz. Update to get it.",
 };
 
 /** A tap opens the board. The same news twice shows once. */

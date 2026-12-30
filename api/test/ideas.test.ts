@@ -125,8 +125,14 @@ describe("news from the idea board", () => {
     try {
       const it = apns(503);
       expect((await news({ to, kind: "answer", update: false })).status).toBe(503);
+      // Something of ours is wrong, such as our key. The news waits until it's put right.
+      it.status = 403;
+      expect((await news({ to, kind: "answer", update: false })).status).toBe(503);
       it.status = 200;
       expect((await news({ to, kind: "answer", update: false })).status).toBe(200);
+      let last = 200;
+      for (let n = 0; n < 20 && last === 200; n++) last = (await news({ to, kind: "answer", update: false })).status;
+      expect(last).toBe(429);
     } finally {
       pauses.ms = ms;
     }
