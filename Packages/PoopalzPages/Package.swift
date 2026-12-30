@@ -1,0 +1,21 @@
+// swift-tools-version: 6.2
+// Poopalz's pages, described once here and drawn by Ouro UI's own native parts on iPhone, Android and the web.
+import PackageDescription
+
+let package = Package(
+    name: "PoopalzPages",
+    platforms: [.iOS(.v26), .macOS(.v26)],
+    products: [
+        .library(name: "PoopalzPages", targets: ["PoopalzPages"]),
+        .library(name: "PagesDoor", type: .dynamic, targets: ["PagesDoor"]),
+        .executable(name: "PagesWeb", targets: ["PagesWeb"]),
+    ],
+    dependencies: [.package(path: "../PoopalzCore")],
+    targets: [
+        .target(name: "PoopalzPages", dependencies: [.product(name: "PoopalzRules", package: "PoopalzCore")]),
+        .target(name: "PagesDoorJava"),
+        .target(name: "PagesDoor", dependencies: ["PoopalzPages", "PagesDoorJava"]),
+        .executableTarget(name: "PagesWeb", dependencies: ["PagesDoor"]),
+        .testTarget(name: "PoopalzPagesTests", dependencies: ["PoopalzPages"]),
+    ]
+)

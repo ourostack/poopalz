@@ -1,5 +1,3 @@
-import Foundation
-
 /// What somebody picked to react with or throw: any emoji, or a picture of theirs, which is 👀 to whoever can't see it.
 public struct Chosen: Sendable, Hashable, ExpressibleByStringLiteral {
     public var emoji: String

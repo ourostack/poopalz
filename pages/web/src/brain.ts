@@ -1,0 +1,27 @@
+// The rules and pages in Packages/PoopalzPages, built for the browser. ouro-ui#7607's host takes this file's place.
+import { ConsoleStdout, File, OpenFile, WASI } from "@bjorn3/browser_wasi_shim";
+import type { ComposedNode } from "@/lib/ouro/a2ui-core";
+
+interface Door {
+  memory: WebAssembly.Memory;
+  pages_room(count: number): number;
+  pages_on(count: number): number;
+  pages_reply(): number;
+}
+
+export async function openBrain(): Promise<(message: Record<string, unknown>) => ComposedNode> {
+  const lines = () => ConsoleStdout.lineBuffered((line) => console.error(line));
+  const wasi = new WASI([], [], [new OpenFile(new File([])), lines(), lines()]);
+  const { instance } = await WebAssembly.instantiateStreaming(fetch("/PagesWeb.wasm"), { wasi_snapshot_preview1: wasi.wasiImport });
+  wasi.initialize(instance as Parameters<typeof wasi.initialize>[0]);
+  const door = instance.exports as unknown as Door;
+  return (message) => {
+    const bytes = new TextEncoder().encode(JSON.stringify({ v: 2, now: Date.now(), ...message }));
+    const room = door.pages_room(bytes.length);
+    new Uint8Array(door.memory.buffer, room, bytes.length).set(bytes);
+    const count = door.pages_on(bytes.length);
+    if (count < 0) throw new Error("The Swift brain couldn't read a message.");
+    const reply = new Uint8Array(door.memory.buffer, door.pages_reply(), count);
+    return (JSON.parse(new TextDecoder().decode(reply)) as { tree: ComposedNode }).tree;
+  };
+}

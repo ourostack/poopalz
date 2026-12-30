@@ -1,0 +1,9 @@
+{
+  "name": "poopalz-pages-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc && vite build",
+    "press": "node press.mjs"
+  }
+}
