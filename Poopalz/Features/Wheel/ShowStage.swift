@@ -45,6 +45,9 @@ import UIKit
     @ObservationIgnored private let defaults: UserDefaults
     /// He holds one pose, for a page saved by a test to look the same each time.
     @ObservationIgnored let isPosing: Bool
+    /// He stops for good once he says something that starts like this, for a test that may look seconds later.
+    @ObservationIgnored private let holds: String?
+    @ObservationIgnored private var caughtUp = 0.0
     private static let key = "poopalz.show"
     private static let toldKey = "poopalz.showTold"
     private static let specialKey = "poopalz.showSpecial"
@@ -53,18 +56,22 @@ import UIKit
     /// Away for less than this, he has the same on.
     static let quickLook: TimeInterval = 30
 
-    init(defaults: UserDefaults, seed: Int, isStill: Bool = false, isPosing: Bool = false, now: @escaping () -> Date = { .now }) {
-        (self.defaults, self.isPosing, self.now) = (defaults, isPosing, now)
+    init(defaults: UserDefaults, seed: Int, isStill: Bool = false, isPosing: Bool = false, holds: String? = nil, now: @escaping () -> Date = { .now }) {
+        (self.defaults, self.isPosing, self.holds, self.now) = (defaults, isPosing, holds, now)
         let memory = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(Show.Memory.self, from: $0) }
         show = Show(seed: seed, isStill: isStill, memory: memory ?? .init())
         saved = show.remembered
     }
 
-    /// `-PoopalzLine` makes a page say the same each time, and him too.
+    /// `-PoopalzLine` makes a page say the same each time, and him too. `-PoopalzHold "Lift the lid"` keeps him saying that.
     static func live(config: AppConfig = .current()) -> ShowStage {
         let isPosing = UserDefaults.standard.object(forKey: "PoopalzLine") != nil
+        var holds: String?
+        #if DEBUG
+        holds = UserDefaults.standard.string(forKey: "PoopalzHold")
+        #endif
         return ShowStage(defaults: config.fakeAPI ? UserDefaults(suiteName: "poopalz.fake") ?? .standard : .standard,
-                         seed: isPosing ? 1 : Int(Date.now.timeIntervalSince1970), isPosing: isPosing)
+                         seed: isPosing ? 1 : Int(Date.now.timeIntervalSince1970), isPosing: isPosing, holds: holds)
     }
 
     // MARK: Time
@@ -114,6 +121,25 @@ import UIKit
         return false
     }
 
+    /// False if that brought him to what he's to hold. He gets there in small steps, so a stall can't skip it.
+    private func catchUp(to t: Double) -> Bool {
+        guard let holds else {
+            show.tick(at: t)
+            return true
+        }
+        repeat {
+            caughtUp = min(t, caughtUp + 0.1)
+            show.tick(at: caughtUp)
+            if show.said(at: caughtUp)?.text.hasPrefix(holds) == true {
+                heard(caughtUp)
+                (ran, since, pace) = (caughtUp, nil, .off)
+                driver?.cancel()
+                return false
+            }
+        } while caughtUp < t
+        return true
+    }
+
     private func retell(_ now: Date) {
         minute = Int(now.timeIntervalSince1970 / 60)
         show.retell { at in
@@ -126,7 +152,7 @@ import UIKit
     private func act(_ change: (inout Show, Double) -> Void) {
         guard since != nil else { return }
         let t = time()
-        show.tick(at: t)
+        guard catchUp(to: t) else { return }
         change(&show, t)
         guard !isPosing else {
             // Straight to where it would have settled.
@@ -158,7 +184,7 @@ import UIKit
             self.turned = nil
             show.turn(at: t, to: show.kind, speed: 2, clockwise: true)
         }
-        show.tick(at: t)
+        guard catchUp(to: t) else { return nil }
         heard(t)
         guard !show.isFastAsleep(at: t) else {
             pace = .off
