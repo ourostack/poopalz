@@ -9,6 +9,21 @@ import PoopalzCore
 struct AppModelTests {
     let defaults: UserDefaults
     let dir: URL
+    /// Holds up everything the app does with a log's file while it's shut, so a test can be sure of what happens meanwhile.
+    private let logFiles = Gate()
+
+    @MainActor private final class Gate {
+        private var isShut = false
+        private var waiting: [CheckedContinuation<Void, Never>] = []
+
+        func shut() { isShut = true }
+        func open() {
+            isShut = false
+            for one in waiting { one.resume() }
+            waiting = []
+        }
+        func pass() async { if isShut { await withCheckedContinuation { waiting.append($0) } } }
+    }
 
     init() {
         let suite = "poopalz.tests.\(UUID().uuidString)"
@@ -17,7 +32,7 @@ struct AppModelTests {
     }
 
     func model(_ fake: FakePoopalzService = FakePoopalzService(seed: .crowd())) -> AppModel {
-        AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults)
+        AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, beforeLogFile: logFiles.pass)
     }
 
     /// iOS's side of notifications, remembering what it was asked.
@@ -49,7 +64,7 @@ struct AppModelTests {
     }
 
     private func until(_ ready: () -> Bool) async {
-        for _ in 0..<200 where !ready() { try? await Task.sleep(for: .milliseconds(10)) }
+        for _ in 0..<3_000 where !ready() { try? await Task.sleep(for: .milliseconds(10)) }
     }
 
     /// A pal can join minutes after the invite, so the question can't wait for the end of first run.
@@ -2546,34 +2561,36 @@ struct AppModelTests {
         #expect(files.contains { (try? Data(contentsOf: $0)) == broken })
     }
 
-    /// Ari is on this phone with 1,500 logged, so a save takes long enough to do something meanwhile.
-    private func ariHasALongLog(_ fake: FakePoopalzService) async throws -> AppModel {
-        // One entry at a time, so there are thousands of chances to do something before it's saved.
+    /// Ari is on this phone with two logged.
+    private func ariIsHere(_ fake: FakePoopalzService) async throws -> AppModel {
         defaults.set("ari", forKey: "poopalz.logOwner")
         defaults.set("ari", forKey: "poopalz.lastHere")
-        try mainLog.save(GutLog(entries: (0..<1500).map { GutLogEntry(type: .goodOl, at: Date(timeIntervalSince1970: Double($0) * 3600)) }))
-        let model = AppModel(api: fake, tokens: MemoryTokenStore(), logFile: mainLog, defaults: defaults, savedAtOnce: 1)
+        try mainLog.save(GutLog(entries: (0..<2).map { GutLogEntry(type: .goodOl, at: Date(timeIntervalSince1970: Double($0) * 3600)) }))
+        let model = model(fake)
         try await signsIn("ari", model, fake)
-        #expect(model.log.count == 1500)
+        await model.logSaved()
+        #expect(model.log.count == 2)
         return model
     }
 
     @Test func aSaveEndsInItsOwnFileAfterSomeoneElseSignsIn() async throws {
         let fake = service(for: "ari")
-        let model = try await ariHasALongLog(fake)
+        let model = try await ariIsHere(fake)
+        logFiles.shut()
         model.logPrivately(.pizza)
         await model.signOut()
         try await signsIn("guest", model, fake)
-        #expect(model.isSaving, "The save was over before anyone else signed in, so this shows nothing")
+        #expect(model.isSaving)
         #expect(model.log.count == 0)
         model.logPrivately(.coffee)
         await model.signOut()
         try await signsIn("ari", model, fake)
-        #expect(model.log.count == 1501)
+        #expect(model.log.count == 3)
         #expect(model.log.entries.last?.type == .pizza)
         model.logPrivately(.stanky)
+        logFiles.open()
         await model.logSaved()
-        #expect(try savedLog(of: "ari").count == 1502)
+        #expect(try savedLog(of: "ari").count == 4)
         await model.signOut()
         try await signsIn("guest", model, fake)
         #expect(model.log.entries.map(\.type) == [.coffee])
@@ -2602,7 +2619,7 @@ struct AppModelTests {
         let (fake, keys) = (service(for: "ari"), MemoryLogKeyStore())
         func phone(_ name: String) throws -> (AppModel, GutLogFile) {
             let file = GutLogFile(url: dir.appendingPathComponent("\(name)/log.json"))
-            return (AppModel(api: fake, tokens: MemoryTokenStore(), logFile: file, defaults: try #require(UserDefaults(suiteName: "poopalz.tests.\(UUID().uuidString)")), logKeys: keys), file)
+            return (AppModel(api: fake, tokens: MemoryTokenStore(), logFile: file, defaults: try #require(UserDefaults(suiteName: "poopalz.tests.\(UUID().uuidString)")), logKeys: keys, beforeLogFile: logFiles.pass), file)
         }
         let (old, _) = try phone("old")
         try await signsIn("ari", old, fake)
@@ -2624,11 +2641,12 @@ struct AppModelTests {
         await new.logSaved()
         #expect(new.logUnsaved)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: own.url.path)
+        logFiles.shut()
         await fake.holdBackups(false)
-        // The moment it's here, with its save under way.
-        for _ in 0..<100_000 where !new.log.entries.contains(where: { $0.type == .goodOl }) { await Task.yield() }
+        await until { new.log.entries.contains { $0.type == .goodOl } }
         #expect(new.isSaving)
         new.logPrivately(.pizza)
+        logFiles.open()
         await syncing.value
         await new.logSaved()
         #expect(new.log.count == 4)
@@ -2636,38 +2654,35 @@ struct AppModelTests {
         #expect(try file.load() == new.log)
     }
 
-    @MainActor private final class Seen { var saving = false }
-
     @Test func anAccountDeletedDuringASaveLeavesNothing() async throws {
         let fake = service(for: "ari")
-        let model = try await ariHasALongLog(fake)
+        let model = try await ariIsHere(fake)
+        logFiles.shut()
         model.logPrivately(.pizza)
         #expect(model.isSaving)
         #expect(model.savingTime != nil, "iOS could put the app to sleep halfway")
-        let seen = Seen()
-        withObservationTracking { _ = model.account } onChange: { MainActor.assumeIsolated { seen.saving = model.isSaving } }
-        try await model.deleteAccount()
-        #expect(seen.saving, "The save was over before the log was deleted, so this shows nothing")
+        let deleting = Task { try await model.deleteAccount() }
+        await until { model.account == nil }
+        #expect(model.isSaving && model.log.count == 0)
+        logFiles.open()
+        try await deleting.value
         await until { !model.isSaving }
-        #expect(model.savingTime == nil)
+        #expect(!model.isSaving && model.savingTime == nil)
         #expect(model.log.count == 0)
-        #expect(!keepsLog(of: "ari"))
-        try await Task.sleep(for: .milliseconds(300))
         #expect(!keepsLog(of: "ari"), "The save brought it back")
         #expect(self.model(fake).log.count == 0)
     }
 
     @Test func signingInWhileALogIsBeingDeletedLosesNothing() async throws {
         let fake = service(for: "ari")
-        let model = try await ariHasALongLog(fake)
-        // Thousands of damaged ones go first, so the delete is still going when the guest logs.
-        for n in 0..<6000 { try Data().write(to: mainLog.url.appendingPathExtension("damaged-\(n)")) }
-        model.logPrivately(.pizza)
+        let model = try await ariIsHere(fake)
+        logFiles.shut()
         let deleting = Task { try await model.deleteAccount() }
-        for _ in 0..<100_000 where model.account != nil { await Task.yield() }
+        await until { model.account == nil }
         try await signsIn("guest", model, fake)
-        #expect(mainLog.exists, "It was gone before the guest logged one, so this shows nothing")
         model.logPrivately(.coffee)
+        #expect(mainLog.exists && model.log.entries.map(\.type) == [.coffee])
+        logFiles.open()
         try await deleting.value
         await model.logSaved()
         #expect(!keepsLog(of: "ari"))
@@ -2817,15 +2832,8 @@ struct AppModelTests {
     /// The network came back while the log was still being saved.
     @Test func oneSentDuringItsSaveIsNotSaidToBeWaiting() async throws {
         let fake = service(for: "ari")
-        let model = try await ariHasALongLog(fake)
-        await model.logSaved()
-        await fake.setOffline(true)
-        let dropping = Task { await model.drop(.pizza, to: .all) }
-        for _ in 0..<100_000 where !model.offline { await Task.yield() }
-        await fake.setOffline(false)
-        await model.flushOutbox(force: true)
-        #expect(model.outbox.isEmpty && model.isSaving)
-        let result = await dropping.value
+        let model = try await ariIsHere(fake)
+        let result = try await drop(.pizza, model, fake) {}
         #expect(result.outcome != .queued && result.dropID != nil)
         let loo = model.celebration(of: .pizza, result, to: .all, dropID: result.dropID)
         #expect(loo.sent && loo.message != AppModel.queuedWords)
@@ -2835,19 +2843,22 @@ struct AppModelTests {
     private func drop(_ type: PooType, _ model: AppModel, _ fake: FakePoopalzService, then: () async -> Void) async throws -> (entry: UUID, outcome: AppModel.DropOutcome, dropID: String?) {
         await model.logSaved()
         await fake.setOffline(true)
+        logFiles.shut()
         let dropping = Task { await model.drop(type, to: .all) }
-        for _ in 0..<100_000 where !model.outbox.items.contains(where: { $0.type == type && $0.attempts > 0 }) { await Task.yield() }
+        await until { model.outbox.items.contains { $0.type == type && $0.attempts > 0 } }
+        #expect(model.outbox.items.contains { $0.type == type && $0.attempts > 0 })
         await fake.setOffline(false)
         await then()
         await model.flushOutbox(force: true)
         #expect(model.outbox.isEmpty && model.isSaving)
+        logFiles.open()
         return await dropping.value
     }
 
     /// The loo the 🚨 was sent from had asked to hear about the same poo.
     @Test(arguments: [false, true], [false, true]) func whatAWarningBecameIsNotLeftWaiting(duringTheSave: Bool, looStillOpen: Bool) async throws {
         let fake = service(for: "ari")
-        let model = try await ariHasALongLog(fake)
+        let model = try await ariIsHere(fake)
         await fake.setOffline(true)
         let warned = await model.drop(.warning, to: .all)
         var first: WheelScreen.Celebration? = model.celebration(of: .warning, warned, to: .all, dropID: nil)
@@ -2875,7 +2886,7 @@ struct AppModelTests {
 
     @Test func oneRefusedDuringItsSaveHasNoLooOfItsOwn() async throws {
         let fake = service(for: "ari")
-        let model = try await ariHasALongLog(fake)
+        let model = try await ariIsHere(fake)
         #expect(await model.drop(.warning, to: .all).dropID != nil)
         let result = try await drop(.goodOl, model, fake) {
             await fake.setFailNextDrops(1, with: .api(status: 400, code: "not_a_pal", message: "You can only drop on your pals."))
@@ -2896,6 +2907,23 @@ struct AppModelTests {
         #expect(!mainLog.loose.exists)
         #expect(defaults.object(forKey: "poopalz.looseOwner") == nil, "What's logged with nobody signed in would never be seen")
         #expect(model.log.count == 0)
+    }
+
+    @Test func whatIsLoggedWhileALeftoverFileIsBeingDeletedIsNobodysElse() async throws {
+        let fake = service(for: "ari")
+        let model = try await ariLeavesALooseFile(fake)
+        try keepsLoose(false)
+        logFiles.shut()
+        let deleting = Task { try await model.deleteAccount() }
+        await until { model.account == nil }
+        model.logPrivately(.pizza)
+        #expect(mainLog.loose.exists)
+        logFiles.open()
+        try await deleting.value
+        await model.logSaved()
+        #expect(defaults.object(forKey: "poopalz.looseOwner") == nil)
+        #expect(model.log.entries.map(\.type) == [.pizza])
+        #expect(self.model(fake).log.entries.map(\.type) == [.pizza])
     }
 
     @Test func oneSentBeforeItsLooOpensIsNotLeftWaiting() async throws {

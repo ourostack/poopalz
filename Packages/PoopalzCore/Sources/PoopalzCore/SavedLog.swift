@@ -4,6 +4,9 @@ import Foundation
 ///
 /// Only this may write or delete its file, so never have two for the same one.
 @MainActor public final class SavedLog {
+    /// How many entries to do between two chances for a tap. At 32, a log of 1,500 holds the main thread for 2 to 3 ms at a time.
+    public static let piece = 32
+
     public let file: GutLogFile
     /// Whether the last try didn't work, so the file isn't what it should be. The next change tries again, and so does ``retry()``.
     public private(set) var failed = false
@@ -14,6 +17,7 @@ import Foundation
 
     private var keeper: LogKeeper
     private var task: Task<Void, Never>?
+    private var whenErased: (@MainActor () -> Void)?
     private let piece: Int
     private let io: IO
     private let changed: @MainActor (SavedLog) -> Void
@@ -22,10 +26,10 @@ import Foundation
     public var log: GutLog { keeper.log }
     public var busy: Bool { task != nil }
 
-    /// Opens the file. `piece` is how many entries to do between two chances for a tap. `changed` hears of a new `log`, and
-    /// of saves that begin and end.
-    public convenience init(_ file: GutLogFile, piece: Int, changed: @escaping @MainActor (SavedLog) -> Void = { _ in }) {
-        self.init(file, piece: piece, io: IO(file), changed: changed)
+    /// Opens the file. `changed` hears of a new `log`, and of saves that begin and end. `beforeFile` runs before each time the
+    /// file is read, written or deleted, so a test can hold it up.
+    public convenience init(_ file: GutLogFile, beforeFile: @escaping @MainActor () async -> Void = {}, changed: @escaping @MainActor (SavedLog) -> Void = { _ in }) {
+        self.init(file, piece: Self.piece, io: IO(file, before: beforeFile), changed: changed)
     }
 
     /// What it does with the file, away from the main thread.
@@ -35,11 +39,11 @@ import Foundation
         var setAside: @Sendable () async throws -> Void
         var delete: @Sendable () async throws -> Void
 
-        init(_ file: GutLogFile) {
-            read = { try file.bytes() }
-            write = { try file.write(Data($0)) }
-            setAside = { try file.setAside() }
-            delete = { try file.delete() }
+        init(_ file: GutLogFile, before: @escaping @MainActor () async -> Void = {}) {
+            read = { await before(); return try file.bytes() }
+            write = { await before(); try file.write(Data($0)) }
+            setAside = { await before(); try file.setAside() }
+            delete = { await before(); try file.delete() }
         }
     }
 
@@ -58,8 +62,10 @@ import Foundation
     }
 
     /// Empties the log at once, and deletes its file once a write that's already going has ended. A change from here on
-    /// starts a new log. If the file can't be deleted, what it holds never comes back into `log`.
-    public func erase() {
+    /// starts a new log. If the file can't be deleted, what it holds never comes back into `log`. `then` runs once it has been,
+    /// however many tries that takes, and before anything new is written there.
+    public func erase(then: (@MainActor () -> Void)? = nil) {
+        whenErased = then ?? whenErased
         keeper = LogKeeper(GutLog(), piece: piece)
         (erasing, failed, unread) = (true, false, false)
         start()
@@ -90,6 +96,8 @@ import Foundation
                 let io = io
                 guard (try? await Task.detached { try await io.delete() }.value) != nil else { return false }
                 erasing = false
+                whenErased?()
+                whenErased = nil
             } else if let number = keeper.save() {
                 guard await save(number) else { return false }
             }

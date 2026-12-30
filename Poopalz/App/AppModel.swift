@@ -164,8 +164,7 @@ final class AppModel {
     var isSaving: Bool { savers.values.contains(where: \.busy) }
     /// Held while one has.
     @ObservationIgnored private(set) var savingTime: ExtraTime?
-    /// How many entries of a log to save between two chances for a tap.
-    private let savedAtOnce: Int
+    private let beforeLogFile: @MainActor () async -> Void
     private let outboxFile: OutboxFile
     private let defaults: UserDefaults
     private let now: () -> Date
@@ -173,7 +172,7 @@ final class AppModel {
     /// Shows the API this is the real app. Nil when the API is a fake.
     @ObservationIgnored var realApp: RealApp?
 
-    init(api: any PoopalzService, tokens: any TokenStore, logFile: GutLogFile, defaults: UserDefaults, logKeys: any LogKeyStore = MemoryLogKeyStore(), permission: PushPermission = .system, whereabouts: @escaping @MainActor (_ asking: Bool) async -> Whereabouts = Whereabouts.now(asking:), now: @escaping () -> Date = Date.init, savedAtOnce: Int = 32) {
+    init(api: any PoopalzService, tokens: any TokenStore, logFile: GutLogFile, defaults: UserDefaults, logKeys: any LogKeyStore = MemoryLogKeyStore(), permission: PushPermission = .system, whereabouts: @escaping @MainActor (_ asking: Bool) async -> Whereabouts = Whereabouts.now(asking:), now: @escaping () -> Date = Date.init, beforeLogFile: @escaping @MainActor () async -> Void = {}) {
         self.api = api
         self.tokens = tokens
         self.permission = permission
@@ -185,7 +184,7 @@ final class AppModel {
         outboxFile = OutboxFile(url: logFile.url.deletingLastPathComponent().appendingPathComponent("outbox.json"))
         self.defaults = defaults
         self.now = now
-        self.savedAtOnce = savedAtOnce
+        self.beforeLogFile = beforeLogFile
         backup = LogBackup(api: api, keys: logKeys, defaults: defaults, now: now)
         privatePictures = PrivatePictures(beside: logFile.url)
         bowl = InnerBowl(keys: logKeys, defaults: defaults)
@@ -597,7 +596,7 @@ final class AppModel {
         let theirs = files.map(saver(of:))
         for one in theirs {
             privatePictures.delete(one.log.entries.map(\.id))
-            one.erase()
+            erase(one)
         }
         if logID == id {
             logID = nil
@@ -644,14 +643,21 @@ final class AppModel {
     /// The one that saves this file. There's never a second.
     private func saver(of file: GutLogFile) -> SavedLog {
         if let open = savers[file.url] { return open }
-        let new = SavedLog(file, piece: savedAtOnce) { [weak self] in self?.heard(from: $0) }
+        let new = SavedLog(file, beforeFile: beforeLogFile) { [weak self] in self?.heard(from: $0) }
         savers[file.url] = new
         return new
     }
 
+    /// Once the loose log is gone, the next one is nobody's yet.
+    private func erase(_ one: SavedLog) {
+        guard one.file.url == logFile.loose.url else { return one.erase() }
+        one.erase { [weak self] in
+            self?.defaults.removeObject(forKey: Keys.looseOwner)
+            self?.showLog()
+        }
+    }
+
     private func heard(from one: SavedLog) {
-        // Whoever is here when it goes, nobody is still to get it.
-        if one.file.url == logFile.loose.url, !isHere(one.file) { defaults.removeObject(forKey: Keys.looseOwner) }
         if one === saver { showLog() }
         if isSaving {
             savingTime = savingTime ?? ExtraTime()
@@ -720,7 +726,7 @@ final class AppModel {
             guard await mine.saved() else { return }
             let other = saver(of: file)
             guard !other.unread, other.log == found else { return letGo(of: other) }
-            other.erase()
+            erase(other)
         }
     }
 

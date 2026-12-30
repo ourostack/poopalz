@@ -138,9 +138,10 @@ import Testing
         let disk = Disk(), new = entry(2)
         let saved = SavedLog(file, piece: 1, io: io(disk))
         await disk.fail(deletes: true)
-        saved.erase()
+        var filesWhenErased: [Bool] = []
+        saved.erase { filesWhenErased.append(self.file.exists) }
         #expect(await !saved.saved())
-        #expect(saved.failed && saved.erasing)
+        #expect(saved.failed && saved.erasing && filesWhenErased.isEmpty)
         saved.change { $0.add(new) }
         #expect(await !saved.saved())
         #expect(ids(saved.log) == [new.id])
@@ -150,6 +151,7 @@ import Testing
         #expect(await saved.saved())
         #expect(ids(saved.log) == [new.id])
         #expect(ids(try file.load()) == [new.id])
+        #expect(filesWhenErased == [false], "Told once, before the new log was written")
     }
 
     @Test func tenChangesInOneTurnReadAndWriteAtMostTwice() async throws {
@@ -169,7 +171,7 @@ import Testing
         let (folder, broken, one) = (file.url.deletingLastPathComponent(), Data("damaged".utf8), entry(1))
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try broken.write(to: file.url)
-        let saved = SavedLog(file, piece: 1)
+        let saved = SavedLog(file)
         #expect(saved.unread)
         saved.change { $0.add(one) }
         #expect(await saved.saved())
@@ -184,7 +186,7 @@ import Testing
         let old = entry(1), new = entry(2)
         try file.save(GutLog(entries: [old]))
         try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: file.url.path)
-        let saved = SavedLog(file, piece: 1)
+        let saved = SavedLog(file)
         #expect(saved.unread)
         saved.change { $0.add(new) }
         #expect(await !saved.saved())
@@ -200,12 +202,46 @@ import Testing
     /// Whoever listens can hold on to something for as long as there's saving to do.
     @Test func aSaveIsHeardOfFromItsStartToItsEnd() async {
         var heard: [Bool] = []
-        let saved = SavedLog(file, piece: 1) { heard.append($0.busy) }
+        let saved = SavedLog(file) { heard.append($0.busy) }
         let one = entry(1)
         saved.change { $0.add(one) }
         #expect(heard == [true])
         #expect(await saved.saved())
         #expect(heard.last == false)
         #expect(!heard.dropLast().contains(false))
+    }
+
+    /// The longest step of three saves of 1,500 entries, in milliseconds. It counts only this thread's own work, so nothing
+    /// else on a busy machine can change it.
+    private func longestStep(piece: Int) -> Double {
+        let log = GutLog(entries: (0..<1_500).map(entry))
+        var (keeper, file, longest) = (LogKeeper(log, piece: piece), LogWriter.bytes(of: log), 0.0)
+        func timed<T>(_ step: () -> T) -> T {
+            let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+            defer { longest = max(longest, Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start) / 1_000_000) }
+            return step()
+        }
+        for n in 0..<3 {
+            let new = entry(2_000 + n)
+            timed { keeper.change { $0.add(new) } }
+            guard let number = keeper.save() else { break }
+            var got = LogKeeper.Got.go
+            while let want = timed({ keeper.next(got, of: number) }), want != .saved {
+                switch want {
+                case .read: got = .file(file)
+                case .write(let bytes): (file, got) = (bytes, .done)
+                default: got = .go
+                }
+            }
+        }
+        #expect(keeper.kept == 3)
+        return longest
+    }
+
+    @Test func noStepOfALongSaveCanHoldUpATap() {
+        let (pieces, whole) = (longestStep(piece: SavedLog.piece), longestStep(piece: .max / 3))
+        print("Longest step to save 1,500 entries: \(pieces) ms in pieces, \(whole) ms whole")
+        #expect(pieces < 16, "A tap can miss a frame")
+        #expect(pieces < whole / 5)
     }
 }
