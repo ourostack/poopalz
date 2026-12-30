@@ -235,7 +235,7 @@ interface Missed { from_id: string; kind: string; payload: string; created_at: s
 /** What's saved in a missed push's payload to say it as it is by then. It's taken out before it goes. */
 interface Kept extends Pick<PushMessage, "theirs" | "streak"> { news: News | null; line: number }
 
-/** A phone can get pushes now: sends it the newest three things it missed, oldest first, and forgets the rest. What doesn't go is kept. */
+/** A phone can get pushes now: sends it the newest three things it missed, oldest first, and forgets the rest. Opened invites only get the room that's left. What doesn't go is kept. */
 export async function sendMissed(env: Env, accountId: string, device: Device): Promise<void> {
   if (!pushConfigured(env, device)) return;
   const until = patience();
@@ -244,7 +244,7 @@ export async function sendMissed(env: Env, accountId: string, device: Device): P
   const fresh = `SELECT rowid FROM missed m WHERE account_id = ?1 AND created_at > ?2
      AND NOT EXISTS (SELECT 1 FROM pals WHERE account_id = ?1 AND pal_id = m.from_id AND muted = 1)
      AND ${MISSED_IS_NEWS}
-     ORDER BY created_at DESC LIMIT 3`;
+     ORDER BY kind LIKE 'invite %', created_at DESC LIMIT 3`;
   const [, left] = await env.DB.batch<Missed & Since>([
     env.DB.prepare(`DELETE FROM missed WHERE account_id = ?1 AND rowid NOT IN (${fresh})`).bind(accountId, missedSince()),
     env.DB.prepare(

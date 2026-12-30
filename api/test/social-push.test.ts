@@ -214,6 +214,16 @@ describe("an invite that's opened", () => {
     expect(sent).toHaveLength(3);
   });
 
+  it("never pushes out a request, however many are opened after it", async () => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    const codes = [await invited(ari), await invited(ari), await invited(ari)];
+    await post(sam, "/v1/requests", { handle: ari.handle });
+    for (const code of codes) await openOnTheWeb(code);
+    await allowPushes(ari);
+    expect(sent.filter((words) => words.includes("wants to be your pal"))).toHaveLength(1);
+    expect(sent).toHaveLength(3);
+  });
+
   it("isn't told of a link anybody can use, one taken back, or one they've already joined with", async () => {
     const [ari, sam] = [await account("Ari"), await account("Sam")];
     const [back, joined] = [await invited(ari), await invited(ari)];
