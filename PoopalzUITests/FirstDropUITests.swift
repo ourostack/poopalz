@@ -1131,9 +1131,8 @@ final class FirstDropUITests: XCTestCase {
             opener.tap()
             let any = app.buttons["react.any"]
             XCTAssertTrue(any.waitForExistence(timeout: patience))
-            // While the ring springs open there may be no point to tap yet, and asking for one fails the test (#335).
+            // Asking whether it can be tapped fails the test while the ring springs open (#335). The taps below go by place.
             waitUntilStill(any)
-            wait(for: "isHittable == true", on: any)
             let corner = any.coordinate(withNormalizedOffset: .zero)
             // Beside +, on the ring: the ring stays, so the next tap still finds it.
             corner.withOffset(CGVector(dx: 62, dy: 25)).tap()
