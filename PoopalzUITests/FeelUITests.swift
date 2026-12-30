@@ -239,6 +239,26 @@ final class FeelUITests: XCTestCase {
             feel.expect(feel.nothingOpensUnasked())
         }
     }
+    /// Your pals' newest, under the wheel on a shut iPhone Duo, stays put as you send, until the loo covers it. A line that
+    /// was there for a moment once pushed it down (#285). Your poo holds a pose here, as jumping about is his job.
+    func testNothingJumpsAsYouSend() {
+        let send = { [self] in
+            let app = XCUIApplication()
+            app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES",
+                                   "-PoopalzTab", "wheel", "-PoopalzPosture", "closed", "-PoopalzLine", "0"]
+            app.launchEnvironment = OuroFeel.injectedRecorderEnvironment ?? [:]
+            app.launch()
+            let drop = sendInItsPlace(in: app)
+            XCTAssertTrue(app.descendants(matching: .any)["cover.newest"].firstMatch.waitForExistence(timeout: patience), "Your pals' newest didn't show")
+            let result = OuroFeel(app).nothingJumpsAndComesBack { drop.tap() }
+            XCTAssertTrue(app.descendants(matching: .any)["celebration.done"].firstMatch.waitForExistence(timeout: patience), "Nothing was sent")
+            return result
+        }
+        var result = send(), tries = 1
+        // The first loo on a cold simulator holds the app for over a second, which hides what the check looks for.
+        while tries < 3, !result.passed, result.detections.isEmpty { (result, tries) = (send(), tries + 1) }
+        OuroFeel(XCUIApplication()).expect(result)
+    }
     /// Changing your mind halfway never makes anything jump: the reactions put away as they fan out go back from where they are.
     func testMovementsCarryOn() {
         let app = XCUIApplication()
