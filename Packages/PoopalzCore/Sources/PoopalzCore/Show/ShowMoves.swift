@@ -61,7 +61,7 @@ extension Show {
             let from = now(props[i].there, t)
             props[i].there = { var new = Moving(to); (new.from, new.at) = (from, max(t, to == 1 ? settled : t)); return new }()
         }
-        props.removeAll { $0.there.to == 0 && now($0.there, t) <= 0 }
+        props = props.filter { $0.there.to != 0 || now($0.there, t) > 0 }
         return done
     }
 
