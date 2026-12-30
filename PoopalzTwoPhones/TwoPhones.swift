@@ -407,7 +407,7 @@ final class TwoPhones: XCTestCase {
         phone.shot("back-in-after-jordan-left")
         // Once it has been up long enough to read, it isn't said again next time. If the first visit were told again too,
         // this would say something else by now.
-        Thread.sleep(forTimeInterval: 14)
+        try await Task.sleep(for: .seconds(14))
         XCTAssertTrue(jordanCameBy.exists, "the visit you were both there for was told again")
         try tap(phone, "visit.done")
         XCTAssertTrue(app.buttons["play.area"].waitForNonExistence(timeout: patience))
@@ -422,7 +422,7 @@ final class TwoPhones: XCTestCase {
         XCTAssertTrue(app.buttons["celebration.done"].exists, "this one is a poo, with a flush")
         phone.shot("the-next-visit")
         // With two visits to tell about it would soon say something else.
-        Thread.sleep(forTimeInterval: 20)
+        try await Task.sleep(for: .seconds(20))
         XCTAssertTrue(jordanCameBy.exists, "the visit from before was told again")
         try tap(phone, "celebration.done")
         XCTAssertTrue(app.buttons["play.area"].waitForNonExistence(timeout: patience))
@@ -455,7 +455,7 @@ final class TwoPhones: XCTestCase {
         let pals = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'feed.name' AND label BEGINSWITH[c] 'Riley'"))
         XCTAssertTrue(pals.firstMatch.waitForExistence(timeout: patience))
         // It opens with the feed it had, so the new one gets time to come.
-        Thread.sleep(forTimeInterval: 15)
+        try await Task.sleep(for: .seconds(15))
         XCTAssertEqual(pals.count, 1, "coming back looks like another poo in Jordan's feed")
         phone.shot("one-poo-in-jordans-feed")
         phone.goHome()
