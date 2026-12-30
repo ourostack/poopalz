@@ -1,0 +1,41 @@
+name: Probe the pooping set-up on iOS 27
+on: { push: { branches: [probe/435-set-up] } }
+permissions: { contents: read }
+jobs:
+  walk:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: xcode-27, test: testReadyMade }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/select-xcode
+      - continue-on-error: true
+        run: |
+          set -uo pipefail
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/x.sh" https://raw.githubusercontent.com/ourostack/ouro-ui-apple/c033da3a75dcb42bddb8e678777a69ac922a3212/scripts/install-xcodegen.sh
+          bash "$RUNNER_TEMP/x.sh" --prefix "$RUNNER_TEMP/xcodegen"; export PATH="$RUNNER_TEMP/xcodegen/bin:$PATH"
+          xcodegen generate
+          SIM="$(xcrun simctl list devices available -j | python3 -c '
+          import json,re,sys
+          d=json.load(sys.stdin)["devices"]
+          for k in sorted([k for k in d if re.search(r"iOS-[\d-]+$", k)], key=lambda k:[int(x) for x in k.split("iOS-")[-1].split("-")], reverse=True):
+              for v in d[k]:
+                  if v["name"].startswith("iPhone 1"): print(v["udid"]); sys.stderr.write(k+" "+v["name"]+"\n"); sys.exit()
+          ')"
+          xcrun simctl boot "$SIM"; xcrun simctl bootstatus "$SIM" -b >/dev/null
+          mkdir -p out
+          xcodebuild test -quiet -project Poopalz.xcodeproj -scheme Poopalz -destination "id=$SIM" -only-testing:PoopalzUITests/PoopingProbe/${{ matrix.test }} -resultBundlePath out/T.xcresult CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO > out/log.txt 2>&1 || true
+          grep -E "PROBE|error:" out/log.txt | sort -u | head -80 || true
+          xcrun xcresulttool export attachments --path out/T.xcresult --output-path out/all || true
+          jq -r '.[].attachments[] | "\(.exportedFileName)\t\(.suggestedHumanReadableName)"' out/all/manifest.json | while IFS=$'\t' read -r f n; do
+            n="$(echo "$n" | sed -E 's/_[0-9]+_[0-9A-F-]+(\.[a-z]+)$/\1/')"
+            case "$f" in *.png) sips -s format jpeg --resampleWidth 500 "out/all/$f" --out "out/${n%.png}.jpg" >/dev/null;; *.txt) cp "out/all/$f" "out/$n";; esac
+          done
+          rm -rf out/all out/T.xcresult; true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "walk-${{ matrix.test }}", path: out }

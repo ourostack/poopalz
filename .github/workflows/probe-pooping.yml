@@ -1,0 +1,40 @@
+name: Probe the pooping set-up by hand
+on: { push: { branches: [probe/435-set-up] } }
+permissions: { contents: read }
+jobs:
+  walk:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-26, test: testByHand }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/select-xcode
+      - continue-on-error: true
+        run: |
+          set +e -uo pipefail
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/x.sh" https://raw.githubusercontent.com/ourostack/ouro-ui-apple/c033da3a75dcb42bddb8e678777a69ac922a3212/scripts/install-xcodegen.sh
+          bash "$RUNNER_TEMP/x.sh" --prefix "$RUNNER_TEMP/xcodegen"; export PATH="$RUNNER_TEMP/xcodegen/bin:$PATH"
+          xcodegen generate
+          pick() { xcrun simctl list runtimes -j | jq -r '[.runtimes[]|select(.isAvailable and .platform=="iOS")|. + {v:(.version|split(".")|map(tonumber))}|select(.v[0]==26 and .v[1]<=3)]|max_by(.v)|if . then .bundlePath else empty end'; }
+          xcrun simctl list runtimes; RT="$(pick)"
+          if [ -z "$RT" ]; then echo "PROBE downloading 26.3"; xcodebuild -downloadPlatform iOS -buildVersion 26.3 | tail -3; RT="$(pick)"; fi
+          SIM=""; for d in "iPhone 17" "iPhone 17 Pro" "iPhone 16"; do SIM="$(xcrun simctl create probe-hand "$d" "$RT")" && [ -n "$SIM" ] && break; done; echo "PROBE on $RT $SIM"
+          xcrun simctl boot "$SIM"; xcrun simctl bootstatus "$SIM" -b >/dev/null
+          mkdir -p out
+          xcodebuild test -quiet -project Poopalz.xcodeproj -scheme Poopalz -destination "id=$SIM" -only-testing:PoopalzUITests/PoopingProbe/${{ matrix.test }} -resultBundlePath out/T.xcresult CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO > out/log.txt 2>&1 || true
+          xcrun simctl spawn "$SIM" log show --last 30m --style compact --predicate '(process == "Shortcuts" OR process == "siriactionsd" OR process == "linkd") AND (messageType == error OR messageType == fault OR eventMessage CONTAINS "oopal")' 2>/dev/null | tail -4000 > out/shortcuts.txt
+          grep -iE "AppShortcutsProvider|went wrong" out/shortcuts.txt | cut -c1-300 | sort | uniq | tail -15
+          grep -E "PROBE|error:" out/log.txt | sort -u | head -80 || true
+          xcrun xcresulttool export attachments --path out/T.xcresult --output-path out/all || true
+          jq -r '.[].attachments[] | "\(.exportedFileName)\t\(.suggestedHumanReadableName)"' out/all/manifest.json | while IFS=$'\t' read -r f n; do
+            n="$(echo "$n" | sed -E 's/_[0-9]+_[0-9A-F-]+(\.[a-z]+)$/\1/')"
+            case "$f" in *.png) sips -s format jpeg --resampleWidth 500 "out/all/$f" --out "out/${n%.png}.jpg" >/dev/null;; *.txt) cp "out/all/$f" "out/$n";; esac
+          done
+          rm -rf out/all out/T.xcresult; true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "walk-${{ matrix.test }}", path: out }
