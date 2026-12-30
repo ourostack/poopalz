@@ -229,7 +229,8 @@ final class AppModel {
         if let data = defaults.data(forKey: Keys.pals), let saved = try? JSONDecoder.poopalz.decode([Pal].self, from: data) { (pals, knowsPals) = (saved, true) }
         logID = defaults.string(forKey: Keys.lastHere).map { $0.isEmpty ? nil : $0 } ?? defaults.string(forKey: Keys.logOwner)
         if logID != nil, isSignedIn { logID = account?.id }
-        if !logFile.loose.exists { defaults.removeObject(forKey: Keys.looseOwner) }
+        if !logFile.loose.exists { forgetWhoseLoose() }
+        noteWhoseLoose()
         use(file(of: logID))
         // The app closed before all of theirs was in one file. Whoever hasn't claimed theirs yet waits for `syncLog`.
         if logID != nil { claimLog() }
@@ -262,6 +263,8 @@ final class AppModel {
         static let lastHere = "poopalz.lastHere"
         /// Who the loose log is going to, from when they sign in until it's all in theirs.
         static let looseOwner = "poopalz.looseOwner"
+        /// The first to sign in while there was a loose log, until it's known whether someone else has had it.
+        static let looseNext = "poopalz.looseNext"
         static let pushAsked = "poopalz.pushAsked"
         static let pushAskedAtDrop = "poopalz.pushAskedAtDrop"
         static let onboarded = "poopalz.onboarded"
@@ -668,7 +671,7 @@ final class AppModel {
     func forgetDeletedAccounts() async {
         guard !defaults.bool(forKey: Keys.usedAnotherAPI) else { return }
         let names = defaults.dictionaryRepresentation().keys.filter { $0.hasPrefix(invitedKey("")) }.map { String($0.dropFirst(invitedKey("").count)) }
-        let owners = [defaults.string(forKey: Keys.logOwner), defaults.string(forKey: Keys.looseOwner), logID].compactMap(\.self)
+        let owners = [defaults.string(forKey: Keys.logOwner), looseIsFor, logID].compactMap(\.self)
         for id in Set(names + outboxFile.shelved + logFile.shelved + backup.remembered + owners) where id != account?.id {
             guard (try? await api.accountExists(id: id)) == false, id != account?.id else { continue }
             // Builds up to 1.0 left an export behind on signing out.
@@ -720,9 +723,10 @@ final class AppModel {
     }
 
     private func eraseLog(of id: String?) -> Task<Void, Never> {
+        noteWhoseLoose()
         // For nobody, that's both of the files they could have used, unless someone has them.
         let files = [defaults.string(forKey: Keys.logOwner) == id ? logFile : nil, id.map(logFile.shelf),
-                     defaults.string(forKey: Keys.looseOwner) == id ? logFile.loose : nil].compactMap(\.self)
+                     looseIsFor == id ? logFile.loose : nil].compactMap(\.self)
         let theirs = files.map(saver(of:))
         for one in theirs {
             privatePictures.delete(one.log.entries.map(\.id))
@@ -782,7 +786,7 @@ final class AppModel {
     private func erase(_ one: SavedLog) {
         guard one.file.url == logFile.loose.url else { return one.erase() }
         one.erase { [weak self] in
-            self?.defaults.removeObject(forKey: Keys.looseOwner)
+            self?.forgetWhoseLoose()
             self?.showLog()
         }
     }
@@ -806,7 +810,7 @@ final class AppModel {
     /// Only what's new, as every screen that shows the log is drawn again for it.
     private func showLog() {
         // Nobody is here, and the loose log is already someone's.
-        let hidden = logID == nil && saver.file.url == logFile.loose.url && defaults.string(forKey: Keys.looseOwner) != nil
+        let hidden = logID == nil && saver.file.url == logFile.loose.url && looseIsFor != nil
         let new = hidden ? GutLog() : saver.log
         if log != new { log = new }
         if logUnsaved != saver.failed { logUnsaved = saver.failed }
@@ -827,8 +831,9 @@ final class AppModel {
         if logID == nil {
             if defaults.string(forKey: Keys.logOwner) == nil { defaults.set(id, forKey: Keys.logOwner) }
             // Said before anything moves, so if the app closes halfway the rest still goes to them, and to nobody else.
-            if defaults.string(forKey: Keys.looseOwner) == nil, isHere(logFile.loose) { defaults.set(id, forKey: Keys.looseOwner) }
+            if looseIsFor == nil, isHere(logFile.loose) { defaults.set(id, forKey: Keys.looseNext) }
         }
+        noteWhoseLoose()
         logID = id
         let own = file(of: id)
         if isNew { use(own) }
@@ -836,6 +841,40 @@ final class AppModel {
         let others = [logFile.shelf(for: id), defaults.string(forKey: Keys.looseOwner) == id ? logFile.loose : nil].compactMap(\.self)
         for file in others where file.url != own.url && isHere(file) { fold(file, into: saver) }
         if isNew { backUpLog() }
+    }
+
+    /// Older builds could fail to delete the loose log once it was in someone's, and didn't say whose. So it's for whoever
+    /// has had any of it, deleted since or not, and otherwise for the first to sign in. While a log can't be read, nobody
+    /// can say, and it waits.
+    private func noteWhoseLoose() {
+        guard defaults.string(forKey: Keys.looseOwner) == nil, isHere(logFile.loose), let ids = known(in: logFile.loose) else { return }
+        var allRead = true
+        let main = defaults.string(forKey: Keys.logOwner).map { ($0, logFile) }
+        for (id, file) in [main].compactMap(\.self) + logFile.shelved.map({ ($0, logFile.shelf(for: $0)) }) {
+            guard let theirs = known(in: file) else { allRead = false; continue }
+            if !theirs.isDisjoint(with: ids) { return looseIs(id) }
+        }
+        if allRead, let next = defaults.string(forKey: Keys.looseNext) { looseIs(next) }
+    }
+
+    private func looseIs(_ id: String) {
+        defaults.set(id, forKey: Keys.looseOwner)
+        defaults.removeObject(forKey: Keys.looseNext)
+    }
+
+    /// Whose the loose log is, or will be unless someone else turns out to have had it.
+    private var looseIsFor: String? { defaults.string(forKey: Keys.looseOwner) ?? defaults.string(forKey: Keys.looseNext) }
+
+    private func forgetWhoseLoose() {
+        defaults.removeObject(forKey: Keys.looseOwner)
+        defaults.removeObject(forKey: Keys.looseNext)
+    }
+
+    /// Every entry a log has or had. Nil when it can't be read.
+    private func known(in file: GutLogFile) -> Set<String>? {
+        let open = savers[file.url].flatMap { $0.unread ? nil : $0.log }
+        guard let log = open ?? (try? file.load()) else { return nil }
+        return Set(log.entries.map(\.id.uuidString)).union((log.deleted ?? [:]).keys)
     }
 
     /// Whether there's a file, or something that couldn't be saved to it yet.
@@ -915,6 +954,7 @@ final class AppModel {
     /// Takes what's still to be sent about these out of the outbox. Returns the keys, as a try may have got there unheard.
     private func stopSending(_ entries: Set<UUID>) -> [String] {
         unsendable.formUnion(entries)
+        for entry in entries { stopWaiting(entry, .loggedOnly(Self.deletedWords)) }
         var keys: [String] = []
         changeOutbox(of: owner) { box in
             for item in box.items where item.logEntry.map(entries.contains) == true {
@@ -1069,6 +1109,7 @@ final class AppModel {
     /// From Siri, when Poopalz isn't open. iOS takes its time over what an app that isn't open asks it to send.
     static let queuedAsleepWords = "Logged. Your pals will hear sometime after you're back online. If you swipe Poopalz away, they'll hear once you open it again."
     static let tooOldWords = "It waited a day to send, so your pals weren't told. It's still in your log."
+    static let deletedWords = "You deleted it, so it won't be sent."
     static let signedOutWords = "Logged. Will tell your pals once you've signed in again."
 
     /// Every drop your pals haven't been told about yet, as it's saved. Holds the kind, who to tell and when; never
@@ -1301,7 +1342,8 @@ final class AppModel {
         } catch {
             noteFailure(error, for: owner, in: session)
             if let drop = sentByIPhone[queued.id] { return sentAlready(drop, queued, entry: entry, for: owner) }
-            switch Outbox.disposition(for: error) {
+            let isDeleted = unsendable.contains(entry)
+            switch isDeleted ? .drop : Outbox.disposition(for: error) {
             case .retry:
                 // Finding out here that you're signed out, it waits until you're back.
                 settle(queued, for: owner) { $0.failed(queued.id, now: now()) }
@@ -1311,7 +1353,7 @@ final class AppModel {
                 return (entry, .queued, nil)
             case .drop:
                 settle(queued, for: owner) { $0.remove(queued.id) }
-                let outcome = DropOutcome.loggedOnly("Logged privately. \(error.localizedDescription)")
+                let outcome = DropOutcome.loggedOnly(isDeleted ? Self.deletedWords : "Logged privately. \(error.localizedDescription)")
                 stopWaiting(queued, outcome)
                 return (entry, outcome, nil)
             }
@@ -1349,8 +1391,8 @@ final class AppModel {
 
     /// "It's happening!", from the loo you were waiting in. Your pals hear if they answered the 🚨, and see it land if they're there.
     func land(_ type: PooType, in room: PlayRoom) async {
-        // This says how it went itself.
-        if let mine = brewing(room.dropID) { saysItself(mine.id, in: room) }
+        // From here on it's about the landing, whichever poo that turns out to be. The 🚨 may be too old, or landed already.
+        stillSaysWaiting.removeAll { $0.room == nil || $0.room === room }
         let result = await drop(type, to: .pals([]), brewed: room.dropID)
         let words = { [weak self] (outcome: DropOutcome) -> String in
             if case .sent(let recipients) = outcome, recipients != 0 { return "Your pals can see how it ended." }
@@ -2409,6 +2451,9 @@ final class AppModel {
 
     /// What the wheel shows once a drop is done. With a `dropID`, the pals who were told can come in.
     func celebration(of type: PooType, _ result: (entry: UUID, outcome: DropOutcome, dropID: String?), to audience: Audience, dropID: String?) -> WheelScreen.Celebration {
+        var result = result
+        // Deleted before its loo came up.
+        if result.outcome == .queued, unsendable.contains(result.entry) { result.outcome = .loggedOnly(Self.deletedWords) }
         let sent = if case .sent = result.outcome { true } else { false }
         let told = result.outcome != .sent(recipients: 0)
         let room = room(told ? dropID : nil, type, isPooping: true)
