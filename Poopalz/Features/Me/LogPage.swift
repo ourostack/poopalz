@@ -42,8 +42,7 @@ struct LogScreen: View {
         guard adding != nil else { return }
         adding = nil
         model.addEarlier(kind, at: at, showing: showPals ? .all : .pals([]))
-        if model.logUnsaved { return toast(AppModel.unsavedWords, tone: .destructive) }
-        toast("Added to \(LogDay.title(of: at))", tone: .success)
+        if model.logUnsaved { toast(AppModel.unsavedWords, tone: .destructive) } else { toast("Added to \(LogDay.title(of: at))", tone: .success) }
     }
 }
 
