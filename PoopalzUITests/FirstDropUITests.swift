@@ -7,9 +7,10 @@ final class FirstDropUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    /// First run's last page, "pooping?", has a test of its own.
     private func launch(_ extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES"] + extra
+        app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzReadyMade", "NO"] + extra
         app.launch()
         return app
     }
@@ -282,6 +283,48 @@ final class FirstDropUITests: XCTestCase {
         app.tabBars.buttons["Feed"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["feed.joined"].firstMatch.waitForExistence(timeout: patience))
         proof("feed-joined")
+    }
+
+    /// The last page of first run is whole on the screen, stays until it's answered, and is never seen again.
+    @MainActor func testFirstRunEndsByOfferingPooping() {
+        let app = XCUIApplication()
+        let asNew = ["-PoopalzFakeAPI", "YES", "-PoopalzSeedInvites", "YES", "-PoopalzPings", "never_asked", "-PoopalzReadyMade", "YES"]
+        app.launchArguments = asNew + ["-PoopalzReset", "YES"]
+        app.launch()
+        let solo = app.buttons["duo.solo"], notNow = app.buttons["pooping.notNow"]
+        XCTAssertTrue(solo.waitForExistence(timeout: patience))
+        solo.tap()
+        XCTAssertTrue(app.buttons["pooping.pings"].waitForExistence(timeout: patience), "nobody asked for pings")
+        assertAllShows(app, "pooping.pings", as: "first-run-pooping-pings")
+        app.buttons["pooping.pings"].tap()
+        XCTAssertTrue(app.buttons["pooping.add"].waitForExistence(timeout: patience), "a yes to pings didn't lead to the steps")
+        assertAllShows(app, "pooping.add", as: "first-run-pooping")
+        app.buttons["pooping.add"].tap()
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: patience) || app.state == .runningBackgroundSuspended, "Shortcuts didn't open")
+
+        // iOS can close Poopalz while they're there.
+        app.terminate()
+        app.launchArguments = asNew.map { $0 == "never_asked" ? "on" : $0 }
+        app.launch()
+        XCTAssertTrue(app.buttons["pooping.run"].waitForExistence(timeout: patience), "it didn't come back to the page")
+        assertAllShows(app, "pooping.again", as: "first-run-pooping-back")
+        notNow.tap()
+        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
+        XCTAssertFalse(notNow.exists)
+    }
+
+    /// From the title to `last`, with "Not now" under it.
+    @MainActor private func assertAllShows(_ app: XCUIApplication, _ last: String, as name: String) {
+        waitUntilStill(app.buttons[last])
+        proof(name)
+        let title = app.staticTexts["pooping.title"], notNow = app.buttons["pooping.notNow"], card = app.buttons[last]
+        XCTAssertGreaterThanOrEqual(title.frame.minY, 20, "\(name): the title is behind the clock")
+        XCTAssertLessThan(card.frame.maxY, notNow.frame.minY, "\(name): it runs behind Not now")
+        XCTAssertTrue(card.isHittable && notNow.isHittable, name)
+        XCTAssertFalse(app.scrollViews["pooping.scrolls"].exists, "\(name): it has to scroll")
     }
 
     /// Sending your first invite is when you're asked about notifications, before anyone can join.

@@ -161,12 +161,16 @@ final class AppModel {
     private let outboxFile: OutboxFile
     private let defaults: UserDefaults
     private let now: () -> Date
+    /// Whether this iOS takes the ready-made "pooping?" shortcut, automation and all.
+    let hasReadyMade: Bool
+    static var systemHasReadyMade: Bool { if #available(iOS 27, *) { true } else { false } }
 
     /// Shows the API this is the real app. Nil when the API is a fake.
     @ObservationIgnored var realApp: RealApp?
 
-    init(api: any PoopalzService, tokens: any TokenStore, logFile: GutLogFile, defaults: UserDefaults, logKeys: any LogKeyStore = MemoryLogKeyStore(), permission: PushPermission = .system, whereabouts: @escaping @MainActor (_ asking: Bool) async -> Whereabouts = Whereabouts.now(asking:), now: @escaping () -> Date = Date.init) {
+    init(api: any PoopalzService, tokens: any TokenStore, logFile: GutLogFile, defaults: UserDefaults, logKeys: any LogKeyStore = MemoryLogKeyStore(), permission: PushPermission = .system, whereabouts: @escaping @MainActor (_ asking: Bool) async -> Whereabouts = Whereabouts.now(asking:), hasReadyMade: Bool = AppModel.systemHasReadyMade, now: @escaping () -> Date = Date.init) {
         self.api = api
+        self.hasReadyMade = hasReadyMade
         self.tokens = tokens
         self.permission = permission
         self.whereabouts = whereabouts
@@ -193,6 +197,7 @@ final class AppModel {
         loadWaiting()
         isOnboarded = account?.signIns?.isEmpty == false && defaults.bool(forKey: Keys.onboarded)
         if account != nil, !isOnboarded { step = isSignedIn ? .duo : .signIn }
+        poopingOffer = defaults.string(forKey: Keys.poopingOffer).flatMap(PoopingOffer.init)
         pictures.drew = { [weak self] in
             self?.telemetry.used(.drawing)
             self?.earn(.poocasso)
@@ -229,6 +234,7 @@ final class AppModel {
         static let tooOld = "poopalz.tooOld"
         static let toDelete = "poopalz.toDelete"
         static let pendingInvite = "poopalz.pendingInvite"
+        static let poopingOffer = "poopalz.poopingOffer"
         static let askedPooping = "poopalz.askedPooping"
         static let ranPooping = "poopalz.ranPooping"
         static let zones = "poopalz.zones"
@@ -274,7 +280,8 @@ final class AppModel {
             // `-PoopalzPings real` asks the simulator itself, so a notification can really show.
             let askedPings = UserDefaults.standard.string(forKey: "PoopalzPings")
             let pretendPings = askedPings.flatMap(Pings.init) ?? (config.skipOnboarding && askedPings != "real" ? .on : nil)
-            let model = AppModel(api: fake, tokens: MemoryTokenStore("fake-token"), logFile: GutLogFile(url: dir.appendingPathComponent("gut-log.json")), defaults: defaults, permission: pretendPings.map { .pretend($0) } ?? .system, now: fakeNow())
+            let model = AppModel(api: fake, tokens: MemoryTokenStore("fake-token"), logFile: GutLogFile(url: dir.appendingPathComponent("gut-log.json")), defaults: defaults, permission: pretendPings.map { .pretend($0) } ?? .system,
+                                 hasReadyMade: UserDefaults.standard.object(forKey: "PoopalzReadyMade") == nil ? systemHasReadyMade : UserDefaults.standard.bool(forKey: "PoopalzReadyMade"), now: fakeNow())
             // The new fake has no backup, which would look like another phone turning it off.
             if let id = saved?.id, !model.backup.isOff(accountID: id) { model.backup.forget(accountID: id) }
             let crowd = UserDefaults.standard.integer(forKey: "PoopalzCrowd")
@@ -316,7 +323,10 @@ final class AppModel {
                         model.step = .duo
                         for (code, name) in ["invitekim": "Kim", "invitesam": "Sam", "invitenoa": "Noa"] { model.invited[code] = Invitee(name: name, contact: "+15550100") }
                     }
-                    if config.skipOnboarding { model.finishOnboarding() }
+                    if config.skipOnboarding {
+                        model.poopingOffer = nil
+                        model.finishOnboarding()
+                    }
                     if pretendPings == .broken { await model.noteRegistered(false) }
                 }
             }
@@ -400,6 +410,7 @@ final class AppModel {
             saved.token = nil
             session += 1
             setAccount(saved)
+            poopingOffer = .new
         } catch let error as PoopalzServiceError where error.isProofExpired {
             self.proof = nil
             stepError = error.localizedDescription
@@ -415,6 +426,8 @@ final class AppModel {
         if findable, account?.findable == false { try? await setFindable(true) }
         await refreshPals()
         Task { await flushOutbox(force: true) }
+        // Known before first run ends, so its last page is there at once or not at all.
+        dropDown = await permission.dropDown()
         step = .duo
     }
 
@@ -433,6 +446,7 @@ final class AppModel {
     func finishOnboarding() {
         defaults.set(true, forKey: Keys.onboarded)
         isOnboarded = true
+        settlePoopingOffer()
         if pushAsk != nil { pushAsk = .pals }
         opened()
         Task { await registerForPushIfAllowed() }
@@ -468,6 +482,7 @@ final class AppModel {
         leaveVisit()
         (landed, tappedDrop, joinedIn, pushAsk, pings, dropDown, registered) = (nil, nil, [], nil, nil, nil, nil)
         defaults.removeObject(forKey: Keys.ranPooping)
+        poopingOffer = nil
         LogDocuments.forget()
         pictures.forget()
         step = .signIn
@@ -1653,6 +1668,8 @@ final class AppModel {
     /// Handles a link the app was opened with. A pal invite waits for a yes: here, or by finishing first run.
     func open(_ url: URL) {
         if QuickDrop.matches(url) {
+            // Such as a tap on the "pooping?" they've just tried.
+            if isOnboarded { poopingOffer = nil }
             // Already on the wheel, this still closes a sheet that's up there. See `sheet(_:)`.
             if tab == .wheel { visit += 1 } else { tab = .wheel }
             clearsWheel = true
@@ -2047,6 +2064,7 @@ final class AppModel {
         let (status, dropDown) = (await permission.status(), await permission.dropDown())
         guard account != nil, self.session == session else { return }
         self.dropDown = dropDown
+        settlePoopingOffer()
         pings = switch status {
         case .neverAsked: .neverAsked
         case .off: .off
@@ -2086,6 +2104,24 @@ final class AppModel {
     }
 
     // MARK: "pooping?"
+
+    /// The last page of first run, which offers to set it up. Saved until it's answered, so it's still there if iOS closes Poopalz
+    /// while they're in Shortcuts. It outlives `isOnboarded` turning true, because "Run it once" only works after that.
+    enum PoopingOffer: String { case new, beenToShortcuts }
+    private(set) var poopingOffer: PoopingOffer? { didSet { defaults.set(poopingOffer?.rawValue, forKey: Keys.poopingOffer) } }
+
+    /// Whether that page is what shows now.
+    var offersPooping: Bool { isOnboarded && PoopingAsk.offersSetUp(isNew: poopingOffer != nil, hasReadyMade: hasReadyMade, dropDown: dropDown) }
+
+    func wentToAddPooping() { if poopingOffer != nil { poopingOffer = .beenToShortcuts } }
+
+    /// Set up or not now: either way, on to the wheel.
+    func answerPoopingOffer() { poopingOffer = nil }
+
+    /// Not offered now is never offered, so it can't turn up over the app the day they turn pings on.
+    private func settlePoopingOffer() {
+        if isOnboarded, poopingOffer != nil, !offersPooping { poopingOffer = nil }
+    }
 
     /// Whether the question would drop down here, once that's known.
     private(set) var dropDown: PushPermission.DropDown?

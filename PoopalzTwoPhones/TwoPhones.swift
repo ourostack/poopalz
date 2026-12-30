@@ -29,7 +29,7 @@ final class TwoPhones: XCTestCase {
         // Nobody joins until the API can reach this phone, so the push that comes is the one for the join, not a catch-up.
         if phone.getsPushes { _ = try await Self.ask("device", port: XCTUnwrap(phone.backendPort), or: "this phone never registered for pushes") }
 
-        try tap(phone, "duo.solo")
+        try goSolo(phone)
         try openTab(phone, "Pals")
         let mine = app.buttons["pals.myCode"]
         XCTAssertTrue(mine.waitForExistence(timeout: patience))
@@ -181,7 +181,7 @@ final class TwoPhones: XCTestCase {
         XCTAssertTrue(app.buttons["duo.solo"].waitForExistence(timeout: patience))
         try phone.post("joined")
         try phone.wait(for: "asked", timeout: turn)
-        try tap(phone, "duo.solo")
+        try goSolo(phone)
         let notNow = app.buttons["onboarding.skipNotify"]
         if notNow.waitForExistence(timeout: 20) { try tap(phone, "onboarding.skipNotify") }
         try openTab(phone, "Pals")
@@ -200,7 +200,7 @@ final class TwoPhones: XCTestCase {
         try tap(phone, "invite.share")
         copyFromTheShareSheet(app, patience: patience)
         try tap(phone, "onboarding.skipNotify")
-        try tap(phone, "duo.solo")
+        try goSolo(phone)
         try openTab(phone, "Pals")
         let mine = app.buttons["pals.myCode"]
         XCTAssertTrue(mine.waitForExistence(timeout: patience))
@@ -256,7 +256,7 @@ final class TwoPhones: XCTestCase {
         try tap(phone, "invite.share")
         copyFromTheShareSheet(app, patience: patience)
         try tap(phone, "onboarding.skipNotify")
-        try tap(phone, "duo.solo")
+        try goSolo(phone)
         try openTab(phone, "Pals")
         let mine = app.buttons["pals.myCode"]
         XCTAssertTrue(mine.waitForExistence(timeout: patience))
@@ -393,7 +393,7 @@ final class TwoPhones: XCTestCase {
         try tap(phone, "invite.share")
         copyFromTheShareSheet(app, patience: patience)
         try sayYesToPushes(phone, asked: "Want to know when your pal joins?")
-        try tap(phone, "duo.solo")
+        try goSolo(phone)
         try openTab(phone, "Pals")
         let mine = app.buttons["pals.myCode"]
         XCTAssertTrue(mine.waitForExistence(timeout: patience))
@@ -804,6 +804,15 @@ final class TwoPhones: XCTestCase {
         let turned = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Send it, with \(kind)"), object: middle)
         XCTAssertEqual(XCTWaiter().wait(for: [turned], timeout: patience), .completed, "the wheel didn't turn to \(kind)")
         try tap(phone, "meToo.drop")
+    }
+
+    /// Out of first run without a pal. On iOS 27 it ends by offering "pooping?", which these walks leave for later.
+    @MainActor private func goSolo(_ phone: OuroPhone) throws {
+        try tap(phone, "duo.solo")
+        let notNow = app.buttons["pooping.notNow"], tabs = app.tabBars.firstMatch
+        let end = Date.now.addingTimeInterval(patience)
+        while Date.now < end, !notNow.exists, !tabs.exists { usleep(200_000) }
+        if notNow.exists { try tap(phone, "pooping.notNow") }
     }
 
     @MainActor private func openTab(_ phone: OuroPhone, _ name: String) throws { try phone.tap(app.tabBars.buttons[name], "the \(name) tab", timeout: patience) }

@@ -9,7 +9,10 @@ struct RootView: View {
     var body: some View {
         ZStack {
             Palette.cream.ignoresSafeArea()
-            if model.isOnboarded {
+            if model.offersPooping {
+                PoopingOfferPage()
+                    .transition(.opacity)
+            } else if model.isOnboarded {
                 MainStage()
                     // No zoom: an open Duo's top page measured mid-zoom could keep a title bar 58 points too tall.
                     .transition(.opacity)
@@ -20,6 +23,7 @@ struct RootView: View {
             LaunchHandoff()
         }
         .animation(.smooth(duration: 0.45), value: model.isOnboarded)
+        .animation(.smooth(duration: 0.45), value: model.offersPooping)
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { model.wentAway() }
             if phase == .active { Task { await model.cameToFront() } }

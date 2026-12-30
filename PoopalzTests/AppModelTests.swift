@@ -1743,6 +1743,74 @@ struct AppModelTests {
 
     private func today(_ hour: Int) -> Date { Calendar.current.date(bySettingHour: hour, minute: 0, second: 0, of: Date())! }
 
+    private func model(_ phone: Phone, readyMade: Bool = true, on fake: FakePoopalzService = FakePoopalzService()) -> AppModel {
+        AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, permission: phone.permission, hasReadyMade: readyMade)
+    }
+
+    @Test func aNewAccountIsOfferedPoopingUntilItAnswers() async throws {
+        let phone = Phone()
+        let first = model(phone)
+        await join(first)
+        #expect(first.isOnboarded && first.offersPooping)
+        await first.letPoopingDropDown()
+        #expect(phone.asked == 1)
+        first.wentToAddPooping()
+
+        // iOS closed Poopalz while they were in Shortcuts.
+        let second = model(phone)
+        #expect(second.offersPooping && second.poopingOffer == .beenToShortcuts)
+        await second.cameToFront()
+        #expect(second.offersPooping)
+        second.answerPoopingOffer()
+        #expect(!second.offersPooping && !model(phone).offersPooping)
+    }
+
+    /// The shortcut works from that page, and tapping what it shows leads to the wheel.
+    @Test func poopingRunsFromFirstRun() async throws {
+        let phone = Phone()
+        phone.answered = true
+        let model = model(phone)
+        await join(model)
+        model.poopingPageIsUp = true
+        await model.askIfPooping()
+        model.open(URL(string: "poopalz://pooping/worked")!)
+        await until { model.poopingRun != nil }
+        #expect(model.poopingRun == .worked)
+        #expect(model.offersPooping)
+        model.open(URL(string: "poopalz://drop")!)
+        #expect(!model.offersPooping)
+        #expect(model.tab == .wheel)
+    }
+
+    @Test func nobodyElseIsOfferedPooping() async throws {
+        let phone = Phone()
+        phone.answered = true
+        let old = model(phone, readyMade: false)
+        await join(old)
+        #expect(!old.offersPooping)
+        #expect(!model(phone).offersPooping, "iOS 27 came later")
+
+        await old.signOut()
+        let back = model(phone, on: service(for: "u-sam"))
+        try await back.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        back.finishOnboarding()
+        #expect(back.isOnboarded && !back.offersPooping, "signed in again")
+    }
+
+    /// A no to iOS ends it there and then, so the page can't turn up over the app once they turn pings on.
+    @Test func aNoToPingsIsANoToPooping() async throws {
+        let phone = Phone()
+        phone.says = false
+        let model = model(phone)
+        await join(model)
+        #expect(model.offersPooping)
+        await model.letPoopingDropDown()
+        #expect(!model.offersPooping)
+        phone.says = true
+        await model.registerForPushIfAllowed()
+        #expect(model.dropDown == .shows && !model.offersPooping)
+    }
+
     /// The ready-made shortcut runs this each time a chosen app opens.
     @Test func poopingIsAskedOnceADayAndTryingItDoesntCount() async throws {
         let phone = Phone()
