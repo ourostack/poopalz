@@ -22,9 +22,9 @@ public struct GutLogEntry: Codable, Sendable, Identifiable, Equatable {
             if noticed != nil || !names.isEmpty { noticed = names }
         }
     }
-    private var plainNotices: Set<GutNotice>
+    var plainNotices: Set<GutNotice>
     /// The ones an older app doesn't know, by name.
-    fileprivate var noticed: Set<String>?
+    var noticed: Set<String>?
     /// The shared drop's server id, when it was sent to pals.
     public var dropID: String?
     /// The ones it was before that, as a 🚨 sent again to fewer pals leaves its first drop where it was.
@@ -55,6 +55,9 @@ public struct GutLogEntry: Codable, Sendable, Identifiable, Equatable {
         self.notices = notices
     }
 
+    /// For a reader to fill in.
+    static let blank = GutLogEntry(type: .goodOl, at: Date(timeIntervalSince1970: 0))
+
     private enum CodingKeys: String, CodingKey {
         case id, kind = "type", at, bristol, plainNotices = "notices", noticed, dropID, earlierDrops, editedAt, badges, ate, ateNote, spot, shown, shownAt
     }
@@ -75,14 +78,14 @@ public struct GutLogEntry: Codable, Sendable, Identifiable, Equatable {
 public struct GutLog: Codable, Sendable, Equatable {
     public internal(set) var entries: [GutLogEntry]
     /// When each deleted entry went, by id, so another phone's copy can't bring it back.
-    public private(set) var deleted: [String: Date]?
+    public internal(set) var deleted: [String: Date]?
     /// The shared drops of each entry deleted by itself, by the entry's id. Those go from everybody's feed, and a phone
     /// may only learn of one after the entry has gone. Emptying the whole log leaves feeds alone, so it adds none.
-    public private(set) var deletedDrops: [String: Set<String>]?
+    public internal(set) var deletedDrops: [String: Set<String>]?
     /// Who's in your inner bowl.
-    public private(set) var bowl: Bowl?
+    public internal(set) var bowl: Bowl?
     /// When they last had every place forgotten. Nothing logged up to then keeps one, whichever phone it comes from.
-    public private(set) var forgot: Date?
+    public internal(set) var forgot: Date?
 
     public struct Bowl: Codable, Sendable, Equatable {
         /// Account ids.
@@ -92,7 +95,7 @@ public struct GutLog: Codable, Sendable, Equatable {
 
     public init(entries: [GutLogEntry] = []) { self.entries = entries.sorted(by: Self.inOrder) }
 
-    private static func inOrder(_ a: GutLogEntry, _ b: GutLogEntry) -> Bool { (a.at, a.id.uuidString) < (b.at, b.id.uuidString) }
+    static func inOrder(_ a: GutLogEntry, _ b: GutLogEntry) -> Bool { a.at != b.at ? a.at < b.at : a.id.comesBefore(b.id) }
 
     public mutating func add(_ entry: GutLogEntry) {
         let index = entries.firstIndex { Self.inOrder(entry, $0) } ?? entries.endIndex
@@ -155,7 +158,11 @@ public struct GutLog: Codable, Sendable, Equatable {
     }
 
     public mutating func removeAll(now: Date = Date()) {
-        for entry in entries { deleted = (deleted ?? [:]).merging([entry.id.uuidString: max(now.toTheMillisecond, entry.editedAt ?? .distantPast)], uniquingKeysWith: max) }
+        // All in one go: a copy of `deleted` for each entry would hold up a slow phone.
+        if !entries.isEmpty {
+            let gone = entries.map { ($0.id.uuidString, max(now.toTheMillisecond, $0.editedAt ?? .distantPast)) }
+            deleted = (deleted ?? [:]).merging(gone, uniquingKeysWith: max)
+        }
         entries.removeAll()
     }
 
@@ -167,20 +174,25 @@ public struct GutLog: Codable, Sendable, Equatable {
         entries.removeAll { $0.id == id }
     }
 
+    /// One entry out of two copies of it.
+    static func oneOf(mine: GutLogEntry, theirs: GutLogEntry) -> GutLogEntry {
+        var (kept, other) = (mine.editedAt ?? .distantPast) > (theirs.editedAt ?? .distantPast) ? (mine, theirs) : (theirs, mine)
+        let drops = kept.drops.union(other.drops)
+        // The other copy's, if it knows that this one's was replaced.
+        if let theirs = other.dropID, kept.dropID.map({ other.earlierDrops?.contains($0) == true }) ?? true { kept.dropID = theirs }
+        let earlier = drops.subtracting([kept.dropID].compactMap(\.self))
+        kept.earlierDrops = earlier.isEmpty ? nil : earlier
+        if let badges = other.badges { kept.badges = badges.union(kept.badges ?? []) }
+        (kept.ate, kept.ateNote, kept.noticed, kept.spot) = (kept.ate ?? other.ate, kept.ateNote ?? other.ateNote, kept.noticed ?? other.noticed, kept.spot ?? other.spot)
+        if (other.shownAt ?? .distantPast) > (kept.shownAt ?? .distantPast) { (kept.shown, kept.shownAt) = (other.shown, other.shownAt) }
+        return kept
+    }
+
     /// Two phones' copies as one, by the rules in api/LOG-FORMAT.md.
     public static func merging(phone: GutLog, server: GutLog) -> GutLog {
         let deleted = (phone.deleted ?? [:]).merging(server.deleted ?? [:], uniquingKeysWith: max)
         let entries = Dictionary(phone.entries.map { ($0.id, $0) }, uniquingKeysWith: { $1 }).merging(server.entries.map { ($0.id, $0) }) { mine, theirs in
-            var (kept, other) = (mine.editedAt ?? .distantPast) > (theirs.editedAt ?? .distantPast) ? (mine, theirs) : (theirs, mine)
-            let drops = kept.drops.union(other.drops)
-            // The other copy's, if it knows that this one's was replaced.
-            if let theirs = other.dropID, kept.dropID.map({ other.earlierDrops?.contains($0) == true }) ?? true { kept.dropID = theirs }
-            let earlier = drops.subtracting([kept.dropID].compactMap(\.self))
-            kept.earlierDrops = earlier.isEmpty ? nil : earlier
-            if let badges = other.badges { kept.badges = badges.union(kept.badges ?? []) }
-            (kept.ate, kept.ateNote, kept.noticed, kept.spot) = (kept.ate ?? other.ate, kept.ateNote ?? other.ateNote, kept.noticed ?? other.noticed, kept.spot ?? other.spot)
-            if (other.shownAt ?? .distantPast) > (kept.shownAt ?? .distantPast) { (kept.shown, kept.shownAt) = (other.shown, other.shownAt) }
-            return kept
+            oneOf(mine: mine, theirs: theirs)
         }
         var deletedDrops = (phone.deletedDrops ?? [:]).merging(server.deletedDrops ?? [:]) { $0.union($1) }
         var log = GutLog(entries: entries.values.filter { entry in

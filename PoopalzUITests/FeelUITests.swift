@@ -18,8 +18,7 @@ final class FeelUITests: XCTestCase {
                 app.launch()
                 // The loo, which covers the wheel once you've dropped.
                 if tab == "dropped" {
-                    XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience), "the wheel didn't open")
-                    app.buttons["wheel.drop"].tap()
+                    pressSend(in: app)
                 }
                 if tab == "settings" {
                     XCTAssertTrue(app.buttons["me.settings"].waitForExistence(timeout: patience), "Me didn't open")
