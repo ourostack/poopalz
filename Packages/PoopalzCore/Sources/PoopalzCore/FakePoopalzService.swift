@@ -402,17 +402,26 @@ public actor FakePoopalzService: PoopalzService {
 
     private func deleteBackedUpLog(version: Int, of id: String?) async throws {
         let id = try signedIn(id)
-        guard logs[id] == nil || logs[id]?.version == version else { throw Self.conflict }
+        let trouble = deleteTrouble
+        deleteTrouble = nil
+        guard trouble != .refused, logs[id] == nil || logs[id]?.version == version else { throw Self.conflict }
+        if trouble == .neverArrives { throw PoopalzServiceError.unreachable }
         logs[id] = nil
-        if losingDeleteReply {
-            losingDeleteReply = false
-            throw PoopalzServiceError.unreachable
-        }
+        if trouble == .signalGone { offline = true }
+        if trouble != nil { throw PoopalzServiceError.unreachable }
     }
 
-    private var losingDeleteReply = false
-    /// The next delete of a backup lands, and the phone never hears.
-    public func loseNextDeleteReply() { losingDeleteReply = true }
+    public enum DeleteTrouble: Sendable {
+        /// Another phone saved first.
+        case refused
+        case neverArrives
+        /// It lands, and the phone never hears. With `signalGone` the phone is offline after it.
+        case replyLost, signalGone
+    }
+
+    private var deleteTrouble: DeleteTrouble?
+    /// What goes wrong with the next delete of a backup.
+    public func failNextDelete(_ trouble: DeleteTrouble) { deleteTrouble = trouble }
 
     private static let conflict = PoopalzServiceError.api(status: 409, code: "log_conflict", message: "Another phone saved this log first. Read it again.")
 
