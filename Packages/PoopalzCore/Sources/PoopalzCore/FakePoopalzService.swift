@@ -401,7 +401,15 @@ public actor FakePoopalzService: PoopalzService {
         let id = try signedIn(id)
         guard logs[id] == nil || logs[id]?.version == version else { throw Self.conflict }
         logs[id] = nil
+        if losingDeleteReply {
+            losingDeleteReply = false
+            throw PoopalzServiceError.unreachable
+        }
     }
+
+    private var losingDeleteReply = false
+    /// The next delete of a backup lands, and the phone never hears.
+    public func loseNextDeleteReply() { losingDeleteReply = true }
 
     private static let conflict = PoopalzServiceError.api(status: 409, code: "log_conflict", message: "Another phone saved this log first. Read it again.")
 

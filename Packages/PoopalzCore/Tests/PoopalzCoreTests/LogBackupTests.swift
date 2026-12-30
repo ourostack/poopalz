@@ -158,6 +158,48 @@ private struct Vectors: Decodable {
         #expect(await api.lockedLog?.keyId != lost)
     }
 
+    /// A sync that read the old backup before it was deleted is still out. It mustn't stand in for the one that saves the new one.
+    @Test func startingOverDuringASyncStillSavesANewBackup() async throws {
+        let api = FakePoopalzService(account: Account(id: "acct-1", name: "Ari", handle: "ari_g", inviteCode: "x"))
+        let old = Phone(api, MemoryLogKeyStore())
+        old.drop()
+        await old.sync()
+        let lost = await api.lockedLog?.keyId
+        let new = Phone(api, MemoryLogKeyStore())
+        new.drop()
+        await new.sync()
+        await api.holdBackups(true)
+        let syncing = Task { await new.sync() }
+        for _ in 0..<2000 where await api.heldBackupCount != 1 { try await Task.sleep(for: .milliseconds(1)) }
+        #expect(await api.heldBackupCount == 1)
+        await api.holdNoMoreBackups()
+        try await new.backup.turnOn(accountID: account, droppingBackup: true)
+        await new.sync()
+        await api.letBackupsGo()
+        await syncing.value
+        #expect(new.backup.status == .saved)
+        let saved = try #require(await api.lockedLog)
+        #expect(saved.keyId != lost)
+    }
+
+    /// The old backup is deleted but the phone doesn't hear. That isn't another phone turning backup off.
+    @Test func losingTheReplyToStartingOverDoesNotTurnBackupOff() async throws {
+        let api = FakePoopalzService(account: Account(id: "acct-1", name: "Ari", handle: "ari_g", inviteCode: "x"))
+        let keys = MemoryLogKeyStore()
+        let phone = Phone(api, keys)
+        phone.drop()
+        await phone.sync()
+        // The key is gone, as on a phone restored without its keychain.
+        keys.delete(try #require(await api.lockedLog?.keyId), accountID: account)
+        await phone.sync()
+        #expect(phone.backup.status == .needsKey)
+        await api.loseNextDeleteReply()
+        await #expect(throws: PoopalzServiceError.self) { try await phone.backup.turnOn(accountID: account, droppingBackup: true) }
+        await phone.sync()
+        #expect(phone.backup.status == .saved)
+        #expect(await api.lockedLog != nil)
+    }
+
     @Test func turnedOffOnOnePhoneIsOffOnBoth() async throws {
         let (api, keys) = (FakePoopalzService(account: Account(id: "acct-1", name: "Ari", handle: "ari_g", inviteCode: "x")), MemoryLogKeyStore())
         let (one, two) = (Phone(api, keys), Phone(api, keys))
