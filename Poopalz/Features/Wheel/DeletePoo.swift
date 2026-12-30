@@ -31,8 +31,8 @@ struct DeletePooQuestion: Equatable {
 }
 
 extension View {
-    func deletePooDialog(_ question: Binding<DeletePooQuestion>, onDelete: @escaping () -> Void = {}) -> some View {
-        modifier(DeletePooDialog(question: question, onDelete: onDelete))
+    func deletePooDialog(_ question: Binding<DeletePooQuestion>) -> some View {
+        modifier(DeletePooDialog(question: question))
     }
 
     /// Slides a row aside to a red Delete, which asks first. Nil for a row that isn't yours to delete.
@@ -51,7 +51,6 @@ extension View {
 
 private struct DeletePooDialog: ViewModifier {
     @Binding var question: DeletePooQuestion
-    let onDelete: () -> Void
     @Environment(AppModel.self) private var model
     @Environment(\.ouroToast) private var toast
 
@@ -60,7 +59,6 @@ private struct DeletePooDialog: ViewModifier {
             if let entry = question.entry { model.deletePoo(entry) } else if let drop = question.drop { model.deletePoo(drop: drop) }
             await model.logSaved()
             if model.logUnsaved { toast(AppModel.unsavedWords, tone: .destructive) }
-            onDelete()
         }
     }
 }
