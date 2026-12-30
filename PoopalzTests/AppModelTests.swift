@@ -1615,6 +1615,8 @@ struct AppModelTests {
         let fake = FakePoopalzService(seed: .crowd())
         let model = model(fake)
         await join(model)
+        // However slow the machine, only the answer can end the wait.
+        model.answerPatience = .seconds(600)
         model.open(URL(string: "https://poopalz.com/p/goneaway")!)
         var offered = false
         try await wait { offered = offered || model.offersInvite; return model.inviteIsDead }
@@ -1715,6 +1717,33 @@ struct AppModelTests {
         try await wait { model.inviteIsDead }
         #expect(model.step == .duo)
         #expect(model.stepError == nil)
+    }
+
+    @Test func anInviteTappedOfflineInFirstRunIsAnsweredWhenTheNetworkIsBack() async throws {
+        let links: [(String, String?)] = [("nina4242", "Nina"), ("goneaway", nil)]
+        for (code, name) in links {
+            for leaves in [false, true] {
+                let fake = FakePoopalzService(seed: .init(invites: FakePoopalzService.Seed.crowd().invites))
+                let model = model(fake)
+                model.answerPatience = .seconds(600)
+                try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+                try await model.createAccount(name: "Ari", handle: "poopalz_ari")
+                await fake.setOffline(true)
+                model.open(URL(string: "https://poopalz.com/p/\(code)")!)
+                try await wait { model.stepError != nil }
+                #expect(!model.inviteIsDead, "no answer isn't a no")
+                #expect(model.pendingInvite == code)
+                await fake.setOffline(false)
+                if leaves { model.finishOnboarding() }
+                #expect(!model.offersInvite || !leaves, "it's asked about before it's offered")
+                let answered = { model.inviteIsDead || model.inviter != nil || !model.pals.isEmpty }
+                for _ in 0..<1000 where !answered() { try await Task.sleep(for: .milliseconds(10)) }
+                #expect(model.inviteIsDead == (name == nil))
+                #expect((model.inviter?.name ?? model.pals.first?.name) == name)
+                if name == nil { #expect(!model.offersInvite) }
+                if !leaves { #expect(model.stepError == nil) }
+            }
+        }
     }
 
     @Test func oneReactionEachAndTapAgainToTakeItOff() async throws {

@@ -316,6 +316,8 @@ public actor FakePoopalzService: PoopalzService {
 
     public func addPal(inviteCode: String) async throws -> Pal {
         try check()
+        // A dead one on a slow connection, for the UI tests.
+        if inviteCode == "goneslowly" { try? await Task.sleep(for: .seconds(6)) }
         if inviteCode.lowercased() == account?.inviteCode { throw PoopalzServiceError.api(status: 400, code: "self", message: "That's your own code, silly.") }
         guard var pal = invites[inviteCode.lowercased()] else {
             throw PoopalzServiceError.api(status: 404, code: "invite_not_found", message: "No pal has that invite code.")

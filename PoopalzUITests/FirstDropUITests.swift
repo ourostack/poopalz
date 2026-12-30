@@ -462,7 +462,7 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Dismiss"].firstMatch.isHittable)
         proof("dead-invite-largest-text")
         let solo = app.buttons["duo.solo"].firstMatch
-        for _ in 0..<12 where !solo.isHittable { app.swipeUp() }
+        for _ in 0..<20 where !solo.isHittable { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(solo.isHittable, "the step can't be reached under the note")
     }
 
@@ -515,6 +515,20 @@ final class FirstDropUITests: XCTestCase {
         openDeadInvite(app)
         XCTAssertTrue(app.textFields["pals.code"].firstMatch.waitForNonExistence(timeout: patience))
         proof("dead-invite-duo")
+        // An answer that takes its time leaves what you've opened since alone, and is there when you close it.
+        let note = app.staticTexts["This invite has gone down the drain"].firstMatch
+        app.open(URL(string: "poopalz://p/goneslowly")!)
+        XCTAssertTrue(note.waitForNonExistence(timeout: patience))
+        app.buttons["duo.code"].tap()
+        let code = app.textFields["pals.code"].firstMatch
+        XCTAssertTrue(code.waitForExistence(timeout: patience))
+        code.tap()
+        type("nina", into: code)
+        XCTAssertFalse(code.waitForNonExistence(timeout: 8), "the late answer closed it")
+        XCTAssertEqual(code.value as? String, "nina", "what you typed stays")
+        app.buttons["pals.addClose"].firstMatch.tap()
+        XCTAssertTrue(note.waitForExistence(timeout: patience))
+        wait(for: "isHittable == true", on: note)
     }
 
     /// He comes on, says something, has something to say about being poked, and none of it sends.

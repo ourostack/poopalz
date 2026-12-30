@@ -427,22 +427,29 @@ final class AppModel {
         await refreshPals()
         Task { await flushOutbox(force: true) }
         step = .duo
+        Task { await resumeInvite() }
     }
 
     /// Someone who came from an invite said yes by joining. If it can't be added yet, Pals asks again later.
-    private func acceptInvite() async {
-        guard let code = pendingInvite else { return }
+    /// False when no answer came, so it's worth another try.
+    @discardableResult private func acceptInvite() async -> Bool {
+        guard let code = pendingInvite else { return true }
         do {
             _ = try await addPal(code: code)
-            pendingInvite = nil
+            // Another link may have come while it was asking.
+            if pendingInvite == code { (pendingInvite, stepError) = (nil, nil) }
+        } catch PoopalzServiceError.unreachable {
+            if pendingInvite == code { stepError = PoopalzServiceError.unreachable.localizedDescription }
+            return false
         } catch let error as PoopalzServiceError where error.isUnknownInvite {
             inviteDied(code)
             // You've moved on while it was asking, so the wheel would hide it.
             if isOnboarded, inviteIsDead { tab = .pals }
         } catch {
             stepError = error.localizedDescription
-            if Outbox.disposition(for: error) == .drop { pendingInvite = nil }
+            if Outbox.disposition(for: error) == .drop, pendingInvite == code { pendingInvite = nil }
         }
+        return true
     }
 
     func finishOnboarding() {
@@ -450,6 +457,11 @@ final class AppModel {
         isOnboarded = true
         if pushAsk != nil { pushAsk = .pals }
         opened()
+        // One that couldn't be added in first run is asked about again, so a dead one isn't offered.
+        if pendingInvite != nil, inviter == nil {
+            askWhoInvited()
+            Task { await resumeInvite() }
+        }
         Task { await registerForPushIfAllowed() }
         // So pals can show you theirs, and whatever you took back while signed out goes.
         Task { await syncBowl() }
@@ -1702,14 +1714,17 @@ final class AppModel {
     /// Picks up the invite you came with, also after the phone closed the app halfway through signing up.
     func resumeInvite() async {
         guard let code = pendingInvite else { return }
+        // On a poor connection it keeps asking, so the answer comes when the network does.
+        var pause = 1
         if account != nil, !isOnboarded {
-            await acceptInvite()
+            while pendingInvite == code, !isOnboarded, !(await acceptInvite()) {
+                guard (try? await Task.sleep(for: .seconds(pause))) != nil else { return }
+                pause = min(pause * 2, 30)
+            }
             return
         }
         guard inviter == nil else { return }
         if asking == nil { askWhoInvited() }
-        // On a poor connection it keeps asking, so the name shows up when the network does.
-        var pause = 1
         while pendingInvite == code, inviter == nil {
             do {
                 let from = try await api.inviter(code: code)

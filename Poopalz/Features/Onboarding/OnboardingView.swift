@@ -297,7 +297,8 @@ private struct DuoStep: View {
         .animation(.spring(response: 0.5, dampingFraction: 0.6), value: model.pals.isEmpty)
         .sensoryFeedback(.success, trigger: model.pals.isEmpty)
         .ouroFoldSheet(isPresented: $addingByCode, surface: Palette.cream, closeLabel: nil) { AddPalSheet() }
-        .onChange(of: model.deadInvites) { addingByCode = false }
+        // Tapping an invite closes it. An answer that comes later doesn't, or what you've typed since would go.
+        .onChange(of: model.visit) { addingByCode = false }
         .task {
             while !Task.isCancelled {
                 await model.refreshPals()
