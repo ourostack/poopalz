@@ -18,13 +18,25 @@ extension XCTestCase {
         XCTFail("\(element) never stopped moving", file: file, line: line)
     }
 
-    /// Presses Send once it stays put. While the app opens it can be read before the wheel is laid out, too high up, and a
-    /// tap there pokes the poo in the middle and sends nothing.
+    /// Presses Send once it's in its place.
     func pressSend(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-        let send = app.buttons["wheel.drop"].firstMatch
+        sendInItsPlace(in: app, file: file, line: line).tap()
+    }
+
+    /// Send, once it's below the wheel's middle and stays put. While the app opens it can be read too high up, and a tap
+    /// there pokes the poo in the middle and sends nothing. On a slow Mac it can stay there long enough to look still.
+    func sendInItsPlace(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        let send = app.buttons["wheel.drop"].firstMatch, wheel = app.otherElements["wheel"].firstMatch
         XCTAssertTrue(send.waitForExistence(timeout: patience), "the wheel didn't open", file: file, line: line)
+        let end = Date(timeIntervalSinceNow: patience)
+        while true {
+            let (sends, turns) = MainActor.assumeIsolated { ((try? send.snapshot())?.frame, (try? wheel.snapshot())?.frame) }
+            if let sends, let turns, sends.midY > turns.midY + 1 { break }
+            guard Date() < end else { XCTFail("Send never got below the wheel's middle", file: file, line: line); break }
+            usleep(500_000)
+        }
         waitUntilStill(send, file: file, line: line)
-        send.tap()
+        return send
     }
 
     /// Types, then waits for the field to have it: on a slow runner the next tap can beat the last letters, or all of them.

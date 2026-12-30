@@ -269,7 +269,7 @@ describe("going back in", () => {
     const drop = await went(riley);
     const two = await enter(jordan, drop);
     two.chuck({ emoji: "🌹" });
-    await soon(async () => expect(await waiting(riley)).toHaveLength(1));
+    await soon(async () => expect(await inWords(riley)).toEqual(["Jordan: 🌹"]));
     await leave(two);
     const one = await enter(riley, drop, BACK);
     expect(one.hi.back).toBe(true);
@@ -285,7 +285,7 @@ describe("going back in", () => {
     const drop = await went(riley);
     const two = await enter(jordan, drop);
     two.chuck({ emoji: "🌹" });
-    await soon(async () => expect(await waiting(riley)).toHaveLength(1));
+    await soon(async () => expect(await inWords(riley)).toEqual(["Jordan: 🌹"]));
     await leave(two);
     const again = await enter(jordan, drop);
     const one = await enter(riley, drop, BACK);
@@ -396,7 +396,7 @@ describe("what waits is gone", () => {
     const drop = await went(riley);
     const two = await enter(jordan, drop);
     two.chuck({ emoji: "🌹" });
-    await soon(async () => expect(await waiting(riley)).toHaveLength(1));
+    await soon(async () => expect(await inWords(riley)).toEqual(["Jordan: 🌹"]));
     return { riley, jordan, drop, two };
   }
 

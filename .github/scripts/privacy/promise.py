@@ -5,7 +5,8 @@ python3 -I .github/scripts/privacy/promise.py    # HEAD is the pull request merg
 """
 import collections, datetime, html, re, subprocess, sys, zoneinfo
 
-PAGES = ["sites/org/public/privacy/index.html", "sites/org/public/health-privacy/index.html"]
+# Each page, and where it was before the sites moved to Astro.
+PAGES = {f"sites/org/src/pages/{name}.astro": f"sites/org/public/{name}/index.html" for name in ("privacy", "health-privacy")}
 APPLE = "Poopalz/Support/PrivacyInfo.xcprivacy"
 DATE = re.compile(r"[Ee]ffective ([A-Z][a-z]+ \d{1,2}, \d{4})")
 NOTE = re.compile(r"(Asked in the app|Told in the app|Nobody needs telling): \S.{4,}")
@@ -21,7 +22,7 @@ DAYS = 2
 
 def words(page):
     """What somebody reads on the page, without its date."""
-    main = re.search(r"<main\b.*?</main>", page, re.S)
+    main = re.search(r"<(main|Site)\b.*</\1>", page, re.S)
     text = re.sub(r"</?(a|b|strong|em|i|span)\b[^>]*>", "", main[0] if main else page)
     return " ".join(DATE.sub("", html.unescape(re.sub(r"<[^>]+>", " ", text))).split())
 
@@ -49,15 +50,18 @@ def at(ref, path):
     return git("show", f"{ref}:{path}") if git("ls-tree", "--name-only", ref, "--", path) else ""
 
 
+def before(page): return at("HEAD^1", page) or at("HEAD^1", PAGES[page])
+
+
 def check(today):
     changed = git("diff", "--name-only", "--no-renames", "HEAD^1", "HEAD").splitlines()
     why, found = [], []
     for page in PAGES:
         if page not in changed: continue
         now = at("HEAD", page)
-        if words(now) == words(at("HEAD^1", page)): continue
+        if words(now) == words(before(page)): continue
         why.append(f"changes what {page} says")
-        if now and (wrong := stale(now, at("HEAD^1", page), today)):
+        if now and (wrong := stale(now, before(page), today)):
             found.append(f"{page} has new words but {wrong}. Put the day it goes out.")
     why += [f"adds something we can keep or see ({p})" for p in changed for path, pattern in MORE.items()
             if re.fullmatch(path, p) and keeps_more(pattern, at("HEAD", p), at("HEAD^1", p))]
@@ -67,7 +71,7 @@ def check(today):
     found += [f"{p} should be one line that starts \"Asked in the app: \" or \"Told in the app: \" and says where, or \"Nobody needs telling: \" and says why."
               for p in notes if not NOTE.fullmatch(at("HEAD", p).strip())]
     if why and not notes:
-        promises = " ".join(f"{page.split('/')[-2]} promises: \"{promise(at('HEAD^1', page))}\"" for page in PAGES if at("HEAD^1", page))
+        promises = " ".join(f"{page.split('/')[-1].removesuffix('.astro')} promises: \"{promise(before(page))}\"" for page in PAGES if before(page))
         found.append(f"This {', '.join(why)}, and doesn't say whether people are told. {promises} "
                      "If this does what a promise covers, keep the promise first. Either way, add privacy-changes/<what-changed>.md. privacy-changes/README.md says how.")
     for x in found: print(f"::error::{x}")
