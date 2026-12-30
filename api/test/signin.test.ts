@@ -81,8 +81,11 @@ describe("signing in with Apple", () => {
     expect((await signUp("made-up")).status).toBe(401);
   });
 
-  it.each(["mine_already", "another_one"])("a second try that overtakes the first says to sign in again, asking for @%s", async (handle) => {
-    const sub = `overtaken-${handle}`;
+  it.each([
+    ["the same handle", "overtaken", "overtaken"],
+    ["another handle", "overtaken_2", "overtaken_3"],
+  ])("a second try that overtakes the first says to sign in again, asking for %s", async (_, mine, handle) => {
+    const sub = `signs-up-${mine}`;
     const { proof } = (await apple(sub)).body;
     // The first try finishes after the second has read the proof and before it writes.
     let first: ReturnType<typeof signUp> | undefined;
@@ -93,7 +96,7 @@ describe("signing in with Apple", () => {
         return env.DB.prepare(sql);
       },
       batch: async (rows: D1PreparedStatement[]) => {
-        if (writing) await (first ??= signUp(proof, "mine_already"));
+        if (writing) await (first ??= signUp(proof, mine));
         return env.DB.batch(rows);
       },
     } as unknown as D1Database;
@@ -102,7 +105,7 @@ describe("signing in with Apple", () => {
     expect(made.status).toBe(201);
     expect(second.status).toBe(401);
     expect(second.body.error).toMatchObject({ code: "proof_expired", message: "You already have an account. Sign in again to open it." });
-    expect((await apple(sub)).body.me).toMatchObject({ id: made.body.id, handle: "mine_already" });
+    expect((await apple(sub)).body.me).toMatchObject({ id: made.body.id, handle: mine });
   });
 
   it("an account from before sign-in keeps its token, handle and pals", async () => {
