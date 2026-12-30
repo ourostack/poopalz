@@ -176,4 +176,26 @@ struct ShowMovesTests {
             #expect(goings == 1 && last > 0.99, "\(kind) to \(to), poked \(isPoked)")
         } }
     }
+
+    /// A fast spin that stops soon leaves him dizzy, on another kind or not, and with Reduce Motion too.
+    @Test(arguments: [false, true], [false, true]) func aFastSpinAlwaysEndsDizzy(isStill: Bool, isAnother: Bool) {
+        for slows in [[0.0], [600, 0], [600, 60, 0]] {
+            var show = Show(seed: 4, isStill: isStill), t = 5.0
+            show.enter(at: 0, saying: "Hi")
+            show.turn(at: 0.1, to: .coffee, speed: 0, clockwise: true)
+            show.land(at: 2)
+            show.tick(at: t)
+            show.turn(at: t, to: .coffee, speed: 900, clockwise: true, by: 90)
+            for speed in slows {
+                t += 0.2
+                show.tick(at: t)
+                show.turn(at: t, to: isAnother && speed < 100 ? .beer : .coffee, speed: speed, clockwise: true, by: 10)
+            }
+            show.land(at: t)
+            #expect(show.me.doing.act == .dizzy, "\(slows)")
+            t += 4
+            show.tick(at: t)
+            #expect(show.me.doing.act == .home && show.there(isAnother ? .beer : .coffee, t) > 0.99, "\(slows)")
+        }
+    }
 }

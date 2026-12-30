@@ -164,12 +164,14 @@ struct ShowTests {
         #expect(next != was && show.phase == .out)
         show.changeWhileAway(at: t)
         #expect(show.outfit == next)
-        // All but back, so you've seen that one.
-        t += 1.1
-        show.tick(at: t)
-        #expect(show.phase == .out)
-        show.changeWhileAway(at: t)
-        #expect(show.outfit != next)
+        // From when a cape's edge could be in view, you've seen that one.
+        for later in [0.4, 1.1] {
+            var back = show
+            back.tick(at: t + later)
+            #expect(back.phase == .out)
+            back.changeWhileAway(at: t + later)
+            #expect(back.outfit != next, "\(later) s in")
+        }
     }
 
     @Test func heTalksAboutItOnceADay() {
