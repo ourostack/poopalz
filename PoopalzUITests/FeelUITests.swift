@@ -308,14 +308,23 @@ final class FeelUITests: XCTestCase {
         }
     }
     /// Your pals' newest, under the wheel on a shut iPhone Duo, stays put as you send, until the loo covers it. A line that
-    /// was there for a moment once pushed it down (#285). Your poo holds a pose here, as jumping about is his job.
+    /// was there for a moment once pushed it down (#285). Your poo moves about here as he does for you: with him held in a
+    /// pose, the check missed that jump.
     func testNothingJumpsAsYouSend() {
         let send = { [self] in
             let app = XCUIApplication()
             app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES",
-                                   "-PoopalzTab", "wheel", "-PoopalzPosture", "closed", "-PoopalzLine", "0"]
+                                   "-PoopalzTab", "wheel", "-PoopalzPosture", "closed"]
             app.launchEnvironment = OuroFeel.injectedRecorderEnvironment ?? [:]
             app.launch()
+            // The first loo after a launch holds the app for a moment, which can hide a jump. A false alarm opens it first.
+            _ = sendInItsPlace(in: app)
+            app.buttons["wheel.brewing"].tap()
+            let falseAlarm = app.buttons["brewing.falseAlarm"]
+            XCTAssertTrue(falseAlarm.waitForExistence(timeout: patience), "The loo didn't open")
+            waitUntilStill(falseAlarm)
+            falseAlarm.tap()
+            XCTAssertTrue(falseAlarm.waitForNonExistence(timeout: patience), "Stuck in the loo")
             let drop = sendInItsPlace(in: app)
             XCTAssertTrue(app.descendants(matching: .any)["cover.newest"].firstMatch.waitForExistence(timeout: patience), "Your pals' newest didn't show")
             let result = OuroFeel(app).nothingJumpsAndComesBack { drop.tap() }
@@ -323,7 +332,7 @@ final class FeelUITests: XCTestCase {
             return result
         }
         var result = send(), tries = 1
-        // The first loo on a cold simulator holds the app for over a second, which hides what the check looks for.
+        // A busy Mac can still hold the app long enough to hide what the check looks for.
         while tries < 3, !result.passed, result.detections.isEmpty { (result, tries) = (send(), tries + 1) }
         OuroFeel(XCUIApplication()).expect(result)
     }
