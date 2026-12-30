@@ -1,0 +1,26 @@
+name: Probe the site's wheel
+on: { push: { branches: ["probe/site-wheel"] } }
+permissions: { contents: read }
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: |
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/s.sh" https://raw.githubusercontent.com/ourostack/ouro-ui-apple/29a5380cc9f28e8c7792778bb63652ccd05d86ce/scripts/site-pictures.sh
+          sh "$RUNNER_TEMP/s.sh" fetch app-pictures sites/com/public
+      - id: serve
+        run: |
+          cd sites/com; if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; fi
+          nohup npx --yes wrangler@4.176.0 dev --ip 127.0.0.1 --port 8787 > "$RUNNER_TEMP/site.log" 2>&1 &
+          curl -sf -o /dev/null --retry 90 --retry-delay 1 --retry-all-errors http://127.0.0.1:8787/
+      - run: |
+          cp shots.mjs /tmp/ && cd /tmp && npm i --no-audit --no-fund playwright@1.56 && npx playwright install --with-deps chromium webkit > /dev/null && node shots.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots, path: /tmp/out }
+      - uses: ourostack/ouro-ui/.github/actions/check@v1.3.1324
+        with: { targets: "http://127.0.0.1:8787/ http://127.0.0.1:8787/android http://127.0.0.1:8787/p", config: sites/com/ouro-check.json, artifact: ouro-check-com }
