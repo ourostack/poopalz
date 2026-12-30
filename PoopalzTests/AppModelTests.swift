@@ -1837,7 +1837,8 @@ struct AppModelTests {
         await before.setOffline(true)
         _ = await earlier.drop(.coffee, to: .all)
         let fake = FakePoopalzService(account: try #require(earlier.account))
-        let model = AppModel(api: fake, tokens: MemoryTokenStore("t"), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, permission: phone.permission, now: { today(10) })
+        // An hour on, so the one waiting is due to go again.
+        let model = AppModel(api: fake, tokens: MemoryTokenStore("t"), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, permission: phone.permission, now: { today(11) })
         #expect(model.isOnboarded)
         var given: [[OutboxDrop]] = []
         model.handOver = { given.append($0) }
@@ -1845,12 +1846,15 @@ struct AppModelTests {
         await model.tryPooping()
         await model.askIfPooping()
         #expect(phone.showedPooping == 1, "just been")
+        // Longer than anything the run could have put off: a backup of the log waits 3 seconds, and a waiting drop's next try at least one.
+        try await Task.sleep(for: .seconds(4))
+        #expect(await fake.requestCount == 0)
         #expect(given.isEmpty)
         #expect(model.outbox.items.count == 1)
         #expect(phone.registered == 0)
-        #expect(await fake.counted.isEmpty)
         #expect(!model.feedLoaded)
         await model.cameToFront()
+        #expect(await fake.requestCount > 0)
         #expect(given.first?.count == 1)
         #expect(model.outbox.items.isEmpty)
         #expect(phone.registered == 1)
