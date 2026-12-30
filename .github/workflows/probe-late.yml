@@ -11,11 +11,13 @@ jobs:
       - uses: ./.github/actions/select-xcode
       - continue-on-error: true
         run: |
-          set -uo pipefail
+          set +e -uo pipefail
           curl -fsSL --retry 5 -o "$RUNNER_TEMP/x.sh" https://raw.githubusercontent.com/ourostack/ouro-ui-apple/c033da3a75dcb42bddb8e678777a69ac922a3212/scripts/install-xcodegen.sh
           bash "$RUNNER_TEMP/x.sh" --prefix "$RUNNER_TEMP/xcodegen"; export PATH="$RUNNER_TEMP/xcodegen/bin:$PATH"
           xcodegen generate
-          RT="$(xcrun simctl list runtimes -j | jq -r '[.runtimes[]|select(.isAvailable and (.identifier|test("iOS-[0-9-]+$")))]|last.identifier')"
+          xcrun simctl list runtimes -j > "$RUNNER_TEMP/rt.json"
+          jq -r '.runtimes[]|select(.isAvailable)|"\(.version) \(.bundlePath) duo:\(any(.supportedDeviceTypes[]; .name=="iPhone Duo"))"' "$RUNNER_TEMP/rt.json"
+          RT="$(jq -r '[.runtimes[]|select(.isAvailable and any(.supportedDeviceTypes[]; .name=="iPhone Duo"))|. + {v:(.version|split(".")|map(tonumber))}] | ([.[]|select(.v[0:2] <= [27,1])] | if length>0 then . else empty end) // . | max_by(.v).bundlePath' "$RUNNER_TEMP/rt.json")"
           SIM="$(xcrun simctl create probe-duo "iPhone Duo" "$RT")"; echo "$RT $SIM"
           xcrun simctl boot "$SIM"; xcrun simctl bootstatus "$SIM" -b >/dev/null
           mkdir -p out
