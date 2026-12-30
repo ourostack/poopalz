@@ -244,9 +244,10 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
       - name: Fetch the pictures of the app its pages show
+        env: { OURO_SITE_SHARED: sites/shared }
         run: |
           curl -fsSL --retry 5 -o "$RUNNER_TEMP/site-pictures.sh" \
-            https://raw.githubusercontent.com/ourostack/ouro-ui-apple/12e9f5a892c2b4d3cab0e32db382ea68832377e8/scripts/site-pictures.sh
+            https://raw.githubusercontent.com/ourostack/ouro-ui-apple/2823b7a50b79c1697b9f76e3440a360ef66768be/scripts/site-pictures.sh
           sh "$RUNNER_TEMP/site-pictures.sh" fetch app-pictures "sites/${{ matrix.site }}/public"
       # wrangler dev, so the _headers and the Worker's routes apply.
       - name: Serve the site

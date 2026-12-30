@@ -49,9 +49,10 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Fetch the pictures of the app its pages show
         if: steps.has.outputs.yes && startsWith(matrix.dir, 'sites/')
+        env: { OURO_SITE_SHARED: sites/shared }
         run: |
           curl -fsSL --retry 5 -o "$RUNNER_TEMP/site-pictures.sh" \
-            https://raw.githubusercontent.com/ourostack/ouro-ui-apple/12e9f5a892c2b4d3cab0e32db382ea68832377e8/scripts/site-pictures.sh
+            https://raw.githubusercontent.com/ourostack/ouro-ui-apple/2823b7a50b79c1697b9f76e3440a360ef66768be/scripts/site-pictures.sh
           sh "$RUNNER_TEMP/site-pictures.sh" fetch app-pictures "${{ matrix.dir }}/public"
       - name: Build the site
         if: steps.has.outputs.yes && startsWith(matrix.dir, 'sites/')
