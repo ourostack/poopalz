@@ -1,1 +1,1 @@
-A long log now saves without holding up the screen. Log a poo on the wheel, or edit one in your log on Me.
+A long log no longer holds up the screen the moment you log a poo on the wheel. Backing it up, a few seconds later, still can for now.

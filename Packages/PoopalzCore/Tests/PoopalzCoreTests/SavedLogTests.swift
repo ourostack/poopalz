@@ -258,8 +258,8 @@ import Testing
         #expect(whole > frame, "This would not notice a save done whole")
     }
 
-    /// The time above leaves out waiting for a slow disk, so nothing may wait for one on the main thread.
-    @Test func noFileWorkIsDoneOnTheMainThread() async throws {
+    /// The time above leaves out waiting for a slow disk. Only opening a log reads its file on the main thread.
+    @Test func aSaveStartsItsFileWorkOffTheMainThread() async throws {
         actor Seen {
             private(set) var work: [String: Bool] = [:]
             func note(_ name: String, onMain: Bool) { work[name] = onMain || work[name] == true }

@@ -3,8 +3,8 @@ import Testing
 @testable import Poopalz
 import PoopalzCore
 
-/// How long a tap could have to wait behind a long log. Other tests share the main thread and add to it, so this only fails
-/// when the app does work on the whole log. `SavedLogTests` checks that a save alone never costs a frame.
+/// How long a tap could have to wait behind a long log. Other tests share the main thread and add to it, so the limit
+/// here is a few frames: enough to notice the app writing out the whole log. `SavedLogTests` checks that a save alone never costs one.
 @MainActor @Suite(.serialized) struct LogSaveTimingTests {
     private let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     private let log = GutLog(entries: (0..<1_500).map { GutLogEntry(type: .goodOl, at: Date(timeIntervalSince1970: Double($0) * 3600)) })
@@ -52,14 +52,17 @@ import PoopalzCore
             tries.append(await longestHold {
                 model.logPrivately(.pizza)
                 await model.logSaved()
-                if let newest = model.log.entries.last { model.deletePoo(newest.id) }
+                guard let newest = model.log.entries.last else { return }
+                model.changeDetails(of: newest.id) { $0.ateNote = "corn" }
+                await model.logSaved()
+                model.deletePoo(newest.id)
                 await model.logSaved()
             })
         }
         let pieces = tries.min()!
         #expect(!model.logUnsaved)
         #expect(try file.load().count == 1_500)
-        #expect(pieces < whole / 5, "The app holds up taps for the whole log")
+        #expect(pieces < whole / 12, "The app holds up taps for the whole log")
         print("Longest hold of the main thread to save 1,500 entries: \(whole) ms whole, \(tries) ms in pieces")
     }
 
