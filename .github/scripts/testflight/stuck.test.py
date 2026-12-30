@@ -135,3 +135,5 @@ check("it waits for a commit added to it later too", not closes(1, (BOT, AGAIN))
 closed = closes(2, (BOT, AGAIN))
 check("and then names the build that has both", closed and "`testflight/10`" in closed[0][-1])
 check("somebody else's comment doesn't hold it", closes(1, ("somebody", AGAIN)))
+runs = subprocess.run([sys.executable, "-I", str(here / "again.py"), "o/r", "out"], capture_output=True, text=True, env={"PATH": "/nowhere"}).stderr
+check("and testflight.yml's own command gets as far as asking GitHub", "in open_issue" in runs)

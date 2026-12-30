@@ -8,7 +8,8 @@ somebody hears. None of it happens once a newer commit is getting a run of its o
     again.py <owner/repo> <run id> <attempt>    needs main's history and tags: actions/checkout with fetch-depth: 0
     again.py <owner/repo> out                   closes that issue once a build has every commit it names
 """
-import re, subprocess, sys
+import pathlib, re, subprocess, sys
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # python3 -I leaves this folder out.
 import pick, untested
 
 STUCK, UNEXPLAINED = "App changes are waiting for TestFlight", "Tests on main that failed and nobody knows why"
