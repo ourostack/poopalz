@@ -1,5 +1,7 @@
 import OuroFeel
+import OuroFeelCore
 import XCTest
+import notify
 
 /// Ouro Feel on every main screen, on every pull request that changes the app, so before every TestFlight build. Each
 /// test runs one check on every screen; to add a screen, add it to `screens`.
@@ -237,6 +239,30 @@ final class FeelUITests: XCTestCase {
             app.launch()
             let feel = OuroFeel(app)
             feel.expect(feel.nothingOpensUnasked())
+        }
+    }
+    /// Before the server has answered, on a first launch and on one that remembers the last.
+    func testItSaysOnlyWhatItKnows() {
+        continueAfterFailure = true
+        for (tab, answer) in [("feed", "feed.react"), ("pals", "pals.more"), ("wheel", "")] {
+            for (when, kept) in [("a first launch", ["-PoopalzReset", "YES"]), ("a remembered launch", [])] {
+                XCTContext.runActivity(named: "\(tab), \(when)") { _ in
+                    let app = XCUIApplication()
+                    app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", tab, "-PoopalzHoldAnswers", "YES"] + kept
+                    app.launch()
+                    XCTAssertTrue(app.buttons["Me"].firstMatch.waitForExistence(timeout: patience), "\(tab) didn't open")
+                    let feel = OuroFeel(app)
+                    let known = feel.record(feel.saysOnlyWhatItKnows(when: "\(tab), \(when)") {
+                        notify_post("com.poopalz.letAnswersGo")
+                        // The wheel shows nothing only an answer brings.
+                        guard !answer.isEmpty else { Thread.sleep(forTimeInterval: 3); return true }
+                        return app.descendants(matching: .any)[answer].firstMatch.waitForExistence(timeout: patience)
+                    }, name: "says only what it knows, \(tab), \(when)")
+                    // Whoever reads the report judges what it finds, but it has to have looked.
+                    XCTAssertFalse(known.findings.contains(where: \.unchecked), known.text)
+                    print("FEEL: \(tab), \(when), says only what it knows: \(known.text)")
+                }
+            }
         }
     }
     /// Changing your mind halfway never makes anything jump: the reactions put away as they fan out go back from where they are.

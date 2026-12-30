@@ -6,6 +6,7 @@ import PoopalzCore
 import SwiftUI
 import UIKit
 import UserNotifications
+import notify
 
 extension AppProof: @retroactive RequestProver {}
 
@@ -267,7 +268,11 @@ final class AppModel {
             }
             // Opened again, the phone still has its account, so the fake must know it too. Otherwise its first answer signs you out.
             let saved = defaults.data(forKey: Keys.account).flatMap { try? JSONDecoder.poopalz.decode(Account.self, from: $0) }
-            let fake = FakePoopalzService(seed: seed, account: saved)
+            let fake = FakePoopalzService(seed: seed, account: saved, holdingReads: config.holdAnswers)
+            if config.holdAnswers {
+                var token: Int32 = 0
+                notify_register_dispatch(AppConfig.letAnswersGo, &token, .main) { _ in Task { await fake.letReadsGo() } }
+            }
             let pretendPings = UserDefaults.standard.string(forKey: "PoopalzPings").flatMap(Pings.init) ?? (config.skipOnboarding ? .on : nil)
             let model = AppModel(api: fake, tokens: MemoryTokenStore("fake-token"), logFile: GutLogFile(url: dir.appendingPathComponent("gut-log.json")), defaults: defaults, permission: pretendPings.map { .pretend($0) } ?? .system, now: fakeNow())
             // The new fake has no backup, which would look like another phone turning it off.
