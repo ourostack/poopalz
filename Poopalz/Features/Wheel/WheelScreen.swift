@@ -69,7 +69,7 @@ struct WheelScreen: View {
     /// The loo that's up is another place, and this says which.
     private var whose: String? {
         guard celebration == nil else { return "Your loo" }
-        return model.visiting.map { room in room.host.map { "\($0)'s loo" } ?? (room.isPooping ? "Your loo" : "The loo") }
+        return model.visiting.map { room in room.host.map { "\($0)'s loo" } ?? (room.isPooping || room.isBack ? "Your loo" : "The loo") }
     }
 
     /// How the page is laid out.
@@ -251,6 +251,7 @@ struct WheelScreen: View {
                 .id(celebration.id)
                 .onAppear { celebration.room.appeared(on: id) }
                 .onDisappear { celebration.room.disappeared(from: id) }
+                .onChange(of: isUnderSheet, initial: true) { _, under in celebration.room.isUnderSheet = under }
                 // Or what's drawn afresh each frame is there before the rest has slid in.
                 .geometryGroup()
                 .transition(slide)
@@ -274,6 +275,7 @@ struct WheelScreen: View {
                 .id(room.id)
                 .onAppear { room.appeared(on: id) }
                 .onDisappear { room.disappeared(from: id) { model.wandered(from: room) } }
+                .onChange(of: isUnderSheet, initial: true) { _, under in room.isUnderSheet = under }
                 // Or what's drawn afresh each frame is there before the rest has slid in.
                 .geometryGroup()
                 .transition(slide)
@@ -367,6 +369,10 @@ struct WheelScreen: View {
 
     /// A loo is over the wheel.
     private var isCovered: Bool { celebration != nil || model.visiting != nil }
+    /// One of this page's own sheets is up, over the wheel or a loo.
+    private var isUnderSheet: Bool {
+        pickingToo == model.visit || choosing == model.visit || detailsFor?.visit == model.visit || (!texter.picked.isEmpty && texter.visit == model.visit)
+    }
     private var isWatched: Bool { isInFront && scenePhase == .active && !isCovered }
 
     /// He only gets on with it while you can see him.

@@ -31,7 +31,9 @@ export function personalise(rewriter, code, from, origin) {
   if (from === null) {
     return rewriter
       .on("title", say(BROKEN.title)).on('meta[property="og:title"]', set("content", BROKEN.title))
+      .on('meta[property="og:description"]', set("content", BROKEN.words)).on('meta[name="description"]', set("content", BROKEN.words))
       .on("[data-invite-title]", say(BROKEN.title)).on("[data-invite-words]", say(BROKEN.words))
+      .on("[data-android-title]", say(BROKEN.title)).on("[data-android-words]", say(BROKEN.noAndroidYet))
       .on("[data-invite]", { element: (el) => { el.remove(); } })
       // Poopalz can still be got while they wait for a new link.
       .on("[data-invite-dead]", { element: (el) => { el.removeAttribute("hidden"); } });
