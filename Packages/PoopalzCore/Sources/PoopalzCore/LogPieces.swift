@@ -373,7 +373,7 @@ public struct LogWriter: InPieces {
             put("\"entries\":["); i = 0
         }
         guard i <= log.entries.count else { return true }
-        for _ in 0..<count where i < log.entries.count { if i > 0 { put(",") }; entry(log.entries[i]); i += 1 }
+        for _ in 0..<min(count, log.entries.count - i) { if i > 0 { put(",") }; entry(log.entries[i]); i += 1 }
         guard i == log.entries.count else { return false }
         put("]")
         if let forgot = log.forgot { put(",\"forgot\":"); date(forgot) }
