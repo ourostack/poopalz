@@ -81,6 +81,30 @@ describe("signing in with Apple", () => {
     expect((await signUp("made-up")).status).toBe(401);
   });
 
+  it.each(["mine_already", "another_one"])("a second try that overtakes the first says to sign in again, asking for @%s", async (handle) => {
+    const sub = `overtaken-${handle}`;
+    const { proof } = (await apple(sub)).body;
+    // The first try finishes after the second has read the proof and before it writes.
+    let first: ReturnType<typeof signUp> | undefined;
+    let writing = false;
+    const DB = {
+      prepare: (sql: string) => {
+        writing ||= sql.includes("INSERT INTO accounts");
+        return env.DB.prepare(sql);
+      },
+      batch: async (rows: D1PreparedStatement[]) => {
+        if (writing) await (first ??= signUp(proof, "mine_already"));
+        return env.DB.batch(rows);
+      },
+    } as unknown as D1Database;
+    const second = await call("/v1/accounts", { env: { ...env, DB }, body: { name: "Sam", handle, proof } });
+    const made = await first!;
+    expect(made.status).toBe(201);
+    expect(second.status).toBe(401);
+    expect(second.body.error).toMatchObject({ code: "proof_expired", message: "You already have an account. Sign in again to open it." });
+    expect((await apple(sub)).body.me).toMatchObject({ id: made.body.id, handle: "mine_already" });
+  });
+
   it("an account from before sign-in keeps its token, handle and pals", async () => {
     const [a, b] = [await account("Ari"), await account("Bo")];
     await palUp(a, b);

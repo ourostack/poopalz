@@ -59,6 +59,8 @@ function isUniqueViolation(err: unknown): boolean {
 
 const handleTaken = (err: unknown) => String((err as Error)?.message ?? err).includes("accounts.handle");
 const takenError = (handle: string) => new ApiError(409, "handle_taken", `@${handle} is taken.`);
+const hasAccount = async (db: D1Database, { kind, subject }: Awaited<ReturnType<typeof signUpProof>>) =>
+  (await db.prepare("SELECT 1 FROM identities WHERE kind = ?1 AND subject = ?2").bind(kind, subject).first()) !== null;
 
 // ---------- handlers ----------
 
@@ -93,8 +95,13 @@ async function createAccount(c: Ctx): Promise<Response> {
       if (body.findable === true) await setFindable(c, account, true, true).catch((err) => console.error("findable at sign-up", err));
       return json({ id, token, name, handle, inviteCode, signIns: [proof.kind, ...(proof.email ? ["email"] : [])], findable: account.findable === 1, byPhone: account.findable === 1 && proof.kind === "phone" }, 201);
     } catch (err) {
-      if (chosen && handleTaken(err)) throw takenError(chosen);
-      if (alreadyHasAccount(err)) throw new ApiError(409, "identity_taken", "You already have an account. Sign in again to open it.");
+      const clash = chosen !== undefined && handleTaken(err);
+      // A second try can overtake a first whose answer never arrived, and then the handle in the way is their own.
+      // Their account used up the proof, and `proof_expired` is what every build answers with the sign-in page.
+      if (alreadyHasAccount(err) || (clash && (await hasAccount(c.env.DB, proof)))) {
+        throw new ApiError(401, "proof_expired", "You already have an account. Sign in again to open it.");
+      }
+      if (clash) throw takenError(chosen);
       if (!isUniqueViolation(err)) throw err;
     }
   }
