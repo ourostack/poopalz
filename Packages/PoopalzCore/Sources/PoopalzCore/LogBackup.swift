@@ -228,14 +228,24 @@ public final class LogBackup {
     /// Forgets what came before, so the next sync starts afresh. `droppingBackup` deletes a backup this phone can't open.
     public func turnOn(accountID: String, droppingBackup: Bool = false) async throws {
         show(accountID)
-        if droppingBackup { try await deleteBackup() }
+        if droppingBackup {
+            try await deleteBackup {
+                // If the delete lands and we never hear, a missing backup mustn't read as another phone turning it off.
+                var memory = memory(accountID)
+                memory.version = nil
+                remember(memory, accountID)
+            }
+        }
         remember(Memory(), accountID)
         if current == accountID { status = .idle }
     }
 
-    private func deleteBackup() async throws {
+    /// `first` runs once there's a backup to delete, just before it's asked for.
+    private func deleteBackup(first: () -> Void = {}) async throws {
         let api = api.lockedLogOfThisSession()
-        if let remote = try await api.backedUpLog() { try await api.deleteBackedUpLog(version: remote.version) }
+        guard let remote = try await api.backedUpLog() else { return }
+        first()
+        try await api.deleteBackedUpLog(version: remote.version)
     }
 
     /// This account's key, to carry to a phone that iCloud Keychain doesn't reach.
