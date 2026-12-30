@@ -493,7 +493,8 @@ describe("the ping", () => {
     await enter(sam, drop, NEW, pushEnv);
     expect(heard).toHaveLength(2);
     expect(heard[0]).toMatchObject({ kind: "late", dropId: drop });
-    expect(heard[0].aps.alert.body).toMatch(/Jordan.*Tap to go back in/s);
+    expect(heard[0].aps.alert.title).toContain("Tap to go back in");
+    expect(heard[0].aps.alert.body).toMatch(/Jordan.*your loo/);
     expect(Math.abs(heard[0].until - Date.now() - 60 * MINUTE)).toBeLessThan(MINUTE);
     expect(heard[1].aps.alert.body).toContain("Sam and Jordan");
     expect(heard[1].replaces).toBe(heard[0].replaces);
