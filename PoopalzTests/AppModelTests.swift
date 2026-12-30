@@ -1372,7 +1372,7 @@ struct AppModelTests {
         one.addDetails(to: id, bristol: .six, notices: [.blood])
         await one.syncLog()
         let two = try await phone("two")
-        // A sync asked for while one is going returns before it's done, so each wait asks again.
+        // A change may not be there the first time, so each wait asks again.
         func wait(until ready: @MainActor () async -> Bool) async {
             for _ in 0..<50 where !(await ready()) {
                 try? await Task.sleep(for: .milliseconds(100))
