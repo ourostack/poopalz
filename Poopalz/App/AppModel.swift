@@ -953,10 +953,14 @@ final class AppModel {
             if let drop = sentByIPhone[queued.id] { return sentAlready(drop, queued, entry: entry, for: owner) }
             let drop = try await api.sendDrop(type: queued.type, to: queued.audience, clientID: queued.id, at: nil, live: live, too: too, loo: .anyone, says: says, brewed: queued.brewed)
             settle(queued, for: owner) { $0.remove(queued.id) }
-            if account?.id == owner { delivered(drop, logEntry: entry) }
+            if account?.id == owner {
+                delivered(drop, logEntry: entry)
+                noteWords(says.words, wentWith: drop)
+            } else {
+                link(drop, to: entry)
+            }
             offline = false
             stopWaiting(queued, .sent(recipients: drop.recipientCount))
-            noteWords(says.words, wentWith: drop)
             return (entry, .sent(recipients: drop.recipientCount), drop.id)
         } catch {
             noteFailure(error, for: owner, in: session)
@@ -1119,10 +1123,38 @@ final class AppModel {
         }
     }
 
-    /// The first try is over. The drop may have moved meanwhile, if its owner signed in to an account they already had.
+    /// Its owner has signed out, so there's no feed of theirs to put it in, but their log still has to know it was sent.
+    /// The entry says whose log that is: it moves along when they sign in to an account they already had.
+    private func link(_ drop: Drop, to entry: UUID) {
+        func note(in log: inout GutLog, of id: String?) -> Bool {
+            guard let before = log.entries.first(where: { $0.id == entry }) else { return false }
+            log.setDropID(drop.id, on: entry)
+            neverGot[entry] = nil
+            if before.shown != nil {
+                let waiting = Set(defaults.stringArray(forKey: toShowKey(id)) ?? [])
+                defaults.set(Array(waiting.union([before.dropID, drop.id].compactMap(\.self))), forKey: toShowKey(id))
+            }
+            return true
+        }
+        var here = log
+        if note(in: &here, of: logID) {
+            log = here
+            return saveLog()
+        }
+        let others = Set(logFile.shelved + unsaved.keys + [defaults.string(forKey: Keys.logOwner)].compactMap(\.self))
+        for id in others where id != logID && !deleted.contains(id) {
+            var theirs = GutLog.merging(phone: unsaved[id] ?? GutLog(), server: (try? file(of: id).load()) ?? GutLog())
+            guard note(in: &theirs, of: id) else { continue }
+            unsaved[id] = (try? file(of: id).add(theirs)) == nil ? theirs : nil
+            return
+        }
+    }
+
+    /// The first try is over. The drop may have moved meanwhile, if its owner signed in to an account they already had, and
+    /// they may have signed out of that one since.
     private func settle(_ drop: OutboxDrop, for owner: String?, _ change: (inout Outbox) -> Void) {
         sending.remove(drop.id)
-        for id in Set([owner, account?.id].compactMap(\.self)) { changeOutbox(of: id, change) }
+        for id in Set([owner, account?.id].compactMap(\.self) + outboxFile.shelved) { changeOutbox(of: id, change) }
         scheduleRetry()
     }
 

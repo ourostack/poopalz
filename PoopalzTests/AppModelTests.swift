@@ -2178,6 +2178,49 @@ struct AppModelTests {
         #expect(await sendsItsDrop(model, fake))
     }
 
+    /// The answer comes while nobody is signed in, or while a guest is.
+    @Test(arguments: [false, true]) func signingOutWhileOneIsSentStillLinksIt(_ guestIsHere: Bool) async throws {
+        let fake = service(for: "ari")
+        let model = try await signIn(as: "ari", on: fake)
+        await fake.holdAnswers(true)
+        let dropping = Task { await model.drop(.coffee, to: .all, says: Says(words: "Worth the wait")).dropID }
+        try await wait { await fake.heldCount == 1 }
+        await model.signOut()
+        if guestIsHere { try await signsIn("guest", model, fake) }
+        await fake.holdAnswers(false)
+        let sent = try #require(await dropping.value)
+        #expect(model.ownWords.isEmpty, "Ari's words are left for whoever is next")
+        if guestIsHere {
+            #expect(model.log.count == 0)
+            await model.signOut()
+        }
+        try await signsIn("ari", model, fake)
+        #expect(model.log.entries.map(\.dropID) == [sent])
+        await model.flushOutbox(force: true)
+        #expect(await fake.dropsMade == 1)
+        #expect(self.model(fake).log.entries.map(\.dropID) == [sent], "It's saved")
+    }
+
+    /// Signing in to an account you already had moves the outbox and the log there, with the answer still to come.
+    @Test(arguments: [false, true]) func oneThatArrivedBeforeItsAccountMovedIsNotSentAgain(_ signsOutToo: Bool) async throws {
+        let old = Account(id: "old", name: "Ari", handle: "ari-7k2", inviteCode: "code1234")
+        defaults.set(try JSONEncoder.poopalz.encode(old), forKey: "poopalz.account")
+        let fake = FakePoopalzService(seed: .crowd(), account: old)
+        let model = model(fake)
+        await fake.holdAnswers(true)
+        let dropping = Task { await model.drop(.coffee, to: .all).dropID }
+        try await wait { await fake.heldCount == 1 }
+        try await signsIn("ari", model, fake)
+        if signsOutToo { await model.signOut() }
+        await fake.holdAnswers(false)
+        let sent = try #require(await dropping.value)
+        if signsOutToo { try await signsIn("ari", model, fake) }
+        await model.flushOutbox(force: true)
+        #expect(await fake.dropsMade == 1)
+        #expect(model.outbox.isEmpty)
+        #expect(model.log.entries.map(\.dropID) == [sent])
+    }
+
     /// What's kept on this phone for someone: who they invited, and their unsent drops.
     private func keeps(_ id: String) -> Bool {
         defaults.object(forKey: "poopalz.invited.\(id)") != nil || FileManager.default.fileExists(atPath: dir.appendingPathComponent("outbox-\(id).json").path)
