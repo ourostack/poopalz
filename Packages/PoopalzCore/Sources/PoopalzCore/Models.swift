@@ -173,7 +173,7 @@ public struct FeedPage: Codable, Sendable, Equatable {
 
 /// What a push notification is about, from its payload's `kind`, `dropId`, and `type` or `emoji`.
 public struct PushRoute: Equatable, Sendable {
-    public enum Kind: String, Sendable { case drop, reaction, pal, details }
+    public enum Kind: String, Sendable { case drop, reaction, pal, details, late }
     public var kind: Kind
     /// The drop it's about; nil for a new pal.
     public var dropID: String?

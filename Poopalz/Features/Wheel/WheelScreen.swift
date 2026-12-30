@@ -69,7 +69,7 @@ struct WheelScreen: View {
     /// The loo that's up is another place, and this says which.
     private var whose: String? {
         guard celebration == nil else { return "Your loo" }
-        return model.visiting.map { room in room.host.map { "\($0)'s loo" } ?? (room.isPooping ? "Your loo" : "The loo") }
+        return model.visiting.map { room in room.host.map { "\($0)'s loo" } ?? (room.isPooping || room.isBack ? "Your loo" : "The loo") }
     }
 
     /// How the page is laid out.

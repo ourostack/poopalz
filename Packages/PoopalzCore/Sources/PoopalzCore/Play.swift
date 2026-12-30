@@ -58,10 +58,42 @@ public struct PlayPerson: Codable, Sendable, Equatable, Identifiable {
     public var picture: String?
     /// The pal of yours they came through, for somebody you don't know.
     public var pal: String?
+    /// The pal you came to see after they'd flushed: they're back.
+    public var host: Bool?
     public var id: Int { seat }
 
-    public init(seat: Int, hue: Int = 0, poo: Bool = false, asleep: Bool = false, name: String? = nil, kind: PooType? = nil, picture: String? = nil, pal: String? = nil) {
-        (self.seat, self.hue, self.poo, self.asleep, self.name, self.kind, self.picture, self.pal) = (seat, hue, poo, asleep, name, kind, picture, pal)
+    public init(seat: Int, hue: Int = 0, poo: Bool = false, asleep: Bool = false, name: String? = nil, kind: PooType? = nil, picture: String? = nil, pal: String? = nil, host: Bool? = nil) {
+        (self.seat, self.hue, self.poo, self.asleep, self.name, self.kind, self.picture, self.pal, self.host) = (seat, hue, poo, asleep, name, kind, picture, pal, host)
+    }
+}
+
+/// A pal who came in to your loo after you'd flushed, and what they chucked in for you to find.
+public struct LateVisit: Codable, Sendable, Equatable {
+    public struct Thing: Codable, Sendable, Equatable {
+        public var id: String
+        public var kind: PooType
+        public var emoji: String?
+        public var picture: String?
+        public var chosen: Chosen? { picture.map(Chosen.init(picture:)) ?? emoji.map { Chosen($0) } }
+
+        public init(id: String, kind: PooType, emoji: String? = nil, picture: String? = nil) {
+            (self.id, self.kind, self.emoji, self.picture) = (id, kind, emoji, picture)
+        }
+    }
+
+    /// The poo they came for, and its kind.
+    public var dropID: String
+    public var type: PooType
+    public var from: PersonRef
+    public var came: Date
+    /// When they last chucked one in, as the API wrote it. It goes back unchanged to say what you've seen.
+    public var left: String
+    public var things: [Thing]
+
+    private enum CodingKeys: String, CodingKey { case dropID = "dropId", type, from, came, left, things }
+
+    public init(dropID: String, type: PooType, from: PersonRef, came: Date, left: String, things: [Thing] = []) {
+        (self.dropID, self.type, self.from, self.came, self.left, self.things) = (dropID, type, from, came, left, things)
     }
 }
 
@@ -84,8 +116,8 @@ public enum PlaySaid: Sendable, Equatable {
 /// What a phone in the loo hears.
 public enum PlayHeard: Sendable, Equatable {
     /// You're in: your seat, which loo, how many flushes it has had, everybody here, you too, your own drop if you're
-    /// pooping, how many you've all got in the 🚽, and how many of those were yours.
-    case hi(you: Int, loo: String, f: Int, people: [PlayPerson], drop: String? = nil, score: Int = 0, mine: Int = 0)
+    /// pooping, how many you've all got in the 🚽, how many of those were yours, and the pal you came to see if they'd flushed.
+    case hi(you: Int, loo: String, f: Int, people: [PlayPerson], drop: String? = nil, score: Int = 0, mine: Int = 0, late: String? = nil)
     /// Everybody here, whenever that changes, and your own drop if you're pooping.
     case who([PlayPerson], drop: String? = nil)
     case put(PlayThing)
@@ -134,7 +166,7 @@ extension PlaySaid: Encodable {
 }
 
 extension PlayHeard: Decodable {
-    private enum Key: String, CodingKey { case t, you, loo, f, drop, people, thing, things, to, by, name, emoji, picture, at, full, score, mine }
+    private enum Key: String, CodingKey { case t, you, loo, f, drop, people, thing, things, to, by, name, emoji, picture, at, full, score, mine, late }
 
     public init(from decoder: any Decoder) throws {
         let body = try decoder.container(keyedBy: Key.self)
@@ -143,7 +175,7 @@ extension PlayHeard: Decodable {
             let (you, f) = (try body.decode(Int.self, forKey: .you), try body.decode(Int.self, forKey: .f))
             let people = try body.decode([PlayPerson].self, forKey: .people)
             self = .hi(you: you, loo: try body.decode(String.self, forKey: .loo), f: f, people: people, drop: try body.decodeIfPresent(String.self, forKey: .drop),
-                       score: try body.decodeIfPresent(Int.self, forKey: .score) ?? 0, mine: try body.decodeIfPresent(Int.self, forKey: .mine) ?? 0)
+                       score: try body.decodeIfPresent(Int.self, forKey: .score) ?? 0, mine: try body.decodeIfPresent(Int.self, forKey: .mine) ?? 0, late: try body.decodeIfPresent(String.self, forKey: .late))
         case "who": self = .who(try body.decode([PlayPerson].self, forKey: .people), drop: try body.decodeIfPresent(String.self, forKey: .drop))
         case "put": self = .put(try body.decode(PlayThing.self, forKey: .thing))
         case "all": self = .all(try body.decode([PlayThing].self, forKey: .things))
@@ -340,9 +372,9 @@ public struct PlayField: Sendable {
         return thing
     }
 
-    /// Something falling in from the top, for the moment you drop.
-    public func falling(_ kind: PooType, by seat: Int) -> PlayThing {
-        PlayThing(id: PlayThing.newID(), kind: kind, by: seat, x: .random(in: 0.08...0.92), y: 0, vx: .random(in: -0.5...0.5), vy: .random(in: 0...0.8), f: flushes)
+    /// Something falling in from the top, for the moment you drop, or for what a pal left you.
+    public func falling(_ kind: PooType, emoji: Chosen? = nil, id: String? = nil, by seat: Int) -> PlayThing {
+        PlayThing(id: id ?? PlayThing.newID(), kind: kind, emoji: emoji, by: seat, x: .random(in: 0.08...0.92), y: 0, vx: .random(in: -0.5...0.5), vy: .random(in: 0...0.8), f: flushes)
     }
 
     /// The nearest thing to a point, if it's within `reach`, measured in points on a screen of this size.

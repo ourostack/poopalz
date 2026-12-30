@@ -251,8 +251,11 @@ enum PlayWords {
     /// "Jordan is here!", "Jordan, 2 of Dana's pals and somebody are here!".
     static func here(_ people: [PlayPerson]) -> String {
         let words = list(people) { $0.name ?? "" }
-        return "\(words.prefix(1).uppercased())\(words.dropFirst()) \(people.count == 1 ? "is" : "are") here!"
+        return "\(words.prefix(1).uppercased())\(words.dropFirst()) \(areHere(people))"
     }
+
+    /// The pal you came to see had flushed, so they're back.
+    static func areHere(_ people: [PlayPerson]) -> String { people.count > 1 ? "are here!" : people.first?.host == true ? "is back!" : "is here!" }
 
     /// The whole row, for VoiceOver.
     static func row(_ people: [PlayPerson], you: Int) -> String {
@@ -309,7 +312,7 @@ enum PlayWords {
         if awake.count == 1, let one = awake.first {
             if one.poo, let me = people.first(where: { $0.seat == you }), me.poo { return synced([me, one]) }
             if one.poo { return one.kind.map { "Having \($0.one) \($0.emoji)" } ?? "Pooping too 💩" }
-            return isBrewing(one) ? "Has one brewing 🚨" : "Popped in to keep you company 👀"
+            return isBrewing(one) ? "Has one brewing 🚨" : one.host == true ? "Back to see you 👀" : "Popped in to keep you company 👀"
         }
         let here = people.filter { !$0.asleep }
         let (pooping, brewing) = (here.filter(\.poo).count, here.filter(isBrewing).count)
@@ -322,6 +325,41 @@ enum PlayWords {
         let (who, what) = (company(room.people, you: room.seat), doing(room.people, you: room.seat))
         guard let headline = room.headline, room.welcoming.map(headline.hasPrefix) != true else { return what }
         return who
+    }
+
+    /// "Jordan came by at 9:42, after your coffee one, and chucked these in." It may be read days later, and Jordan
+    /// needn't be there, so it can't sound as if they are.
+    static func came(_ visit: LateVisit, now: Date = .now, calendar: Calendar = .current) -> String {
+        let time = visit.came.formatted(Date.FormatStyle(date: .omitted, time: .shortened, calendar: calendar, timeZone: calendar.timeZone))
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: visit.came), to: calendar.startOfDay(for: now)).day ?? 0
+        let weekday = Date.FormatStyle(locale: Locale(identifier: "en_US"), calendar: calendar, timeZone: calendar.timeZone).weekday(.wide)
+        let when = days < 1 ? "at \(time)" : days == 1 ? "yesterday at \(time)" : "on \(visit.came.formatted(weekday)) at \(time)"
+        let poo = visit.type.one.split(separator: " ").dropFirst().joined(separator: " ")
+        return "\(visit.from.name) came by \(when), after your \(poo)" + (visit.things.isEmpty ? "." : ", and chucked \(visit.things.count == 1 ? "this" : "these") in.")
+    }
+
+    /// Everybody who came, once they've all been shown: "Jordan chucked in 🍕🧻. Maya came by."
+    static func came(_ visits: [LateVisit]) -> String? {
+        if visits.count == 1 { return came(visits[0]) }
+        var people: [(who: PersonRef, things: [LateVisit.Thing])] = []
+        for visit in visits {
+            if let index = people.firstIndex(where: { $0.who.id == visit.from.id }) { people[index].things += visit.things } else { people.append((visit.from, visit.things)) }
+        }
+        let words = people.prefix(3).map { one in
+            var emoji: [String] = []
+            for thing in one.things {
+                let shown = thing.picture == nil ? thing.emoji ?? thing.kind.emoji : "🖼️"
+                if !emoji.contains(shown) { emoji.append(shown) }
+            }
+            return emoji.isEmpty ? "\(one.who.name) came by." : "\(one.who.name) chucked in \(emoji.prefix(4).joined())."
+        }
+        return words.isEmpty ? nil : (words + (people.count > 3 ? ["\(people.count - 3) more came by."] : [])).joined(separator: " ")
+    }
+
+    /// The pal being shown, or everybody who came while there's nobody here to say anything about.
+    @MainActor static func whoCame(_ room: PlayRoom) -> String? {
+        if let visit = room.visit { return came(visit) }
+        return room.others.contains { !$0.asleep } ? nil : came(room.visits)
     }
 
     /// The numbers that get a party, and what's said.

@@ -23,6 +23,8 @@ struct CelebrationView: View {
                 room.open(with: own)
                 AccessibilityNotification.Announcement("\(celebration.sent ? "Dropped" : "Logged"). \(celebration.message)").post()
                 await room.rain()
+                // Once it has said how sending this one went.
+                room.showWhoCame(after: 5)
             }
     }
 
@@ -56,6 +58,7 @@ struct CelebrationView: View {
 
     private var message: String {
         if room.isOver { return "" }
+        if room.visit != nil || isOpen, let words = PlayWords.whoCame(room) { return words }
         return isOpen || !(room.others.isEmpty || isOpening) ? PlayWords.under(room) : room.landed ?? celebration.message
     }
 }

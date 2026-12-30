@@ -32,6 +32,7 @@ struct RootView: View {
                 await model.refreshFeed()
                 #if DEBUG
                 model.tapNewestDrop()
+                await model.tapLatePing()
                 #endif
                 await model.refreshPals()
                 await model.syncLog()

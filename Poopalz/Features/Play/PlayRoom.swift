@@ -31,6 +31,19 @@ import SwiftUI
     private(set) var welcoming: String?
     /// Whose loo you came in to, when it isn't yours.
     var host: String?
+    /// The pal you came to see, if they'd flushed by then.
+    private var late: String?
+    /// You'd flushed, and came back to see who had come. It isn't another poo.
+    private let returning: Bool
+    var isBack: Bool { returning && !isPooping }
+    /// The pal who'll find what you chuck in when they're back. Nil while they're here.
+    var awaited: String? { isPooping || people.contains { $0.host == true && !$0.asleep } ? nil : late }
+    /// Pals who came after you'd flushed, as you've been shown them, and the one being shown.
+    private(set) var visits: [LateVisit] = []
+    private(set) var visit: LateVisit?
+    @ObservationIgnored private var hasLooked = false
+    /// What those pals left. They're only on this phone until somebody touches them.
+    @ObservationIgnored private var left: Set<String> = []
     /// How many times somebody has started pooping while you were here, and everybody's kinds the last time.
     private(set) var syncs = 0
     /// What rains down when there's something to celebrate, and how many times there has been.
@@ -93,8 +106,8 @@ import SwiftUI
     /// Since when the line has been wanted and not there. Nil while it's up, or nobody is looking.
     @ObservationIgnored private var without: Double?
 
-    init(api: any PoopalzService, dropID: String?, kind: PooType, isPooping: Bool, pictures: Pictures? = nil, earn: @escaping (Badge) -> Void = { _ in }, tally: @escaping (ProductEvent) -> Void = { _ in }) {
-        (self.api, self.dropID, self.kind, self.isPooping, self.earn, self.tally) = (api, dropID, kind, isPooping, earn, tally)
+    init(api: any PoopalzService, dropID: String?, kind: PooType, isPooping: Bool, returning: Bool = false, pictures: Pictures? = nil, earn: @escaping (Badge) -> Void = { _ in }, tally: @escaping (ProductEvent) -> Void = { _ in }) {
+        (self.api, self.dropID, self.kind, self.isPooping, self.returning, self.earn, self.tally) = (api, dropID, kind, isPooping, returning, earn, tally)
         self.pictures = pictures ?? Pictures(api: api)
         field.advance(to: Self.now)
     }
@@ -113,7 +126,7 @@ import SwiftUI
         guard let dropID else { return .gone }
         for wait in [0.5, 1.5, 0] {
             do {
-                connect(with: try await api.play(dropID: dropID, loo: .anyone, back: nil))
+                connect(with: try await api.play(dropID: dropID, loo: .anyone, back: nil, returning: isBack))
                 return .isIn
             } catch PoopalzServiceError.unreachable {
                 try? await Task.sleep(for: .seconds(wait))
@@ -258,7 +271,7 @@ import SwiftUI
         var trying = Self.now
         while !Task.isCancelled {
             do {
-                let line: any PlayLine = if let next { next } else { try await api.play(dropID: self.dropID ?? dropID, loo: .anyone, back: loo) }
+                let line: any PlayLine = if let next { next } else { try await api.play(dropID: self.dropID ?? dropID, loo: .anyone, back: loo, returning: isBack) }
                 next = nil
                 guard !Task.isCancelled else { return line.close() }
                 self.line = line
@@ -292,7 +305,7 @@ import SwiftUI
     private func hear(_ message: PlayHeard) {
         catchUp()
         switch message {
-        case .hi(let you, let loo, let f, let people, let drop, let score, let mine):
+        case .hi(let you, let loo, let f, let people, let drop, let score, let mine, let late):
             let isNew = self.loo == nil
             seat = you
             // The way back in, whoever's push you tapped.
@@ -309,15 +322,15 @@ import SwiftUI
             self.mine = isNew ? mine + self.mine : loo == self.loo ? max(mine, self.mine) : mine
             self.score = score
             if self.mine > mine { line?.say(.scored(self.mine)) }
-            self.loo = loo
+            (self.loo, self.late) = (loo, late)
             meet(people, isNew: isNew)
-            if !others.isEmpty { tell(field.all(by: seat), to: nil) }
-            if isNew, !isPooping { Task { await comeIn() } }
+            if !others.isEmpty { tell(shared(by: seat), to: nil) }
+            if isNew, returning { showWhoCame() } else if isNew, !isPooping { Task { await comeIn() } }
         case .who(let people, let drop):
             if let drop { dropID = drop }
             meet(people)
         case .hand(let seat):
-            tell(field.all(), to: seat)
+            tell(shared(), to: seat)
         case .put(let thing):
             field.put(thing)
             touched(thing)
@@ -377,7 +390,7 @@ import SwiftUI
         // Whoever was already there is on the screen to see. To somebody who can't see it, they're as new.
         welcome(came)
         // Whoever was here before you isn't arriving.
-        var words = isNew || came.isEmpty ? [] : ["\(PlayWords.few(newcomers)) \(newcomers.count == 1 ? "is" : "are") here!"]
+        var words = isNew || came.isEmpty ? [] : ["\(PlayWords.few(newcomers)) \(PlayWords.areHere(newcomers))"]
         welcoming = words.first ?? welcoming
         defer { if !words.isEmpty { show(words.joined(separator: " ")) } }
         let pooping = now.filter { $0.poo && !$0.asleep }
@@ -445,8 +458,11 @@ import SwiftUI
         field.flush(field.flushes)
         count = 0
         line = nil
-        if !isPooping { announce(PlayWords.over(lastOut, people)) }
+        if !isPooping { announce(overWords) }
     }
+
+    /// What it says once it's over and you weren't pooping.
+    var overWords: String { PlayWords.over(lastOut ?? late ?? (returning ? "Everybody" : nil), people) }
 
     /// Everything that's there goes down the pan.
     private func swirl() {
@@ -460,6 +476,9 @@ import SwiftUI
             if flushing == start { (flushing, flushed) = (nil, []) }
         }
     }
+
+    /// What there is for other phones.
+    private func shared(by seat: Int? = nil) -> [PlayThing] { field.all(by: seat).filter { !left.contains($0.id) || $0.n > 1 } }
 
     /// To one seat, or to everybody.
     private func tell(_ things: [PlayThing], to seat: Int?) {
@@ -485,7 +504,56 @@ import SwiftUI
     }
 
     /// Five fly up. A visitor's first moment, which tells everybody they're here and them what this screen is for.
-    private func comeIn() async { await toss([nil, nil, nil, nil, nil], chucked: true) }
+    /// Nobody chucked them, so they don't wait for a pal who has flushed.
+    private func comeIn() async { await toss([nil, nil, nil, nil, nil], chucked: late == nil) }
+
+    /// Pals who came after you'd flushed, one at a time, with what they left. Once a loo.
+    func showWhoCame(after seconds: Double = 1) {
+        guard !hasLooked else { return }
+        hasLooked = true
+        Task {
+            // Whoever is here gets to show what's on their screen first, so nothing is there twice.
+            try? await Task.sleep(for: .seconds(seconds))
+            for wait in [2.0, 5, 0] {
+                guard !isOver, !hasLeft else { return }
+                if let waiting = try? await api.waiting() {
+                    for one in waiting { await show(one) }
+                    return
+                }
+                try? await Task.sleep(for: .seconds(wait))
+            }
+        }
+    }
+
+    private func show(_ one: LateVisit) async {
+        guard !isOver, !hasLeft else { return }
+        catchUp()
+        let new = one.things.filter { field.thing($0.id) == nil }
+        // Here now, with everything they chucked on the screen: there's nothing to add.
+        if !new.isEmpty || !others.contains(where: { $0.name == one.from.name }) {
+            visit = one
+            visits.append(one)
+            show("\(one.from.name) came by!", for: Self.showsVisitFor)
+            announce(PlayWords.came(one))
+            for thing in new {
+                catchUp()
+                left.insert(thing.id)
+                let falling = field.falling(thing.kind, emoji: thing.chosen, id: thing.id, by: -1)
+                field.put(falling)
+                touched(falling)
+                try? await Task.sleep(for: .milliseconds(90))
+            }
+            try? await Task.sleep(for: .seconds(2))
+            // Gone before they could be read, so they wait for next time.
+            guard !isOver, !hasLeft else { return }
+        }
+        Task { [api] in try? await api.seen([one]) }
+        guard visit == one else { return }
+        try? await Task.sleep(for: .seconds(Self.showsVisitFor - 2))
+        visit = nil
+    }
+
+    private static let showsVisitFor = 5.0
 
     private func toss(_ emoji: [Chosen?], chucked: Bool = false) async {
         for one in emoji {
@@ -510,7 +578,8 @@ import SwiftUI
         guard !isOver, !hasLeft else { return }
         picked = emoji
         Task { await toss([emoji, emoji, emoji, emoji, emoji], chucked: true) }
-        guard !isPooping, let dropID else { return }
+        // Your own isn't yours to react to. And a pal who has flushed gets one ping about you, which says you came.
+        guard !isPooping, !isBack, awaited == nil, let dropID else { return }
         Task { [api] in try? await api.react(dropID: dropID, emoji: emoji, thrown: true) }
     }
 
