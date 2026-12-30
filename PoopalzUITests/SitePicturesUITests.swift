@@ -83,9 +83,10 @@ final class SitePicturesUITests: XCTestCase {
 
     /// Two pictures the same, one after the other, so nothing is caught as it moves.
     private func take(_ name: String) {
-        let end = Date(timeIntervalSinceNow: 20)
+        let end = Date(timeIntervalSinceNow: 30)
         var shot = XCUIScreen.main.screenshot(), last = Data()
-        while shot.pngRepresentation != last, Date() < end {
+        while shot.pngRepresentation != last {
+            guard Date() < end else { return XCTFail("\(name) never stopped moving, so its picture would differ each time") }
             last = shot.pngRepresentation
             usleep(700_000)
             shot = XCUIScreen.main.screenshot()

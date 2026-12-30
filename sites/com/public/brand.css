@@ -106,7 +106,7 @@ main > section > .ouro-page > h2:first-child, main h2:first-child { margin-top: 
 .sitting { position: relative; order: -1; background: var(--accent); }
 /* On a phone it comes first, with the notification over the shirt, and on a short one a little of its top gives way so the button still shows. */
 .sitting > img { display: block; width: 100%; height: clamp(66vw, 38svh, 75.6vw); object-fit: cover; object-position: 50% 100%; }
-.sitting .notice { position: absolute; left: max(1rem, env(safe-area-inset-left, 0px)); top: 1rem; width: clamp(15rem, 100% - 8rem, 19rem); }
+.sitting .notice { position: absolute; left: max(1rem, env(safe-area-inset-left, 0px)); top: 1rem; width: clamp(15rem, 100% - 7rem, 19rem); }
 @media (min-width: 960px) {
   /* The words end where the page's column ends, and the drawing has all the room to the left of them. It's never drawn so
      tall that its top or bottom is lost: past that, the panel shows beside it. */
@@ -163,11 +163,11 @@ main > section > .ouro-page > h2:first-child, main h2:first-child { margin-top: 
 /* The app's window (ShowArt.swift): its tip points at the kind you're on, and flicks as each one passes. */
 .send .drop { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .send .drop .edge { fill: var(--window); stroke: var(--cream); stroke-width: 13; stroke-linejoin: round; paint-order: stroke; }
-.send .poo { position: absolute; left: 8%; bottom: 17%; width: 84%; height: auto; }
+.send .poo { position: absolute; left: 8%; bottom: 23.5%; width: 84%; height: auto; }
 .send .hooray, .send.cheers .poo { visibility: hidden; }
 .send.cheers .hooray { visibility: visible; }
-.send .go { position: absolute; left: 50%; bottom: -4.5%; translate: -50% 0; display: grid; box-sizing: border-box; min-width: max(42cqi, 9.5rem); padding: .375rem .75rem; border-radius: 999px; background: #71421d; box-shadow: 0 .1875rem .375rem rgb(0 0 0 / .25); font-size: 1rem; font-weight: 700; }
-.send .go b { font-size: 1.25rem; font-weight: 800; }
+.send .go { position: absolute; left: 50%; bottom: -4.5%; translate: -50% 0; display: grid; box-sizing: border-box; min-width: max(42cqi, 9.5rem); padding: .375rem .75rem; border-radius: 999px; background: #71421d; box-shadow: 0 .1875rem .375rem rgb(0 0 0 / .25); font-size: 1rem; font-weight: 800; }
+.send .go b { font-size: 1.25rem; }
 .send:active .go { background: #5c3414; }
 
 /* Two pictures of the app beside each other, at every width. */

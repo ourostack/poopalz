@@ -38,7 +38,27 @@ public struct PlayThing: Codable, Sendable, Equatable, Identifiable {
 
     static let fastest = 6.0
 
-    static func newID() -> String { String(format: "%08x", UInt32.random(in: .min ... .max)) }
+    static func newID() -> String {
+        var chance = SystemRandomNumberGenerator()
+        return newID(using: &chance)
+    }
+
+    static func newID(using chance: inout some RandomNumberGenerator) -> String { String(format: "%08x", UInt32.random(in: .min ... .max, using: &chance)) }
+}
+
+/// Chance that comes out the same every time from the same start (SplitMix64), for a picture that has to match the last one.
+public struct SameChance: RandomNumberGenerator {
+    private var state: UInt64
+
+    public init(_ start: UInt64) { state = start }
+
+    public mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
 }
 
 /// Somebody in the loo, as this phone may see them.
@@ -342,7 +362,13 @@ public struct PlayField: Sendable {
 
     /// Something falling in from the top, for the moment you drop.
     public func falling(_ kind: PooType, by seat: Int) -> PlayThing {
-        PlayThing(id: PlayThing.newID(), kind: kind, by: seat, x: .random(in: 0.08...0.92), y: 0, vx: .random(in: -0.5...0.5), vy: .random(in: 0...0.8), f: flushes)
+        var chance = SystemRandomNumberGenerator()
+        return falling(kind, by: seat, using: &chance)
+    }
+
+    public func falling(_ kind: PooType, by seat: Int, using chance: inout some RandomNumberGenerator) -> PlayThing {
+        PlayThing(id: PlayThing.newID(using: &chance), kind: kind, by: seat, x: .random(in: 0.08...0.92, using: &chance), y: 0,
+                  vx: .random(in: -0.5...0.5, using: &chance), vy: .random(in: 0...0.8, using: &chance), f: flushes)
     }
 
     /// The nearest thing to a point, if it's within `reach`, measured in points on a screen of this size.

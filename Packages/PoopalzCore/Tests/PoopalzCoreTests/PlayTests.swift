@@ -204,6 +204,17 @@ import Testing
         #expect(field.all().allSatisfy { $0.f == 2 })
     }
 
+    /// The pictures on the websites are taken again after each change to the app, and only change when it did.
+    @Test func whatFallsForAPictureFallsTheSameEachTime() {
+        func fall(_ start: UInt64) -> PlayThing {
+            var chance = SameChance(start)
+            return PlayField().falling(.pizza, by: 0, using: &chance)
+        }
+        #expect(fall(3) == fall(3))
+        #expect(Set((0..<9).map { fall($0).x }).count == 9)
+        #expect(Set((0..<9).map { fall($0).id }).count == 9)
+    }
+
     @Test func youGrabTheNearestOneInReach() {
         var field = PlayField()
         field.put(thing("00000001", x: 0.2, y: 0.5))

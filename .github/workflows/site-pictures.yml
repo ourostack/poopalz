@@ -24,7 +24,7 @@ concurrency:
 
 env:
   # Ouro UI's script, at a fixed commit.
-  SCRIPT: https://raw.githubusercontent.com/ourostack/ouro-ui-apple/29a5380cc9f28e8c7792778bb63652ccd05d86ce/scripts/site-pictures.sh
+  SCRIPT: https://raw.githubusercontent.com/ourostack/ouro-ui-apple/1ce82a9a93e5a025b990955c3e1e0018aaa01fe6/scripts/site-pictures.sh
 
 jobs:
   take:
@@ -34,12 +34,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/select-xcode
-      - name: Make the project
+      - name: Get XcodeGen
         run: |
           curl -fsSL --retry 5 -o "$RUNNER_TEMP/install-xcodegen.sh" \
             https://raw.githubusercontent.com/ourostack/ouro-ui-apple/c033da3a75dcb42bddb8e678777a69ac922a3212/scripts/install-xcodegen.sh
           bash "$RUNNER_TEMP/install-xcodegen.sh" --prefix "$RUNNER_TEMP/xcodegen"
-          xcodegen generate
+      - run: xcodegen generate
       - name: Start an iPhone whose pictures are the shape the pages expect
         run: |
           set -euo pipefail
@@ -84,7 +84,9 @@ jobs:
     # contents to push the pictures' branch, actions to start the deploy.
     permissions: { contents: write, actions: write }
     steps:
+      # All of it, so an old run started again can tell that the pictures are of a newer app.
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
       - uses: actions/download-artifact@v4
         with: { name: site-pictures, path: shots }
       - name: Publish the ones that changed, and deploy the sites
@@ -96,5 +98,10 @@ jobs:
           curl -fsSL --retry 5 -o "$RUNNER_TEMP/site-pictures.sh" "$SCRIPT"
           said="$(sh "$RUNNER_TEMP/site-pictures.sh" publish shots app-pictures "${GITHUB_SHA:0:9}")"
           echo "$said" | tee -a "$GITHUB_STEP_SUMMARY"
-          # A push made with this token starts no workflow, so the deploy is started by name.
-          if grep -qx changed=true <<< "$said"; then gh workflow run deploy-workers.yml --ref main; fi
+          # A push made with this token starts no workflow, so the deploy is started by name. A run started again deploys
+          # whatever it found: the first try may have saved the pictures and got no further.
+          if grep -qx changed=true <<< "$said" || [ "$GITHUB_RUN_ATTEMPT" -gt 1 ]; then
+            for wait in 10 30 60 0; do gh workflow run deploy-workers.yml --ref main && exit; sleep "$wait"; done
+            echo "::error::The pictures are saved and the sites aren't deployed. Run this job again."
+            exit 1
+          fi
