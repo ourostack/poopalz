@@ -22,9 +22,8 @@ test("every page with such a line has it settled", async (t) => {
   assert.ok(live.length >= 3);
   for (const path of live) {
     const before = await read(t, path, notYet);
-    assert.match(before, /TestFlight/, path);
-    assert.match(before, /for iPhone/, path);
-    assert.doesNotMatch(before, /data-ouro-until/, path);
+    assert.match(before, /data-ouro-read>It installs through TestFlight/, path);
+    assert.match(before, /data-ouro-read>, for iPhone/, path);
     assert.doesNotMatch(await read(t, path, out), /TestFlight/, path);
     assert.doesNotMatch(await read(t, path, notYet, { PLAY_PACKAGE: "com.poopalz.app" }), /for iPhone/, path);
   }
