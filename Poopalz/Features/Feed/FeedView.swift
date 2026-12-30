@@ -111,6 +111,7 @@ struct FeedView: View {
                 await model.refreshFeed()
             }
             .task {
+                guard model.isInFront else { return }
                 await model.refreshPals()
                 await model.refreshFeed()
             }
