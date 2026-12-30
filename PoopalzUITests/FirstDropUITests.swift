@@ -418,6 +418,25 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertFalse(app.buttons["celebration.done"].waitForExistence(timeout: 2), "the widget sent something")
     }
 
+    /// An old invite link says so on the page, with a sheet up or not, and never asks to add anyone.
+    func testADeadInviteSaysSo() {
+        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", "pals"])
+        XCTAssertTrue(app.buttons["pals.addButton"].firstMatch.waitForExistence(timeout: patience))
+        app.open(URL(string: "poopalz://p/goneaway")!)
+        let note = app.staticTexts["This invite has gone down the drain"].firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: patience))
+        XCTAssertFalse(app.staticTexts["Add a pal?"].exists)
+        proof("dead-invite")
+        app.buttons["Dismiss"].firstMatch.tap()
+        XCTAssertTrue(note.waitForNonExistence(timeout: patience))
+        // A sheet that's up would cover it.
+        app.buttons["pals.addButton"].firstMatch.tap()
+        wait(for: "isHittable == false", on: app.buttons["pals.addButton"].firstMatch)
+        app.open(URL(string: "poopalz://p/goneaway")!)
+        XCTAssertTrue(note.waitForExistence(timeout: patience))
+        wait(for: "isHittable == true", on: note)
+    }
+
     /// He comes on, says something, has something to say about being poked, and none of it sends.
     func testPokingYourPoo() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES"])

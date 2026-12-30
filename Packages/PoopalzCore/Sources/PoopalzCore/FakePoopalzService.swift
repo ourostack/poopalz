@@ -314,7 +314,7 @@ public actor FakePoopalzService: PoopalzService {
         try check()
         if inviteCode.lowercased() == account?.inviteCode { throw PoopalzServiceError.api(status: 400, code: "self", message: "That's your own code, silly.") }
         guard var pal = invites[inviteCode.lowercased()] else {
-            throw PoopalzServiceError.api(status: 404, code: "not_found", message: "No pal has that code.")
+            throw PoopalzServiceError.api(status: 404, code: "invite_not_found", message: "No pal has that invite code.")
         }
         pal.since = Date()
         if !palList.contains(where: { $0.id == pal.id }) { palList.append(pal) }

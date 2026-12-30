@@ -81,6 +81,7 @@ struct OnboardingView: View {
             }
             .opacity(arrived ? 1 : 0)
             .offset(y: arrived ? 0 : 12)
+            if model.inviteIsDead { DeadInviteNote() }
             Text(model.inviter.map { "\($0.name) (@\($0.handle)) wants to be your pal. You'll each know when the other one goes." }
                 ?? "Take a 💩. Tell a pal. High-five about it. And keep a private log of your gut.")
                 .stepWords()
@@ -113,6 +114,7 @@ struct OnboardingView: View {
                         .stepWords()
                 }
             }
+            if model.inviteIsDead { DeadInviteNote() }
             if let error = model.stepError { OuroBanner(error, tone: .destructive) }
             SignInOptions(
                 codeSent: $codeSent,
@@ -229,6 +231,7 @@ private struct DuoStep: View {
 
     var body: some View {
         VStack(spacing: 20) {
+            if model.inviteIsDead { DeadInviteNote() }
             if let pal = model.pals.last {
                 DuoGreeting(pal: pal, asks: !model.pushAsked)
                 if model.inviteList.contains(where: { $0.status != .pals }) { invited }

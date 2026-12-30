@@ -1611,6 +1611,57 @@ struct AppModelTests {
         #expect(model.pendingInvite == nil)
     }
 
+    @Test func aDeadInviteLinkSaysSoWithoutOfferingAPal() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        await join(model)
+        model.open(URL(string: "https://poopalz.com/p/goneaway")!)
+        var offered = false
+        try await wait { offered = offered || model.offersInvite; return model.inviteIsDead }
+        #expect(!offered)
+        #expect(!model.offersInvite)
+        #expect(self.model(fake).pendingInvite == nil, "it isn't asked about again next time")
+        // The next link starts over.
+        model.open(URL(string: "https://poopalz.com/p/nina4242")!)
+        #expect(!model.inviteIsDead)
+        try await wait { model.offersInvite }
+        #expect(model.inviter?.name == "Nina")
+    }
+
+    @Test func onAPoorConnectionTheOfferWaitsForTheAnswer() async throws {
+        let links: [(String, String?)] = [("nina4242", "Nina"), ("goneaway", nil)]
+        for (code, name) in links {
+            let fake = FakePoopalzService(seed: .crowd())
+            let model = model(fake)
+            await join(model)
+            await fake.setOffline(true)
+            model.open(URL(string: "https://poopalz.com/p/\(code)")!)
+            try await wait { model.offersInvite }
+            #expect(model.inviter == nil)
+            #expect(!model.inviteIsDead, "no answer isn't a no")
+            await fake.setOffline(false)
+            // It asks again within two seconds of the last try.
+            for _ in 0..<400 where model.inviter == nil && !model.inviteIsDead { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(model.inviter?.name == name)
+            #expect(model.inviteIsDead == (name == nil))
+            #expect(model.offersInvite == (name != nil))
+        }
+    }
+
+    @Test func aDeadInviteLinkSaysSoDuringFirstRun() async throws {
+        let model = model(FakePoopalzService())
+        model.open(URL(string: "https://poopalz.com/p/goneaway")!)
+        try await wait { model.inviteIsDead }
+        #expect(model.pendingInvite == nil)
+        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        try await model.createAccount(name: "Ari", handle: "turd_ferguson")
+        model.closeDeadInvite()
+        model.open(URL(string: "https://poopalz.com/p/goneaway")!)
+        try await wait { model.inviteIsDead }
+        #expect(model.step == .duo)
+        #expect(model.stepError == nil)
+    }
+
     @Test func oneReactionEachAndTapAgainToTakeItOff() async throws {
         let model = model()
         await join(model)

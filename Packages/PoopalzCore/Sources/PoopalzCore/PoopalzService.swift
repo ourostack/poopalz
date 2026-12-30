@@ -131,6 +131,12 @@ public enum PoopalzServiceError: Error, Equatable, Sendable, LocalizedError {
         return false
     }
 
+    /// Poopalz knows of no such invite, so asking again won't help. A 404 from anything in between doesn't count.
+    public var isUnknownInvite: Bool {
+        if case .api(_, let code, _) = self { return code == "invite_not_found" }
+        return false
+    }
+
     /// True when the sign-in behind a new account ran out, so it has to be done again.
     public var isProofExpired: Bool {
         if case .api(_, "proof_expired", _) = self { return true }
