@@ -163,7 +163,7 @@ extension Show {
         case .sleepy: .small
         case .surprised, .yawn: .oh
         }
-        let (x, y): (Double, Double) = switch f.mouth ?? own {
+        let (x, y): (Double, Double) = switch own {
         case .smile: (1, 1)
         case .grin: (1.05, 1.32)
         case .laugh: (1.08, 1.6)
