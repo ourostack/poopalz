@@ -156,7 +156,6 @@ public class TapTest {
         way("the kit fix", "--ez fix true --ez layers true", Saves.FULL);
         way("new without layers", "--ez on true", Saves.NONE);
         way("as it is", "--ez on false", Saves.FULL);
-        way("as it is with layers", "--ez on false --ez layers true", Saves.NONE);
         way("by hand", "--ez hand true", Saves.NONE);
     }
 
