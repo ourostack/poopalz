@@ -83,6 +83,7 @@ check("only the newest tested app counts", "yes", ask(["b", "a"], b=["Poopalz/B.
 def pr(*paths): return untested.proposed(paths)[0], untested.proposed(paths, [untested.API])[0]
 check("a pull request that changes only a site, or Ouro UI's record, takes no Mac", ("no", "no"), pr("sites/com/index.html", ".github/ouro-hx-installed.json", "api/README.md"))
 check("one that changes only the runs on real phones, which are started by hand, takes no Mac", ("no", "no"), pr(".github/workflows/phones.yml"))
+check("nor does one to the pages the iPhone app doesn't draw yet", ("no", "no"), pr("pages/web/src/main.tsx", "Packages/PoopalzPages/Package.swift"))
 check("one that changes the API gets only the walk", ("no", "yes"), pr("api/README.md", "api/src/index.ts"))
 for what, path in {"the app": "Poopalz/A.swift", "a test": "PoopalzTwoPhones/T.swift", "a folder nobody listed": "New/a", "a workflow": ".github/workflows/ci.yml",
                    "an action they use": ".github/actions/select-xcode/select.sh", "a script": "scripts/walk-api.mjs",

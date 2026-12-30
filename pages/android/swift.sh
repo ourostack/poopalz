@@ -6,7 +6,7 @@ ndk=${ANDROID_NDK_HOME:?}
 tools=$ndk/toolchains/llvm/prebuilt/linux-x86_64
 for cpu in "$@"; do
   case $cpu in armv7) abi=armeabi-v7a libs=arm-linux-androideabi ;; aarch64) abi=arm64-v8a libs=aarch64-linux-android ;; x86_64) abi=x86_64 libs=x86_64-linux-android ;; esac
-  swift build -c release --package-path Packages/PoopalzPages --scratch-path .build/pages-$cpu --product PagesDoor \
+  swift build -c release --build-system native --package-path Packages/PoopalzPages --scratch-path .build/pages-$cpu --product PagesDoor \
     --swift-sdk swift-6.4.4-RELEASE_android --triple $cpu-unknown-linux-android28 -Xswiftc -Osize
   into=pages/android/app/src/main/jniLibs/$abi
   rm -rf $into && mkdir -p $into
