@@ -47,7 +47,7 @@ extension Show {
             let new = stance(a, t)
             if new.face != old.face, new.face != .sleepy { alter(who) { $0.shutUntil = max($0.shutUntil, t + 0.09) } }
             // Coming back on from the other side isn't a move to be shown.
-            guard Self.isSeen(old), Self.isSeen(new), Self.isApart(old, new) else { continue }
+            guard isOn(old), isOn(acting(a, t)), Self.isApart(old, new) else { continue }
             alter(who) { $0.shift = Shift(from: old, at: t) }
         }
         let color = phase == .send ? Color(0x61AFAE) : Self.color(of: kind)
@@ -62,10 +62,13 @@ extension Show {
             props[i].there = { var new = Moving(to); (new.from, new.at) = (from, max(t, to == 1 ? settled : t)); return new }()
         }
         props = props.filter { $0.there.to != 0 || now($0.there, t) > 0 }
+        let isNamed = names ? 1.0 : 0
+        if named.to != isNamed { named = { var new = Moving(isNamed); (new.from, new.at) = (now(named, t), t + isNamed * 0.3); return new }() }
         return done
     }
 
-    private static func isSeen(_ s: Stance) -> Bool { s.opacity > 0.02 && abs(s.x) < 150 && s.y - s.h < 105 }
+    /// With Reduce Motion he can be on stage and on his way in, and not to be seen yet.
+    private func isOn(_ s: Stance) -> Bool { (isStill || s.opacity > 0.02) && abs(s.x) < 150 && s.y - s.h < 105 }
     private static func isApart(_ a: Stance, _ b: Stance) -> Bool {
         func far(_ x: Double, _ y: Double, _ by: Double) -> Bool { abs(x - y) > by }
         func far(_ x: Arm, _ y: Arm) -> Bool { far(x.raise, y.raise, 2) || far(x.bend, y.bend, 2) || far(x.wrist, y.wrist, 2) || far(x.hand, y.hand, 0.1) }
@@ -89,11 +92,15 @@ extension Show {
             (out.pose.left, out.pose.right, out.pose.legL, out.pose.legR, out.pose.tilt) = (to.left, to.right, to.legL, to.legR, to.tilt)
             // Caught on his way in, he carries on.
             out.opacity = old.opacity + (now.opacity - old.opacity) * Self.ease(u / 0.24)
-        } else if u < 0.16 {
-            out = old
-            out.opacity *= 1 - Self.ease(u / 0.16)
         } else {
-            out.opacity *= Self.ease((u - 0.16) / 0.24)
+            // The less of him there is, the sooner he's gone.
+            let gone = 0.16 * old.opacity
+            if u < gone {
+                out = old
+                out.opacity *= 1 - Self.ease(u / gone)
+            } else {
+                out.opacity *= Self.ease((u - gone) / 0.24)
+            }
         }
         return out
     }

@@ -89,7 +89,7 @@ extension Show {
         for (kind, q) in things {
             if let held = Art.held[kind] {
                 let hand = Self.handTip(mine.pose, right: true)
-                put("held", kind, q, held, stage * .move(mine.x + (hand.x - Self.feet.x) * mine.sx, mine.y + (hand.y - Self.feet.y) * mine.sy))
+                put("held", kind, q * mine.opacity, held, stage * .move(mine.x + (hand.x - Self.feet.x) * mine.sx, mine.y + (hand.y - Self.feet.y) * mine.sy))
             }
             put("front", kind, q, Art.inFront[kind], stage)
         }
@@ -129,7 +129,7 @@ extension Show {
             let s = stance(friend, t), big = Self.big(points), grown = big / 13
             // It's one line, so on a small wheel it goes above his eyes.
             let high = -72 + (big - 13) * 1.6, over = max(s.y - s.h * 1.16 - 12 * grown, high)
-            text("tag", "Your new " + friend.kind.emoji, big, Self.outline, Self.fit(s.x - 6, grown > 1.2 ? high : over, 52 * grown), isBusy(friend, t) ? 0 : Self.clamp((t - friend.came - 0.1) * 4, 0, 1))
+            text("tag", "Your new " + friend.kind.emoji, big, Self.outline, Self.fit(s.x - 6, grown > 1.2 ? high : over, 52 * grown), isBusy(friend) ? 0 : hush(friend, t) * Self.clamp((t - friend.came - 0.1) * 4, 0, 1))
         }
         for sound in heardNow where t >= sound.at && t < sound.at + 1 {
             guard let a = one(sound.who) else { continue }

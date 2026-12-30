@@ -169,7 +169,7 @@ extension Show {
         return isStill ? still(shift.from, now, t - shift.at) : between(shift.from, now, Self.settle(t - shift.at))
     }
 
-    private func acting(_ a: Actor, _ t: Double) -> Stance {
+    func acting(_ a: Actor, _ t: Double) -> Stance {
         guard let old = a.from else { return at(a, t) }
         guard t >= a.doing.at else { return old }
         let now = at(a, t), e = 1 - exp(-a.doing.act.snap * (t - a.doing.at))

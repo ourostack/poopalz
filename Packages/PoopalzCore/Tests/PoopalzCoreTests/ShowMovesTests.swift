@@ -10,8 +10,8 @@ struct ShowMovesTests {
         var all: [String: Seen] = [:]
         for item in frame.items {
             switch item {
-            // Faces are swapped behind a blink, bits fly off, and rain falls.
-            case .shape(let shape) where ![".eye", ".mouth", ".tongue", "bit", "behind.watery", "shine", "dark"].contains(where: shape.id.contains):
+            // Faces are swapped behind a blink, and bits fly off.
+            case .shape(let shape) where ![".eye", ".mouth", ".tongue", "bit", "shine", "dark"].contains(where: shape.id.contains):
                 let points = shape.path.steps.compactMap { step -> Show.Point? in
                     switch step {
                     case .move(let p), .line(let p), .curve(_, _, let p): shape.transform(p)
@@ -40,7 +40,9 @@ struct ShowMovesTests {
                 let (a, b) = (old[id], new[id]), most = max(a?.opacity ?? 0, b?.opacity ?? 0), blink = abs((a?.opacity ?? 0) - (b?.opacity ?? 0))
                 #expect(blink < 0.2, "\(name): \(id) went from \(a?.opacity ?? 0) to \(b?.opacity ?? 0) at \(t)")
                 guard most > 0.08, let a, let b, a.points.count == b.points.count else { continue }
-                let far = zip(a.points, b.points).map { max(abs($0.x - $1.x), abs($0.y - $1.y)) }.max() ?? 0
+                // A whole wave along looks the same.
+                let wave = id.hasPrefix("front.splash") ? 56 * Show.stage.a : 0
+                let far = zip(a.points, b.points).map { max(min(abs($0.x - $1.x), wave > 0 ? abs(abs($0.x - $1.x) - wave) : .infinity), abs($0.y - $1.y)) }.max() ?? 0
                 worst = max(worst, far)
                 #expect(far < 17, "\(name): \(id) jumped \(far) at \(t)")
             }
