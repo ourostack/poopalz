@@ -308,12 +308,54 @@ final class FirstDropUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["pooping.run"].waitForExistence(timeout: patience), "it didn't come back to the page")
         assertAllShows(app, "pooping.again", as: "first-run-pooping-back")
+        // What Shortcuts opens when "Run it once" didn't run. Not everybody has it by then, so it says both ways on.
+        app.open(URL(string: "poopalz://pooping/failed")!)
+        let result = app.staticTexts["pooping.result"]
+        XCTAssertTrue(result.waitForExistence(timeout: patience), "it doesn't say how the run went")
+        XCTAssertTrue(result.label.hasPrefix("That didn’t run."), result.label)
+        assertAllShows(app, "pooping.again", as: "first-run-pooping-failed")
+        XCTAssertFalse(app.buttons["pooping.done"].exists)
+        // It ran, and nothing showed.
+        app.open(URL(string: "poopalz://pooping/worked")!)
+        wait(for: "label BEGINSWITH 'The shortcut ran, but'", on: result)
+        assertAllShows(app, "pooping.again", as: "first-run-pooping-quiet")
         notNow.tap()
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
         app.terminate()
         app.launch()
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
         XCTAssertFalse(notNow.exists)
+    }
+
+    /// In the largest text it scrolls, and every button can still be reached with "Not now" in view.
+    @MainActor func testFirstRunOffersPoopingInTheLargestText() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSeedInvites", "YES", "-PoopalzPings", "never_asked", "-PoopalzReadyMade", "YES",
+                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        func reach(_ id: String) {
+            let button = app.buttons[id], notNow = app.buttons["pooping.notNow"]
+            XCTAssertTrue(button.waitForExistence(timeout: patience), id)
+            for _ in 0..<12 where !button.isHittable || button.frame.maxY > notNow.frame.minY { app.swipeUp(velocity: .slow) }
+            waitUntilStill(button)
+            proof("largest-text-\(id)")
+            XCTAssertTrue(button.isHittable && button.frame.maxY <= notNow.frame.minY, "\(id) can't be reached")
+            XCTAssertTrue(notNow.isHittable, "\(id): no way on")
+        }
+        let solo = app.buttons["duo.solo"]
+        XCTAssertTrue(solo.waitForExistence(timeout: patience))
+        for _ in 0..<12 where !solo.isHittable { app.swipeUp(velocity: .slow) }
+        solo.tap()
+        reach("pooping.pings")
+        app.buttons["pooping.pings"].tap()
+        reach("pooping.add")
+        app.buttons["pooping.add"].tap()
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: patience) || app.state == .runningBackgroundSuspended, "Shortcuts didn't open")
+        app.activate()
+        reach("pooping.run")
+        reach("pooping.again")
+        app.buttons["pooping.notNow"].tap()
+        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
     }
 
     /// From the title to `last`, with "Not now" under it.

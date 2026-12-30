@@ -204,7 +204,7 @@ extension AppModel.PoopingRun {
         switch self {
         case .worked: "It runs. If you turned on Automation, you’re all set."
         case .quiet: "The shortcut ran, but “pooping?” didn’t show. Run it once more."
-        case .failed: "That didn’t run, so “pooping?” may not be in Shortcuts yet. Add it again, then run it."
+        case .failed: "That didn’t run. If “pooping?” is in Shortcuts, just run it again. If it isn’t, add it first."
         }
     }
 }

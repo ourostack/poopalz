@@ -41,10 +41,7 @@ struct PoopingOfferPage: View {
                 PoopingRunCard(heading: "See it work", isNext: model.poopingRun != .worked)
                 PoopingAgainCard(add: add)
             } else {
-                Text("Open an app you scroll on the loo and a small “pooping?” drops down. Tap it and you’re on the wheel.")
-                    .offerWords()
-                // Until it knows their times: `PoopingAsk.enough`.
-                Text("It asks once a day at most, from 6 in the morning. Log a few and it learns when you usually go.")
+                Text("Open an app you scroll on the loo and a small “pooping?” drops down. Tap it and you’re on the wheel. It never asks just after you’ve been.")
                     .offerWords()
                 switch model.dropDown {
                 case .shows: PoopingAddCard(heading: "Set it up", add: add)

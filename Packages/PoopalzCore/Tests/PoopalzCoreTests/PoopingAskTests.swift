@@ -23,8 +23,8 @@ struct PoopingAskTests {
     private var nights: [Date] { (10...14).map { june($0, 23, 30) } }
 
     @Test func firstRunOffersItOnlyWhereItCanWorkStraightAway() {
-        func offers(_ dropDown: PoopingAsk.DropDown?) -> Bool { PoopingAsk.offersSetUp(isNew: true, hasReadyMade: true, dropDown: dropDown) }
-        #expect(offers(.shows) && offers(.neverAsked) && offers(nil))
+        func offers(_ dropDown: PoopingAsk.DropDown) -> Bool { PoopingAsk.offersSetUp(isNew: true, hasReadyMade: true, dropDown: dropDown) }
+        #expect(offers(.shows) && offers(.neverAsked))
         #expect(!offers(.off) && !offers(.noBanners) && !offers(.inSummary))
         #expect(!PoopingAsk.offersSetUp(isNew: false, hasReadyMade: true, dropDown: .shows))
         #expect(!PoopingAsk.offersSetUp(isNew: true, hasReadyMade: false, dropDown: .shows))

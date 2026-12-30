@@ -1758,11 +1758,15 @@ struct AppModelTests {
 
         // iOS closed Poopalz while they were in Shortcuts.
         let second = model(phone)
-        #expect(second.offersPooping && second.poopingOffer == .beenToShortcuts)
+        #expect(second.isCheckingPoopingOffer, "neither the wheel nor a card shows until the phone has said")
         await second.cameToFront()
-        #expect(second.offersPooping)
+        #expect(second.offersPooping && second.poopingOffer == .beenToShortcuts && second.dropDown == .shows)
         second.answerPoopingOffer()
-        #expect(!second.offersPooping && !model(phone).offersPooping)
+        #expect(!second.offersPooping)
+        let third = model(phone)
+        #expect(!third.isCheckingPoopingOffer)
+        await third.cameToFront()
+        #expect(!third.offersPooping)
     }
 
     /// The shortcut works from that page, and tapping what it shows leads to the wheel.
@@ -1788,7 +1792,9 @@ struct AppModelTests {
         let old = model(phone, readyMade: false)
         await join(old)
         #expect(!old.offersPooping)
-        #expect(!model(phone).offersPooping, "iOS 27 came later")
+        let later = model(phone)
+        await later.cameToFront()
+        #expect(!later.offersPooping && !later.isCheckingPoopingOffer, "iOS 27 came later")
 
         await old.signOut()
         let back = model(phone, on: service(for: "u-sam"))
@@ -1809,6 +1815,121 @@ struct AppModelTests {
         phone.says = true
         await model.registerForPushIfAllowed()
         #expect(model.dropDown == .shows && !model.offersPooping)
+    }
+
+    /// The page goes by what the phone says as first run ends, not by what it said when the account was made.
+    @Test func pingsChangedInSettingsDuringFirstRunCount() async throws {
+        for on in [true, false] {
+            let phone = Phone()
+            (phone.answered, phone.says) = (true, !on)
+            let model = model(phone)
+            try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+            try await model.createAccount(name: "Ari", handle: "poopalz_ari")
+            phone.says = on
+            await model.cameToFront()
+            model.finishOnboarding()
+            #expect(model.offersPooping == on)
+            #expect(!model.isCheckingPoopingOffer)
+            await model.signOut()
+        }
+    }
+
+    /// Whatever somebody taps while the page is up is what they see. Nobody is in a pal's loo behind it.
+    @Test func whatYouTapComesBeforeThePoopingPage() async throws {
+        func offered(_ fake: FakePoopalzService = FakePoopalzService()) async -> AppModel {
+            let phone = Phone()
+            phone.answered = true
+            let model = model(phone, on: fake)
+            await join(model)
+            #expect(model.offersPooping)
+            return model
+        }
+        let drop = await offered()
+        // One that isn't tapped only refreshes.
+        await drop.refreshPals()
+        await drop.refreshFeed()
+        #expect(drop.offersPooping)
+        drop.open(push: PushRoute(kind: .drop, dropID: "d1"))
+        #expect(!drop.offersPooping && drop.tab == .feed && drop.focusedDrop == "d1")
+        await until { drop.visiting != nil }
+        #expect(drop.visiting != nil && drop.tab == .wheel && !drop.offersPooping)
+        await drop.signOut()
+
+        let opened = await offered()
+        opened.open(push: PushRoute(userInfo: ["kind": "pal", "invite": "k7qp2xwmab"])!)
+        #expect(!opened.offersPooping && opened.tab == .pals)
+        await opened.signOut()
+
+        let invited = await offered()
+        invited.open(InviteLink.url(for: "nina4242"))
+        #expect(!invited.offersPooping && invited.tab == .pals)
+        await until { invited.inviter != nil }
+        #expect(invited.inviter != nil)
+        await invited.signOut()
+
+        let control = await offered()
+        control.openWheel()
+        #expect(!control.offersPooping && control.tab == .wheel)
+    }
+
+    /// Joining by an invite is part of first run, so the page still comes after it.
+    @Test func anInviteTappedDuringFirstRunLeavesThePoopingPage() async throws {
+        let phone = Phone()
+        phone.answered = true
+        let model = model(phone)
+        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        try await model.createAccount(name: "Ari", handle: "poopalz_ari")
+        let before = model.pals.count
+        model.open(InviteLink.url(for: "nina4242"))
+        await until { model.pals.count > before && model.pendingInvite == nil }
+        #expect(model.pals.count > before)
+        model.finishOnboarding()
+        #expect(model.offersPooping)
+    }
+
+    /// The next account on this phone doesn't get the last one's page.
+    @Test func thePoopingPageGoesWithItsAccount() async throws {
+        for way in ["signed out", "deleted", "ended by the server"] {
+            let phone = Phone()
+            phone.answered = true
+            let fake = FakePoopalzService()
+            let left = model(phone, on: fake)
+            await join(left)
+            #expect(left.offersPooping)
+            switch way {
+            case "signed out": await left.signOut()
+            case "deleted": try await left.deleteAccount()
+            default:
+                await fake.setFailNextDrops(1, with: .api(status: 401, code: "unauthorized", message: "Unknown token."))
+                _ = await left.drop(.coffee, to: .all)
+            }
+            #expect(left.account == nil && left.poopingOffer == nil, "\(way)")
+            let next = model(phone, on: service(for: "u-sam"))
+            try await next.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+            next.finishOnboarding()
+            await next.cameToFront()
+            #expect(next.isOnboarded && !next.offersPooping && !next.isCheckingPoopingOffer, "\(way)")
+            await next.signOut()
+        }
+    }
+
+    /// The duo page greets whoever joins before first run ends. After that it's news, also with the "pooping?" page up.
+    @Test func aPalWhoJoinsIsSaidOnce() async throws {
+        let phone = Phone()
+        phone.answered = true
+        let fake = FakePoopalzService()
+        let model = model(phone, on: fake)
+        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        try await model.createAccount(name: "Ari", handle: "poopalz_ari")
+        for name in ["Sam", "Kim"] { model.inviteSent(try await model.invite(.init(name: name, contact: "\(name)@example.com"))) }
+        await fake.palJoins(Pal(id: "pal-one", name: "One", handle: "one"))
+        await model.refreshPals()
+        #expect(model.justJoined?.name == "One")
+        model.finishOnboarding()
+        #expect(model.offersPooping && model.justJoined == nil)
+        await fake.palJoins(Pal(id: "pal-two", name: "Two", handle: "two"))
+        await model.refreshPals()
+        #expect(model.offersPooping && model.justJoined?.name == "Two")
     }
 
     /// The ready-made shortcut runs this each time a chosen app opens.

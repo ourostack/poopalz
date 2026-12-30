@@ -4,7 +4,11 @@ import SwiftUI
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.ouroToast) private var toast
     @Environment(\.scenePhase) private var scenePhase
+
+    /// Before first run ends, its duo page says so.
+    private var joined: Pal? { model.isOnboarded ? model.justJoined : nil }
 
     var body: some View {
         ZStack {
@@ -12,6 +16,8 @@ struct RootView: View {
             if model.offersPooping {
                 PoopingOfferPage()
                     .transition(.opacity)
+            } else if model.isCheckingPoopingOffer {
+                EmptyView()
             } else if model.isOnboarded {
                 MainStage()
                     // No zoom: an open Duo's top page measured mid-zoom could keep a title bar 58 points too tall.
@@ -24,6 +30,12 @@ struct RootView: View {
         }
         .animation(.smooth(duration: 0.45), value: model.isOnboarded)
         .animation(.smooth(duration: 0.45), value: model.offersPooping)
+        .sensoryFeedback(.success, trigger: joined) { $1 != nil }
+        .onChange(of: joined) { _, pal in
+            guard let pal else { return }
+            toast("\(pal.name) joined! You're a duo 🙌", tone: .success)
+            model.justJoined = nil
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { model.wentAway() }
             if phase == .active { Task { await model.cameToFront() } }
@@ -55,14 +67,8 @@ struct MainTabs: View {
             }
         }
         .tint(Palette.accent)
-        .sensoryFeedback(.success, trigger: model.justJoined) { $1 != nil }
         .onChange(of: scenePhase == .active && model.tooOld > 0, initial: true) { _, isNews in
             if isNews, let words = model.sayTooOld() { toast(words, tone: .warning) }
-        }
-        .onChange(of: model.justJoined) { _, pal in
-            guard let pal else { return }
-            toast("\(pal.name) joined! You're a duo 🙌", tone: .success)
-            model.justJoined = nil
         }
     }
 }

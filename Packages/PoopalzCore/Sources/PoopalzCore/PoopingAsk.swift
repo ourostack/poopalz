@@ -24,11 +24,11 @@ public enum PoopingAsk {
 
     /// Whether first run ends on a page that offers to set it up. Only for an account just made, and only where a ready-made
     /// shortcut brings its automation along. Pings have to work or be there to ask for: anything else means a trip to the phone's
-    /// own settings, which first run doesn't send anybody on. `dropDown` is nil until the phone has said.
-    public static func offersSetUp(isNew: Bool, hasReadyMade: Bool, dropDown: DropDown?) -> Bool {
+    /// own settings, which first run doesn't send anybody on.
+    public static func offersSetUp(isNew: Bool, hasReadyMade: Bool, dropDown: DropDown) -> Bool {
         guard isNew, hasReadyMade else { return false }
         return switch dropDown {
-        case .shows, .neverAsked, nil: true
+        case .shows, .neverAsked: true
         case .off, .noBanners, .inSummary: false
         }
     }

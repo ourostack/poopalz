@@ -410,7 +410,7 @@ final class AppModel {
             saved.token = nil
             session += 1
             setAccount(saved)
-            poopingOffer = .new
+            poopingOffer = hasReadyMade ? .new : nil
         } catch let error as PoopalzServiceError where error.isProofExpired {
             self.proof = nil
             stepError = error.localizedDescription
@@ -427,7 +427,7 @@ final class AppModel {
         await refreshPals()
         Task { await flushOutbox(force: true) }
         // Known before first run ends, so its last page is there at once or not at all.
-        dropDown = await permission.dropDown()
+        await checkDropDown()
         step = .duo
     }
 
@@ -446,6 +446,8 @@ final class AppModel {
     func finishOnboarding() {
         defaults.set(true, forKey: Keys.onboarded)
         isOnboarded = true
+        // The duo page has just said so.
+        if step == .duo { justJoined = nil }
         settlePoopingOffer()
         if pushAsk != nil { pushAsk = .pals }
         opened()
@@ -1665,11 +1667,16 @@ final class AppModel {
     /// Somebody asked for the wheel itself, so whatever is over it goes.
     var clearsWheel = false
 
+    /// Asked for from Control Center or Siri.
+    func openWheel() {
+        leavePoopingOffer()
+        tab = .wheel
+    }
+
     /// Handles a link the app was opened with. A pal invite waits for a yes: here, or by finishing first run.
     func open(_ url: URL) {
         if QuickDrop.matches(url) {
-            // Such as a tap on the "pooping?" they've just tried.
-            if isOnboarded { poopingOffer = nil }
+            leavePoopingOffer()
             // Already on the wheel, this still closes a sheet that's up there. See `sheet(_:)`.
             if tab == .wheel { visit += 1 } else { tab = .wheel }
             clearsWheel = true
@@ -1691,6 +1698,7 @@ final class AppModel {
         pendingInvite = code
         inviter = nil
         if isOnboarded { tab = .pals }
+        leavePoopingOffer()
         Task { await resumeInvite() }
     }
 
@@ -1868,6 +1876,7 @@ final class AppModel {
 
     /// A notification was tapped: show its drop in the feed, or who opened your invite in My Pals.
     func open(push route: PushRoute) {
+        leavePoopingOffer()
         knocking?.cancel()
         tab = route.invite == nil ? .feed : .pals
         focusedDrop = route.dropID
@@ -2111,7 +2120,14 @@ final class AppModel {
     private(set) var poopingOffer: PoopingOffer? { didSet { defaults.set(poopingOffer?.rawValue, forKey: Keys.poopingOffer) } }
 
     /// Whether that page is what shows now.
-    var offersPooping: Bool { isOnboarded && PoopingAsk.offersSetUp(isNew: poopingOffer != nil, hasReadyMade: hasReadyMade, dropDown: dropDown) }
+    var offersPooping: Bool {
+        guard isOnboarded, let dropDown else { return false }
+        return PoopingAsk.offersSetUp(isNew: poopingOffer != nil, hasReadyMade: hasReadyMade, dropDown: dropDown)
+    }
+
+    /// Opened again with the page unanswered, and the phone hasn't said yet whether pings show. It takes no time, but without
+    /// this the wheel or the wrong card would flash by.
+    var isCheckingPoopingOffer: Bool { isOnboarded && poopingOffer != nil && dropDown == nil }
 
     func wentToAddPooping() { if poopingOffer != nil { poopingOffer = .beenToShortcuts } }
 
@@ -2120,7 +2136,19 @@ final class AppModel {
 
     /// Not offered now is never offered, so it can't turn up over the app the day they turn pings on.
     private func settlePoopingOffer() {
-        if isOnboarded, poopingOffer != nil, !offersPooping { poopingOffer = nil }
+        if isOnboarded, poopingOffer != nil, dropDown != nil, !offersPooping { poopingOffer = nil }
+    }
+
+    /// They tapped something that shows elsewhere, such as a pal's notification or the "pooping?" they've just tried. That's
+    /// what they want to see, and the set-up is still in Settings. Before first run ends there's nothing to leave.
+    private func leavePoopingOffer() { if isOnboarded { poopingOffer = nil } }
+
+    private func checkDropDown() async {
+        let session = session
+        let dropDown = await permission.dropDown()
+        guard account != nil, self.session == session else { return }
+        self.dropDown = dropDown
+        settlePoopingOffer()
     }
 
     /// Whether the question would drop down here, once that's known.
@@ -2218,6 +2246,8 @@ final class AppModel {
         }
         opened()
         Task { await forgetDeletedAccounts() }
+        // They may have changed it in the iPhone's Settings, also before first run ends.
+        if poopingOffer != nil { await checkDropDown() }
         guard isOnboarded else { return }
         noteZone()
         await registerForPushIfAllowed()
