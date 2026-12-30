@@ -3,7 +3,7 @@ on: { push: { branches: ["probe/site-wheel"] } }
 permissions: { contents: read }
 jobs:
   look:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
@@ -18,7 +18,7 @@ jobs:
           nohup npx --yes wrangler@4.176.0 dev --ip 127.0.0.1 --port 8787 > "$RUNNER_TEMP/site.log" 2>&1 &
           curl -sf -o /dev/null --retry 90 --retry-delay 1 --retry-all-errors http://127.0.0.1:8787/
       - run: |
-          cp shots.mjs /tmp/ && cd /tmp && npm i --no-audit --no-fund playwright@1.56 && npx playwright install --with-deps chromium webkit > /dev/null && node shots.mjs
+          cp shots.mjs /tmp/ && cd /tmp && npm i --no-audit --no-fund playwright@latest && npx playwright install --with-deps chromium webkit && node shots.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: shots, path: /tmp/out }
