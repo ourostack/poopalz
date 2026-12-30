@@ -14,9 +14,9 @@ const NOT_TRUE = /(\bnever|\bnot|n['’]t) leaves? (this|your|the) (i?phone|devi
 const TOO_MUCH = /\bnever shared\b|\bpals never see (it|your private)\b|\bonly you (can )?see\b|\bonly the kind of poo\b|\bonly part of a drop\b|\bonly your phones can\b|\bpals don['’]t see it\b|\bjust for you\b|\bonly the emoji\b/i;
 
 for (const [name, wrong] of [["nobody is called a poop pal", NOT_OURS], ["nothing says the private log stays on the phone", NOT_TRUE], ["nothing promises more privacy than there is", TOO_MUCH]]) test(name, () => {
-  const files = execFileSync("git", ["ls-files", "Poopalz", "PoopalzWidgets", "Packages", "api/src", "sites/com", "sites/org", "distribution"], { cwd: root, encoding: "utf8" })
-    .split("\n").filter((file) => /\.(swift|js|ts|html|json)$/.test(file) && !file.includes("/test/"));
-  for (const part of ["Poopalz/", "api/src/", "sites/com/src/", "sites/com/public/", "sites/org/public/", "distribution/app-store.json"]) {
+  const files = execFileSync("git", ["ls-files", "Poopalz", "PoopalzWidgets", "Packages", "api/src", "sites", "distribution"], { cwd: root, encoding: "utf8" })
+    .split("\n").filter((file) => /\.(swift|js|ts|tsx|astro|html|json)$/.test(file) && !file.includes("/test/"));
+  for (const part of ["Poopalz/", "api/src/", "sites/com/src/", "sites/com/public/", "sites/com/src/pages/", "sites/org/src/pages/", "sites/shared/layouts/", "distribution/app-store.json"]) {
     assert.ok(files.some((file) => file.startsWith(part)), `${part} should be read`);
   }
   const found = files.flatMap((file) => readFileSync(new URL(file, root), "utf8").split("\n").flatMap((line, i) => (wrong.test(line) ? [`${file}:${i + 1} ${line.trim()}`] : [])));

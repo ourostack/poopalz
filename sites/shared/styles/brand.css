@@ -1,0 +1,88 @@
+/* Both sites: the same look, so crossing from one to the other feels like one place. */
+/* Atkinson slashes its zeros, which reads like code in "2016", so Figtree draws the digits. */
+@font-face { font-family: "Atkinson Hyperlegible Next"; src: url("/fonts/atkinson-next.woff2") format("woff2"); font-weight: 200 800; unicode-range: U+20-2F, U+3A-10FFFF; font-display: optional; }
+@font-face { font-family: "Figtree"; src: url("/fonts/figtree.woff2") format("woff2"); font-weight: 300 900; font-display: optional; }
+
+:root {
+  --background: #fcf5eb;
+  --foreground: #2c1a0d;
+  --card: #fffaf3;
+  --card-foreground: #2c1a0d;
+  --muted: #f2ebe0;
+  --muted-foreground: #5e4634;
+  --secondary: #e7e0d5;
+  --secondary-foreground: #2c1a0d;
+  --border: #e7e0d5;
+  --primary: #71421d;
+  --primary-foreground: #fcf5eb;
+  --accent: #61afae;
+  --accent-foreground: #2c1a0d;
+  --destructive: #8a2a1b;
+  --ring: #2c1a0d;
+  --link: #2f6b6a;
+  --success: var(--link);
+  --poo: #71421d;
+  --font-sans: "Atkinson Hyperlegible Next", "Figtree", -apple-system, system-ui, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  --font-heading: "Avenir Next", "Avenir", "Figtree", -apple-system, system-ui, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  --ouro-heading-weight: 800;
+  color-scheme: light;
+}
+/* The app's own dark colours (Poopalz/Design/Palette.swift). /brand stays light: it shows colours as they are. */
+@media (prefers-color-scheme: dark) {
+  :root:where(:not(.light)) {
+    --background: #1e140e;
+    --foreground: #f7ead7;
+    --card: #2a1c13;
+    --card-foreground: #f7ead7;
+    --muted: #2a1c13;
+    --muted-foreground: #c9ae92;
+    --secondary: #4a3526;
+    --secondary-foreground: #f7ead7;
+    --border: #4a3526;
+    --primary: #d9a272;
+    --primary-foreground: #1e140e;
+    --destructive: #f2a08e;
+    --ring: #f7ead7;
+    --accent: #2f6b6a;
+    --accent-foreground: #f7ead7;
+    --link: #8fcfcd;
+    --success: var(--link);
+    --poo: #b57b4c;
+    color-scheme: dark;
+  }
+}
+
+h1, h2, h3 { color: var(--primary); }
+main a:not([data-ouro="button"]) { color: var(--link); }
+/* A footnote's number doesn't push its line down. */
+sup { line-height: 0; }
+.small, .fine { font-size: 1rem; }
+/* The page you're on is underlined, not bolder, so the menu never moves. */
+.ouro-nav-link:is([aria-current]):not([aria-current="false"]) { font-weight: inherit; }
+.logo { display: flex; align-items: flex-end; gap: .25rem; font-family: var(--font-heading); font-weight: 800; line-height: 1; color: var(--link); text-decoration: none; }
+/* On a phone the logo and the button share the first row and the links go under them. The logo gives way on the
+   narrowest phones, so ".org" never pushes the button down. */
+.logo img { width: min(9rem, 100vw - 15rem); }
+.ouro-site-head { column-gap: 1rem; }
+.ouro-site-head nav { order: 1; flex-basis: 100%; align-items: center; }
+@media (min-width: 640px) { .ouro-site-head { column-gap: 2rem; } .ouro-site-head nav { order: 0; flex-basis: auto; margin-inline-start: auto; } }
+
+/* Side by side where they fit, stacked where they don't. */
+.split, .thirds, .pairs { display: grid; gap: 2rem 4rem; align-items: center; }
+.split { grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); }
+.pairs { grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); align-items: start; gap: 3rem 4rem; }
+.split > *, .thirds > *, .pairs > * { min-width: 0; }
+.split > :not(img, picture, figure), .pairs > * { container-type: inline-size; }
+.pairs > * > :first-child { margin-top: 0; }
+.pairs { margin-top: 3rem; }
+
+/* A real picture of the app, cut at the bottom where the rest of the screen adds nothing. */
+.shot { display: block; width: 100%; max-width: 20rem; height: auto; margin-inline: auto; aspect-ratio: 750 / 1300; object-fit: cover; object-position: 50% 0; border: 1px solid var(--border); border-radius: var(--radius-ouro-4xl); }
+
+.ouro-site-foot { --muted: #441400; --foreground: #fcf5eb; --muted-foreground: #fcf5eb; --ring: #fcf5eb; --primary: #fcf5eb; margin-top: 2rem; color: var(--foreground); }
+/* Each list has its heading on a row of its own, so the links line up at every width. */
+.ouro-site-foot .ouro-page { display: grid; gap: 1.5rem 4rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); }
+.ouro-site-foot :is(p, h2) { margin: 0; }
+.ouro-site-foot h2 { flex-basis: 100%; color: var(--foreground); font-size: 1.25rem; }
+.ouro-site-foot .fine { grid-column: 1 / -1; }
+@media (prefers-color-scheme: dark) { :root:where(:not(.light)) .ouro-site-foot { --muted: #2a1c13; } }

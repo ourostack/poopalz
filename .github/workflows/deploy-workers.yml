@@ -41,8 +41,13 @@ jobs:
         with: { node-version: 22 }
       - name: Install
         if: steps.has.outputs.yes
+        # Both sites share one package.
+        working-directory: ${{ startsWith(matrix.dir, 'sites/') && 'sites' || matrix.dir }}
+        run: npm ci --no-audit --no-fund
+      - name: Build the site
+        if: steps.has.outputs.yes && startsWith(matrix.dir, 'sites/')
         working-directory: ${{ matrix.dir }}
-        run: if [[ -f package-lock.json ]]; then npm ci --no-audit --no-fund; elif [[ -f package.json ]]; then npm install --no-audit --no-fund; fi
+        run: npx astro build
       - name: Apply D1 migrations
         if: steps.has.outputs.yes && matrix.dir == 'api'
         working-directory: api

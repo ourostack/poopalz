@@ -1,0 +1,16 @@
+---
+import Site from "@/layouts/Site.astro";
+import { Button } from "@/components/ouro/button/button";
+import "../styles/site.css";
+---
+<Site
+  title="Page not found · Poopalz"
+  description="This page got flushed."
+  path="/404"
+>
+  <script slot="head" is:inline src="/app.js" defer></script>
+  <picture><source srcset="/img/pose-oh-night.svg" media="(prefers-color-scheme: dark)"><img class="art" src="/img/pose-oh.svg" alt="" width="348" height="300"></picture>
+  <h1>Nothing to see here</h1>
+  <p class="ouro-lede">This page got flushed. Try the home page instead.</p>
+  <Button size="lg" href="/">Go home</Button>
+</Site>

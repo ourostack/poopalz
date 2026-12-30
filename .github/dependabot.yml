@@ -3,7 +3,7 @@
 version: 2
 updates:
   - package-ecosystem: npm
-    directories: [/api, /sites/com]
+    directories: [/api, /sites]
     schedule:
       interval: weekly
     open-pull-requests-limit: 0
