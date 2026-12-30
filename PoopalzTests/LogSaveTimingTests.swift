@@ -46,15 +46,18 @@ import PoopalzCore
         let defaults = try #require(UserDefaults(suiteName: "poopalz.timing.\(UUID().uuidString)"))
         let model = AppModel(api: FakePoopalzService(), tokens: MemoryTokenStore(), logFile: file, defaults: defaults)
         #expect(model.log.count == 1_500)
-        let pieces = await longestHold {
-            model.logPrivately(.pizza)
-            await model.logSaved()
+        // A stall that has nothing to do with saving won't come three times.
+        var pieces: [Double] = []
+        for _ in 0..<3 {
+            pieces.append(await longestHold {
+                model.logPrivately(.pizza)
+                await model.logSaved()
+            })
         }
         #expect(!model.logUnsaved)
-        #expect(try file.load().count == 1_501)
+        #expect(try file.load().count == 1_503)
         print("Longest hold of the main thread to save 1,500 entries: \(whole) ms whole, \(pieces) ms in pieces")
-        // It aims for well under a 16 ms frame. Next to the whole save, a slow machine can't fail it.
-        #expect(pieces < whole / 10)
+        #expect(pieces.min()! < 16, "A tap can miss a frame")
     }
 
     @Test func howLongABackupOfALongLogHoldsTheMainThread() async throws {

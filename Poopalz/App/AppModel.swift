@@ -607,8 +607,8 @@ final class AppModel {
             var gone = true
             for one in theirs where await !one.saved() { gone = false }
             // What can't be deleted keeps its owner, so it's tried again later and never becomes the next person's.
-            guard gone, let id, logID != id else { return }
-            for key in [Keys.logOwner, Keys.looseOwner] where defaults.string(forKey: key) == id { defaults.removeObject(forKey: key) }
+            guard gone, let id, logID != id, defaults.string(forKey: Keys.logOwner) == id else { return }
+            defaults.removeObject(forKey: Keys.logOwner)
         }
     }
 
@@ -650,6 +650,8 @@ final class AppModel {
     }
 
     private func heard(from one: SavedLog) {
+        // Whoever is here when it goes, nobody is still to get it.
+        if one.file.url == logFile.loose.url, !isHere(one.file) { defaults.removeObject(forKey: Keys.looseOwner) }
         if one === saver { showLog() }
         if isSaving {
             savingTime = savingTime ?? ExtraTime()
@@ -696,7 +698,7 @@ final class AppModel {
         if isNew { use(own) }
         // Builds up to 27 could leave a log on its shelf and call the main file its owner's.
         let others = [logFile.shelf(for: id), defaults.string(forKey: Keys.looseOwner) == id ? logFile.loose : nil].compactMap(\.self)
-        for file in others where file.url != own.url && isHere(file) { fold(file, into: saver, of: id) }
+        for file in others where file.url != own.url && isHere(file) { fold(file, into: saver) }
         if isNew { backUpLog() }
     }
 
@@ -708,7 +710,7 @@ final class AppModel {
 
     /// Adds what's in another file of theirs to their log. The file goes only once all it held is safely in `mine`, and one
     /// that can't be read yet waits for the next time.
-    private func fold(_ file: GutLogFile, into mine: SavedLog, of id: String) {
+    private func fold(_ file: GutLogFile, into mine: SavedLog) {
         let other = saver(of: file)
         let (found, readable) = (other.log, !other.unread)
         letGo(of: other)
@@ -719,7 +721,6 @@ final class AppModel {
             let other = saver(of: file)
             guard !other.unread, other.log == found else { return letGo(of: other) }
             other.erase()
-            if await other.saved(), file.url == logFile.loose.url, defaults.string(forKey: Keys.looseOwner) == id { defaults.removeObject(forKey: Keys.looseOwner) }
         }
     }
 
@@ -896,21 +897,29 @@ final class AppModel {
         await flushOutbox(force: true)
     }
 
-    /// What tells the loo you're still in that yours isn't waiting any more, for each that is, by its log entry.
-    @ObservationIgnored private var stillSaysWaiting: [UUID: Waiting] = [:]
+    /// The loos that say a poo of yours is waiting. A 🚨 and what it became can each have one.
+    @ObservationIgnored private var stillSaysWaiting: [Waiting] = []
 
-    /// How it ended for one that stopped waiting before anything was up to say so.
-    @ObservationIgnored private var stoppedUnheard: [UUID: DropOutcome] = [:]
+    /// How it ended for each that stopped waiting, for whatever comes up later to say so.
+    @ObservationIgnored private var stopped: [UUID: DropOutcome] = [:]
 
     @MainActor private final class Waiting {
-        let say: (DropOutcome) -> Void
-        init(say: @escaping (DropOutcome) -> Void) { self.say = say }
+        let entry: UUID
+        weak var room: PlayRoom?
+        let words: (DropOutcome) -> String
+        init(_ entry: UUID, in room: PlayRoom, words: @escaping (DropOutcome) -> String) { (self.entry, self.room, self.words) = (entry, room, words) }
     }
 
     private func sayWhenItStopsWaiting(_ result: (entry: UUID, outcome: DropOutcome, dropID: String?), in room: PlayRoom, _ words: @escaping (DropOutcome) -> String) {
         guard result.outcome == .queued else { return }
-        stillSaysWaiting[result.entry] = Waiting { [weak room] in room?.stoppedWaiting(saying: words($0)) }
-        if let outcome = stoppedUnheard[result.entry] { stopWaiting(result.entry, outcome) }
+        saysItself(result.entry, in: room)
+        stillSaysWaiting.append(Waiting(result.entry, in: room, words: words))
+        if let outcome = stopped[result.entry] { stopWaiting(result.entry, outcome) }
+    }
+
+    /// This loo needn't hear about that one. Those that have closed needn't either.
+    private func saysItself(_ entry: UUID, in room: PlayRoom) {
+        stillSaysWaiting.removeAll { $0.room == nil || $0.room === room && $0.entry == entry }
     }
 
     private func stopWaiting(_ item: OutboxDrop, _ outcome: DropOutcome) {
@@ -918,13 +927,16 @@ final class AppModel {
     }
 
     private func stopWaiting(_ entry: UUID, _ outcome: DropOutcome) {
-        guard let waiting = stillSaysWaiting[entry], let mine = saver else { return stoppedUnheard[entry] = outcome }
-        // The words say if the log couldn't be saved. By then another drop from that room may have its own.
+        stopped[entry] = outcome
+        let waiting = stillSaysWaiting.filter { $0.entry == entry }
+        guard !waiting.isEmpty, let mine = saver else { return }
+        // The words say if the log couldn't be saved. By then a loo may have something newer to say.
         Task {
             await mine.saved()
-            guard stillSaysWaiting[entry] === waiting else { return }
-            (stillSaysWaiting[entry], stoppedUnheard[entry]) = (nil, nil)
-            waiting.say(outcome)
+            for one in waiting where stillSaysWaiting.contains(where: { $0 === one }) {
+                stillSaysWaiting.removeAll { $0 === one }
+                one.room?.stoppedWaiting(saying: one.words(outcome))
+            }
         }
     }
 
@@ -955,7 +967,8 @@ final class AppModel {
             let result = await log(type, andTell: audience, live: live, too: too, says: says, brewed: brewed)
             await mine.saved()
             // It may have gone, or been refused, while the log was being saved.
-            guard let outcome = stoppedUnheard.removeValue(forKey: result.entry), result.outcome == .queued else { return result }
+            guard let outcome = stopped[result.entry], result.outcome == .queued else { return result }
+            guard case .sent = outcome else { return (result.entry, outcome, nil) }
             return (result.entry, outcome, log.entries.first { $0.id == result.entry }?.dropID)
         }
     }
@@ -995,7 +1008,7 @@ final class AppModel {
         if let landing = queued.brewed { PlayRoom.goodbyes.removeValue(forKey: landing)?.cancel() }
         guard let person = owner, account != nil else {
             changeOutbox(of: owner) { $0.add(queued); $0.failed(queued.id, now: now()) }
-            stoppedUnheard[entry.id] = nil
+            stopped[entry.id] = nil
             return (entry.id, .queued, nil)
         }
         // Saved first, so a drop the app closes on is sent when it opens again. Its key keeps that from making a second one.
@@ -1057,7 +1070,7 @@ final class AppModel {
                 settle(queued, for: owner) { $0.failed(queued.id, now: now()) }
                 if let words = says.words, account?.id == owner { remember(words) }
                 // That was about the 🚨 this came from.
-                stoppedUnheard[entry] = nil
+                stopped[entry] = nil
                 return (entry, .queued, nil)
             case .drop:
                 settle(queued, for: owner) { $0.remove(queued.id) }
@@ -1100,7 +1113,7 @@ final class AppModel {
     /// "It's happening!", from the loo you were waiting in. Your pals hear if they answered the 🚨, and see it land if they're there.
     func land(_ type: PooType, in room: PlayRoom) async {
         // This says how it went itself.
-        if let mine = brewing(room.dropID) { stillSaysWaiting[mine.id] = nil }
+        if let mine = brewing(room.dropID) { saysItself(mine.id, in: room) }
         let result = await drop(type, to: .pals([]), brewed: room.dropID)
         let words = { [weak self] (outcome: DropOutcome) -> String in
             if case .sent(let recipients) = outcome, recipients != 0 { return "Your pals can see how it ended." }

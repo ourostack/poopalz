@@ -2660,11 +2660,13 @@ struct AppModelTests {
     @Test func signingInWhileALogIsBeingDeletedLosesNothing() async throws {
         let fake = service(for: "ari")
         let model = try await ariHasALongLog(fake)
+        // Thousands of damaged ones go first, so the delete is still going when the guest logs.
+        for n in 0..<6000 { try Data().write(to: mainLog.url.appendingPathExtension("damaged-\(n)")) }
         model.logPrivately(.pizza)
         let deleting = Task { try await model.deleteAccount() }
         for _ in 0..<100_000 where model.account != nil { await Task.yield() }
-        #expect(model.isSaving, "It was deleted before anyone else signed in, so this shows nothing")
         try await signsIn("guest", model, fake)
+        #expect(mainLog.exists, "It was gone before the guest logged one, so this shows nothing")
         model.logPrivately(.coffee)
         try await deleting.value
         await model.logSaved()
@@ -2827,6 +2829,73 @@ struct AppModelTests {
         #expect(result.outcome != .queued && result.dropID != nil)
         let loo = model.celebration(of: .pizza, result, to: .all, dropID: result.dropID)
         #expect(loo.sent && loo.message != AppModel.queuedWords)
+    }
+
+    /// Logs one offline, and has `then` happen once it's waiting and while its save is still going.
+    private func drop(_ type: PooType, _ model: AppModel, _ fake: FakePoopalzService, then: () async -> Void) async throws -> (entry: UUID, outcome: AppModel.DropOutcome, dropID: String?) {
+        await model.logSaved()
+        await fake.setOffline(true)
+        let dropping = Task { await model.drop(type, to: .all) }
+        for _ in 0..<100_000 where !model.outbox.items.contains(where: { $0.type == type && $0.attempts > 0 }) { await Task.yield() }
+        await fake.setOffline(false)
+        await then()
+        await model.flushOutbox(force: true)
+        #expect(model.outbox.isEmpty && model.isSaving)
+        return await dropping.value
+    }
+
+    /// The loo the 🚨 was sent from had asked to hear about the same poo.
+    @Test(arguments: [false, true], [false, true]) func whatAWarningBecameIsNotLeftWaiting(duringTheSave: Bool, looStillOpen: Bool) async throws {
+        let fake = service(for: "ari")
+        let model = try await ariHasALongLog(fake)
+        await fake.setOffline(true)
+        let warned = await model.drop(.warning, to: .all)
+        var first: WheelScreen.Celebration? = model.celebration(of: .warning, warned, to: .all, dropID: nil)
+        #expect(first?.message == AppModel.queuedWords)
+        if !looStillOpen { first = nil }
+        let result: (entry: UUID, outcome: AppModel.DropOutcome, dropID: String?)
+        if duringTheSave {
+            result = try await drop(.goodOl, model, fake) {}
+            #expect(result.outcome != .queued)
+        } else {
+            result = await model.drop(.goodOl, to: .all)
+            #expect(result.outcome == .queued)
+            await fake.setOffline(false)
+            await model.flushOutbox(force: true)
+        }
+        #expect(result.entry == warned.entry)
+        let loo = model.celebration(of: .goodOl, result, to: .all, dropID: nil)
+        await until { (loo.room.landed ?? loo.message) != AppModel.queuedWords }
+        #expect((loo.room.landed ?? loo.message) != AppModel.queuedWords)
+        if let first {
+            await until { first.room.landed != nil }
+            #expect(first.room.landed != nil)
+        }
+    }
+
+    @Test func oneRefusedDuringItsSaveHasNoLooOfItsOwn() async throws {
+        let fake = service(for: "ari")
+        let model = try await ariHasALongLog(fake)
+        #expect(await model.drop(.warning, to: .all).dropID != nil)
+        let result = try await drop(.goodOl, model, fake) {
+            await fake.setFailNextDrops(1, with: .api(status: 400, code: "not_a_pal", message: "You can only drop on your pals."))
+        }
+        guard case .loggedOnly = result.outcome else { Issue.record("\(result.outcome)"); return }
+        #expect(result.dropID == nil)
+    }
+
+    @Test func aLeftoverFileThatGoesWhileAGuestIsHereIsNobodysAnyMore() async throws {
+        let fake = service(for: "ari")
+        let model = try await ariLeavesALooseFile(fake)
+        await model.signOut()
+        try await signsIn("guest", model, fake)
+        #expect(model.log.count == 0)
+        try keepsLoose(false)
+        await model.syncLog()
+        await until { !mainLog.loose.exists && defaults.object(forKey: "poopalz.looseOwner") == nil }
+        #expect(!mainLog.loose.exists)
+        #expect(defaults.object(forKey: "poopalz.looseOwner") == nil, "What's logged with nobody signed in would never be seen")
+        #expect(model.log.count == 0)
     }
 
     @Test func oneSentBeforeItsLooOpensIsNotLeftWaiting() async throws {
