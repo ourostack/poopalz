@@ -114,4 +114,28 @@ final class SlideToDeleteUITests: XCTestCase {
         joy.tap()
         XCTAssertTrue(joy.waitForNonExistence(timeout: patience))
     }
+
+    /// Open, a Duo has the wheel beside The Toilet, so the one you delete there can have its details up here.
+    @MainActor func testItsDetailsCloseWithIt() {
+        let app = launch("wheel", ["-PoopalzPosture", "book"])
+        pressSend(in: app)
+        XCTAssertTrue(app.buttons["celebration.done"].waitForExistence(timeout: patience))
+        waitUntilStill(app.buttons["celebration.done"])
+        app.buttons["celebration.done"].tap()
+        XCTAssertTrue(app.buttons["wheel.howWasIt"].waitForExistence(timeout: patience))
+        waitUntilStill(app.buttons["wheel.howWasIt"])
+        app.buttons["wheel.howWasIt"].tap()
+        let done = app.buttons["details.done"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: patience))
+        let mine = app.staticTexts.matching(identifier: "feed.name").firstMatch
+        XCTAssertEqual(mine.label.lowercased(), "you")
+        waitUntilStill(mine)
+        showDelete(on: mine, in: app, patience: patience).tap()
+        let sure = app.buttons["Delete poo"].firstMatch
+        XCTAssertTrue(sure.waitForExistence(timeout: patience))
+        proof(app, "beside-details-sure")
+        sure.tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: patience), "the details of a poo that's gone stay up")
+        proof(app, "beside-details-gone")
+    }
 }

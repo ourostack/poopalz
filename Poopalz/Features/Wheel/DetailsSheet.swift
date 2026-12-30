@@ -133,6 +133,8 @@ struct DetailsSheet: View {
         .ouroConfirmDialog("Delete this picture?", isPresented: $isDeletingPicture, description: "Poopalz can't get it back.",
                            confirmLabel: "Delete picture", tone: .destructive) { model.privatePictures.delete([id]) }
         .deletePooDialog($deleting) { close() }
+        // Deleted from The Toilet beside it on an open Duo, or on another phone.
+        .onChange(of: entry == nil) { _, isGone in if isGone { close() } }
     }
 
     private var sources: [HealthSource] {
