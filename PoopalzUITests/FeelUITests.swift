@@ -307,34 +307,67 @@ final class FeelUITests: XCTestCase {
             feel.expect(feel.nothingOpensUnasked())
         }
     }
-    /// Your pals' newest, under the wheel on a shut iPhone Duo, stays put as you send, until the loo covers it. A line that
-    /// was there for a moment once pushed it down (#285). Your poo moves about here as he does for you: with him held in a
-    /// pose, the check missed that jump.
+    /// A shut iPhone Duo with your pals' newest under the wheel, and Send in its place. The first loo after a launch holds the
+    /// app for a moment, which can hide a jump, so a tap on that pal's push opens theirs first.
+    private func readyToSend() -> (app: XCUIApplication, send: XCUIElement) {
+        let app = XCUIApplication()
+        app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES",
+                               "-PoopalzTab", "wheel", "-PoopalzPosture", "closed", "-PoopalzTapNewest", "YES"]
+        app.launchEnvironment = OuroFeel.injectedRecorderEnvironment ?? [:]
+        app.launch()
+        let bye = app.buttons["visit.done"]
+        XCTAssertTrue(bye.waitForExistence(timeout: patience), "The pal's loo didn't open")
+        waitUntilStill(bye)
+        bye.tap()
+        XCTAssertTrue(bye.waitForNonExistence(timeout: patience), "Stuck in the pal's loo")
+        let send = sendInItsPlace(in: app), newest = app.buttons["cover.newest"].firstMatch
+        XCTAssertTrue(newest.waitForExistence(timeout: patience), "Your pals' newest didn't show")
+        XCTAssertFalse(newest.label.hasPrefix("You "), "That's yours, not a pal's: \(newest.label)")
+        return (app, send)
+    }
+    /// Nothing on the page jumps and comes back as you send, on a shut iPhone Duo. A line that was there for a moment once
+    /// pushed your pals' newest down (#285). Your poo moves about here as he does for you: with him held in a pose, the check
+    /// missed that jump.
     func testNothingJumpsAsYouSend() {
         let send = { [self] in
-            let app = XCUIApplication()
-            app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES",
-                                   "-PoopalzTab", "wheel", "-PoopalzPosture", "closed"]
-            app.launchEnvironment = OuroFeel.injectedRecorderEnvironment ?? [:]
-            app.launch()
-            // The first loo after a launch holds the app for a moment, which can hide a jump. A false alarm opens it first.
-            _ = sendInItsPlace(in: app)
-            app.buttons["wheel.brewing"].tap()
-            let falseAlarm = app.buttons["brewing.falseAlarm"]
-            XCTAssertTrue(falseAlarm.waitForExistence(timeout: patience), "The loo didn't open")
-            waitUntilStill(falseAlarm)
-            falseAlarm.tap()
-            XCTAssertTrue(falseAlarm.waitForNonExistence(timeout: patience), "Stuck in the loo")
-            let drop = sendInItsPlace(in: app)
-            XCTAssertTrue(app.descendants(matching: .any)["cover.newest"].firstMatch.waitForExistence(timeout: patience), "Your pals' newest didn't show")
-            let result = OuroFeel(app).nothingJumpsAndComesBack { drop.tap() }
-            XCTAssertTrue(app.descendants(matching: .any)["celebration.done"].firstMatch.waitForExistence(timeout: patience), "Nothing was sent")
+            let (app, send) = readyToSend()
+            let result = OuroFeel(app).nothingJumpsAndComesBack { send.tap() }
+            XCTAssertTrue(app.buttons["celebration.done"].firstMatch.waitForExistence(timeout: patience), "Nothing was sent")
             return result
         }
         var result = send(), tries = 1
         // A busy Mac can still hold the app long enough to hide what the check looks for.
         while tries < 3, !result.passed, result.detections.isEmpty { (result, tries) = (send(), tries + 1) }
         OuroFeel(XCUIApplication()).expect(result)
+    }
+    /// The newest drop's line stays where it is as you send, until the loo covers it. The check above only follows what's still
+    /// there at the end, so it can't see a line that leaves.
+    func testTheNewestStaysAsYouSend() {
+        let (app, send) = readyToSend()
+        func frames() -> [String: CGRect] {
+            MainActor.assumeIsolated {
+                var found: [String: CGRect] = [:], left = [try? app.snapshot()].compactMap(\.self) as [XCUIElementSnapshot]
+                while let next = left.popLast() {
+                    if !next.identifier.isEmpty { found[next.identifier] = next.frame }
+                    left += next.children
+                }
+                return found
+            }
+        }
+        let before = frames()["cover.newest"], end = Date(timeIntervalSinceNow: patience)
+        XCTAssertNotNil(before)
+        send.tap()
+        var looks = 0
+        while Date() < end {
+            let now = frames()
+            if now["celebration.done"] != nil { break }
+            guard !now.isEmpty else { continue }
+            looks += 1
+            guard let line = now["cover.newest"], let before else { return XCTFail("The newest drop's line left before the loo came") }
+            XCTAssertEqual(line.minY, before.minY, accuracy: 1, "The newest drop's line moved as you sent")
+        }
+        XCTAssertGreaterThan(looks, 1, "The loo came before anyone could look")
+        XCTAssertTrue(app.buttons["celebration.done"].exists, "Nothing was sent")
     }
     /// Changing your mind halfway never makes anything jump: the reactions put away as they fan out go back from where they are.
     func testMovementsCarryOn() {

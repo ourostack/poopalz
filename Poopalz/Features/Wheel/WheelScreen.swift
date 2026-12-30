@@ -163,8 +163,10 @@ struct WheelScreen: View {
             // One thing at a time after that, so a shut Duo has room for it: the question, the newest drop, or how yours was.
             if model.pushAsk != nil {
                 PushAskCard(isSmall: true)
-            } else if case .closed = posture, model.unasked == nil || model.feed.first?.mine != true {
+            // It stays while yours goes, until the loo has covered it, so nothing moves meanwhile.
+            } else if case .closed = posture, sending || celebration != nil || model.unasked == nil || model.feed.first?.mine != true {
                 CoverStrip()
+                    .transition(.identity)
             // Not about the one you're still sat on. It's there already when that loo slides off.
             } else if !sending, celebration == nil, let last = model.unasked {
                 Button {
