@@ -46,9 +46,13 @@ public struct GutLogFile: Sendable {
         return try JSONDecoder.poopalz.decode(GutLog.self, from: data)
     }
 
-    public func save(_ log: GutLog) throws {
+    public func save(_ log: GutLog) throws { try write(JSONEncoder.poopalz.encode(log)) }
+
+    /// Nil when there's no file. One that's there but can't be read makes this throw.
+    func bytes() throws -> [UInt8]? { exists ? Array(try Data(contentsOf: url)) : nil }
+
+    func write(_ data: Data) throws {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let data = try JSONEncoder.poopalz.encode(log)
         #if os(iOS)
         try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         #else
@@ -56,23 +60,8 @@ public struct GutLogFile: Sendable {
         #endif
     }
 
-    /// Saves `log` along with whatever the file already holds, and returns the two together. A damaged file is moved
-    /// aside, never written over. One that can't be read for now, as before the phone's first unlock, makes this throw.
-    public func add(_ log: GutLog) throws -> GutLog {
-        guard exists else {
-            try save(log)
-            return log
-        }
-        let data = try Data(contentsOf: url)
-        var both = log
-        if let saved = try? JSONDecoder.poopalz.decode(GutLog.self, from: data) {
-            both = GutLog.merging(phone: log, server: saved)
-        } else {
-            try FileManager.default.moveItem(at: url, to: url.appendingPathExtension(Self.damaged + UUID().uuidString))
-        }
-        try save(both)
-        return both
-    }
+    /// Moves a damaged log out of the way, so it's never written over.
+    func setAside() throws { try FileManager.default.moveItem(at: url, to: url.appendingPathExtension(Self.damaged + UUID().uuidString)) }
 
     private static let damaged = "damaged-"
 

@@ -32,7 +32,7 @@ struct DropIntent: AppIntent {
             // You may have been signed out while it asked.
             guard model.isOnboarded else { throw DropIntentError.signedOut }
         }
-        let words = await model.savedWords(for: await model.drop(kind.type, to: .all).outcome, to: .all, asleep: UIApplication.shared.applicationState == .background)
+        let words = model.words(for: await model.drop(kind.type, to: .all).outcome, to: .all, asleep: UIApplication.shared.applicationState == .background)
         return .result(dialog: "\(words)")
     }
 }
@@ -50,8 +50,21 @@ struct LogPrivatelyIntent: AppIntent {
     @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
         guard model.isOnboarded else { throw DropIntentError.signedOut }
         model.logPrivately(kind.type)
-        _ = await model.saved()
+        await model.logSaved()
         return .result(dialog: "\(model.logUnsaved ? AppModel.unsavedWords : "Logged. Just between us.")")
+    }
+}
+
+/// Asks "pooping?" if it's likely. The ready-made shortcut runs it as somebody opens an app they scroll, and never says which.
+/// Every shortcut people have added finds it by this name (`shortcut/make.py`), so it can't be renamed.
+struct AskPoopingIntent: AppIntent {
+    static let title: LocalizedStringResource = "Ask If I'm Pooping"
+    static let description = IntentDescription("Shows a small \"pooping?\" around when you usually go, once a day at most. Tap it to open the wheel.")
+    @Dependency private var model: AppModel
+
+    @MainActor func perform() async throws -> some IntentResult {
+        await model.askIfPooping()
+        return .result()
     }
 }
 
@@ -74,5 +87,9 @@ struct PoopalzShortcuts: AppShortcutsProvider {
             "Log one privately in \(.applicationName)",
             "Log a \(\.$kind) one privately in \(.applicationName)",
         ], shortTitle: "Log Privately", systemImageName: "lock")
+        // iOS 26 only finds it for a new automation if it's here (`PoopingAskPage`).
+        AppShortcut(intent: AskPoopingIntent(), phrases: [
+            "Ask if I'm pooping in \(.applicationName)",
+        ], shortTitle: "Ask If I'm Pooping", systemImageName: "questionmark.bubble")
     }
 }

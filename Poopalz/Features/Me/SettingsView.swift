@@ -11,6 +11,7 @@ struct SettingsView: View {
         ScrollView {
             VStack(spacing: 16) {
                 PingsRow(id: "settings.pings")
+                PoopingAskRow()
                 switches
                 VStack(spacing: 8) {
                     OuroButton("Sign out", systemImage: "rectangle.portrait.and.arrow.right", variant: .soft, shape: .pill, fullWidth: true) { asking = .signOut }
@@ -142,13 +143,15 @@ private struct SettingsQuestions: ViewModifier {
             }
             .poopalzConfirm("Forget where you've been?", isPresented: asks(.forgetWhere), description: "It takes every place out of your log and stops keeping new ones.",
                             confirmLabel: "Forget", tone: .destructive) {
-                await model.forgetWhere()
+                model.forgetWhere()
+                await model.logSaved()
                 if model.logUnsaved { toast(AppModel.unsavedWords, tone: .destructive) }
             }
             .ouroConfirmDialog("Delete your whole log?", isPresented: asks(.deleteLog),
                                description: "Every drop, detail and picture goes, on all your phones. Your pals and account stay.",
                                confirmLabel: "Delete log", tone: .destructive) {
-                await model.deleteLog()
+                model.deleteLog()
+                await model.logSaved()
                 if model.logUnsaved { toast(AppModel.unsavedWords, tone: .destructive) } else { toast("Your log is gone. Fresh start!", tone: .secondary) }
             }
             .poopalzConfirm("Delete your account?", isPresented: asks(.deleteAccount),

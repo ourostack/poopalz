@@ -1,28 +1,34 @@
 import Foundation
 
-/// Owns the saves for one file. Changes must be repeatable, as described by `LogKeeper.change`.
+/// One private log and its file. A change is in `log` at once, and gets saved in pieces with time for a tap between any two.
+///
+/// Only this may write or delete its file, so never have two for the same one.
 @MainActor public final class SavedLog {
-    public enum EraseError: Error { case alreadyErasing }
     public let file: GutLogFile
+    /// Whether the last try didn't work, so the file isn't what it should be. The next change tries again, and so does ``retry()``.
+    public private(set) var failed = false
+    /// Whether there's a file that couldn't be read, as before the phone's first unlock. `log` is then without what it holds.
+    public private(set) var unread = false
+    /// Whether the file still has to be deleted.
+    public private(set) var erasing = false
+
     private var keeper: LogKeeper
     private var task: Task<Void, Never>?
-    private(set) var erasing = false
-    private var duringErase: [(inout GutLog) -> Void] = []
+    private let piece: Int
     private let io: IO
-    private let onLog: @MainActor (GutLog) -> Void
-    private let onSaving: @MainActor (Bool, Bool) -> Void
+    private let changed: @MainActor (SavedLog) -> Void
     private let onStep: @MainActor (LogKeeper.Want) async -> Void
 
-    public private(set) var failed = false
     public var log: GutLog { keeper.log }
-    public var saving: Bool { task != nil }
+    public var busy: Bool { task != nil }
 
-    public convenience init(file: GutLogFile, log: GutLog = GutLog(), piece: Int,
-                            onLog: @escaping @MainActor (GutLog) -> Void = { _ in },
-                            onSaving: @escaping @MainActor (Bool, Bool) -> Void = { _, _ in }) {
-        self.init(file: file, log: log, piece: piece, io: IO(file), onLog: onLog, onSaving: onSaving)
+    /// Opens the file. `piece` is how many entries to do between two chances for a tap. `changed` hears of a new `log`, and
+    /// of saves that begin and end.
+    public convenience init(_ file: GutLogFile, piece: Int, changed: @escaping @MainActor (SavedLog) -> Void = { _ in }) {
+        self.init(file, piece: piece, io: IO(file), changed: changed)
     }
 
+    /// What it does with the file, away from the main thread.
     struct IO: Sendable {
         var read: @Sendable () async throws -> [UInt8]?
         var write: @Sendable ([UInt8]) async throws -> Void
@@ -30,127 +36,98 @@ import Foundation
         var delete: @Sendable () async throws -> Void
 
         init(_ file: GutLogFile) {
-            read = {
-                do { return Array(try Data(contentsOf: file.url)) }
-                catch {
-                    let error = error as NSError
-                    if error.domain == NSCocoaErrorDomain && (error.code == NSFileNoSuchFileError || error.code == NSFileReadNoSuchFileError) { return nil }
-                    throw error
-                }
-            }
-            write = { bytes in
-                try FileManager.default.createDirectory(at: file.url.deletingLastPathComponent(), withIntermediateDirectories: true)
-                #if os(iOS)
-                try Data(bytes).write(to: file.url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-                #else
-                try Data(bytes).write(to: file.url, options: .atomic)
-                #endif
-            }
-            setAside = {
-                try FileManager.default.moveItem(at: file.url, to: file.url.appendingPathExtension("damaged-" + UUID().uuidString))
-            }
+            read = { try file.bytes() }
+            write = { try file.write(Data($0)) }
+            setAside = { try file.setAside() }
             delete = { try file.delete() }
         }
     }
 
-    init(file: GutLogFile, log: GutLog, piece: Int, io: IO,
-         onLog: @escaping @MainActor (GutLog) -> Void = { _ in },
-         onSaving: @escaping @MainActor (Bool, Bool) -> Void = { _, _ in },
+    init(_ file: GutLogFile, piece: Int, io: IO, changed: @escaping @MainActor (SavedLog) -> Void = { _ in },
          onStep: @escaping @MainActor (LogKeeper.Want) async -> Void = { _ in }) {
-        self.file = file
-        keeper = LogKeeper(log, piece: piece)
-        self.io = io
-        self.onLog = onLog
-        self.onSaving = onSaving
-        self.onStep = onStep
-        self.piece = piece
+        (self.file, self.piece, self.io, self.changed, self.onStep) = (file, piece, io, changed, onStep)
+        let saved = try? file.load()
+        keeper = LogKeeper(saved ?? GutLog(), piece: piece)
+        unread = saved == nil
     }
 
-    private let piece: Int
-
+    /// Changes the log and saves it. `how` can run twice: see ``LogKeeper/change(_:)``.
     public func change(_ how: @escaping (inout GutLog) -> Void) {
         keeper.change(how)
-        if erasing { duringErase.append(how) }
-        onLog(keeper.log)
-        if !erasing { start() }
+        start()
     }
 
-    public func retry() { if !erasing { start() } }
+    /// Empties the log at once, and deletes its file once a write that's already going has ended. A change from here on
+    /// starts a new log. If the file can't be deleted, what it holds never comes back into `log`.
+    public func erase() {
+        keeper = LogKeeper(GutLog(), piece: piece)
+        (erasing, failed, unread) = (true, false, false)
+        start()
+    }
+
+    public func retry() { if failed { start() } }
+
+    /// Waits until there's nothing left to do. False when it couldn't be done.
+    @discardableResult public func saved() async -> Bool {
+        while let task { await task.value }
+        return !failed
+    }
 
     private func start() {
-        guard task == nil, let number = keeper.save() else { return }
-        onSaving(true, failed)
-        task = Task { await run(number) }
+        task = task ?? Task {
+            repeat { failed = await !work() } while !failed && isBehind
+            task = nil
+            changed(self)
+        }
+        changed(self)
     }
 
-    private func run(_ number: Int) async {
+    private var isBehind: Bool { erasing || keeper.kept != keeper.changes }
+
+    private func work() async -> Bool {
+        while isBehind {
+            if erasing {
+                let io = io
+                guard (try? await Task.detached { try await io.delete() }.value) != nil else { return false }
+                erasing = false
+            } else if let number = keeper.save() {
+                guard await save(number) else { return false }
+            }
+        }
+        return true
+    }
+
+    /// An erase meanwhile ends this early. That's no failure: what's next is up to `work`.
+    private func save(_ number: Int) async -> Bool {
         var got = LogKeeper.Got.go
         while let want = keeper.next(got, of: number) {
-            onLog(keeper.log)
             switch want {
-            case .saved, .failed:
-                failed = want == .failed
-                task = nil
-                onSaving(false, failed)
-                return
-            default: break
+            case .saved:
+                unread = false
+                return true
+            case .failed: return false
+            // What the file held may be in the log now.
+            case .write: changed(self)
+            case .read, .setAside, .pause: break
             }
             await onStep(want)
-            guard keeper.saving else { break }
-            switch want {
-            case .pause:
-                await Task.yield()
-                got = .go
-            case .read:
-                let io = io
-                do { got = .file(try await Task.detached { try await io.read() }.value) }
-                catch { got = .refused }
-            case .write(let bytes):
-                let io = io
-                do { try await Task.detached { try await io.write(bytes) }.value; got = .done }
-                catch { got = .refused }
-            case .setAside:
-                let io = io
-                do { try await Task.detached { try await io.setAside() }.value; got = .done }
-                catch { got = .refused }
-            case .saved, .failed: break
-            }
+            got = await done(want)
         }
-        task = nil
-        onSaving(false, failed)
+        return true
     }
 
-    /// Waits for the current save, including changes made while it is running.
-    public func saved() async -> Bool {
-        while let task { await task.value }
-        return !erasing && !failed
-    }
-
-    /// Waits for any handed-out write before deleting the file.
-    public func erase() async throws {
-        guard !erasing else { throw EraseError.alreadyErasing }
-        erasing = true
-        keeper.stop()
-        if let task { await task.value }
+    private func done(_ want: LogKeeper.Want) async -> LogKeeper.Got {
         let io = io
         do {
-            try await Task.detached { try await io.delete() }.value
-            keeper = LogKeeper(GutLog(), piece: piece)
-            failed = false
-            let changes = duringErase
-            duringErase = []
-            erasing = false
-            for change in changes { keeper.change(change) }
-            onLog(keeper.log)
-            if !changes.isEmpty { start() }
-        } catch {
-            let kept = keeper.log
-            keeper = LogKeeper(kept, piece: piece)
-            duringErase = []
-            erasing = false
-            failed = true
-            start()
-            throw error
-        }
+            switch want {
+            case .read: return .file(try await Task.detached { try await io.read() }.value)
+            case .write(let bytes): try await Task.detached { try await io.write(bytes) }.value
+            case .setAside: try await Task.detached { try await io.setAside() }.value
+            case .pause, .saved, .failed:
+                await Task.yield()
+                return .go
+            }
+            return .done
+        } catch { return .refused }
     }
 }

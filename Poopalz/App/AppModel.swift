@@ -154,13 +154,14 @@ final class AppModel {
     private let logFile: GutLogFile
     /// Whose `log` is: whoever is signed in, or the last person here. Nil until someone signs in.
     private var logID: String? { didSet { defaults.set(logID ?? "", forKey: Keys.lastHere) } }
-    /// Whether `log` has something in it that its file doesn't, as when the phone is full.
+    /// Whether `log` has something in it that its file couldn't take, as when the phone is full.
     private(set) var logUnsaved = false
-    /// One writer per file, so a save keeps its owner's file across sign-in changes.
-    @ObservationIgnored private var savedLog: SavedLog?
-    @ObservationIgnored private var savedLogs: [String: SavedLog] = [:]
-    @ObservationIgnored private var initialLogLoads: [String: UUID] = [:]
-    @ObservationIgnored private var saveTimes: [String: ExtraTime] = [:]
+    /// What saves `log`. Every change goes through it: see `changeLog`.
+    @ObservationIgnored private var saver: SavedLog!
+    /// That one, and any other with something left to do, such as a log whose person has signed out since. By file.
+    @ObservationIgnored private var savers: [URL: SavedLog] = [:]
+    /// Held while any of them is busy.
+    @ObservationIgnored private var savingTime: ExtraTime?
     private let outboxFile: OutboxFile
     private let defaults: UserDefaults
     private let now: () -> Date
@@ -192,7 +193,7 @@ final class AppModel {
         if let data = defaults.data(forKey: Keys.pals), let saved = try? JSONDecoder.poopalz.decode([Pal].self, from: data) { (pals, knowsPals) = (saved, true) }
         logID = defaults.string(forKey: Keys.lastHere).map { $0.isEmpty ? nil : $0 } ?? defaults.string(forKey: Keys.logOwner)
         if logID != nil, isSignedIn { logID = account?.id }
-        log = GutLog()
+        use(file(of: logID))
         loadWaiting()
         isOnboarded = account?.signIns?.isEmpty == false && defaults.bool(forKey: Keys.onboarded)
         if account != nil, !isOnboarded { step = isSignedIn ? .duo : .signIn }
@@ -200,14 +201,6 @@ final class AppModel {
             self?.telemetry.used(.drawing)
             self?.earn(.poocasso)
         }
-        let initialFile = file(of: logID)
-        let initialWriter = makeSavedLog(file: initialFile, log: log)
-        let initialPath = initialFile.url.standardizedFileURL.path
-        let initialLoad = UUID()
-        savedLog = initialWriter
-        savedLogs[initialPath] = initialWriter
-        initialLogLoads[initialPath] = initialLoad
-        Task { await loadInitially(initialFile, into: initialWriter, load: initialLoad) }
     }
 
     var isSignedIn: Bool { account?.signIns?.isEmpty == false }
@@ -240,6 +233,9 @@ final class AppModel {
         static let tooOld = "poopalz.tooOld"
         static let toDelete = "poopalz.toDelete"
         static let pendingInvite = "poopalz.pendingInvite"
+        static let askedPooping = "poopalz.askedPooping"
+        static let ranPooping = "poopalz.ranPooping"
+        static let zones = "poopalz.zones"
         static let usedAnotherAPI = "poopalz.usedAnotherAPI"
     }
 
@@ -279,7 +275,9 @@ final class AppModel {
             // Opened again, the phone still has its account, so the fake must know it too. Otherwise its first answer signs you out.
             let saved = defaults.data(forKey: Keys.account).flatMap { try? JSONDecoder.poopalz.decode(Account.self, from: $0) }
             let fake = FakePoopalzService(seed: seed, account: saved)
-            let pretendPings = UserDefaults.standard.string(forKey: "PoopalzPings").flatMap(Pings.init) ?? (config.skipOnboarding ? .on : nil)
+            // `-PoopalzPings real` asks the simulator itself, so a notification can really show.
+            let askedPings = UserDefaults.standard.string(forKey: "PoopalzPings")
+            let pretendPings = askedPings.flatMap(Pings.init) ?? (config.skipOnboarding && askedPings != "real" ? .on : nil)
             let model = AppModel(api: fake, tokens: MemoryTokenStore("fake-token"), logFile: GutLogFile(url: dir.appendingPathComponent("gut-log.json")), defaults: defaults, permission: pretendPings.map { .pretend($0) } ?? .system, now: fakeNow())
             // The new fake has no backup, which would look like another phone turning it off.
             if let id = saved?.id, !model.backup.isOff(accountID: id) { model.backup.forget(accountID: id) }
@@ -336,12 +334,9 @@ final class AppModel {
         let model = AppModel(api: api, tokens: tokens, logFile: file, defaults: .standard, logKeys: KeychainLogKeyStore())
         model.noteAPI(config.apiBase)
         model.realApp = RealApp(proof)
-        if config.reset { Task { await model.wipeLocal() } }
-        // Whoever is signed in needs it only to look for pals, and that gets it ready itself.
-        if tokens.token() == nil { model.realApp?.prepare() }
+        if config.reset { model.wipeLocal() }
         model.watchNetwork()
         model.sendAsleep(with: api)
-        Task { await model.resumeInvite() }
         if let tab = config.tab.flatMap(Tab.init(rawValue:)) { model.tab = tab }
         return model
     }
@@ -358,7 +353,6 @@ final class AppModel {
             if let old = self.account, !isSignedIn, old.id != account.id { moveWaiting(from: old.id, to: account.id) }
             session += 1
             setAccount(account)
-            await claimLog()
             // Signing out stopped any backup that was going, even if it's the same person back.
             backUpLog()
             setName(account.name)
@@ -410,7 +404,6 @@ final class AppModel {
             saved.token = nil
             session += 1
             setAccount(saved)
-            await claimLog()
         } catch let error as PoopalzServiceError where error.isProofExpired {
             self.proof = nil
             stepError = error.localizedDescription
@@ -477,7 +470,8 @@ final class AppModel {
         feed = []
         feedLoaded = false
         leaveVisit()
-        (landed, tappedDrop, joinedIn, pushAsk, pings, registered) = (nil, nil, [], nil, nil, nil)
+        (landed, tappedDrop, joinedIn, pushAsk, pings, dropDown, registered) = (nil, nil, [], nil, nil, nil, nil)
+        defaults.removeObject(forKey: Keys.ranPooping)
         LogDocuments.forget()
         pictures.forget()
         step = .signIn
@@ -501,6 +495,7 @@ final class AppModel {
             loadWaiting()
             scheduleRetry()
         }
+        claimLog()
     }
 
     /// Takes a change to the account you're in. An answer that comes after someone else signed in isn't theirs.
@@ -568,65 +563,39 @@ final class AppModel {
             guard (try? await api.accountExists(id: id)) == false, id != account?.id else { continue }
             // Builds up to 1.0 left an export behind on signing out.
             if logID == id { LogDocuments.forget() }
-            await forgetKept(for: id)
+            await forgetKept(for: id).value
         }
     }
 
-    /// Erases everything kept under a deleted account's id.
-    private func forgetKept(for id: String) async {
+    /// Erases everything kept under a deleted account's id. It's out of sight at once, and the files are gone when this has ended.
+    @discardableResult private func forgetKept(for id: String) -> Task<Void, Never> {
         deleted.insert(id)
         backup.forget(accountID: id)
         bowl.forget(accountID: id)
         rememberingWhere[id] = nil
         defaults.removeObject(forKey: toShowKey(id))
         defaults.removeObject(forKey: toDeleteKey(id))
-        await eraseLog(of: id)
+        defaults.removeObject(forKey: zonesKey(id))
         forgetWaiting(of: id)
+        return eraseLog(of: id)
     }
 
-    private func eraseLog(of id: String?) async {
-        let primary = file(of: id)
-        let shelf = id.map(logFile.shelf)
-        let primaryPath = primary.url.standardizedFileURL.path
-        initialLogLoads[primaryPath] = nil
-        let persisted = await readLog(primary)
-        let writer: SavedLog
-        if let existing = savedLogs[primaryPath] {
-            writer = existing
-        } else {
-            writer = makeSavedLog(file: primary, log: persisted ?? GutLog())
-            savedLogs[primaryPath] = writer
+    private func eraseLog(of id: String?) -> Task<Void, Never> {
+        let own = file(of: id)
+        let theirs = [own, id.map(logFile.shelf)].compactMap(\.self).map(saver(of:))
+        for one in theirs {
+            privatePictures.delete(one.log.entries.map(\.id))
+            one.erase()
         }
-        var entriesToForget = writer.log.entries.map(\.id) + (persisted?.entries.map(\.id) ?? [])
-        var shelfWriter: SavedLog?
-        if let shelf {
-            let path = shelf.url.standardizedFileURL.path
-            if path != primaryPath {
-                initialLogLoads[path] = nil
-                let shelvedLog = await readLog(shelf)
-                entriesToForget += shelvedLog?.entries.map(\.id) ?? []
-                let shelved = savedLogs[path] ?? makeSavedLog(file: shelf, log: shelvedLog ?? GutLog())
-                entriesToForget += shelved.log.entries.map(\.id)
-                savedLogs[path] = shelved
-                shelfWriter = shelved
-            }
-        }
-        privatePictures.delete(entriesToForget)
-        let main = defaults.string(forKey: Keys.logOwner) == id
-        do {
-            try await writer.erase()
-            try await shelfWriter?.erase()
-        } catch {
-            return
-        }
-        if main { defaults.removeObject(forKey: Keys.logOwner) }
         if logID == id {
             logID = nil
-            let loose = logFile.loose
-            let path = loose.url.standardizedFileURL.path
-            let next = savedLogs[path] ?? makeSavedLog(file: loose, log: GutLog())
-            savedLogs[path] = next
-            use(next)
+            use(file(of: nil))
+        }
+        return Task {
+            var gone = true
+            for one in theirs where await !one.saved() { gone = false }
+            // If it can't be deleted it keeps its owner, so it's tried again later and never becomes the next person's.
+            if gone, own.url == logFile.url, logID != id, defaults.string(forKey: Keys.logOwner) == id { defaults.removeObject(forKey: Keys.logOwner) }
         }
     }
 
@@ -657,123 +626,80 @@ final class AppModel {
         return id.map(logFile.shelf) ?? logFile.loose
     }
 
-    private static let savePiece = 32
-
-    private func makeSavedLog(file: GutLogFile, log: GutLog) -> SavedLog {
-        let path = file.url.standardizedFileURL.path
-        return SavedLog(file: file, log: log, piece: Self.savePiece, onLog: { [weak self] next in
-            guard let self, self.savedLog?.file.url.standardizedFileURL.path == path else { return }
-            if self.log != next { self.log = next }
-        }, onSaving: { [weak self] saving, failed in
-            guard let self else { return }
-            if saving {
-                if self.saveTimes[path] == nil { self.saveTimes[path] = ExtraTime() }
-            } else {
-                self.saveTimes.removeValue(forKey: path)?.end()
-                if self.savedLog?.file.url.standardizedFileURL.path == path { self.logUnsaved = failed }
-            }
-        })
+    /// The one that saves this file. There's never a second.
+    private func saver(of file: GutLogFile) -> SavedLog {
+        if let open = savers[file.url] { return open }
+        let new = SavedLog(file, piece: Self.savedAtOnce) { [weak self] in self?.heard(from: $0) }
+        savers[file.url] = new
+        return new
     }
 
-    private func readLog(_ file: GutLogFile) async -> GutLog? {
-        try? await Task.detached { try file.load() }.value
-    }
+    /// How many entries of a log to save between two chances for a tap.
+    static let savedAtOnce = 32
 
-    private func loadInitially(_ file: GutLogFile, into writer: SavedLog, load: UUID) async {
-        let path = file.url.standardizedFileURL.path
-        guard let loaded = await readLog(file), initialLogLoads[path] == load,
-              savedLogs[path] === writer else { return }
-        initialLogLoads[path] = nil
-        guard GutLog.merging(phone: writer.log, server: loaded) != writer.log else { return }
-        writer.change { $0 = GutLog.merging(phone: $0, server: loaded) }
-    }
-
-    private func use(_ writer: SavedLog) {
-        savedLog = writer
-        if log != writer.log { log = writer.log }
-        logUnsaved = writer.failed
-    }
-
-    private func changeLog(_ change: @escaping (inout GutLog) -> Void) {
-        if let savedLog {
-            savedLog.change(change)
+    private func heard(from one: SavedLog) {
+        if one === saver { showLog() }
+        if savers.values.contains(where: \.busy) {
+            savingTime = savingTime ?? ExtraTime()
         } else {
-            var next = log
-            change(&next)
-            if log != next { log = next }
+            savingTime?.end()
+            savingTime = nil
         }
+        letGo(of: one)
     }
 
-    func saved() async -> Bool { await savedLog?.saved() ?? true }
-    var savingLog: Bool { savedLog?.saving ?? false }
+    /// Nobody else's log stays open once it's saved.
+    private func letGo(of one: SavedLog) {
+        if one !== saver, !one.busy, !one.failed { savers[one.file.url] = nil }
+    }
+
+    /// Only what's new, as every screen that shows the log is drawn again for it.
+    private func showLog() {
+        if log != saver.log { log = saver.log }
+        if logUnsaved != saver.failed { logUnsaved = saver.failed }
+    }
+
+    /// Opens the log in `file`. The one that was open is still saved, in its own file.
+    private func use(_ file: GutLogFile) {
+        let before = saver
+        saver = saver(of: file)
+        showLog()
+        if let before { letGo(of: before) }
+    }
 
     /// Opens the log of whoever has signed in. One from before anyone had signed in goes to the first who does.
-    private func claimLog() async {
+    private func claimLog() {
         guard let id = account?.id, isSignedIn else { return }
-        let claimingSession = session
-        let previous = logID
-        let (isNew, shelf) = (previous != id, logFile.shelf(for: id))
+        let (isNew, shelf) = (logID != id, logFile.shelf(for: id))
         // Builds up to 27 could leave a log on its shelf and call the main file its owner's.
-        guard isNew || (file(of: id).url == logFile.url && shelf.exists) else { return }
+        guard isNew || (file(of: id).url == logFile.url && shelf.exists && savers[shelf.url] == nil) else { return }
         var others = [shelf]
-        let owner = defaults.string(forKey: Keys.logOwner)
-        let claimsMain = previous == nil && owner == nil
-        if previous == nil {
+        if logID == nil {
+            if defaults.string(forKey: Keys.logOwner) == nil { defaults.set(id, forKey: Keys.logOwner) }
             others.append(logFile.loose)
         }
-        let own = id == owner || claimsMain ? logFile : shelf
-        let path = own.url.standardizedFileURL.path
-        let loaded = await readLog(own) ?? GutLog()
-        guard session == claimingSession, account?.id == id, isSignedIn else { return }
-        if claimsMain { defaults.set(id, forKey: Keys.logOwner) }
         logID = id
-        let writer: SavedLog
-        if let existing = savedLogs[path] {
-            writer = existing
-        } else {
-            writer = makeSavedLog(file: own, log: loaded)
-            savedLogs[path] = writer
+        let found = others.filter { $0.url != file(of: id).url && ($0.exists || savers[$0.url] != nil) }.map { (file: $0, log: saver(of: $0).log) }
+        use(file(of: id))
+        for (_, theirs) in found where GutLog.merging(phone: log, server: theirs) != log {
+            saver.change { $0 = GutLog.merging(phone: $0, server: theirs) }
         }
-        use(writer)
-        var imported = loaded
-        var toDelete: [(GutLogFile, SavedLog?)] = []
-        for other in others where other.url != own.url {
-            let found = await readLog(other)
-            guard session == claimingSession, account?.id == id, isSignedIn else { return }
-            let otherPath = other.url.standardizedFileURL.path
-            let source = savedLogs[otherPath]
-            if let found, let source {
-                initialLogLoads[otherPath] = nil
-                imported = GutLog.merging(phone: imported, server: GutLog.merging(phone: source.log, server: found))
-                toDelete.append((other, source))
-            } else if let found {
-                initialLogLoads[otherPath] = nil
-                imported = GutLog.merging(phone: imported, server: found)
-                toDelete.append((other, nil))
-            } else if !other.exists, let source {
-                initialLogLoads[otherPath] = nil
-                imported = GutLog.merging(phone: imported, server: source.log)
-                toDelete.append((other, source))
-            }
-        }
-        let merged = GutLog.merging(phone: writer.log, server: imported)
-        if merged != writer.log {
-            writer.change { $0 = GutLog.merging(phone: $0, server: imported) }
-        }
-        if !toDelete.isEmpty {
+        let mine: SavedLog = saver
+        if !found.isEmpty {
             Task {
-                guard await writer.saved() else { return }
-                for (other, source) in toDelete {
-                    if let source {
-                        try? await source.erase()
-                    } else {
-                        try? await Task.detached { try other.delete() }.value
-                    }
+                // The others go only once what they held is safely in this one.
+                guard await mine.saved() else { return }
+                for (file, log) in found {
+                    let other = saver(of: file)
+                    if !other.unread, other.log == log { other.erase() }
                 }
             }
         }
         if isNew { backUpLog() }
     }
+
+    /// Waits until the log is in its file, or couldn't be. Then `logUnsaved` says which.
+    func logSaved() async { await saver.saved() }
 
     func updateProfile(name: String, handle: String) async throws {
         let updated = try await api.updateMe(name: name, handle: handle)
@@ -791,32 +717,28 @@ final class AppModel {
             }
         }
         // If someone else has signed in meanwhile, the rest of this phone is theirs.
-        if account == nil || account?.id == id { await wipeLocal() }
-        if let id { await forgetKept(for: id) }
+        let erasing = [account == nil || account?.id == id ? wipeLocal() : nil, id.map { forgetKept(for: $0) }]
+        for files in erasing { await files?.value }
     }
 
     /// Deletes every entry in the private log, here and on your other phones.
-    func deleteLog() async {
+    func deleteLog() {
         privatePictures.delete(log.entries.map(\.id))
         showAgain(log.entries.filter { $0.shown?.isEmpty == false }.compactMap(\.dropID))
-        let at = now()
-        changeLog { $0.removeAll(now: at) }
-        saveLog()
-        _ = await saved()
+        let now = now()
+        changeLog { $0.removeAll(now: now) }
     }
 
     /// Deletes one poo from your log, on all your phones, and from your pals' feeds if they were told.
-    func deletePoo(_ id: UUID) async {
+    func deletePoo(_ id: UUID) {
         guard let entry = log.entries.first(where: { $0.id == id }) else { return }
         privatePictures.delete([id])
         neverGot[id] = nil
-        let at = now()
-        changeLog { $0.remove(id, now: at) }
-        saveLog()
+        let now = now()
+        changeLog { $0.remove(id, now: now) }
         // Its details go from the server with it.
         for drop in entry.drops { toShow.remove(drop) }
         deleteDrops(entry.drops + stopSending([id]))
-        _ = await saved()
     }
 
     /// Takes what's still to be sent about these out of the outbox. Returns the keys, as a try may have got there unheard.
@@ -875,7 +797,8 @@ final class AppModel {
         }
     }
 
-    func wipeLocal() async {
+    /// Everything is out of sight at once, and the log's file is gone when this has ended.
+    @discardableResult func wipeLocal() -> Task<Void, Never> {
         realApp?.startOver()
         forgetAccount()
         tokens.setToken(nil)
@@ -884,9 +807,10 @@ final class AppModel {
         defaults.removeObject(forKey: Keys.name)
         defaults.removeObject(forKey: Keys.pushAsked)
         defaults.removeObject(forKey: Keys.pushAskedAtDrop)
-        await eraseLog(of: logID)
+        defaults.removeObject(forKey: Keys.askedPooping)
         try? outboxFile.delete()
         step = .hello
+        return eraseLog(of: logID)
     }
 
     // MARK: Drops
@@ -911,7 +835,7 @@ final class AppModel {
     /// health details.
     private var queue = Outbox() { didSet { if queue != oldValue { handOver?(queue.items) } } }
     /// Told what's waiting whenever that changes, for iOS to send if the app can't.
-    @ObservationIgnored var handOver: (([OutboxDrop]) -> Void)? { didSet { handOver?(queue.items) } }
+    @ObservationIgnored var handOver: (([OutboxDrop]) -> Void)?
     /// Sends what's waiting while the app is asleep. None in a fake run.
     @ObservationIgnored private(set) var iPhoneSends: IPhoneSends?
     /// Drops on their way for the first time. They're saved in case the app closes, but they aren't waiting.
@@ -948,18 +872,16 @@ final class AppModel {
     }
 
     /// What tells the loo you're still in that yours isn't waiting any more, for each that is, by its log entry.
-    @ObservationIgnored private var stillSaysWaiting: [UUID: @MainActor (DropOutcome) async -> Void] = [:]
+    @ObservationIgnored private var stillSaysWaiting: [UUID: (DropOutcome) -> Void] = [:]
 
-    private func sayWhenItStopsWaiting(_ result: (entry: UUID, outcome: DropOutcome, dropID: String?), in room: PlayRoom, _ words: @escaping @MainActor (DropOutcome) async -> String) {
+    private func sayWhenItStopsWaiting(_ result: (entry: UUID, outcome: DropOutcome, dropID: String?), in room: PlayRoom, _ words: @escaping (DropOutcome) -> String) {
         guard result.outcome == .queued else { return }
-        stillSaysWaiting[result.entry] = { [weak room] outcome in
-            room?.stoppedWaiting(saying: await words(outcome))
-        }
+        stillSaysWaiting[result.entry] = { [weak room] in room?.stoppedWaiting(saying: words($0)) }
     }
 
     private func stopWaiting(_ item: OutboxDrop, _ outcome: DropOutcome) {
         guard let entry = item.logEntry else { return }
-        if let say = stillSaysWaiting.removeValue(forKey: entry) { Task { await say(outcome) } }
+        stillSaysWaiting.removeValue(forKey: entry)?(outcome)
     }
 
     /// Asks iOS not to put the app to sleep halfway, when you lock the phone right after tapping.
@@ -972,6 +894,8 @@ final class AppModel {
     /// Watches for the network coming back, then sends the outbox and backs up the log.
     func watchNetwork() {
         network = NetworkWatcher { [weak self] in
+            // Asleep, iOS has its own copy of anything waiting.
+            guard self?.isInFront == true else { return }
             Task { await self?.flushOutbox(force: true) }
             Task { await self?.syncBowl() }
             Task { await self?.syncLog() }
@@ -979,10 +903,14 @@ final class AppModel {
     }
 
     /// Logs the drop privately first, then tells your pals. If that can't happen now, it waits in the outbox.
-    /// Returns the log entry, so details can be added, and the drop's id once it's sent. `live` is the drop whose live
+    /// Returns once it's saved, with the log entry, so details can be added, and the drop's id once it's sent. `live` is the drop whose live
     /// screen it was sent from. If you've had one brewing 🚨, that one becomes this. `brewed` says which, from its screen.
     func drop(_ type: PooType, to audience: Audience, live: String? = nil, too: String? = nil, says: Says = Says(), brewed: String? = nil) async -> (entry: UUID, outcome: DropOutcome, dropID: String?) {
-        await stayingAwake { await log(type, andTell: audience, live: live, too: too, says: says, brewed: brewed) }
+        await stayingAwake {
+            let result = await log(type, andTell: audience, live: live, too: too, says: says, brewed: brewed)
+            await logSaved()
+            return result
+        }
     }
 
     private func log(_ type: PooType, andTell audience: Audience, live: String?, too: String?, says: Says, brewed: String?) async -> (entry: UUID, outcome: DropOutcome, dropID: String?) {
@@ -1124,11 +1052,11 @@ final class AppModel {
         // This says how it went itself.
         if let mine = brewing(room.dropID) { stillSaysWaiting[mine.id] = nil }
         let result = await drop(type, to: .pals([]), brewed: room.dropID)
-        let words: @MainActor (DropOutcome) async -> String = { [weak self] outcome in
+        let words = { [weak self] (outcome: DropOutcome) -> String in
             if case .sent(let recipients) = outcome, recipients != 0 { return "Your pals can see how it ended." }
-            return await self?.savedWords(for: outcome, to: .pals([])) ?? ""
+            return self?.words(for: outcome, to: .pals([])) ?? ""
         }
-        room.land(type, dropID: result.dropID, saying: await words(result.outcome))
+        room.land(type, dropID: result.dropID, saying: words(result.outcome))
         sayWhenItStopsWaiting(result, in: room, words)
     }
 
@@ -1159,12 +1087,10 @@ final class AppModel {
     }
 
     /// Stops, and forgets where all the others were, on all your phones.
-    func forgetWhere() async {
+    func forgetWhere() {
         rememberingWhere[logID ?? ""] = nil
-        let at = now()
-        changeLog { $0.forgetSpots(now: at) }
-        saveLog()
-        _ = await saved()
+        let now = now()
+        changeLog { $0.forgetSpots(now: now) }
     }
 
     private func noteWhere(_ entry: UUID) {
@@ -1175,7 +1101,6 @@ final class AppModel {
             if found == .notAllowed, rememberingWhere[id] != nil { (rememberingWhere[id], whereStopped[id]) = (nil, now()) }
             guard case .here(let spot) = found, remembersWhere, log.entries.contains(where: { $0.id == entry }) else { return }
             changeLog { $0.setSpot(spot, on: entry) }
-            saveLog()
         }
     }
 
@@ -1185,15 +1110,14 @@ final class AppModel {
     /// Adds a drop to the log and tells nobody. One you had brewing becomes this one.
     @discardableResult func logPrivately(_ type: PooType, brewed: String? = nil) -> GutLogEntry {
         if type != .warning, var landing = brewing(brewed) {
-            let (id, at) = (landing.id, now())
-            changeLog { $0.edit(id, now: at) { $0.type = type } }
-            saveLog()
+            let (id, now) = (landing.id, now())
+            changeLog { $0.edit(id, now: now) { $0.type = type } }
             landing.type = type
             return landing
         }
+        noteZone()
         let entry = GutLogEntry(type: type, at: now())
         changeLog { $0.add(entry) }
-        saveLog()
         noteWhere(entry.id)
         return entry
     }
@@ -1212,11 +1136,6 @@ final class AppModel {
             default: "Sent to \(count) pals."
             }
         }
-
-        func savedWords(for outcome: DropOutcome, to audience: Audience, asleep: Bool = false) async -> String {
-            _ = await saved()
-            return words(for: outcome, to: audience, asleep: asleep)
-        }
     }
 
     private func delivered(_ drop: Drop, logEntry: UUID?) {
@@ -1229,7 +1148,6 @@ final class AppModel {
             // Whoever missed it may have it now. Showing them is still yours to do.
             neverGot[logEntry] = nil
             if before?.shown != nil { showAgain([before?.dropID, drop.id].compactMap(\.self)) }
-            saveLog()
         }
         let me = account.map { PersonRef(id: $0.id, name: $0.name, handle: $0.handle) } ?? PersonRef(id: "me", name: displayName ?? "You")
         if let index = feed.firstIndex(where: { $0.id == drop.id }) {
@@ -1402,11 +1320,10 @@ final class AppModel {
 
     /// The pals who can see it see the change too.
     func changeDetails(of id: UUID, _ change: @escaping (inout GutLogEntry) -> Void) {
-        let at = now()
-        changeLog { $0.edit(id, now: at, change) }
+        let now = now()
+        changeLog { $0.edit(id, now: now, change) }
         guard let entry = log.entries.first(where: { $0.id == id }) else { return }
         if entry.shown?.isEmpty == false { showAgain([entry.dropID].compactMap(\.self)) }
-        saveLog()
     }
 
     // MARK: The inner bowl
@@ -1419,12 +1336,13 @@ final class AppModel {
 
     /// Shows one of your drops to exactly these pals, now or next week. Each of them hears once that you did, never what.
     func show(_ id: UUID, to ids: Set<String>) {
-        let at = now()
-        changeLog { if !ids.isEmpty, $0.bowl?.pals != ids { $0.setBowl(ids, now: at) } }
+        let (isNewBowl, now) = (!ids.isEmpty && log.bowl?.pals != ids, now())
         neverGot[id] = nil
-        changeLog { $0.show(id, to: ids, now: at) }
+        changeLog {
+            if isNewBowl { $0.setBowl(ids, now: now) }
+            $0.show(id, to: ids, now: now)
+        }
         showAgain(log.entries.filter { $0.id == id }.compactMap(\.dropID))
-        saveLog()
     }
 
     /// The drops whose pals haven't got the newest details yet, kept until they have.
@@ -1488,9 +1406,8 @@ final class AppModel {
                 let left = Set(locked.keys).subtracting(seen)
                 if let entry, !left.isEmpty {
                     neverGot[entry.id] = left
-                    let at = now()
-                    changeLog { $0.show(entry.id, to: (entry.shown ?? []).subtracting(left), now: at) }
-                    saveLog()
+                    let now = now()
+                    changeLog { $0.show(entry.id, to: (entry.shown ?? []).subtracting(left), now: now) }
                 }
             }
         } catch {
@@ -1501,13 +1418,14 @@ final class AppModel {
     /// On the poo you're having, so a badge goes wherever your log does.
     private func earn(_ badge: Badge) {
         guard let last = log.entries.last, now().timeIntervalSince(last.at) < 7200, !log.badges.contains(badge) else { return }
-        let id = last.id
-        changeLog { $0.earn(badge, on: id) }
         telemetry.count(.badgeEarned)
-        saveLog()
+        changeLog { _ = $0.earn(badge, on: last.id) }
     }
 
-    private func saveLog() {
+    /// The change is in `log` at once, and is saved and backed up from there. `how` can run twice, the second time on a log
+    /// that holds more, so it finds entries by id. Make new ids and read the clock before this.
+    private func changeLog(_ how: @escaping (inout GutLog) -> Void) {
+        saver.change(how)
         backUpLog(after: .seconds(3))
     }
 
@@ -1524,12 +1442,9 @@ final class AppModel {
 
     func syncLog() async {
         // Someone who updated while signed in hasn't claimed theirs yet.
-        await claimLog()
-        for writer in Array(savedLogs.values) where writer.failed {
-            writer.retry()
-            _ = await writer.saved()
-        }
-        _ = await savedLog?.saved()
+        claimLog()
+        for one in savers.values { one.retry() }
+        for one in savers.values { await one.saved() }
         guard let id = account?.id, isSignedIn, logID == id else { return }
         let session = session
         await backup.sync(accountID: id, log: { self.session == session && self.account?.id == id ? self.log : nil }) { merged in
@@ -1542,7 +1457,8 @@ final class AppModel {
             // Another phone of yours changed or deleted one that pals see, and may not have known that they do.
             let now = Dictionary(merged.entries.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
             let changed = self.log.entries.filter { old in (old.shown ?? now[old.id]?.shown) != nil && now[old.id] != old }
-            self.changeLog { $0 = GutLog.merging(phone: $0, server: merged) }
+            // Merged, as this can run again after you've logged another.
+            self.saver.change { $0 = GutLog.merging(phone: $0, server: merged) }
             self.showAgain(changed.flatMap { [$0.dropID, now[$0.id]?.dropID].compactMap(\.self) }.filter { !self.gone.contains($0) })
         }
     }
@@ -1756,14 +1672,24 @@ final class AppModel {
         if let data = try? JSONEncoder.poopalz.encode(pals) { defaults.set(data, forKey: Keys.pals) }
     }
 
-    /// Handles a link the app was opened with. A pal invite waits for a yes: here, or by finishing first run.
     /// A kind picked on the widget, for the wheel to turn to. Sending it is still up to you.
     var quickPick: PooType?
+    /// Somebody asked for the wheel itself, so whatever is over it goes.
+    var clearsWheel = false
 
+    /// Handles a link the app was opened with. A pal invite waits for a yes: here, or by finishing first run.
     func open(_ url: URL) {
         if QuickDrop.matches(url) {
-            tab = .wheel
+            // Already on the wheel, this still closes a sheet that's up there. See `sheet(_:)`.
+            if tab == .wheel { visit += 1 } else { tab = .wheel }
+            clearsWheel = true
+            InviteTexter.putAway()
             quickPick = QuickDrop.kind(in: url)
+            return
+        }
+        if url.scheme == "poopalz", url.host() == "pooping" {
+            let worked = url.lastPathComponent == "worked"
+            Task { await poopingRan(worked) }
             return
         }
         if let link = AccountEmailLink.token(in: url, hosts: [InviteLink.host, "www.\(InviteLink.host)"]) {
@@ -1931,7 +1857,7 @@ final class AppModel {
 
     /// Since when the app has been away, or nil while it's up.
     private var away: Date? = .distantPast
-    func wentAway() { away = now() }
+    func wentAway() { (away, isInFront) = (now(), false) }
 
     /// The app came to the front. A quick look at something else in between isn't another visit.
     func opened() {
@@ -2048,9 +1974,9 @@ final class AppModel {
         let result = await drop(type, to: .all, live: live ? dropID : nil, too: live ? nil : dropID)
         joinedIn.insert(dropID)
         if let mine = result.dropID { room?.went(type, dropID: mine) }
-        let done = await savedCelebration(of: type, result, to: .all, dropID: live ? nil : result.dropID)
+        let done = celebration(of: type, result, to: .all, dropID: live ? nil : result.dropID)
         // You stay in theirs, so that's where it's said.
-        if let room { sayWhenItStopsWaiting(result, in: room) { [weak self] in await self?.savedWords(for: $0, to: .all) ?? "" } }
+        if let room { sayWhenItStopsWaiting(result, in: room) { [weak self] in self?.words(for: $0, to: .all) ?? "" } }
         return done
     }
 
@@ -2060,13 +1986,8 @@ final class AppModel {
         let told = result.outcome != .sent(recipients: 0)
         let room = room(told ? dropID : nil, type, isPooping: true)
         if dropID != nil { sitting = room }
-        sayWhenItStopsWaiting(result, in: room) { [weak self] in await self?.savedWords(for: $0, to: audience) ?? "" }
+        sayWhenItStopsWaiting(result, in: room) { [weak self] in self?.words(for: $0, to: audience) ?? "" }
         return WheelScreen.Celebration(type: type, message: words(for: result.outcome, to: audience) + (dropID != nil && leftBehind == dropID ? " Your words didn't fit, so they got one of ours." : "") + (sent && streak > 1 ? " 🔥 \(streak) days in a row!" : ""), sent: sent, isAlone: pals.isEmpty, room: room)
-    }
-
-    func savedCelebration(of type: PooType, _ result: (entry: UUID, outcome: DropOutcome, dropID: String?), to audience: Audience, dropID: String?) async -> WheelScreen.Celebration {
-        _ = await saved()
-        return celebration(of: type, result, to: audience, dropID: dropID)
     }
 
     #if DEBUG
@@ -2131,8 +2052,9 @@ final class AppModel {
     /// `answered`: a try to register has just ended. Only then is it counted as working or not, so an old failure isn't counted again.
     private func checkPings(answered: Bool = false) async {
         let session = session
-        let status = await permission.status()
+        let (status, dropDown) = (await permission.status(), await permission.dropDown())
         guard account != nil, self.session == session else { return }
+        self.dropDown = dropDown
         pings = switch status {
         case .neverAsked: .neverAsked
         case .off: .off
@@ -2171,6 +2093,116 @@ final class AppModel {
         }
     }
 
+    // MARK: "pooping?"
+
+    /// Whether the question would drop down here, once that's known.
+    private(set) var dropDown: PushPermission.DropDown?
+
+    /// A chosen app was opened, and Shortcuts said so but not which. Nothing about this leaves the phone, so nothing counts it.
+    func askIfPooping() async {
+        guard isOnboarded else { return }
+        noteZone()
+        guard await permission.dropDown() == .shows, isOnboarded else { return defaults.removeObject(forKey: Keys.ranPooping) }
+        let last = defaults.object(forKey: Keys.askedPooping) as? Date
+        var showed = PoopingAsk.shouldAsk(at: now(), log: log.entries, lastAsked: last, zones: zones)
+        if showed {
+            // Before it shows, so two apps opened together ask once.
+            defaults.set(now(), forKey: Keys.askedPooping)
+            showed = await permission.showPooping()
+            if !showed { defaults.set(last, forKey: Keys.askedPooping) }
+        }
+        defaults.set(try? JSONEncoder().encode(PoopingAskRun(at: now(), showed: showed, before: last)), forKey: Keys.ranPooping)
+    }
+
+    /// The last time the shortcut ran, and which ask came before it. Saved, because iOS can close Poopalz while Shortcuts
+    /// asks whether to allow it.
+    private struct PoopingAskRun: Codable {
+        let at: Date
+        let showed: Bool
+        let before: Date?
+    }
+
+    /// iOS asks once. After that, only its Settings can let it drop down.
+    func letPoopingDropDown() async {
+        if dropDown == .neverAsked { await enableNotifications() } else { await permission.openSettings() }
+    }
+
+    /// Shows it once so they can see it. Today's ask is still to come.
+    func tryPooping() async { _ = await permission.showPooping() }
+
+    func tryPoopingShortcut() { poopingRun = nil }
+
+    /// How "Run it once" went. `quiet`: the shortcut ran, but no question showed.
+    enum PoopingRun { case worked, quiet, failed }
+    private(set) var poopingRun: PoopingRun?
+    /// Its page says how it went. With that gone, as when iOS closed Poopalz meanwhile, a toast does.
+    @ObservationIgnored var poopingPageIsUp = false { didSet { if !poopingPageIsUp { poopingRun = nil } } }
+    func saidPoopingRun() { poopingRun = nil }
+
+    /// Shortcuts comes back as soon as "Run it once" is over, so the last run is that one. iOS doesn't say whether somebody or an
+    /// automation started a run, so it went by the usual rules. Where they kept it quiet it shows now, and where it showed,
+    /// today's ask is given back.
+    private func poopingRan(_ worked: Bool) async {
+        guard isOnboarded else { return }
+        let ran = defaults.data(forKey: Keys.ranPooping).flatMap { try? JSONDecoder().decode(PoopingAskRun.self, from: $0) }
+        defaults.removeObject(forKey: Keys.ranPooping)
+        guard worked else { return poopingRun = .failed }
+        guard let ran, abs(now().timeIntervalSince(ran.at)) < 5 * 60 else { return poopingRun = .quiet }
+        if ran.showed {
+            defaults.set(ran.before, forKey: Keys.askedPooping)
+            poopingRun = .worked
+        } else {
+            let showed = await permission.showPooping()
+            guard isOnboarded else { return }
+            poopingRun = showed ? .worked : .quiet
+        }
+    }
+
+    /// Which time zones this phone has been in lately, to know what time of day a poo was. Kept here and sent nowhere.
+    /// They're under whoever was here, so signing back in finds them and the next person doesn't.
+    private var zones: [ZoneStay] { account.flatMap { defaults.data(forKey: zonesKey($0.id)) }.flatMap { try? JSONDecoder().decode([ZoneStay].self, from: $0) } ?? [] }
+    private func zonesKey(_ id: String) -> String { "\(Keys.zones).\(id)" }
+
+    private func noteZone() {
+        guard let account else { return }
+        let (known, noted) = (zones, ZoneStay.noting(TimeZone.current.identifier, at: now(), in: zones))
+        if noted != known { defaults.set(try? JSONEncoder().encode(noted), forKey: zonesKey(account.id)) }
+    }
+
+    // MARK: Opening
+
+    /// True from when the app comes to the front until it goes to the background. Shortcuts, Siri and a reaction under a
+    /// notification start it without anybody opening it, and until somebody does it has nothing to fetch or register.
+    private(set) var isInFront = false
+    private var hasBeenInFront = false
+
+    /// Somebody opened the app, or came back to it.
+    func cameToFront() async {
+        isInFront = true
+        if !hasBeenInFront {
+            hasBeenInFront = true
+            telemetry.start()
+            // Whoever is signed in needs it only to look for pals, and that gets it ready itself.
+            if tokens.token() == nil { realApp?.prepare() }
+            // iOS kept its copies, unless the app was swiped away.
+            handOver?(queue.items)
+            Task { await resumeInvite() }
+        }
+        opened()
+        Task { await forgetDeletedAccounts() }
+        guard isOnboarded else { return }
+        noteZone()
+        await registerForPushIfAllowed()
+        await flushOutbox(force: true)
+        await refreshFeed()
+        #if DEBUG
+        tapNewestDrop()
+        #endif
+        await refreshPals()
+        await syncLog()
+        await syncBowl()
+    }
+
     // MARK: Errors
 
     /// `id` and `session` are who the call was for: the answer to someone who has since signed out says nothing about
@@ -2205,22 +2237,16 @@ final class AppModel {
         guard log.entries.isEmpty else { return }
         let types: [PooType] = [.goodOl, .perfect, .coffee, .goodOl, .pizza, .giant, .goodOl, .beer, .perfect, .spicy, .goodOl, .gassy]
         let start = now()
-        var entries: [GutLogEntry] = []
-        var spots: [UUID: [Double]] = [:]
+        var demo = GutLog()
         for day in 1..<30 {
             let type = types[day % types.count]
             let bristol: BristolType? = day % 3 == 0 ? (day % 2 == 0 ? .four : .three) : nil
-            entries.append(GutLogEntry(type: type, at: start.addingTimeInterval(-Double(day) * 86_400 + 3600), bristol: bristol))
+            demo.add(GutLogEntry(type: type, at: start.addingTimeInterval(-Double(day) * 86_400 + 3600), bristol: bristol))
         }
-        entries.append(GutLogEntry(type: .watery, at: start.addingTimeInterval(-3 * 3600), bristol: .six))
-        for (index, entry) in entries.enumerated() {
-            spots[entry.id] = index % 6 == 0 ? [48.86, 2.35] : index % 3 == 0 ? [51.45, -0.10] : [51.51, -0.13]
-        }
-        changeLog { log in
-            for entry in entries { log.add(entry) }
-            for (id, spot) in spots { log.setSpot(spot, on: id) }
-        }
-        saveLog()
+        // London, mostly, and a trip to Paris.
+        for (index, entry) in demo.entries.enumerated() { demo.setSpot(index % 6 == 0 ? [48.86, 2.35] : index % 3 == 0 ? [51.45, -0.10] : [51.51, -0.13], on: entry.id) }
+        demo.add(GutLogEntry(type: .watery, at: start.addingTimeInterval(-3 * 3600), bristol: .six))
+        changeLog { [demo] log in demo.entries.forEach { log.add($0) } }
     }
 }
 

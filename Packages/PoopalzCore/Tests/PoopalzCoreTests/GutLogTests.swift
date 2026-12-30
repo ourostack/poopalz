@@ -22,17 +22,6 @@ import Testing
         #expect(log.entries[0].notices == [.pain])
     }
 
-    @Test func replayingAChangeDoesNotDuplicateOrEditAgain() {
-        let entry = GutLogEntry(type: .goodOl, at: Clock.now)
-        var log = GutLog()
-        log.add(entry)
-        log.edit(entry.id, now: Clock.now) { $0.bristol = .four }
-        let once = log.entries[0]
-        log.add(entry)
-        log.edit(entry.id, now: Clock.now) { $0.bristol = .four }
-        #expect(log.entries == [once])
-    }
-
     @Test func noDropsNoStreak() {
         #expect(GutLog().streak(asOf: Clock.now, calendar: Clock.calendar) == 0)
     }

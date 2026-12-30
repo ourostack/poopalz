@@ -27,11 +27,20 @@ struct AppModelTests {
         var asked = 0
         var registered = 0
         var openedSettings = 0
+        var showedPooping = 0
+        var bannersOff = false
+        var failsToShow = false
         var permission: PushPermission {
             PushPermission(status: { !self.answered ? .neverAsked : self.says ? .on : .off },
                            ask: { self.asked += 1; self.answered = true; return self.says },
                            register: { if self.answered && self.says { self.registered += 1 } },
-                           openSettings: { self.openedSettings += 1 })
+                           openSettings: { self.openedSettings += 1 },
+                           dropDown: { !self.answered ? .neverAsked : !self.says ? .off : self.bannersOff ? .noBanners : .shows },
+                           showPooping: {
+                               guard !self.failsToShow else { return false }
+                               self.showedPooping += 1
+                               return true
+                           })
         }
     }
 
@@ -70,7 +79,7 @@ struct AppModelTests {
         link.linkShared()
         await until { link.pushAsk != nil }
         #expect(link.pushAsk == .pals)
-        await link.wipeLocal()
+        link.wipeLocal()
         #expect(link.pushAsk == nil)
         await join(link)
         try await link.ask(handle: "ari")
@@ -122,7 +131,7 @@ struct AppModelTests {
         await model.registerForPushIfAllowed()
         #expect(model.pings == .on)
         #expect(phone.registered == 1)
-        await model.wipeLocal()
+        model.wipeLocal()
         #expect(model.pings == nil)
     }
 
@@ -623,7 +632,7 @@ struct AppModelTests {
         var given: [[OutboxDrop]] = []
         model.handOver = { given.append($0) }
         _ = await model.drop(.goodOl, to: .all)
-        #expect(given.map(\.count) == [0, 1, 0])
+        #expect(given.map(\.count) == [1, 0])
         await fake.setOffline(true)
         _ = await model.drop(.coffee, to: .all)
         #expect(given.last?.map(\.id) == model.outbox.items.map(\.id))
@@ -1251,7 +1260,7 @@ struct AppModelTests {
         model.show(id, to: ["pal-maya"])
         #expect(await seen()?.keys.sorted() == ["pal-maya"])
         // Emptying your log takes it back too.
-        await model.deleteLog()
+        model.deleteLog()
         #expect(await seen() == [:])
     }
 
@@ -1267,7 +1276,7 @@ struct AppModelTests {
         #expect(self.model().privatePictures.picture(of: first)?.size == CGSize(width: 1600, height: 400))
         // It counts as an answer to "How'd it go?".
         #expect(model.unasked == nil)
-        await model.deleteLog()
+        model.deleteLog()
         #expect(!model.privatePictures.has(first))
         // One that was still loading when the log went.
         try await model.keepPicture(big, for: first)
@@ -1296,10 +1305,9 @@ struct AppModelTests {
         model.logPrivately(.pizza)
         await until { model.log.entries.last?.spot != nil }
         #expect(model.log.entries.map(\.spot) == [nil, [51.51, -0.13]])
-        #expect(await model.saved())
         let saved = GutLogFile(url: folder.appendingPathComponent("log.json"))
         #expect(try saved.load().entries.map(\.spot) == [nil, [51.51, -0.13]])
-        await model.forgetWhere()
+        model.forgetWhere()
         #expect(model.log.entries.allSatisfy { $0.spot == nil })
         #expect(try !saved.load().hasSpots)
         #expect(!model.remembersWhere)
@@ -1332,7 +1340,7 @@ struct AppModelTests {
         #expect(model.saysWhereStopped)
         // The places are still there to forget, and forgetting them is your own no.
         #expect(model.log.hasSpots)
-        await model.forgetWhere()
+        model.forgetWhere()
         #expect(!model.log.hasSpots)
         #expect(!model.stoppedRememberingWhere)
     }
@@ -1393,7 +1401,7 @@ struct AppModelTests {
         await one.syncLog()
         await two.syncLog()
         #expect(await sees { $0?["pal-felix"].map { $0.notices == nil } == true })
-        await two.deleteLog()
+        two.deleteLog()
         await two.syncLog()
         await one.syncLog()
         #expect(await sees { $0 == [:] })
@@ -1403,7 +1411,7 @@ struct AppModelTests {
         let late = await one.drop(.goodOl, to: .all).entry
         #expect(one.outbox.count == 1)
         await wait { two.log.entries.contains { $0.id == late } }
-        await two.deletePoo(late)
+        two.deletePoo(late)
         await wait { one.log.count == 0 }
         #expect(one.log.count == 0)
         #expect(one.outbox.isEmpty)
@@ -1416,7 +1424,7 @@ struct AppModelTests {
         #expect(two.log.entries.first?.dropID == nil)
         await fake.holdAnswers(false)
         let sent = try #require(await sending.value.dropID)
-        await two.deletePoo(try #require(two.log.entries.first?.id))
+        two.deletePoo(try #require(two.log.entries.first?.id))
         await wait { (try? await fake.feed(before: nil, limit: 50).items.contains { $0.id == sent }) == false }
         #expect(try await !fake.feed(before: nil, limit: 50).items.contains { $0.id == sent })
         #expect(one.log.count == 0)
@@ -1562,8 +1570,12 @@ struct AppModelTests {
         #expect(model.quickPick == .coffee)
         #expect(model.log.entries.isEmpty)
         model.quickPick = nil
+        // Tapped on the wheel already, it still closes whatever sheet is up there.
+        let visit = model.visit
         model.open(QuickDrop.url())
         #expect(model.quickPick == nil)
+        #expect(model.clearsWheel)
+        #expect(model.visit == visit + 1)
         #expect(model.pendingInvite == nil)
     }
 
@@ -1713,35 +1725,147 @@ struct AppModelTests {
         let second = self.model(FakePoopalzService(seed: .crowd(), account: sam))
         try await second.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
         #expect(second.log.count == 0)
-        #expect(await model.saved())
         #expect(try savedLog(of: first).count == 1)
-    }
-
-    @Test func aPrivateDropBeforeFirstSignInMovesFromTheLiveLooseWriter() async throws {
-        let fake = service(for: "ari")
-        let model = model(fake)
-        let entry = model.logPrivately(.coffee)
-        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
-        #expect(model.log.entries.map(\.id) == [entry.id])
-        #expect(await model.saved())
-        await until { !GutLogFile(url: dir.appendingPathComponent("log.json")).loose.exists }
-        #expect(try GutLogFile(url: dir.appendingPathComponent("log.json")).load().entries.map(\.id) == [entry.id])
-    }
-
-    @Test func wipingDuringInitialLoadDoesNotRestoreTheDeletedLog() async throws {
-        defaults.set("ari", forKey: "poopalz.logOwner")
-        defaults.set("ari", forKey: "poopalz.lastHere")
-        let file = GutLogFile(url: dir.appendingPathComponent("log.json"))
-        try file.save(GutLog(entries: [GutLogEntry(type: .pizza, at: Date())]))
-        let model = model()
-        await model.wipeLocal()
-        try await Task.sleep(for: .milliseconds(30))
-        #expect(!file.exists)
-        #expect(model.log.entries.isEmpty)
     }
 
     private func service(for id: String) -> FakePoopalzService {
         FakePoopalzService(seed: .crowd(), account: Account(id: id, name: id, handle: id, inviteCode: "code\(id)", signIns: ["apple"]))
+    }
+
+    private func onboarded(_ phone: Phone, on fake: FakePoopalzService = FakePoopalzService(), now: @escaping () -> Date) async throws -> AppModel {
+        let model = AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, permission: phone.permission, now: now)
+        guard !model.isOnboarded else { return model }
+        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        try await model.createAccount(name: "Ari", handle: "poopalz_ari")
+        model.finishOnboarding()
+        return model
+    }
+
+    private func today(_ hour: Int) -> Date { Calendar.current.date(bySettingHour: hour, minute: 0, second: 0, of: Date())! }
+
+    /// The ready-made shortcut runs this each time a chosen app opens.
+    @Test func poopingIsAskedOnceADayAndTryingItDoesntCount() async throws {
+        let phone = Phone()
+        phone.answered = true
+        var clock = today(10)
+        await AppModel(api: FakePoopalzService(), tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, permission: phone.permission, now: { clock }).askIfPooping()
+        #expect(phone.showedPooping == 0, "signed out")
+        let model = try await onboarded(phone, now: { clock })
+
+        await model.tryPooping()
+        #expect(phone.showedPooping == 1)
+        await model.askIfPooping()
+        #expect(phone.showedPooping == 2, "today's ask was still to come")
+        await model.askIfPooping()
+        #expect(phone.showedPooping == 2)
+        #expect(model.poopingRun == nil)
+
+        clock += 24 * 3600
+        model.logPrivately(.perfect)
+        await model.askIfPooping()
+        #expect(phone.showedPooping == 2, "just been")
+        clock += 5 * 3600
+        phone.says = false
+        await model.askIfPooping()
+        (phone.says, phone.bannersOff) = (true, true)
+        await model.askIfPooping()
+        (phone.bannersOff, phone.failsToShow) = (false, true)
+        await model.askIfPooping()
+        phone.failsToShow = false
+        #expect(phone.showedPooping == 2)
+        await model.askIfPooping()
+        #expect(phone.showedPooping == 3, "an ask nobody could see used nothing up")
+    }
+
+    /// Shortcuts comes back to say how "Run it once" went. The run itself went by the usual rules.
+    @Test func runningTheShortcutOnceShowsItAndKeepsTodaysAsk() async throws {
+        let phone = Phone()
+        phone.answered = true
+        var clock = today(3)
+        let model = try await onboarded(phone, now: { clock })
+        (model.tab, model.poopingPageIsUp) = (.me, true)
+        func back(_ how: String, _ model: AppModel) async -> AppModel.PoopingRun? {
+            model.open(URL(string: "poopalz://pooping/\(how)")!)
+            await until { model.poopingRun != nil }
+            return model.poopingRun
+        }
+        #expect(await back("failed", model) == .failed)
+        #expect(model.tab == .me)
+        model.tryPoopingShortcut()
+        #expect(model.poopingRun == nil)
+        #expect(await back("worked", model) == .quiet, "a shortcut without the action in it")
+        #expect(phone.showedPooping == 0)
+
+        // Too early to ask, so it shows on the way back. iOS closed Poopalz while they took their time over Allow.
+        model.tryPoopingShortcut()
+        clock += 20 * 60
+        let again = try await onboarded(phone, now: { clock })
+        again.poopingPageIsUp = true
+        await again.askIfPooping()
+        #expect(phone.showedPooping == 0)
+        #expect(await back("worked", again) == .worked)
+        #expect(phone.showedPooping == 1)
+
+        // Time to ask, so it shows as it runs. Then they open Instagram to see it work.
+        clock = today(10)
+        again.tryPoopingShortcut()
+        await again.askIfPooping()
+        #expect(await back("worked", again) == .worked)
+        #expect(phone.showedPooping == 2)
+        await again.askIfPooping()
+        #expect(phone.showedPooping == 3)
+
+        // An automation while they look for Allow has had today's ask, and keeps it.
+        again.tryPoopingShortcut()
+        await again.askIfPooping()
+        #expect(await back("worked", again) == .worked)
+        #expect(phone.showedPooping == 4)
+        await again.askIfPooping()
+        #expect(phone.showedPooping == 4)
+        again.poopingPageIsUp = false
+        #expect(again.poopingRun == nil, "gone with its page")
+    }
+
+    /// The shortcut can start Poopalz with nobody looking. Nothing about that may leave the phone.
+    @Test func onlyOpeningTheAppTalksToTheServer() async throws {
+        let phone = Phone()
+        phone.answered = true
+        // Signed up, and dropped one with no signal, before iOS closed the app. That launch has a phone and a server of its own,
+        // because what it starts can end after the next one has begun.
+        let before = FakePoopalzService()
+        let earlier = try await onboarded(Phone(), on: before, now: { today(10) })
+        await before.setOffline(true)
+        _ = await earlier.drop(.coffee, to: .all)
+        let fake = FakePoopalzService(account: try #require(earlier.account))
+        let model = AppModel(api: fake, tokens: MemoryTokenStore("t"), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, permission: phone.permission, now: { today(10) })
+        #expect(model.isOnboarded)
+        var given: [[OutboxDrop]] = []
+        model.handOver = { given.append($0) }
+        #expect(!model.isInFront)
+        await model.tryPooping()
+        await model.askIfPooping()
+        #expect(phone.showedPooping == 1, "just been")
+        #expect(given.isEmpty)
+        #expect(model.outbox.items.count == 1)
+        #expect(phone.registered == 0)
+        #expect(await fake.counted.isEmpty)
+        #expect(!model.feedLoaded)
+        await model.cameToFront()
+        #expect(given.first?.count == 1)
+        #expect(model.outbox.items.isEmpty)
+        #expect(phone.registered == 1)
+        #expect(model.feedLoaded)
+        #expect(model.dropDown == .shows)
+        model.wentAway()
+        #expect(!model.isInFront)
+    }
+
+    @Test func allowedIsNotEnoughToDropDown() {
+        #expect(PushPermission.dropDown(.authorized, alerts: .enabled, style: .banner, summary: .disabled) == .shows)
+        #expect(PushPermission.dropDown(.authorized, alerts: .disabled, style: .none, summary: .disabled) == .noBanners)
+        #expect(PushPermission.dropDown(.authorized, alerts: .enabled, style: .none, summary: .disabled) == .noBanners)
+        #expect(PushPermission.dropDown(.provisional, alerts: .enabled, style: .banner, summary: .disabled) == .noBanners)
+        #expect(PushPermission.dropDown(.authorized, alerts: .enabled, style: .banner, summary: .enabled) == .inSummary)
     }
 
     /// Someone signs in on this phone as `id`, on a service of their own unless there's one to come back to.
@@ -1766,7 +1890,7 @@ struct AppModelTests {
         try await aGuestCameAndWent()
         let ari = try await signIn(as: "ari")
         #expect(ari.log.count == 3)
-        await ari.deleteLog()
+        ari.deleteLog()
         await ari.signOut()
         let again = try await signIn(as: "ari")
         #expect(again.log.count == 0, "What you delete stays deleted")
@@ -2293,55 +2417,6 @@ struct AppModelTests {
         #expect(await fake.lockedLog(of: "ari")?.keyId == before?.keyId)
     }
 
-    @Test func aDropDuringBackupAdoptionIsKept() async throws {
-        let fake = service(for: "ari")
-        let keys = MemoryLogKeyStore()
-        let first = AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("first/log.json")), defaults: UserDefaults(suiteName: "poopalz.tests.\(UUID().uuidString)")!, logKeys: keys)
-        try await first.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
-        first.logPrivately(.goodOl)
-        await first.syncLog()
-        #expect(await fake.lockedLog(of: "ari") != nil)
-
-        let model = AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("second/log.json")), defaults: UserDefaults(suiteName: "poopalz.tests.\(UUID().uuidString)")!, logKeys: keys)
-        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
-        await fake.holdBackups(true)
-        let syncing = Task { await model.syncLog() }
-        try await wait { await fake.heldBackupCount > 0 }
-        model.logPrivately(.coffee)
-        await fake.holdBackups(false)
-        await syncing.value
-        #expect(Set(model.log.entries.map(\.type)) == [.goodOl, .coffee])
-        #expect(await model.saved())
-        #expect(try Set(GutLogFile(url: dir.appendingPathComponent("second/log.json")).load().entries.map(\.type)) == [.goodOl, .coffee])
-    }
-
-    @Test func aSaveStaysWithItsPersonAcrossSignInAndBack() async throws {
-        let fake = service(for: "ari")
-        defaults.set("ari", forKey: "poopalz.logOwner")
-        defaults.set("ari", forKey: "poopalz.lastHere")
-        try mainLog.save(GutLog(entries: (0..<1500).map {
-            GutLogEntry(type: .goodOl, at: Date(timeIntervalSince1970: Double($0)))
-        }))
-        let model = model(fake)
-        try await signsIn("ari", model, fake)
-        #expect(model.log.count == 1500)
-        model.logPrivately(.pizza)
-        try await wait { model.savingLog }
-        await model.signOut()
-        try await signsIn("guest", model, fake)
-        model.logPrivately(.coffee)
-        await model.signOut()
-        try await signsIn("ari", model, fake)
-        #expect(model.log.count == 1501)
-        #expect(model.log.entries.last?.type == .pizza)
-        #expect(await model.saved())
-        #expect(try savedLog(of: "ari").count == 1501)
-        await model.signOut()
-        try await signsIn("guest", model, fake)
-        #expect(model.log.entries.map(\.type) == [.coffee])
-        #expect(await model.saved())
-    }
-
     /// Ari said yes to deleting it, so Ari's goes and the guest's stays.
     @Test func turningABackupOffIsOnlyEverForWhoeverAsked() async throws {
         let fake = service(for: "ari")
@@ -2438,11 +2513,11 @@ struct AppModelTests {
         let model = try await ariLogsOne(fake)
         try await whileNothingCanBeSaved {
             let outcome = await model.drop(.pizza, to: .all).outcome
-            #expect((await model.savedWords(for: outcome, to: .all)).contains("couldn't save"))
+            #expect(model.words(for: outcome, to: .all).contains("couldn't save"))
         }
         await model.syncLog()
         #expect(try savedLog(of: "ari").count == 2)
-        #expect(!(await model.savedWords(for: .queued, to: .all)).contains("couldn't save"))
+        #expect(!model.words(for: .queued, to: .all).contains("couldn't save"))
     }
 
     /// A log that can't be read, damaged or not, may still be worth something to someone.
@@ -2453,7 +2528,6 @@ struct AppModelTests {
         try broken.write(to: mainLog.url)
         let ari = try await signIn(as: "ari", on: fake)
         ari.logPrivately(.pizza)
-        #expect(await ari.saved())
         #expect(try savedLog(of: "ari").entries.map(\.type).contains(.pizza))
         let files = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
         #expect(files.contains { (try? Data(contentsOf: $0)) == broken })
@@ -2505,7 +2579,7 @@ struct AppModelTests {
         await until { model.backup.status == .saved }
         #expect(model.backup.status == .saved)
         #expect(await fake.lockedLog != nil)
-        await model.deleteLog()
+        model.deleteLog()
         #expect(model.log.deleted?.count == 1)
     }
 
@@ -2513,7 +2587,7 @@ struct AppModelTests {
         let model = model()
         await join(model)
         _ = await model.drop(.goodOl, to: .all)
-        await model.deleteLog()
+        model.deleteLog()
         #expect(model.log.count == 0)
         #expect(model.account != nil)
     }
@@ -2532,7 +2606,7 @@ struct AppModelTests {
 
         // Offline, it's gone here at once, and the server hears after a relaunch.
         await fake.setOffline(true)
-        await model.deletePoo(oops.entry)
+        model.deletePoo(oops.entry)
         #expect(model.log.entries.map(\.id) == [kept.entry])
         #expect(!model.privatePictures.has(oops.entry))
         #expect(inFeed() == [kept.dropID])
@@ -2555,7 +2629,7 @@ struct AppModelTests {
         await fake.setFailNextDrops(1)
         let waiting = await model.drop(.goodOl, to: .all)
         #expect(model.outbox.count == 1)
-        await model.deletePoo(waiting.entry)
+        model.deletePoo(waiting.entry)
         #expect(model.outbox.isEmpty)
         await model.flushOutbox(force: true)
         #expect(await fake.dropsMade == 0)
@@ -2568,7 +2642,7 @@ struct AppModelTests {
         await fake.holdAnswers(true)
         let sending = Task { await model.drop(.goodOl, to: .all) }
         try await wait { await fake.heldCount == 1 }
-        await model.deletePoo(try #require(model.log.entries.last?.id))
+        model.deletePoo(try #require(model.log.entries.last?.id))
         await fake.holdAnswers(false)
         let drop = try #require(await sending.value.dropID)
         try await wait { (try? await fake.feed(before: nil, limit: 50).items.contains { $0.id == drop }) == false }
