@@ -2445,6 +2445,21 @@ struct AppModelTests {
         try await expectTheGuestIsBackedUp(model, fake)
     }
 
+    /// A sync stops when you sign out, so the key was never tried and there's nothing to say about it.
+    @Test(arguments: [true, false]) func aPastedKeyIsOnlyJudgedForWhoeverPastedIt(_ stays: Bool) async throws {
+        let fake = service(for: "ari")
+        await fake.setLockedLog(LockedLog(version: 1, keyId: "0123456789abcdef", blob: "AQ"))
+        let model = try await signIn(as: "ari", on: fake)
+        await until { model.backup.status == .needsKey }
+        #expect(model.backup.status == .needsKey)
+        await fake.holdBackups(true)
+        let pasting = Task { await model.pasteBackupKey(String(repeating: "A", count: 43)) }
+        try await wait { await fake.heldBackupCount > 0 }
+        if !stays { await model.signOut() }
+        await fake.holdBackups(false)
+        #expect(await pasting.value == (stays ? .forAnotherLog : .taken))
+    }
+
     /// Signing out stops a backup that's going, so signing back in starts another.
     @Test func signingBackInAsTheSamePersonFinishesTheBackup() async throws {
         let fake = service(for: "ari")

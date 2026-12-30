@@ -1420,6 +1420,15 @@ final class AppModel {
         await syncLog()
     }
 
+    enum PastedKey { case taken, notAKey, forAnotherLog }
+
+    /// Tries a backup key copied from your other phone.
+    func pasteBackupKey(_ key: String) async -> PastedKey {
+        guard let id = account?.id, (try? backup.paste(key, accountID: id)) == true else { return .notAKey }
+        await syncLog()
+        return backup.status == .needsKey ? .forAnotherLog : .taken
+    }
+
     /// If it fails once you've signed out, whoever is here now isn't told: it wasn't theirs.
     private func changeBackup(_ change: (String) async throws -> Void) async throws {
         guard let id = account?.id else { return }

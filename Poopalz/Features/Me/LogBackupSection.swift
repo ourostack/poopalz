@@ -71,13 +71,12 @@ struct LogBackupSection: View {
     }
 
     private func paste(_ key: String) {
-        guard (try? model.backup.paste(key, accountID: id)) == true else {
-            toast("That isn't a Poopalz key.", tone: .destructive)
-            return
-        }
         Task {
-            await model.syncLog()
-            if model.backup.status == .needsKey { toast("That key is for a different log.", tone: .destructive) }
+            switch await model.pasteBackupKey(key) {
+            case .taken: break
+            case .notAKey: toast("That isn't a Poopalz key.", tone: .destructive)
+            case .forAnotherLog: toast("That key is for a different log.", tone: .destructive)
+            }
         }
     }
 }
