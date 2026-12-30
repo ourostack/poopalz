@@ -1,0 +1,44 @@
+name: Probe starting a backup over
+on: {push: {branches: [probe/487-start-over]}}
+permissions: {contents: read}
+concurrency: {group: probe-487, cancel-in-progress: true}
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 24}
+      - run: cd api && npm ci --no-audit --no-fund && npm run typecheck && npx vitest run
+  core:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: ./.github/actions/select-xcode
+      - run: swift test --package-path Packages/PoopalzCore
+      - name: The same cases on main's code, which should fail
+        run: |
+          git worktree add ../main origin/main
+          cp probe/old.swift ../main/Packages/PoopalzCore/Tests/PoopalzCoreTests/Probe487.swift
+          cd ../main
+          if swift test --package-path Packages/PoopalzCore --filter Probe487 > "$RUNNER_TEMP/old.log" 2>&1; then echo "PASSED WITHOUT THE FIX"; exit 1; fi
+          tail -30 "$RUNNER_TEMP/old.log"
+          grep -q "The newer backup was deleted" "$RUNNER_TEMP/old.log" && grep -q "The other phone turned its backup off" "$RUNNER_TEMP/old.log"
+  app:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/select-xcode
+      - run: |
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/i.sh" https://raw.githubusercontent.com/ourostack/ouro-ui-apple/c033da3a75dcb42bddb8e678777a69ac922a3212/scripts/install-xcodegen.sh
+          bash "$RUNNER_TEMP/i.sh" --prefix "$RUNNER_TEMP/xcodegen"
+      - run: |
+          xcodegen generate
+          echo "SIM=$(xcrun simctl list devices available | grep -m1 'iPhone' | grep -oE '[0-9A-F-]{36}')" >> "$GITHUB_ENV"
+      - run: |
+          set -o pipefail
+          xcodebuild test -project Poopalz.xcodeproj -scheme Poopalz -destination "id=$SIM" -only-testing:PoopalzTests -only-testing:PoopalzUITests/FirstDropUITests/testAPhoneWithoutTheLogsKey CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO 2>&1 | grep -E "error:|warning: .*PoopalzCore|failed|✘|Test run|TEST |testAPhone" | tail -60
