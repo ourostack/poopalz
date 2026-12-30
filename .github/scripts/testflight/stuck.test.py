@@ -116,3 +116,22 @@ h.rerun.clear(); h.told.clear(); h.after(a, attempt=2)
 check("the second time they don't, and somebody hears", not h.rerun and h.told == [again.STUCK])
 h.push("sites/x.html")
 check("and the next push tests the app again", h.ships())
+
+def closes(tagged, *comments):
+    """What `again.py out` closes when the issue is about the second commit, and the commits after it as many as `tagged` says are in a build."""
+    h = History(); h.push("Poopalz/B.swift"); h.push("Poopalz/C.swift")
+    second, third = (r["head_sha"][:7] for r in h.runs[-2:])
+    for n in range(tagged): sh("tag", f"testflight/{n + 9}", (second, third)[n])
+    said = [{"body": c.format(third=third), "user": {"login": who}} for who, c in comments]
+    pick.api = lambda path: said if "/comments" in path else [{"number": 7, "title": again.STUCK, "body": f"CI failed again on {second}, so it won't run again by itself:"}]
+    h.say(again, "out")
+    return h.rerun
+
+BOT, AGAIN = "github-actions[bot]", "The Duo tour has failed 5 times on {third}:"
+check("a stuck build's issue stays open while no build has its commit", not closes(0))
+closed = closes(2)
+check("and closes once one has, naming the first", closed and closed[0][:3] == ("issue", "close", "7") and "`testflight/9`" in closed[0][-1])
+check("it waits for a commit added to it later too", not closes(1, (BOT, AGAIN)))
+closed = closes(2, (BOT, AGAIN))
+check("and then names the build that has both", closed and "`testflight/10`" in closed[0][-1])
+check("somebody else's comment doesn't hold it", closes(1, ("somebody", AGAIN)))
