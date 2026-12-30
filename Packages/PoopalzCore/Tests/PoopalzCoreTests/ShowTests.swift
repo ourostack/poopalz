@@ -391,6 +391,18 @@ struct ShowTests {
         }
     }
 
+    /// At night he's often asleep, which held it back until somebody woke him.
+    @Test(arguments: 0..<24) func aHintIsSaidAtAnyHour(hour: Int) {
+        var show = Show(seed: 1), opening = Show.Opening(name: "Ari", hour: hour, day: 3)
+        opening.adds = "Lift the lid."
+        show.open(at: 0, opening)
+        let said = (0..<120).contains { i in
+            show.tick(at: Double(i) / 10)
+            return show.said(at: Double(i) / 10)?.text == "Lift the lid."
+        }
+        #expect(said)
+    }
+
     /// He may nod off while he waits for an answer, and asks again when woken.
     @Test func aQuestionIsNotForgotten() {
         var show = Show(seed: 1), opening = Show.Opening(name: "Ari", hour: 9, day: 3)
