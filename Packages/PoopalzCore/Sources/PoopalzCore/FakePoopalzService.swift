@@ -262,7 +262,8 @@ public actor FakePoopalzService: PoopalzService {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw PoopalzServiceError.api(status: 400, code: "invalid_name", message: "Pick a name first.") }
         try checkFree(handle)
-        let created = Account(id: makeID("me"), token: "fake-token", name: trimmed, handle: handle, inviteCode: "pal\(nextID % 100)", signIns: [way], findable: findable, byPhone: findable && way == "phone")
+        let created = Account(id: makeID("me"), token: "fake-token", name: trimmed, handle: handle, inviteCode: "pal\(nextID % 100)", signIns: [way], findable: findable, byPhone: findable && way == "phone",
+                              ideasCode: Self.ideasCode())
         account = created
         if let waiting = logs.removeValue(forKey: "") { logs[created.id] = waiting }
         return created
@@ -270,8 +271,11 @@ public actor FakePoopalzService: PoopalzService {
 
     public func me() async throws -> Account {
         try check()
+        if account!.ideasCode == nil { account!.ideasCode = Self.ideasCode() }
         return account!
     }
+
+    private static func ideasCode() -> String { (UUID().uuidString + UUID().uuidString).replacingOccurrences(of: "-", with: "").lowercased() }
 
     private func checkFree(_ handle: String) throws {
         if let problem = Handle.problem(handle) { throw PoopalzServiceError.api(status: 400, code: "invalid_handle", message: problem) }

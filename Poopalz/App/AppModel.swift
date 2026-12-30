@@ -2,6 +2,7 @@ import AccountKit
 import AppProofKit
 import Foundation
 import Observation
+import OuroIdeas
 import PoopalzCore
 import SwiftUI
 import UIKit
@@ -145,6 +146,9 @@ final class AppModel {
     let backup: LogBackup
     let bowl: InnerBowl
     let privatePictures: PrivatePictures
+    /// Your idea board. Nil while nobody's signed in, or our server hasn't said which one is yours.
+    private(set) var ideas: Ideas?
+    private let ideaBoards: IdeaBoards?
     private var showing: Task<Void, Never>?
     private var backingUp: Task<Void, Never>?
     private let tokens: any TokenStore
@@ -165,7 +169,7 @@ final class AppModel {
     /// Shows the API this is the real app. Nil when the API is a fake.
     @ObservationIgnored var realApp: RealApp?
 
-    init(api: any PoopalzService, tokens: any TokenStore, logFile: GutLogFile, defaults: UserDefaults, logKeys: any LogKeyStore = MemoryLogKeyStore(), permission: PushPermission = .system, whereabouts: @escaping @MainActor (_ asking: Bool) async -> Whereabouts = Whereabouts.now(asking:), now: @escaping () -> Date = Date.init) {
+    init(api: any PoopalzService, tokens: any TokenStore, logFile: GutLogFile, defaults: UserDefaults, logKeys: any LogKeyStore = MemoryLogKeyStore(), ideaBoards: IdeaBoards? = nil, permission: PushPermission = .system, whereabouts: @escaping @MainActor (_ asking: Bool) async -> Whereabouts = Whereabouts.now(asking:), now: @escaping () -> Date = Date.init) {
         self.api = api
         self.tokens = tokens
         self.permission = permission
@@ -177,6 +181,7 @@ final class AppModel {
         outboxFile = OutboxFile(url: logFile.url.deletingLastPathComponent().appendingPathComponent("outbox.json"))
         self.defaults = defaults
         self.now = now
+        self.ideaBoards = ideaBoards
         backup = LogBackup(api: api, keys: logKeys, defaults: defaults, now: now)
         privatePictures = PrivatePictures(beside: logFile.url)
         bowl = InnerBowl(keys: logKeys, defaults: defaults)
@@ -191,6 +196,7 @@ final class AppModel {
         if logID != nil, isSignedIn { logID = account?.id }
         log = (try? file(of: logID).load()) ?? GutLog()
         loadWaiting()
+        openIdeas()
         isOnboarded = account?.signIns?.isEmpty == false && defaults.bool(forKey: Keys.onboarded)
         if account != nil, !isOnboarded { step = isSignedIn ? .duo : .signIn }
         pictures.drew = { [weak self] in
@@ -274,7 +280,7 @@ final class AppModel {
             // `-PoopalzPings real` asks the simulator itself, so a notification can really show.
             let askedPings = UserDefaults.standard.string(forKey: "PoopalzPings")
             let pretendPings = askedPings.flatMap(Pings.init) ?? (config.skipOnboarding && askedPings != "real" ? .on : nil)
-            let model = AppModel(api: fake, tokens: MemoryTokenStore("fake-token"), logFile: GutLogFile(url: dir.appendingPathComponent("gut-log.json")), defaults: defaults, permission: pretendPings.map { .pretend($0) } ?? .system, now: fakeNow())
+            let model = AppModel(api: fake, tokens: MemoryTokenStore("fake-token"), logFile: GutLogFile(url: dir.appendingPathComponent("gut-log.json")), defaults: defaults, ideaBoards: config.ideasBoard.map { .service($0, at: config.ideasBase) } ?? .pretend(offline: UserDefaults.standard.bool(forKey: "PoopalzIdeasOffline")), permission: pretendPings.map { .pretend($0) } ?? .system, now: fakeNow())
             // The new fake has no backup, which would look like another phone turning it off.
             if let id = saved?.id, !model.backup.isOff(accountID: id) { model.backup.forget(accountID: id) }
             let crowd = UserDefaults.standard.integer(forKey: "PoopalzCrowd")
@@ -327,7 +333,7 @@ final class AppModel {
         let proof = AppProof(base: config.apiBase)
         let api = HTTPPoopalzService(base: config.apiBase, tokens: tokens, prover: proof)
         let file = (try? GutLogFile.standard()) ?? GutLogFile(url: FileManager.default.temporaryDirectory.appendingPathComponent("gut-log.json"))
-        let model = AppModel(api: api, tokens: tokens, logFile: file, defaults: .standard, logKeys: KeychainLogKeyStore())
+        let model = AppModel(api: api, tokens: tokens, logFile: file, defaults: .standard, logKeys: KeychainLogKeyStore(), ideaBoards: .service(config.ideasBoard ?? "poopalz", at: config.ideasBase))
         model.noteAPI(config.apiBase)
         model.realApp = RealApp(proof)
         if config.reset { model.wipeLocal() }
@@ -481,8 +487,13 @@ final class AppModel {
 
     private func setAccount(_ account: Account?) {
         let someoneElse = account?.id != self.account?.id
+        let otherIdeas = someoneElse || account?.ideasCode != self.account?.ideasCode || isSignedIn != (account?.signIns?.isEmpty == false)
         self.account = account
-        if let account, let data = try? JSONEncoder.poopalz.encode(account) {
+        if otherIdeas { openIdeas() }
+        // The code that says which ideas are yours stays out of the file, and out of the phone's backup.
+        var saved = account
+        saved?.ideasCode = nil
+        if let saved, let data = try? JSONEncoder.poopalz.encode(saved) {
             defaults.set(data, forKey: Keys.account)
         } else {
             defaults.removeObject(forKey: Keys.account)
@@ -574,6 +585,34 @@ final class AppModel {
         defaults.removeObject(forKey: zonesKey(id))
         eraseLog(of: id)
         forgetWaiting(of: id)
+    }
+
+    /// Everybody gets their own board, so a half-written idea never shows to whoever signs in next.
+    private func openIdeas() {
+        guard isSignedIn, let ideaBoards, let id = account?.id, let code = account?.ideasCode else { return ideas = nil }
+        ideas = Ideas(words: IdeaBoards.words, store: ideaBoards.store(code).asking { [weak self] in try await self?.stillHere(id) })
+    }
+
+    /// The idea board can't know an account is gone, so another phone of yours could still put something up that nobody would
+    /// ever take down. Our server knows, so it's asked first.
+    private func stillHere(_ id: String) async throws {
+        let session = session
+        do {
+            guard try await api.me().id == id, account?.id == id else { throw URLError(.userAuthenticationRequired) }
+        } catch {
+            noteFailure(error, for: id, in: session)
+            throw error
+        }
+    }
+
+    /// The code isn't kept on the phone, so it's asked for as the app opens.
+    func findIdeas() async {
+        guard isSignedIn, let id = account?.id, account?.ideasCode == nil else { return }
+        let session = session
+        do {
+            let me = try await api.me()
+            if account?.id == id, self.session == session { refresh(me) }
+        } catch { noteFailure(error, for: id, in: session) }
     }
 
     private func eraseLog(of id: String?) {
@@ -2184,6 +2223,7 @@ final class AppModel {
         Task { await forgetDeletedAccounts() }
         guard isOnboarded else { return }
         noteZone()
+        Task { await findIdeas() }
         await registerForPushIfAllowed()
         await flushOutbox(force: true)
         await refreshFeed()

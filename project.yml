@@ -37,7 +37,7 @@ targets:
       - package: AppServices
         products: [AccountKit, AppProofKit, DiagnosticsKit]
       - package: OuroUIApple
-        product: OuroHX
+        products: [OuroHX, OuroIdeas, OuroIdeasService]
       - target: PoopalzWidgets
     settings:
       base:
