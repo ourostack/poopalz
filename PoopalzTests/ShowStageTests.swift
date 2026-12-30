@@ -48,6 +48,25 @@ import Testing
         #expect(!wait(stage, 200))
     }
 
+    /// A slow Mac can stall for seconds, and by then a visitor is talking.
+    @Test func heHoldsALineEvenIfAStallRanPastIt() {
+        let stage = ShowStage(defaults: defaults, seed: 1, holds: "Lift the lid", now: { [clock] in MainActor.assumeIsolated { clock.now } })
+        stage.seen(on: screen, true, kind: .goodOl, isStill: false) {
+            var opening = Show.Opening(name: "Ari", hour: 9, day: 3)
+            opening.adds = "Lift the lid. The feed’s in there."
+            return opening
+        }
+        clock.now += 1
+        stage.expect([.init(name: "Felix", kind: .goodOl, when: "an hour ago")])
+        clock.now += 10
+        #expect(stage.step() == nil)
+        #expect(stage.says == "Lift the lid. The feed’s in there.")
+        stage.touch()
+        clock.now += 60
+        #expect(stage.step() == nil)
+        #expect(stage.says == "Lift the lid. The feed’s in there.")
+    }
+
     /// Each of these once left him being drawn for good.
     @Test(arguments: ["warned while writing", "turned and let go of", "pulled and let go of", "asked"]) func itRestsAfter(_ what: String) {
         let stage = stage()
