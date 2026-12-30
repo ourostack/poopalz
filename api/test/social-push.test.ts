@@ -58,8 +58,8 @@ const openOnTheWeb = async (...codes: string[]) => {
   await waitOnExecutionContext(ctx);
 };
 
-/** Each thing Sam can do that Ari should hear about: what has to be true first, the request, and Ari's push. */
-const EVENTS: Array<{ what: string; route: string; before?: (ari: TestAccount, sam: TestAccount) => Promise<unknown>; act: (ari: TestAccount, sam: TestAccount, ready: any) => Promise<unknown>; says: string }> = [
+/** Each thing Sam can do that Ari should hear about: what has to be true first, the request, and Ari's push. `fromAri`: it's kept as Ari's own, so it doesn't say it was Sam. */
+const EVENTS: Array<{ what: string; route: string; before?: (ari: TestAccount, sam: TestAccount) => Promise<unknown>; act: (ari: TestAccount, sam: TestAccount, ready: any) => Promise<unknown>; says: string; fromAri?: true }> = [
   { what: "joins from Ari's link", route: "POST /v1/pals", act: (ari, sam) => post(sam, "/v1/pals", { inviteCode: ari.inviteCode }), says: "Sam said yes" },
   {
     what: "joins from an invite made for Sam", route: "POST /v1/pals",
@@ -69,7 +69,7 @@ const EVENTS: Array<{ what: string; route: string; before?: (ari: TestAccount, s
   {
     what: "opens an invite in the app", route: "GET /v1/invites/:id",
     before: async (ari) => (await post(ari, "/v1/invites")).body.invite.code,
-    act: (_ari, sam, code) => openInApp(code, sam), says: "invite",
+    act: (_ari, sam, code) => openInApp(code, sam), says: "invite", fromAri: true,
   },
   { what: "asks by handle", route: "POST /v1/requests", act: (ari, sam) => post(sam, "/v1/requests", { handle: ari.handle }), says: "Sam wants to be your pal" },
   {
@@ -686,17 +686,18 @@ describe("while the database is down", () => {
   };
   beforeEach(async () => void (await env.DB.prepare("DELETE FROM event_counts").run()));
 
-  it.each(EVENTS)("Ari hears once it's back, and only once, when Sam $what", async ({ before, act, says }) => {
+  it.each(EVENTS)("Ari hears once it's back, and only once, when Sam $what", async ({ before, act, says, fromAri }) => {
     const [ari, sam] = [await account("Ari"), await account("Sam")];
+    const from = fromAri ? ari : sam;
     const ready = await before?.(ari, sam);
     await allowPushes(ari);
     await env.DB.prepare("DELETE FROM event_counts").run();
     await whileDown(() => act(ari, sam, ready));
-    expect(await aMinuteLater(sam, down(FINDING_PHONES))).toBe(true);
+    expect(await aMinuteLater(from, down(FINDING_PHONES))).toBe(true);
     expect(sent).toEqual([]);
-    expect(await aMinuteLater(sam)).toBe(true);
+    expect(await aMinuteLater(from)).toBe(true);
     expect(sent).toEqual([expect.stringContaining(says)]);
-    expect(await aMinuteLater(sam)).toBe(false);
+    expect(await aMinuteLater(from)).toBe(false);
     await allowPushes(ari);
     expect(sent).toHaveLength(1);
     expect(await counts()).toEqual({ told_reached: 1 });
