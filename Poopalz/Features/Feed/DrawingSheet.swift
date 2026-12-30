@@ -60,7 +60,7 @@ struct DrawingSheet: View {
             HStack(spacing: 12) {
                 OuroButton("Undo", systemImage: "arrow.uturn.backward", variant: .soft, shape: .pill) { pen.undo() }
                     .accessibilityIdentifier("draw.undo")
-                OuroButton("Done", shape: .pill) { if let png = drawing.png { onDone(png) } }
+                OuroButton("Done", shape: .pill) { if let png = pen.finished().png { onDone(png) } }
                     .accessibilityIdentifier("draw.done")
             }
             // Any bigger and the words break in the middle.
@@ -126,6 +126,12 @@ private struct Paper: UIViewRepresentable {
         guard let canvas, !canvas.drawing.strokes.isEmpty else { return }
         canvas.drawing.strokes.removeLast()
         tell()
+    }
+
+    /// All that's on the paper, which the page now has too.
+    func finished() -> PKDrawing {
+        tell()
+        return told
     }
 
     /// Takes what's on the page if somebody else put it there.
