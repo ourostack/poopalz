@@ -773,6 +773,15 @@ final class AppModel {
         deleteDrops(entry.drops + stopSending([id]))
     }
 
+    /// The same, for one picked in the feed. It leaves everybody's feed even when it isn't in your log.
+    func deletePoo(drop: String) {
+        if let entry = logEntry(ofDrop: drop) { return deletePoo(entry.id) }
+        toShow.remove(drop)
+        deleteDrops([drop])
+    }
+
+    func logEntry(ofDrop id: String) -> GutLogEntry? { log.entries.first { $0.drops.contains(id) } }
+
     /// Takes what's still to be sent about these out of the outbox. Returns the keys, as a try may have got there unheard.
     private func stopSending(_ entries: Set<UUID>) -> [String] {
         unsendable.formUnion(entries)
@@ -1539,6 +1548,22 @@ final class AppModel {
     func turnOnBackup(droppingBackup: Bool = false) async throws {
         try await changeBackup { try await backup.turnOn(accountID: $0, droppingBackup: droppingBackup) }
         await syncLog()
+    }
+
+    enum PastedKey { case taken, notAKey, forAnotherLog }
+
+    /// Keeps a backup key copied from your other phone, then tries it. Nothing is said once you've signed out.
+    func pasteBackupKey(_ key: String) -> Task<PastedKey, Never> {
+        let (id, session) = (account?.id, session)
+        let isKey = id.map { (try? backup.paste(key, accountID: $0)) == true }
+        return Task {
+            guard let isKey else { return .taken }
+            guard isKey else { return .notAKey }
+            await syncLog()
+            // Signing out stops the sync before it tries the key.
+            guard self.session == session, account?.id == id else { return .taken }
+            return backup.status == .needsKey ? .forAnotherLog : .taken
+        }
     }
 
     /// If it fails once you've signed out, whoever is here now isn't told: it wasn't theirs.

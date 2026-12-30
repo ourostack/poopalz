@@ -190,7 +190,11 @@ public actor FakePoopalzService: PoopalzService {
 
     private func answer() async { if holding { await withCheckedContinuation { held.append($0) } } }
 
+    /// How many requests of any kind have come in.
+    public private(set) var requestCount = 0
+
     private func check(signedIn: Bool = true) throws {
+        requestCount += 1
         if offline { throw PoopalzServiceError.unreachable }
         if signedIn, account == nil { throw PoopalzServiceError.api(status: 401, code: "unauthorized", message: "Sign in first.") }
     }
@@ -243,11 +247,15 @@ public actor FakePoopalzService: PoopalzService {
     public func signOut(apnsToken: String?) async throws { try check() }
 
     public func count(_ event: ProductEvent, build: String) async throws {
+        requestCount += 1
         if offline { throw PoopalzServiceError.unreachable }
         counted.append(event)
     }
 
-    public func sendDiagnostic(_ report: Data) async -> Int? { offline ? nil : 202 }
+    public func sendDiagnostic(_ report: Data) async -> Int? {
+        requestCount += 1
+        return offline ? nil : 202
+    }
 
     public func createAccount(name: String, handle: String, proof: String, findable: Bool = false) async throws -> Account {
         try check(signedIn: false)
@@ -402,9 +410,26 @@ public actor FakePoopalzService: PoopalzService {
 
     private func deleteBackedUpLog(version: Int, of id: String?) async throws {
         let id = try signedIn(id)
-        guard logs[id] == nil || logs[id]?.version == version else { throw Self.conflict }
+        let trouble = deleteTrouble
+        deleteTrouble = nil
+        guard trouble != .refused, logs[id] == nil || logs[id]?.version == version else { throw Self.conflict }
+        if trouble == .neverArrives { throw PoopalzServiceError.unreachable }
         logs[id] = nil
+        if trouble == .signalGone { offline = true }
+        if trouble != nil { throw PoopalzServiceError.unreachable }
     }
+
+    public enum DeleteTrouble: Sendable {
+        /// Another phone saved first.
+        case refused
+        case neverArrives
+        /// It lands, and the phone never hears. With `signalGone` the phone is offline after it.
+        case replyLost, signalGone
+    }
+
+    private var deleteTrouble: DeleteTrouble?
+    /// What goes wrong with the next delete of a backup.
+    public func failNextDelete(_ trouble: DeleteTrouble) { deleteTrouble = trouble }
 
     private static let conflict = PoopalzServiceError.api(status: 409, code: "log_conflict", message: "Another phone saved this log first. Read it again.")
 

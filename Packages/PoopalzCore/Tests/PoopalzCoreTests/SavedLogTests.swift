@@ -44,8 +44,8 @@ import Testing
     /// Saves a log of five and one more, and does `then` at one step of it after another, on a new file each time.
     private func atEveryStep(_ then: @escaping (SavedLog) -> Void, check: (SavedLog, GutLogFile, _ old: GutLog, _ added: GutLogEntry) async throws -> Void) async throws {
         let old = GutLog(entries: (0..<5).map(entry)), added = entry(20)
-        var (step, steps) = (0, 1)
-        while step < steps {
+        var step = 0
+        while true {
             let file = GutLogFile(url: file.url.deletingLastPathComponent().appendingPathComponent("\(step).json"))
             try file.save(old)
             var (seen, one) = (0, SavedLog?.none)
@@ -57,11 +57,12 @@ import Testing
             saved.change { $0.add(added) }
             #expect(await saved.saved())
             #expect(!saved.busy)
-            if step == 0 { steps = seen }
+            // What's done can change how many steps are left, so only a save that never got this far is past the end.
+            guard seen > step else { break }
             try await check(saved, file, old, added)
             step += 1
         }
-        #expect(steps > 10)
+        #expect(step > 10)
     }
 
     @Test func aChangeAtAnyPointOfASaveIsKept() async throws {
