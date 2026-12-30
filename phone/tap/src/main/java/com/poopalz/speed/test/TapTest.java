@@ -146,17 +146,14 @@ public class TapTest {
     public void aTapReachesTheScreen() throws Exception {
         say(Build.MODEL + ", Android " + Build.VERSION.RELEASE + ", " + Build.SUPPORTED_ABIS[0]);
         // As the phone itself does with an app that's been used for a while.
-        say("Ouro UI for Android 0.20.1; the kit fix is ouro-ui-android#195 at 03ee446");
+        say("Ouro UI for Android 0.23.4, as published");
         say("made ready: " + phone.executeShellCommand("cmd package compile -m speed -f " + APP).trim());
-        // The new way goes first: the phone may be cooler, or its app newer, on the first than on the last.
-        way("new", "--ez on true --ez layers true", Saves.BOTH);
-        // Only the bytes differ, so this says what they give a tap.
-        way("new with base64", "--ez on true --ez layers true --ez base64 true", Saves.FULL);
-        // ouro-ui-android#195, which still has base64, so the way before this one is the one to hold it against.
-        way("the kit fix", "--ez fix true --ez layers true", Saves.FULL);
-        way("new without layers", "--ez on true", Saves.NONE);
-        way("as it is", "--ez on false", Saves.FULL);
+        // By hand comes round again and again, so a phone that slows down on the way shows it.
         way("by hand", "--ez hand true", Saves.NONE);
+        way("the kit", "--ez layers true", Saves.BOTH);
+        way("by hand again", "--ez hand true", Saves.NONE);
+        way("the kit again", "--ez layers true", Saves.FULL);
+        way("by hand at the end", "--ez hand true", Saves.NONE);
     }
 
     private enum Saves { NONE, FULL, BOTH }

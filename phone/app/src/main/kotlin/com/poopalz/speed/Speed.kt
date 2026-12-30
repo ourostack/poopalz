@@ -50,7 +50,6 @@ import bot.ouro.ui.hx.OuroButton
 import bot.ouro.ui.hx.OuroSize
 import bot.ouro.ui.hx.OuroTheme
 import bot.ouro.ui.hx.OuroVariant
-import bot.ouro.ui.hx.composed.Tune
 import bot.ouro.ui.hx.tokens.OuroThemeName
 import java.util.concurrent.ConcurrentHashMap
 
@@ -75,7 +74,6 @@ private object Marks {
     }
 
     private val EARLY = setOf("delivered", "pressed", "taken", "sent", "turn")
-    fun note(name: String, long: Long) { early[name] = long }
     private var taps = 0
     private val ways = ConcurrentHashMap<Int, Way>()
     private class Turn(val took: Long, val working: Long, val speed: Int)
@@ -112,18 +110,15 @@ private object Marks {
 }
 
 class SwiftBrain : OuroBrain {
-    override suspend fun reply(message: String) = reply(OuroPacket(message, emptyList()), false).json
-    override suspend fun reply(packet: OuroPacket) = reply(packet, true)
-
-    private fun reply(packet: OuroPacket, beside: Boolean): OuroPacket {
-        val message = packet.json
+    override suspend fun reply(message: OuroPacket): OuroPacket {
+        val json = message.json
         val from = System.nanoTime()
         val before = saving()
         val busy = Debug.threadCpuTimeNanos()
-        val reply = on(message.encodeToByteArray(), packet.bytes.firstOrNull(), beside).decodeToString()
-        val bytes = listOfNotNull(if (beside) beside() else null)
+        val reply = on(json.encodeToByteArray(), message.bytes.firstOrNull(), true).decodeToString()
+        val bytes = listOfNotNull(beside())
         val to = System.nanoTime()
-        Marks.answered(message, reply, from, to, Debug.threadCpuTimeNanos() - busy, before)
+        Marks.answered(json, reply, from, to, Debug.threadCpuTimeNanos() - busy, before)
         return OuroPacket(reply, bytes)
     }
 
@@ -219,11 +214,6 @@ class TapActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        Tune.on = intent.getBooleanExtra("on", false)
-        Tune.fix = intent.getBooleanExtra("fix", false)
-        Tune.beside = Tune.on && !intent.getBooleanExtra("base64", false)
-        Tune.mark = Marks::stage
-        Tune.note = Marks::note
         layers = intent.getBooleanExtra("layers", false)
         window.addOnFrameMetricsAvailableListener({ _, m, _ ->
             val begun = m.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP)

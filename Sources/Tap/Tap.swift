@@ -55,7 +55,7 @@ public struct TapBrain {
         default: break
         }
         if keepSaving, save == nil { start() }
-        var out: [UInt8] = Array("{\"v\":1".utf8)
+        var out: [UInt8] = Array("{\"v\":\(beside ? 2 : 1)".utf8)
         if drawn { out += Array(",\"tree\":".utf8); tree(&out) }
         if !jobs.isEmpty { out += Array(",\"jobs\":[".utf8); for (i, j) in jobs.enumerated() { if i > 0 { out.append(44) }; out += Array(j.utf8) }; out.append(93) }
         // A pause between two pieces: the host takes anything the person did first.

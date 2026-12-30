@@ -21,7 +21,6 @@ for t in x86_64-unknown-linux-android28 aarch64-unknown-linux-android28 armv7-un
 done
 for abi in armeabi-v7a arm64-v8a x86_64; do [ -f phone/app/src/main/jniLibs/$abi/libTap.so ] || { echo "libTap.so is missing for $abi"; exit 1; }; done
 set -e
-git clone -q --depth 1 -b v0.20.1 https://github.com/ourostack/ouro-ui-android.git phone/kit; git -C phone/kit apply ../kit.patch
 (cd phone && bash ./gradlew --no-daemon -q :app:assembleRelease :tap:assembleSpeed)
 cp phone/app/build/outputs/apk/release/app-release.apk phone/app.apk
 cp phone/tap/build/outputs/apk/speed/tap-speed.apk phone/test.apk
