@@ -186,17 +186,24 @@ public actor FakePoopalzService: PoopalzService {
         heldBackups = []
     }
 
-    private var holdingNextSaved = false
-    private var heldSaved: CheckedContinuation<Void, Never>?
-    public var isHoldingSaved: Bool { heldSaved != nil }
+    public enum LogChange: Sendable { case save, delete }
+    private var holdingNext: LogChange?
+    private var heldLanded: CheckedContinuation<Void, Never>?
+    public var isHoldingLanded: Bool { heldLanded != nil }
 
-    /// Holds the answer to the next save of the locked log once it has landed.
-    public func holdNextSaved() { holdingNextSaved = true }
+    /// Holds the answer to the next save or delete of the locked log once it has landed.
+    public func holdNext(_ change: LogChange) { holdingNext = change }
 
-    public func letSavedGo() {
-        holdingNextSaved = false
-        heldSaved?.resume()
-        heldSaved = nil
+    public func letLandedGo() {
+        holdingNext = nil
+        heldLanded?.resume()
+        heldLanded = nil
+    }
+
+    private func answerLanded(_ change: LogChange) async {
+        guard holdingNext == change else { return }
+        holdingNext = nil
+        await withCheckedContinuation { heldLanded = $0 }
     }
 
     private func answerBackup() async { if holdingBackups { await withCheckedContinuation { heldBackups.append($0) } } }
@@ -424,10 +431,7 @@ public actor FakePoopalzService: PoopalzService {
         if base == 0 { lastVersion += 1000 }
         let version = base == 0 ? lastVersion : base + 1
         logs[id] = LockedLog(version: version, keyId: keyID, blob: blob)
-        if holdingNextSaved {
-            holdingNextSaved = false
-            await withCheckedContinuation { heldSaved = $0 }
-        }
+        await answerLanded(.save)
         return version
     }
 
@@ -452,6 +456,7 @@ public actor FakePoopalzService: PoopalzService {
         let id = try signedIn(id)
         guard logs[id] == nil || logs[id]?.version == version else { throw Self.conflict }
         logs[id] = nil
+        await answerLanded(.delete)
     }
 
     public enum StartOverTrouble: Sendable {

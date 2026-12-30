@@ -343,6 +343,11 @@ private struct Vectors: Decodable {
         #expect(await api.heldBackupCount == count)
     }
 
+    private func heldLanded(_ api: FakePoopalzService) async throws {
+        for _ in 0..<2000 where await !api.isHoldingLanded { try await Task.sleep(for: .milliseconds(1)) }
+        #expect(await api.isHoldingLanded)
+    }
+
     /// Your other phone stops the backup while this one asks if you're sure (#487).
     @Test(arguments: [true, false], [true, false])
     func aBackupStoppedWhileYouWereAskedStaysOff(_ savedBefore: Bool, _ syncsFirst: Bool) async throws {
@@ -420,22 +425,84 @@ private struct Vectors: Decodable {
         let api = FakePoopalzService(account: Account(id: "acct-1", name: "Ari", handle: "ari_g", inviteCode: "x"))
         let phone = Phone(api, MemoryLogKeyStore())
         phone.drop()
-        await api.holdNextSaved()
+        await api.holdNext(.save)
         let saving = Task { await phone.sync() }
-        for _ in 0..<2000 where await !api.isHoldingSaved { try await Task.sleep(for: .milliseconds(1)) }
-        #expect(await api.isHoldingSaved)
+        try await heldLanded(api)
         try await phone.backup.turnOff(accountID: account)
         phone.backup.turnOn(accountID: account)
         await api.holdBackups(true)
         let syncing = Task { await phone.sync() }
         try await held(1, api)
-        await api.letSavedGo()
+        await api.letLandedGo()
         await saving.value
         await api.holdBackups(false)
         await syncing.value
         #expect(phone.backup.status == .saved)
         #expect(!phone.backup.isOff(accountID: account))
         try await expectAnotherPhoneGets(1, from: phone, api)
+    }
+
+    /// You stop the backup and hear nothing, so you cancel and stop it again, then turn it on. Then the first answer comes.
+    @Test(arguments: [true, false], [true, false]) func anEarlierStopsLateAnswerKeepsItOn(_ deleted: Bool, _ stopsAgain: Bool) async throws {
+        let api = FakePoopalzService(account: Account(id: "acct-1", name: "Ari", handle: "ari_g", inviteCode: "x"))
+        let phone = Phone(api, MemoryLogKeyStore())
+        phone.drop()
+        await phone.sync()
+        if deleted { await api.holdNext(.delete) } else { await api.holdBackups(true) }
+        let stopping = Task { try await phone.backup.turnOff(accountID: account) }
+        if deleted { try await heldLanded(api) } else { try await held(1, api) }
+        await api.holdNoMoreBackups()
+        // Without a second stop, a sync finds the backup gone: deleted by the first one, or by your other phone.
+        if !stopsAgain, !deleted { try await Phone(api, MemoryLogKeyStore()).backup.turnOff(accountID: account) }
+        if stopsAgain { try await phone.backup.turnOff(accountID: account) } else { await phone.sync() }
+        #expect(phone.backup.status == .off)
+        phone.backup.turnOn(accountID: account)
+        await phone.sync()
+        if deleted { await api.letLandedGo() } else { await api.letBackupsGo() }
+        try await stopping.value
+        #expect(!phone.backup.isOff(accountID: account))
+        await phone.sync()
+        #expect(phone.backup.status == .saved)
+        try await expectAnotherPhoneGets(1, from: phone, api)
+    }
+
+    enum AfterTheLastStop: CaseIterable { case nothing, onAgain, otherPhoneSaves }
+
+    /// The first save is still on its way while you stop, turn on and stop again. It lands after all of it.
+    @Test(arguments: AfterTheLastStop.allCases, [true, false])
+    func aSaveThatOutlastsTwoStopsLeavesNoBackup(_ then: AfterTheLastStop, _ syncsBetween: Bool) async throws {
+        let api = FakePoopalzService(account: Account(id: "acct-1", name: "Ari", handle: "ari_g", inviteCode: "x"))
+        let phone = Phone(api, MemoryLogKeyStore())
+        phone.drop()
+        await api.holdBackups(true)
+        let saving = Task { await phone.sync() }
+        try await held(1, api)
+        await api.letBackupsGo()
+        try await held(1, api)
+        await api.holdNoMoreBackups()
+        try await phone.backup.turnOff(accountID: account)
+        phone.backup.turnOn(accountID: account)
+        if syncsBetween { await phone.sync() }
+        try await phone.backup.turnOff(accountID: account)
+        let other = Phone(api, MemoryLogKeyStore())
+        if then == .onAgain { phone.backup.turnOn(accountID: account) }
+        if then == .otherPhoneSaves {
+            other.drop()
+            await other.sync()
+        }
+        let before = await api.lockedLog
+        await api.letBackupsGo()
+        await saving.value
+        if then == .onAgain {
+            await phone.sync()
+            #expect(phone.backup.status == .saved)
+            #expect(!phone.backup.isOff(accountID: account))
+            return try await expectAnotherPhoneGets(1, from: phone, api)
+        }
+        #expect(phone.backup.status == .off)
+        #expect(phone.backup.isOff(accountID: account))
+        #expect(await api.lockedLog == before)
+        #expect((before != nil) == (then == .otherPhoneSaves))
     }
 
     /// Starting over is still reading the backup when you cancel, stop, and turn backup on again. Or your other phone did the stopping.

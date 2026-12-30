@@ -223,13 +223,13 @@ public final class LogBackup {
             do {
                 memory.version = try await run.api.backUpLog(blob, keyID: LogSeal.keyID(key), base: remote?.version ?? 0)
             } catch PoopalzServiceError.api(409, _, _) { continue }
-            guard run.timesTurnedOn == timesTurnedOn[accountID] else { return nil }
-            let latest = run.log()
-            // It was turned off while this was on its way, so what just landed goes too.
+            // It was turned off while this was on its way, so what just landed goes too, even if it was on again in between.
             if self.memory(accountID).off {
                 try await run.api.deleteBackedUpLog(version: memory.version!)
                 return .off
             }
+            guard run.timesTurnedOn == timesTurnedOn[accountID] else { return nil }
+            let latest = run.log()
             // Saved for them even if they've signed out since, unless what this phone knew has been erased.
             if latest != nil || self.memory(accountID).keyID == memory.keyID { remember(memory, accountID) }
             guard let latest else { return nil }
@@ -257,10 +257,20 @@ public final class LogBackup {
     }
 
     /// Deletes the backup and stops. Your phones keep their logs. Like a sync, it keeps to the account it started with.
+    /// When backup has been turned on again meanwhile, that wins and this changes nothing more.
     public func turnOff(accountID: String) async throws {
         show(accountID)
         let api = api.lockedLogOfThisSession()
-        if let remote = try await api.backedUpLog() { try await api.deleteBackedUpLog(version: remote.version) }
+        let turnedOn = timesTurnedOn[accountID]
+        do {
+            let remote = try await api.backedUpLog()
+            guard turnedOn == timesTurnedOn[accountID] else { return }
+            if let remote { try await api.deleteBackedUpLog(version: remote.version) }
+        } catch {
+            guard turnedOn == timesTurnedOn[accountID] else { return }
+            throw error
+        }
+        guard turnedOn == timesTurnedOn[accountID] else { return }
         remember(Memory(off: true), accountID)
         show(.off, accountID)
     }

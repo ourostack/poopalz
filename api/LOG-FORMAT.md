@@ -60,4 +60,5 @@ Read, merge, then save with the version you read as `baseVersion`. On `409 log_c
   - **It's the same one, and the answer got lost:** the save may still land. Say it didn't get through, keep the new key in case it does, and let the person try again.
   - **There's none:** somebody stopped it. Don't make a new one. Say so, and leave backup off until the person turns it on.
   - **You can't read it:** say it didn't get through, and keep the new key, because the save may have landed.
-- **A deleted backup stays deleted.** When this phone has seen a backup, even one it couldn't open or save over, and `GET /v1/log` returns null, somebody deleted it. Stop backing up until the person turns it on again. Once they do, ignore the answer to anything you asked before that.
+- **A deleted backup stays deleted.** When this phone has seen a backup, even one it couldn't open or save over, and `GET /v1/log` returns null, somebody deleted it. Stop backing up until the person turns it on again. Once they do, the answer to anything asked before that changes nothing on this phone, not even the answer to an earlier Stop.
+- **A save that lands after a Stop goes too.** When you hear that a save landed and backup is off by then, delete that version, however often backup went on and off meanwhile. When backup is on, leave it: the next read finds it and merges it as usual.
