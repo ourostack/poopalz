@@ -324,7 +324,13 @@ struct AppModelTests {
         let model = model(fake)
         try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
         await fake.loseNextProfileAnswer()
-        await #expect(throws: PoopalzServiceError.unreachable) { try await model.createAccount(name: "Ari", handle: "ari_m") }
+        await fake.holdAnswers(true)
+        let joining = Task { try await model.createAccount(name: "Ari", handle: "ari_m") }
+        try await wait { await fake.heldCount > 0 }
+        // Already so while the phone waits, as a check then isn't made again when the answer gets lost.
+        #expect(await model.checkHandle("ari_m") == nil)
+        await fake.holdAnswers(false)
+        await #expect(throws: PoopalzServiceError.unreachable) { try await joining.value }
         #expect(await model.checkHandle("ari_mm")?.available == true)
         #expect(await model.checkHandle("ari_m") == nil)
         #expect(await model.checkHandle("nina") == HandleCheck(available: false, reason: "@nina is taken.", suggestion: "nina2"))
@@ -350,14 +356,17 @@ struct AppModelTests {
         #expect(model.account?.handle == "nina2")
     }
 
-    @Test func aNewHandleYouMayAlreadyHaveCanBeSavedAgain() async throws {
+    /// The same for a changed handle, also after the app was closed, when the phone still has the old one.
+    @Test(arguments: [true, false]) func aNewHandleYouMayAlreadyHaveCanBeSavedAgain(_ reopened: Bool) async throws {
         let fake = FakePoopalzService()
-        let model = model(fake)
+        var model = model(fake)
         await join(model)
         await fake.loseNextProfileAnswer()
         await #expect(throws: PoopalzServiceError.unreachable) { try await model.updateProfile(name: "Ari", handle: "ari_m") }
+        if reopened { model = self.model(fake) }
         #expect(model.account?.handle == "poopalz_ari")
         #expect(await model.checkHandle("ari_m") == nil)
+        #expect(await model.checkHandle("nina")?.suggestion == "nina2")
         try await model.updateProfile(name: "Ari", handle: "ari_m")
         #expect(model.account?.handle == "ari_m")
     }

@@ -129,12 +129,13 @@ public actor FakePoopalzService: PoopalzService {
     public func setOffline(_ offline: Bool) { self.offline = offline }
 
     private var losesProfileAnswer = false
-    /// The next new account or profile change is saved, and the phone never hears.
+    /// The next new account or profile change is saved, and the phone never hears. `holdAnswers` keeps it waiting first.
     public func loseNextProfileAnswer() { losesProfileAnswer = true }
-    private func answerProfile() throws -> Account {
-        defer { losesProfileAnswer = false }
-        if losesProfileAnswer { throw PoopalzServiceError.unreachable }
-        return account!
+    private func answerProfile() async throws -> Account {
+        guard losesProfileAnswer else { return account! }
+        losesProfileAnswer = false
+        await answer()
+        throw PoopalzServiceError.unreachable
     }
 
     /// Signs someone else in, as when the phone's token changes hands.
@@ -277,7 +278,7 @@ public actor FakePoopalzService: PoopalzService {
                               ideasCode: Self.ideasCode())
         account = created
         if let waiting = logs.removeValue(forKey: "") { logs[created.id] = waiting }
-        return try answerProfile()
+        return try await answerProfile()
     }
 
     public func me() async throws -> Account {
@@ -320,7 +321,7 @@ public actor FakePoopalzService: PoopalzService {
             account!.handle = handle
         }
         account!.name = name
-        return try answerProfile()
+        return try await answerProfile()
     }
 
     public func deleteMe() async throws {

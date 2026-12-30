@@ -45,7 +45,7 @@ final class AppModel {
     private(set) var stepError: String?
     /// Proves who you are while you pick a name and handle.
     private var proof: String?
-    /// Handles we asked for and never heard back about. One may be yours already, so "taken" isn't said about it.
+    /// Handles you've asked to join with that the server hasn't refused. One may be yours by now, so "taken" isn't said about it.
     private var unansweredHandles: Set<String> = []
     /// What a pal could find you by once you've joined.
     private(set) var foundBy: [String] = []
@@ -403,8 +403,9 @@ final class AppModel {
     /// Makes your account once you've signed in, then adds the pal whose invite brought you here.
     func createAccount(name: String, handle: String, findable: Bool = true) async throws {
         guard let proof else { step = .signIn; return }
+        unansweredHandles.insert(handle)
         do {
-            let created = try await asking(for: handle) { try await api.createAccount(name: name, handle: handle, proof: proof, findable: findable) }
+            let created = try await api.createAccount(name: name, handle: handle, proof: proof, findable: findable)
             var saved = created
             saved.token = nil
             session += 1
@@ -413,6 +414,9 @@ final class AppModel {
             self.proof = nil
             stepError = error.localizedDescription
             step = .signIn
+            throw error
+        } catch let error as PoopalzServiceError where error.isAboutHandle {
+            unansweredHandles.remove(handle)
             throw error
         }
         self.proof = nil
@@ -427,21 +431,15 @@ final class AppModel {
         step = .duo
     }
 
-    /// Whether a handle is free, or nil when that can't be said and saving has to ask.
+    /// Whether a handle is free, or nil when that can't be said and saving has to ask. The server can't know who's asking here,
+    /// so one that's yours is "taken" too, and the phone may not have heard yet that it's yours.
     func checkHandle(_ handle: String) async -> HandleCheck? {
         guard let answer = try? await api.checkHandle(handle) else { return nil }
-        return answer.available || !unansweredHandles.contains(handle) ? answer : nil
-    }
-
-    private func asking(for handle: String, _ ask: () async throws -> Account) async throws -> Account {
-        do {
-            let account = try await ask()
-            unansweredHandles = []
-            return account
-        } catch {
-            if (error as? PoopalzServiceError)?.isAboutHandle == true { unansweredHandles.remove(handle) } else { unansweredHandles.insert(handle) }
-            throw error
-        }
+        guard !answer.available else { return answer }
+        guard account != nil else { return unansweredHandles.contains(handle) ? nil : answer }
+        guard let me = try? await api.me() else { return nil }
+        _ = refresh(me)
+        return me.handle == handle ? nil : answer
     }
 
     /// Someone who came from an invite said yes by joining. If it can't be added yet, Pals asks again later.
@@ -715,7 +713,7 @@ final class AppModel {
     }
 
     func updateProfile(name: String, handle: String) async throws {
-        let updated = try await asking(for: handle) { try await api.updateMe(name: name, handle: handle) }
+        let updated = try await api.updateMe(name: name, handle: handle)
         if refresh(updated) { setName(updated.name) }
     }
 
