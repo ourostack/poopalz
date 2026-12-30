@@ -2,6 +2,7 @@ name: Deploy Workers
 
 # Every push to main that touches a Worker deploys it: poopalz.com (sites/com), poopalz.org (sites/org) and
 # api.poopalz.com (api/, D1 migrations first). CI tests each Worker on the pull request before it can merge.
+# site-pictures.yml starts it too, when the app's screens have changed.
 # Worker secrets (App Store Connect key, APNs key) are set once with `wrangler secret put` and survive deploys.
 # CONTACT_PEPPER and the TWILIO_KEY pair come from the repository's secrets; the vault has them as ops/poopalz/contact-pepper
 # and ops/twilio/poopalz-api.
@@ -47,6 +48,12 @@ jobs:
         if: steps.has.outputs.yes && matrix.dir == 'api'
         working-directory: api
         run: npx --yes wrangler@4 d1 migrations apply poopalz --remote
+      - name: Fetch the pictures of the app its pages show
+        if: startsWith(matrix.dir, 'sites/')
+        run: |
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/site-pictures.sh" \
+            https://raw.githubusercontent.com/ourostack/ouro-ui-apple/29a5380cc9f28e8c7792778bb63652ccd05d86ce/scripts/site-pictures.sh
+          sh "$RUNNER_TEMP/site-pictures.sh" fetch app-pictures "${{ matrix.dir }}/public"
       - name: Deploy
         if: steps.has.outputs.yes
         working-directory: ${{ matrix.dir }}
