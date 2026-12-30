@@ -251,6 +251,7 @@ final class FeelUITests: XCTestCase {
                     app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", tab, "-PoopalzHoldAnswers", "YES"] + kept
                     app.launch()
                     XCTAssertTrue(app.buttons["Me"].firstMatch.waitForExistence(timeout: patience), "\(tab) didn't open")
+                    XCTAssertFalse(app.staticTexts["Pooping is better with pals"].exists, "it says you have no pals before it knows")
                     let feel = OuroFeel(app)
                     let known = feel.record(feel.saysOnlyWhatItKnows(when: "\(tab), \(when)") {
                         // A remembered launch draws its saved pals before any answer, so the app says when it let them go.
