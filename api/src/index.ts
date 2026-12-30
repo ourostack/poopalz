@@ -1,3 +1,4 @@
+import { WorkerEntrypoint } from "cloudflare:workers";
 import { alreadyHasAccount, clearExpired, identityRows, newSecret, postChallenge, postKey, proven, signUpProof } from "app-services";
 import PostalMime from "postal-mime";
 import type { Env } from "./env";
@@ -7,7 +8,7 @@ import { claimInvites, findPals, hideSuggestion, setFindable } from "./findpals"
 import { assertKind, cleanHandle, suggestHandle, cleanWords } from "./handles";
 import { deleteLog, getLog, putLog } from "./gutlog";
 import { ApiError, INVITE_ALPHABET, errorResponse, json, nowIso, onlyKeys, randomFrom, readJson, sha256Hex } from "./http";
-import { acceptRequest, addPal, areMutualPals, askPal, blockAccount, cancelInvite, createInvite, declineRequest, getInvite, inviteSent, listPals, newInviteCode, patchPal, removePal } from "./pals";
+import { acceptRequest, addPal, areMutualPals, askPal, blockAccount, cancelInvite, createInvite, declineRequest, getInvite, inviteOpened, inviteSent, listPals, newInviteCode, patchPal, removePal } from "./pals";
 import { PICTURE_EMOJI, getPicture, isTheirPicture, postPicture } from "./pictures";
 import { again, buildCompanyPush, buildDropPush, buildLatePush, buildReactionPush, named, ourLine, type Device, type Says } from "./push";
 import { LIMITS, clientIp, enforce } from "./ratelimit";
@@ -21,6 +22,13 @@ import { Unsent } from "./unsent";
 
 export type { Env };
 export { Room, Unsent };
+
+/** What poopalz.com calls. A Worker of ours reaches it by a binding, and nobody else can. */
+export class Invites extends WorkerEntrypoint<Env> {
+  opened(code: string): Promise<void> {
+    return inviteOpened({ env: this.env, exec: this.ctx }, code);
+  }
+}
 
 const NAME_MAX = 24;
 
@@ -533,41 +541,61 @@ async function waiting(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
   const { results } = await c.env.DB
     .prepare(
-      `SELECT l.drop_id, l.account_id, a.name, l.came_at, l.left_at, l.things, d.type, d.at FROM late l
+      `SELECT l.drop_id, l.account_id, a.name, l.came_at, l.left_at, l.things, d.type, d.at,
+         EXISTS (SELECT 1 FROM here h JOIN here mine ON mine.loo = h.loo WHERE mine.account_id = ?1 AND h.account_id = l.account_id AND h.loo = l.loo
+           AND (h.drop_id IS NULL OR EXISTS (SELECT 1 FROM drop_recipients WHERE drop_id = h.drop_id AND to_id = ?1))) AS here
+       FROM late l
          JOIN drops d ON d.id = l.drop_id JOIN accounts a ON a.id = l.account_id JOIN pals p ON p.account_id = ?1 AND p.pal_id = l.account_id
        WHERE d.from_id = ?1 AND l.seen = 0 AND l.came_at > ?2
          AND NOT EXISTS (SELECT 1 FROM blocks WHERE (account_id = ?1 AND blocked_id = l.account_id) OR (account_id = l.account_id AND blocked_id = ?1)) ORDER BY l.came_at LIMIT 50`,
     )
     .bind(account.id, new Date(Date.now() - WAITS_FOR_MS).toISOString())
-    .all<{ drop_id: string; account_id: string; name: string; came_at: string; left_at: string; things: string; type: PooType; at: string }>();
+    .all<{ drop_id: string; account_id: string; name: string; came_at: string; left_at: string; things: string; type: PooType; at: string; here: number }>();
   return json({
     visits: results.map((row) => ({
-      dropId: row.drop_id, type: readable(row.type, anyKind(c)), at: row.at, from: { id: row.account_id, name: row.name }, came: row.came_at, left: row.left_at,
+      dropId: row.drop_id, type: readable(row.type, anyKind(c)), at: row.at, from: { id: row.account_id, name: row.name }, came: row.came_at, left: row.left_at, here: row.here === 1,
       things: (JSON.parse(row.things) as Waiting[]).map((thing) => ({ ...thing, kind: readable(thing.kind as PooType, anyKind(c)) })),
     })),
   });
 }
 
-/** Their phone has shown them these. Anything chucked in since then still waits. */
+/** Their phone has shown them these. Anything chucked in since then still waits, without the `things` they've been shown. */
 async function sawWaiting(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
   const body = await readJson(c.request);
   onlyKeys(body, ["visits"]);
   const visits = body.visits;
-  if (!Array.isArray(visits) || visits.length > 50 || !visits.every((one) => [one?.dropId, one?.from, one?.left].every((it) => typeof it === "string"))) {
-    throw new ApiError(400, "invalid_visits", "visits must be up to 50 of {dropId, from, left}.");
+  if (!Array.isArray(visits) || visits.length > 50 || !visits.every((one) => [one?.dropId, one?.from, one?.left].every((it) => typeof it === "string") && isShown(one.things))) {
+    throw new ApiError(400, "invalid_visits", "visits must be up to 50 of {dropId, from, left, things?}.");
   }
   await enforce(c.env.DB, [
     [LIMITS.logWritesPerAccount, account.id],
     [LIMITS.logWritesPerIp, clientIp(c.request)],
   ]);
   if (visits.length > 0) {
-    await c.env.DB.batch(visits.map((one) => c.env.DB
-      .prepare("UPDATE late SET seen = 1, things = '[]' WHERE drop_id = ?1 AND account_id = ?2 AND left_at <= ?3 AND drop_id IN (SELECT id FROM drops WHERE from_id = ?4)")
-      .bind(one.dropId, one.from, one.left, account.id)));
+    await c.env.DB.batch(visits.flatMap((one) => [
+      c.env.DB
+        .prepare("UPDATE late SET seen = 1, things = '[]' WHERE drop_id = ?1 AND account_id = ?2 AND left_at <= ?3 AND drop_id IN (SELECT id FROM drops WHERE from_id = ?4)")
+        .bind(one.dropId, one.from, one.left, account.id),
+      c.env.DB
+        .prepare(
+          `UPDATE late SET things = (SELECT json_group_array(json(one.value)) FROM json_each(late.things) AS one WHERE NOT EXISTS (
+             SELECT 1 FROM json_each(?5) AS shown
+             WHERE json_extract(shown.value, '$.id') = json_extract(one.value, '$.id') AND json_extract(shown.value, '$.kind') = json_extract(one.value, '$.kind')
+               AND json_extract(shown.value, '$.emoji') IS json_extract(one.value, '$.emoji') AND json_extract(shown.value, '$.picture') IS json_extract(one.value, '$.picture')))
+           WHERE drop_id = ?1 AND account_id = ?2 AND left_at > ?3 AND drop_id IN (SELECT id FROM drops WHERE from_id = ?4)`,
+        )
+        .bind(one.dropId, one.from, one.left, account.id, JSON.stringify(one.things ?? [])),
+    ]));
   }
   return json({ ok: true });
 }
+
+/** The whole of each thing, because its ID can be used again for another. */
+const isShown = (things: unknown) =>
+  things === undefined ||
+  (Array.isArray(things) && things.length <= 50 &&
+    things.every((one) => [one?.id, one?.kind, one?.emoji ?? "", one?.picture ?? ""].every((it) => typeof it === "string" && it.length <= 64)));
 
 async function letIn(c: Ctx, account: Account, seated: Seated | null): Promise<Response> {
   const line = seated && (await open(c.env, account.id));

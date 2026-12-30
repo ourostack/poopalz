@@ -162,6 +162,22 @@ private actor CountingProver: RequestProver {
         return (HTTPPoopalzService(base: URL(string: "https://api.test")!, tokens: tokens, session: URLSession(configuration: config)), tokens)
     }
 
+    /// What was seen goes back with the time exactly as it came, or a visit that has changed since would be lost.
+    @Test func whoCameLateIsReadAndMarkedSeen() async throws {
+        let (api, _) = client()
+        StubProtocol.handler = { $0.httpMethod == "GET" ? (200, Data(#"{"visits":[{"dropId":"d1","type":"coffee","at":"2026-12-29T09:40:00.000Z","from":{"id":"a1","name":"Jordan"},"came":"2026-12-29T09:42:00.001Z","left":"2026-12-29T09:42:07.123Z","here":true,"things":[{"id":"0a1b2c3d","kind":"pizza","emoji":"🦄"}]}]}"#.utf8)) : (200, Data(#"{"ok":true}"#.utf8)) }
+        let visits = try await api.waiting()
+        #expect(visits.map(\.from.name) == ["Jordan"])
+        #expect(visits.first?.here == true)
+        #expect(visits.first?.things == [LateVisit.Thing(id: "0a1b2c3d", kind: .pizza, emoji: "🦄")])
+        try await api.seen(visits)
+        let sent = try #require(StubProtocol.requests.last)
+        #expect(sent.url?.path == "/v1/waiting/seen")
+        let posted = try #require(sent.httpBody)
+        let body = try #require(JSONSerialization.jsonObject(with: posted) as? NSDictionary)
+        #expect(body == ["visits": [["dropId": "d1", "from": "a1", "left": "2026-12-29T09:42:07.123Z", "things": [["id": "0a1b2c3d", "kind": "pizza", "emoji": "🦄"]]]]])
+    }
+
     /// A backup that's still going when the phone changes hands never reads or changes the next person's.
     @Test func aLockedLogKeepsToTheSessionItWasOpenedIn() async throws {
         let (api, tokens) = client(token: "ari")
@@ -189,6 +205,16 @@ private actor CountingProver: RequestProver {
         let found = try await api.findPals((100..<170).map { "+15552010\($0)" })
         #expect(StubProtocol.requests.count == 2)
         #expect(found.map(\.handle) == ["sam"])
+    }
+
+    @Test func openingAnInviteSaysWhosAskingWhenThatsKnown() async throws {
+        let (api, tokens) = client()
+        StubProtocol.handler = { _ in (200, Data(#"{"from":{"name":"Ari","handle":"ari"}}"#.utf8)) }
+        _ = try await api.inviter(code: "k7qp2xwmab")
+        tokens.setToken(nil)
+        _ = try await api.inviter(code: "k7qp2xwmab")
+        #expect(StubProtocol.requests.map { $0.value(forHTTPHeaderField: "Authorization") } == ["Bearer t0k", nil])
+        #expect(StubProtocol.requests.map { $0.url?.query } == [nil, "signedOut=1"])
     }
 
     @Test func aTextedInviteSaysWhoItWentToAsHashesOnly() async throws {

@@ -173,12 +173,14 @@ public struct FeedPage: Codable, Sendable, Equatable {
 
 /// What a push notification is about, from its payload's `kind`, `dropId`, and `type` or `emoji`.
 public struct PushRoute: Equatable, Sendable {
-    public enum Kind: String, Sendable { case drop, reaction, pal, details }
+    public enum Kind: String, Sendable { case drop, reaction, pal, details, late }
     public var kind: Kind
     /// The drop it's about; nil for a new pal.
     public var dropID: String?
     /// The drop that opened the loo the pal is in, when it isn't their own.
     public var liveDropID: String?
+    /// The code of an invite of yours that somebody opened.
+    public var invite: String?
 
     public init(kind: Kind, dropID: String?) { (self.kind, self.dropID) = (kind, dropID) }
 
@@ -189,6 +191,7 @@ public struct PushRoute: Equatable, Sendable {
         self.kind = kind
         self.dropID = dropID
         liveDropID = (userInfo["liveDropId"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        invite = userInfo["invite"] as? String
     }
 }
 

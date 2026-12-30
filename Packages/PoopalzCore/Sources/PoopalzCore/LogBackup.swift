@@ -116,8 +116,6 @@ public final class LogBackup {
         let log: () -> GutLog?
         let adopt: (GutLog) -> Void
         var again = false
-        /// The backup it was working from has been deleted to start over.
-        var dropped = false
 
         init(_ accountID: String, _ api: any LockedLogService, log: @escaping () -> GutLog?, adopt: @escaping (GutLog) -> Void) {
             (self.accountID, self.api, self.log, self.adopt) = (accountID, api, log, adopt)
@@ -140,7 +138,8 @@ public final class LogBackup {
             guard let result, run === mine, mine.log() != nil else { return }
             noteFailing(result, accountID)
             status = result
-        } while mine.again && status == .saved
+            // Without the key, the answer may be about a backup that starting over has deleted since.
+        } while mine.again && (status == .saved || status == .needsKey)
     }
 
     private func noteFailing(_ result: Status, _ accountID: String) {
@@ -162,7 +161,7 @@ public final class LogBackup {
         let accountID = run.accountID
         for _ in 0..<5 {
             let remote = try await run.api.backedUpLog()
-            guard !run.dropped, var toSave = run.log() else { return nil }
+            guard var toSave = run.log() else { return nil }
             // Read after the answer: it may have been turned off meanwhile.
             var memory = memory(accountID)
             guard !memory.off else { return .off }
@@ -191,8 +190,6 @@ public final class LogBackup {
             do {
                 memory.version = try await run.api.backUpLog(blob, keyID: LogSeal.keyID(key), base: remote?.version ?? 0)
             } catch PoopalzServiceError.api(409, _, _) { continue }
-            // What it saved has been dropped since, so there's nothing to remember about it.
-            if run.dropped { return nil }
             let latest = run.log()
             // It was turned off while this was on its way, so what just landed goes too.
             if self.memory(accountID).off {
@@ -231,18 +228,7 @@ public final class LogBackup {
     /// Forgets what came before, so the next sync starts afresh. `droppingBackup` deletes a backup this phone can't open.
     public func turnOn(accountID: String, droppingBackup: Bool = false) async throws {
         show(accountID)
-        if droppingBackup {
-            // Forgotten first: if the delete lands and we never hear, a missing backup mustn't read as another phone turning it off.
-            var memory = memory(accountID)
-            memory.version = nil
-            remember(memory, accountID)
-            try await deleteBackup()
-            // A sync still out read the backup that's gone. The next one starts over instead of waiting on it.
-            if let run, run.accountID == accountID {
-                run.dropped = true
-                self.run = nil
-            }
-        }
+        if droppingBackup { try await deleteBackup() }
         remember(Memory(), accountID)
         if current == accountID { status = .idle }
     }

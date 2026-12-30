@@ -15,7 +15,8 @@
 // Poopalz on that simulator from running at all, and GET /wake/<simulator> lets it carry on.
 //
 // Without a key for Apple's pushes, it stands in for Apple: GET /phone/<name> gives that person a pretend phone, and GET /pings
-// answers with how many pushes pretend phones have been sent.
+// answers with how many pushes pretend phones have been sent. GET /banner/<simulator> shows the newest one on that simulator
+// as it was sent, once, and answers with its words.
 //
 // A walk gives it ports of its own in OURO_BACKEND_PORT (this helper) and OURO_BACKEND_PORT_2 (the API).
 //
@@ -151,7 +152,7 @@ async function main() {
   const inside = await freePort();
   const signal = wire(API, inside);
   await signal.mend();
-  let [mended, pings] = [0, 0];
+  let [mended, pings, newest] = [0, 0, null];
   const films = camera(process.env.WALK_FILMS);
   const worker = spawn("npx", ["wrangler", "dev", ...local, "--ip", "127.0.0.1", "--port", String(inside), "--env-file", secrets], { cwd: api, env, detached: true, stdio: ["ignore", "pipe", "inherit"] });
   worker.stdout.setEncoding("utf8").on("data", (text) => { process.stdout.write(text); reader.read(text); });
@@ -190,6 +191,15 @@ async function main() {
       return answer(made.status === 0 && JSON.parse(made.stdout)[0].results.length === 1 ? 200 : 404);
     }
     if (url.pathname === "/pings") return pings ? answer(200, String(pings)) : answer(404);
+    const shown = /^\/banner\/([0-9A-F-]{36})$/.exec(url.pathname)?.[1];
+    if (shown) {
+      if (!newest) return answer(404);
+      const push = newest;
+      newest = null;
+      const put = spawnSync("xcrun", ["simctl", "push", shown, "com.poopalz.app", "-"], { input: push, encoding: "utf8" });
+      console.log(`walk: showed it on ${shown}: ${put.status} ${put.stdout}${put.stderr}`);
+      return put.status === 0 ? answer(200, JSON.parse(push).aps.alert.body) : answer(500);
+    }
     if (url.pathname === "/device") return answer(reader.device ? 200 : 404);
     if (url.pathname.startsWith("/texts/")) {
       let sent = "";
@@ -204,6 +214,7 @@ async function main() {
     for await (const chunk of request) body += chunk;
     if (pretends) {
       pings += 1;
+      if (JSON.parse(body).aps?.alert) newest = body;
       console.log(`walk: push ${pings} to a pretend phone: ${JSON.stringify(JSON.parse(body).aps?.alert ?? "a silent push")}`);
       return answer(200);
     }

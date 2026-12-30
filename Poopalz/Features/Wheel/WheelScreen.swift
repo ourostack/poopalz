@@ -69,7 +69,7 @@ struct WheelScreen: View {
     /// The loo that's up is another place, and this says which.
     private var whose: String? {
         guard celebration == nil else { return "Your loo" }
-        return model.visiting.map { room in room.host.map { "\($0)'s loo" } ?? (room.isPooping ? "Your loo" : "The loo") }
+        return model.visiting.map { room in room.host.map { "\($0)'s loo" } ?? (room.isPooping || room.isBack ? "Your loo" : "The loo") }
     }
 
     /// How the page is laid out.
@@ -251,6 +251,7 @@ struct WheelScreen: View {
                 .id(celebration.id)
                 .onAppear { celebration.room.appeared(on: id) }
                 .onDisappear { celebration.room.disappeared(from: id) }
+                .onChange(of: isUnderSheet, initial: true) { _, under in celebration.room.isUnderSheet = under }
                 // Or what's drawn afresh each frame is there before the rest has slid in.
                 .geometryGroup()
                 .transition(slide)
@@ -274,6 +275,7 @@ struct WheelScreen: View {
                 .id(room.id)
                 .onAppear { room.appeared(on: id) }
                 .onDisappear { room.disappeared(from: id) { model.wandered(from: room) } }
+                .onChange(of: isUnderSheet, initial: true) { _, under in room.isUnderSheet = under }
                 // Or what's drawn afresh each frame is there before the rest has slid in.
                 .geometryGroup()
                 .transition(slide)
@@ -296,7 +298,7 @@ struct WheelScreen: View {
             celebration?.room.disappeared(from: id)
             if let room = model.visiting { room.disappeared(from: id) { model.wandered(from: room) } }
         }
-        .task { await model.refreshPals() }
+        .task { if model.isInFront { await model.refreshPals() } }
         // One loo at a time.
         .onChange(of: model.visiting?.id) {
             told = nil
@@ -314,11 +316,15 @@ struct WheelScreen: View {
         }
         // Taps meant for the loo mustn't land on Send as it goes.
         .onChange(of: celebration == nil && model.visiting == nil) { back = .now }
-        .onChange(of: model.quickPick, initial: true) { _, kind in
-            guard let kind else { return }
+        .onChange(of: model.clearsWheel, initial: true) { _, clears in
+            guard clears else { return }
             if let celebration { finish(celebration) }
             model.leaveVisit()
-            (detailsFor, choosing) = (nil, nil)
+            (detailsFor, choosing, pickingToo) = (nil, nil, nil)
+            model.clearsWheel = false
+        }
+        .onChange(of: model.quickPick, initial: true) { _, kind in
+            guard let kind else { return }
             if PooType.onTheWheel.contains(kind) { pick.type = kind }
             model.quickPick = nil
         }
@@ -363,6 +369,10 @@ struct WheelScreen: View {
 
     /// A loo is over the wheel.
     private var isCovered: Bool { celebration != nil || model.visiting != nil }
+    /// One of this page's own sheets is up, over the wheel or a loo.
+    private var isUnderSheet: Bool {
+        pickingToo == model.visit || choosing == model.visit || detailsFor?.visit == model.visit || (!texter.picked.isEmpty && texter.visit == model.visit)
+    }
     private var isWatched: Bool { isInFront && scenePhase == .active && !isCovered }
 
     /// He only gets on with it while you can see him.

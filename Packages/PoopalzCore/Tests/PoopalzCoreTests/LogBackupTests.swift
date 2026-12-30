@@ -158,8 +158,8 @@ private struct Vectors: Decodable {
         #expect(await api.lockedLog?.keyId != lost)
     }
 
-    /// A sync that read the old backup before it was deleted is still out. It mustn't stand in for the one that saves the new one.
-    @Test func startingOverDuringASyncStillSavesANewBackup() async throws {
+    /// A sync has asked for the backup, and its answer comes only after you've deleted that one.
+    @Test func startingOverDuringASyncStillBacksUp() async throws {
         let api = FakePoopalzService(account: Account(id: "acct-1", name: "Ari", handle: "ari_g", inviteCode: "x"))
         let old = Phone(api, MemoryLogKeyStore())
         old.drop()
@@ -167,7 +167,6 @@ private struct Vectors: Decodable {
         let lost = await api.lockedLog?.keyId
         let new = Phone(api, MemoryLogKeyStore())
         new.drop()
-        await new.sync()
         await api.holdBackups(true)
         let syncing = Task { await new.sync() }
         for _ in 0..<2000 where await api.heldBackupCount != 1 { try await Task.sleep(for: .milliseconds(1)) }
@@ -178,8 +177,8 @@ private struct Vectors: Decodable {
         await api.letBackupsGo()
         await syncing.value
         #expect(new.backup.status == .saved)
-        let saved = try #require(await api.lockedLog)
-        #expect(saved.keyId != lost)
+        let saved = await api.lockedLog?.keyId
+        #expect(saved != nil && saved != lost)
     }
 
     /// The old backup is deleted but the phone doesn't hear. That isn't another phone turning backup off.
@@ -189,15 +188,37 @@ private struct Vectors: Decodable {
         let phone = Phone(api, keys)
         phone.drop()
         await phone.sync()
-        // The key is gone, as on a phone restored without its keychain.
-        keys.delete(try #require(await api.lockedLog?.keyId), accountID: account)
+        // The phone has backed up before, and its key is gone.
+        let lost = try #require(await api.lockedLog?.keyId)
+        keys.delete(lost, accountID: account)
         await phone.sync()
         #expect(phone.backup.status == .needsKey)
         await api.loseNextDeleteReply()
         await #expect(throws: PoopalzServiceError.self) { try await phone.backup.turnOn(accountID: account, droppingBackup: true) }
+        #expect(await api.lockedLog == nil)
         await phone.sync()
         #expect(phone.backup.status == .saved)
-        #expect(await api.lockedLog != nil)
+        let saved = await api.lockedLog?.keyId
+        #expect(saved != nil && saved != lost)
+    }
+
+    /// Starting over got nowhere, so nothing was deleted, and another phone turning backup off still counts.
+    @Test func startingOverWithNoSignalStillHearsAnotherPhoneTurnBackupOff() async throws {
+        let (api, keys) = (FakePoopalzService(account: Account(id: "acct-1", name: "Ari", handle: "ari_g", inviteCode: "x")), MemoryLogKeyStore())
+        let (one, two) = (Phone(api, MemoryLogKeyStore()), Phone(api, keys))
+        two.drop()
+        await two.sync()
+        let key = try #require(two.backup.keyToCopy(accountID: account))
+        #expect(try one.backup.paste(key, accountID: account))
+        await one.sync()
+        #expect(one.backup.status == .saved)
+        await api.setOffline(true)
+        await #expect(throws: PoopalzServiceError.self) { try await one.backup.turnOn(accountID: account, droppingBackup: true) }
+        await api.setOffline(false)
+        try await two.backup.turnOff(accountID: account)
+        await one.sync()
+        #expect(one.backup.status == .off)
+        #expect(await api.lockedLog == nil)
     }
 
     @Test func turnedOffOnOnePhoneIsOffOnBoth() async throws {
