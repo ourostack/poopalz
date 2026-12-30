@@ -14,11 +14,11 @@ export async function inviter(code, env) {
   }
 }
 
-/** They tapped Get Poopalz, so whoever invited them can see it was opened. A link preview never gets here. */
+/** They tapped Get Poopalz, or joined the Android list, so whoever invited them hears it was opened. A link preview never gets here. */
 export async function markOpened(code, env) {
   if (!CODE.test(code ?? "")) return;
   try {
-    await env.DB.prepare("UPDATE invites SET opened_at = ?1 WHERE code = ?2 AND opened_at IS NULL").bind(new Date().toISOString(), code.toLowerCase()).run();
+    await env.INVITES.opened(code.toLowerCase());
   } catch (err) {
     console.error("couldn't mark the invite opened", err?.message);
   }
@@ -31,7 +31,9 @@ export function personalise(rewriter, code, from, origin) {
   if (from === null) {
     return rewriter
       .on("title", say(BROKEN.title)).on('meta[property="og:title"]', set("content", BROKEN.title))
+      .on('meta[property="og:description"]', set("content", BROKEN.words)).on('meta[name="description"]', set("content", BROKEN.words))
       .on("[data-invite-title]", say(BROKEN.title)).on("[data-invite-words]", say(BROKEN.words))
+      .on("[data-android-title]", say(BROKEN.title)).on("[data-android-words]", say(BROKEN.noAndroidYet))
       .on("[data-invite]", { element: (el) => { el.remove(); } })
       // Poopalz can still be got while they wait for a new link.
       .on("[data-invite-dead]", { element: (el) => { el.removeAttribute("hidden"); } });

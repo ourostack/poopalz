@@ -53,11 +53,18 @@ export const NEWS = {
     "🧻 {name} popped in to your loo.",
     "🪑 {name} pulled up a seat in your loo.",
   ],
-  // It has to say who, where, and what a tap does, and stay true when they've gone again. One name or several.
+  // Never who: we don't know who they sent it to. Their phone does, unless they sent it without picking anybody.
+  opened: [
+    "👀 Somebody opened your invite! It's marked in My Pals.",
+    "📬 Your invite just got opened. Have a look in My Pals.",
+    "🚪 Somebody's at the door! They opened your invite. Take a look in My Pals.",
+  ],
+  // Its title says what a tap does. This says who and where, and stays true when they've gone again. One name or several.
+  // A banner shows about 83 characters and cuts off the rest, so these leave room for two of the longest names.
   late: [
-    "🚪 {name} came into your loo after you'd flushed. Tap to go back in, no new poo needed.",
-    "🧻 {name} turned up in your loo and you'd gone. Tap to go back in. It won't count as another poo.",
-    "👋 {name} came looking for you in your loo. Tap to go back in, no new poo needed.",
+    "🚪 {name} came to your loo too late.",
+    "🧻 {name} got to your loo too late.",
+    "👋 {name} found you'd left your loo.",
   ],
   signup: [
     "👋 Somebody you invited just signed up! You're pals once they say yes.",
@@ -165,6 +172,15 @@ export function buildPalPush({ id, name }: { id: string; name: string }, kind: "
   return { counts: [kind], collapseId: `pal-${id}`, payload: { aps: { alert: { title: "Poopalz", body: fill(NEWS[kind], line, { name }) }, sound: "default", "thread-id": "pals" }, kind: "pal" } };
 }
 
+/** Somebody opened an invite you made for one person. `invite` takes a tap to My Pals, in an app new enough to know it. */
+export function buildOpenedPush(code: string, line: number): PushMessage {
+  return {
+    counts: ["opened"],
+    collapseId: `invite-${code}`,
+    payload: { aps: { alert: { title: "Poopalz", body: fill(NEWS.opened, line, {}) }, sound: "default", "thread-id": "pals" }, kind: "pal", invite: code },
+  };
+}
+
 /**
  * Pals came into your loo while your phone was away. The one who has just done so is first, and the streak is with them. The app doesn't know this kind, so a tap opens it
  * where you left it, which is the loo. The next one in takes this one's place.
@@ -186,7 +202,7 @@ export function buildLatePush(names: string[], dropId: string, line: number): Pu
   return {
     counts: ["late"],
     collapseId: `late-${dropId}`,
-    payload: { aps: { alert: { title: "Poopalz", body: fill(NEWS.late, line, { name: listed(names) }) }, sound: "default", "thread-id": "drops" }, kind: "late", dropId },
+    payload: { aps: { alert: { title: "Tap to go back in, no poo needed", body: fill(NEWS.late, line, { name: listed(names) }) }, sound: "default", "thread-id": "drops" }, kind: "late", dropId },
   };
 }
 

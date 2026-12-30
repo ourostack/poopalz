@@ -1131,9 +1131,8 @@ final class FirstDropUITests: XCTestCase {
             opener.tap()
             let any = app.buttons["react.any"]
             XCTAssertTrue(any.waitForExistence(timeout: patience))
-            // While the ring springs open there may be no point to tap yet, and asking for one fails the test (#335).
+            // Asking whether it can be tapped fails the test while the ring springs open (#335). The taps below go by place.
             waitUntilStill(any)
-            wait(for: "isHittable == true", on: any)
             let corner = any.coordinate(withNormalizedOffset: .zero)
             // Beside +, on the ring: the ring stays, so the next tap still finds it.
             corner.withOffset(CGVector(dx: 62, dy: 25)).tap()
@@ -1357,9 +1356,10 @@ final class FirstDropUITests: XCTestCase {
         app.buttons["Red"].tap()
         at(0.1, 0.1).press(forDuration: 0.05, thenDragTo: at(0.9, 0.2))
         // A slow simulator finishes a line seconds after the finger lifts. Nobody undoes or closes before they see it.
-        wait(for: "isEnabled == true", on: app.buttons["draw.undo"])
+        wait(for: "value == '4 lines'", on: paper)
         app.buttons["draw.undo"].tap()
-        wait(for: "isEnabled == true", on: app.buttons["draw.done"])
+        wait(for: "value == '3 lines'", on: paper)
+        XCTAssertTrue(app.buttons["draw.done"].isEnabled)
         proof("draw-paper")
         // Changed your mind? It's still there if you change it back.
         app.buttons["draw.close"].tap()

@@ -1,10 +1,10 @@
 import { picturesFrom } from "./pictures";
 import { part, sittingAt } from "./loo";
-import { authenticate, later, me, notify, type Account, type Ctx } from "./context";
+import { authenticate, bearer, later, me, notify, type Account, type Ctx } from "./context";
 import type { Env } from "./env";
 import { claimLateInvite, invitedHash, suggestionsFor } from "./findpals";
 import { ApiError, INVITE_ALPHABET, json, nowIso, onlyKeys, randomFrom, readJson } from "./http";
-import { buildPalPush } from "./push";
+import { again, buildOpenedPush, buildPalPush } from "./push";
 import { LIMITS, clientIp, enforce } from "./ratelimit";
 import { streaks } from "./streaks";
 
@@ -43,11 +43,32 @@ async function pairUp(c: Ctx, account: Account, pal: Person, code: string | null
   return json({ pal: { id: pal.id, name: pal.name, handle: pal.handle, since: at }, created }, 201);
 }
 
-/** Who an invite is from, so the app can say so before you accept. Only someone holding the code can ask. */
+/**
+ * Somebody opened an invite made for one person, and whoever made it hears so the first time. `openerId` is who, when
+ * they're signed in: your own invite, a pal's and one across a block don't count. The website can't tell who it is.
+ */
+export async function inviteOpened(c: Parameters<typeof notify>[0], code: string, openerId: string | null = null): Promise<void> {
+  const at = nowIso();
+  let tries = 0;
+  // The first try may have worked and only the answer got lost, so the next one takes its own mark for a yes.
+  const opened = await again(() => c.env.DB.prepare(
+    `UPDATE invites SET opened_at = ?1 WHERE code = ?2 AND (opened_at IS NULL OR (?4 > 0 AND opened_at = ?1)) AND (?3 IS NULL OR (account_id <> ?3
+       AND NOT EXISTS (SELECT 1 FROM pals WHERE account_id = ?3 AND pal_id = invites.account_id)
+       AND NOT EXISTS (SELECT 1 FROM blocks WHERE (account_id = ?3 AND blocked_id = invites.account_id) OR (account_id = invites.account_id AND blocked_id = ?3))))
+     RETURNING code, account_id, joined_id`,
+  ).bind(at, code.toLowerCase(), openerId, tries++).first<{ code: string; account_id: string; joined_id: string | null }>());
+  // Whoever it was for may have joined some other way, and that was the bigger news. One that waits keeps who it's from, so it isn't said to be from whoever opened it.
+  if (opened && !opened.joined_id) notify(c, [opened.account_id], opened.account_id, "opened", (line) => buildOpenedPush(opened.code, line));
+}
+
+/** Who an invite is from, so the app can say so before you accept. Only someone holding the code can ask. An app that says who's asking, or that nobody is signed in, has opened it. */
 export async function getInvite(c: Ctx): Promise<Response> {
   await enforce(c.env.DB, [[LIMITS.palsPerIp, clientIp(c.request)]]);
   const from = await inviterOf(c.env.DB, decodeURIComponent(c.params[0]).toLowerCase());
   if (!from) throw new ApiError(404, "invite_not_found", "No pal has that invite code.");
+  // Builds from before 30 December 2026 say neither, so they may be asking about their own.
+  const signedIn = !!bearer(c.request);
+  if (signedIn || new URL(c.request.url).searchParams.has("signedOut")) later(c, async () => inviteOpened(c, decodeURIComponent(c.params[0]), signedIn ? (await authenticate(c)).id : null));
   return json({ from: { name: from.name, handle: from.handle } });
 }
 

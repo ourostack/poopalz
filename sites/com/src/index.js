@@ -11,6 +11,10 @@ const APP_ID = "743GT2AJ24.com.poopalz.app";
 // webcredentials lets the app fill in a code that a text says is for poopalz.com ("@poopalz.com #123456").
 const AASA = JSON.stringify({ applinks: { details: [{ appIDs: [APP_ID], components: [{ "/": "/p/*" }, { "/": "/signin" }] }] }, webcredentials: { apps: [APP_ID] } });
 
+/** Something that follows links by itself, such as a preview or a browser loading ahead. */
+const isRobot = (request) => request.method !== "GET" || /prefetch|prerender/i.test(request.headers.get("sec-purpose") ?? "")
+  || /bot[/;-]|externalhit|crawler|spider/i.test(request.headers.get("user-agent") ?? "");
+
 const getApp = (env) => ({
   bundleId: env.APP_BUNDLE_ID, testflight: env.PUBLIC_TESTFLIGHT_URL, play: env.PLAY_PACKAGE,
   home: "/#get", waitlist: "/android", invite: "/p/",
@@ -25,8 +29,9 @@ async function livePage(path, url, env, code) {
   headers.set("vary", "sec-ch-ua-platform, user-agent");
   headers.delete("etag");
   const rewriter = new HTMLRewriter();
-  // On the Android page a dead invite is no reason to turn someone away from the list.
-  if (code != null && !(from === null && path === "/android")) personalise(rewriter, code, from, url.origin);
+  if (code !== undefined) personalise(rewriter, code, from, url.origin);
+  // Only a visit that brought an invite is told it's kept.
+  else rewriter.on("[data-invite]", { element: (el) => { el.remove(); } });
   if (store) rewriter.on("head", { element: (el) => { el.append(`<meta name="apple-itunes-app" content="app-id=${store.id}, app-argument=${url.origin}${url.pathname}">`, { html: true }); } });
   // The lines about what isn't out yet go by what /get does: no App Store page means it still sends people to TestFlight.
   const html = settleHtml(await page.text(), { "app-store": Boolean(store), "google-play": Boolean(env.PLAY_PACKAGE) });
@@ -56,7 +61,7 @@ export default {
     }
     if (path === "/get") {
       const invite = url.searchParams.get("invite");
-      if (invite && (url.searchParams.has("go") || (platform(request) === "android" && env.PLAY_PACKAGE))) ctx.waitUntil(markOpened(invite, env));
+      if (invite && !isRobot(request) && (url.searchParams.has("go") || (platform(request) === "android" && env.PLAY_PACKAGE))) ctx.waitUntil(markOpened(invite, env));
       return handleGet(request, getApp(env));
     }
     // What app.js loads to read the phone or email after an invite link's #.
@@ -67,15 +72,15 @@ export default {
     if (path.startsWith("/api/")) return new Response("Not found", { status: 404 });
     if (path === "/" || path === "/beta") return livePage(path, url, env);
     if (path === "/android") {
-      const invite = url.searchParams.get("invite") ?? undefined;
+      const invite = url.searchParams.get("invite") || undefined;
       return env.PLAY_PACKAGE ? Response.redirect(playPage(getApp(env), invite), 302) : livePage("/android", url, env, invite);
     }
+    const [, sent, picture] = /^\/p\/([^/]+?)(?:\/(card\.png|qr\.svg))?\/?$/.exec(path) ?? [];
     // An invite that lost its code is a broken one.
-    if (path === "/p" || path === "/p/") return livePage("/p", url, env, "");
-    const [, code, picture] = /^\/p\/([^/]+?)(?:\/(card\.png|qr\.svg))?\/?$/.exec(path) ?? [];
+    const code = path === "/p" || path === "/p/" ? "" : sent;
     if (picture === "card.png") return inviteCard(code, url, env, ctx);
     if (picture) return new Response(renderSVG(`${url.origin}/p/${code}`, { blackColor: "#441400", border: 4 }), { headers: { "content-type": "image/svg+xml", "cache-control": "public, max-age=86400" } });
-    if (code) return livePage(platform(request) === "android" && !env.PLAY_PACKAGE ? "/android" : "/p", url, env, code);
+    if (code !== undefined) return livePage(platform(request) === "android" && !env.PLAY_PACKAGE ? "/android" : "/p", url, env, code);
     return env.ASSETS.fetch(request);
   },
 

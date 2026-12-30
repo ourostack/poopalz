@@ -44,6 +44,15 @@ import Testing
         #expect(outbox.nextAttempt == now.addingTimeInterval(5))
     }
 
+    @Test func oneThatsDueBringsThoseBeforeIt() {
+        var outbox = Outbox()
+        for id in ["c1", "c2", "c3"] { outbox.add(OutboxDrop(id: id, type: .baby, audience: .all, at: now)) }
+        for _ in 0..<6 { outbox.failed("c1", now: now); outbox.failed("c3", now: now) }
+        outbox.failed("c2", now: now)
+        #expect(outbox.due(now: now.addingTimeInterval(4)).isEmpty)
+        #expect(outbox.due(now: now.addingTimeInterval(5)).map(\.id) == ["c1", "c2"])
+    }
+
     @Test func staleDropsAreLetGo() {
         var outbox = Outbox()
         outbox.add(OutboxDrop(id: "old", type: .baby, audience: .all, at: now.addingTimeInterval(-90_000)))

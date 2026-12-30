@@ -11,9 +11,9 @@ names = [n for n, _ in HISTORY]
 def changed(x, y):
     i, j = sorted((names.index(x), names.index(y)))
     return [p for _, paths in HISTORY[i + 1:j + 1] for p in paths]
-def runs(text): return [{"sha": r.rstrip("!~"), "passed": r[-1] not in "!~", "again": r[-1] == "~", "url": "u"} for r in text.split()]
+def runs(text): return [{"sha": r.rstrip("!~+"), "felt": r[-1] == "+", "passed": r[-1] not in "!~", "again": r[-1] == "~", "url": "u"} for r in text.split()]
 def check(what, want, ci, tours, upto="d", last="old", says="", tried={}):
-    """ci and tours: finished runs, newest first; ! is a failure, ~ one running again."""
+    """ci and tours: finished runs, newest first; ! is a failure, ~ one running again, + a CI run with Ouro Feel on a shut Duo."""
     commits = names[names.index(last) + 1:names.index(upto) + 1][::-1]
     got, why = pick.choose(commits, last, runs(ci), runs(tours), changed, lambda sha: tried.get(sha, 0))
     assert got == want and says in why, f"{what}: wanted {want} ({says}), got {got} ({why})"
@@ -44,6 +44,9 @@ check("so are both when both failed", None, "a!", "a!", upto="a", says="Duo tour
 check("a site change's run that left the phones out counts by the app under it", "b", "a", "a", upto="b")
 check("a failed CI run stops its own commit, not the one before it", "a", "b! a", "a", upto="b")
 check("only a site changed since the last build: no build", None, "b", "a", upto="b", last="a")
+check("of two commits with the same app, the one with Ouro Feel on a shut Duo goes", "a", "a+", "a", upto="b", says="For a")
+check("but not once publishing it has failed, as the fix may be in the later one", "b", "a+", "a", upto="b", tried={"a": 1})
+check("and never an older app", "c", "c a+", "c a", upto="c")
 check("nothing since the last build", None, "d", "d", last="d")
 
 # tags.py: a build GitHub wouldn't let the workflow tag.
