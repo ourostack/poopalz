@@ -117,6 +117,34 @@ describe("streaks", () => {
     expect(on({ "01": true, "17": false, "18": false, "19": false })).toEqual({ streak: 1, best: 1 });
   });
 
+  it("isn't ended by one added from earlier, which counts once it's answered", async () => {
+    const [riley, jordan] = await trio();
+    await react(jordan, await went(riley, 0));
+    const earlier = (days: number) => went(riley, 0, { earlier: true, at: ago(days), day: ago(days).slice(0, 10) });
+    // Too long ago to answer. Two dates like these end a streak when somebody was told about them.
+    for (const days of [9, 8, 7, 6, 5]) await earlier(days);
+    expect(await between(riley, jordan)).toEqual({ streak: 1, best: 1 });
+    const yesterday = await earlier(1);
+    expect(await between(riley, jordan)).toEqual({ streak: 1, best: 1 });
+    await react(jordan, yesterday);
+    expect(await between(riley, jordan)).toEqual({ streak: 2, best: 2 });
+  });
+
+  it("isn't ended or raised by changing when one was, and its pal can still answer it", async () => {
+    const [riley, jordan] = await trio();
+    const move = async (drop: string, days: number) => expect((await call(`/v1/drops/${drop}`, { method: "PATCH", token: riley.token, body: { at: ago(days) } })).status).toBe(200);
+    const [one, two, three] = [await went(riley, 2), await went(riley, 1), await went(riley, 0)];
+    // Older apps give no date.
+    await env.DB.prepare("UPDATE drops SET day = NULL WHERE id = ?1").bind(two).run();
+    for (const drop of [one, two]) await env.DB.prepare("INSERT INTO answers (drop_id, account_id) VALUES (?1, ?2)").bind(drop, jordan.id).run();
+    expect(await between(riley, jordan)).toEqual({ streak: 2, best: 2 });
+    for (const drop of [one, two, three]) await move(drop, 8);
+    await move(three, 9);
+    expect(await between(riley, jordan)).toEqual({ streak: 2, best: 2 });
+    await react(jordan, three);
+    expect(await between(riley, jordan)).toEqual({ streak: 3, best: 3 });
+  });
+
   it("holds a phone with the wrong clock to within a day", () => {
     const at = "2026-06-20T02:00:00.000Z";
     expect(dayOf("2026-06-19", at)).toBe("2026-06-19");

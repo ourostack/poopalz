@@ -269,6 +269,32 @@ async function deleteDrop(c: Ctx): Promise<Response> {
   return json({ ok: true });
 }
 
+/** When they say it happened. A clock a little ahead is clamped to now. */
+function happened(at: unknown): Date {
+  const when = typeof at === "string" ? Date.parse(at) : NaN;
+  if (Number.isNaN(when)) throw new ApiError(400, "invalid_at", "at must be an ISO 8601 time.");
+  return new Date(Math.min(when, Date.now()));
+}
+
+/**
+ * Changes when one of your poos was. Nobody hears. The date it counts for in a streak, and how long a pal has to answer it,
+ * stay as they were when it was sent, so this can't end a streak.
+ */
+async function moveDrop(c: Ctx): Promise<Response> {
+  const account = await authenticate(c);
+  const body = await readJson(c.request);
+  onlyKeys(body, ["at"]);
+  const at = happened(body.at).toISOString();
+  await enforce(c.env.DB, [
+    [LIMITS.logWritesPerAccount, account.id],
+    [LIMITS.logWritesPerIp, clientIp(c.request)],
+  ]);
+  const { meta } = await c.env.DB.prepare("UPDATE drops SET at = ?3, first_at = COALESCE(first_at, at), day = COALESCE(day, substr(at, 1, 10)) WHERE id = ?1 AND from_id = ?2")
+    .bind(decodeURIComponent(c.params[0]), account.id, at).run();
+  if (meta.changes === 0) throw new ApiError(404, "drop_not_found", "No such drop.");
+  return json({ ok: true, at });
+}
+
 /** We changed their name, handle or words after a report. */
 const isMuzzled = async (db: D1Database, id: string): Promise<boolean> =>
   (await db.prepare("SELECT 1 FROM accounts WHERE id = ?1 AND muzzled = 1").bind(id).first()) !== null;
@@ -298,7 +324,8 @@ async function createDrop(c: Ctx): Promise<Response> {
   // `too` is a drop they're answering with theirs, from the feed. `day` is the date where they are.
   // `loo` is from builds that can share one: "pals", or "anyone" once they've been told strangers can turn up.
   // `brewed` is their own 🚨 that this turned out to be. It becomes that drop instead of making another.
-  onlyKeys(body, ["type", "to", "clientId", "at", "with", "too", "day", "loo", "line", "words", "brewed"]);
+  // `earlier` is one they forgot to send, from any time before now. It goes in the feed, and nobody is told.
+  onlyKeys(body, ["type", "to", "clientId", "at", "with", "too", "day", "loo", "line", "words", "brewed", "earlier"]);
   if (body.line !== undefined && !(Number.isInteger(body.line) && (body.line as number) >= 0)) throw new ApiError(400, "invalid_line", "line must be a whole number.");
   if (body.loo !== undefined && body.loo !== "pals" && body.loo !== "anyone") throw new ApiError(400, "invalid_loo", 'loo must be "pals" or "anyone".');
   if (body.with !== undefined && typeof body.with !== "string") throw new ApiError(400, "invalid_with", "with must be a drop's id.");
@@ -307,6 +334,11 @@ async function createDrop(c: Ctx): Promise<Response> {
   if (!isPooType(body.type)) throw new ApiError(400, "invalid_type", `type must be one of the ${POO_TYPES.length} poo types.`);
   const type = body.type;
   const db = c.env.DB;
+  const earlier = body.earlier === true;
+  if (body.earlier !== undefined && !earlier) throw new ApiError(400, "invalid_earlier", "earlier must be true, or left out.");
+  if (earlier && (body.at === undefined || type === "warning" || [body.with, body.too, body.loo, body.brewed].some((it) => it !== undefined))) {
+    throw new ApiError(400, "invalid_earlier", "One from earlier needs its time. It can't be a warning, answer another, or go in a loo.");
+  }
 
   let clientId: string | null = null;
   let brewed = body.brewed as string | undefined;
@@ -328,12 +360,9 @@ async function createDrop(c: Ctx): Promise<Response> {
 
   let at = nowIso();
   if (body.at !== undefined) {
-    const when = typeof body.at === "string" ? Date.parse(body.at) : NaN;
-    if (Number.isNaN(when)) throw new ApiError(400, "invalid_at", "at must be an ISO 8601 time.");
-    const now = Date.now();
-    if (when < now - MAX_DROP_AGE_MS) throw new ApiError(400, "stale_drop", "That drop is more than a day old.");
-    // A clock a little ahead is clamped to now.
-    at = new Date(Math.min(when, now)).toISOString();
+    const when = happened(body.at);
+    if (!earlier && when.getTime() < Date.now() - MAX_DROP_AGE_MS) throw new ApiError(400, "stale_drop", "That drop is more than a day old.");
+    at = when.toISOString();
   }
 
   const { results: palRows } = await db.prepare("SELECT pal_id FROM pals WHERE account_id = ?1").bind(account.id).all<{ pal_id: string }>();
@@ -357,7 +386,8 @@ async function createDrop(c: Ctx): Promise<Response> {
   // A poo always goes out. Words that can't go with it are left behind, and the answer says so.
   const words = body.words === undefined || (await isMuzzled(db, account.id)) ? null : cleanWords(body.words);
   const says: Says = { line: (body.line as number | undefined) ?? Math.floor(Math.random() * 100), ...(words && { words }) };
-  const our_line = words ? null : ourLine(type, says.line);
+  // Nobody got a line about one from earlier, so it has none unless its sender picked one.
+  const our_line = words || (earlier && body.line === undefined) ? null : ourLine(type, says.line);
   const landing = () => (brewed && type !== "warning" ? land(db, account.id, brewed, type, clientId, body.words === undefined ? undefined : words, our_line, recipients, recipients.length > 0 && !sameKey) : null);
   let landed = await landing();
   // It landed already, on another phone of theirs.
@@ -369,8 +399,8 @@ async function createDrop(c: Ctx): Promise<Response> {
   while (!landed?.now) try {
     // Unless it was deleted since we looked, or it's what a deleted 🚨 turned out to be. Then the rest finds no drop to go with.
     const [made] = await db.batch([
-      db.prepare("INSERT INTO drops (id, from_id, type, at, client_id, landed_id, day, words, our_line) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9 WHERE NOT EXISTS (SELECT 1 FROM deleted_drops WHERE from_id = ?2 AND key IN (?5, ?6, ?10))")
-        .bind(id, account.id, type, at, sameKey ? null : clientId, sameKey ? clientId : null, dayOf(body.day, at), words, our_line, brewed ?? null),
+      db.prepare("INSERT INTO drops (id, from_id, type, at, client_id, landed_id, day, words, our_line, earlier) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?11 WHERE NOT EXISTS (SELECT 1 FROM deleted_drops WHERE from_id = ?2 AND key IN (?5, ?6, ?10))")
+        .bind(id, account.id, type, at, sameKey ? null : clientId, sameKey ? clientId : null, dayOf(body.day, at), words, our_line, brewed ?? null, earlier ? 1 : 0),
       ...recipients.map((to) => db.prepare("INSERT INTO drop_recipients (drop_id, to_id) SELECT id, ?2 FROM drops WHERE id = ?1").bind(id, to)),
       db.prepare("UPDATE accounts SET poo_count = poo_count + 1 WHERE id = ?1 AND EXISTS (SELECT 1 FROM drops WHERE id = ?2)").bind(account.id, id),
     ]);
@@ -386,6 +416,11 @@ async function createDrop(c: Ctx): Promise<Response> {
     landed = await landing();
   }
   if (landed?.now) id = landed.id;
+
+  if (earlier) {
+    later(c, () => addOne(db, "added_earlier"));
+    return json({ drop: answer(c, { id, type, at, words, our_line, recipient_count: recipients.length }, account.name) }, 201);
+  }
 
   // One sent late has no loo. If the loo fails, the pals are still told, and the phone asks again when it opens its line.
   const mine = { id, type, at };
@@ -699,10 +734,11 @@ async function feed(c: Ctx): Promise<Response> {
   return json({ items, nextBefore });
 }
 
+/** `at` is when it was sent: changing its time later doesn't open its loo again, or shut a pal out. */
 async function canSeeDrop(db: D1Database, dropId: string, accountId: string): Promise<(MyDrop & { from_id: string }) | null> {
   return db
     .prepare(
-      `SELECT d.id, d.at, d.from_id, d.type FROM drops d WHERE d.id = ?1
+      `SELECT d.id, COALESCE(d.first_at, d.at) AS at, d.from_id, d.type FROM drops d WHERE d.id = ?1
        AND (d.from_id = ?2 OR EXISTS (SELECT 1 FROM drop_recipients WHERE drop_id = ?1 AND to_id = ?2))`,
     )
     .bind(dropId, accountId)
@@ -800,6 +836,7 @@ const routes: Array<[string, RegExp, Handler]> = [
   ["DELETE", /^\/v1\/requests\/([^/]+)$/, declineRequest],
   ["POST", /^\/v1\/blocks$/, blockAccount],
   ["POST", /^\/v1\/drops$/, createDrop],
+  ["PATCH", /^\/v1\/drops\/([^/]+)$/, moveDrop],
   ["DELETE", /^\/v1\/drops\/([^/]+)$/, deleteDrop],
   ["GET", /^\/v1\/drops\/([^/]+)\/play$/, play],
   ["DELETE", /^\/v1\/drops\/([^/]+)\/play$/, stopPlaying],
@@ -844,8 +881,10 @@ export default {
       env.DB.prepare("DELETE FROM pictures WHERE at < ?1 AND id NOT IN (SELECT picture FROM reactions WHERE picture IS NOT NULL UNION SELECT picture FROM drops WHERE picture IS NOT NULL UNION SELECT json_extract(t.value, '$.picture') FROM late l, json_each(l.things) t WHERE json_extract(t.value, '$.picture') IS NOT NULL)").bind(new Date(Date.now() - 86_400_000).toISOString()),
       // Once seen, it's only there so that nobody is pinged about the same pal twice, and nobody comes in on a poo after a day.
       env.DB.prepare("DELETE FROM late WHERE came_at < ?1 OR (seen = 1 AND came_at < ?2)").bind(new Date(Date.now() - WAITS_FOR_MS).toISOString(), new Date(Date.now() - 86_400_000).toISOString()),
-      // Nothing sends a poo more than a day after it happened.
+      // Long enough for a send that was on its way. A phone takes what's still waiting out itself when it's deleted.
       env.DB.prepare("DELETE FROM deleted_drops WHERE at < ?1").bind(new Date(Date.now() - 2 * 86_400_000).toISOString()),
+      // A changed time's old one, once no pal has time left to answer that poo.
+      env.DB.prepare("UPDATE drops SET first_at = NULL WHERE first_at < ?1").bind(new Date(Date.now() - 2 * 86_400_000).toISOString()),
       env.DB.prepare("DELETE FROM diagnostics WHERE received_at < ?1").bind(new Date(Date.now() - 90 * 86_400_000).toISOString()),
       env.DB.prepare("UPDATE invites SET to_hash = NULL, to_phone_hash = NULL WHERE (to_hash IS NOT NULL OR to_phone_hash IS NOT NULL) AND (joined_id IS NOT NULL OR created_at < ?1)").bind(new Date(Date.now() - 90 * 86_400_000).toISOString()),
     ]);

@@ -713,6 +713,28 @@ public actor FakePoopalzService: PoopalzService {
         if let index = items.firstIndex(where: { $0.id == dropID }) { items[index].reactions.removeAll { $0.from.id == me.id } }
     }
 
+    /// The keys of those sent as ones from earlier.
+    public private(set) var sentEarlier: [String] = []
+    public func sendEarlier(type: PooType, to audience: Audience, clientID: String, at: Date, says: Says) async throws -> Drop {
+        try check()
+        if deletedKeys.contains(clientID) { throw PoopalzServiceError.api(status: 410, code: "drop_deleted", message: "You deleted that one.") }
+        if let existing = byClientID[clientID] { return existing }
+        let count = if case .pals(let ids) = audience { ids.filter { id in palList.contains { $0.id == id } }.count } else { palList.count }
+        let line = says.words == nil ? says.line.map { Says.line($0, for: type, name: account!.name) } : nil
+        let drop = Drop(id: makeID("drop"), type: type, at: min(at, Date()), recipientCount: count, words: says.words, ourLine: line)
+        (byClientID[clientID], sentEarlier) = (drop, sentEarlier + [clientID])
+        items.append(FeedItem(id: drop.id, from: PersonRef(id: account!.id, name: account!.name, handle: account!.handle), type: type, at: drop.at, mine: true, words: drop.words, ourLine: drop.ourLine))
+        items.sort { $0.at > $1.at }
+        return drop
+    }
+
+    public func moveDrop(id: String, to at: Date) async throws {
+        try check()
+        guard let index = items.firstIndex(where: { $0.id == id && $0.mine }) else { throw PoopalzServiceError.api(status: 404, code: "drop_not_found", message: "No such drop.") }
+        items[index].at = min(at, Date())
+        items.sort { $0.at > $1.at }
+    }
+
     private var deletedKeys: Set<String> = []
     public func deleteDrop(key: String) async throws {
         try check()

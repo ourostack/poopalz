@@ -236,6 +236,43 @@ import Testing
     }
 }
 
+@Suite struct ChangingWhenOneWas {
+    @Test func itMovesInTheLogAndOnEveryPhone() {
+        var here = GutLog(entries: [GutLogEntry(type: .baby, at: Clock.daysAgo(3)), GutLogEntry(type: .giant, at: Clock.daysAgo(1)), GutLogEntry(type: .goodOl, at: Clock.now)])
+        let there = here, ids = here.entries.map(\.id)
+        here.move(ids[2], to: Clock.daysAgo(2), now: Clock.now)
+        #expect(here.entries.map(\.id) == [ids[0], ids[2], ids[1]])
+        #expect(here.entries[1].editedAt == Clock.now)
+        for merged in [GutLog.merging(phone: there, server: here), GutLog.merging(phone: here, server: there)] { #expect(merged == here) }
+        var pieces = LogMerger(phone: there, server: here)
+        while !pieces.step(1) {}
+        #expect(pieces.log == here && !pieces.fellBack)
+        // The same time again isn't an edit.
+        let before = here
+        here.move(ids[2], to: Clock.daysAgo(2), now: Clock.now.addingTimeInterval(9))
+        #expect(here == before)
+    }
+
+    @Test func theDayStreakFollowsTheNewTime() {
+        var log = GutLog(entries: [0, 0.1, 2].map { GutLogEntry(type: .baby, at: Clock.daysAgo($0)) })
+        #expect(log.streak(asOf: Clock.now, calendar: Clock.calendar) == 1)
+        log.move(log.entries[1].id, to: Clock.daysAgo(1), now: Clock.now)
+        #expect(log.streak(asOf: Clock.now, calendar: Clock.calendar) == 3)
+        // One added at a day it was missing does the same.
+        log.add(GutLogEntry(type: .giant, at: Clock.daysAgo(3)))
+        #expect(log.streak(asOf: Clock.now, calendar: Clock.calendar) == 4)
+        #expect(log.entries.map(\.at) == log.entries.map(\.at).sorted())
+    }
+
+    @Test func aForgottenPlaceStaysForgotten() {
+        var log = GutLog(entries: [GutLogEntry(type: .baby, at: Clock.daysAgo(2)), GutLogEntry(type: .giant, at: Clock.now)])
+        log.forgetSpots(now: Clock.daysAgo(1))
+        log.setSpot([51.51, -0.13], on: log.entries[1].id)
+        log.move(log.entries[1].id, to: Clock.daysAgo(3), now: Clock.now)
+        #expect(!log.hasSpots)
+    }
+}
+
 @Suite struct Export {
     @Test func csvHasAHeaderAndARowPerDrop() {
         let csv = LogExport.csv(log([(1, .goodOl, .four, [.blood, .pain]), (0, .baby, nil, [])]), timeZone: TimeZone(identifier: "UTC")!)

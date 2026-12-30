@@ -110,6 +110,14 @@ public struct GutLog: Codable, Sendable, Equatable {
         entries[index].editedAt = max(now.toTheMillisecond, next ?? .distantPast)
     }
 
+    /// Changes when one was. An edit like any other, so it reaches your other phones.
+    public mutating func move(_ id: UUID, to at: Date, now: Date = Date()) {
+        guard entries.first(where: { $0.id == id }).map({ $0.at != at.toTheMillisecond }) == true else { return }
+        edit(id, now: now) { $0.at = at.toTheMillisecond }
+        entries.sort(by: Self.inOrder)
+        dropForgotten()
+    }
+
     /// Notes the shared drop an entry became. Not an edit, unless it was another one before, which older copies still say.
     /// Even then its time only just moves on: a drop that waited to be sent mustn't bring back an entry deleted meanwhile.
     public mutating func setDropID(_ dropID: String, on id: UUID) {

@@ -15,11 +15,13 @@ public struct OutboxDrop: Codable, Sendable, Equatable, Identifiable {
     public var too: String?
     /// Your own 🚨 that this turned out to be.
     public var brewed: String?
+    /// One you'd forgotten and added later. It goes in your pals' feeds without a ping, so it's never too old to go.
+    public var earlier: Bool?
     public var attempts: Int
     public var nextAttempt: Date
 
-    public init(id: String = UUID().uuidString, type: PooType, audience: Audience, at: Date, logEntry: UUID? = nil, too: String? = nil, says: Says? = nil, brewed: String? = nil) {
-        (self.too, self.says, self.brewed) = (too, says, brewed)
+    public init(id: String = UUID().uuidString, type: PooType, audience: Audience, at: Date, logEntry: UUID? = nil, too: String? = nil, says: Says? = nil, brewed: String? = nil, earlier: Bool? = nil) {
+        (self.too, self.says, self.brewed, self.earlier) = (too, says, brewed, earlier)
         self.id = id
         self.type = type
         self.audience = audience
@@ -54,12 +56,20 @@ public struct Outbox: Codable, Sendable, Equatable {
 
     public mutating func removeAll() { items.removeAll() }
 
+    /// Changes when a waiting one was. Moved back past a day, it goes as one from earlier.
+    public mutating func move(_ entry: UUID, to at: Date, now: Date) {
+        for index in items.indices where items[index].logEntry == entry {
+            items[index].at = at
+            if now.timeIntervalSince(at) > Self.maxAge { (items[index].earlier, items[index].too, items[index].brewed) = (true, nil, nil) }
+        }
+    }
+
     /// Lets go of drops too old for the API to take. Returns them.
     @discardableResult
     public mutating func pruneStale(now: Date) -> [OutboxDrop] {
-        let stale = items.filter { now.timeIntervalSince($0.at) > Self.maxAge }
-        items.removeAll { now.timeIntervalSince($0.at) > Self.maxAge }
-        return stale
+        let isStale = { (drop: OutboxDrop) in drop.earlier != true && now.timeIntervalSince(drop.at) > Self.maxAge }
+        defer { items.removeAll(where: isStale) }
+        return items.filter(isStale)
     }
 
     /// What to send now, oldest first: every drop whose backoff has passed, and those before it, so pals hear in order.

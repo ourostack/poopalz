@@ -18,6 +18,8 @@
 // answers with how many pushes pretend phones have been sent. GET /banner/<simulator> shows the newest one on that simulator
 // as it was sent, once, and answers with its words.
 //
+// GET /days-pass/<n> makes every poo so far <n> days older, as if that long had gone by since.
+//
 // A walk gives it ports of its own in OURO_BACKEND_PORT (this helper) and OURO_BACKEND_PORT_2 (the API).
 //
 // APNS_KEY_P8, APNS_KEY_ID and APNS_TEAM_ID in the environment send pushes to real phones. It never touches production.
@@ -81,6 +83,9 @@ export function appOn(simulator, list) {
 
 /** Gives whoever has this name a phone that can be pinged. It answers with one row when there's somebody to give it to. */
 export const pretendPhone = (name) => `INSERT INTO devices (apns_token, account_id, environment, updated_at) SELECT lower(hex(randomblob(32))), id, 'sandbox', datetime('now') FROM accounts WHERE name = '${name}' RETURNING apns_token`;
+
+/** Everything that has been dropped, so many days older. */
+export const daysPass = (days) => `UPDATE drops SET at = strftime('%Y-%m-%dT%H:%M:%fZ', at, '-${days} days'), day = date(COALESCE(day, substr(at, 1, 10)), '-${days} days') RETURNING id`;
 
 const freePort = () => new Promise((resolve) => { const server = net.createServer().listen(0, "127.0.0.1", () => { const { port } = server.address(); server.close(() => resolve(port)); }); });
 
@@ -189,6 +194,13 @@ async function main() {
       const made = spawnSync("npx", ["wrangler", "d1", "execute", "poopalz", ...local, "--json", "--command", pretendPhone(whose)], { cwd: api, env, encoding: "utf8" });
       if (made.status !== 0) console.error(made.stdout, made.stderr);
       return answer(made.status === 0 && JSON.parse(made.stdout)[0].results.length === 1 ? 200 : 404);
+    }
+    const days = /^\/days-pass\/(\d{1,3})$/.exec(url.pathname)?.[1];
+    if (days) {
+      const made = spawnSync("npx", ["wrangler", "d1", "execute", "poopalz", ...local, "--json", "--command", daysPass(days)], { cwd: api, env, encoding: "utf8" });
+      if (made.status !== 0) console.error(made.stdout, made.stderr);
+      // 404 would have the walk ask again, and make them older still.
+      return answer(200, made.status === 0 ? String(JSON.parse(made.stdout)[0].results.length) : "failed");
     }
     if (url.pathname === "/pings") return pings ? answer(200, String(pings)) : answer(404);
     const shown = /^\/banner\/([0-9A-F-]{36})$/.exec(url.pathname)?.[1];

@@ -61,6 +61,30 @@ import Testing
         #expect(outbox.items.map(\.id) == ["new"])
     }
 
+    @Test func oneFromEarlierIsNeverTooOld() throws {
+        var outbox = Outbox()
+        outbox.add(OutboxDrop(id: "earlier", type: .baby, audience: .all, at: now.addingTimeInterval(-9 * 86_400), earlier: true))
+        #expect(outbox.pruneStale(now: now).isEmpty)
+        #expect(outbox.due(now: now).map(\.id) == ["earlier"])
+        // One saved by a build from before there were any reads back as an ordinary one.
+        let old = try JSONEncoder.poopalz.encode(OutboxDrop(id: "c1", type: .baby, audience: .all, at: now))
+        #expect(!String(decoding: old, as: UTF8.self).contains("earlier"))
+    }
+
+    @Test func changingTheTimeOfOneThatWaits() {
+        var outbox = Outbox()
+        let (one, two) = (UUID(), UUID())
+        for id in [one, two] { outbox.add(OutboxDrop(id: id.uuidString, type: .baby, audience: .all, at: now, logEntry: id, too: "theirs", says: Says(words: "mine"))) }
+        // Within the day it's still news. Further back it isn't, so it goes without a ping instead of not at all.
+        outbox.move(one, to: now.addingTimeInterval(-3600), now: now)
+        outbox.move(two, to: now.addingTimeInterval(-3 * 86_400), now: now)
+        #expect(outbox.items.map(\.earlier) == [nil, true])
+        #expect(outbox.items.map(\.too) == ["theirs", nil])
+        #expect(outbox.items.map(\.at) == [now.addingTimeInterval(-3600), now.addingTimeInterval(-3 * 86_400)])
+        #expect(outbox.items.allSatisfy { $0.says?.words == "mine" })
+        #expect(outbox.pruneStale(now: now).isEmpty)
+    }
+
     @Test func whatToDoAfterAFailure() {
         #expect(Outbox.disposition(for: PoopalzServiceError.unreachable) == .retry)
         #expect(Outbox.disposition(for: PoopalzServiceError.api(status: 429, code: "rate_limited", message: "")) == .retry)
