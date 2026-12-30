@@ -2339,6 +2339,47 @@ struct AppModelTests {
         #expect(again.streak == 1)
     }
 
+    @Test func onePickedInTheFeedGoesFromTheLogToo() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        await join(model)
+        let logged = await model.drop(.goodOl, to: .all)
+        let drop = try #require(logged.dropID)
+        let again = await model.drop(.stanky, to: .all)
+        let other = try #require(again.dropID)
+        #expect(model.logEntry(ofDrop: drop)?.id == logged.entry)
+        model.deletePoo(drop: drop)
+        #expect(model.log.entries.map(\.id) == [again.entry])
+        try await wait { (try? await fake.feed(before: nil, limit: 50).items.contains { $0.id == drop }) == false }
+        #expect(try await fake.feed(before: nil, limit: 50).items.contains { $0.id == other })
+    }
+
+    @Test func oneThatIsntInTheLogStillLeavesEveryFeed() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        await join(model)
+        let drop = try #require(await model.drop(.goodOl, to: .all).dropID)
+        model.deleteLog()
+        await model.refreshFeed()
+        #expect(model.feed.contains { $0.id == drop })
+        #expect(model.logEntry(ofDrop: drop) == nil)
+        await fake.setOffline(true)
+        model.deletePoo(drop: drop)
+        #expect(!model.feed.contains { $0.id == drop })
+        await fake.setOffline(false)
+        await model.flushOutbox(force: true)
+        try await wait { (try? await fake.feed(before: nil, limit: 50).items.contains { $0.id == drop }) == false }
+    }
+
+    @Test func theDeleteQuestionSaysOnlyWhatGoes() {
+        let sent = DeletePooQuestion.whatGoes(with: GutLogEntry(type: .goodOl, at: .now, dropID: "d"))
+        #expect(sent.contains("your log and your pals' feeds") && sent.contains("notification"))
+        let kept = DeletePooQuestion.whatGoes(with: GutLogEntry(type: .goodOl, at: .now))
+        #expect(kept.contains("your log") && !kept.contains("pals"))
+        let unlogged = DeletePooQuestion.whatGoes(with: nil)
+        #expect(!unlogged.contains("log") && unlogged.contains("your pals' feeds") && unlogged.contains("notification"))
+    }
+
     @Test func aDeletedPooThatWasWaitingNeverGoes() async throws {
         let fake = FakePoopalzService(seed: .crowd())
         let model = model(fake)

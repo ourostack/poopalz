@@ -4,7 +4,7 @@ import XCTest
 /// The whole first run, by two people at once on two iPhones, against the real API on this computer
 /// (scripts/walk-api.mjs). Riley signs up and shares a link; Jordan opens it, joins, and Riley hears about it. Riley
 /// drops one, and Jordan hears and comes to mess about in Riley's loo until they've both flushed. Then Jordan reacts, and Riley
-/// hears that too, and sends the same line again. Where there are pushes, each "hears" is a real one from
+/// hears that too, sends the same line again, and deletes the first. Where there are pushes, each "hears" is a real one from
 /// Apple, with the app closed. On GitHub's Macs no push can come, so there it's what the app shows when you come back.
 final class TwoPhones: XCTestCase {
     /// How long to wait for anything on screen. A wait ends as soon as it's met, and GitHub's Macs can be very slow.
@@ -86,6 +86,17 @@ final class TwoPhones: XCTestCase {
         phone.shot("both-say-it")
         try phone.post("sent-again", picked)
         try phone.wait(for: "read-both", timeout: turn)
+
+        // Riley deletes the one Jordan reacted to, from The Toilet. It's the lowest of Riley's.
+        let own = app.staticTexts.matching(NSPredicate(format: "identifier == 'feed.name' AND label ==[c] 'You'"))
+        XCTAssertTrue(fire.waitForExistence(timeout: patience))
+        showDelete(on: own.element(boundBy: own.count - 1), in: app, patience: patience).tap()
+        phone.shot("delete-this-poo")
+        try tap(phone, "Delete poo")
+        XCTAssertTrue(fire.waitForNonExistence(timeout: patience), "it's still in Riley's feed")
+        phone.shot("deleted")
+        try phone.post("deleted")
+        try phone.wait(for: "saw-it-go", timeout: turn)
         try phone.post("done")
     }
 
@@ -124,7 +135,16 @@ final class TwoPhones: XCTestCase {
         try openTab(phone, "Feed")
         try saysTwice(picked)
         phone.shot("both-say-it")
+        let mine = app.descendants(matching: .any).matching(NSPredicate(format: "label == '🔥 from You'")).firstMatch
+        XCTAssertTrue(mine.waitForExistence(timeout: patience))
+        phone.goHome()
         try phone.post("read-both")
+        try phone.wait(for: "deleted", timeout: turn)
+        app.activate()
+        try openTab(phone, "Feed")
+        XCTAssertTrue(mine.waitForNonExistence(timeout: patience), "Riley's deleted poo is still in Jordan's feed, with its reaction")
+        phone.shot("rileys-is-gone")
+        try phone.post("saw-it-go")
         // Riley's test still needs this one: when either ends, the other stops waiting.
         try phone.wait(for: "done", timeout: turn)
     }
