@@ -1429,6 +1429,22 @@ final class AppModel {
         await syncLog()
     }
 
+    enum PastedKey { case taken, notAKey, forAnotherLog }
+
+    /// Keeps a backup key copied from your other phone, then tries it. Nothing is said once you've signed out.
+    func pasteBackupKey(_ key: String) -> Task<PastedKey, Never> {
+        let (id, session) = (account?.id, session)
+        let isKey = id.map { (try? backup.paste(key, accountID: $0)) == true }
+        return Task {
+            guard let isKey else { return .taken }
+            guard isKey else { return .notAKey }
+            await syncLog()
+            // Signing out stops the sync before it tries the key.
+            guard self.session == session, account?.id == id else { return .taken }
+            return backup.status == .needsKey ? .forAnotherLog : .taken
+        }
+    }
+
     /// If it fails once you've signed out, whoever is here now isn't told: it wasn't theirs.
     private func changeBackup(_ change: (String) async throws -> Void) async throws {
         guard let id = account?.id else { return }

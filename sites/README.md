@@ -74,4 +74,6 @@ Vars in `com/wrangler.toml`:
 
 Tests: `cd sites && npm test` (node:test, mocked App Store Connect, plus a JWT signature check).
 
+`overrides` in `package.json` gives `svgo`, which Astro brings in, fixed versions of `css-select`, `css-what` and `domutils`. `com/test/overrides.test.js` fails when `svgo` asks for them itself and the overrides can go.
+
 `sites/com/public/fonts/gluten.woff2` stays only for the brand guide at `/brand`, which still shows Gluten. The site pages don't load it.

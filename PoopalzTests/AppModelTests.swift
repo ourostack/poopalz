@@ -1837,7 +1837,8 @@ struct AppModelTests {
         await before.setOffline(true)
         _ = await earlier.drop(.coffee, to: .all)
         let fake = FakePoopalzService(account: try #require(earlier.account))
-        let model = AppModel(api: fake, tokens: MemoryTokenStore("t"), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, permission: phone.permission, now: { today(10) })
+        // An hour on, so the one waiting is due to go again.
+        let model = AppModel(api: fake, tokens: MemoryTokenStore("t"), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, permission: phone.permission, now: { today(11) })
         #expect(model.isOnboarded)
         var given: [[OutboxDrop]] = []
         model.handOver = { given.append($0) }
@@ -1845,12 +1846,15 @@ struct AppModelTests {
         await model.tryPooping()
         await model.askIfPooping()
         #expect(phone.showedPooping == 1, "just been")
+        // Longer than anything the run could have put off: a backup of the log waits 3 seconds, and a waiting drop's next try at least one.
+        try await Task.sleep(for: .seconds(4))
+        #expect(await fake.requestCount == 0)
         #expect(given.isEmpty)
         #expect(model.outbox.items.count == 1)
         #expect(phone.registered == 0)
-        #expect(await fake.counted.isEmpty)
         #expect(!model.feedLoaded)
         await model.cameToFront()
+        #expect(await fake.requestCount > 0)
         #expect(given.first?.count == 1)
         #expect(model.outbox.items.isEmpty)
         #expect(phone.registered == 1)
@@ -2443,6 +2447,23 @@ struct AppModelTests {
         await startingOver.value
         #expect(await fake.lockedLog(of: "ari") == nil, "Ari's old backup is still there")
         try await expectTheGuestIsBackedUp(model, fake)
+    }
+
+    /// A sync stops when you sign out, so the key was never tried and there's nothing to say about it.
+    @Test(arguments: [true, false]) func aPastedKeyIsOnlyJudgedForWhoeverPastedIt(_ stays: Bool) async throws {
+        let fake = service(for: "ari")
+        await fake.setLockedLog(LockedLog(version: 1, keyId: "0123456789abcdef", blob: "AQ"))
+        let model = try await signIn(as: "ari", on: fake)
+        await until { model.backup.status == .needsKey }
+        #expect(model.backup.status == .needsKey)
+        await fake.holdBackups(true)
+        let key = String(repeating: "A", count: 43)
+        let pasting = model.pasteBackupKey(key)
+        try await wait { await fake.heldBackupCount > 0 }
+        if !stays { await model.signOut() }
+        await fake.holdBackups(false)
+        #expect(await pasting.value == (stays ? .forAnotherLog : .taken))
+        #expect(await model.pasteBackupKey("not a key").value == (stays ? .notAKey : .taken))
     }
 
     /// Signing out stops a backup that's going, so signing back in starts another.
