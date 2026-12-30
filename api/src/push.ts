@@ -60,10 +60,11 @@ export const NEWS = {
     "🚪 Somebody's at the door! They opened your invite. Take a look in My Pals.",
   ],
   // It has to say who, where, and what a tap does, and stay true when they've gone again. One name or several.
+  // A banner shows about 80 characters, and cuts off the rest.
   late: [
-    "🚪 {name} came into your loo after you'd flushed. Tap to go back in, no new poo needed.",
-    "🧻 {name} turned up in your loo and you'd gone. Tap to go back in. It won't count as another poo.",
-    "👋 {name} came looking for you in your loo. Tap to go back in, no new poo needed.",
+    "🚪 {name} came to your loo too late. Tap to go back in, no poo needed.",
+    "🧻 {name} found your loo empty. Tap to go back in, no poo needed.",
+    "👋 {name} missed you in your loo. Tap to go back in, no poo needed.",
   ],
   signup: [
     "👋 Somebody you invited just signed up! You're pals once they say yes.",

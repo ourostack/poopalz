@@ -89,6 +89,14 @@ describe("push payloads", () => {
     expect(buildDropPush("Sam", "coffee", "d1", { line: 0, words: "Mum says hi" }, { too: true, streak: 8 }).payload.aps).toMatchObject({ alert: { title: "Sam is going too ☕️", body: "Mum says hi\n🔥 8-day streak with Sam!" } });
   });
 
+  it("says all of what a late pal's ping has to say before the banner cuts it off", () => {
+    for (const [line] of NEWS.late.entries()) {
+      const { body } = (buildLatePush(["Jordan", "Maya"], "d1", line).payload.aps as any).alert;
+      expect(body).toMatch(/Jordan and Maya .*your loo.* Tap to go back in, no poo needed\.$/);
+      expect(body.length).toBeLessThanOrEqual(80);
+    }
+  });
+
   it("signs a valid ES256 provider token", async () => {
     const jwt = await providerToken(pushEnv, 1_800_000_000);
     const [h, c, s] = jwt.split(".");
