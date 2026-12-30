@@ -580,7 +580,8 @@ struct PlayRoomTests {
         #expect(!line.said.contains { if case .all(let things, _) = $0 { !things.isEmpty } else { false } })
         #expect(!line.said.contains { if case .put = $0 { true } else { false } })
         line.hear(.who([PlayPerson(seat: 0, name: "Ari")]))
-        for _ in 0..<4 where room.visit != maya { await until { room.visit == maya || room.visit == nil } ; try await Task.sleep(for: .seconds(1)) }
+        for _ in 0..<150 where room.visit != maya { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(room.visit == maya)
         for _ in 0..<8 where await fake.seen.count < 2 || room.visit != nil { try await Task.sleep(for: .seconds(1)) }
         #expect(await fake.seen == [jordan, maya])
         #expect(PlayWords.whoCame(room) == "Jordan chucked in 🍕🦄. Maya came by.")

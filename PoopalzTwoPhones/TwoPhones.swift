@@ -747,7 +747,17 @@ final class TwoPhones: XCTestCase {
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: patience), "the app didn't open")
     }
 
-    @MainActor private func tap(_ phone: OuroPhone, _ id: String) throws { try phone.tap(app.buttons[id].firstMatch, id, timeout: patience) }
+    @MainActor private func tap(_ phone: OuroPhone, _ id: String) throws {
+        let button = app.buttons[id].firstMatch
+        // OuroPhone asks whether it can be tapped, which fails the test if it's still arriving and has no place yet. Ouro UI's
+        // main waits for that itself, so this can go with the release after 1.27.0.
+        let end = Date.now.addingTimeInterval(patience)
+        while Date.now < end {
+            if let place = try? button.snapshot().frame, !place.isEmpty, app.frame.contains(CGPoint(x: place.midX, y: place.midY)) { break }
+            usleep(200_000)
+        }
+        try phone.tap(button, id, timeout: patience)
+    }
 
     /// Taps a kind on the rim of the wheel, which opens on #good'ol, then the middle, which sends it.
     @MainActor private func meToo(_ phone: OuroPhone, _ kind: String, at x: Double, _ y: Double) throws {
