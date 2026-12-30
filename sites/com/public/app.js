@@ -36,7 +36,7 @@
     const R = 188, r = R * 0.66, mid = (R + r) / 2;
     const f = (v) => +v.toFixed(2);
     const kinds = TYPES.map(([emoji], i) => {
-      // The one it's on grows, and its emoji moves out from the middle (brand.css, .kind.on).
+      // The one it's on grows, and its emoji moves out from the middle (site.css, .kind.on).
       const kind = document.createElementNS(ns, "g");
       kind.setAttribute("class", "kind");
       const [ox, oy] = pt(i * step, 11).map(f);

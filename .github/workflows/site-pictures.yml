@@ -56,24 +56,36 @@ jobs:
           TEST_RUNNER_POOPALZ_SITE_PICTURES: "1"
         run: |
           set -uo pipefail
-          for _ in 1 2; do
-            rm -rf build/Site.xcresult
-            xcodebuild test -quiet -project Poopalz.xcodeproj -scheme Poopalz -destination "id=$SIM" \
-              -only-testing:PoopalzUITests/SitePicturesUITests -resultBundlePath build/Site.xcresult \
-              CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO && exit
-            xcrun xcresulttool get test-results summary --path build/Site.xcresult | jq -r '.testFailures[]?.failureText' || true
-          done
-          exit 1
+          take() { # <light|dark> <1 at night>
+            xcrun simctl ui "$SIM" appearance "$1" || return
+            for _ in 1 2; do
+              rm -rf "build/Site-$1.xcresult"
+              TEST_RUNNER_POOPALZ_SITE_PICTURES_NIGHT="$2" xcodebuild test -quiet -project Poopalz.xcodeproj -scheme Poopalz \
+                -destination "id=$SIM" -only-testing:PoopalzUITests/SitePicturesUITests -resultBundlePath "build/Site-$1.xcresult" \
+                CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO && return
+              xcrun xcresulttool get test-results summary --path "build/Site-$1.xcresult" | jq -r '.testFailures[]?.failureText' || true
+            done
+            return 1
+          }
+          take light 0 && take dark 1
       - name: Keep the ones for the sites
         run: |
           curl -fsSL --retry 5 -o "$RUNNER_TEMP/site-pictures.sh" "$SCRIPT"
-          sh "$RUNNER_TEMP/site-pictures.sh" pick build/Site.xcresult build/site-pictures
+          for look in light dark; do sh "$RUNNER_TEMP/site-pictures.sh" pick "build/Site-$look.xcresult" "build/$look"; done
+          mkdir -p build/site-pictures
+          cp build/light/* build/dark/* build/site-pictures
           ls -l build/site-pictures
+          # An iPhone that stayed light would put daytime pictures on the dark pages, and nothing else would notice.
+          for night in build/dark/*-night.png; do
+            day="build/light/$(basename "$night" -night.png).png"
+            [ -f "$day" ] || { echo "::error::$night has no daytime picture"; exit 1; }
+            if cmp -s "$day" "$night"; then echo "::error::$night is the same as $day: the iPhone never went dark"; exit 1; fi
+          done
       - uses: actions/upload-artifact@v4
         with: { name: site-pictures, path: build/site-pictures, retention-days: 30 }
       - uses: actions/upload-artifact@v4
         if: failure()
-        with: { name: site-pictures-results, path: build/Site.xcresult, retention-days: 7 }
+        with: { name: site-pictures-results, path: build/Site-*.xcresult, retention-days: 7 }
 
   publish:
     name: Put them on the sites

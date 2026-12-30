@@ -7,7 +7,7 @@ import { POSES, EXPRESSIONS, palSVG, highFiveSVG } from "../../../brand/rig/rig.
 
 const pub = new URL("../public/brand/", import.meta.url);
 const rigDir = new URL("../../../brand/rig/", import.meta.url);
-const html = readFileSync(new URL("index.html", pub), "utf8");
+const html = readFileSync(new URL("../src/pages/brand.astro", import.meta.url), "utf8");
 const expected = [
   ...Object.keys(POSES).filter((k) => k !== "highfive").map((k) => `pal-${k}.svg`),
   "pals-high-five.svg",

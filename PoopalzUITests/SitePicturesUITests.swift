@@ -1,7 +1,7 @@
 import XCTest
 
-/// Takes the pictures of the app that poopalz.com and poopalz.org show, by day and by night, on made-up pals
-/// (.github/workflows/site-pictures.yml). A page shows `site-wheel` as /img/app/wheel.webp and /img/app/wheel-night.webp.
+/// Takes the pictures of the app that poopalz.com and poopalz.org show, on made-up pals. site-pictures.yml runs it
+/// twice, by day and by night, because it's the workflow that turns the iPhone dark. A page shows `site-wheel` as /img/app/wheel.webp and /img/app/wheel-night.webp.
 ///
 /// The clock, the line and the poo's pose are all held, so a picture changes only when the app does. It also checks what each
 /// picture's description on the sites says is in it: when that fails here, change the `alt` on the pages too.
@@ -10,12 +10,7 @@ final class SitePicturesUITests: XCTestCase {
     func testTakeTheSitesPictures() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["POOPALZ_SITE_PICTURES"] == "1", "site-pictures.yml runs this")
         continueAfterFailure = false
-        let before = XCUIDevice.shared.appearance
-        defer { XCUIDevice.shared.appearance = before }
-        for (appearance, suffix) in [(XCUIDevice.Appearance.light, ""), (.dark, "-night")] {
-            XCUIDevice.shared.appearance = appearance
-            takeAll(suffix)
-        }
+        takeAll(ProcessInfo.processInfo.environment["POOPALZ_SITE_PICTURES_NIGHT"] == "1" ? "-night" : "")
     }
 
     private func takeAll(_ suffix: String) {

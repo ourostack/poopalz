@@ -26,6 +26,8 @@ jobs:
     timeout-minutes: 15
     strategy:
       fail-fast: false
+      # In order: poopalz.com calls the API, and can't deploy before the part of it that it calls.
+      max-parallel: 1
       matrix:
         dir: [api, sites/com, sites/org]
     env:
@@ -42,18 +44,23 @@ jobs:
         with: { node-version: 22 }
       - name: Install
         if: steps.has.outputs.yes
-        working-directory: ${{ matrix.dir }}
-        run: if [[ -f package-lock.json ]]; then npm ci --no-audit --no-fund; elif [[ -f package.json ]]; then npm install --no-audit --no-fund; fi
-      - name: Apply D1 migrations
-        if: steps.has.outputs.yes && matrix.dir == 'api'
-        working-directory: api
-        run: npx --yes wrangler@4 d1 migrations apply poopalz --remote
+        # Both sites share one package.
+        working-directory: ${{ startsWith(matrix.dir, 'sites/') && 'sites' || matrix.dir }}
+        run: npm ci --no-audit --no-fund
       - name: Fetch the pictures of the app its pages show
-        if: startsWith(matrix.dir, 'sites/')
+        if: steps.has.outputs.yes && startsWith(matrix.dir, 'sites/')
         run: |
           curl -fsSL --retry 5 -o "$RUNNER_TEMP/site-pictures.sh" \
             https://raw.githubusercontent.com/ourostack/ouro-ui-apple/ddd33bc925271216f8f01c8b00a628fd9684ddb4/scripts/site-pictures.sh
           sh "$RUNNER_TEMP/site-pictures.sh" fetch app-pictures "${{ matrix.dir }}/public"
+      - name: Build the site
+        if: steps.has.outputs.yes && startsWith(matrix.dir, 'sites/')
+        working-directory: ${{ matrix.dir }}
+        run: npx astro build
+      - name: Apply D1 migrations
+        if: steps.has.outputs.yes && matrix.dir == 'api'
+        working-directory: api
+        run: npx --yes wrangler@4 d1 migrations apply poopalz --remote
       - name: Deploy
         if: steps.has.outputs.yes
         working-directory: ${{ matrix.dir }}

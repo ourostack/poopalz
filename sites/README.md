@@ -1,6 +1,8 @@
 # Sites
 
-Two Cloudflare Workers with static assets. Plain HTML on Ouro UI's stylesheets, no build step, no trackers.
+Two Cloudflare Workers with static assets. The pages are [Astro](https://astro.build), built with [Ouro HX](https://ui.ouroboros.bot) into plain HTML and CSS, so no page loads React. No trackers.
+
+Both sites are one npm package, here in `sites/`. A page is `<site>/src/pages/<name>.astro`; files served as they are go in `<site>/public/`. `shared/` holds what the sites have in common: the page around every page (`layouts/Site.astro`: head, menu, footer), the look (`styles/brand.css`) and Ouro HX's components.
 
 | Site | Folder | What |
 |---|---|---|
@@ -14,7 +16,7 @@ All the art is Ari's own, copied from `brand/original/` (rebuild it there, then 
 | `svg/wordmark.svg`, `svg/wordmark-on-dark.svg` | `*/public/img/` (header, light and dark) |
 | `svg/pal-wave.svg`, `svg/pal-sleepy.svg` | `*/public/img/` |
 | `svg/pal-cheer.svg`, `svg/pals-high-five.svg` | `com/public/img/` (`/p/` and its preview picture) |
-| `svg/pals-high-five.svg` | also inlined in `com/public/index.html`, with each pal and the high-five lines wrapped in `<g class="pal-l">`, `<g class="pal-r">` and `<g class="burst">` for the animation |
+| `svg/pals-high-five.svg` | also inlined in `com/src/pages/index.astro`, with each pal and the high-five lines wrapped in `<g class="pal-l">`, `<g class="pal-r">` and `<g class="burst">` for the animation |
 | `svg/favicon.svg` | `*/public/favicon.svg` |
 | `png/apple-touch-icon-180.png` | `*/public/apple-touch-icon.png` |
 | `png/og-pals-1200x630.png` | `*/public/og.png` |
@@ -31,20 +33,23 @@ Animating SVG: an SVG element transforms from the viewBox's `0 0` by default, no
 
 ## Layout and Ouro check
 
-Both sites start from [Ouro UI's plain-HTML start](https://ui.ouroboros.bot/docs/installing/#start-a-new-app). `*/public/ouro/` holds its stylesheets: the page column, side margins, type sizes, header and buttons. Don't edit those files; Ouro Current moves them to each new release. A site's own look goes in its `public/brand.css`, which never sets a side margin.
+Ouro HX's files are in `shared/components/ouro/`, `shared/lib/` and `shared/styles/`. Don't edit them; Ouro Current moves them to each new release. Add one from `sites/` with `npx shadcn@latest add ourostack/ouro-ui/<name>#<tag>`. A site's own look goes in its `src/styles/site.css`, which never sets a side margin.
+
+A line that's only true until an app is out carries `data-ouro-until="app-store"` or `data-ouro-until="google-play"`. The poopalz.com Worker takes it out once that store has Poopalz, so a page with one has to go through `livePage` in `com/src/index.js`.
 
 CI's "Sites (Ouro check)" jobs serve each Worker with `wrangler dev` (so the `_headers` CSP applies) and run [Ouro check](https://ui.ouroboros.bot/docs/guardrails/#the-screen-check) on its pages at every screen size, light and dark. They fail on any finding the site's `ouro-check.json` doesn't waive with a reason; the reports are the `ouro-check-com` and `ouro-check-org` artifacts. Run it on a page you change before you open a pull request:
 
 ```sh
-(cd sites/com && npx wrangler dev --port 8787) &
+(cd sites && npm ci && npm run build:com && cd com && npx wrangler dev --port 8787) &
 curl -fsSL https://ui.ouroboros.bot/check.sh | bash -s -- http://127.0.0.1:8787/ --config sites/com/ouro-check.json
 ```
 
 ## Deploy
 
 ```sh
-cd sites/com && npm test && wrangler deploy
-cd sites/org && wrangler deploy
+cd sites && npm ci && npm test && npm run build
+(cd com && npx wrangler deploy)
+(cd org && npx wrangler deploy)
 ```
 
 Both custom domains (apex and www) are attached by `routes` in each `wrangler.toml`.
@@ -67,6 +72,6 @@ Vars in `com/wrangler.toml`:
 - `PUBLIC_TESTFLIGHT_URL`: the group's public link. The "On your iPhone? Join instantly" row stays hidden while it's empty.
 - `TURNSTILE_SITEKEY`, plus a `TURNSTILE_SECRET` secret: these turn on Cloudflare Turnstile. While they're empty, abuse protection is the per-IP rate limit (5 a minute) and a honeypot field.
 
-Tests: `cd sites/com && npm test` (node:test, mocked App Store Connect, plus a JWT signature check).
+Tests: `cd sites && npm test` (node:test, mocked App Store Connect, plus a JWT signature check).
 
 `sites/com/public/fonts/gluten.woff2` stays only for the brand guide at `/brand`, which still shows Gluten. The site pages don't load it.

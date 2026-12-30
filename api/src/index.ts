@@ -1,3 +1,4 @@
+import { WorkerEntrypoint } from "cloudflare:workers";
 import { alreadyHasAccount, clearExpired, identityRows, newSecret, postChallenge, postKey, proven, signUpProof } from "app-services";
 import PostalMime from "postal-mime";
 import type { Env } from "./env";
@@ -7,7 +8,7 @@ import { claimInvites, findPals, hideSuggestion, setFindable } from "./findpals"
 import { assertKind, cleanHandle, suggestHandle, cleanWords } from "./handles";
 import { deleteLog, getLog, putLog } from "./gutlog";
 import { ApiError, INVITE_ALPHABET, errorResponse, json, nowIso, onlyKeys, randomFrom, readJson, sha256Hex } from "./http";
-import { acceptRequest, addPal, areMutualPals, askPal, blockAccount, cancelInvite, createInvite, declineRequest, getInvite, inviteSent, listPals, newInviteCode, patchPal, removePal } from "./pals";
+import { acceptRequest, addPal, areMutualPals, askPal, blockAccount, cancelInvite, createInvite, declineRequest, getInvite, inviteOpened, inviteSent, listPals, newInviteCode, patchPal, removePal } from "./pals";
 import { PICTURE_EMOJI, getPicture, isTheirPicture, postPicture } from "./pictures";
 import { again, buildCompanyPush, buildDropPush, buildLatePush, buildReactionPush, named, ourLine, type Device, type Says } from "./push";
 import { LIMITS, clientIp, enforce } from "./ratelimit";
@@ -21,6 +22,13 @@ import { Unsent } from "./unsent";
 
 export type { Env };
 export { Room, Unsent };
+
+/** What poopalz.com calls. A Worker of ours reaches it by a binding, and nobody else can. */
+export class Invites extends WorkerEntrypoint<Env> {
+  opened(code: string): Promise<void> {
+    return inviteOpened({ env: this.env, exec: this.ctx }, code);
+  }
+}
 
 const NAME_MAX = 24;
 
