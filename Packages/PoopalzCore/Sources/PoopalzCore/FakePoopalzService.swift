@@ -191,10 +191,10 @@ public actor FakePoopalzService: PoopalzService {
     private func answer() async { if holding { await withCheckedContinuation { held.append($0) } } }
 
     /// How many requests of any kind have come in.
-    public private(set) var asked = 0
+    public private(set) var requests = 0
 
     private func check(signedIn: Bool = true) throws {
-        asked += 1
+        requests += 1
         if offline { throw PoopalzServiceError.unreachable }
         if signedIn, account == nil { throw PoopalzServiceError.api(status: 401, code: "unauthorized", message: "Sign in first.") }
     }
@@ -247,13 +247,13 @@ public actor FakePoopalzService: PoopalzService {
     public func signOut(apnsToken: String?) async throws { try check() }
 
     public func count(_ event: ProductEvent, build: String) async throws {
-        asked += 1
+        requests += 1
         if offline { throw PoopalzServiceError.unreachable }
         counted.append(event)
     }
 
     public func sendDiagnostic(_ report: Data) async -> Int? {
-        asked += 1
+        requests += 1
         return offline ? nil : 202
     }
 
