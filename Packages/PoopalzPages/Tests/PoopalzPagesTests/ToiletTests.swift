@@ -5,6 +5,8 @@ import Testing
 
 @Suite struct ToiletTests {
     let start = 1_800_000_000_000
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    let me = PersonRef(id: "me", name: "You"), maya = PersonRef(id: "maya", name: "Maya")
 
     @Test func aReactionIsSentAndTakenBack() throws {
         var brain = Brain()
@@ -20,22 +22,29 @@ import Testing
         #expect(try words(&brain, message("wake", after: 60))[2] == "dropped a stanky one · 7 minutes ago")
     }
 
-    static let ages: [(seconds: Double, says: String)] = [
-        (0, "just now"), (59, "just now"), (60, "1 minute ago"), (3_540, "59 minutes ago"), (3_600, "1 hour ago"),
-        (82_800, "23 hours ago"), (86_400, "yesterday"), (259_200, "3 days ago"), (-90, "just now"),
-    ]
+    @Test(arguments: ["🔥", Chosen(picture: "one")])
+    func aNewReactionTakesTheOldOnesPlace(old: Chosen) {
+        var toilet = holding(FeedItem(id: "d", from: maya, type: .baby, at: now, mine: false, reactions: [sent(old, by: me), sent("🔥", by: maya)]))
+        toilet.press("d-react", now: now)
+        #expect(toilet.items[0].reactions == [sent("🔥", by: maya), sent("🙌", by: me)])
+        toilet.press("d-react", now: now)
+        #expect(toilet.items[0].reactions == [sent("🔥", by: maya)])
+    }
 
-    @Test(arguments: ages)
-    func howLongAgo(seconds: Double, says: String) {
-        let now = Date(timeIntervalSince1970: 1_800_000_000)
-        #expect(timeAgo(now.addingTimeInterval(-seconds), now: now) == says)
+    @Test func yourOwnIsYoursAndTakesNoReactionFromYou() {
+        let own = FeedItem(id: "d", from: PersonRef(id: "me", name: "Sam"), type: .baby, at: now, mine: true, reactions: [sent("🔥", by: maya)])
+        var toilet = holding(own)
+        let page = toilet.page(now: now)
+        #expect(texts(page) == [own.chosen.emoji, "You", "dropped \(PooType.baby.one) · just now", "🔥 Maya"].map(Prop.text))
+        #expect(!ids(page).contains("d-react"))
+        toilet.press("d-react", now: now)
+        #expect(toilet.items == [own])
     }
 
     @Test func everyIdIsItsOwn() {
-        let now = Date(timeIntervalSince1970: 1_800_000_000), pal = PersonRef(id: "p", name: "Pal")
-        let sent = ["🙌", "🔥", Chosen(picture: "one"), Chosen(picture: "two")].map { Reaction(from: pal, emoji: $0, at: now) }
-        let items = ["a", "b"].map { FeedItem(id: $0, from: pal, type: .baby, at: now, mine: false, reactions: sent) }
-        let all = ids(Toilet(items: items, me: pal).page(now: now))
+        let each = ["🙌", "🔥", Chosen(picture: "one"), Chosen(picture: "two")].map { sent($0, by: maya) }
+        let items = ["a", "b"].map { FeedItem(id: $0, from: maya, type: .baby, at: now, mine: false, reactions: each) }
+        let all = ids(Toilet(items: items, me: maya, calendar: Calendar(identifier: .gregorian)).page(now: now))
         #expect(Set(all).count == all.count)
     }
 
@@ -61,6 +70,12 @@ import Testing
         let answer = try reply(&brain, message)
         return said(try #require(answer["tree"] as? [String: Any]))
     }
+
+    private func holding(_ item: FeedItem) -> Toilet { Toilet(items: [item], me: me, calendar: Calendar(identifier: .gregorian)) }
+
+    private func sent(_ emoji: Chosen, by person: PersonRef) -> Reaction { Reaction(from: person, emoji: emoji, at: now) }
+
+    private func texts(_ node: Node) -> [Prop] { [node.props["text"]].compactMap { $0 } + node.children.flatMap(texts) }
 
     private func ids(_ node: Node) -> [String] { [node.id] + node.children.flatMap(ids) }
 }

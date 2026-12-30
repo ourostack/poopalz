@@ -73,6 +73,8 @@ check("nor when the app failed: running it again is again.py's to say", "no", as
 check("after a failure, a change that could be its fix does", "yes", ask(["a!"], a=["sites/com/index.html"]))
 check("and so does one to the tour's own scripts, for the tour", "yes", ask(["a!"], untested.TOUR, a=[".github/scripts/duo/pose.sh"]))
 check("which a site can't fix", "no", ask(["a!"], untested.TOUR, a=["sites/com/index.html", "distribution/x.json"]))
+check("nor can the pages the iPhone app doesn't draw yet", "no", ask(["a!"], untested.TOUR, a=["pages/web/src/main.tsx", "Packages/PoopalzPages/Package.swift"]))
+check("but the rules those pages share with it can", "yes", ask(["a!"], untested.TOUR, a=["pages/web/src/main.tsx", "Packages/PoopalzCore/Sources/PoopalzRules/Feed.swift"]))
 check("a site change on an app nobody tested does", "yes", ask(["a"], a=["Poopalz/B.swift", "sites/com/index.html"]))
 check("an app change does", "yes", ask(["a"], a=["Poopalz/B.swift"]))
 check("a changed test does", "yes", ask(["a"], a=["PoopalzUITests/U.swift"]))

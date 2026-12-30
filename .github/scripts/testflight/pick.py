@@ -19,7 +19,7 @@ NOT_THE_APP = re.compile(r"^(pages/|Packages/PoopalzPages/|sites/|api/|brand/|do
 NOT_ON_SCREEN = re.compile(NOT_THE_APP.pattern + r"|^(PoopalzTests/|distribution/|\.gitignore$)")
 # After a failure, only a change here is sure not to be the fix, so anything else gets the phones, or the tour, again.
 NOT_A_FIX = re.compile(r"^(docs/|.*\.md$)")
-NOT_A_TOUR_FIX = re.compile(NOT_A_FIX.pattern + r"|^(sites/|api/|brand/|PoopalzTests/|distribution/|\.gitignore$)")
+NOT_A_TOUR_FIX = re.compile(NOT_A_FIX.pattern + r"|^(pages/|Packages/PoopalzPages/|sites/|api/|brand/|PoopalzTests/|distribution/|\.gitignore$)")
 
 # Tests never ship. A commit's own run still decides for it, so a new test that fails holds its commit back.
 TESTS = re.compile(r"^(PoopalzTests|PoopalzUITests|PoopalzTwoPhones)/")

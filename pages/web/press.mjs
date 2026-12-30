@@ -11,6 +11,7 @@ for (const look of ["light", "dark"]) {
   page.on("pageerror", (error) => wrong.push(error.message));
   const see = (words) => page.getByText(words, { exact: true }).waitFor({ timeout: 20_000 });
   try {
+    await page.clock.install();
     await page.goto("http://localhost:4173/");
     await see("dropped a stanky one · 6 minutes ago");
     await see("🙌 Maya");
@@ -22,6 +23,14 @@ for (const look of ["light", "dark"]) {
     await page.screenshot({ path: `pictures/toilet-${look}-reacted.png` });
     await page.getByRole("button", { name: "Take back 🙌" }).click();
     await see("🙌 Maya");
+    await page.clock.runFor("01:00");
+    await see("dropped a stanky one · 7 minutes ago");
+    await page.getByRole("button", { name: "React 🙌" }).click();
+    await page.clock.runFor("01:00");
+    await see("dropped a stanky one · 8 minutes ago");
+    await see("🙌 You, Maya");
+    await page.clock.fastForward("02:00:00");
+    await see("dropped a stanky one · 2 hours ago");
   } catch (error) {
     wrong.push(error.message);
     await page.screenshot({ path: `pictures/failed-${look}.png` });

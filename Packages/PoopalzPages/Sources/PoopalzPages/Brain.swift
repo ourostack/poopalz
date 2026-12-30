@@ -42,10 +42,13 @@ public struct Brain {
 extension Toilet {
     /// Made-up pals, until pages read the real feed.
     static func madeUp(now: Date) -> Toilet {
+        // The host sends the time zone's name, and Swift has no zone tables here, so days turn over in UTC for now.
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
         let felix = PersonRef(id: "felix", name: "Felix"), maya = PersonRef(id: "maya", name: "Maya")
         return Toilet(items: [
             FeedItem(id: "d1", from: felix, type: .stanky, at: now.addingTimeInterval(-6 * 60), mine: false,
                      reactions: [Reaction(from: maya, emoji: "🙌", at: now.addingTimeInterval(-5 * 60))]),
-        ], me: PersonRef(id: "me", name: "You"))
+        ], me: PersonRef(id: "me", name: "You"), calendar: calendar)
     }
 }
