@@ -3325,9 +3325,9 @@ struct AppModelTests {
         await fake.setOffline(true)
         model.changeTime(of: second.entry, to: two)
         await model.flushOutbox(force: true)
+        await model.logSaved()
         await fake.setOffline(false)
         #expect(abs(await onServer(fake).last?.at.timeIntervalSince(one) ?? 9) < 0.01)
-        await model.logSaved()
         await self.model(fake).flushOutbox(force: true)
         #expect(abs(await onServer(fake).last?.at.timeIntervalSince(two) ?? 9) < 0.01)
         // Never later than now, and nothing was sent again.
@@ -3335,6 +3335,25 @@ struct AppModelTests {
         #expect(try #require(model.log.entries.last?.at) <= .now)
         #expect(await fake.dropsMade == 2)
         #expect(await fake.sentEarlier.isEmpty)
+    }
+
+    /// The app closes after your pals have the new time and before your log does, so your log still says the old one.
+    @Test func aChangedTimeThatWasNeverSavedIsTakenBack() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        await join(model)
+        let entry = await model.drop(.goodOl, to: .all).entry
+        await model.logSaved()
+        let old = try #require(model.log.entries.first { $0.id == entry }).at
+        let new = old.addingTimeInterval(-3 * 86_400)
+        logFiles.shut()
+        model.changeTime(of: entry, to: new)
+        try await wait { abs(await self.onServer(fake).first?.at.timeIntervalSince(new) ?? 9) < 0.01 }
+        let again = self.model(fake)
+        #expect(again.log.entries.first?.at == old)
+        await again.flushOutbox(force: true)
+        #expect(abs(await onServer(fake).first?.at.timeIntervalSince(old) ?? 9) < 0.01)
+        logFiles.open()
     }
 
     @Test func aTimeChangedWhileItsOnItsWayWins() async throws {

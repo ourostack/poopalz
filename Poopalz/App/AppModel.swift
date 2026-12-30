@@ -904,7 +904,7 @@ final class AppModel {
         Task { await sendMoves() }
     }
 
-    /// The entries whose drops the server may still have at an old time, by id, kept until it has the new one.
+    /// The entries whose drops the server may have at another time than the saved log, by id, kept until they agree.
     private var toMove: Set<String> {
         get { Set(defaults.stringArray(forKey: toMoveKey(owner)) ?? []) }
         set { defaults.set(newValue.isEmpty ? nil : Array(newValue), forKey: toMoveKey(owner)) }
@@ -939,6 +939,9 @@ final class AppModel {
                 }
                 guard account?.id == id, self.session == session else { return }
             }
+            // Kept until the log has it too. If it never does, the old time goes back to the server.
+            await logSaved()
+            guard account?.id == id, self.session == session, !logUnsaved else { return }
             // Changed again meanwhile.
             guard entry()?.at == sent.at else { continue }
             // One that hasn't gone yet may be on its way with the old time.
