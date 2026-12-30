@@ -31,6 +31,20 @@ struct IdeaBoards: Sendable {
     }
 }
 
+extension IdeasStore {
+    /// The same store, which runs `first` before anything new goes up. When that fails, nothing is sent.
+    func asking(_ first: @escaping @Sendable () async throws -> Void) -> IdeasStore {
+        let plain = self
+        var store = self
+        store.send = { try await first(); return try await plain.send($0) }
+        store.changeWords = { try await first(); return try await plain.changeWords($0, $1) }
+        store.yes = { try await first(); return try await plain.yes($0) }
+        store.want = { try await first(); return try await plain.want($0, $1) }
+        store.report = { try await first(); try await plain.report($0) }
+        return store
+    }
+}
+
 actor PretendIdeas {
     private let offline: Bool
     private var page = IdeasPage(others: [

@@ -490,7 +490,10 @@ final class AppModel {
         let otherIdeas = someoneElse || account?.ideasCode != self.account?.ideasCode || isSignedIn != (account?.signIns?.isEmpty == false)
         self.account = account
         if otherIdeas { openIdeas() }
-        if let account, let data = try? JSONEncoder.poopalz.encode(account) {
+        // The code that says which ideas are yours stays out of the file, and out of the phone's backup.
+        var saved = account
+        saved?.ideasCode = nil
+        if let saved, let data = try? JSONEncoder.poopalz.encode(saved) {
             defaults.set(data, forKey: Keys.account)
         } else {
             defaults.removeObject(forKey: Keys.account)
@@ -586,11 +589,23 @@ final class AppModel {
 
     /// Everybody gets their own board, so a half-written idea never shows to whoever signs in next.
     private func openIdeas() {
-        guard isSignedIn, let ideaBoards, let code = account?.ideasCode else { return ideas = nil }
-        ideas = Ideas(words: IdeaBoards.words, store: ideaBoards.store(code))
+        guard isSignedIn, let ideaBoards, let id = account?.id, let code = account?.ideasCode else { return ideas = nil }
+        ideas = Ideas(words: IdeaBoards.words, store: ideaBoards.store(code).asking { [weak self] in try await self?.stillHere(id) })
     }
 
-    /// Whoever signed in on a build from before the idea board has no code here yet.
+    /// The idea board can't know an account is gone, so another phone of yours could still put something up that nobody would
+    /// ever take down. Our server knows, so it's asked first.
+    private func stillHere(_ id: String) async throws {
+        let session = session
+        do {
+            guard try await api.me().id == id, account?.id == id else { throw URLError(.userAuthenticationRequired) }
+        } catch {
+            noteFailure(error, for: id, in: session)
+            throw error
+        }
+    }
+
+    /// The code isn't kept on the phone, so it's asked for as the app opens.
     func findIdeas() async {
         guard isSignedIn, let id = account?.id, account?.ideasCode == nil else { return }
         let session = session
