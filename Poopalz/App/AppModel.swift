@@ -2039,7 +2039,7 @@ final class AppModel {
         }
     }
 
-    /// Which time zones this phone has been in lately, to know what time of day a poo was. It never leaves the phone.
+    /// Which time zones this phone has been in lately, to know what time of day a poo was. Kept here and sent nowhere.
     private var zones: [ZoneStay] { defaults.data(forKey: Keys.zones).flatMap { try? JSONDecoder().decode([ZoneStay].self, from: $0) } ?? [] }
 
     private func noteZone() {
