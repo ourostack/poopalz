@@ -322,7 +322,7 @@ final class FeelUITests: XCTestCase {
         bye.tap()
         XCTAssertTrue(bye.waitForNonExistence(timeout: patience), "Stuck in the pal's loo")
         // "Bye!" leaves you in The Toilet.
-        let wheel = app.tabBars.buttons["Drop"].firstMatch
+        let wheel = app.buttons["Drop"].firstMatch
         XCTAssertTrue(wheel.waitForExistence(timeout: patience), "No way back to the wheel")
         waitUntilStill(wheel)
         wheel.tap()
