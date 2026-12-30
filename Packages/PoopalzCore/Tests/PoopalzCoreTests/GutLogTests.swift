@@ -76,7 +76,7 @@ import Testing
     /// and comes back after saving.
     @Test func everythingInTheLogIsSaved() throws {
         var entry = GutLogEntry(type: .baby, at: Clock.now, bristol: .four, notices: [.bloating, .strained], dropID: "d-1", ate: [.spicy])
-        entry.editedAt = Clock.now
+        (entry.editedAt, entry.movedAt) = (Clock.now, Clock.now)
         entry.badges = ["elbowThigh"]
         entry.ateNote = "vindaloo"
         entry.earlierDrops = ["d-0"]
