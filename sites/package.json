@@ -1,0 +1,25 @@
+{
+  "name": "poopalz-sites",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "astro build --root com && astro build --root org",
+    "build:com": "astro build --root com",
+    "build:org": "astro build --root org",
+    "test": "node --test com/test/*.test.js"
+  },
+  "dependencies": {
+    "@astrojs/react": "^7.1.11",
+    "@base-ui/react": "^1.10.0",
+    "@resvg/resvg-wasm": "^2.6.2",
+    "@tailwindcss/vite": "^4.3.5",
+    "astro": "^7.5.3",
+    "clsx": "^2.1.1",
+    "get-the-app": "https://github.com/ourostack/get-the-app/archive/refs/tags/v0.4.0.tar.gz",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwind-merge": "^3.7.3",
+    "tailwindcss": "^4.3.5",
+    "uqr": "^0.1.3"
+  }
+}

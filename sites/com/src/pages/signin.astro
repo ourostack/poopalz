@@ -1,0 +1,25 @@
+---
+import Site from "@/layouts/Site.astro";
+import "../styles/site.css";
+---
+<Site
+  title="Finish signing in to Poopalz"
+  description="Open your sign-in link on the iPhone that asked for it."
+  path="/signin"
+  current="app"
+  noindex
+>
+  <script slot="head" is:inline src="/app.js" defer></script>
+  <h1>Almost in</h1>
+  <p class="ouro-lede">This link opens the Poopalz app on the iPhone that asked for it.</p>
+  <dl class="faq">
+    <div><dt>Reading this on that iPhone?</dt>
+      <dd>If the email has a six-digit code, type it into the app. That's the quickest way in.</dd></div>
+    <div><dt>Tapped the link and landed here?</dt>
+      <dd>Some mail apps open links in a browser, and then it can't open Poopalz. Use the code, or open the email in Apple's Mail app and tap the link there.</dd></div>
+    <div><dt>On a computer or another phone?</dt>
+      <dd>Open the email on your iPhone instead. The link won't work anywhere else, which keeps your account yours.</dd></div>
+    <div><dt>Been a while?</dt>
+      <dd>A code or link lasts 15 minutes and works once. Ask for a new one in the app. Still stuck? Email <a href="mailto:support@poopalz.com">support@poopalz.com</a>.</dd></div>
+  </dl>
+</Site>

@@ -14,14 +14,14 @@ NOBODY = "Nobody needs telling: it says nothing about a person."
 
 
 def page(keeps="your name", date="December 27, 2020"):
-    return f"<title>x</title><main><p>Effective {date}, for the apps.</p><p>We keep {keeps}.</p><p>We'll tell you in the app before we keep more. Bye.</p></main>"
+    return f"<Site title=\"x\"><p>Effective {date}, for the apps.</p><p>We keep {keeps}.</p><p>We'll tell you in the app before we keep more. Bye.</p></Site>"
 
 
 HEALTHY = page().replace("keep more", "keep more, and ask first about health").replace("Effective", "This is our policy, effective")
 
 
 class Promise(unittest.TestCase):
-    def change(self, **files):
+    def change(self, main=None, **files):
         """What the check says about a pull request with these files, on a main that has the page."""
         with tempfile.TemporaryDirectory() as d:
             def git(*a): subprocess.run(["git", "-C", d, "-c", "user.name=t", "-c", "user.email=t@example.com", *a], check=True, capture_output=True)
@@ -30,7 +30,7 @@ class Promise(unittest.TestCase):
                     path = os.path.join(d, path); os.makedirs(os.path.dirname(path), exist_ok=True)
                     with open(path, "w") as f: f.write(text)
                 git("add", "-A"); git("commit", "-qm", "x")
-            git("init", "-q"); commit({PAGE: page(), HEALTH: HEALTHY}); commit(files)
+            git("init", "-q"); commit(main or {PAGE: page(), HEALTH: HEALTHY}); commit(files)
             ran = subprocess.run([sys.executable, "-I", os.path.join(HERE, "promise.py")], cwd=d, capture_output=True, text=True)
             self.assertEqual(ran.stderr, "")
             self.assertEqual(ran.returncode, 1 if "::error::" in ran.stdout else 0)
@@ -74,8 +74,13 @@ class Promise(unittest.TestCase):
         self.assertIn("is kept", self.change(**{SQL: "CREATE TABLE shoes (size TEXT);", NOTE: "Told in the app: on Me, the first time it opens."}))
 
     def test_other_changes_go_through(self):
-        self.assertIn("is kept", self.change(**{PAGE: page().replace("<p>", "<p class=\"small\">").replace("name.", "<a href=\"/\">name</a>.").replace("<title>x", "<title>y"),
+        self.assertIn("is kept", self.change(**{PAGE: page().replace("<p>", "<p class=\"small\">").replace("name.", "<a href=\"/\">name</a>.").replace("title=\"x", "title=\"y"),
                                                 SQL: "CREATE INDEX a ON b(c);", "Poopalz/A.swift": "x"}))
+
+    def test_moving_the_page_to_astro_only_counts_if_its_words_change(self):
+        was = {promise.PAGES[PAGE]: page().replace("<Site title=\"x\">", "<title>x</title><header>Menu</header><main>").replace("</Site>", "</main>")}
+        self.assertIn("is kept", self.change(was, **{PAGE: page()}))
+        self.assertIn("doesn't say whether", self.change(was, **{PAGE: page("your shoe size", TODAY)}))
 
     def test_an_answer_says_where_or_why(self):
         for text in ("Nobody needs telling.", "Nobody needs telling: no.", "It's fine, honestly it is.", NOBODY + "\n\nMore."):

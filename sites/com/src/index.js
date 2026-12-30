@@ -5,6 +5,7 @@ import { renderSVG } from "uqr";
 import { appStorePage, cloudflareEmail, handleContactScript, handleGet, platform, playPage, tellEveryone } from "get-the-app";
 import { launchEmail } from "./invite-words.js";
 import { inviter, markOpened, personalise } from "./invite.js";
+import { settleHtml } from "../../shared/lib/ouro/live-facts.ts";
 
 const APP_ID = "743GT2AJ24.com.poopalz.app";
 // webcredentials lets the app fill in a code that a text says is for poopalz.com ("@poopalz.com #123456").
@@ -15,7 +16,7 @@ const getApp = (env) => ({
   home: "/#get", waitlist: "/android", invite: "/p/",
 });
 
-/** A page from `public/` with this visit's details: the App Store once the app is there, and who an invite is from. */
+/** A page from `pages/` with this visit's details: the App Store once the app is there, and who an invite is from. */
 async function livePage(path, url, env, code) {
   // A new request, without the browser's If-None-Match: a "not modified" would keep the page as it was before.
   const [page, store, from] = await Promise.all([env.ASSETS.fetch(new Request(new URL(path, url))), appStorePage(getApp(env)), code !== undefined && inviter(code, env)]);
@@ -26,13 +27,10 @@ async function livePage(path, url, env, code) {
   const rewriter = new HTMLRewriter();
   // On the Android page a dead invite is no reason to turn someone away from the list.
   if (code != null && !(from === null && path === "/android")) personalise(rewriter, code, from, url.origin);
-  if (env.PLAY_PACKAGE) rewriter.on("[data-until-android]", { element: (el) => { el.remove(); } });
-  if (store) {
-    rewriter
-      .on("[data-until-live]", { element: (el) => { el.remove(); } })
-      .on("head", { element: (el) => { el.append(`<meta name="apple-itunes-app" content="app-id=${store.id}, app-argument=${url.origin}${url.pathname}">`, { html: true }); } });
-  }
-  return rewriter.transform(new Response(page.body, { status: page.status, headers }));
+  if (store) rewriter.on("head", { element: (el) => { el.append(`<meta name="apple-itunes-app" content="app-id=${store.id}, app-argument=${url.origin}${url.pathname}">`, { html: true }); } });
+  // The lines about what isn't out yet go by what /get does: no App Store page means it still sends people to TestFlight.
+  const html = settleHtml(await page.text(), { "app-store": Boolean(store), "google-play": Boolean(env.PLAY_PACKAGE) });
+  return rewriter.transform(new Response(html, { status: page.status, headers }));
 }
 
 /** The picture for an invite's link preview. Drawn once an hour at most; anything wrong gives the usual picture. */
