@@ -498,10 +498,10 @@ index 5464802..1b89276 100644
      fun validateTree(cat: ComposedCatalog, node: ComposedNode): List<TreeProblem> =
          agentCatalogProblems(cat).ifEmpty { validateScreenTree(cat, node.toJson()) }
 diff --git a/ouro-hx/src/main/kotlin/bot/ouro/ui/hx/composed/Screen.kt b/ouro-hx/src/main/kotlin/bot/ouro/ui/hx/composed/Screen.kt
-index 2442eac..a8094e9 100644
+index 2442eac..53c93f3 100644
 --- a/ouro-hx/src/main/kotlin/bot/ouro/ui/hx/composed/Screen.kt
 +++ b/ouro-hx/src/main/kotlin/bot/ouro/ui/hx/composed/Screen.kt
-@@ -148,17 +148,32 @@ object OuroScreenRules {
+@@ -148,17 +148,31 @@ object OuroScreenRules {
      private fun events(p: ScreenPart?) = obj(p?.raw?.get("events")).orEmpty()
      private fun fields(event: Any?) = obj(field(event, "value")).orEmpty()
  
@@ -532,13 +532,12 @@ index 2442eac..a8094e9 100644
              if (!seen.add(id)) problems += TreeProblem("$at/id", "${json(id)} is another node's id. Fix: give each its own, and never one that meant something else.")
 +            if (Tune.fix && OuroComposed.saysTheSame(was, n)) return visitChildren()
 +            if (Tune.on && value!! in Tune.sound) {
-+                (n["children"] as List<*>).forEachIndexed { i, child -> visit(child, "$at/children/$i") }
-+                return
++                return visitChildren()
 +            }
              val part = catalog.components[component]
              val namedBy = part?.raw?.get("namedBy") as? String
              if (namedBy != null) {
-@@ -177,9 +192,9 @@ object OuroScreenRules {
+@@ -177,9 +191,9 @@ object OuroScreenRules {
                  val list = if (names != null && names != "children") props[names] as? List<*> else null
                  if (list != null && list.toSet().size != list.size && problems.none { it.path == "$at/props/$names" }) problems += TreeProblem("$at/props/$names", "$names holds the same id twice. Fix: give each its own.")
              }
@@ -550,7 +549,7 @@ index 2442eac..a8094e9 100644
          return problems
      }
  
-@@ -242,7 +257,7 @@ object OuroScreenRules {
+@@ -242,7 +256,7 @@ object OuroScreenRules {
          val beforeTree = tree(drawn)
          val root = node(latest)
          val drawnRoot = node(beforeTree)
