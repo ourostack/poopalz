@@ -3321,6 +3321,7 @@ struct AppModelTests {
         #expect(model.log.entries.map(\.id) == [second.entry, first.entry])
         #expect(model.feed.filter(\.mine).map(\.id) == [first.dropID, second.dropID])
         try await wait { abs(await self.onServer(fake).last?.at.timeIntervalSince(one) ?? 9) < 0.01 }
+        await model.logSaved()
 
         await fake.setOffline(true)
         model.changeTime(of: second.entry, to: two)
