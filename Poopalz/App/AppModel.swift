@@ -1425,7 +1425,10 @@ final class AppModel {
     /// Tries a backup key copied from your other phone.
     func pasteBackupKey(_ key: String) async -> PastedKey {
         guard let id = account?.id, (try? backup.paste(key, accountID: id)) == true else { return .notAKey }
+        let session = session
         await syncLog()
+        // Signing out stops the sync before it tries the key.
+        guard self.session == session, account?.id == id else { return .taken }
         return backup.status == .needsKey ? .forAnotherLog : .taken
     }
 
