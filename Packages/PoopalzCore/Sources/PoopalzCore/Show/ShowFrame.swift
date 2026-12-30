@@ -23,7 +23,7 @@ extension Show {
     /// His teardrop, tip up.
     public static let window = Path(Art.window)
     /// From where they stand to the window.
-    private static let stage = Transform.move(0, -14) * .scale(0.94, 0.94)
+    static let stage = Transform.move(0, -14) * .scale(0.94, 0.94)
 
     /// From the window's measure to the one touches are told in.
     public static func inside(_ x: Double, _ y: Double) -> Point { Point(x / 0.94, (y + 14) / 0.94) }
@@ -114,26 +114,17 @@ extension Show {
         }
     }
 
-    /// Whose the visitor is and since when, and the noises they make.
+    /// What's yours, and the noises they make.
     private func words(_ t: Double, _ items: inout [Item], _ points: Double) {
         func text(_ id: String, _ words: String, _ size: Double, _ outline: Stroke, _ at: Point, _ opacity: Double) {
             if opacity > 0 { items.append(.text(Text(id: id, text: words, size: size * 0.94, color: Color(0xFFFFFF), outline: outline, transform: Self.stage * .move(at.x, at.y), opacity: opacity))) }
         }
-        if let g = guest ?? friend {
-            let s = stance(g, t), isMine = g.who == .friend
-            let isNoisy = heardNow.contains { $0.who == g.who && t >= $0.at && t < $0.at + 1 }, isBusy = [.slap, .panic, .run, .tumble, .jump].contains(g.doing.act)
-            let seen = isNoisy || isBusy || s.x < -100 ? 0 : Self.clamp((t - g.came - (isMine ? 0.1 : 0.7)) * 4, 0, 1)
-            let big = max(13, 11.5 / 0.94 / max(points, 0.3)), small = max(11, 10.5 / 0.94 / max(points, 0.3)), grown = big / 13
-            // On a small wheel a long name goes without its emoji, as he's standing there, and then without its end.
-            let room = 52 / (grown * grown), holds = max(6, Self.whole((room - 8) / 3.6)), isLong = !isMine && Double(g.name.count) * 3.6 + 14 > room
-            let name = isLong && g.name.count > holds ? g.name.prefix(holds - 1) + "…" : g.name[...]
-            let half = isMine ? 52 : max(Double(name.count) * 3.6 + (isLong ? 5 : 14), Double(g.brief.count) * 2.95)
-            // A pal's stays over the pal: any higher and there's only room in the middle, where it names yours instead.
-            // "Your new" is one line, so on a small wheel it goes above his eyes.
+        if let g = guest { label(g, t, &items, points) }
+        if guest == nil, let friend {
+            let s = stance(friend, t), big = Self.big(points), grown = big / 13
+            // It's one line, so on a small wheel it goes above his eyes.
             let high = -72 + (big - 13) * 1.6, over = max(s.y - s.h * 1.16 - 12 * grown, high)
-            let at = Self.fit(s.x - 6, isMine && grown > 1.2 ? high : over, half * grown), outline = Stroke(color: Color(0, 0.47), width: 3)
-            text("tag", (isMine ? "Your new " : name + "’s") + (isLong ? "" : (isMine ? "" : " ") + g.kind.emoji), big, outline, at, seen)
-            if !g.brief.isEmpty { text("tag.when", g.brief, small, outline, Point(at.x, at.y + big), seen) }
+            text("tag", "Your new " + friend.kind.emoji, big, Self.outline, Self.fit(s.x - 6, grown > 1.2 ? high : over, 52 * grown), isBusy(friend, t) ? 0 : Self.clamp((t - friend.came - 0.1) * 4, 0, 1))
         }
         for sound in heardNow where t >= sound.at && t < sound.at + 1 {
             guard let a = one(sound.who) else { continue }

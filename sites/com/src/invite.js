@@ -32,7 +32,9 @@ export function personalise(rewriter, code, from, origin) {
     return rewriter
       .on("title", say(BROKEN.title)).on('meta[property="og:title"]', set("content", BROKEN.title))
       .on("[data-invite-title]", say(BROKEN.title)).on("[data-invite-words]", say(BROKEN.words))
-      .on("[data-invite]", { element: (el) => { el.remove(); } });
+      .on("[data-invite]", { element: (el) => { el.remove(); } })
+      // Poopalz can still be got while they wait for a new link.
+      .on("[data-invite-dead]", { element: (el) => { el.removeAttribute("hidden"); } });
   }
   rewriter.on("[data-invite-code]", say(code)).on("[data-get]", set("href", `/get?invite=${code}&go=1`))
     .on("[data-android]", set("href", `/android?invite=${code}`)).on("[data-invite-qr]", set("src", `/p/${code}/qr.svg`))

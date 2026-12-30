@@ -2,21 +2,21 @@
 (() => {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  // ---- The poo wheel (the app's 13 kinds) ----------------------------
+  // ---- The poo wheel (the app's 13 kinds, each with the first line it can send: test/wheel.test.js checks them) ----
   const TYPES = [
-    ["💨", "gassy", "All bark, no bite."],
-    ["👶", "baby", "Small but mighty."],
-    ["🧱", "brick", "Hard hats on."],
-    ["👌", "perfect", "Textbook. Frame it."],
-    ["💦", "watery", "Drink some water, pal."],
-    ["☕️", "coffee", "Right on schedule."],
-    ["🍺", "beer", "Last night says hi."],
-    ["😷", "stanky", "Light a match."],
-    ["🐘", "giant", "Check the plumbing."],
-    ["🌊", "splash", "Mind the first three rows."],
-    ["🔥", "spicy", "Hot, hot, hot."],
-    ["💥", "explosive", "Brace yourself."],
-    ["💩", "good'ol", "A classic."],
+    ["💨", "gassy", "💨 Toot toot! {name} dropped a gassy one. Hold your breath, pals! 💩"],
+    ["👶", "baby", "👶 Aww, {name} made a teeny baby poo. We're all so proud. 💩"],
+    ["🧱", "brick", "🧱 {name} just laid a brick. Solid work. 💩"],
+    ["👌", "perfect", "👌 Chef's kiss! {name} just landed the perfect poo. 💩"],
+    ["💦", "watery", "💦 {name} had a watery one. Send thoughts and toilet paper. 🧻"],
+    ["☕️", "coffee", "☕️ The coffee kicked in. {name} has taken the throne. 💩"],
+    ["🍺", "beer", "🍺 Cheers! {name} broke the seal. 💩"],
+    ["😷", "stanky", "Bada-Bing, Bada-Boom, {name} has cleared the room 😷💩"],
+    ["🐘", "giant", "🐘 Call a plumber! {name} just dropped a whopper. 💩"],
+    ["🌊", "splash", "🌊 Splash zone! {name} made a big one, and the water got its own back. 💩"],
+    ["🔥", "spicy", "🔥 Ring of fire! {name} is paying for that hot sauce. 💩"],
+    ["💥", "explosive", "💥 KABOOM! {name} had an explosive one. Stand back! 💩"],
+    ["💩", "good'ol", "💩 {name} dropped a good ol' poo. A classic. 💩"],
   ];
   // Ari's wheel colours from 2019 and two between them (brand/original/palette.json "wheel", in the wheel's order).
   const FILLS = ["#9c9a1e", "#8e9d25", "#889f2a", "#81a02f", "#73a33d", "#66a64c", "#54a260", "#598f53", "#5e7b47", "#617241", "#64683a", "#69562d", "#704221"];
@@ -42,8 +42,6 @@
       path.setAttribute("d", `M${f(x0)} ${f(y0)} A${R} ${R} 0 0 1 ${f(x1)} ${f(y1)} L${f(x2)} ${f(y2)} A${r} ${r} 0 0 0 ${f(x3)} ${f(y3)} Z`);
       path.setAttribute("stroke-linejoin", "round");
       path.setAttribute("fill", FILLS[i]);
-      path.setAttribute("stroke", "#fcf5eb");
-      path.setAttribute("stroke-width", "2.5");
       path.dataset.index = i;
       disc.appendChild(path);
       const [tx, ty] = pt(i * step, mid).map(f);
@@ -57,12 +55,11 @@
       t.textContent = emoji;
       disc.appendChild(t);
     });
-    // No rim and no separate pointer: his teal centre's tip (the centre link's ::before) points at the pick.
+    // No rim and no separate pointer: his teal centre's tip points at the pick.
     svg.append(disc);
     const dial = wheel.querySelector("[data-wheel-dial]");
     dial.append(svg);
 
-    const out = document.querySelector("[data-wheel-result]");
     const tag = wheel.querySelector("[data-wheel-tag]");
     const pickEmoji = wheel.querySelector("[data-wheel-emoji]");
     const send = wheel.querySelector(".send");
@@ -81,17 +78,12 @@
       const i = indexAt(rot);
       if (i === shown) return;
       shown = i;
-      const [emoji, name, line] = TYPES[i];
+      const [emoji, name] = TYPES[i];
       tag.textContent = `#${name}`;
       if (pickEmoji) pickEmoji.textContent = emoji;
       if (live) { replay(send, "tick"); buzz(4); }
       dial.setAttribute("aria-valuenow", i + 1);
       dial.setAttribute("aria-valuetext", `${emoji} ${name}`);
-      out.innerHTML = "";
-      const s = document.createElement("strong");
-      s.innerHTML = `<span class="emoji"></span> #${name}`;
-      s.firstChild.textContent = emoji;
-      out.append(s, document.createTextNode(line));
     };
     const settle = (target) => {
       cancelAnimationFrame(anim);
@@ -152,6 +144,17 @@
       const i = indexAt(rot);
       if (e.key === "ArrowRight" || e.key === "ArrowDown") { e.preventDefault(); snapTo((i + 1) % n); }
       if (e.key === "ArrowLeft" || e.key === "ArrowUp") { e.preventDefault(); snapTo((i + n - 1) % n); }
+    });
+
+    // Send, and it lands on the pal's phone above what's already there, as the real one would.
+    const lock = document.querySelector("[data-lock]");
+    send.addEventListener("click", () => {
+      replay(send, "landed"); buzz(10);
+      const li = lock.firstElementChild.cloneNode(true);
+      li.className = "new";
+      li.querySelector("span").textContent = TYPES[indexAt(rot)][2].replace("{name}", "Ari");
+      lock.prepend(li);
+      while (lock.children.length > 3) lock.lastElementChild.remove();
     });
 
     // Start on a classic.
