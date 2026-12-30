@@ -405,8 +405,10 @@ final class TwoPhones: XCTestCase {
         try isBackInOwnLoo()
         XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'play.here' AND label CONTAINS 'Jordan'")).firstMatch.exists, "Jordan has left, and looks as if they're there")
         phone.shot("back-in-after-jordan-left")
-        // Once it has been up long enough to read, it isn't said again next time.
-        Thread.sleep(forTimeInterval: 6)
+        // Once it has been up long enough to read, it isn't said again next time. If the first visit were told again too,
+        // this would say something else by now.
+        Thread.sleep(forTimeInterval: 14)
+        XCTAssertTrue(jordanCameBy.exists, "the visit you were both there for was told again")
         try tap(phone, "visit.done")
         XCTAssertTrue(app.buttons["play.area"].waitForNonExistence(timeout: patience))
 
@@ -420,7 +422,7 @@ final class TwoPhones: XCTestCase {
         XCTAssertTrue(app.buttons["celebration.done"].exists, "this one is a poo, with a flush")
         phone.shot("the-next-visit")
         // With two visits to tell about it would soon say something else.
-        Thread.sleep(forTimeInterval: 12)
+        Thread.sleep(forTimeInterval: 20)
         XCTAssertTrue(jordanCameBy.exists, "the visit from before was told again")
         try tap(phone, "celebration.done")
         XCTAssertTrue(app.buttons["play.area"].waitForNonExistence(timeout: patience))
@@ -452,6 +454,8 @@ final class TwoPhones: XCTestCase {
         try openTab(phone, "Feed")
         let pals = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'feed.name' AND label BEGINSWITH[c] 'Riley'"))
         XCTAssertTrue(pals.firstMatch.waitForExistence(timeout: patience))
+        // It opens with the feed it had, so the new one gets time to come.
+        Thread.sleep(forTimeInterval: 15)
         XCTAssertEqual(pals.count, 1, "coming back looks like another poo in Jordan's feed")
         phone.shot("one-poo-in-jordans-feed")
         phone.goHome()

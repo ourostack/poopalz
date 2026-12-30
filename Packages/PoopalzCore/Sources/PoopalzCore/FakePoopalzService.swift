@@ -578,6 +578,8 @@ public actor FakePoopalzService: PoopalzService {
     private var visits: [LateVisit] = []
     public func setWaiting(_ visits: [LateVisit]) { self.visits = visits }
     public private(set) var seen: [LateVisit] = []
+    private var seenErrors: [PoopalzServiceError] = []
+    public func setSeenErrors(_ errors: [PoopalzServiceError]) { seenErrors = errors }
 
     public func waiting() async throws -> [LateVisit] {
         try check()
@@ -586,6 +588,7 @@ public actor FakePoopalzService: PoopalzService {
 
     public func seen(_ visits: [LateVisit]) async throws {
         try check()
+        if !seenErrors.isEmpty { throw seenErrors.removeFirst() }
         seen += visits
         self.visits.removeAll(where: visits.contains)
     }

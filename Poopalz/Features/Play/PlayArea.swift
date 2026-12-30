@@ -275,12 +275,14 @@ struct PlayScreen: View {
         .sensoryFeedback(.impact(weight: .heavy), trigger: room.bonks)
         .onAppear {
             room.still = reduceMotion
+            room.isBehind = { UIViewController.top?.presentingViewController != nil }
             guard !hasBegun else { return }
             hasBegun = true
             strike(.cheer, after: 0.7)
         }
         .onChange(of: buttons.map { $0?.id }) { turned = .now }
         .onChange(of: reduceMotion) { _, still in room.still = still }
+        .onChange(of: isPicking || isAsking, initial: true) { _, under in room.isUnderRing = under }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { room.hangUp() } else if phase == .active { room.resume() }
         }

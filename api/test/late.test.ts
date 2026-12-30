@@ -291,6 +291,9 @@ describe("going back in", () => {
     const one = await enter(riley, drop, BACK);
     expect(one.hi.loo).toBe(again.hi.loo);
     expect(await inWords(riley)).toEqual(["Jordan: 🌹"]);
+    expect((await waiting(riley))[0].here).toBe(true);
+    await leave(again);
+    await soon(async () => expect((await waiting(riley))[0].here).toBe(false));
   });
 
   it("counts a visit that left nothing as seen once they're in there together", async () => {
@@ -387,15 +390,17 @@ describe("going back in", () => {
     expect(await inWords(riley)).toEqual(["Jordan: 🌹 🍕"]);
     // Saying which ones were shown leaves only the rest.
     const [{ dropId, from, left, things }] = shown;
-    const say = (ids: unknown, who = riley) => call("/v1/waiting/seen", { token: who.token, body: { visits: [{ dropId, from: from.id, left, things: ids }] } });
-    const ids = things.map((one: any) => one.id);
-    expect((await say(ids, sam)).status).toBe(200);
+    const say = (these: unknown, who = riley) => call("/v1/waiting/seen", { token: who.token, body: { visits: [{ dropId, from: from.id, left, things: these }] } });
+    expect((await say(things, sam)).status).toBe(200);
     expect(await inWords(riley)).toEqual(["Jordan: 🌹 🍕"]);
-    expect((await say(ids)).status).toBe(200);
+    // Another thing with the same ID isn't the one that was shown.
+    expect((await say([{ ...things[0], emoji: "🦄" }])).status).toBe(200);
+    expect(await inWords(riley)).toEqual(["Jordan: 🌹 🍕"]);
+    expect((await say(things)).status).toBe(200);
     expect(await inWords(riley)).toEqual(["Jordan: 🍕"]);
     await saw(riley, await waiting(riley));
     expect(await waiting(riley)).toEqual([]);
-    for (const bad of [{}, { dropId, from: from.id, left, things: "all" }, { dropId, from: from.id, left, things: [1] }]) {
+    for (const bad of [{}, { dropId, from: from.id, left, things: "all" }, { dropId, from: from.id, left, things: [null] }, { dropId, from: from.id, left, things: ["0a1b2c3d"] }]) {
       expect((await call("/v1/waiting/seen", { token: riley.token, body: { visits: [bad] } })).status).toBe(400);
     }
   });

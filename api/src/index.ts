@@ -533,16 +533,18 @@ async function waiting(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
   const { results } = await c.env.DB
     .prepare(
-      `SELECT l.drop_id, l.account_id, a.name, l.came_at, l.left_at, l.things, d.type, d.at FROM late l
+      `SELECT l.drop_id, l.account_id, a.name, l.came_at, l.left_at, l.things, d.type, d.at,
+         EXISTS (SELECT 1 FROM here h JOIN here mine ON mine.loo = h.loo WHERE mine.account_id = ?1 AND h.account_id = l.account_id AND h.loo = l.loo) AS here
+       FROM late l
          JOIN drops d ON d.id = l.drop_id JOIN accounts a ON a.id = l.account_id JOIN pals p ON p.account_id = ?1 AND p.pal_id = l.account_id
        WHERE d.from_id = ?1 AND l.seen = 0 AND l.came_at > ?2
          AND NOT EXISTS (SELECT 1 FROM blocks WHERE (account_id = ?1 AND blocked_id = l.account_id) OR (account_id = l.account_id AND blocked_id = ?1)) ORDER BY l.came_at LIMIT 50`,
     )
     .bind(account.id, new Date(Date.now() - WAITS_FOR_MS).toISOString())
-    .all<{ drop_id: string; account_id: string; name: string; came_at: string; left_at: string; things: string; type: PooType; at: string }>();
+    .all<{ drop_id: string; account_id: string; name: string; came_at: string; left_at: string; things: string; type: PooType; at: string; here: number }>();
   return json({
     visits: results.map((row) => ({
-      dropId: row.drop_id, type: readable(row.type, anyKind(c)), at: row.at, from: { id: row.account_id, name: row.name }, came: row.came_at, left: row.left_at,
+      dropId: row.drop_id, type: readable(row.type, anyKind(c)), at: row.at, from: { id: row.account_id, name: row.name }, came: row.came_at, left: row.left_at, here: row.here === 1,
       things: (JSON.parse(row.things) as Waiting[]).map((thing) => ({ ...thing, kind: readable(thing.kind as PooType, anyKind(c)) })),
     })),
   });
@@ -568,7 +570,10 @@ async function sawWaiting(c: Ctx): Promise<Response> {
         .bind(one.dropId, one.from, one.left, account.id),
       c.env.DB
         .prepare(
-          `UPDATE late SET things = (SELECT json_group_array(json(value)) FROM json_each(late.things) WHERE json_extract(value, '$.id') NOT IN (SELECT value FROM json_each(?5)))
+          `UPDATE late SET things = (SELECT json_group_array(json(one.value)) FROM json_each(late.things) AS one WHERE NOT EXISTS (
+             SELECT 1 FROM json_each(?5) AS shown
+             WHERE json_extract(shown.value, '$.id') = json_extract(one.value, '$.id') AND json_extract(shown.value, '$.kind') = json_extract(one.value, '$.kind')
+               AND json_extract(shown.value, '$.emoji') IS json_extract(one.value, '$.emoji') AND json_extract(shown.value, '$.picture') IS json_extract(one.value, '$.picture')))
            WHERE drop_id = ?1 AND account_id = ?2 AND left_at > ?3 AND drop_id IN (SELECT id FROM drops WHERE from_id = ?4)`,
         )
         .bind(one.dropId, one.from, one.left, account.id, JSON.stringify(one.things ?? [])),
@@ -577,7 +582,11 @@ async function sawWaiting(c: Ctx): Promise<Response> {
   return json({ ok: true });
 }
 
-const isShown = (things: unknown) => things === undefined || (Array.isArray(things) && things.length <= 50 && things.every((id) => typeof id === "string" && id.length <= 64));
+/** The whole of each thing, because its ID can be used again for another. */
+const isShown = (things: unknown) =>
+  things === undefined ||
+  (Array.isArray(things) && things.length <= 50 &&
+    things.every((one) => [one?.id, one?.kind, one?.emoji ?? "", one?.picture ?? ""].every((it) => typeof it === "string" && it.length <= 64)));
 
 async function letIn(c: Ctx, account: Account, seated: Seated | null): Promise<Response> {
   const line = seated && (await open(c.env, account.id));

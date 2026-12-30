@@ -202,7 +202,7 @@ public struct HTTPPoopalzService: PoopalzService {
     private struct PictureAnswer: Decodable { var id: String }
     private struct WaitingAnswer: Decodable { var visits: [LateVisit] }
     private struct SeenBody: Encodable {
-        struct Visit: Encodable { var dropId: String; var from: String; var left: String; var things: [String] }
+        struct Visit: Encodable { var dropId: String; var from: String; var left: String; var things: [LateVisit.Thing] }
         var visits: [Visit]
     }
     private struct InviterBody: Decodable { var from: Inviter }
@@ -429,7 +429,7 @@ public struct HTTPPoopalzService: PoopalzService {
     }
 
     public func seen(_ visits: [LateVisit]) async throws {
-        let _: Empty? = try await sendOptional("POST", "/v1/waiting/seen", body: SeenBody(visits: visits.map { SeenBody.Visit(dropId: $0.dropID, from: $0.from.id, left: $0.left, things: $0.things.map(\.id)) }), repeatable: true)
+        let _: Empty? = try await sendOptional("POST", "/v1/waiting/seen", body: SeenBody(visits: visits.map { SeenBody.Visit(dropId: $0.dropID, from: $0.from.id, left: $0.left, things: $0.things) }), repeatable: true)
     }
 
     public func stopPlaying(dropID: String) async throws {

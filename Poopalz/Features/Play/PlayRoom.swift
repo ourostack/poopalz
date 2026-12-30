@@ -100,6 +100,14 @@ import SwiftUI
     /// The app is in the background, or this loo is being swapped for another.
     @ObservationIgnored private var isAway = false
     private var isInSight: Bool { !isAway && !screens.isEmpty && !isOver && !hasLeft }
+    /// Something of ours is over it: a sheet, or the emoji ring or a question. A sheet on an open Duo isn't in front as
+    /// far as UIKit knows, so each says so itself. `isBehind` finds the rest, such as the share sheet.
+    @ObservationIgnored var isUnderSheet = false
+    @ObservationIgnored var isUnderRing = false
+    @ObservationIgnored var isBehind: () -> Bool = { false }
+    private var isCovered: Bool { isUnderSheet || isUnderRing || isBehind() }
+    /// The new ID of something left with an ID that was taken, so it isn't there twice when you leave and come back.
+    @ObservationIgnored private var renamed: [String: String] = [:]
     /// When the line went, or nil while it's open.
     @ObservationIgnored private var lost: Double?
     @ObservationIgnored private var lastSaid = 0.0
@@ -550,23 +558,26 @@ import SwiftUI
                     wait = min(30, wait * 2)
                 }
             }
-            while let one = toShow.first, await show(one) { toShow.removeFirst() }
+            while let one = toShow.first, isInSight {
+                if isCovered { try? await Task.sleep(for: .milliseconds(300)) } else if await show(one) { toShow.removeFirst() }
+            }
         }
     }
 
-    /// False if you went before it could be read, so it waits.
+    /// False if you went, or something came over it, before it could be read, so it waits.
     private func show(_ one: LateVisit) async -> Bool {
-        guard isInSight else { return false }
         catchUp()
         if !isOnTheScreen(one) {
             visit = one
             visits.append(one)
             show("\(one.from.name) came by!", for: Self.showsVisitFor)
             announce(PlayWords.came(one))
-            var ids: Set<String> = []
+            var many: [String: Int] = [:]
             for thing in one.things {
                 // A phone with its share of the screen chucks its oldest again, so two that were left can have one ID.
-                let id = ids.insert(thing.id).inserted ? thing.id : PlayThing.newID()
+                let before = many[thing.id, default: 0]
+                many[thing.id] = before + 1
+                let id = before == 0 ? thing.id : newID(for: "\(one.dropID)/\(one.from.id)/\(thing.id)/\(before)")
                 guard field.thing(id) == nil else { continue }
                 catchUp()
                 left.insert(id)
@@ -576,7 +587,7 @@ import SwiftUI
                 try? await Task.sleep(for: .milliseconds(90))
             }
             try? await Task.sleep(for: .seconds(2))
-            guard isInSight else {
+            guard isInSight, !isCovered else {
                 visit = nil
                 visits.removeLast()
                 return false
@@ -589,11 +600,15 @@ import SwiftUI
         return true
     }
 
-    /// Whoever it was is here now, with everything they chucked, so there's nothing to add. Only the name says who is here,
-    /// so with nothing chucked it has to be the only one waiting with that name.
+    private func newID(for left: String) -> String {
+        let id = renamed[left] ?? PlayThing.newID()
+        renamed[left] = id
+        return id
+    }
+
+    /// Whoever it was is here now, with everything they chucked, so there's nothing to add.
     private func isOnTheScreen(_ one: LateVisit) -> Bool {
-        guard others.contains(where: { $0.name == one.from.name }) else { return false }
-        if one.things.isEmpty { return !(visits + toShow).contains { $0.from.name == one.from.name && $0.from.id != one.from.id } }
+        guard one.here == true, others.contains(where: { $0.name == one.from.name }) else { return false }
         return Set(one.things.map(\.id)).count == one.things.count && one.things.allSatisfy { field.thing($0.id) != nil && !left.contains($0.id) }
     }
 
@@ -601,7 +616,10 @@ import SwiftUI
     private func saw(_ one: LateVisit) {
         Task { [api] in
             for wait in [2.0, 10, 30, 60] {
-                do { return try await api.seen([one]) } catch PoopalzServiceError.unreachable { try? await Task.sleep(for: .seconds(wait)) } catch { return }
+                do { return try await api.seen([one]) } catch PoopalzServiceError.unreachable {
+                } catch PoopalzServiceError.api(let status, _, _) where status == 408 || status == 429 || status >= 500 {
+                } catch { return }
+                try? await Task.sleep(for: .seconds(wait))
             }
         }
     }

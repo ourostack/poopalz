@@ -89,11 +89,13 @@ public struct LateVisit: Codable, Sendable, Equatable {
     /// When they last chucked one in, as the API wrote it. It goes back unchanged to say what you've seen.
     public var left: String
     public var things: [Thing]
+    /// They're in there with you now.
+    public var here: Bool?
 
-    private enum CodingKeys: String, CodingKey { case dropID = "dropId", type, from, came, left, things }
+    private enum CodingKeys: String, CodingKey { case dropID = "dropId", type, from, came, left, things, here }
 
-    public init(dropID: String, type: PooType, from: PersonRef, came: Date, left: String, things: [Thing] = []) {
-        (self.dropID, self.type, self.from, self.came, self.left, self.things) = (dropID, type, from, came, left, things)
+    public init(dropID: String, type: PooType, from: PersonRef, came: Date, left: String, things: [Thing] = [], here: Bool? = nil) {
+        (self.dropID, self.type, self.from, self.came, self.left, self.things, self.here) = (dropID, type, from, came, left, things, here)
     }
 }
 
