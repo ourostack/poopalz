@@ -332,6 +332,8 @@ final class FirstDropUITests: XCTestCase {
         assertAllShows(app, "pooping.again", over: "pooping.done", as: "first-run-pooping-worked")
         done.tap()
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'It runs.'")).firstMatch.waitForExistence(timeout: 4),
+                       "the wheel says it again")
         app.terminate()
         app.launch()
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
