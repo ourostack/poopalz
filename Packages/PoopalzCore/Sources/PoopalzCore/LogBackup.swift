@@ -147,7 +147,8 @@ public final class LogBackup {
             guard let result, run === mine, mine.log() != nil else { return }
             noteFailing(result, accountID)
             status = result
-        } while mine.again && status == .saved
+            // Without the key, the answer may be about a backup that starting over has deleted since.
+        } while mine.again && (status == .saved || status == .needsKey)
     }
 
     private func noteFailing(_ result: Status, _ accountID: String) {

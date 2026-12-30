@@ -3,6 +3,8 @@
 export const BROKEN = {
   title: "This invite has gone down the drain",
   words: "The link is old or was changed. Ask your pal to send you a fresh one from the app.",
+  // The list is still open to them, but there's no invite to keep for it.
+  noAndroidYet: "The link is old or was changed. Poopalz is only on iPhone so far, so ask your pal for a fresh one once it's on Android. Want us to tell you when?",
 };
 export const previewTitle = ({ name }) => `${name} invited you to Poopalz 💩`;
 export const previewWords = ({ handle }) => `When one of you goes, the other one knows. Join @${handle} on Poopalz.`;

@@ -185,6 +185,29 @@ private struct Vectors: Decodable {
         #expect(await api.lockedLog?.keyId != lost)
     }
 
+    /// A sync has asked for the backup, and its answer comes only after you've deleted that one.
+    @Test func startingOverDuringASyncStillBacksUp() async throws {
+        let api = FakePoopalzService(account: Account(id: "acct-1", name: "Ari", handle: "ari_g", inviteCode: "x"))
+        let old = Phone(api, MemoryLogKeyStore())
+        old.drop()
+        await old.sync()
+        let lost = await api.lockedLog?.keyId
+        let new = Phone(api, MemoryLogKeyStore())
+        new.drop()
+        await api.holdBackups(true)
+        let syncing = Task { await new.sync() }
+        for _ in 0..<2000 where await api.heldBackupCount != 1 { try await Task.sleep(for: .milliseconds(1)) }
+        #expect(await api.heldBackupCount == 1)
+        await api.holdNoMoreBackups()
+        try await new.backup.turnOn(accountID: account, droppingBackup: true)
+        await new.sync()
+        await api.letBackupsGo()
+        await syncing.value
+        #expect(new.backup.status == .saved)
+        let saved = await api.lockedLog?.keyId
+        #expect(saved != nil && saved != lost)
+    }
+
     @Test func turnedOffOnOnePhoneIsOffOnBoth() async throws {
         let (api, keys) = (FakePoopalzService(account: Account(id: "acct-1", name: "Ari", handle: "ari_g", inviteCode: "x")), MemoryLogKeyStore())
         let (one, two) = (Phone(api, keys), Phone(api, keys))

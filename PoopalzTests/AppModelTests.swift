@@ -27,11 +27,20 @@ struct AppModelTests {
         var asked = 0
         var registered = 0
         var openedSettings = 0
+        var showedPooping = 0
+        var bannersOff = false
+        var failsToShow = false
         var permission: PushPermission {
             PushPermission(status: { !self.answered ? .neverAsked : self.says ? .on : .off },
                            ask: { self.asked += 1; self.answered = true; return self.says },
                            register: { if self.answered && self.says { self.registered += 1 } },
-                           openSettings: { self.openedSettings += 1 })
+                           openSettings: { self.openedSettings += 1 },
+                           dropDown: { !self.answered ? .neverAsked : !self.says ? .off : self.bannersOff ? .noBanners : .shows },
+                           showPooping: {
+                               guard !self.failsToShow else { return false }
+                               self.showedPooping += 1
+                               return true
+                           })
         }
     }
 
@@ -623,7 +632,7 @@ struct AppModelTests {
         var given: [[OutboxDrop]] = []
         model.handOver = { given.append($0) }
         _ = await model.drop(.goodOl, to: .all)
-        #expect(given.map(\.count) == [0, 1, 0])
+        #expect(given.map(\.count) == [1, 0])
         await fake.setOffline(true)
         _ = await model.drop(.coffee, to: .all)
         #expect(given.last?.map(\.id) == model.outbox.items.map(\.id))
@@ -1561,8 +1570,12 @@ struct AppModelTests {
         #expect(model.quickPick == .coffee)
         #expect(model.log.entries.isEmpty)
         model.quickPick = nil
+        // Tapped on the wheel already, it still closes whatever sheet is up there.
+        let visit = model.visit
         model.open(QuickDrop.url())
         #expect(model.quickPick == nil)
+        #expect(model.clearsWheel)
+        #expect(model.visit == visit + 1)
         #expect(model.pendingInvite == nil)
     }
 
@@ -1717,6 +1730,142 @@ struct AppModelTests {
 
     private func service(for id: String) -> FakePoopalzService {
         FakePoopalzService(seed: .crowd(), account: Account(id: id, name: id, handle: id, inviteCode: "code\(id)", signIns: ["apple"]))
+    }
+
+    private func onboarded(_ phone: Phone, on fake: FakePoopalzService = FakePoopalzService(), now: @escaping () -> Date) async throws -> AppModel {
+        let model = AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, permission: phone.permission, now: now)
+        guard !model.isOnboarded else { return model }
+        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        try await model.createAccount(name: "Ari", handle: "poopalz_ari")
+        model.finishOnboarding()
+        return model
+    }
+
+    private func today(_ hour: Int) -> Date { Calendar.current.date(bySettingHour: hour, minute: 0, second: 0, of: Date())! }
+
+    /// The ready-made shortcut runs this each time a chosen app opens.
+    @Test func poopingIsAskedOnceADayAndTryingItDoesntCount() async throws {
+        let phone = Phone()
+        phone.answered = true
+        var clock = today(10)
+        await AppModel(api: FakePoopalzService(), tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, permission: phone.permission, now: { clock }).askIfPooping()
+        #expect(phone.showedPooping == 0, "signed out")
+        let model = try await onboarded(phone, now: { clock })
+
+        await model.tryPooping()
+        #expect(phone.showedPooping == 1)
+        await model.askIfPooping()
+        #expect(phone.showedPooping == 2, "today's ask was still to come")
+        await model.askIfPooping()
+        #expect(phone.showedPooping == 2)
+        #expect(model.poopingRun == nil)
+
+        clock += 24 * 3600
+        model.logPrivately(.perfect)
+        await model.askIfPooping()
+        #expect(phone.showedPooping == 2, "just been")
+        clock += 5 * 3600
+        phone.says = false
+        await model.askIfPooping()
+        (phone.says, phone.bannersOff) = (true, true)
+        await model.askIfPooping()
+        (phone.bannersOff, phone.failsToShow) = (false, true)
+        await model.askIfPooping()
+        phone.failsToShow = false
+        #expect(phone.showedPooping == 2)
+        await model.askIfPooping()
+        #expect(phone.showedPooping == 3, "an ask nobody could see used nothing up")
+    }
+
+    /// Shortcuts comes back to say how "Run it once" went. The run itself went by the usual rules.
+    @Test func runningTheShortcutOnceShowsItAndKeepsTodaysAsk() async throws {
+        let phone = Phone()
+        phone.answered = true
+        var clock = today(3)
+        let model = try await onboarded(phone, now: { clock })
+        (model.tab, model.poopingPageIsUp) = (.me, true)
+        func back(_ how: String, _ model: AppModel) async -> AppModel.PoopingRun? {
+            model.open(URL(string: "poopalz://pooping/\(how)")!)
+            await until { model.poopingRun != nil }
+            return model.poopingRun
+        }
+        #expect(await back("failed", model) == .failed)
+        #expect(model.tab == .me)
+        model.tryPoopingShortcut()
+        #expect(model.poopingRun == nil)
+        #expect(await back("worked", model) == .quiet, "a shortcut without the action in it")
+        #expect(phone.showedPooping == 0)
+
+        // Too early to ask, so it shows on the way back. iOS closed Poopalz while they took their time over Allow.
+        model.tryPoopingShortcut()
+        clock += 20 * 60
+        let again = try await onboarded(phone, now: { clock })
+        again.poopingPageIsUp = true
+        await again.askIfPooping()
+        #expect(phone.showedPooping == 0)
+        #expect(await back("worked", again) == .worked)
+        #expect(phone.showedPooping == 1)
+
+        // Time to ask, so it shows as it runs. Then they open Instagram to see it work.
+        clock = today(10)
+        again.tryPoopingShortcut()
+        await again.askIfPooping()
+        #expect(await back("worked", again) == .worked)
+        #expect(phone.showedPooping == 2)
+        await again.askIfPooping()
+        #expect(phone.showedPooping == 3)
+
+        // An automation while they look for Allow has had today's ask, and keeps it.
+        again.tryPoopingShortcut()
+        await again.askIfPooping()
+        #expect(await back("worked", again) == .worked)
+        #expect(phone.showedPooping == 4)
+        await again.askIfPooping()
+        #expect(phone.showedPooping == 4)
+        again.poopingPageIsUp = false
+        #expect(again.poopingRun == nil, "gone with its page")
+    }
+
+    /// The shortcut can start Poopalz with nobody looking. Nothing about that may leave the phone.
+    @Test func onlyOpeningTheAppTalksToTheServer() async throws {
+        let phone = Phone()
+        phone.answered = true
+        // Signed up, and dropped one with no signal, before iOS closed the app. That launch has a phone and a server of its own,
+        // because what it starts can end after the next one has begun.
+        let before = FakePoopalzService()
+        let earlier = try await onboarded(Phone(), on: before, now: { today(10) })
+        await before.setOffline(true)
+        _ = await earlier.drop(.coffee, to: .all)
+        let fake = FakePoopalzService(account: try #require(earlier.account))
+        let model = AppModel(api: fake, tokens: MemoryTokenStore("t"), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, permission: phone.permission, now: { today(10) })
+        #expect(model.isOnboarded)
+        var given: [[OutboxDrop]] = []
+        model.handOver = { given.append($0) }
+        #expect(!model.isInFront)
+        await model.tryPooping()
+        await model.askIfPooping()
+        #expect(phone.showedPooping == 1, "just been")
+        #expect(given.isEmpty)
+        #expect(model.outbox.items.count == 1)
+        #expect(phone.registered == 0)
+        #expect(await fake.counted.isEmpty)
+        #expect(!model.feedLoaded)
+        await model.cameToFront()
+        #expect(given.first?.count == 1)
+        #expect(model.outbox.items.isEmpty)
+        #expect(phone.registered == 1)
+        #expect(model.feedLoaded)
+        #expect(model.dropDown == .shows)
+        model.wentAway()
+        #expect(!model.isInFront)
+    }
+
+    @Test func allowedIsNotEnoughToDropDown() {
+        #expect(PushPermission.dropDown(.authorized, alerts: .enabled, style: .banner, summary: .disabled) == .shows)
+        #expect(PushPermission.dropDown(.authorized, alerts: .disabled, style: .none, summary: .disabled) == .noBanners)
+        #expect(PushPermission.dropDown(.authorized, alerts: .enabled, style: .none, summary: .disabled) == .noBanners)
+        #expect(PushPermission.dropDown(.provisional, alerts: .enabled, style: .banner, summary: .disabled) == .noBanners)
+        #expect(PushPermission.dropDown(.authorized, alerts: .enabled, style: .banner, summary: .enabled) == .inSummary)
     }
 
     /// Someone signs in on this phone as `id`, on a service of their own unless there's one to come back to.
