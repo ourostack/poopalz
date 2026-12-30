@@ -4,7 +4,7 @@ import Testing
 import PoopalzCore
 
 /// Prints how long a tap could have to wait behind a long log. Other tests share the main thread and add to it, so the limit
-/// is checked in `SavedLogTests`, on the save's own work.
+/// is checked in `SavedLogTests`, where a test can try again.
 @MainActor @Suite(.serialized) struct LogSaveTimingTests {
     private let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     private let log = GutLog(entries: (0..<1_500).map { GutLogEntry(type: .goodOl, at: Date(timeIntervalSince1970: Double($0) * 3600)) })

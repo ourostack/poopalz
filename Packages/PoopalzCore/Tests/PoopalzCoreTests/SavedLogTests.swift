@@ -202,7 +202,7 @@ import Testing
     /// Whoever listens can hold on to something for as long as there's saving to do.
     @Test func aSaveIsHeardOfFromItsStartToItsEnd() async {
         var heard: [Bool] = []
-        let saved = SavedLog(file) { heard.append($0.busy) }
+        let saved = SavedLog(file, changed: { heard.append($0.busy) })
         let one = entry(1)
         saved.change { $0.add(one) }
         #expect(heard == [true])
@@ -211,37 +211,49 @@ import Testing
         #expect(!heard.dropLast().contains(false))
     }
 
-    /// The longest step of three saves of 1,500 entries, in milliseconds. It counts only this thread's own work, so nothing
-    /// else on a busy machine can change it.
-    private func longestStep(piece: Int) -> Double {
-        let log = GutLog(entries: (0..<1_500).map(entry))
-        var (keeper, file, longest) = (LogKeeper(log, piece: piece), LogWriter.bytes(of: log), 0.0)
-        func timed<T>(_ step: () -> T) -> T {
-            let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-            defer { longest = max(longest, Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start) / 1_000_000) }
-            return step()
-        }
-        for n in 0..<3 {
-            let new = entry(2_000 + n)
-            timed { keeper.change { $0.add(new) } }
-            guard let number = keeper.save() else { break }
-            var got = LogKeeper.Got.go
-            while let want = timed({ keeper.next(got, of: number) }), want != .saved {
-                switch want {
-                case .read: got = .file(file)
-                case .write(let bytes): (file, got) = (bytes, .done)
-                default: got = .go
-                }
+    /// Takes a turn whenever it can, and notes the longest this thread worked in between, in milliseconds of its own time.
+    @MainActor private final class Turns {
+        private(set) var longest = 0.0, started = false
+        var going = true
+        private var worked: UInt64 { clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) }
+
+        func take() async {
+            var last = worked
+            started = true
+            while going {
+                await Task.yield()
+                let now = worked
+                (longest, last) = (max(longest, Double(now - last) / 1_000_000), now)
             }
         }
-        #expect(keeper.kept == 3)
-        return longest
     }
 
-    @Test func noStepOfALongSaveCanHoldUpATap() {
-        let (pieces, whole) = (longestStep(piece: SavedLog.piece), longestStep(piece: .max / 3))
-        print("Longest step to save 1,500 entries: \(pieces) ms in pieces, \(whole) ms whole")
-        #expect(pieces < 16, "A tap can miss a frame")
-        #expect(pieces < whole / 5)
+    /// The longest a tap would wait while a log of 6,000 is added to, edited and deleted from.
+    private func longestHold(_ open: (GutLogFile) -> SavedLog) async throws -> Double {
+        let old = (0..<6_000).map(entry), new = entry(7_000), (edited, removed) = (old[3_000].id, old[4_000].id)
+        try file.save(GutLog(entries: old))
+        let (saved, turns) = (open(file), Turns())
+        let taking = Task { await turns.take() }
+        while !turns.started { await Task.yield() }
+        let changes: [(inout GutLog) -> Void] = [{ $0.add(new) }, { $0.edit(edited) { $0.ateNote = "corn" } }, { $0.remove(removed) }]
+        for change in changes {
+            saved.change(change)
+            #expect(await saved.saved())
+        }
+        turns.going = false
+        await taking.value
+        #expect(ids(try file.load()) == Set(old.map(\.id)).union([new.id]).subtracting([removed]))
+        return turns.longest
+    }
+
+    /// Other tests can work on this thread between two turns, so one good try is enough: a save that holds it up does so every time.
+    @Test func aLongSaveNeverHoldsUpATap() async throws {
+        let frame = 16.0
+        var tries: [Double] = []
+        while tries.count < 10, tries.last.map({ $0 >= frame }) ?? true { tries.append(try await longestHold { SavedLog($0) }) }
+        let whole = try await longestHold { SavedLog($0, piece: .max / 3, io: .init($0)) }
+        print("Longest hold to save 6,000 entries: \(tries) ms in pieces, \(whole) ms whole")
+        #expect(tries.last! < frame, "A tap can miss a frame")
+        #expect(whole > frame, "This would not notice a save done whole")
     }
 }
