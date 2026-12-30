@@ -1221,6 +1221,7 @@ struct AppModelTests {
         model.addDetails(to: result.entry, bristol: .two, notices: [.blood])
         #expect(model.log.entries[0].bristol == .two)
         #expect(model.redFlags == [.noticed(.blood)])
+        await model.logSaved()
         // A fresh model reads the same log back from disk.
         let again = self.model()
         #expect(again.log.entries[0].notices == [.blood])
@@ -1305,10 +1306,12 @@ struct AppModelTests {
         model.logPrivately(.pizza)
         await until { model.log.entries.last?.spot != nil }
         #expect(model.log.entries.map(\.spot) == [nil, [51.51, -0.13]])
+        await model.logSaved()
         let saved = GutLogFile(url: folder.appendingPathComponent("log.json"))
         #expect(try saved.load().entries.map(\.spot) == [nil, [51.51, -0.13]])
         model.forgetWhere()
         #expect(model.log.entries.allSatisfy { $0.spot == nil })
+        await model.logSaved()
         #expect(try !saved.load().hasSpots)
         #expect(!model.remembersWhere)
         // On again, until it's turned off in Settings.
@@ -1891,6 +1894,7 @@ struct AppModelTests {
         let ari = try await signIn(as: "ari")
         #expect(ari.log.count == 3)
         ari.deleteLog()
+        await ari.logSaved()
         await ari.signOut()
         let again = try await signIn(as: "ari")
         #expect(again.log.count == 0, "What you delete stays deleted")
@@ -2296,6 +2300,7 @@ struct AppModelTests {
         await asking.value
         #expect(!keepsLog(of: "ari"))
         #expect(model.log.entries.map(\.type) == [.coffee])
+        await model.logSaved()
         #expect(try savedLog(of: #require(model.account?.id)).count == 1)
     }
 
@@ -2478,6 +2483,8 @@ struct AppModelTests {
             #expect(model.log.count == 0, "The guest sees Ari's log")
             model.logPrivately(.coffee)
             #expect(model.log.entries.map(\.type) == [.coffee])
+            await model.logSaved()
+            #expect(model.logUnsaved)
             await model.signOut()
             try await signsIn("ari", model, fake)
             #expect(model.log.entries.map(\.type) == [.goodOl], "Ari's log has the guest's drop in it")
@@ -2528,9 +2535,134 @@ struct AppModelTests {
         try broken.write(to: mainLog.url)
         let ari = try await signIn(as: "ari", on: fake)
         ari.logPrivately(.pizza)
+        await ari.logSaved()
         #expect(try savedLog(of: "ari").entries.map(\.type).contains(.pizza))
         let files = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
         #expect(files.contains { (try? Data(contentsOf: $0)) == broken })
+    }
+
+    /// Ari is on this phone with 1,500 logged, so a save takes long enough to do something meanwhile.
+    private func ariHasALongLog(_ fake: FakePoopalzService) async throws -> AppModel {
+        defaults.set("ari", forKey: "poopalz.logOwner")
+        defaults.set("ari", forKey: "poopalz.lastHere")
+        try mainLog.save(GutLog(entries: (0..<1500).map { GutLogEntry(type: .goodOl, at: Date(timeIntervalSince1970: Double($0) * 3600)) }))
+        let model = model(fake)
+        try await signsIn("ari", model, fake)
+        #expect(model.log.count == 1500)
+        return model
+    }
+
+    @Test func aSaveEndsInItsOwnFileAfterSomeoneElseSignsIn() async throws {
+        let fake = service(for: "ari")
+        let model = try await ariHasALongLog(fake)
+        model.logPrivately(.pizza)
+        await model.signOut()
+        try await signsIn("guest", model, fake)
+        #expect(model.log.count == 0)
+        model.logPrivately(.coffee)
+        await model.signOut()
+        try await signsIn("ari", model, fake)
+        #expect(model.log.count == 1501)
+        #expect(model.log.entries.last?.type == .pizza)
+        model.logPrivately(.stanky)
+        await model.logSaved()
+        #expect(try savedLog(of: "ari").count == 1502)
+        await model.signOut()
+        try await signsIn("guest", model, fake)
+        #expect(model.log.entries.map(\.type) == [.coffee])
+        await model.logSaved()
+        #expect(try savedLog(of: "guest").entries.map(\.type) == [.coffee])
+    }
+
+    @Test func oneLoggedJustBeforeTheFirstSignInIsYours() async throws {
+        // The main file is someone else's, so this one waits in the loose one.
+        defaults.set("guest", forKey: "poopalz.logOwner")
+        defaults.set("", forKey: "poopalz.lastHere")
+        let fake = service(for: "ari")
+        let model = model(fake)
+        let entry = model.logPrivately(.coffee)
+        try await signsIn("ari", model, fake)
+        #expect(model.log.entries.map(\.id) == [entry.id])
+        await until { !mainLog.loose.exists && mainLog.shelf(for: "ari").exists }
+        #expect(!mainLog.loose.exists)
+        #expect(try savedLog(of: "ari").entries.map(\.id) == [entry.id])
+        await model.signOut()
+        try await signsIn("guest", model, fake)
+        #expect(model.log.count == 0)
+    }
+
+    @Test func whatYouLogWhileYourBackupComesBackIsKept() async throws {
+        let (fake, keys) = (service(for: "ari"), MemoryLogKeyStore())
+        func phone(_ name: String) throws -> (AppModel, GutLogFile) {
+            let file = GutLogFile(url: dir.appendingPathComponent("\(name)/log.json"))
+            return (AppModel(api: fake, tokens: MemoryTokenStore(), logFile: file, defaults: try #require(UserDefaults(suiteName: "poopalz.tests.\(UUID().uuidString)")), logKeys: keys), file)
+        }
+        let (old, _) = try phone("old")
+        try await signsIn("ari", old, fake)
+        old.logPrivately(.goodOl)
+        await old.syncLog()
+        #expect(await fake.lockedLog(of: "ari") != nil)
+
+        let (new, file) = try phone("new")
+        await fake.holdBackups(true)
+        try await signsIn("ari", new, fake)
+        let syncing = Task { await new.syncLog() }
+        try await wait { await fake.heldBackupCount > 0 }
+        new.logPrivately(.coffee)
+        await fake.holdBackups(false)
+        // The moment it's here, with its save under way.
+        for _ in 0..<100_000 where new.log.count < 2 { await Task.yield() }
+        new.logPrivately(.pizza)
+        await syncing.value
+        await new.logSaved()
+        #expect(new.log.count == 3)
+        #expect(Set(new.log.entries.map(\.type)) == [.goodOl, .coffee, .pizza])
+        #expect(try file.load() == new.log)
+    }
+
+    @Test func anAccountDeletedDuringASaveLeavesNothing() async throws {
+        let fake = service(for: "ari")
+        let model = try await ariHasALongLog(fake)
+        model.logPrivately(.pizza)
+        try await model.deleteAccount()
+        #expect(model.log.count == 0)
+        #expect(!keepsLog(of: "ari"))
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(!keepsLog(of: "ari"), "The save brought it back")
+        #expect(self.model(fake).log.count == 0)
+    }
+
+    @Test func signingInWhileALogIsBeingDeletedLosesNothing() async throws {
+        let fake = service(for: "ari")
+        let model = try await ariHasALongLog(fake)
+        model.logPrivately(.pizza)
+        let deleting = Task { try await model.deleteAccount() }
+        for _ in 0..<100_000 where model.account != nil { await Task.yield() }
+        try await signsIn("guest", model, fake)
+        model.logPrivately(.coffee)
+        try await deleting.value
+        await model.logSaved()
+        #expect(!keepsLog(of: "ari"))
+        #expect(model.log.entries.map(\.type) == [.coffee])
+        #expect(try savedLog(of: "guest").entries.map(\.type) == [.coffee])
+    }
+
+    @Test func aLogThatCannotBeDeletedIsNeverSeenAgain() async throws {
+        let fake = service(for: "ari")
+        let model = try await ariLogsOne(fake)
+        try await whileNothingCanBeSaved {
+            try await model.deleteAccount()
+            #expect(model.log.count == 0)
+            #expect(defaults.string(forKey: "poopalz.logOwner") == "ari", "The next person would get it")
+            #expect(self.model(fake).log.count == 0)
+            try await signsIn("guest", model, fake)
+            #expect(model.log.count == 0)
+            model.logPrivately(.coffee)
+        }
+        await model.syncLog()
+        #expect(!keepsLog(of: "ari"))
+        #expect(model.log.entries.map(\.type) == [.coffee])
+        #expect(try savedLog(of: "guest").entries.map(\.type) == [.coffee])
     }
 
     /// A guard: a guest who deletes their account takes only their own log.
@@ -2615,6 +2747,7 @@ struct AppModelTests {
         await model.refreshFeed()
         #expect(inFeed() == [kept.dropID], "a feed from before the server heard doesn't bring it back")
         #expect(try await fake.feed(before: nil, limit: 50).items.contains { $0.id == oops.dropID })
+        await model.logSaved()
         let again = self.model(fake)
         await again.flushOutbox(force: true)
         #expect(try await !fake.feed(before: nil, limit: 50).items.contains { $0.id == oops.dropID })

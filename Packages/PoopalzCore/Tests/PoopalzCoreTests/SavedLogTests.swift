@@ -3,186 +3,207 @@ import Testing
 @testable import PoopalzCore
 
 @MainActor @Suite struct SavedLogTests {
-    private func file() -> GutLogFile {
-        GutLogFile(url: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent("log.json"))
-    }
+    private let file = GutLogFile(url: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent("log.json"))
 
-    private func entry(_ n: Int) -> GutLogEntry {
-        GutLogEntry(type: .perfect, at: Date(timeIntervalSince1970: Double(n)))
-    }
+    private func entry(_ n: Int) -> GutLogEntry { GutLogEntry(type: .perfect, at: Date(timeIntervalSince1970: Double(n))) }
 
-    @Test func changesAtEverySaveStepAreKept() async throws {
-        let original = GutLog(entries: (0..<5).map(entry))
-        var steps = 0
-        let first = file()
-        try first.save(original)
-        let count = SavedLog(file: first, log: GutLog(), piece: 1, io: .init(first), onStep: { _ in steps += 1 })
-        let initialCount = entry(20)
-        count.change { $0.add(initialCount) }
-        #expect(await count.saved())
+    private func ids(_ log: GutLog) -> Set<UUID> { Set(log.entries.map(\.id)) }
 
-        for step in 0..<steps {
-            let disk = file()
-            try disk.save(original)
-            let extra = entry(30)
-            var seen = 0
-            var saved: SavedLog!
-            saved = SavedLog(file: disk, log: GutLog(), piece: 1, io: .init(disk), onStep: { _ in
-                if seen == step { saved.change { $0.add(extra) } }
-                seen += 1
-            })
-            let initial = entry(20)
-            saved.change { $0.add(initial) }
-            #expect(await saved.saved())
-            #expect(saved.log == (try disk.load()))
-            #expect(Set(saved.log.entries.map(\.id)).isSuperset(of: [initial.id, extra.id]))
-            #expect(Set(saved.log.entries.map(\.id)).isSuperset(of: original.entries.map(\.id)))
-        }
-    }
+    /// The disk, which can fail, or hold a write until it's told to go on.
+    private actor Disk {
+        private(set) var reads = 0, writes = 0
+        private var failing = (writes: false, deletes: false), holding = false
+        private var held: CheckedContinuation<Void, Never>?
 
-    actor Writes {
-        var count = 0
-        var reads = 0
-        var fail = false
-        var hold = false
-        var started = false
-        var waiting: CheckedContinuation<Void, Never>?
-        var release: CheckedContinuation<Void, Never>?
+        func fail(writes: Bool = false, deletes: Bool = false) { failing = (writes, deletes) }
+        func holdNextWrite() { holding = true }
+        func letGo() { held?.resume(); held = nil }
+        func hasOne() async { while held == nil { await Task.yield() } }
 
         func read() { reads += 1 }
         func write() async throws {
-            count += 1
-            if fail { fail = false; throw CocoaError(.fileWriteUnknown) }
-            if hold {
-                hold = false
-                started = true
-                let waiting = waiting
-                self.waiting = nil
-                waiting?.resume()
-                await withCheckedContinuation { release = $0 }
+            writes += 1
+            if holding {
+                holding = false
+                await withCheckedContinuation { held = $0 }
             }
+            if failing.writes { throw CocoaError(.fileWriteOutOfSpace) }
         }
-        func failNext() { fail = true }
-        func holdNext() { hold = true }
-        func waitForWrite() async {
-            if !started { await withCheckedContinuation { waiting = $0 } }
-        }
-        func resume() { release?.resume(); release = nil }
-        func counts() -> (Int, Int) { (reads, count) }
+        func delete() throws { if failing.deletes { throw CocoaError(.fileWriteNoPermission) } }
     }
 
-    @Test func failedWriteKeepsTheLogAndTheNextSaveRepairsIt() async throws {
-        let disk = file()
-        let writes = Writes()
-        var io = SavedLog.IO(disk)
-        let write = io.write
-        io.write = { bytes in try await writes.write(); try await write(bytes) }
-        await writes.failNext()
-        let saved = SavedLog(file: disk, log: GutLog(), piece: 2, io: io)
-        let one = entry(1), two = entry(2)
+    private func io(_ disk: Disk) -> SavedLog.IO {
+        let real = SavedLog.IO(file)
+        var io = real
+        io.read = { await disk.read(); return try await real.read() }
+        io.write = { try await disk.write(); try await real.write($0) }
+        io.delete = { try await disk.delete(); try await real.delete() }
+        return io
+    }
+
+    /// Saves a log of five and one more, and does `then` at one step of it after another, on a new file each time.
+    private func atEveryStep(_ then: @escaping (SavedLog) -> Void, check: (SavedLog, GutLogFile, _ old: GutLog, _ added: GutLogEntry) async throws -> Void) async throws {
+        let old = GutLog(entries: (0..<5).map(entry)), added = entry(20)
+        var (step, steps) = (0, 1)
+        while step < steps {
+            let file = GutLogFile(url: file.url.deletingLastPathComponent().appendingPathComponent("\(step).json"))
+            try file.save(old)
+            var (seen, one) = (0, SavedLog?.none)
+            let saved = SavedLog(file, piece: 1, io: .init(file), onStep: { _ in
+                if seen == step { then(one!) }
+                seen += 1
+            })
+            one = saved
+            saved.change { $0.add(added) }
+            #expect(await saved.saved())
+            #expect(!saved.busy)
+            if step == 0 { steps = seen }
+            try await check(saved, file, old, added)
+            step += 1
+        }
+        #expect(steps > 10)
+    }
+
+    @Test func aChangeAtAnyPointOfASaveIsKept() async throws {
+        let late = entry(30)
+        try await atEveryStep { $0.change { $0.add(late) } } check: { saved, file, old, added in
+            #expect(ids(saved.log) == ids(old).union([added.id, late.id]))
+            #expect(try file.load() == saved.log)
+        }
+    }
+
+    @Test func aLogErasedAtAnyPointOfASaveIsGone() async throws {
+        try await atEveryStep { $0.erase() } check: { saved, file, _, _ in
+            #expect(saved.log == GutLog())
+            #expect(!file.exists)
+        }
+    }
+
+    @Test func aChangeRightAfterAnEraseStartsANewLog() async throws {
+        let new = entry(30)
+        try await atEveryStep { $0.erase(); $0.change { $0.add(new) } } check: { saved, file, _, _ in
+            #expect(ids(saved.log) == [new.id])
+            #expect(try file.load() == saved.log)
+        }
+    }
+
+    @Test func aFailedWriteKeepsTheLogAndTheNextSavePutsItRight() async throws {
+        let disk = Disk(), one = entry(1), two = entry(2)
+        let saved = SavedLog(file, piece: 2, io: io(disk))
+        await disk.fail(writes: true)
         saved.change { $0.add(one) }
-        #expect(!(await saved.saved()))
+        #expect(!saved.failed, "Saving isn't failing")
+        #expect(await !saved.saved())
         #expect(saved.failed)
-        #expect(saved.log.entries.map(\.id) == [one.id])
+        #expect(ids(saved.log) == [one.id])
+        await disk.fail()
         saved.change { $0.add(two) }
-        #expect(saved.failed)
+        #expect(saved.failed, "Not until it has worked")
         #expect(await saved.saved())
         #expect(!saved.failed)
-        #expect(try disk.load() == saved.log)
+        #expect(ids(try file.load()) == [one.id, two.id])
     }
 
-    @Test func eraseWaitsForAWriteAlreadyHandedOut() async throws {
-        let disk = file()
-        let writes = Writes()
-        var io = SavedLog.IO(disk)
-        let write = io.write
-        io.write = { bytes in try await writes.write(); try await write(bytes) }
-        let saved = SavedLog(file: disk, log: GutLog(), piece: 1, io: io)
-        await writes.holdNext()
-        let one = entry(1)
+    @Test func aFailedWriteIsPutRightByTryingAgain() async throws {
+        let disk = Disk(), one = entry(1)
+        let saved = SavedLog(file, piece: 2, io: io(disk))
+        await disk.fail(writes: true)
         saved.change { $0.add(one) }
-        await writes.waitForWrite()
-        let erased = Task { try await saved.erase() }
-        while !saved.erasing { await Task.yield() }
-        do {
-            try await saved.erase()
-            Issue.record("A second erase must not report success while the first is in progress")
-        } catch SavedLog.EraseError.alreadyErasing {
-        }
-        await writes.resume()
-        try await erased.value
-        #expect(!disk.exists)
-        #expect(saved.log.entries.isEmpty)
+        #expect(await !saved.saved())
+        await disk.fail()
+        saved.retry()
+        #expect(await saved.saved())
+        #expect(ids(try file.load()) == [one.id])
     }
 
-    @Test func aChangeDuringEraseStartsANewLog() async throws {
-        let disk = file()
-        let writes = Writes()
-        var io = SavedLog.IO(disk)
-        let write = io.write
-        io.write = { bytes in try await writes.write(); try await write(bytes) }
-        let saved = SavedLog(file: disk, log: GutLog(), piece: 1, io: io)
-        await writes.holdNext()
-        let old = entry(1), new = entry(2)
-        saved.change { $0.add(old) }
-        await writes.waitForWrite()
-        let erased = Task { try await saved.erase() }
-        while !saved.erasing { await Task.yield() }
+    @Test func anEraseDuringAWriteLeavesNoFile() async throws {
+        let disk = Disk(), one = entry(1)
+        let saved = SavedLog(file, piece: 1, io: io(disk))
+        await disk.holdNextWrite()
+        saved.change { $0.add(one) }
+        await disk.hasOne()
+        saved.erase()
+        #expect(saved.log == GutLog(), "Gone from sight at once")
+        saved.erase()
+        await disk.letGo()
+        #expect(await saved.saved())
+        #expect(saved.log == GutLog())
+        #expect(!file.exists)
+    }
+
+    @Test func aLogThatCannotBeDeletedNeverComesBack() async throws {
+        try file.save(GutLog(entries: [entry(1)]))
+        let disk = Disk(), new = entry(2)
+        let saved = SavedLog(file, piece: 1, io: io(disk))
+        await disk.fail(deletes: true)
+        saved.erase()
+        #expect(await !saved.saved())
+        #expect(saved.failed && saved.erasing)
         saved.change { $0.add(new) }
-        await writes.resume()
-        try await erased.value
+        #expect(await !saved.saved())
+        #expect(ids(saved.log) == [new.id])
+        #expect(await disk.writes == 0)
+        await disk.fail()
+        saved.retry()
         #expect(await saved.saved())
-        #expect(saved.log.entries.map(\.id) == [new.id])
-        #expect(try disk.load() == saved.log)
+        #expect(ids(saved.log) == [new.id])
+        #expect(ids(try file.load()) == [new.id])
     }
 
-    @Test func failedEraseKeepsTheLog() async throws {
-        let disk = file()
-        var io = SavedLog.IO(disk)
-        io.delete = { throw CocoaError(.fileWriteUnknown) }
-        let saved = SavedLog(file: disk, log: GutLog(), piece: 1, io: io)
-        let one = entry(1)
-        saved.change { $0.add(one) }
-        #expect(await saved.saved())
-        do {
-            try await saved.erase()
-            Issue.record("The delete should have failed")
-        } catch {}
-        #expect(await saved.saved())
-        #expect(saved.log.entries.map(\.id) == [one.id])
-        #expect(try disk.load() == saved.log)
-    }
-
-    @Test func damagedFileIsSetAside() async throws {
-        let disk = file()
-        try FileManager.default.createDirectory(at: disk.url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data("damaged".utf8).write(to: disk.url)
-        let saved = SavedLog(file: disk, piece: 1)
-        let one = entry(1)
-        saved.change { $0.add(one) }
-        #expect(await saved.saved())
-        #expect(try disk.load() == saved.log)
-        let names = try FileManager.default.contentsOfDirectory(atPath: disk.url.deletingLastPathComponent().path)
-        #expect(names.contains { $0.hasPrefix("log.json.damaged-") })
-    }
-
-    @Test func tenChangesInOneTurnShareAWrite() async throws {
-        let disk = file()
-        let writes = Writes()
-        var io = SavedLog.IO(disk)
-        let (read, write) = (io.read, io.write)
-        io.read = { await writes.read(); return try await read() }
-        io.write = { bytes in try await writes.write(); try await write(bytes) }
-        let saved = SavedLog(file: disk, log: GutLog(), piece: 1, io: io)
+    @Test func tenChangesInOneTurnReadAndWriteAtMostTwice() async throws {
+        let disk = Disk()
+        let saved = SavedLog(file, piece: 1, io: io(disk))
         for n in 0..<10 {
             let one = entry(n)
             saved.change { $0.add(one) }
         }
         #expect(await saved.saved())
-        let (reads, count) = await writes.counts()
-        #expect(reads <= 2)
-        #expect(count <= 2)
-        #expect(try disk.load() == saved.log)
-        #expect(saved.log.entries.count == 10)
+        #expect(await disk.reads <= 2)
+        #expect(await disk.writes <= 2)
+        #expect(try file.load().count == 10)
+    }
+
+    @Test func aDamagedFileIsSetAside() async throws {
+        let (folder, broken, one) = (file.url.deletingLastPathComponent(), Data("damaged".utf8), entry(1))
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try broken.write(to: file.url)
+        let saved = SavedLog(file, piece: 1)
+        #expect(saved.unread)
+        saved.change { $0.add(one) }
+        #expect(await saved.saved())
+        #expect(!saved.unread)
+        #expect(ids(try file.load()) == [one.id])
+        let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        #expect(files.contains { (try? Data(contentsOf: $0)) == broken })
+    }
+
+    /// As before the phone's first unlock.
+    @Test func aFileThatCannotBeReadYetIsAddedToLater() async throws {
+        let old = entry(1), new = entry(2)
+        try file.save(GutLog(entries: [old]))
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: file.url.path)
+        let saved = SavedLog(file, piece: 1)
+        #expect(saved.unread)
+        saved.change { $0.add(new) }
+        #expect(await !saved.saved())
+        #expect(saved.unread)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.url.path)
+        saved.retry()
+        #expect(await saved.saved())
+        #expect(!saved.unread)
+        #expect(ids(saved.log) == [old.id, new.id])
+        #expect(try file.load() == saved.log)
+    }
+
+    /// Whoever listens can hold on to something for as long as there's saving to do.
+    @Test func aSaveIsHeardOfFromItsStartToItsEnd() async {
+        var heard: [Bool] = []
+        let saved = SavedLog(file, piece: 1) { heard.append($0.busy) }
+        let one = entry(1)
+        saved.change { $0.add(one) }
+        #expect(heard == [true])
+        #expect(await saved.saved())
+        #expect(heard.last == false)
+        #expect(heard.dropLast().allSatisfy(\.self))
     }
 }
