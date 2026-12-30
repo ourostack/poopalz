@@ -313,7 +313,9 @@ final class AppModel {
                         defaults.set(true, forKey: Keys.pushAskedAtDrop)
                     }
                     model.proof = "fake-proof"
-                    try? await model.createAccount(name: "Ari", handle: "poopalz_ari")
+                    let joining = Task { try? await model.createAccount(name: "Ari", handle: "poopalz_ari") }
+                    // Joining waits for your pals, so with answers held it goes on to the app as soon as they've been asked for.
+                    if config.holdAnswers { await fake.untilReadHeld() } else { await joining.value }
                     if config.seedInvites {
                         model.step = .duo
                         for (code, name) in ["invitekim": "Kim", "invitesam": "Sam", "invitenoa": "Noa"] { model.invited[code] = Invitee(name: name, contact: "+15550100") }

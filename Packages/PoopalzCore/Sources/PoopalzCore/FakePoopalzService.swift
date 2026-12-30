@@ -199,6 +199,11 @@ public actor FakePoopalzService: PoopalzService {
         return heldReads.count
     }
 
+    /// Returns once a read is waiting, or at once when none are held.
+    public func untilReadHeld() async {
+        while holdingReads, heldReads.isEmpty { try? await Task.sleep(for: .milliseconds(10)) }
+    }
+
     private func read() async { if holdingReads { await withCheckedContinuation { heldReads.append($0) } } }
 
     private func answer() async { if holding { await withCheckedContinuation { held.append($0) } } }
