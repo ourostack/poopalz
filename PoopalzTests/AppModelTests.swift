@@ -1764,6 +1764,10 @@ struct AppModelTests {
         #expect(model.tab == tab)
         #expect(model.visit == visit)
         #expect(!model.offersInvite)
+        // iOS may close the app before you've been to My Pals.
+        #expect(self.model(fake).inviteIsDead)
+        model.closeDeadInvite()
+        #expect(!self.model(fake).inviteIsDead)
     }
 
     @Test func oneReactionEachAndTapAgainToTakeItOff() async throws {

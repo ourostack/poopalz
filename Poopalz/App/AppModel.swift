@@ -40,8 +40,8 @@ final class AppModel {
     var step: OnboardingStep = .hello
     /// Who sent the invite waiting in `pendingInvite`.
     private(set) var inviter: Inviter?
-    /// The invite you opened is old or was changed. The page you're on says so until you close it.
-    private(set) var inviteIsDead = false
+    /// The invite you opened is old or was changed. The page says so until you close it, also after iOS closed the app before you saw it.
+    private(set) var inviteIsDead = false { didSet { defaults.set(inviteIsDead, forKey: Keys.inviteIsDead) } }
     /// Counts dead invites, so the page comes back to the note when another one is opened.
     private(set) var deadInvites = 0
     /// The latest time an invite was asked about, while its offer still waits a moment for the answer: a dead one never shows it.
@@ -196,6 +196,7 @@ final class AppModel {
         lastLines = defaults.dictionary(forKey: Keys.lastLines) as? [String: Int] ?? [:]
         displayName = defaults.string(forKey: Keys.name)
         pendingInvite = defaults.string(forKey: Keys.pendingInvite)
+        inviteIsDead = defaults.bool(forKey: Keys.inviteIsDead)
         if let data = defaults.data(forKey: Keys.account) { account = try? JSONDecoder.poopalz.decode(Account.self, from: data) }
         if let data = defaults.data(forKey: Keys.pals), let saved = try? JSONDecoder.poopalz.decode([Pal].self, from: data) { (pals, knowsPals) = (saved, true) }
         logID = defaults.string(forKey: Keys.lastHere).map { $0.isEmpty ? nil : $0 } ?? defaults.string(forKey: Keys.logOwner)
@@ -240,6 +241,7 @@ final class AppModel {
         static let tooOld = "poopalz.tooOld"
         static let toDelete = "poopalz.toDelete"
         static let pendingInvite = "poopalz.pendingInvite"
+        static let inviteIsDead = "poopalz.inviteIsDead"
         static let askedPooping = "poopalz.askedPooping"
         static let ranPooping = "poopalz.ranPooping"
         static let zones = "poopalz.zones"

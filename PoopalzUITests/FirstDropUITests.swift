@@ -422,9 +422,8 @@ final class FirstDropUITests: XCTestCase {
     func testADeadInviteSaysSo() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", "pals"])
         XCTAssertTrue(app.buttons["pals.addButton"].firstMatch.waitForExistence(timeout: patience))
-        tapLink("poopalz://p/goneaway")
         let note = app.staticTexts["This invite has gone down the drain"].firstMatch
-        XCTAssertTrue(note.waitForExistence(timeout: patience))
+        tapLink("poopalz://p/goneaway", until: note)
         XCTAssertFalse(app.staticTexts["Add a pal?"].exists)
         proof("dead-invite")
         app.buttons["Dismiss"].firstMatch.tap()
@@ -447,9 +446,8 @@ final class FirstDropUITests: XCTestCase {
         // One that works gets its question the same way.
         add.tap()
         XCTAssertTrue(app.textFields["pals.code"].firstMatch.waitForExistence(timeout: patience))
-        tapLink("poopalz://p/nina4242")
         let offer = app.staticTexts["Add a pal?"].firstMatch
-        XCTAssertTrue(offer.waitForExistence(timeout: patience))
+        tapLink("poopalz://p/nina4242", until: offer)
         wait(for: "isHittable == true", on: offer)
     }
 
@@ -466,19 +464,20 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(solo.isHittable, "the step can't be reached under the note")
     }
 
-    /// Opens a link as if tapped in a text, with the app as it was left. `app.open` would start the app over.
-    private func tapLink(_ link: String) {
+    /// Opens a link as if tapped in a text, with the app as it was left, and waits for what it brings. `app.open` would start the app over.
+    private func tapLink(_ link: String, until shown: XCUIElement) {
         XCUIDevice.shared.system.open(URL(string: link)!)
-        // Some versions of iOS ask first.
+        // Some versions of iOS ask first, however late on a slow machine.
         let yes = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Open"].firstMatch
-        if yes.waitForExistence(timeout: 3) { yes.tap() }
+        let end = Date().addingTimeInterval(patience)
+        while !shown.waitForExistence(timeout: 1), Date() < end { if yes.exists { yes.tap() } }
+        XCTAssertTrue(shown.exists, "\(link) never got there")
     }
 
     /// Opens an old invite link and waits until the note can be touched.
     private func openDeadInvite(_ app: XCUIApplication) {
-        tapLink("poopalz://p/goneaway")
         let note = app.staticTexts["This invite has gone down the drain"].firstMatch
-        XCTAssertTrue(note.waitForExistence(timeout: patience))
+        tapLink("poopalz://p/goneaway", until: note)
         wait(for: "isHittable == true", on: note)
     }
 
