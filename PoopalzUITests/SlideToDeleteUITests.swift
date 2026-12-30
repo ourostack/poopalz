@@ -12,8 +12,8 @@ final class SlideToDeleteUITests: XCTestCase {
         return app
     }
 
-    @MainActor private func proof(_ name: String) {
-        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+    @MainActor private func proof(_ app: XCUIApplication, _ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
         (shot.name, shot.lifetime) = (name, .keepAlways)
         add(shot)
     }
@@ -23,12 +23,12 @@ final class SlideToDeleteUITests: XCTestCase {
         let sure = app.buttons["Delete poo"].firstMatch
         let before = row.label
         var delete = showDelete(on: row, in: app, patience: patience)
-        proof("\(name)-shown")
+        proof(app, "\(name)-shown")
         delete.tap()
         XCTAssertTrue(sure.waitForExistence(timeout: patience))
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch.exists, "the question doesn't say \(words)")
         if let others { XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", others)).firstMatch.exists, "the question says \(others)") }
-        proof("\(name)-sure")
+        proof(app, "\(name)-sure")
         app.buttons["Cancel"].firstMatch.tap()
         XCTAssertTrue(sure.waitForNonExistence(timeout: patience))
         XCTAssertEqual(row.label, before, "Cancel changed something")
@@ -41,10 +41,12 @@ final class SlideToDeleteUITests: XCTestCase {
 
     @MainActor func testFromYourLog() {
         let app = launch("me", ["-PoopalzSeedLog", "YES"])
-        let link = app.descendants(matching: .any)["me.log"].firstMatch
-        XCTAssertTrue(link.waitForExistence(timeout: patience))
-        link.tap()
         let rows = app.buttons.matching(identifier: "log.row")
+        let link = app.descendants(matching: .any)["me.log"].firstMatch
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier IN {'me.log', 'log.row'}")).firstMatch.waitForExistence(timeout: patience))
+        // An open iPhone Duo has the log beside Me, with nothing to go back from.
+        let pushed = !rows.firstMatch.exists
+        if pushed { link.tap() }
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: patience))
         waitUntilStill(rows.firstMatch)
         let next = rows.element(boundBy: 1).label
@@ -52,7 +54,7 @@ final class SlideToDeleteUITests: XCTestCase {
         delete(rows.firstMatch, in: app, saying: "from your log", "log-delete")
         let moved = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", next), object: rows.firstMatch)
         XCTAssertEqual(XCTWaiter().wait(for: [moved], timeout: patience), .completed, "it's still in the log")
-        proof("log-delete-gone")
+        proof(app, "log-delete-gone")
 
         // A slide all the way asks too.
         if rowsSlide {
@@ -71,6 +73,7 @@ final class SlideToDeleteUITests: XCTestCase {
         let top = rows.firstMatch.frame.minY
         app.swipeUp()
         XCTAssertTrue(!rows.firstMatch.exists || rows.firstMatch.frame.minY < top - 50 || rows.firstMatch.label != next, "the log doesn't scroll")
+        guard pushed else { return }
         let window = app.windows.firstMatch
         window.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.6))
             .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.6)), withVelocity: 200, thenHoldForDuration: 0)
@@ -96,7 +99,7 @@ final class SlideToDeleteUITests: XCTestCase {
         delete(names.firstMatch, in: app, saying: "The Toilet and your pals' feeds", not: "your log", "toilet-delete")
         XCTAssertTrue(fire.waitForNonExistence(timeout: patience), "it's still in The Toilet")
         XCTAssertNotEqual(names.firstMatch.label.lowercased(), "you")
-        proof("toilet-delete-gone")
+        proof(app, "toilet-delete-gone")
 
         // Pulling for more doesn't bring it back, and pals' can still be reacted to.
         let top = names.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
