@@ -47,6 +47,7 @@ import UIKit
     @ObservationIgnored let isPosing: Bool
     /// He stops for good once he says something that starts like this, for a test that may look seconds later.
     @ObservationIgnored private let holds: String?
+    @ObservationIgnored private var caughtUp = 0.0
     private static let key = "poopalz.show"
     private static let toldKey = "poopalz.showTold"
     private static let specialKey = "poopalz.showSpecial"
@@ -116,6 +117,25 @@ import UIKit
         return false
     }
 
+    /// False if that brought him to what he's to hold. He gets there in small steps, so a stall can't skip it.
+    private func catchUp(to t: Double) -> Bool {
+        guard let holds else {
+            show.tick(at: t)
+            return true
+        }
+        repeat {
+            caughtUp = min(t, caughtUp + 0.1)
+            show.tick(at: caughtUp)
+            if show.said(at: caughtUp)?.text.hasPrefix(holds) == true {
+                heard(caughtUp)
+                (ran, since, pace) = (caughtUp, nil, .off)
+                driver?.cancel()
+                return false
+            }
+        } while caughtUp < t
+        return true
+    }
+
     private func retell(_ now: Date) {
         minute = Int(now.timeIntervalSince1970 / 60)
         show.retell { at in
@@ -128,7 +148,7 @@ import UIKit
     private func act(_ change: (inout Show, Double) -> Void) {
         guard since != nil else { return }
         let t = time()
-        show.tick(at: t)
+        guard catchUp(to: t) else { return }
         change(&show, t)
         guard !isPosing else {
             // Straight to where it would have settled.
@@ -160,12 +180,8 @@ import UIKit
             self.turned = nil
             show.turn(at: t, to: show.kind, speed: 2, clockwise: true)
         }
-        show.tick(at: t)
+        guard catchUp(to: t) else { return nil }
         heard(t)
-        if let holds, says.hasPrefix(holds) {
-            (ran, since, pace) = (t, nil, .off)
-            return nil
-        }
         guard !show.isFastAsleep(at: t) else {
             pace = .off
             return nil
