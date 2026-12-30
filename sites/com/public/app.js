@@ -18,8 +18,8 @@
     ["💥", "explosive", "💥 KABOOM! {name} had an explosive one. Stand back! 💩"],
     ["💩", "good'ol", "💩 {name} dropped a good ol' poo. A classic. 💩"],
   ];
-  // Ari's wheel colours from 2019 and two between them (brand/original/palette.json "wheel", in the wheel's order).
-  const FILLS = ["#9c9a1e", "#8e9d25", "#889f2a", "#81a02f", "#73a33d", "#66a64c", "#54a260", "#598f53", "#5e7b47", "#617241", "#64683a", "#69562d", "#704221"];
+  // The app's colour for each, in the same order (ShowFrame.swift; test/wheel.test.js checks them too).
+  const FILLS = ["#889f2a", "#3c7ac1", "#96303c", "#4eac63", "#4e95b7", "#51554d", "#9c9b00", "#629d1c", "#6b8166", "#2f629c", "#aa1427", "#f89836", "#61afae"];
 
   // The wheel is a dial: turn it (drag or flick) or tap a kind, and the one you chose snaps under the pointer.
   // Then the centre button sends it. Nothing here is random.
@@ -27,15 +27,20 @@
   if (wheel) {
     const ns = "http://www.w3.org/2000/svg";
     const svg = document.createElementNS(ns, "svg");
-    svg.setAttribute("viewBox", "-160 -160 320 320");
+    svg.setAttribute("viewBox", "-200 -200 400 400");
     const disc = document.createElementNS(ns, "g");
     disc.setAttribute("class", "disc");
     const n = TYPES.length, step = 360 / n;
     const pt = (deg, rad) => [Math.sin((deg * Math.PI) / 180) * rad, -Math.cos((deg * Math.PI) / 180) * rad];
-    // His ring, in the proportions of his 2019 "welcome back" artboard: 150 out, 85 in, teal centre inside.
-    const R = 150, r = 85.3, mid = (R + r) / 2;
+    // The ring in the app's own measure (PooWheel.swift): 200 from the middle to the edge.
+    const R = 188, r = R * 0.66, mid = (R + r) / 2;
     const f = (v) => +v.toFixed(2);
-    TYPES.forEach(([emoji], i) => {
+    const kinds = TYPES.map(([emoji], i) => {
+      // The one it's on grows, and its emoji moves out from the middle (brand.css, .kind.on).
+      const kind = document.createElementNS(ns, "g");
+      kind.setAttribute("class", "kind");
+      const [ox, oy] = pt(i * step, 11).map(f);
+      kind.style.setProperty("--out", `${ox}px ${oy}px`);
       const a0 = i * step - step / 2, a1 = a0 + step;
       const [x0, y0] = pt(a0, R), [x1, y1] = pt(a1, R), [x2, y2] = pt(a1, r), [x3, y3] = pt(a0, r);
       const path = document.createElementNS(ns, "path");
@@ -43,25 +48,24 @@
       path.setAttribute("stroke-linejoin", "round");
       path.setAttribute("fill", FILLS[i]);
       path.dataset.index = i;
-      disc.appendChild(path);
+      kind.appendChild(path);
       const [tx, ty] = pt(i * step, mid).map(f);
-      const t = document.createElementNS(ns, "text");
-      t.setAttribute("x", tx); t.setAttribute("y", ty);
+      const spot = document.createElementNS(ns, "g"), upright = document.createElementNS(ns, "g"), t = document.createElementNS(ns, "text");
+      spot.setAttribute("transform", `translate(${tx} ${ty})`);
       t.setAttribute("text-anchor", "middle"); t.setAttribute("dominant-baseline", "central");
-      t.setAttribute("font-size", "27");
+      t.setAttribute("font-size", "31");
       t.setAttribute("class", "emoji");
-      t.setAttribute("transform", `rotate(${i * step} ${tx} ${ty})`);
       t.dataset.index = i;
       t.textContent = emoji;
-      disc.appendChild(t);
+      upright.appendChild(t); spot.appendChild(upright); kind.appendChild(spot); disc.appendChild(kind);
+      return { kind, upright };
     });
-    // No rim and no separate pointer: his teal centre's tip points at the pick.
+    // No rim and no separate pointer: the tip of the teal window points at the pick.
     svg.append(disc);
     const dial = wheel.querySelector("[data-wheel-dial]");
     dial.append(svg);
 
     const tag = wheel.querySelector("[data-wheel-tag]");
-    const pickEmoji = wheel.querySelector("[data-wheel-emoji]");
     const send = wheel.querySelector(".send");
     // Feel: each kind that passes the tip flicks it like a ratchet (and buzzes where the browser can vibrate);
     // landing gives the centre a small bounce. Restarting a CSS animation needs a reflow between class changes.
@@ -71,16 +75,23 @@
     // rot is the disc's rotation in degrees; segment i sits under the pointer when rot = -i * step.
     let rot = 0, anim = 0;
     // Rotate with the SVG transform attribute: it turns about the viewBox origin, the wheel's exact centre.
-    const draw = () => disc.setAttribute("transform", `rotate(${rot})`);
+    // Every emoji stays the right way up.
+    const draw = () => {
+      disc.setAttribute("transform", `rotate(${rot})`);
+      for (const { upright } of kinds) upright.setAttribute("transform", `rotate(${-rot})`);
+    };
     const indexAt = (r) => ((Math.round(-r / step) % n) + n) % n;
     let shown = -1;
     const show = () => {
       const i = indexAt(rot);
       if (i === shown) return;
+      kinds[shown]?.kind.classList.remove("on");
       shown = i;
+      // Last in the disc, so it's drawn over its neighbours. Moved before it grows, or the browser would skip the growing.
+      const { kind } = kinds[i];
+      disc.append(kind); kind.getBoundingClientRect(); kind.classList.add("on");
       const [emoji, name] = TYPES[i];
       tag.textContent = `#${name}`;
-      if (pickEmoji) pickEmoji.textContent = emoji;
       if (live) { replay(send, "tick"); buzz(4); }
       dial.setAttribute("aria-valuenow", i + 1);
       dial.setAttribute("aria-valuetext", `${emoji} ${name}`);
@@ -148,8 +159,12 @@
 
     // Send, and it lands on the pal's phone above what's already there, as the real one would.
     const lock = document.querySelector("[data-lock]");
+    let cheering = 0;
     send.addEventListener("click", () => {
       replay(send, "landed"); buzz(10);
+      send.classList.add("cheers");
+      clearTimeout(cheering);
+      cheering = setTimeout(() => send.classList.remove("cheers"), 1600);
       const li = lock.firstElementChild.cloneNode(true);
       li.className = "new";
       li.querySelector("span").textContent = TYPES[indexAt(rot)][2].replace("{name}", "Ari");
