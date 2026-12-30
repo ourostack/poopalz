@@ -320,6 +320,12 @@ final class AppModel {
                         for (code, name) in ["invitekim": "Kim", "invitesam": "Sam", "invitenoa": "Noa"] { model.invited[code] = Invitee(name: name, contact: "+15550100") }
                     }
                     if config.skipOnboarding { model.finishOnboarding() }
+                    if UserDefaults.standard.bool(forKey: "PoopalzTapNewest") {
+                        await model.refreshFeed()
+                        // They've been and gone, so there's a loo to come in to late.
+                        await fake.setFlushed(Set(model.feed.filter { !$0.mine }.map(\.id)))
+                        model.tapNewestDrop()
+                    }
                     if pretendPings == .broken { await model.noteRegistered(false) }
                 }
             }
