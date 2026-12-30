@@ -3,8 +3,8 @@ import Testing
 @testable import Poopalz
 import PoopalzCore
 
-/// Prints how long a tap could have to wait behind a long log. Other tests share the main thread and add to it, so the limit
-/// is checked in `SavedLogTests`, where a test can try again.
+/// How long a tap could have to wait behind a long log. Other tests share the main thread and add to it, so this only fails
+/// when the app does work on the whole log. `SavedLogTests` checks that a save alone never costs a frame.
 @MainActor @Suite(.serialized) struct LogSaveTimingTests {
     private let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     private let log = GutLog(entries: (0..<1_500).map { GutLogEntry(type: .goodOl, at: Date(timeIntervalSince1970: Double($0) * 3600)) })
@@ -47,13 +47,20 @@ import PoopalzCore
         let defaults = try #require(UserDefaults(suiteName: "poopalz.timing.\(UUID().uuidString)"))
         let model = AppModel(api: FakePoopalzService(), tokens: MemoryTokenStore(), logFile: file, defaults: defaults)
         #expect(model.log.count == 1_500)
-        let pieces = await longestHold {
-            model.logPrivately(.pizza)
-            await model.logSaved()
+        var tries: [Double] = []
+        for _ in 0..<5 {
+            tries.append(await longestHold {
+                model.logPrivately(.pizza)
+                await model.logSaved()
+                if let newest = model.log.entries.last { model.deletePoo(newest.id) }
+                await model.logSaved()
+            })
         }
+        let pieces = tries.min()!
         #expect(!model.logUnsaved)
-        #expect(try file.load().count == 1_501)
-        print("Longest hold of the main thread to save 1,500 entries: \(whole) ms whole, \(pieces) ms in pieces")
+        #expect(try file.load().count == 1_500)
+        #expect(pieces < whole / 5, "The app holds up taps for the whole log")
+        print("Longest hold of the main thread to save 1,500 entries: \(whole) ms whole, \(tries) ms in pieces")
     }
 
     @Test func howLongABackupOfALongLogHoldsTheMainThread() async throws {

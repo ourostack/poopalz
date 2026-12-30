@@ -228,9 +228,9 @@ import Testing
         }
     }
 
-    /// The longest a tap would wait while a log of 6,000 is added to, edited and deleted from.
+    /// The longest a tap would wait while a log of 3,000 is added to, edited and deleted from.
     private func longestHold(_ open: (GutLogFile) -> SavedLog) async throws -> Double {
-        let old = (0..<6_000).map(entry), new = entry(7_000), (edited, removed) = (old[3_000].id, old[4_000].id)
+        let old = (0..<3_000).map(entry), new = entry(7_000), (edited, removed) = (old[1_000].id, old[2_000].id)
         try file.save(GutLog(entries: old))
         let (saved, turns) = (open(file), Turns())
         let taking = Task { await turns.take() }
@@ -246,14 +246,38 @@ import Testing
         return turns.longest
     }
 
-    /// Other tests can work on this thread between two turns, so one good try is enough: a save that holds it up does so every time.
+    /// Twice the longest log we promise this for. Other tests can work on this thread between two turns, so the middle try counts.
     @Test func aLongSaveNeverHoldsUpATap() async throws {
         let frame = 16.0
         var tries: [Double] = []
-        while tries.count < 10, tries.last.map({ $0 >= frame }) ?? true { tries.append(try await longestHold { SavedLog($0) }) }
+        for _ in 0..<5 { tries.append(try await longestHold { SavedLog($0) }) }
+        tries.sort()
         let whole = try await longestHold { SavedLog($0, piece: .max / 3, io: .init($0)) }
-        print("Longest hold to save 6,000 entries: \(tries) ms in pieces, \(whole) ms whole")
-        #expect(tries.last! < frame, "A tap can miss a frame")
+        print("Longest hold to save 3,000 entries: \(tries) ms in pieces, \(whole) ms whole")
+        #expect(tries[2] < frame, "A tap can miss a frame")
         #expect(whole > frame, "This would not notice a save done whole")
+    }
+
+    /// The time above leaves out waiting for a slow disk, so nothing may wait for one on the main thread.
+    @Test func noFileWorkIsDoneOnTheMainThread() async throws {
+        actor Seen {
+            private(set) var work: [String: Bool] = [:]
+            func note(_ name: String, onMain: Bool) { work[name] = onMain || work[name] == true }
+        }
+        let (seen, folder, one) = (Seen(), file.url.deletingLastPathComponent(), entry(1))
+        let real = SavedLog.IO(file)
+        var io = real
+        io.read = { await seen.note("read", onMain: pthread_main_np() != 0); return try await real.read() }
+        io.write = { await seen.note("write", onMain: pthread_main_np() != 0); try await real.write($0) }
+        io.setAside = { await seen.note("set aside", onMain: pthread_main_np() != 0); try await real.setAside() }
+        io.delete = { await seen.note("delete", onMain: pthread_main_np() != 0); try await real.delete() }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("damaged".utf8).write(to: file.url)
+        let saved = SavedLog(file, piece: 1, io: io)
+        saved.change { $0.add(one) }
+        #expect(await saved.saved())
+        saved.erase()
+        #expect(await saved.saved())
+        #expect(await seen.work == ["read": false, "write": false, "set aside": false, "delete": false])
     }
 }
