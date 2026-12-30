@@ -229,6 +229,7 @@ final class AppModel {
         static let tooOld = "poopalz.tooOld"
         static let toDelete = "poopalz.toDelete"
         static let pendingInvite = "poopalz.pendingInvite"
+        static let askedPooping = "poopalz.askedPooping"
         static let usedAnotherAPI = "poopalz.usedAnotherAPI"
     }
 
@@ -268,7 +269,9 @@ final class AppModel {
             // Opened again, the phone still has its account, so the fake must know it too. Otherwise its first answer signs you out.
             let saved = defaults.data(forKey: Keys.account).flatMap { try? JSONDecoder.poopalz.decode(Account.self, from: $0) }
             let fake = FakePoopalzService(seed: seed, account: saved)
-            let pretendPings = UserDefaults.standard.string(forKey: "PoopalzPings").flatMap(Pings.init) ?? (config.skipOnboarding ? .on : nil)
+            // `-PoopalzPings real` asks the simulator itself, so a notification can really show.
+            let askedPings = UserDefaults.standard.string(forKey: "PoopalzPings")
+            let pretendPings = askedPings.flatMap(Pings.init) ?? (config.skipOnboarding && askedPings != "real" ? .on : nil)
             let model = AppModel(api: fake, tokens: MemoryTokenStore("fake-token"), logFile: GutLogFile(url: dir.appendingPathComponent("gut-log.json")), defaults: defaults, permission: pretendPings.map { .pretend($0) } ?? .system, now: fakeNow())
             // The new fake has no backup, which would look like another phone turning it off.
             if let id = saved?.id, !model.backup.isOff(accountID: id) { model.backup.forget(accountID: id) }
@@ -756,6 +759,7 @@ final class AppModel {
         defaults.removeObject(forKey: Keys.name)
         defaults.removeObject(forKey: Keys.pushAsked)
         defaults.removeObject(forKey: Keys.pushAskedAtDrop)
+        defaults.removeObject(forKey: Keys.askedPooping)
         eraseLog(of: logID)
         try? outboxFile.delete()
         step = .hello
@@ -1559,6 +1563,11 @@ final class AppModel {
             quickPick = QuickDrop.kind(in: url)
             return
         }
+        if url.scheme == "poopalz", url.host() == "pooping" {
+            poopingRun = PoopingRun(rawValue: url.lastPathComponent)
+            tryingPooping = nil
+            return
+        }
         if let link = AccountEmailLink.token(in: url, hosts: [InviteLink.host, "www.\(InviteLink.host)"]) {
             Task { await openSignInLink(link) }
             return
@@ -1930,6 +1939,40 @@ final class AppModel {
             telemetry.countOnceADay(event, at: now())
         }
     }
+
+    // MARK: "pooping?"
+
+    /// Whether the question can show here. `broken` is only about hearing from pals: this one comes from the phone itself.
+    var canAskPooping: Bool { pings == .on || pings == .broken }
+
+    /// Until when a run of the shortcut is somebody trying it out, which always shows the question.
+    @ObservationIgnored private var tryingPooping: Date?
+
+    /// A chosen app was opened, and Shortcuts said so but not which. Nothing about this leaves the phone, so nothing counts it.
+    func askIfPooping() async {
+        guard isOnboarded, await permission.status() == .on, isOnboarded else { return }
+        if let until = tryingPooping, now() < until {
+            tryingPooping = nil
+            return await permission.showPooping()
+        }
+        guard PoopingAsk.shouldAsk(at: now(), log: log.entries, lastAsked: defaults.object(forKey: Keys.askedPooping) as? Date) else { return }
+        // Before it shows, so two apps opened together ask once.
+        defaults.set(now(), forKey: Keys.askedPooping)
+        await permission.showPooping()
+    }
+
+    /// Shows it once so they can see it. Today's ask is still to come.
+    func tryPooping() async { await permission.showPooping() }
+
+    /// The next run of the shortcut is them trying it. Shortcuts may first ask whether to allow it.
+    func tryPoopingShortcut() {
+        poopingRun = nil
+        tryingPooping = now() + 120
+    }
+
+    /// How that went, once Shortcuts has come back to say so.
+    enum PoopingRun: String { case worked, failed }
+    private(set) var poopingRun: PoopingRun?
 
     func noteRegistered(_ worked: Bool) async {
         registered = worked

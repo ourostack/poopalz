@@ -27,11 +27,13 @@ struct AppModelTests {
         var asked = 0
         var registered = 0
         var openedSettings = 0
+        var showedPooping = 0
         var permission: PushPermission {
             PushPermission(status: { !self.answered ? .neverAsked : self.says ? .on : .off },
                            ask: { self.asked += 1; self.answered = true; return self.says },
                            register: { if self.answered && self.says { self.registered += 1 } },
-                           openSettings: { self.openedSettings += 1 })
+                           openSettings: { self.openedSettings += 1 },
+                           showPooping: { self.showedPooping += 1 })
         }
     }
 
@@ -1588,6 +1590,61 @@ struct AppModelTests {
     }
 
     /// Someone signs in on this phone as `id`, on a service of their own unless there's one to come back to.
+    /// The ready-made shortcut runs this each time a chosen app opens.
+    @Test func poopingIsAskedOnceADayAndTryingItDoesntCount() async throws {
+        let phone = Phone()
+        phone.answered = true
+        var clock = Calendar.current.date(bySettingHour: 10, minute: 0, second: 0, of: Date())!
+        let model = AppModel(api: FakePoopalzService(), tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, permission: phone.permission, now: { clock })
+        await model.askIfPooping()
+        #expect(phone.showedPooping == 0, "signed out")
+        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        try await model.createAccount(name: "Ari", handle: "poopalz_ari")
+        model.finishOnboarding()
+
+        await model.tryPooping()
+        model.tryPoopingShortcut()
+        await model.askIfPooping()
+        #expect(phone.showedPooping == 2, "trying it always shows it")
+        await model.askIfPooping()
+        #expect(phone.showedPooping == 3, "and today's ask was still to come")
+        await model.askIfPooping()
+        #expect(phone.showedPooping == 3)
+
+        clock += 24 * 3600
+        model.logPrivately(.perfect)
+        await model.askIfPooping()
+        #expect(phone.showedPooping == 3, "just been")
+        clock += 5 * 3600
+        phone.says = false
+        await model.askIfPooping()
+        phone.says = true
+        await model.askIfPooping()
+        #expect(phone.showedPooping == 4, "pings being off used nothing up")
+    }
+
+    /// Shortcuts comes back to say how "Run it once" went. A run that never happened mustn't leave the next one a free go.
+    @Test func runningTheShortcutOnceSaysHowItWent() async throws {
+        let phone = Phone()
+        phone.answered = true
+        let night = Calendar.current.date(bySettingHour: 3, minute: 0, second: 0, of: Date())!
+        let model = AppModel(api: FakePoopalzService(), tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, permission: phone.permission, now: { night })
+        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        try await model.createAccount(name: "Ari", handle: "poopalz_ari")
+        model.finishOnboarding()
+        model.tab = .me
+        model.tryPoopingShortcut()
+        model.open(URL(string: "poopalz://pooping/failed")!)
+        #expect(model.poopingRun == .failed)
+        #expect(model.tab == .me)
+        await model.askIfPooping()
+        #expect(phone.showedPooping == 0)
+        model.tryPoopingShortcut()
+        #expect(model.poopingRun == nil)
+        model.open(URL(string: "poopalz://pooping/worked")!)
+        #expect(model.poopingRun == .worked)
+    }
+
     private func signIn(as id: String, on fake: FakePoopalzService? = nil) async throws -> AppModel {
         let model = model(fake ?? service(for: id))
         try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))

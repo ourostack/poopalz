@@ -54,6 +54,19 @@ struct LogPrivatelyIntent: AppIntent {
     }
 }
 
+/// Asks "pooping?" if it's likely. The ready-made shortcut runs it as somebody opens an app they scroll, and never says which.
+/// Every shortcut people have added finds it by this name (`shortcut/make.py`), so it can't be renamed.
+struct AskPoopingIntent: AppIntent {
+    static let title: LocalizedStringResource = "Ask If I'm Pooping"
+    static let description = IntentDescription("Shows a small \"pooping?\" around when you usually go, once a day at most. Tap it to open the wheel.")
+    @Dependency private var model: AppModel
+
+    @MainActor func perform() async throws -> some IntentResult {
+        await model.askIfPooping()
+        return .result()
+    }
+}
+
 enum DropIntentError: Error, CustomLocalizedStringResourceConvertible {
     case signedOut
 

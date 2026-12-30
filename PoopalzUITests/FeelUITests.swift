@@ -6,7 +6,7 @@ import XCTest
 @MainActor
 final class FeelUITests: XCTestCase {
     /// What `-PoopalzTab` opens, and what shows once it has.
-    private static let screens = [("wheel", "wheel.drop"), ("dropped", "celebration.done"), ("feed", "feed.react"), ("pals", "pals.addButton"), ("me", "me.count"), ("settings", "me.telemetry")]
+    private static let screens = [("wheel", "wheel.drop"), ("dropped", "celebration.done"), ("feed", "feed.react"), ("pals", "pals.addButton"), ("me", "me.count"), ("settings", "me.telemetry"), ("pooping", "pooping.try")]
 
     private func onEveryScreen(except skipped: Set<String> = [], adding arguments: [String] = [], picture: Bool = false, _ check: (OuroFeel) -> Void) {
         continueAfterFailure = true
@@ -14,7 +14,7 @@ final class FeelUITests: XCTestCase {
             XCTContext.runActivity(named: tab) { _ in
                 let app = XCUIApplication()
                 app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES",
-                                       "-PoopalzSeedPals", "YES", "-PoopalzSeedLog", "YES", "-PoopalzTab", ["dropped": "wheel", "settings": "me"][tab] ?? tab] + arguments
+                                       "-PoopalzSeedPals", "YES", "-PoopalzSeedLog", "YES", "-PoopalzTab", ["dropped": "wheel", "settings": "me", "pooping": "me"][tab] ?? tab] + arguments
                 app.launch()
                 // The loo, which covers the wheel once you've dropped.
                 if tab == "dropped" {
@@ -29,6 +29,13 @@ final class FeelUITests: XCTestCase {
                     // Not open by now is a longer freeze, or a tap the simulator lost while Poopalz went on answering (#358).
                     guard app.descendants(matching: .any)[landmark].firstMatch.waitForExistence(timeout: patience) else { return XCTFail("Settings didn't open in \(Int(patience)) s") }
                     XCTAssertLessThan(Date().timeIntervalSince(tapped), 15, "Settings froze as it opened")
+                }
+                if tab == "pooping" {
+                    XCTAssertTrue(app.buttons["me.settings"].waitForExistence(timeout: patience), "Me didn't open")
+                    app.buttons["me.settings"].tap()
+                    XCTAssertTrue(app.buttons["settings.pooping"].waitForExistence(timeout: patience), "Settings has no row for it")
+                    waitUntilStill(app.buttons["settings.pooping"])
+                    app.buttons["settings.pooping"].tap()
                 }
                 XCTAssertTrue(app.descendants(matching: .any)[landmark].firstMatch.waitForExistence(timeout: patience), "\(tab) didn't open")
                 // By name alone: on the iPhone Duo's cover the tabs are plain buttons, with no tab bar around them.

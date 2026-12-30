@@ -163,6 +163,11 @@ enum Links {
     static let healthPrivacy = URL(string: "https://poopalz.org/health-privacy")!
     static let findingPals = URL(string: "https://poopalz.org/privacy#finding-pals")!
     static let support = URL(string: "https://poopalz.com/support")!
+    static let shortcuts = URL(string: "shortcuts://")!
+    /// The ready-made "pooping?" (`shortcut/README.md`).
+    static let poopingShortcut = URL(string: "https://www.icloud.com/shortcuts/")!
+    /// Runs "pooping?" and comes back to say how it went.
+    static let runPoopingShortcut = URL(string: "shortcuts://x-callback-url/run-shortcut?name=pooping%3F&x-success=poopalz%3A%2F%2Fpooping%2Fworked&x-cancel=poopalz%3A%2F%2Fpooping%2Ffailed&x-error=poopalz%3A%2F%2Fpooping%2Ffailed")!
     /// An email, with the version on it.
     static let tellUs = URL(string: "mailto:support@poopalz.com?subject=\("Poopalz idea (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"))".addingPercentEncoding(withAllowedCharacters: .alphanumerics)!)")!
 }
@@ -190,7 +195,7 @@ struct PingsRow: View {
 }
 
 /// A row on Me that goes somewhere.
-private struct MeRow: View {
+struct MeRow: View {
     let title: String
     let detail: String?
     let systemImage: String

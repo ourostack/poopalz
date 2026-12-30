@@ -14,6 +14,8 @@ struct PushPermission {
     var register: @MainActor () async -> Void
     /// Poopalz's notifications in the iPhone's Settings.
     var openSettings: @MainActor () async -> Void
+    /// Shows "pooping?" now. It's this phone's own, so nothing is sent anywhere.
+    var showPooping: @MainActor () async -> Void = { try? await UNUserNotificationCenter.current().add(PoopingQuestion.request) }
 
     static let system = PushPermission(
         status: {
@@ -41,6 +43,19 @@ struct PushPermission {
         case .on, .broken: .on
         }
         return PushPermission(status: { status }, ask: { status = .on; return true }, register: {}, openSettings: system.openSettings)
+    }
+}
+
+/// The "pooping?" that drops over whatever you're scrolling. A tap opens the wheel.
+enum PoopingQuestion {
+    static let id = "pooping"
+
+    /// No sound: you're on the loo.
+    static var request: UNNotificationRequest {
+        let content = UNMutableNotificationContent()
+        content.title = "pooping?"
+        content.body = "Tap to open the wheel."
+        return UNNotificationRequest(identifier: id, content: content, trigger: nil)
     }
 }
 
