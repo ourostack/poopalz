@@ -1,12 +1,13 @@
 <!DOCTYPE html>
-<html lang="en" class="light">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Poopalz support</title>
 <meta name="description" content="Help with signing in, pal invites, blocking or reporting someone, and deleting your account.">
 <link rel="canonical" href="https://poopalz.com/support">
-<meta name="theme-color" content="#fcf5eb">
+<meta name="theme-color" content="#fcf5eb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1e140e" media="(prefers-color-scheme: dark)">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Poopalz">
 <meta property="og:title" content="Poopalz support">
@@ -24,58 +25,56 @@
 <link rel="stylesheet" href="/ouro/ouro-plain.css">
 <link rel="stylesheet" href="/brand.css">
 <link rel="preload" href="/fonts/atkinson-next.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/figtree.woff2" as="font" type="font/woff2" crossorigin>
 <script src="/app.js" defer></script>
 </head>
 <body class="ouro-site">
 <script src="/ouro/ouro-fragment-focus.js"></script>
 <a class="ouro-skip-link" href="#main">Skip to content</a>
 <header class="ouro-page ouro-site-head">
-  <a class="logo" href="/"><img src="/img/wordmark.svg" alt="PooPalz home" width="1292" height="300"></a>
+  <a class="logo" href="/"><picture><source srcset="/img/wordmark-on-dark.svg" media="(prefers-color-scheme: dark)"><img src="/img/wordmark.svg" alt="PooPalz home" width="1292" height="300"></picture></a>
   <nav aria-label="Main">
-    <a class="ouro-nav-link" href="/#how">How it works</a>
-    <a class="ouro-nav-link" href="/get">Get Poopalz</a>
-    <a class="ouro-nav-link" href="https://poopalz.org">Gut health</a>
+    <a class="ouro-nav-link" href="/">The app</a>
+    <a class="ouro-nav-link" href="https://poopalz.org/">Gut health</a>
+    <a class="ouro-nav-link" href="/support" aria-current="page">Help</a>
   </nav>
+  <a class="ouro-button ouro-button-secondary" href="/#get">Get Poopalz</a>
 </header>
 <main id="main" tabindex="-1" class="ouro-page ouro-focus-target">
   <h1>Support</h1>
-  <p class="ouro-lede">Stuck, found a bug, or want your data gone? Here's how.</p>
+  <p class="ouro-lede">Stuck, found a bug, or want your data gone? If it isn't below, email <a href="mailto:support@poopalz.com">support@poopalz.com</a>, and leave out health details.</p>
+  <nav class="toc" aria-label="Quick answers">
+    <a class="ouro-nav-link" href="#signin">Can't sign in</a>
+    <a class="ouro-nav-link" href="#block">Block or report</a>
+    <a class="ouro-nav-link" href="#delete">Delete my account</a>
+  </nav>
   <dl class="faq">
-    <dt>I didn't get my TestFlight email</dt>
-    <dd>Check spam for an email from TestFlight. Still nothing after ten minutes? Send your email again on the <a href="/beta">beta page</a>; if you're already in, it'll say so.</dd>
-    <dt>A pal invite didn't open the app</dt>
-    <dd>Links open the app when you tap them in Messages, Mail or Notes. If you opened one in Safari, go back to the message and tap it there.</dd>
-    <dt>My sign-in code didn't come, or didn't work</dt>
-    <dd>For an email, check spam first. A code or link works once, for 15 minutes, and only on the iPhone that asked for it. If it's run out, ask for a new one in the app. We can only text US and Canadian numbers so far, so anywhere else, use your email.</dd>
-    <dt>I got a new phone</dt>
-    <dd>Sign in the same way you did before and your handle and pals come back. Your private log comes back too, as long as iCloud Keychain is on and "Back up my log" is on: open Me, then Settings. If it asks for a key, copy it from your old phone: Me, Settings, Backed up, Copy my key. On an older version there's no Settings button, and it's all lower down on Me. We can't open your log, so we can't recover it without that key.</dd>
-    <dt>Can I use Siri?</dt>
-    <dd>Yes. Say "Drop one in Poopalz" and it checks with you, then tells your pals. Say "Log one privately in Poopalz" and it tells nobody. Both are in the Shortcuts app too.</dd>
-    <dt>One pal goes a lot. Can I turn down the pings?</dt>
-    <dd>In My Pals, tap the three dots next to them and pick Mute. You stay pals and still see their drops in the feed. They won't know.</dd>
-    <dt>Someone's being gross (the bad kind)</dt>
-    <dd>In My Pals, tap the three dots next to them and pick Block or Report. Either way you stop seeing each other right there and then. We look at every report within a day.</dd>
-    <dt>How do I delete my account?</dt>
-    <dd>In the app, open Me, then Settings, and tap Delete account. On an older version it's lower down on Me. It removes how you sign in, your name and handle, your pals and everything you sent them from our servers, and your private log from your phone.</dd>
-    <dt>Is Poopalz giving me medical advice?</dt>
-    <dd>No. Poopalz is for fun and everyday wellness and doesn't diagnose anything. For signs worth a doctor's visit, see <a href="https://poopalz.org/checkup">poopalz.org/checkup</a>.</dd>
-    <dt>Something else</dt>
-    <dd>Email <a href="mailto:support@poopalz.com">support@poopalz.com</a> and we'll answer. Leave out health details; we don't need them.</dd>
+    <div><dt>I didn't get my TestFlight email</dt>
+      <dd>Check spam for an email from TestFlight. Still nothing after ten minutes? On your iPhone you can skip the email: <a href="/get?go=1">get Poopalz here</a>. Or send your email again on the <a href="/beta">beta page</a>; if you're already in, it'll say so.</dd></div>
+    <div><dt>A pal invite didn't open the app</dt>
+      <dd>Links open the app when you tap them in Messages, Mail or Notes. If you opened one in Safari, go back to the message and tap it there.</dd></div>
+    <div id="signin"><dt>My sign-in code didn't come, or didn't work</dt>
+      <dd>For an email, check spam first. A code or link works once, for 15 minutes, and only on the iPhone that asked for it. If it's run out, ask for a new one in the app. We can only text US and Canadian numbers so far, so anywhere else, use your email.</dd></div>
+    <div><dt>I got a new phone</dt>
+      <dd>Sign in the same way you did before and your handle and pals come back. Your private log comes back too, if your old phone had iCloud Keychain and "Back up my log" (Me, then Settings) turned on. If it asks for a key, copy it from there: Me, Settings, Backed up, Copy my key. Keep the old phone until you can see your log on the new one. Private pictures aren't backed up, so they stay on the old phone. On an older version there's no Settings button, and it's all lower down on Me. We can't open your log, so we can't recover it without that key.</dd></div>
+    <div><dt>Can I use Siri?</dt>
+      <dd>Yes. Say "Drop one in Poopalz" and it checks with you, then tells your pals. Say "Log one privately in Poopalz" and it tells nobody. Both are in the Shortcuts app too.</dd></div>
+    <div><dt>One pal goes a lot. Can I turn down the pings?</dt>
+      <dd>In My Pals, tap the three dots next to them and pick Mute. You stay pals and still see their drops in the feed. They won't know.</dd></div>
+    <div id="block"><dt>How do I block or report someone?</dt>
+      <dd>If someone's being gross (the bad kind), go to My Pals, tap the three dots next to them and pick Block or Report. Either way you stop seeing each other right there and then. We look at every report within a day.</dd></div>
+    <div id="delete"><dt>How do I delete my account?</dt>
+      <dd>In the app, open Me, then Settings, and tap Delete account. On an older version it's lower down on Me. Your account, pals, log and everything you sent go from our servers and that phone. Open the app on any other phones to clear them too. Our database's history holds deleted things for up to 30 days. Reports, support mail and any list you're still on stay until you email us to delete them. If you showed a pal the details of a poo, they can keep those. <a href="https://poopalz.org/privacy#deleting-everything">More about deleting</a>.</dd></div>
+    <div><dt>Is Poopalz giving me medical advice?</dt>
+      <dd>No. Poopalz is for fun and everyday wellness and doesn't diagnose anything. For signs worth a doctor's visit, see <a href="https://poopalz.org/checkup">poopalz.org/checkup</a>.</dd></div>
+    <div><dt>Something else</dt>
+      <dd>Email <a href="mailto:support@poopalz.com">support@poopalz.com</a> and we'll answer. Leave out health details; we don't need them.</dd></div>
   </dl>
 </main>
 <footer class="ouro-site-foot">
   <div class="ouro-page">
-    <p class="org">The serious side lives at <a href="https://poopalz.org">poopalz.org</a>.</p>
-    <p>When to see a doctor, why screening starts at 45, and how we keep your log private.</p>
-    <nav aria-label="More">
-      <a class="ouro-nav-link" href="/get">Get Poopalz</a>
-      <a class="ouro-nav-link" href="/support">Support</a>
-      <a class="ouro-nav-link" href="/brand">Brand</a>
-      <a class="ouro-nav-link" href="https://poopalz.org/sources">Health sources</a>
-      <a class="ouro-nav-link" href="https://poopalz.org/privacy">Privacy</a>
-      <a class="ouro-nav-link" href="https://poopalz.org/health-privacy">Health data</a>
-      <a class="ouro-nav-link" href="https://poopalz.org/about">About Poopalz</a>
-    </nav>
+    <nav aria-labelledby="foot-app"><h2 id="foot-app">The app</h2><a class="ouro-nav-link" href="/#get">Get Poopalz</a><a class="ouro-nav-link" href="/support">Help</a><a class="ouro-nav-link" href="/brand">Brand</a><a class="ouro-nav-link" href="https://poopalz.org/privacy">Privacy</a><a class="ouro-nav-link" href="https://poopalz.org/health-privacy">Health data</a><a class="ouro-nav-link" href="https://poopalz.org/about">About</a></nav>
+    <nav aria-labelledby="foot-gut"><h2 id="foot-gut">Gut health</h2><a class="ouro-nav-link" href="https://poopalz.org/">Is my poo normal?</a><a class="ouro-nav-link" href="https://poopalz.org/checkup">When to see a doctor</a><a class="ouro-nav-link" href="https://poopalz.org/45">The 45 Club</a><a class="ouro-nav-link" href="https://poopalz.org/sources">Sources</a></nav>
     <p class="fine">Poopalz is for fun and everyday wellness. It doesn't diagnose anything. If something feels wrong, talk to a doctor. No ads, no trackers.</p>
   </div>
 </footer>
