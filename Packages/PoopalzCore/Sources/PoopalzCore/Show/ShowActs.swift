@@ -53,6 +53,8 @@ extension Show {
         var pull = Pull.oops
         var side = 1.0
         var face: Face?
+        /// How far his legs have run or he has turned over, up to `woundAt`. Kept as it goes, as the wheel's speed changes under him.
+        var wound = 0.0, woundAt = -9.0
     }
 
     struct Stance: Sendable, Equatable {
@@ -167,8 +169,26 @@ extension Show {
         if isStill { return calmly(a, t) }
         let now = acting(a, t)
         guard let shift = a.shift, t < shift.at + 0.7 else { return now }
-        return between(shift.from, now, Self.settle(t - shift.at))
+        let e = Self.settle(t - shift.at)
+        var out = between(shift.from, now, e)
+        out.spin += shift.turned * (1 - e)
+        return out
     }
+
+    /// The short way round, from -180 to 180.
+    static func short(_ degrees: Double) -> Double { degrees - (degrees / 360).rounded() * 360 }
+
+    /// How far he's run or turned over by now, before anything of his own.
+    func wound(_ d: Doing, _ t: Double) -> Double {
+        let rate = switch d.act {
+        case .tumble: min(900, speed) * direction
+        case .run: 7 + speed / 45
+        default: 0.0
+        }
+        return d.wound + max(0, t - d.woundAt) * rate
+    }
+    /// A visitor goes over the other way, and quicker.
+    static func over(_ who: Who) -> Double { who == .me ? 1 : -1.4 }
 
     /// With Reduce Motion only the newest change is ever on its way, from whatever was on screen as it began. One fade over another
     /// would show him in the wrong place.
@@ -189,9 +209,8 @@ extension Show {
         func mix(_ a: Double, _ b: Double) -> Double { a + (b - a) * e }
         // He weighs something, so he grows and rises from a standstill.
         let k = a.doing.act.snap * (t - a.doing.at), heavy = 1 - (1 + k) * exp(-k)
-        // The short way back up.
-        let turned = (old.spin + 180).truncatingRemainder(dividingBy: 360), left = (turned + 360).truncatingRemainder(dividingBy: 360) - 180
-        return Stance(pose: old.pose.toward(now.pose, e), x: mix(old.x, now.x), y: old.y + (now.y - old.y) * heavy, h: old.h + (now.h - old.h) * heavy, spin: now.spin != 0 ? now.spin : left * (1 - e),
+        let left = Self.short(old.spin)
+        return Stance(pose: old.pose.toward(now.pose, e), x: mix(old.x, now.x), y: old.y + (now.y - old.y) * heavy, h: old.h + (now.h - old.h) * heavy, spin: a.doing.act == .tumble ? now.spin : left * (1 - e),
                       opacity: mix(old.opacity, now.opacity), face: now.face, look: now.look)
     }
 
@@ -242,13 +261,13 @@ extension Show {
         case .run:
             let face: Face = speed > 420 ? .surprised : .grin
             if isStill { return Move(pose: stand.arms(Arm(75, 95), Arm(75, 95)), face: face) }
-            let f = Self.clamp(speed / 600, 0.35, 1), phase = u * (7 + speed / 45) * (isMe ? 1 : 1.25) + (isMe ? 0 : 1.3), swing = sin(phase)
+            let f = Self.clamp(speed / 600, 0.35, 1), phase = wound(d, t) * (isMe ? 1 : 1.25) + (isMe ? 0 : 1.3), swing = sin(phase)
             let pose = Self.striding(phase, 44, stand.arms(Arm(55 + swing * 38, 70), Arm(55 - swing * 38, 70))).with { $0.tilt = direction * f * 13 }
             return Move(pose: pose, x: isMe ? (guest == nil ? 0 : Self.aside) : Self.spot - direction * f * 7 + sin(u * 3) * 4, y: 62, h: mine(112), face: face)
         case .tumble:
             let pose = Pose(left: Arm(120, 10), right: Arm(120, 10), legL: 38, legR: -38, squash: 1.02, face: .surprised)
             return Move(pose: pose, x: isMe ? (guest == nil ? 0 : Self.aside) : -44 + m * sin(u * 5) * 16, y: isMe ? 50 : 34 + m * cos(u * 4) * 16, h: mine(96),
-                        spin: m * (isMe ? 1 : -1.4) * u * min(900, speed) * direction, face: .surprised)
+                        spin: m * Self.over(a.who) * wound(d, t), face: .surprised)
         case .dizzy:
             let o = isMe ? 0 : 1.7
             let pose = Pose(left: Arm(40, -20), right: Arm(40, -20), legL: 12, legR: -12, tilt: m * sin(t * 5.9 + o) * 14, face: .surprised)

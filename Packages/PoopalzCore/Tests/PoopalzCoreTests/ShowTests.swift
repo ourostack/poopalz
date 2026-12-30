@@ -136,6 +136,31 @@ struct ShowTests {
         #expect(changes == 2)
     }
 
+    /// The answer came while the phone was away, so he never got to jump.
+    @Test func heHasChangedAfterTheLooEvenIfHeNeverJumped() {
+        var show = Show(seed: 1)
+        show.open(at: 0, .init(name: "Ari", hour: 9, day: 3))
+        let was = show.outfit
+        show.send(at: 5, saying: "Gone.", isSure: false)
+        show.tick(at: 5.2)
+        show.again(at: 5.3)
+        #expect(show.outfit != was)
+    }
+
+    /// Behind BACK IN 5 he changes once, however long you're away meanwhile.
+    @Test func anOutfitNobodySawIsNotSpent() {
+        var show = Show(seed: 1)
+        show.open(at: 0, .init(name: "Ari", hour: 9, day: 3))
+        for i in 0..<10 { show.tick(at: 5 + Double(i) / 5); show.poke(at: 5 + Double(i) / 5, 0, 30) }
+        for i in 0..<20 where show.phase != .out { show.tick(at: 7 + Double(i) / 10) }
+        #expect(show.phase == .out)
+        let was = show.outfit
+        show.changeWhileAway()
+        #expect(show.outfit == was)
+        for i in 0..<80 { show.tick(at: 9 + Double(i) / 10) }
+        #expect(show.outfit != was)
+    }
+
     @Test func heTalksAboutItOnceADay() {
         var show = Show(seed: 1)
         #expect(show.tells(on: 5) && !show.tells(on: 5) && show.tells(on: 6))

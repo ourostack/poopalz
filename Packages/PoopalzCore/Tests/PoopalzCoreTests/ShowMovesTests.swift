@@ -95,6 +95,62 @@ struct ShowMovesTests {
         }
     }
 
+    /// Sped up, turned back, slowed and stopped in the middle of a tumble, he goes on from the way up he was, and his legs keep going.
+    @Test(arguments: [true, false]) func aTumbleIsNeverTurnedOverInOneGo(isAlone: Bool) {
+        var show = Show(seed: 4), last: [Show.Who: Double] = [:], legs: [Double] = []
+        show.enter(at: 0, saying: "Hi")
+        if !isAlone { show.visit(at: 2, [.init(name: "Felix", kind: .goodOl, when: "a while ago")]) }
+        for i in 960..<1800 {
+            let t = Double(i) / 120, n = i - 960
+            show.tick(at: t)
+            switch n {
+            case 0: show.turn(at: t, to: .goodOl, speed: 900, clockwise: true, by: 8)
+            case 40: show.turn(at: t, to: .goodOl, speed: 900, clockwise: false, by: 8)
+            case 41..<300: show.turn(at: t, to: .goodOl, speed: 900 - Double(n - 40) * 2.2, clockwise: false, by: 4)
+            case 300: show.turn(at: t, to: .goodOl, speed: 1200, clockwise: true, by: 8)
+            case 345:
+                show.turn(at: t, to: .goodOl, speed: 0, clockwise: true)
+                show.land(at: t)
+            // Off again before he's upright.
+            case 355: show.turn(at: t, to: .goodOl, speed: 1000, clockwise: false, by: 8)
+            case 400..<600: show.turn(at: t, to: .goodOl, speed: 600 - Double(n - 400), clockwise: false, by: 4)
+            case 600:
+                show.turn(at: t, to: .goodOl, speed: 0, clockwise: true)
+                show.land(at: t)
+            default: break
+            }
+            for a in show.all {
+                let spin = show.stance(a, t).spin
+                if let was = last[a.who] { #expect(abs(Show.short(spin - was)) < 25, "\(a.who) turned \(Show.short(spin - was)) at \(n)") }
+                last[a.who] = spin
+            }
+        }
+        // Run, with the wheel slowing down all the while.
+        for i in 1920..<2040 {
+            let t = Double(i) / 120
+            show.tick(at: t)
+            show.turn(at: t, to: .goodOl, speed: 320 - Double(i - 1920), clockwise: true, by: 2)
+            legs.append(show.stance(show.me, t).pose.legL)
+        }
+        #expect(legs.suffix(90).max()! - legs.suffix(90).min()! > 60)
+    }
+
+    /// He's each kind as your finger gets there, with his things, before you let go. Letting go doesn't start him again.
+    @Test(arguments: ShowTests.kinds, [false, true]) func turnedSlowlyHeIsEachKindBeforeYouLetGo(kind: PooType, isStill: Bool) {
+        var show = Show(seed: 4, isStill: isStill)
+        show.enter(at: 0, saying: "Hi")
+        show.tick(at: 5)
+        show.turn(at: 5, to: kind == .goodOl ? .coffee : .goodOl, speed: 0, clockwise: true)
+        show.land(at: 5)
+        for i in 0...8 { show.turn(at: 8 + Double(i) / 10, to: kind, speed: 40, clockwise: true, by: 4) }
+        let held = show.stance(show.me, 8.8), scene = Show.scene(kind)
+        #expect(abs(held.h - scene.h) < 2 && abs(held.x - scene.x) < 3 && held.opacity > 0.99)
+        #expect(show.there(kind, 8.8) > 0.99)
+        show.turn(at: 8.8, to: kind, speed: 0, clockwise: true)
+        show.land(at: 8.8)
+        #expect(show.there(kind, 8.8) > 0.99 && abs(show.stance(show.me, 8.8).h - held.h) < 0.1)
+    }
+
     /// With Reduce Motion he fades out and in once, however quickly the wheel stops after the turn.
     @Test(arguments: ShowTests.kinds, [0.05, 0.1, 0.2, 0.3, 0.6]) func theCalmWayFadesOnce(kind: PooType, after: Double) {
         for to in ShowTests.kinds where to != kind {

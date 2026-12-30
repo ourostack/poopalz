@@ -105,7 +105,7 @@ import UIKit
                 return false
             }
             // Long enough gone to have changed while you weren't looking.
-            if !isBack, away > Self.quickLook { act { show, _ in show.change() } }
+            if !isBack, away >= Self.quickLook { act { show, _ in show.changeWhileAway() } }
             retell(now)
             if let question, !show.isWaiting { ask(question) } else if question == nil, show.isWaiting { answer("Where were we?") }
             run()

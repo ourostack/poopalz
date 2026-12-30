@@ -105,7 +105,7 @@ public struct Show: Sendable {
     public private(set) var kind = PooType.goodOl
     var speed = 0.0, direction = 1.0
     private var band = 0
-    /// When the wheel stopped on this kind, or 0 while it hasn't.
+    /// When he became this kind, or 0 while the wheel's going too fast for that.
     var settled = 0.0
     /// What's behind him, and what's out on stage with him.
     var tint = Moving(Show.color(of: .goodOl)), props: [Prop] = []
@@ -151,6 +151,9 @@ public struct Show: Sendable {
 
     /// Something else on, and never while anybody's looking. He wears them all before any comes round again.
     public mutating func change() { (outfit, hasShownOutfit) = (Outfit.allCases[pick("outfit", of: Outfit.allCases.count)], false) }
+
+    /// You've been away for a while. Off behind his sign, he's changing already.
+    public mutating func changeWhileAway() { if phase != .out { change() } }
 
     /// If he's to say anything about it, which is once a day.
     mutating func tells(on day: Int) -> Bool {
@@ -224,6 +227,7 @@ public struct Show: Sendable {
         let now = stance(actor, t)
         var doing = Doing(act: act, at: t, x0: now.x)
         more(&doing)
+        (doing.woundAt, doing.wound) = (t, act == .tumble ? Self.short(now.spin) / Self.over(who) : 0)
         alter(who) {
             ($0.from, $0.doing, $0.shift) = (now, doing, nil)
             if [.home, .run, .tumble, .walk].contains(act) { $0.looking = nil }
@@ -389,16 +393,22 @@ public struct Show: Sendable {
     public mutating func turn(at t: Double, to kind: PooType, speed: Double, clockwise: Bool, by degrees: Double = 0) { smoothly(t) { $0.doTurn(at: t, to: kind, speed: speed, clockwise: clockwise, by: degrees) } }
     private mutating func doTurn(at t: Double, to kind: PooType, speed: Double, clockwise: Bool, by degrees: Double = 0) {
         toured += degrees
-        if kind != self.kind {
+        for who in [Who.me, .guest] {
+            guard let wound = one(who).map({ wound($0.doing, t) }) else { continue }
+            alter(who) { ($0.doing.wound, $0.doing.woundAt) = (wound, max(t, $0.doing.woundAt)) }
+        }
+        let was = band, isNew = kind != self.kind
+        if isNew {
             self.kind = kind
             nod(.me, t, clockwise ? 60 : -60)
             nod(.guest, t + 0.08, clockwise ? 70 : -70)
-            settled = 0
         }
-        let now = speed > 820 ? 4 : speed > 330 ? 3 : speed > 150 ? 2 : speed > 1 ? 1 : 0, was = band
+        let now = speed > 820 ? 4 : speed > 330 ? 3 : speed > 150 ? 2 : speed > 1 ? 1 : 0
         (self.speed, band) = (speed, now)
         if speed > 1 { direction = clockwise ? 1 : -1 }
-        if now > 0 { (settled, lastTouch) = (0, t) }
+        if now > 0 { lastTouch = t }
+        // Turned slowly, he's each kind as you reach it. Any quicker and he'd never get there. On his way in, that waits for him.
+        if now >= 2 { settled = 0 } else if speed < 100, isNew || settled == 0 { settled = max(t, settled) } else if isNew { settled = 0 }
         guard now != was, phase != .out, phase != .asleep else { return }
         if now >= 2, phase != .on { stop(t) }
         let pair = [Who.me, .guest].filter { one($0) != nil }
@@ -437,7 +447,9 @@ public struct Show: Sendable {
     public mutating func land(at t: Double) { smoothly(t) { $0.doLand(at: t) } }
     private mutating func doLand(at t: Double) {
         let was = landed
-        (settled, landed) = (t, kind)
+        landed = kind
+        // He's been at it since the wheel got there, unless that's a while ago.
+        if settled == 0 || !(0...2).contains(t - settled) { settled = t }
         rest(t)
         if special != nil, phase == .on, !isWaiting {
             return t < dizzyUntil ? cue(dizzyUntil + 0.15, .special, .dizzy) : saySpecial(t)
@@ -695,8 +707,9 @@ public struct Show: Sendable {
     public mutating func again(at t: Double) { smoothly(t) { $0.doAgain(at: t) } }
     private mutating func doAgain(at t: Double) {
         guard phase == .send else { return }
+        // The loo has been over him, whether or not he got as far as jumping in.
+        change()
         if me.doing.act == .jump {
-            change()
             return climb(t, pick("climb", Lines.climb))
         }
         stop(t)

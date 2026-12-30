@@ -16,7 +16,7 @@ extension Show {
     }
 
     /// Where somebody was, and how they looked, when what they should be doing changed under them.
-    struct Shift: Sendable, Equatable { var from: Stance, at: Double }
+    struct Shift: Sendable, Equatable { var from: Stance, at: Double, turned = 0.0 }
 
     /// What comes with a kind: his clouds, his bricks, his cup. How much of it is there, from 0 to 1.
     struct Prop: Sendable, Equatable { var kind: PooType, there: Moving<Double> }
@@ -50,8 +50,10 @@ extension Show {
             let new = stance(a, t)
             if new.face != old.face, new.face != .sleepy { alter(who) { $0.shutUntil = max($0.shutUntil, t + 0.09) } }
             // Coming back on from the other side isn't a move to be shown.
-            guard isOn(old), isOn(acting(a, t)), Self.isApart(old, new) else { continue }
-            alter(who) { $0.shift = Shift(from: old, at: t) }
+            guard isOn(old), isOn(acting(a, t)) else { continue }
+            let turned = isStill ? 0 : Self.short(old.spin - new.spin)
+            guard Self.isApart(old, new) || abs(turned) > 1 else { continue }
+            alter(who) { $0.shift = Shift(from: old, at: t, turned: turned) }
         }
         let color = phase == .send ? Color(0x61AFAE) : Self.color(of: kind)
         if color != tint.to { tint = { var new = Moving(color); (new.from, new.at) = (backdrop(t), t); return new }() }
