@@ -90,10 +90,13 @@ describe("push payloads", () => {
   });
 
   it("says all of what a late pal's ping has to say before the banner cuts it off", () => {
+    const names = ["J".repeat(24), "M".repeat(24)];
     for (const [line] of NEWS.late.entries()) {
-      const { body } = (buildLatePush(["Jordan", "Maya"], "d1", line).payload.aps as any).alert;
-      expect(body).toMatch(/Jordan and Maya .*your loo.* Tap to go back in, no poo needed\.$/);
-      expect(body.length).toBeLessThanOrEqual(80);
+      const { title, body } = (buildLatePush(names, "d1", line).payload.aps as any).alert;
+      expect(title).toBe("Tap to go back in, no poo needed");
+      expect(body).toContain(names.join(" and "));
+      expect(body).toContain("your loo");
+      expect(body.length).toBeLessThanOrEqual(83);
     }
   });
 

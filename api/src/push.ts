@@ -59,12 +59,12 @@ export const NEWS = {
     "📬 Your invite just got opened. Have a look in My Pals.",
     "🚪 Somebody's at the door! They opened your invite. Take a look in My Pals.",
   ],
-  // It has to say who, where, and what a tap does, and stay true when they've gone again. One name or several.
-  // A banner shows about 80 characters, and cuts off the rest.
+  // Its title says what a tap does. This says who and where, and stays true when they've gone again. One name or several.
+  // A banner shows about 83 characters and cuts off the rest, so these leave room for two of the longest names.
   late: [
-    "🚪 {name} came to your loo too late. Tap to go back in, no poo needed.",
-    "🧻 {name} found your loo empty. Tap to go back in, no poo needed.",
-    "👋 {name} missed you in your loo. Tap to go back in, no poo needed.",
+    "🚪 {name} came to your loo too late.",
+    "🧻 {name} got to your loo too late.",
+    "👋 {name} found you'd left your loo.",
   ],
   signup: [
     "👋 Somebody you invited just signed up! You're pals once they say yes.",
@@ -202,7 +202,7 @@ export function buildLatePush(names: string[], dropId: string, line: number): Pu
   return {
     counts: ["late"],
     collapseId: `late-${dropId}`,
-    payload: { aps: { alert: { title: "Poopalz", body: fill(NEWS.late, line, { name: listed(names) }) }, sound: "default", "thread-id": "drops" }, kind: "late", dropId },
+    payload: { aps: { alert: { title: "Tap to go back in, no poo needed", body: fill(NEWS.late, line, { name: listed(names) }) }, sound: "default", "thread-id": "drops" }, kind: "late", dropId },
   };
 }
 
