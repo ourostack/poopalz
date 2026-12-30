@@ -26,14 +26,34 @@ test("iPhone: TestFlight until the App Store has it, then the App Store", async 
 });
 
 test("tapping Get Poopalz marks the invite opened, and a visit without one touches nothing", async () => {
-  const wrote = [];
-  const DB = { prepare: (sql) => ({ bind: (...values) => ({ run: async () => { wrote.push([sql.split(" SET")[0], values[1]]); } }) }) };
-  await get("", IPHONE, { DB });
-  assert.deepEqual(wrote, []);
-  await get("?invite=K7QP2XWM&go=1", IPHONE, { DB });
-  assert.deepEqual(wrote, [["UPDATE invites", "k7qp2xwm"]]);
-  await get("?invite=K7QP2XWM", ANDROID, { DB });
-  assert.equal(wrote.length, 1, "without a Play listing, only joining the list counts");
+  const opened = [];
+  const INVITES = { opened: async (code) => { opened.push(code); } };
+  await get("", IPHONE, { INVITES });
+  assert.deepEqual(opened, []);
+  await get("?invite=K7QP2XWM&go=1", IPHONE, { INVITES });
+  assert.deepEqual(opened, ["k7qp2xwm"]);
+  await get("?invite=K7QP2XWM", ANDROID, { INVITES });
+  assert.equal(opened.length, 1, "without a Play listing, only joining the list counts");
+  await get("?invite=K7QP2XWM&go=1", IPHONE, { INVITES: { opened: async () => { throw new Error("down"); } } });
+});
+
+test("a link preview, a crawler or a browser loading ahead doesn't open an invite", async () => {
+  const opened = [];
+  const ask = async (path, init) => {
+    const waiting = [];
+    const DB = { prepare: () => ({ bind: () => ({ first: async () => null }) }) };
+    await worker.fetch(new Request(`https://poopalz.com${path}`, init), { ...env, DB, INVITES: { opened: async (code) => { opened.push(code); } } }, { waitUntil: (work) => { waiting.push(work); } });
+    await Promise.all(waiting);
+  };
+  // What Messages sends for a preview.
+  const messages = `${MAC} AppleWebKit/601.2.4 (KHTML, like Gecko) Version/9.0.1 Safari/601.2.4 facebookexternalhit/1.1 Facebot Twitterbot/1.0`;
+  const link = "/get?invite=k7qp2xwm&go=1";
+  for (const agent of [messages, "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)", "Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)"]) await ask(link, { headers: { "user-agent": agent } });
+  await ask(link, { method: "HEAD", headers: { "user-agent": IPHONE } });
+  await ask(link, { headers: { "user-agent": IPHONE, "sec-purpose": "prefetch;prerender" } });
+  assert.deepEqual(opened, []);
+  await ask(link, { headers: { "user-agent": `${ANDROID.replace("Pixel 10", "CUBOT NOTE 50 Build/1")} Chrome/140.0` } });
+  assert.deepEqual(opened, ["k7qp2xwm"]);
 });
 
 test("Apple not answering: the last App Store page it gave, or TestFlight", async () => {

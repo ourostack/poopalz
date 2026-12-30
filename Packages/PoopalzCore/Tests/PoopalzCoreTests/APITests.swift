@@ -206,6 +206,16 @@ private actor CountingProver: RequestProver {
         #expect(found.map(\.handle) == ["sam"])
     }
 
+    @Test func openingAnInviteSaysWhosAskingWhenThatsKnown() async throws {
+        let (api, tokens) = client()
+        StubProtocol.handler = { _ in (200, Data(#"{"from":{"name":"Ari","handle":"ari"}}"#.utf8)) }
+        _ = try await api.inviter(code: "k7qp2xwmab")
+        tokens.setToken(nil)
+        _ = try await api.inviter(code: "k7qp2xwmab")
+        #expect(StubProtocol.requests.map { $0.value(forHTTPHeaderField: "Authorization") } == ["Bearer t0k", nil])
+        #expect(StubProtocol.requests.map { $0.url?.query } == [nil, "signedOut=1"])
+    }
+
     @Test func aTextedInviteSaysWhoItWentToAsHashesOnly() async throws {
         let (api, _) = client()
         StubProtocol.handler = { _ in (200, Data(#"{"ok":true}"#.utf8)) }

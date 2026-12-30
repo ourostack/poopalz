@@ -62,9 +62,11 @@ public struct Outbox: Codable, Sendable, Equatable {
         return stale
     }
 
-    /// Drops whose backoff has passed, oldest first. `force` ignores the backoff (the network just came back).
+    /// What to send now, oldest first: every drop whose backoff has passed, and those before it, so pals hear in order.
+    /// `force` ignores the backoff (the network just came back).
     public func due(now: Date, force: Bool = false) -> [OutboxDrop] {
-        items.filter { force || $0.nextAttempt <= now }
+        guard let last = items.lastIndex(where: { force || $0.nextAttempt <= now }) else { return [] }
+        return Array(items[...last])
     }
 
     /// When the next retry is due, if any.

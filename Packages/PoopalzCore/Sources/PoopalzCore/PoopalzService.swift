@@ -284,7 +284,9 @@ public struct HTTPPoopalzService: PoopalzService {
     }
 
     public func inviter(code: String) async throws -> Inviter {
-        let body: InviterBody = try await send("GET", "/v1/invites/\(code)", authorized: false)
+        // Says who's asking, or that nobody is signed in: whoever made it hears it was opened, unless it's their own.
+        let signedIn = tokens.token() != nil
+        let body: InviterBody = try await send("GET", "/v1/invites/\(code)", query: signedIn ? [] : [URLQueryItem(name: "signedOut", value: "1")], authorized: signedIn)
         return body.from
     }
 
