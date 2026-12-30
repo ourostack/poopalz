@@ -205,7 +205,7 @@ export async function comeBack(env: Env, account: Account, drop: MyDrop, build: 
   if (Date.now() - Date.parse(drop.at) > WAITS_FOR_MS) return null;
   const mine = await whereIs(env, account.id);
   if (mine?.drop_id) {
-    const own = await env.DB.prepare("SELECT id, type, at FROM drops WHERE id = ?1").bind(mine.drop_id).first<MyDrop>();
+    const own = await env.DB.prepare("SELECT id, type, COALESCE(first_at, at) AS at FROM drops WHERE id = ?1").bind(mine.drop_id).first<MyDrop>();
     return own && goIn(env, account, own, build);
   }
   const guest: Guest = { id: account.id, name: account.name, drop: null, kind: null, back: true, ...build };

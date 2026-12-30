@@ -145,6 +145,22 @@ describe("push delivery", () => {
     }
   });
 
+  it("one added from earlier, and a changed time, ping nobody, now or when their phone turns up", async () => {
+    const [a, b, c] = [await account("Ari"), await account("Sam"), await account("Cal")];
+    for (const pal of [b, c]) await palUp(a, pal);
+    await call("/v1/devices", { token: b.token, body: { apnsToken: "ab".repeat(32), environment: "production" } });
+    const calls = mockApns();
+    const at = new Date(Date.now() - 3 * 60_000).toISOString();
+    const added = await call("/v1/drops", { token: a.token, env: pushEnv, body: { type: "giant", to: "all", at, earlier: true } });
+    expect(added.status).toBe(201);
+    expect((await call(`/v1/drops/${added.body.drop.id}`, { method: "PATCH", token: a.token, env: pushEnv, body: { at: new Date().toISOString() } })).status).toBe(200);
+    await call("/v1/devices", { token: c.token, env: pushEnv, body: { apnsToken: "cd".repeat(32), environment: "production" } });
+    expect(calls).toEqual([]);
+    // The same one, sent the usual way, does.
+    await drop(a, "giant", "all", pushEnv);
+    expect(calls).toHaveLength(2);
+  });
+
   it("a local Worker's pushes go to the relay it's given, and are otherwise the same", async () => {
     const a = await account("Ari");
     const b = await account("Sam");
