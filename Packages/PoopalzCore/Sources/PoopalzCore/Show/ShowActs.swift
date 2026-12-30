@@ -144,7 +144,9 @@ extension Show {
     }
 
     /// Where a visitor stands, and where yours does beside him.
-    static let spot = -56.0, aside = 27.0
+    static let spot = -56.0, aside = 40.0
+    /// How tall yours is beside him, which leaves room for whose the visitor is.
+    static let beside = 88.0
 
     static func clamp(_ x: Double, _ low: Double, _ high: Double) -> Double { min(high, max(low, x)) }
     static func ease(_ u: Double) -> Double { let u = clamp(u, 0, 1); return u * u * (3 - 2 * u) }
@@ -152,6 +154,11 @@ extension Show {
     var isHeavy: Bool { Self.scene(kind).isHeavy }
     /// Yours moves over for company.
     private var mySpot: Double { guest == nil || isHeavy ? 0 : Self.aside }
+    /// Where he stands beside company, and how tall. With a cup out to the side he takes up more of it.
+    var besides: (x: Double, h: Double) { Self.scene(kind).holds ? (28, 76) : (Self.aside, min(Self.scene(kind).h, Self.beside)) }
+
+    /// How tall he is for a high five.
+    var tall: Double { guest == nil || isHeavy ? 108 : Self.beside }
 
     // MARK: Where they are
 
@@ -171,7 +178,8 @@ extension Show {
     private func at(_ a: Actor, _ t: Double) -> Stance {
         let isMe = a.who == .me, m = move(a, t - a.doing.at, t)
         let home = isMe ? mySpot : Self.spot
-        return Stance(pose: m.pose, x: m.x ?? home, y: m.y ?? 62, h: m.h ?? (isMe ? (guest == nil ? 118 : 112) : a.build.size), spin: m.spin, opacity: m.opacity, face: m.face ?? m.pose.face, look: m.look)
+        let h = m.h ?? (isMe ? (guest == nil ? 118 : 112) : a.build.size)
+        return Stance(pose: m.pose, x: m.x ?? home, y: m.y ?? 62, h: isMe && guest != nil && !isHeavy ? min(h, Self.beside) : h, spin: m.spin, opacity: m.opacity, face: m.face ?? m.pose.face, look: m.look)
     }
 
     private static func striding(_ phase: Double, _ reach: Double, _ pose: Pose) -> Pose {
@@ -216,15 +224,15 @@ extension Show {
             if isStill { return Move(pose: stand.arms(Arm(75, 95), Arm(75, 95)), face: face) }
             let f = Self.clamp(speed / 600, 0.35, 1), phase = u * (7 + speed / 45) * (isMe ? 1 : 1.25) + (isMe ? 0 : 1.3), swing = sin(phase)
             let pose = Self.striding(phase, 44, stand.arms(Arm(55 + swing * 38, 70), Arm(55 - swing * 38, 70))).with { $0.tilt = direction * f * 13 }
-            return Move(pose: pose, x: isMe ? (guest == nil ? 0 : 20) : Self.spot - direction * f * 7 + sin(u * 3) * 4, y: 62, h: mine(112), face: face)
+            return Move(pose: pose, x: isMe ? (guest == nil ? 0 : Self.aside) : Self.spot - direction * f * 7 + sin(u * 3) * 4, y: 62, h: mine(112), face: face)
         case .tumble:
             let pose = Pose(left: Arm(120, 10), right: Arm(120, 10), legL: 38, legR: -38, squash: 1.02, face: .surprised)
-            return Move(pose: pose, x: isMe ? (guest == nil ? 0 : 20) : -44 + m * sin(u * 5) * 16, y: isMe ? 50 : 34 + m * cos(u * 4) * 16, h: mine(96),
+            return Move(pose: pose, x: isMe ? (guest == nil ? 0 : Self.aside) : -44 + m * sin(u * 5) * 16, y: isMe ? 50 : 34 + m * cos(u * 4) * 16, h: mine(96),
                         spin: m * (isMe ? 1 : -1.4) * u * min(900, speed) * direction, face: .surprised)
         case .dizzy:
             let o = isMe ? 0 : 1.7
             let pose = Pose(left: Arm(40, -20), right: Arm(40, -20), legL: 12, legR: -12, tilt: m * sin(t * 5.9 + o) * 14, face: .surprised)
-            return Move(pose: pose, x: (isMe ? (guest == nil ? 0 : 20) : Self.spot + 10) + m * sin(t * 4.3 + o) * 9, y: 62, h: mine(118), look: Point(cos(t * 11 + o) * 7 * m, sin(t * 11 + o) * 8 * m))
+            return Move(pose: pose, x: (isMe ? (guest == nil ? 0 : Self.aside) : Self.spot + 10) + m * sin(t * 4.3 + o) * 9, y: 62, h: mine(118), look: Point(cos(t * 11 + o) * 7 * m, sin(t * 11 + o) * 8 * m))
         case .sleep: return Move(pose: .sleepy, x: isMe ? 0 : Self.spot, y: 62, h: mine(118))
         case .poke: return Move(pose: d.pull.pose, x: isMe ? nil : d.x0)
         case .cheer: return Move(pose: Pose.cheer.with { $0.hop = m * abs(sin(u * 6.7)) * 18 }, y: 62, h: mine(guest != nil || friend != nil ? 112 : 122), face: .laugh)
@@ -233,7 +241,7 @@ extension Show {
             let pose = Pose(left: Arm(150 + swing * 22, 10), right: Arm(150 - swing * 22, 10), legL: swing * 30, legR: swing * 30, squash: 1.02, face: .surprised)
             return Move(pose: pose, x: (guest == nil ? 0 : isMe ? 20 : -46) + m * sin(u * 6.2 + (isMe ? 0 : .pi)) * (guest == nil ? 46 : 24), y: 62, h: mine(104))
         case .write:
-            return Move(pose: Pose(right: isMe ? Arm(34, 60) : Arm(110, 60), tilt: isMe ? -3 : 8), x: isMe ? (guest == nil ? 0 : 26) : -57, y: 62, h: mine(118),
+            return Move(pose: Pose(right: isMe ? Arm(34, 60) : Arm(110, 60), tilt: isMe ? -3 : 8), x: isMe ? (guest == nil ? 0 : Self.aside) : -57, y: 62, h: mine(118),
                         face: u.truncatingRemainder(dividingBy: 5) > 3.6 ? .grin : .happy, look: Point(isMe ? -1 : 3, -7))
         case .tell: return Move(pose: Pose(left: Arm(138, 96, 20), tilt: -7, face: .grin), x: Self.aside, y: 62, h: 112)
         case .hi:
@@ -267,10 +275,10 @@ extension Show {
         // The high five: a run-up, the slap, and a laugh.
         case .slap:
             let q = isStill ? 1 : Self.ease((u - 0.25) / 0.22) * (1 - Self.ease((u - 0.62) / 0.25)), pose = five(isMe ? -1 : 1, q, u)
-            if isMe { return Move(pose: pose, x: 46 - 10 * q, y: 62, h: 108) }
+            if isMe { return Move(pose: pose, x: 46 - 10 * q, y: 62, h: tall) }
             // Whatever size he is, he jumps until the hands meet.
             let mine = Self.handTip(five(-1, 1, 0.5), right: false), his = Self.handTip(five(1, 1, 0.5), right: true)
-            let k = 108 / Self.height, g = a.build.size / Self.height
+            let k = tall / Self.height, g = a.build.size / Self.height
             let x = 36 + (mine.x - Self.feet.x) * k - (his.x - Self.feet.x) * g, y = 62 + (mine.y - Self.feet.y) * k - (his.y - Self.feet.y) * g
             return Move(pose: pose, x: -54 + (x + 54) * q, y: 62 + (y - 62) * q)
         case .pop:
@@ -344,7 +352,7 @@ extension Show {
         // After the joke has landed, he doesn't hold the face for ever.
         if w > 4, face == nil, [.baby, .watery, .coffee, .stanky, .spicy, .explosive, .gassy].contains(kind), w.truncatingRemainder(dividingBy: 9) < 6 { face = .happy }
         guard guest != nil, !c.isHeavy else { return Move(pose: pose, x: x, y: y, h: c.h, face: face) }
-        return Move(pose: pose, x: c.holds ? 12 : Self.aside, y: y, h: min(c.h, c.holds ? 98 : 112), face: face)
+        return Move(pose: pose, x: besides.x, y: y, h: besides.h, face: face)
     }
 
     /// Company, making of it what they will.

@@ -20,5 +20,8 @@ func timeAgo(_ date: Date, now: Date = .now, isBrief: Bool = false) -> String {
     // Whole minutes gone by, because the format rounds to the nearest. The clock can wake a hair short of the minute.
     let minutes = ((now.timeIntervalSince(date) + 0.5) / 60).rounded(.down)
     guard minutes >= 1 else { return "just now" }
-    return Date.AnchoredRelativeFormatStyle(anchor: date, presentation: .named, unitsStyle: isBrief ? .abbreviated : .wide).format(date.addingTimeInterval(minutes * 60))
+    var style = Date.AnchoredRelativeFormatStyle(anchor: date, presentation: .named, unitsStyle: isBrief ? .narrow : .wide)
+    // Britain and Australia's brief one is "59 mins ago", which isn't.
+    if isBrief { style = style.locale(Locale(identifier: "en_US")) }
+    return style.format(date.addingTimeInterval(minutes * 60))
 }
