@@ -42,7 +42,7 @@
       "seats": {
         "someone new, on an iPhone": "What it does and Get Poopalz are both on the first screen, and the button goes straight to TestFlight.",
         "someone whose invite has died": "The page says the link is old or was changed, and to ask the pal for a fresh one from the app.",
-        "someone on Android": "They're told there's no app before they're asked for anything. A mistyped address stays in the box with what to fix under it. A dead invite shows this same page without saying the invite is dead.",
+        "someone on Android": "They're told there's no app before they're asked for anything. A mistyped address stays in the box with what to fix under it. If their invite is dead, the page says so first.",
         "someone who zooms to 200%": "Nothing is cut off, but the menu's three links stack with wide gaps and push the headline to the bottom of the screen.",
         "someone using a screen reader": "Read from the accessibility tree, not heard: headings run in order, Skip to content comes first, the wheel is a named slider, and the Android form's box has its label.",
         "someone worried about a symptom": "The checkup page puts when to get help right away before everything else, and says the page can't tell them what's wrong."
