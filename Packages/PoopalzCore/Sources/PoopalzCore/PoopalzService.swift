@@ -81,6 +81,10 @@ public protocol PoopalzService: LockedLogService {
     /// `live` is the drop whose loo you're in: it lands there. `too` is one in the feed you're answering with yours. `loo` finds you one otherwise. Nil for a drop sent late.
     /// `brewed` is your own 🚨 that this turned out to be. It becomes that drop instead of another one.
     func sendDrop(type: PooType, to audience: Audience, clientID: String?, at: Date?, live: String?, too: String?, loo: Company?, says: Says, brewed: String?) async throws -> Drop
+    /// Sends one you'd forgotten, at the time it was, however long ago. It goes in your pals' feeds and pings nobody.
+    func sendEarlier(type: PooType, to audience: Audience, clientID: String, at: Date, says: Says) async throws -> Drop
+    /// Changes when a drop of yours was, for everybody. Nobody is pinged.
+    func moveDrop(id: String, to at: Date) async throws
     /// Goes in to the loo of whoever dropped this, or back to the one called `back`. Throws `not_there` when they've
     /// gone, and `drop_not_found` when it wasn't sent to you. For a while after they've gone you still get in.
     /// `returning` is for a drop of your own that you've flushed: you're back to see who came, and it isn't another poo.
@@ -221,7 +225,9 @@ public struct HTTPPoopalzService: PoopalzService {
         var line: Int?
         var words: String?
         var brewed: String?
+        var earlier: Bool?
     }
+    private struct MoveBody: Encodable { var at: Date }
     private struct PalBody: Decodable { var pal: Pal }
     private struct AskBody: Encodable { var handle: String }
     private struct AskAnswer: Decodable { var pal: Pal? }
@@ -407,7 +413,17 @@ public struct HTTPPoopalzService: PoopalzService {
     /// What sends a drop that's waiting, for iOS to send by itself.
     public func request(sending drop: OutboxDrop) throws -> URLRequest {
         let says = drop.says ?? Says()
-        return try request("POST", "/v1/drops", body: DropBody(type: drop.type, to: drop.audience, clientId: drop.id, at: drop.at, too: drop.too, day: Self.day(drop.at), line: says.line, words: says.words, brewed: drop.brewed), authorized: true)
+        return try request("POST", "/v1/drops", body: DropBody(type: drop.type, to: drop.audience, clientId: drop.id, at: drop.at, too: drop.too, day: Self.day(drop.at), line: says.line, words: says.words, brewed: drop.brewed, earlier: drop.earlier), authorized: true)
+    }
+
+    public func sendEarlier(type: PooType, to audience: Audience, clientID: String, at: Date, says: Says) async throws -> Drop {
+        let body: DropResponse = try await send("POST", "/v1/drops", body: DropBody(type: type, to: audience, clientId: clientID, at: at, day: Self.day(at), line: says.line, words: says.words, earlier: true), repeatable: true)
+        return body.drop
+    }
+
+    public func moveDrop(id: String, to at: Date) async throws {
+        let id = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        let _: Empty? = try await sendOptional("PATCH", "/v1/drops/\(id)", body: MoveBody(at: at), repeatable: true)
     }
 
     /// The drop in the API's answer to one of those.

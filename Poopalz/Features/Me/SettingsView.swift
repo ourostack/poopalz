@@ -45,8 +45,6 @@ struct SettingsView: View {
         Link(destination: Links.privacy) { Text("Privacy at Poopalz").frame(minHeight: 44) }
         Link(destination: Links.healthPrivacy) { Text("Your health data").frame(minHeight: 44) }
         Link(destination: Links.support) { Text("Get help").frame(minHeight: 44) }
-        Link(destination: Links.tellUs) { Text("Tell us something").frame(minHeight: 44) }
-            .accessibilityIdentifier("settings.tellUs")
     }
 
     /// Where your things live, and what Poopalz counts.

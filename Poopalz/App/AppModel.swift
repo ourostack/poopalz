@@ -2,6 +2,7 @@ import AccountKit
 import AppProofKit
 import Foundation
 import Observation
+import OuroIdeas
 import PoopalzCore
 import SwiftUI
 import UIKit
@@ -145,6 +146,9 @@ final class AppModel {
     let backup: LogBackup
     let bowl: InnerBowl
     let privatePictures: PrivatePictures
+    /// Your idea board. Nil while nobody's signed in, or our server hasn't said which one is yours.
+    private(set) var ideas: Ideas?
+    private let ideaBoards: IdeaBoards?
     private var showing: Task<Void, Never>?
     private var backingUp: Task<Void, Never>?
     private let tokens: any TokenStore
@@ -165,7 +169,7 @@ final class AppModel {
     /// Shows the API this is the real app. Nil when the API is a fake.
     @ObservationIgnored var realApp: RealApp?
 
-    init(api: any PoopalzService, tokens: any TokenStore, logFile: GutLogFile, defaults: UserDefaults, logKeys: any LogKeyStore = MemoryLogKeyStore(), permission: PushPermission = .system, whereabouts: @escaping @MainActor (_ asking: Bool) async -> Whereabouts = Whereabouts.now(asking:), now: @escaping () -> Date = Date.init) {
+    init(api: any PoopalzService, tokens: any TokenStore, logFile: GutLogFile, defaults: UserDefaults, logKeys: any LogKeyStore = MemoryLogKeyStore(), ideaBoards: IdeaBoards? = nil, permission: PushPermission = .system, whereabouts: @escaping @MainActor (_ asking: Bool) async -> Whereabouts = Whereabouts.now(asking:), now: @escaping () -> Date = Date.init) {
         self.api = api
         self.tokens = tokens
         self.permission = permission
@@ -177,6 +181,7 @@ final class AppModel {
         outboxFile = OutboxFile(url: logFile.url.deletingLastPathComponent().appendingPathComponent("outbox.json"))
         self.defaults = defaults
         self.now = now
+        self.ideaBoards = ideaBoards
         backup = LogBackup(api: api, keys: logKeys, defaults: defaults, now: now)
         privatePictures = PrivatePictures(beside: logFile.url)
         bowl = InnerBowl(keys: logKeys, defaults: defaults)
@@ -191,6 +196,7 @@ final class AppModel {
         if logID != nil, isSignedIn { logID = account?.id }
         log = (try? file(of: logID).load()) ?? GutLog()
         loadWaiting()
+        openIdeas()
         isOnboarded = account?.signIns?.isEmpty == false && defaults.bool(forKey: Keys.onboarded)
         if account != nil, !isOnboarded { step = isSignedIn ? .duo : .signIn }
         pictures.drew = { [weak self] in
@@ -228,6 +234,8 @@ final class AppModel {
         /// Each account's own is this with its id on the end.
         static let tooOld = "poopalz.tooOld"
         static let toDelete = "poopalz.toDelete"
+        /// Followed by the account id: log entries whose drops the server still has at an old time.
+        static let toMove = "poopalz.toMove"
         static let pendingInvite = "poopalz.pendingInvite"
         static let askedPooping = "poopalz.askedPooping"
         static let ranPooping = "poopalz.ranPooping"
@@ -274,7 +282,7 @@ final class AppModel {
             // `-PoopalzPings real` asks the simulator itself, so a notification can really show.
             let askedPings = UserDefaults.standard.string(forKey: "PoopalzPings")
             let pretendPings = askedPings.flatMap(Pings.init) ?? (config.skipOnboarding && askedPings != "real" ? .on : nil)
-            let model = AppModel(api: fake, tokens: MemoryTokenStore("fake-token"), logFile: GutLogFile(url: dir.appendingPathComponent("gut-log.json")), defaults: defaults, permission: pretendPings.map { .pretend($0) } ?? .system, now: fakeNow())
+            let model = AppModel(api: fake, tokens: MemoryTokenStore("fake-token"), logFile: GutLogFile(url: dir.appendingPathComponent("gut-log.json")), defaults: defaults, ideaBoards: config.ideasBoard.map { .service($0, at: config.ideasBase) } ?? .pretend(offline: UserDefaults.standard.bool(forKey: "PoopalzIdeasOffline")), permission: pretendPings.map { .pretend($0) } ?? .system, now: fakeNow())
             // The new fake has no backup, which would look like another phone turning it off.
             if let id = saved?.id, !model.backup.isOff(accountID: id) { model.backup.forget(accountID: id) }
             let crowd = UserDefaults.standard.integer(forKey: "PoopalzCrowd")
@@ -327,7 +335,7 @@ final class AppModel {
         let proof = AppProof(base: config.apiBase)
         let api = HTTPPoopalzService(base: config.apiBase, tokens: tokens, prover: proof)
         let file = (try? GutLogFile.standard()) ?? GutLogFile(url: FileManager.default.temporaryDirectory.appendingPathComponent("gut-log.json"))
-        let model = AppModel(api: api, tokens: tokens, logFile: file, defaults: .standard, logKeys: KeychainLogKeyStore())
+        let model = AppModel(api: api, tokens: tokens, logFile: file, defaults: .standard, logKeys: KeychainLogKeyStore(), ideaBoards: .service(config.ideasBoard ?? "poopalz", at: config.ideasBase))
         model.noteAPI(config.apiBase)
         model.realApp = RealApp(proof)
         if config.reset { model.wipeLocal() }
@@ -481,8 +489,13 @@ final class AppModel {
 
     private func setAccount(_ account: Account?) {
         let someoneElse = account?.id != self.account?.id
+        let otherIdeas = someoneElse || account?.ideasCode != self.account?.ideasCode || isSignedIn != (account?.signIns?.isEmpty == false)
         self.account = account
-        if let account, let data = try? JSONEncoder.poopalz.encode(account) {
+        if otherIdeas { openIdeas() }
+        // The code that says which ideas are yours stays out of the file, and out of the phone's backup.
+        var saved = account
+        saved?.ideasCode = nil
+        if let saved, let data = try? JSONEncoder.poopalz.encode(saved) {
             defaults.set(data, forKey: Keys.account)
         } else {
             defaults.removeObject(forKey: Keys.account)
@@ -571,9 +584,38 @@ final class AppModel {
         rememberingWhere[id] = nil
         defaults.removeObject(forKey: toShowKey(id))
         defaults.removeObject(forKey: toDeleteKey(id))
+        defaults.removeObject(forKey: toMoveKey(id))
         defaults.removeObject(forKey: zonesKey(id))
         eraseLog(of: id)
         forgetWaiting(of: id)
+    }
+
+    /// Everybody gets their own board, so a half-written idea never shows to whoever signs in next.
+    private func openIdeas() {
+        guard isSignedIn, let ideaBoards, let id = account?.id, let code = account?.ideasCode else { return ideas = nil }
+        ideas = Ideas(words: IdeaBoards.words, store: ideaBoards.store(code).asking { [weak self] in try await self?.stillHere(id) })
+    }
+
+    /// The idea board can't know an account is gone, so another phone of yours could still put something up that nobody would
+    /// ever take down. Our server knows, so it's asked first.
+    private func stillHere(_ id: String) async throws {
+        let session = session
+        do {
+            guard try await api.me().id == id, account?.id == id else { throw URLError(.userAuthenticationRequired) }
+        } catch {
+            noteFailure(error, for: id, in: session)
+            throw error
+        }
+    }
+
+    /// The code isn't kept on the phone, so it's asked for as the app opens.
+    func findIdeas() async {
+        guard isSignedIn, let id = account?.id, account?.ideasCode == nil else { return }
+        let session = session
+        do {
+            let me = try await api.me()
+            if account?.id == id, self.session == session { refresh(me) }
+        } catch { noteFailure(error, for: id, in: session) }
     }
 
     private func eraseLog(of id: String?) {
@@ -695,6 +737,15 @@ final class AppModel {
         deleteDrops(entry.drops + stopSending([id]))
     }
 
+    /// The same, for one picked in the feed. It leaves everybody's feed even when it isn't in your log.
+    func deletePoo(drop: String) {
+        if let entry = logEntry(ofDrop: drop) { return deletePoo(entry.id) }
+        toShow.remove(drop)
+        deleteDrops([drop])
+    }
+
+    func logEntry(ofDrop id: String) -> GutLogEntry? { log.entries.first { $0.drops.contains(id) } }
+
     /// Takes what's still to be sent about these out of the outbox. Returns the keys, as a try may have got there unheard.
     private func stopSending(_ entries: Set<UUID>) -> [String] {
         unsendable.formUnion(entries)
@@ -751,6 +802,73 @@ final class AppModel {
         }
     }
 
+    // MARK: When it was
+
+    /// Logs one you'd forgotten, at the time it was. Your pals see it in The Toilet, and nobody is pinged.
+    func addEarlier(_ type: PooType, at: Date, showing audience: Audience) {
+        let entry = GutLogEntry(type: type, at: min(at, now()))
+        log.add(entry)
+        saveLog()
+        guard audience != .pals([]) else { return }
+        changeOutbox(of: owner) { $0.add(OutboxDrop(type: type, audience: audience, at: entry.at, logEntry: entry.id, earlier: true)) }
+        Task { await flushOutbox(force: true) }
+    }
+
+    /// Changes when one was, on all your phones and in your pals' feeds. Nobody is pinged.
+    func changeTime(of id: UUID, to at: Date) {
+        guard let before = log.entries.first(where: { $0.id == id })?.at else { return }
+        log.move(id, to: min(at, now()), now: now())
+        guard let entry = log.entries.first(where: { $0.id == id }), entry.at != before else { return }
+        saveLog()
+        changeOutbox(of: owner) { $0.move(id, to: entry.at) }
+        toMove.insert(id.uuidString)
+        for index in feed.indices where entry.drops.contains(feed[index].id) { feed[index].at = entry.at }
+        feed.sort { $0.at > $1.at }
+        Task { await sendMoves() }
+    }
+
+    /// The entries whose drops the server may still have at an old time, by id, kept until it has the new one.
+    private var toMove: Set<String> {
+        get { Set(defaults.stringArray(forKey: toMoveKey(owner)) ?? []) }
+        set { defaults.set(newValue.isEmpty ? nil : Array(newValue), forKey: toMoveKey(owner)) }
+    }
+    private func toMoveKey(_ owner: String?) -> String { "\(Keys.toMove).\(owner ?? "")" }
+    /// One at a time, so an older time never lands on a newer one.
+    @ObservationIgnored private var isMoving = false
+    /// Asked again while one was at it, such as when a drop got there meanwhile.
+    @ObservationIgnored private var movesAgain = false
+
+    private func sendMoves() async {
+        guard !isMoving else { return movesAgain = true }
+        guard !toMove.isEmpty, let id = account?.id else { return }
+        let session = session
+        (isMoving, movesAgain) = (true, false)
+        defer {
+            isMoving = false
+            if movesAgain { Task { await sendMoves() } }
+        }
+        var stillToGo: Set<String> = []
+        while let key = toMove.subtracting(stillToGo).first {
+            let entry = { self.log.entries.first { $0.id.uuidString == key } }
+            guard let sent = entry() else { toMove.remove(key); continue }
+            for drop in sent.drops {
+                do {
+                    try await api.moveDrop(id: drop, to: sent.at)
+                } catch {
+                    guard account?.id == id, self.session == session else { return }
+                    noteFailure(error, for: id, in: session)
+                    // It's kept, and tried again when the app opens or the network comes back. A drop that's gone needs nothing.
+                    if Outbox.disposition(for: error) == .retry { return }
+                }
+                guard account?.id == id, self.session == session else { return }
+            }
+            // Changed again meanwhile.
+            guard entry()?.at == sent.at else { continue }
+            // One that hasn't gone yet may be on its way with the old time.
+            if queue.items.contains(where: { $0.logEntry?.uuidString == key }) { stillToGo.insert(key) } else { toMove.remove(key) }
+        }
+    }
+
     func wipeLocal() {
         realApp?.startOver()
         forgetAccount()
@@ -797,6 +915,8 @@ final class AppModel {
     private var sentByIPhone: [String: Drop] = [:]
     /// Drops waiting to be sent.
     var outbox: Outbox { Outbox(items: queue.items.filter { !sending.contains($0.id) }) }
+    /// How many of those your pals will be told about.
+    var waitingToTell: Int { outbox.items.filter { $0.earlier != true }.count }
     /// Whose waiting drops are being sent. One person's slow send doesn't hold up the next one's. The task says whether the
     /// server could be reached.
     private var flushing: (owner: String, session: Int, run: Task<Bool, Never>)?
@@ -1104,10 +1224,13 @@ final class AppModel {
         let me = account.map { PersonRef(id: $0.id, name: $0.name, handle: $0.handle) } ?? PersonRef(id: "me", name: displayName ?? "You")
         if let index = feed.firstIndex(where: { $0.id == drop.id }) {
             (feed[index].type, feed[index].words, feed[index].ourLine) = (drop.type, drop.words, drop.ourLine)
-        } else {
+        } else if feedExhausted || drop.at >= feed.last?.at ?? .distantPast {
+            // Older than what's loaded, it comes with its page.
             feed.insert(FeedItem(id: drop.id, from: me, type: drop.type, at: drop.at, mine: true, words: drop.words, ourLine: drop.ourLine), at: 0)
             feed.sort { $0.at > $1.at }
         }
+        // Its time was changed while it was on its way.
+        if let logEntry, toMove.contains(logEntry.uuidString) { Task { await sendMoves() } }
     }
 
     /// The first try is over. The drop may have moved meanwhile, if its owner signed in to an account they already had.
@@ -1140,6 +1263,7 @@ final class AppModel {
         await stayingAwake {
             if force { await sendDeletes() }
             await sendWaiting(force: force)
+            await sendMoves()
         }
     }
 
@@ -1167,7 +1291,11 @@ final class AppModel {
             // Deleted since, or a 🚨 that turned into something.
             guard queue.items.contains(item) else { continue }
             do {
-                let drop = try await api.sendDrop(type: item.type, to: item.audience, clientID: item.id, at: item.at, live: nil, too: item.too, loo: nil, says: item.says ?? Says(), brewed: item.brewed)
+                let drop = if item.earlier == true {
+                    try await api.sendEarlier(type: item.type, to: item.audience, clientID: item.id, at: item.at, says: item.says ?? Says())
+                } else {
+                    try await api.sendDrop(type: item.type, to: item.audience, clientID: item.id, at: item.at, live: nil, too: item.too, loo: nil, says: item.says ?? Says(), brewed: item.brewed)
+                }
                 // Signed out meanwhile: it's still in their own outbox, and sending it again makes no second drop.
                 guard account?.id == id else { return false }
                 offline = false
@@ -1418,6 +1546,22 @@ final class AppModel {
     func turnOnBackup(droppingBackup: Bool = false) async throws {
         try await changeBackup { try await backup.turnOn(accountID: $0, droppingBackup: droppingBackup) }
         await syncLog()
+    }
+
+    enum PastedKey { case taken, notAKey, forAnotherLog }
+
+    /// Keeps a backup key copied from your other phone, then tries it. Nothing is said once you've signed out.
+    func pasteBackupKey(_ key: String) -> Task<PastedKey, Never> {
+        let (id, session) = (account?.id, session)
+        let isKey = id.map { (try? backup.paste(key, accountID: $0)) == true }
+        return Task {
+            guard let isKey else { return .taken }
+            guard isKey else { return .notAKey }
+            await syncLog()
+            // Signing out stops the sync before it tries the key.
+            guard self.session == session, account?.id == id else { return .taken }
+            return backup.status == .needsKey ? .forAnotherLog : .taken
+        }
     }
 
     /// If it fails once you've signed out, whoever is here now isn't told: it wasn't theirs.
@@ -2159,6 +2303,7 @@ final class AppModel {
         Task { await forgetDeletedAccounts() }
         guard isOnboarded else { return }
         noteZone()
+        Task { await findIdeas() }
         await registerForPushIfAllowed()
         await flushOutbox(force: true)
         await refreshFeed()

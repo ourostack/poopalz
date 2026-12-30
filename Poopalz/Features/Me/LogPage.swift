@@ -20,12 +20,29 @@ struct LogScreen: View {
     var pushed = false
     @Environment(AppModel.self) private var model
     @OuroKeptState private var details: DetailsTarget? = nil
+    @State private var deleting = DeletePooQuestion()
+    @OuroKeptState private var adding: Int? = nil
+    @Environment(\.ouroToast) private var toast
 
     var body: some View {
-        LogList(entries: entries) { details = DetailsTarget(id: $0.id, visit: model.visit) }
+        LogList(entries: entries) { details = DetailsTarget(id: $0.id, visit: model.visit) } onDelete: { deleting.ask(aboutEntry: $0.id, in: model) } onAdd: { adding = model.visit }
             .detailsSheet($details, visit: model.visit)
+            .deletePooDialog($deleting)
+            .ouroFoldSheet(isPresented: model.sheet($adding), surface: Palette.cream, closeLabel: nil) {
+                EarlierSheet(at: EarlierSheet.start(from: .now), onAdd: add)
+                    .presentationDetents([.large])
+                    .presentationBackground(Palette.cream)
+            }
             .background(Palette.cream)
             .poopalzTopBar("Your log", pushed: pushed)
+    }
+
+    private func add(_ kind: PooType, at: Date, showPals: Bool) {
+        // A second tap as it closes isn't another poo.
+        guard adding != nil else { return }
+        adding = nil
+        model.addEarlier(kind, at: at, showing: showPals ? .all : .pals([]))
+        if model.logUnsaved { toast(AppModel.unsavedWords, tone: .destructive) } else { toast("Added to \(LogDay.title(of: at))", tone: .success) }
     }
 }
 
@@ -51,8 +68,10 @@ struct LogDay: Identifiable, Equatable {
             .sorted { $0.day > $1.day }
     }
 
+    func title(asOf now: Date = .now, calendar: Calendar = .current) -> String { Self.title(of: day, asOf: now, calendar: calendar) }
+
     /// "Today", "Yesterday", then the weekday and date.
-    func title(asOf now: Date = .now, calendar: Calendar = .current) -> String {
+    static func title(of day: Date, asOf now: Date = .now, calendar: Calendar = .current) -> String {
         if calendar.isDate(day, inSameDayAs: now) { return "Today" }
         if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(day, inSameDayAs: yesterday) { return "Yesterday" }
         var style = Date.FormatStyle.dateTime.weekday(.wide).month(.abbreviated).day()
@@ -71,6 +90,8 @@ struct LogDay: Identifiable, Equatable {
 struct LogList: View {
     let entries: [GutLogEntry]
     let onOpen: (GutLogEntry) -> Void
+    let onDelete: (GutLogEntry) -> Void
+    let onAdd: () -> Void
 
     var body: some View {
         let days = LogDay.days(of: entries)
@@ -82,6 +103,9 @@ struct LogList: View {
                     .padding(.horizontal, 20)
                     .padding(.vertical, 12)
                     .accessibilityIdentifier("log.private")
+                OuroButton("Add one from earlier", systemImage: "plus", variant: .soft, size: .sm, shape: .pill, action: onAdd)
+                    .padding(.horizontal, 20)
+                    .accessibilityIdentifier("log.addEarlier")
                 if days.isEmpty {
                     PalEmptyState(pose: .sleepy, title: "Nothing logged yet", message: "Drop your first one and your log starts here.") { EmptyView() }
                         .padding(.top, 24)
@@ -98,13 +122,19 @@ struct LogList: View {
                         ForEach(day.entries) { entry in
                             Button { onOpen(entry) } label: { LogRow(entry: entry) }
                                 .buttonStyle(.ouroPress)
+                                .accessibilityAction(named: "Delete") { onDelete(entry) }
                                 .accessibilityIdentifier("log.row")
+                                .slideToDelete { onDelete(entry) }
+                                .contextMenu {
+                                    if SlideToDelete.isInMenu { Button("Delete", systemImage: "trash", role: .destructive) { onDelete(entry) } }
+                                }
                         }
                     }
                 }
             }
             .padding(.bottom, 24)
         }
+        .rowsSlide()
     }
 }
 
