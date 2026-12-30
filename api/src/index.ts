@@ -883,8 +883,8 @@ export default {
       env.DB.prepare("DELETE FROM late WHERE came_at < ?1 OR (seen = 1 AND came_at < ?2)").bind(new Date(Date.now() - WAITS_FOR_MS).toISOString(), new Date(Date.now() - 86_400_000).toISOString()),
       // Long enough for a send that was on its way. A phone takes what's still waiting out itself when it's deleted.
       env.DB.prepare("DELETE FROM deleted_drops WHERE at < ?1").bind(new Date(Date.now() - 2 * 86_400_000).toISOString()),
-      // A changed time's old one, once no pal has time left to answer that poo.
-      env.DB.prepare("UPDATE drops SET first_at = NULL WHERE first_at < ?1").bind(new Date(Date.now() - 2 * 86_400_000).toISOString()),
+      // A changed time's old one, once neither leaves a pal time to answer that poo. One moved to today must stay as old as it was.
+      env.DB.prepare("UPDATE drops SET first_at = NULL WHERE first_at < ?1 AND at < ?1").bind(new Date(Date.now() - 2 * 86_400_000).toISOString()),
       env.DB.prepare("DELETE FROM diagnostics WHERE received_at < ?1").bind(new Date(Date.now() - 90 * 86_400_000).toISOString()),
       env.DB.prepare("UPDATE invites SET to_hash = NULL, to_phone_hash = NULL WHERE (to_hash IS NOT NULL OR to_phone_hash IS NOT NULL) AND (joined_id IS NOT NULL OR created_at < ?1)").bind(new Date(Date.now() - 90 * 86_400_000).toISOString()),
     ]);

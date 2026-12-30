@@ -794,14 +794,20 @@ final class AppModel {
         set { defaults.set(newValue.isEmpty ? nil : Array(newValue), forKey: toMoveKey(owner)) }
     }
     private func toMoveKey(_ owner: String?) -> String { "\(Keys.toMove).\(owner ?? "")" }
-    /// One at a time, so an older time never lands on a newer one. Whoever is at it looks again before stopping.
+    /// One at a time, so an older time never lands on a newer one.
     @ObservationIgnored private var isMoving = false
+    /// Asked again while one was at it, such as when a drop got there meanwhile.
+    @ObservationIgnored private var movesAgain = false
 
     private func sendMoves() async {
-        guard !isMoving, !toMove.isEmpty, let id = account?.id else { return }
+        guard !isMoving else { return movesAgain = true }
+        guard !toMove.isEmpty, let id = account?.id else { return }
         let session = session
-        isMoving = true
-        defer { isMoving = false }
+        (isMoving, movesAgain) = (true, false)
+        defer {
+            isMoving = false
+            if movesAgain { Task { await sendMoves() } }
+        }
         var stillToGo: Set<String> = []
         while let key = toMove.subtracting(stillToGo).first {
             let entry = { self.log.entries.first { $0.id.uuidString == key } }

@@ -509,7 +509,12 @@ describe("one from earlier, and changing when one was", () => {
     const clear = () => worker.scheduled({} as ScheduledController, env);
     await clear();
     expect(await kept()).toEqual({ first_at: two.at, day: two.at.slice(0, 10) });
-    await env.DB.prepare("UPDATE drops SET first_at = ?2 WHERE id = ?1").bind(two.id, ago(2.1)).run();
+    const old = ago(2.1);
+    await env.DB.prepare("UPDATE drops SET first_at = ?2 WHERE id = ?1").bind(two.id, old).run();
+    // Moved to today, it's still too old to answer.
+    await clear();
+    expect((await kept())!.first_at).toBe(old);
+    await move(ari.token, two.id, ago(4));
     await clear();
     expect(await kept()).toEqual({ first_at: null, day: two.at.slice(0, 10) });
   });
