@@ -11,6 +11,10 @@ const APP_ID = "743GT2AJ24.com.poopalz.app";
 // webcredentials lets the app fill in a code that a text says is for poopalz.com ("@poopalz.com #123456").
 const AASA = JSON.stringify({ applinks: { details: [{ appIDs: [APP_ID], components: [{ "/": "/p/*" }, { "/": "/signin" }] }] }, webcredentials: { apps: [APP_ID] } });
 
+/** Something that follows links by itself, such as a preview or a browser loading ahead. */
+const isRobot = (request) => request.method !== "GET" || /prefetch|prerender/i.test(request.headers.get("sec-purpose") ?? "")
+  || /bot[/;-]|externalhit|crawler|spider/i.test(request.headers.get("user-agent") ?? "");
+
 const getApp = (env) => ({
   bundleId: env.APP_BUNDLE_ID, testflight: env.PUBLIC_TESTFLIGHT_URL, play: env.PLAY_PACKAGE,
   home: "/#get", waitlist: "/android", invite: "/p/",
@@ -56,7 +60,7 @@ export default {
     }
     if (path === "/get") {
       const invite = url.searchParams.get("invite");
-      if (invite && (url.searchParams.has("go") || (platform(request) === "android" && env.PLAY_PACKAGE))) ctx.waitUntil(markOpened(invite, env));
+      if (invite && !isRobot(request) && (url.searchParams.has("go") || (platform(request) === "android" && env.PLAY_PACKAGE))) ctx.waitUntil(markOpened(invite, env));
       return handleGet(request, getApp(env));
     }
     // What app.js loads to read the phone or email after an invite link's #.
