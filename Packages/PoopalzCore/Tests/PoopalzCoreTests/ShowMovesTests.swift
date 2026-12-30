@@ -30,7 +30,7 @@ struct ShowMovesTests {
     private static func channels(_ color: Show.Color) -> [Double] { [16, 8, 0].map { Double(color.hex >> $0 & 255) } }
 
     private struct Watcher {
-        var last: Show.Frame?, name: String, isStill: Bool, worst = 0.0
+        var last: Show.Frame? = nil, name: String, isStill: Bool, worst = 0.0
         mutating func look(_ show: Show, _ t: Double) {
             let frame = show.frame(at: t)
             defer { last = frame }
