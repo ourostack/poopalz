@@ -1777,7 +1777,7 @@ final class AppModel {
         visiting?.hangUp()
         let session = session
         knocking = Task {
-            func own() -> PlayRoom {
+            @MainActor func own() -> PlayRoom {
                 let room = self.room(dropID, isPooping: false, returning: event == nil)
                 if event != nil { room.host = feed.first { $0.id == dropID }?.from.name }
                 return room

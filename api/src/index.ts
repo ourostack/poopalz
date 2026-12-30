@@ -534,7 +534,8 @@ async function waiting(c: Ctx): Promise<Response> {
   const { results } = await c.env.DB
     .prepare(
       `SELECT l.drop_id, l.account_id, a.name, l.came_at, l.left_at, l.things, d.type, d.at,
-         EXISTS (SELECT 1 FROM here h JOIN here mine ON mine.loo = h.loo WHERE mine.account_id = ?1 AND h.account_id = l.account_id AND h.loo = l.loo) AS here
+         EXISTS (SELECT 1 FROM here h JOIN here mine ON mine.loo = h.loo WHERE mine.account_id = ?1 AND h.account_id = l.account_id AND h.loo = l.loo
+           AND (h.drop_id IS NULL OR EXISTS (SELECT 1 FROM drop_recipients WHERE drop_id = h.drop_id AND to_id = ?1))) AS here
        FROM late l
          JOIN drops d ON d.id = l.drop_id JOIN accounts a ON a.id = l.account_id JOIN pals p ON p.account_id = ?1 AND p.pal_id = l.account_id
        WHERE d.from_id = ?1 AND l.seen = 0 AND l.came_at > ?2

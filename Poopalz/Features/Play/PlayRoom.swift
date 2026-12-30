@@ -101,10 +101,10 @@ import SwiftUI
     @ObservationIgnored private var isAway = false
     private var isInSight: Bool { !isAway && !screens.isEmpty && !isOver && !hasLeft }
     /// Something of ours is over it: a sheet, or the emoji ring or a question. A sheet on an open Duo isn't in front as
-    /// far as UIKit knows, so each says so itself. `isBehind` finds the rest, such as the share sheet.
+    /// far as UIKit knows, so each says so itself. `isBehind` finds the rest: the share sheet, or Notification Centre.
     @ObservationIgnored var isUnderSheet = false
     @ObservationIgnored var isUnderRing = false
-    @ObservationIgnored var isBehind: () -> Bool = { false }
+    @ObservationIgnored var isBehind: @MainActor () -> Bool = { false }
     private var isCovered: Bool { isUnderSheet || isUnderRing || isBehind() }
     /// The new ID of something left with an ID that was taken, so it isn't there twice when you leave and come back.
     @ObservationIgnored private var renamed: [String: String] = [:]
@@ -612,10 +612,10 @@ import SwiftUI
         return Set(one.things.map(\.id)).count == one.things.count && one.things.allSatisfy { field.thing($0.id) != nil && !left.contains($0.id) }
     }
 
-    /// Lets the API forget it, or it would be shown again next time.
+    /// Lets the API forget it, or it would be shown again next time. A busy one can say no for up to an hour.
     private func saw(_ one: LateVisit) {
         Task { [api] in
-            for wait in [2.0, 10, 30, 60] {
+            for wait in [2.0, 10, 30, 600, 1500, 1500, 0] {
                 do { return try await api.seen([one]) } catch PoopalzServiceError.unreachable {
                 } catch PoopalzServiceError.api(let status, _, _) where status == 408 || status == 429 || status >= 500 {
                 } catch { return }

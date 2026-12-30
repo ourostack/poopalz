@@ -275,7 +275,7 @@ struct PlayScreen: View {
         .sensoryFeedback(.impact(weight: .heavy), trigger: room.bonks)
         .onAppear {
             room.still = reduceMotion
-            room.isBehind = { UIViewController.top?.presentingViewController != nil }
+            room.isBehind = { UIApplication.shared.applicationState != .active || UIViewController.top?.presentingViewController != nil }
             guard !hasBegun else { return }
             hasBegun = true
             strike(.cheer, after: 0.7)

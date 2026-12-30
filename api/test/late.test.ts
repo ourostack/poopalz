@@ -296,6 +296,19 @@ describe("going back in", () => {
     await soon(async () => expect((await waiting(riley))[0].here).toBe(false));
   });
 
+  it("doesn't say they're there once they're on a poo they left them out of", async () => {
+    const [riley, jordan, lee] = await pals("Riley", "Jordan", "Lee");
+    const drop = await went(riley);
+    const two = await enter(jordan, drop);
+    two.chuck({ emoji: "🌹" });
+    await soon(async () => expect(await inWords(riley)).toEqual(["Jordan: 🌹"]));
+    await enter(riley, drop, BACK);
+    expect((await waiting(riley))[0].here).toBe(true);
+    await send(jordan, { to: [lee.id], with: drop });
+    await soon(() => expect(two.here.some((one) => one.poo)).toBe(true));
+    expect((await waiting(riley))[0].here).toBe(false);
+  });
+
   it("counts a visit that left nothing as seen once they're in there together", async () => {
     const [riley, jordan] = await pals("Riley", "Jordan");
     const drop = await went(riley);

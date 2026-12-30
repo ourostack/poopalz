@@ -38,7 +38,7 @@ public struct PlayThing: Codable, Sendable, Equatable, Identifiable {
 
     static let fastest = 6.0
 
-    static func newID() -> String { String(format: "%08x", UInt32.random(in: .min ... .max)) }
+    public static func newID() -> String { String(format: "%08x", UInt32.random(in: .min ... .max)) }
 }
 
 /// Somebody in the loo, as this phone may see them.
