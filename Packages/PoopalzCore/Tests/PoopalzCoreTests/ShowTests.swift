@@ -229,14 +229,35 @@ struct ShowTests {
         #expect(show.me.doing.act == .write)
     }
 
-    @Test func heIsNotQuietWhileHeTalks() {
+    /// Whatever he says, and whoever is there, his mouth only changes when his face does.
+    @Test(arguments: 1...6) func hisMouthStaysStillWhileHeTalks(seed: Int) {
+        var show = Show(seed: seed), mouths: [Show.Face: Double] = [:], lines = 0
+        show.enter(at: 0, saying: "This is a line that takes him a good while to say.")
+        for i in 0..<900 {
+            let t = Double(i) / 15
+            if i == 90 { show.expect([pal("Sam")], at: t) }
+            if i % 200 == 150 { show.poke(at: t, 40, 0) }
+            show.tick(at: t)
+            if show.said(at: t) != nil { lines += 1 }
+            func size(_ part: String) -> Double? {
+                for case .shape(let shape) in show.frame(at: t).items where shape.id == part { return abs(shape.transform.a * shape.transform.d - shape.transform.b * shape.transform.c) }
+                return nil
+            }
+            guard let mouth = size("me.mouth"), let body = size("me.body") else { continue }
+            let face = show.figure(show.me, t).face, now = (mouth / body * 1000).rounded()
+            #expect(mouths[face, default: now] == now, "\(face) at \(t), saying \(show.said(at: t)?.text ?? "nothing")")
+            mouths[face] = now
+        }
+        #expect(lines > 100 && mouths.count > 1)
+    }
+
+    /// Sleeping before a line that's about to be said would say it late.
+    @Test func aLineOnItsWayKeepsHimAwake() {
         var show = Show(seed: 1)
         show.enter(at: 0, saying: "Hi")
-        for i in 0..<1200 {
-            let t = Double(i) / 10
-            show.tick(at: t)
-            #expect(!show.isQuiet(at: t) || show.figure(show.me, t).mouth == nil, "at \(t)")
-        }
+        run(&show, to: 20)
+        show.say(at: 25, "Later")
+        #expect(!show.isQuiet(at: 24.9))
     }
 
     @Test func newsDoesNotKeepAPhoneAwake() {
@@ -328,7 +349,7 @@ struct ShowTests {
     @Test func theWordsStayReadable() {
         var show = Show(seed: 1)
         show.enter(at: 0, saying: "Hi")
-        show.expect([pal("Sam")], at: 3)
+        show.expect([.init(name: "Sam", kind: .goodOl, when: "an hour ago", brief: "1h ago")], at: 3)
         run(&show, to: 8)
         for points in [0.59, 0.67, 1.02] {
             let sizes = show.frame(at: 8, points: points).items.compactMap { if case .text(let text) = $0, text.id.hasPrefix("tag") { text.size * points } else { nil } }
@@ -340,7 +361,7 @@ struct ShowTests {
     @Test(arguments: ["Jo", "Felix", "Bartholomew"]) func aNameIsOverWhoseItIs(name: String) {
         var show = Show(seed: 1)
         show.enter(at: 0, saying: "Hi")
-        show.expect([.init(name: name, kind: .stanky, when: "20 minutes ago", brief: "20 min. ago")], at: 3)
+        show.expect([.init(name: name, kind: .stanky, when: "20 minutes ago", brief: "20m ago")], at: 3)
         run(&show, to: 8)
         let mine = show.stance(show.me, 8).x, theirs = show.stance(show.guest!, 8).x
         for points in [0.59, 0.67, 0.77, 1.02] {
@@ -368,6 +389,18 @@ struct ShowTests {
             #expect((when ?? 99) < 12, "arrives \(arrives)")
             #expect(show.guest != nil)
         }
+    }
+
+    /// At night he's often asleep, which held it back until somebody woke him.
+    @Test(arguments: 0..<24) func aHintIsSaidAtAnyHour(hour: Int) {
+        var show = Show(seed: 1), opening = Show.Opening(name: "Ari", hour: hour, day: 3)
+        opening.adds = "Lift the lid."
+        show.open(at: 0, opening)
+        let said = (0..<120).contains { i in
+            show.tick(at: Double(i) / 10)
+            return show.said(at: Double(i) / 10)?.text == "Lift the lid."
+        }
+        #expect(said)
     }
 
     /// He may nod off while he waits for an answer, and asks again when woken.
@@ -406,7 +439,6 @@ struct ShowTests {
         #expect(first { $0.hour = 3 }.phase == .asleep)
         #expect(first { ($0.hour, $0.visitors) = (3, [self.pal("Sam")]) }.phase == .on, "up for news")
         #expect(first { ($0.hour, $0.isFirst) = (3, true) }.phase == .on, "up to meet you")
-        #expect(first { ($0.hour, $0.adds) = (3, "Lift the lid.") }.phase == .on, "up to tell you")
     }
 
     @Test func itIsSpokenRightThrough() {

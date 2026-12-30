@@ -53,6 +53,12 @@ export const NEWS = {
     "🧻 {name} popped in to your loo.",
     "🪑 {name} pulled up a seat in your loo.",
   ],
+  // It has to say who, where, and what a tap does, and stay true when they've gone again. One name or several.
+  late: [
+    "🚪 {name} came into your loo after you'd flushed. Tap to go back in, no new poo needed.",
+    "🧻 {name} turned up in your loo and you'd gone. Tap to go back in. It won't count as another poo.",
+    "👋 {name} came looking for you in your loo. Tap to go back in, no new poo needed.",
+  ],
   signup: [
     "👋 Somebody you invited just signed up! You're pals once they say yes.",
     "🚪 Somebody you invited is here! You're pals once they say yes.",
@@ -86,6 +92,8 @@ export interface PushMessage {
   /** What to count it as, each under `pushed_`. */
   counts: string[];
 }
+
+const listed = (names: string[]) => (names.length < 3 ? names.join(" and ") : `${names[0]} and ${names.length - 1} more`);
 
 /** Your streak has just gone up with whoever this is about. In words, because "You + Sam 🔥 7" means little off its screen. */
 const fired = (name: string, streak: number) => (streak > 1 ? `\n🔥 ${streak}-day streak with ${name}!${PARTIES[streak] ? ` ${PARTIES[streak]}` : ""}` : "");
@@ -162,15 +170,23 @@ export function buildPalPush({ id, name }: { id: string; name: string }, kind: "
  * where you left it, which is the loo. The next one in takes this one's place.
  */
 export function buildCompanyPush(names: string[], dropId: string, line: number, streak = 0): PushMessage {
-  const who = names.length < 3 ? names.join(" and ") : `${names[0]} and ${names.length - 1} more`;
   return {
     counts: counted("company", streak),
     collapseId: `company-${dropId}`,
     payload: {
-      aps: { alert: { title: "Poopalz", body: fill(NEWS.company, line, { name: who }) + fired(names[0], streak) }, sound: "default", "thread-id": "drops" },
+      aps: { alert: { title: "Poopalz", body: fill(NEWS.company, line, { name: listed(names) }) + fired(names[0], streak) }, sound: "default", "thread-id": "drops" },
       kind: "company",
       dropId,
     },
+  };
+}
+
+/** Pals came in after somebody flushed, the newest first. A tap takes them back in. The next one in takes this one's place, and says all their names. */
+export function buildLatePush(names: string[], dropId: string, line: number): PushMessage {
+  return {
+    counts: ["late"],
+    collapseId: `late-${dropId}`,
+    payload: { aps: { alert: { title: "Poopalz", body: fill(NEWS.late, line, { name: listed(names) }) }, sound: "default", "thread-id": "drops" }, kind: "late", dropId },
   };
 }
 
