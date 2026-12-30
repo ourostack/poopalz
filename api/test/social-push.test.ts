@@ -101,6 +101,7 @@ const QUIET = [
   "POST /v1/events", "POST /v1/diagnostics", "DELETE /v1/drops/:id/reactions", "DELETE /v1/drops/:id/play",
   "DELETE /v1/drops/:id", // taking one back
   "PUT /v1/bowl/key", // a key for pals to lock things with
+  "POST /v1/waiting/seen", // you've seen what they left while you were gone
   "POST /v1/drops/:id/pictures", // the reaction it goes on is what they hear about
 ];
 

@@ -10,13 +10,13 @@ import { deleteLog, getLog, putLog } from "./gutlog";
 import { ApiError, INVITE_ALPHABET, errorResponse, json, nowIso, onlyKeys, randomFrom, readJson, sha256Hex } from "./http";
 import { acceptRequest, addPal, areMutualPals, askPal, blockAccount, cancelInvite, createInvite, declineRequest, getInvite, inviteOpened, inviteSent, listPals, newInviteCode, patchPal, removePal } from "./pals";
 import { PICTURE_EMOJI, getPicture, isTheirPicture, postPicture } from "./pictures";
-import { again, buildCompanyPush, buildDropPush, buildReactionPush, named, ourLine, type Device, type Says } from "./push";
+import { again, buildCompanyPush, buildDropPush, buildLatePush, buildReactionPush, named, ourLine, type Device, type Says } from "./push";
 import { LIMITS, clientIp, enforce } from "./ratelimit";
 import { addressOf, deleteSession, postSignIn, postSignInCode, postSignInEmail, revokeSignIns, signInWith } from "./signin";
 import { answered, dayOf, rise } from "./streaks";
 import { addOne, postDiagnostics, postEvents } from "./telemetry";
-import { LONGEST_MS, company, goIn, goToo, leave, reacted, visit, open, type MyDrop } from "./loo";
-import { Room, type Seated } from "./room";
+import { LONGEST_MS, WAITS_FOR_MS, comeBack, company, deleting, goIn, goToo, leave, reacted, visit, open, type MyDrop } from "./loo";
+import { Room, type Seated, type Waiting } from "./room";
 import { KINDS, POO_TYPES, REACTION_EMOJI, isPooType, normalizeEmoji, readable, type PooType } from "./types";
 import { Unsent } from "./unsent";
 
@@ -157,11 +157,13 @@ async function deleteMe(c: Ctx): Promise<Response> {
   await revokeSignIns(c, account.id);
   // Before their place goes, which is how the room is found.
   await leave(c.env, account.id).catch((err) => console.error("loo failed", err));
+  await deleting(c.env, { from: account.id }).catch((err) => console.error("loo failed", err));
   // Foreign keys cascade too; the explicit deletes make it independent of PRAGMA state.
   await db.batch([
     db.prepare("DELETE FROM here WHERE account_id = ?1").bind(account.id),
     db.prepare("DELETE FROM pictures WHERE from_id = ?1 OR drop_id IN (SELECT id FROM drops WHERE from_id = ?1)").bind(account.id),
     db.prepare("DELETE FROM reactions WHERE from_id = ?1 OR drop_id IN (SELECT id FROM drops WHERE from_id = ?1)").bind(account.id),
+    db.prepare("DELETE FROM late WHERE account_id = ?1 OR drop_id IN (SELECT id FROM drops WHERE from_id = ?1)").bind(account.id),
     db.prepare("DELETE FROM drop_recipients WHERE to_id = ?1 OR drop_id IN (SELECT id FROM drops WHERE from_id = ?1)").bind(account.id),
     db.prepare("DELETE FROM drops WHERE from_id = ?1").bind(account.id),
     db.prepare("DELETE FROM deleted_drops WHERE from_id = ?1").bind(account.id),
@@ -254,11 +256,12 @@ async function deleteDrop(c: Ctx): Promise<Response> {
   for (const { id } of drops) {
     // Before their place goes, which is how the room is found.
     await leave(c.env, account.id, id).catch((err) => console.error("loo failed", err));
+    await deleting(c.env, { drop: id }).catch((err) => console.error("loo failed", err));
     await db.batch([
       db.prepare("INSERT OR IGNORE INTO deleted_drops (from_id, key, at) SELECT d.from_id, k.value, ?2 FROM drops d, json_each(json_array(d.id, d.client_id, d.landed_id)) k WHERE d.id = ?1 AND k.value IS NOT NULL").bind(id, nowIso()),
       // Only while it's there, so doing this twice takes off one.
       db.prepare("UPDATE accounts SET poo_count = MAX(poo_count - 1, 0) WHERE id = (SELECT from_id FROM drops WHERE id = ?1)").bind(id),
-      ...["here", "pictures", "reactions", "answers", "drop_recipients"].map((table) => db.prepare(`DELETE FROM ${table} WHERE drop_id = ?1`).bind(id)),
+      ...["here", "pictures", "reactions", "answers", "late", "drop_recipients"].map((table) => db.prepare(`DELETE FROM ${table} WHERE drop_id = ?1`).bind(id)),
       db.prepare("DELETE FROM missed WHERE json_extract(payload, '$.dropId') = ?1").bind(id),
       db.prepare("DELETE FROM drops WHERE id = ?1").bind(id),
     ]);
@@ -474,7 +477,10 @@ async function tell(c: Ctx, account: Account, drop: MyDrop, says: Says, recipien
   push(rest.filter((to) => !invited.has(to)));
 }
 
-/** Comes in to a loo over a WebSocket: on your own drop, or on one a pal sent you, while they're there. */
+/**
+ * Comes in to a loo over a WebSocket: on your own drop, or on one a pal sent you, while they're there. With `late=1`, from
+ * builds that can say so, also after they've gone. `return=1` is somebody back on their own after flushing.
+ */
 async function play(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
   if (c.request.headers.get("upgrade")?.toLowerCase() !== "websocket") throw new ApiError(426, "websocket_only", "This one is a WebSocket.");
@@ -486,11 +492,89 @@ async function play(c: Ctx): Promise<Response> {
   if (!drop) throw new ApiError(404, "drop_not_found", "No such drop.");
   const loo = c.url.searchParams.get("loo");
   const build = { v: loo === null ? 1 : 2, strangers: loo === "anyone", anyKind: anyKind(c) } as const;
-  if (drop.from_id === account.id) return letIn(c, account, await goIn(c.env, account, drop, build));
-  const [seated, streak] = await rise(c.env.DB, drop.from_id, account.id, () => visit(c.env, account, drop.id, build, c.url.searchParams.get("back")));
+  const late = build.v === 2 && c.url.searchParams.get("late") === "1";
+  const back = c.url.searchParams.get("back");
+  if (drop.from_id === account.id) {
+    // Whichever build they last went with, as one from before this couldn't show them who came.
+    later(c, () => c.env.DB.prepare("UPDATE accounts SET comes_back = ?2 WHERE id = ?1 AND comes_back <> ?2").bind(account.id, late ? 1 : 0).run());
+    if (!late || c.url.searchParams.get("return") !== "1") return letIn(c, account, await goIn(c.env, account, drop, build));
+    const seated = await comeBack(c.env, account, drop, build, back);
+    const line = await letIn(c, account, seated);
+    if (back === null) later(c, () => addOne(c.env.DB, seated!.met ? "came_back_to_pal" : "came_back_after_pal"));
+    return line;
+  }
+  const [seated, streak] = await rise(c.env.DB, drop.from_id, account.id, () => visit(c.env, account, drop, build, back, late));
   const line = await letIn(c, account, seated);
-  later(c, () => tellCompany(c, account, { of: drop.from_id, streak }));
+  later(c, () => (seated!.late === drop.id ? tellLate(c, account, drop, seated!) : tellCompany(c, account, { of: drop.from_id, streak })));
   return line;
+}
+
+/** How long after a poo a pal coming in on it is worth a ping. */
+const LATE_PING_WITHIN_MS = 3_600_000;
+
+/** A pal came in after they'd flushed. They hear once for each pal and poo, unless they muted that pal, have been in there with them, are looking, or are on another poo by now. */
+async function tellLate(c: Ctx, account: Account, drop: MyDrop & { from_id: string }, seated: Seated): Promise<void> {
+  const db = c.env.DB;
+  if (Date.now() - Date.parse(drop.at) > LATE_PING_WITHIN_MS || seated.met) return;
+  const { meta } = await db
+    .prepare(
+      `UPDATE late SET pinged = 1 WHERE drop_id = ?1 AND account_id = ?2 AND pinged = 0 AND seen = 0
+         AND NOT EXISTS (SELECT 1 FROM pals WHERE account_id = ?3 AND pal_id = ?2 AND muted = 1)
+         AND NOT EXISTS (SELECT 1 FROM here WHERE account_id = ?3 AND drop_id IS NOT NULL)`,
+    )
+    .bind(drop.id, account.id, drop.from_id)
+    .run();
+  if (!meta.changes) return;
+  const { results } = await db
+    .prepare(
+      `SELECT a.name FROM late l JOIN accounts a ON a.id = l.account_id JOIN pals p ON p.account_id = ?3 AND p.pal_id = l.account_id AND p.muted = 0
+       WHERE l.drop_id = ?1 AND l.pinged = 1 AND (l.seen = 0 OR l.account_id = ?2)
+         AND NOT EXISTS (SELECT 1 FROM blocks WHERE (account_id = ?3 AND blocked_id = l.account_id) OR (account_id = l.account_id AND blocked_id = ?3)) ORDER BY l.account_id = ?2 DESC, l.came_at DESC`,
+    )
+    .bind(drop.id, account.id, drop.from_id)
+    .all<{ name: string }>();
+  if (results.length > 0) notify(c, [drop.from_id], account.id, "late", (line) => buildLatePush(results.map((row) => row.name), drop.id, line));
+}
+
+/** Who came after they'd flushed, and what they left, that they haven't been shown. */
+async function waiting(c: Ctx): Promise<Response> {
+  const account = await authenticate(c);
+  const { results } = await c.env.DB
+    .prepare(
+      `SELECT l.drop_id, l.account_id, a.name, l.came_at, l.left_at, l.things, d.type, d.at FROM late l
+         JOIN drops d ON d.id = l.drop_id JOIN accounts a ON a.id = l.account_id JOIN pals p ON p.account_id = ?1 AND p.pal_id = l.account_id
+       WHERE d.from_id = ?1 AND l.seen = 0 AND l.came_at > ?2
+         AND NOT EXISTS (SELECT 1 FROM blocks WHERE (account_id = ?1 AND blocked_id = l.account_id) OR (account_id = l.account_id AND blocked_id = ?1)) ORDER BY l.came_at LIMIT 50`,
+    )
+    .bind(account.id, new Date(Date.now() - WAITS_FOR_MS).toISOString())
+    .all<{ drop_id: string; account_id: string; name: string; came_at: string; left_at: string; things: string; type: PooType; at: string }>();
+  return json({
+    visits: results.map((row) => ({
+      dropId: row.drop_id, type: readable(row.type, anyKind(c)), at: row.at, from: { id: row.account_id, name: row.name }, came: row.came_at, left: row.left_at,
+      things: (JSON.parse(row.things) as Waiting[]).map((thing) => ({ ...thing, kind: readable(thing.kind as PooType, anyKind(c)) })),
+    })),
+  });
+}
+
+/** Their phone has shown them these. Anything chucked in since then still waits. */
+async function sawWaiting(c: Ctx): Promise<Response> {
+  const account = await authenticate(c);
+  const body = await readJson(c.request);
+  onlyKeys(body, ["visits"]);
+  const visits = body.visits;
+  if (!Array.isArray(visits) || visits.length > 50 || !visits.every((one) => [one?.dropId, one?.from, one?.left].every((it) => typeof it === "string"))) {
+    throw new ApiError(400, "invalid_visits", "visits must be up to 50 of {dropId, from, left}.");
+  }
+  await enforce(c.env.DB, [
+    [LIMITS.logWritesPerAccount, account.id],
+    [LIMITS.logWritesPerIp, clientIp(c.request)],
+  ]);
+  if (visits.length > 0) {
+    await c.env.DB.batch(visits.map((one) => c.env.DB
+      .prepare("UPDATE late SET seen = 1, things = '[]' WHERE drop_id = ?1 AND account_id = ?2 AND left_at <= ?3 AND drop_id IN (SELECT id FROM drops WHERE from_id = ?4)")
+      .bind(one.dropId, one.from, one.left, account.id)));
+  }
+  return json({ ok: true });
 }
 
 async function letIn(c: Ctx, account: Account, seated: Seated | null): Promise<Response> {
@@ -700,6 +784,8 @@ const routes: Array<[string, RegExp, Handler]> = [
   ["GET", /^\/v1\/drops\/([^/]+)\/play$/, play],
   ["DELETE", /^\/v1\/drops\/([^/]+)\/play$/, stopPlaying],
   ["PUT", /^\/v1\/drops\/([^/]+)\/details$/, putDetails],
+  ["GET", /^\/v1\/waiting$/, waiting],
+  ["POST", /^\/v1\/waiting\/seen$/, sawWaiting],
   ["GET", /^\/v1\/feed$/, feed],
   ["POST", /^\/v1\/drops\/([^/]+)\/reactions$/, react],
   ["DELETE", /^\/v1\/drops\/([^/]+)\/reactions$/, unreact],
@@ -735,7 +821,9 @@ export default {
       ...clearExpired({ db: env.DB }),
       env.DB.prepare("DELETE FROM here WHERE at < ?1").bind(new Date(Date.now() - LONGEST_MS).toISOString()),
       // A day is long enough for a loo, and for somebody to report one that was taken back.
-      env.DB.prepare("DELETE FROM pictures WHERE at < ?1 AND id NOT IN (SELECT picture FROM reactions WHERE picture IS NOT NULL UNION SELECT picture FROM drops WHERE picture IS NOT NULL)").bind(new Date(Date.now() - 86_400_000).toISOString()),
+      env.DB.prepare("DELETE FROM pictures WHERE at < ?1 AND id NOT IN (SELECT picture FROM reactions WHERE picture IS NOT NULL UNION SELECT picture FROM drops WHERE picture IS NOT NULL UNION SELECT json_extract(t.value, '$.picture') FROM late l, json_each(l.things) t WHERE json_extract(t.value, '$.picture') IS NOT NULL)").bind(new Date(Date.now() - 86_400_000).toISOString()),
+      // Once seen, it's only there so that nobody is pinged about the same pal twice, and nobody comes in on a poo after a day.
+      env.DB.prepare("DELETE FROM late WHERE came_at < ?1 OR (seen = 1 AND came_at < ?2)").bind(new Date(Date.now() - WAITS_FOR_MS).toISOString(), new Date(Date.now() - 86_400_000).toISOString()),
       // Nothing sends a poo more than a day after it happened.
       env.DB.prepare("DELETE FROM deleted_drops WHERE at < ?1").bind(new Date(Date.now() - 2 * 86_400_000).toISOString()),
       env.DB.prepare("DELETE FROM diagnostics WHERE received_at < ?1").bind(new Date(Date.now() - 90 * 86_400_000).toISOString()),

@@ -1,0 +1,1 @@
+Told in the app: a pal who comes in after somebody has flushed will read, on the screen they chuck things from, that what they chuck in waits for that pal. No build out now can come in late, and the first that can has those words.

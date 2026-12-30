@@ -39,6 +39,8 @@ export async function authenticate(c: Ctx): Promise<Account> {
 }
 
 const MISSED_FOR_MS = 2 * 86_400_000;
+/** "Tap to go back in" is no use to them long after the pal has left. */
+const LATE_NEWS_FOR_MS = 3_600_000;
 
 /** Something `from` did, and who still has to hear. It's plain data, so `Unsent` can keep it while the database is down. */
 export interface Note {
@@ -70,8 +72,8 @@ export function notify(c: Pick<Ctx, "env"> & Later, to: string[], from: string, 
     try {
       await tell(c, note);
     } catch (err) {
-      // Company is only news while they're there.
-      if (news === "company") throw err;
+      // Company is only news while they're there, and what a late pal leaves waits by itself.
+      if (news === "company" || news === "late") throw err;
       console.error("could not look up who to tell", err);
       await keepUnsent(c.env, note, until);
     }
@@ -136,14 +138,14 @@ export async function tell(c: Pick<Ctx, "env"> & Later, note: Note, late = false
   const left = await Promise.all([...Map.groupBy(phones.keys(), (id) => line.get(id) ?? 0)].map(async ([n, ids]) => {
     const message = late ? asItIsNow(note.messages[n], n, news, results[0] as Since) : note.messages[n];
     const devices = ids.flatMap((id) => phones.get(id)!).filter((r): r is Phone & Device => r.apns_token !== null);
-    const answers = await sendPush(c.env, devices, { ...message, staleAt: Date.parse(at) + MISSED_FOR_MS }, until).catch((err) => {
+    const answers = await sendPush(c.env, devices, { ...message, staleAt: Date.parse(at) + (news === "late" ? LATE_NEWS_FOR_MS : MISSED_FOR_MS) }, until).catch((err) => {
       console.error("could not send it", err);
       return new Map<string, Answer>();
     });
     const told = new Set(devices.filter((r) => answers.get(r.apns_token) === "reached").map((r) => r.account_id));
     if (told.size > 0) for (const what of message.counts) later(c, () => addOne(db, `pushed_${what}`, "api", told.size));
     const missed = ids.filter((id) => !told.has(id));
-    if (message.payload.kind === "company") return [];
+    if (news === "company" || news === "late") return [];
     const count = (who: string[]) => {
       for (const [end, all] of Map.groupBy(who, (id) => howItWent(phones.get(id)!.map((row) => answers.get(row.apns_token ?? ""))))) {
         later(c, () => addOne(db, `told_${end}`, "api", all.length));
