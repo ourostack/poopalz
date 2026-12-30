@@ -143,6 +143,33 @@ private struct Vectors: Decodable {
         #expect(new.log.count == 2)
     }
 
+    /// Pasting a key asks for a sync and reads the status when that returns, also when another sync is already going.
+    @Test(arguments: [true, false]) func aKeyPastedDuringASyncIsJudgedWhenItsDone(_ right: Bool) async throws {
+        let api = FakePoopalzService(account: Account(id: "acct-1", name: "Ari", handle: "ari_g", inviteCode: "x"))
+        let old = Phone(api, MemoryLogKeyStore())
+        old.drop()
+        await old.sync()
+        let new = Phone(api, MemoryLogKeyStore())
+        await new.sync()
+        #expect(new.backup.status == .needsKey)
+        await api.holdBackups(true)
+        let going = Task { await new.sync() }
+        for _ in 0..<2000 where await api.heldBackupCount == 0 { try await Task.sleep(for: .milliseconds(1)) }
+        #expect(await api.heldBackupCount == 1)
+        let key = right ? try #require(old.backup.keyToCopy(accountID: account)) : String(repeating: "A", count: 43)
+        #expect(try new.backup.paste(key, accountID: account))
+        let pasted = Task {
+            await new.sync()
+            return new.backup.status
+        }
+        // Time for it to ask while the first one is still waiting on the server.
+        try await Task.sleep(for: .milliseconds(50))
+        await api.holdBackups(false)
+        #expect(await pasted.value == (right ? .saved : .needsKey))
+        await going.value
+        #expect(new.log.count == (right ? 1 : 0))
+    }
+
     @Test func startingOverMakesANewKey() async throws {
         let api = FakePoopalzService(account: Account(id: "acct-1", name: "Ari", handle: "ari_g", inviteCode: "x"))
         let old = Phone(api, MemoryLogKeyStore())

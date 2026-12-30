@@ -17,7 +17,8 @@ final class TwoPhones: XCTestCase {
 
     @MainActor func testInviter() async throws {
         let phone = try OuroPhone(self)
-        try launch(phone)
+        // Riley never taps the newest: Jordan's own poo would open the loo Jordan has left.
+        try launch(phone, tapsNewest: false)
         try await signUp(phone, as: "Riley")
 
         try tap(phone, "duo.another")
@@ -131,7 +132,11 @@ final class TwoPhones: XCTestCase {
         try phone.post("reacted")
 
         let picked = try phone.wait(for: "sent-again", timeout: turn)
+        // Riley has flushed again, so this is the loo of somebody who has gone.
         try hear(phone, picked)
+        try isTooLate(phone, "riley-has-flushed")
+        try tap(phone, "visit.done")
+        XCTAssertTrue(app.buttons["play.area"].waitForNonExistence(timeout: patience))
         try openTab(phone, "Feed")
         try saysTwice(picked)
         phone.shot("both-say-it")
@@ -363,21 +368,181 @@ final class TwoPhones: XCTestCase {
         phone.goHome()
         try phone.post("away-again")
 
-        // Riley has gone: the push lands on Riley's drop in the feed, with "Me too!" on it.
+        // Riley has gone: the push still opens Riley's loo, which says so, with "Me too!" on it.
         try phone.wait(for: "gone", timeout: turn)
         try hear(phone, "Ring of fire! Riley")
-        let line = app.staticTexts.matching(NSPredicate(format: "identifier == 'feed.subline' AND label CONTAINS 'spicy'")).firstMatch
-        XCTAssertTrue(line.waitForExistence(timeout: patience), "Riley's drop isn't in the feed")
-        XCTAssertFalse(app.buttons["visit.done"].exists, "Riley has gone, so there's no screen to be on")
-        phone.shot("after-riley-left")
-        try tap(phone, "feed.meToo")
+        try isTooLate(phone, "after-riley-left")
+        try tap(phone, "visit.meToo")
         try meToo(phone, "#gassy", at: 0.695, 0.162)
-        XCTAssertTrue(app.buttons["celebration.done"].waitForExistence(timeout: patience))
-        phone.shot("me-too-from-the-feed")
+        XCTAssertTrue(app.buttons["visit.meToo"].waitForNonExistence(timeout: patience))
+        phone.shot("me-too-after-riley-left")
+        try tap(phone, "visit.done")
+        XCTAssertTrue(app.buttons["play.area"].waitForNonExistence(timeout: patience))
+        try expectLog(phone, "See all 2 drops", "logged-from-the-late-loo")
+        try phone.post("done")
+    }
+
+    /// Riley flushes before Jordan comes. The first time Jordan is still there when Riley taps the ping, the second time
+    /// Jordan has left, and the third time Riley never taps it and hears about Jordan in the next loo.
+    @MainActor func testComesBack() async throws {
+        let phone = try OuroPhone(self)
+        let port = try XCTUnwrap(phone.backendPort)
+        try launch(phone, tapsNewest: false)
+        try await signUp(phone, as: "Riley")
+        try tap(phone, "duo.another")
+        try tap(phone, "invite.share")
+        copyFromTheShareSheet(app, patience: patience)
+        try sayYesToPushes(phone, asked: "Want to know when your pal joins?")
+        try tap(phone, "duo.solo")
+        try openTab(phone, "Pals")
+        let mine = app.buttons["pals.myCode"]
+        XCTAssertTrue(mine.waitForExistence(timeout: patience))
+        try phone.post("invite", XCTUnwrap(mine.label.split(separator: " ").last.map(String.init)))
+        try phone.wait(for: "joined", timeout: turn)
+        // The helper takes Riley's pushes for Apple, and shows each on this simulator as it was sent.
+        _ = try await Self.ask("phone/Riley", port: port, or: "Riley got no phone")
+
+        try dropAndFlush(phone)
+        try phone.post("flushed")
+        try phone.wait(for: "chucked", timeout: turn)
+        try await tapTheLatePing(phone, "ping")
+        try seeInTheRow("Jordan")
+        // Five flew up by themselves, and Jordan chucked three more.
+        try see("what Jordan chucked isn't there") { $0.things.count >= 8 }
+        try isBackInOwnLoo()
+        phone.shot("back-in-with-jordan")
+        try phone.post("back")
+        try phone.wait(for: "saw-riley", timeout: turn)
+        try tap(phone, "visit.done")
+        XCTAssertTrue(app.buttons["play.area"].waitForNonExistence(timeout: patience))
+        try expectLog(phone, "See your 1 drop", "coming-back-is-no-poo")
+
+        try dropAndFlush(phone)
+        try phone.post("flushed-again")
+        try phone.wait(for: "left", timeout: turn)
+        try await tapTheLatePing(phone, "ping-after-jordan-left")
+        XCTAssertTrue(jordanCameBy.waitForExistence(timeout: patience), "Riley's loo doesn't say Jordan came")
+        try isBackInOwnLoo()
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'play.here' AND label CONTAINS 'Jordan'")).firstMatch.exists, "Jordan has left, and looks as if they're there")
+        phone.shot("back-in-after-jordan-left")
+        // Once it has been up long enough to read, it isn't said again next time. If the first visit were told again too,
+        // this would say something else by now.
+        try await Task.sleep(for: .seconds(14))
+        XCTAssertTrue(jordanCameBy.exists, "the visit you were both there for was told again")
+        try tap(phone, "visit.done")
+        XCTAssertTrue(app.buttons["play.area"].waitForNonExistence(timeout: patience))
+
+        try dropAndFlush(phone)
+        try phone.post("flushed-for-good")
+        try phone.wait(for: "left-again", timeout: turn)
+        app.activate()
+        try openTab(phone, "Drop")
+        try tap(phone, "wheel.drop")
+        XCTAssertTrue(jordanCameBy.waitForExistence(timeout: patience), "the next loo doesn't say Jordan came")
+        XCTAssertTrue(app.buttons["celebration.done"].exists, "this one is a poo, with a flush")
+        phone.shot("the-next-visit")
+        // With two visits to tell about it would soon say something else.
+        try await Task.sleep(for: .seconds(20))
+        XCTAssertTrue(jordanCameBy.exists, "the visit from before was told again")
         try tap(phone, "celebration.done")
         XCTAssertTrue(app.buttons["play.area"].waitForNonExistence(timeout: patience))
-        try expectLog(phone, "See all 2 drops", "logged-from-the-feed")
+        try expectLog(phone, "See all 4 drops", "four-poos")
         try phone.post("done")
+    }
+
+    @MainActor func testLatePal() async throws {
+        let phone = try OuroPhone(self)
+        let code = try phone.wait(for: "invite", timeout: turn)
+        try launch(phone)
+        app.open(try XCTUnwrap(URL(string: "poopalz://p/\(code)")))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Riley (@'")).firstMatch.waitForExistence(timeout: patience))
+        try await signUp(phone, as: "Jordan")
+        try tap(phone, "onboarding.skipNotify")
+        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
+        phone.goHome()
+        try phone.post("joined")
+
+        try phone.wait(for: "flushed", timeout: turn)
+        try comeLate(phone, "late-and-inside")
+        try phone.post("chucked")
+        try phone.wait(for: "back", timeout: turn)
+        try seeInTheRow("Riley")
+        phone.shot("riley-is-back")
+        try phone.post("saw-riley")
+        try leave(phone, home: false)
+        // Riley coming back told nobody anything new.
+        try openTab(phone, "Feed")
+        let pals = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'feed.name' AND label BEGINSWITH[c] 'Riley'"))
+        XCTAssertTrue(pals.firstMatch.waitForExistence(timeout: patience))
+        // It opens with the feed it had, so the new one gets time to come.
+        try await Task.sleep(for: .seconds(15))
+        XCTAssertEqual(pals.count, 1, "coming back looks like another poo in Jordan's feed")
+        phone.shot("one-poo-in-jordans-feed")
+        phone.goHome()
+
+        try phone.wait(for: "flushed-again", timeout: turn)
+        try comeLate(phone, "late-again")
+        try leave(phone)
+        try phone.post("left")
+
+        try phone.wait(for: "flushed-for-good", timeout: turn)
+        try comeLate(phone, "late-a-third-time")
+        try leave(phone)
+        try phone.post("left-again")
+        try phone.wait(for: "done", timeout: turn)
+    }
+
+    @MainActor private var jordanCameBy: XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Jordan came by at' AND label ENDSWITH 'chucked these in.'")).firstMatch
+    }
+
+    @MainActor private func dropAndFlush(_ phone: OuroPhone) throws {
+        try openTab(phone, "Drop")
+        try tap(phone, "wheel.drop")
+        try tap(phone, "celebration.done")
+        XCTAssertTrue(app.buttons["play.area"].waitForNonExistence(timeout: patience))
+        phone.goHome()
+    }
+
+    /// Taps the ping about a pal who came too late, as the server worded it.
+    @MainActor private func tapTheLatePing(_ phone: OuroPhone, _ shot: String) async throws {
+        let simulator = try XCTUnwrap(ProcessInfo.processInfo.environment["SIMULATOR_UDID"])
+        let words = try await Self.ask("banner/\(simulator)", port: XCTUnwrap(phone.backendPort), or: "Riley was never pinged")
+        XCTAssertTrue(words.contains("Jordan") && words.contains("your loo"), "Riley was told: \(words)")
+        let ping = XCUIApplication(bundleIdentifier: "com.apple.springboard").descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS 'your loo'")).firstMatch
+        XCTAssertTrue(ping.waitForExistence(timeout: 60), "the ping never showed: \(words)")
+        phone.shot(shot)
+        ping.tap()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: patience), "the app didn't open")
+    }
+
+    @MainActor private func isBackInOwnLoo() throws {
+        let out = app.buttons["visit.done"]
+        XCTAssertTrue(out.waitForExistence(timeout: patience), "the ping didn't open Riley's loo")
+        XCTAssertEqual(out.label, "Bye!", "coming back isn't a poo, so there's nothing to flush")
+        XCTAssertFalse(app.buttons["visit.meToo"].exists)
+    }
+
+    @MainActor private func comeLate(_ phone: OuroPhone, _ shot: String) throws {
+        app.activate()
+        try isTooLate(phone, shot)
+        for place in [(0.3, 0.25), (0.7, 0.2), (0.5, 0.4)] { try chuck(at: place.0, place.1) }
+        phone.shot("\(shot)-chucked")
+    }
+
+    @MainActor private func leave(_ phone: OuroPhone, home: Bool = true) throws {
+        try tap(phone, "visit.done")
+        XCTAssertTrue(app.buttons["play.area"].waitForNonExistence(timeout: patience))
+        if home { phone.goHome() }
+    }
+
+    /// In Riley's loo, which says Riley has gone.
+    @MainActor private func isTooLate(_ phone: OuroPhone, _ shot: String) throws {
+        let title = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Riley has flushed! 🚽'")).firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: patience), "Jordan isn't in the loo Riley left")
+        XCTAssertTrue(app.buttons["visit.meToo"].exists)
+        phone.shot(shot)
     }
 
     @MainActor private func isOnRileysScreen(_ phone: OuroPhone, _ shot: String) throws {
@@ -619,7 +784,17 @@ final class TwoPhones: XCTestCase {
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: patience), "the app didn't open")
     }
 
-    @MainActor private func tap(_ phone: OuroPhone, _ id: String) throws { try phone.tap(app.buttons[id].firstMatch, id, timeout: patience) }
+    @MainActor private func tap(_ phone: OuroPhone, _ id: String) throws {
+        let button = app.buttons[id].firstMatch
+        // OuroPhone asks whether it can be tapped, which fails the test if it's still arriving and has no place yet. Ouro UI's
+        // main waits for that itself, so this can go with the release after 1.27.0.
+        let end = Date.now.addingTimeInterval(patience)
+        while Date.now < end {
+            if let place = try? button.snapshot().frame, !place.isEmpty, app.frame.contains(CGPoint(x: place.midX, y: place.midY)) { break }
+            usleep(200_000)
+        }
+        try phone.tap(button, id, timeout: patience)
+    }
 
     /// Taps a kind on the rim of the wheel, which opens on #good'ol, then the middle, which sends it.
     @MainActor private func meToo(_ phone: OuroPhone, _ kind: String, at x: Double, _ y: Double) throws {

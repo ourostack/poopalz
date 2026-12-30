@@ -507,6 +507,311 @@ struct PlayRoomTests {
         #expect(model.joinedIn == [theirs.id])
     }
 
+    /// They'd flushed by the time you tapped, so what you chuck in waits for them.
+    @Test func aTapAfterTheyFlushedStillGetsYouIn() async throws {
+        let model = try await model()
+        let theirs = try #require(model.feed.first { !$0.mine })
+        let name = theirs.from.name
+        await fake.setFlushed([theirs.id])
+        model.open(push: PushRoute(kind: .drop, dropID: theirs.id))
+        await until { model.visiting != nil }
+        let room = try #require(model.visiting)
+        await until { room.awaited == name && room.count == 5 }
+        #expect(model.tab == .wheel)
+        #expect(await !fake.counted.contains(.cameTooLate))
+        let line = await fake.lines[0]
+        func chucked() -> Int { line.said.count { if case .put(_, chucked: true) = $0 { true } else { false } } }
+        // Five fly up by themselves, and you didn't chuck those.
+        #expect(chucked() == 0)
+        room.chuck(at: 0.5, 0.2)
+        #expect(chucked() == 1)
+        // What you pick flies and waits too, but there's no second ping about it.
+        room.pick(.chosen("🦄"))
+        await until { chucked() == 6 }
+        await model.refreshFeed()
+        #expect(model.feed.first { $0.id == theirs.id }?.reactions.contains { $0.from.id == model.account?.id } == false)
+        #expect(room.overWords == "\(name) is done!")
+
+        // They tapped their ping.
+        let me = PlayPerson(seat: 0, name: "Ari"), host = PlayPerson(seat: 1, hue: 1, name: name, host: true)
+        line.hear(.who([me, host]))
+        await until { room.headline == "\(name) is back!" }
+        #expect(room.awaited == nil)
+        #expect(PlayWords.doing(room.people, you: 0) == "Back to see you 👀")
+        // They've had their ping, so what you pick now is only thrown.
+        room.pick(.chosen("🌹"))
+        await until { chucked() == 11 }
+        await model.refreshFeed()
+        #expect(model.feed.first { $0.id == theirs.id }?.reactions.contains { $0.from.id == model.account?.id } == false)
+        // And went again. Whatever comes next waits.
+        line.hear(.who([me]))
+        await until { room.awaited == name }
+        model.leaveVisit()
+    }
+
+    /// Whoever sent it has flushed, but somebody else is still in that loo.
+    @Test func aPushFindsWhoeverIsStillThereBeforeAnEmptyLoo() async throws {
+        let model = try await model()
+        let pals = model.feed.filter { !$0.mine }
+        let (gone, there) = (try #require(pals.first), try #require(pals.dropFirst().first))
+        await fake.setFlushed([gone.id])
+        await fake.setLive([there.id])
+        var push = PushRoute(kind: .drop, dropID: gone.id)
+        push.liveDropID = there.id
+        model.open(push: push)
+        await until { model.visiting?.others.count == 1 }
+        #expect(model.visiting?.dropID == there.id)
+        #expect(model.visiting?.awaited == nil)
+        model.leaveVisit()
+
+        await fake.setLive([])
+        model.open(push: push)
+        await until { model.visiting?.awaited == gone.from.name }
+        #expect(model.visiting?.host == gone.from.name)
+        #expect(await !fake.counted.contains(.cameTooLate))
+        model.leaveVisit()
+    }
+
+    private func visit(_ name: String, _ things: [LateVisit.Thing] = [], on drop: String = "mine", id: String? = nil, here: Bool? = nil) -> LateVisit {
+        LateVisit(dropID: drop, type: .coffee, from: PersonRef(id: id ?? name, name: name), came: .now, left: "then \(id ?? name)", things: things, here: here)
+    }
+
+    /// Back in your own loo from the ping: nothing about it is another poo.
+    @Test func thePingPutsYouBackInWithoutAnotherPoo() async throws {
+        let model = try await model()
+        let mine = try #require(await model.drop(.coffee, to: .all).dropID)
+        let logged = model.log.entries.count
+        let jordan = visit("Jordan", [.init(id: "0000000a", kind: .pizza), .init(id: "0000000b", kind: .goodOl, emoji: "🦄")], on: mine)
+        let maya = visit("Maya", on: mine)
+        await fake.setWaiting([jordan, maya])
+        model.open(push: PushRoute(kind: .late, dropID: mine))
+        await until { model.visiting != nil }
+        let room = try #require(model.visiting)
+        room.appeared(on: screen)
+        #expect(room.isBack)
+        #expect(room.host == nil)
+        #expect(await fake.returns == [true])
+        #expect(await fake.counted.contains(.pushTapped))
+        #expect(await !fake.counted.contains(.cameIn))
+        let view = VisitView(room: room, told: nil, isBusy: false, onMeToo: {}, onDone: {})
+        #expect([view.main, view.other].compactMap { $0?.words } == ["Bye!"])
+
+        // Jordan had left, so what's there is what was left, and who left it.
+        await until { room.visit == jordan && room.count == 2 }
+        #expect(room.headline == "Jordan came by!")
+        #expect(PlayWords.whoCame(room)?.hasPrefix("Jordan came by at ") == true)
+        #expect(room.others.isEmpty)
+        // It's nobody else's to have again.
+        let line = await fake.lines[0]
+        line.hear(.who([PlayPerson(seat: 0, name: "Ari"), pal(1, "Theo")]))
+        line.hear(.hand(to: 1))
+        await until { !room.others.isEmpty }
+        #expect(!line.said.contains { if case .all(let things, _) = $0 { !things.isEmpty } else { false } })
+        #expect(!line.said.contains { if case .put = $0 { true } else { false } })
+        line.hear(.who([PlayPerson(seat: 0, name: "Ari")]))
+        for _ in 0..<150 where room.visit != maya { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(room.visit == maya)
+        for _ in 0..<8 where await fake.seen.count < 2 || room.visit != nil { try await Task.sleep(for: .seconds(1)) }
+        #expect(await fake.seen == [jordan, maya])
+        #expect(PlayWords.whoCame(room) == "Jordan chucked in 🍕🦄. Maya came by.")
+
+        // Whoever goes from here hasn't flushed anything.
+        model.finishVisit()
+        #expect(line.said.last == .bye)
+        #expect(await fake.stopped.isEmpty)
+        #expect(model.log.entries.count == logged)
+        #expect(await fake.dropsMadeLive.count == 1)
+        #expect(model.tab == .feed)
+        #expect(model.focusedDrop == mine)
+    }
+
+    /// Jordan is still there, with everything on the screen already.
+    @Test func whatAPalIsStillThereWithIsntShownTwice() async throws {
+        let mine = try #require(try await model().drop(.coffee, to: .all).dropID)
+        let here = visit("Jordan", [.init(id: "0000000a", kind: .pizza)], on: mine, here: true)
+        await fake.setWaiting([here])
+        let room = PlayRoom(api: fake, dropID: mine, kind: .coffee, isPooping: false, returning: true)
+        room.appeared(on: screen)
+        await until { await !fake.lines.isEmpty }
+        let line = await fake.lines[0]
+        line.hear(.who([PlayPerson(seat: 0, name: "Ari"), pal()]))
+        line.hear(.all([thing("0000000a", by: 1)]))
+        await until { await fake.seen == [here] }
+        #expect(room.count == 1)
+        #expect(room.visits.isEmpty)
+        #expect(room.headline == "Jordan is here!")
+        room.leave()
+    }
+
+    /// Never tapped the ping: it's all there the next time you go.
+    @Test func whatWasLeftWaitsForYourNextPoo() async throws {
+        let model = try await model()
+        let jordan = visit("Jordan", [.init(id: "0000000a", kind: .pizza)])
+        await fake.setWaiting([jordan])
+        let done = await model.drop(.pizza, to: .all)
+        let room = model.celebration(of: .pizza, done, to: .all, dropID: done.dropID).room
+        room.appeared(on: screen)
+        await room.rain()
+        // It says how sending this one went first.
+        #expect(room.visit == nil)
+        for _ in 0..<100 where room.visit == nil { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(room.visit == jordan)
+        #expect(room.isPooping)
+        // Flushed before it could be read, so it waits again.
+        room.flush()
+        try await Task.sleep(for: .seconds(3))
+        #expect(await fake.seen.isEmpty)
+    }
+
+    /// What has been shown is deleted, so nothing is shown to an empty screen.
+    @Test func whoCameWaitsUntilYouCanSeeIt() async throws {
+        let mine = try #require(try await model().drop(.coffee, to: .all).dropID)
+        let jordan = visit("Jordan", [.init(id: "0000000a", kind: .pizza)])
+        await fake.setWaiting([jordan])
+        let room = PlayRoom(api: fake, dropID: mine, kind: .coffee, isPooping: true)
+        room.showWhoCame(after: 0)
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(room.visit == nil)
+        room.appeared(on: screen)
+        await until { room.visit == jordan }
+        // Off to another app before it could be read.
+        room.hangUp()
+        try await Task.sleep(for: .seconds(3))
+        #expect(await fake.seen.isEmpty)
+        #expect(room.visits.isEmpty)
+        room.resume()
+        await until { room.visit == jordan }
+        #expect(room.visits == [jordan])
+        #expect(room.count == 1)
+        for _ in 0..<50 where await fake.seen.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(await fake.seen == [jordan])
+        room.leave()
+    }
+
+    @Test func whoCameIsAskedForAgainAfterAPoorConnection() async throws {
+        let mine = try #require(try await model().drop(.coffee, to: .all).dropID)
+        let jordan = visit("Jordan", on: mine)
+        await fake.setWaiting([jordan])
+        let room = PlayRoom(api: fake, dropID: mine, kind: .coffee, isPooping: false, returning: true)
+        room.appeared(on: screen)
+        await until { room.loo != nil }
+        await fake.setOffline(true)
+        // Long enough for three tries.
+        try await Task.sleep(for: .seconds(9))
+        #expect(room.visit == nil)
+        await fake.setOffline(false)
+        for _ in 0..<120 where room.visit == nil { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(room.visit == jordan)
+        room.leave()
+    }
+
+    /// It can't be read behind a sheet, so it isn't deleted until it has been up with nothing over it.
+    @Test func whoCameWaitsUntilTheSheetOverItCloses() async throws {
+        let mine = try #require(try await model().drop(.coffee, to: .all).dropID)
+        // Two with one ID: neither is there twice after it has been put back.
+        let jordan = visit("Jordan", [.init(id: "0000000a", kind: .pizza), .init(id: "0000000a", kind: .goodOl, emoji: "🌹")])
+        await fake.setWaiting([jordan])
+        let room = PlayRoom(api: fake, dropID: mine, kind: .coffee, isPooping: true)
+        room.appeared(on: screen)
+        room.isUnderSheet = true
+        room.showWhoCame(after: 0)
+        try await Task.sleep(for: .seconds(1))
+        #expect(room.visit == nil)
+        room.isUnderSheet = false
+        await until { room.visit == jordan && room.count == 2 }
+        room.isUnderRing = true
+        try await Task.sleep(for: .seconds(3))
+        #expect(await fake.seen.isEmpty)
+        #expect(room.visits.isEmpty)
+        room.isUnderRing = false
+        for _ in 0..<50 where await fake.seen.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(await fake.seen == [jordan])
+        #expect(room.visits == [jordan])
+        #expect(room.count == 2)
+        room.leave()
+    }
+
+    /// Busy, then broken, then fine.
+    @Test func whatYouSawIsSaidAgainUntilItIsHeard() async throws {
+        let mine = try #require(try await model().drop(.coffee, to: .all).dropID)
+        let jordan = visit("Jordan", on: mine)
+        await fake.setWaiting([jordan])
+        await fake.setSeenErrors([429, 503].map { .api(status: $0, code: "busy", message: "Try again.") })
+        let room = PlayRoom(api: fake, dropID: mine, kind: .coffee, isPooping: false, returning: true)
+        room.appeared(on: screen)
+        for _ in 0..<250 where await fake.seen.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(await fake.seen == [jordan])
+        room.leave()
+    }
+
+    /// Another Jordan is here. The one who came and left nothing is still said, though only `here` tells them apart.
+    @Test func aPalWithTheSameNameAsSomebodyHereIsStillShown() async throws {
+        let mine = try #require(try await model().drop(.coffee, to: .all).dropID)
+        let gone = visit("Jordan", on: mine, here: false)
+        await fake.setWaiting([gone])
+        let room = PlayRoom(api: fake, dropID: mine, kind: .coffee, isPooping: false, returning: true)
+        room.appeared(on: screen)
+        await until { await !fake.lines.isEmpty }
+        await fake.lines[0].hear(.who([PlayPerson(seat: 0, name: "Ari"), pal()]))
+        await until { room.visit == gone }
+        #expect(room.others.count == 1)
+        room.leave()
+    }
+
+    /// One Jordan is here. Another came and left nothing, and one chucked so much that two have the same ID.
+    @Test func everyoneWhoCameIsShownWhateverTheirNameAndEverythingTheyLeft() async throws {
+        let mine = try #require(try await model().drop(.coffee, to: .all).dropID)
+        let quiet = visit("Jordan", on: mine, id: "j1")
+        let busy = visit("Jordan", [.init(id: "0000000a", kind: .pizza), .init(id: "0000000a", kind: .goodOl, emoji: "🌹")], on: mine, id: "j2")
+        await fake.setWaiting([quiet, busy])
+        let room = PlayRoom(api: fake, dropID: mine, kind: .coffee, isPooping: false, returning: true)
+        room.appeared(on: screen)
+        await until { await !fake.lines.isEmpty }
+        await fake.lines[0].hear(.who([PlayPerson(seat: 0, name: "Ari"), pal()]))
+        await until { room.visit == quiet }
+        for _ in 0..<100 where room.count < 2 { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(room.visit == busy)
+        #expect(room.count == 2)
+        room.leave()
+    }
+
+    /// You've gone again by the time you tap it: it's that loo you're in, and still a poo.
+    @Test func thePingDuringAnotherPooKeepsYouPooping() async throws {
+        let model = try await model()
+        let mine = try #require(await model.drop(.coffee, to: .all).dropID)
+        let jordan = visit("Jordan", [.init(id: "0000000a", kind: .pizza)], on: mine)
+        await fake.setWaiting([jordan])
+        model.open(push: PushRoute(kind: .late, dropID: mine))
+        await until { model.visiting != nil }
+        let room = try #require(model.visiting)
+        room.appeared(on: screen)
+        await fake.lines[0].hear(.hi(you: 0, loo: "another", f: 0, people: [PlayPerson(seat: 0, poo: true, name: "Ari", kind: .beer)], drop: "newer"))
+        await until { room.isPooping }
+        #expect(!room.isBack)
+        #expect(room.dropID == "newer")
+        let view = VisitView(room: room, told: nil, isBusy: false, onMeToo: {}, onDone: {})
+        #expect([view.main, view.other].compactMap { $0?.words } == ["Flush 🚽"])
+        await until { room.visit == jordan }
+        room.leave()
+    }
+
+    @Test func saysWhoCameAndWhen() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "UTC"))
+        let came = Date(timeIntervalSince1970: 1_798_537_320) // Tuesday 29 December 2026, 9:42
+        var one = LateVisit(dropID: "d", type: .coffee, from: PersonRef(id: "j", name: "Jordan"), came: came, left: "", things: [.init(id: "1", kind: .pizza), .init(id: "2", kind: .pizza)])
+        func says(_ days: Double) -> String { PlayWords.came(one, now: came + days * 86400, calendar: calendar) }
+        #expect(says(0).hasPrefix("Jordan came by at 9:42"))
+        #expect(says(0).hasSuffix(", after your coffee one, and chucked these in."))
+        #expect(says(1).hasPrefix("Jordan came by yesterday at 9:42"))
+        #expect(says(3).hasPrefix("Jordan came by on Tuesday at 9:42"))
+        (one.type, one.things) = (.brick, [])
+        #expect(says(0).hasSuffix(", after your brick."))
+        let others = ["Maya", "Theo", "Sam", "Noa"].map { LateVisit(dropID: "d", type: .pizza, from: PersonRef(id: $0, name: $0), came: came, left: "") }
+        #expect(PlayWords.came([one] + others) == "Jordan came by. Maya came by. Theo came by. 2 more came by.")
+        #expect(PlayWords.came([]) == nil)
+    }
+
     @Test func aVisitorIsToldWhenEverybodyIsDone() async throws {
         let model = try await model()
         let theirs = try #require(model.feed.first { !$0.mine })

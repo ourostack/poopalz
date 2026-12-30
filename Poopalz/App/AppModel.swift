@@ -1826,8 +1826,8 @@ final class AppModel {
     }
 
     /// The way into a loo. It says what people do in there, and never who.
-    private func room(_ dropID: String?, _ kind: PooType = .goodOl, isPooping: Bool) -> PlayRoom {
-        PlayRoom(api: api, dropID: dropID, kind: kind, isPooping: isPooping, pictures: pictures, earn: { [weak self] in self?.earn($0) }) { [telemetry] event in
+    private func room(_ dropID: String?, _ kind: PooType = .goodOl, isPooping: Bool, returning: Bool = false) -> PlayRoom {
+        PlayRoom(api: api, dropID: dropID, kind: kind, isPooping: isPooping, returning: returning, pictures: pictures, earn: { [weak self] in self?.earn($0) }) { [telemetry] event in
             telemetry.count(event)
             if event == .hadCompany { telemetry.used(.loo) }
         }
@@ -1839,14 +1839,16 @@ final class AppModel {
         tab = route.invite == nil ? .feed : .pals
         focusedDrop = route.dropID
         Task { if route.invite == nil { await refreshFeed() } else { await refreshPals() } }
-        guard route.kind == .drop, let dropID = route.dropID else {
+        guard [.drop, .late].contains(route.kind), let dropID = route.dropID else {
             resumeLoo()
             return
         }
         telemetry.count(.pushTapped)
         tappedDrop = dropID
-        // The pal who sent it. If they've gone, `liveDropID` is somebody else in the loo they were in. The feed is already
-        // there, so if nobody is there's nothing to wait for or explain.
+        // A pal came after you'd flushed. Whether or not they're still there, you're back in your own loo.
+        if route.kind == .late { return goIn(on: dropID, counting: nil) }
+        // The pal who sent it. If they've gone, `liveDropID` is somebody else in the loo they were in. If nobody is, you're in
+        // theirs late. The feed is already there, so if that's shut too there's nothing to wait for or explain.
         goIn(on: dropID, or: route.liveDropID, counting: .cameIn)
     }
 
@@ -1857,19 +1859,30 @@ final class AppModel {
         goIn(on: dropID, counting: .bargedIn, missed: missed)
     }
 
-    /// From the feed to a pal's loo. Stays there if they've gone, and says `missed`.
-    private func goIn(on dropID: String, or other: String? = nil, counting event: ProductEvent, missed: @escaping () -> Void = {}) {
+    /// From the feed to a pal's loo. Stays there if they've gone, and says `missed`. With no `event` it's back to your
+    /// own, which the API counts.
+    private func goIn(on dropID: String, or other: String? = nil, counting event: ProductEvent?, missed: @escaping () -> Void = {}) {
         knocking?.cancel()
         // You may well be in the same loo, so this isn't goodbye. If it's another one, the API takes you out of this one.
         visiting?.hangUp()
         let session = session
         knocking = Task {
-            var room = room(dropID, isPooping: false)
-            room.host = feed.first { $0.id == dropID }?.from.name
-            var knock = await room.knock()
-            if knock != .isIn, let other, other != dropID {
+            @MainActor func own() -> PlayRoom {
+                let room = self.room(dropID, isPooping: false, returning: event == nil)
+                if event != nil { room.host = feed.first { $0.id == dropID }?.from.name }
+                return room
+            }
+            var room = own()
+            let other = other == dropID ? nil : other
+            var knock = await room.knock(late: other == nil)
+            // Somebody may still be in the loo they were in, which beats having theirs to yourself.
+            if knock != .isIn, let other {
                 room = self.room(other, isPooping: false)
-                knock = await room.knock()
+                knock = await room.knock(late: false)
+                if knock != .isIn {
+                    room = own()
+                    knock = await room.knock()
+                }
             }
             guard !Task.isCancelled else { return room.quit() }
             if event == .cameIn, knock != .isIn { telemetry.count(knock == .gone ? .cameTooLate : .couldntComeIn) }
@@ -1882,7 +1895,7 @@ final class AppModel {
             visiting?.quit()
             visiting = room
             tappedDrop = dropID
-            telemetry.count(event)
+            if let event { telemetry.count(event) }
             tab = .wheel
         }
     }
@@ -1952,6 +1965,12 @@ final class AppModel {
     func tapNewestDrop() {
         guard UserDefaults.standard.bool(forKey: "PoopalzTapNewest"), let newest = feed.first(where: { !$0.mine }), newest.id != tappedDrop else { return }
         open(push: PushRoute(kind: .drop, dropID: newest.id))
+    }
+
+    /// The same for the ping about a pal who came after you'd flushed.
+    func tapLatePing() async {
+        guard UserDefaults.standard.bool(forKey: "PoopalzTapLate"), let visit = try? await api.waiting().last, visit.dropID != tappedDrop else { return }
+        open(push: PushRoute(kind: .late, dropID: visit.dropID))
     }
     #endif
 
@@ -2154,6 +2173,7 @@ final class AppModel {
         await refreshFeed()
         #if DEBUG
         tapNewestDrop()
+        await tapLatePing()
         #endif
         await refreshPals()
         await syncLog()
