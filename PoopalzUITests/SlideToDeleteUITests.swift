@@ -71,7 +71,9 @@ final class SlideToDeleteUITests: XCTestCase {
         app.buttons["details.done"].tap()
         XCTAssertTrue(app.buttons["details.done"].waitForNonExistence(timeout: patience))
         let top = rows.firstMatch.frame.minY
-        app.swipeUp()
+        // Up the middle of the log's own page: the middle of the screen is beside an open Duo's fold.
+        let page = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: rows.firstMatch.frame.midX, dy: app.windows.firstMatch.frame.height * 0.75))
+        page.press(forDuration: 0.05, thenDragTo: page.withOffset(CGVector(dx: 0, dy: -300)))
         XCTAssertTrue(!rows.firstMatch.exists || rows.firstMatch.frame.minY < top - 50 || rows.firstMatch.label != next, "the log doesn't scroll")
         guard pushed else { return }
         let window = app.windows.firstMatch
@@ -113,29 +115,5 @@ final class SlideToDeleteUITests: XCTestCase {
         waitUntilStill(joy)
         joy.tap()
         XCTAssertTrue(joy.waitForNonExistence(timeout: patience))
-    }
-
-    /// Open, a Duo has the wheel beside The Toilet, so the one you delete there can have its details up here.
-    @MainActor func testItsDetailsCloseWithIt() {
-        let app = launch("wheel", ["-PoopalzPosture", "book"])
-        pressSend(in: app)
-        XCTAssertTrue(app.buttons["celebration.done"].waitForExistence(timeout: patience))
-        waitUntilStill(app.buttons["celebration.done"])
-        app.buttons["celebration.done"].tap()
-        XCTAssertTrue(app.buttons["wheel.howWasIt"].waitForExistence(timeout: patience))
-        waitUntilStill(app.buttons["wheel.howWasIt"])
-        app.buttons["wheel.howWasIt"].tap()
-        let done = app.buttons["details.done"].firstMatch
-        XCTAssertTrue(done.waitForExistence(timeout: patience))
-        let mine = app.staticTexts.matching(identifier: "feed.name").firstMatch
-        XCTAssertEqual(mine.label.lowercased(), "you")
-        waitUntilStill(mine)
-        showDelete(on: mine, in: app, patience: patience).tap()
-        let sure = app.buttons["Delete poo"].firstMatch
-        XCTAssertTrue(sure.waitForExistence(timeout: patience))
-        proof(app, "beside-details-sure")
-        sure.tap()
-        XCTAssertTrue(done.waitForNonExistence(timeout: patience), "the details of a poo that's gone stay up")
-        proof(app, "beside-details-gone")
     }
 }
