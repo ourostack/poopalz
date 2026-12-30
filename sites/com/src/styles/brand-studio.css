@@ -16,7 +16,7 @@
 .card img { width: 100%; }
 .card > b, .card > span { display: block; }
 .card > span { text-wrap: balance; }
-.plate { display: grid; place-items: center; min-height: 9rem; margin-bottom: 1rem; padding: 1.25rem; border-radius: var(--radius-ouro-lg); background: var(--background); overflow: hidden; }
+.plate { display: grid; place-items: center; min-height: 11.5rem; margin-bottom: 1rem; padding: 1.25rem; border-radius: var(--radius-ouro-lg); background: var(--background); overflow: hidden; }
 .plate img { width: min(100%, 18.75rem); }
 .plate-cocoa { background: var(--cocoa); }
 .plate-bodydark, .on-brown img { background: var(--body-dark); }

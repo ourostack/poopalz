@@ -24,7 +24,9 @@ main > section > .ouro-page > h2:first-child, main h2:first-child { margin-top: 
      tall that its top or bottom is lost: past that, the panel shows beside it. */
   .first { --column: min(72rem, 100vw - 8rem); --margin: max(4rem, (100vw - var(--column)) / 2); --tall: max(52rem, 65svh); grid-template-columns: minmax(0, 1fr) calc(var(--margin) + var(--column) * .42 + 5rem); align-items: stretch; }
   .first .sitting { order: -1; }
-  .first .words { align-self: center; max-width: none; padding-inline: 5rem var(--margin) !important; padding-block: 3rem; }
+  .first .words { align-self: center; max-width: none; padding-block: 3rem; }
+  /* .ouro-page sets its margins with !important in this layer, where !important beats any outside it. */
+  @layer base { .first .words { padding-inline: 5rem var(--margin) !important; } }
   .sitting > img { object-fit: cover; object-position: 100% 0; max-width: calc(var(--tall) * 1800 / 1362); height: 100%; min-height: 36rem; max-height: var(--tall); }
   .sitting .notice { right: -2rem; bottom: 38%; width: 19rem; }
 }

@@ -27,6 +27,8 @@
   --font-heading: "Avenir Next", "Avenir", "Figtree", -apple-system, system-ui, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
   --ouro-heading-weight: 800;
   --radius: 1.125rem;
+  /* A button's words are the size of the words around it. */
+  --text-base: 1.125rem;
   color-scheme: light;
 }
 /* The app's own dark colours (Poopalz/Design/Palette.swift). /brand stays light: it shows colours as they are. */
@@ -60,6 +62,8 @@
   main a { text-decoration-line: underline; }
   main ul { list-style: disc; }
   main ol { list-style: decimal; }
+  sup { font-size: smaller; }
+  ::placeholder { color: color-mix(in srgb, currentcolor 70%, transparent); }
 }
 
 h1, h2, h3 { color: var(--primary); }
