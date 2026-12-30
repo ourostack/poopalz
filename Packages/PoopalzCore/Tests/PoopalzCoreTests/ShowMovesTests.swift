@@ -38,6 +38,7 @@ struct ShowMovesTests {
             let old = ShowMovesTests.seen(last), new = ShowMovesTests.seen(frame)
             for id in Set(old.keys).union(new.keys) {
                 let (a, b) = (old[id], new[id]), most = max(a?.opacity ?? 0, b?.opacity ?? 0), blink = abs((a?.opacity ?? 0) - (b?.opacity ?? 0))
+                worst = max(worst, blink)
                 #expect(blink < 0.2, "\(name): \(id) went from \(a?.opacity ?? 0) to \(b?.opacity ?? 0) at \(t)")
                 guard most > 0.08, let a, let b, a.points.count == b.points.count else { continue }
                 // A whole wave along looks the same.

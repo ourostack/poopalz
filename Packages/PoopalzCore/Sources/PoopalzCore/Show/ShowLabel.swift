@@ -31,7 +31,7 @@ extension Show {
 
     func label(_ g: Actor, _ t: Double, _ items: inout [Item], _ points: Double) {
         let s = stance(g, t)
-        var seen = now(named, t) * hush(g, t) * Self.clamp((t - g.came - 0.7) * 4, 0, 1) * Self.clamp((s.x + 104) / 8, 0, 1)
+        var seen = tagged(t) * hush(g, t) * Self.clamp((t - g.came - 0.7) * 4, 0, 1) * Self.clamp((s.x + 104) / 8, 0, 1)
         // Behind yours, he isn't anywhere to be named.
         seen = min(seen, Self.clamp((-20 - s.x) / 12, 0, 1))
         guard seen > 0 else { return }
@@ -54,10 +54,11 @@ extension Show {
         if !g.brief.isEmpty, fits > 0.94 { lines.append(("tag.when", g.brief, small * min(1, fits), under)) }
         let left = lines.map { edge($0.y) + half($0.words, $0.size) }.max()!, right = lines.map { wall - half($0.words, $0.size) }.min()!
         let x = min(max(s.x - 6, left), right)
-        // He throws his arms about, or gets pulled. It's gone before he touches it.
+        // He throws his arms about, or gets pulled. It's gone before he touches it, unless he's only just fading in there.
+        let faint = 1 - 3 * stance(me, t).opacity
         for line in lines {
             let end = Self.stage(Point(x + half(line.words, line.size) + 1.5, 0)).x, middle = Self.stage(Point(0, line.y)).y, high = line.size * 0.47 + 1.5
-            seen = min(seen, Self.clamp((Self.reach(items, middle - high, middle + high) - end - 1) / 3, 0, 1))
+            seen = min(seen, max(faint, Self.clamp((Self.reach(items, middle - high, middle + high) - end - 1) / 3, 0, 1)))
         }
         guard seen > 0 else { return }
         for line in lines {

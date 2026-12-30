@@ -34,6 +34,9 @@ extension Show {
     /// How much of this one's things are out.
     func there(_ kind: PooType, _ t: Double) -> Double { props.first { $0.kind == kind }.map { now($0.there, t) } ?? 0 }
 
+    /// How much of the name tag is out. It goes quicker than it comes, to be gone before he's as big as he's going to be.
+    func tagged(_ t: Double) -> Double { named.to == 0 && !isStill ? named.from * (1 - Self.ease((t - named.at) / 0.12)) : now(named, t) }
+
     /// Whose things belong on stage.
     private var wanted: PooType? { settled > 0 && ![.out, .send, .asleep, .write].contains(phase) && me.doing.act != .sleep ? kind : nil }
 
@@ -63,7 +66,8 @@ extension Show {
         }
         props = props.filter { $0.there.to != 0 || now($0.there, t) > 0 }
         let isNamed = names ? 1.0 : 0
-        if named.to != isNamed { named = { var new = Moving(isNamed); (new.from, new.at) = (now(named, t), t + isNamed * 0.3); return new }() }
+        // It waits for him to be out of its way.
+        if named.to != isNamed { named = { var new = Moving(isNamed); (new.from, new.at) = (tagged(t), t + isNamed * 0.45); return new }() }
         return done
     }
 

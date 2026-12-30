@@ -164,9 +164,20 @@ extension Show {
 
     /// Somebody at a moment, on their way out of what they did before.
     func stance(_ a: Actor, _ t: Double) -> Stance {
+        if isStill { return calmly(a, t) }
         let now = acting(a, t)
         guard let shift = a.shift, t < shift.at + 0.7 else { return now }
-        return isStill ? still(shift.from, now, t - shift.at) : between(shift.from, now, Self.settle(t - shift.at))
+        return between(shift.from, now, Self.settle(t - shift.at))
+    }
+
+    /// With Reduce Motion only the newest change is ever on its way, from whatever was on screen as it began. One fade over another
+    /// would show him in the wrong place.
+    private func calmly(_ a: Actor, _ t: Double) -> Stance {
+        let shift = a.shift.flatMap { $0.at <= t ? $0 : nil }
+        guard let old = a.from else { return shift.map { still($0.from, at(a, t), t - $0.at) } ?? at(a, t) }
+        guard t >= a.doing.at else { return shift.map { still($0.from, old, t - $0.at) } ?? old }
+        if let shift, shift.at >= a.doing.at { return still(shift.from, at(a, t), t - shift.at) }
+        return still(shift.map { still($0.from, old, a.doing.at - $0.at) } ?? old, at(a, t), t - a.doing.at)
     }
 
     func acting(_ a: Actor, _ t: Double) -> Stance {
