@@ -1,1 +1,1 @@
-Plainer words when a pal turns up after you've flushed: who came by, and that a tap takes you to see if they're still there.
+Clearer words when a pal comes to your loo after you've flushed. The ping says who came, and a tap takes you to see if they're still there.
