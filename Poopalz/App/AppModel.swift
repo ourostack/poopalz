@@ -236,6 +236,8 @@ final class AppModel {
         /// Each account's own is this with its id on the end.
         static let tooOld = "poopalz.tooOld"
         static let toDelete = "poopalz.toDelete"
+        /// Followed by the account id: log entries whose drops the server still has at an old time.
+        static let toMove = "poopalz.toMove"
         static let pendingInvite = "poopalz.pendingInvite"
         static let askedPooping = "poopalz.askedPooping"
         static let ranPooping = "poopalz.ranPooping"
@@ -600,6 +602,7 @@ final class AppModel {
         rememberingWhere[id] = nil
         defaults.removeObject(forKey: toShowKey(id))
         defaults.removeObject(forKey: toDeleteKey(id))
+        defaults.removeObject(forKey: toMoveKey(id))
         defaults.removeObject(forKey: zonesKey(id))
         eraseLog(of: id)
         forgetWaiting(of: id)
@@ -817,6 +820,73 @@ final class AppModel {
         }
     }
 
+    // MARK: When it was
+
+    /// Logs one you'd forgotten, at the time it was. Your pals see it in The Toilet, and nobody is pinged.
+    func addEarlier(_ type: PooType, at: Date, showing audience: Audience) {
+        let entry = GutLogEntry(type: type, at: min(at, now()))
+        log.add(entry)
+        saveLog()
+        guard audience != .pals([]) else { return }
+        changeOutbox(of: owner) { $0.add(OutboxDrop(type: type, audience: audience, at: entry.at, logEntry: entry.id, earlier: true)) }
+        Task { await flushOutbox(force: true) }
+    }
+
+    /// Changes when one was, on all your phones and in your pals' feeds. Nobody is pinged.
+    func changeTime(of id: UUID, to at: Date) {
+        guard let before = log.entries.first(where: { $0.id == id })?.at else { return }
+        log.move(id, to: min(at, now()), now: now())
+        guard let entry = log.entries.first(where: { $0.id == id }), entry.at != before else { return }
+        saveLog()
+        changeOutbox(of: owner) { $0.move(id, to: entry.at) }
+        toMove.insert(id.uuidString)
+        for index in feed.indices where entry.drops.contains(feed[index].id) { feed[index].at = entry.at }
+        feed.sort { $0.at > $1.at }
+        Task { await sendMoves() }
+    }
+
+    /// The entries whose drops the server may still have at an old time, by id, kept until it has the new one.
+    private var toMove: Set<String> {
+        get { Set(defaults.stringArray(forKey: toMoveKey(owner)) ?? []) }
+        set { defaults.set(newValue.isEmpty ? nil : Array(newValue), forKey: toMoveKey(owner)) }
+    }
+    private func toMoveKey(_ owner: String?) -> String { "\(Keys.toMove).\(owner ?? "")" }
+    /// One at a time, so an older time never lands on a newer one.
+    @ObservationIgnored private var isMoving = false
+    /// Asked again while one was at it, such as when a drop got there meanwhile.
+    @ObservationIgnored private var movesAgain = false
+
+    private func sendMoves() async {
+        guard !isMoving else { return movesAgain = true }
+        guard !toMove.isEmpty, let id = account?.id else { return }
+        let session = session
+        (isMoving, movesAgain) = (true, false)
+        defer {
+            isMoving = false
+            if movesAgain { Task { await sendMoves() } }
+        }
+        var stillToGo: Set<String> = []
+        while let key = toMove.subtracting(stillToGo).first {
+            let entry = { self.log.entries.first { $0.id.uuidString == key } }
+            guard let sent = entry() else { toMove.remove(key); continue }
+            for drop in sent.drops {
+                do {
+                    try await api.moveDrop(id: drop, to: sent.at)
+                } catch {
+                    guard account?.id == id, self.session == session else { return }
+                    noteFailure(error, for: id, in: session)
+                    // It's kept, and tried again when the app opens or the network comes back. A drop that's gone needs nothing.
+                    if Outbox.disposition(for: error) == .retry { return }
+                }
+                guard account?.id == id, self.session == session else { return }
+            }
+            // Changed again meanwhile.
+            guard entry()?.at == sent.at else { continue }
+            // One that hasn't gone yet may be on its way with the old time.
+            if queue.items.contains(where: { $0.logEntry?.uuidString == key }) { stillToGo.insert(key) } else { toMove.remove(key) }
+        }
+    }
+
     func wipeLocal() {
         realApp?.startOver()
         forgetAccount()
@@ -863,6 +933,8 @@ final class AppModel {
     private var sentByIPhone: [String: Drop] = [:]
     /// Drops waiting to be sent.
     var outbox: Outbox { Outbox(items: queue.items.filter { !sending.contains($0.id) }) }
+    /// How many of those your pals will be told about.
+    var waitingToTell: Int { outbox.items.filter { $0.earlier != true }.count }
     /// Whose waiting drops are being sent. One person's slow send doesn't hold up the next one's. The task says whether the
     /// server could be reached.
     private var flushing: (owner: String, session: Int, run: Task<Bool, Never>)?
@@ -1170,10 +1242,13 @@ final class AppModel {
         let me = account.map { PersonRef(id: $0.id, name: $0.name, handle: $0.handle) } ?? PersonRef(id: "me", name: displayName ?? "You")
         if let index = feed.firstIndex(where: { $0.id == drop.id }) {
             (feed[index].type, feed[index].words, feed[index].ourLine) = (drop.type, drop.words, drop.ourLine)
-        } else {
+        } else if feedExhausted || drop.at >= feed.last?.at ?? .distantPast {
+            // Older than what's loaded, it comes with its page.
             feed.insert(FeedItem(id: drop.id, from: me, type: drop.type, at: drop.at, mine: true, words: drop.words, ourLine: drop.ourLine), at: 0)
             feed.sort { $0.at > $1.at }
         }
+        // Its time was changed while it was on its way.
+        if let logEntry, toMove.contains(logEntry.uuidString) { Task { await sendMoves() } }
     }
 
     /// The first try is over. The drop may have moved meanwhile, if its owner signed in to an account they already had.
@@ -1206,6 +1281,7 @@ final class AppModel {
         await stayingAwake {
             if force { await sendDeletes() }
             await sendWaiting(force: force)
+            await sendMoves()
         }
     }
 
@@ -1233,7 +1309,11 @@ final class AppModel {
             // Deleted since, or a 🚨 that turned into something.
             guard queue.items.contains(item) else { continue }
             do {
-                let drop = try await api.sendDrop(type: item.type, to: item.audience, clientID: item.id, at: item.at, live: nil, too: item.too, loo: nil, says: item.says ?? Says(), brewed: item.brewed)
+                let drop = if item.earlier == true {
+                    try await api.sendEarlier(type: item.type, to: item.audience, clientID: item.id, at: item.at, says: item.says ?? Says())
+                } else {
+                    try await api.sendDrop(type: item.type, to: item.audience, clientID: item.id, at: item.at, live: nil, too: item.too, loo: nil, says: item.says ?? Says(), brewed: item.brewed)
+                }
                 // Signed out meanwhile: it's still in their own outbox, and sending it again makes no second drop.
                 guard account?.id == id else { return false }
                 offline = false

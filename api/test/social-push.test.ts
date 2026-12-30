@@ -100,6 +100,7 @@ const QUIET = [
   "PATCH /v1/pals/:id", "DELETE /v1/pals/:id", "POST /v1/blocks", // muting, removing and blocking
   "POST /v1/events", "POST /v1/diagnostics", "DELETE /v1/drops/:id/reactions", "DELETE /v1/drops/:id/play",
   "DELETE /v1/drops/:id", // taking one back
+  "PATCH /v1/drops/:id", // correcting when one was
   "PUT /v1/bowl/key", // a key for pals to lock things with
   "POST /v1/waiting/seen", // you've seen what they left while you were gone
   "POST /v1/drops/:id/pictures", // the reaction it goes on is what they hear about
