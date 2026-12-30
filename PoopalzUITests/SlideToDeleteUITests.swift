@@ -56,7 +56,7 @@ final class SlideToDeleteUITests: XCTestCase {
 
         // A slide all the way asks too.
         if rowsSlide {
-            slide(rows.firstMatch, in: app, to: 0.03)
+            slide(rows.firstMatch, allTheWay: true)
             let sure = app.buttons["Delete poo"].firstMatch
             XCTAssertTrue(sure.waitForExistence(timeout: patience), "a slide all the way doesn't ask")
             app.buttons["Cancel"].firstMatch.tap()
@@ -87,7 +87,7 @@ final class SlideToDeleteUITests: XCTestCase {
 
         // A pal's isn't yours to delete.
         let theirs = names.element(boundBy: 1)
-        if rowsSlide { slide(theirs, in: app, to: 0.4) } else { theirs.press(forDuration: 1.2) }
+        if rowsSlide { slide(theirs) } else { theirs.press(forDuration: 1.2) }
         XCTAssertFalse(app.buttons["Delete"].waitForExistence(timeout: 3), "a pal's row has Delete")
         // Where theirs has a menu, this shuts it.
         if app.buttons["Report"].exists { app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.04)).tap() }
