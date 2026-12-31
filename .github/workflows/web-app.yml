@@ -1,6 +1,7 @@
 name: The web app
 
-# Signs made-up people in to the web app in Chromium, Firefox and WebKit, against this commit's own server. It's apart from
+# Signs made-up people in to the web app in Chromium, Firefox and WebKit, against this commit's own server, then opens it with
+# the server stopped and moves it to newer builds. It's apart from
 # the-toilet.yml so that a change to the server doesn't bring a Mac and an Android phone with it.
 on:
   pull_request:
@@ -25,6 +26,8 @@ jobs:
       - run: pages/swift.sh wasm
       - run: sites/app/build.sh
       - run: sites/app/signin.sh
+      - run: node offline.mjs
+        working-directory: sites/app
       - uses: actions/upload-artifact@v4
         if: always()
         with:

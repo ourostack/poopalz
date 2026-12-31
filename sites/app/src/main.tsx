@@ -4,16 +4,21 @@ import { OuroScreen, type OuroScreenProps } from "@/components/ouro/ouro-screen/
 import { PageSection, PageShell } from "@/components/ouro/page-shell/page-shell";
 import { screenCatalog, type ComposedNode } from "@/lib/ouro/a2ui-core";
 import { openBrain, type Brain } from "./brain";
+import { madeUp } from "./made-up";
+import { keepUpToDate } from "./updates";
 import "./index.css";
 
 const catalog = screenCatalog();
 
-function Screen(props: Pick<OuroScreenProps, "tree" | "onEvent">) {
+const problems: OuroScreenProps["onProblems"] = (found) => console.error("problems", JSON.stringify(found));
+
+function Screen({ above, ...props }: Pick<OuroScreenProps, "tree" | "onEvent"> & { above?: ComposedNode }) {
   return (
     <PageShell>
       <main>
         <PageSection>
-          <OuroScreen catalog={catalog} onProblems={(problems) => console.error("problems", JSON.stringify(problems))} {...props} />
+          {above && <OuroScreen className="mb-8" catalog={catalog} tree={above} onEvent={() => above} onProblems={problems} />}
+          <OuroScreen catalog={catalog} onProblems={problems} {...props} />
         </PageSection>
       </main>
     </PageShell>
@@ -28,7 +33,7 @@ function Pages({ brain }: { brain: Brain }) {
     // A code is six boxes, and typing starts in the one Tab would reach.
     (part?.querySelector<HTMLElement>('[tabindex="0"]') ?? part)?.focus();
   }, [page]);
-  return <Screen tree={page.tree} onEvent={({ id, event, value }) => brain.tell({ type: "event", id, event, value }).tree} />;
+  return <Screen above={madeUp} tree={page.tree} onEvent={({ id, event, value }) => brain.tell({ type: "event", id, event, value }).tree} />;
 }
 
 /** What to show when the pages themselves can't run. */
@@ -57,4 +62,5 @@ async function open() {
   }
 }
 
+keepUpToDate();
 createRoot(document.getElementById("root")!).render(<StrictMode>{await open()}</StrictMode>);

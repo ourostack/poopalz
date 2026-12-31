@@ -29,6 +29,8 @@ jobs:
       - run: pages/swift.sh wasm
       - run: sites/app/build.sh
       - run: sites/app/signin.sh
+      - run: node offline.mjs
+        working-directory: sites/app
       - name: Deploy it
         working-directory: sites/app
         env:
@@ -49,3 +51,7 @@ jobs:
           done
           echo "::error::app.poopalz.com doesn't answer with $GITHUB_SHA"
           exit 1
+      # Cloudflare changing one byte of a file would stop it from being kept.
+      - name: Install the live one, and open it without a connection
+        working-directory: sites/app
+        run: node offline.mjs https://app.poopalz.com
