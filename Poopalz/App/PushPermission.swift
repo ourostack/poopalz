@@ -5,8 +5,7 @@ import UserNotifications
 /// iOS's side of notifications, swapped out in tests.
 struct PushPermission {
     enum Status { case neverAsked, off, on }
-    /// Whether a notification would drop down over another app. They can be allowed and still only wait in the list.
-    enum DropDown { case shows, neverAsked, off, noBanners, inSummary }
+    typealias DropDown = PoopingAsk.DropDown
 
     /// What this phone says now. iOS's own question can only be asked while it's `neverAsked`.
     var status: @MainActor () async -> Status

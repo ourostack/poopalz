@@ -1,37 +1,6 @@
 import Foundation
 
 extension PooType {
-    /// A friendly name for VoiceOver and captions, such as "Good ol'".
-    public var name: String {
-        switch self {
-        case .warning: "Warning"
-        case .gassy: "Gassy"
-        case .baby: "Baby"
-        case .brick: "Brick"
-        case .perfect: "Perfect"
-        case .watery: "Watery"
-        case .coffee: "Coffee"
-        case .pizza: "Pizza"
-        case .beer: "Beer"
-        case .stanky: "Stanky"
-        case .giant: "Giant"
-        case .splash: "Splash"
-        case .spicy: "Spicy"
-        case .explosive: "Explosive"
-        case .goodOl: "Good ol'"
-        }
-    }
-
-    /// Inside a sentence, such as "an explosive one".
-    public var one: String {
-        switch self {
-        case .brick: "a brick"
-        case .splash: "a splashy one"
-        case .explosive: "an explosive one"
-        default: "a \(name.lowercased()) one"
-        }
-    }
-
     /// What this kind of poo quietly suggests about the gut, from health-research.md §1 "The bridge".
     /// A hint, never a measurement: the person's own Bristol pick, when they make one, always wins.
     public var hint: GutHint {

@@ -6,7 +6,7 @@ compatibility_flags = ["nodejs_compat"]
 workers_dev = true
 routes = [{ pattern = "api.poopalz.com", custom_domain = true }]
 
-# Every hour, deletes expired sign-ins and rate-limit counts.
+# Every hour, deletes expired sign-ins and rate-limit counts, and tells PostHog the day's totals once it's over.
 [triggers]
 crons = ["17 * * * *"]
 
@@ -53,8 +53,11 @@ new_sqlite_classes = ["Unsent"]
 name = "EMAIL"
 
 [vars]
+# The project our other apps report to. The key only lets somebody send, and PostHog means it to be public.
+POSTHOG_KEY = "phc_b79jp3gz9SekF6X1oEGW4BLFk2FZzzzj88PDHEUgf5a"
 EMAIL_FROM = "support@poopalz.com"
 REPORTS_TO = "slugger@ouro.bot"
+IDEAS_BOARD = "https://ideas.ouro.bot/v1/boards/poopalz"
 APP_ATTEST_ID = "743GT2AJ24.com.poopalz.app"
 APNS_TOPIC = "com.poopalz.app"
 TWILIO_VERIFY_SERVICE = "VAfa209e4ae6ea37a8f7236f86b679010d"

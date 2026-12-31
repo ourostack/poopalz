@@ -15,7 +15,11 @@
 // Poopalz on that simulator from running at all, and GET /wake/<simulator> lets it carry on.
 //
 // Without a key for Apple's pushes, it stands in for Apple: GET /phone/<name> gives that person a pretend phone, and GET /pings
-// answers with how many pushes pretend phones have been sent.
+// answers with how many pushes pretend phones have been sent. GET /banner/<simulator> shows the newest one on that simulator
+// as it was sent, once, and answers with its words, the title first. It also tells the app there where the API is, because a tap
+// that starts it does so without the test's launch arguments.
+//
+// GET /days-pass/<n> makes every poo so far <n> days older, as if that long had gone by since.
 //
 // A walk gives it ports of its own in OURO_BACKEND_PORT (this helper) and OURO_BACKEND_PORT_2 (the API).
 //
@@ -81,6 +85,9 @@ export function appOn(simulator, list) {
 /** Gives whoever has this name a phone that can be pinged. It answers with one row when there's somebody to give it to. */
 export const pretendPhone = (name) => `INSERT INTO devices (apns_token, account_id, environment, updated_at) SELECT lower(hex(randomblob(32))), id, 'sandbox', datetime('now') FROM accounts WHERE name = '${name}' RETURNING apns_token`;
 
+/** Everything that has been dropped, so many days older. */
+export const daysPass = (days) => `UPDATE drops SET at = strftime('%Y-%m-%dT%H:%M:%fZ', at, '-${days} days'), day = date(COALESCE(day, substr(at, 1, 10)), '-${days} days') RETURNING id`;
+
 const freePort = () => new Promise((resolve) => { const server = net.createServer().listen(0, "127.0.0.1", () => { const { port } = server.address(); server.close(() => resolve(port)); }); });
 
 /** Films the walk's simulators, each to its own file. Does nothing without a folder, and a film that fails stops nothing. */
@@ -138,7 +145,7 @@ async function main() {
   const madeUp = { APNS_KEY_P8: generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ type: "pkcs8", format: "pem" }), APNS_KEY_ID: "WALKWALK00", APNS_TEAM_ID: "WALKWALK00" };
   const values = Object.entries(names.length ? Object.fromEntries(names.map((name) => [name, process.env[name]])) : madeUp).map(([name, value]) => `${name}="${value.replace(/\r?\n/g, "\\n")}"`);
   // In a file only this user can read, never on a command line, where any process could see the key.
-  writeFileSync(secrets, [`CONTACT_PEPPER="walk"`, `APNS_RELAY="http://127.0.0.1:${HELPER}/apns"`, `TEXT_RELAY="http://127.0.0.1:${HELPER}/texts"`, ...["TWILIO_KEY_SID", "TWILIO_KEY_SECRET", "TWILIO_VERIFY_SERVICE"].map((name) => `${name}="walk"`), ...values, ""].join("\n"), { mode: 0o600 });
+  writeFileSync(secrets, [`CONTACT_PEPPER="walk"`, `IDEAS_BOARD=""`, `APNS_RELAY="http://127.0.0.1:${HELPER}/apns"`, `TEXT_RELAY="http://127.0.0.1:${HELPER}/texts"`, ...["TWILIO_KEY_SID", "TWILIO_KEY_SECRET", "TWILIO_VERIFY_SERVICE"].map((name) => `${name}="walk"`), ...values, ""].join("\n"), { mode: 0o600 });
   const env = { ...process.env, CLOUDFLARE_API_TOKEN: "", CI: "1" };
   for (const name of names) delete env[name];
   const pretends = names.length === 0;
@@ -151,7 +158,7 @@ async function main() {
   const inside = await freePort();
   const signal = wire(API, inside);
   await signal.mend();
-  let [mended, pings] = [0, 0];
+  let [mended, pings, newest] = [0, 0, null];
   const films = camera(process.env.WALK_FILMS);
   const worker = spawn("npx", ["wrangler", "dev", ...local, "--ip", "127.0.0.1", "--port", String(inside), "--env-file", secrets], { cwd: api, env, detached: true, stdio: ["ignore", "pipe", "inherit"] });
   worker.stdout.setEncoding("utf8").on("data", (text) => { process.stdout.write(text); reader.read(text); });
@@ -189,7 +196,29 @@ async function main() {
       if (made.status !== 0) console.error(made.stdout, made.stderr);
       return answer(made.status === 0 && JSON.parse(made.stdout)[0].results.length === 1 ? 200 : 404);
     }
+    const days = /^\/days-pass\/(\d{1,3})$/.exec(url.pathname)?.[1];
+    if (days) {
+      const made = spawnSync("npx", ["wrangler", "d1", "execute", "poopalz", ...local, "--json", "--command", daysPass(days)], { cwd: api, env, encoding: "utf8" });
+      if (made.status !== 0) console.error(made.stdout, made.stderr);
+      // 404 would have the walk ask again, and make them older still.
+      return answer(200, made.status === 0 ? String(JSON.parse(made.stdout)[0].results.length) : "failed");
+    }
     if (url.pathname === "/pings") return pings ? answer(200, String(pings)) : answer(404);
+    const shown = /^\/banner\/([0-9A-F-]{36})$/.exec(url.pathname)?.[1];
+    if (shown) {
+      if (!newest) return answer(404);
+      const push = newest;
+      newest = null;
+      const told = spawnSync("xcrun", ["simctl", "spawn", shown, "defaults", "write", "com.poopalz.app", "PoopalzAPIBase", `http://127.0.0.1:${API}`], { encoding: "utf8" });
+      if (told.status !== 0) {
+        console.log(`walk: couldn't tell the app where the API is: ${told.stderr}`);
+        return answer(500);
+      }
+      const put = spawnSync("xcrun", ["simctl", "push", shown, "com.poopalz.app", "-"], { input: push, encoding: "utf8" });
+      console.log(`walk: showed it on ${shown}: ${put.status} ${put.stdout}${put.stderr}`);
+      const { title, body } = JSON.parse(push).aps.alert;
+      return put.status === 0 ? answer(200, `${title}\n${body}`) : answer(500);
+    }
     if (url.pathname === "/device") return answer(reader.device ? 200 : 404);
     if (url.pathname.startsWith("/texts/")) {
       let sent = "";
@@ -204,6 +233,7 @@ async function main() {
     for await (const chunk of request) body += chunk;
     if (pretends) {
       pings += 1;
+      if (JSON.parse(body).aps?.alert) newest = body;
       console.log(`walk: push ${pings} to a pretend phone: ${JSON.stringify(JSON.parse(body).aps?.alert ?? "a silent push")}`);
       return answer(200);
     }

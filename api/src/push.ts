@@ -59,17 +59,21 @@ export const NEWS = {
     "📬 Your invite just got opened. Have a look in My Pals.",
     "🚪 Somebody's at the door! They opened your invite. Take a look in My Pals.",
   ],
-  // It has to say who, where, and what a tap does, and stay true when they've gone again. One name or several.
+  // Its title: who came and where, still true when they've gone again. One name or several. `LATE` goes under it. Never "too
+  // late": people read that as somebody who didn't make it to the toilet in time.
   late: [
-    "🚪 {name} came into your loo after you'd flushed. Tap to go back in, no new poo needed.",
-    "🧻 {name} turned up in your loo and you'd gone. Tap to go back in. It won't count as another poo.",
-    "👋 {name} came looking for you in your loo. Tap to go back in, no new poo needed.",
+    "🚪 {name} popped into your loo",
+    "👋 {name} came by your loo",
+    "🧻 {name} turned up in your loo",
   ],
   signup: [
     "👋 Somebody you invited just signed up! You're pals once they say yes.",
     "🚪 Somebody you invited is here! You're pals once they say yes.",
   ],
 } satisfies Record<string, string[]>;
+
+/** Why you missed them, and what a tap does. It can't promise they're still there. */
+export const LATE = "You'd already flushed! Tap to see if they're still in there.";
 
 const put = (text: string, blanks: Record<string, string>) => text.replace(/\{(name|emoji)\}/g, (_, blank: string) => blanks[blank]);
 const fill = (all: string[], line: number, blanks: Record<string, string>) => put(all[line % all.length], blanks);
@@ -154,6 +158,20 @@ export function buildReactionPush(reactorName: string, emoji: string, dropId: st
   };
 }
 
+/** What the idea board has for you. It goes to whoever sent an idea and whoever only wanted it, so it never says "your idea". */
+const IDEAS = {
+  answer: "💡 There's news on an idea you sent or wanted. Come and see.",
+  // Another phone of theirs may not have the new version yet, so it doesn't say "now".
+  in: "💡 Something you asked for is ready. Come and see.",
+  update: "💡 Something you asked for is in the newest Poopalz. Update to get it.",
+};
+
+/** A tap opens the board. The same news twice shows once. */
+export function buildIdeasPush(kind: "answer" | "in", update: boolean): PushMessage {
+  const body = IDEAS[kind === "in" && update ? "update" : kind];
+  return { counts: [], collapseId: `ideas-${kind}`, payload: { aps: { alert: { title: "Poopalz", body }, sound: "default", "thread-id": "ideas" }, kind: "ideas" } };
+}
+
 /** A pal has shown you how a drop of theirs went. A tap opens it in the feed. */
 export function buildDetailsPush(name: string, dropId: string, line: number): PushMessage {
   return {
@@ -201,7 +219,7 @@ export function buildLatePush(names: string[], dropId: string, line: number): Pu
   return {
     counts: ["late"],
     collapseId: `late-${dropId}`,
-    payload: { aps: { alert: { title: "Poopalz", body: fill(NEWS.late, line, { name: listed(names) }) }, sound: "default", "thread-id": "drops" }, kind: "late", dropId },
+    payload: { aps: { alert: { title: fill(NEWS.late, line, { name: listed(names) }), body: LATE }, sound: "default", "thread-id": "drops" }, kind: "late", dropId },
   };
 }
 

@@ -56,6 +56,7 @@ struct CelebrationView: View {
 
     private var message: String {
         if room.isOver { return "" }
+        if room.visit != nil || isOpen, let words = PlayWords.whoCame(room) { return words }
         return isOpen || !(room.others.isEmpty || isOpening) ? PlayWords.under(room) : room.landed ?? celebration.message
     }
 }
