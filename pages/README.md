@@ -4,6 +4,8 @@ Poopalz on iPhone, Android and the web, described once in Swift ([`Packages/Poop
 
 **What's left** is the [open issues labelled `page-needed`](https://github.com/ourostack/poopalz/issues?q=is%3Aopen+label%3Apage-needed). A workflow keeps them, from today's app and what's here ([how it knows](https://github.com/ourostack/ouro-ui/blob/main/scripts/page-needs.mjs)). [`pages.json`](pages.json) says which of the app's views are one page, and why some aren't pages.
 
+**What the switch must not lose** is in [on-the-phone.md](on-the-phone.md): every file, key and setting today's iPhone app keeps, and which of them the shared pages can open.
+
 ## Add a page
 
 Many people do this at once, so each page has files of its own, and every page has its file and its name already.
