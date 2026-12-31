@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
+import { describe, expect, it, vi } from "vitest";
 import { sha256Hex } from "../src/http";
-import { account, call, env } from "./helpers";
+import worker from "../src/index";
+import { account, call, env, freshIp, soon } from "./helpers";
 
 const WEB = "https://app.poopalz.com";
 const OTHERS = [
@@ -40,18 +42,18 @@ describe("the web app", () => {
     }
   });
 
-  it("is the only site that may: no other can ask or read, and a phone's answers are as they were", async () => {
+  it("is the only site that may ask or read, and a phone's answers are as they were", async () => {
     for (const origin of OTHERS) {
       const asked = await preflight("/v1/me", origin);
-      expect([origin, asked.status, cors(asked.headers)]).toEqual([origin, 405, []]);
+      expect([origin, asked.status, cors(asked.headers)]).toEqual([origin, 403, []]);
       const read = await call("/health", { headers: { origin } });
-      expect([origin, read.status, cors(read.headers)]).toEqual([origin, 200, []]);
+      expect([origin, read.status, read.body.error?.code, cors(read.headers)]).toEqual([origin, 403, "other_site", []]);
     }
     const phone = await call("/health");
     expect([cors(phone.headers), phone.headers.get("vary")]).toEqual([[], null]);
   });
 
-  it("gets sign-in emails that link to it, and anybody else's link to poopalz.com", async () => {
+  it("gets sign-in emails that link to it, and a phone's link to poopalz.com", async () => {
     const link = async (path: string, field: string, headers: Record<string, string>) => {
       const sent: { text: string; html?: string }[] = [];
       const EMAIL = { send: async (mail: { text: string; html?: string }) => void sent.push(mail) };
@@ -63,7 +65,56 @@ describe("the web app", () => {
     for (const [path, field] of [["/v1/signin/code", "to"], ["/v1/signin/email", "email"]]) {
       expect(await link(path, field, { origin: WEB })).toEqual(["app.poopalz.com"]);
       expect(await link(path, field, {})).toEqual(["poopalz.com"]);
-      for (const origin of OTHERS) expect(await link(path, field, { origin, referer: `${WEB}/`, "x-forwarded-host": "app.poopalz.com" })).toEqual(["poopalz.com"]);
+      expect(await link(path, field, { referer: `${WEB}/`, "x-forwarded-host": "app.poopalz.com" })).toEqual(["poopalz.com"]);
     }
+  });
+
+  it("is the only site that can have a code sent, even by a POST the browser sends without asking", async () => {
+    const challenge = await sha256Hex("secret");
+    let sent = 0;
+    let number = 100;
+    const EMAIL = { send: async () => void sent++ };
+    const texts = vi.spyOn(globalThis, "fetch").mockImplementation(async () => { sent++; return Response.json({ sid: "VE1", status: "pending" }, { status: 201 }); });
+    const e = { ...env, EMAIL, EMAIL_FROM: "hello@poopalz.com", TWILIO_KEY_SID: "SK1", TWILIO_KEY_SECRET: "s", TWILIO_VERIFY_SERVICE: "VA1" } as typeof env;
+    const kept = async () => (await env.DB.prepare("SELECT (SELECT COUNT(*) FROM proofs) AS proofs, (SELECT COALESCE(SUM(count), 0) FROM rate_limits) AS counted").first())!;
+    const ask = (origin?: string) => Promise.all([
+      ["/v1/signin/code", { to: `${crypto.randomUUID()}@example.com`, challenge }],
+      ["/v1/signin/code", { to: `+1415555${String(++number).padStart(4, "0")}`, challenge }],
+      ["/v1/signin/email", { email: `${crypto.randomUUID()}@example.com`, challenge }],
+    ].map(async ([path, body]) => (await call(path as string, { env: e, rawBody: JSON.stringify(body), headers: { "content-type": "text/plain", ...(origin && { origin }) } })).status));
+    try {
+      const before = await kept();
+      for (const origin of OTHERS) expect([origin, await ask(origin)]).toEqual([origin, [403, 403, 403]]);
+      expect([sent, await kept()]).toEqual([0, before]);
+      expect(await ask(WEB)).toEqual([202, 202, 202]);
+      expect(await ask()).toEqual([202, 202, 202]);
+      expect(sent).toBe(6);
+    } finally {
+      texts.mockRestore();
+    }
+  });
+
+  it("can come in to a loo, as a phone can whatever its socket says, and can read why not", async () => {
+    const who = await account();
+    const { drop } = (await call("/v1/drops", { token: who.token, body: { type: "goodOl", to: "all", loo: "anyone" } })).body;
+    const play = `/v1/drops/${drop.id}/play?loo=anyone`;
+    for (const origin of [WEB, "https://api.poopalz.com", undefined]) {
+      const exec = createExecutionContext();
+      const headers = { upgrade: "websocket", "cf-connecting-ip": freshIp(), authorization: `Bearer ${who.token}`, ...(origin && { origin }) };
+      const { status, webSocket } = await worker.fetch(new Request(`https://api.poopalz.test${play}`, { headers }), env, exec);
+      expect([origin, status]).toEqual([origin, 101]);
+      const heard: string[] = [];
+      webSocket!.accept();
+      webSocket!.addEventListener("message", ({ data }) => void heard.push(JSON.parse(String(data)).t));
+      await soon(() => expect(heard).toContain("hi"));
+      webSocket!.send(JSON.stringify({ t: "bye" }));
+      await waitOnExecutionContext(exec);
+    }
+    const refused = [
+      await call(play, { headers: { origin: WEB, upgrade: "websocket" } }),
+      await call(play, { token: who.token, headers: { origin: WEB } }),
+      await call(`/v1/drops/${crypto.randomUUID()}/play`, { token: who.token, headers: { origin: WEB, upgrade: "websocket" } }),
+    ];
+    expect(refused.map(({ status, headers }) => [status, headers.get("access-control-allow-origin")])).toEqual([[401, WEB], [426, WEB], [404, WEB]]);
   });
 });
