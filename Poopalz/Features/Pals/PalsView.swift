@@ -266,7 +266,7 @@ struct FindableToggle: View {
     @Environment(\.ouroToast) private var toast
 
     var body: some View {
-        FindableSwitch(isOn: Binding(get: { model.account?.findable == true }, set: { on in
+        FindableSwitch(isOn: Binding(get: { model.account?.findable == true || model.asksToBeFound }, set: { on in
             Task { do { try await model.setFindable(on) } catch { toast(error.localizedDescription, tone: .destructive) } }
         }), by: model.account?.findableBy ?? [])
     }

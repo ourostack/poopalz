@@ -431,6 +431,8 @@ final class AppModel {
             saved.token = nil
             session += 1
             setAccount(saved)
+            // The account can be made and this not. Then it's asked for until it's on, as the switch said it is.
+            if findable, saved.findable == false { asksToBeFound = true }
             poopingOffer = hasReadyMade ? .new : nil
         } catch let error as PoopalzServiceError where error.isProofExpired {
             self.proof = nil
@@ -443,8 +445,6 @@ final class AppModel {
         offline = false
         telemetry.count(.signupDone)
         await acceptInvite()
-        // The account can be made and this not. Then it's asked for until it's on, as the switch said it is.
-        if findable, account?.findable == false { asksToBeFound = true }
         await refreshPals()
         Task { await flushOutbox(force: true) }
         // Usually known before first run ends, so its last page is there at once. iOS can take minutes over it on a new phone, so
@@ -536,6 +536,8 @@ final class AppModel {
             loadWaiting()
             scheduleRetry()
         }
+        // It's on, from here or another phone, so there's nothing left to ask for.
+        if asksToBeFound, account?.findable == true { asksToBeFound = false }
         claimLog()
     }
 
@@ -565,6 +567,7 @@ final class AppModel {
         invited = [:]
         queue = account.map { outboxFile.shelf(for: $0.id).load() } ?? Outbox()
         tooOld = account.map { defaults.integer(forKey: "\(Keys.tooOld).\($0.id)") } ?? 0
+        asksToBeFound = account.map { defaults.bool(forKey: asksToBeFoundKey($0.id)) } ?? false
         guard let id = account?.id else { return }
         invited = savedInvited(of: id)
     }
@@ -1782,16 +1785,18 @@ final class AppModel {
     private func forget(_ code: String) { changeInvited(of: account?.id) { $0[code] = nil } }
 
     func setFindable(_ on: Bool) async throws {
-        // What you choose now replaces what you left on while joining, and goes after it.
-        asksToBeFound = false
+        // Off ends what you left on while joining. A try at on that fails doesn't.
+        if !on { asksToBeFound = false }
+        let (id, session) = (account?.id, session)
+        // One on its way goes first, so what you chose last is what stays. Someone else may have signed in by then.
         await turningOn?.value
+        guard account?.id == id, self.session == session else { return }
         refresh(try await api.setFindable(on))
     }
 
     /// Whether you joined with "Let pals find me" on, and the server hasn't turned it on yet.
-    private var asksToBeFound: Bool {
-        get { account.map { defaults.bool(forKey: asksToBeFoundKey($0.id)) } ?? false }
-        set { if let id = account?.id { defaults.set(newValue ? true : nil, forKey: asksToBeFoundKey(id)) } }
+    private(set) var asksToBeFound = false {
+        didSet { if let id = account?.id { defaults.set(asksToBeFound ? true : nil, forKey: asksToBeFoundKey(id)) } }
     }
     private func asksToBeFoundKey(_ id: String) -> String { "\(Keys.asksToBeFound).\(id)" }
 
@@ -1805,8 +1810,7 @@ final class AppModel {
         let run = Task {
             defer { turningOn = nil }
             do {
-                let updated = try await api.setFindable(true)
-                if refresh(updated) { asksToBeFound = false }
+                refresh(try await api.setFindable(true))
             } catch { noteFailure(error, for: id, in: session) }
         }
         turningOn = run

@@ -272,6 +272,10 @@ public actor FakePoopalzService: PoopalzService {
     /// The next few tries at letting pals find someone don't work. Joining goes on without it, as on the server.
     public func setFailNextFindable(_ count: Int) { failNextFindable = count }
 
+    private var holdsNextFindable = false
+    /// The next change to whether pals can find you waits on its way in, until `answerOne`. Later ones don't.
+    public func holdNextFindable() { holdsNextFindable = true }
+
     public func createAccount(name: String, handle: String, proof: String, findable asked: Bool = false) async throws -> Account {
         try check(signedIn: false)
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -475,6 +479,11 @@ public actor FakePoopalzService: PoopalzService {
         if failNextFindable > 0 {
             failNextFindable -= 1
             throw PoopalzServiceError.api(status: 500, code: "internal", message: "Something went wrong.")
+        }
+        if holdsNextFindable {
+            holdsNextFindable = false
+            await withCheckedContinuation { held.append($0) }
+            try check()
         }
         account!.findable = on
         account!.byPhone = on && account!.signIns?.contains("phone") == true
