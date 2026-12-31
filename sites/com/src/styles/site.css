@@ -99,8 +99,8 @@ main > section > .ouro-page > h2:first-child, main h2:first-child { margin-top: 
 .send .go b { font-size: 1.25em; }
 .send:active .go { background: color-mix(in srgb, var(--primary) 80%, black); }
 
-/* Two pictures of the app beside each other, at every width. */
-.shots { display: grid; grid-template-columns: 1fr 1fr; gap: calc(var(--spacing) * 4) calc(var(--spacing) * 6); margin: 0; padding: 0; list-style: none; }
+/* Two pictures of the app beside each other, or one above the other when large text leaves no room. */
+.shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 5rem), 1fr)); gap: calc(var(--spacing) * 4) calc(var(--spacing) * 6); margin: 0; padding: 0; list-style: none; }
 .shots li { margin: 0; text-align: center; }
 .shots p { margin: calc(var(--spacing) * 3) 0 0; }
 .shots .shot { border-radius: var(--radius-ouro-2xl); }

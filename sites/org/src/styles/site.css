@@ -11,17 +11,17 @@
 .art { display: block; width: 8rem; margin-bottom: calc(var(--spacing) * 8); }
 @media (min-width: 640px) { .art { width: 11rem; } }
 .art.two { width: min(100%, 18rem); }
-.keep { white-space: nowrap; }
+@media (min-width: 12rem) { .keep { white-space: nowrap; } }
 main > section { margin-top: calc(var(--spacing) * 16); }
 main > section > h2:first-child { margin-top: 0; }
 
 /* The seven shapes, in the app's drawings and words (BristolShape.swift, Bristol.swift). Three groups, sized by how many
    shapes each holds. */
 .bands { display: grid; gap: calc(var(--spacing) * 4); margin-block: calc(var(--spacing) * 8) 0; }
-.bands > section { padding: calc(var(--spacing) * 6) calc(var(--spacing) * 4); border-radius: var(--radius-ouro-3xl); background: var(--muted); }
-.bands h2 { margin: 0; font-size: 1.5rem; }
+.bands > section { min-width: 0; padding: calc(var(--spacing) * 6) min(calc(var(--spacing) * 4), 5vw); border-radius: var(--radius-ouro-3xl); background: var(--muted); }
+.bands h2 { margin: 0; font-size: min(1.5rem, 15vw); }
 .bands ul { display: flex; flex-wrap: wrap; gap: calc(var(--spacing) * 4) calc(var(--spacing) * 2); margin: calc(var(--spacing) * 4) 0; padding: 0; list-style: none; }
-.bands li { flex: 1 1 6rem; margin: 0; text-align: center; font-size: 1rem; line-height: 1.35; text-wrap: balance; }
+.bands li { flex: 1 1 min(100%, 6rem); margin: 0; text-align: center; font-size: 1rem; line-height: 1.35; text-wrap: balance; }
 .bands svg { display: block; width: 100%; max-width: 8rem; height: auto; margin: 0 auto calc(var(--spacing) * 2); fill: var(--poo); }
 .bands .crack { stroke: var(--muted); }
 .bands .snake { fill: none; stroke: var(--poo); }
@@ -41,7 +41,7 @@ main > section > h2:first-child { margin-top: 0; }
 
 .club { display: flex; flex-wrap: wrap; align-items: center; gap: calc(var(--spacing) * 4) calc(var(--spacing) * 12); }
 .club > div { flex: 1 1 18rem; }
-.club .num { font-family: var(--font-heading); font-size: 8rem; font-weight: 800; line-height: .8; letter-spacing: -.04em; color: var(--primary); }
+.club .num { font-family: var(--font-heading); font-size: min(8rem, 40vw); font-weight: 800; line-height: .8; letter-spacing: -.04em; color: var(--primary); }
 
 /* The policy, with its sections beside it on a laptop and above it on a phone. */
 .policy { display: grid; gap: calc(var(--spacing) * 8) calc(var(--spacing) * 16); margin-top: calc(var(--spacing) * 8); }

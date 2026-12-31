@@ -88,6 +88,14 @@ sup { line-height: 0; }
 .ouro-site-head nav { order: 1; flex-basis: 100%; align-items: center; }
 @media (min-width: 640px) { .ouro-site-head { column-gap: calc(var(--spacing) * 8); } .ouro-site-head nav { order: 0; flex-basis: auto; margin-inline-start: auto; } }
 
+/* Very large text on a phone, where a long word is wider than the screen: headings stop growing, and a word that still
+   can't fit breaks instead of making the page scroll sideways. A button's words fit already. */
+@media (max-width: 12rem) {
+  .ouro-site { hyphens: auto; overflow-wrap: anywhere; }
+  .ouro-site :is(button, [data-ouro="button"]) { hyphens: manual; overflow-wrap: normal; }
+  .ouro-site :is(h1, h2) { font-size: min(1.5rem, 15vw); }
+}
+
 /* Side by side where they fit, stacked where they don't. */
 .split, .thirds, .pairs { display: grid; gap: calc(var(--spacing) * 8) calc(var(--spacing) * 16); align-items: center; }
 .split { grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); }

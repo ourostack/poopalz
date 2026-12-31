@@ -1,5 +1,5 @@
 // Fails when the header's logo is gone, cut off or covered (#491), or a button runs off the screen or can't be tapped
-// (#516), on a narrow phone with large text.
+// (#516), or a page scrolls sideways (#536), on a narrow phone with large text.
 // node large-text.mjs <where check.ts is, for its Playwright> <folder for pictures> <page>...
 import { createRequire } from "node:module";
 import { mkdirSync } from "node:fs";
@@ -32,6 +32,13 @@ const look = (smallest) => {
   for (const other of document.querySelectorAll("header > :not(.logo)")) {
     const o = other.getBoundingClientRect();
     if (Math.min(logo.right, o.right) - Math.max(logo.left, o.left) > 1 && Math.min(logo.bottom, o.bottom) - Math.max(logo.top, o.top) > 1) wrong.push(`it overlaps "${other.textContent.trim()}"`);
+  }
+  const over = document.documentElement.scrollWidth - innerWidth;
+  if (over > 1) {
+    const past = (el) => { const r = document.createRange(); r.selectNodeContents(el); return Math.max(el.getBoundingClientRect().right, r.getBoundingClientRect().right); };
+    const wide = [...document.body.querySelectorAll("*")].filter((el) => past(el) > innerWidth + 1);
+    const names = wide.filter((el) => !wide.some((other) => other !== el && el.contains(other))).map((el) => `${el.tagName.toLowerCase()}${el.classList[0] ? `.${el.classList[0]}` : ""} "${el.textContent.trim().slice(0, 30)}" by ${Math.round(past(el) - innerWidth)}px`);
+    wrong.push(`the page scrolls ${over}px sideways: ${names.slice(0, 6).join(", ")}`);
   }
   const width = Math.round(box.width);
   let buttons = 0;
@@ -108,4 +115,4 @@ for (const { text, widths } of cases) {
   }
   await browser.close();
 }
-if (failed) { console.log(`::error::The logo or a button is missing, cut off or can't be tapped in ${failed} of the sizes above.`); process.exit(1); }
+if (failed) { console.log(`::error::The logo or a button is missing, cut off or can't be tapped, or the page scrolls sideways, in ${failed} of the sizes above.`); process.exit(1); }
