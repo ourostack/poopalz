@@ -66,10 +66,10 @@ jobs:
   # .github/ouro-hx-installed.json records, and Ouro Current moves them with each release.
   #
   # The branch rules require all four, so a site can't merge before its pages pass. They run on every pull request, and stop at
-  # once when nothing changed that a page is made from. Each site is checked in two halves, on two machines: in one it took 4
-  # minutes, of the 10 a change has.
+  # once when nothing changed that a page is made from. Each site's light and dark pages are checked on two machines, so a page
+  # that is slow to check is split too: on one it took 4 minutes, of the 10 a change has.
   sites-check:
-    name: Sites (Ouro check, poopalz.${{ matrix.site }}${{ matrix.half == 2 && ', second half' || '' }})
+    name: Sites (Ouro check, poopalz.${{ matrix.site }}${{ matrix.look == 'dark' && ', dark' || '' }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -77,10 +77,10 @@ jobs:
       matrix:
         include:
           # /p/k7qp2xwm is a pal invite with a code (the codes' own alphabet); /p is one without; /nope is the 404 page.
-          - { site: com, half: 1, pages: / /android /signin /p /nope }
-          - { site: com, half: 2, pages: /beta /support /p/k7qp2xwm /brand }
-          - { site: org, half: 1, pages: / /45 /privacy /about }
-          - { site: org, half: 2, pages: /checkup /sources /health-privacy /nope }
+          - { site: com, look: light, pages: &com / /beta /android /support /signin /p/k7qp2xwm /p /brand /nope }
+          - { site: com, look: dark, pages: *com }
+          - { site: org, look: light, pages: &org / /checkup /45 /sources /privacy /health-privacy /about /nope }
+          - { site: org, look: dark, pages: *org }
     steps:
       # A pull request is checked out as its merge with main, so its first parent is main. On main, where every pull request is
       # one commit, it's the one before.
@@ -118,20 +118,22 @@ jobs:
           (cd "sites/${{ matrix.site }}" && nohup npx --yes wrangler@4.176.0 dev --ip 127.0.0.1 --port 8787 > "$RUNNER_TEMP/site.log" 2>&1 &)
           curl -sf -o /dev/null --retry 90 --retry-delay 1 --retry-all-errors http://127.0.0.1:8787/ || { cat "$RUNNER_TEMP/site.log"; exit 1; }
           printf 'pages=' >> "$GITHUB_OUTPUT"; printf 'http://127.0.0.1:8787%s ' ${{ matrix.pages }} >> "$GITHUB_OUTPUT"
-      # Every screen size, light and dark, with the check of the release .github/ouro-hx-installed.json records.
+      # Every screen size, in this job's look, with the check of the release .github/ouro-hx-installed.json records.
       - uses: ourostack/ouro-ui/.github/actions/check@v1.3.1324
         if: steps.ask.outputs.yes
         with:
           targets: ${{ steps.serve.outputs.pages }}
+          themes: ${{ matrix.look }}
           config: sites/${{ matrix.site }}/ouro-check.json
-          artifact: ouro-check-${{ matrix.site }}-${{ matrix.half }}
-      # Ouro check reads pages at the usual text size, and the faults in #491 and #516 showed only at a large one.
+          artifact: ouro-check-${{ matrix.site }}-${{ matrix.look }}
+      # Ouro check reads pages at the usual text size, and the faults in #491 and #516 showed only at a large one. It opens
+      # the pages in light only, so the light job runs it.
       - name: The logo and buttons fit at every text size
-        if: ${{ !cancelled() && steps.serve.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.serve.outcome == 'success' && matrix.look == 'light' }}
         run: |
           set -euo pipefail
           check=$(curl -fsSL https://ui.ouroboros.bot/check.sh | bash -s -- --path)
           node .github/scripts/sites/large-text.mjs "$check" "$RUNNER_TEMP/large-text" ${{ steps.serve.outputs.pages }}
-      - if: ${{ !cancelled() && steps.serve.outcome == 'success' }}
+      - if: ${{ !cancelled() && steps.serve.outcome == 'success' && matrix.look == 'light' }}
         uses: actions/upload-artifact@v4
-        with: { name: "large-text-${{ matrix.site }}-${{ matrix.half }}", path: "${{ runner.temp }}/large-text", if-no-files-found: ignore }
+        with: { name: "large-text-${{ matrix.site }}", path: "${{ runner.temp }}/large-text", if-no-files-found: ignore }
