@@ -63,7 +63,8 @@ struct MeView: View {
             // known soon enough that you're still looking. After that it's on the board, with "Show me".
             let (visit, tapped) = (model.visit, ContinuousClock.now)
             Task {
-                await ideas.refresh()
+                // Opening the app may have it loading already, and asking again meanwhile does nothing.
+                if ideas.isLoading { while ideas.isLoading, (try? await Task.sleep(for: .milliseconds(50))) != nil {} } else { await ideas.refresh() }
                 let isSoon = ideas.draft.isEmpty && tapped.duration(to: .now) < .seconds(3)
                 guard model.visit == visit, inIdeas == visit, isSoon || ideas.yours.contains(where: { $0.state == .asked }) else { return }
                 _ = await ideas.open()
