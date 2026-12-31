@@ -81,15 +81,17 @@ extension Show {
             items.append(.shape(Shape(id: "sign", path: Self.card, fill: .flat(Color(0xFCF5EB)), stroke: Stroke(color: Color(0xFCF5EB), width: 8), transform: at, opacity: signed)))
             items.append(.text(Text(id: "sign.words", text: "BACK IN 5", size: 16, color: Color(0x71421D), transform: at * .move(0, -6), opacity: signed)))
         }
-        // Yours stands in front, unless he's enormous.
-        let mine = figure(me, t), others = [guest, friend].compactMap { $0 }.map { figure($0, t) }
-        for f in mine.h > 150 ? [mine] + others : others + [mine] {
+        // Yours stands in front, unless he's enormous, and then for as long as any of that is to be seen.
+        let mine = figures(me, t), others = [guest, friend].compactMap { $0 }.flatMap { figures($0, t) }
+        for f in mine.filter({ $0.h > 150 }) + others + mine.filter({ $0.h <= 150 }) {
             items += Self.draw(f, wearing: f.who == .me ? outfit : .bare, asleep: f.who == .me && sleepiness(t) > 0.5, at: t, still: isStill, in: stage)
         }
         for (kind, q) in things {
             if let held = Art.held[kind] {
-                let hand = Self.handTip(mine.pose, right: true)
-                put("held", kind, q * mine.opacity, held, stage * .move(mine.x + (hand.x - Self.feet.x) * mine.sx, mine.y + (hand.y - Self.feet.y) * mine.sy))
+                for f in mine {
+                    let hand = Self.handTip(f.pose, right: true)
+                    put("held" + f.layer, kind, q * f.opacity, held, stage * .move(f.x + (hand.x - Self.feet.x) * f.sx, f.y + (hand.y - Self.feet.y) * f.sy))
+                }
             }
             put("front", kind, q, Art.inFront[kind], stage)
         }
@@ -126,16 +128,21 @@ extension Show {
         }
         if let g = guest { label(g, t, &items, points) }
         if guest == nil, let friend {
-            let s = stance(friend, t), big = Self.big(points), grown = big / 13
+            let big = Self.big(points), grown = big / 13
             // It's one line, so on a small wheel it goes above his eyes.
-            let high = -72 + (big - 13) * 1.6, over = max(s.y - s.h * 1.16 - 12 * grown, high)
-            text("tag", "Your new " + friend.kind.emoji, big, Self.outline, Self.fit(s.x - 6, grown > 1.2 ? high : over, 52 * grown), isBusy(friend) ? 0 : hush(friend, t) * Self.clamp((t - friend.came - 0.1) * 4, 0, 1))
+            let high = -72 + (big - 13) * 1.6, seen = isBusy(friend) ? 0 : hush(friend, t) * Self.clamp((t - friend.came - 0.1) * 4, 0, 1)
+            for one in places(friend, t, { Self.fit($0.x - 6, grown > 1.2 ? high : max($0.y - $0.h * 1.16 - 12 * grown, high), 52 * grown) }, { _ in seen }) {
+                text("tag" + one.layer, "Your new " + friend.kind.emoji, big, Self.outline, one.at, one.seen)
+            }
         }
-        for sound in heardNow where t >= sound.at && t < sound.at + 1 {
+        for (i, sound) in heardNow.enumerated() where t >= sound.at && t < sound.at + 1 && !heardNow[(i + 1)...].contains(where: { $0.who == sound.who }) {
             guard let a = one(sound.who) else { continue }
-            let s = stance(a, t), u = t - sound.at
-            let at = Self.fit(s.x + (a.who == .me ? 26 : 6), s.y - s.h * 1.05 - (isStill ? 6 : u * 16), Double(sound.text.count) * 4.6 + 4)
-            text("noise.\(sound.who.rawValue)", sound.text, 16, Stroke(color: Color(0x441400), width: 4), at, Self.clamp((1 - u) * 3, 0, 1))
+            let u = t - sound.at
+            // If his name is up, it goes first, from the same place.
+            if hush(a, t) > 0, a.who == .guest ? tagged(t) > 0 : a.who == .friend && !isBusy(a) { continue }
+            for one in places(a, t, { Self.fit($0.x + (a.who == .me ? 26 : 6), $0.y - $0.h * 1.05 - (isStill ? 6 : u * 16), Double(sound.text.count) * 4.6 + 4) }, { _ in Self.clamp((1 - u) * 3, 0, 1) }) {
+                text("noise.\(sound.who.rawValue)" + one.layer, sound.text, 16, Stroke(color: Color(0x441400), width: 4), one.at, one.seen)
+            }
         }
     }
 
