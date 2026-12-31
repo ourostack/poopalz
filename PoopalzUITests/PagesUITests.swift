@@ -32,6 +32,28 @@ final class PagesUITests: XCTestCase {
         feel.expect(feel.savePage("Main job 3: Sent"))
     }
 
+    /// The pages people meet with no signal, and with no pals yet: an app's stray words often sit there.
+    func testSaveTheInBetweenPages() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["OURO_FEEL_PAGES"] == "1", "pages.yml runs this once a build is out")
+        continueAfterFailure = true
+        let signedIn = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzLine", "0",
+                        "-PoopalzNow", "2026-12-28T12:00:00Z"]
+        for (state, more) in [("No signal", ["-PoopalzSeedPals", "YES", "-PoopalzOffline", "YES"]), ("No pals yet", [])] {
+            for (tab, name) in [("wheel", "The wheel"), ("feed", "What pals sent"), ("pals", "Pals"), ("me", "Me")] {
+                let app = XCUIApplication()
+                app.launchArguments = signedIn + more + ["-PoopalzTab", tab]
+                app.launch()
+                guard app.descendants(matching: .any)["page.\(tab == "feed" ? "wheel" : tab)"].firstMatch.waitForExistence(timeout: patience) else {
+                    XCTFail("\(state), \(name): the app never opened, so it was not saved")
+                    continue
+                }
+                let feel = OuroFeel(app)
+                feel.expect(feel.savePage("\(state): \(name)"))
+                app.terminate()
+            }
+        }
+    }
+
     /// What somebody new meets before the wheel.
     func testSaveTheFirstRun() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["OURO_FEEL_PAGES"] == "1", "pages.yml runs this once a build is out")
