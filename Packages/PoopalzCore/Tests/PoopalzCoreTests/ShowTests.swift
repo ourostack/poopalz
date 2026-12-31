@@ -32,7 +32,7 @@ struct ShowTests {
 
     /// Five minutes of anything, then left alone for five more.
     @discardableResult private func play(_ seed: Int, still: Bool, checking: Bool = false) -> [String] {
-        var show = Show(seed: seed, isStill: still, outfit: Show.outfit(on: seed)), hand = Hand(state: seed), t = 0.0, said: [String] = [], stops = 0.0, writes = 0.0
+        var show = Show(seed: seed, isStill: still, outfit: Show.Outfit.allCases[abs(seed % Show.Outfit.allCases.count)]), hand = Hand(state: seed), t = 0.0, said: [String] = [], stops = 0.0, writes = 0.0
         show.enter(at: 0, saying: "Hello")
         func kind(_ u: Double) -> PooType { Self.kinds[Int(u * Double(Self.kinds.count))] }
         for i in 0..<9000 {
@@ -105,12 +105,78 @@ struct ShowTests {
         #expect(tomorrow.pick("days", lines) != one)
     }
 
-    @Test func heWearsAllTenBeforeAnyComesRoundAgain() {
-        for round in 2070..<2090 {
-            let days = (round * 10..<round * 10 + 11).map(Show.outfit)
-            #expect(Set(days.prefix(10)).count == 10)
-            #expect(days[9] != days[10])
+    /// Something else on each time, all of it before any comes round again, and he picks up where he left off after a restart.
+    @Test func heWearsThemAllBeforeAnyComesRoundAgain() {
+        var show = Show(seed: 5), worn: [Show.Outfit] = []
+        for i in 0..<Show.Outfit.allCases.count * 3 {
+            if i % 4 == 3 { show = Show(seed: i, memory: show.memory) }
+            show.change()
+            worn.append(show.outfit)
         }
+        #expect(Set(worn.prefix(Show.Outfit.allCases.count)) == Set(Show.Outfit.allCases))
+        #expect(zip(worn, worn.dropFirst()).allSatisfy { $0 != $1 })
+        for outfit in Show.Outfit.allCases { #expect(Show.Lines.outfits[outfit] != nil, "\(outfit)") }
+    }
+
+    /// He's changed when he comes back up from the loo, and when he's been off, and never while he can be seen.
+    @Test func heOnlyChangesOutOfSight() {
+        var show = Show(seed: 1), last = Show.Outfit.bare, changes = 0
+        show.enter(at: 0, saying: "Hi")
+        for i in 30..<3000 {
+            let t = Double(i) / 30
+            if i == 100 { show.send(at: t, saying: "Gone.") }
+            if i == 300 { show.again(at: t) }
+            if i > 500, i < 600, i % 8 == 0 { show.poke(at: t, 0, 30) }
+            let before = show.stance(show.me, t)
+            show.tick(at: t)
+            guard show.outfit != last else { continue }
+            (last, changes) = (show.outfit, changes + 1)
+            #expect(i == 300 || abs(before.x) > 150, "changed at \(before.x)")
+        }
+        #expect(changes == 2)
+    }
+
+    /// The answer came while the phone was away, so he never got to jump.
+    @Test func heHasChangedAfterTheLooEvenIfHeNeverJumped() {
+        var show = Show(seed: 1)
+        show.open(at: 0, .init(name: "Ari", hour: 9, day: 3))
+        let was = show.outfit
+        show.send(at: 5, saying: "Gone.", isSure: false)
+        show.tick(at: 5.2)
+        show.again(at: 5.3)
+        #expect(show.outfit != was)
+    }
+
+    /// Behind BACK IN 5 he changes once, however long you're away meanwhile.
+    @Test func anOutfitNobodySawIsNotSpent() {
+        var show = Show(seed: 1)
+        show.open(at: 0, .init(name: "Ari", hour: 9, day: 3))
+        for i in 0..<10 { show.tick(at: 5 + Double(i) / 5); show.poke(at: 5 + Double(i) / 5, 0, 30) }
+        for i in 0..<20 where show.phase != .out { show.tick(at: 7 + Double(i) / 10) }
+        #expect(show.phase == .out)
+        let was = show.outfit
+        show.changeWhileAway(at: 9)
+        #expect(show.outfit == was)
+        // He has something else on and is on his way, but nobody can see him yet.
+        var t = 9.0
+        while show.outfit == was, t < 17 { t += 0.05; show.tick(at: t) }
+        let next = show.outfit
+        #expect(next != was && show.phase == .out)
+        show.changeWhileAway(at: t)
+        #expect(show.outfit == next)
+        // From when a cape's edge could be in view, you've seen that one.
+        for later in [0.4, 1.1] {
+            var back = show
+            back.tick(at: t + later)
+            #expect(back.phase == .out)
+            back.changeWhileAway(at: t + later)
+            #expect(back.outfit != next, "\(later) s in")
+        }
+    }
+
+    @Test func heTalksAboutItOnceADay() {
+        var show = Show(seed: 1)
+        #expect(show.tells(on: 5) && !show.tells(on: 5) && show.tells(on: 6))
     }
 
     @Test func whoeverIsPokedAnswersAndTheOtherLooks() throws {
@@ -159,7 +225,7 @@ struct ShowTests {
 
     @Test func noTimeSeedOrDayCrashesIt() {
         for seed in [Int.min, -1, .max] {
-            var show = Show(seed: seed, outfit: Show.outfit(on: seed))
+            var show = Show(seed: seed, outfit: Show.Outfit.allCases[abs(seed % Show.Outfit.allCases.count)])
             show.enter(at: 0, saying: "Hi")
             show.visit(at: 1, [pal("Jo")])
             for t in [Double.nan, .infinity, -.infinity, 1e20, -5] {
@@ -168,7 +234,6 @@ struct ShowTests {
             }
             #expect(show.pick("none", []).isEmpty)
         }
-        #expect(Show.outfit(on: -1) != Show.outfit(on: -2))
     }
 
     /// He naps if nobody touches him, but not before everybody has been.

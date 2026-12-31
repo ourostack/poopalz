@@ -16,7 +16,8 @@ final class FirstDropUITests: XCTestCase {
     }
 
     /// Taps the copy of something that can be touched. On a slow runner Apple's contact picker can be in the tree twice,
-    /// with the copy behind listed first, and `firstMatch` takes that one (run 51203280170).
+    /// with the copy behind listed first, and `firstMatch` takes that one (run 51203280170). A tab can be there twice too
+    /// (run 52695016385).
     private func tapInFront(_ query: XCUIElementQuery, _ label: String, file: StaticString = #filePath, line: UInt = #line) {
         let copies = query.matching(NSPredicate(format: "label == %@", label))
         let end = Date(timeIntervalSinceNow: patience)
@@ -29,10 +30,14 @@ final class FirstDropUITests: XCTestCase {
 
     /// Opens a tab and waits until it's selected. A test of one tab's screen launches on it instead (`-PoopalzTab`).
     private func openTab(_ name: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-        let tab = app.tabBars.buttons[name]
-        tab.tap()
-        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == true"), object: tab)
-        XCTAssertEqual(XCTWaiter().wait(for: [selected], timeout: patience), .completed, "the \(name) tab didn't open", file: file, line: line)
+        tapInFront(app.tabBars.buttons, name, file: file, line: line)
+        let tabs = app.tabBars.buttons.matching(NSPredicate(format: "label == %@", name))
+        let end = Date(timeIntervalSinceNow: patience)
+        repeat {
+            if tabs.allElementsBoundByIndex.contains(where: { $0.exists && $0.isSelected }) { return }
+            usleep(250_000)
+        } while Date() < end
+        XCTFail("the \(name) tab didn't open", file: file, line: line)
     }
 
     /// iOS can suspend it before anything here sees it running in the background.
@@ -817,7 +822,9 @@ final class FirstDropUITests: XCTestCase {
     func testMainScreens() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzSeedLog", "YES",
                           "-PoopalzNow", Self.reviewDay, "-PoopalzHighFiveSeconds", "600"])
-        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
+        // The wheel changes size as your pals arrive and what's under it gets shorter or taller.
+        _ = sendInItsPlace(in: app)
+        waitUntilStill(app.otherElements["wheel"].firstMatch)
         assertWheelCentred(app)
         proof("wheel")
         // A drag, caught mid-motion: the ring turns, the teal centre and the shadow stay put.
@@ -1284,9 +1291,10 @@ final class FirstDropUITests: XCTestCase {
             opener.tap()
             let any = app.buttons["react.any"]
             XCTAssertTrue(any.waitForExistence(timeout: patience))
-            // Asking whether it can be tapped fails the test while the ring springs open (#335). The taps below go by place.
-            waitUntilStill(any)
-            let corner = any.coordinate(withNormalizedOffset: .zero)
+            // Asking whether it can be tapped fails the test while the ring springs open (#335). So does asking where it is just as
+            // the words above the ring change, so the taps below go by where it came to rest.
+            let place = waitUntilStill(any)
+            let corner = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: place.minX, dy: place.minY))
             // Beside +, on the ring: the ring stays, so the next tap still finds it.
             corner.withOffset(CGVector(dx: 62, dy: 25)).tap()
             // Its corner is it too. XCTest sometimes picks that by itself (#228), and so can a finger.

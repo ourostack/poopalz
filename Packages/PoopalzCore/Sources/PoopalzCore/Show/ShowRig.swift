@@ -99,7 +99,7 @@ extension Show {
         func wear(_ part: String, _ pieces: [Piece]) {
             for (i, piece) in pieces.enumerated() { items.append(piece.item("\(f.who.rawValue)\(part)\(i)", in: him, at: t, still: still, opacity: f.opacity)) }
         }
-        if outfit == .cape { wear(".cape", Art.cape) }
+        wear(".back", Art.back[outfit] ?? [])
         for (i, path) in legPaths.enumerated() { add(".leg\(i)", path, fill: .flat(ink), .turn(i == 0 ? f.pose.legL : -f.pose.legR, about: hips[i].x, hips[i].y)) }
         for (side, arm, flip) in [("L", f.pose.left, Transform()), ("R", f.pose.right, mirror)] {
             add(".upper\(side)", upperPath, stroke: Stroke(color: ink, width: 6), flip * upper(arm))
