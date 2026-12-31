@@ -36,23 +36,41 @@ final class PagesUITests: XCTestCase {
     func testSaveTheInBetweenPages() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["OURO_FEEL_PAGES"] == "1", "pages.yml runs this once a build is out")
         continueAfterFailure = true
-        let signedIn = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzLine", "0",
-                        "-PoopalzNow", "2026-12-28T12:00:00Z"]
-        for (state, more) in [("No signal", ["-PoopalzSeedPals", "YES", "-PoopalzOffline", "YES"]), ("No pals yet", [])] {
-            for (tab, name) in [("wheel", "Drop"), ("feed", "Feed"), ("pals", "Pals"), ("me", "Me")] {
-                let app = XCUIApplication()
-                app.launchArguments = signedIn + more + ["-PoopalzTab", tab]
-                app.launch()
-                let isOpen = expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: app.tabBars.buttons[name])
-                guard XCTWaiter.wait(for: [isOpen], timeout: patience) == .completed else {
-                    XCTFail("\(state), \(name): the tab never opened, so it was not saved")
-                    continue
-                }
-                let feel = OuroFeel(app)
-                feel.expect(feel.savePage("\(state): \(name)"))
-                app.terminate()
-            }
+        let new = ["-PoopalzReset", "YES"], pals = ["-PoopalzSeedPals", "YES"]
+        for (tab, name) in [("wheel", "Drop"), ("feed", "Feed"), ("pals", "Pals"), ("me", "Me")] {
+            saveBetween("No pals yet: \(name)", tab, name, new)
         }
+        // Signed in with pals first, because losing signal comes later. Opened again without the reset, it's all still there.
+        let app = openBetween("pals", new + pals)
+        XCTAssertTrue(saying("Felix", in: app).waitForExistence(timeout: patience), "the pals never came")
+        app.terminate()
+        // Each says something it says only with no signal, or only to somebody signed in.
+        for (tab, name, says) in [("wheel", "Drop", "Offline: drops still go"), ("feed", "Feed", "You're offline"), ("pals", "Pals", "Felix"), ("me", "Me", "poopalz_ari")] {
+            saveBetween("No signal: \(name)", tab, name, pals + ["-PoopalzOffline", "YES"], says: says)
+        }
+    }
+
+    private func openBetween(_ tab: String, _ more: [String]) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzLine", "0",
+                               "-PoopalzNow", "2026-12-28T12:00:00Z", "-PoopalzTab", tab] + more
+        app.launch()
+        return app
+    }
+
+    private func saying(_ words: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+    }
+
+    /// Saves a page once its tab is open and it says `says`, so no page is saved under a name it isn't.
+    private func saveBetween(_ page: String, _ tab: String, _ name: String, _ more: [String], says: String? = nil) {
+        let app = openBetween(tab, more)
+        defer { app.terminate() }
+        let isOpen = expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: app.tabBars.buttons[name])
+        guard XCTWaiter.wait(for: [isOpen], timeout: patience) == .completed else { return XCTFail("\(page): the tab never opened, so it was not saved") }
+        if let says, !saying(says, in: app).waitForExistence(timeout: patience) { return XCTFail("\(page): it never said \"\(says)\", so it was not saved") }
+        let feel = OuroFeel(app)
+        feel.expect(feel.savePage(page))
     }
 
     /// What somebody new meets before the wheel.
