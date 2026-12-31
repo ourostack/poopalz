@@ -74,12 +74,6 @@ extension Show {
         var layers: [Stance] { past + [{ var now = self; now.past = []; return now }()] }
         /// How much of him there is, all told.
         var seen: Double { layers.reduce(0) { $0 + $1.opacity } }
-        /// All of him as he stands now.
-        var alone: Stance {
-            var out = self
-            (out.opacity, out.past) = (seen, [])
-            return out
-        }
         /// Less of him, however he's standing.
         func faded(_ by: Double) -> Stance {
             var out = self
@@ -221,7 +215,20 @@ extension Show {
         guard let old = a.from else { return shift.map { still($0.from, at(a, t), t - $0.at) } ?? at(a, t) }
         guard t >= a.doing.at else { return shift.map { still($0.from, old, t - $0.at) } ?? old }
         if let shift, shift.at >= a.doing.at { return still(shift.from, at(a, t), t - shift.at) }
-        return still(shift.map { still($0.from, old, a.doing.at - $0.at) } ?? old, at(a, t), t - a.doing.at)
+        return still(begins(a, old), at(a, t), t - a.doing.at)
+    }
+    /// How he looked as he began what he's doing, `old` being what he was on his way to.
+    private func begins(_ a: Actor, _ old: Stance) -> Stance {
+        a.shift.flatMap { $0.at < a.doing.at ? still($0.from, old, a.doing.at - $0.at) : nil } ?? old
+    }
+
+    /// What he sets off from when he's given something else to do. With Reduce Motion a fade that's under way carries on until he
+    /// begins, or he'd wait for it half gone.
+    func leaving(_ a: Actor, _ t: Double) -> (from: Stance, shift: Shift?) {
+        guard isStill else { return (stance(a, t), nil) }
+        guard t >= a.doing.at else { return (a.from ?? stance(a, t), a.shift) }
+        if let shift = a.shift, shift.at >= a.doing.at { return (at(a, t), shift) }
+        return (at(a, t), a.from.map { Shift(from: begins(a, $0), at: a.doing.at) } ?? a.shift)
     }
 
     func acting(_ a: Actor, _ t: Double) -> Stance {

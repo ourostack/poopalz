@@ -228,13 +228,12 @@ public struct Show: Sendable {
 
     private mutating func start(_ who: Who, _ act: Act, _ t: Double, _ more: (inout Doing) -> Void = { _ in }) {
         guard let actor = one(who) else { return }
-        // Whatever he was still leaving behind is `smoothly`'s to finish, or he'd be in two places until he begins.
-        let now = stance(actor, t).alone
+        let now = stance(actor, t), (from, shift) = leaving(actor, t)
         var doing = Doing(act: act, at: t, x0: now.x)
         more(&doing)
         (doing.being, doing.woundAt, doing.wound) = (kind, t, act == .tumble ? Self.short(now.spin) / Self.over(who) : 0)
         alter(who) {
-            ($0.from, $0.doing, $0.shift) = (now, doing, nil)
+            ($0.from, $0.doing, $0.shift) = (from, doing, shift)
             if [.home, .run, .tumble, .walk].contains(act) { $0.looking = nil }
         }
     }
@@ -256,7 +255,8 @@ public struct Show: Sendable {
     private mutating func noise(_ who: Who, _ t: Double, _ text: String) {
         guard one(who) != nil else { return }
         // One he hasn't finished isn't heard any more, and keeps his name out of the way until this one does.
-        sounds = sounds.filter { t - $0.at < 1.2 } + [Sound(who: who, at: t, text: text)]
+        // `t` can be half a second from now.
+        sounds = sounds.filter { t - $0.at < 2 } + [Sound(who: who, at: t, text: text)]
     }
     private mutating func burst(_ t: Double, _ bit: Bit, _ count: Int, _ x: Double = 0, _ y: Double = 0, _ speed: Double = 1) {
         let seed = Int(chance() * 1e6)
@@ -333,7 +333,7 @@ public struct Show: Sendable {
 
     private mutating func next(_ t: Double) {
         guard phase == .on, !line.isEmpty else { return }
-        let visitor = line.removeFirst(), build = Build(visitor.kind), was = stance(me, t)
+        let visitor = line.removeFirst(), build = Build(visitor.kind), was = stance(me, t), leaves = leaving(me, t)
         drop(.idle, .visit, .hello)
         var new = actor(.guest, build)
         (new.name, new.kind, new.when, new.brief, new.went, new.came) = (visitor.name, visitor.kind, visitor.when, visitor.brief, visitor.at, t)
@@ -346,7 +346,7 @@ public struct Show: Sendable {
         hit(.me, t + 0.1, 3)
         start(.me, .walk, t + 0.25) { ($0.x0, $0.x, $0.lasts) = (was.x, Self.aside, 0.7) }
         // Company makes him smaller, so he sets off from how he was without it.
-        me.from = was
+        (me.from, me.shift) = leaves
         if build.stomps { for i in 1..<4 { cue(t + Double(i) * 0.45 / build.pace, .thud, .visit) } }
         cue(there, .greet, .visit)
         cue(there + 0.9, .gossip(visitor), .visit)
@@ -964,11 +964,11 @@ public struct Show: Sendable {
             cue(t + 0.5, .home(.me), .visit)
             cue(t + lasts, .gone, .leaving)
         case .gone:
-            let was = stance(me, t)
+            let leaves = leaving(me, t)
             if let guest, guest.doing.act == .walk, guest.doing.x < -100 { self.guest = nil }
             guard phase == .on else { return }
             start(.me, .home, t)
-            me.from = was
+            (me.from, me.shift) = leaves
             callNext(t + 1.6)
             rest(t)
         case .nextUp:

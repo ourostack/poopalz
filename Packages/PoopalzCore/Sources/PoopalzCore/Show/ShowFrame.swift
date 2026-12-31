@@ -138,8 +138,8 @@ extension Show {
         for (i, sound) in heardNow.enumerated() where t >= sound.at && t < sound.at + 1 && !heardNow[(i + 1)...].contains(where: { $0.who == sound.who }) {
             guard let a = one(sound.who) else { continue }
             let u = t - sound.at
-            // His name goes first, from the same place.
-            if sound.who != .me, hush(a, t) > 0 { continue }
+            // If his name is up, it goes first, from the same place.
+            if hush(a, t) > 0, a.who == .guest ? tagged(t) > 0 : a.who == .friend && !isBusy(a) { continue }
             for one in places(a, t, { Self.fit($0.x + (a.who == .me ? 26 : 6), $0.y - $0.h * 1.05 - (isStill ? 6 : u * 16), Double(sound.text.count) * 4.6 + 4) }, { _ in Self.clamp((1 - u) * 3, 0, 1) }) {
                 text("noise.\(sound.who.rawValue)" + one.layer, sound.text, 16, Stroke(color: Color(0x441400), width: 4), one.at, one.seen)
             }
