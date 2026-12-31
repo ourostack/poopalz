@@ -4,20 +4,25 @@ import FoundationEssentials
 import Foundation
 #endif
 
-/// What outlives the app, whichever page is open: who is signed in, and the invite that still wants an answer.
+/// What outlives the app, whichever page is open: who is signed in, and the invites that still want an answer.
 struct Kept {
     enum Name: String, CaseIterable {
         case token = "api-token"
         case account = "account-id"
-        case own = "invite-code"
-        case invite = "pending-invite"
+        case invites = "pending-invite"
     }
 
-    private(set) var session = Session()
-    /// `code` for one to answer, `dead` for one they haven't closed yet, or nothing.
-    private(set) var invite = Value.nothing
-    /// Whether the device has said what it has, even if that was that it couldn't look.
+    private var signedIn = Session()
+    var session: Session {
+        var session = signedIn
+        session.isUnsure = session.token == nil && unread.contains(.token)
+        return session
+    }
+    /// The oldest first, as `Invite.kept` has each.
+    private(set) var invites: [Value] = []
+    /// Whether the device has answered at all, even if it couldn't look.
     private(set) var isKnown = false
+    var hasInvites: Bool { !unread.contains(.invites) }
 
     /// What we'd still take the device's word for.
     private var unread = Set(Name.allCases)
@@ -26,15 +31,14 @@ struct Kept {
     private var again: [Name] = []
 
     mutating func signIn(_ session: Session) {
-        self.session = session
-        unread.subtract([.token, .account, .own])
+        signedIn = session
+        unread.subtract([.token, .account])
     }
 
-    /// Says whether that's news.
-    mutating func hold(_ invite: Value) -> Bool {
-        guard invite != self.invite || unread.contains(.invite) else { return false }
-        self.invite = invite
-        unread.remove(.invite)
+    /// Says whether that's news. What's saved has to be read first, so it isn't written over.
+    mutating func hold(_ invites: [Value]) -> Bool {
+        guard hasInvites, invites != self.invites else { return false }
+        self.invites = invites
         return true
     }
 
@@ -47,10 +51,9 @@ struct Kept {
         if reads { return .ask(kind: "\(kind)-read", input: .fields(["key": key])) }
         let value: Value
         switch name {
-        case .token: return .ask(kind: "key-write", input: .fields(["key": key, "bytes": .number(0)]), bytes: [Data((session.token ?? "").utf8)])
-        case .account: value = session.account.map(Value.text) ?? .nothing
-        case .own: value = session.own.map(Value.text) ?? .nothing
-        case .invite: value = invite
+        case .token: return .ask(kind: "key-write", input: .fields(["key": key, "bytes": .number(0)]), bytes: [Data((signedIn.token ?? "").utf8)])
+        case .account: value = signedIn.account.map(Value.text) ?? .nothing
+        case .invites: value = .list(invites)
         }
         return .ask(kind: "setting-write", input: .fields(["key": key, "value": value]))
     }
@@ -64,14 +67,14 @@ struct Kept {
     /// Hears an answer to one of these. False when it's somebody else's.
     mutating func hear(_ id: String, _ value: Value?, error: String?, _ bytes: [Data]) -> Bool {
         guard let (name, reads) = asked.removeValue(forKey: id) else { return false }
-        if error == "locked" {
+        // Only these say there's nothing there, or no way to keep it. Anything else may go better later.
+        if let error, !["missing", "damaged", "unsupported"].contains(error) {
             if !again.contains(name) { again.append(name) }
         } else if reads, unread.remove(name) != nil {
             switch name {
-            case .token: session.token = value?.number.flatMap { Int(exactly: $0) }.flatMap { bytes.indices.contains($0) ? String(decoding: bytes[$0], as: UTF8.self) : nil }
-            case .account: session.account = value?.text
-            case .own: session.own = value?.text
-            case .invite: invite = value ?? .nothing
+            case .token: signedIn.token = value?.number.flatMap { Int(exactly: $0) }.flatMap { bytes.indices.contains($0) ? String(decoding: bytes[$0], as: UTF8.self) : nil }
+            case .account: signedIn.account = value?.text
+            case .invites: invites = value?.list ?? []
             }
         }
         if !isKnown { isKnown = !asked.values.contains { $0.reads } }

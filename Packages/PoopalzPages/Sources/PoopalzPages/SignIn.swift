@@ -104,11 +104,11 @@ struct SignIn: Page {
             guard let answer = try? JSONDecoder().decode(SignedIn.self, from: body), answer.token != nil || answer.proof != nil else { return oddAnswer() }
             secret = nil
             code.clear()
-            if let token = answer.token { session = Session(token: token, account: answer.me?.id, own: answer.me?.inviteCode) }
+            if let token = answer.token { session = Session(token: token, account: answer.me?.id) }
             else if let proof = answer.proof { (step, focus) = (.name(proof: proof), "signin-name") }
         case (.join, .response(200..<300, let body)):
             guard let made = try? JSONDecoder().decode(SignedIn.self, from: body), let token = made.token else { return oddAnswer() }
-            session = Session(token: token, account: made.id, own: made.inviteCode)
+            session = Session(token: token, account: made.id)
         default: return fail(waiting.for, outcome)
         }
         return nil
@@ -284,8 +284,8 @@ private struct UseCode: Encodable { var code: String; var verifier: String }
 private struct Join: Encodable { var name: String; var handle: String?; var proof: String }
 /// Signing in answers with `me`, and a new account is the answer itself.
 private struct SignedIn: Decodable {
-    struct Me: Decodable { var id: String?, inviteCode: String? }
-    var token: String?, proof: String?, id: String?, inviteCode: String?, me: Me?
+    struct Me: Decodable { var id: String? }
+    var token: String?, proof: String?, id: String?, me: Me?
 }
 private struct Problem: Decodable { var code: String; var message: String }
 private struct Refusal: Decodable { var error: Problem }

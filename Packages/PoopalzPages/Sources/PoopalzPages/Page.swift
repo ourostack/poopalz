@@ -10,8 +10,8 @@ struct Session: Equatable {
     var token: String?
     /// Their account's id.
     var account: String?
-    /// The code in their own invite link.
-    var own: String?
+    /// The device has a sign-in, or may have one, that it couldn't open yet. It's worth waiting for before saying nobody is in.
+    var isUnsure = false
 }
 
 /// Something a person did to a part of the page, by the part's id.
@@ -39,7 +39,7 @@ enum Go: Equatable {
 
 /// One page, or a sheet over one, whose `page` is then a `Screen.Sheet`. How to add one is in pages/README.md.
 protocol Page {
-    /// Comes once the page is open and the device has said who is signed in, and again when somebody has signed in over it.
+    /// Comes once the page is open and the device has said who is signed in, and again when that changes.
     /// The place to ask for what it shows.
     mutating func begin(_ session: Session, now: Date) -> Job?
     /// The network is back or the app came to the front, so what couldn't be reached is worth another try.

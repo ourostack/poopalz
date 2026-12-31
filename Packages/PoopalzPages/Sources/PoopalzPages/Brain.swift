@@ -61,8 +61,9 @@ public struct Brain {
     /// Invite links that came before the device said who is signed in, and the errands that brought them.
     private var links: [URL] = []
     private var errands: [String] = []
-    /// Whether what's kept of the invite has changed.
-    private var leftInvite = false
+    /// Whether the invites that were kept are open.
+    private var openedKept = false
+    private var inFront = true
 
     public init() {}
 
@@ -75,9 +76,10 @@ public struct Brain {
         var bytes: [Data] = []
         var written: [Job.Written] = []
         if message.type == "start" {
-            (open, working, kept, links, errands) = ([], [:], Kept(), [], [])
+            (open, working, kept, links, errands, openedKept, inFront) = ([], [:], Kept(), [], [], false, true)
             for name in Kept.Name.allCases { keep(name, in: &written, &bytes) }
         } else if message.type != "answer" {
+            if message.type == "life" { inFront = message.state == "foreground" }
             for name in kept.takeAgain() { keep(name, in: &written, &bytes) }
         }
         // A link's path names the page it opens, whether it started the app or came later. One that is open already stays as
@@ -101,18 +103,24 @@ public struct Brain {
         case ("event", let id?):
             job = open[at].page.hear(Event(id: id, name: message.event ?? "", value: message.value ?? .nothing), now: now)
         case ("answer", let id?):
-            let before = (known: kept.isKnown, token: kept.session.token, invite: kept.invite)
+            let before = kept.session
             if kept.hear(id, message.result?.value, error: message.result?.error, packet.bytes) {
-                if kept.isKnown {
-                    if kept.session.token != before.token, before.known { letIn(now: now) }
-                    if !before.known || kept.invite != before.invite { openKeptInvite(now: now) }
-                }
+                // The system stopped it while the app was in the back.
+                if message.result?.error == "cancelled", inFront { for name in kept.takeAgain() { keep(name, in: &written, &bytes) } }
+                if kept.session.token != before.token { letIn(now: now) }
+                if kept.session != before { for place in open.indices { open[place].begun = false } }
                 break
             }
             // The page that asked may be under another by now, or gone.
             if let asked = working.removeValue(forKey: id), let place = open.firstIndex(where: { $0.number == asked.page }) {
                 at = place
+                let wasAdding = (open[at].page as? Invite)?.isAdding == true
                 job = open[at].page.answer(asked.job.id, outcome(of: asked.job.work, message.result, packet.bytes), now: now)
+                // They said yes and then opened something else, so how it went comes to them.
+                if wasAdding, let top = open.last, !(top.page is Invite), !(top.page is SignIn) {
+                    raise(at)
+                    at = open.count - 1
+                }
             }
         default: break
         }
@@ -121,15 +129,16 @@ public struct Brain {
             if let job { ask(job, for: open[at].number, in: &written, &bytes) }
             if let session = (open[at].page as? SignIn)?.session {
                 kept.signIn(session)
-                for name in [Kept.Name.token, .account, .own] { keep(name, in: &written, &bytes) }
+                for name in [Kept.Name.token, .account] { keep(name, in: &written, &bytes) }
                 letIn(now: now)
             } else if let go = open[at].page.takeGo() { self.go(go, from: at, now: now) }
         }
         var done: [String] = []
         if kept.isKnown {
+            if kept.hasInvites, !openedKept { openKept(now: now) }
             for link in links { self.invite(InviteLink.code(from: link), now: now) }
             links = []
-            (done, errands) = (errands, [])
+            if openedKept { (done, errands) = (errands, []) }
         }
         // An invite can always be left.
         if open.first?.page is Invite, let toilet = page("toilet", .nothing, now) { open.insert(toilet, at: 0) }
@@ -140,9 +149,12 @@ public struct Brain {
             open[place].begun = true
             if let job = begins ? open[place].page.begin(kept.session, now: now) : open[place].page.reach(now: now) { ask(job, for: open[place].number, in: &written, &bytes) }
         }
-        if let invite = open.lazy.compactMap({ ($0.page as? Invite)?.kept }).first, kept.hold(invite) { leftInvite = true }
-        if leftInvite { keep(.invite, in: &written, &bytes) }
-        leftInvite = false
+        // The newest invite wins, once it's surely somebody else's.
+        if let newest = open.lastIndex(where: { ($0.page as? Invite)?.replacesOlder == true }) {
+            let older = Set(open[..<newest].filter { ($0.page as? Invite)?.canBeReplaced == true }.map(\.number))
+            open.removeAll { older.contains($0.number) }
+        }
+        if openedKept, kept.hold(open.compactMap { ($0.page as? Invite)?.kept }.filter { $0 != .nothing }) { keep(.invites, in: &written, &bytes) }
         let focus = open[open.count - 1].page.takeFocus()
         let wakeAt = open.compactMap { $0.page.nextChange(after: now) }.min().map(Self.milliseconds)
         return try Packet(json: JSONEncoder().encode(Reply(tree: tree(now: now), jobs: written.isEmpty ? nil : written, wakeAt: wakeAt,
@@ -169,40 +181,43 @@ public struct Brain {
         open.removeAll { $0.page is SignIn }
         for place in open.indices { open[place].begun = false }
         if open.isEmpty { start("toilet", now: now) }
-        openKeptInvite(now: now)
     }
 
-    /// Opens the invite that still wants an answer, unless it's open.
-    private mutating func openKeptInvite(now: Date) {
-        guard kept.invite != .nothing, !open.contains(where: { ($0.page as? Invite)?.kept != nil }) else { return }
-        guard let page = page("invite", kept.invite, now) else { return }
-        // A sign-in opened by a link stays on top, and the invite is there once they're in.
-        open.insert(page, at: open.last?.page is SignIn ? open.count - 1 : open.count)
+    /// Opens the invites that still want an answer, under any that came since. A sign-in opened by a link stays on top.
+    private mutating func openKept(now: Date) {
+        openedKept = true
+        let place = open.firstIndex { $0.page is Invite } ?? (open.last?.page is SignIn ? open.count - 1 : open.count)
+        let pages = kept.invites.compactMap { page("invite", $0, now) }
+        open.insert(contentsOf: pages.filter { saved in !open.contains { isSame($0, saved) } }, at: place)
     }
 
     /// Opens an invite link over what's there, which stays as it was. No code means no pal is behind it.
     private mutating func invite(_ code: String?, now: Date) {
-        // Your own link leaves a pal's invite where it is.
-        let isOwn = code != nil && code == kept.session.own
-        let given = Value.fields(isOwn ? ["own": .flag(true)] : code.map { ["code": .text($0)] } ?? ["dead": .flag(true)])
-        open.removeAll { opened in (opened.page as? Invite).map { $0.kept == nil || !isOwn && $0.kept != given } ?? false }
-        // The same link again changes nothing, such as when they're halfway through signing up for it.
-        guard isOwn || !open.contains(where: { $0.page is Invite }) else { return }
-        if let page = page("invite", given, now) { open.append(page) }
+        guard let page = page("invite", .fields(code.map { ["code": .text($0)] } ?? ["dead": .flag(true)]), now) else { return }
+        guard let place = open.firstIndex(where: { isSame($0, page) }) else { return open.append(page) }
+        // The same link again changes nothing when they're halfway through signing up for it.
+        if !(open.last?.page is SignIn) { raise(place) }
     }
+
+    private func isSame(_ one: Opened, _ other: Opened) -> Bool {
+        guard let code = (one.page as? Invite)?.code else { return false }
+        return code == (other.page as? Invite)?.code
+    }
+
+    private mutating func raise(_ place: Int) { open.append(open.remove(at: place)) }
 
     // MARK: Pages
 
-    /// Opens a page with nothing under it. A name that is no page's changes nothing.
+    /// Opens a page with nothing under it but the invites, so going back finds them. A name that is no page's changes nothing.
     private mutating func start(_ name: String, now: Date) {
         if raiseSignIn(name) { return }
-        if let next = page(name, .nothing, now) { open = [next] }
+        if let next = page(name, .nothing, now) { open = open.filter { ($0.page as? Invite)?.kept != nil } + [next] }
     }
 
     /// Brings a sign-in that's under something back to the top, with what was typed in it and the code it sent.
     private mutating func raiseSignIn(_ name: String) -> Bool {
         guard name == "signin", let place = open.firstIndex(where: { $0.page is SignIn }) else { return false }
-        open.append(open.remove(at: place))
+        raise(place)
         return true
     }
 
@@ -221,8 +236,6 @@ public struct Brain {
         case .back(let said):
             guard place > 0 else { return }
             let left = open[place].name
-            // Leaving an invite is a no.
-            if (open[place].page as? Invite)?.kept != nil, kept.hold(.nothing) { leftInvite = true }
             open.removeSubrange(place...)
             // It only hears: a page asks the host for something when a person does something to it.
             _ = open[place - 1].page.hear(Event(id: left, name: "returned", value: said), now: now)

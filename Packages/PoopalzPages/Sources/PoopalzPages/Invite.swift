@@ -17,24 +17,30 @@ struct Invite: Page {
 
     fileprivate struct From: Codable { var name: String; var handle: String }
 
-    private let code: String?
+    let code: String?
     private var step: Step
     private var from: From?
     private var token: String?
+    /// Whether the token may still turn up on this device.
+    private var isUnsure = false
+    /// Whether the server has yet to answer, and whose token it was asked with.
+    private var waiting = false, askedAs: String?
+    /// The network came back, or somebody signed in, while it was being asked.
+    private var again = false
     /// They pressed yes, so signing in adds the pal without asking again.
     private var saidYes = false
     /// What went wrong, when another try may work.
     private var trouble: String?
     private var go: Go?
 
-    /// `given` is what's kept of an invite: its `code`, or that it's `dead`. `own` is for your own link. Given nothing, it's made up.
+    /// `given` is what's kept of an invite: its `code`, or that it's `dead`. Given nothing, it's made up.
     init(given: Value, now: Date) {
         code = given["code"]?.text
-        step = given == .nothing ? .offered : given["own"] != nil ? .yourOwn : code == nil ? .dead : .asking
+        step = given == .nothing ? .offered : code == nil ? .dead : .asking
         from = given == .nothing ? From(name: "Maya", handle: "maya") : nil
     }
 
-    /// What to keep of it, so it's still there after signing up or a restart. Nil for your own link and the made-up one.
+    /// What to keep of it, so it's still there after signing up or a restart. Nil for the made-up one.
     var kept: Value? {
         switch step {
         case _ where code == nil && step != .dead: nil
@@ -45,14 +51,23 @@ struct Invite: Page {
     }
     /// They said yes, and hear how it went before they go.
     var isAdding: Bool { step == .adding }
+    /// A newer invite takes the place of this one. A yes stays until it's done and they've seen it.
+    var canBeReplaced: Bool { step == .dead || kept != nil && (step == .asking || step == .offered) && !(saidYes && token != nil) }
+    /// It takes the place of an older one. It doesn't while it may turn out to be their own link.
+    var replacesOlder: Bool { step == .dead || kept != nil && !isUnsure && [.offered, .adding, .added].contains(step) }
 
     mutating func begin(_ session: Session, now: Date) -> Job? {
-        token = session.token
-        if let code, code == session.own { step = .yourOwn }
+        (token, isUnsure) = (session.token, session.isUnsure)
+        // Only the server knows every link of theirs, so it's asked again as them.
+        if step == .offered, !saidYes, let token, token != askedAs { (from, step) = (nil, .asking) }
+        if waiting { again = true }
         return next()
     }
 
-    mutating func reach(now: Date) -> Job? { trouble == nil ? nil : next() }
+    mutating func reach(now: Date) -> Job? {
+        if waiting { again = true }
+        return trouble == nil ? nil : next()
+    }
 
     mutating func hear(_ event: Event, now: Date) -> Job? {
         guard event.name == "press" else { return nil }
@@ -68,7 +83,7 @@ struct Invite: Page {
 
     /// Finds out who it's from, or adds them once they've said yes.
     private mutating func next() -> Job? {
-        guard let code, step == .asking || step == .offered else { return nil }
+        guard let code, !waiting, step == .asking || step == .offered else { return nil }
         trouble = nil
         if saidYes, let token {
             guard let body = try? JSONEncoder().encode(["inviteCode": code]) else { return nil }
@@ -78,44 +93,48 @@ struct Invite: Page {
         guard from == nil else { return nil }
         step = .asking
         // An app that says nobody is signed in has opened it, so whoever sent it can hear so.
-        return request("invite-from", "GET", "/v1/invites/\(code)\(token == nil ? "?signedOut=1" : "")", token)
+        return request("invite-from", "GET", "/v1/invites/\(code)\(token == nil && !isUnsure ? "?signedOut=1" : "")", token)
     }
 
     mutating func answer(_ id: String, _ outcome: Outcome, now: Date) -> Job? {
         guard id == (step == .adding ? "invite-add" : "invite-from"), step == .adding || step == .asking else { return nil }
+        waiting = false
         guard case .value(let value, let bytes) = outcome, let status = value["status"]?.number.flatMap({ Int(exactly: $0) }) else {
-            return stuck("Can't reach Poopalz right now. Try again in a moment.")
+            stuck("Can't reach Poopalz right now. Try again in a moment.")
+            return again ? next() : nil
         }
         let body = value["body"]?.number.flatMap { Int(exactly: $0) }.flatMap { bytes.indices.contains($0) ? bytes[$0] : nil } ?? Data()
         let error = (try? JSONDecoder().decode(Refused.self, from: body))?.error
         switch (id, status) {
         case ("invite-from", 200..<300):
-            guard let answer = try? JSONDecoder().decode(Asked.self, from: body) else { return stuck(Self.odd) }
-            (from, step) = (answer.from, .offered)
+            guard let answer = try? JSONDecoder().decode(Asked.self, from: body) else { stuck(Self.odd); return nil }
+            // Somebody signed in while it was being asked.
+            if token != nil, token != askedAs { return next() }
+            (from, step) = (answer.from, answer.yours == true ? .yourOwn : .offered)
         case ("invite-add", 200..<300):
-            guard let answer = try? JSONDecoder().decode(Added.self, from: body) else { return stuck(Self.odd) }
+            guard let answer = try? JSONDecoder().decode(Added.self, from: body) else { stuck(Self.odd); return nil }
             (from, step) = (answer.pal, .added)
         // Signed out somewhere else since, so it's as if nobody is signed in here.
         case (_, 401):
-            token = nil
-            if from == nil { return next() }
-            (step, trouble) = (.offered, nil)
+            if token == askedAs { token = nil }
+            if step == .adding { step = .offered }
+            if from == nil || token != nil { return next() }
         case _ where error?.code == "invite_not_found": step = .dead
         case _ where error?.code == "cannot_pal_self": step = .yourOwn
-        default: return stuck(error?.message ?? Self.odd)
+        default: stuck(error?.message ?? Self.odd)
         }
         return nil
     }
 
     private static let odd = "Poopalz sent something odd back. Try again in a moment."
 
-    private mutating func stuck(_ words: String) -> Job? {
+    private mutating func stuck(_ words: String) {
         trouble = words
         if step == .adding { step = .offered }
-        return nil
     }
 
-    private func request(_ id: String, _ method: String, _ path: String, _ token: String?, _ body: Data? = nil) -> Job {
+    private mutating func request(_ id: String, _ method: String, _ path: String, _ token: String?, _ body: Data? = nil) -> Job {
+        (waiting, again, askedAs) = (true, false, token)
         var headers: [String: Value] = [:], input: [String: Value] = ["url": .text(Job.api + path), "method": .text(method), "retryable": .flag(false)]
         if let token { headers["authorization"] = .text("Bearer \(token)") }
         if body != nil {
@@ -153,14 +172,14 @@ struct Invite: Page {
             parts.append(Node("Screen.Button", "invite-yes", ["label": .text(yes), "size": "lg", "busy": .flag(step == .adding)]))
         }
         if trouble != nil { parts.append(Node("Screen.Button", "invite-again", ["label": "Try again", "size": "lg"])) }
-        // Going back is a no, so the invite isn't kept.
+        // Going back is a no, and the invite goes.
         parts.append(Node("Screen.Button", "back", ["label": step == .asking || step == .offered || step == .adding ? "Not now" : "Close", "variant": "plain", "size": "lg", "disabled": .flag(step == .adding)]))
         return Node("Stack", "invite", ["gap": "large"], parts)
     }
 }
 
 private extension Invite {
-    struct Asked: Decodable { var from: From }
+    struct Asked: Decodable { var from: From; var yours: Bool? }
     struct Added: Decodable { var pal: From }
     struct Refused: Decodable {
         struct Reason: Decodable { var code: String; var message: String }
