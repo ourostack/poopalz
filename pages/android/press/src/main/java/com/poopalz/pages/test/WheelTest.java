@@ -46,7 +46,7 @@ public class WheelTest {
             press("😷 Stanky");
             see("“Bada-Bing, Bada-Boom, Sam has cleared the room 😷💩”");
             press("🎲 Another line");
-            see("“🕯️ Sam needs a candle. Maybe two. 😷”");
+            see("“🕯️ Sam needs a candle. Maybe two.\u00a0😷”");
             press("Pick who gets it");
             press("Maya");
             see("To Maya");
