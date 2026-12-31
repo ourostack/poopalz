@@ -264,8 +264,8 @@ jobs:
           targets: ${{ steps.serve.outputs.pages }}
           config: sites/${{ matrix.site }}/ouro-check.json
           artifact: ouro-check-${{ matrix.site }}
-      # Ouro check reads pages at the usual text size, and the faults in #491, #516 and #536 showed only at a large one.
-      - name: The logo, buttons and page fit at every text size
+      # Ouro check reads pages at the usual text size, and the faults in #491 and #516 showed only at a large one.
+      - name: The logo and buttons fit at every text size
         if: ${{ !cancelled() && steps.serve.outcome == 'success' }}
         run: |
           set -euo pipefail

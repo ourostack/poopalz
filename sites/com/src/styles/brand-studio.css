@@ -15,7 +15,6 @@
 .tiles .card > :last-child { margin-bottom: 0; }
 .card img { width: 100%; }
 .card > b, .card > span { display: block; }
-.card > span { text-wrap: balance; }
 .plate { display: grid; place-items: center; min-height: 11.5rem; margin-bottom: calc(var(--spacing) * 4); padding: calc(var(--spacing) * 5); border-radius: var(--radius-ouro-lg); background: var(--background); overflow: hidden; }
 .plate img { width: min(100%, 18.75rem); }
 .plate-cocoa { background: var(--cocoa); }
