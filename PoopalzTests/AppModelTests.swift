@@ -1652,6 +1652,82 @@ struct AppModelTests {
         await #expect(throws: PoopalzServiceError.self) { _ = try await model.addPal(code: "nope nope") }
     }
 
+    @Test func changingAnUnknownListDoesNotMakeItComplete() async throws {
+        let account = Account(id: "u1", name: "Ari", handle: "ari_m", inviteCode: "code1234", signIns: ["apple"])
+        defaults.set(try JSONEncoder.poopalz.encode(account), forKey: "poopalz.account")
+        let fake = FakePoopalzService(seed: .crowd(), account: account)
+        let model = model(fake)
+        let pal = try await model.addPal(code: "NINA4242")
+        #expect(!model.knowsPals)
+        try await model.mute(pal, true)
+        #expect(!model.knowsPals)
+        try await model.removePal(pal)
+        #expect(!model.isAlone)
+        #expect(!self.model(fake).knowsPals)
+        let another = try await model.addPal(code: "NINA4242")
+        try await model.block(another, report: false)
+        #expect(!model.knowsPals)
+        #expect(!self.model(fake).knowsPals)
+
+        await model.refreshPals()
+        #expect(model.knowsPals)
+        #expect(self.model(fake).knowsPals)
+        let added = try await model.addPal(code: "NINA4242")
+        try await model.removePal(added)
+        #expect(self.model(fake).pals == model.pals)
+    }
+
+    @Test(arguments: ["add", "mute", "remove", "block"])
+    func aLatePalChangeDoesNotReturnAfterSignOut(change: String) async throws {
+        let account = Account(id: "u1", name: "Ari", handle: "ari_m", inviteCode: "code1234", signIns: ["apple"])
+        defaults.set(try JSONEncoder.poopalz.encode(account), forKey: "poopalz.account")
+        let fake = FakePoopalzService(seed: .crowd(), account: account)
+        let model = model(fake)
+        await model.refreshPals()
+        let pal = try #require(model.pals.first)
+        await fake.holdAnswers(true)
+        let changing = Task {
+            switch change {
+            case "add": _ = try await model.addPal(code: "NINA4242")
+            case "mute": try await model.mute(pal, true)
+            case "remove": try await model.removePal(pal)
+            default: try await model.block(pal, report: false)
+            }
+        }
+        for _ in 0..<200 {
+            if await fake.heldCount > 0 { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(await fake.heldCount > 0)
+        await model.signOut()
+        await fake.holdAnswers(false)
+        try await changing.value
+        #expect(model.pals.isEmpty)
+        #expect(!model.knowsPals)
+        #expect(!self.model(fake).knowsPals)
+    }
+
+    @Test func aFailedListRemainsUnknownWhenFirstRunReopens() async throws {
+        let account = Account(id: "u1", name: "Ari", handle: "ari_m", inviteCode: "code1234", signIns: ["apple"])
+        let fake = FakePoopalzService(seed: .crowd(), account: account, holdingReads: true)
+        let model = model(fake)
+        let signingIn = Task { try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil)) }
+        await fake.untilReadHeld()
+        #expect(model.step == .notifications)
+        await fake.setOffline(true)
+        await fake.letReadsGo()
+        try await signingIn.value
+        #expect(!model.knowsPals)
+        let reopened = self.model(fake)
+        #expect(reopened.step == .duo)
+        #expect(!reopened.knowsPals)
+        #expect(!reopened.isAlone)
+        await fake.setOffline(false)
+        await reopened.refreshPals()
+        #expect(reopened.knowsPals)
+        #expect(!reopened.pals.isEmpty)
+    }
+
     /// What's under the wheel is what goes.
     @Test func theWheelSaysWhoGetsIt() async throws {
         let fake = FakePoopalzService(seed: .crowd())

@@ -498,6 +498,7 @@ final class AppModel {
     }
 
     private func forgetAccount() {
+        session += 1
         setAccount(nil)
         isOnboarded = false
         defaults.removeObject(forKey: Keys.onboarded)
@@ -1688,10 +1689,11 @@ final class AppModel {
         let session = session
         do {
             let list = try await api.pals()
-            guard account?.id == id else { return }
+            guard account?.id == id, self.session == session else { return }
             (pals, requests, suggestions, waiting) = (list.pals, list.requests, list.suggestions, list.invites.filter { $0.joinedId == nil })
             asked = list.asked ?? []
             joinedIDs = Set(list.invites.compactMap(\.joinedId))
+            knowsPals = true
             savePals()
             if defaults.dictionary(forKey: Keys.sawStreaks) == nil, pals.allSatisfy({ $0.streak != nil }) { sawStreaks() }
             for invite in list.invites where invited[invite.code] != nil {
@@ -1830,7 +1832,9 @@ final class AppModel {
         guard let code = InviteLink.code(fromInput: input) else {
             throw PoopalzServiceError.api(status: 400, code: "bad_code", message: "That doesn't look like a pal code.")
         }
+        let (id, session) = (account?.id, session)
         let pal = try await api.addPal(inviteCode: code)
+        guard id != nil, account?.id == id, self.session == session else { return pal }
         stepError = nil
         if !pals.contains(where: { $0.id == pal.id }) {
             pals.append(pal)
@@ -1842,19 +1846,25 @@ final class AppModel {
     }
 
     func mute(_ pal: Pal, _ on: Bool) async throws {
+        let (id, session) = (account?.id, session)
         try await api.mutePal(id: pal.id, on)
+        guard id != nil, account?.id == id, self.session == session else { return }
         if let i = pals.firstIndex(where: { $0.id == pal.id }) { pals[i].muted = on }
         savePals()
     }
 
     func removePal(_ pal: Pal) async throws {
+        let (id, session) = (account?.id, session)
         try await api.removePal(id: pal.id)
+        guard id != nil, account?.id == id, self.session == session else { return }
         partWays(pal)
     }
 
     /// Ends it for good, and hides each other's drops. A report also asks us to look at them.
     func block(_ pal: Pal, report: Bool, drop: String? = nil, picture: String? = nil) async throws {
+        let (id, session) = (account?.id, session)
         try await api.block(id: pal.id, report: report, drop: drop, picture: picture)
+        guard id != nil, account?.id == id, self.session == session else { return }
         partWays(pal)
     }
 
@@ -1866,7 +1876,7 @@ final class AppModel {
     }
 
     private func savePals() {
-        knowsPals = true
+        guard knowsPals else { return }
         if let data = try? JSONEncoder.poopalz.encode(pals) { defaults.set(data, forKey: Keys.pals) }
     }
 

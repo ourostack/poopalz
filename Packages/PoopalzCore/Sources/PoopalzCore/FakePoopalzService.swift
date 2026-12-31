@@ -363,6 +363,7 @@ public actor FakePoopalzService: PoopalzService {
         }
         pal.since = Date()
         if !palList.contains(where: { $0.id == pal.id }) { palList.append(pal) }
+        await answer()
         return pal
     }
 
@@ -552,12 +553,14 @@ public actor FakePoopalzService: PoopalzService {
     public func mutePal(id: String, _ on: Bool) async throws {
         try check()
         if let i = palList.firstIndex(where: { $0.id == id }) { palList[i].muted = on }
+        await answer()
     }
 
     public func removePal(id: String) async throws {
         try check()
         palList.removeAll { $0.id == id }
         items.removeAll { $0.from.id == id }
+        await answer()
     }
 
     public private(set) var reportedDrops: [String] = []

@@ -321,6 +321,7 @@ final class FeelUITests: XCTestCase {
                     app.launch()
                     XCTAssertTrue(app.buttons["Me"].firstMatch.waitForExistence(timeout: patience), "\(tab) didn't open")
                     XCTAssertFalse(app.staticTexts["Pooping is better with pals"].exists, "it says you have no pals before it knows")
+                    XCTAssertFalse(app.buttons["Pick your pals"].exists, "it asks you to pick pals before it knows")
                     let feel = OuroFeel(app)
                     let known = feel.record(feel.saysOnlyWhatItKnows(when: "\(tab), \(when)") {
                         // A remembered launch draws its saved pals before any answer, so the app says when it let them go.
@@ -335,6 +336,19 @@ final class FeelUITests: XCTestCase {
                 }
             }
         }
+    }
+    func testPalsEmptyWordsNeedAnAnswer() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzTab", "pals", "-PoopalzHoldAnswers", "YES"]
+        app.launch()
+        XCTAssertTrue(app.buttons["invite.text"].waitForExistence(timeout: patience))
+        XCTAssertFalse(app.staticTexts["Pooping is better with pals"].exists)
+        XCTAssertNotEqual(app.buttons["invite.text"].label, "Pick your pals")
+        let went = XCTDarwinNotificationExpectation(notificationName: "com.poopalz.answersWent")
+        notify_post("com.poopalz.letAnswersGo")
+        XCTAssertEqual(XCTWaiter().wait(for: [went], timeout: patience), .completed)
+        XCTAssertTrue(app.staticTexts["Pooping is better with pals"].waitForExistence(timeout: patience))
+        XCTAssertEqual(app.buttons["invite.text"].label, "Pick your pals")
     }
     /// Changing your mind halfway never makes anything jump: the reactions put away as they fan out go back from where they are.
     func testMovementsCarryOn() {
