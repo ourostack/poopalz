@@ -37,7 +37,8 @@ import Testing
         let id = try #require(random["id"] as? String)
         let asked = try tell(#"{"v":2,"now":0,"type":"answer","id":"\#(id)","result":{"value":0}}"#, [Data(repeating: 0xab, count: 32)])
         let input = try #require(job(asked)["input"] as? [String: Any])
-        let body = try #require(JSONSerialization.jsonObject(with: asked.bytes[try #require(input["body"] as? Int)]) as? [String: String])
+        let place = try #require(input["body"] as? Int)
+        let body = try #require(JSONSerialization.jsonObject(with: asked.bytes[place]) as? [String: String])
         #expect(body == ["to": "maya@example.com", "challenge": SHA256Tests.hashed(String(repeating: "ab", count: 32))])
         #expect(pagesOn(3) == -1)
     }
