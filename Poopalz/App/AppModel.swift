@@ -127,7 +127,13 @@ final class AppModel {
     /// True when the last call couldn't reach the API.
     private(set) var offline = false
 
-    var tab: Tab = .wheel { didSet { if tab != oldValue { visit += 1 } } }
+    var tab: Tab = .wheel {
+        didSet {
+            guard tab != oldValue else { return }
+            visit += 1
+            ideasAsked = false
+        }
+    }
     /// Counts page turns. A sheet belongs to the visit it was opened on; see `sheet(_:)`.
     private(set) var visit = 0
     /// An invite code from a link the app was opened with, waiting for the person to confirm.
@@ -148,6 +154,8 @@ final class AppModel {
     let privatePictures: PrivatePictures
     /// Your idea board. Nil while nobody's signed in, or our server hasn't said which one is yours.
     private(set) var ideas: Ideas?
+    /// A tap on its news. Me opens it once it's there, unless you've turned to another page or left by then.
+    var ideasAsked = false
     private let ideaBoards: IdeaBoards?
     private var showing: Task<Void, Never>?
     private var backingUp: Task<Void, Never>?
@@ -2030,7 +2038,7 @@ final class AppModel {
 
     /// Since when the app has been away, or nil while it's up.
     private var away: Date? = .distantPast
-    func wentAway() { (away, isInFront) = (now(), false) }
+    func wentAway() { (away, isInFront, ideasAsked) = (now(), false, false) }
 
     /// The app came to the front. A quick look at something else in between isn't another visit.
     func opened() {
@@ -2053,6 +2061,12 @@ final class AppModel {
     func open(push route: PushRoute) {
         leavePoopingOffer()
         knocking?.cancel()
+        if route.kind == .ideas {
+            guard isOnboarded else { return }
+            tab = .me
+            ideasAsked = true
+            return resumeLoo()
+        }
         tab = route.invite == nil ? .feed : .pals
         focusedDrop = route.dropID
         Task { if route.invite == nil { await refreshFeed() } else { await refreshPals() } }
