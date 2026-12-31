@@ -624,6 +624,7 @@ public actor FakePoopalzService: PoopalzService {
         var pal = requests.remove(at: index)
         pal.since = Date()
         if yes { palList.append(pal) }
+        await answer()
     }
 
     public func mutePal(id: String, _ on: Bool) async throws {
