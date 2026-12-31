@@ -52,7 +52,7 @@ struct PoopingAskPage: View {
         PoopalzCard {
             VStack(alignment: .leading, spacing: 10) {
                 cardHeading("A nudge while you scroll")
-                words("Open an app you scroll on the loo and a small “pooping?” drops down. Tap it and you’re on the wheel.")
+                words("Open an app you scroll on the loo and a small “pooping?” drops down. Tap it and you’re on the wheel. After the first time, it asks in different ways.")
                 words("It asks once a day at most, around when you usually go, and never just after you’ve been. Poopalz doesn’t know which app you opened.")
                 if model.dropDown == .shows {
                     OuroButton("Try it now", systemImage: "hand.tap.fill", variant: .soft, shape: .pill) { Task { await model.tryPooping() } }

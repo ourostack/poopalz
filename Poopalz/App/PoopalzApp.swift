@@ -54,9 +54,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                                             withCompletionHandler completionHandler: @escaping @Sendable () -> Void) {
         let isPooping = response.notification.request.identifier == PoopingQuestion.id
         let route = PushRoute(userInfo: response.notification.request.content.userInfo)
+        let line = response.notification.request.content.userInfo[PoopingQuestion.line] as? String
         let picked = ReactionEmoji(rawValue: response.actionIdentifier)
         Task { @MainActor in
             if isPooping {
+                self.model.tappedPooping(line)
                 self.model.open(QuickDrop.url())
             } else if let picked, let drop = route?.dropID {
                 await self.model.react(toPushed: drop, with: picked)
