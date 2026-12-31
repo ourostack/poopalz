@@ -16,10 +16,10 @@ main > section > .ouro-page > h2:first-child, main h2:first-child { margin-top: 
 .first { display: grid; padding-block: 0 !important; }
 .first .words { container-type: inline-size; padding-block: calc(var(--spacing) * 6) calc(var(--spacing) * 8); }
 .tag { font-family: var(--font-heading); font-size: 1.25rem; }
-.sitting { position: relative; order: -1; padding-top: 4.5rem; background: var(--accent); }
-/* On a phone it comes first. The notification sits above the drawing and only its bottom edge crosses the shirt, and on a short phone a little of the drawing's top gives way so the button still shows. */
+.sitting { position: relative; order: -1; background: var(--accent); }
+/* On a phone it comes first. The notification hangs from its top edge, so it hides some of the shirt and none of the joke, and on a short phone a little of the drawing's top gives way so the button still shows. */
 .sitting > img { display: block; width: 100%; height: clamp(66vw, 38svh, 75.6vw); object-fit: cover; object-position: 50% 100%; }
-.sitting .notice { position: absolute; left: max(1rem, env(safe-area-inset-left, 0px)); top: 1rem; width: clamp(min(15rem, 100% - 2rem), 100% - 7rem, 19rem); }
+.sitting .notice { position: absolute; left: max(1rem, env(safe-area-inset-left, 0px)); top: -2.5rem; width: clamp(min(15rem, 100% - 2rem), 100% - 7rem, 19rem); }
 @media (min-width: 960px) {
   /* The words end where the page's column ends, and the drawing has all the room to the left of them. It's never drawn so
      tall that its top or bottom is lost: past that, the panel shows beside it. */
@@ -27,7 +27,6 @@ main > section > .ouro-page > h2:first-child, main h2:first-child { margin-top: 
   .first .words { align-self: center; max-width: none; padding-block: calc(var(--spacing) * 12); }
   /* .ouro-page sets its margins with !important in this layer, where !important beats any outside it. */
   @layer base { .first .words { padding-inline: calc(var(--spacing) * 20) var(--margin) !important; } }
-  .sitting { padding-top: 0; }
   .sitting > img { object-fit: cover; object-position: 100% 0; max-width: calc(var(--tall) * 1800 / 1362); height: 100%; min-height: 36rem; max-height: var(--tall); }
   .sitting .notice { left: auto; right: -2rem; top: auto; bottom: 38%; width: 19rem; }
 }
@@ -53,7 +52,7 @@ main > section > .ouro-page > h2:first-child, main h2:first-child { margin-top: 
   .notice { grid-template-columns: minmax(0, 1fr); padding: 4vw; }
   .notice img { grid-row: auto; }
   .notice b { flex-wrap: wrap; row-gap: 0; }
-  .sitting { display: grid; padding-top: 0; }
+  .sitting { display: grid; }
   .sitting > img { order: 1; }
   .sitting .notice { position: static; width: auto; margin: 5vw; }
 }
