@@ -75,6 +75,8 @@ public actor FakePoopalzService: PoopalzService {
     public private(set) var devices: [String] = []
     /// Drops by client id, so a retry returns the original (as the API's clientId does).
     private var byClientID: [String: Drop] = [:]
+    /// What each 🚨 that landed is now.
+    private var byDropID: [String: Drop] = [:]
     /// Who sent each. The API gives a repeat back only to the account that has it.
     private var senders: [String: String] = [:]
     /// How many drops were actually made (retries excluded).
@@ -191,6 +193,13 @@ public actor FakePoopalzService: PoopalzService {
     private func answerBackup() async { if holdingBackups { await withCheckedContinuation { heldBackups.append($0) } } }
 
     private func answer() async { if holding { await withCheckedContinuation { held.append($0) } } }
+
+    /// The app closed before these answers came, so nothing ever hears them.
+    public func loseAnswers() {
+        lost += held
+        (held, holding) = ([], false)
+    }
+    private var lost: [CheckedContinuation<Void, Never>] = []
 
     /// How many requests of any kind have come in.
     public private(set) var requestCount = 0
@@ -544,6 +553,7 @@ public actor FakePoopalzService: PoopalzService {
 
     public private(set) var sentTo: [Audience] = []
     public func sendDrop(type: PooType, to audience: Audience, clientID: String?, at: Date?, live: String?, too: String?, loo: Company?, says: Says, brewed: String?) async throws -> Drop {
+        var brewed = brewed
         try check()
         if failNextDrops > 0 {
             failNextDrops -= 1
@@ -552,7 +562,11 @@ public actor FakePoopalzService: PoopalzService {
             throw error
         }
         if let clientID, deletedKeys.contains(clientID) { throw PoopalzServiceError.api(status: 410, code: "drop_deleted", message: "You deleted that one.") }
-        if let clientID, let existing = byClientID[clientID], senders[clientID] == account?.id { return existing }
+        if let clientID, let existing = byClientID[clientID], senders[clientID] == account?.id {
+            // As the API does: what a 🚨 turned out to be has its key, and lands it. Anything else is a repeat.
+            guard let now = items.first(where: { $0.id == existing.id }), now.type == .warning, type != .warning else { return byDropID[existing.id] ?? existing }
+            brewed = existing.id
+        }
         if let at, at < Date().addingTimeInterval(-86_400) {
             throw PoopalzServiceError.api(status: 400, code: "stale_drop", message: "That drop is more than a day old.")
         }
@@ -576,6 +590,7 @@ public actor FakePoopalzService: PoopalzService {
             if case .pals(let ids) = audience { picked.formIntersection(ids) }
             let everybody = (told[brewed] ?? Set(palList.map(\.id))).union(picked)
             let drop = Drop(id: brewed, type: type, at: items[index].at, recipientCount: everybody.count, words: items[index].words, ourLine: items[index].ourLine)
+            byDropID[brewed] = drop
             if let clientID { (byClientID[clientID], senders[clientID]) = (drop, account?.id) }
             await answer()
             return drop
