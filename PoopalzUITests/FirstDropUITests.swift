@@ -205,22 +205,43 @@ final class FirstDropUITests: XCTestCase {
     }
 
     func testReopeningFirstRunWithoutAListDoesNotSayYouHaveNoPals() {
+        let app = reopenFirstRunBeforeTheListComes(["-PoopalzSeedPals", "YES"])
+        proof("onboarding-pals-unknown")
+        letTheListCome()
+        XCTAssertTrue(app.staticTexts["Bring your pals"].waitForNonExistence(timeout: patience))
+        XCTAssertFalse(app.staticTexts["Who's your number two?"].exists)
+    }
+
+    /// Once the list has come and nobody is on it, first run says so.
+    func testFirstRunAsksForANumberTwoOnceItKnowsYouHaveNone() {
+        let app = reopenFirstRunBeforeTheListComes([])
+        letTheListCome()
+        XCTAssertTrue(app.staticTexts["Who's your number two?"].waitForExistence(timeout: patience))
+        XCTAssertTrue(app.buttons["Pick your pals"].exists)
+        XCTAssertTrue(app.buttons["Go solo for now"].exists)
+    }
+
+    private func reopenFirstRunBeforeTheListComes(_ pals: [String]) -> XCUIApplication {
         let held = XCTDarwinNotificationExpectation(notificationName: "com.poopalz.answersHeld")
-        let app = launch(["-PoopalzSeedPals", "YES", "-PoopalzHoldAnswers", "YES"])
+        let app = launch(pals + ["-PoopalzHoldAnswers", "YES"])
         signIn(app)
         pickHandle(app)
         XCTAssertEqual(XCTWaiter().wait(for: [held], timeout: patience), .completed)
         app.terminate()
-        app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzSeedPals", "YES", "-PoopalzHoldAnswers", "YES"]
+        app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzHoldAnswers", "YES"] + pals
         app.launch()
         XCTAssertTrue(app.staticTexts["Bring your pals"].waitForExistence(timeout: patience))
         XCTAssertFalse(app.staticTexts["Who's your number two?"].exists)
         XCTAssertFalse(app.buttons["Pick your pals"].exists)
         XCTAssertFalse(app.buttons["Go solo for now"].exists)
+        waitUntilStill([app.staticTexts["Bring your pals"].firstMatch])
+        return app
+    }
+
+    private func letTheListCome() {
         let went = XCTDarwinNotificationExpectation(notificationName: "com.poopalz.answersWent")
         notify_post("com.poopalz.letAnswersGo")
         XCTAssertEqual(XCTWaiter().wait(for: [went], timeout: patience), .completed)
-        XCTAssertTrue(app.staticTexts["Bring your pals"].waitForNonExistence(timeout: patience))
     }
 
     /// A phone number in the same field: a wrong code says so and clears, another can go half a

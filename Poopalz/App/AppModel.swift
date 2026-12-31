@@ -2032,10 +2032,11 @@ final class AppModel {
     /// Asks someone by handle. The pal when they had already asked you, nil when it's now up to them. `person` is who
     /// they are in your contacts, for a nudge.
     @discardableResult func ask(handle: String, person: Invitee? = nil) async throws -> Pal? {
-        let owner = owner
+        let (owner, session) = (owner, session)
         let pal = try await api.askPal(handle: handle)
         if let person, pal == nil { changeInvited(of: owner) { $0["@\(handle)"] = person } }
-        guard account?.id == owner else { return pal }
+        guard account?.id == owner, self.session == session else { return pal }
+        if let pal { becamePals(pal) }
         await refreshPals()
         if let name = pal?.name { await askForPush(.drops(name)) } else { await askForPush(.saysYes("@\(handle)")) }
         return pal
@@ -2046,8 +2047,15 @@ final class AppModel {
 
     /// Says yes or no to someone who asked. They hear about a yes only.
     func answer(_ request: Pal, yes: Bool) async throws {
+        let (id, session) = (account?.id, session)
         try await api.answerRequest(id: request.id, yes: yes)
-        requests.removeAll { $0.id == request.id }
+        guard id != nil, account?.id == id, self.session == session else { return }
+        if yes {
+            becamePals(request)
+        } else {
+            palsChanges += 1
+            requests.removeAll { $0.id == request.id }
+        }
         await refreshPals()
         if yes { await askForPush(.drops(request.name)) }
     }
@@ -2069,15 +2077,20 @@ final class AppModel {
         let (id, session) = (account?.id, session)
         let pal = try await api.addPal(inviteCode: code)
         guard id != nil, account?.id == id, self.session == session else { return pal }
-        palsChanges += 1
         stepError = nil
-        if !pals.contains(where: { $0.id == pal.id }) {
-            pals.append(pal)
-            telemetry.count(.inviteAccepted)
-        }
-        savePals()
+        if becamePals(pal) { telemetry.count(.inviteAccepted) }
         await askForPush(.drops(pal.name))
         return pal
+    }
+
+    /// The server says you're pals, so they're listed now, whether or not the next list gets through. True if they're new here.
+    @discardableResult private func becamePals(_ pal: Pal) -> Bool {
+        palsChanges += 1
+        requests.removeAll { $0.id == pal.id }
+        let isNew = !pals.contains { $0.id == pal.id }
+        if isNew { pals.append(pal) }
+        savePals()
+        return isNew
     }
 
     func mute(_ pal: Pal, _ on: Bool) async throws {

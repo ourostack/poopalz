@@ -1880,7 +1880,9 @@ struct AppModelTests {
         #expect(!self.model(fake).knowsPals)
     }
 
-    @Test func aLateRemovalCannotChangeTheNextPersonsList() async throws {
+    /// They share a pal, whom the last person's change is about, or don't have the one that was being added.
+    @Test(arguments: ["add", "mute", "remove", "block"])
+    func aLatePalChangeCannotChangeTheNextPersonsList(change: String) async throws {
         let account = Account(id: "u1", name: "Ari", handle: "ari_m", inviteCode: "code1234", signIns: ["apple"])
         defaults.set(try JSONEncoder.poopalz.encode(account), forKey: "poopalz.account")
         let fake = FakePoopalzService(seed: .crowd(), account: account)
@@ -1888,22 +1890,80 @@ struct AppModelTests {
         await model.refreshPals()
         let pal = try #require(model.pals.first)
         await fake.holdAnswers(true)
-        let removal = Task { try await model.removePal(pal) }
+        let changing = Task {
+            switch change {
+            case "add": _ = try await model.addPal(code: "NINA4242")
+            case "mute": try await model.mute(pal, true)
+            case "remove": try await model.removePal(pal)
+            default: try await model.block(pal, report: false)
+            }
+        }
         for _ in 0..<200 {
             if await fake.heldCount > 0 { break }
             try await Task.sleep(for: .milliseconds(10))
         }
         #expect(await fake.heldCount > 0)
         await model.signOut()
-        await fake.palJoins(pal)
+        await fake.setPals([pal])
         await fake.setAccount(Account(id: "u2", name: "Nina", handle: "nina_p", inviteCode: "other123", signIns: ["apple"]))
         try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
-        let theirs = model.pals
-        #expect(theirs.contains { $0.id == pal.id })
+        #expect(model.pals.map(\.id) == [pal.id])
         await fake.holdAnswers(false)
-        try await removal.value
-        #expect(model.pals == theirs)
-        #expect(self.model(fake).pals == theirs)
+        try await changing.value
+        for shown in [model, self.model(fake)] {
+            #expect(shown.pals.map(\.id) == [pal.id])
+            #expect(shown.pals.first?.muted != true)
+        }
+    }
+
+    /// Dana asked you. Once the server has your yes, you have a pal, whatever becomes of the next list.
+    @Test(arguments: ["answer", "ask"], [true, false])
+    func aYesCountsWhenTheNextListFails(way: String, known: Bool) async throws {
+        let account = Account(id: "u1", name: "Ari", handle: "ari_m", inviteCode: "code1234", signIns: ["apple"])
+        defaults.set(try JSONEncoder.poopalz.encode(account), forKey: "poopalz.account")
+        let dana = Pal(id: "dana", name: "Dana", handle: "dana_d")
+        var seed = FakePoopalzService.Seed.crowd()
+        (seed.pals, seed.requests) = ([], [dana])
+        let fake = FakePoopalzService(seed: seed, account: account, holdingReads: true)
+        let model = model(fake)
+        // A list from before your yes, which comes last of all.
+        let older = Task { await model.refreshPals() }
+        await fake.untilReadHeld()
+        await fake.holdNoMoreReads()
+        if known {
+            await model.refreshPals()
+            #expect(model.isAlone)
+        }
+        await fake.failLists(true)
+        if way == "answer" { try await model.answer(dana, yes: true) } else { #expect(try await model.ask(handle: "dana_d")?.id == "dana") }
+        #expect(model.pals.map(\.id) == ["dana"])
+        #expect(!self.model(fake).isAlone)
+        await fake.letReadsGo()
+        await older.value
+        for shown in [model, self.model(fake)] {
+            #expect(shown.pals.map(\.id) == ["dana"])
+            #expect(!shown.isAlone)
+        }
+        #expect(model.requests.isEmpty, "a list from before the yes brought the request back")
+        await fake.failLists(false)
+        await model.refreshPals()
+        #expect(model.pals.map(\.id) == ["dana"])
+        #expect(model.knowsPals)
+    }
+
+    @Test func aNoAddsNobody() async throws {
+        let account = Account(id: "u1", name: "Ari", handle: "ari_m", inviteCode: "code1234", signIns: ["apple"])
+        defaults.set(try JSONEncoder.poopalz.encode(account), forKey: "poopalz.account")
+        let dana = Pal(id: "dana", name: "Dana", handle: "dana_d")
+        var seed = FakePoopalzService.Seed.crowd()
+        (seed.pals, seed.requests) = ([], [dana])
+        let fake = FakePoopalzService(seed: seed, account: account)
+        let model = model(fake)
+        await model.refreshPals()
+        await fake.failLists(true)
+        try await model.answer(dana, yes: false)
+        #expect(model.isAlone)
+        #expect(model.requests.isEmpty)
     }
 
     @Test func aFailedListRemainsUnknownWhenFirstRunReopens() async throws {

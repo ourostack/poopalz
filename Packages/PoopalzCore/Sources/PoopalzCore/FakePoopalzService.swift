@@ -134,6 +134,13 @@ public actor FakePoopalzService: PoopalzService {
 
     public func setOffline(_ offline: Bool) { self.offline = offline }
 
+    /// Whoever is signed in now has these pals.
+    public func setPals(_ pals: [Pal]) { palList = pals }
+
+    private var listsFail = false
+    /// From now on, asking for your pals gets no answer. A list already held still comes.
+    public func failLists(_ on: Bool) { listsFail = on }
+
     private var losesProfileAnswer = false
     /// The next new account or profile change is saved, and the phone never hears. `holdAnswers` keeps it waiting first.
     public func loseNextProfileAnswer() { losesProfileAnswer = true }
@@ -539,6 +546,7 @@ public actor FakePoopalzService: PoopalzService {
     private static let conflict = PoopalzServiceError.api(status: 409, code: "log_conflict", message: "Another phone saved this log first. Read it again.")
 
     public func pals() async throws -> PalList {
+        if listsFail { throw PoopalzServiceError.unreachable }
         let list = PalList(pals: palList.map { pal in
             var pal = pal
             pal.streak = pal.streak ?? 0
