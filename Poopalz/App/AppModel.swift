@@ -942,8 +942,8 @@ final class AppModel {
             // Kept until the log has it too. If it never does, the old time goes back to the server.
             await logSaved()
             guard account?.id == id, self.session == session, !logUnsaved else { return }
-            // Changed again meanwhile.
-            guard entry()?.at == sent.at else { continue }
+            // Changed again meanwhile, or it went with the old time.
+            guard let latest = entry(), latest.at == sent.at, latest.drops == sent.drops else { continue }
             // One that hasn't gone yet may be on its way with the old time.
             if queue.items.contains(where: { $0.logEntry?.uuidString == key }) { stillToGo.insert(key) } else { toMove.remove(key) }
         }
