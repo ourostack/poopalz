@@ -553,6 +553,8 @@ final class AppModel {
 
     private func moveWaiting(from old: String, to new: String) {
         movedTo[old] = new
+        // The next one still waits for one that's on its way.
+        firstTries[new] = firstTries[new] ?? firstTries[old]
         guard (try? addToOutbox(outboxFile.shelf(for: old).load().items, of: new)) != nil else { return }
         for (id, person) in savedInvited(of: old) { changeInvited(of: new) { $0[id] = person } }
         forgetWaiting(of: old)
@@ -1011,18 +1013,9 @@ final class AppModel {
         var queued = OutboxDrop(type: type, audience: audience, at: entry.at, logEntry: entry.id, too: live ?? too, says: says, brewed: isLanding ? entry.dropID : brewed)
         if !isLanding { telemetry.count(.dropLogged) }
         let (owner, session) = (owner, session)
-        if isLanding, let waiting = outbox.items.first(where: { $0.logEntry == entry.id }) {
-            // The 🚨 never went, or not that we heard. The same key tells the API which it was.
-            changeOutbox(of: owner) { $0.remove(waiting.id) }
-            queued.id = waiting.id
-            if audience == .pals([]) {
-                queued.audience = waiting.audience
-                // A line of ours was about the 🚨. Your own words still hold.
-                if says.words == nil, let before = waiting.says, before.words != nil { says = before }
-            }
-        } else if audience == .pals([]), queued.brewed == nil, !(isLanding && queue.items.contains { $0.logEntry == entry.id }) {
-            return (entry.id, .loggedOnly("Logged privately."), nil)
-        }
+        // The 🚨 never went, or not that we've heard. While it's on its way for the first time only a 🚨 counts: what it became goes by its drop.
+        let warning = isLanding ? savedOutbox(of: owner).items.first { $0.logEntry == entry.id && ($0.type == .warning || !sending.contains($0.id)) } : nil
+        if warning == nil, audience == .pals([]), queued.brewed == nil { return (entry.id, .loggedOnly("Logged privately."), nil) }
         // Siri and "Me too!" pick none.
         if says.words == nil {
             let line = says.line ?? Says.any(for: type, after: lastLines[type.rawValue])
@@ -1031,54 +1024,69 @@ final class AppModel {
             defaults.set(lastLines, forKey: Keys.lastLines)
         }
         queued.says = says
+        let picked = queued
+        if let warning {
+            // One is saved, not two, or your pals would hear of both if the app closed now. The 🚨's key tells the API which it was.
+            queued.id = warning.id
+            if audience == .pals([]) {
+                queued.audience = warning.audience
+                // A line of ours was about the 🚨. Your own words still hold.
+                if says.words == nil, let before = warning.says, before.words != nil { queued.says = before }
+            }
+        }
+        let onItsWay = warning.map { sending.contains($0.id) } ?? false
+        if onItsWay { turned.insert(queued.id) }
         // A goodbye that's still trying would flush the loo this lands in.
         if let landing = queued.brewed { PlayRoom.goodbyes.removeValue(forKey: landing)?.cancel() }
         guard let person = owner, account != nil else {
-            changeOutbox(of: owner) { $0.add(queued); $0.failed(queued.id, now: now()) }
+            // Nothing here tries it, so it isn't on its way any more.
+            sending.remove(queued.id)
+            changeOutbox(of: owner) { $0.replace(queued.id, with: queued); $0.failed(queued.id, now: now()) }
             return (entry.id, .queued, nil)
         }
         // Saved first, so a drop the app closes on is sent when it opens again. Its key keeps that from making a second one.
         sending.insert(queued.id)
-        changeOutbox(of: owner) { $0.add(queued) }
-        let before = firstTries[person]
+        changeOutbox(of: owner) { $0.replace(queued.id, with: queued) }
+        let (before, savedAt) = (firstTries[person], now())
         let run = Task { [queued] in
-            _ = await before?.value
-            let next = isLanding ? asItsWarning(queued) : queued
+            let earlier = await before?.value
+            var next = queued
+            if onItsWay {
+                let refused = if earlier?.entry == entry.id, case .loggedOnly? = earlier?.outcome { true } else { false }
+                next = afterItsWarning(queued, picked: picked, savedAt: savedAt, refused: refused)
+            }
             return await tryFirst(next, entry: entry.id, live: live, too: too, for: person, in: session)
         }
         firstTries[person] = run
         return await run.value
     }
 
-    /// The 🚨 this came from may have been waiting its turn too. By now it has gone, or failed and is waiting. This must
-    /// turn that one into something, or your pals would hear of two. You may have signed out since, so it looks wherever
-    /// the two are saved.
-    private func asItsWarning(_ landing: OutboxDrop) -> OutboxDrop {
-        guard landing.brewed == nil else { return landing }
-        var landing = landing
-        let old = landing.id
+    /// The 🚨 this came from was on its way when this was saved in its place, and now that's over. If it got there, this goes
+    /// to whoever you picked this time, even if they heard the 🚨. The API tells nobody twice who's sent two with one key, so
+    /// that takes a key of its own. You may have signed out since, so it looks wherever this is saved.
+    private func afterItsWarning(_ saved: OutboxDrop, picked: OutboxDrop, savedAt: Date, refused: Bool) -> OutboxDrop {
+        // iOS may have sent its copy by now, and then a second key would make a second poo.
+        guard sentByIPhone[saved.id] == nil, now().timeIntervalSince(savedAt) < IPhoneSends.headStart, let entry = saved.logEntry else { return saved }
+        var own = picked
+        own.brewed = logHolding(entry)?.log.entries.first { $0.id == entry }?.dropID
+        guard own.brewed != nil || refused else { return saved }
         let holders = [account?.id].compactMap(\.self) + outboxFile.shelved
         // Deleted meanwhile, it's in none.
-        guard let holder = holders.first(where: { savedOutbox(of: $0).items.contains { $0.id == old } }) else { return landing }
-        if let waiting = savedOutbox(of: holder).items.first(where: { $0.logEntry == landing.logEntry && $0.id != old && !sending.contains($0.id) }) {
-            landing.id = waiting.id
-            if landing.audience == .pals([]) {
-                landing.audience = waiting.audience
-                if landing.says?.words == nil, waiting.says?.words != nil { landing.says = waiting.says }
-            }
-        } else if let entry = landing.logEntry, let sent = logHolding(entry)?.log.entries.first(where: { $0.id == entry })?.dropID {
-            landing.brewed = sent
-        }
-        guard landing.id != old || landing.brewed != nil else { return landing }
-        sending.remove(old)
-        sending.insert(landing.id)
-        changeOutbox(of: holder) { $0.remove(old); $0.remove(landing.id); $0.add(landing) }
-        return landing
+        guard let holder = holders.first(where: { savedOutbox(of: $0).items.contains { $0.id == saved.id } }) else { return saved }
+        sending.remove(saved.id)
+        sending.insert(own.id)
+        changeOutbox(of: holder) { $0.replace(saved.id, with: own) }
+        return own
     }
+
+    /// Keys of 🚨s that became something while on their way. What each became is saved under that key now, so how the 🚨's
+    /// own try went changes nothing there.
+    @ObservationIgnored private var turned: Set<String> = []
+    private func hasTurned(_ drop: OutboxDrop) -> Bool { drop.type == .warning && turned.contains(drop.id) }
 
     private func tryFirst(_ queued: OutboxDrop, entry: UUID, live: String?, too: String?, for owner: String?, in session: Int) async -> (entry: UUID, outcome: DropOutcome, dropID: String?) {
         let says = queued.says ?? Says()
-        defer { sentByIPhone[queued.id] = nil }
+        defer { if !hasTurned(queued) { sentByIPhone[queued.id] = nil } }
         do {
             // Whoever is signed in now may not be whose drop this is.
             guard await waitingWent(for: owner), self.session == session else { throw PoopalzServiceError.unreachable }
@@ -1241,6 +1249,8 @@ final class AppModel {
         if let logEntry {
             // A 🚨 may have become another drop, or gone to more pals.
             let before = log.entries.first { $0.id == logEntry }
+            // Late word of a 🚨 that iOS has since landed.
+            if drop.type == .warning, let before, before.type != .warning, before.dropID == drop.id { return }
             log.setDropID(drop.id, on: logEntry)
             // Whoever missed it may have it now. Showing them is still yours to do.
             neverGot[logEntry] = nil
@@ -1292,12 +1302,13 @@ final class AppModel {
     /// The first try is over. The drop may have moved meanwhile, if its owner signed in to an account they already had, and
     /// they may have signed out of that one since.
     private func settle(_ drop: OutboxDrop, for owner: String?, _ change: (inout Outbox) -> Void) {
+        if hasTurned(drop) { return }
         sending.remove(drop.id)
         for id in Set([owner, account?.id].compactMap(\.self) + outboxFile.shelved) { changeOutbox(of: id, change) }
         scheduleRetry()
     }
 
-    private func savedOutbox(of id: String) -> Outbox { id == account?.id ? queue : outboxFile.shelf(for: id).load() }
+    private func savedOutbox(of id: String?) -> Outbox { id != nil && id == account?.id ? queue : (id.map(outboxFile.shelf) ?? outboxFile).load() }
 
     /// Changes someone's saved drops, whether or not they're still the one signed in.
     private func changeOutbox(of owner: String?, _ change: (inout Outbox) -> Void) {
