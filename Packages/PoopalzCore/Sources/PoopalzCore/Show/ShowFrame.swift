@@ -128,18 +128,21 @@ extension Show {
         }
         if let g = guest { label(g, t, &items, points) }
         if guest == nil, let friend {
-            let s = stance(friend, t), big = Self.big(points), grown = big / 13
+            let big = Self.big(points), grown = big / 13
             // It's one line, so on a small wheel it goes above his eyes.
-            let high = -72 + (big - 13) * 1.6, over = max(s.y - s.h * 1.16 - 12 * grown, high)
-            text("tag", "Your new " + friend.kind.emoji, big, Self.outline, Self.fit(s.x - 6, grown > 1.2 ? high : over, 52 * grown), isBusy(friend) ? 0 : hush(friend, t) * Self.clamp((t - friend.came - 0.1) * 4, 0, 1))
+            let high = -72 + (big - 13) * 1.6, seen = isBusy(friend) ? 0 : hush(friend, t) * Self.clamp((t - friend.came - 0.1) * 4, 0, 1)
+            for one in places(friend, t, { Self.fit($0.x - 6, grown > 1.2 ? high : max($0.y - $0.h * 1.16 - 12 * grown, high), 52 * grown) }) {
+                text("tag" + one.layer, "Your new " + friend.kind.emoji, big, Self.outline, one.at, seen * one.part)
+            }
         }
         for sound in heardNow where t >= sound.at && t < sound.at + 1 {
             guard let a = one(sound.who) else { continue }
-            let s = stance(a, t), u = t - sound.at
-            let at = Self.fit(s.x + (a.who == .me ? 26 : 6), s.y - s.h * 1.05 - (isStill ? 6 : u * 16), Double(sound.text.count) * 4.6 + 4)
+            let u = t - sound.at
             // His name goes first, from the same place.
             let isClear = sound.who == .me || sound.isMore ? 1 : Self.ease((u - 0.12) / 0.08)
-            text("noise.\(sound.who.rawValue)", sound.text, 16, Stroke(color: Color(0x441400), width: 4), at, min(isClear, Self.clamp((1 - u) * 3, 0, 1)))
+            for one in places(a, t, { Self.fit($0.x + (a.who == .me ? 26 : 6), $0.y - $0.h * 1.05 - (isStill ? 6 : u * 16), Double(sound.text.count) * 4.6 + 4) }) {
+                text("noise.\(sound.who.rawValue)" + one.layer, sound.text, 16, Stroke(color: Color(0x441400), width: 4), one.at, min(isClear, Self.clamp((1 - u) * 3, 0, 1)) * one.part)
+            }
         }
     }
 

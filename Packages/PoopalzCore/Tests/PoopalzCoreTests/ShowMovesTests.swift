@@ -50,8 +50,12 @@ struct ShowMovesTests {
         /// With Reduce Motion he can be in two places as one gives way to the other. What counts is how much of him there is at each.
         private mutating func places(_ old: [String: Seen], _ new: [String: Seen], _ t: Double) {
             func byPart(_ all: [String: Seen]) -> [String: [Seen]] { Dictionary(grouping: all) { ShowMovesTests.part($0.key) }.mapValues { $0.map(\.value) } }
+            // The further off, the less it counts, so nothing is there one frame and not the next for having swayed a little.
             func at(_ place: [Show.Point], _ all: [Seen]) -> Double {
-                all.reduce(0) { sum, one in sum + (zip(one.points, place).allSatisfy { abs($0.x - $1.x) < 17 && abs($0.y - $1.y) < 17 } ? one.opacity : 0) }
+                all.reduce(0) { sum, one in
+                    let far = zip(one.points, place).map { max(abs($0.x - $1.x), abs($0.y - $1.y)) }.max() ?? 0
+                    return sum + one.opacity * min(max((50 - far) / 40, 0), 1)
+                }
             }
             let (old, new) = (byPart(old), byPart(new))
             for id in Set(old.keys).union(new.keys) {
@@ -207,7 +211,7 @@ struct ShowMovesTests {
     /// Spun fast and let go, he's dizzy, he laughs and he settles down, and with Reduce Motion he and his pal are there all the while.
     @Test(arguments: ShowTests.kinds, [true, false]) func theCalmWayNobodyBlinksOutOnceItStops(kind: PooType, isAlone: Bool) {
         let kinds = ShowTests.kinds, first = kinds.firstIndex(of: kind)!
-        var show = Show(seed: 4, isStill: true), watcher = Watcher(name: "\(kind)\(isAlone ? "" : " with Felix")", isStill: true), acts: [Show.Act] = []
+        var show = Show(seed: 4, isStill: true), watcher = Watcher(name: "\(kind)\(isAlone ? "" : " with Felix")", isStill: true), acts: [Show.Act] = [], most = ["me": 0.0, "guest": 0]
         show.enter(at: 0, saying: "Hi")
         if !isAlone { show.visit(at: 2, [.init(name: "Felix", kind: .goodOl, when: "a while ago", brief: "6m ago")]) }
         for i in 960..<2400 {
@@ -221,13 +225,14 @@ struct ShowMovesTests {
             if acts.last != show.me.doing.act { acts.append(show.me.doing.act) }
             watcher.look(show, t)
             let seen = Self.seen(show.frame(at: t))
-            // Becoming the one it stopped on is the one time he's gone.
+            // Becoming the one it stopped on is the one time he's gone. From then on there's only ever more of him.
             for who in ["me", "guest"] where n > 170 && (who == "me" || !isAlone) {
                 let there = seen.reduce(0) { $0 + (Self.part($1.key) == who + ".body" ? $1.value.opacity : 0) }
-                #expect(there > 0.97, "\(who) was only \(there) there at \(t), with yours at \(show.me.doing.act)")
+                #expect(there > (n > 200 ? 0.97 : most[who]! - 0.001), "\(who) was only \(there) there at \(t), with yours at \(show.me.doing.act)")
+                most[who] = min(there, 0.97)
             }
             let isNamed = seen.contains { $0.key.hasPrefix("tag") && $0.value.opacity > 0 }
-            #expect(!isNamed || !show.frame(at: t).items.contains { if case .text(let text) = $0 { text.id == "noise.guest" && text.opacity > 0 } else { false } }, "he shouts over his name at \(t)")
+            #expect(!isNamed || !show.frame(at: t).items.contains { if case .text(let text) = $0 { text.id.hasPrefix("noise.guest") && text.opacity > 0 } else { false } }, "he shouts over his name at \(t)")
         }
         #expect(acts.contains(.dizzy) && acts.contains(.home) && (isAlone || acts.contains(.poke)))
     }

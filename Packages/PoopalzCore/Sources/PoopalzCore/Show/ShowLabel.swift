@@ -30,11 +30,8 @@ extension Show {
     var names: Bool { guest.map { !isBusy($0) && !isHeavy && ![.dance, .bump, .nudge].contains(me.doing.act) } ?? false }
 
     func label(_ g: Actor, _ t: Double, _ items: inout [Item], _ points: Double) {
-        let s = stance(g, t)
-        var seen = tagged(t) * hush(g, t) * Self.clamp((t - g.came - 0.7) * 4, 0, 1) * Self.clamp((s.x + 104) / 8, 0, 1)
-        // Behind yours, he isn't anywhere to be named.
-        seen = min(seen, Self.clamp((-20 - s.x) / 12, 0, 1))
-        guard seen > 0 else { return }
+        let isOut = tagged(t) * hush(g, t) * Self.clamp((t - g.came - 0.7) * 4, 0, 1)
+        guard isOut > 0 else { return }
         let big = Self.big(points), small = Self.small(points), row = Self.clamp((g.build.floats ? 49 : 62) - g.build.size * 1.16 - 12 * big / 13, -46, -20)
         // Between the window's edge and where his hand hangs.
         func edge(_ y: Double) -> Double { let high = abs(y - 15) + 9; return -max(0, 104 * 104 - high * high).squareRoot() + 2 }
@@ -48,22 +45,41 @@ extension Show {
         var letters = g.name[...]
         while half(name, small) > room, letters.count > 1 { letters = letters.dropLast(); name = letters + "…’s" }
         if half(name, size) > room { size *= room / half(name, size) }
-        var lines = [(id: "tag", words: name, size: size, y: row)]
+        var lines = [(id: "", words: name, size: size, y: row)]
         let under = row + big
         let fits = (wall - edge(row + big)) / 2 / half(g.brief, small)
-        if !g.brief.isEmpty, fits > 0.94 { lines.append(("tag.when", g.brief, small * min(1, fits), under)) }
+        if !g.brief.isEmpty, fits > 0.94 { lines.append((".when", g.brief, small * min(1, fits), under)) }
         let left = lines.map { edge($0.y) + half($0.words, $0.size) }.max()!, right = lines.map { wall - half($0.words, $0.size) }.min()!
-        let x = min(max(s.x - 6, left), right)
         // He throws his arms about, or gets pulled. It's gone before he touches it, unless he's only just fading in there.
         let mine = figures(me, t).map { (id: $0.who.rawValue + $0.layer + ".", faint: 1 - 3 * $0.opacity) }
-        for line in lines {
-            let end = Self.stage(Point(x + half(line.words, line.size) + 1.5, 0)).x, middle = Self.stage(Point(0, line.y)).y, high = line.size * 0.47 + 1.5
-            for one in mine { seen = min(seen, max(one.faint, Self.clamp((Self.reach(items, one.id, middle - high, middle + high) - end - 1) / 3, 0, 1))) }
+        for one in places(g, t, { Point(min(max($0.x - 6, left), right), 0) }) {
+            // Behind yours, he isn't anywhere to be named.
+            var seen = min(isOut * Self.clamp((one.s.x + 104) / 8, 0, 1), Self.clamp((-20 - one.s.x) / 12, 0, 1))
+            let x = one.at.x
+            for line in lines {
+                let end = Self.stage(Point(x + half(line.words, line.size) + 1.5, 0)).x, middle = Self.stage(Point(0, line.y)).y, high = line.size * 0.47 + 1.5
+                for him in mine { seen = min(seen, max(him.faint, Self.clamp((Self.reach(items, him.id, middle - high, middle + high) - end - 1) / 3, 0, 1))) }
+            }
+            seen *= one.part
+            guard seen > 0 else { continue }
+            for line in lines {
+                items.append(.text(Text(id: "tag" + one.layer + line.id, text: line.words, size: line.size * 0.94, color: Color(0xFFFFFF), outline: Self.outline, transform: Self.stage * .move(x, line.y), opacity: seen)))
+            }
         }
-        guard seen > 0 else { return }
-        for line in lines {
-            items.append(.text(Text(id: line.id, text: line.words, size: line.size * 0.94, color: Color(0xFFFFFF), outline: Self.outline, transform: Self.stage * .move(x, line.y), opacity: seen)))
+    }
+
+    /// Where words of his go, for each way he's to be seen standing, and how much of them goes there. The ways that would put them in
+    /// the same place count as one.
+    func places(_ a: Actor, _ t: Double, _ at: (Stance) -> Point) -> [(layer: String, s: Stance, at: Point, part: Double)] {
+        let layers = stance(a, t).layers, all = layers.reduce(0) { $0 + $1.opacity }
+        var out: [(layer: String, s: Stance, at: Point, part: Double)] = []
+        for (i, s) in layers.enumerated().reversed() {
+            let part = all > 0.001 ? s.opacity / all : i == layers.count - 1 ? 1 : 0, p = at(s)
+            if let same = out.firstIndex(where: { abs($0.at.x - p.x) < 1 && abs($0.at.y - p.y) < 1 }) { out[same].part += part } else {
+                out.append((i == layers.count - 1 ? "" : "~\(layers.count - 1 - i)", s, p, part))
+            }
         }
+        return out
     }
 
     /// How far left yours comes between two heights, in the window's measure.
