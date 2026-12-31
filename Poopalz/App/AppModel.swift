@@ -77,17 +77,7 @@ final class AppModel {
         var unsaid: Bool?
     }
 
-    /// Someone you invited, and how far they've got.
-    struct Invited: Identifiable, Equatable {
-        enum Status: Equatable { case sent(Date), opened, here, pals }
-        /// The invite's code, or "@handle" for someone you asked by handle.
-        var id: String
-        var name: String
-        var status: Status
-        /// The invite, when there's one to take back.
-        var invite: Invite?
-        var nudgedAt: Date?
-    }
+    typealias Invited = InvitedPerson
 
     enum OnboardingStep: Equatable { case hello, signIn, profile, duo, notifications }
 
