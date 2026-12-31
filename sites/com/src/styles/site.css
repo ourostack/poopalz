@@ -32,7 +32,7 @@ main > section > .ouro-page > h2:first-child, main h2:first-child { margin-top: 
 }
 @media (min-width: 2000px) { .first { --column: 84rem; } }
 .get { margin-top: calc(var(--spacing) * 6); }
-.get > [data-ouro="button"] { min-height: 3.25rem; padding-inline: calc(var(--spacing) * 7); font-size: 1.25rem; }
+.get > [data-ouro="button"] { min-height: 3.25rem; padding-inline: min(calc(var(--spacing) * 7), 8.75vw); font-size: 1.25rem; }
 .get p { margin-block: calc(var(--spacing) * 3) 0; }
 .scan { display: flex; align-items: center; gap: calc(var(--spacing) * 6); }
 .scan img { flex: none; width: 9rem; }

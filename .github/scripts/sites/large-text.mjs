@@ -1,10 +1,11 @@
-// Fails when the header's logo is gone, cut off or covered on a narrow phone with large text (#491).
-// node logo.mjs <where check.ts is, for its Playwright> <folder for pictures> <page>...
+// Fails when the header's logo is gone, cut off or covered (#491), or a button runs off the screen or can't be tapped
+// (#516), on a narrow phone with large text.
+// node large-text.mjs <where check.ts is, for its Playwright> <folder for pictures> <page>...
 import { createRequire } from "node:module";
 import { mkdirSync } from "node:fs";
 
 const [check, out, ...pages] = process.argv.slice(2);
-if (!pages.length) { console.error("usage: logo.mjs <check.ts> <out> <page>..."); process.exit(2); }
+if (!pages.length) { console.error("usage: large-text.mjs <check.ts> <out> <page>..."); process.exit(2); }
 const { chromium } = createRequire(check)("playwright");
 mkdirSync(out, { recursive: true });
 
@@ -32,7 +33,24 @@ const look = (smallest) => {
     const o = other.getBoundingClientRect();
     if (Math.min(logo.right, o.right) - Math.max(logo.left, o.left) > 1 && Math.min(logo.bottom, o.bottom) - Math.max(logo.top, o.top) > 1) wrong.push(`it overlaps "${other.textContent.trim()}"`);
   }
-  return { wrong, width: Math.round(box.width) };
+  const width = Math.round(box.width);
+  let buttons = 0;
+  for (const button of document.querySelectorAll('[data-ouro="button"]')) {
+    if (!button.checkVisibility({ visibilityProperty: true })) continue;
+    buttons++;
+    button.scrollIntoView({ block: "center", behavior: "instant" });
+    const b = button.getBoundingClientRect();
+    const name = `the button "${button.textContent.trim()}"`;
+    if (b.left < -0.5 || b.right > innerWidth + 0.5) wrong.push(`${name} runs off the screen`);
+    const words = document.createRange();
+    words.selectNodeContents(button);
+    const w = words.getBoundingClientRect();
+    if (w.left < b.left - 0.5 || w.right > b.right + 0.5 || w.top < b.top - 0.5 || w.bottom > b.bottom + 0.5) wrong.push(`the words of ${name} run out of it`);
+    if (!button.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2))) wrong.push(`a tap on the middle of ${name} misses it`);
+  }
+  scrollTo({ top: 0, behavior: "instant" });
+  if (!buttons) wrong.push("there is no button");
+  return { wrong, width, buttons };
 };
 
 let failed = 0;
@@ -47,13 +65,13 @@ for (const { text, widths } of cases) {
     if (Math.abs(root - 16 * text) > 0.5) throw new Error(`${url}: text is ${root}px where ${16 * text}px was set, so this checked nothing`);
     for (const width of widths) {
       await page.setViewportSize({ width, height: 800 });
-      const { wrong, width: wide } = await page.evaluate(look, SMALLEST);
+      const { wrong, width: wide, buttons } = await page.evaluate(look, SMALLEST);
       const name = `${new URL(url).host}${new URL(url).pathname}`.replace(/[^\w.]+/g, "-").replace(/-$/, "");
       if (wrong.length || url === pages[0]) await page.screenshot({ path: `${out}/${name}-${width}-text-x${text}.png` });
-      console.log(`${wrong.length ? "FAIL" : "ok  "} ${url} ${width}px, text x${text}: ${wrong.join("; ") || `logo ${wide}px wide`}`);
+      console.log(`${wrong.length ? "FAIL" : "ok  "} ${url} ${width}px, text x${text}: ${wrong.join("; ") || `logo ${wide}px wide, ${buttons} button${buttons === 1 ? "" : "s"}`}`);
       failed += wrong.length ? 1 : 0;
     }
   }
   await browser.close();
 }
-if (failed) { console.log(`::error::The header's logo is missing or can't be tapped in ${failed} of the sizes above.`); process.exit(1); }
+if (failed) { console.log(`::error::The logo or a button is missing, cut off or can't be tapped in ${failed} of the sizes above.`); process.exit(1); }

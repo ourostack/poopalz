@@ -68,6 +68,8 @@
 
 h1, h2, h3 { color: var(--primary); }
 main a:not([data-ouro="button"]) { color: var(--link); }
+/* With very large text a button's words wrap and its sides narrow, so it never runs off a phone. */
+[data-ouro="button"] { max-width: 100%; height: auto; min-height: var(--ouro-button-h); padding-block: calc(var(--spacing) * 1.5); padding-inline: min(var(--ouro-button-px), 6.25vw); white-space: normal; overflow-wrap: anywhere; text-align: center; }
 /* A footnote's number doesn't push its line down. */
 sup { line-height: 0; }
 .small, .fine { font-size: 1rem; }
