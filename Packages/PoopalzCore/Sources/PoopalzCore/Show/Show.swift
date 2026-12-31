@@ -71,8 +71,7 @@ public struct Show: Sendable {
     }
 
     struct Speech: Sendable { var text = "", at = -9.0, until = -9.0 }
-    /// `isMore` when it came while the last one was still up.
-    struct Sound: Sendable { var who: Who, at: Double, text: String, isMore = false }
+    struct Sound: Sendable { var who: Who, at: Double, text: String }
     struct Burst: Sendable { var at: Double, bit: Bit, count: Int, x, y, speed: Double, seed: Int }
 
     enum Go: Sendable {
@@ -256,8 +255,8 @@ public struct Show: Sendable {
     private mutating func hush() { speech.until = -9 }
     private mutating func noise(_ who: Who, _ t: Double, _ text: String) {
         guard one(who) != nil else { return }
-        let isMore = sounds.contains { $0.who == who && $0.at <= t && t < $0.at + 1.1 }
-        sounds = sounds.filter { t - $0.at < 1.2 && $0.who != who } + [Sound(who: who, at: t, text: text, isMore: isMore)]
+        // One he hasn't finished isn't heard any more, and keeps his name out of the way until this one does.
+        sounds = sounds.filter { t - $0.at < 1.2 } + [Sound(who: who, at: t, text: text)]
     }
     private mutating func burst(_ t: Double, _ bit: Bit, _ count: Int, _ x: Double = 0, _ y: Double = 0, _ speed: Double = 1) {
         let seed = Int(chance() * 1e6)

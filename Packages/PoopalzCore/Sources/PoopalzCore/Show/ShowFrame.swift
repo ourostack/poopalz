@@ -135,12 +135,12 @@ extension Show {
                 text("tag" + one.layer, "Your new " + friend.kind.emoji, big, Self.outline, one.at, one.seen)
             }
         }
-        for sound in heardNow where t >= sound.at && t < sound.at + 1 {
+        for (i, sound) in heardNow.enumerated() where t >= sound.at && t < sound.at + 1 && !heardNow[(i + 1)...].contains(where: { $0.who == sound.who }) {
             guard let a = one(sound.who) else { continue }
             let u = t - sound.at
             // His name goes first, from the same place.
-            let isClear = sound.who == .me || sound.isMore ? 1 : Self.ease((u - 0.12) / 0.08)
-            for one in places(a, t, { Self.fit($0.x + (a.who == .me ? 26 : 6), $0.y - $0.h * 1.05 - (isStill ? 6 : u * 16), Double(sound.text.count) * 4.6 + 4) }, { _ in min(isClear, Self.clamp((1 - u) * 3, 0, 1)) }) {
+            if sound.who != .me, hush(a, t) > 0 { continue }
+            for one in places(a, t, { Self.fit($0.x + (a.who == .me ? 26 : 6), $0.y - $0.h * 1.05 - (isStill ? 6 : u * 16), Double(sound.text.count) * 4.6 + 4) }, { _ in Self.clamp((1 - u) * 3, 0, 1) }) {
                 text("noise.\(sound.who.rawValue)" + one.layer, sound.text, 16, Stroke(color: Color(0x441400), width: 4), one.at, one.seen)
             }
         }

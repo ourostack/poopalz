@@ -102,8 +102,7 @@ extension Show {
         }
         var out = now
         if abs(old.x - now.x) < 6, abs(old.y - now.y) < 6, abs(old.h - now.h) < 9 {
-            let to = old.pose.toward(now.pose, Self.ease(u / 0.4))
-            (out.pose.left, out.pose.right, out.pose.legL, out.pose.legR, out.pose.tilt) = (to.left, to.right, to.legL, to.legR, to.tilt)
+            out.pose = old.pose.toward(now.pose, Self.ease(u / 0.4))
             // Caught on his way in, he carries on.
             let e = Self.ease(u / 0.24)
             out.opacity = old.opacity + (now.opacity - old.opacity) * e

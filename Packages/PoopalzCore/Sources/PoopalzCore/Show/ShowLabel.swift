@@ -24,7 +24,7 @@ extension Show {
     func isBusy(_ a: Actor) -> Bool { [.slap, .panic, .run, .tumble, .jump].contains(a.doing.act) }
     /// Whatever he shouts goes where his name is, so that makes way.
     func hush(_ a: Actor, _ t: Double) -> Double {
-        heardNow.filter { $0.who == a.who && t >= $0.at }.map { t < $0.at + 1 ? $0.isMore ? 0 : 1 - Self.ease((t - $0.at) / 0.12) : Self.ease((t - $0.at - 1) / 0.2) }.min() ?? 1
+        heardNow.filter { $0.who == a.who && t >= $0.at }.map { t < $0.at + 1 ? 1 - Self.ease((t - $0.at) / 0.12) : Self.ease((t - $0.at - 1) / 0.2) }.min() ?? 1
     }
     /// If there's room for a name: a visitor who isn't up to something, and yours not about to throw himself about.
     var names: Bool { guest.map { !isBusy($0) && !isHeavy && ![.dance, .bump, .nudge].contains(me.doing.act) } ?? false }
