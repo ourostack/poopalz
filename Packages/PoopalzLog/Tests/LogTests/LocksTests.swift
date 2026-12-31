@@ -6,7 +6,7 @@ import Testing
 struct Examples: Decodable {
     struct Seal: Decodable { var accountId, key, keyId, plaintext, blob: String }
     struct Bowl: Decodable { var key, from, to, drop, plaintext: String }
-    /// The same log and details, locked by this code somewhere else.
+    /// The same log and details, locked somewhere else.
     struct Locked: Decodable { var by, log, bowl: String }
     var seal: Seal
     var bowl: Bowl
