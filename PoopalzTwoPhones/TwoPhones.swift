@@ -481,7 +481,7 @@ final class TwoPhones: XCTestCase {
         phone.goHome()
         try phone.post("away-again")
 
-        // Riley has gone: the push still opens Riley's loo, which says so, with "Me too!" on it.
+        // Riley has gone: the push still opens Riley's loo, which says so, with "I'm pooing now!" on it.
         try phone.wait(for: "gone", timeout: turn)
         try hear(phone, "Ring of fire! Riley")
         try isTooLate(phone, "after-riley-left")
@@ -496,7 +496,7 @@ final class TwoPhones: XCTestCase {
     }
 
     /// Riley flushes before Jordan comes. The first time Jordan is still there when Riley taps the ping, the second time
-    /// Jordan has left, and the third time Riley never taps it and hears about Jordan in the next loo.
+    /// Jordan has left and Riley's app is closed, and the third time Riley never taps it and hears about Jordan in the next loo.
     @MainActor func testComesBack() async throws {
         let phone = try OuroPhone(self)
         let port = try XCTUnwrap(phone.backendPort)
@@ -533,7 +533,7 @@ final class TwoPhones: XCTestCase {
         try dropAndFlush(phone)
         try phone.post("flushed-again")
         try phone.wait(for: "left", timeout: turn)
-        try await tapTheLatePing(phone, "ping-after-jordan-left")
+        try await tapTheLatePing(phone, "ping-after-jordan-left", closed: true)
         XCTAssertTrue(jordanCameBy.waitForExistence(timeout: patience), "Riley's loo doesn't say Jordan came")
         try isBackInOwnLoo()
         XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'play.here' AND label CONTAINS 'Jordan'")).firstMatch.exists, "Jordan has left, and looks as if they're there")
@@ -617,8 +617,9 @@ final class TwoPhones: XCTestCase {
         phone.goHome()
     }
 
-    /// Taps the ping about a pal who came too late, as the server worded it.
-    @MainActor private func tapTheLatePing(_ phone: OuroPhone, _ shot: String) async throws {
+    /// Taps the ping about a pal who came too late, as the server worded it. `closed`: the app isn't running, so the tap starts it.
+    @MainActor private func tapTheLatePing(_ phone: OuroPhone, _ shot: String, closed: Bool = false) async throws {
+        if closed { app.terminate() }
         let simulator = try XCTUnwrap(ProcessInfo.processInfo.environment["SIMULATOR_UDID"])
         let words = try await Self.ask("banner/\(simulator)", port: XCTUnwrap(phone.backendPort), or: "Riley was never pinged")
         XCTAssertTrue(words.contains("Jordan") && words.contains("your loo"), "Riley was told: \(words)")
@@ -626,6 +627,7 @@ final class TwoPhones: XCTestCase {
             .matching(NSPredicate(format: "label CONTAINS 'your loo'")).firstMatch
         XCTAssertTrue(ping.waitForExistence(timeout: 60), "the ping never showed: \(words)")
         phone.shot(shot)
+        if closed { XCTAssertEqual(app.state, .notRunning, "the app was already running") }
         ping.tap()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: patience), "the app didn't open")
     }
