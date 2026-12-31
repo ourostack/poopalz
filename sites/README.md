@@ -6,7 +6,7 @@ The two websites are one npm package, here in `sites/`, built the way `astro.con
 
 | Site | Folder | What |
 |---|---|---|
-| poopalz.com | `com/` | The fun side: home, `/get` (the one link to the app, from [get-the-app](https://github.com/ourostack/get-the-app)), `/beta` (TestFlight invite box), `/android` (the list for when it lands there), `/p/<code>` (a pal invite, naming who sent it: `src/invite.js`, with its preview picture at `/p/<code>/card.png`), `/support`. `/privacy` redirects to the .org. Also serves the Apple app-site-association file and `POST /api/beta`. |
+| poopalz.com | `com/` | The fun side: home, `/get` (the one link to the app, from [get-the-app](https://github.com/ourostack/get-the-app)), `/beta` (TestFlight invite box), `/android` (the list for when it lands there), `/p/<code>` (a pal invite, naming who sent it: `src/invite.js`, with its preview picture at `/p/<code>/card.png`), `/support`. `/privacy` redirects to the .org. Also serves the files that let its links open the app, Apple's app-site-association and Android's `assetlinks.json`, and `POST /api/beta`. |
 | poopalz.org | `org/` | The health side: home, `/checkup`, `/45`, `/privacy` (the app's privacy policy), `/health-privacy` (the separate health data policy Washington and Nevada ask for), `/about`. Static only. |
 | app.poopalz.com | `app/` | Poopalz in a browser, an npm package of its own: [Ouro UI](https://ui.ouroboros.bot)'s React screen drawing the pages in [`Packages/PoopalzPages`](../Packages/PoopalzPages), which are Swift built for the browser. `app/build.sh` builds it. It isn't live yet ([#512](https://github.com/ourostack/poopalz/issues/512)). |
 
