@@ -264,13 +264,13 @@ jobs:
           targets: ${{ steps.serve.outputs.pages }}
           config: sites/${{ matrix.site }}/ouro-check.json
           artifact: ouro-check-${{ matrix.site }}
-      # Ouro check reads pages at the usual text size, and #491's logo was gone only at a large one.
-      - name: The logo shows at every text size
+      # Ouro check reads pages at the usual text size, and the faults in #491 and #516 showed only at a large one.
+      - name: The logo and buttons fit at every text size
         if: ${{ !cancelled() && steps.serve.outcome == 'success' }}
         run: |
           set -euo pipefail
           check=$(curl -fsSL https://ui.ouroboros.bot/check.sh | bash -s -- --path)
-          node .github/scripts/sites/logo.mjs "$check" "$RUNNER_TEMP/logo" ${{ steps.serve.outputs.pages }}
+          node .github/scripts/sites/large-text.mjs "$check" "$RUNNER_TEMP/large-text" ${{ steps.serve.outputs.pages }}
       - if: ${{ !cancelled() && steps.serve.outcome == 'success' }}
         uses: actions/upload-artifact@v4
-        with: { name: "logo-${{ matrix.site }}", path: "${{ runner.temp }}/logo", if-no-files-found: ignore }
+        with: { name: "large-text-${{ matrix.site }}", path: "${{ runner.temp }}/large-text", if-no-files-found: ignore }

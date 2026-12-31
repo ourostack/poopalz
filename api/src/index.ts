@@ -1,5 +1,5 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { alreadyHasAccount, clearExpired, identityRows, newSecret, postChallenge, postKey, proven, signUpProof } from "app-services";
+import { alreadyHasAccount, clearExpired, identityRows, newSecret, postChallenge, postKey, proven, sendShared, signUpProof } from "app-services";
 import PostalMime from "postal-mime";
 import type { Env } from "./env";
 import { getBowl, putBowlKey, putDetails } from "./bowl";
@@ -889,8 +889,9 @@ export default {
     if (failed) throw failed.reason;
   },
 
-  /** Takes down what deleted accounts left on the idea board, and clears out what has expired: sign-in proofs, app keys no phone uses any more, pictures that were only thrown or have been taken back, rate-limit counts with their IP addresses, crash reports, and who old invites went to. */
+  /** Tells PostHog yesterday's totals, takes down what deleted accounts left on the idea board, and clears out what has expired: sign-in proofs, app keys no phone uses any more, pictures that were only thrown or have been taken back, rate-limit counts with their IP addresses, crash reports, and who old invites went to. */
   async scheduled(_event: ScheduledController, env: Env): Promise<void> {
+    await sendShared(env.DB, { app: "poopalz", key: env.POSTHOG_KEY }).catch((err) => console.error("PostHog didn't take the totals", err));
     await deleteIdeas(env).catch((err) => console.error("ideas not deleted yet", err));
     await forgetOld(env.DB);
     await env.DB.batch([

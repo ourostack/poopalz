@@ -19,6 +19,20 @@ public enum PoopingAsk {
     /// Until it knows, it waits for the morning.
     static let morning = 6
 
+    /// Whether a notification would drop down over another app. They can be allowed and still only wait in the list.
+    public enum DropDown: Sendable { case shows, neverAsked, off, noBanners, inSummary }
+
+    /// Whether first run ends on a page that offers to set it up. Only for an account just made, and only where a ready-made
+    /// shortcut brings its automation along. Pings have to work or be there to ask for: anything else means a trip to the phone's
+    /// own settings, which first run doesn't send anybody on.
+    public static func offersSetUp(isNew: Bool, hasReadyMade: Bool, dropDown: DropDown) -> Bool {
+        guard isNew, hasReadyMade else { return false }
+        return switch dropDown {
+        case .shows, .neverAsked: true
+        case .off, .noBanners, .inSummary: false
+        }
+    }
+
     /// Whether to ask now. `lastAsked` is the last time it did, and `zones` is where the phone's clock has been.
     public static func shouldAsk(at now: Date, log: [GutLogEntry], lastAsked: Date?, zones: [ZoneStay] = [], calendar: Calendar = .current) -> Bool {
         if let lastAsked {
