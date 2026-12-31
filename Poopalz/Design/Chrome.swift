@@ -70,8 +70,42 @@ extension View {
             .toolbarBackground(Palette.brown, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
+            .background { ClockFollowsBar().accessibilityHidden(true) }
             // iOS picks the clock's colour from the rows passing behind the brown, so on a shut iPhone Duo it went black.
             .scrollEdgeEffectHidden(true, for: .top)
+    }
+}
+
+/// Has iOS look at the clock's colour again once the bar is dark. On a busy phone iOS could look before that, and SwiftUI
+/// didn't always ask it to look again, so the clock stayed black on the brown until you left the page (#535).
+private struct ClockFollowsBar: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> Page { Page() }
+    func updateUIViewController(_ page: Page, context: Context) {}
+
+    final class Page: UIViewController {
+        private weak var bar: UINavigationBar?
+        private var watch: (any UITraitChangeRegistration)?
+
+        override func viewIsAppearing(_ animated: Bool) {
+            super.viewIsAppearing(animated)
+            guard watch == nil, let stack = navigationController else { return }
+            bar = stack.navigationBar
+            watch = stack.navigationBar.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { [weak stack] (_: UINavigationBar, _) in
+                stack?.setNeedsStatusBarAppearanceUpdate()
+            }
+        }
+
+        /// The bar can have turned dark before the watch began.
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            navigationController?.setNeedsStatusBarAppearanceUpdate()
+        }
+
+        override func viewDidDisappear(_ animated: Bool) {
+            super.viewDidDisappear(animated)
+            if let watch { bar?.unregisterForTraitChanges(watch) }
+            watch = nil
+        }
     }
 }
 
