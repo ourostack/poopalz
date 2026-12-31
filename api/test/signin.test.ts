@@ -439,7 +439,7 @@ describe("telemetry", () => {
     await env.DB.prepare("DELETE FROM shared_counts").run();
     const post = (body: object) => call("/v1/events", { body: { build: "0", ...body } });
     await post({ name: "opened" });
-    for (const name of ["opened", "opened", "drop_logged", "details_saved", "badge_earned", "had_company", "again_w2_loo", "again_w2_app", "try.pooping-lines.plops.tapped"]) expect((await post({ name, told: true })).status).toBe(202);
+    for (const name of ["opened", "opened", "drop_logged", "details_saved", "badge_earned", "had_company", "push_tapped", "again_w2_loo", "again_w2_app", "try.pooping-lines.plops.tapped"]) expect((await post({ name, told: true })).status).toBe(202);
     const { results } = await env.DB.prepare("SELECT name, count FROM shared_counts ORDER BY name").all();
     expect(results).toEqual([{ name: "again_w2_app", count: 1 }, { name: "opened", count: 2 }]);
 

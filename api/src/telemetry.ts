@@ -30,7 +30,7 @@ const TRIED = new Set([poopingLines as Experiment].flatMap(tryNames));
  * All PostHog gets, as each day's totals: how the app is used. A new count stays with us unless it's added here. Leave out
  * anything about a poo, a loo or a nudge, because the health data page promises to ask before a new company gets those.
  */
-const FOR_POSTHOG = /^(signup_done|invite_sent|invite_accepted|opened|used_this_week|pings_\w+|push_tapped|reacted_from_push|badge_tapped|(first|again_w[1248])_(app|drawing))$/;
+const FOR_POSTHOG = /^(signup_done|invite_sent|invite_accepted|opened|used_this_week|pings_\w+|badge_tapped|(first|again_w[1248])_(app|drawing))$/;
 const REPORT_KEYS = [
   "kind", "diagnosticId", "environment", "platform", "appVersion", "buildNumber", "osVersion", "deviceModel", "timestampBegin", "timestampEnd",
   "exceptionType", "signal", "exceptionCode", "terminationReason", "hangDurationMilliseconds", "frames",
