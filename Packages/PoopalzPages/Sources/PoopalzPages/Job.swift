@@ -12,7 +12,7 @@ public struct Packet {
     public init(json: Data, bytes: [Data] = []) { (self.json, self.bytes) = (json, bytes) }
 
     /// One run of bytes, for a door that carries only that: the JSON and then each byte string, every one after its length
-    /// as four bytes, the smallest first. `pages/web/src/packet.ts` and `Pages.kt` write and read the same.
+    /// as four bytes, the smallest first. `sites/app/src/packet.ts` and `Pages.kt` write and read the same.
     public init?(framed: Data) {
         var parts: [Data] = []
         var rest = framed[...]

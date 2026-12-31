@@ -4,5 +4,5 @@
 # Its tokens (ouro-base) are in src/index.css already: add those again by hand when the release changes.
 set -eo pipefail
 cd "$(dirname "$0")"
-npx shadcn add ourostack/ouro-ui/ouro-screen#v1.3.1468 --yes
-../look.sh web
+npx shadcn add ourostack/ouro-ui/{ouro-screen,page-shell}#v1.3.1468 --yes
+../../pages/look.sh web

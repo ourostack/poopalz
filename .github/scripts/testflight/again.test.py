@@ -112,8 +112,8 @@ check("nor when the app failed: running it again is again.py's to say", "no", as
 check("after a failure, a change that could be its fix does", "yes", ask(["a!"], a=["sites/com/index.html"]))
 check("and so does one to the tour's own scripts, for the tour", "yes", ask(["a!"], untested.TOUR, a=[".github/scripts/duo/pose.sh"]))
 check("which a site can't fix", "no", ask(["a!"], untested.TOUR, a=["sites/com/index.html", "distribution/x.json"]))
-check("nor can the pages the iPhone app doesn't draw yet", "no", ask(["a!"], untested.TOUR, a=["pages/web/src/main.tsx", "Packages/PoopalzPages/Package.swift"]))
-check("but the rules those pages share with it can", "yes", ask(["a!"], untested.TOUR, a=["pages/web/src/main.tsx", "Packages/PoopalzCore/Sources/PoopalzRules/Feed.swift"]))
+check("nor can the pages the iPhone app doesn't draw yet", "no", ask(["a!"], untested.TOUR, a=["pages/look.sh", "Packages/PoopalzPages/Package.swift"]))
+check("but the rules those pages share with it can", "yes", ask(["a!"], untested.TOUR, a=["pages/look.sh", "Packages/PoopalzCore/Sources/PoopalzRules/Feed.swift"]))
 check("a site change on an app nobody tested does", "yes", ask(["a"], a=["Poopalz/B.swift", "sites/com/index.html"]))
 check("an app change does", "yes", ask(["a"], a=["Poopalz/B.swift"]))
 check("a changed test does", "yes", ask(["a"], a=["PoopalzUITests/U.swift"]))
@@ -126,7 +126,7 @@ check("a pull request that changes only a site, or Ouro UI's record, takes no Ma
 for path in (".github/workflows/deploy-workers.yml", ".github/workflows/server-and-sites.yml", ".github/workflows/phones.yml", ".github/scripts/testflight/untested.py", ".github/scripts/sites/large-text.mjs",
              "scripts/how-its-going.mjs", "scripts/canary.mjs", "ouro-check.json"):
     check(f"one that changes {path}, which no phone job reads, takes no Mac", ("no", "no"), pr(path))
-check("nor does one to the pages the iPhone app doesn't draw yet", ("no", "no"), pr("pages/web/src/main.tsx", "Packages/PoopalzPages/Package.swift"))
+check("nor does one to the pages the iPhone app doesn't draw yet", ("no", "no"), pr("pages/look.sh", "Packages/PoopalzPages/Package.swift"))
 for path in ("api/src/index.ts", "scripts/walk-api.mjs", ".github/workflows/two-phones.yml"):
     check(f"one that changes {path} gets only the walk", ("no", "yes"), pr("api/README.md", path))
 for what, path in {"the app": "Poopalz/A.swift", "a test": "PoopalzTwoPhones/T.swift", "a folder nobody listed": "New/a", "the workflow they run in": ".github/workflows/ci.yml",
