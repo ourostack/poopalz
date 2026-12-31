@@ -8,5 +8,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/select-xcode
-      - run: swift test --package-path Packages/PoopalzPages --filter LocksTests
-      - run: cat Packages/PoopalzPages/Package.resolved
+      - run: swift test --package-path Packages/PoopalzLog
+      - run: cat Packages/PoopalzLog/Package.resolved

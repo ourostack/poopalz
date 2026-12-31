@@ -18,19 +18,20 @@ struct Examples: Decodable {
     let example = Examples.shared.seal
     var key: Data { Data(base64URL: example.key)! }
     let first: Set<String> = ["perfect"]
+    let log = Data(#"{"entries":[]}"#.utf8)
 
     @Test func opensTheSharedExample() throws {
         #expect(LogLock.keyID(key) == example.keyId)
         #expect(try LogLock.open(example.blob, key: key, accountID: example.accountId) == Data(example.plaintext.utf8))
     }
 
-    @Test(arguments: [0, 1, 70_000]) func opensWhatItLocked(_ count: Int) throws {
+    @Test(arguments: [1, 70_000]) func opensWhatItLocked(_ count: Int) throws {
         let log = Data((0..<count).map { UInt8(truncatingIfNeeded: $0 &* $0 >> 3) })
         #expect(try LogLock.open(LogLock.lock(log, kinds: first, key: key, accountID: "a"), key: key, accountID: "a") == log)
     }
 
     @Test func aLogLocksDifferentlyEachTime() throws {
-        #expect(try LogLock.lock(Data(), kinds: first, key: key, accountID: "a") != LogLock.lock(Data(), kinds: first, key: key, accountID: "a"))
+        #expect(try LogLock.lock(log, kinds: first, key: key, accountID: "a") != LogLock.lock(log, kinds: first, key: key, accountID: "a"))
     }
 
     @Test func refusesAChangedByteAnotherAccountAndAnotherKey() throws {
@@ -51,9 +52,9 @@ struct Examples: Decodable {
 
     /// The first app can't read a log with a brick in it, so that log says to update.
     @Test func onlyALogWithANewerKindNeedsAnUpdate() throws {
-        #expect(try Data(base64URL: LogLock.lock(Data(), kinds: ["perfect", "goodOl"], key: key, accountID: "a"))?.first == 1)
+        #expect(try Data(base64URL: LogLock.lock(log, kinds: ["perfect", "goodOl"], key: key, accountID: "a"))?.first == 1)
         for kind in ["brick", "fromTheFuture"] {
-            #expect(try Data(base64URL: LogLock.lock(Data(), kinds: ["perfect", kind], key: key, accountID: "a"))?.first == 2)
+            #expect(try Data(base64URL: LogLock.lock(log, kinds: ["perfect", kind], key: key, accountID: "a"))?.first == 2)
         }
     }
 

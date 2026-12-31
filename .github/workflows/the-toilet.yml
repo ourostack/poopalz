@@ -9,7 +9,7 @@ on:
   pull_request:
   push:
     branches: [main]
-    paths: [Packages/PoopalzPages/**, Packages/PoopalzCore/Package.swift, Packages/PoopalzCore/Sources/PoopalzRules/**, pages/**, sites/app/**, .github/actions/select-xcode/**, .github/workflows/the-toilet.yml]
+    paths: [Packages/PoopalzPages/**, Packages/PoopalzLog/**, api/test/log-vectors.json, Packages/PoopalzCore/Package.swift, Packages/PoopalzCore/Sources/PoopalzRules/**, pages/**, sites/app/**, .github/actions/select-xcode/**, .github/workflows/the-toilet.yml]
 
 permissions:
   contents: read
@@ -32,7 +32,7 @@ jobs:
         with: { fetch-depth: 2 }
       - id: look
         env:
-          READS: Packages/PoopalzPages Packages/PoopalzCore/Package.swift Packages/PoopalzCore/Sources/PoopalzRules pages sites/app .github/actions/select-xcode .github/workflows/the-toilet.yml
+          READS: Packages/PoopalzPages Packages/PoopalzLog api/test/log-vectors.json Packages/PoopalzCore/Package.swift Packages/PoopalzCore/Sources/PoopalzRules pages sites/app .github/actions/select-xcode .github/workflows/the-toilet.yml
         run: |
           # Only a clear no skips them. If this can't tell, they run.
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- $READS; then echo "pages=no" | tee -a "$GITHUB_OUTPUT"; fi
@@ -47,6 +47,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: pages/swift.sh
       - run: swift test --build-system native --package-path Packages/PoopalzPages
+      - run: swift test --build-system native --package-path Packages/PoopalzLog
 
   web:
     name: Shared pages (web)
@@ -62,8 +63,8 @@ jobs:
       - run: sites/app/build.sh
       - name: Lock and open the log in WebAssembly
         run: |
-          swift build --build-tests --build-system native --package-path Packages/PoopalzPages --scratch-path .build/tests-wasm --swift-sdk swift-6.4.4-RELEASE_wasm
-          wasmkit run --dir / .build/tests-wasm/debug/PoopalzPagesPackageTests.xctest --testing-library swift-testing --filter LocksTests | tee said.txt
+          swift build --build-tests --build-system native --package-path Packages/PoopalzLog --scratch-path .build/log-wasm --swift-sdk swift-6.4.4-RELEASE_wasm
+          wasmkit run --dir / .build/log-wasm/debug/PoopalzLogPackageTests.xctest --testing-library swift-testing | tee said.txt
           grep -q 'Test run with [1-9].* passed' said.txt
       - name: Press a reaction
         working-directory: sites/app
