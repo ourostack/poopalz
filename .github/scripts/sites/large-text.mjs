@@ -69,8 +69,14 @@ const look = (smallest) => {
         const lines = [...words.getClientRects()];
         if (!lines.length) continue;
         if (new Set(lines.map((line) => Math.round(line.top))).size > 1) faults.add(`${name} splits "${word}" over two lines`);
-        for (const line of lines) tap(line.x + line.width / 2, line.y + line.height / 2, `word "${word}"`);
-        // Send's words sit on a shape wider than the button they're in.
+        // Send's words sit on a shape of their own, wider than the button they're in.
+        let shape = text.parentElement;
+        while (shape !== button && getComputedStyle(shape).backgroundColor === "rgba(0, 0, 0, 0)") shape = shape.parentElement;
+        const s = shape.getBoundingClientRect();
+        for (const line of lines) {
+          if (line.left < s.left - 0.5 || line.right > s.right + 0.5) faults.add(`the word "${word}" of ${name} runs out of it`);
+          for (const x of [line.left + 1, line.x + line.width / 2, line.right - 1]) tap(x, line.y + line.height / 2, `word "${word}"`);
+        }
         for (let part = text.parentElement; part !== button; part = part.parentElement) onScreen(part.getBoundingClientRect());
       }
     }
