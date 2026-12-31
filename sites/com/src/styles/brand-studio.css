@@ -2,7 +2,7 @@
 :root { --caramel: #9b6c47; --body-dark: #693f19; --body-low: #7c522e; --cocoa: #441400; --teal: #61afae; --spring: cubic-bezier(.34, 1.56, .64, 1); }
 
 .toc { display: flex; flex-wrap: wrap; gap: calc(var(--spacing) * 1) calc(var(--spacing) * 5); margin-bottom: calc(var(--spacing) * 6); }
-.toc a, .files a, .card a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+.toc a, .files a, .card > a { display: inline-flex; align-items: center; min-height: 2.75rem; }
 .hero-stage :is(img, svg), .stage svg, .loop svg { display: block; width: 100%; height: auto; overflow: visible; }
 
 /* Cards of one kind, as many across as fit. */
