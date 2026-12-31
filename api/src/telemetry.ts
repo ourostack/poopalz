@@ -26,22 +26,25 @@ const EVENTS = [
 const COMING_BACK = /^(first|again_w[1248])_(app|loo|drawing)$|^used_this_week$/;
 /** What's being tried, and what each version may count. The app reads the same files. */
 const TRIED = new Set([poopingLines as Experiment].flatMap(tryNames));
-/** What PostHog never gets, not even as a total and whoever said yes: poos, and what somebody noted about one. */
-const OURS_ALONE = /^(drop_logged|send_sheet|details_saved|details_skipped|kept_picture)$|\.logged$/;
+/**
+ * All PostHog gets, as each day's totals: how the app is used. A new count stays with us unless it's added here. Leave out
+ * anything about a poo, a loo or a nudge, because the health data page promises to ask before a new company gets those.
+ */
+const FOR_POSTHOG = /^(signup_done|invite_sent|invite_accepted|opened|used_this_week|pings_\w+|push_tapped|reacted_from_push|badge_tapped|(first|again_w[1248])_(app|drawing))$/;
 const REPORT_KEYS = [
   "kind", "diagnosticId", "environment", "platform", "appVersion", "buildNumber", "osVersion", "deviceModel", "timestampBegin", "timestampEnd",
   "exceptionType", "signal", "exceptionCode", "terminationReason", "hangDurationMilliseconds", "frames",
 ];
 
-/** `agreed`: whoever has that phone said yes to PostHog getting totals. Without it, only we count. */
+/** `told`: whoever has that phone has been told that PostHog gets these totals. Without it, only we count. */
 export async function postEvents(c: Ctx): Promise<Response> {
   const body = await readJson(c.request);
-  onlyKeys(body, ["name", "build", "agreed"]);
+  onlyKeys(body, ["name", "build", "told"]);
   if (!EVENTS.includes(body.name as string) && !COMING_BACK.test(String(body.name)) && !TRIED.has(body.name as string)) throw new ApiError(400, "invalid_event", "The app doesn't count that.");
   if (typeof body.build !== "string" || !/^[0-9.]{1,20}$/.test(body.build)) throw new ApiError(400, "invalid_build", "build must be a build number.");
   await enforce(c.env.DB, [[LIMITS.telemetryPerIp, clientIp(c.request)]]);
   await addOne(c.env.DB, body.name as string, body.build);
-  if (body.agreed === true && !OURS_ALONE.test(body.name as string)) await share(c.env.DB, body.name as string);
+  if (body.told === true && FOR_POSTHOG.test(body.name as string)) await share(c.env.DB, body.name as string);
   return json({ ok: true }, 202);
 }
 
