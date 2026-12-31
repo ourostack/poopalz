@@ -26,7 +26,7 @@ public enum InviteLink {
     /// The invite code in a link the app was opened with (https://poopalz.com/p/CODE, www., or poopalz://p/CODE).
     public static func code(from url: URL) -> String? {
         let parts = url.pathComponents.filter { $0 != "/" }
-        if url.scheme == "poopalz" {
+        if url.scheme?.lowercased() == "poopalz" {
             // poopalz://p/CODE puts "p" in the host.
             if url.host == "p", let code = parts.first { return clean(code) }
             if parts.count >= 2, parts[0] == "p" { return clean(parts[1]) }
@@ -38,13 +38,25 @@ public enum InviteLink {
         return clean(parts[1])
     }
 
-    /// A code typed or pasted by a person: a bare code or a whole link.
-    public static func code(fromInput input: String) -> String? {
-        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.contains("/"), let url = URL(string: trimmed.hasPrefix("http") || trimmed.hasPrefix("poopalz:") ? trimmed : "https://\(trimmed)") {
-            return code(from: url)
+    /// Whether this is a pal's invite link, even one so mangled that `code(from:)` finds no code in it.
+    public static func isInvite(_ url: URL) -> Bool {
+        let parts = url.pathComponents.filter { $0 != "/" }
+        switch url.scheme?.lowercased() {
+        case "poopalz": return url.host == "p" || (url.host ?? "").isEmpty && parts.first == "p"
+        case "https", "http": return [host, "www.\(host)"].contains(url.host?.lowercased()) && parts.first == "p"
+        default: return false
         }
-        return clean(trimmed)
+    }
+
+    /// A code typed or pasted by a person: a bare code, a link, or the whole message a link came in.
+    public static func code(fromInput input: String) -> String? {
+        let words = input.split(whereSeparator: \.isWhitespace)
+        for word in words where word.contains("/") {
+            let link = word.trimmingCharacters(in: CharacterSet(charactersIn: "<>()[]\"'“”‘’.,;:!?"))
+            let hasScheme = ["http://", "https://", "poopalz:"].contains { link.lowercased().hasPrefix($0) }
+            if let url = URL(string: hasScheme ? link : "https://\(link)"), let code = code(from: url) { return code }
+        }
+        return words.count == 1 ? clean(String(words[0])) : nil
     }
 
     /// Codes are 8 lowercase characters; the API takes any case, so we send them lowercased.

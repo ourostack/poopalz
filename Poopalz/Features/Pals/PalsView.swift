@@ -11,6 +11,7 @@ struct PalsView: View {
     @State private var asking = false
     @OuroKeptState private var showingCode: Int? = nil
     @State private var replacingLink = false
+    @State private var scroll = ScrollPosition()
 
     /// A way to part with a pal, waiting for a yes.
     private struct Parting: Equatable {
@@ -47,6 +48,11 @@ struct PalsView: View {
         PoopalzStack {
             ScrollView {
                 VStack(spacing: 0) {
+                    if model.inviteIsDead {
+                        DeadInviteNote()
+                            .padding(.horizontal, 20)
+                            .padding(.top, 16)
+                    }
                     requests
                     list
                     inviteCard
@@ -62,6 +68,8 @@ struct PalsView: View {
                 }
                 .padding(.bottom, 24)
             }
+            .scrollPosition($scroll)
+            .onChange(of: model.deadInvites) { scroll.scrollTo(edge: .top) }
             .background(Palette.cream)
             .refreshable { await model.refreshPals() }
             .poopalzTopBar("My Pals")
@@ -76,6 +84,8 @@ struct PalsView: View {
         }
         .ouroFoldSheet(isPresented: model.sheet($addSheet), surface: Palette.cream, closeLabel: nil) { AddPalSheet() }
         .ouroFoldSheet(isPresented: model.sheet($showingCode), surface: Palette.cream) { if let account = model.account { InviteCodeSheet(account: account) } }
+        // Turning the page, or opening an invite, is a no to whatever was being asked.
+        .onChange(of: model.visit) { (asking, replacingLink) = (false, false) }
         .poopalzConfirm("Get a new link?", isPresented: $replacingLink, description: "Your old link and code stop working. Your pals stay your pals.", confirmLabel: "Get a new link") {
             try await model.newInviteLink()
             toast("New link, who dis", tone: .success)
@@ -85,13 +95,15 @@ struct PalsView: View {
             if parting.way == .remove { try await model.removePal(parting.pal) } else { try await model.block(parting.pal, report: parting.way == .report) }
             toast(parting.way == .report ? "Thanks. We'll take a look." : "\(parting.pal.name) is gone", tone: .secondary)
         }
-        .poopalzConfirm("Add a pal?", isPresented: Binding(get: { model.pendingInvite != nil }, set: { if !$0 { model.pendingInvite = nil } }),
+        .poopalzConfirm("Add a pal?", isPresented: Binding(get: { model.offersInvite }, set: { if !$0 { model.pendingInvite = nil } }),
                            description: model.inviter.map { "\($0.name) (@\($0.handle)) sent you their link. You'll each know when the other one goes." }
                                ?? "Someone sent you their link. You'll each know when the other one goes.",
                            confirmLabel: "Add pal") {
             if let invite = model.pendingInvite {
-                let pal = try await model.addPal(code: invite)
-                toast("\(pal.name) is your pal now 🙌", tone: .success)
+                do {
+                    let pal = try await model.addPal(code: invite)
+                    toast("\(pal.name) is your pal now 🙌", tone: .success)
+                } catch let error as PoopalzServiceError where error.isUnknownInvite { model.inviteDied(invite) }
             }
         }
     }

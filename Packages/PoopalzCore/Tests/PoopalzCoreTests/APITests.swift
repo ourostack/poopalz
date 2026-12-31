@@ -12,6 +12,7 @@ import Testing
         ("https://www.poopalz.com/p/K3X9QA2M/", "k3x9qa2m"),
         ("http://poopalz.com/p/k3x9qa2m?ref=x", "k3x9qa2m"),
         ("poopalz://p/k3x9qa2m", "k3x9qa2m"),
+        ("POOPALZ://p/k3x9qa2m", "k3x9qa2m"),
     ])
     func linksParse(url: String, code: String) {
         #expect(InviteLink.code(from: URL(string: url)!) == code)
@@ -20,6 +21,17 @@ import Testing
     @Test(arguments: ["https://example.com/p/ABC123", "https://poopalz.com/q/ABC123", "https://poopalz.com/p/", "https://poopalz.org/p/ABC"])
     func otherLinksDont(url: String) {
         #expect(InviteLink.code(from: URL(string: url)!) == nil)
+    }
+
+    @Test(arguments: ["https://poopalz.com/p/", "https://www.poopalz.com/p/k3x9qa2m)", "poopalz://p/k!", "poopalz://p"])
+    func aMangledInviteIsStillAnInvite(url: String) {
+        #expect(InviteLink.isInvite(URL(string: url)!))
+        #expect(InviteLink.code(from: URL(string: url)!) == nil)
+    }
+
+    @Test(arguments: ["https://example.com/p/k3x9qa2m", "https://poopalz.com/q/k3x9qa2m", "https://poopalz.com/", "poopalz://drop/coffee", "poopalz://pooping/worked"])
+    func noOtherLinkIsAnInvite(url: String) {
+        #expect(!InviteLink.isInvite(URL(string: url)!))
     }
 
     @Test func emailsGoOutAsTheHashTheAPIExpects() {
@@ -37,6 +49,9 @@ import Testing
         #expect(InviteLink.code(fromInput: "  ABCD1234 \n") == "abcd1234")
         #expect(InviteLink.code(fromInput: "poopalz.com/p/xyz78901") == "xyz78901")
         #expect(InviteLink.code(fromInput: "https://poopalz.com/p/XYZ78901") == "xyz78901")
+        #expect(InviteLink.code(fromInput: "\(InviteLink.words(handle: "nina")) \(InviteLink.url(for: "nina4242", contact: "+15550100"))") == "nina4242")
+        #expect(InviteLink.code(fromInput: "Get it at https://example.com/p/nope\nthen tap (HTTPS://www.poopalz.com/p/nina4242).") == "nina4242")
+        #expect(InviteLink.code(fromInput: "https://example.com/p/nina4242") == nil)
         #expect(InviteLink.code(fromInput: "no spaces please") == nil)
         #expect(InviteLink.code(fromInput: "💩💩💩") == nil)
         #expect(InviteLink.code(fromInput: "") == nil)
@@ -202,9 +217,26 @@ private actor CountingProver: RequestProver {
             guard asked.contains(EmailHash.of(last)) else { return (200, Data(#"{"found":[]}"#.utf8)) }
             return (200, Data(#"{"found":[{"hash":"\#(EmailHash.of(last))","id":"u9","name":"Sam","handle":"sam"}]}"#.utf8))
         }
-        let found = try await api.findPals((100..<170).map { "+15552010\($0)" })
+        let search = await api.findPals((100..<170).map { "+15552010\($0)" })
         #expect(StubProtocol.requests.count == 2)
-        #expect(found.map(\.handle) == ["sam"])
+        #expect(search.found.map(\.handle) == ["sam"])
+        #expect(search.unchecked.isEmpty)
+    }
+
+    @Test(arguments: [0, 1, 2]) func whoeverNoAnswerCameForIsSaidToBeUnchecked(answers: Int) async throws {
+        let (api, _) = client()
+        let people = (100..<250).map { "+15552010\($0)" }
+        let first = EmailHash.of(people[0])
+        StubProtocol.handler = { request in
+            let asked = String(decoding: request.httpBody ?? Data(), as: UTF8.self)
+            guard let batch = (0..<3).first(where: { asked.contains(EmailHash.of(people[$0 * 50])) }), batch < answers else {
+                return (429, Data(#"{"error":{"code":"rate_limited","message":"Slow down."}}"#.utf8))
+            }
+            return (200, Data((batch == 0 ? #"{"found":[{"hash":"\#(first)","id":"u9","name":"Sam","handle":"sam"}]}"# : #"{"found":[]}"#).utf8))
+        }
+        let search = await api.findPals(people)
+        #expect(search.found.map(\.handle) == (answers > 0 ? ["sam"] : []))
+        #expect(search.unchecked == Set(people[(answers * 50)...]))
     }
 
     @Test func openingAnInviteSaysWhosAskingWhenThatsKnown() async throws {

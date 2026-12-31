@@ -450,14 +450,102 @@ struct AppModelTests {
 
     @Test func aPastedInviteCountsOnlyWithAPalBehindIt() async throws {
         let model = model(FakePoopalzService(seed: .init(invites: FakePoopalzService.Seed.crowd().invites)))
-        #expect(await !model.claimInvite("groceries"))
+        #expect(await !model.claimInvite("milk and eggs"))
         #expect(model.pendingInvite == nil)
+        #expect(!model.inviteIsDead)
+        #expect(await model.claimInvite("groceries"))
+        #expect(model.pendingInvite == nil)
+        #expect(model.inviteIsDead)
         #expect(await model.claimInvite("https://poopalz.com/p/nina4242"))
+        #expect(!model.inviteIsDead)
         #expect(model.inviter?.name == "Nina")
         #expect(model.pendingInvite == "nina4242")
         try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
         try await model.createAccount(name: "Ari", handle: "turd_ferguson")
         #expect(model.step == .duo)
+    }
+
+    @Test(arguments: ["nina4242", "goneaway"], [false, true])
+    func aPastedInviteNobodyCouldCheckIsKeptUntilItsAnswered(code: String, byHand: Bool) async throws {
+        let isReal = code == "nina4242"
+        let fake = FakePoopalzService(seed: .init(invites: FakePoopalzService.Seed.crowd().invites))
+        let model = model(fake)
+        await fake.setOffline(true)
+        #expect(await model.claimInvite("\(InviteLink.words(handle: "nina")) \(InviteLink.url(for: code, contact: "+15550100"))"))
+        #expect(model.pendingInvite == code)
+        #expect(model.inviteUnanswered)
+        #expect(!model.inviteIsDead, "no answer isn't a no")
+        let relaunched = self.model(fake)
+        await relaunched.checkInvite()
+        #expect(relaunched.pendingInvite == code && relaunched.inviteUnanswered, "it's still there when the app opens again")
+        await fake.setOffline(false)
+        if byHand { await model.checkInvite() }
+        for _ in 0..<1000 where model.inviter == nil && !model.inviteIsDead { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(model.inviteIsDead == !isReal)
+        #expect(!model.inviteUnanswered)
+        #expect(model.inviter?.name == (isReal ? "Nina" : nil))
+        #expect(model.pendingInvite == (isReal ? code : nil))
+    }
+
+    @Test func aPastedInviteOutlivesTheAppBeingClosedBeforeTheAnswer() async throws {
+        let fake = FakePoopalzService(seed: .init(invites: FakePoopalzService.Seed.crowd().invites))
+        let model = model(fake)
+        await fake.holdAnswers(true)
+        let asking = Task { await model.claimInvite("https://poopalz.com/p/nina4242") }
+        try await wait { await fake.heldCount == 1 }
+        await fake.holdNoMoreAnswers()
+        let relaunched = self.model(fake)
+        await relaunched.resumeInvite()
+        #expect(relaunched.inviter?.name == "Nina")
+        await fake.holdAnswers(false)
+        #expect(await asking.value)
+    }
+
+    enum Meanwhile: CaseIterable { case signsUp, signsIn, dies, tapsAnother }
+
+    /// The first answer comes, or never does, after the invite has been dealt with another way.
+    @Test(arguments: Meanwhile.allCases, [false, true])
+    func aLateAnswerAboutAPastedInviteChangesNothing(meanwhile: Meanwhile, comes: Bool) async throws {
+        let account = Account(id: "ari", name: "Ari", handle: "ari", inviteCode: "codeari", signIns: ["apple"])
+        let fake = FakePoopalzService(seed: .init(invites: FakePoopalzService.Seed.crowd().invites), account: meanwhile == .signsIn ? account : nil)
+        let model = model(fake)
+        let code = meanwhile == .dies ? "goneaway" : "nina4242"
+        await fake.holdAnswers(true)
+        let asking = Task { await model.claimInvite(code) }
+        try await wait { await fake.heldCount == 1 }
+        await fake.holdNoMoreAnswers()
+        switch meanwhile {
+        case .signsUp:
+            try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+            try await model.createAccount(name: "Ari", handle: "turd_ferguson")
+        case .signsIn: try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        case .dies: await model.checkInvite()
+        case .tapsAnother:
+            model.open(URL(string: "https://poopalz.com/p/goneaway")!)
+            try await wait { model.inviteIsDead }
+        }
+        let gone = meanwhile == .dies || meanwhile == .tapsAnother
+        #expect(model.pals.map(\.name) == (gone ? [] : ["Nina"]))
+        if !comes { await fake.setOffline(true) }
+        await fake.holdAnswers(false)
+        #expect(await asking.value)
+        #expect(model.pendingInvite == nil)
+        #expect(model.inviter == nil)
+        #expect(!model.inviteUnanswered)
+        #expect(!model.offersInvite)
+        #expect(model.inviteIsDead == gone)
+        #expect(model.pals.map(\.name) == (gone ? [] : ["Nina"]))
+    }
+
+    @Test func anInviteNobodyCouldCheckStillMakesYouPalsOnceYouJoin() async throws {
+        let fake = FakePoopalzService(seed: .init(invites: FakePoopalzService.Seed.crowd().invites))
+        let model = model(fake)
+        await fake.setOffline(true)
+        #expect(await model.claimInvite("nina4242"))
+        await fake.setOffline(false)
+        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        try await model.createAccount(name: "Ari", handle: "turd_ferguson")
+        #expect(model.pals.map(\.name) == ["Nina"])
     }
 
     @Test func anInviteWaitsUntilItsPalJoins() async throws {
@@ -1715,6 +1803,165 @@ struct AppModelTests {
         model.pendingInvite = nil
         model.open(URL(string: "https://example.com/p/nina4242")!)
         #expect(model.pendingInvite == nil)
+    }
+
+    @Test func aDeadInviteLinkSaysSoWithoutOfferingAPal() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        await join(model)
+        // However slow the machine, only the answer can end the wait.
+        model.answerPatience = .seconds(600)
+        model.open(URL(string: "https://poopalz.com/p/goneaway")!)
+        var offered = false
+        try await wait { offered = offered || model.offersInvite; return model.inviteIsDead }
+        #expect(!offered)
+        #expect(!model.offersInvite)
+        #expect(self.model(fake).pendingInvite == nil, "it isn't asked about again next time")
+        // The next link starts over.
+        model.open(URL(string: "https://poopalz.com/p/nina4242")!)
+        #expect(!model.inviteIsDead)
+        try await wait { model.offersInvite }
+        #expect(model.inviter?.name == "Nina")
+    }
+
+    @Test func onAPoorConnectionTheOfferWaitsForTheAnswer() async throws {
+        let links: [(String, String?)] = [("nina4242", "Nina"), ("goneaway", nil)]
+        for (code, name) in links {
+            let fake = FakePoopalzService(seed: .crowd())
+            let model = model(fake)
+            await join(model)
+            await fake.setOffline(true)
+            model.open(URL(string: "https://poopalz.com/p/\(code)")!)
+            try await wait { model.offersInvite }
+            #expect(model.inviter == nil)
+            #expect(!model.inviteIsDead, "no answer isn't a no")
+            await fake.setOffline(false)
+            // It asks again within two seconds of the last try.
+            for _ in 0..<400 where model.inviter == nil && !model.inviteIsDead { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(model.inviter?.name == name)
+            #expect(model.inviteIsDead == (name == nil))
+            #expect(model.offersInvite == (name != nil))
+        }
+    }
+
+    @Test func aMangledInviteLinkIsDeadToo() async throws {
+        let model = model()
+        for joined in [false, true] {
+            if joined { await join(model) }
+            for link in ["https://poopalz.com/p/nina4242)", "https://poopalz.com/p/", "poopalz://p/n!"] {
+                model.closeDeadInvite()
+                model.pendingInvite = "nina4242"
+                model.open(URL(string: link)!)
+                #expect(model.inviteIsDead, "\(link)")
+                #expect(model.pendingInvite == nil, "the older invite went with it")
+            }
+        }
+        model.closeDeadInvite()
+        for link in ["https://poopalz.com/p/\(model.account!.inviteCode)", "https://example.com/p/nina)", "poopalz://drop/coffee"] {
+            model.open(URL(string: link)!)
+            #expect(!model.inviteIsDead, "\(link)")
+        }
+    }
+
+    @Test func tappingADeadLinkAgainNeverOffersIt() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        await join(model)
+        await fake.holdAnswers(true)
+        let link = URL(string: "https://poopalz.com/p/goneaway")!
+        model.answerPatience = .milliseconds(100)
+        model.open(link)
+        // The second tap's wait outlasts the test, however slow the machine.
+        model.answerPatience = .seconds(600)
+        model.open(link)
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(!model.offersInvite, "the first tap's wait ended the second's")
+        await fake.holdAnswers(false)
+        try await wait { model.inviteIsDead }
+        #expect(!model.offersInvite)
+    }
+
+    @Test func aPastedInviteReplacesALinkStillBeingAskedAbout() async throws {
+        let fake = FakePoopalzService(seed: .init(invites: FakePoopalzService.Seed.crowd().invites))
+        let model = model(fake)
+        model.answerPatience = .seconds(600)
+        await fake.holdAnswers(true)
+        model.open(URL(string: "https://poopalz.com/p/goneaway")!)
+        try await wait { await fake.heldCount == 1 }
+        await fake.holdNoMoreAnswers()
+        #expect(await model.claimInvite("nina4242"))
+        #expect(model.offersInvite)
+        // The link's answer comes too late to matter.
+        await fake.holdAnswers(false)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(model.offersInvite)
+        #expect(model.inviter?.name == "Nina")
+        #expect(!model.inviteIsDead)
+    }
+
+    @Test func aDeadInviteLinkSaysSoDuringFirstRun() async throws {
+        let model = model(FakePoopalzService())
+        model.open(URL(string: "https://poopalz.com/p/goneaway")!)
+        try await wait { model.inviteIsDead }
+        #expect(model.pendingInvite == nil)
+        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        try await model.createAccount(name: "Ari", handle: "turd_ferguson")
+        model.closeDeadInvite()
+        model.open(URL(string: "https://poopalz.com/p/goneaway")!)
+        try await wait { model.inviteIsDead }
+        #expect(model.step == .duo)
+        #expect(model.stepError == nil)
+    }
+
+    @Test(arguments: ["nina4242", "goneaway"], [false, true])
+    func anInviteTappedOfflineInFirstRunIsAnsweredWhenTheNetworkIsBack(code: String, leaves: Bool) async throws {
+        let name = code == "nina4242" ? "Nina" : nil
+        let fake = FakePoopalzService(seed: .init(invites: FakePoopalzService.Seed.crowd().invites))
+        let model = model(fake)
+        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        try await model.createAccount(name: "Ari", handle: "poopalz_ari")
+        #expect(model.pals.isEmpty)
+        await fake.setOffline(true)
+        model.answerPatience = .milliseconds(10)
+        model.open(URL(string: "https://poopalz.com/p/\(code)")!)
+        try await wait { model.stepError != nil && model.offersInvite }
+        #expect(!model.inviteIsDead, "no answer isn't a no")
+        #expect(model.pendingInvite == code)
+        model.answerPatience = .seconds(600)
+        await fake.setOffline(false)
+        if leaves {
+            model.finishOnboarding()
+            #expect(!model.offersInvite, "it's asked about before it's offered")
+        }
+        // The next try can be a few seconds off.
+        for _ in 0..<1000 where !model.inviteIsDead && model.inviter == nil && model.pals.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(model.inviteIsDead == (name == nil))
+        #expect((model.inviter?.name ?? model.pals.first?.name) == name)
+        if name == nil { #expect(!model.offersInvite) }
+        if !leaves { #expect(model.stepError == nil) }
+    }
+
+    /// Turning the page or `visit` would close whatever you've opened since, and lose what you've typed there.
+    @Test(arguments: [false, true]) func aLateAnswerInFirstRunLeavesWhatYouOpenedAlone(leaves: Bool) async throws {
+        let fake = FakePoopalzService()
+        let model = model(fake)
+        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        try await model.createAccount(name: "Ari", handle: "poopalz_ari")
+        await fake.holdAnswers(true)
+        model.open(URL(string: "https://poopalz.com/p/goneaway")!)
+        try await wait { await fake.heldCount >= 1 }
+        if leaves { model.finishOnboarding() }
+        let (tab, visit) = (model.tab, model.visit)
+        await fake.holdAnswers(false)
+        try await wait { model.inviteIsDead }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(model.tab == tab)
+        #expect(model.visit == visit)
+        #expect(!model.offersInvite)
+        // iOS may close the app before you've been to My Pals.
+        #expect(self.model(fake).inviteIsDead)
+        if leaves { await model.signOut() } else { model.closeDeadInvite() }
+        #expect(!self.model(fake).inviteIsDead)
     }
 
     @Test func oneReactionEachAndTapAgainToTakeItOff() async throws {

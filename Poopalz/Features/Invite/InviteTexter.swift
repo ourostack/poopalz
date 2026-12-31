@@ -9,17 +9,34 @@ import PoopalzCore
 final class InviteTexter: NSObject, CNContactPickerDelegate, MFMessageComposeViewControllerDelegate {
     /// The people picked, when there's more to do than text one of them.
     var picked: [Picked] = []
+    /// Why the last text from the list couldn't be started.
+    private(set) var problem: String?
     /// The visit to the page the picks were made on; see `AppModel.sheet(_:)`.
     private(set) var visit: Int?
 
     struct Picked: Identifiable, Equatable {
         let id = UUID()
         var person: AppModel.Invitee
+        /// Every number and email they could have signed up with.
+        let ways: [String]
         /// Their handle, when they're already here and let pals find them.
-        var handle: String?
+        private(set) var handle: String?
+        /// No answer came, so they may be here.
+        private(set) var unchecked = false
+
+        init(person: AppModel.Invitee, ways: [String], search: PalSearch) {
+            (self.person, self.ways) = (person, ways)
+            take(search)
+        }
+
+        mutating func take(_ search: PalSearch) {
+            let hashes = ways.map(EmailHash.of)
+            handle = search.found.first { hashes.contains($0.hash) }?.handle
+            unchecked = handle == nil && !search.unchecked.isDisjoint(with: ways)
+        }
     }
 
-    private var model: AppModel?
+    var model: AppModel?
     /// The page the picker opens over.
     weak var page: UIViewController?
     private var words = ""
@@ -86,21 +103,36 @@ final class InviteTexter: NSObject, CNContactPickerDelegate, MFMessageComposeVie
         Task { @MainActor in await look(for: people) }
     }
 
+    /// Whether an invite to someone is out.
+    func invited(_ person: AppModel.Invitee) -> Bool {
+        guard let model else { return false }
+        return model.waiting.contains { model.invited[$0.code]?.contact == person.contact }
+    }
+
+    /// Someone you've texted has their invite, so it no longer matters.
+    func isUnchecked(_ pick: Picked) -> Bool { pick.unchecked && !invited(pick.person) }
+
+    /// Asks again about everyone no answer came for.
+    func lookAgain() async {
+        let asked = picked.filter(\.unchecked)
+        guard let model, !asked.isEmpty else { return }
+        let search = await model.api.findPals(asked.flatMap(\.ways))
+        // The list can have closed, or be another one by now.
+        for index in picked.indices where asked.contains(where: { $0.id == picked[index].id }) { picked[index].take(search) }
+    }
+
     /// One person who isn't here goes straight to Messages. Otherwise you get a list to add or text them from.
     private func look(for people: [(AppModel.Invitee, [String])]) async {
         let visit = model?.visit
         let ways = people.flatMap(\.1)
-        let found = ways.isEmpty ? [] : (try? await model?.api.findPals(ways)) ?? []
-        let list = people.map { person, ways in
-            let hashes = ways.map(EmailHash.of)
-            return Picked(person: person, handle: found.first { hashes.contains($0.hash) }?.handle)
-        }
+        let search = await ways.isEmpty ? PalSearch() : model?.api.findPals(ways) ?? PalSearch()
+        let list = people.map { person, ways in Picked(person: person, ways: ways, search: search) }
         // A sheet opened before the picker is gone never shows.
         while page?.presentedViewController != nil { try? await Task.sleep(for: .milliseconds(50)) }
         // They've gone to another page, or tapped "pooping?".
         guard model?.visit == visit else { return }
-        if list.count == 1, list[0].handle == nil { return await invite(list[0].person) }
-        (picked, self.visit) = (list, visit)
+        if list.count == 1, list[0].handle == nil, !list[0].unchecked { return await invite(list[0].person) }
+        (picked, self.visit, problem) = (list, visit, nil)
     }
 
     /// Your one link, any way you like. Unlike `ShareLink`, this hears whether it went anywhere.
@@ -111,6 +143,7 @@ final class InviteTexter: NSObject, CNContactPickerDelegate, MFMessageComposeVie
     }
 
     func invite(_ person: AppModel.Invitee) async {
+        problem = nil
         do {
             guard let model else { return }
             let (account, visit) = (model.account?.id, model.visit)
@@ -122,7 +155,10 @@ final class InviteTexter: NSObject, CNContactPickerDelegate, MFMessageComposeVie
             compose("\(words) \(InviteLink.url(for: invite.code, contact: person.contact))", to: person.contact) { sent in
                 if sent { model.inviteSent(invite) } else { Task { try? await model.cancelInvite(invite.code) } }
             }
-        } catch { failed(error.localizedDescription) }
+        } catch {
+            // The list covers the page, so it says so itself.
+            if picked.isEmpty { failed(error.localizedDescription) } else { problem = error.localizedDescription }
+        }
     }
 
     private func compose(_ body: String, to contact: String?, closed: @escaping (Bool) -> Void) {
