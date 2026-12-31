@@ -74,7 +74,7 @@ jobs:
         working-directory: sites/com
         run: npx --yes wrangler@4 deploy
 
-      # Static, so nothing that goes wrong above holds it back.
+      # It calls nothing of ours, so it goes out even when the API or poopalz.com doesn't.
       - name: Deploy poopalz.org
         if: ${{ !cancelled() && steps.sites.outcome == 'success' }}
         working-directory: sites/org
