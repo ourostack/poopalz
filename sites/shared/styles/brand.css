@@ -93,8 +93,8 @@ sup { line-height: 0; }
 .pairs > * > :first-child { margin-top: 0; }
 .pairs { margin-top: calc(var(--spacing) * 12); }
 
-/* A real picture of the app, cut at the bottom where the rest of the screen adds nothing. */
-.shot { display: block; width: 100%; max-width: 20rem; height: auto; margin-inline: auto; aspect-ratio: 750 / 1300; object-fit: cover; object-position: 50% 0; border: 1px solid var(--border); border-radius: var(--radius-ouro-4xl); }
+/* A real picture of the app: the whole screen, since a cut one with a phone's round corners looks broken. */
+.shot { display: block; width: 100%; max-width: 20rem; height: auto; margin-inline: auto; border: 1px solid var(--border); border-radius: var(--radius-ouro-4xl); }
 
 .ouro-site-foot { --muted: #441400; --foreground: #fcf5eb; --muted-foreground: #fcf5eb; --ring: #fcf5eb; --primary: #fcf5eb; margin-top: calc(var(--spacing) * 8); color: var(--foreground); }
 /* Each list has its heading on a row of its own, so the links line up at every width. */

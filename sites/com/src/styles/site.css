@@ -62,8 +62,9 @@ main > section > .ouro-page > h2:first-child, main h2:first-child { margin-top: 
 
 /* The app's wheel (PooWheel.swift), in its own measure: the wheel is 400 across, so a hundredth of its width is 4. The ring
    turns (app.js rotates it with the SVG transform attribute, which pivots on the viewBox origin, the ring's exact centre).
-   The middle doesn't: it's the Send button, over the dial. The colors are the same at night, as the app's are. */
-.wheel { --background: #fcf5eb; --primary: #71421d; --primary-foreground: #fcf5eb; position: relative; width: min(100%, 26rem); aspect-ratio: 1; container-type: inline-size; }
+   The middle doesn't: it's the Send button, over the dial. The slices and their cream edges are the same at night, as
+   the app's are. Send isn't: it takes the page's --primary, which turns caramel at night like the app's button. */
+.wheel { --background: #fcf5eb; position: relative; width: min(100%, 26rem); aspect-ratio: 1; container-type: inline-size; }
 .dial { position: relative; height: 100%; border-radius: 50%; outline-offset: 4px; }
 .dial::before { content: ""; position: absolute; inset: 2%; border-radius: 50%; background: var(--background); box-shadow: var(--ouro-shadow-float); }
 .dial svg { position: relative; display: block; width: 100%; height: 100%; overflow: visible; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
