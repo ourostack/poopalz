@@ -69,6 +69,12 @@ def runs_on_main(repo, workflow, ours):
             if r["event"] in ("push", "workflow_dispatch") and r["head_sha"] in ours]
 
 
+def settled(jobs):
+    """These jobs, without a phone GitHub never gave a Mac when a fresh Mac passed it. GitHub calls the lost one cancelled."""
+    fresh = {j["name"].replace(", on a fresh runner", "") for j in jobs if ", on a fresh runner" in j["name"] and j["conclusion"] == "success"}
+    return [j for j in jobs if not (j["name"] in fresh and j["conclusion"] == "cancelled" and not j.get("steps"))]
+
+
 def felt(jobs):
     """Did Ouro Feel pass on a shut Duo here? By the name the kit goes by; the tour's says "on an iPhone Duo"."""
     ends = {j["conclusion"] for j in jobs if " on iPhone Duo" in j["name"]} - {"skipped"}
@@ -97,7 +103,7 @@ def halves(repo, runs):
     ci, tours = [], []
     for r in runs:
         # By its attempt: another can start while this reads, and what it hasn't finished isn't this one's answer.
-        jobs = lambda n: api(f"repos/{repo}/actions/runs/{r['id']}/attempts/{n}/jobs?per_page=100")["jobs"]
+        jobs = lambda n: settled(api(f"repos/{repo}/actions/runs/{r['id']}/attempts/{n}/jobs?per_page=100")["jobs"])
         now, n = jobs(r["run_attempt"]), r["run_attempt"]
         for tour, into in ((False, ci), (True, tours)):
             v = verdict(now, tour, r["status"] == "completed")

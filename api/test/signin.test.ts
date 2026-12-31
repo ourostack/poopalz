@@ -112,6 +112,23 @@ describe("signing in with Apple", () => {
     expect(await myPals(dee.token)).toEqual([]);
     const { items } = (await call("/v1/feed", { token: res.body.token })).body;
     expect(items.map((i: { from: { id: string } }) => i.from.id).sort()).toEqual([one.id, one.id, cy.id].sort());
+  });
+
+  it("a phone that never hears it joined an account still sends what's waiting, once, from that account", async () => {
+    const [one, two, bo] = [await account("One"), await account("Two"), await account("Bo")];
+    await palUp(two, bo);
+    await apple("lost-1", { token: one.token });
+    await apple("lost-1", { token: two.token });
+    // The answer got lost, so the phone still has only its old token.
+    const waiting = () => call("/v1/drops", { token: two.token, body: { type: "goodOl", to: "all", clientId: "waiting-1", at: new Date(Date.now() - 60_000).toISOString() } });
+    const sent = await waiting();
+    expect(sent.status).toBe(201);
+    const again = await apple("lost-1", { token: two.token });
+    expect(again.body.me).toMatchObject({ id: one.id, pooCount: 1 });
+    expect((await call("/v1/drops", { token: again.body.token, body: { type: "goodOl", to: "all", clientId: "waiting-1" } })).body).toMatchObject({ duplicate: true, drop: { id: sent.body.drop.id } });
+    const { items } = (await call("/v1/feed", { token: bo.token })).body;
+    expect(items.map((i: { from: { id: string } }) => i.from.id)).toEqual([one.id]);
+    await call("/v1/me", { method: "DELETE", token: again.body.token });
     expect((await call("/v1/me", { token: two.token })).status).toBe(401);
   });
 
