@@ -78,6 +78,14 @@ private struct PickedPalsSheet: View {
                     OuroButton("Done", variant: .plain) { close() }.accessibilityIdentifier("picked.done")
                 }
                 .padding(20)
+                if texter.checkFailed {
+                    Text("Couldn't check who's already on Poopalz. You can still text them an invite.")
+                        .font(.poopalz(.footnote, weight: .medium))
+                        .foregroundStyle(Palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 12)
+                }
                 ForEach(Array(texter.picked.enumerated()), id: \.element.id) { index, pick in
                     PalRow(index: index, title: pick.person.name, subtitle: subtitle(pick)) {
                         if let handle = pick.handle {

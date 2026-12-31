@@ -1,4 +1,5 @@
 import ContactsUI
+import PoopalzCore
 import Testing
 @testable import Poopalz
 
@@ -30,6 +31,24 @@ import Testing
         page.dismiss(animated: false)
         try await until { !texter.picked.isEmpty }
         #expect(texter.picked.map(\.person.name) == ["Anna", "Kate"])
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aFailedCheckKeepsThePersonAvailableToText() async throws {
+        let fake = FakePoopalzService()
+        await fake.setOffline(true)
+        let suite = "poopalz.tests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let log = FileManager.default.temporaryDirectory.appendingPathComponent(suite).appendingPathComponent("log.json")
+        let model = AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: log), defaults: defaults)
+        let texter = InviteTexter(model: model)
+
+        texter.contactPicker(CNContactPickerViewController(), didSelect: [Self.contact("Anna")])
+        try await until { !texter.picked.isEmpty }
+        #expect(texter.checkFailed)
+        #expect(texter.picked.map(\.person.name) == ["Anna"])
+        #expect(texter.picked[0].handle == nil)
+        #expect(await fake.requestCount == 1, "a failed check must not start a text")
     }
 
     private func until(_ done: () -> Bool) async throws {
