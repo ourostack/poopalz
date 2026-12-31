@@ -5,9 +5,14 @@ import PackageDescription
 let package = Package(
     name: "PoopalzCore",
     platforms: [.iOS(.v26), .macOS(.v26)],
-    products: [.library(name: "PoopalzCore", targets: ["PoopalzCore"])],
+    products: [
+        .library(name: "PoopalzCore", targets: ["PoopalzCore"]),
+        // The rules the pages drawn on every platform need. Nothing in it may be Apple's alone.
+        .library(name: "PoopalzRules", targets: ["PoopalzRules"]),
+    ],
     targets: [
-        .target(name: "PoopalzCore", resources: [.process("Resources")]),
+        .target(name: "PoopalzRules"),
+        .target(name: "PoopalzCore", dependencies: ["PoopalzRules"], resources: [.process("Resources")]),
         .testTarget(name: "PoopalzCoreTests", dependencies: ["PoopalzCore"]),
     ]
 )

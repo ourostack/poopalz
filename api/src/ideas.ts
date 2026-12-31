@@ -1,12 +1,43 @@
+import type { Ctx } from "./context";
 import type { Env } from "./env";
-import { nowIso } from "./http";
+import { ApiError, json, nowIso, onlyKeys, readJson } from "./http";
+import { buildIdeasPush, sendPush, type Device } from "./push";
+import { LIMITS, enforce } from "./ratelimit";
+
+export interface IdeasIds { ideasCode: string | null; ideasNews: string | null }
 
 /**
  * The idea board is a service of its own (ourostack/ouro-work-substrate, docs/idea-board.md), and knows people only by a
  * random code. We make each account's, so all your phones have the same one and your ideas can go when your account does.
+ * `ideasNews` is where the board tells us there's news for them.
  */
-export async function ideasCode(db: D1Database, accountId: string): Promise<string | null> {
-  return db.prepare("UPDATE accounts SET ideas_code = COALESCE(ideas_code, lower(hex(randomblob(32)))) WHERE id = ?1 RETURNING ideas_code").bind(accountId).first<string>("ideas_code");
+export async function ideasIds(db: D1Database, accountId: string): Promise<IdeasIds> {
+  const row = await db.prepare(`UPDATE accounts SET ideas_code = COALESCE(ideas_code, lower(hex(randomblob(32)))), ideas_news = COALESCE(ideas_news, lower(hex(randomblob(32))))
+    WHERE id = ?1 RETURNING ideas_code AS ideasCode, ideas_news AS ideasNews`).bind(accountId).first<IdeasIds>();
+  return row ?? { ideasCode: null, ideasNews: null };
+}
+
+/** The board gives up on us after 10 seconds, and asks again later. */
+const NEWS_MS = 6000;
+
+/**
+ * The board says somebody has news, and never which idea. We say it on their phones. The board tries again later only when
+ * Apple or Google couldn't take it: with their pings off, or no phone, the line on Me is how they hear.
+ */
+export async function ideasNews(c: Ctx): Promise<Response> {
+  const until = Date.now() + NEWS_MS;
+  const body = await readJson(c.request);
+  onlyKeys(body, ["to", "kind", "update"]);
+  const { to, kind, update } = body;
+  if (typeof to !== "string" || (kind !== "answer" && kind !== "in")) throw new ApiError(400, "invalid_news", "That isn't news.");
+  const db = c.env.DB;
+  const { results } = await db.prepare("SELECT a.id, d.apns_token, d.environment FROM accounts a LEFT JOIN devices d ON d.account_id = a.id WHERE a.ideas_news = ?1").bind(to).all<{ id: string } & (Device | { apns_token: null })>();
+  if (results.length === 0) throw new ApiError(410, "gone", "Nobody's here any more.");
+  await enforce(db, [[LIMITS.ideasNewsPerAccount, results[0].id]]);
+  const phones = results.filter((row): row is { id: string } & Device => row.apns_token !== null);
+  const answers = [...(await sendPush(c.env, phones, buildIdeasPush(kind, update === true), until)).values()];
+  if (!answers.includes("reached") && answers.some((one) => one === "no_answer" || one === "refused")) throw new ApiError(503, "try_later", "Their phones couldn't be reached.");
+  return json({ ok: true });
 }
 
 /** Part of deleting an account, in the same batch, so its ideas are never forgotten about. */
