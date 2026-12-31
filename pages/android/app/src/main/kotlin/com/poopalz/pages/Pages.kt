@@ -6,14 +6,11 @@ import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.isSystemInDarkTheme
 import bot.ouro.ui.app.OuroApp
 import bot.ouro.ui.app.OuroAppScreen
 import bot.ouro.ui.app.OuroBrain
 import bot.ouro.ui.app.OuroPacket
 import bot.ouro.ui.hx.OuroTheme
-import bot.ouro.ui.hx.systemIncreasedContrast
-import bot.ouro.ui.hx.tokens.OuroThemeName
 
 class PagesApp : Application() {
     val pages by lazy { OuroApp(this, onProblem = { Log.e("PAGES", "problem $it") }) { SwiftBrain() } }
@@ -24,7 +21,7 @@ class PagesActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            OuroTheme(OuroThemeName.Pearl, dark = isSystemInDarkTheme(), increasedContrast = systemIncreasedContrast()) {
+            OuroTheme(AppLook) {
                 OuroAppScreen((application as PagesApp).pages)
             }
         }

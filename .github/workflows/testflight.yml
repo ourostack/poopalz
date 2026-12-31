@@ -106,10 +106,28 @@ jobs:
       prepare: |
         xcodegen generate
 
+  # GitHub ends the job of a phone it never gave a Mac as "abandoned". Feel then passes that phone on a fresh Mac, but its
+  # result stays a failure and its own answer can be lost, so the build was dropped although it had passed. This asks in the
+  # words of apple-distribution-kit's own TestFlight workflow, and starts with always() because of that lost phone.
+  felt:
+    name: Did Ouro Feel pass in the end?
+    needs: [pick, feel]
+    if: always() && needs.pick.result == 'success' && needs.pick.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: { contents: read, actions: read }
+    outputs: { passed: "${{ steps.felt.outputs.passed }}" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { repository: ourostack/apple-distribution-kit, ref: 14054ee72e9aa19e89b284927ba7a64bf9ddd0cb, persist-credentials: false }
+      - id: felt
+        env: { GH_TOKEN: "${{ github.token }}", SAID: "${{ needs.pick.outputs.felt == 'true' && 'true' || needs.feel.outputs.passed }}" }
+        run: node testflight/lane.mjs felt "${{ needs.pick.outputs.sha }}"
+
   publish:
     name: Publish to TestFlight
-    needs: [pick, feel]
-    if: ${{ !cancelled() && needs.pick.result == 'success' && needs.pick.outputs.publish == 'true' && (needs.feel.result == 'success' || needs.pick.outputs.felt == 'true') }}
+    needs: [pick, felt]
+    if: always() && needs.pick.result == 'success' && needs.felt.outputs.passed == 'true'
     permissions: { contents: write, checks: read, actions: read }
     # Xcode 27.1 is the first with the iPhone Duo's hinge APIs: an older one builds the app without its Duo layout.
     runs-on: xcode-27
@@ -245,7 +263,7 @@ jobs:
 
   outcome:
     name: How it went, on the commit
-    needs: [pick, feel, publish]
+    needs: [pick, felt, publish]
     if: always() && needs.pick.outputs.publish == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -256,11 +274,11 @@ jobs:
           SHA: ${{ needs.pick.outputs.sha }}
           OUT: ${{ needs.publish.outputs.out }}
           BUILD: ${{ needs.publish.outputs.build }}
-          FEEL: ${{ needs.feel.result }}
+          FELT: "${{ needs.felt.result }} ${{ needs.felt.outputs.passed }}"
         run: |
           # tags.py reads these words back.
           if [[ "$OUT" == success ]]; then state=success; says="Build $BUILD is on TestFlight"
-          elif [[ "$FEEL" != success && "$FEEL" != skipped ]]; then state=failure; says="Not sent: Ouro Feel didn't pass"; else state=failure; says="Publishing to TestFlight failed"; fi
+          elif [[ "$FELT" == success* && "$FELT" != "success true" ]]; then state=failure; says="Not sent: Ouro Feel didn't pass"; else state=failure; says="Publishing to TestFlight failed"; fi
           gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state="$state" -f context=TestFlight -f description="$says" \
             -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --silent
       # A run of its own, so the next build never waits for it.
