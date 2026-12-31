@@ -93,7 +93,7 @@ check("only the newest tested app counts", "yes", ask(["b", "a"], b=["Poopalz/B.
 # untested.py on pull requests: (the phones, the two-phone walk).
 def pr(*paths): return untested.proposed(paths)[0], untested.proposed(paths, [untested.WALK])[0]
 check("a pull request that changes only a site, or Ouro UI's record, takes no Mac", ("no", "no"), pr("sites/com/index.html", ".github/ouro-hx-installed.json", "api/README.md"))
-for path in (".github/workflows/deploy-workers.yml", ".github/workflows/phones.yml", ".github/scripts/testflight/untested.py", ".github/scripts/sites/large-text.mjs",
+for path in (".github/workflows/deploy-workers.yml", ".github/workflows/server-and-sites.yml", ".github/workflows/phones.yml", ".github/scripts/testflight/untested.py", ".github/scripts/sites/large-text.mjs",
              "scripts/how-its-going.mjs", "scripts/canary.mjs", "ouro-check.json"):
     check(f"one that changes {path}, which no phone job reads, takes no Mac", ("no", "no"), pr(path))
 check("nor does one to the pages the iPhone app doesn't draw yet", ("no", "no"), pr("pages/web/src/main.tsx", "Packages/PoopalzPages/Package.swift"))
