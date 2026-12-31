@@ -11,6 +11,8 @@ struct PalList: Page {
     var pals: [Pal]
     var invited: [InvitedPerson]
     var suggestions: [Suggestion]
+    /// Yours, for a pal to type in.
+    var code: String
     /// Days, weeks and months turn over by this one.
     var calendar: Calendar
 
@@ -19,17 +21,18 @@ struct PalList: Page {
             Node("Heading", "pals-title", ["text": "My Pals", "level": 1]),
             section("requests", requests.count == 1 ? "Someone wants in" : "\(requests.count) people want in", requests.map { person in
                 row("request-\(person.id)", person.name, person.handle.map { "@\($0)" }, [
-                    Node("Screen.Button", Self.yesID(person), ["label": "Be pals", "variant": "soft"]),
-                    Node("Screen.Button", Self.noID(person), ["label": "Not now", "variant": "plain"]),
+                    Node("Screen.Button", Self.yesID(person), ["label": .text("Be pals with \(person.name)"), "variant": "soft"]),
+                    Node("Screen.Button", Self.noID(person), ["label": .text("Not now, \(person.name)"), "variant": "plain"]),
                 ])
             }),
             pals.isEmpty
                 ? Node("Heading", "pals-alone", ["text": "Pooping is better with pals", "level": 2])
                 : section("yours", "Your pals (\(pals.count))", pals.map(row)),
+            Node("Text", "pals-code", ["text": .text("Your code: \(code)"), "tone": "muted"]),
             section("invited", "Who you've invited", invited.map { row("invited-\($0.id)", $0.name, words($0.status, now: now)) }),
             section("suggestions", "You might know", suggestions.map { person in
                 row("suggestion-\(person.id)", person.name, "@\(person.handle) · pals with \(person.via)", [
-                    Node("Screen.Button", Self.askID(person), ["label": "Add", "variant": "soft"]),
+                    Node("Screen.Button", Self.askID(person), ["label": .text("Add \(person.name)"), "variant": "soft"]),
                 ])
             }),
         ].compactMap(\.self))
@@ -72,10 +75,15 @@ struct PalList: Page {
         guard event.name == "press" else { return nil }
         if let person = requests.first(where: { [Self.yesID($0), Self.noID($0)].contains(event.id) }) {
             requests.removeAll { $0.id == person.id }
-            if event.id == Self.yesID(person) { pals.append(Pal(id: person.id, name: person.name, handle: person.handle, since: now)) }
+            guard event.id == Self.yesID(person) else { return nil }
+            pals.append(Pal(id: person.id, name: person.name, handle: person.handle, since: now))
+            // The order the server lists them in.
+            pals.sort { ($0.name.lowercased(), $0.handle ?? "") < ($1.name.lowercased(), $1.handle ?? "") }
         } else if let person = suggestions.first(where: { Self.askID($0) == event.id }) {
             suggestions.removeAll { $0.id == person.id }
-            invited.append(InvitedPerson(id: "@\(person.handle)", name: person.name, status: .here))
+            // Under the invites still out, over the people you asked before and the ones who said yes.
+            let place = invited.firstIndex { $0.id.hasPrefix("@") || $0.status == .pals } ?? invited.endIndex
+            invited.insert(InvitedPerson(id: "@\(person.handle)", name: person.name, status: .here), at: place)
         }
         return nil
     }
@@ -101,11 +109,12 @@ extension PalList {
         calendar.timeZone = .gmt
         var maya = Pal(id: "maya", name: "Maya", handle: "mayapapaya", best: 9)
         maya.muted = true
-        self.init(requests: [Pal(id: "noa", name: "Noa", handle: "noaconstrictor")],
+        self.init(requests: [Pal(id: "noa", name: "Noa", handle: "noaconstrictor"), Pal(id: "kim", name: "Kim", handle: "kimpossible")],
                   pals: [Pal(id: "felix", name: "Felix", handle: "felixcited", streak: 4, best: 4), maya],
                   invited: [InvitedPerson(id: "seat4sam", name: "Sam", status: .sent(now.addingTimeInterval(-3 * 60))),
                             InvitedPerson(id: "seat4ivy", name: "Ivy", status: .opened)],
                   suggestions: [Suggestion(id: "lee", name: "Lee", handle: "leewhiz", via: "Felix")],
+                  code: "pal42",
                   calendar: calendar)
     }
 }

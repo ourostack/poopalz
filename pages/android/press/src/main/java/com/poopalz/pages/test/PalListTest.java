@@ -20,11 +20,15 @@ public class PalListTest {
 
     /** What's further down isn't there to find until the page has moved up. */
     private void scrollTo(String words) {
-        for (int tries = 0; tries < 6 && !phone.hasObject(By.text(words)); tries++) {
-            phone.swipe(phone.getDisplayWidth() / 2, phone.getDisplayHeight() * 3 / 4, phone.getDisplayWidth() / 2, phone.getDisplayHeight() / 3, 40);
-            phone.waitForIdle();
-        }
+        for (int tries = 0; tries < 6 && !phone.hasObject(By.text(words)); tries++) swipeUp();
+        // What has only just come in may be cut off at the edge.
+        swipeUp();
         see(words);
+    }
+
+    private void swipeUp() {
+        phone.swipe(phone.getDisplayWidth() / 2, phone.getDisplayHeight() * 3 / 4, phone.getDisplayWidth() / 2, phone.getDisplayHeight() / 3, 40);
+        phone.waitForIdle();
     }
 
     private void press(String label) {
@@ -42,14 +46,16 @@ public class PalListTest {
         for (String look : new String[] {"light", "dark"}) {
             phone.executeShellCommand("cmd uimode night " + (look.equals("dark") ? "yes" : "no"));
             phone.executeShellCommand("am start -W -n com.poopalz.pages/.PagesActivity -a android.intent.action.VIEW -d poopalz-pages://open/pals");
-            see("Someone wants in");
+            see("2 people want in");
             see("Felix 🔥 4");
             picture(look);
-            press("Be pals");
+            press("Not now, Kim");
+            see("Someone wants in");
+            press("Be pals with Noa");
             see("Your pals (3)");
-            scrollTo("Add");
+            scrollTo("Add Lee");
             picture(look + "-further");
-            press("Add");
+            press("Add Lee");
             scrollTo("On Poopalz, hasn't said yes yet");
             picture(look + "-asked");
             phone.executeShellCommand("am force-stop com.poopalz.pages");

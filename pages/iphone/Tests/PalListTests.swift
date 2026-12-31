@@ -8,15 +8,17 @@ import XCTest
         continueAfterFailure = false
         app.launch()
         app.open(URL(string: "poopalz-pages://open/pals")!)
-        see(app.staticTexts["Someone wants in"])
+        see(app.staticTexts["2 people want in"])
         see(app.staticTexts["Felix 🔥 4"])
         picture(look)
-        app.buttons["Be pals"].tap()
+        app.buttons["Not now, Kim"].tap()
+        see(app.staticTexts["Someone wants in"])
+        app.buttons["Be pals with Noa"].tap()
         see(app.staticTexts["Your pals (3)"])
-        see(app.buttons["Add"])
-        for _ in 0..<6 where !app.buttons["Add"].isHittable { app.swipeUp() }
+        see(app.buttons["Add Lee"])
+        for _ in 0..<6 where !app.buttons["Add Lee"].isHittable { app.swipeUp() }
         picture("\(look)-further")
-        app.buttons["Add"].tap()
+        app.buttons["Add Lee"].tap()
         see(app.staticTexts["On Poopalz, hasn't said yes yet"])
         picture("\(look)-asked")
     }
