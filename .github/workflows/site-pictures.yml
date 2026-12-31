@@ -163,5 +163,5 @@ jobs:
       MISSING: ${{ needs.take.outputs.missing }}
     steps:
       - run: |
-          echo "::error::There are no new pictures of $MISSING. The step \"Take the other pages'\" says why. The sites' pictures are fine."
+          echo "::error::There are no new pictures of $MISSING. The step \"Take the other pages'\" says why. The sites' pictures are fine. To take them again, choose Re-run all jobs: this job alone only repeats what it said."
           exit 1
