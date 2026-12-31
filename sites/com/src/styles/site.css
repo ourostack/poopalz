@@ -16,8 +16,8 @@ main > section > .ouro-page > h2:first-child, main h2:first-child { margin-top: 
 .first { display: grid; padding-block: 0 !important; }
 .first .words { container-type: inline-size; padding-block: calc(var(--spacing) * 6) calc(var(--spacing) * 8); }
 .tag { font-family: var(--font-heading); font-size: 1.25rem; }
-.sitting { position: relative; order: -1; background: var(--accent); }
-/* On a phone it comes first, with the notification over the shirt, and on a short one a little of its top gives way so the button still shows. */
+.sitting { position: relative; order: -1; padding-top: 4.5rem; background: var(--accent); }
+/* On a phone it comes first. The notification sits above the drawing and only its bottom edge crosses the shirt, and on a short phone a little of the drawing's top gives way so the button still shows. */
 .sitting > img { display: block; width: 100%; height: clamp(66vw, 38svh, 75.6vw); object-fit: cover; object-position: 50% 100%; }
 .sitting .notice { position: absolute; left: max(1rem, env(safe-area-inset-left, 0px)); top: 1rem; width: clamp(min(15rem, 100% - 2rem), 100% - 7rem, 19rem); }
 @media (min-width: 960px) {
@@ -27,6 +27,7 @@ main > section > .ouro-page > h2:first-child, main h2:first-child { margin-top: 
   .first .words { align-self: center; max-width: none; padding-block: calc(var(--spacing) * 12); }
   /* .ouro-page sets its margins with !important in this layer, where !important beats any outside it. */
   @layer base { .first .words { padding-inline: calc(var(--spacing) * 20) var(--margin) !important; } }
+  .sitting { padding-top: 0; }
   .sitting > img { object-fit: cover; object-position: 100% 0; max-width: calc(var(--tall) * 1800 / 1362); height: 100%; min-height: 36rem; max-height: var(--tall); }
   .sitting .notice { left: auto; right: -2rem; top: auto; bottom: 38%; width: 19rem; }
 }
@@ -52,7 +53,7 @@ main > section > .ouro-page > h2:first-child, main h2:first-child { margin-top: 
   .notice { grid-template-columns: minmax(0, 1fr); padding: 4vw; }
   .notice img { grid-row: auto; }
   .notice b { flex-wrap: wrap; row-gap: 0; }
-  .sitting { display: grid; }
+  .sitting { display: grid; padding-top: 0; }
   .sitting > img { order: 1; }
   .sitting .notice { position: static; width: auto; margin: 5vw; }
 }
@@ -105,7 +106,14 @@ main > section > .ouro-page > h2:first-child, main h2:first-child { margin-top: 
 .shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 5rem), 1fr)); gap: calc(var(--spacing) * 4) calc(var(--spacing) * 6); margin: 0; padding: 0; list-style: none; }
 .shots li { margin: 0; text-align: center; }
 .shots p { margin: calc(var(--spacing) * 3) 0 0; }
-@media (width < 640px) { .shots .shot { border-radius: var(--radius-ouro-2xl); } }
+.pictures-first > .shots { order: 0; }
+@media (min-width: 960px) { .pictures-first > .shots { order: -1; } }
+/* Side by side they're too small to read on a phone, so there they're bigger, in a row you swipe, with the next one showing at the window's edge. */
+@media (width < 640px) {
+  .shots { display: flex; overflow-x: auto; scroll-snap-type: x proximity; margin-inline: calc(-1 * var(--ouro-page-inset)); padding-inline: var(--ouro-page-inset); scroll-padding-inline: var(--ouro-page-inset); }
+  .shots li { flex: none; width: min(68vw, 17rem); scroll-snap-align: start; }
+}
+.shots:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 
 /* The high-five: when you press the pals. SVG elements transform from the viewBox's 0 0 unless told otherwise, so each
    animated group gets transform-box: fill-box and an explicit origin: a pal pivots on its own feet, the lines on the hands. */
