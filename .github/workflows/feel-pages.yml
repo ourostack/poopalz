@@ -1,0 +1,35 @@
+name: Feel pages against each other
+
+# Ouro Feel reads every page of both sites at once, as a pull request leaves them, for two lines that can't both be true or a page
+# that leaves out what another says. It tells whoever is building in one comment, only when the change brought it in, and blocks
+# nothing.
+on:
+  pull_request:
+    paths: ["sites/**", ".github/workflows/feel-pages.yml"]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: feel-pages-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pages:
+    uses: ourostack/ouro-ui/.github/workflows/feel-pages.yml@0ab6dad69671d30dab1b783eb3873724d5c6e350
+    with:
+      tools_ref: 0ab6dad69671d30dab1b783eb3873724d5c6e350
+      # As the sites' own checks serve them (server-and-sites.yml), both at once.
+      serve: |
+        (cd sites && npm ci --no-audit --no-fund && npm run build:com && npm run build:org)
+        port=8787
+        for site in com org; do
+          (cd "sites/$site" && nohup npx --yes wrangler@4.176.0 dev --ip 127.0.0.1 --port $port --inspector-port $((port + 1000)) > "$RUNNER_TEMP/$site.log" 2>&1 &)
+          curl -sf -o /dev/null --retry 90 --retry-delay 1 --retry-all-errors "http://127.0.0.1:$port/" || { cat "$RUNNER_TEMP/$site.log"; exit 1; }
+          port=$((port + 1))
+        done
+      addresses: http://127.0.0.1:8787=https://poopalz.com http://127.0.0.1:8788=https://poopalz.org
+      note: "Poopalz is an iPhone app for friends who tell each other when they poop. poopalz.com is the app's site; poopalz.org is its gut health site, which also holds the privacy policy."
+    secrets:
+      COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
