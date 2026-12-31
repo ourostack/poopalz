@@ -1,5 +1,6 @@
 import Foundation
 @testable import Locks
+import PoopalzRules
 import Testing
 
 /// The examples every platform's tests open, from api/test/log-vectors.json.
@@ -33,7 +34,13 @@ struct Examples: Decodable {
 
     @Test(arguments: Examples.shared.locked.indices) func opensWhatEachPlatformLocked(_ index: Int) throws {
         let (made, bowl) = (Examples.shared.locked[index], Examples.shared.bowl)
-        #expect(try LogLock.open(made.log, key: key, accountID: example.accountId) == Data(example.plaintext.utf8), "\(made.by)")
+        // An iPhone writes a log's fields in any order, so it's the log that has to match, read as the backup reads it.
+        func read(_ json: Data) throws -> GutLog {
+            var reader = LogReader([UInt8](json))
+            while !reader.step(1000) {}
+            return try reader.get()
+        }
+        #expect(try read(LogLock.open(made.log, key: key, accountID: example.accountId)) == read(Data(example.plaintext.utf8)), "\(made.by)")
         let details = try BowlLock.open(made.bowl, key: #require(Data(base64URL: bowl.key)), from: bowl.from, to: bowl.to, drop: bowl.drop)
         #expect(details.starts(with: Data(bowl.plaintext.utf8)), "\(made.by)")
     }
