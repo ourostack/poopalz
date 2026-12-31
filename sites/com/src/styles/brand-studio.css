@@ -25,6 +25,8 @@
 .sizes { grid-auto-flow: column; justify-content: center; gap: calc(var(--spacing) * 5); }
 .sizes .s120 { width: 120px; } .sizes .s48 { width: 48px; } .sizes .s24 { width: 24px; }
 
+/* The shadow one of these warns against would spill past its card's corner. */
+.dont { overflow: hidden; }
 .dont > p::before, .dont > .plate + p::before { content: "✕ "; color: var(--destructive); font-weight: 800; }
 .x-stretch { transform: scale(1.1, .55); }
 .x-tilt { transform: rotate(-14deg); }
