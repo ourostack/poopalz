@@ -13,7 +13,7 @@ import XCTest
         press("😷 Stanky")
         see(app.staticTexts["“Bada-Bing, Bada-Boom, Sam has cleared the room 😷💩”"])
         press("🎲 Another line")
-        see(app.staticTexts["“🕯️ Sam needs a candle. Maybe two. 😷”"])
+        see(app.staticTexts["“🕯️ Sam needs a candle. Maybe two.\u{00A0}😷”"])
         press("Pick who gets it")
         press("Maya")
         see(app.staticTexts["To Maya"])

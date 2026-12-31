@@ -19,8 +19,8 @@ struct Wheel: Page {
     /// Which line you last sent for each kind, so the next one starts at another.
     private var last: [PooType: Int] = [:]
     private var isChoosing = false
-    /// You haven't said how your last one went.
-    private var isUnasked = false
+    /// When your last one went, until you've been asked how it was. A 🚨 hasn't gone anywhere yet.
+    private var unasked: Date?
     private var go: Go?
 
     init(name: String, pals: [PersonRef]) { (self.name, self.pals) = (name, pals) }
@@ -34,26 +34,26 @@ struct Wheel: Page {
 
     mutating func hear(_ event: Event, now: Date) -> Job? {
         switch (event.name, event.id) {
-        case ("returned", "how"): isUnasked = false
+        case ("returned", "how"): unasked = nil
         case ("press", "drop-choose"): isChoosing.toggle()
         case ("press", "drop-pal-all"): chosen = []
         case ("press", "drop-another"): rolls += 1
-        case ("press", "drop-send"): send(type)
-        case ("press", "drop-brewing"): send(.warning)
+        case ("press", "drop-send"): send(type, now: now)
+        case ("press", "drop-brewing"): send(.warning, now: now)
         case ("press", "drop-how"): go = .open("how")
         case ("press", let id):
             if let kind = PooType.onTheWheel.first(where: { Self.id($0) == id }) { type = kind }
-            // Unpicking the last one is all of them again.
-            if let pal = pals.first(where: { Self.id($0) == id }) { chosen.formSymmetricDifference([pal.id]) }
+            if let pal = pals.first(where: { Self.id($0) == id }) { chosen = Set(told(of: chosen)).symmetricDifference([pal.id]) }
         default: break
         }
         return nil
     }
 
-    /// It opens your loo, with the next one back at all your pals and another line.
-    private mutating func send(_ kind: PooType) {
-        // A 🚨 has lines of its own, so the one on the page hasn't gone, and there's nothing to ask about yet.
-        if kind != .warning { (last[kind], isUnasked) = (line, true) }
+    /// It opens your loo, with the next one back at all your pals.
+    private mutating func send(_ kind: PooType, now: Date) {
+        // A 🚨 has lines of its own, so the one on the page hasn't gone.
+        if kind != .warning { last[kind] = line }
+        unasked = kind == .warning ? nil : now
         (chosen, rolls, isChoosing) = ([], 0, false)
         go = .open("loo", given: .fields(["type": .text(kind.rawValue)]))
     }
@@ -65,14 +65,28 @@ struct Wheel: Page {
 
     // MARK: The page
 
-    /// Which of our lines the page shows.
-    private var line: Int { ((last[type] == 0 ? 1 : 0) + rolls) % max(1, Says.count(for: type)) }
+    /// Which of our lines the page shows: the one after the last you sent. The iPhone app starts anywhere, but this page has
+    /// to look the same in every picture.
+    private var line: Int { ((last[type].map { $0 + 1 } ?? 0) + rolls) % max(1, Says.count(for: type)) }
 
+    /// The pals of these you still have.
+    private func told(of ids: Set<String>) -> [String] { pals.map(\.id).filter(ids.contains) }
+
+    /// If the ones you picked have gone, that's nobody, never everybody.
     private var told: [PersonRef] { chosen.isEmpty ? pals : pals.filter { chosen.contains($0.id) } }
 
     private var who: String {
         if pals.isEmpty { return "No pals yet. It still goes in your log." }
+        if told.isEmpty { return "To nobody. It still goes in your log." }
         return "To \(chosen.isEmpty && pals.count > 1 ? "all \(pals.count) pals" : names(told))"
+    }
+
+    /// "How was the one 6 minutes ago?" stops being asked after half a day.
+    private func asks(now: Date) -> Date? { unasked.flatMap { now < $0.addingTimeInterval(Self.halfADay) ? $0 : nil } }
+    private static let halfADay: TimeInterval = 12 * 3600
+
+    func nextChange(after now: Date) -> Date? {
+        asks(now: now).map { min($0.addingTimeInterval((minutesGone(since: $0, now: now) + 1) * 60), $0.addingTimeInterval(Self.halfADay)) }
     }
 
     func page(now: Date) -> Node {
@@ -85,14 +99,17 @@ struct Wheel: Page {
             Node("Stack", "drop-kinds", ["direction": "horizontal", "gap": "small"], kinds),
             Node("Text", "drop-who", ["text": .text(who), "tone": "muted"]),
         ] + choosing + says + [
-            button("drop-send", pals.isEmpty ? "Log it" : "Send", ["size": "lg"]),
-            button("drop-brewing", "One brewing? \(warns) 🚨", ["variant": "soft"]),
-        ] + (isUnasked ? [button("drop-how", "How was your last one?", ["variant": "plain"])] : []))
+            button("drop-send", told.isEmpty ? "Log it" : "Send", ["size": "lg"]),
+            button("drop-brewing", kept("One brewing? \(warns) 🚨"), ["variant": "soft"]),
+        ] + (asks(now: now).map { [button("drop-how", "How was the one \(timeAgo($0, now: now, calendar: Self.calendar))?", ["variant": "plain"])] } ?? []))
     }
 
-    /// With one pal there's nobody else to pick.
+    /// Under a day, no calendar's days come into it.
+    private static let calendar = Calendar(identifier: .gregorian)
+
+    /// With one pal there's nobody else to pick, unless the ones you picked have gone.
     private var choosing: [Node] {
-        guard pals.count > 1 else { return [] }
+        guard pals.count > 1 || !pals.isEmpty && told.isEmpty else { return [] }
         let toggle = button("drop-choose", isChoosing ? "Done" : "Pick who gets it", ["variant": "outline", "size": "sm"])
         guard isChoosing else { return [toggle] }
         func row(_ id: String, _ name: String, _ isOn: Bool) -> Node { button(id, isOn ? "✓ \(name)" : name, ["variant": isOn ? "solid" : "outline"]) }
@@ -106,16 +123,16 @@ struct Wheel: Page {
     }
 
     private var says: [Node] {
-        guard !pals.isEmpty else { return [] }
+        guard !told.isEmpty else { return [] }
         return [
-            Node("Text", "drop-line", ["text": "“\(Says.line(line, for: type, name: name))”"]),
+            Node("Text", "drop-line", ["text": "“\(kept(Says.line(line, for: type, name: name)))”"]),
             button("drop-another", "🎲 Another line", ["variant": "soft", "size": "sm"]),
         ]
     }
 
     private var warns: String {
-        if pals.isEmpty { return "Log it" }
-        return told.count == 1 ? "Warn \(told[0].name)" : "Warn them"
+        if told.isEmpty { return "Log it" }
+        return told.count == 1 ? "Warn \(short(told[0].name))" : "Warn them"
     }
 
     private func button(_ id: String, _ label: String, _ props: [String: Prop]) -> Node {
@@ -130,4 +147,13 @@ struct Wheel: Page {
 private func names(_ people: [PersonRef]) -> String {
     let all = people.count > 3 ? people.prefix(2).map(\.name) + ["\(people.count - 2) more"] : people.map(\.name)
     return all.count < 3 ? all.joined(separator: " and ") : "\(all.dropLast().joined(separator: ", ")), and \(all[all.count - 1])"
+}
+
+/// A name over 12 characters is its first word, as there's only a button's width for it.
+private func short(_ name: String) -> String { name.count > 12 ? String((name.split(separator: " ").first ?? "").prefix(12)) : name }
+
+/// With its last emoji on the same line as the word before it.
+private func kept(_ words: String) -> String {
+    guard let space = words.lastIndex(of: " "), words[space...].count == 2 else { return words }
+    return "\(words[..<space])\u{00A0}\(words[words.index(after: space)...])"
 }
