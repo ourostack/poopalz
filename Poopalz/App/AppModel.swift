@@ -1931,8 +1931,16 @@ final class AppModel {
     }
 
     /// An invite pasted on first run, before there's an account. False when no pal is behind it.
-    func claimInvite(_ pasted: String) async -> Bool {
-        guard let code = InviteLink.code(fromInput: pasted), let from = try? await api.inviter(code: code) else { return false }
+    func claimInvite(_ pasted: String) async throws -> Bool {
+        guard let code = InviteLink.code(fromInput: pasted) else {
+            throw PoopalzServiceError.api(status: 400, code: "invalid_invite", message: "That doesn't look like an invite link or code. Try pasting it again.")
+        }
+        let from: Inviter
+        do {
+            from = try await api.inviter(code: code)
+        } catch PoopalzServiceError.api(_, "invite_not_found", _) {
+            return false
+        }
         (pendingInvite, inviter) = (code, from)
         return true
     }

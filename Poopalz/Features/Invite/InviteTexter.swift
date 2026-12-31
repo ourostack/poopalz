@@ -11,6 +11,7 @@ final class InviteTexter: NSObject, CNContactPickerDelegate, MFMessageComposeVie
     var picked: [Picked] = []
     /// The visit to the page the picks were made on; see `AppModel.sheet(_:)`.
     private(set) var visit: Int?
+    private(set) var checkFailed = false
 
     struct Picked: Identifiable, Equatable {
         let id = UUID()
@@ -26,6 +27,11 @@ final class InviteTexter: NSObject, CNContactPickerDelegate, MFMessageComposeVie
     private var failed: (String) -> Void = { _ in }
     /// What to do once the open Messages sheet closes, and whether the text went.
     private var closed: (Bool) -> Void = { _ in }
+
+    init(model: AppModel? = nil) {
+        self.model = model
+        super.init()
+    }
 
     func start(_ model: AppModel, handle: String, failed: @escaping (String) -> Void) {
         (self.model, words, self.failed) = (model, InviteLink.words(handle: handle), failed)
@@ -90,7 +96,18 @@ final class InviteTexter: NSObject, CNContactPickerDelegate, MFMessageComposeVie
     private func look(for people: [(AppModel.Invitee, [String])]) async {
         let visit = model?.visit
         let ways = people.flatMap(\.1)
-        let found = ways.isEmpty ? [] : (try? await model?.api.findPals(ways)) ?? []
+        let found: [FoundPal]
+        var checkFailed = false
+        do {
+            if let model, !ways.isEmpty {
+                found = try await model.api.findPals(ways)
+            } else {
+                found = []
+            }
+        } catch {
+            found = []
+            checkFailed = true
+        }
         let list = people.map { person, ways in
             let hashes = ways.map(EmailHash.of)
             return Picked(person: person, handle: found.first { hashes.contains($0.hash) }?.handle)
@@ -99,8 +116,8 @@ final class InviteTexter: NSObject, CNContactPickerDelegate, MFMessageComposeVie
         while page?.presentedViewController != nil { try? await Task.sleep(for: .milliseconds(50)) }
         // They've gone to another page, or tapped "pooping?".
         guard model?.visit == visit else { return }
-        if list.count == 1, list[0].handle == nil { return await invite(list[0].person) }
-        (picked, self.visit) = (list, visit)
+        if !checkFailed, list.count == 1, list[0].handle == nil { return await invite(list[0].person) }
+        (picked, self.visit, self.checkFailed) = (list, visit, checkFailed)
     }
 
     /// Your one link, any way you like. Unlike `ShareLink`, this hears whether it went anywhere.

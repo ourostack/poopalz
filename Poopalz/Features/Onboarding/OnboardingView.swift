@@ -200,23 +200,52 @@ private struct PasteInvite: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var phase
     @State private var something = false
-    @State private var missed = false
+    @State private var error: String?
+    @State private var pasted: String?
+    @State private var checking = false
 
     var body: some View {
         VStack(spacing: 8) {
-            if something {
-                Text(missed ? "Couldn't find that invite. You can add your pal later with their code." : "Did a pal invite you? Paste their link and see who it is.")
+            if something || pasted != nil {
+                Text(error ?? "Did a pal invite you? Paste their link and see who it is.")
                     .font(.poopalz(.footnote, weight: .medium))
                     .foregroundStyle(Palette.muted)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
-                PasteButton(payloadType: String.self) { pasted in Task { missed = !(await model.claimInvite(pasted.first ?? "")) } }
-                    .buttonBorderShape(.capsule)
-                    .tint(Palette.accent)
-                    .accessibilityIdentifier("onboarding.paste")
+                if something {
+                    PasteButton(payloadType: String.self) { values in check(values.first ?? "") }
+                        .buttonBorderShape(.capsule)
+                        .tint(Palette.accent)
+                        .disabled(checking)
+                        .accessibilityIdentifier("onboarding.paste")
+                }
+                if let pasted, error != nil {
+                    OuroButton("Try again", variant: .plain) { check(pasted) }
+                        .disabled(checking)
+                        .accessibilityIdentifier("onboarding.retryInvite")
+                }
             }
+
         }
         .onChange(of: phase, initial: true) { something = UIPasteboard.general.hasStrings || UIPasteboard.general.hasURLs }
+    }
+
+    private func check(_ input: String) {
+        pasted = input
+        checking = true
+        error = nil
+        Task {
+            defer { checking = false }
+            do {
+                if !(try await model.claimInvite(input)) {
+                    error = "This invite has gone down the drain. The link is old or was changed. Ask your pal to send you a fresh one from the app."
+                }
+            } catch PoopalzServiceError.api(_, "invalid_invite", let message) {
+                error = message
+            } catch {
+                error = "Couldn't check that invite. Try again."
+            }
+        }
     }
 }
 

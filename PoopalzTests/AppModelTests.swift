@@ -468,14 +468,26 @@ struct AppModelTests {
 
     @Test func aPastedInviteCountsOnlyWithAPalBehindIt() async throws {
         let model = model(FakePoopalzService(seed: .init(invites: FakePoopalzService.Seed.crowd().invites)))
-        #expect(await !model.claimInvite("groceries"))
+        #expect(try await !model.claimInvite("groceries"))
         #expect(model.pendingInvite == nil)
-        #expect(await model.claimInvite("https://poopalz.com/p/nina4242"))
+        #expect(try await model.claimInvite("https://poopalz.com/p/nina4242"))
         #expect(model.inviter?.name == "Nina")
         #expect(model.pendingInvite == "nina4242")
         try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
         try await model.createAccount(name: "Ari", handle: "turd_ferguson")
         #expect(model.step == .duo)
+    }
+
+    @Test func aPastedInviteCanBeRetriedWhenNoAnswerCame() async throws {
+        let fake = FakePoopalzService(seed: .init(invites: FakePoopalzService.Seed.crowd().invites))
+        let model = model(fake)
+        let pasted = "https://poopalz.com/p/nina4242"
+        await fake.setOffline(true)
+        await #expect(throws: PoopalzServiceError.unreachable) { try await model.claimInvite(pasted) }
+        #expect(model.pendingInvite == nil)
+        await fake.setOffline(false)
+        #expect(try await model.claimInvite(pasted))
+        #expect(model.inviter?.name == "Nina")
     }
 
     @Test func anInviteWaitsUntilItsPalJoins() async throws {
