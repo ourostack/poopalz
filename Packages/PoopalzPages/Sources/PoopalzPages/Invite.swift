@@ -27,20 +27,32 @@ struct Invite: Page {
     private var trouble: String?
     private var go: Go?
 
-    /// `given` has the invite's `code`, with nothing in it for a link no code could look like. Given nothing, it's made up.
+    /// `given` is what's kept of an invite: its `code`, or that it's `dead`. `own` is for your own link. Given nothing, it's made up.
     init(given: Value, now: Date) {
         code = given["code"]?.text
-        step = given == .nothing ? .offered : code == nil ? .dead : .asking
+        step = given == .nothing ? .offered : given["own"] != nil ? .yourOwn : code == nil ? .dead : .asking
         from = given == .nothing ? From(name: "Maya", handle: "maya") : nil
     }
 
-    /// The code, while it still wants an answer.
-    var kept: String? { [.added, .dead, .yourOwn].contains(step) ? nil : code }
+    /// What to keep of it, so it's still there after signing up or a restart. Nil for your own link and the made-up one.
+    var kept: Value? {
+        switch step {
+        case _ where code == nil && step != .dead: nil
+        case .asking, .offered, .adding: code.map { .fields(["code": .text($0)]) } ?? .nothing
+        case .dead: .fields(["dead": .flag(true)])
+        case .added, .yourOwn: .nothing
+        }
+    }
+    /// They said yes, and hear how it went before they go.
+    var isAdding: Bool { step == .adding }
 
     mutating func begin(_ session: Session, now: Date) -> Job? {
         token = session.token
+        if let code, code == session.own { step = .yourOwn }
         return next()
     }
+
+    mutating func reach(now: Date) -> Job? { trouble == nil ? nil : next() }
 
     mutating func hear(_ event: Event, now: Date) -> Job? {
         guard event.name == "press" else { return nil }
@@ -56,7 +68,7 @@ struct Invite: Page {
 
     /// Finds out who it's from, or adds them once they've said yes.
     private mutating func next() -> Job? {
-        guard let code, kept != nil else { return nil }
+        guard let code, step == .asking || step == .offered else { return nil }
         trouble = nil
         if saidYes, let token {
             guard let body = try? JSONEncoder().encode(["inviteCode": code]) else { return nil }
@@ -141,8 +153,8 @@ struct Invite: Page {
             parts.append(Node("Screen.Button", "invite-yes", ["label": .text(yes), "size": "lg", "busy": .flag(step == .adding)]))
         }
         if trouble != nil { parts.append(Node("Screen.Button", "invite-again", ["label": "Try again", "size": "lg"])) }
-        // Going back is a no while it's asking, so the invite isn't kept.
-        parts.append(Node("Screen.Button", "back", ["label": kept == nil ? "Close" : "Not now", "variant": "plain", "size": "lg", "disabled": .flag(step == .adding)]))
+        // Going back is a no, so the invite isn't kept.
+        parts.append(Node("Screen.Button", "back", ["label": step == .asking || step == .offered || step == .adding ? "Not now" : "Close", "variant": "plain", "size": "lg", "disabled": .flag(step == .adding)]))
         return Node("Stack", "invite", ["gap": "large"], parts)
     }
 }

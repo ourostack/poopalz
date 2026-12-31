@@ -24,9 +24,8 @@ struct SignIn: Page {
     }
 
     private(set) var step = Step.address
-    /// The account's token, once you're in.
-    private(set) var token: String?
-    private(set) var account: String?
+    /// Who you are, once you're in.
+    private(set) var session: Session?
     /// Where typing should go next. Read it once.
     private(set) var focus: String?
 
@@ -43,7 +42,7 @@ struct SignIn: Page {
     private static let again: TimeInterval = 30
 
     /// Being let in shows The Toilet.
-    mutating func takeGo() -> Go? { token == nil ? nil : .to("toilet") }
+    mutating func takeGo() -> Go? { session == nil ? nil : .to("toilet") }
 
     // MARK: What happens
 
@@ -105,11 +104,11 @@ struct SignIn: Page {
             guard let answer = try? JSONDecoder().decode(SignedIn.self, from: body), answer.token != nil || answer.proof != nil else { return oddAnswer() }
             secret = nil
             code.clear()
-            (token, account) = (answer.token, answer.me?.id)
-            if token == nil, let proof = answer.proof { (step, focus) = (.name(proof: proof), "signin-name") }
+            if let token = answer.token { session = Session(token: token, account: answer.me?.id, own: answer.me?.inviteCode) }
+            else if let proof = answer.proof { (step, focus) = (.name(proof: proof), "signin-name") }
         case (.join, .response(200..<300, let body)):
             guard let made = try? JSONDecoder().decode(SignedIn.self, from: body), let token = made.token else { return oddAnswer() }
-            (self.token, account) = (token, made.id)
+            session = Session(token: token, account: made.id, own: made.inviteCode)
         default: return fail(waiting.for, outcome)
         }
         return nil
@@ -285,8 +284,8 @@ private struct UseCode: Encodable { var code: String; var verifier: String }
 private struct Join: Encodable { var name: String; var handle: String?; var proof: String }
 /// Signing in answers with `me`, and a new account is the answer itself.
 private struct SignedIn: Decodable {
-    struct Me: Decodable { var id: String? }
-    var token: String?, proof: String?, id: String?, me: Me?
+    struct Me: Decodable { var id: String?, inviteCode: String? }
+    var token: String?, proof: String?, id: String?, inviteCode: String?, me: Me?
 }
 private struct Problem: Decodable { var code: String; var message: String }
 private struct Refusal: Decodable { var error: Problem }

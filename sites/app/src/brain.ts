@@ -14,7 +14,9 @@ interface Door {
 
 type Job =
   | { id: string; kind: "random"; input: { count: number } }
-  | { id: string; kind: "request"; input: { url: string; method: string; headers: Record<string, string>; body?: number } };
+  | { id: string; kind: "request"; input: { url: string; method: string; headers: Record<string, string>; body?: number } }
+  /** Keeping a sign-in or an invite, which this can't do yet. */
+  | { id: string; kind: "key-read" | "key-write" | "setting-read" | "setting-write"; input: unknown };
 
 export interface Page {
   tree: ComposedNode;
@@ -75,10 +77,11 @@ export async function openBrain(link: string): Promise<Brain> {
   };
 }
 
-type Ended = { result: { value: unknown } | { error: "offline" | "timed-out" }; bytes?: Uint8Array[] };
+type Ended = { result: { value: unknown } | { error: "offline" | "timed-out" | "unsupported" }; bytes?: Uint8Array[] };
 
 async function perform(job: Job, { bytes }: Packet): Promise<Ended> {
   if (job.kind === "random") return { result: { value: 0 }, bytes: [crypto.getRandomValues(new Uint8Array(job.input.count))] };
+  if (job.kind !== "request") return { result: { error: "unsupported" } };
   const { url, method, headers, body } = job.input;
   try {
     const response = await fetch(url, {

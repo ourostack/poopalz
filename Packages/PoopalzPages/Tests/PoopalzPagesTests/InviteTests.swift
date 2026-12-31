@@ -11,7 +11,7 @@ import Testing
         try phone.start(link: Self.link)
         #expect(phone.words.contains("Maya (@maya) sent you their link. You'll each know when the other one goes."))
         #expect(phone.asked == ["GET /v1/invites/k7qp2xwm made-up"])
-        #expect(phone.settings["pending-invite"] == .text("k7qp2xwm"))
+        #expect(phone.settings["pending-invite"] == .maya)
         try phone.press("invite-yes")
         #expect(phone.asked.last == "POST /v1/pals made-up")
         #expect(phone.words.contains("Maya is your pal now 🙌"))
@@ -33,7 +33,7 @@ import Testing
         try phone.signIn()
         #expect(phone.asked.last == "POST /v1/pals fresh")
         #expect(phone.words.contains("Maya is your pal now 🙌"))
-        #expect(phone.keys["api-token"] == "fresh" && phone.settings["account-id"] == .text("sam"))
+        #expect(phone.keys["api-token"] == "fresh" && phone.settings["account-id"] == .text("sam") && phone.settings["invite-code"] == .text("myowncode"))
     }
 
     @Test func anInviteIsStillThereAfterTheAppWasClosedHalfway() throws {
@@ -63,13 +63,75 @@ import Testing
         #expect(browser.words.contains("Maya is your pal now 🙌"))
     }
 
-    @Test(arguments: ["https://poopalz.com/p/gone4ever", "https://poopalz.com/p/%F0%9F%92%A9"])
-    func aDeadInviteSaysSo(link: String) throws {
-        var phone = Phone(keys: ["api-token": "made-up"])
+    @Test(arguments: ["https://poopalz.com/p/gone4ever", "https://poopalz.com/p/%F0%9F%92%A9"], [false, true])
+    func aDeadInviteSaysSoUntilItsClosed(link: String, startsTheApp: Bool) throws {
+        let dead = "This invite has gone down the drain"
+        // An older invite goes with it.
+        var phone = Phone(keys: ["api-token": "made-up"], settings: ["pending-invite": .maya])
+        try phone.start(link: startsTheApp ? link : nil)
+        if !startsTheApp { try phone.open(link) }
+        #expect(phone.words.contains(dead))
         try phone.start()
-        try phone.open(link)
-        #expect(phone.words.contains("This invite has gone down the drain"))
-        #expect((phone.settings["pending-invite"] ?? .nothing) == .nothing)
+        #expect(phone.words.contains(dead))
+        try phone.press("back")
+        try phone.start()
+        #expect(phone.tree == "toilet")
+    }
+
+    @Test(arguments: [false, true]) func aYesHearsHowItWentAlsoWhenTheyGoBack(offline: Bool) throws {
+        var phone = Phone(keys: ["api-token": "made-up"])
+        try phone.start(link: Self.link)
+        phone.isSlow = true
+        try phone.press("invite-yes")
+        try phone.tell(["type": "device", "change": "back"])
+        phone.offline = offline
+        try phone.catchUp()
+        #expect(phone.words.contains(offline ? "Can't reach Poopalz right now. Try again in a moment." : "Maya is your pal now 🙌"))
+        #expect(phone.settings["pending-invite"] == (offline ? .maya : .nothing))
+    }
+
+    @Test func anotherLinkLeavesTheInviteWaiting() throws {
+        var phone = Phone()
+        try phone.start(link: Self.link)
+        try phone.open("https://app.poopalz.com/signin")
+        #expect(phone.tree == "signin")
+        try phone.signIn()
+        #expect(phone.words.contains("Add pal"))
+        try phone.open("https://app.poopalz.com/toilet")
+        #expect(phone.tree == "toilet" && phone.settings["pending-invite"] == .maya)
+        try phone.start(link: "https://app.poopalz.com/toilet")
+        #expect(phone.words.contains("Add pal"))
+
+        var closed = Phone(settings: ["pending-invite": .maya])
+        try closed.start(link: "https://app.poopalz.com/signin")
+        #expect(closed.tree == "signin")
+        try closed.signIn()
+        #expect(closed.words.contains("Add pal"))
+    }
+
+    @Test func aNewerInviteKeepsASignInThatsUnderWay() throws {
+        var phone = Phone()
+        try phone.start(link: Self.link)
+        try phone.press("invite-yes")
+        try phone.askForCode()
+        try phone.open("https://poopalz.com/p/another1")
+        #expect(phone.words.contains("Say hi to Maya"))
+        try phone.press("invite-yes")
+        #expect(phone.ids.contains("signin-code"))
+        try phone.type("123456", in: "signin-code")
+        #expect(phone.asked.last == "POST /v1/pals fresh" && phone.codes == ["another1"])
+    }
+
+    @Test(arguments: [false, true]) func aLockedPhoneIsReadOnceItOpens(savedInvite: Bool) throws {
+        var phone = Phone(keys: ["api-token": "made-up"], settings: savedInvite ? ["pending-invite": .maya] : [:])
+        phone.isLocked = true
+        try phone.start(link: savedInvite ? nil : Self.link)
+        phone.isLocked = false
+        try phone.tell(["type": "life", "state": "foreground"])
+        #expect(phone.words.contains("Add pal"))
+        #expect(phone.settings["pending-invite"] == .maya)
+        try phone.press("invite-yes")
+        #expect(phone.asked.last == "POST /v1/pals made-up")
     }
 
     @Test func offlineItKeepsTheInviteAndTriesAgain() throws {
@@ -80,26 +142,59 @@ import Testing
         try phone.press("invite-again")
         phone.offline = true
         try phone.press("invite-yes")
-        #expect(phone.settings["pending-invite"] == .text("k7qp2xwm"))
+        #expect(phone.settings["pending-invite"] == .maya)
         phone.offline = false
         try phone.press("invite-again")
         #expect(phone.words.contains("Maya is your pal now 🙌"))
     }
 
+    @Test func theAnswerComesWhenTheNetworkDoes() throws {
+        let online = ["type": "device", "change": "network", "value": "online"]
+        var phone = Phone(keys: ["api-token": "made-up"], offline: true)
+        try phone.start(link: Self.link)
+        phone.offline = false
+        try phone.tell(online)
+        #expect(phone.words.contains("Add pal"))
+        phone.offline = true
+        try phone.press("invite-yes")
+        phone.offline = false
+        try phone.tell(online)
+        #expect(phone.words.contains("Maya is your pal now 🙌"))
+
+        var no = Phone(offline: true)
+        try no.start(link: Self.link)
+        try no.press("back")
+        no.offline = false
+        let asked = no.asked
+        try no.tell(online)
+        #expect(no.asked == asked && no.tree == "toilet")
+    }
+
     @Test func aSignInTheServerForgotIsAskedForAgain() throws {
         var phone = Phone(keys: ["api-token": "stale"])
         try phone.start(link: Self.link)
-        #expect(phone.asked == ["GET /v1/invites/k7qp2xwm stale", "GET /v1/invites/k7qp2xwm?signedOut=1 nobody"])
+        try phone.press("invite-yes")
+        #expect(phone.asked.last == "POST /v1/pals stale" && phone.words.contains("Say hi to Maya"))
         try phone.press("invite-yes")
         try phone.signIn()
         #expect(phone.words.contains("Maya is your pal now 🙌"))
     }
 
-    @Test func yourOwnLinkAddsNobody() throws {
-        var phone = Phone(keys: ["api-token": "made-up"])
-        try phone.start(link: "https://poopalz.com/p/myowncode")
-        try phone.press("invite-yes")
-        #expect(phone.words.contains("That's your own link"))
+    @Test func yourOwnLinkAddsNobodyAndLeavesAWaitingInvite() throws {
+        let own = "https://poopalz.com/p/myowncode"
+        var phone = Phone(keys: ["api-token": "made-up"], settings: ["invite-code": "myowncode", "pending-invite": .maya])
+        try phone.start(link: own)
+        #expect(phone.words.contains("That's your own link") && !phone.words.contains("Add pal"))
+        #expect(phone.settings["pending-invite"] == .maya)
+        try phone.press("back")
+        #expect(phone.words.contains("Add pal"))
+
+        // Nobody can tell whose it is before they sign in.
+        var new = Phone()
+        try new.start(link: own)
+        try new.press("invite-yes")
+        try new.signIn()
+        #expect(new.words.contains("That's your own link") && new.codes.isEmpty)
     }
 
     @Test func anInviteThatWaitedInTheInboxOpensAndIsDone() throws {
@@ -115,27 +210,39 @@ import Testing
         try phone.start(link: Self.link)
         try phone.open("https://poopalz.com/p/another1")
         #expect(phone.asked.last == "GET /v1/invites/another1 made-up")
-        #expect(phone.settings["pending-invite"] == .text("another1"))
+        #expect(phone.settings["pending-invite"] == .fields(["code": "another1"]))
         try phone.press("back")
         #expect(phone.tree == "toilet")
     }
 }
 
-/// Does each job as soon as it's asked, as a phone would, until nothing is left.
+private extension Value {
+    static let maya = Value.fields(["code": "k7qp2xwm"])
+}
+
+/// Does each job in the order it was asked, as a phone would, until nothing is left.
 private struct Phone {
     var keys: [String: String] = [:]
     var settings: [String: Value] = [:]
     var keepsNothing = false
     var offline = false
+    var isLocked = false
+    /// Leaves what's asked for until `catchUp`.
+    var isSlow = false
 
     /// Each request, with who asked.
     var asked: [String] = []
+    /// The invites it said yes to.
+    var codes: [String] = []
     var done: [String] = []
     var node: [String: Any] = [:]
     private var brain = Brain()
     private var edits = 0
+    private var left: [(job: [String: Any], bytes: [Data])] = []
 
-    init(keys: [String: String] = [:], keepsNothing: Bool = false, offline: Bool = false) { (self.keys, self.keepsNothing, self.offline) = (keys, keepsNothing, offline) }
+    init(keys: [String: String] = [:], settings: [String: Value] = [:], keepsNothing: Bool = false, offline: Bool = false) {
+        (self.keys, self.settings, self.keepsNothing, self.offline) = (keys, settings, keepsNothing, offline)
+    }
 
     mutating func start(link: String? = nil) throws {
         brain = Brain()
@@ -145,30 +252,50 @@ private struct Phone {
     mutating func open(_ link: String) throws { try tell(["type": "device", "change": "link", "value": link]) }
     mutating func press(_ id: String) throws { try tell(["type": "event", "event": "press", "id": id]) }
 
+    mutating func type(_ text: String, in id: String) throws {
+        edits += 1
+        try tell(["type": "event", "event": "change", "id": id, "value": ["text": text, "edit": edits]])
+    }
+
+    mutating func askForCode() throws {
+        try type("sam@example.com", in: "signin-address")
+        try press("signin-send")
+    }
+
     mutating func signIn() throws {
-        for (id, text) in [("signin-address", "sam@example.com"), ("signin-send", ""), ("signin-code", "123456")] {
-            edits += 1
-            if text.isEmpty { try press(id) } else { try tell(["type": "event", "event": "change", "id": id, "value": ["text": text, "edit": edits]]) }
+        try askForCode()
+        try type("123456", in: "signin-code")
+    }
+
+    mutating func tell(_ message: [String: Any]) throws {
+        try hear(message)
+        if !isSlow { try catchUp() }
+    }
+
+    mutating func catchUp() throws {
+        isSlow = false
+        while !left.isEmpty {
+            let (job, bytes) = left.removeFirst()
+            let id = try #require(job["id"] as? String), kind = try #require(job["kind"] as? String), input = try #require(job["input"] as? [String: Any])
+            let (result, given) = try answer(kind, input, bytes)
+            try hear(["type": "answer", "id": id, "result": result], given)
         }
     }
 
-    mutating func tell(_ message: [String: Any], bytes: [Data] = []) throws {
+    private mutating func hear(_ message: [String: Any], _ bytes: [Data] = []) throws {
         let json = try JSONSerialization.data(withJSONObject: message.merging(["v": 2, "now": 1_800_000_000_000]) { $1 })
         let reply = try brain.reply(to: Packet(json: json, bytes: bytes))
         let said = try #require(try JSONSerialization.jsonObject(with: reply.json) as? [String: Any])
         node = try #require(said["tree"] as? [String: Any])
         done += said["errandsDone"] as? [String] ?? []
-        for job in said["jobs"] as? [[String: Any]] ?? [] {
-            let id = try #require(job["id"] as? String), kind = try #require(job["kind"] as? String), input = try #require(job["input"] as? [String: Any])
-            let (result, given) = try answer(kind, input, reply.bytes)
-            try tell(["type": "answer", "id": id, "result": result], bytes: given)
-        }
+        left += (said["jobs"] as? [[String: Any]] ?? []).map { ($0, reply.bytes) }
     }
 
     private mutating func answer(_ kind: String, _ input: [String: Any], _ bytes: [Data]) throws -> ([String: Any], [Data]) {
         func no(_ why: String) -> ([String: Any], [Data]) { (["ok": false, "error": why], []) }
         func yes(_ value: Any, _ bytes: [Data] = []) -> ([String: Any], [Data]) { (["ok": true, "value": value], bytes) }
         if keepsNothing, kind.hasPrefix("key-") || kind.hasPrefix("setting-") { return no("unsupported") }
+        if isLocked, kind.hasPrefix("key-") || kind.hasPrefix("setting-") { return no("locked") }
         let key = input["key"] as? String ?? ""
         switch kind {
         case "key-read": return keys[key].map { yes(0, [Data($0.utf8)]) } ?? no("missing")
@@ -177,9 +304,9 @@ private struct Phone {
             return yes(NSNull())
         case "setting-read":
             guard let value = settings[key] else { return no("missing") }
-            return yes(value.text ?? NSNull())
+            return yes(try JSONSerialization.jsonObject(with: JSONEncoder().encode(value), options: .fragmentsAllowed))
         case "setting-write":
-            settings[key] = (input["value"] as? String).map(Value.text) ?? .nothing
+            settings[key] = try JSONDecoder().decode(Value.self, from: JSONSerialization.data(withJSONObject: try #require(input["value"]), options: .fragmentsAllowed))
             return yes(NSNull())
         case "random": return yes(0, [Data(count: 32)])
         case "request":
@@ -190,6 +317,7 @@ private struct Phone {
             asked.append("\(what) \(who)")
             if offline { return no("offline") }
             let (status, said) = server(what, who: who, body: body)
+            if status == 201, let code = body["inviteCode"] { codes.append(code) }
             return yes(["status": status, "headers": [String: String](), "body": 0] as [String: Any], [Data(said.utf8)])
         default: return no("unsupported")
         }
@@ -197,21 +325,21 @@ private struct Phone {
 
     private func server(_ what: String, who: String, body: [String: String]) -> (Int, String) {
         func error(_ status: Int, _ code: String) -> (Int, String) { (status, #"{"error":{"code":"\#(code)","message":"No."}}"#) }
-        if who == "stale" { return error(401, "unauthorized") }
         if what.hasPrefix("GET /v1/invites/") {
             return what.contains("gone4ever") ? error(404, "invite_not_found") : (200, #"{"from":{"name":"Maya","handle":"maya"}}"#)
         }
         switch what {
         case "POST /v1/signin/code": return (202, "{}")
-        case "POST /v1/signin": return (200, #"{"token":"fresh","me":{"id":"sam"}}"#)
-        case "POST /v1/pals" where who == "nobody": return error(401, "unauthorized")
+        case "POST /v1/signin": return (200, #"{"token":"fresh","me":{"id":"sam","inviteCode":"myowncode"}}"#)
+        case "POST /v1/pals" where who == "nobody" || who == "stale": return error(401, "unauthorized")
         case "POST /v1/pals" where body["inviteCode"] == "myowncode": return error(400, "cannot_pal_self")
-        case "POST /v1/pals" where body["inviteCode"] == "k7qp2xwm": return (201, #"{"pal":{"id":"maya","name":"Maya","handle":"maya","since":"2026-12-31T00:00:00.000Z"},"created":true}"#)
+        case "POST /v1/pals" where ["k7qp2xwm", "another1"].contains(body["inviteCode"]): return (201, #"{"pal":{"id":"maya","name":"Maya","handle":"maya","since":"2026-12-31T00:00:00.000Z"},"created":true}"#)
         default: return error(404, "not_found")
         }
     }
 
     var tree: String? { node["id"] as? String }
     var words: [String] { Self.all(node).flatMap { node in ["text", "label", "title"].compactMap { (node["props"] as? [String: Any])?[$0] as? String } } }
+    var ids: [String] { Self.all(node).compactMap { $0["id"] as? String } }
     private static func all(_ node: [String: Any]) -> [[String: Any]] { [node] + (node["children"] as? [[String: Any]] ?? []).flatMap(all) }
 }

@@ -13,6 +13,7 @@ for (const file of (await readdir("press")).sort()) {
     const wrong = [];
     page.on("console", (line) => line.type() === "error" && wrong.push(line.text()));
     page.on("pageerror", (error) => wrong.push(error.message));
+    page.on("request", (request) => new URL(request.url()).pathname.endsWith("/undefined") && wrong.push(`It asked for ${request.url()}`));
     const picture = (state) => page.screenshot({ path: `pictures/${[name, look, state].filter(Boolean).join("-")}.png` });
     try {
       // `wrong` holds what the console said was wrong. A page that means it to takes it out.

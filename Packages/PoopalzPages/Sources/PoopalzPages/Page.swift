@@ -10,6 +10,8 @@ struct Session: Equatable {
     var token: String?
     /// Their account's id.
     var account: String?
+    /// The code in their own invite link.
+    var own: String?
 }
 
 /// Something a person did to a part of the page, by the part's id.
@@ -40,6 +42,8 @@ protocol Page {
     /// Comes once the page is open and the device has said who is signed in, and again when somebody has signed in over it.
     /// The place to ask for what it shows.
     mutating func begin(_ session: Session, now: Date) -> Job?
+    /// The network is back or the app came to the front, so what couldn't be reached is worth another try.
+    mutating func reach(now: Date) -> Job?
     /// Hears what somebody did, and may ask the host for something.
     mutating func hear(_ event: Event, now: Date) -> Job?
     mutating func answer(_ id: String, _ outcome: Outcome, now: Date) -> Job?
@@ -54,6 +58,7 @@ protocol Page {
 
 extension Page {
     mutating func begin(_ session: Session, now: Date) -> Job? { nil }
+    mutating func reach(now: Date) -> Job? { nil }
     mutating func answer(_ id: String, _ outcome: Outcome, now: Date) -> Job? { nil }
     func nextChange(after now: Date) -> Date? { nil }
     mutating func takeFocus() -> String? { nil }

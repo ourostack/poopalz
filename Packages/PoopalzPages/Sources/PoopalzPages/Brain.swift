@@ -18,6 +18,8 @@ public struct Brain {
         var link: String?
         /// What changed on the device, in a `device` message.
         var change: String?
+        /// Where the app is now, in a `life` message.
+        var state: String?
         /// How a job ended. Bytes are places in the packet's list, and only the job says which kind of value this is.
         var result: Result?
 
@@ -44,16 +46,9 @@ public struct Brain {
         var number: Int
         var name: String
         var page: any Page
-        /// Whether it has been told who is signed in.
+        /// Whether it has been told who is signed in now.
         var begun = false
     }
-
-    /// What we ask the host to keep, whichever page is open.
-    private enum Kept {
-        case token, account, invite
-        case save
-    }
-    private static let tokenKey = "api-token", accountKey = "account-id", inviteKey = "pending-invite"
 
     /// The page on the screen, last, over the ones it goes back to.
     private var open: [Opened] = []
@@ -62,13 +57,12 @@ public struct Brain {
     /// for as long as this lives.
     private var working: [String: (job: Job, page: Int)] = [:]
     private var jobs = 0
-    /// Jobs of our own, by the host's id.
-    private var keeping: [String: Kept] = [:]
-    /// Who is signed in, once the device has said. `found` is what it has said so far.
-    private var session: Session?
-    private var found = Session()
-    /// The invite that's saved, once we know: nil inside when none is.
-    private var savedInvite: String??
+    private var kept = Kept()
+    /// Invite links that came before the device said who is signed in, and the errands that brought them.
+    private var links: [URL] = []
+    private var errands: [String] = []
+    /// Whether what's kept of the invite has changed.
+    private var leftInvite = false
 
     public init() {}
 
@@ -81,10 +75,10 @@ public struct Brain {
         var bytes: [Data] = []
         var written: [Job.Written] = []
         if message.type == "start" {
-            (open, working, keeping, session, found, savedInvite) = ([], [:], [:], nil, Session(), nil)
-            keep(.token, "key-read", ["key": .text(Self.tokenKey)], in: &written, &bytes)
-            keep(.account, "setting-read", ["key": .text(Self.accountKey)], in: &written, &bytes)
-            keep(.invite, "setting-read", ["key": .text(Self.inviteKey)], in: &written, &bytes)
+            (open, working, kept, links, errands) = ([], [:], Kept(), [], [])
+            for name in Kept.Name.allCases { keep(name, in: &written, &bytes) }
+        } else if message.type != "answer" {
+            for name in kept.takeAgain() { keep(name, in: &written, &bytes) }
         }
         // A link's path names the page it opens, whether it started the app or came later. One that is open already stays as
         // it is, with what was typed in it.
@@ -95,20 +89,24 @@ public struct Brain {
         }
         let url = link.flatMap { URL(string: $0) }
         let invite = url.map(InviteLink.isInvite) ?? false
-        if !invite, let name = url?.path.dropFirst(), name != open.last?.name ?? "" { start(String(name), now: now) }
+        if invite, let url { links.append(url) } else if let name = url?.path.dropFirst(), name != open.last?.name ?? "" { start(String(name), now: now) }
+        if message.type == "errand", link != nil, let id = message.id { errands.append(id) }
         if open.isEmpty { start(Pages.first, now: now) }
-        if invite, let url { self.invite(InviteLink.code(from: url), now: now) }
 
         var job: Job?
         var at = open.count - 1
         switch (message.type, message.id) {
         case ("event", "back"?) where message.event == "press", ("device", _) where message.change == "back":
-            go(.back(), from: at, now: now)
+            if (open[at].page as? Invite)?.isAdding != true { go(.back(), from: at, now: now) }
         case ("event", let id?):
             job = open[at].page.hear(Event(id: id, name: message.event ?? "", value: message.value ?? .nothing), now: now)
         case ("answer", let id?):
-            if let kept = keeping.removeValue(forKey: id) {
-                heard(kept, message.result?.value, packet.bytes, now: now)
+            let before = (known: kept.isKnown, token: kept.session.token, invite: kept.invite)
+            if kept.hear(id, message.result?.value, error: message.result?.error, packet.bytes) {
+                if kept.isKnown {
+                    if kept.session.token != before.token, before.known { letIn(now: now) }
+                    if !before.known || kept.invite != before.invite { openKeptInvite(now: now) }
+                }
                 break
             }
             // The page that asked may be under another by now, or gone.
@@ -121,21 +119,34 @@ public struct Brain {
 
         if at < open.count {
             if let job { ask(job, for: open[at].number, in: &written, &bytes) }
-            if let signIn = open[at].page as? SignIn, let token = signIn.token {
-                signedIn(Session(token: token, account: signIn.account), now: now, in: &written, &bytes)
+            if let session = (open[at].page as? SignIn)?.session {
+                kept.signIn(session)
+                for name in [Kept.Name.token, .account, .own] { keep(name, in: &written, &bytes) }
+                letIn(now: now)
             } else if let go = open[at].page.takeGo() { self.go(go, from: at, now: now) }
         }
-        if let session {
-            for place in open.indices where !open[place].begun {
-                open[place].begun = true
-                if let job = open[place].page.begin(session, now: now) { ask(job, for: open[place].number, in: &written, &bytes) }
-            }
+        var done: [String] = []
+        if kept.isKnown {
+            for link in links { self.invite(InviteLink.code(from: link), now: now) }
+            links = []
+            (done, errands) = (errands, [])
         }
-        saveInvite(in: &written, &bytes)
+        // An invite can always be left.
+        if open.first?.page is Invite, let toilet = page("toilet", .nothing, now) { open.insert(toilet, at: 0) }
+        let reached = message.type == "life" && message.state == "foreground" || message.change == "network" && message.value?.text == "online"
+        for place in open.indices where kept.isKnown {
+            let begins = !open[place].begun
+            guard begins || reached else { continue }
+            open[place].begun = true
+            if let job = begins ? open[place].page.begin(kept.session, now: now) : open[place].page.reach(now: now) { ask(job, for: open[place].number, in: &written, &bytes) }
+        }
+        if let invite = open.lazy.compactMap({ ($0.page as? Invite)?.kept }).first, kept.hold(invite) { leftInvite = true }
+        if leftInvite { keep(.invite, in: &written, &bytes) }
+        leftInvite = false
         let focus = open[open.count - 1].page.takeFocus()
         let wakeAt = open.compactMap { $0.page.nextChange(after: now) }.min().map(Self.milliseconds)
         return try Packet(json: JSONEncoder().encode(Reply(tree: tree(now: now), jobs: written.isEmpty ? nil : written, wakeAt: wakeAt,
-                                                         errandsDone: message.type == "errand" && link != nil ? message.id.map { [$0] } : nil, focus: focus, canBack: open.count > 1)), bytes: bytes)
+                                                         errandsDone: done.isEmpty ? nil : done, focus: focus, canBack: open.count > 1)), bytes: bytes)
     }
 
     private mutating func ask(_ job: Job, for page: Int, in written: inout [Job.Written], _ bytes: inout [Data]) {
@@ -147,60 +158,52 @@ public struct Brain {
 
     // MARK: What outlives the app
 
-    private mutating func keep(_ kept: Kept, _ kind: String, _ input: [String: Value], _ given: [Data] = [], in written: inout [Job.Written], _ bytes: inout [Data]) {
+    private mutating func keep(_ name: Kept.Name, in written: inout [Job.Written], _ bytes: inout [Data]) {
         jobs += 1
         let id = "job-\(jobs)"
-        keeping[id] = kept
-        written.append(Job(id: id, work: .ask(kind: kind, input: .fields(input), bytes: given)).written(bytes: &bytes))
+        written.append(Job(id: id, work: kept.work(for: name, id: id)).written(bytes: &bytes))
     }
 
-    /// What the device had, or nothing: somebody new, or a browser that can't keep anything yet.
-    private mutating func heard(_ kept: Kept, _ value: Value?, _ bytes: [Data], now: Date) {
-        switch kept {
-        case .token: found.token = value?.number.flatMap { Int(exactly: $0) }.flatMap { bytes.indices.contains($0) ? String(decoding: bytes[$0], as: UTF8.self) : nil }
-        case .account: found.account = value?.text
-        case .invite where savedInvite == nil:
-            savedInvite = .some(value?.text)
-            if let code = value?.text { invite(code, now: now) }
-        case .invite, .save: break
-        }
-        // Somebody may have signed in before it answered.
-        let waiting = keeping.values.contains { if case .token = $0 { true } else if case .account = $0 { true } else { false } }
-        if session == nil, !waiting { session = found }
-    }
-
-    /// Lets somebody in, also when the device can't keep it. They go back to what asked them to sign in.
-    private mutating func signedIn(_ session: Session, now: Date, in written: inout [Job.Written], _ bytes: inout [Data]) {
-        self.session = session
-        if let token = session.token { keep(.save, "key-write", ["key": .text(Self.tokenKey), "bytes": .number(0)], [Data(token.utf8)], in: &written, &bytes) }
-        keep(.save, "setting-write", ["key": .text(Self.accountKey), "value": session.account.map(Value.text) ?? .nothing], in: &written, &bytes)
+    /// Somebody is signed in, also when the device can't keep it. They go back to what asked them to sign in.
+    private mutating func letIn(now: Date) {
         open.removeAll { $0.page is SignIn }
         for place in open.indices { open[place].begun = false }
         if open.isEmpty { start("toilet", now: now) }
+        openKeptInvite(now: now)
     }
 
-    /// Opens a pal's invite over what's there, which stays as it was. No code means no pal is behind it.
+    /// Opens the invite that still wants an answer, unless it's open.
+    private mutating func openKeptInvite(now: Date) {
+        guard kept.invite != .nothing, !open.contains(where: { ($0.page as? Invite)?.kept != nil }) else { return }
+        guard let page = page("invite", kept.invite, now) else { return }
+        // A sign-in opened by a link stays on top, and the invite is there once they're in.
+        open.insert(page, at: open.last?.page is SignIn ? open.count - 1 : open.count)
+    }
+
+    /// Opens an invite link over what's there, which stays as it was. No code means no pal is behind it.
     private mutating func invite(_ code: String?, now: Date) {
+        // Your own link leaves a pal's invite where it is.
+        let isOwn = code != nil && code == kept.session.own
+        let given = Value.fields(isOwn ? ["own": .flag(true)] : code.map { ["code": .text($0)] } ?? ["dead": .flag(true)])
+        open.removeAll { opened in (opened.page as? Invite).map { $0.kept == nil || !isOwn && $0.kept != given } ?? false }
         // The same link again changes nothing, such as when they're halfway through signing up for it.
-        if let code, open.contains(where: { ($0.page as? Invite)?.kept == code }) { return }
-        open.removeAll { $0.page is Invite }
-        if let page = page("invite", .fields(["code": code.map(Value.text) ?? .nothing]), now) { open.append(page) }
-    }
-
-    /// Keeps the open invite until it's answered, so it's still there after signing up or a restart.
-    private mutating func saveInvite(in written: inout [Job.Written], _ bytes: inout [Data]) {
-        let kept = open.lazy.compactMap { ($0.page as? Invite)?.kept }.first
-        // Until the device has said what's saved, no open invite doesn't mean there's none.
-        guard savedInvite != .some(kept), savedInvite != nil || kept != nil else { return }
-        savedInvite = .some(kept)
-        keep(.save, "setting-write", ["key": .text(Self.inviteKey), "value": kept.map(Value.text) ?? .nothing], in: &written, &bytes)
+        guard isOwn || !open.contains(where: { $0.page is Invite }) else { return }
+        if let page = page("invite", given, now) { open.append(page) }
     }
 
     // MARK: Pages
 
     /// Opens a page with nothing under it. A name that is no page's changes nothing.
     private mutating func start(_ name: String, now: Date) {
+        if raiseSignIn(name) { return }
         if let next = page(name, .nothing, now) { open = [next] }
+    }
+
+    /// Brings a sign-in that's under something back to the top, with what was typed in it and the code it sent.
+    private mutating func raiseSignIn(_ name: String) -> Bool {
+        guard name == "signin", let place = open.firstIndex(where: { $0.page is SignIn }) else { return false }
+        open.append(open.remove(at: place))
+        return true
     }
 
     private mutating func page(_ name: String, _ given: Value, _ now: Date) -> Opened? {
@@ -212,10 +215,14 @@ public struct Brain {
     private mutating func go(_ go: Go, from place: Int, now: Date) {
         switch go {
         case .to(let name, let given): if let next = page(name, given, now) { open = open.prefix(place) + [next] }
-        case .open(let name, let given): if let next = page(name, given, now) { open.append(next) }
+        case .open(let name, let given):
+            if raiseSignIn(name) { return }
+            if let next = page(name, given, now) { open.append(next) }
         case .back(let said):
             guard place > 0 else { return }
             let left = open[place].name
+            // Leaving an invite is a no.
+            if (open[place].page as? Invite)?.kept != nil, kept.hold(.nothing) { leftInvite = true }
             open.removeSubrange(place...)
             // It only hears: a page asks the host for something when a person does something to it.
             _ = open[place - 1].page.hear(Event(id: left, name: "returned", value: said), now: now)
