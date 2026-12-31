@@ -1102,7 +1102,8 @@ final class AppModel {
     }
 
     private func stopWaiting(_ item: OutboxDrop, _ outcome: DropOutcome) {
-        if let entry = item.logEntry { stopWaiting(entry, outcome) }
+        // How a 🚨 went says nothing of what it became meanwhile.
+        if let entry = item.logEntry, !hasTurned(item) { stopWaiting(entry, outcome) }
     }
 
     private func stopWaiting(_ entry: UUID, _ outcome: DropOutcome) {

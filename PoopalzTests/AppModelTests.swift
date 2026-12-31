@@ -2849,6 +2849,24 @@ struct AppModelTests {
         #expect(model.log.entries.map(\.dropID) == sent.map(\.id))
     }
 
+    /// The 🚨 gets there while the log is still being saved with what it became, which nobody has sent.
+    @Test func aLandingAfterSigningOutIsNotSaidToBeSentBecauseItsWarningWas() async throws {
+        let fake = service(for: "ari")
+        let model = try await signIn(as: "ari", on: fake)
+        await fake.holdAnswers(true)
+        let warning = Task { await model.drop(.warning, to: .all).outcome }
+        try await wait { await fake.heldCount == 1 }
+        await model.signOut()
+        logFiles.shut()
+        let landing = Task { await model.drop(.pizza, to: .all).outcome }
+        try await wait { model.log.entries.map(\.type) == [.pizza] }
+        await fake.holdAnswers(false)
+        try await wait { model.log.entries.first?.dropID != nil }
+        logFiles.open()
+        #expect(await landing.value == .queued)
+        _ = await warning.value
+    }
+
     @Test(arguments: [false, true]) func aWarningOnItsWayWhenItsAccountMovesIsOnePoo(_ fails: Bool) async throws {
         let old = Account(id: "old", name: "Ari", handle: "ari-7k2", inviteCode: "code1234")
         defaults.set(try JSONEncoder.poopalz.encode(old), forKey: "poopalz.account")
