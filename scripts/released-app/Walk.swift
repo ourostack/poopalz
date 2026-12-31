@@ -26,10 +26,12 @@ struct Person {
     /// Asks for a code by email and types it, as the app does.
     func signIn() async throws -> SignInResult {
         let (address, verifier) = ("\(name.lowercased()).walk@example.com", UUID().uuidString)
+        // The last code sent there is still on offer until this one's email comes.
+        let last = try await ask("8790/code?to=\(address)")
         try await api.sendSignInCode(to: address, challenge: EmailHash.of(verifier.lowercased()))
         for _ in 0..<60 {
             let (status, code) = try await ask("8790/code?to=\(address)")
-            if status == 200 { return try await api.signIn(.code(String(decoding: code, as: UTF8.self), verifier: verifier.lowercased())) }
+            if status == 200, last.0 != 200 || code != last.1 { return try await api.signIn(.code(String(decoding: code, as: UTF8.self), verifier: verifier.lowercased())) }
             try await Task.sleep(for: .milliseconds(500))
         }
         throw Wrong(description: "no sign-in code came for \(name)")
