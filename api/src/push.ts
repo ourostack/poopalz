@@ -2,6 +2,8 @@ import { base64url } from "./http";
 import { addOne } from "./telemetry";
 import type { Env } from "./env";
 import { sendFcm } from "./fcm";
+import type { PushKeys } from "./lock";
+import { sendWeb } from "./webpush";
 import lines from "../../Packages/PoopalzCore/Sources/PoopalzCore/Resources/lines.json";
 import { DROP_EMOJI, type PooType } from "./types";
 
@@ -224,10 +226,20 @@ export function buildLatePush(names: string[], dropId: string, line: number): Pu
 }
 
 export interface Device {
-  /** An Android phone's is its Firebase token. */
+  /** An Android phone's is its Firebase token, and a browser's is the address its pushes go to. */
   apns_token: string;
-  environment: "sandbox" | "production" | "fcm";
+  environment: "sandbox" | "production" | "fcm" | "web";
+  /** What an Android phone's or a browser's pushes are locked with, as JSON. iPhones have none. */
+  keys?: string | null;
 }
+
+export const keysOf = (device: Device) => JSON.parse(device.keys!) as PushKeys;
+
+/** What goes inside the lock: what an iPhone gets, and as `tag` what a newer push takes the place of. */
+export const inside = ({ payload, collapseId }: PushMessage) => JSON.stringify({ ...payload, tag: collapseId });
+
+/** How many seconds to hold on to it for a phone that's off: until it's old news, or as long as `missed` keeps a push. */
+export const keepFor = ({ staleAt }: PushMessage) => (staleAt === undefined ? 172_800 : Math.max(0, Math.floor((staleAt - Date.now()) / 1000)));
 
 export function apnsHost(environment: Device["environment"]): string {
   return environment === "production" ? "api.push.apple.com" : "api.sandbox.push.apple.com";
@@ -237,8 +249,9 @@ const apnsConfigured = (env: Env) => Boolean(env.APNS_KEY_P8 && env.APNS_KEY_ID)
 
 /** Whether we can push at all, or to this phone. */
 export function pushConfigured(env: Env, device?: Device): boolean {
-  const fcm = Boolean(env.FCM_SERVICE_ACCOUNT);
-  return device ? (device.environment === "fcm" ? fcm : apnsConfigured(env)) : fcm || apnsConfigured(env);
+  const fcm = Boolean(env.FCM_SERVICE_ACCOUNT), web = Boolean(env.WEB_PUSH_KEY), apns = apnsConfigured(env);
+  if (!device) return fcm || web || apns;
+  return device.environment === "fcm" ? fcm : device.environment === "web" ? web : apns;
 }
 
 let cachedJwt: { key: string; token: string; issuedAt: number } | undefined;
@@ -256,6 +269,14 @@ function pemToDer(pem: string): ArrayBuffer {
   return bytes.buffer;
 }
 
+export async function signES256(key: CryptoKey, header: object, claims: object): Promise<string> {
+  const enc = new TextEncoder();
+  const unsigned = [header, claims].map((part) => base64url(enc.encode(JSON.stringify(part)))).join(".");
+  // WebCrypto returns the raw r||s signature, which is exactly what JWS ES256 wants.
+  const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, enc.encode(unsigned));
+  return `${unsigned}.${base64url(new Uint8Array(sig))}`;
+}
+
 /** ES256 provider token. APNs wants it refreshed between 20 and 60 minutes; we reuse for 40. */
 export async function providerToken(env: Env, nowSeconds = Math.floor(Date.now() / 1000)): Promise<string> {
   const teamId = env.APNS_TEAM_ID || "743GT2AJ24";
@@ -270,13 +291,7 @@ export async function providerToken(env: Env, nowSeconds = Math.floor(Date.now()
     false,
     ["sign"],
   );
-  const enc = new TextEncoder();
-  const header = base64url(enc.encode(JSON.stringify({ alg: "ES256", kid: env.APNS_KEY_ID })));
-  const claims = base64url(enc.encode(JSON.stringify({ iss: teamId, iat: nowSeconds })));
-  const signingInput = `${header}.${claims}`;
-  // WebCrypto returns the raw r||s signature, which is exactly what JWS ES256 wants.
-  const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, enc.encode(signingInput));
-  const token = `${signingInput}.${base64url(new Uint8Array(sig))}`;
+  const token = await signES256(key, { alg: "ES256", kid: env.APNS_KEY_ID }, { iss: teamId, iat: nowSeconds });
   cachedJwt = { key: cacheKey, token, issuedAt: nowSeconds };
   return token;
 }
@@ -316,25 +331,22 @@ export async function inTime<T>(until: number, work: () => Promise<T>): Promise<
 }
 
 /**
- * What came of a push to one phone. `gone`: the app isn't there any more, or its pings are off. `refused`: Apple or Google
+ * What came of a push to one phone or browser. `gone`: the app isn't there any more, or its pings are off. `refused`: Apple or Google
  * should have taken it, so something of ours is wrong. `no_answer`: they were busy or couldn't be reached, however often we tried.
  */
 export type Answer = "reached" | "gone" | "refused" | "no_answer";
 
 /**
- * Sends one message to each device, iPhone or Android, and returns what came of each, by token. One that got no answer
+ * Sends one message to each iPhone, Android phone and browser, and returns what came of each, by token. One that got no answer
  * is tried again. Never throws.
  */
 export async function sendPush(env: Env, devices: Device[], message: PushMessage, until = patience()): Promise<Map<string, Answer>> {
   // A try whose answer got lost may have been taken. With the same id, the next one takes its place on the phone.
   const same = { ...message, collapseId: message.collapseId ?? crypto.randomUUID() };
-  const isAndroid = (device: Device) => device.environment === "fcm";
   const send = async (to: Device[]) => {
-    const [apns, fcm] = await Promise.all([
-      sendApns(env, to.filter((device) => !isAndroid(device)), same, until),
-      sendFcm(env, to.filter(isAndroid).map((device) => device.apns_token), same, until),
-    ]);
-    return [...apns, ...fcm];
+    const { fcm = [], web = [], iPhones = [] } = Object.groupBy(to, ({ environment }) => (environment === "fcm" || environment === "web" ? environment : "iPhones"));
+    const all = await Promise.all([sendApns(env, iPhones, same, until), sendFcm(env, fcm, same, until), sendWeb(env, web, same, until)]);
+    return all.flatMap((answers) => [...answers]);
   };
   const answers = new Map(await send(devices));
   for (const pause of pauses.ms) {

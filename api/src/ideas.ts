@@ -31,7 +31,7 @@ export async function ideasNews(c: Ctx): Promise<Response> {
   const { to, kind, update } = body;
   if (typeof to !== "string" || (kind !== "answer" && kind !== "in")) throw new ApiError(400, "invalid_news", "That isn't news.");
   const db = c.env.DB;
-  const { results } = await db.prepare("SELECT a.id, d.apns_token, d.environment FROM accounts a LEFT JOIN devices d ON d.account_id = a.id WHERE a.ideas_news = ?1").bind(to).all<{ id: string } & (Device | { apns_token: null })>();
+  const { results } = await db.prepare("SELECT a.id, d.apns_token, d.environment, d.keys FROM accounts a LEFT JOIN devices d ON d.account_id = a.id WHERE a.ideas_news = ?1").bind(to).all<{ id: string } & (Device | { apns_token: null })>();
   if (results.length === 0) throw new ApiError(410, "gone", "Nobody's here any more.");
   await enforce(db, [[LIMITS.ideasNewsPerAccount, results[0].id]]);
   const phones = results.filter((row): row is { id: string } & Device => row.apns_token !== null);
