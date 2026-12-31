@@ -58,7 +58,7 @@ class Promise(unittest.TestCase):
         self.assertIn("is kept", self.change(**{HEALTH: HEALTHY.replace("your name", "your shoe size").replace("December 27, 2020", TODAY), NOTE: "Asked in the app: before the first shoe is saved."}))
 
     def test_words_a_page_takes_from_the_shared_file_count_too(self):
-        main = {PAGE: page().replace("<Site", 'import { strangersCan } from "@/lib/strangers";\n<Site', 1), HEALTH: HEALTHY, promise.SHARED: 'export const strangersCan = "your hat";\n'}
+        main = {PAGE: page().replace("<Site", 'import { strangersCan } from "@/strangers";\n<Site', 1), HEALTH: HEALTHY, promise.SHARED: 'export const strangersCan = "your hat";\n'}
         said = self.change(main, **{promise.SHARED: 'export const strangersCan = "your shoes";\n'})
         self.assertIn("privacy.astro has new words but still says December 27, 2020", said)
         self.assertNotIn("health-privacy.astro has", said)

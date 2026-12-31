@@ -8,7 +8,7 @@ import collections, datetime, html, re, subprocess, sys, zoneinfo
 # Each page, and where it was before the sites moved to Astro.
 PAGES = {f"sites/org/src/pages/{name}.astro": f"sites/org/public/{name}/index.html" for name in ("privacy", "health-privacy")}
 # Words some of those pages share with the other site's.
-SHARED = "sites/shared/lib/strangers.ts"
+SHARED = "sites/shared/strangers.ts"
 APPLE = "Poopalz/Support/PrivacyInfo.xcprivacy"
 DATE = re.compile(r"[Ee]ffective ([A-Z][a-z]+ \d{1,2}, \d{4})")
 NOTE = re.compile(r"(Asked in the app|Told in the app|Nobody needs telling): \S.{4,}")
@@ -64,7 +64,7 @@ def check(today):
     reworded = at("HEAD^1", SHARED) and shared("HEAD") != shared("HEAD^1")
     for page in PAGES:
         now = at("HEAD", page)
-        if words(now) == words(before(page)) and not (reworded and "@/lib/strangers" in now): continue
+        if words(now) == words(before(page)) and not (reworded and "@/strangers" in now): continue
         why.append(f"changes what {page} says")
         if now and (wrong := stale(now, before(page), today)):
             found.append(f"{page} has new words but {wrong}. Put the day it goes out.")
