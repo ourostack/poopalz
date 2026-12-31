@@ -102,6 +102,6 @@ test("checkPings fails for a phone that couldn't register and a push Apple refus
   assert.deepEqual(asked[0].params, ["2026-12-27"]);
   assert.doesNotMatch(asked[0].sql, /pings_off|never_asked|no_phone|no_answer/);
   assert.match(await checkPings({ env: cfEnv, fetchImpl: totals([{ name: "pings_broken", count: 2 }]), log: quiet, now }), /2 time\(s\), a phone that allows pings/);
-  assert.match(await checkPings({ env: cfEnv, fetchImpl: totals([{ name: "push_refused", count: 1 }]), log: quiet, now }), /1 time\(s\), Apple or Google refused/);
+  assert.match(await checkPings({ env: cfEnv, fetchImpl: totals([{ name: "push_refused", count: 1 }]), log: quiet, now }), /1 time\(s\), a push service refused/);
   assert.match(await checkPings({ env: cfEnv, fetchImpl: async () => reply(403, { success: false, errors: [] }), log: quiet, now }), /Couldn't read the totals/);
 });
