@@ -263,7 +263,7 @@ final class AppModel {
         static let lastHere = "poopalz.lastHere"
         /// Who the loose log is going to, from when they sign in until it's all in theirs.
         static let looseOwner = "poopalz.looseOwner"
-        /// The ids being taken out of the loose log, in case that hasn't been saved when the log that has them is deleted.
+        /// What in the loose log is known to be someone's.
         static let looseHad = "poopalz.looseHad"
         static let pushAsked = "poopalz.pushAsked"
         static let pushAskedAtDrop = "poopalz.pushAskedAtDrop"
@@ -813,7 +813,9 @@ final class AppModel {
     private func showLog() {
         // Nobody is here, and the loose log is already someone's.
         let hidden = logID == nil && saver.file.url == logFile.loose.url && defaults.string(forKey: Keys.looseOwner) != nil
-        let new = hidden ? GutLog() : saver.log
+        var new = hidden ? GutLog() : saver.log
+        // Some of it may be waiting to go back in someone's.
+        if saver.file.url == logFile.loose.url, !new.entries.isEmpty { new.leaveOut(looseHad) }
         if log != new { log = new }
         if logUnsaved != saver.failed { logUnsaved = saver.failed }
     }
@@ -847,44 +849,80 @@ final class AppModel {
     }
 
     /// Takes out of the loose log whatever someone other than its owner has in theirs, or deleted from it. Older builds could
-    /// fail to delete the file once it was in someone's, and the next person got it too. False while a log can't be read, as
-    /// before the phone's first unlock: until then nobody can say whose it is, so nobody gets it.
+    /// fail to delete the file once it was in someone's, and the next person got it too. False while that can't be done: a log
+    /// can't be read, as before the phone's first unlock, or something still has to be saved in theirs. Until then nobody
+    /// gets any of it.
     @discardableResult private func tidyLoose() -> Bool {
         guard isHere(logFile.loose) else { return true }
-        let loose = saver(of: logFile.loose)
+        var loose = saver(of: logFile.loose)
         defer { letGo(of: loose) }
-        // A damaged one is no use to anybody, and goes with its owner.
-        guard !loose.unread else { return logFile.loose.isReadable }
+        if loose.unread {
+            let couldRead = logFile.loose.isReadable
+            // A damaged one is no use to anybody, and goes with its owner.
+            guard (try? logFile.loose.load()) != nil else { return couldRead }
+            // It can be read now. Something logged meanwhile has to go in with it first.
+            guard !loose.busy, !loose.failed else {
+                loose.retry()
+                return false
+            }
+            let before = loose
+            savers[logFile.loose.url] = nil
+            loose = saver(of: logFile.loose)
+            if saver === before {
+                saver = loose
+                showLog()
+            }
+        }
         let ids = loose.log.ids
         let (main, owner) = (defaults.string(forKey: Keys.logOwner), defaults.string(forKey: Keys.looseOwner))
-        var had = ids.intersection(defaults.stringArray(forKey: Keys.looseHad) ?? [])
+        var had = ids.intersection(looseHad)
+        var unsaved: Set<String> = []
         var isKnown = true
         for id in Set(logFile.shelved + [main].compactMap(\.self)) where id != owner {
             for file in [logFile.shelf(for: id), id == main ? logFile : nil].compactMap(\.self) {
                 guard let found = try? file.mentions(of: ids) else { isKnown = false; continue }
-                had.formUnion(found)
-                // From a damaged log. This may be the only copy of them left, so it goes back in theirs.
+                had.formUnion(found.all)
+                let live = found.all.subtracting(found.deleted)
+                guard !live.isEmpty else { continue }
                 let own = saver(of: file)
-                let lost = found.subtracting(own.log.ids)
+                // A damaged log had them. These may be the last copies, so they stay here until they're safely back in theirs.
+                let lost = live.subtracting((try? file.load())?.ids ?? [])
                 if !own.erasing, !lost.isEmpty {
-                    var back = loose.log
-                    back.leaveOut(ids.subtracting(lost))
-                    own.change { [back] in $0 = GutLog.merging(phone: $0, server: back) }
+                    unsaved.formUnion(lost)
+                    if !lost.isSubset(of: own.log.ids) { giveBack(lost, of: loose.log, to: own) }
                 }
                 letGo(of: own)
             }
         }
-        guard !had.isEmpty else { return isKnown }
-        defaults.set(Array(had), forKey: Keys.looseHad)
-        if had != ids {
-            loose.change { [had] in $0.leaveOut(had) }
+        looseHad.formUnion(had)
+        let done = had.subtracting(unsaved)
+        if done.isEmpty { return isKnown && unsaved.isEmpty }
+        if done != ids {
+            loose.change { $0.leaveOut(done) }
         } else if owner != nil {
             erase(loose)
         } else {
             // It may be someone's by the time the file is gone, with something new in it, and stays theirs.
             loose.erase()
         }
-        return isKnown
+        return isKnown && unsaved.isEmpty
+    }
+
+    private func giveBack(_ ids: Set<String>, of loose: GutLog, to own: SavedLog) {
+        var back = loose
+        back.leaveOut(loose.ids.subtracting(ids))
+        own.change { [back] in $0 = GutLog.merging(phone: $0, server: back) }
+        Task {
+            guard await own.saved() else { return }
+            if logID != nil { claimLog() } else { tidyLoose() }
+        }
+    }
+
+    /// Every id known to be someone's while the loose log's file had it. Kept because the file may outlive the log that showed
+    /// whose it was.
+    private var looseHad: Set<String> {
+        get { Set(defaults.stringArray(forKey: Keys.looseHad) ?? []) }
+        set { if newValue != looseHad { defaults.set(Array(newValue), forKey: Keys.looseHad) } }
     }
 
     /// Whether there's a file, or something that couldn't be saved to it yet.

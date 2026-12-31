@@ -3899,6 +3899,79 @@ struct AppModelTests {
         #expect(again.log.entries.map(\.id) == (aris ? [] : [oldCoffee.id]))
     }
 
+    /// The app opened before the phone's first unlock, and the guest signs in after it.
+    @Test(arguments: Coffee.allCases, [false, true]) func aLooseFileThatCanBeReadLaterIsStillChecked(ari: Coffee, accountGoes: Bool) async throws {
+        try anOlderBuildLeftAris(oldCoffee, alsoHad: ari != .neverHad, onAShelf: true, deleted: ari == .deleted)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: mainLog.loose.url.path)
+        let fake = service(for: "guest")
+        let model = model(fake)
+        #expect(model.log.count == 0)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: mainLog.loose.url.path)
+        if accountGoes {
+            await fake.deleteElsewhere("ari")
+            await model.forgetDeletedAccounts()
+            #expect(!mainLog.shelf(for: "ari").exists)
+        }
+        try await signsIn("guest", model, fake)
+        await model.syncLog()
+        await model.logSaved()
+        #expect(model.log.entries.map(\.id) == (ari == .neverHad ? [oldCoffee.id] : []))
+        #expect(try savedLog(of: "guest").entries.map(\.id) == (ari == .neverHad ? [oldCoffee.id] : []))
+        await until { !mainLog.loose.exists }
+        #expect(!mainLog.loose.exists)
+    }
+
+    /// Ari's damaged log can't be replaced yet, so the leftover file has the only copy of the coffee.
+    @Test func theLastCopyStaysUntilItsOwnerHasItBack() async throws {
+        try anOlderBuildLeftAris(oldCoffee, onAShelf: true)
+        try mainLog.loose.save(GutLog(entries: [oldCoffee, laterBeer]))
+        try damageAris()
+        let shelf = mainLog.shelf(for: "ari").url.path
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: shelf)
+        defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: shelf) }
+        let fake = service(for: "guest")
+        let model = try await signIn(as: "guest", on: fake)
+        await model.syncLog()
+        await until { !model.isSaving }
+        #expect(model.log.entries.allSatisfy { $0.type == .beer })
+        #expect(try mainLog.loose.load().entries.contains { $0.id == oldCoffee.id }, "Nothing on the phone has the coffee now")
+        try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: shelf)
+        let again = self.model(fake)
+        await until { !mainLog.loose.exists }
+        #expect(!mainLog.loose.exists)
+        #expect(again.log.entries.map(\.type) == [.beer])
+        #expect(try savedLog(of: "guest").entries.map(\.type) == [.beer])
+        #expect(try savedLog(of: "ari").entries.map(\.type) == [.coffee])
+    }
+
+    /// The file can't be changed, and what's in it turns out to be Ari's first and Bo's later.
+    @Test func whatIsKnownToBeSomeonesStaysKnown() async throws {
+        try anOlderBuildLeftAris(oldCoffee, onAShelf: true)
+        try mainLog.loose.save(GutLog(entries: [oldCoffee, laterBeer]))
+        try mainLog.shelf(for: "bo").save(GutLog(entries: [laterBeer]))
+        let bos = mainLog.shelf(for: "bo").url.path
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: bos)
+        try keepsLoose(true)
+        defer { try? keepsLoose(false) }
+        let fake = service(for: "ari")
+        let model = model(fake)
+        await until { !model.isSaving }
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: bos)
+        try await signsIn("ari", model, fake)
+        await model.syncLog()
+        try await model.deleteAccount()
+        #expect(mainLog.loose.exists && !mainLog.shelf(for: "ari").exists)
+        let again = self.model(fake)
+        try await signsIn("guest", again, fake)
+        await again.syncLog()
+        await again.logSaved()
+        #expect(again.log.count == 0)
+        #expect(try savedLog(of: "guest").count == 0)
+    }
+
+    /// What Ari's log says of the coffee in the leftover file.
+    enum Coffee: CaseIterable { case neverHad, has, deleted }
+
     private let laterBeer = GutLogEntry(type: .beer, at: Date(timeIntervalSince1970: 1_000_100))
 
     /// Ari had the coffee. Nobody has had the beer, whether it was in the file already or logged before anyone signed in.
@@ -3968,21 +4041,28 @@ struct AppModelTests {
         #expect(try savedLog(of: "guest").count == 0)
     }
 
-    /// A damaged log still holds the ids of what was in it, so its owner gets those back and nobody else does.
-    @Test(arguments: [false, true]) func aDamagedLogStillSaysWhatWasInIt(aris: Bool) async throws {
-        try anOlderBuildLeftAris(oldCoffee, alsoHad: aris, onAShelf: true)
+    private func damageAris() throws {
         let shelf = mainLog.shelf(for: "ari").url
         try (Data(contentsOf: shelf).dropLast() + Data("oops".utf8)).write(to: shelf)
         #expect(throws: (any Error).self) { try mainLog.shelf(for: "ari").load() }
+    }
+
+    /// A damaged log still holds the ids of what was in it, so its owner gets back what they hadn't deleted, and nobody else does.
+    /// It may have been moved aside, with nothing in its place.
+    @Test(arguments: Coffee.allCases, [false, true]) func aDamagedLogStillSaysWhatWasInIt(ari: Coffee, movedAside: Bool) async throws {
+        try anOlderBuildLeftAris(oldCoffee, alsoHad: ari != .neverHad, onAShelf: true, deleted: ari == .deleted)
+        try damageAris()
+        let shelf = mainLog.shelf(for: "ari").url
+        if movedAside { try FileManager.default.moveItem(at: shelf, to: shelf.appendingPathExtension("damaged-\(UUID().uuidString)")) }
         let fake = service(for: "guest")
         let model = try await signIn(as: "guest", on: fake)
         await model.syncLog()
         await until { !mainLog.loose.exists }
         #expect(!mainLog.loose.exists)
-        #expect(model.log.entries.map(\.id) == (aris ? [] : [oldCoffee.id]))
+        #expect(model.log.entries.map(\.id) == (ari == .neverHad ? [oldCoffee.id] : []))
         await model.signOut()
         try await signsIn("ari", model, fake)
-        #expect(model.log.entries.map(\.id) == (aris ? [oldCoffee.id] : []))
+        #expect(model.log.entries.map(\.id) == (ari == .has ? [oldCoffee.id] : []))
     }
 
     @Test(arguments: [false, true]) func aLeftoverFileGoesWithItsAccount(deletedElsewhere: Bool) async throws {
