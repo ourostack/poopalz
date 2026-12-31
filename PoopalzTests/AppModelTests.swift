@@ -106,6 +106,47 @@ struct AppModelTests {
         #expect(!model.ideasAsked)
     }
 
+    /// What's in opens where it is, with your words there until you leave. A place only a newer Poopalz has isn't offered.
+    @Test func anIdeaThatIsInOpensWhereItIs() async throws {
+        let boards = IdeaBoards { _ in
+            var store = PretendIdeas(offline: false).store
+            store.load = {
+                IdeasPage(yours: [IdeasMine(id: "hat", words: "a little hat", state: .in, spot: "wheel", unseen: true),
+                                  IdeasMine(id: "boat", words: "a boat", state: .in, spot: "a.newer.place")],
+                          others: [IdeasOther(id: "sail", words: "a sail", place: .in, spot: "a.newer.place"), IdeasOther(id: "tash", words: "a tash", place: .in, spot: "wheel")],
+                          new: IdeasNew(id: "sail", spot: "a.newer.place", name: "the sail"))
+            }
+            return store
+        }
+        let model = AppModel(api: FakePoopalzService(seed: .crowd()), tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, ideaBoards: boards)
+        await join(model)
+        let ideas = try #require(model.ideas)
+        #expect(!model.hasIdea(at: .wheel))
+        await ideas.refresh()
+        #expect(["hat", "boat", "sail", "tash"].filter(ideas.canShow) == ["hat", "tash"])
+        #expect(ideas.page?.new == nil)
+        #expect(!model.hasIdea(at: .wheel))
+        model.tab = .me
+        #expect(await ideas.open() == false)
+        #expect(model.tab == .wheel)
+        #expect(ideas.landing?.words == "a little hat")
+        #expect(model.hasIdea(at: .wheel))
+        // Folding puts the new page up before the old one goes, so your words stay. Leaving takes them down.
+        model.captionAppeared()
+        model.captionAppeared()
+        model.captionDisappeared(from: .wheel)
+        try await Task.sleep(for: .seconds(1.5))
+        #expect(model.hasIdea(at: .wheel))
+        model.captionDisappeared(from: .wheel)
+        for _ in 0..<100 where model.hasIdea(at: .wheel) { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(!model.hasIdea(at: .wheel))
+        // Somebody else's is only a way there. It isn't yours to frame.
+        model.tab = .me
+        await ideas.show("tash")
+        #expect(model.tab == .wheel)
+        #expect(ideas.landing == nil)
+    }
+
     @Test func nothingYouWriteIsLookedUpBeforeYouSendIt() {
         #expect(IdeaBoards.service("rehearsal", at: URL(string: "http://127.0.0.1:9")!).store(String(repeating: "a", count: 64)).find == nil)
     }

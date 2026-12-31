@@ -304,7 +304,7 @@ final class AppModel {
             let askedPings = UserDefaults.standard.string(forKey: "PoopalzPings")
             let pretendPings = askedPings.flatMap(Pings.init) ?? (config.skipOnboarding && askedPings != "real" ? .on : nil)
             let model = AppModel(api: fake, tokens: MemoryTokenStore("fake-token"), logFile: GutLogFile(url: dir.appendingPathComponent("gut-log.json")), defaults: defaults,
-                                 ideaBoards: config.ideasBoard.map { .service($0, at: config.ideasBase) } ?? .pretend(offline: UserDefaults.standard.bool(forKey: "PoopalzIdeasOffline")), permission: pretendPings.map { .pretend($0) } ?? .system,
+                                 ideaBoards: config.ideasBoard.map { .service($0, at: config.ideasBase) } ?? .pretend(offline: UserDefaults.standard.bool(forKey: "PoopalzIdeasOffline"), finished: UserDefaults.standard.string(forKey: "PoopalzIdeaIsIn")), permission: pretendPings.map { .pretend($0) } ?? .system,
                                  hasReadyMade: UserDefaults.standard.object(forKey: "PoopalzReadyMade") == nil ? systemHasReadyMade : UserDefaults.standard.bool(forKey: "PoopalzReadyMade"), now: fakeNow())
             // As if Shortcuts had just run it, which no test here can make it do.
             if UserDefaults.standard.bool(forKey: "PoopalzRanPooping") { defaults.set(try? JSONEncoder().encode(PoopingAskRun(at: .now, showed: true, before: nil)), forKey: Keys.ranPooping) }
@@ -644,7 +644,31 @@ final class AppModel {
     /// Everybody gets their own board, so a half-written idea never shows to whoever signs in next.
     private func openIdeas() {
         guard isSignedIn, let ideaBoards, let id = account?.id, let code = account?.ideasCode else { return ideas = nil }
-        ideas = Ideas(words: IdeaBoards.words, store: ideaBoards.store(code).asking { [weak self] in try await self?.stillHere(id) })
+        ideas = Ideas(words: IdeaBoards.words, store: ideaBoards.store(code).openingWhereItCan().asking { [weak self] in try await self?.stillHere(id) }) { [weak self] spot in
+            if let place = IdeaPlace(rawValue: spot) { self?.show(place) }
+        }
+    }
+
+    /// Takes you to a finished idea. You pressed "Show me", the row that says it's in, or its ping.
+    private func show(_ place: IdeaPlace) {
+        switch place {
+        case .wheel: openWheel()
+        }
+    }
+
+    /// Whether there's something to say under the thing at `place`: that it was your idea, or once that it's new.
+    func hasIdea(at place: IdeaPlace) -> Bool { ideas?.landing?.spot == place.rawValue || ideas?.page?.new?.spot == place.rawValue }
+
+    /// How many places say "Your idea". Folding puts the new page up before the old one goes, and that isn't leaving.
+    @ObservationIgnored private var captions = 0
+    func captionAppeared() { captions += 1 }
+    func captionDisappeared(from place: IdeaPlace) {
+        captions -= 1
+        let ideas = ideas
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            if captions == 0 { ideas?.left(place.rawValue) }
+        }
     }
 
     /// The idea board can't know an account is gone, so another phone of yours could still put something up that nobody would
@@ -1875,7 +1899,7 @@ final class AppModel {
     /// Somebody asked for the wheel itself, so whatever is over it goes.
     var clearsWheel = false
 
-    /// Asked for from Control Center or Siri.
+    /// Asked for from Control Center or Siri, or to see an idea that's there.
     func openWheel() {
         leavePoopingOffer()
         tab = .wheel
@@ -2508,7 +2532,11 @@ final class AppModel {
         if poopingOffer != nil { _ = await learnPings() }
         guard isOnboarded else { return }
         noteZone()
-        Task { await findIdeas() }
+        Task {
+            await findIdeas()
+            // Something new that's on the wheel now has been seen, so another look would take it down in front of you.
+            if ideas?.page?.new == nil { await ideas?.refresh() }
+        }
         await registerForPushIfAllowed()
         await flushOutbox(force: true)
         await refreshFeed()
