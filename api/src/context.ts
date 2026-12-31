@@ -40,7 +40,7 @@ export async function authenticate(c: Ctx): Promise<Account> {
 }
 
 const MISSED_FOR_MS = 2 * 86_400_000;
-/** "Tap to go back in" is no use to them long after the pal has left. */
+/** "See if they're still in there" is no use to them long after the pal has left. */
 const LATE_NEWS_FOR_MS = 3_600_000;
 
 /** Something `from` did, and who still has to hear. It's plain data, so `Unsent` can keep it while the database is down. */
