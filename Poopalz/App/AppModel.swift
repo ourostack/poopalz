@@ -127,7 +127,13 @@ final class AppModel {
     /// True when the last call couldn't reach the API.
     private(set) var offline = false
 
-    var tab: Tab = .wheel { didSet { if tab != oldValue { visit += 1 } } }
+    var tab: Tab = .wheel {
+        didSet {
+            guard tab != oldValue else { return }
+            visit += 1
+            ideasAsked = false
+        }
+    }
     /// Counts page turns. A sheet belongs to the visit it was opened on; see `sheet(_:)`.
     private(set) var visit = 0
     /// An invite code from a link the app was opened with, waiting for the person to confirm.
@@ -148,6 +154,8 @@ final class AppModel {
     let privatePictures: PrivatePictures
     /// Your idea board. Nil while nobody's signed in, or our server hasn't said which one is yours.
     private(set) var ideas: Ideas?
+    /// A tap on its news. Me opens it once it's there, unless you've turned to another page or left by then.
+    var ideasAsked = false
     private let ideaBoards: IdeaBoards?
     private var showing: Task<Void, Never>?
     private var backingUp: Task<Void, Never>?
@@ -544,9 +552,19 @@ final class AppModel {
     }
 
     private func moveWaiting(from old: String, to new: String) {
+        movedTo[old] = new
         guard (try? addToOutbox(outboxFile.shelf(for: old).load().items, of: new)) != nil else { return }
         for (id, person) in savedInvited(of: old) { changeInvited(of: new) { $0[id] = person } }
         forgetWaiting(of: old)
+    }
+
+    /// Accounts from before sign-in that became one their owner already had, since the app opened.
+    @ObservationIgnored private var movedTo: [String: String] = [:]
+
+    /// Whether whoever sent something is the one signed in now, even if their account has moved since.
+    private func isHere(_ sender: String?) -> Bool {
+        guard let id = account?.id, let sender else { return false }
+        return id == movedTo[sender] ?? sender
     }
 
     private func forgetWaiting(of id: String) {
@@ -1025,7 +1043,7 @@ final class AppModel {
         let before = firstTries[person]
         let run = Task { [queued] in
             _ = await before?.value
-            let next = isLanding && self.session == session ? asItsWarning(queued, for: person) : queued
+            let next = isLanding ? asItsWarning(queued) : queued
             return await tryFirst(next, entry: entry.id, live: live, too: too, for: person, in: session)
         }
         firstTries[person] = run
@@ -1033,24 +1051,28 @@ final class AppModel {
     }
 
     /// The 🚨 this came from may have been waiting its turn too. By now it has gone, or failed and is waiting. This must
-    /// turn that one into something, or your pals would hear of two.
-    private func asItsWarning(_ landing: OutboxDrop, for owner: String) -> OutboxDrop {
+    /// turn that one into something, or your pals would hear of two. You may have signed out since, so it looks wherever
+    /// the two are saved.
+    private func asItsWarning(_ landing: OutboxDrop) -> OutboxDrop {
         guard landing.brewed == nil else { return landing }
         var landing = landing
         let old = landing.id
-        if let waiting = outbox.items.first(where: { $0.logEntry == landing.logEntry }) {
+        let holders = [account?.id].compactMap(\.self) + outboxFile.shelved
+        // Deleted meanwhile, it's in none.
+        guard let holder = holders.first(where: { savedOutbox(of: $0).items.contains { $0.id == old } }) else { return landing }
+        if let waiting = savedOutbox(of: holder).items.first(where: { $0.logEntry == landing.logEntry && $0.id != old && !sending.contains($0.id) }) {
             landing.id = waiting.id
             if landing.audience == .pals([]) {
                 landing.audience = waiting.audience
                 if landing.says?.words == nil, waiting.says?.words != nil { landing.says = waiting.says }
             }
-        } else if let sent = log.entries.first(where: { $0.id == landing.logEntry })?.dropID {
+        } else if let entry = landing.logEntry, let sent = logHolding(entry)?.log.entries.first(where: { $0.id == entry })?.dropID {
             landing.brewed = sent
         }
         guard landing.id != old || landing.brewed != nil else { return landing }
         sending.remove(old)
         sending.insert(landing.id)
-        changeOutbox(of: owner) { $0.remove(old); $0.remove(landing.id); $0.add(landing) }
+        changeOutbox(of: holder) { $0.remove(old); $0.remove(landing.id); $0.add(landing) }
         return landing
     }
 
@@ -1064,10 +1086,14 @@ final class AppModel {
             if let drop = sentByIPhone[queued.id] { return sentAlready(drop, queued, entry: entry, for: owner) }
             let drop = try await api.sendDrop(type: queued.type, to: queued.audience, clientID: queued.id, at: nil, live: live, too: too, loo: .anyone, says: says, brewed: queued.brewed)
             settle(queued, for: owner) { $0.remove(queued.id) }
-            if account?.id == owner { delivered(drop, logEntry: entry) }
+            if isHere(owner) {
+                delivered(drop, logEntry: entry)
+                noteWords(says.words, wentWith: drop)
+            } else {
+                link(drop, to: entry)
+            }
             offline = false
             stopWaiting(queued, .sent(recipients: drop.recipientCount))
-            noteWords(says.words, wentWith: drop)
             return (entry, .sent(recipients: drop.recipientCount), drop.id)
         } catch {
             noteFailure(error, for: owner, in: session)
@@ -1076,7 +1102,7 @@ final class AppModel {
             case .retry:
                 // Finding out here that you're signed out, it waits until you're back.
                 settle(queued, for: owner) { $0.failed(queued.id, now: now()) }
-                if let words = says.words, account?.id == owner { remember(words) }
+                if let words = says.words, isHere(owner) { remember(words) }
                 return (entry, .queued, nil)
             case .drop:
                 settle(queued, for: owner) { $0.remove(queued.id) }
@@ -1090,7 +1116,7 @@ final class AppModel {
     /// iOS got there first.
     private func sentAlready(_ drop: Drop, _ queued: OutboxDrop, entry: UUID, for owner: String?) -> (entry: UUID, outcome: DropOutcome, dropID: String?) {
         settle(queued, for: owner) { $0.remove(queued.id) }
-        if account?.id == owner { noteWords(queued.says?.words, wentWith: drop) }
+        if isHere(owner) { noteWords(queued.says?.words, wentWith: drop) }
         return (entry, .sent(recipients: drop.recipientCount), drop.id)
     }
 
@@ -1233,12 +1259,45 @@ final class AppModel {
         if let logEntry, toMove.contains(logEntry.uuidString) { Task { await sendMoves() } }
     }
 
-    /// The first try is over. The drop may have moved meanwhile, if its owner signed in to an account they already had.
+    /// Its owner has signed out, so there's no feed of theirs to put it in, but their log still has to know it was sent.
+    private func link(_ drop: Drop, to entry: UUID) {
+        guard var (id, theirs) = logHolding(entry) else { return }
+        let before = theirs.entries.first { $0.id == entry }
+        theirs.setDropID(drop.id, on: entry)
+        neverGot[entry] = nil
+        if before?.shown != nil {
+            let waiting = Set(defaults.stringArray(forKey: toShowKey(id)) ?? [])
+            defaults.set(Array(waiting.union([before?.dropID, drop.id].compactMap(\.self))), forKey: toShowKey(id))
+        }
+        if id == logID {
+            log = theirs
+            saveLog()
+        } else if let id {
+            unsaved[id] = (try? file(of: id).add(theirs)) == nil ? theirs : nil
+        }
+    }
+
+    /// The log an entry is in, and whose it is. It moves along when they sign in to an account they already had.
+    private func logHolding(_ entry: UUID) -> (id: String?, log: GutLog)? {
+        func has(_ log: GutLog) -> Bool { log.entries.contains { $0.id == entry } }
+        if has(log) { return (logID, log) }
+        let others = Set(logFile.shelved + unsaved.keys + [defaults.string(forKey: Keys.logOwner)].compactMap(\.self))
+        for id in others where id != logID && !deleted.contains(id) {
+            let theirs = GutLog.merging(phone: unsaved[id] ?? GutLog(), server: (try? file(of: id).load()) ?? GutLog())
+            if has(theirs) { return (id, theirs) }
+        }
+        return nil
+    }
+
+    /// The first try is over. The drop may have moved meanwhile, if its owner signed in to an account they already had, and
+    /// they may have signed out of that one since.
     private func settle(_ drop: OutboxDrop, for owner: String?, _ change: (inout Outbox) -> Void) {
         sending.remove(drop.id)
-        for id in Set([owner, account?.id].compactMap(\.self)) { changeOutbox(of: id, change) }
+        for id in Set([owner, account?.id].compactMap(\.self) + outboxFile.shelved) { changeOutbox(of: id, change) }
         scheduleRetry()
     }
+
+    private func savedOutbox(of id: String) -> Outbox { id == account?.id ? queue : outboxFile.shelf(for: id).load() }
 
     /// Changes someone's saved drops, whether or not they're still the one signed in.
     private func changeOutbox(of owner: String?, _ change: (inout Outbox) -> Void) {
@@ -1949,7 +2008,7 @@ final class AppModel {
 
     /// Since when the app has been away, or nil while it's up.
     private var away: Date? = .distantPast
-    func wentAway() { (away, isInFront) = (now(), false) }
+    func wentAway() { (away, isInFront, ideasAsked) = (now(), false, false) }
 
     /// The app came to the front. A quick look at something else in between isn't another visit.
     func opened() {
@@ -1971,6 +2030,12 @@ final class AppModel {
     /// A notification was tapped: show its drop in the feed, or who opened your invite in My Pals.
     func open(push route: PushRoute) {
         knocking?.cancel()
+        if route.kind == .ideas {
+            guard isOnboarded else { return }
+            tab = .me
+            ideasAsked = true
+            return resumeLoo()
+        }
         tab = route.invite == nil ? .feed : .pals
         focusedDrop = route.dropID
         Task { if route.invite == nil { await refreshFeed() } else { await refreshPals() } }
@@ -2357,8 +2422,7 @@ final class AppModel {
         }
         // London, mostly, and a trip to Paris.
         for (index, entry) in log.entries.enumerated() { log.setSpot(index % 6 == 0 ? [48.86, 2.35] : index % 3 == 0 ? [51.45, -0.10] : [51.51, -0.13], on: entry.id) }
-        // Always from today, even just after midnight.
-        log.add(GutLogEntry(type: .watery, at: max(start.addingTimeInterval(-3 * 3600), Calendar.current.startOfDay(for: start)), bristol: .six))
+        log.add(GutLogEntry(type: .watery, at: start.addingTimeInterval(-3 * 3600), bristol: .six))
         saveLog()
     }
 }
