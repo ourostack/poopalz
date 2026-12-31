@@ -672,7 +672,8 @@ final class AppModel {
         guard !defaults.bool(forKey: Keys.usedAnotherAPI) else { return }
         let names = defaults.dictionaryRepresentation().keys.filter { $0.hasPrefix(invitedKey("")) }.map { String($0.dropFirst(invitedKey("").count)) }
         let owners = [defaults.string(forKey: Keys.logOwner), defaults.string(forKey: Keys.looseOwner), logID].compactMap(\.self)
-        for id in Set(names + outboxFile.shelved + logFile.shelved + backup.remembered + owners) where id != account?.id {
+        let logs = (try? logFile.shelved()) ?? []
+        for id in Set(names + outboxFile.shelved + logs + backup.remembered + owners) where id != account?.id {
             guard (try? await api.accountExists(id: id)) == false, id != account?.id else { continue }
             // Builds up to 1.0 left an export behind on signing out.
             if logID == id { LogDocuments.forget() }
@@ -788,10 +789,17 @@ final class AppModel {
     private func erase(_ one: SavedLog) {
         guard one.file.url == logFile.loose.url else { return one.erase() }
         one.erase { [weak self] in
-            self?.defaults.removeObject(forKey: Keys.looseOwner)
-            self?.showLog()
+            guard let self else { return }
+            defaults.set(looseNext, forKey: Keys.looseOwner)
+            showLog()
+            guard looseNext != nil else { return }
+            looseNext = nil
+            Task { self.claimLog() }
         }
     }
+
+    /// Who gets what was logged by nobody in particular while the loose log's old file still had to be deleted.
+    @ObservationIgnored private var looseNext: String?
 
     private func heard(from one: SavedLog) {
         if one === saver { showLog() }
@@ -811,11 +819,12 @@ final class AppModel {
 
     /// Only what's new, as every screen that shows the log is drawn again for it.
     private func showLog() {
-        // Nobody is here, and the loose log is already someone's.
-        let hidden = logID == nil && saver.file.url == logFile.loose.url && defaults.string(forKey: Keys.looseOwner) != nil
+        // Nobody is here, and the loose log is already someone's, or may be.
+        let isLoose = saver.file.url == logFile.loose.url
+        let hidden = isLoose && (!looseIsKnown || logID == nil && defaults.string(forKey: Keys.looseOwner) != nil)
         var new = hidden ? GutLog() : saver.log
         // Some of it may be waiting to go back in someone's.
-        if saver.file.url == logFile.loose.url, !new.entries.isEmpty { new.leaveOut(looseHad) }
+        if isLoose, !new.entries.isEmpty { new.leaveOut(looseHad) }
         if log != new { log = new }
         if logUnsaved != saver.failed { logUnsaved = saver.failed }
     }
@@ -830,14 +839,20 @@ final class AppModel {
 
     /// Opens the log of whoever has signed in. One from before anyone had signed in goes to the first who does.
     private func claimLog() {
-        guard let id = account?.id, isSignedIn else { return }
+        guard let id = account?.id, isSignedIn else {
+            tidyLoose()
+            return
+        }
         let isNew = logID != id
         let isTidy = tidyLoose()
         if logID == nil {
             if defaults.string(forKey: Keys.logOwner) == nil { defaults.set(id, forKey: Keys.logOwner) }
             // Said before anything moves, so if the app closes halfway the rest still goes to them, and to nobody else.
-            let isEmptied = savers[logFile.loose.url].map { $0.erasing && $0.log == GutLog() } ?? false
-            if defaults.string(forKey: Keys.looseOwner) == nil, isHere(logFile.loose), !isEmptied { defaults.set(id, forKey: Keys.looseOwner) }
+            let isErasing = savers[logFile.loose.url]?.erasing == true
+            let isEmptied = isErasing && savers[logFile.loose.url]?.log == GutLog()
+            if isHere(logFile.loose), !isEmptied {
+                if defaults.string(forKey: Keys.looseOwner) == nil { defaults.set(id, forKey: Keys.looseOwner) } else if isErasing { looseNext = looseNext ?? id }
+            }
         }
         logID = id
         let own = file(of: id)
@@ -848,41 +863,53 @@ final class AppModel {
         if isNew { backUpLog() }
     }
 
-    /// Takes out of the loose log whatever someone other than its owner has in theirs, or deleted from it. Older builds could
+    /// Whether every log that could say whose the loose one is has been read.
+    @ObservationIgnored private var looseIsKnown = true
+
+    /// Takes out of the loose log whatever someone other than its owner has in theirs, and whatever anyone deleted. Older builds could
     /// fail to delete the file once it was in someone's, and the next person got it too. False while that can't be done: a log
     /// can't be read, as before the phone's first unlock, or something still has to be saved in theirs. Until then nobody
     /// gets any of it.
     @discardableResult private func tidyLoose() -> Bool {
+        looseIsKnown = true
         guard isHere(logFile.loose) else { return true }
         var loose = saver(of: logFile.loose)
-        defer { letGo(of: loose) }
+        defer {
+            if saver === loose { showLog() }
+            letGo(of: loose)
+        }
         if loose.unread {
             let couldRead = logFile.loose.isReadable
             // A damaged one is no use to anybody, and goes with its owner.
-            guard (try? logFile.loose.load()) != nil else { return couldRead }
+            guard (try? logFile.loose.load()) != nil else {
+                looseIsKnown = couldRead
+                return couldRead
+            }
             // It can be read now. Something logged meanwhile has to go in with it first.
             guard !loose.busy, !loose.failed else {
+                looseIsKnown = false
                 loose.retry()
                 return false
             }
             let before = loose
             savers[logFile.loose.url] = nil
             loose = saver(of: logFile.loose)
-            if saver === before {
-                saver = loose
-                showLog()
-            }
+            if saver === before { saver = loose }
         }
         let ids = loose.log.ids
         let (main, owner) = (defaults.string(forKey: Keys.logOwner), defaults.string(forKey: Keys.looseOwner))
         var had = ids.intersection(looseHad)
         var unsaved: Set<String> = []
-        var isKnown = true
-        for id in Set(logFile.shelved + [main].compactMap(\.self)) where id != owner {
+        let shelved = try? logFile.shelved()
+        var isKnown = shelved != nil
+        let others = Set((shelved ?? []) + [main].compactMap(\.self)).subtracting([owner].compactMap(\.self))
+        // Its owner last, once it's known what is someone else's.
+        for id in Array(others) + [owner].compactMap(\.self) {
             for file in [logFile.shelf(for: id), id == main ? logFile : nil].compactMap(\.self) {
                 guard let found = try? file.mentions(of: ids) else { isKnown = false; continue }
-                had.formUnion(found.all)
-                let live = found.all.subtracting(found.deleted)
+                // The rest of its owner's is about to go in theirs anyway.
+                had.formUnion(id == owner ? found.deleted : found.all)
+                let live = found.all.subtracting(found.deleted).intersection(had)
                 guard !live.isEmpty else { continue }
                 let own = saver(of: file)
                 // A damaged log had them. These may be the last copies, so they stay here until they're safely back in theirs.
@@ -894,6 +921,7 @@ final class AppModel {
                 letGo(of: own)
             }
         }
+        looseIsKnown = isKnown
         looseHad.formUnion(had)
         let done = had.subtracting(unsaved)
         if done.isEmpty { return isKnown && unsaved.isEmpty }
@@ -914,7 +942,7 @@ final class AppModel {
         own.change { [back] in $0 = GutLog.merging(phone: $0, server: back) }
         Task {
             guard await own.saved() else { return }
-            if logID != nil { claimLog() } else { tidyLoose() }
+            claimLog()
         }
     }
 
@@ -1575,7 +1603,7 @@ final class AppModel {
         func has(_ log: GutLog) -> Bool { log.entries.contains { $0.id == entry } }
         if has(log) { return (logID, log) }
         // One that couldn't be saved yet may have no file.
-        let others = Set(logFile.shelved + (savers.values.map(\.file.shelfOwner) + [defaults.string(forKey: Keys.logOwner)]).compactMap(\.self))
+        let others = Set(((try? logFile.shelved()) ?? []) + (savers.values.map(\.file.shelfOwner) + [defaults.string(forKey: Keys.logOwner)]).compactMap(\.self))
         for id in others where id != logID && !deleted.contains(id) {
             let one = saver(of: file(of: id))
             defer { letGo(of: one) }
@@ -1878,8 +1906,11 @@ final class AppModel {
     func syncLog() async {
         // Someone who updated while signed in hasn't claimed theirs yet.
         claimLog()
+        let hadFailed = savers.values.contains(where: \.failed)
         for one in savers.values { one.retry() }
         for one in savers.values { await one.saved() }
+        // What waited for one of those can go on now.
+        if hadFailed { claimLog() }
         guard let id = account?.id, isSignedIn, logID == id else { return }
         let session = session
         await backup.sync(accountID: id, log: { self.session == session && self.account?.id == id ? self.log : nil }) { merged in

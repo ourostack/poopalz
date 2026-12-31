@@ -33,10 +33,8 @@ public struct GutLogFile: Sendable {
     public var loose: GutLogFile { GutLogFile(url: url.deletingLastPathComponent().appendingPathComponent("loose-gut-log.json")) }
 
     /// Everyone with a shelf here, even if all that's on it is a damaged log moved aside.
-    public var shelved: [String] {
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path)) ?? []
-        return names.compactMap(Self.shelfOwner)
-    }
+    /// Throws when the folder can't be listed, which is not the same as nobody having one.
+    public func shelved() throws -> [String] { try beside().compactMap(Self.shelfOwner) }
 
     /// Whose shelf this is, if it's one.
     public var shelfOwner: String? { Self.shelfOwner(url.lastPathComponent) }
@@ -73,19 +71,25 @@ public struct GutLogFile: Sendable {
 
     private static let damaged = "damaged-"
 
+    /// The names of all the files in its folder.
+    private func beside() throws -> [String] {
+        let folder = url.deletingLastPathComponent().path
+        return FileManager.default.fileExists(atPath: folder) ? try FileManager.default.contentsOfDirectory(atPath: folder) : []
+    }
+
     /// The damaged logs moved aside from here.
-    private var asides: [URL] {
-        let folder = url.deletingLastPathComponent()
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-        return names.filter { $0.hasPrefix("\(url.lastPathComponent).\(Self.damaged)") }.map(folder.appendingPathComponent)
+    private func asides() throws -> [URL] {
+        try beside().filter { $0.hasPrefix("\(url.lastPathComponent).\(Self.damaged)") }.map(url.deletingLastPathComponent().appendingPathComponent)
     }
 
     /// Which of these entries are, or ever were, in this log, and which of those were deleted from it. It looks for their ids
     /// in the text, so a damaged log still says. Throws when a file can't be read at all.
     public func mentions(of ids: Set<String>) throws -> (all: Set<String>, deleted: Set<String>) {
         var (all, deleted): (Set<String>, Set<String>) = ([], [])
-        for file in asides + (exists ? [url] : []) {
-            let text = try Data(contentsOf: file)
+        // The log itself first: one moved aside meanwhile is then either read here or among the others.
+        var texts = exists ? [try Data(contentsOf: url)] : []
+        texts += try asides().map { try Data(contentsOf: $0) }
+        for text in texts {
             all.formUnion(ids.subtracting(all).filter { text.range(of: Data($0.utf8)) != nil })
             // Only a deleted one's id is ever a key.
             deleted.formUnion(all.subtracting(deleted).filter { text.range(of: Data("\"\($0)\":".utf8)) != nil })
@@ -97,7 +101,7 @@ public struct GutLogFile: Sendable {
 
     /// Deletes the log, and any damaged one moved aside from here.
     public func delete() throws {
-        for file in asides { try FileManager.default.removeItem(at: file) }
+        for file in try asides() { try FileManager.default.removeItem(at: file) }
         if exists { try FileManager.default.removeItem(at: url) }
     }
 }
