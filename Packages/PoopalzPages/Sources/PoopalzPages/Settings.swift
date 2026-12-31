@@ -6,7 +6,7 @@ import Foundation
 
 /// Settings: what you can change, and where our facts come from. Nobody has described it yet.
 struct Settings: Page {
-    init(now: Date) {}
+    init(given: Value, now: Date) {}
 
     mutating func hear(_ event: Event, now: Date) -> Job? { nil }
 

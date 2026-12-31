@@ -7,29 +7,30 @@ import Foundation
 /// Every page, by the name a link opens it with: `/toilet` is The Toilet. They're all here already, so whoever describes
 /// one changes only its own file.
 enum Pages {
-    private static let all: [String: @Sendable (Date) -> any Page] = [
-        "drawing": Drawing.init(now:),
-        "drop": Wheel.init(now:),
-        "export": Export.init(now:),
-        "frame": Frame.init(now:),
-        "hello": FirstRun.init(now:),
-        "how": HowItWent.init(now:),
-        "ideas": Ideas.init(now:),
-        "log": LogBook.init(now:),
-        "loo": Loo.init(now:),
-        "me": Me.init(now:),
-        "metoo": MeToo.init(now:),
-        "pals": PalList.init(now:),
-        "pooping": PoopingAsk.init(now:),
-        "review": YourReview.init(now:),
-        "settings": Settings.init(now:),
-        "signin": { _ in SignIn() },
-        "toilet": Toilet.madeUp(now:),
+    private static let all: [String: @Sendable (Value, Date) -> any Page] = [
+        "drawing": Drawing.init(given:now:),
+        "drop": Wheel.init(given:now:),
+        "export": Export.init(given:now:),
+        "frame": Frame.init(given:now:),
+        "hello": FirstRun.init(given:now:),
+        "how": HowItWent.init(given:now:),
+        "ideas": Ideas.init(given:now:),
+        "log": LogBook.init(given:now:),
+        "loo": Loo.init(given:now:),
+        "me": Me.init(given:now:),
+        "metoo": MeToo.init(given:now:),
+        "pals": PalList.init(given:now:),
+        "pooping": PoopingAsk.init(given:now:),
+        "review": YourReview.init(given:now:),
+        "settings": Settings.init(given:now:),
+        "signin": { _, _ in SignIn() },
+        "toilet": { Toilet.madeUp(now: $1) },
     ]
     /// What opens when nothing else is asked for.
     static let first = "toilet"
 
-    static func open(_ name: String, now: Date) -> (any Page)? { all[name]?(now) }
+    /// The page of that name, given what it needs to know. Without that, it shows something made up.
+    static func open(_ name: String, given: Value = .nothing, now: Date) -> (any Page)? { all[name]?(given, now) }
 
     static var names: [String] { all.keys.sorted() }
 }

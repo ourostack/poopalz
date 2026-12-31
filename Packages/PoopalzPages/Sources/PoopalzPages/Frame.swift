@@ -6,7 +6,7 @@ import Foundation
 
 /// Poopalz: the tabs, and the page each one shows. Nobody has described it yet.
 struct Frame: Page {
-    init(now: Date) {}
+    init(given: Value, now: Date) {}
 
     mutating func hear(_ event: Event, now: Date) -> Job? { nil }
 

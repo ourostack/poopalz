@@ -6,7 +6,7 @@ import Foundation
 
 /// Your review: your year, a card at a time. Nobody has described it yet.
 struct YourReview: Page {
-    init(now: Date) {}
+    init(given: Value, now: Date) {}
 
     mutating func hear(_ event: Event, now: Date) -> Job? { nil }
 

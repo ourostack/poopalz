@@ -6,7 +6,7 @@ import Foundation
 
 /// Drop: the wheel, who gets it, and what they get. Nobody has described it yet.
 struct Wheel: Page {
-    init(now: Date) {}
+    init(given: Value, now: Date) {}
 
     mutating func hear(_ event: Event, now: Date) -> Job? { nil }
 

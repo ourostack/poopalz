@@ -6,7 +6,7 @@ import Foundation
 
 /// Pooping?: telling your pals by itself when you're on the toilet. Nobody has described it yet.
 struct PoopingAsk: Page {
-    init(now: Date) {}
+    init(given: Value, now: Date) {}
 
     mutating func hear(_ event: Event, now: Date) -> Job? { nil }
 

@@ -6,7 +6,7 @@ import Foundation
 
 /// Your log: everything you've dropped, for you only. Nobody has described it yet.
 struct LogBook: Page {
-    init(now: Date) {}
+    init(given: Value, now: Date) {}
 
     mutating func hear(_ event: Event, now: Date) -> Job? { nil }
 

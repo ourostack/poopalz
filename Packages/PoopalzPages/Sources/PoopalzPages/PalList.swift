@@ -6,7 +6,7 @@ import Foundation
 
 /// Pals: who your pals are, and asking more of them. Nobody has described it yet.
 struct PalList: Page {
-    init(now: Date) {}
+    init(given: Value, now: Date) {}
 
     mutating func hear(_ event: Event, now: Date) -> Job? { nil }
 

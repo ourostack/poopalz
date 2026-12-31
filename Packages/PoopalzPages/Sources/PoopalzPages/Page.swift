@@ -9,20 +9,22 @@ struct Event {
     var id: String
     /// What the part calls it, such as `press`. A part's spec in ouro-ui-core lists its events.
     var name: String
-    /// What a field says now.
-    var text: String?
-    /// Which of a field's edits this is.
-    var edit: Int?
+    /// What it says, in the fields its spec lists, such as `value["tab"]?.text`.
+    var value = Value.nothing
+
+    /// What a field says now, and which of its edits this is.
+    var text: String? { value["text"]?.text }
+    var edit: Int? { value["edit"]?.number.flatMap { Int(exactly: $0) } }
 }
 
 /// Where a page sends the person.
 enum Go: Equatable {
-    /// To another page in place of this one, by its name in `Pages`.
-    case to(String)
+    /// To another page in place of this one, by its name in `Pages`. `given` is what it needs to know, such as which entry.
+    case to(String, given: Value = .nothing)
     /// To a page or a sheet over this one, which stays as it is underneath.
-    case open(String)
-    /// Back to what is under this one.
-    case back
+    case open(String, given: Value = .nothing)
+    /// Back to what is under this one, which hears an event called `returned` with this page's name for its id and `said`.
+    case back(said: Value = .nothing)
 }
 
 /// One page, or a sheet over one, whose `page` is then a `Screen.Sheet`. How to add one is in pages/README.md.
@@ -46,10 +48,11 @@ extension Page {
     mutating func takeGo() -> Go? { nil }
 }
 
-/// A page nobody has described yet.
+/// A page nobody has described yet. A button with the id `back` goes back on any page.
 func unmade(_ title: String, _ id: String) -> Node {
     Node("Stack", id, [:], [
         Node("Heading", "\(id)-title", ["text": .text(title), "level": 2]),
         Node("Text", "\(id)-unmade", ["text": "Nobody has drawn this page yet.", "tone": "muted"]),
+        Node("Screen.Button", "back", ["label": "Back"]),
     ])
 }

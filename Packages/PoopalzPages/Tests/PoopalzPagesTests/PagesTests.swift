@@ -39,6 +39,42 @@ import Testing
         #expect(over.children[1].children[0].children.map(\.id) == ["words", "sheet"])
     }
 
+    @Test func anUnmadePageGoesBackToNothing() throws {
+        let press = #"{"type":"event","now":0,"event":"press","id":"back"}"#, back = #"{"type":"device","now":0,"change":"back"}"#
+        #expect(try drawn(start(at: "poopalz-pages://open/settings"), press, back) == ["settings", "settings", "settings"])
+    }
+
+    /// A host does a job's id only once, so signing in again after leaving halfway has to use new ones.
+    @Test func noJobHasAnIdTwice() throws {
+        struct Reply: Decodable { struct Job: Decodable { var id: String }; var jobs: [Job]? }
+        var brain = Brain()
+        func jobs(_ message: String) throws -> [String] { try JSONDecoder().decode(Reply.self, from: brain.reply(to: Data(message.utf8))).jobs?.map(\.id) ?? [] }
+        func send() throws -> [String] {
+            _ = try jobs(#"{"type":"event","now":0,"event":"change","id":"signin-address","value":{"text":"sam@example.com","edit":1}}"#)
+            return try jobs(#"{"type":"event","now":0,"event":"press","id":"signin-send"}"#)
+        }
+        _ = try jobs(start(at: "https://app.poopalz.com/signin"))
+        let first = try send()
+        _ = try jobs(later("https://app.poopalz.com/toilet"))
+        _ = try jobs(later("https://app.poopalz.com/signin"))
+        let again = try send()
+        #expect(first.count == 1 && again.count == 1 && first != again)
+    }
+
+    @Test func whatAPartSaysReachesThePageWhole() throws {
+        let value = try JSONDecoder().decode(Value.self, from: Data(#"{"tab":"me","order":["b","a"],"on":true,"count":2,"none":null}"#.utf8))
+        #expect(value["tab"]?.text == "me" && value["on"]?.flag == true && value["count"]?.number == 2 && value["none"] == .nothing)
+        #expect(value["order"]?.list?.compactMap(\.text) == ["b", "a"])
+        #expect(String(decoding: try JSONEncoder().encode(Value.fields(["count": .number(2)])), as: UTF8.self) == #"{"count":2}"#)
+    }
+
+    @Test func aPageCanAskForAnyJob() throws {
+        let job = Job(id: "1", work: .ask(kind: "save", input: .fields(["file": "log", "bytes": .number(0)]), bytes: [Data([7])]))
+        var bytes: [Data] = []
+        let written = job.written(bytes: &bytes)
+        #expect(written.kind == "save" && written.input["file"]?.text == "log" && bytes == [Data([7])])
+    }
+
     private let wake = #"{"type":"wake","now":0}"#
     private func start(at link: String? = nil) -> String { #"{"type":"start","now":0\#(link.map { #","link":"\#($0)""# } ?? "")}"# }
     private func later(_ link: String) -> String { #"{"type":"device","now":0,"change":"link","value":"\#(link)"}"# }
