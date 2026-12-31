@@ -31,7 +31,7 @@ struct ReviewCard: View {
     }
 }
 
-/// A few cards to swipe through. You can share any of them but the map, which is only for you.
+/// A few cards to swipe through. You can share them all but the map and in-sync page, which are only for you.
 struct ReviewSheet: View {
     let review: Review
     var opensAtSync = false
