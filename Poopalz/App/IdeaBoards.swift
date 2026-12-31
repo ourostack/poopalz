@@ -25,13 +25,36 @@ struct IdeaBoards: Sendable {
     }
 
     /// A made-up board on this phone, for tests and pictures. An idea you send has its answer the next time it's looked at.
-    static func pretend(offline: Bool = false) -> IdeaBoards {
-        let board = PretendIdeas(offline: offline)
+    /// `finished` puts one on it that's in, at the wheel: `yours`, or somebody else's that's `new`.
+    static func pretend(offline: Bool = false, finished: String? = nil) -> IdeaBoards {
+        let board = PretendIdeas(offline: offline, finished: finished)
         return IdeaBoards { _ in board.store }
     }
 }
 
+/// Where in Poopalz a finished idea can open, by the name our service knows the place by. "Show me" on the board goes there, and
+/// an `IdeaCaption` under the thing says "Your idea", or once "New: more outfits". For something new, add its place here, say in
+/// `AppModel.show(_:)` how to get there, and put the caption under it as the wheel does.
+enum IdeaPlace: String {
+    case wheel
+}
+
 extension IdeasStore {
+    /// The same store, without the places this Poopalz doesn't have. "Show me" would do nothing there.
+    func openingWhereItCan() -> IdeasStore {
+        let plain = self
+        var store = self
+        store.load = {
+            func known(_ spot: String?) -> String? { spot.flatMap(IdeaPlace.init)?.rawValue }
+            var page = try await plain.load()
+            for index in page.yours.indices { page.yours[index].spot = known(page.yours[index].spot) }
+            for index in page.others.indices { page.others[index].spot = known(page.others[index].spot) }
+            if known(page.new?.spot) == nil { page.new = nil }
+            return page
+        }
+        return store
+    }
+
     /// The same store, which runs `first` before anything new goes up. When that fails, nothing is sent.
     func asking(_ first: @escaping @Sendable () async throws -> Void) -> IdeasStore {
         let plain = self
@@ -54,7 +77,15 @@ actor PretendIdeas {
         IdeasOther(id: "map", words: "show me which loo i use most", canReport: false),
     ], readBy: ["Cloudflare"])
 
-    init(offline: Bool) { self.offline = offline }
+    init(offline: Bool, finished: String? = nil) {
+        self.offline = offline
+        if finished == "yours" {
+            page.yours = [IdeasMine(id: "hat", words: "a poo with a little hat", state: .in, spot: IdeaPlace.wheel.rawValue, unseen: true)]
+        } else if finished == "new" {
+            page.others.insert(IdeasOther(id: "hat", words: "a poo with a little hat", place: .in, spot: IdeaPlace.wheel.rawValue), at: 0)
+            page.new = IdeasNew(id: "hat", spot: IdeaPlace.wheel.rawValue, name: "his little hat")
+        }
+    }
 
     nonisolated var store: IdeasStore {
         IdeasStore(load: { try await self.load() }, send: { try await self.send($0) }, yes: { try await self.yes($0) },
@@ -124,5 +155,6 @@ actor PretendIdeas {
     private func saw(_ ideas: [IdeasSeen]) throws {
         try reach()
         for index in page.yours.indices where ideas.contains(where: { $0.id == page.yours[index].id }) { page.yours[index].unseen = false }
+        if ideas.contains(where: { $0.id == page.new?.id }) { page.new = nil }
     }
 }
