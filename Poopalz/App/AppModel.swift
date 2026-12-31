@@ -57,6 +57,8 @@ final class AppModel {
     private(set) var stepError: String?
     /// Proves who you are while you pick a name and handle.
     private var proof: String?
+    /// Handles you've asked to join with that the server hasn't refused. One may be yours by now, so "taken" isn't said about it.
+    private var unansweredHandles: Set<String> = []
     /// What a pal could find you by once you've joined.
     private(set) var foundBy: [String] = []
     /// The first name Apple gave when you signed in, to fill in for you. Apple only ever says it once.
@@ -414,6 +416,7 @@ final class AppModel {
     func signIn(_ signIn: SignIn, name: String? = nil) async throws {
         let result = try await api.signIn(signIn)
         stepError = nil
+        unansweredHandles = []
         switch result {
         case .signedIn(let account):
             // The server folds an account from before sign-in into the one you sign in to, so what it had waiting goes along.
@@ -465,6 +468,7 @@ final class AppModel {
     /// Makes your account once you've signed in, then adds the pal whose invite brought you here.
     func createAccount(name: String, handle: String, findable: Bool = true) async throws {
         guard let proof else { step = .signIn; return }
+        unansweredHandles.insert(handle)
         do {
             let created = try await api.createAccount(name: name, handle: handle, proof: proof, findable: findable)
             var saved = created
@@ -476,6 +480,9 @@ final class AppModel {
             self.proof = nil
             stepError = error.localizedDescription
             step = .signIn
+            throw error
+        } catch let error as PoopalzServiceError where error.isAboutHandle {
+            unansweredHandles.remove(handle)
             throw error
         }
         self.proof = nil
@@ -493,6 +500,17 @@ final class AppModel {
         Task { _ = await learnPings() }
         step = .duo
         Task { await resumeInvite() }
+    }
+
+    /// Whether a handle is free, or nil when that can't be said and saving has to ask. The server can't know who's asking here,
+    /// so one that's yours is "taken" too, and the phone may not have heard yet that it's yours.
+    func checkHandle(_ handle: String) async -> HandleCheck? {
+        guard let answer = try? await api.checkHandle(handle) else { return nil }
+        guard !answer.available else { return answer }
+        guard account != nil else { return unansweredHandles.contains(handle) ? nil : answer }
+        guard let me = try? await api.me() else { return nil }
+        _ = refresh(me)
+        return me.handle == handle ? nil : answer
     }
 
     /// Someone who came from an invite said yes by joining. If it can't be added yet, Pals asks again later.
@@ -1958,9 +1976,23 @@ final class AppModel {
     /// Deletes your backup and stops making one.
     func turnOffBackup() async throws { try await changeBackup { try await backup.turnOff(accountID: $0) } }
 
-    /// Backs up again. `droppingBackup` first deletes one this phone can't open.
-    func turnOnBackup(droppingBackup: Bool = false) async throws {
-        try await changeBackup { try await backup.turnOn(accountID: $0, droppingBackup: droppingBackup) }
+    func turnOnBackup() async {
+        if let id = account?.id { backup.turnOn(accountID: id) }
+        await syncLog()
+    }
+
+    /// Backs up this phone's log instead of a backup it can't open. `version` is the one you agreed to lose.
+    func startBackupOver(losing version: Int) async throws {
+        let session = session
+        do {
+            try await changeBackup { id in
+                try await backup.startOver(accountID: id, losing: version) { self.session == session && self.account?.id == id ? self.log : nil }
+            }
+        } catch {
+            // It may have landed all the same, which a sync finds out.
+            Task { await syncLog() }
+            throw error
+        }
         await syncLog()
     }
 

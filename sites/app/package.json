@@ -1,10 +1,10 @@
 {
-  "name": "poopalz-pages-web",
+  "name": "poopalz-app",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "tsc && vite build",
-    "press": "node press.mjs && ../look.sh seen web"
+    "press": "node press.mjs && ../../pages/look.sh seen ../sites/app"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",

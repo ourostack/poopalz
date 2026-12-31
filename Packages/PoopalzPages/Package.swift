@@ -22,6 +22,6 @@ let package = Package(
         .target(name: "PagesDoorJava"),
         .target(name: "PagesDoor", dependencies: ["PoopalzPages", "PagesDoorJava"]),
         .executableTarget(name: "PagesWeb", dependencies: ["PagesDoor"]),
-        .testTarget(name: "PoopalzPagesTests", dependencies: ["PoopalzPages"]),
+        .testTarget(name: "PoopalzPagesTests", dependencies: ["PoopalzPages", "PagesDoor"]),
     ]
 )

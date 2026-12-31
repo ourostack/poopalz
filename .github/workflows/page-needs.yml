@@ -1,0 +1,23 @@
+name: Pages left to draw
+
+# Keeps an issue for each page today's iPhone app has that isn't drawn from the shared pages on iPhone, Android and the web
+# yet. pages/README.md says how to take one.
+on:
+  push:
+    branches: [main]
+    paths: [Poopalz/**, Packages/PoopalzPages/**, pages/**, sites/app/**, .github/workflows/page-needs.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pages:
+    name: Pages left to draw
+    # The commit in ourostack/ouro-ui#7914, so this needn't wait for it. Both become main once it has merged.
+    uses: ourostack/ouro-ui/.github/workflows/page-needs.yml@560ed91bdd1b5386904ec7a1d9a565b7412a5f7b
+    with:
+      tool-ref: 560ed91bdd1b5386904ec7a1d9a565b7412a5f7b
+    permissions:
+      contents: read
+      issues: write

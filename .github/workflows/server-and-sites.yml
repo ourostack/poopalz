@@ -91,7 +91,7 @@ jobs:
           other=${{ matrix.site == 'com' && 'org' || 'com' }}
           changed="$(git diff --name-only --no-renames HEAD^1 HEAD)"
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]] ||
-            grep -E '^(sites/|\.github/(scripts/sites/|ouro-hx-installed\.json$|workflows/server-and-sites\.yml$))' <<< "$changed" | grep -vE "^sites/($other/|README\.md$)"; then
+            grep -E '^(sites/|\.github/(scripts/sites/|ouro-hx-installed\.json$|workflows/server-and-sites\.yml$))' <<< "$changed" | grep -vE "^sites/($other/|app/|README\.md$)"; then
             echo "yes=true" >> "$GITHUB_OUTPUT"
           else
             echo "Nothing did."

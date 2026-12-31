@@ -368,6 +368,59 @@ struct AppModelTests {
         #expect(self.model().isOnboarded)
     }
 
+    /// The account was made and the phone never heard, so the server calls your own handle taken (#489).
+    @Test func aHandleYouMayAlreadyHaveIsNotCalledTaken() async throws {
+        let fake = FakePoopalzService()
+        let model = model(fake)
+        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        await fake.loseNextProfileAnswer()
+        await fake.holdAnswers(true)
+        let joining = Task { try await model.createAccount(name: "Ari", handle: "ari_m") }
+        try await wait { await fake.heldCount > 0 }
+        // Already so while the phone waits, as a check then isn't made again when the answer gets lost.
+        #expect(await model.checkHandle("ari_m") == nil)
+        await fake.holdAnswers(false)
+        await #expect(throws: PoopalzServiceError.unreachable) { try await joining.value }
+        #expect(await model.checkHandle("ari_mm")?.available == true)
+        #expect(await model.checkHandle("ari_m") == nil)
+        #expect(await model.checkHandle("nina") == HandleCheck(available: false, reason: "@nina is taken.", suggestion: "nina2"))
+        #expect(model.step == .profile)
+        await #expect(throws: PoopalzServiceError.self) { try await model.createAccount(name: "Ari", handle: "ari_m") }
+        #expect(model.step == .signIn)
+        #expect(model.stepError == "You already have an account. Sign in again to open it.")
+        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        #expect(model.account?.handle == "ari_m")
+    }
+
+    @Test func aHandleSomebodyElseHasIsCalledTakenOnceTheServerSaysSo() async throws {
+        let fake = FakePoopalzService()
+        let model = model(fake)
+        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        await fake.setOffline(true)
+        await #expect(throws: PoopalzServiceError.unreachable) { try await model.createAccount(name: "Ari", handle: "nina") }
+        await fake.setOffline(false)
+        #expect(await model.checkHandle("nina") == nil)
+        await #expect(throws: PoopalzServiceError.self) { try await model.createAccount(name: "Ari", handle: "nina") }
+        #expect(await model.checkHandle("nina")?.suggestion == "nina2")
+        try await model.createAccount(name: "Ari", handle: "nina2")
+        #expect(model.account?.handle == "nina2")
+    }
+
+    /// The same for a changed handle, also after the app was closed, when the phone still has the old one.
+    @Test(arguments: [true, false]) func aNewHandleYouMayAlreadyHaveCanBeSavedAgain(_ reopened: Bool) async throws {
+        let fake = FakePoopalzService()
+        var model = model(fake)
+        await join(model)
+        await fake.loseNextProfileAnswer()
+        await #expect(throws: PoopalzServiceError.unreachable) { try await model.updateProfile(name: "Ari", handle: "ari_m") }
+        if reopened { model = self.model(fake) }
+        #expect(model.account?.handle == "poopalz_ari")
+        #expect(await model.checkHandle("ari_m") == nil)
+        #expect(await model.checkHandle("nina")?.suggestion == "nina2")
+        try await model.updateProfile(name: "Ari", handle: "ari_m")
+        #expect(model.account?.handle == "ari_m")
+    }
+
     /// Tests that close the app and open it again found the sign-in screen, or not, depending on how fast the Mac was (#387).
     @Test func thePretendServerKnowsYouWhenTheAppOpensAgain() async throws {
         let account = Account(id: "me-101", name: "Ari", handle: "poopalz_ari", inviteCode: "pal1", signIns: ["apple"])
@@ -3502,11 +3555,20 @@ struct AppModelTests {
         await until { model.backup.status == .needsKey }
         #expect(model.backup.status == .needsKey)
         await fake.holdBackups(true)
-        let startingOver = Task { try? await model.turnOnBackup(droppingBackup: true) }
+        let startingOver = Task { try? await model.startBackupOver(losing: 1) }
+        // It reads the backup, then swaps it. The swap is on its way when the guest signs in.
+        try await wait { await fake.heldBackupCount == 1 }
+        await fake.letBackupsGo()
         try await aGuestLogsOneBeforeTheBackupAnswers(model, fake)
         await startingOver.value
-        #expect(await fake.lockedLog(of: "ari") == nil, "Ari's old backup is still there")
+        let aris = await fake.lockedLog(of: "ari")
+        #expect(aris?.version == 2)
+        #expect(aris?.keyId != "0123456789abcdef", "Ari's old backup is still there")
         try await expectTheGuestIsBackedUp(model, fake)
+        await model.signOut()
+        try await signsIn("ari", model, fake)
+        await until { model.backup.status == .saved }
+        #expect(model.backup.status == .saved, "Ari's phone can't open the backup it made")
     }
 
     /// A sync stops when you sign out, so the key was never tried and there's nothing to say about it.

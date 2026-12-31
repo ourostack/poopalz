@@ -49,7 +49,9 @@ struct LogBackupSection: View {
                     PasteButton(payloadType: String.self) { pasted in Task { @MainActor in paste(pasted.first ?? "") } }
                         .buttonBorderShape(.capsule)
                         .tint(Palette.accent)
-                    OuroButton("Start over", variant: .plain) { asking = .startBackupOver }
+                    if let version = model.backup.lockedOut {
+                        OuroButton("Start over", variant: .plain) { asking = .startBackupOver(losing: version) }
+                    }
                 }
                 .accessibilityIdentifier("me.needsKey")
             case .needsUpdate:
@@ -63,10 +65,8 @@ struct LogBackupSection: View {
     private func restart() {
         working = true
         Task {
-            defer { working = false }
-            do {
-                try await model.turnOnBackup()
-            } catch { toast(error.localizedDescription, tone: .destructive) }
+            await model.turnOnBackup()
+            working = false
         }
     }
 

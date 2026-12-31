@@ -1,0 +1,87 @@
+import Foundation
+import Testing
+@testable import PoopalzPages
+
+@Suite struct PagesTests {
+    /// Each page draws with ids of its own, and asks to be woken only later.
+    @Test(arguments: Pages.names) func aPageDraws(name: String) throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let page = try #require(Pages.open(name, now: now))
+        func ids(_ node: Node) -> [String] { [node.id] + node.children.flatMap(ids) }
+        let all = ids(page.page(now: now))
+        #expect(Set(all).count == all.count)
+        if let next = page.nextChange(after: now) { #expect(next > now) }
+    }
+
+    @Test func aLinkOpensAPageWheneverItComes() throws {
+        #expect(try drawn(start(at: "https://app.poopalz.com/signin")) == ["signin"])
+        #expect(try drawn(start(), later("poopalz-pages://open/signin"), wake) == ["toilet", "signin", "signin"])
+        #expect(try drawn(start(at: "https://app.poopalz.com/nowhere")) == ["toilet"])
+        #expect(try drawn(start(), #"{"type":"device","now":0,"change":"textScale","value":1.5}"#) == ["toilet", "toilet"])
+    }
+
+    @Test(arguments: ["https://app.poopalz.com/signin", "https://app.poopalz.com/nowhere", "https://app.poopalz.com/"])
+    func aLinkInTheMiddleOfSigningInKeepsWhatYouTyped(link: String) throws {
+        var brain = Brain()
+        func page(_ message: String) throws -> String { String(decoding: try brain.reply(to: Data(message.utf8)), as: UTF8.self) }
+        _ = try page(start(at: "https://app.poopalz.com/signin"))
+        #expect(try page(#"{"type":"event","now":0,"event":"change","id":"signin-address","value":{"text":"sam@example.com","edit":1}}"#).contains("sam@example.com"))
+        #expect(try page(later(link)).contains("sam@example.com"))
+    }
+
+    @Test func aSheetGoesInThePageItIsOver() {
+        let sheet = Node("Screen.Sheet", "sheet"), page = Node("Screen.Page", "page", [:], [Node("Text", "words")])
+        #expect(page.holding([sheet]).children.map(\.id) == ["words", "sheet"])
+        #expect(page.holding([]) == page)
+        let tabs = Node("Screen.TabView", "tabs", [:], [Node("Screen.Tab", "feed"), Node("Screen.Tab", "me", [:], [page]), Node("Screen.Tab", "pals")])
+        let over = tabs.holding([sheet])
+        #expect(over.children.map(\.id) == ["feed", "me", "pals"])
+        #expect(over.children[1].children[0].children.map(\.id) == ["words", "sheet"])
+    }
+
+    @Test func anUnmadePageGoesBackToNothing() throws {
+        let press = #"{"type":"event","now":0,"event":"press","id":"back"}"#, back = #"{"type":"device","now":0,"change":"back"}"#
+        #expect(try drawn(start(at: "poopalz-pages://open/settings"), press, back) == ["settings", "settings", "settings"])
+    }
+
+    /// A host does a job's id only once, so signing in again after leaving halfway has to use new ones.
+    @Test func noJobHasAnIdTwice() throws {
+        struct Reply: Decodable { struct Job: Decodable { var id: String }; var jobs: [Job]? }
+        var brain = Brain()
+        func jobs(_ message: String) throws -> [String] { try JSONDecoder().decode(Reply.self, from: brain.reply(to: Data(message.utf8))).jobs?.map(\.id) ?? [] }
+        func send() throws -> [String] {
+            _ = try jobs(#"{"type":"event","now":0,"event":"change","id":"signin-address","value":{"text":"sam@example.com","edit":1}}"#)
+            return try jobs(#"{"type":"event","now":0,"event":"press","id":"signin-send"}"#)
+        }
+        _ = try jobs(start(at: "https://app.poopalz.com/signin"))
+        let first = try send()
+        _ = try jobs(later("https://app.poopalz.com/toilet"))
+        _ = try jobs(later("https://app.poopalz.com/signin"))
+        let again = try send()
+        #expect(first.count == 1 && again.count == 1 && first != again)
+    }
+
+    @Test func whatAPartSaysReachesThePageWhole() throws {
+        let value = try JSONDecoder().decode(Value.self, from: Data(#"{"tab":"me","order":["b","a"],"on":true,"count":2,"none":null}"#.utf8))
+        #expect(value["tab"]?.text == "me" && value["on"]?.flag == true && value["count"]?.number == 2 && value["none"] == .nothing)
+        #expect(value["order"]?.list?.compactMap(\.text) == ["b", "a"])
+        #expect(String(decoding: try JSONEncoder().encode(Value.fields(["count": .number(2)])), as: UTF8.self) == #"{"count":2}"#)
+    }
+
+    @Test func aPageCanAskForAnyJob() throws {
+        let job = Job(id: "1", work: .ask(kind: "save", input: .fields(["file": "log", "bytes": .number(0)]), bytes: [Data([7])]))
+        var bytes: [Data] = []
+        let written = job.written(bytes: &bytes)
+        #expect(written.kind == "save" && written.input["file"]?.text == "log" && bytes == [Data([7])])
+    }
+
+    private let wake = #"{"type":"wake","now":0}"#
+    private func start(at link: String? = nil) -> String { #"{"type":"start","now":0\#(link.map { #","link":"\#($0)""# } ?? "")}"# }
+    private func later(_ link: String) -> String { #"{"type":"device","now":0,"change":"link","value":"\#(link)"}"# }
+
+    private func drawn(_ messages: String...) throws -> [String] {
+        struct Reply: Decodable { struct Tree: Decodable { var id: String }; var tree: Tree }
+        var brain = Brain()
+        return try messages.map { try JSONDecoder().decode(Reply.self, from: brain.reply(to: Data($0.utf8))).tree.id }
+    }
+}

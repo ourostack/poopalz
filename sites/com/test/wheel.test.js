@@ -33,8 +33,15 @@ test("Send on the home page's wheel has the app's colours, by day and by night",
   const site = read("../src/styles/site.css");
   const value = (css, token) => css.match(new RegExp(`${token}: (#[0-9a-f]{6});`))?.[1];
   for (const [token, colours] of Object.entries(theirs)) assert.deepEqual([value(day, token), value(night, token)], colours, `${token} in sites/shared/styles/brand.css isn't what the app's Send button uses`);
-  // Send reads the page's colours, so nothing around it on the wheel may set them again.
-  assert.match(site, /\.send \.go \{[^}]*background: var\(--primary\);/);
-  assert.match(site, /\.wheel \.send \{[^}]*[ ;]color: var\(--primary-foreground\);/);
-  for (const [rule] of site.matchAll(/^[^\n{]*\.(?:wheel|send|dial)\b[^{\n]*\{[^}]*\}/gm)) assert.doesNotMatch(rule, /--primary(-foreground)?:/);
+  // Send reads the page's colours. Only the teal card, which the wheel isn't in, sets them again, and no rule gives Send others.
+  const rules = [...site.replace(/\/\*[^]*?\*\//g, "").matchAll(/([^{};]+)\{([^{}]*)\}/g)].map(([, on, set]) => [on.trim(), set]);
+  assert.deepEqual(rules.filter(([, set]) => /--primary(-foreground)?:/.test(set)).map(([on]) => on), [".beta, .seat"]);
+  const painted = rules.filter(([on]) => /\.(send|go)(?![\w-])/.test(on) && !/\.(drop|poo|hooray)\b/.test(on))
+    .flatMap(([on, set]) => [...set.matchAll(/(?:^|[;\s])((?:background|color)[\w-]*:[^;]*)/g)].map(([, line]) => `${on} { ${line.trim()} }`));
+  assert.deepEqual(painted, [
+    ".wheel .send { background: none }",
+    ".wheel .send { color: var(--primary-foreground) }",
+    ".send .go { background: var(--primary) }",
+    ".send:active .go { background: color-mix(in srgb, var(--primary) 80%, black) }",
+  ]);
 });
