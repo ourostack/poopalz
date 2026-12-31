@@ -2,7 +2,8 @@ const AWAY = 60 * 60_000;
 
 /**
  * Keeps the app on this device (worker.js) and moves it to each new version. The page only reloads for one while nobody has
- * touched it, or once it's been away for an hour: somebody who left to read their sign-in code comes back to where they were.
+ * touched it, or once it's been away for an hour with nothing typed: somebody who left to read their sign-in code comes back
+ * to where they were.
  */
 export function keepUpToDate() {
   const workers = navigator.serviceWorker;
@@ -14,9 +15,11 @@ export function keepUpToDate() {
   // The first worker a browser gets is this page's own version.
   let first = !workers.controller;
   let behind = false;
-  const reload = () => behind && !touched && location.reload();
+  const typed = () => [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")].some((field) => field.value);
+  const reload = () => behind && !touched && !typed() && location.reload();
 
-  for (const kind of ["pointerdown", "keydown", "input"]) addEventListener(kind, () => (touched = true), { capture: true, passive: true });
+  // A screen reader can press something with a click alone.
+  for (const kind of ["pointerdown", "keydown", "input", "click"]) addEventListener(kind, () => (touched = true), { capture: true, passive: true });
   workers.addEventListener("controllerchange", () => {
     behind = !first;
     first = false;

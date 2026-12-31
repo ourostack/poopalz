@@ -2,7 +2,7 @@
 // server's wrangler, as signin.sh leaves them.
 // `node offline.mjs https://app.poopalz.com` checks the live app instead: that it installs, and opens without a connection.
 import { execFileSync, spawn } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium, firefox, webkit } from "playwright";
@@ -13,8 +13,8 @@ const wrangler = join(process.cwd(), "../../api/node_modules/.bin/wrangler");
 const place = live ? undefined : mkdtempSync(join(tmpdir(), "poopalz-"));
 let server;
 
-/** Serves this commit's build, changed so that it's build `number`: another page, and another name for its script. */
-async function serve(number) {
+/** Serves this commit's build, changed so that it's build `number`: another page, and another name for its script. `mixed`: one of its files is another build's. */
+async function serve(number, mixed = false) {
   await stop();
   const dist = join(place, "dist");
   rmSync(dist, { recursive: true, force: true });
@@ -26,6 +26,7 @@ async function serve(number) {
   renameSync(join(dist, "assets", script), join(dist, "assets", renamed));
   writeFileSync(join(dist, "index.html"), html.replaceAll(script, renamed).replace("</head>", `<meta name="build" content="${number}"></head>`));
   execFileSync("node", ["write-worker.mjs", dist], { stdio: "inherit" });
+  if (mixed) appendFileSync(join(dist, "look.js"), "// Another build's.\n");
   server = spawn(wrangler, ["dev", "--port", PORT, "--inspector-port", PORT + 100], { cwd: place, stdio: "ignore", detached: true });
   await until("the server", () => answers());
 }
@@ -50,10 +51,15 @@ const same = (what, found, wanted) => {
   if (JSON.stringify(found) !== JSON.stringify(wanted)) throw new Error(`${what}: ${JSON.stringify(found)}, not ${JSON.stringify(wanted)}`);
 };
 
+/** Which build the page would open as now. */
+const kept = (page) => page.evaluate(() => fetch("/signin").then((page) => page.text()).then((html) => html.match(/name="build" content="(\d)"/)?.[1]));
+const settled = (page) => until("the new version to be taken or turned down", () => page.evaluate(async () => !(await navigator.serviceWorker.getRegistration()).installing));
+const update = (page) => page.evaluate(async () => void (await (await navigator.serviceWorker.getRegistration()).update()));
+
 async function first(page) {
   await page.goto(APP);
   await see(page, "Who goes there?");
-  await see(page, "This is a preview. The pals in here are made up, and it can't keep your log yet.");
+  await see(page, "This is a preview. You can sign in, but the pals are made up and your log isn't kept yet.");
   await page.waitForFunction(() => navigator.serviceWorker.controller?.state === "activated", undefined, { timeout: 60_000 });
 }
 
@@ -91,29 +97,39 @@ async function builds(page, kind) {
   await build(page, 2);
   await see(page, "Who goes there?");
 
+  // A deploy that isn't all there yet.
+  await serve(3, true);
+  await update(page);
+  await settled(page);
+  same("The version kept", await kept(page), "2");
+  await stop();
+  await withoutConnection(page);
+
   // A deploy while somebody is in the middle of something.
+  await serve(4);
+  await page.goto(APP);
+  await until("build 4", async () => (await kept(page).catch(() => "")) === "4");
+  await build(page, 4);
   const box = page.getByLabel("Phone number or email");
   await box.pressSequentially("pal@example.com");
-  await serve(3);
-  await page.evaluate(async () => {
-    const taken = new Promise((next) => navigator.serviceWorker.addEventListener("controllerchange", next, { once: true }));
-    await (await navigator.serviceWorker.getRegistration()).update();
-    await taken;
-  });
+  await serve(5);
+  await update(page);
+  await until("build 5", async () => (await kept(page)) === "5");
   await page.waitForTimeout(1000);
   same("What was typed", await box.inputValue(), "pal@example.com");
-  await build(page, 2);
+  await build(page, 4);
 
   await stop();
   await page.goto(APP);
-  await build(page, 3);
+  await build(page, 5);
   await withoutConnection(page);
 }
 
 mkdirSync("pictures", { recursive: true });
 try {
   for (const kind of live ? [chromium] : [chromium, firefox, webkit]) {
-    const browser = await kind.launch();
+    // Playwright's usual Chromium has nothing against installing anything.
+    const browser = await kind.launch(kind === chromium ? { channel: "chromium" } : {});
     const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
     const page = await context.newPage();
     const wrong = [];
@@ -122,7 +138,15 @@ try {
     page.on("console", (line) => /^refused/.test(line.text()) && wrong.push(line.text()));
     try {
       if (live) {
-        await first(page);
+        // Cloudflare can take a moment to have every file of a new version everywhere.
+        for (let tries = 5; ; tries--) {
+          try {
+            await first(page);
+            break;
+          } catch (error) {
+            if (tries === 1) throw error;
+          }
+        }
         await installs(page);
         await context.setOffline(true);
         await withoutConnection(page);
@@ -132,9 +156,9 @@ try {
     } catch (error) {
       wrong.push(error.message);
     }
-    await page.screenshot({ path: `pictures/offline-${kind.name()}${wrong.length ? "-failed" : ""}.png` });
     console.log(wrong.length ? "✗" : "✓", kind.name(), "without a connection", wrong.join("\n"));
     if (wrong.length) process.exitCode = 1;
+    await page.screenshot({ path: `pictures/offline-${kind.name()}${wrong.length ? "-failed" : ""}.png` });
     await browser.close();
   }
 } finally {
