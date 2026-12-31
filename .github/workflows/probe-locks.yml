@@ -9,4 +9,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/select-xcode
       - run: swift test --package-path Packages/PoopalzLog
+      - if: always()
+        run: swift test --package-path Packages/PoopalzCore
       - run: cat Packages/PoopalzLog/Package.resolved

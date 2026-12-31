@@ -1,0 +1,285 @@
+import BackupRules
+import Foundation
+import Locks
+import PoopalzRules
+import Testing
+
+/// A made-up server that keeps versions as ours does.
+private final class Server {
+    var log: Backup.Locked?
+    var latest = 0
+
+    func upload(_ blob: String, _ keyID: String, base: Int, startOver: Bool) -> Backup.Answer {
+        guard (log?.version ?? 0) == base, startOver || log == nil || log!.keyId == keyID else { return .changed }
+        latest += 1
+        log = Backup.Locked(version: latest, keyId: keyID, blob: blob)
+        return .uploaded(version: latest)
+    }
+
+    func delete(_ version: Int) -> Backup.Answer {
+        guard log?.version == version else { return .changed }
+        log = nil
+        return .done
+    }
+}
+
+/// A made-up phone, tablet or browser.
+private final class Device {
+    let server: Server
+    var log: GutLog?
+    var memory: Backup.Memory?
+    var keys: [String: Data] = [:]
+    var asked: [Backup.Ask] = []
+    /// Answers instead of the device or the server, when it gives one.
+    var instead: (Backup.Ask) -> Backup.Answer? = { _ in nil }
+    /// Runs after each thing it did.
+    var after: (Backup.Ask) -> Void = { _ in }
+
+    init(_ server: Server, _ entries: [GutLogEntry] = []) { (self.server, log) = (server, GutLog(entries: entries)) }
+
+    @discardableResult func run(_ job: Backup.Job, accountID: String = "acct-1") -> Backup.Ending {
+        var backup = Backup(job, accountID: accountID), next = Backup.Next.ask(.recall)
+        while true {
+            switch next {
+            case .finished(let ending): return ending
+            case .ask(let ask):
+                asked.append(ask)
+                let answer = instead(ask) ?? self.answer(ask)
+                after(ask)
+                next = backup.hear(answer, log: log)
+            }
+        }
+    }
+
+    private func answer(_ ask: Backup.Ask) -> Backup.Answer {
+        switch ask {
+        case .recall: return .recalled(memory)
+        case .remember(let memory): self.memory = memory
+        case .readKey(let id): return .key(keys[id])
+        case .writeKey(let id, let key): keys[id] = key
+        case .random(let count): return .random(Data((0..<count).map { _ in UInt8.random(in: 0...255) }))
+        case .fetch: return .fetched(server.log)
+        case .upload(let blob, let keyID, let base, let startOver): return server.upload(blob, keyID, base: base, startOver: startOver)
+        case .delete(let version): return server.delete(version)
+        case .keep(let log): self.log = log
+        }
+        return .done
+    }
+
+    var uploaded: Bool { asked.contains { if case .upload = $0 { true } else { false } } }
+}
+
+private func poo(_ hour: Int, _ type: PooType = .perfect) -> GutLogEntry { GutLogEntry(type: type, at: Date(timeIntervalSince1970: 1_798_000_000 + Double(hour) * 3600)) }
+
+private struct Merges: Decodable {
+    struct Merge: Decodable { var name: String; var phone, server, merged: GutLog }
+    var merges: [Merge]
+    static let all = try! JSONDecoder.poopalz.decode(Merges.self, from: Examples.file).merges
+}
+
+@Suite struct BackupTests {
+    private let server = Server()
+
+    /// Each example, all the way: the backup is opened, merged, locked and saved, then opened by another device.
+    @Test func bringsEveryExampleTogether() throws {
+        #expect(!Merges.all.isEmpty)
+        for example in Merges.all {
+            let server = Server(), old = Device(server), new = Device(server)
+            old.log = example.server
+            old.run(.sync)
+            (new.log, new.keys) = (example.phone, old.keys)
+            #expect(new.run(.sync) == .saved(again: false), "\(example.name)")
+            #expect(new.log == example.merged, "\(example.name)")
+            old.run(.sync)
+            #expect(old.log == example.merged, "\(example.name)")
+        }
+    }
+
+    @Test func timesReadAndWriteTheSameEverywhere() throws {
+        for (text, same) in [("2026-12-22T08:00:00.120Z", "2026-12-22T08:00:00.120Z"), ("2026-12-22T08:00:00Z", "2026-12-22T08:00:00.000Z"),
+                             ("2026-12-22T09:30:00.120+01:30", "2026-12-22T08:00:00.120Z"), ("1969-12-31T23:59:59.999Z", "1969-12-31T23:59:59.999Z")] {
+            let date = try JSONDecoder.poopalz.decode([Date].self, from: Data("[\"\(text)\"]".utf8))
+            #expect(String(decoding: try JSONEncoder.poopalz.encode(date), as: UTF8.self) == "[\"\(same)\"]")
+        }
+    }
+
+    @Test func theFirstKeyIsKeptBeforeAnythingIsLocked() throws {
+        let phone = Device(server, [poo(1)])
+        #expect(phone.run(.sync) == .saved(again: false))
+        let wrote = try #require(phone.asked.firstIndex { if case .writeKey = $0 { true } else { false } })
+        let sent = try #require(phone.asked.firstIndex { if case .upload = $0 { true } else { false } })
+        #expect(wrote < sent)
+
+        let other = Device(Server(), [poo(1)])
+        other.instead = { if case .writeKey = $0 { .failed("full") } else { nil } }
+        #expect(other.run(.sync) == .failed("full"))
+        #expect(!other.uploaded)
+    }
+
+    @Test func aFirstBackupThatFailedUsesItsKeyAgain() {
+        let phone = Device(server, [poo(1)])
+        phone.instead = { if case .upload = $0 { .failed("offline") } else { nil } }
+        #expect(phone.run(.sync) == .failed("offline"))
+        phone.instead = { _ in nil }
+        #expect(phone.run(.sync) == .saved(again: false))
+        #expect(phone.keys.count == 1)
+    }
+
+    @Test func aBackupItCantOpenIsNeverReplaced() throws {
+        let phone = Device(server, [poo(1)])
+        phone.run(.sync)
+        let backup = try #require(server.log)
+
+        let browser = Device(server, [poo(2)])
+        #expect(browser.run(.sync) == .needsKey(version: 1))
+        browser.instead = { if case .readKey = $0 { .failed("busy") } else { nil } }
+        #expect(browser.run(.sync) == .failed("busy"), "It may have the key after all")
+        browser.instead = { _ in nil }
+        browser.keys = [backup.keyId: Data(repeating: 7, count: 32)]
+        #expect(browser.run(.sync) == .failed("The backup didn't open."))
+        browser.keys = phone.keys
+        #expect(browser.run(.sync, accountID: "acct-2") == .failed("The backup didn't open."), "Somebody else's")
+        server.log?.blob = "Aw" + backup.blob.dropFirst(2)
+        #expect(browser.run(.sync) == .needsUpdate)
+        browser.instead = { if case .fetch = $0 { .failed("offline") } else { nil } }
+        #expect(browser.run(.sync) == .failed("offline"))
+        browser.instead = { if case .recall = $0 { .failed("busy") } else { nil } }
+        #expect(browser.run(.sync) == .failed("busy"))
+
+        #expect(!browser.uploaded)
+        #expect(browser.log?.count == 1)
+        server.log = backup
+        #expect(phone.run(.sync) == .saved(again: false))
+    }
+
+    @Test func whatYouLogDuringASaveIsKeptAndSavedNext() {
+        let phone = Device(server, [poo(1)])
+        phone.after = { if case .upload = $0 { phone.log?.add(poo(3)) } }
+        #expect(phone.run(.sync) == .saved(again: true))
+        #expect(phone.log?.count == 2)
+        phone.after = { _ in }
+        #expect(phone.run(.sync) == .saved(again: false))
+        let other = Device(server)
+        other.keys = phone.keys
+        other.run(.sync)
+        #expect(other.log == phone.log)
+    }
+
+    @Test func twoDevicesSavingAtOnceKeepBoth() {
+        let one = Device(server, [poo(1)])
+        one.run(.sync)
+        let two = Device(server, [poo(2)])
+        two.keys = one.keys
+        one.log?.add(poo(3))
+        var isFirst = true
+        two.after = { ask in
+            guard ask == .fetch, isFirst else { return }
+            isFirst = false
+            one.run(.sync)
+        }
+        #expect(two.run(.sync) == .saved(again: false))
+        #expect(two.log?.count == 3)
+
+        two.log?.add(poo(4))
+        two.instead = { if case .upload = $0 { .changed } else { nil } }
+        #expect(two.run(.sync) == .failed("Your other phone keeps saving. We'll try again soon."))
+    }
+
+    @Test func turningItOffReachesEveryDevice() {
+        let one = Device(server, [poo(1)])
+        one.run(.sync)
+        let two = Device(server)
+        two.keys = one.keys
+        two.run(.sync)
+        let locked = Device(server)
+        locked.run(.sync)
+
+        #expect(one.run(.turnOff) == .off)
+        #expect(server.log == nil)
+        #expect(one.log?.count == 1)
+        for device in [one, two, locked] {
+            #expect(device.run(.sync) == .off)
+            #expect(device.run(.startOver(losing: 1)) == .stopped)
+        }
+        #expect(server.log == nil)
+
+        #expect(two.run(.turnOn) == .ready)
+        #expect(two.run(.sync) == .saved(again: false))
+        #expect(one.run(.sync) == .off)
+    }
+
+    @Test func turningItOffThatFailsIsntOff() {
+        let phone = Device(server, [poo(1)])
+        phone.run(.sync)
+        phone.instead = { if case .delete = $0 { .failed("offline") } else { nil } }
+        #expect(phone.run(.turnOff) == .failed("offline"))
+        #expect(phone.memory?.off == false)
+        #expect(server.log != nil)
+    }
+
+    @Test func startingOverOnlyLosesTheBackupYouSaidYesTo() throws {
+        let old = Device(server, [poo(1)])
+        old.run(.sync)
+        let new = Device(server, [poo(2)])
+        #expect(new.run(.sync) == .needsKey(version: 1))
+        old.log?.add(poo(3))
+        old.run(.sync)
+        #expect(new.run(.startOver(losing: 1)) == .newer(version: 2))
+        #expect(!new.uploaded)
+        #expect(new.run(.startOver(losing: 2)) == .saved(again: false))
+        #expect(new.log?.count == 1)
+        #expect(server.log?.version == 3)
+        #expect(new.run(.sync) == .saved(again: false))
+        #expect(old.run(.sync) == .needsKey(version: 3), "Its own log stays where it is")
+        #expect(old.log?.count == 2)
+    }
+
+    @Test func startingOverWithTheKeyLosesNothing() {
+        let old = Device(server, [poo(1)])
+        old.run(.sync)
+        let new = Device(server, [poo(2)])
+        new.keys = old.keys
+        #expect(new.run(.startOver(losing: 1)) == .ready)
+        #expect(new.run(.sync) == .saved(again: false))
+        #expect(new.log?.count == 2)
+    }
+
+    @Test func startingOverSurvivesALostAnswer() {
+        let old = Device(server, [poo(1)])
+        old.run(.sync)
+        let new = Device(server, [poo(2)]), server = server
+        new.instead = { ask in
+            guard case .upload(let blob, let keyID, let base, let startOver) = ask else { return nil }
+            _ = server.upload(blob, keyID, base: base, startOver: startOver)
+            return .failed("timed-out")
+        }
+        #expect(new.run(.startOver(losing: 1)) == .ready)
+        new.instead = { _ in nil }
+        #expect(new.run(.sync) == .saved(again: false))
+
+        let third = Device(server, [poo(4)])
+        third.instead = { if case .upload = $0 { .failed("offline") } else { nil } }
+        #expect(third.run(.startOver(losing: 2)) == .failed("offline"))
+        #expect(server.log?.version == 2)
+    }
+
+    @Test func aBackupSavedWhileStartingOverIsKept() {
+        let old = Device(server, [poo(1)])
+        old.run(.sync)
+        let new = Device(server, [poo(2)])
+        new.after = { ask in
+            guard case .writeKey = ask else { return }
+            old.log?.add(poo(3))
+            old.run(.sync)
+        }
+        #expect(new.run(.startOver(losing: 1)) == .newer(version: 2))
+        #expect(old.run(.sync) == .saved(again: false))
+    }
+
+    @Test func signingOutStopsIt() {
+        let phone = Device(server, [poo(1)])
+        phone.after = { if $0 == .fetch { phone.log = nil } }
+        #expect(phone.run(.sync) == .signedOut)
+        #expect(!phone.uploaded)
+    }
+}

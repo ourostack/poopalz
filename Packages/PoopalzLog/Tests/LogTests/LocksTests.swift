@@ -7,11 +7,12 @@ struct Examples: Decodable {
     struct Seal: Decodable { var accountId, key, keyId, plaintext, blob: String }
     var seal: Seal
 
-    static let shared: Examples = {
+    static let file: Data = {
         let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../../api/test/log-vectors.json").path
         let file = ProcessInfo.processInfo.environment["LOG_VECTORS"] ?? here
-        return try! JSONDecoder().decode(Examples.self, from: Data(contentsOf: URL(fileURLWithPath: file)))
+        return try! Data(contentsOf: URL(fileURLWithPath: file))
     }()
+    static let shared = try! JSONDecoder().decode(Examples.self, from: file)
 }
 
 @Suite struct LocksTests {

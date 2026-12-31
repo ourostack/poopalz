@@ -8,7 +8,7 @@ on=/data/local/tmp/locks
 if [ "$1" = build ]; then
   swift build --build-tests --package-path Packages/PoopalzLog --scratch-path $made --swift-sdk swift-6.4.4-RELEASE_android --triple $cpu-unknown-linux-android28
   rm -rf $made/phone && mkdir -p $made/phone
-  products=$(dirname "$(find $made/ -name 'LocksTests-test-runner' -type f | head -1)")
+  products=$(dirname "$(find $made/ -name 'LogTests-test-runner' -type f | head -1)")
   ls -la "$products"
   find "$products" -maxdepth 1 -type f -exec cp {} $made/phone/ \;
   swift_libs=$(dirname "$(find ~/.config/swiftpm/swift-sdks ~/.swiftpm -path "*$cpu*" -name libswiftCore.so 2>/dev/null | head -1)")
@@ -19,5 +19,5 @@ if [ "$1" = build ]; then
 fi
 adb shell rm -rf $on
 adb push $made/phone $on >/dev/null
-adb shell "cd $on && chmod +x LocksTests-test-runner && LOG_VECTORS=$on/log-vectors.json LD_LIBRARY_PATH=$on ./LocksTests-test-runner --testing-library swift-testing" 2>&1 | tee $made/said.txt
+adb shell "cd $on && chmod +x LogTests-test-runner && LOG_VECTORS=$on/log-vectors.json LD_LIBRARY_PATH=$on ./LogTests-test-runner --testing-library swift-testing" 2>&1 | tee $made/said.txt
 grep -q 'Test run with [1-9].* passed' $made/said.txt
