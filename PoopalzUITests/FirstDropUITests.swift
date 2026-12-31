@@ -335,11 +335,15 @@ final class FirstDropUITests: XCTestCase {
         app.open(URL(string: "poopalz://pooping/worked")!)
         let done = app.buttons["pooping.done"]
         XCTAssertTrue(done.waitForExistence(timeout: patience), "it ran, and there's no way on")
-        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'It runs.'")).count, 1, "it's said once, on the page")
+        XCTAssertEqual(app.staticTexts["pooping.title"].label, "It works!")
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'all set'")).count, 1, "it's said once, on the page")
+        for old in ["Allow", "get that far"] {
+            XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", old)).firstMatch.exists, "it works, and it still says \(old)")
+        }
         assertAllShows(app, "pooping.again", over: "pooping.done", as: "first-run-pooping-worked")
         done.tap()
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
-        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'It runs.'")).firstMatch.waitForExistence(timeout: 4),
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'all set'")).firstMatch.waitForExistence(timeout: 4),
                        "the wheel says it again")
         app.terminate()
         app.launch()

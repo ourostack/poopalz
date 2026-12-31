@@ -36,17 +36,32 @@ struct PoopingOfferPage: View {
 
     private var isBack: Bool { model.poopingOffer == .beenToShortcuts && model.dropDown == .shows }
 
-    private enum Step { case pings, add, run }
-    private var step: Step { isBack ? .run : model.dropDown == .shows ? .add : .pings }
+    private enum Step { case pings, add, run, works }
+    private var step: Step {
+        if isBack { return model.poopingRun == .worked ? .works : .run }
+        return model.dropDown == .shows ? .add : .pings
+    }
+
+    private var title: String {
+        switch step {
+        case .pings, .add: "One last thing: “pooping?”"
+        case .run: "Now let it run"
+        case .works: "It works!"
+        }
+    }
 
     private func page(pal: CGFloat) -> some View {
         VStack(spacing: 12) {
             if pal > 0 { PalArt(pose: isBack ? .cheer : .point, height: pal, alive: true) }
-            Text(isBack ? "Now let it run" : "One last thing: “pooping?”").stepTitle().accessibilityIdentifier("pooping.title")
-            if isBack {
-                PoopingRunCard(heading: "See it work", isNext: model.poopingRun != .worked)
+            Text(title).stepTitle().accessibilityIdentifier("pooping.title")
+            switch step {
+            case .run:
+                PoopingRunCard(heading: "See it work", isNext: true)
                 PoopingAgainCard(add: add)
-            } else {
+            case .works:
+                Text("If you turned on **Automation**, you’re all set.").offerWords().accessibilityIdentifier("pooping.result")
+                PoopingAgainCard(ran: true, add: add)
+            case .pings, .add:
                 Text("Open an app you scroll on the loo and a small “pooping?” drops down. Tap it and you’re on the wheel. It never asks just after you’ve been.")
                     .offerWords()
                 switch model.dropDown {

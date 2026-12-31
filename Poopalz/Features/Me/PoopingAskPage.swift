@@ -26,7 +26,7 @@ struct PoopingAskPage: View {
                 switch model.dropDown {
                 case .shows:
                     if model.hasReadyMade {
-                        PoopingAddCard(heading: "1. Add the shortcut", saysWhatIfItFails: true) { openURL(Links.poopingShortcut) }
+                        PoopingAddCard(heading: "1. Add the shortcut", inFull: true) { openURL(Links.poopingShortcut) }
                         PoopingRunCard(heading: "2. Let it run")
                     } else { byHand }
                 case .neverAsked, .off:
@@ -87,12 +87,13 @@ private func words(_ text: LocalizedStringKey) -> some View {
 
 /// The ones in the ready-made shortcut (`shortcut/make.py`).
 private let apps = "Instagram, TikTok, YouTube, Reddit, X, Facebook, Snapchat and Threads"
+private let fewApps = "Instagram, TikTok and six more"
 
 /// What stops it dropping down, and the way to change that.
 struct PoopingPingsCard: View {
     @Environment(AppModel.self) private var model
     var heading = "First, turn on pings"
-    var why: LocalizedStringKey = "“pooping?” is a ping from your own phone, so it can’t show while they’re off."
+    var why: LocalizedStringKey = "It’s a ping from your own phone, so pings have to be on."
     var button = "Turn on pings"
     var opensSettings = false
 
@@ -112,8 +113,8 @@ struct PoopingPingsCard: View {
 /// Adds the ready-made shortcut. Settings and first run both show it.
 struct PoopingAddCard: View {
     let heading: String
-    /// First run says it once they're back instead, where it has the room.
-    var saysWhatIfItFails = false
+    /// First run keeps it short, and says what to do if it fails once they're back.
+    var inFull = false
     let add: () -> Void
 
     var body: some View {
@@ -126,22 +127,26 @@ struct PoopingAddCard: View {
                 Step("Tap **Add Shortcut**.")
                 OuroButton("Add it in Shortcuts", systemImage: "square.stack.3d.up.fill", shape: .pill, fullWidth: true, action: add)
                     .accessibilityIdentifier("pooping.add")
-                if saysWhatIfItFails { words("If it says **Can’t connect to the Gallery**, tap the small arrow under that, or come back and add it again.") }
-                words("It comes with \(apps). You can change them in Shortcuts.")
+                if inFull {
+                    words("If it says **Can’t connect to the Gallery**, tap the small arrow under that, or come back and add it again.")
+                    words("It comes with \(apps). You can change them in Shortcuts.")
+                } else { words("It works with \(fewApps).") }
             }
         }
     }
 }
 
 /// For somebody who came back from Shortcuts without it. Apple's sheet can come up empty, and then nothing was added.
+/// Once it has run, only Automation can be missing, and Poopalz can't see that.
 struct PoopingAgainCard: View {
+    var ran = false
     let add: () -> Void
 
     var body: some View {
         PoopalzCard {
             VStack(alignment: .leading, spacing: 12) {
-                cardHeading("Didn’t get that far?")
-                words("If Shortcuts said **Can’t connect to the Gallery**, or you left **Automation** off, add it again.")
+                cardHeading(ran ? "Left Automation off?" : "Didn’t get that far?")
+                words(ran ? "Add it again and turn it on." : "If Shortcuts said **Can’t connect to the Gallery**, or you left **Automation** off, add it again.")
                 OuroButton("Add it again", systemImage: "square.stack.3d.up.fill", variant: .soft, shape: .pill, fullWidth: true, action: add)
                     .accessibilityIdentifier("pooping.again")
             }
@@ -160,7 +165,7 @@ struct PoopingRunCard: View {
         PoopalzCard {
             VStack(alignment: .leading, spacing: 12) {
                 cardHeading(heading)
-                words("Your iPhone asks once whether the shortcut may use Poopalz. Tap **Allow** and “pooping?” shows.")
+                if model.poopingRun != .worked { words("Your iPhone asks once whether the shortcut may use Poopalz. Tap **Allow** and “pooping?” shows.") }
                 // Above the button, where the tab bar can't cover it.
                 if let run = model.poopingRun {
                     Text(run.words)
@@ -202,7 +207,7 @@ private struct SaysPoopingRun: ViewModifier {
 extension AppModel.PoopingRun {
     var words: String {
         switch self {
-        case .worked: "It runs. If you turned on Automation, you’re all set."
+        case .worked: "It works! If you turned on Automation, you’re all set."
         case .quiet: "The shortcut ran, but “pooping?” didn’t show. Run it once more."
         case .failed: "That didn’t run. If “pooping?” is in Shortcuts, just run it again. If it isn’t, add it first."
         }
