@@ -127,6 +127,12 @@ final class AppModel {
     private(set) var feedLoaded = false
     private(set) var feedExhausted = false
     private var nextBefore: String?
+    private(set) var reviewFeed: [FeedItem]?
+    private(set) var reviewFeedRevision = 0
+    private var reviewFeedSpan: DateInterval?
+    private var reviewFeedOwner: String?
+    private var reviewFeedRequest = 0
+    private var loadingReviewFeed = false
     /// A drop a notification tap asked to show.
     var focusedDrop: String?
     /// The last drop a notification tap was about. Its "Me too!" stays, however long ago it was.
@@ -171,6 +177,7 @@ final class AppModel {
     private(set) var ideas: Ideas?
     /// A tap on its news. Me opens it once it's there, unless you've turned to another page or left by then.
     var ideasAsked = false
+    private(set) var reviewRequest = 0
     private let ideaBoards: IdeaBoards?
     private var showing: Task<Void, Never>?
     private var backingUp: Task<Void, Never>?
@@ -595,6 +602,7 @@ final class AppModel {
     }
 
     private func setAccount(_ account: Account?) {
+        if self.account?.id != account?.id { invalidateReviewFeed() }
         let someoneElse = account?.id != self.account?.id
         let otherIdeas = someoneElse || account?.ideasCode != self.account?.ideasCode || isSignedIn != (account?.signIns?.isEmpty == false)
         self.account = account
@@ -721,6 +729,9 @@ final class AppModel {
     private func show(_ place: IdeaPlace) {
         switch place {
         case .wheel: openWheel()
+        case .inSync:
+            tab = .me
+            reviewRequest += 1
         }
     }
 
@@ -984,6 +995,7 @@ final class AppModel {
         gone.formUnion(keys)
         toDelete.formUnion(keys)
         feed.removeAll { gone.contains($0.id) }
+        invalidateReviewFeed()
         Task { await sendDeletes() }
     }
 
@@ -1447,7 +1459,56 @@ final class AppModel {
     }
 
     /// Your year, or your month, when it's time for one.
-    var review: Review? { Review.due(log, asOf: now()) }
+    var review: Review? { Review.due(log, pals: pals, feed: reviewFeed ?? [], asOf: now()) }
+
+    func loadReviewFeed() async {
+        guard let id = account?.id, let period = Review.period(asOf: now()), Review.due(log, asOf: now()) != nil else {
+            reviewFeed = nil
+            reviewFeedSpan = nil
+            reviewFeedOwner = nil
+            return
+        }
+        if loadingReviewFeed {
+            while loadingReviewFeed { try? await Task.sleep(for: .milliseconds(20)) }
+            if reviewFeed != nil, reviewFeedSpan == period, reviewFeedOwner == id { return }
+        }
+        if reviewFeed != nil, reviewFeedSpan == period, reviewFeedOwner == id { return }
+
+        loadingReviewFeed = true
+        defer { loadingReviewFeed = false }
+        let (session, request) = (session, reviewFeedRequest)
+        guard await refreshPals(), account?.id == id, self.session == session else {
+            reviewFeed = nil
+            return
+        }
+        let before = ISO8601Format.string(period.end.addingTimeInterval(600.001))
+        let after = period.start.addingTimeInterval(-600)
+        do {
+            var page = try await api.feed(before: before, limit: 90)
+            var items = page.items
+            while let cursor = page.nextBefore, let oldest = page.items.last?.at, oldest >= after {
+                page = try await api.feed(before: cursor, limit: 90)
+                items += page.items
+            }
+            guard account?.id == id, self.session == session, reviewFeedRequest == request else { return }
+            reviewFeed = withoutDeleted(items)
+            reviewFeedSpan = period
+            reviewFeedOwner = id
+            offline = false
+        } catch {
+            guard account?.id == id, self.session == session, reviewFeedRequest == request else { return }
+            reviewFeed = nil
+            noteFailure(error, for: id, in: session)
+        }
+    }
+
+    private func invalidateReviewFeed() {
+        reviewFeedRequest += 1
+        reviewFeed = nil
+        reviewFeedSpan = nil
+        reviewFeedOwner = nil
+        reviewFeedRevision += 1
+    }
 
     /// Adds a drop to the log and tells nobody. One you had brewing becomes this one.
     @discardableResult func logPrivately(_ type: PooType, brewed: String? = nil) -> GutLogEntry {
@@ -1901,12 +1962,12 @@ final class AppModel {
 
     // MARK: Pals
 
-    func refreshPals() async {
-        guard let id = account?.id else { return }
+    @discardableResult func refreshPals() async -> Bool {
+        guard let id = account?.id else { return false }
         let session = session
         do {
             let list = try await api.pals()
-            guard account?.id == id else { return }
+            guard account?.id == id, self.session == session else { return false }
             (pals, requests, suggestions, waiting) = (list.pals, list.requests, list.suggestions, list.invites.filter { $0.joinedId == nil })
             asked = list.asked ?? []
             joinedIDs = Set(list.invites.compactMap(\.joinedId))
@@ -1919,7 +1980,11 @@ final class AppModel {
             }
             offline = false
             await sayWhereInvitesWent()
-        } catch { noteFailure(error, for: id, in: session) }
+            return true
+        } catch {
+            noteFailure(error, for: id, in: session)
+            return false
+        }
     }
 
     /// Everyone you've invited or asked, and where they're at. Someone who said yes stays for a week.
@@ -2224,6 +2289,7 @@ final class AppModel {
             }
             guard account?.id == id else { return false }
             feed = withoutDeleted(items)
+            invalidateReviewFeed()
             if tab == .feed { sawReactions() }
             // Or the feed would jump there later, while you're reading it.
             if sought != nil, focusedDrop == sought, !isThere() { focusedDrop = nil }
@@ -2245,6 +2311,7 @@ final class AppModel {
             feed += withoutDeleted(page.items).filter { item in !feed.contains { $0.id == item.id } }
             self.nextBefore = page.nextBefore
             feedExhausted = page.nextBefore == nil
+            invalidateReviewFeed()
         } catch { noteFailure(error, for: id, in: session) }
     }
 

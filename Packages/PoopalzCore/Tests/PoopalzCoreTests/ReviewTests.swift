@@ -36,6 +36,71 @@ import Testing
         #expect(review.weight.contains("slice of bread"))
     }
 
+    @Test func mostInSyncCountsDistinctOwnPoosAndBreaksTiesByLatestMatch() throws {
+        let entries = (1...5).map { GutLogEntry(type: .goodOl, at: day("2026-12-0\($0)T08")) }
+        let a = Pal(id: "a", name: "Ada"), b = Pal(id: "b", name: "Bo")
+        let feed = [
+            FeedItem(id: "a1", from: PersonRef(id: "a", name: "Ada"), type: .goodOl, at: day("2026-12-01T08:10"), mine: false),
+            FeedItem(id: "a2", from: PersonRef(id: "a", name: "Ada"), type: .goodOl, at: day("2026-12-01T08:09"), mine: false),
+            FeedItem(id: "a3", from: PersonRef(id: "a", name: "Ada"), type: .goodOl, at: day("2026-12-02T08"), mine: false),
+            FeedItem(id: "b1", from: PersonRef(id: "b", name: "Bo"), type: .goodOl, at: day("2026-12-03T07:50"), mine: false),
+            FeedItem(id: "b2", from: PersonRef(id: "b", name: "Bo"), type: .goodOl, at: day("2026-12-04T08"), mine: false),
+            FeedItem(id: "mine", from: PersonRef(id: "a", name: "Ada"), type: .goodOl, at: day("2026-12-05T08"), mine: true),
+        ]
+        let review = try #require(Review.due(GutLog(entries: entries), pals: [a, b], feed: feed, asOf: day("2026-12-20T12"), calendar: calendar))
+        #expect(review.inSync == Review.InSync(palID: "b", name: "Bo", count: 2))
+    }
+
+    @Test func matchesAreInclusiveAndDoNotDependOnFeedOrder() throws {
+        let entries = (1...5).map { GutLogEntry(type: .goodOl, at: day("2026-12-0\($0)T08")) }
+        let pal = Pal(id: "p", name: "Pal")
+        let feed = [
+            FeedItem(id: "late", from: PersonRef(id: "p", name: "Pal"), type: .goodOl, at: day("2026-12-01T08:10"), mine: false),
+            FeedItem(id: "early", from: PersonRef(id: "p", name: "Pal"), type: .goodOl, at: day("2026-12-01T07:50"), mine: false),
+            FeedItem(id: "outside", from: PersonRef(id: "p", name: "Pal"), type: .goodOl, at: day("2026-12-02T08:10:01"), mine: false),
+        ]
+        let review = try #require(Review.due(GutLog(entries: entries), pals: [pal], feed: feed, asOf: day("2026-12-20T12"), calendar: calendar))
+        #expect(review.inSync == Review.InSync(palID: "p", name: "Pal", count: 1))
+    }
+
+    @Test func noMatchAndRemovedPalsHaveNoPage() throws {
+        let entries = (1...5).map { GutLogEntry(type: .goodOl, at: day("2026-12-0\($0)T08")) }
+        let log = GutLog(entries: entries)
+        let feed = (1...3).map {
+            FeedItem(id: "gone\($0)", from: PersonRef(id: "gone", name: "Gone"), type: .goodOl, at: day("2026-12-0\($0)T08"), mine: false)
+        }
+        let noPals = try #require(Review.due(log, asOf: day("2026-12-20T12"), calendar: calendar))
+        let removed = try #require(Review.due(log, pals: [Pal(id: "here", name: "Here")], feed: feed, asOf: day("2026-12-20T12"), calendar: calendar))
+        #expect(noPals.inSync == nil)
+        #expect(removed.inSync == nil)
+    }
+
+    @Test func oldLogsStillSupplyTheOwnPooTimes() throws {
+        let oldLog = """
+        {"entries":[
+          {"id":"00000000-0000-4000-8000-000000000001","type":"goodOl","at":"2026-12-01T08:00:00.000Z","notices":[]},
+          {"id":"00000000-0000-4000-8000-000000000002","type":"goodOl","at":"2026-12-02T08:00:00.000Z","notices":[]},
+          {"id":"00000000-0000-4000-8000-000000000003","type":"goodOl","at":"2026-12-03T08:00:00.000Z","notices":[]},
+          {"id":"00000000-0000-4000-8000-000000000004","type":"goodOl","at":"2026-12-04T08:00:00.000Z","notices":[]},
+          {"id":"00000000-0000-4000-8000-000000000005","type":"goodOl","at":"2026-12-05T08:00:00.000Z","notices":[]}
+        ]}
+        """
+        let log = try JSONDecoder.poopalz.decode(GutLog.self, from: Data(oldLog.utf8))
+        let pal = Pal(id: "p", name: "Pal")
+        let feed = log.entries.map {
+            FeedItem(id: UUID().uuidString, from: PersonRef(id: "p", name: "Pal"), type: .goodOl, at: $0.at, mine: false)
+        }
+        let review = try #require(Review.due(log, pals: [pal], feed: feed, asOf: day("2026-12-20T12"), calendar: calendar))
+        #expect(review.inSync == Review.InSync(palID: "p", name: "Pal", count: 5))
+    }
+
+    @Test func fewerThanFiveStillHasNoReview() {
+        let log = GutLog(entries: (1...4).map { GutLogEntry(type: .goodOl, at: day("2026-12-0\($0)T08")) })
+        let pal = Pal(id: "p", name: "Pal")
+        let feed = [FeedItem(id: "d", from: PersonRef(id: "p", name: "Pal"), type: .goodOl, at: day("2026-12-01T08"), mine: false)]
+        #expect(Review.due(log, pals: [pal], feed: feed, asOf: day("2026-12-20T12"), calendar: calendar) == nil)
+    }
+
     @Test func twoEndsOfOneCityAreOnePlace() throws {
         func places(_ spots: [[Double]]) throws -> [String] {
             let entries = spots.enumerated().map { index, spot in

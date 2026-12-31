@@ -25,7 +25,7 @@ struct IdeaBoards: Sendable {
     }
 
     /// A made-up board on this phone, for tests and pictures. An idea you send has its answer the next time it's looked at.
-    /// `finished` puts one on it that's in, at the wheel: `yours`, or somebody else's that's `new`.
+    /// `finished` puts one on it that's in: `yours` at the wheel, `in-sync` at the review, or somebody else's that's `new`.
     static func pretend(offline: Bool = false, finished: String? = nil) -> IdeaBoards {
         let board = PretendIdeas(offline: offline, finished: finished)
         return IdeaBoards { _ in board.store }
@@ -37,6 +37,7 @@ struct IdeaBoards: Sendable {
 /// `AppModel.show(_:)` how to get there, and put the caption under it as the wheel does.
 enum IdeaPlace: String {
     case wheel
+    case inSync = "in-sync"
 }
 
 extension IdeasStore {
@@ -81,6 +82,9 @@ actor PretendIdeas {
         self.offline = offline
         if finished == "yours" {
             page.yours = [IdeasMine(id: "hat", words: "a poo with a little hat", state: .in, spot: IdeaPlace.wheel.rawValue, unseen: true)]
+        } else if finished == "in-sync" {
+            page.yours = [IdeasMine(id: "pal-sync", words: "which pal you go at the same time as most", state: .in,
+                                    spot: IdeaPlace.inSync.rawValue, unseen: true)]
         } else if finished == "new" {
             page.others.insert(IdeasOther(id: "hat", words: "a poo with a little hat", place: .in, spot: IdeaPlace.wheel.rawValue), at: 0)
             page.new = IdeasNew(id: "hat", spot: IdeaPlace.wheel.rawValue, name: "his little hat")

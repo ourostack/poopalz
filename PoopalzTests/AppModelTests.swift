@@ -162,6 +162,69 @@ struct AppModelTests {
         #expect(ideas.landing == nil)
     }
 
+    @Test func anInSyncIdeaOpensTheReview() async throws {
+        let boards = IdeaBoards { _ in
+            var store = PretendIdeas(offline: false).store
+            store.load = {
+                IdeasPage(yours: [IdeasMine(id: "sync", words: "which pal", state: .in, spot: IdeaPlace.inSync.rawValue)])
+            }
+            return store
+        }
+        let model = AppModel(api: FakePoopalzService(seed: .crowd()), tokens: MemoryTokenStore(),
+                             logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, ideaBoards: boards)
+        await join(model)
+        let ideas = try #require(model.ideas)
+        await ideas.refresh()
+        #expect(ideas.canShow("sync"))
+        model.tab = .feed
+        await ideas.show("sync")
+        #expect(model.tab == .me)
+        #expect(model.reviewRequest == 1)
+    }
+
+    @Test func inSyncAppearsAfterTheReviewCardsOnlyWhenThereIsAMatch() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        func date(_ day: Int) -> Date {
+            calendar.date(from: DateComponents(year: 2026, month: 12, day: day, hour: 8))!
+        }
+        let log = GutLog(entries: (1...5).map { GutLogEntry(type: .goodOl, at: date($0)) })
+        let pal = Pal(id: "pal", name: "Pal")
+        let feed = [FeedItem(id: "drop", from: PersonRef(id: pal.id, name: pal.name), type: .goodOl, at: date(1), mine: false)]
+        let withMatch = try #require(Review.due(log, pals: [pal], feed: feed, asOf: date(20), calendar: calendar))
+        let withoutMatch = try #require(Review.due(log, asOf: date(20), calendar: calendar))
+        #expect(ReviewSheet.pages(withMatch).map(\.id) == ["count", "favourite", "hour", "run", "in-sync"])
+        #expect(ReviewSheet.pages(withMatch).last?.words == "You both went within ten minutes once.")
+        #expect(ReviewSheet.pages(withoutMatch).map(\.id) == ["count", "favourite", "hour", "run"])
+    }
+
+    @Test func reviewPagesBackForTheHistoricalPalDrop() async throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        func date(_ day: Int) -> Date {
+            calendar.date(from: DateComponents(year: 2026, month: 12, day: day, hour: 8))!
+        }
+        var clock = date(1)
+        let pal = Pal(id: "pal", name: "Pal")
+        let outsider = PersonRef(id: "outsider", name: "Outsider")
+        let filler = (0..<90).map {
+            FeedItem(id: "other-\($0)", from: outsider, type: .goodOl,
+                     at: date(2).addingTimeInterval(Double($0)), mine: false)
+        }
+        let match = FeedItem(id: "match", from: PersonRef(id: pal.id, name: pal.name), type: .goodOl,
+                             at: date(1), mine: false)
+        let fake = FakePoopalzService(seed: .init(pals: [pal], feed: filler + [match]))
+        let model = AppModel(api: fake, tokens: MemoryTokenStore(),
+                             logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults,
+                             now: { clock })
+        await join(model)
+        for _ in 0..<5 { model.logPrivately(.goodOl) }
+        clock = date(20)
+        await model.loadReviewFeed()
+        #expect(model.reviewFeed?.count == 91)
+        #expect(model.review?.inSync == Review.InSync(palID: "pal", name: "Pal", count: 5))
+    }
+
     @Test func nothingYouWriteIsLookedUpBeforeYouSendIt() {
         #expect(IdeaBoards.service("rehearsal", at: URL(string: "http://127.0.0.1:9")!).store(String(repeating: "a", count: 64)).find == nil)
     }

@@ -34,10 +34,12 @@ struct ReviewCard: View {
 /// A few cards to swipe through. You can share any of them but the map, which is only for you.
 struct ReviewSheet: View {
     let review: Review
+    var opensAtSync = false
     @Environment(AppModel.self) private var model
-    @OuroKeptState private var page = 0
+    @OuroKeptState private var page = "count"
 
     struct Page: Equatable {
+        var id: String
         var emoji: String
         var title: String
         var words: String
@@ -45,17 +47,23 @@ struct ReviewSheet: View {
 
     static func pages(_ review: Review) -> [Page] {
         let hour = Calendar.current.date(bySettingHour: review.hour, minute: 0, second: 0, of: .now)?.formatted(date: .omitted, time: .shortened) ?? ""
-        return [
-            Page(emoji: "💩", title: "\(review.count) poos", words: review.weight),
-            Page(emoji: review.favourite.emoji, title: review.favourite.name, words: "Your kind of poo. \(review.favouriteCount) of them."),
-            Page(emoji: "⏰", title: hour, words: "The hour you're most likely to be on the loo."),
-            Page(emoji: "🔥", title: review.run == 1 ? "Free spirit" : "\(review.run) days running",
+        var pages = [
+            Page(id: "count", emoji: "💩", title: "\(review.count) poos", words: review.weight),
+            Page(id: "favourite", emoji: review.favourite.emoji, title: review.favourite.name, words: "Your kind of poo. \(review.favouriteCount) of them."),
+            Page(id: "hour", emoji: "⏰", title: hour, words: "The hour you're most likely to be on the loo."),
+            Page(id: "run", emoji: "🔥", title: review.run == 1 ? "Free spirit" : "\(review.run) days running",
                  words: review.run == 1 ? "Never two days running. Unpredictable." : "Your longest run."),
         ]
+        if let inSync = review.inSync {
+            pages.append(Page(id: "in-sync", emoji: "🕒", title: inSync.name,
+                             words: "You both went within ten minutes \(inSync.count == 1 ? "once" : "\(inSync.count) times")."))
+        }
+        return pages
     }
 
     var body: some View {
         let pages = Self.pages(review)
+        let pageIDs = pages.map(\.id) + (review.spots.isEmpty ? [] : ["map"])
         VStack(spacing: 16) {
             HStack {
                 Text("Your \(review.name)").font(.poopalz(.title2, weight: .heavy)).foregroundStyle(Palette.cocoa).accessibilityAddTraits(.isHeader)
@@ -65,22 +73,22 @@ struct ReviewSheet: View {
             .padding(.horizontal, 20)
             TabView(selection: $page) {
                 ForEach(pages.indices, id: \.self) { index in
-                    ReviewPage(page: pages[index], index: index, name: review.name)
+                    ReviewPage(page: pages[index], index: index, name: review.name, place: pages[index].id == "in-sync" ? .inSync : nil)
                         .clipShape(.rect(cornerRadius: 32, style: .continuous))
                         .padding(.horizontal, 20)
-                        .tag(index)
+                        .tag(pages[index].id)
                 }
-                if !review.spots.isEmpty { map.padding(.horizontal, 20).tag(pages.count) }
+                if !review.spots.isEmpty { map.padding(.horizontal, 20).tag("map") }
             }
             // iOS draws its dots white, which don't show on cream.
             .tabViewStyle(.page(indexDisplayMode: .never))
             HStack(spacing: 8) {
-                ForEach(0..<pages.count + (review.spots.isEmpty ? 0 : 1), id: \.self) { dot in
-                    Circle().fill(dot == page ? Palette.accent : Palette.accent.opacity(0.25)).frame(width: 8, height: 8)
+                ForEach(pageIDs, id: \.self) { id in
+                    Circle().fill(id == page ? Palette.accent : Palette.accent.opacity(0.25)).frame(width: 8, height: 8)
                 }
             }
             .accessibilityHidden(true)
-            if pages.indices.contains(page), let image = picture(pages[page], index: page) {
+            if let index = pages.firstIndex(where: { $0.id == page }), let image = picture(pages[index], index: index) {
                 ShareLink(item: image, preview: SharePreview("My \(review.name) on Poopalz", image: image)) {
                     Label("Share this one", systemImage: "square.and.arrow.up")
                         .font(.poopalz(.headline))
@@ -99,14 +107,20 @@ struct ReviewSheet: View {
         }
         .padding(.vertical, 24)
         .padding(.horizontal, 4)
-        .task { model.telemetry.count(.sawReview) }
+        .onChange(of: pageIDs) { _, ids in
+            if !ids.contains(page) { page = ids.first ?? "count" }
+        }
+        .task {
+            if opensAtSync, pages.contains(where: { $0.id == "in-sync" }) { page = "in-sync" }
+            model.telemetry.count(.sawReview)
+        }
     }
 
     private var map: some View {
         VStack(spacing: 10) {
             // Apple draws it, so it's asked only once you get here.
             Group {
-                if page == Self.pages(review).count {
+                if page == "map" {
                     Map(interactionModes: .zoom) {
                         ForEach(review.spots) { spot in
                             Annotation(spot.count == 1 ? "" : "\(spot.count) poos", coordinate: CLLocationCoordinate2D(latitude: spot.latitude, longitude: spot.longitude)) {
@@ -125,7 +139,8 @@ struct ReviewSheet: View {
     }
 
     private func picture(_ page: Page, index: Int) -> Image? {
-        let renderer = ImageRenderer(content: ReviewPage(page: page, index: index, name: review.name).frame(width: 360, height: 450).dynamicTypeSize(.large))
+        guard page.id != "in-sync" else { return nil }
+        let renderer = ImageRenderer(content: ReviewPage(page: page, index: index, name: review.name, place: nil).frame(width: 360, height: 450).dynamicTypeSize(.large))
         renderer.scale = 3
         return renderer.uiImage.map(Image.init(uiImage:))
     }
@@ -135,6 +150,7 @@ private struct ReviewPage: View {
     let page: ReviewSheet.Page
     let index: Int
     let name: String
+    let place: IdeaPlace?
 
     var body: some View {
         // Big words, or a short screen: scroll rather than cut anything off.
@@ -148,6 +164,7 @@ private struct ReviewPage: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Palette.row(index))
         .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(page.id == "in-sync" ? "review.inSync" : "review.page.\(page.id)")
     }
 
     private var words: some View {
@@ -156,6 +173,7 @@ private struct ReviewPage: View {
             Text(page.emoji).font(.system(size: 96)).accessibilityHidden(true)
             Text(page.title).font(.poopalz(.largeTitle, weight: .heavy))
             Text(page.words).font(.poopalz(.title3, weight: .semibold))
+            if let place { IdeaCaption(place: place, isFramed: false) }
             Spacer(minLength: 0)
             Text("\(name) on Poopalz").font(.poopalz(.footnote, weight: .heavy))
         }
