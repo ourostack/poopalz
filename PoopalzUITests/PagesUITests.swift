@@ -32,7 +32,8 @@ final class PagesUITests: XCTestCase {
         feel.expect(feel.savePage("Main job 3: Sent"))
     }
 
-    /// The pages people meet with no signal, and with no pals yet: an app's stray words often sit there.
+    /// The pages people meet with no pals yet, while an answer is on its way, with notifications off and with no signal: an
+    /// app's stray words often sit there.
     func testSaveTheInBetweenPages() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["OURO_FEEL_PAGES"] == "1", "pages.yml runs this once a build is out")
         continueAfterFailure = true
@@ -40,6 +41,10 @@ final class PagesUITests: XCTestCase {
         for (tab, name) in [("wheel", "Drop"), ("feed", "Feed"), ("pals", "Pals"), ("me", "Me")] {
             saveBetween("No pals yet: \(name)", tab, name, new)
         }
+        for (tab, name, answer) in [("wheel", "Drop", nil), ("feed", "Feed", "feed.react"), ("pals", "Pals", "pals.more")] {
+            saveBetween("Waiting for an answer: \(name)", tab, name, new + pals + ["-PoopalzHoldAnswers", "YES"], before: answer)
+        }
+        saveBetween("Notifications off: Me", "me", "Me", new + pals + ["-PoopalzPings", "off"], says: "Pings are off")
         // Signed in with pals first, because losing signal comes later. Opened again without the reset, it's all still there.
         let app = openBetween("pals", new + pals)
         XCTAssertTrue(saying("Felix", in: app).waitForExistence(timeout: patience), "the pals never came")
@@ -62,8 +67,9 @@ final class PagesUITests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
     }
 
-    /// Saves a page once its tab is open and it says `says`, so no page is saved under a name it isn't.
-    private func saveBetween(_ page: String, _ tab: String, _ name: String, _ more: [String], says: String? = nil) {
+    /// Saves a page once its tab is open and it says `says`, and only while the answer `before` isn't there, so no page is
+    /// saved under a name it isn't.
+    private func saveBetween(_ page: String, _ tab: String, _ name: String, _ more: [String], says: String? = nil, before answer: String? = nil) {
         let app = openBetween(tab, more)
         defer { app.terminate() }
         let isOpen = expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: app.tabBars.buttons[name])
@@ -71,6 +77,7 @@ final class PagesUITests: XCTestCase {
         if let says, !saying(says, in: app).waitForExistence(timeout: patience) { return XCTFail("\(page): it never said \"\(says)\", so it was not saved") }
         let feel = OuroFeel(app)
         feel.expect(feel.savePage(page))
+        if let answer { XCTAssertFalse(app.descendants(matching: .any)[answer].firstMatch.exists, "\(page): the answer came, so it isn't that page") }
     }
 
     /// What somebody new meets before the wheel.
