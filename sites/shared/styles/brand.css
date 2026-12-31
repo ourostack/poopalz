@@ -77,7 +77,8 @@ sup { line-height: 0; }
 /* On a phone the logo and the button share the first row and the links go under them. The logo gives way on the
    narrowest phones, so ".org" never pushes the button down. It stops at 5rem: larger text takes the room, and the button
    goes under the logo instead. */
-.logo { max-width: 100%; }
+/* The space around it is for the focus ring, whose rounded corners would cut into the P. */
+.logo { margin: calc(var(--spacing) * -1); padding: calc(var(--spacing) * 1); max-width: calc(100% + var(--spacing) * 2); }
 .logo :is(picture, img) { min-width: 0; }
 .logo img { width: clamp(5rem, 100vw - 15rem, 9rem); }
 .ouro-site-head { column-gap: calc(var(--spacing) * 4); }
