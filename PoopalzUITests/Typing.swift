@@ -5,7 +5,7 @@ extension XCTestCase {
     /// came up in the end have taken 27 seconds.
     var patience: TimeInterval { 180 }
 
-    /// Waits until something has stayed in one place for half a second, and says where. A snapshot that can't be read counts as moving.
+    /// Waits until something has stayed in one place for half a second. A snapshot that can't be read counts as moving.
     @discardableResult
     func waitUntilStill(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) -> CGRect {
         let end = Date(timeIntervalSinceNow: patience)
@@ -17,7 +17,7 @@ extension XCTestCase {
             usleep(500_000)
         } while Date() < end
         XCTFail("\(element) never stopped moving", file: file, line: line)
-        return .zero
+        return last ?? .zero
     }
 
     /// Presses Send once it's in its place.

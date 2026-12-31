@@ -13,6 +13,11 @@ describe("health and errors", () => {
     expect(res.body).toEqual({ ok: true });
   });
 
+  it("GET /health says which commit is live", async () => {
+    const res = await call("/health", { env: { ...env, COMMIT: "abc123" } });
+    expect(res.body).toEqual({ ok: true, commit: "abc123" });
+  });
+
   it("unknown routes give a JSON 404", async () => {
     const res = await call("/v1/nope");
     expect(res.status).toBe(404);
@@ -217,7 +222,7 @@ describe("me", () => {
     await drop(a, "coffee");
     const me = await call("/v1/me", { token: a.token });
     expect(me.status).toBe(200);
-    expect(me.body).toEqual({ id: a.id, name: "Ari", handle: a.handle, inviteCode: a.inviteCode, pooCount: 2, palCount: 1, findable: false, byPhone: false, signIns: ["email"], ideasCode: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    expect(me.body).toEqual({ id: a.id, name: "Ari", handle: a.handle, inviteCode: a.inviteCode, pooCount: 2, palCount: 1, findable: false, byPhone: false, signIns: ["email"], ideasCode: expect.stringMatching(/^[0-9a-f]{64}$/), ideasNews: expect.stringMatching(/^[0-9a-f]{64}$/) });
 
     const patched = await call("/v1/me", { method: "PATCH", token: a.token, body: { name: "Ari M" } });
     expect(patched.status).toBe(200);

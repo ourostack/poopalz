@@ -1,15 +1,20 @@
 #!/usr/bin/env bash
 # CI half of the TestFlight release (.github/workflows/testflight.yml). Adapted from ourostack/gatefold's
-# scripts/ci-publish-testflight.sh: picks the next build number, archives and exports with the long-lived signing
-# identity the workflow installed, uploads, waits for App Store Connect to process the build, then hands it to the
-# internal and external ("Poopalz Pals") groups through apple-distribution-kit, which also submits it for beta review.
+# scripts/ci-publish-testflight.sh. Two halves, so that Ouro Feel and the build wait for a Mac at the same time:
+#   build    on a Mac, beside Ouro Feel: picks the next build number, archives and exports with the long-lived signing
+#            identity the workflow installed, and uploads. The build is then with Apple and with nobody else.
+#   testers  on Linux, once Ouro Feel has passed on the same commit: waits for App Store Connect to process the build, then
+#            hands it to the internal and external ("Poopalz Pals") groups through apple-distribution-kit, which also
+#            submits it for beta review.
 #
 # Inputs (environment):
 #   APPLE_DISTRIBUTION_KIT_BIN, APPLE_DISTRIBUTION_KIT_CONFIG   the pinned kit and its App Store Connect key config
-#   POOPALZ_SIGNING_XCCONFIG, POOPALZ_EXPORT_OPTIONS_PLIST      written by `signing profiles`
-#   POOPALZ_WHATS_NEW_FILE                                       tester notes (at most 4000 characters)
-#   APP_REVIEW_CONTACT_PHONE, APP_REVIEW_CONTACT_EMAIL           beta review contact (secrets, never in the repo)
-#   POOPALZ_BUILD_NUMBER                                         optional override; else App Store Connect's highest + 1
+#   POOPALZ_SIGNING_XCCONFIG, POOPALZ_EXPORT_OPTIONS_PLIST      build: written by `signing profiles`
+#   POOPALZ_BUILD_NUMBER                                         build: optional override; else the number after Apple's highest
+#                                                                testers: the build to hand on
+#   POOPALZ_VERSION                                              testers: that build's version
+#   POOPALZ_WHATS_NEW_FILE                                       testers: their notes (at most 4000 characters)
+#   APP_REVIEW_CONTACT_PHONE, APP_REVIEW_CONTACT_EMAIL           testers: beta review contact (secrets, never in the repo)
 #   POOPALZ_ARTIFACT_DIR                                         where answers and logs are kept
 # No key, token, issuer ID or certificate is printed.
 set -euo pipefail
@@ -30,12 +35,20 @@ asc_get() {
   printf '%s\n' "$body"
 }
 
-for v in KIT_WHY APPLE_DISTRIBUTION_KIT_BIN APPLE_DISTRIBUTION_KIT_CONFIG POOPALZ_SIGNING_XCCONFIG POOPALZ_EXPORT_OPTIONS_PLIST POOPALZ_WHATS_NEW_FILE APP_REVIEW_CONTACT_PHONE APP_REVIEW_CONTACT_EMAIL; do
-  [[ -n "${!v:-}" ]] || fail "$v is not set"
-done
-[[ -s "$POOPALZ_WHATS_NEW_FILE" ]] || fail "the What's New file is empty"
-(( $(wc -m < "$POOPALZ_WHATS_NEW_FILE") <= 4000 )) || fail "What's New is over 4000 characters"
+needs() { for v in "$@"; do [[ -n "${!v:-}" ]] || fail "$v is not set"; done; }
+needs KIT_WHY APPLE_DISTRIBUTION_KIT_BIN APPLE_DISTRIBUTION_KIT_CONFIG
 
+find_app() {
+  asc_get --path /v1/apps --query "filter[bundleId]=$BUNDLE_ID" --query limit=1 > "$out/asc-app.json"
+  app_id="$(jq -r '.result.data[0].id // empty' "$out/asc-app.json")"
+  [[ -n "$app_id" ]] || fail "no App Store Connect app for $BUNDLE_ID"
+}
+
+send_build() {
+needs POOPALZ_SIGNING_XCCONFIG POOPALZ_EXPORT_OPTIONS_PLIST
+lane() { BUNDLE_ID="$BUNDLE_ID" node "$(dirname "$APPLE_DISTRIBUTION_KIT_BIN")/../testflight/lane.mjs" "$@"; }
+# A group set to get every build would get this one before Ouro Feel has passed it.
+lane held-back
 key_id="$(jq -er .keyId "$APPLE_DISTRIBUTION_KIT_CONFIG")"
 issuer_id="$(jq -er .issuerId "$APPLE_DISTRIBUTION_KIT_CONFIG")"
 key_path="$(jq -er .privateKeyPath "$APPLE_DISTRIBUTION_KIT_CONFIG")"
@@ -46,19 +59,17 @@ version="$(sed -nE 's/^ *MARKETING_VERSION: *"?([0-9.]+)"?.*/\1/p' project.yml |
 version="$(kit store next-version --bundle-id "$BUNDLE_ID" --project "$version" --config "$APPLE_DISTRIBUTION_KIT_CONFIG")"
 [[ "$version" =~ ^[0-9.]+$ ]] || fail "the kit gave no version number: $version"
 
-# 1. The app and the next build number.
-asc_get --path /v1/apps --query "filter[bundleId]=$BUNDLE_ID" --query limit=1 > "$out/asc-app.json"
-app_id="$(jq -r '.result.data[0].id // empty' "$out/asc-app.json")"
-[[ -n "$app_id" ]] || fail "no App Store Connect app for $BUNDLE_ID"
-asc_get --path /v1/builds --query "filter[app]=$app_id" --query 'sort=-uploadedDate' --query limit=200 > "$out/asc-builds-before.json"
+# 1. The next build number.
 if [[ -n "${POOPALZ_BUILD_NUMBER:-}" ]]; then
   [[ "$POOPALZ_BUILD_NUMBER" =~ ^[0-9]+$ ]] || fail "POOPALZ_BUILD_NUMBER must be a number"
   build="$POOPALZ_BUILD_NUMBER"
 else
-  build="$(jq -r '[.result.data[]?.attributes.version | select(test("^[0-9]+$")) | tonumber] + [0] | max + 1' "$out/asc-builds-before.json")"
+  # Counts what Apple is still taking in too, because another run can have sent it minutes ago.
+  build="$(lane number)"
+  [[ "$build" =~ ^[0-9]+$ ]] || fail "the kit gave no build number: $build"
 fi
-echo "build=$build" >> "${GITHUB_OUTPUT:-/dev/null}"
-echo "Publishing Poopalz $version ($build) from $(git rev-parse --short HEAD)"
+{ echo "build=$build"; echo "version=$version"; } >> "${GITHUB_OUTPUT:-/dev/null}"
+echo "Building Poopalz $version ($build) from $(git rev-parse --short HEAD)"
 
 # 2. Archive and export, signed manually with the imported identity (no Apple calls from xcodebuild).
 xcodegen generate
@@ -75,9 +86,10 @@ ipa_build="$(unzip -p "$ipa" 'Payload/*.app/Info.plist' | plutil -extract CFBund
 [[ "$ipa_build" == "$build" ]] || fail "the IPA is build ${ipa_build:-unknown}, expected $build"
 shasum -a 256 "$ipa" | tee "$out/Poopalz.ipa.sha256"
 
-# 3. Upload, without altool's own hour-long wait: step 4 judges the build by its processing state.
+# 3. Upload, without altool's own hour-long wait: step 4 judges the build by its processing state. Ouro Feel is testing this
+# commit meanwhile, and step 5 comes only after its pass.
 upload_ok=true
-kit xcode run --why "$KIT_WHY" --kind altool-upload --mode apply --package-path "$ipa" --platform ios --no-wait \
+kit xcode run --why "$KIT_WHY" --kind altool-upload --mode apply --feel-later --package-path "$ipa" --platform ios --no-wait \
   --api-key "$key_id" --api-issuer "$issuer_id" --p8-file-path "$key_path" \
   --provider-public-id "$provider_id" --json > "$out/altool-upload.raw" || upload_ok=false
 jq --arg k "$key_id" --arg i "$issuer_id" \
@@ -91,7 +103,15 @@ if [[ "$upload_ok" == false ]]; then
     || { cat "$out/altool-upload.json"; fail "upload failed"; }
   echo "::warning::altool logged UPLOAD SUCCEEDED but exited non-zero; the processing state decides."
 fi
-date -u +%FT%TZ > "$out/uploaded-at.txt"
+echo "Build $build is with Apple. It goes to testers once Ouro Feel has passed on this commit."
+}
+
+give_to_testers() {
+needs POOPALZ_BUILD_NUMBER POOPALZ_VERSION POOPALZ_WHATS_NEW_FILE APP_REVIEW_CONTACT_PHONE APP_REVIEW_CONTACT_EMAIL
+[[ -s "$POOPALZ_WHATS_NEW_FILE" ]] || fail "the What's New file is empty"
+(( $(wc -m < "$POOPALZ_WHATS_NEW_FILE") <= 4000 )) || fail "What's New is over 4000 characters"
+build="$POOPALZ_BUILD_NUMBER" version="$POOPALZ_VERSION"
+find_app
 
 # 4. Wait for processing (up to an hour).
 build_id=""
@@ -153,7 +173,7 @@ for mode in dry-run apply; do
 done
 # Scrub the review contact from the artifacts before they are uploaded.
 for f in "$out"/testflight-publish-*.json "$out"/apple-distribution.*.json; do
-  [[ -f "$f" ]] && sed -i '' -e "s/$APP_REVIEW_CONTACT_PHONE/[REDACTED]/g" -e "s/$APP_REVIEW_CONTACT_EMAIL/[REDACTED]/g" "$f"
+  [[ -f "$f" ]] && sed -i.bak -e "s/$APP_REVIEW_CONTACT_PHONE/[REDACTED]/g" -e "s/$APP_REVIEW_CONTACT_EMAIL/[REDACTED]/g" "$f" && rm "$f.bak"
 done
 
 # 6. Read back.
@@ -161,8 +181,15 @@ asc_get --path "/v1/buildBetaDetails/$detail_id" > "$out/asc-build-beta-detail-a
 internal_state="$(jq -r '.result.data.attributes.internalBuildState // empty' "$out/asc-build-beta-detail-after.json")"
 external_state="$(jq -r '.result.data.attributes.externalBuildState // empty' "$out/asc-build-beta-detail-after.json")"
 jq -n --arg sourceSha "$(git rev-parse HEAD)" --arg version "$version" --arg buildNumber "$build" --arg buildId "$build_id" \
-  --arg internal "$internal_state" --arg external "$external_state" --arg uploadedAt "$(cat "$out/uploaded-at.txt")" \
+  --arg internal "$internal_state" --arg external "$external_state" --arg uploadedAt "$(jq -r '.result.data[]? | select(.attributes.processingState == "VALID") | .attributes.uploadedDate' "$out/asc-build-poll.json" | head -1)" \
   --arg processedAt "$(cat "$out/processed-at.txt")" \
   '{sourceSha:$sourceSha, version:$version, buildNumber:$buildNumber, buildId:$buildId, internalBuildState:$internal,
     externalBuildState:$external, uploadedAt:$uploadedAt, processedAt:$processedAt}' | tee "$out/testflight-publish-summary.json"
 echo "Poopalz $version ($build): internal $internal_state, external $external_state."
+}
+
+case "${1:-}" in
+  build) send_build ;;
+  testers) give_to_testers ;;
+  *) fail "say which half: build or testers" ;;
+esac

@@ -67,6 +67,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
       - run: pages/swift.sh android
       - name: Get Android's own build kit
         run: |
@@ -75,6 +77,7 @@ jobs:
           echo "ANDROID_NDK_HOME=$RUNNER_TEMP/android-ndk-r30" >> "$GITHUB_ENV"
       - name: Build the pages and the app
         run: |
+          pages/look.sh android
           pages/android/swift.sh x86_64
           cd pages/android && ./gradlew --no-daemon -q :app:assembleRelease :press:assemblePress
       - name: Let the emulator use the machine's own virtual processor

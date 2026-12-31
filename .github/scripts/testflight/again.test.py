@@ -65,6 +65,15 @@ check("the tour's scripts aren't the tour", None, pick.verdict([job("Duo tour / 
 check("but when they fail, there is no tour", "failed", pick.verdict([job("Duo tour / Duo tour scripts", "failure"), job("Duo tour / Duo tour", "skipped")], True))
 check("the job that decides what runs isn't one of the tests", ("passed", "passed"), both(run_of() + [job(pick.ASKS, "failure")]))
 
+# pick.settled: a phone GitHub never gave a Mac, and the fresh Mac that took its place.
+duo = "Ouro Feel, shut Duo / Poopalz Duo on iPhone Duo"
+def with_duo(first, fresh, steps=()): return pick.settled(run_of() + [{**job(duo, first), "steps": list(steps)}, job(duo + ", on a fresh runner", fresh)])
+says = lambda jobs: (pick.verdict(jobs, False), pick.felt(jobs))
+check("a phone that never got a Mac and passed on a fresh one has passed", ("passed", True), says(with_duo("cancelled", "success")))
+check("one that failed on the fresh Mac has failed", ("failed", False), says(with_duo("cancelled", "failure")))
+check("and one the fresh Mac never tested hasn't passed", (None, False), says(with_duo("cancelled", "skipped")))
+check("nor has one that was stopped while it ran", (None, False), says(with_duo("cancelled", "success", steps=[{}])))
+
 # untested.py: which pushes to main need the phones.
 def ran(*shas): return [{"sha": s.rstrip("!"), "passed": s[-1] != "!", "again": False, "url": "u"} for s in shas]
 def ask(tested, half=untested.PHONES, **changed): return untested.needed(ran(*tested), lambda sha: changed[sha], half)[0]
@@ -82,13 +91,16 @@ check("with nothing tested yet it does", "yes", ask([]))
 check("only the newest tested app counts", "yes", ask(["b", "a"], b=["Poopalz/B.swift"], a=[]))
 
 # untested.py on pull requests: (the phones, the two-phone walk).
-def pr(*paths): return untested.proposed(paths)[0], untested.proposed(paths, [untested.API])[0]
+def pr(*paths): return untested.proposed(paths)[0], untested.proposed(paths, [untested.WALK])[0]
 check("a pull request that changes only a site, or Ouro UI's record, takes no Mac", ("no", "no"), pr("sites/com/index.html", ".github/ouro-hx-installed.json", "api/README.md"))
-check("one that changes only the runs on real phones, which are started by hand, takes no Mac", ("no", "no"), pr(".github/workflows/phones.yml"))
+for path in (".github/workflows/deploy-workers.yml", ".github/workflows/phones.yml", ".github/scripts/testflight/untested.py", ".github/scripts/sites/large-text.mjs",
+             "scripts/how-its-going.mjs", "scripts/canary.mjs", "ouro-check.json"):
+    check(f"one that changes {path}, which no phone job reads, takes no Mac", ("no", "no"), pr(path))
 check("nor does one to the pages the iPhone app doesn't draw yet", ("no", "no"), pr("pages/web/src/main.tsx", "Packages/PoopalzPages/Package.swift"))
-check("one that changes the API gets only the walk", ("no", "yes"), pr("api/README.md", "api/src/index.ts"))
-for what, path in {"the app": "Poopalz/A.swift", "a test": "PoopalzTwoPhones/T.swift", "a folder nobody listed": "New/a", "a workflow": ".github/workflows/ci.yml",
-                   "an action they use": ".github/actions/select-xcode/select.sh", "a script": "scripts/walk-api.mjs",
+for path in ("api/src/index.ts", "scripts/walk-api.mjs", ".github/workflows/two-phones.yml"):
+    check(f"one that changes {path} gets only the walk", ("no", "yes"), pr("api/README.md", path))
+for what, path in {"the app": "Poopalz/A.swift", "a test": "PoopalzTwoPhones/T.swift", "a folder nobody listed": "New/a", "the workflow they run in": ".github/workflows/ci.yml",
+                   "an action they use": ".github/actions/select-xcode/select.sh",
                    "the log vectors PoopalzCore's tests read": "api/test/log-vectors.json"}.items():
     check(f"one that changes {what} gets both", ("yes", "yes"), pr("README.md", path))
 check("one whose change can't be read gets both", ("yes", "yes"), pr())

@@ -1,0 +1,1 @@
+Told in the app: a card at the top of the feed says PostHog now adds up our daily totals, what it never gets and where to turn that off. A phone's counts join in only after that card, or for somebody who made their account with this page in front of them, and no build out now can say so.

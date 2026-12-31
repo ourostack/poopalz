@@ -7,15 +7,17 @@ final class FirstDropUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    /// First run's last page, "pooping?", has a test of its own.
     private func launch(_ extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES"] + extra
+        app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzReadyMade", "NO"] + extra
         app.launch()
         return app
     }
 
     /// Taps the copy of something that can be touched. On a slow runner Apple's contact picker can be in the tree twice,
-    /// with the copy behind listed first, and `firstMatch` takes that one (run 51203280170).
+    /// with the copy behind listed first, and `firstMatch` takes that one (run 51203280170). A tab can be there twice too
+    /// (run 52695016385).
     private func tapInFront(_ query: XCUIElementQuery, _ label: String, file: StaticString = #filePath, line: UInt = #line) {
         let copies = query.matching(NSPredicate(format: "label == %@", label))
         let end = Date(timeIntervalSinceNow: patience)
@@ -28,10 +30,21 @@ final class FirstDropUITests: XCTestCase {
 
     /// Opens a tab and waits until it's selected. A test of one tab's screen launches on it instead (`-PoopalzTab`).
     private func openTab(_ name: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-        let tab = app.tabBars.buttons[name]
-        tab.tap()
-        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == true"), object: tab)
-        XCTAssertEqual(XCTWaiter().wait(for: [selected], timeout: patience), .completed, "the \(name) tab didn't open", file: file, line: line)
+        tapInFront(app.tabBars.buttons, name, file: file, line: line)
+        let tabs = app.tabBars.buttons.matching(NSPredicate(format: "label == %@", name))
+        let end = Date(timeIntervalSinceNow: patience)
+        repeat {
+            if tabs.allElementsBoundByIndex.contains(where: { $0.exists && $0.isSelected }) { return }
+            usleep(250_000)
+        } while Date() < end
+        XCTFail("the \(name) tab didn't open", file: file, line: line)
+    }
+
+    /// iOS can suspend it before anything here sees it running in the background.
+    private func waitUntilAway(_ app: XCUIApplication, _ words: String = "it's still in front", line: UInt = #line) {
+        let end = Date.now + patience
+        while app.state == .runningForeground, Date.now < end { _ = app.wait(for: .runningBackground, timeout: 1) }
+        XCTAssertTrue([.runningBackground, .runningBackgroundSuspended].contains(app.state), "\(words): state \(app.state.rawValue)", line: line)
     }
 
     /// Saves proof screenshots when `POOPALZ_PROOF_DIR` is set (pass it as TEST_RUNNER_POOPALZ_PROOF_DIR).
@@ -160,7 +173,7 @@ final class FirstDropUITests: XCTestCase {
     private func signIn(_ app: XCUIApplication) {
         askForCode(app, to: "ari@example.com", button: "Email me a code", shot: "email")
         XCUIDevice.shared.press(.home)
-        XCTAssertTrue(app.wait(for: .runningBackground, timeout: patience) || app.state == .runningBackgroundSuspended)
+        waitUntilAway(app)
         app.activate()
     }
 
@@ -282,6 +295,151 @@ final class FirstDropUITests: XCTestCase {
         app.tabBars.buttons["Feed"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["feed.joined"].firstMatch.waitForExistence(timeout: patience))
         proof("feed-joined")
+    }
+
+    /// The last page of first run is whole on the screen, stays until it's answered, and is never seen again.
+    @MainActor func testFirstRunEndsByOfferingPooping() {
+        let app = XCUIApplication()
+        let asNew = ["-PoopalzFakeAPI", "YES", "-PoopalzSeedInvites", "YES", "-PoopalzPings", "never_asked", "-PoopalzReadyMade", "YES"]
+        app.launchArguments = asNew + ["-PoopalzReset", "YES"]
+        app.launch()
+        let solo = app.buttons["duo.solo"]
+        XCTAssertTrue(solo.waitForExistence(timeout: patience))
+        solo.tap()
+        XCTAssertTrue(app.buttons["pooping.pings"].waitForExistence(timeout: patience), "nobody asked for pings")
+        assertAllShows(app, "pooping.pings", as: "first-run-pooping-pings")
+        app.buttons["pooping.pings"].tap()
+        XCTAssertTrue(app.buttons["pooping.add"].waitForExistence(timeout: patience), "a yes to pings didn't lead to the steps")
+        assertAllShows(app, "pooping.add", as: "first-run-pooping")
+        app.buttons["pooping.add"].tap()
+        waitUntilAway(app, "Shortcuts didn't open")
+
+        // iOS can close Poopalz while they're there.
+        app.terminate()
+        app.launchArguments = asNew.map { $0 == "never_asked" ? "on" : $0 }
+        app.launch()
+        XCTAssertTrue(app.buttons["pooping.run"].waitForExistence(timeout: patience), "it didn't come back to the page")
+        assertAllShows(app, "pooping.again", as: "first-run-pooping-back")
+        // What Shortcuts opens when "Run it once" didn't run. Not everybody has it by then, so it says both ways on.
+        app.open(URL(string: "poopalz://pooping/failed")!)
+        let result = app.staticTexts["pooping.result"]
+        XCTAssertTrue(result.waitForExistence(timeout: patience), "it doesn't say how the run went")
+        XCTAssertTrue(result.label.hasPrefix("That didn’t run."), result.label)
+        assertAllShows(app, "pooping.again", as: "first-run-pooping-failed")
+        XCTAssertFalse(app.buttons["pooping.done"].exists)
+        // It ran, and nothing showed.
+        app.open(URL(string: "poopalz://pooping/worked")!)
+        wait(for: "label BEGINSWITH 'The shortcut ran, but'", on: result)
+        assertAllShows(app, "pooping.again", as: "first-run-pooping-quiet")
+        XCTAssertFalse(app.buttons["pooping.done"].exists)
+
+        app.terminate()
+        app.launchArguments += ["-PoopalzRanPooping", "YES"]
+        app.launch()
+        XCTAssertTrue(app.buttons["pooping.run"].waitForExistence(timeout: patience), "a run that didn't work ended the offer")
+        app.open(URL(string: "poopalz://pooping/worked")!)
+        let done = app.buttons["pooping.done"]
+        XCTAssertTrue(done.waitForExistence(timeout: patience), "it ran, and there's no way on")
+        XCTAssertEqual(app.staticTexts["pooping.title"].label, "It runs! Is Automation on?")
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'asks by itself'")).count, 1, "it's said once, on the page")
+        for old in ["Allow", "get that far"] {
+            XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", old)).firstMatch.exists, "it works, and it still says \(old)")
+        }
+        assertAllShows(app, "pooping.automation", over: "pooping.done", as: "first-run-pooping-worked")
+        // Its button leads to Shortcuts, where iOS can close Poopalz again.
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(done.waitForExistence(timeout: patience), "it forgot that it worked")
+        assertAllShows(app, "pooping.automation", over: "pooping.done", as: "first-run-pooping-worked-back")
+        done.tap()
+        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'asks by itself'")).firstMatch.waitForExistence(timeout: 4),
+                       "the wheel says it again")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
+        XCTAssertFalse(app.staticTexts["pooping.title"].exists)
+    }
+
+    /// Kim joins while you're in another app. It's said once, over the page that ends first run and over the tabs.
+    @MainActor func testAPalJoiningIsSaidOverWhateverIsUp() {
+        for page in ["pooping.notNow", "wheel.drop"] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSeedInvites", "YES", "-PoopalzJoinsAway", "YES", "-PoopalzPings", "on",
+                                   "-PoopalzReadyMade", page == "pooping.notNow" ? "YES" : "NO"]
+            app.launch()
+            let solo = app.buttons["duo.solo"]
+            XCTAssertTrue(solo.waitForExistence(timeout: patience))
+            solo.tap()
+            XCTAssertTrue(app.buttons[page].waitForExistence(timeout: patience))
+            // Not the Home button: a shut Duo's simulator can stay where it was.
+            XCUIApplication(bundleIdentifier: "com.apple.Preferences").activate()
+            waitUntilAway(app)
+            app.activate()
+            let joined = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Kim joined!'")).firstMatch
+            XCTAssertTrue(joined.waitForExistence(timeout: patience), "\(page): nobody said Kim joined")
+            // It slides in from off the screen.
+            let isIn = expectation(for: NSPredicate { _, _ in joined.exists && app.frame.contains(joined.frame) && joined.isHittable }, evaluatedWith: nil)
+            wait(for: [isIn], timeout: 5)
+            proof("joined-over-\(page)")
+            XCTAssertTrue(joined.waitForNonExistence(timeout: patience))
+            if page == "pooping.notNow" {
+                app.buttons[page].tap()
+                XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
+                XCTAssertFalse(joined.waitForExistence(timeout: 3), "said twice")
+            }
+            app.terminate()
+        }
+    }
+
+    /// In the largest text it scrolls, and every button can still be reached with "Not now" in view.
+    @MainActor func testFirstRunOffersPoopingInTheLargestText() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSeedInvites", "YES", "-PoopalzPings", "never_asked", "-PoopalzReadyMade", "YES",
+                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        func reach(_ id: String) {
+            let button = app.buttons[id], notNow = app.buttons["pooping.notNow"]
+            XCTAssertTrue(button.waitForExistence(timeout: patience), id)
+            // On a shut Duo one swipe can carry it past the top.
+            for _ in 0..<16 where !button.isHittable || button.frame.maxY > notNow.frame.minY {
+                if button.frame.minY < 0 { app.swipeDown(velocity: .slow) } else { app.swipeUp(velocity: .slow) }
+            }
+            waitUntilStill(button)
+            proof("largest-text-\(id)")
+            XCTAssertTrue(button.isHittable && button.frame.maxY <= notNow.frame.minY, "\(id) can't be reached")
+            XCTAssertTrue(notNow.isHittable, "\(id): no way on")
+        }
+        let solo = app.buttons["duo.solo"]
+        XCTAssertTrue(solo.waitForExistence(timeout: patience))
+        for _ in 0..<12 where !solo.isHittable { app.swipeUp(velocity: .slow) }
+        solo.tap()
+        reach("pooping.pings")
+        app.buttons["pooping.pings"].tap()
+        reach("pooping.add")
+        app.buttons["pooping.add"].tap()
+        waitUntilAway(app, "Shortcuts didn't open")
+        app.activate()
+        XCTAssertTrue(app.buttons["pooping.run"].waitForExistence(timeout: patience))
+        XCTAssertTrue(app.staticTexts["pooping.title"].isHittable, "it came back partway down the page")
+        reach("pooping.run")
+        reach("pooping.again")
+        app.buttons["pooping.notNow"].tap()
+        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
+    }
+
+    /// From the title to `last`, with the way on under it. Nor does it say how often it asks, which may change.
+    @MainActor private func assertAllShows(_ app: XCUIApplication, _ last: String, over way: String = "pooping.notNow", as name: String) {
+        waitUntilStill(app.buttons[last])
+        proof(name)
+        let title = app.staticTexts["pooping.title"], on = app.buttons[way], card = app.buttons[last]
+        XCTAssertGreaterThanOrEqual(title.frame.minY, 20, "\(name): the title is behind the clock")
+        XCTAssertLessThan(card.frame.maxY, on.frame.minY, "\(name): it runs behind the way on")
+        XCTAssertTrue(card.isHittable && on.isHittable, name)
+        for often in ["once a day", "in the morning", "you usually go"] {
+            XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", often)).firstMatch.exists, "\(name): it says \(often)")
+        }
+        XCTAssertFalse(app.scrollViews["pooping.scrolls"].exists, "\(name): it has to scroll")
     }
 
     /// Sending your first invite is when you're asked about notifications, before anyone can join.
@@ -664,7 +822,9 @@ final class FirstDropUITests: XCTestCase {
     func testMainScreens() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzSeedLog", "YES",
                           "-PoopalzNow", Self.reviewDay, "-PoopalzHighFiveSeconds", "600"])
-        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
+        // The wheel changes size as your pals arrive and what's under it gets shorter or taller.
+        _ = sendInItsPlace(in: app)
+        waitUntilStill(app.otherElements["wheel"].firstMatch)
         assertWheelCentred(app)
         proof("wheel")
         // A drag, caught mid-motion: the ring turns, the teal centre and the shadow stay put.
@@ -1131,10 +1291,10 @@ final class FirstDropUITests: XCTestCase {
             opener.tap()
             let any = app.buttons["react.any"]
             XCTAssertTrue(any.waitForExistence(timeout: patience))
-            // Asking whether it can be tapped fails the test while the ring springs open (#335). The taps below go by place.
-            // A tap that finds + again can get it without a place, while it's in plain sight, so its place is read once.
+            // Asking whether it can be tapped fails the test while the ring springs open (#335). So does asking where it is just as
+            // the words above the ring change, so the taps below go by where it came to rest.
             let place = waitUntilStill(any)
-            let corner = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: place.minX, dy: place.minY))
+            let corner = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: place.minX, dy: place.minY))
             // Beside +, on the ring: the ring stays, so the next tap still finds it.
             corner.withOffset(CGVector(dx: 62, dy: 25)).tap()
             // Its corner is it too. XCTest sometimes picks that by itself (#228), and so can a finger.

@@ -34,7 +34,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         UNUserNotificationCenter.current().setNotificationCategories([UNNotificationCategory(identifier: "drop", actions: few, intentIdentifiers: [])])
         let model = model
         AppDependencyManager.shared.add(dependency: model)
-        OpenWheelIntent.open = { [model] in model.tab = .wheel }
+        OpenWheelIntent.open = { [model] in model.openWheel() }
         return true
     }
 

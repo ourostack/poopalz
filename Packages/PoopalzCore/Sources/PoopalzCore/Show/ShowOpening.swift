@@ -34,7 +34,8 @@ extension Show {
 
     /// Curtain up, with whatever matters most said first.
     public mutating func open(at t: Double, _ o: Opening) {
-        (outfit, today) = (Self.outfit(on: o.day), o.day)
+        today = o.day
+        change()
         greet(t, o)
         if let asks = o.asks { ask(from: t + 0.6, asks) }
         if let hint = o.adds { say(from: t + 3.4, hint: hint) }
@@ -49,7 +50,8 @@ extension Show {
         enter(at: t, saying: pick("hello.\(o.part)", Lines.hello[o.part] ?? Lines.back), for: isAsleep ? 0 : 2.4, asleep: isAsleep)
         if isAsleep { return }
         guard o.visitors.isEmpty else { return expect(o.visitors, at: t + 2.6) }
-        if o.adds == nil, let more = Lines.outfits[outfit]?.say { add(at: t + 3.4, line: more) }
+        // He changes more often than he talks about it.
+        if o.adds == nil, let more = Lines.outfits[outfit]?.say, tells(on: o.day) { add(at: t + 3.4, line: more) }
         if !o.isAlone { add(at: t + 7.4, line: pick("quiet", Lines.quiet)) }
     }
 
