@@ -1659,6 +1659,8 @@ struct AppModelTests {
         let model = model(fake)
         let pal = try await model.addPal(code: "NINA4242")
         #expect(!model.knowsPals)
+        #expect(self.model(fake).pals.map(\.id) == [pal.id])
+        #expect(!self.model(fake).knowsPals)
         try await model.mute(pal, true)
         #expect(!model.knowsPals)
         try await model.removePal(pal)

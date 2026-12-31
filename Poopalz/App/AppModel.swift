@@ -205,7 +205,9 @@ final class AppModel {
         displayName = defaults.string(forKey: Keys.name)
         pendingInvite = defaults.string(forKey: Keys.pendingInvite)
         if let data = defaults.data(forKey: Keys.account) { account = try? JSONDecoder.poopalz.decode(Account.self, from: data) }
-        if defaults.bool(forKey: Keys.completePals), let data = defaults.data(forKey: Keys.pals), let saved = try? JSONDecoder.poopalz.decode([Pal].self, from: data) { (pals, knowsPals) = (saved, true) }
+        if let data = defaults.data(forKey: Keys.pals), let saved = try? JSONDecoder.poopalz.decode([Pal].self, from: data) {
+            (pals, knowsPals) = (saved, defaults.bool(forKey: Keys.completePals))
+        }
         logID = defaults.string(forKey: Keys.lastHere).map { $0.isEmpty ? nil : $0 } ?? defaults.string(forKey: Keys.logOwner)
         if logID != nil, isSignedIn { logID = account?.id }
         log = (try? file(of: logID).load()) ?? GutLog()
@@ -1887,10 +1889,9 @@ final class AppModel {
     }
 
     private func savePals() {
-        guard knowsPals else { return }
         if let data = try? JSONEncoder.poopalz.encode(pals) {
             defaults.set(data, forKey: Keys.pals)
-            defaults.set(true, forKey: Keys.completePals)
+            defaults.set(knowsPals, forKey: Keys.completePals)
         }
     }
 
