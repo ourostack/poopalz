@@ -1,0 +1,22 @@
+name: Probe 637
+on: { push: { branches: [probe/637-rules] } }
+permissions: { contents: read }
+jobs:
+  rules:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: pages/swift.sh
+      - run: swift test --build-system native --package-path Packages/PoopalzPages
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: pages/swift.sh wasm
+      - run: sites/app/build.sh
+      - working-directory: sites/app
+        run: npx playwright install --with-deps chromium && npm run press
