@@ -1,0 +1,60 @@
+package com.poopalz.pages.test;
+
+import static org.junit.Assert.assertTrue;
+
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+import androidx.test.uiautomator.By;
+import androidx.test.uiautomator.UiDevice;
+import androidx.test.uiautomator.Until;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+
+@RunWith(AndroidJUnit4.class)
+public class WheelTest {
+    private final UiDevice phone = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation());
+
+    /** The page is taller than the screen, so what isn't there yet may be further down or up. */
+    private void see(String words) {
+        for (int tries = 0; tries < 12; tries++) {
+            if (phone.wait(Until.hasObject(By.text(words)), tries == 0 ? 30_000 : 1_000)) return;
+            int middle = phone.getDisplayWidth() / 2, high = phone.getDisplayHeight() * 2 / 5, low = phone.getDisplayHeight() * 3 / 5;
+            phone.swipe(middle, tries < 6 ? low : high, middle, tries < 6 ? high : low, 20);
+        }
+        assertTrue("never saw " + words, false);
+    }
+
+    private void press(String label) {
+        see(label);
+        phone.findObject(By.text(label)).click();
+        phone.waitForIdle();
+    }
+
+    private void picture(String name) throws Exception {
+        phone.waitForIdle();
+        Thread.sleep(700);
+        phone.executeShellCommand("screencap -p /sdcard/wheel-" + name + ".png");
+    }
+
+    @Test
+    public void droppingOne() throws Exception {
+        for (String look : new String[] {"light", "dark"}) {
+            phone.executeShellCommand("cmd uimode night " + (look.equals("dark") ? "yes" : "no"));
+            phone.executeShellCommand("am start -W -a android.intent.action.VIEW -d poopalz-pages://open/drop com.poopalz.pages");
+            see("To all 2 pals");
+            picture(look);
+            press("😷 Stanky");
+            see("“Bada-Bing, Bada-Boom, Sam has cleared the room 😷💩”");
+            press("🎲 Another line");
+            see("“🕯️ Sam needs a candle. Maybe two. 😷”");
+            press("Pick who gets it");
+            press("Maya");
+            see("To Maya");
+            picture(look + "-picking");
+            press("Done");
+            press("Send");
+            see("The loo");
+            phone.executeShellCommand("am force-stop com.poopalz.pages");
+        }
+    }
+}
