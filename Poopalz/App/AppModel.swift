@@ -7,6 +7,7 @@ import PoopalzCore
 import SwiftUI
 import UIKit
 import UserNotifications
+import notify
 
 extension AppProof: @retroactive RequestProver {}
 
@@ -294,7 +295,13 @@ final class AppModel {
             }
             // Opened again, the phone still has its account, so the fake must know it too. Otherwise its first answer signs you out.
             let saved = defaults.data(forKey: Keys.account).flatMap { try? JSONDecoder.poopalz.decode(Account.self, from: $0) }
-            let fake = FakePoopalzService(seed: seed, account: saved)
+            let fake = FakePoopalzService(seed: seed, account: saved, holdingReads: config.holdAnswers)
+            if config.holdAnswers {
+                var token: Int32 = 0
+                notify_register_dispatch(AppConfig.letAnswersGo, &token, .main) { _ in
+                    Task { if await fake.letReadsGo() > 0 { notify_post(AppConfig.answersWent) } }
+                }
+            }
             // `-PoopalzPings real` asks the simulator itself, so a notification can really show.
             let askedPings = UserDefaults.standard.string(forKey: "PoopalzPings")
             let pretendPings = askedPings.flatMap(Pings.init) ?? (config.skipOnboarding && askedPings != "real" ? .on : nil)
@@ -339,7 +346,9 @@ final class AppModel {
                         defaults.set(true, forKey: Keys.pushAskedAtDrop)
                     }
                     model.proof = "fake-proof"
-                    try? await model.createAccount(name: "Ari", handle: "poopalz_ari")
+                    let joining = Task { try? await model.createAccount(name: "Ari", handle: "poopalz_ari") }
+                    // Joining waits for your pals, so with answers held it goes on to the app as soon as they've been asked for.
+                    if config.holdAnswers { await fake.untilReadHeld() } else { await joining.value }
                     if config.seedInvites {
                         model.step = .duo
                         for (code, name) in ["invitekim": "Kim", "invitesam": "Sam", "invitenoa": "Noa"] { model.invited[code] = Invitee(name: name, contact: "+15550100") }

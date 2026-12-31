@@ -70,6 +70,7 @@ main > section > .ouro-page > h2:first-child, main h2:first-child { margin-top: 
   .lock .clock { font-size: 3.75rem; }
   .lock li + li { display: grid; }
 }
+@media (max-width: 15.9rem) { .lock { padding-inline: 4vw; } }
 
 /* The app's wheel (PooWheel.swift), in its own measure: the wheel is 400 across, so a hundredth of its width is 4. The ring
    turns (app.js rotates it with the SVG transform attribute, which pivots on the viewBox origin, the ring's exact centre).
@@ -100,8 +101,8 @@ main > section > .ouro-page > h2:first-child, main h2:first-child { margin-top: 
 .send .go b { font-size: 1.25em; }
 .send:active .go { background: color-mix(in srgb, var(--primary) 80%, black); }
 
-/* Two pictures of the app beside each other, at every width. */
-.shots { display: grid; grid-template-columns: 1fr 1fr; gap: calc(var(--spacing) * 4) calc(var(--spacing) * 6); margin: 0; padding: 0; list-style: none; }
+/* Two pictures of the app beside each other, or one above the other when large text leaves no room. */
+.shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 5rem), 1fr)); gap: calc(var(--spacing) * 4) calc(var(--spacing) * 6); margin: 0; padding: 0; list-style: none; }
 .shots li { margin: 0; text-align: center; }
 .shots p { margin: calc(var(--spacing) * 3) 0 0; }
 @media (width < 640px) { .shots .shot { border-radius: var(--radius-ouro-2xl); } }
@@ -167,7 +168,7 @@ main > section > .ouro-page > h2:first-child, main h2:first-child { margin-top: 
 /* Questions, two across where they fit. */
 .faq { display: grid; gap: calc(var(--spacing) * 8); margin-block: calc(var(--spacing) * 12) 0; }
 @media (min-width: 640px) { .faq { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: clamp(calc(var(--spacing) * 8), 5vw, calc(var(--spacing) * 16)); } }
-.faq dt { margin: 0; font-family: var(--font-heading); font-size: 1.25rem; font-weight: 800; color: var(--primary); text-wrap: balance; }
+.faq dt { margin: 0; font-family: var(--font-heading); font-size: 1.25rem; font-weight: 800; color: var(--primary); }
 .faq dd { margin: calc(var(--spacing) * 1) 0 0; }
 .hero { display: grid; gap: calc(var(--spacing) * 8) calc(var(--spacing) * 16); align-items: center; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); }
 .hero > * { min-width: 0; container-type: inline-size; }

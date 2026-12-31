@@ -1,5 +1,5 @@
 // Fails when the header's logo is gone, cut off or covered (#491), or a button runs off the screen or can't be tapped
-// (#516), on a narrow phone with large text.
+// (#516), or a page scrolls sideways or squeezes its words apart (#536), on a narrow phone with large text.
 // node large-text.mjs <where check.ts is, for its Playwright> <folder for pictures> <page>...
 import { createRequire } from "node:module";
 import { mkdirSync } from "node:fs";
@@ -33,6 +33,37 @@ const look = (smallest) => {
     const o = other.getBoundingClientRect();
     if (Math.min(logo.right, o.right) - Math.max(logo.left, o.left) > 1 && Math.min(logo.bottom, o.bottom) - Math.max(logo.top, o.top) > 1) wrong.push(`it overlaps "${other.textContent.trim()}"`);
   }
+  const over = document.documentElement.scrollWidth - innerWidth;
+  if (over > 1) {
+    const past = (el) => { const r = document.createRange(); r.selectNodeContents(el); return Math.max(el.getBoundingClientRect().right, r.getBoundingClientRect().right); };
+    const wide = [...document.body.querySelectorAll("*")].filter((el) => past(el) > innerWidth + 1);
+    const names = wide.filter((el) => !wide.some((other) => other !== el && el.contains(other))).map((el) => `${el.tagName.toLowerCase()}${el.classList[0] ? `.${el.classList[0]}` : ""} "${el.textContent.trim().slice(0, 30)}" by ${Math.round(past(el) - innerWidth)}px`);
+    wrong.push(`the page scrolls ${over}px sideways: ${names.slice(0, 6).join(", ")}`);
+  }
+  // A word about as wide as the screen may break, but one that splits with room to spare is in a column squeezed too thin. Long words
+  // may break with a hyphen anywhere, so hyphens are off while this looks. The sites'
+  // security policy refuses a <style> element, but allows a sheet made this way.
+  const hyphens = new CSSStyleSheet();
+  hyphens.replaceSync("* { hyphens: manual !important; }");
+  document.adoptedStyleSheets.push(hyphens);
+  const split = new Set();
+  const all = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const part = document.createRange();
+  for (let text; (text = all.nextNode()); ) {
+    let el = text.parentElement;
+    if (!el.checkVisibility({ visibilityProperty: true })) continue;
+    while (el && el.offsetWidth !== 1) el = el.parentElement;
+    if (el) continue; // Text for screen readers only, or for nobody, sits in a box 1px wide.
+    for (const { 0: word, index } of text.data.matchAll(/\S+/g)) {
+      if (!/[\p{L}\p{N}]/u.test(word) || /[-–—/]/.test(word)) continue;
+      part.setStart(text, index);
+      part.setEnd(text, index + word.length);
+      const lines = [...part.getClientRects()];
+      if (new Set(lines.map((line) => Math.round(line.top))).size > 1 && lines.reduce((sum, line) => sum + line.width, 0) < innerWidth * 0.6) split.add(word);
+    }
+  }
+  document.adoptedStyleSheets = document.adoptedStyleSheets.filter((sheet) => sheet !== hyphens);
+  if (split.size) wrong.push(`it splits words that have room to fit: ${[...split].slice(0, 8).join(", ")}`);
   const width = Math.round(box.width);
   let buttons = 0;
   for (const button of document.querySelectorAll('button, [data-ouro="button"]')) {
@@ -108,4 +139,4 @@ for (const { text, widths } of cases) {
   }
   await browser.close();
 }
-if (failed) { console.log(`::error::The logo or a button is missing, cut off or can't be tapped in ${failed} of the sizes above.`); process.exit(1); }
+if (failed) { console.log(`::error::The logo or a button is missing, cut off or can't be tapped, or the page scrolls sideways or splits words that have room to fit, in ${failed} of the sizes above.`); process.exit(1); }
