@@ -1314,6 +1314,33 @@ struct AppModelTests {
         #expect(await fake.said == [Says(line: 2, words: "Pray for me")])
     }
 
+    @Test(arguments: [false, true]) func aLooLandsItsOwnUnsentWarningAfterAnHourAndAnInterveningLog(landingOffline: Bool) async throws {
+        var now = Date.now
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, now: { now })
+        await join(model)
+        await fake.setOffline(true)
+        let warned = await model.drop(.warning, to: .all)
+        #expect(warned.outcome == .queued)
+        let room = model.celebration(of: .warning, warned, to: .all, dropID: warned.dropID).room
+        now += 3700
+        model.logPrivately(.spicy)
+        if !landingOffline { await fake.setOffline(false) }
+
+        await model.land(.pizza, in: room)
+        #expect(model.log.count == 2)
+        #expect(model.log.entries.contains { $0.id == warned.entry && $0.type == .pizza })
+        #expect(model.log.entries.contains { $0.type == .spicy })
+        if landingOffline {
+            await fake.setOffline(false)
+            await model.flushOutbox(force: true)
+        }
+        #expect(model.outbox.isEmpty)
+        #expect(await fake.dropsMade == 1)
+        #expect(await fake.sentTo == [.all])
+        #expect(model.feed.filter(\.mine).map(\.type) == [.pizza])
+    }
+
     /// A line about a 🚨 is no good for the 🍕 it became.
     @Test func ourLineIsAboutWhatItTurnedOutToBe() async throws {
         let fake = FakePoopalzService(seed: .crowd())
