@@ -32,7 +32,7 @@ struct PostHogNote: View {
     @ViewBuilder private var buttons: some View {
         OuroButton("Fine by me", shape: .pill) { withAnimation { telemetry.wasTold() } }
             .accessibilityIdentifier("feed.postHog.ok")
-        OuroButton("Don't count me", variant: .plain) { withAnimation { telemetry.isOn = false } }
+        OuroButton("Don’t count me", variant: .plain) { withAnimation { telemetry.isOn = false } }
             .accessibilityIdentifier("feed.postHog.off")
     }
 }

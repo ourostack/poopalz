@@ -10,6 +10,14 @@ struct RootView: View {
     /// Before first run ends, its duo page says so.
     private var joined: Pal? { model.isOnboarded ? model.justJoined : nil }
 
+    /// Five seconds. In the test that looks for it, longer: a slow Mac once took all five to ask where it was.
+    private static var joinedStays: OuroToastDuration {
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "PoopalzJoinsAway") { return .seconds(20) }
+        #endif
+        return .automatic
+    }
+
     var body: some View {
         ZStack {
             Palette.cream.ignoresSafeArea()
@@ -33,7 +41,7 @@ struct RootView: View {
         .sensoryFeedback(.success, trigger: joined) { $1 != nil }
         .onChange(of: joined) { _, pal in
             guard let pal else { return }
-            toast("\(pal.name) joined! You're a duo 🙌", tone: .success)
+            toast("\(pal.name) joined! You're a duo 🙌", tone: .success, duration: Self.joinedStays)
             model.justJoined = nil
         }
         .onChange(of: scenePhase) { _, phase in
