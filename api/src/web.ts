@@ -14,13 +14,20 @@ export const linkHost = (request: Request): string => (fromWebApp(request) ? WEB
 
 type Fetch<Env> = (request: Request, env: Env, exec: ExecutionContext) => Promise<Response>;
 
+/** A loo's address, the only one that answers with a socket. */
+const LOO = /^\/v1\/drops\/[^/]+\/play$/;
+
 /**
- * A page on some other site. A browser names the site on every POST, even one it sends without asking first, so the page
- * could otherwise have us email or text somebody. A phone app names none. A socket is let by in case an app's does: it
- * needs a token in a header, which no page can send.
+ * A page on some other site. It can send some requests without the browser asking us first, and so have us email somebody
+ * or mark an invite opened. The browser still gives it away: with `Origin`, or on a plain GET such as a picture's, with
+ * `Sec-Fetch-Site`, which is "none" only for an address somebody typed. A phone app sends neither. A loo's socket is let
+ * by in case an app's says something here: it needs a token in a header, which no page can put on one.
  */
-const fromOtherSite = (request: Request): boolean =>
-  request.headers.has("origin") && !fromWebApp(request) && request.headers.get("upgrade")?.toLowerCase() !== "websocket";
+const fromOtherSite = (request: Request): boolean => {
+  const fromPage = request.headers.has("origin") || (request.headers.get("sec-fetch-site") ?? "none") !== "none";
+  const socket = request.headers.get("upgrade")?.toLowerCase() === "websocket" && LOO.test(new URL(request.url).pathname);
+  return fromPage && !fromWebApp(request) && !socket;
+};
 
 /** Lets the web app's pages call the API and read its answers, and turns every other site's away before anything happens. A phone app gets the same answer as without it. */
 export const openToWebApp = <Env>(answer: Fetch<Env>): Fetch<Env> => async (request, env, exec) => {

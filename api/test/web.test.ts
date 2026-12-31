@@ -71,10 +71,14 @@ describe("the web app", () => {
 
   it("is the only site that can have a code sent, even by a POST the browser sends without asking", async () => {
     const challenge = await sha256Hex("secret");
-    let sent = 0;
+    const sent = { emails: 0, twilio: 0, texts: 0 };
     let number = 100;
-    const EMAIL = { send: async () => void sent++ };
-    const texts = vi.spyOn(globalThis, "fetch").mockImplementation(async () => { sent++; return Response.json({ sid: "VE1", status: "pending" }, { status: 201 }); });
+    const EMAIL = { send: async () => void sent.emails++ };
+    const texts = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      sent.twilio++;
+      if (new URLSearchParams(init!.body as string).get("Status") !== "canceled") sent.texts++;
+      return Response.json({}, { status: 201 });
+    });
     const e = { ...env, EMAIL, EMAIL_FROM: "hello@poopalz.com", TWILIO_KEY_SID: "SK1", TWILIO_KEY_SECRET: "s", TWILIO_VERIFY_SERVICE: "VA1" } as typeof env;
     const kept = async () => (await env.DB.prepare("SELECT (SELECT COUNT(*) FROM proofs) AS proofs, (SELECT COALESCE(SUM(count), 0) FROM rate_limits) AS counted").first())!;
     const ask = (origin?: string) => Promise.all([
@@ -85,20 +89,41 @@ describe("the web app", () => {
     try {
       const before = await kept();
       for (const origin of OTHERS) expect([origin, await ask(origin)]).toEqual([origin, [403, 403, 403]]);
-      expect([sent, await kept()]).toEqual([0, before]);
+      expect([sent, await kept()]).toEqual([{ emails: 0, twilio: 0, texts: 0 }, before]);
       expect(await ask(WEB)).toEqual([202, 202, 202]);
+      expect(sent).toMatchObject({ emails: 2, texts: 1 });
       expect(await ask()).toEqual([202, 202, 202]);
-      expect(sent).toBe(6);
+      expect(sent).toMatchObject({ emails: 4, texts: 2 });
     } finally {
       texts.mockRestore();
     }
   });
 
+  it("is the only site that can open an invite or use up a limit, even with a picture or a socket", async () => {
+    const who = await account();
+    const { code } = (await call("/v1/invites", { token: who.token, method: "POST", rawBody: "{}" })).body.invite;
+    const opened = () => env.DB.prepare("SELECT opened_at FROM invites WHERE code = ?1").bind(code).first<string>("opened_at");
+    const counted = async () => (await env.DB.prepare("SELECT key, count FROM rate_limits ORDER BY key").all()).results;
+    const before = await counted();
+    const paths = [`/v1/invites/${code}?signedOut=1`, "/v1/handles/somebody", `/v1/accounts/${who.id}`];
+    const pages: Record<string, string>[] = [
+      { origin: "https://evil.example", upgrade: "websocket" },
+      { "sec-fetch-site": "cross-site", "sec-fetch-mode": "no-cors", "sec-fetch-dest": "image" },
+      { "sec-fetch-site": "same-site", "sec-fetch-mode": "no-cors", "sec-fetch-dest": "image" },
+    ];
+    for (const headers of pages) for (const path of paths) expect([headers, path, (await call(path, { headers })).status]).toEqual([headers, path, 403]);
+    expect([await opened(), await counted()]).toEqual([null, before]);
+    for (const path of paths.slice(1)) expect((await call(path, { headers: { "sec-fetch-site": "none" } })).status).toBe(200);
+    expect((await call(paths[0], { headers: { origin: WEB, "sec-fetch-site": "same-site" } })).status).toBe(200);
+    expect(await opened()).not.toBeNull();
+  });
+
   it("can come in to a loo, as a phone can whatever its socket says, and can read why not", async () => {
     const who = await account();
-    const { drop } = (await call("/v1/drops", { token: who.token, body: { type: "goodOl", to: "all", loo: "anyone" } })).body;
-    const play = `/v1/drops/${drop.id}/play?loo=anyone`;
+    let play = "";
     for (const origin of [WEB, "https://api.poopalz.com", undefined]) {
+      const { drop } = (await call("/v1/drops", { token: who.token, body: { type: "goodOl", to: "all", loo: "anyone" } })).body;
+      play = `/v1/drops/${drop.id}/play?loo=anyone`;
       const exec = createExecutionContext();
       const headers = { upgrade: "websocket", "cf-connecting-ip": freshIp(), authorization: `Bearer ${who.token}`, ...(origin && { origin }) };
       const { status, webSocket } = await worker.fetch(new Request(`https://api.poopalz.test${play}`, { headers }), env, exec);
@@ -107,7 +132,10 @@ describe("the web app", () => {
       webSocket!.accept();
       webSocket!.addEventListener("message", ({ data }) => void heard.push(JSON.parse(String(data)).t));
       await soon(() => expect(heard).toContain("hi"));
+      const inside = () => env.DB.prepare("SELECT loo FROM here WHERE account_id = ?1").bind(who.id).first();
+      expect(await inside()).not.toBeNull();
       webSocket!.send(JSON.stringify({ t: "bye" }));
+      await soon(async () => expect(await inside()).toBeNull());
       await waitOnExecutionContext(exec);
     }
     const refused = [
