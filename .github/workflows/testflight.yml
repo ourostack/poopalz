@@ -39,7 +39,7 @@ jobs:
     # A push that changes nothing in the app takes no Mac and makes no build.
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions: { contents: read, actions: read, statuses: write }
+    permissions: { contents: read, actions: read, statuses: write, issues: write }
     outputs:
       publish: ${{ steps.pick.outputs.publish }}
       sha: ${{ steps.pick.outputs.sha }}
@@ -60,6 +60,12 @@ jobs:
           # By hand: this commit, now.
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then { echo "publish=true"; echo "sha=$GITHUB_SHA"; } >> "$GITHUB_OUTPUT"; exit 0; fi
           python3 -I .github/scripts/testflight/pick.py "$GITHUB_REPOSITORY"
+      - name: Close the issue about a stuck build, if it's out
+        # It looks again on the next run.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I .github/scripts/testflight/again.py "$GITHUB_REPOSITORY" out
       # Worked out here because tags.py has just added the tags GitHub refused.
       - name: The build before it, for What to Test
         id: last

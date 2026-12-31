@@ -1,4 +1,6 @@
 import Foundation
+import os
+import OuroIdeas
 import PencilKit
 import SwiftUI
 import Testing
@@ -18,6 +20,85 @@ struct AppModelTests {
 
     func model(_ fake: FakePoopalzService = FakePoopalzService(seed: .crowd())) -> AppModel {
         AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults)
+    }
+
+    /// What one person was writing never shows to the next one on this phone, and each opens the board with their own code.
+    @Test func everybodyHasTheirOwnIdeaBoard() async throws {
+        let opened = OSAllocatedUnfairLock(initialState: [String]())
+        let boards = IdeaBoards { code in
+            opened.withLock { $0.append(code) }
+            return PretendIdeas(offline: false).store
+        }
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, ideaBoards: boards)
+        #expect(model.ideas == nil)
+        await join(model)
+        let him = try await fake.me()
+        let ari = try #require(him.ideasCode), mine = try #require(model.ideas)
+        #expect(opened.withLock { $0 } == [ari])
+        mine.draft = "a poo with a hat"
+        // Looking again at the same account keeps what you were writing.
+        try await model.updateProfile(name: "Ari M", handle: "poopalz_ari")
+        #expect(model.ideas === mine)
+        await model.signOut()
+        #expect(model.ideas == nil)
+
+        let theirs = String(repeating: "b", count: 64)
+        await fake.setAccount(Account(id: "someone-else", name: "Nina", handle: "nina_p", inviteCode: "x", signIns: ["apple"], ideasCode: theirs))
+        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        #expect(model.account?.id == "someone-else")
+        #expect(opened.withLock { $0 } == [ari, theirs])
+        #expect(model.ideas?.draft == "")
+    }
+
+    /// The code is never in the saved account, so opening the app asks for it. So does the first build with a board in it.
+    @Test func openingTheAppBringsTheIdeaBoard() async throws {
+        let fake = FakePoopalzService(seed: .crowd()), before = model(fake)
+        await join(before)
+        #expect(before.account?.ideasCode != nil)
+        let saved = try #require(defaults.data(forKey: "poopalz.account"))
+        #expect(!String(decoding: saved, as: UTF8.self).contains("ideasCode"))
+        let model = AppModel(api: fake, tokens: MemoryTokenStore("t"), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, ideaBoards: .pretend())
+        #expect(model.isSignedIn)
+        #expect(model.ideas == nil)
+        await model.findIdeas()
+        #expect(model.ideas != nil)
+    }
+
+    /// You deleted your account on another phone while this one had the board open. What you send here must not go up.
+    @Test func nothingGoesUpOnceTheAccountIsGone() async throws {
+        let sent = OSAllocatedUnfairLock(initialState: 0)
+        let boards = IdeaBoards { _ in
+            var store = PretendIdeas(offline: false).store
+            store.send = { draft in sent.withLock { $0 += 1 }; return IdeasMine(id: draft.id, words: draft.words) }
+            return store
+        }
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, ideaBoards: boards)
+        await join(model)
+        let ideas = try #require(model.ideas)
+        ideas.draft = "a poo with a hat"
+        await ideas.send()
+        #expect(sent.withLock { $0 } == 1)
+        await fake.deleteElsewhere(try #require(model.account?.id))
+        ideas.draft = "a poo with a scarf"
+        await ideas.send()
+        #expect(sent.withLock { $0 } == 1)
+        #expect(model.account == nil)
+        #expect(model.ideas == nil)
+    }
+
+    @Test func nothingYouWriteIsLookedUpBeforeYouSendIt() {
+        #expect(IdeaBoards.service("rehearsal", at: URL(string: "http://127.0.0.1:9")!).store(String(repeating: "a", count: 64)).find == nil)
+    }
+
+    /// Until our server has said which board is yours, there's no row.
+    @Test func noCodeMeansNoIdeaBoard() async throws {
+        let fake = FakePoopalzService(account: Account(id: "a", name: "Ari", handle: "ari_g", inviteCode: "x", signIns: ["apple"]))
+        let model = AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, ideaBoards: .pretend())
+        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        #expect(model.account != nil)
+        #expect(model.ideas == nil)
     }
 
     /// iOS's side of notifications, remembering what it was asked.
@@ -2864,6 +2945,107 @@ struct AppModelTests {
         await fake.setOffline(false)
         await model.flushOutbox(force: true)
         try await wait { (try? await fake.feed(before: nil, limit: 50).items.contains { $0.id == drop }) == false }
+    }
+
+    private func onServer(_ fake: FakePoopalzService) async -> [FeedItem] { (try? await fake.feed(before: nil, limit: 50).items.filter(\.mine)) ?? [] }
+
+    @Test func oneFromEarlierGoesInItsPlaceAndIsntSentAsNews() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        await join(model)
+        await model.refreshFeed()
+        _ = await model.drop(.goodOl, to: .all)
+        let at = Date.now.addingTimeInterval(-6 * 86_400)
+        model.addEarlier(.giant, at: at, showing: .all)
+        #expect(model.log.entries.map(\.type) == [.giant, .goodOl])
+        #expect(model.waitingToTell == 0)
+        try await wait { model.log.entries.first?.dropID != nil }
+        #expect(model.outbox.isEmpty)
+        #expect(await fake.dropsMade == 1)
+        #expect(await fake.sentEarlier.count == 1)
+        #expect(model.feed.last?.type == .giant && model.feed.last?.ourLine == nil)
+        #expect(abs(try #require(model.feed.last).at.timeIntervalSince(at)) < 0.01)
+        // Kept to yourself, it goes nowhere.
+        model.addEarlier(.baby, at: at, showing: .pals([]))
+        await model.flushOutbox(force: true)
+        #expect(model.log.count == 3)
+        #expect(await fake.sentEarlier.count == 1)
+    }
+
+    @Test func oneFromEarlierWaitsForSignalHoweverLong() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        await join(model)
+        await fake.setOffline(true)
+        model.addEarlier(.giant, at: .now.addingTimeInterval(-6 * 86_400), showing: .all)
+        await model.flushOutbox(force: true)
+        #expect(model.outbox.count == 1 && model.tooOld == 0 && model.waitingToTell == 0)
+        await fake.setOffline(false)
+        let again = self.model(fake)
+        await again.flushOutbox(force: true)
+        #expect(again.outbox.isEmpty)
+        #expect(await onServer(fake).map(\.type) == [.giant])
+    }
+
+    @Test func aChangedTimeReachesTheServerEvenAfterARelaunch() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        await join(model)
+        let first = await model.drop(.goodOl, to: .all)
+        let second = await model.drop(.giant, to: .all)
+        let (one, two) = (Date.now.addingTimeInterval(-2 * 86_400), Date.now.addingTimeInterval(-3 * 86_400))
+        await model.refreshFeed()
+        model.changeTime(of: second.entry, to: one)
+        #expect(model.log.entries.map(\.id) == [second.entry, first.entry])
+        #expect(model.feed.filter(\.mine).map(\.id) == [first.dropID, second.dropID])
+        try await wait { abs(await self.onServer(fake).last?.at.timeIntervalSince(one) ?? 9) < 0.01 }
+
+        await fake.setOffline(true)
+        model.changeTime(of: second.entry, to: two)
+        await model.flushOutbox(force: true)
+        await fake.setOffline(false)
+        #expect(abs(await onServer(fake).last?.at.timeIntervalSince(one) ?? 9) < 0.01)
+        await self.model(fake).flushOutbox(force: true)
+        #expect(abs(await onServer(fake).last?.at.timeIntervalSince(two) ?? 9) < 0.01)
+        // Never later than now, and nothing was sent again.
+        model.changeTime(of: second.entry, to: .now.addingTimeInterval(86_400))
+        #expect(try #require(model.log.entries.last?.at) <= .now)
+        #expect(await fake.dropsMade == 2)
+        #expect(await fake.sentEarlier.isEmpty)
+    }
+
+    @Test func aTimeChangedWhileItsOnItsWayWins() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        await join(model)
+        await fake.holdAnswers(true)
+        let sending = Task { await model.drop(.goodOl, to: .all) }
+        try await wait { await fake.heldCount == 1 }
+        let at = Date.now.addingTimeInterval(-3 * 86_400)
+        model.changeTime(of: try #require(model.log.entries.last?.id), to: at)
+        await fake.holdAnswers(false)
+        #expect(await sending.value.outcome == .sent(recipients: 3))
+        try await wait { abs(await self.onServer(fake).first?.at.timeIntervalSince(at) ?? 9) < 0.01 }
+        #expect(await onServer(fake).count == 1)
+        #expect(model.outbox.isEmpty)
+    }
+
+    /// It isn't too old to send: it was only just sent. Its new time follows it.
+    @Test func changingTheTimeOfOneThatWaitsStillTellsYourPals() async throws {
+        let (model, fake) = await oneWaiting()
+        let at = Date.now.addingTimeInterval(-86_400 + 600)
+        model.changeTime(of: try #require(model.log.entries.last?.id), to: at)
+        #expect(model.waitingToTell == 1)
+        await model.flushOutbox(force: true)
+        #expect(model.outbox.isEmpty && model.tooOld == 0)
+        #expect(await fake.said.map(\.words) == ["first"])
+        try await wait { abs(await self.onServer(fake).first?.at.timeIntervalSince(at) ?? 9) < 0.01 }
+        #expect(await fake.sentEarlier.isEmpty)
+    }
+
+    @Test func oneFromEarlierStartsAnHourAgoOnARoundTime() {
+        let now = Date(timeIntervalSince1970: 1_797_789_600 + 7 * 60 + 12)
+        #expect(EarlierSheet.start(from: now) == Date(timeIntervalSince1970: 1_797_789_600 - 3600 + 5 * 60))
     }
 
     @Test func theDeleteQuestionSaysOnlyWhatGoes() {

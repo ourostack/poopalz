@@ -1,0 +1,1 @@
+Nobody needs telling: we already keep when a poo was, and the page says so. Change it and we keep the time it had beside the new one until both are over two days old. We also note which ones were added later.

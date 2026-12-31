@@ -366,6 +366,23 @@ private actor CountingProver: RequestProver {
             == #"{"at":"1970-01-01T00:00:00.000Z","brewed":"warning-1","clientId":"outbox-1","day":"\#(day)","to":["p1"],"type":"spicy"}"#)
     }
 
+    @Test func oneFromEarlierSaysSoAndAChangedTimeIsJustTheTime() async throws {
+        let (api, _) = client()
+        let at = Date(timeIntervalSince1970: 1_797_789_600)
+        StubProtocol.handler = { _ in (201, Data(#"{"drop":{"id":"d1","type":"giant","at":"2026-12-20T18:00:00.000Z","recipientCount":1}}"#.utf8)) }
+        _ = try await api.sendEarlier(type: .giant, to: .all, clientID: "earlier-1", at: at, says: Says())
+        let body = String(decoding: StubProtocol.requests[0].httpBody ?? Data(), as: UTF8.self)
+        #expect(body.contains(#""at":"2026-12-20T18:00:00.000Z""#) && body.contains(#""earlier":true"#) && body.contains(#""clientId":"earlier-1""#))
+        #expect(!body.contains("line") && !body.contains("loo"))
+        // iOS sends the same, if it gets there first.
+        let waiting = OutboxDrop(id: "earlier-1", type: .giant, audience: .all, at: at, earlier: true)
+        #expect(try api.request(sending: waiting).httpBody == StubProtocol.requests[0].httpBody)
+        StubProtocol.handler = { _ in (200, Data(#"{"ok":true}"#.utf8)) }
+        try await api.moveDrop(id: "d1", to: at)
+        #expect(StubProtocol.requests[1].httpMethod == "PATCH" && StubProtocol.requests[1].url?.path == "/v1/drops/d1")
+        #expect(String(decoding: StubProtocol.requests[1].httpBody ?? Data(), as: UTF8.self) == #"{"at":"2026-12-20T18:00:00.000Z"}"#)
+    }
+
     @Test func errorsCarryTheMessage() async throws {
         let (api, _) = client()
         StubProtocol.handler = { _ in (404, Data(#"{"error":{"code":"not_found","message":"No pal has that code."}}"#.utf8)) }

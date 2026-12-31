@@ -76,7 +76,7 @@ import Testing
     /// and comes back after saving.
     @Test func everythingInTheLogIsSaved() throws {
         var entry = GutLogEntry(type: .baby, at: Clock.now, bristol: .four, notices: [.bloating, .strained], dropID: "d-1", ate: [.spicy])
-        entry.editedAt = Clock.now
+        (entry.editedAt, entry.movedAt) = (Clock.now, Clock.now)
         entry.badges = ["elbowThigh"]
         entry.ateNote = "vindaloo"
         entry.earlierDrops = ["d-0"]
@@ -233,6 +233,60 @@ import Testing
         var emptied = there
         emptied.removeAll(now: Clock.now)
         #expect(GutLog.merging(phone: there, server: emptied).deletedDrops == nil)
+    }
+}
+
+@Suite struct ChangingWhenOneWas {
+    @Test func itMovesInTheLogAndOnEveryPhone() {
+        var here = GutLog(entries: [GutLogEntry(type: .baby, at: Clock.daysAgo(3)), GutLogEntry(type: .giant, at: Clock.daysAgo(1)), GutLogEntry(type: .goodOl, at: Clock.now)])
+        let there = here, ids = here.entries.map(\.id)
+        here.move(ids[2], to: Clock.daysAgo(2), now: Clock.now)
+        #expect(here.entries.map(\.id) == [ids[0], ids[2], ids[1]])
+        #expect(here.entries[1].editedAt == Clock.now)
+        for merged in [GutLog.merging(phone: there, server: here), GutLog.merging(phone: here, server: there)] { #expect(merged == here) }
+        var pieces = LogMerger(phone: there, server: here)
+        while !pieces.step(1) {}
+        #expect(pieces.log == here && !pieces.fellBack)
+        // The same time again isn't an edit.
+        let before = here
+        here.move(ids[2], to: Clock.daysAgo(2), now: Clock.now.addingTimeInterval(9))
+        #expect(here == before)
+    }
+
+    @Test func anEditOnAPhoneThatHasntHeardDoesntUndoIt() {
+        let first = GutLog(entries: [GutLogEntry(type: .baby, at: Clock.now), GutLogEntry(type: .giant, at: Clock.daysAgo(1))])
+        let id = first.entries[1].id
+        var (here, there) = (first, first)
+        here.move(id, to: Clock.daysAgo(2), now: Clock.now)
+        // Later, and by a phone that still has the old time.
+        there.edit(id, now: Clock.now.addingTimeInterval(60)) { $0.ateNote = "porridge" }
+        for merged in [GutLog.merging(phone: there, server: here), GutLog.merging(phone: here, server: there)] {
+            #expect(merged.entries.first?.id == id)
+            #expect(merged.entries.first?.at == Clock.daysAgo(2) && merged.entries.first?.ateNote == "porridge")
+        }
+        // The later of two changes wins, whichever was edited last.
+        there.move(id, to: Clock.daysAgo(3), now: Clock.now.addingTimeInterval(90))
+        here.edit(id, now: Clock.now.addingTimeInterval(120)) { $0.bristol = .four }
+        #expect(GutLog.merging(phone: here, server: there).entries.first?.at == Clock.daysAgo(3))
+    }
+
+    @Test func theDayStreakFollowsTheNewTime() {
+        var log = GutLog(entries: [0, 0.1, 2].map { GutLogEntry(type: .baby, at: Clock.daysAgo($0)) })
+        #expect(log.streak(asOf: Clock.now, calendar: Clock.calendar) == 1)
+        log.move(log.entries[1].id, to: Clock.daysAgo(1), now: Clock.now)
+        #expect(log.streak(asOf: Clock.now, calendar: Clock.calendar) == 3)
+        // One added at a day it was missing does the same.
+        log.add(GutLogEntry(type: .giant, at: Clock.daysAgo(3)))
+        #expect(log.streak(asOf: Clock.now, calendar: Clock.calendar) == 4)
+        #expect(log.entries.map(\.at) == log.entries.map(\.at).sorted())
+    }
+
+    @Test func aForgottenPlaceStaysForgotten() {
+        var log = GutLog(entries: [GutLogEntry(type: .baby, at: Clock.daysAgo(2)), GutLogEntry(type: .giant, at: Clock.now)])
+        log.forgetSpots(now: Clock.daysAgo(1))
+        log.setSpot([51.51, -0.13], on: log.entries[1].id)
+        log.move(log.entries[1].id, to: Clock.daysAgo(3), now: Clock.now)
+        #expect(!log.hasSpots)
     }
 }
 
