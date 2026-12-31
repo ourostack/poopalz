@@ -1,0 +1,30 @@
+name: Why the line sometimes leaves early
+on: { push: { branches: [probe/631-why] } }
+permissions: { contents: read }
+jobs:
+  send:
+    runs-on: xcode-27
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/select-xcode
+      - continue-on-error: true
+        timeout-minutes: 110
+        run: |
+          set +e -uo pipefail
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/x.sh" https://raw.githubusercontent.com/ourostack/ouro-ui-apple/c033da3a75dcb42bddb8e678777a69ac922a3212/scripts/install-xcodegen.sh
+          bash "$RUNNER_TEMP/x.sh" --prefix "$RUNNER_TEMP/xcodegen"; export PATH="$RUNNER_TEMP/xcodegen/bin:$PATH"
+          xcodegen generate
+          xcrun simctl list runtimes -j > "$RUNNER_TEMP/rt.json"
+          jq -r '.runtimes[]|select(.isAvailable)|"\(.version) \(.bundlePath) duo:\(any(.supportedDeviceTypes[]; .name=="iPhone Duo"))"' "$RUNNER_TEMP/rt.json"
+          RT="$(jq -r '[.runtimes[]|select(.isAvailable and any(.supportedDeviceTypes[]; .name=="iPhone Duo"))|. + {v:(.version|split(".")|map(tonumber))}] | ([.[]|select(.v[0:2] <= [27,1])] | if length>0 then . else empty end) // . | max_by(.v).bundlePath' "$RUNNER_TEMP/rt.json")"
+          SIM="$(xcrun simctl create probe-duo "iPhone Duo" "$RT")"; echo "$RT $SIM"
+          xcrun simctl boot "$SIM"; xcrun simctl bootstatus "$SIM" -b >/dev/null
+          mkdir -p out; python3 why.py
+          D=(-project Poopalz.xcodeproj -scheme Poopalz -destination "id=$SIM" CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO)
+          xcodebuild build-for-testing -quiet "${D[@]}" > out/build.txt 2>&1 || true; grep "swift.*error:" out/build.txt | sort -u | head
+          xcodebuild test-without-building -test-iterations 12 "${D[@]}" -only-testing:PoopalzUITests/FeelUITests/testWhatsUnderSendStaysAsYouSend > out/why.txt 2>&1 || true
+          grep -E "^Test Case.*(passed|failed)|error:|^FILM|^WHY" out/why.txt | cut -c1-4000 || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: why, path: out }
