@@ -2,6 +2,7 @@
   "app": "Poopalz",
   "shared": "Packages/PoopalzPages/Sources/PoopalzPages",
   "guide": "pages/README.md",
+  "why": "Ari asked on 28 December 2026 for Poopalz on iPhone, Android and the web, all three from one description, with today's iPhone app as the spec.",
   "platforms": {
     "iPhone": ["pages/iphone/Tests"],
     "Android": ["pages/android/press/src"],
