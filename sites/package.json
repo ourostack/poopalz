@@ -15,7 +15,7 @@
     "@tailwindcss/vite": "^4.3.5",
     "astro": "^7.5.3",
     "clsx": "^2.1.1",
-    "get-the-app": "https://github.com/ourostack/get-the-app/archive/refs/tags/v0.4.0.tar.gz",
+    "get-the-app": "https://github.com/ourostack/get-the-app/archive/refs/tags/v0.5.1.tar.gz",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tailwind-merge": "^3.7.3",
