@@ -8,6 +8,7 @@ cd "$(dirname "$0")"
 case $1 in
   web) node ouro-look.mts write look.json --web ../sites/app/src/look.css ;;
   android) node ouro-look.mts write look.json --kotlin android/app/src/main/kotlin/com/poopalz/pages/Look.kt --package com.poopalz.pages ;;
+  iphone) node ouro-look.mts write look.json --swift iphone/Sources/Look.swift ;;
   seen) node ouro-look.mts seen look.json "$2"/pictures/toilet-*.png ;;
-  *) echo "Say web, android, or seen and the folder with pictures/ in it." >&2; exit 2 ;;
+  *) echo "Say web, android, iphone, or seen and the folder with pictures/ in it." >&2; exit 2 ;;
 esac

@@ -5,3 +5,4 @@ android/app/src/main/kotlin/com/poopalz/pages/Look.kt
 iphone/Pages.xcodeproj/
 iphone/Pages.plist
 iphone/build/
+iphone/Sources/Look.swift

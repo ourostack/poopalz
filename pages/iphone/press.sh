@@ -1,7 +1,8 @@
 #!/bin/bash
-# Builds the app, presses each page on a simulator and keeps the pictures. Needs a Mac with Xcode and XcodeGen.
+# Builds the app, presses each page on a simulator and keeps the pictures. Needs a Mac with Xcode, XcodeGen and Node.
 set -euo pipefail
 cd "$(dirname "$0")"
+../look.sh iphone
 xcodegen generate
 phone="$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')"
 xcrun simctl bootstatus "$phone" -b > /dev/null
@@ -22,4 +23,5 @@ for look in light dark; do
     case "$name" in *-light*|*-dark*) mv "build/$look/$file" "pictures/${name%%_*}.png" ;; esac
   done
 done
-exit "$result"
+[ "$result" = 0 ] || exit "$result"
+../look.sh seen iphone
