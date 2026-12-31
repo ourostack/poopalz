@@ -117,6 +117,8 @@ try {
       page.on("pageerror", (error) => wrong.push(error.message));
       // A browser also says when a request fails, which these mean to happen.
       page.on("console", (line) => line.type() === "error" && /^(refused|problems)|WebAssembly|Error:/.test(line.text())
+        // How Firefox says it.
+        && !line.text().includes("CORS request did not succeed")
         // Playwright puts an empty style in the page for each picture it takes in WebKit.
         && !(pictured && line.text().startsWith("refused style-src-elem inline")) && wrong.push(line.text()));
       await page.addInitScript(() => addEventListener("securitypolicyviolation", (event) => console.error("refused", event.violatedDirective, event.blockedURI, event.sample)));
