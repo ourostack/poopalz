@@ -1,9 +1,11 @@
-// How both sites are built. Each site's astro.config.mjs gives only its address.
+// How both sites are built. Each site's astro.config.mjs gives only its address. It sits beside components.json, where
+// Ouro Current looks for squircleCorners().
 import { fileURLToPath } from "node:url";
 import react from "@astrojs/react";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "astro/config";
-import { systemDark } from "./system-dark.mjs";
+import { squircleCorners } from "./shared/lib/ouro/squircle-corners.ts";
+import { systemDark } from "./shared/system-dark.mjs";
 
 export const site = (address) => defineConfig({
   site: address,
@@ -15,9 +17,9 @@ export const site = (address) => defineConfig({
   build: { inlineStylesheets: "never" },
   devToolbar: { enabled: false },
   vite: {
-    resolve: { alias: { "@": fileURLToPath(new URL(".", import.meta.url)) } },
+    resolve: { alias: { "@": fileURLToPath(new URL("./shared", import.meta.url)) } },
     build: { assetsInlineLimit: 0, cssTarget: ["chrome111", "edge111", "firefox114", "safari16.4", "ios16.4"] },
-    css: { postcss: { plugins: [systemDark()] } },
+    css: { postcss: { plugins: [systemDark(), squircleCorners()] } },
     plugins: [tailwindcss()],
   },
 });
