@@ -306,14 +306,14 @@ final class AppModel {
             // A drop of your own that everybody reacted to, with the longest name there can be.
             if UserDefaults.standard.bool(forKey: "PoopalzReactions") {
                 let names = [("Felix", "🙌"), ("Bartholomew Featherstone", "🙌"), ("Maya", "🙌"), ("Dana", "🙌"), ("Theo", "🔥"), ("Oren", "😂")]
-                seed.feed.insert(FeedItem(id: "d0", from: PersonRef(id: "me", name: "Ari"), type: .explosive, at: .now, mine: true, reactions: names.map {
+                seed.feed.insert(FeedItem(id: "d0", from: PersonRef(id: "me", name: "Robin"), type: .explosive, at: .now, mine: true, reactions: names.map {
                     Reaction(from: PersonRef(id: "pal-\($0.0)", name: $0.0), emoji: Chosen($0.1), at: .now)
                 }), at: 0)
             }
             // Felix reacted to your last one while you were away.
             if UserDefaults.standard.bool(forKey: "PoopalzEarlier") {
                 defaults.set(Date.distantPast, forKey: Keys.sawReactions)
-                seed.feed.append(FeedItem(id: "d9", from: PersonRef(id: "me", name: "Ari"), type: .coffee, at: .now - 4 * 3600, mine: true, reactions: [Reaction(from: PersonRef(id: "pal-felix", name: "Felix"), emoji: "😂", at: .now - 600)]))
+                seed.feed.append(FeedItem(id: "d9", from: PersonRef(id: "me", name: "Robin"), type: .coffee, at: .now - 4 * 3600, mine: true, reactions: [Reaction(from: PersonRef(id: "pal-felix", name: "Felix"), emoji: "😂", at: .now - 600)]))
             }
             if config.seedInvites {
                 let soon = Date().addingTimeInterval(-3 * 3600)
@@ -378,7 +378,7 @@ final class AppModel {
                         defaults.set(true, forKey: Keys.pushAskedAtDrop)
                     }
                     model.proof = "fake-proof"
-                    let joining = Task { try? await model.createAccount(name: "Ari", handle: "poopalz_ari") }
+                    let joining = Task { try? await model.createAccount(name: "Robin", handle: "robinflush") }
                     // Joining waits for your pals, so with answers held it goes on to the app as soon as they've been asked for.
                     if config.holdAnswers { await fake.untilReadHeld() } else { await joining.value }
                     if config.seedInvites {

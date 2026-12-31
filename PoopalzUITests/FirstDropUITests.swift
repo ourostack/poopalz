@@ -483,7 +483,7 @@ final class FirstDropUITests: XCTestCase {
         let save = app.buttons["profile.save"]
         wait(for: "isEnabled == true", on: save)
         save.tap()
-        wait(for: "label == '@poopalz_ari2'", on: app.staticTexts["me.handle"])
+        wait(for: "label == '@robinflush2'", on: app.staticTexts["me.handle"])
         for _ in 0..<6 where !app.buttons["me.sources"].isHittable { app.swipeUp() }
         proof("me-account")
         app.buttons["me.sources"].tap()

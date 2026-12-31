@@ -31,7 +31,10 @@ final class SitePicturesUITests: XCTestCase {
         new.terminate()
 
         let app = launch()
-        XCTAssertTrue(app.buttons["wheel.drop"].firstMatch.waitForExistence(timeout: patience), "the wheel didn't open")
+        func waitForTheWheel() {
+            XCTAssertTrue(app.buttons["wheel.drop"].firstMatch.waitForExistence(timeout: patience), "the wheel didn't open")
+        }
+        waitForTheWheel()
         open("Pals", in: app)
         take("pallist", showing: app.buttons["pals.addButton"].firstMatch)
 
@@ -43,28 +46,32 @@ final class SitePicturesUITests: XCTestCase {
         press("me.settings", in: app)
         take("settings", showing: app.switches["me.backup"].firstMatch)
         press("settings.pooping", in: app)
-        take("poopingask", showing: app.staticTexts["pooping.title"])
+        take("poopingask", showing: app.buttons["pooping.try"])
         app.terminate()
 
         app.launch()
+        waitForTheWheel()
         open("Me", in: app)
         press("me.ideas", in: app)
         take("ideas", showing: app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Ideas")).firstMatch)
         app.terminate()
 
         app.launch()
+        waitForTheWheel()
         open("Me", in: app)
         press("Export my log", in: app)
         take("export", showing: app.buttons["Share PDF"].firstMatch)
         app.terminate()
 
         app.launch()
+        waitForTheWheel()
         open("Feed", in: app)
         press("feed.meToo", in: app)
         take("metoo", showing: app.staticTexts["Tell all your pals"])
         app.terminate()
 
         app.launch()
+        waitForTheWheel()
         open("Feed", in: app)
         press("feed.react", in: app)
         press("react.draw", in: app)
