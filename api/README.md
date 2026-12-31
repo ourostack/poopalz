@@ -13,7 +13,7 @@ All bodies are JSON. Errors look like `{"error":{"code":"...","message":"..."}}`
 
 | Route | Body | Success |
 |---|---|---|
-| `GET /health` (no token) | | `200 {ok:true}` |
+| `GET /health` (no token) | | `200 {ok:true, commit}`. `commit` is what is running, and is left out by a local Worker |
 | `POST /v1/app/challenge` (no token) | | `201 {challenge, seconds}`. See [Is it the real app?](#is-it-the-real-app) |
 | `POST /v1/app/keys` (no token) | `{key, challenge, attestation}` | `201 {ok:true}`, or `400 invalid_attestation` |
 | `POST /v1/signin` | `{apple:{identityToken, nonce, code}}`, `{google:{idToken, nonce}}`, `{code, verifier}` or `{link, verifier}` | `200 {token, me}`, or `200 {proof, foundBy}` for someone new, to make an account with within an hour (`foundBy`: `phone` or `email`, whichever pals could find them by). No token needed. Send one if this phone has an account from before sign-in: the sign-in is added to it, or it joins the account that sign-in already opens. |
