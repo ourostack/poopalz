@@ -45,7 +45,11 @@ const look = (smallest) => {
     const faults = new Set();
     const onScreen = (r) => { if (r.left < -0.5 || r.right > innerWidth + 0.5) faults.add(`${name} runs off the screen`); };
     const tap = (x, y, where) => {
-      const over = document.elementFromPoint(x, y);
+      // A button can be taller than the screen, so bring the point into view first.
+      const from = scrollY;
+      if (y < 0 || y >= innerHeight) scrollBy({ top: y - innerHeight / 2, behavior: "instant" });
+      const over = document.elementFromPoint(x, y - (scrollY - from));
+      scrollTo({ top: from, left: 0, behavior: "instant" });
       if (!button.contains(over)) faults.add(`a tap on the ${where} of ${name} hits "${over?.textContent.trim().slice(0, 40) || over?.tagName}"`);
     };
     onScreen(b);
