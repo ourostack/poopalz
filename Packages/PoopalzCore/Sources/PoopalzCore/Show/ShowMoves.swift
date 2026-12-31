@@ -106,7 +106,7 @@ extension Show {
             (out.pose.left, out.pose.right, out.pose.legL, out.pose.legR, out.pose.tilt) = (to.left, to.right, to.legL, to.legR, to.tilt)
             // Caught on his way in, he carries on.
             let e = Self.ease(u / 0.24)
-            out.opacity = old.opacity + (now.opacity - old.opacity) * e
+            out.opacity = old.opacity * (1 - e) + now.opacity * e
             out.past = old.faded(1 - e).past + now.faded(e).past
         } else {
             let e = Self.ease(u / 0.4)
