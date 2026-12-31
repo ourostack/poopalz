@@ -325,13 +325,23 @@ public actor FakePoopalzService: PoopalzService {
         return offline ? nil : 202
     }
 
-    public func createAccount(name: String, handle: String, proof: String, findable: Bool = false) async throws -> Account {
+    private var failNextFindable = 0
+    /// The next few tries at letting pals find someone don't work. Joining goes on without it, as on the server.
+    public func setFailNextFindable(_ count: Int) { failNextFindable = count }
+
+    private var holdsNextFindable = false
+    /// The next change to whether pals can find you waits on its way in, until `answerOne`. Later ones don't.
+    public func holdNextFindable() { holdsNextFindable = true }
+
+    public func createAccount(name: String, handle: String, proof: String, findable asked: Bool = false) async throws -> Account {
         try check(signedIn: false)
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw PoopalzServiceError.api(status: 400, code: "invalid_name", message: "Pick a name first.") }
         // Making an account uses the sign-in up.
         guard account == nil else { throw PoopalzServiceError.api(status: 401, code: "proof_expired", message: "You already have an account. Sign in again to open it.") }
         try checkFree(handle)
+        let findable = asked && failNextFindable == 0
+        if asked, !findable { failNextFindable -= 1 }
         let created = Account(id: makeID("me"), token: "fake-token", name: trimmed, handle: handle, inviteCode: "pal\(nextID % 100)", signIns: [way], findable: findable, byPhone: findable && way == "phone",
                               ideasCode: Self.ideasCode())
         account = created
@@ -553,6 +563,15 @@ public actor FakePoopalzService: PoopalzService {
 
     public func setFindable(_ on: Bool) async throws -> Account {
         try check()
+        if failNextFindable > 0 {
+            failNextFindable -= 1
+            throw PoopalzServiceError.api(status: 500, code: "internal", message: "Something went wrong.")
+        }
+        if holdsNextFindable {
+            holdsNextFindable = false
+            await withCheckedContinuation { held.append($0) }
+            try check()
+        }
         account!.findable = on
         account!.byPhone = on && account!.signIns?.contains("phone") == true
         let mine = account!
