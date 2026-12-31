@@ -17,7 +17,7 @@ final class Telemetry {
     var isOn: Bool {
         didSet {
             defaults.set(!isOn, forKey: Self.offKey)
-            if !isOn { [Self.comingBackKey, Self.unsentKey, Self.onceADayKey].forEach(defaults.removeObject) }
+            if !isOn { [Self.comingBackKey, Self.unsentKey, Self.onceADayKey, PoopingLines.askedKey].forEach(defaults.removeObject) }
             Task { await reporter.flush() }
         }
     }

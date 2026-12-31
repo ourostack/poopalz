@@ -1041,7 +1041,7 @@ final class AppModel {
         if pals.contains(where: { ($0.streak ?? 0) >= 7 }) { earn(.regulars) }
         var queued = OutboxDrop(type: type, audience: audience, at: entry.at, logEntry: entry.id, too: live ?? too, says: says, brewed: isLanding ? entry.dropID : brewed)
         if !isLanding { telemetry.count(.dropLogged) }
-        if type != .warning { poopingLines.went(at: entry.at) }
+        if type != .warning, audience != .pals([]) { poopingLines.went(at: entry.at) }
         let (owner, session) = (owner, session)
         // The 🚨 never went, or not that we've heard. While it's on its way for the first time only a 🚨 counts: what it became goes by its drop.
         let warning = isLanding ? savedOutbox(of: owner).items.first { $0.logEntry == entry.id && ($0.type == .warning || !sending.contains($0.id)) } : nil

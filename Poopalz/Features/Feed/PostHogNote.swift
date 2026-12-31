@@ -18,6 +18,8 @@ struct PostHogNote: View {
                         HStack(spacing: 8) { buttons }
                         VStack(alignment: .leading, spacing: 4) { buttons }
                     }
+                    Text("“Don’t count me” stops crash reports too. You can change it in Settings, on Me.")
+                        .font(.poopalz(.footnote, weight: .regular)).foregroundStyle(Palette.muted)
                     Link("What we keep, and why", destination: Links.privacy)
                         .font(.poopalz(.footnote, weight: .semibold)).foregroundStyle(Palette.accent).frame(minHeight: 44)
                 }
@@ -31,7 +33,6 @@ struct PostHogNote: View {
         OuroButton("Fine by me", shape: .pill) { withAnimation { telemetry.wasTold() } }
             .accessibilityIdentifier("feed.postHog.ok")
         OuroButton("Don't count me", variant: .plain) { withAnimation { telemetry.isOn = false } }
-            .accessibilityHint("Turns off Help fix Poopalz in Settings")
             .accessibilityIdentifier("feed.postHog.off")
     }
 }

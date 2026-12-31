@@ -2244,6 +2244,15 @@ struct AppModelTests {
         clock += 3600
         model.telemetry.isOn = true
         await model.cameToFront()
+
+        // Turned off and on again before Poopalz was next opened.
+        await ask()
+        model.telemetry.isOn = false
+        model.telemetry.isOn = true
+        model.tappedPooping(phone.lines.last?.name)
+        _ = await model.drop(.perfect, to: .all)
+        clock += 3600
+        await model.cameToFront()
         try await Task.sleep(for: .milliseconds(100))
         #expect(await fake.counted.filter { $0.rawValue.hasPrefix("try.") }.count == 1)
     }

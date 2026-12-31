@@ -10,11 +10,12 @@ struct PoopingLine: Equatable {
     static let classic = PoopingLine(words: "pooping?")
 }
 
-/// Deals the lines "pooping?" is asked in, and works out how each one went: shown, tapped, a poo from the wheel within half an
-/// hour, or pings turned off. That stays here until somebody opens Poopalz, and then goes as totals (`Telemetry`). Never when.
+/// Deals the lines "pooping?" is asked in, and works out how each one went: shown, tapped, a poo they told a pal about within
+/// half an hour, or pings turned off. That stays here until somebody opens Poopalz, and then goes as totals (`Telemetry`). Never when.
 @MainActor final class PoopingLines {
     private static let deckKey = "poopalz.poopingDeck"
-    private static let askedKey = "poopalz.poopingLast"
+    /// The last line, which goes at once when somebody turns our counts off (`Telemetry`).
+    static let askedKey = "poopalz.poopingLast"
     private static let metKey = "poopalz.poopingMet"
     /// How soon a poo has to follow to count as an answer.
     static let answers: TimeInterval = 30 * 60
@@ -76,7 +77,7 @@ struct PoopingLine: Equatable {
         if last.settled { count(["tapped"], for: last) }
     }
 
-    /// They picked one on the wheel, which is counted anyway. What only their private log knows stays out of this.
+    /// They sent one to a pal. One that only their private log knows about stays out of this.
     func went(at now: Date) {
         guard var last = asked, !last.settled, (0...Self.answers).contains(now.timeIntervalSince(last.at)) else { return }
         last.went = true
