@@ -98,7 +98,11 @@ final class AppModel {
     private(set) var pals: [Pal] = []
     /// False on a new phone until they've loaded, when nobody listed doesn't mean nobody to tell.
     private(set) var knowsPals = false
-    private var palsRevision = 0
+    /// How many times you've changed your pals here, so a list asked for before one of them is asked for again.
+    @ObservationIgnored private var palsChanges = 0
+    /// Lists are numbered as they're asked for, so an older one that answers late never replaces a newer one.
+    @ObservationIgnored private var palsAsked = 0
+    @ObservationIgnored private var palsHeard = 0
     var isAlone: Bool { knowsPals && pals.isEmpty }
     /// People who asked to be your pal.
     private(set) var requests: [Pal] = []
@@ -335,7 +339,7 @@ final class AppModel {
                 }
                 Task {
                     await fake.untilReadHeld()
-                    notify_post("com.poopalz.answersHeld")
+                    notify_post(AppConfig.answersHeld)
                 }
             }
             // `-PoopalzPings real` asks the simulator itself, so a notification can really show.
@@ -1913,10 +1917,13 @@ final class AppModel {
 
     func refreshPals() async {
         guard let id = account?.id else { return }
-        let (session, revision) = (session, palsRevision)
+        palsAsked += 1
+        let (session, ask, changes) = (session, palsAsked, palsChanges)
         do {
             let list = try await api.pals()
-            guard account?.id == id, self.session == session, palsRevision == revision else { return }
+            guard account?.id == id, self.session == session, ask > palsHeard else { return }
+            guard palsChanges == changes else { return await refreshPals() }
+            palsHeard = ask
             (pals, requests, suggestions, waiting) = (list.pals, list.requests, list.suggestions, list.invites.filter { $0.joinedId == nil })
             asked = list.asked ?? []
             joinedIDs = Set(list.invites.compactMap(\.joinedId))
@@ -2062,7 +2069,7 @@ final class AppModel {
         let (id, session) = (account?.id, session)
         let pal = try await api.addPal(inviteCode: code)
         guard id != nil, account?.id == id, self.session == session else { return pal }
-        palsRevision += 1
+        palsChanges += 1
         stepError = nil
         if !pals.contains(where: { $0.id == pal.id }) {
             pals.append(pal)
@@ -2077,7 +2084,7 @@ final class AppModel {
         let (id, session) = (account?.id, session)
         try await api.mutePal(id: pal.id, on)
         guard id != nil, account?.id == id, self.session == session else { return }
-        palsRevision += 1
+        palsChanges += 1
         if let i = pals.firstIndex(where: { $0.id == pal.id }) { pals[i].muted = on }
         savePals()
     }
@@ -2086,7 +2093,7 @@ final class AppModel {
         let (id, session) = (account?.id, session)
         try await api.removePal(id: pal.id)
         guard id != nil, account?.id == id, self.session == session else { return }
-        palsRevision += 1
+        palsChanges += 1
         partWays(pal)
     }
 
@@ -2095,7 +2102,7 @@ final class AppModel {
         let (id, session) = (account?.id, session)
         try await api.block(id: pal.id, report: report, drop: drop, picture: picture)
         guard id != nil, account?.id == id, self.session == session else { return }
-        palsRevision += 1
+        palsChanges += 1
         partWays(pal)
     }
 

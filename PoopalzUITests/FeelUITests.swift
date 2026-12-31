@@ -355,20 +355,36 @@ final class FeelUITests: XCTestCase {
             }
         }
     }
+    /// With no pals, My Pals says so once it knows, and not before.
     func testPalsEmptyWordsNeedAnAnswer() {
         let app = XCUIApplication()
         app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzTab", "pals", "-PoopalzHoldAnswers", "YES"]
         app.launch()
         XCTAssertTrue(app.buttons["invite.text"].waitForExistence(timeout: patience))
         XCTAssertFalse(app.staticTexts["Pooping is better with pals"].exists)
-        XCTAssertFalse(app.descendants(matching: .any)["pals.highFive"].exists)
         XCTAssertNotEqual(app.buttons["invite.text"].label, "Pick your pals")
         let went = XCTDarwinNotificationExpectation(notificationName: "com.poopalz.answersWent")
         notify_post("com.poopalz.letAnswersGo")
         XCTAssertEqual(XCTWaiter().wait(for: [went], timeout: patience), .completed)
         XCTAssertTrue(app.staticTexts["Pooping is better with pals"].waitForExistence(timeout: patience))
-        XCTAssertTrue(app.descendants(matching: .any)["pals.highFive"].exists)
         XCTAssertEqual(app.buttons["invite.text"].label, "Pick your pals")
+    }
+    /// The first launch closes before your pals answer, and in the next one asking for them fails.
+    func testPalsThatFailedToLoadAreNotNone() {
+        let app = XCUIApplication()
+        let pals = ["-PoopalzFakeAPI", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES"]
+        app.launchArguments = pals + ["-PoopalzReset", "YES", "-PoopalzTab", "pals", "-PoopalzHoldAnswers", "YES"]
+        app.launch()
+        XCTAssertTrue(app.buttons["invite.text"].waitForExistence(timeout: patience))
+        app.terminate()
+        app.launchArguments = pals + ["-PoopalzTab", "feed", "-PoopalzOffline", "YES"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["You're offline"].waitForExistence(timeout: patience), "nothing failed, so this shows nothing")
+        app.buttons["Pals"].firstMatch.tap()
+        let invite = app.buttons["invite.text"]
+        XCTAssertTrue(invite.waitForExistence(timeout: patience))
+        XCTAssertNotEqual(invite.label, "Pick your pals")
+        XCTAssertFalse(app.staticTexts["Pooping is better with pals"].exists, "it says you have no pals when asking for them failed")
     }
     /// Changing your mind halfway never makes anything jump: the reactions put away as they fan out go back from where they are.
     func testMovementsCarryOn() {

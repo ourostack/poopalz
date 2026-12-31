@@ -56,6 +56,8 @@ struct AppConfig {
     /// The fake's reads don't answer until ``letAnswersGo`` is posted, so a test can see what the app says before it has heard.
     var holdAnswers = false
     static let letAnswersGo = "com.poopalz.letAnswersGo"
+    /// Posted once an answer is waiting.
+    static let answersHeld = "com.poopalz.answersHeld"
     /// Posted back once answers that were waiting have gone.
     static let answersWent = "com.poopalz.answersWent"
 

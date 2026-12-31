@@ -1813,7 +1813,7 @@ struct AppModelTests {
         #expect(self.model(fake).pals == model.pals)
     }
 
-    @Test func aListRequestedBeforeAnAddCannotEraseTheNewPal() async throws {
+    @Test func aListAskedForBeforeAnAddIsAskedForAgain() async throws {
         let account = Account(id: "u1", name: "Ari", handle: "ari_m", inviteCode: "code1234", signIns: ["apple"])
         defaults.set(try JSONEncoder.poopalz.encode(account), forKey: "poopalz.account")
         var seed = FakePoopalzService.Seed.crowd()
@@ -1825,12 +1825,29 @@ struct AppModelTests {
         let pal = try await model.addPal(code: "NINA4242")
         await fake.letReadsGo()
         await refreshing.value
-        #expect(model.pals.map(\.id) == [pal.id])
-        #expect(!model.knowsPals)
-        #expect(!self.model(fake).knowsPals)
+        #expect(model.pals.map(\.id) == [pal.id], "a list from before the add took them away")
+        #expect(model.knowsPals, "the list that was out of date was never asked for again")
+        #expect(self.model(fake).knowsPals)
+    }
+
+    @Test func anOlderListThatAnswersLateDoesNotReplaceANewerOne() async throws {
+        let account = Account(id: "u1", name: "Ari", handle: "ari_m", inviteCode: "code1234", signIns: ["apple"])
+        defaults.set(try JSONEncoder.poopalz.encode(account), forKey: "poopalz.account")
+        var seed = FakePoopalzService.Seed.crowd()
+        let pal = try #require(seed.pals.first)
+        seed.pals = []
+        let fake = FakePoopalzService(seed: seed, account: account, holdingReads: true)
+        let model = model(fake)
+        let older = Task { await model.refreshPals() }
+        await fake.untilReadHeld()
+        await fake.holdNoMoreReads()
+        await fake.palJoins(pal)
         await model.refreshPals()
-        #expect(model.knowsPals)
         #expect(model.pals.map(\.id) == [pal.id])
+        await fake.letReadsGo()
+        await older.value
+        #expect(model.pals.map(\.id) == [pal.id])
+        #expect(!model.isAlone)
     }
 
     @Test(arguments: ["add", "mute", "remove", "block"])

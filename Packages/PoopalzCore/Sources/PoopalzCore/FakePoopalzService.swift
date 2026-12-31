@@ -239,6 +239,9 @@ public actor FakePoopalzService: PoopalzService {
         return heldReads.count
     }
 
+    /// Holds no more reads. Those already waiting go on waiting, so a later one answers first.
+    public func holdNoMoreReads() { holdingReads = false }
+
     /// Returns once a read is waiting, or at once when none are held.
     public func untilReadHeld() async {
         while holdingReads, heldReads.isEmpty { try? await Task.sleep(for: .milliseconds(10)) }

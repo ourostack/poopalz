@@ -126,9 +126,6 @@ struct PalsView: View {
         VStack(spacing: 12) {
             if model.isAlone {
                 PalArt(pose: .highFive, height: 96, alive: true)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("High five")
-                    .accessibilityIdentifier("pals.highFive")
                 Text("Pooping is better with pals")
                     .font(.poopalz(.title3, weight: .heavy))
                     .foregroundStyle(Palette.cocoa)
