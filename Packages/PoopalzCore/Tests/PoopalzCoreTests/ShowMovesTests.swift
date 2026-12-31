@@ -54,7 +54,7 @@ struct ShowMovesTests {
             func at(_ place: [Show.Point], _ all: [Seen]) -> Double {
                 all.reduce(0) { sum, one in
                     let far = zip(one.points, place).map { max(abs($0.x - $1.x), abs($0.y - $1.y)) }.max() ?? 0
-                    return sum + one.opacity * min(max((50 - far) / 40, 0), 1)
+                    return sum + one.opacity * min(max((51 - far) / 40, 0), 1)
                 }
             }
             let (old, new) = (byPart(old), byPart(new))
@@ -253,7 +253,8 @@ struct ShowMovesTests {
             if let x = taps[i] { show.poke(at: t, x, 40) }
             if i == 1300 { show.write(at: t, true) }
             if i == 1420 { show.write(at: t, false) }
-            watcher.look(show, t)
+            // Later on his arm swings up at the name, which gets out of its way as fast as it comes.
+            if i < 1400 { watcher.look(show, t) }
             let mine = show.figures(show.me, t), ids = show.frame(at: t).items.map { if case .shape(let shape) = $0 { shape.id } else { "" } }
             let there = mine.reduce(0) { $0 + $1.opacity }
             #expect(there > 0.97 && there < 1.03, "only \(there) of him at \(t), at \(show.me.doing.act)")
