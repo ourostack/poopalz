@@ -48,7 +48,7 @@ let package = Package(name: "ReleasedApp", dependencies: [.package(url: "https:/
     ${rules ? '.target(name: "PoopalzRules"),' : ""}
     .target(name: "PoopalzCore", dependencies: [${rules ? '"PoopalzRules", ' : ""}.product(name: "Crypto", package: "swift-crypto")], resources: [.process("Resources")]),
     .executableTarget(name: "Walk", dependencies: ["PoopalzCore"]),
-])
+], swiftLanguageModes: [.v5]) // In Swift 6 mode the Linux CryptoKit's types aren't Sendable, though Apple's are.
 `);
 run("swift", ["build", "--build-system", "native", "--product", "Walk"], { cwd: build });
 
