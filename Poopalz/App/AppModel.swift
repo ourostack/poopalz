@@ -1101,6 +1101,10 @@ final class AppModel {
         return own
     }
 
+    /// A try that starts this long after the poo happened says when that was. A prompt one leaves it to the server, whose
+    /// clock is right even when the phone's isn't. So does a 🚨 that took over a day, which the server would refuse.
+    private static let slowStart: TimeInterval = 10
+
     /// Keys of 🚨s that became something while on their way. What each became is saved under that key now, so how the 🚨's
     /// own try went changes nothing there.
     @ObservationIgnored private var turned: Set<String> = []
@@ -1114,7 +1118,8 @@ final class AppModel {
             guard await waitingWent(for: owner), self.session == session else { throw PoopalzServiceError.unreachable }
             if unsendable.contains(entry) { throw PoopalzServiceError.api(status: 410, code: "drop_deleted", message: "") }
             if let drop = sentByIPhone[queued.id] { return sentAlready(drop, queued, entry: entry, for: owner) }
-            let drop = try await api.sendDrop(type: queued.type, to: queued.audience, clientID: queued.id, at: nil, live: live, too: too, loo: .anyone, says: says, brewed: queued.brewed)
+            let at = (Self.slowStart..<Outbox.maxAge).contains(now().timeIntervalSince(queued.at)) ? queued.at : nil
+            let drop = try await api.sendDrop(type: queued.type, to: queued.audience, clientID: queued.id, at: at, live: live, too: too, loo: .anyone, says: says, brewed: queued.brewed)
             settle(queued, for: owner) { $0.remove(queued.id) }
             if isHere(owner) {
                 delivered(drop, logEntry: entry)
