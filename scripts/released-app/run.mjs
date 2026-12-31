@@ -42,11 +42,13 @@ const its = path.join(from, "scripts/released-app/Walk.swift");
 mkdirSync(path.join(sources, "Walk"));
 cpSync(existsSync(its) ? its : path.join(here, "Walk.swift"), path.join(sources, "Walk/Walk.swift"));
 const rules = targets.includes("PoopalzRules");
+// The lines pals get moved from PoopalzCore to PoopalzRules, and older releases still have them in the first.
+const shared = existsSync(path.join(sources, "PoopalzRules/lines.json")), resources = existsSync(path.join(sources, "PoopalzCore/Resources"));
 writeFileSync(path.join(build, "Package.swift"), `// swift-tools-version: 6.0
 import PackageDescription
 let package = Package(name: "ReleasedApp", dependencies: [.package(url: "https://github.com/apple/swift-crypto.git", exact: "3.15.0")], targets: [
-    ${rules ? '.target(name: "PoopalzRules"),' : ""}
-    .target(name: "PoopalzCore", dependencies: [${rules ? '"PoopalzRules", ' : ""}.product(name: "Crypto", package: "swift-crypto")], resources: [.process("Resources")]),
+    ${rules ? `.target(name: "PoopalzRules"${shared ? ', resources: [.embedInCode("lines.json")]' : ""}),` : ""}
+    .target(name: "PoopalzCore", dependencies: [${rules ? '"PoopalzRules", ' : ""}.product(name: "Crypto", package: "swift-crypto")]${resources ? ', resources: [.process("Resources")]' : ""}),
     .executableTarget(name: "Walk", dependencies: ["PoopalzCore"]),
 ], swiftLanguageModes: [.v5]) // In Swift 6 mode the Linux CryptoKit's types aren't Sendable, though Apple's are.
 `);
