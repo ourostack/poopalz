@@ -474,6 +474,8 @@ final class AppModel {
         realApp?.startOver()
         UIApplication.shared.unregisterForRemoteNotifications()
         forgetAccount()
+        // Whoever signs in next didn't tap it. Signing up forgets an account too, and there it's still you who did.
+        closeDeadInvite()
         tokens.setToken(nil)
         // What iOS holds could still go as you.
         await iPhoneSends?.settled()
@@ -498,8 +500,6 @@ final class AppModel {
         defaults.removeObject(forKey: Keys.ranPooping)
         LogDocuments.forget()
         pictures.forget()
-        // Whoever signs in next didn't tap it.
-        closeDeadInvite()
         step = .signIn
         tab = .wheel
     }

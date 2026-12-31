@@ -1711,7 +1711,9 @@ struct AppModelTests {
         try await wait { model.inviteIsDead }
         #expect(model.pendingInvite == nil)
         try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        #expect(model.inviteIsDead, "signing in took it away")
         try await model.createAccount(name: "Ari", handle: "turd_ferguson")
+        #expect(model.inviteIsDead, "signing up took it away")
         model.closeDeadInvite()
         model.open(URL(string: "https://poopalz.com/p/goneaway")!)
         try await wait { model.inviteIsDead }
