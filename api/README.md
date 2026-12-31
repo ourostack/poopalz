@@ -132,7 +132,7 @@ Pals who go at the same time sit in one loo, the pals they told can come in too,
 
 ### Coming late
 
-A pal who taps "somebody went" after the flush gets in anyway, whoever flushed gets a ping, and a tap on that takes them back in.
+A pal who taps the ping about a poo after the flush gets in anyway, whoever flushed gets a ping, and a tap on that takes them back in.
 
 - **Who gets in:** a pal that poo went to, up to a day after it, if neither has blocked the other. If whoever dropped it is on a newer one they told this pal about, it's that loo. Otherwise it's one with nobody pooping in it who didn't tell them, shared with other late pals of theirs if those could share any loo. Nobody gets in late on a 🚨, from their own poo, or while that phone is still on its way in: they get `409 not_there`.
 - **Which builds:** both sides have to ask with `late=1`. A pal is told that what they chuck in will be seen, so whoever flushed needs an app that shows it (`accounts.comes_back`, from the build they last went with). Everybody else gets what they got before.

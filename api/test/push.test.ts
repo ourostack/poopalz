@@ -69,7 +69,7 @@ describe("push payloads", () => {
       pal: bodies("pal", (line) => buildPalPush({ id: "a1", name: "{emoji} $&" }, "pal", line)),
       ask: bodies("ask", (line) => buildPalPush({ id: "a1", name: "{emoji} $&" }, "ask", line)),
       company: bodies("company", (line) => buildCompanyPush(["{emoji} $&"], "d1", line)),
-      late: bodies("late", (line) => buildLatePush(["{emoji} $&"], "d1", line)),
+      late: NEWS.late.map((_, line) => (buildLatePush(["{emoji} $&"], "d1", line).payload.aps as any).alert.title as string),
     };
     for (const lines of Object.values(all)) {
       expect(new Set(lines).size).toBe(lines.length);
@@ -89,13 +89,14 @@ describe("push payloads", () => {
     expect(buildDropPush("Sam", "coffee", "d1", { line: 0, words: "Mum says hi" }, { too: true, streak: 8 }).payload.aps).toMatchObject({ alert: { title: "Sam is going too ☕️", body: "Mum says hi\n🔥 8-day streak with Sam!" } });
   });
 
-  it("says all of what a late pal's ping has to say before the banner cuts it off", () => {
-    const names = ["J".repeat(24), "M".repeat(24)];
+  it("says who came late and where, and under it, whole, what a tap does", () => {
+    const names = ["Jordan", "Maya"];
     for (const [line] of NEWS.late.entries()) {
       const { title, body } = (buildLatePush(names, "d1", line).payload.aps as any).alert;
-      expect(title).toBe("Tap to go back in, no poo needed");
-      expect(body).toContain(names.join(" and "));
-      expect(body).toContain("your loo");
+      expect(title).toContain(names.join(" and "));
+      expect(title).toContain("your loo");
+      // Its title may be cut off after a long name, so this has to make sense without it.
+      expect(body).toBe("You'd already flushed! Tap to see if they're still in there.");
       expect(body.length).toBeLessThanOrEqual(83);
     }
   });
