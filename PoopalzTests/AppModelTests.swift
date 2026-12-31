@@ -1322,6 +1322,7 @@ struct AppModelTests {
         await fake.setOffline(true)
         let warned = await model.drop(.warning, to: .all)
         #expect(warned.outcome == .queued)
+        #expect(warned.dropID == nil)
         let room = model.celebration(of: .warning, warned, to: .all, dropID: warned.dropID).room
         now += 3700
         model.logPrivately(.spicy)
