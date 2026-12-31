@@ -51,6 +51,8 @@ final class EarlierUITests: XCTestCase {
         XCTAssertEqual(middle.label, "Pick one")
         app.descendants(matching: .any)["earlier"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.41, dy: 0.88)).tap()
         waitFor("label == %@", "Add it, with #beer", on: middle, "the wheel didn't turn")
+        let day = Calendar.current.date(byAdding: .day, value: -2, to: .now)!
+            .formatted(.dateTime.weekday(.wide).month(.abbreviated).day().locale(Locale(identifier: "en_US")))
         pick(daysAgo: 2, in: app.datePickers["earlier.when"].firstMatch, of: app, patience: patience, "earlier-calendar")
         let pals = app.switches["earlier.pals"].firstMatch
         XCTAssertTrue(pals.exists)
@@ -58,8 +60,6 @@ final class EarlierUITests: XCTestCase {
         proof(app, "earlier-picked")
         tap(middle)
         XCTAssertTrue(middle.waitForNonExistence(timeout: patience), "the sheet stayed up")
-        let day = Calendar.current.date(byAdding: .day, value: -2, to: .now)!
-            .formatted(.dateTime.weekday(.wide).month(.abbreviated).day().locale(Locale(identifier: "en_US")))
         XCTAssertTrue(app.staticTexts["Added to \(day)"].waitForExistence(timeout: patience))
         proof(app, "earlier-added")
         // The newest is still on top, and this one is under it.
