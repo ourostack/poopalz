@@ -6,6 +6,8 @@ public protocol LockedLogService: Sendable {
     func backedUpLog() async throws -> LockedLog?
     /// Saves it if nobody has since `base`, the version last read (0 for none). Returns the new version.
     func backUpLog(_ blob: String, keyID: String, base: Int) async throws -> Int
+    /// Swaps exactly this version for one locked with a new key. Returns the new version.
+    func replaceBackedUpLog(version: Int, with blob: String, keyID: String) async throws -> Int
     func deleteBackedUpLog(version: Int) async throws
     /// Your public keys and your pals', by account id.
     func bowlKeys() async throws -> BowlKeys
@@ -326,7 +328,7 @@ public struct HTTPPoopalzService: PoopalzService {
     }
 
     private struct LogBody: Decodable { var log: LockedLog? }
-    private struct NewLog: Encodable { var baseVersion: Int; var keyId: String; var blob: String }
+    private struct NewLog: Encodable { var baseVersion: Int; var keyId: String; var blob: String; var startOver: Bool? }
     private struct SavedLog: Decodable { var version: Int }
 
     public func lockedLogOfThisSession() -> any LockedLogService {
@@ -340,6 +342,11 @@ public struct HTTPPoopalzService: PoopalzService {
 
     public func backUpLog(_ blob: String, keyID: String, base: Int) async throws -> Int {
         let saved: SavedLog = try await send("PUT", "/v1/log", body: NewLog(baseVersion: base, keyId: keyID, blob: blob))
+        return saved.version
+    }
+
+    public func replaceBackedUpLog(version: Int, with blob: String, keyID: String) async throws -> Int {
+        let saved: SavedLog = try await send("PUT", "/v1/log", body: NewLog(baseVersion: version, keyId: keyID, blob: blob, startOver: true))
         return saved.version
     }
 

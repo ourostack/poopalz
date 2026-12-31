@@ -13,9 +13,12 @@ public struct Brain {
             var text: String?
             var edit: Int?
 
-            /// What a field says. A `device` message's value can be a word or a number, and says nothing here.
+            /// What a field says, or a `device` message's word, such as a link. Its numbers say nothing here.
             init(from decoder: any Decoder) throws {
-                guard let fields = try? decoder.container(keyedBy: Key.self) else { return }
+                guard let fields = try? decoder.container(keyedBy: Key.self) else {
+                    text = try? decoder.singleValueContainer().decode(String.self)
+                    return
+                }
                 text = try? fields.decode(String.self, forKey: .text)
                 edit = try? fields.decode(Int.self, forKey: .edit)
             }
@@ -30,6 +33,8 @@ public struct Brain {
         var event: String?
         var value: Value?
         var link: String?
+        /// What changed on the device, in a `device` message.
+        var change: String?
     }
 
     /// How a job ended. Bytes are places in the packet's list, and only the job says which kind of value this is.
@@ -55,9 +60,7 @@ public struct Brain {
         var focus: String?
     }
 
-    private var toilet: Toilet?
-    /// While somebody is signing in, which is where the link ending in /signin leads for now.
-    private var signIn: SignIn?
+    private var page: (any Page)?
     /// What the host is doing for us.
     private var working: [String: Job.Work] = [:]
 
@@ -69,36 +72,26 @@ public struct Brain {
     public mutating func reply(to packet: Packet) throws -> Packet {
         let message = try JSONDecoder().decode(Message.self, from: packet.json)
         let now = Date(timeIntervalSince1970: message.now / 1000)
-        if message.type == "start", let link = message.link, URL(string: link)?.path == "/signin" { signIn = SignIn() }
-        guard signIn == nil else { return try signingIn(message, packet, now: now) }
+        // A link's path names the page it opens, whether it started the app or came later.
+        let link = message.type == "device" && message.change == "link" ? message.value?.text : message.link
+        let named = link.flatMap { URL(string: $0) }.map { String($0.path.dropFirst()) }
+        var page = (message.type == "start" || link != nil ? nil : page) ?? Pages.open(named, now: now)
 
-        var toilet = message.type == "start" ? .madeUp(now: now) : self.toilet ?? .madeUp(now: now)
-        if message.type == "event", message.event == "press", let id = message.id { toilet.press(id, now: now) }
-        self.toilet = toilet
-        return try Packet(json: JSONEncoder().encode(Reply(tree: toilet.page(now: now), wakeAt: toilet.nextChange(after: now).map(Self.milliseconds))))
-    }
-
-    private mutating func signingIn(_ message: Message, _ packet: Packet, now: Date) throws -> Packet {
-        guard var page = signIn else { return packet }
         var job: Job?
-        switch (message.type, message.event, message.id) {
-        case ("event", "change", let id?): if let text = message.value?.text, let edit = message.value?.edit { job = page.typed(text, edit: edit, in: id, now: now) }
-        case ("event", "press", let id?), ("event", "submit", let id?): job = page.press(id, now: now)
-        case ("answer", _, let id?): if let work = working.removeValue(forKey: id) { job = page.answer(id, try outcome(of: work, in: packet), now: now) }
+        switch (message.type, message.id) {
+        case ("event", let id?):
+            job = page.hear(Event(id: id, name: message.event ?? "", text: message.value?.text, edit: message.value?.edit), now: now)
+        case ("answer", let id?):
+            if let work = working.removeValue(forKey: id) { job = page.answer(id, try outcome(of: work, in: packet), now: now) }
         default: break
         }
         if let job { working[job.id] = job.work }
-        // The feed is still made up, so being let in shows that.
-        if page.token != nil {
-            signIn = nil
-            let toilet = Toilet.madeUp(now: now)
-            self.toilet = toilet
-            return try Packet(json: JSONEncoder().encode(Reply(tree: toilet.page(now: now), wakeAt: toilet.nextChange(after: now).map(Self.milliseconds))))
-        }
+        if let next = page.next { page = Pages.open(next, now: now) }
+
         var bytes: [Data] = []
         let jobs = job.map { [$0.written(bytes: &bytes)] }
         let focus = page.takeFocus()
-        signIn = page
+        self.page = page
         return try Packet(json: JSONEncoder().encode(Reply(tree: page.page(now: now), jobs: jobs, wakeAt: page.nextChange(after: now).map(Self.milliseconds), focus: focus)), bytes: bytes)
     }
 
@@ -116,18 +109,4 @@ public struct Brain {
     }
 
     private static func milliseconds(_ date: Date) -> Int64 { Int64((date.timeIntervalSince1970 * 1000).rounded()) }
-}
-
-extension Toilet {
-    /// Made-up pals, until pages read the real feed.
-    static func madeUp(now: Date) -> Toilet {
-        // The host sends the time zone's name, and Swift has no zone tables here, so days turn over in UTC for now.
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = .gmt
-        let felix = PersonRef(id: "felix", name: "Felix"), maya = PersonRef(id: "maya", name: "Maya")
-        return Toilet(items: [
-            FeedItem(id: "d1", from: felix, type: .stanky, at: now.addingTimeInterval(-6 * 60), mine: false,
-                     reactions: [Reaction(from: maya, emoji: "🙌", at: now.addingTimeInterval(-5 * 60))]),
-        ], me: PersonRef(id: "me", name: "You"), calendar: calendar)
-    }
 }

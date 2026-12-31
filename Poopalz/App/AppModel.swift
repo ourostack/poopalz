@@ -1828,9 +1828,23 @@ final class AppModel {
     /// Deletes your backup and stops making one.
     func turnOffBackup() async throws { try await changeBackup { try await backup.turnOff(accountID: $0) } }
 
-    /// Backs up again. `droppingBackup` first deletes one this phone can't open.
-    func turnOnBackup(droppingBackup: Bool = false) async throws {
-        try await changeBackup { try await backup.turnOn(accountID: $0, droppingBackup: droppingBackup) }
+    func turnOnBackup() async {
+        if let id = account?.id { backup.turnOn(accountID: id) }
+        await syncLog()
+    }
+
+    /// Backs up this phone's log instead of a backup it can't open. `version` is the one you agreed to lose.
+    func startBackupOver(losing version: Int) async throws {
+        let session = session
+        do {
+            try await changeBackup { id in
+                try await backup.startOver(accountID: id, losing: version) { self.session == session && self.account?.id == id ? self.log : nil }
+            }
+        } catch {
+            // It may have landed all the same, which a sync finds out.
+            Task { await syncLog() }
+            throw error
+        }
         await syncLog()
     }
 

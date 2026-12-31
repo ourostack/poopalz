@@ -6,7 +6,7 @@ import Foundation
 #endif
 
 /// Signing in with a code sent to a phone number or an email address, and picking a name when somebody is new.
-struct SignIn {
+struct SignIn: Page {
     enum Step: Equatable {
         case address
         case code(AccountContact, sentAt: Date)
@@ -41,7 +41,20 @@ struct SignIn {
     private var busy: Bool { waiting != nil }
     private static let again: TimeInterval = 30
 
+    /// Being let in shows The Toilet.
+    var next: String? { token == nil ? nil : "toilet" }
+
     // MARK: What happens
+
+    mutating func hear(_ event: Event, now: Date) -> Job? {
+        switch event.name {
+        case "change":
+            guard let text = event.text, let edit = event.edit else { return nil }
+            return typed(text, edit: edit, in: event.id, now: now)
+        case "press", "submit": return press(event.id, now: now)
+        default: return nil
+        }
+    }
 
     mutating func typed(_ text: String, edit: Int, in id: String, now: Date) -> Job? {
         switch id {

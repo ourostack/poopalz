@@ -205,6 +205,26 @@ public actor FakePoopalzService: PoopalzService {
         heldBackups = []
     }
 
+    public enum LogChange: Sendable { case save, delete }
+    private var holdingNext: LogChange?
+    private var heldLanded: CheckedContinuation<Void, Never>?
+    public var isHoldingLanded: Bool { heldLanded != nil }
+
+    /// Holds the answer to the next save or delete of the locked log once it has landed.
+    public func holdNext(_ change: LogChange) { holdingNext = change }
+
+    public func letLandedGo() {
+        holdingNext = nil
+        heldLanded?.resume()
+        heldLanded = nil
+    }
+
+    private func answerLanded(_ change: LogChange) async {
+        guard holdingNext == change else { return }
+        holdingNext = nil
+        await withCheckedContinuation { heldLanded = $0 }
+    }
+
     private func answerBackup() async { if holdingBackups { await withCheckedContinuation { heldBackups.append($0) } } }
 
     private var holdingReads: Bool
@@ -396,6 +416,7 @@ public actor FakePoopalzService: PoopalzService {
 
         func backedUpLog() async throws -> LockedLog? { try await api.backedUpLog(of: id) }
         func backUpLog(_ blob: String, keyID: String, base: Int) async throws -> Int { try await api.backUpLog(blob, keyID: keyID, base: base, of: id) }
+        func replaceBackedUpLog(version: Int, with blob: String, keyID: String) async throws -> Int { try await api.replaceBackedUpLog(version: version, with: blob, keyID: keyID, of: id) }
         func deleteBackedUpLog(version: Int) async throws { try await api.deleteBackedUpLog(version: version, of: id) }
         func bowlKeys() async throws -> BowlKeys { try await api.bowlKeys(of: id) }
         func addBowlKey(_ key: String) async throws { try await api.addBowlKey(key, of: id) }
@@ -405,6 +426,7 @@ public actor FakePoopalzService: PoopalzService {
     public nonisolated func lockedLogOfThisSession() -> any LockedLogService { Session(api: self, id: signedInID.token()) }
     public func backedUpLog() async throws -> LockedLog? { try await backedUpLog(of: account?.id) }
     public func backUpLog(_ blob: String, keyID: String, base: Int) async throws -> Int { try await backUpLog(blob, keyID: keyID, base: base, of: account?.id) }
+    public func replaceBackedUpLog(version: Int, with blob: String, keyID: String) async throws -> Int { try await replaceBackedUpLog(version: version, with: blob, keyID: keyID, of: account?.id) }
     public func deleteBackedUpLog(version: Int) async throws { try await deleteBackedUpLog(version: version, of: account?.id) }
 
     public func bowlKeys() async throws -> BowlKeys { try await bowlKeys(of: account?.id) }
@@ -464,31 +486,51 @@ public actor FakePoopalzService: PoopalzService {
         if base == 0 { lastVersion += 1000 }
         let version = base == 0 ? lastVersion : base + 1
         logs[id] = LockedLog(version: version, keyId: keyID, blob: blob)
+        await answerLanded(.save)
         return version
+    }
+
+    private func replaceBackedUpLog(version: Int, with blob: String, keyID: String, of id: String?) async throws -> Int {
+        let id = try signedIn(id)
+        await answerBackup()
+        let trouble = startOverTrouble
+        startOverTrouble = nil
+        if trouble == .neverArrives { throw PoopalzServiceError.unreachable }
+        if trouble == .landsLate {
+            lateStartOver = (id, version, LockedLog(version: version + 1, keyId: keyID, blob: blob))
+            throw PoopalzServiceError.unreachable
+        }
+        guard logs[id]?.version == version else { throw Self.conflict }
+        logs[id] = LockedLog(version: version + 1, keyId: keyID, blob: blob)
+        if trouble == .signalGone { offline = true }
+        if trouble != nil { throw PoopalzServiceError.unreachable }
+        return version + 1
     }
 
     private func deleteBackedUpLog(version: Int, of id: String?) async throws {
         let id = try signedIn(id)
-        let trouble = deleteTrouble
-        deleteTrouble = nil
-        guard trouble != .refused, logs[id] == nil || logs[id]?.version == version else { throw Self.conflict }
-        if trouble == .neverArrives { throw PoopalzServiceError.unreachable }
+        guard logs[id] == nil || logs[id]?.version == version else { throw Self.conflict }
         logs[id] = nil
-        if trouble == .signalGone { offline = true }
-        if trouble != nil { throw PoopalzServiceError.unreachable }
+        await answerLanded(.delete)
     }
 
-    public enum DeleteTrouble: Sendable {
-        /// Another phone saved first.
-        case refused
+    public enum StartOverTrouble: Sendable {
         case neverArrives
+        /// The phone gives up waiting, and it lands at `landLateStartOver()`.
+        case landsLate
         /// It lands, and the phone never hears. With `signalGone` the phone is offline after it.
         case replyLost, signalGone
     }
 
-    private var deleteTrouble: DeleteTrouble?
-    /// What goes wrong with the next delete of a backup.
-    public func failNextDelete(_ trouble: DeleteTrouble) { deleteTrouble = trouble }
+    private var startOverTrouble: StartOverTrouble?
+    /// What goes wrong the next time a backup is started over.
+    public func failNextStartOver(_ trouble: StartOverTrouble) { startOverTrouble = trouble }
+
+    private var lateStartOver: (id: String, losing: Int, log: LockedLog)?
+    public func landLateStartOver() {
+        if let late = lateStartOver, logs[late.id]?.version == late.losing { logs[late.id] = late.log }
+        lateStartOver = nil
+    }
 
     private static let conflict = PoopalzServiceError.api(status: 409, code: "log_conflict", message: "Another phone saved this log first. Read it again.")
 
