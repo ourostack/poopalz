@@ -1,6 +1,7 @@
 import type { Env } from "./env";
 import { base64url } from "./http";
-import { PATIENCE, again, type Answer, type PushMessage } from "./push";
+import { lockedText } from "./lock";
+import { PATIENCE, again, inside, keepFor, keysOf, type Answer, type Device, type PushMessage } from "./push";
 
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 
@@ -55,26 +56,20 @@ async function isGone(res: Response): Promise<boolean> {
     || (isCalled("INVALID_ARGUMENT") && /registration token/i.test(error?.message ?? ""));
 }
 
-/** What an iPhone gets, as Android shows it: `thread-id` is the notification channel, and everything beside `aps` is data for a tap. */
-function forAndroid(token: string, { payload, collapseId, staleAt }: PushMessage): object {
-  const { aps, ...data } = payload as { aps: { alert: { title: string; body: string }; "thread-id": string }; [key: string]: unknown };
-  return {
-    token,
-    notification: aps.alert,
-    data,
-    // Kept for a phone that's off until it's old news, or as long as `missed` keeps a push. A tag makes a newer one take the older one's place.
-    android: { priority: "high", ttl: `${staleAt === undefined ? 172_800 : Math.max(0, Math.floor((staleAt - Date.now()) / 1000))}s`, notification: { channel_id: aps["thread-id"], ...(collapseId && { tag: collapseId }) } },
-  };
+/** Locked, so Google can't read it. The app unlocks it and shows it. */
+async function forAndroid(phone: Device, message: PushMessage): Promise<object> {
+  // It has no `collapse_key`. Google could tell from one which pushes come from the same pal, and keeps only four of them for a phone that's off.
+  return { token: phone.apns_token, data: { locked: await lockedText(keysOf(phone), inside(message)) }, android: { priority: "high", ttl: `${keepFor(message)}s` } };
 }
 
 /**
  * Tries each Android phone once and returns what came of each, by token. Phones Google says are gone are deleted.
  * Never throws.
  */
-export async function sendFcm(env: Env, tokens: string[], message: PushMessage, until: number): Promise<Map<string, Answer>> {
+export async function sendFcm(env: Env, phones: Device[], message: PushMessage, until: number): Promise<Map<string, Answer>> {
   const answers = new Map<string, Answer>();
-  if (!env.FCM_SERVICE_ACCOUNT || tokens.length === 0) return answers;
-  const all = (answer: Answer) => new Map(tokens.map((token) => [token, answer]));
+  if (!env.FCM_SERVICE_ACCOUNT || phones.length === 0) return answers;
+  const all = (answer: Answer) => new Map(phones.map((phone) => [phone.apns_token, answer]));
   let account: ServiceAccount;
   try {
     account = JSON.parse(env.FCM_SERVICE_ACCOUNT) as ServiceAccount;
@@ -91,13 +86,14 @@ export async function sendFcm(env: Env, tokens: string[], message: PushMessage, 
     return all(err instanceof NoAnswer ? "no_answer" : "refused");
   }
   await Promise.all(
-    tokens.map(async (token) => {
+    phones.map(async (phone) => {
+      const token = phone.apns_token;
       try {
         const res = await fetch(`https://fcm.googleapis.com/v1/projects/${account.project_id}/messages:send`, {
           method: "POST",
           signal: AbortSignal.timeout(PATIENCE),
           headers: { authorization, "content-type": "application/json" },
-          body: JSON.stringify({ message: forAndroid(token, message) }),
+          body: JSON.stringify({ message: await forAndroid(phone, message) }),
         });
         if (res.ok) {
           answers.set(token, "reached");

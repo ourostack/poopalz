@@ -1,0 +1,93 @@
+// Runs Packages/PoopalzPages in the browser and does what it asks for. It keeps nothing: ouro-ui#7607's host, which does,
+// takes this file's place.
+import { ConsoleStdout, File, OpenFile, WASI } from "@bjorn3/browser_wasi_shim";
+import type { ComposedNode } from "@/lib/ouro/a2ui-core";
+import { framed, unframed, type Packet } from "./packet";
+import code from "./PagesWeb.wasm?url";
+
+interface Door {
+  memory: WebAssembly.Memory;
+  pages_room(count: number): number;
+  pages_on(count: number): number;
+  pages_reply(): number;
+}
+
+type Job =
+  | { id: string; kind: "random"; input: { count: number } }
+  | { id: string; kind: "request"; input: { url: string; method: string; headers: Record<string, string>; body?: number } };
+
+export interface Page {
+  tree: ComposedNode;
+  /** The part typing should go to next. */
+  focus?: string;
+}
+
+interface Reply extends Page {
+  jobs?: Job[];
+  wakeAt?: number;
+}
+
+export interface Brain {
+  /** The page as it is now. The same object until something changes. */
+  page(): Page;
+  tell(message: Record<string, unknown>, bytes?: Uint8Array[]): Page;
+  /** Hears each new page. Returns how to stop. */
+  onPage(heard: () => void): () => void;
+}
+
+export async function openBrain(link: string): Promise<Brain> {
+  const lines = () => ConsoleStdout.lineBuffered((line) => console.error(line));
+  const wasi = new WASI([], [], [new OpenFile(new File([])), lines(), lines()]);
+  const { instance } = await WebAssembly.instantiateStreaming(fetch(code), { wasi_snapshot_preview1: wasi.wasiImport });
+  wasi.initialize(instance as Parameters<typeof wasi.initialize>[0]);
+  const door = instance.exports as unknown as Door;
+  const listeners = new Set<() => void>();
+  let reply: Reply;
+
+  const tell: Brain["tell"] = (message, given = []) => {
+    const bytes = framed({ json: JSON.stringify({ v: 2, now: Date.now(), ...message }), bytes: given });
+    const room = door.pages_room(bytes.length);
+    new Uint8Array(door.memory.buffer, room, bytes.length).set(bytes);
+    const count = door.pages_on(bytes.length);
+    if (count < 0) throw new Error("The Swift brain couldn't read a message.");
+    const answer = unframed(new Uint8Array(door.memory.buffer, door.pages_reply(), count));
+    reply = JSON.parse(answer.json) as Reply;
+    for (const job of reply.jobs ?? []) void perform(job, answer).then(({ result, bytes }) => tell({ type: "answer", id: job.id, result }, bytes));
+    for (const heard of listeners) heard();
+    return reply;
+  };
+
+  tell({ type: "start", link });
+  // A timer set for the time itself stops while the computer sleeps, so the clock is read every second instead.
+  const look = () => {
+    if (reply.wakeAt !== undefined && Date.now() >= reply.wakeAt) tell({ type: "wake" });
+  };
+  setInterval(look, 1000);
+  document.addEventListener("visibilitychange", look);
+
+  return {
+    page: () => reply,
+    tell,
+    onPage: (heard) => {
+      listeners.add(heard);
+      return () => void listeners.delete(heard);
+    },
+  };
+}
+
+type Ended = { result: { value: unknown } | { error: "offline" | "timed-out" }; bytes?: Uint8Array[] };
+
+async function perform(job: Job, { bytes }: Packet): Promise<Ended> {
+  if (job.kind === "random") return { result: { value: 0 }, bytes: [crypto.getRandomValues(new Uint8Array(job.input.count))] };
+  const { url, method, headers, body } = job.input;
+  try {
+    const response = await fetch(url, {
+      method, headers, signal: AbortSignal.timeout(30_000),
+      ...(body === undefined ? {} : { body: bytes[body] as Uint8Array<ArrayBuffer> }),
+    });
+    const back = new Uint8Array(await response.arrayBuffer());
+    return { result: { value: { status: response.status, headers: Object.fromEntries(response.headers), body: 0 } }, bytes: [back] };
+  } catch (error) {
+    return { result: { error: error instanceof DOMException && error.name === "TimeoutError" ? "timed-out" : "offline" } };
+  }
+}

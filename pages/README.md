@@ -1,0 +1,28 @@
+# The shared pages
+
+Poopalz on iPhone, Android and the web, described once in Swift ([`Packages/PoopalzPages`](../Packages/PoopalzPages)) and drawn by each platform's own Ouro UI kit. Nobody gets these yet: people on iPhone have the app in [`Poopalz`](../Poopalz).
+
+**What's left** is the [open issues labelled `page-needed`](https://github.com/ourostack/poopalz/issues?q=is%3Aopen+label%3Apage-needed). A workflow keeps them, from today's app and what's here ([how it knows](https://github.com/ourostack/ouro-ui/blob/main/scripts/page-needs.mjs)). [`pages.json`](pages.json) says which of the app's views are one page, and why some aren't pages.
+
+## Add a page
+
+Many people do this at once, so each page has files of its own, and every page has its file and its name already.
+
+1. **Claim its issue,** unless whoever started you has, with `gh ouro-pr claim <number>` ([how](https://github.com/ourostack/.github/blob/main/agents/claim-before-building.md)).
+2. **List what today's page does,** from its SwiftUI on `main` that day: every button, message, rule and state, each marked keep, change or drop. It goes in the pull request, or in your last message if you can't write there.
+3. **Describe it** in its file in `Packages/PoopalzPages/Sources/PoopalzPages`, which the issue names. It's a [`Page`](../Packages/PoopalzPages/Sources/PoopalzPages/Page.swift). [`Toilet.swift`](../Packages/PoopalzPages/Sources/PoopalzPages/Toilet.swift) is a short one, and [`SignIn.swift`](../Packages/PoopalzPages/Sources/PoopalzPages/SignIn.swift) one that types and asks the server.
+   - To send somebody to another page, open one over this one or go back, use `takeGo()` with its name from [`Pages.swift`](../Packages/PoopalzPages/Sources/PoopalzPages/Pages.swift). It can be opened before anybody has described it. Say which entry or pal with `given`, which its `init` gets. What it brings back comes to this page as an event called `returned`. A sheet is a page whose root is a `Screen.Sheet`.
+   - What a part says is in the event's `value`, such as `event.value["tab"]?.text`. To save, load or ask the phone for anything, return a `Job` with `.ask` and a kind from [core's list](https://github.com/ourostack/ouro-ui-core/blob/main/docs/decisions/2026-12-29-app-host.md).
+   - Your page needs only its own files for all of this. If it does need a change to `Brain.swift`, `Page.swift` or `Job.swift`, make that a small pull request of its own first, because other pages use them too.
+   - Rules `PoopalzCore` has already stay there. Move one into `PoopalzRules` when the page needs it, and don't write it again.
+   - Use made-up people and words, the same every time.
+   - A part is one of core's [composed parts](https://github.com/ourostack/ouro-ui-core/blob/main/src/composed.mts) or [screen parts](https://github.com/ourostack/ouro-ui-core/blob/main/src/screen.mts).
+4. **Test its rules** in `Tests/PoopalzPagesTests/<Type>Tests.swift`. They run on Linux: `swift test --package-path Packages/PoopalzPages`.
+5. **Press it** on each platform, in light and dark, and keep a picture of each: `<type>-light` and `<type>-dark`, in lower case, as in `settings-light`. A link opens it, such as `poopalz-pages://open/settings` on a phone.
+   - **iPhone:** `pages/iphone/Tests/<Type>Tests.swift`
+   - **Android:** `pages/android/press/src/main/java/com/poopalz/pages/test/<Type>Test.java`
+   - **Web:** `sites/app/press/<type>.mjs`, in lower case, as [`toilet.mjs`](../sites/app/press/toilet.mjs) is
+6. **Look at the pictures** beside today's page. The pull request's own run of "Pages drawn natively" presses all three on GitHub's machines, so you need no Mac or phone. It can't merge before the web and Android have passed; iPhone waits longer for a Mac, so look at it too. The run keeps the pictures as its artifacts `iphone`, `android` and `web`. Today's pages are in the artifacts of the newest [Pages run](https://github.com/ourostack/poopalz/actions/workflows/pages.yml). Link both in the pull request, or put the pictures in it.
+7. **When everything marked keep is there,** put `/// Draws: SettingsView, SourcesSheet` above its type, with the views the issue names. The issue closes by itself. Until then, write "Part of" the issue in a pull request.
+
+**When a part is missing:** a kit that doesn't draw one of core's parts yet has an issue for it, so land what the others can draw. A part core doesn't have gets one issue in [ouro-ui-core](https://github.com/ourostack/ouro-ui-core/issues), written for any app. Look for it first, because another page may need it too. Don't draw it here by hand.

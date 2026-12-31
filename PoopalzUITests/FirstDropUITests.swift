@@ -398,9 +398,9 @@ final class FirstDropUITests: XCTestCase {
             app.activate()
             let joined = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Kim joined!'")).firstMatch
             XCTAssertTrue(joined.waitForExistence(timeout: patience), "\(page): nobody said Kim joined")
-            // It slides in from off the screen.
-            let isIn = expectation(for: NSPredicate { _, _ in joined.exists && app.frame.contains(joined.frame) && joined.isHittable }, evaluatedWith: nil)
-            wait(for: [isIn], timeout: 5)
+            // It slides in from off the screen, and asking whether it can be tapped while it moves fails the test (#335).
+            let place = waitUntilStill(joined)
+            XCTAssertTrue(app.frame.contains(place) && joined.isHittable, "\(page): \(place) can't all be seen")
             proof("joined-over-\(page)")
             XCTAssertTrue(joined.waitForNonExistence(timeout: patience))
             if page == "pooping.notNow" {
@@ -594,6 +594,113 @@ final class FirstDropUITests: XCTestCase {
         wait(for: "label == 'Send, with #gassy'", on: drop)
         proof("widget-kind")
         XCTAssertFalse(app.buttons["celebration.done"].waitForExistence(timeout: 2), "the widget sent something")
+    }
+
+    /// An old invite link says so on the page, with a sheet up or not, and never asks to add anyone.
+    func testADeadInviteSaysSo() {
+        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", "pals"])
+        XCTAssertTrue(app.buttons["pals.addButton"].firstMatch.waitForExistence(timeout: patience))
+        let note = app.staticTexts["This invite has gone down the drain"].firstMatch
+        tapLink("poopalz://p/goneaway", until: note)
+        XCTAssertFalse(app.staticTexts["Add a pal?"].exists)
+        proof("dead-invite")
+        app.buttons["Dismiss"].firstMatch.tap()
+        XCTAssertTrue(note.waitForNonExistence(timeout: patience))
+        // Whatever is up would cover it: a sheet, or a question.
+        let add = app.buttons["pals.addButton"].firstMatch
+        add.tap()
+        XCTAssertTrue(app.textFields["pals.code"].firstMatch.waitForExistence(timeout: patience))
+        openDeadInvite(app)
+        XCTAssertFalse(app.textFields["pals.code"].firstMatch.isHittable)
+        app.buttons["Dismiss"].firstMatch.tap()
+        let code = app.buttons["pals.myCode"].firstMatch
+        for _ in 0..<4 where !code.isHittable { app.swipeUp(velocity: .slow) }
+        code.tap()
+        app.buttons["Get a new link"].firstMatch.tap()
+        let question = app.staticTexts["Get a new link?"].firstMatch
+        XCTAssertTrue(question.waitForExistence(timeout: patience))
+        openDeadInvite(app)
+        XCTAssertTrue(question.waitForNonExistence(timeout: patience))
+        // One that works gets its question the same way.
+        add.tap()
+        XCTAssertTrue(app.textFields["pals.code"].firstMatch.waitForExistence(timeout: patience))
+        let offer = app.staticTexts["Add a pal?"].firstMatch
+        tapLink("poopalz://p/nina4242", until: offer)
+        wait(for: "isHittable == true", on: offer)
+    }
+
+    /// In the largest text the note is taller than some screens, so it scrolls with the step.
+    func testADeadInviteInTheLargestText() {
+        let app = launch(["-PoopalzSeedInvites", "YES", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        XCTAssertTrue(app.staticTexts["Your invites are out"].waitForExistence(timeout: patience))
+        app.swipeUp()
+        openDeadInvite(app)
+        XCTAssertTrue(app.buttons["Dismiss"].firstMatch.isHittable)
+        proof("dead-invite-largest-text")
+        let solo = app.buttons["duo.solo"].firstMatch
+        for _ in 0..<20 where !solo.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(solo.isHittable, "the step can't be reached under the note")
+    }
+
+    /// Opens a link as if tapped in a text, with the app as it was left, and waits for what it brings. `app.open` would start the app over.
+    private func tapLink(_ link: String, until shown: XCUIElement) {
+        XCUIDevice.shared.system.open(URL(string: link)!)
+        // Some versions of iOS ask first, however late on a slow machine.
+        let yes = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Open"].firstMatch
+        let end = Date().addingTimeInterval(patience)
+        var answered = false
+        while !shown.waitForExistence(timeout: 1), Date() < end { if !answered, yes.exists { yes.tap(); answered = true } }
+        XCTAssertTrue(shown.exists, "\(link) never got there")
+    }
+
+    /// Opens an old invite link and waits until the note can be touched.
+    private func openDeadInvite(_ app: XCUIApplication) {
+        let note = app.staticTexts["This invite has gone down the drain"].firstMatch
+        tapLink("poopalz://p/goneaway", until: note)
+        wait(for: "isHittable == true", on: note)
+    }
+
+    /// The same in first run: over the keyboard with your name half typed, and over the sheet on the pals step.
+    func testADeadInviteSaysSoInFirstRun() {
+        let app = launch()
+        signIn(app)
+        let name = app.textFields["profile.name"].firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: patience))
+        name.tap()
+        type("Ari", into: name)
+        openDeadInvite(app)
+        XCTAssertEqual(name.value as? String, "Ari", "what you typed stays")
+        proof("dead-invite-name")
+        app.buttons["Dismiss"].firstMatch.tap()
+        let suggestion = app.buttons["profile.suggestion"]
+        XCTAssertTrue(suggestion.waitForExistence(timeout: patience))
+        suggestion.tap()
+        let save = app.buttons["profile.save"]
+        wait(for: "isEnabled == true", on: save)
+        save.tap()
+        let another = app.buttons["duo.another"]
+        XCTAssertTrue(another.waitForExistence(timeout: patience))
+        another.tap()
+        app.buttons["invite.share"].tap()
+        let share = app.descendants(matching: .any)["Copy"].firstMatch
+        XCTAssertTrue(share.waitForExistence(timeout: patience))
+        openDeadInvite(app)
+        XCTAssertTrue(share.waitForNonExistence(timeout: patience), "the share sheet covers it")
+        app.buttons["Dismiss"].firstMatch.tap()
+        app.buttons["invite.text"].firstMatch.tap()
+        tapInFront(app.staticTexts, "Anna Haro")
+        tapInFront(app.staticTexts, "Kate Bell")
+        tapInFront(app.buttons, "Done")
+        let picks = app.buttons["picked.done"].firstMatch
+        XCTAssertTrue(picks.waitForExistence(timeout: patience))
+        openDeadInvite(app)
+        XCTAssertTrue(picks.waitForNonExistence(timeout: patience), "your picks cover it")
+        app.buttons["Dismiss"].firstMatch.tap()
+        app.buttons["duo.code"].tap()
+        XCTAssertTrue(app.textFields["pals.code"].firstMatch.waitForExistence(timeout: patience))
+        openDeadInvite(app)
+        XCTAssertTrue(app.textFields["pals.code"].firstMatch.waitForNonExistence(timeout: patience))
+        proof("dead-invite-duo")
     }
 
     /// He comes on, says something, has something to say about being poked, and none of it sends.
@@ -1311,9 +1418,10 @@ final class FirstDropUITests: XCTestCase {
             opener.tap()
             let any = app.buttons["react.any"]
             XCTAssertTrue(any.waitForExistence(timeout: patience))
-            // Asking whether it can be tapped fails the test while the ring springs open (#335). The taps below go by place.
-            waitUntilStill(any)
-            let corner = any.coordinate(withNormalizedOffset: .zero)
+            // Asking whether it can be tapped fails the test while the ring springs open (#335). So does asking where it is just as
+            // the words above the ring change, so the taps below go by where it came to rest.
+            let place = waitUntilStill(any)
+            let corner = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: place.minX, dy: place.minY))
             // Beside +, on the ring: the ring stays, so the next tap still finds it.
             corner.withOffset(CGVector(dx: 62, dy: 25)).tap()
             // Its corner is it too. XCTest sometimes picks that by itself (#228), and so can a finger.

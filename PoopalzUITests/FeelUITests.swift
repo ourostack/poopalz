@@ -108,6 +108,24 @@ final class FeelUITests: XCTestCase {
         XCTAssertLessThan(title.frame.minY, half - 100, "the sources weren't pulled up")
         look(app, at: title, "sources")
     }
+    /// The note about PostHog, which only somebody who joined before it sees. Once answered, it's gone.
+    func testTheNoteAboutPostHogReadsWell() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", "feed", "-PoopalzUntold", "YES"]
+        app.launch()
+        let fine = app.buttons["feed.postHog.ok"]
+        XCTAssertTrue(fine.waitForExistence(timeout: patience), "no note")
+        waitUntilStill(fine)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "note-posthog"
+        shot.lifetime = .keepAlways
+        add(shot)
+        let feel = OuroFeel(app)
+        feel.expect(feel.look())
+        fine.tap()
+        XCTAssertTrue(fine.waitForNonExistence(timeout: patience), "still there once answered")
+    }
     /// The same before you're signed in, up to a sign-in that fails: an error is where a program's own words get out.
     func testFirstRunReadsWell() {
         continueAfterFailure = false

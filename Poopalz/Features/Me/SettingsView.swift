@@ -66,7 +66,7 @@ struct SettingsView: View {
                 Toggle(isOn: $telemetry.isOn) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Help fix Poopalz").font(.poopalz(.subheadline, weight: .semibold)).foregroundStyle(Palette.cocoa)
-                        Text("Sends us crash reports, and totals like how many poos were sent today. Never your name, or anything from your private log.")
+                        Text("Sends us crash reports, and totals like how many poos were sent today. PostHog adds up some of them, but never the ones about poos. Never your name, or anything from your private log.")
                             .font(.poopalz(.footnote, weight: .regular))
                             .foregroundStyle(Palette.muted)
                     }
@@ -110,7 +110,11 @@ private struct WhereToggle: View {
 }
 
 /// What Settings asks before it does it.
-enum SettingsQuestion { case stopBackup, startBackupOver, forgetWhere, signOut, deleteLog, deleteAccount }
+enum SettingsQuestion: Equatable {
+    /// Another backup may be saved while it asks, so it holds the version it asked about.
+    case startBackupOver(losing: Int)
+    case stopBackup, forgetWhere, signOut, deleteLog, deleteAccount
+}
 
 extension View {
     /// On the page's whole stack, because a confirmation covers only the view it's on, and Back would show above it.
@@ -126,6 +130,8 @@ private struct SettingsQuestions: ViewModifier {
         Binding(get: { asking == question }, set: { if $0 { asking = question } else if asking == question { asking = nil } })
     }
 
+    private var losing: Int? { if case .startBackupOver(let version) = asking { version } else { nil } }
+
     func body(content: Content) -> some View {
         content
             .ouroConfirmDialog("Sign out?", isPresented: asks(.signOut),
@@ -135,19 +141,22 @@ private struct SettingsQuestions: ViewModifier {
             }
             .poopalzConfirm("Stop backing up?", isPresented: asks(.stopBackup), description: "We'll delete the backup. Your log stays on this phone, but a new phone won't get it.",
                             confirmLabel: "Stop", tone: .destructive) { try await model.turnOffBackup() }
-            .poopalzConfirm("Start over?", isPresented: asks(.startBackupOver), description: "This deletes the backup you can't open and backs up this phone's log instead. If your old phone still works, copy its key first.",
+            .poopalzConfirm("Start over?", isPresented: Binding(get: { losing != nil }, set: { if !$0, losing != nil { asking = nil } }), description: "This deletes the backup you can't open and backs up this phone's log instead. If your old phone still works, copy its key first.",
                             confirmLabel: "Delete the old backup", tone: .destructive) {
-                try await model.turnOnBackup(droppingBackup: true)
+                guard let losing else { return }
+                try await model.startBackupOver(losing: losing)
             }
             .poopalzConfirm("Forget where you've been?", isPresented: asks(.forgetWhere), description: "It takes every place out of your log and stops keeping new ones.",
                             confirmLabel: "Forget", tone: .destructive) {
                 model.forgetWhere()
+                await model.logSaved()
                 if model.logUnsaved { toast(AppModel.unsavedWords, tone: .destructive) }
             }
             .ouroConfirmDialog("Delete your whole log?", isPresented: asks(.deleteLog),
                                description: "Every drop, detail and picture goes, on all your phones. Your pals and account stay.",
                                confirmLabel: "Delete log", tone: .destructive) {
                 model.deleteLog()
+                await model.logSaved()
                 if model.logUnsaved { toast(AppModel.unsavedWords, tone: .destructive) } else { toast("Your log is gone. Fresh start!", tone: .secondary) }
             }
             .poopalzConfirm("Delete your account?", isPresented: asks(.deleteAccount),

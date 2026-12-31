@@ -74,6 +74,36 @@ check("one that failed on the fresh Mac has failed", ("failed", False), says(wit
 check("and one the fresh Mac never tested hasn't passed", (None, False), says(with_duo("cancelled", "skipped")))
 check("nor has one that was stopped while it ran", (None, False), says(with_duo("cancelled", "success", steps=[{}])))
 
+# again.holds_up: the run of f2598151 on 31 December 2026, which had failed and kept main's next run waiting for two hours (#568).
+FEEL = "Ouro Feel / Poopalz on iPhone 17"
+def holds(jobs, newer=(untested.PHONES, untested.TOUR)): return again.holds_up(jobs, lambda half: half in newer)
+def waits(**ends): return run_of(**ends) + [job(FEEL, None, "queued")]
+check("a run that failed and only waits for Macs stops for a newer one", True, holds(waits(site="failure", app="failure")))
+check("one that hasn't failed doesn't", False, holds(waits()))
+check("nor one whose tour failed: its app tests can still count", False, holds(waits(tour="failure")))
+check("nor one with a Mac at work", False, holds(waits(site="failure") + [job("PoopalzCore", None, "in_progress")]))
+check("nor one that has finished", False, holds(run_of(site="failure")))
+check("nor when the newer commit leaves the phones to it", False, holds(waits(site="failure"), [untested.TOUR]))
+half_done = [job(pick.PHONE, None, "queued"), job("Sites", "failure"), job("Duo tour / Duo tour / Poopalz on an iPhone Duo", None, "queued")]
+check("nor when it leaves the tour to it", False, holds(half_done, [untested.PHONES]))
+check("but a tour that has passed isn't lost", True, holds(waits(site="failure"), [untested.PHONES]))
+check("and one that was left out has nothing to lose", True, holds(waits(site="failure", tour="skipped"), [untested.PHONES]))
+check("a run without the phones is left alone", False, holds([job(pick.PHONE, "skipped"), job("Sites", "failure"), job("Workers", None, "queued")]))
+
+# again.ahead: which run it stops.
+def stops(**was):
+    old = {"id": 1, "head_sha": "a" * 40, "status": "queued", "run_attempt": 1, "event": "push", "html_url": "u", **was}
+    real, said = (pick.runs_on_main, pick.git, pick.api, again.gh, again.newer), []
+    pick.runs_on_main = lambda *_: [{**old, "id": 2, "status": "pending", "event": "push", "run_attempt": 1}, old]
+    pick.git, pick.api, again.newer = lambda *_: [], lambda _: {"jobs": waits(site="failure")}, lambda *_: True
+    again.gh = lambda *args: said.append(args[:3]) or "stopped"
+    try: again.ahead("o/r")
+    finally: pick.runs_on_main, pick.git, pick.api, again.gh, again.newer = real
+    return said
+check("the failed run ahead is stopped, by its own number", [("run", "cancel", "1")], stops())
+check("one started by hand isn't", [], stops(event="workflow_dispatch"))
+check("nor one that is going again, which queues apart", [], stops(run_attempt=2))
+
 # untested.py: which pushes to main need the phones.
 def ran(*shas): return [{"sha": s.rstrip("!"), "passed": s[-1] != "!", "again": False, "url": "u"} for s in shas]
 def ask(tested, half=untested.PHONES, **changed): return untested.needed(ran(*tested), lambda sha: changed[sha], half)[0]
@@ -82,8 +112,8 @@ check("nor when the app failed: running it again is again.py's to say", "no", as
 check("after a failure, a change that could be its fix does", "yes", ask(["a!"], a=["sites/com/index.html"]))
 check("and so does one to the tour's own scripts, for the tour", "yes", ask(["a!"], untested.TOUR, a=[".github/scripts/duo/pose.sh"]))
 check("which a site can't fix", "no", ask(["a!"], untested.TOUR, a=["sites/com/index.html", "distribution/x.json"]))
-check("nor can the pages the iPhone app doesn't draw yet", "no", ask(["a!"], untested.TOUR, a=["pages/web/src/main.tsx", "Packages/PoopalzPages/Package.swift"]))
-check("but the rules those pages share with it can", "yes", ask(["a!"], untested.TOUR, a=["pages/web/src/main.tsx", "Packages/PoopalzCore/Sources/PoopalzRules/Feed.swift"]))
+check("nor can the pages the iPhone app doesn't draw yet", "no", ask(["a!"], untested.TOUR, a=["pages/look.sh", "Packages/PoopalzPages/Package.swift"]))
+check("but the rules those pages share with it can", "yes", ask(["a!"], untested.TOUR, a=["pages/look.sh", "Packages/PoopalzCore/Sources/PoopalzRules/Feed.swift"]))
 check("a site change on an app nobody tested does", "yes", ask(["a"], a=["Poopalz/B.swift", "sites/com/index.html"]))
 check("an app change does", "yes", ask(["a"], a=["Poopalz/B.swift"]))
 check("a changed test does", "yes", ask(["a"], a=["PoopalzUITests/U.swift"]))
@@ -93,10 +123,10 @@ check("only the newest tested app counts", "yes", ask(["b", "a"], b=["Poopalz/B.
 # untested.py on pull requests: (the phones, the two-phone walk).
 def pr(*paths): return untested.proposed(paths)[0], untested.proposed(paths, [untested.WALK])[0]
 check("a pull request that changes only a site, or Ouro UI's record, takes no Mac", ("no", "no"), pr("sites/com/index.html", ".github/ouro-hx-installed.json", "api/README.md"))
-for path in (".github/workflows/deploy-workers.yml", ".github/workflows/phones.yml", ".github/scripts/testflight/untested.py", ".github/scripts/sites/large-text.mjs",
+for path in (".github/workflows/deploy-workers.yml", ".github/workflows/server-and-sites.yml", ".github/workflows/phones.yml", ".github/scripts/testflight/untested.py", ".github/scripts/sites/large-text.mjs",
              "scripts/how-its-going.mjs", "scripts/canary.mjs", "ouro-check.json"):
     check(f"one that changes {path}, which no phone job reads, takes no Mac", ("no", "no"), pr(path))
-check("nor does one to the pages the iPhone app doesn't draw yet", ("no", "no"), pr("pages/web/src/main.tsx", "Packages/PoopalzPages/Package.swift"))
+check("nor does one to the pages the iPhone app doesn't draw yet", ("no", "no"), pr("pages/look.sh", "Packages/PoopalzPages/Package.swift"))
 for path in ("api/src/index.ts", "scripts/walk-api.mjs", ".github/workflows/two-phones.yml"):
     check(f"one that changes {path} gets only the walk", ("no", "yes"), pr("api/README.md", path))
 for what, path in {"the app": "Poopalz/A.swift", "a test": "PoopalzTwoPhones/T.swift", "a folder nobody listed": "New/a", "the workflow they run in": ".github/workflows/ci.yml",

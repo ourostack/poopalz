@@ -16,11 +16,13 @@ import { LIMITS, clientIp, enforce } from "./ratelimit";
 import { addressOf, deleteSession, postSignIn, postSignInCode, postSignInEmail, revokeSignIns, signInWith } from "./signin";
 import { answered, dayOf, rise } from "./streaks";
 import { addOne, postDiagnostics, postEvents } from "./telemetry";
+import { readKeys } from "./lock";
 import { LONGEST_MS, WAITS_FOR_MS, comeBack, company, deleting, goIn, goToo, leave, reacted, visit, open, type MyDrop } from "./loo";
 import { Room, type Seated, type Waiting } from "./room";
 import { KINDS, POO_TYPES, REACTION_EMOJI, isPooType, normalizeEmoji, readable, type PooType } from "./types";
 import { Unsent } from "./unsent";
 import { openToWebApp } from "./web";
+import { readEndpoint } from "./webpush";
 
 export type { Env };
 export { Room, Unsent };
@@ -61,6 +63,8 @@ function isUniqueViolation(err: unknown): boolean {
 
 const handleTaken = (err: unknown) => String((err as Error)?.message ?? err).includes("accounts.handle");
 const takenError = (handle: string) => new ApiError(409, "handle_taken", `@${handle} is taken.`);
+const hasAccount = async (db: D1Database, { kind, subject }: Awaited<ReturnType<typeof signUpProof>>) =>
+  (await db.prepare("SELECT 1 FROM identities WHERE kind = ?1 AND subject = ?2").bind(kind, subject).first()) !== null;
 
 // ---------- handlers ----------
 
@@ -95,8 +99,13 @@ async function createAccount(c: Ctx): Promise<Response> {
       if (body.findable === true) await setFindable(c, account, true, true).catch((err) => console.error("findable at sign-up", err));
       return json({ id, token, name, handle, inviteCode, signIns: [proof.kind, ...(proof.email ? ["email"] : [])], findable: account.findable === 1, byPhone: account.findable === 1 && proof.kind === "phone", ...await ideasIds(c.env.DB, id).catch(() => null) }, 201);
     } catch (err) {
-      if (chosen && handleTaken(err)) throw takenError(chosen);
-      if (alreadyHasAccount(err)) throw new ApiError(409, "identity_taken", "You already have an account. Sign in again to open it.");
+      const clash = chosen !== undefined && handleTaken(err);
+      // A second try can overtake a first whose answer never arrived, and then the handle in the way is their own.
+      // Their account used up the proof, and `proof_expired` is what every build answers with the sign-in page.
+      if (alreadyHasAccount(err) || (clash && (await hasAccount(c.env.DB, proof)))) {
+        throw new ApiError(401, "proof_expired", "You already have an account. Sign in again to open it.");
+      }
+      if (clash) throw takenError(chosen);
       if (!isUniqueViolation(err)) throw err;
     }
   }
@@ -195,11 +204,22 @@ const APNS_TOKEN = /^[0-9a-fA-F]{32,200}$/;
 /** Firebase says only that a token is text. Today's have letters, digits, `:`, `-` and `_`. */
 const FCM_TOKEN = /^[A-Za-z0-9_:.-]{20,1024}$/;
 
-/** What to register: an iPhone's `apnsToken` and `environment`, or an Android phone's `fcmToken`. */
-function readDevice(body: Record<string, unknown>): Device {
+/** What to register: an iPhone's `apnsToken` and `environment`, an Android phone's `fcmToken` and `keys`, or a browser's `subscription`. */
+async function readDevice(body: Record<string, unknown>): Promise<Device> {
+  const keys = async (from: unknown) => {
+    const found = await readKeys(from);
+    if (!found) throw new ApiError(400, "invalid_keys", "Pushes to it have to be locked: keys must be {p256dh, auth}, as in a browser's push subscription.");
+    return JSON.stringify(found);
+  };
+  if (body.subscription !== undefined) {
+    const subscription = (body.subscription ?? {}) as Record<string, unknown>;
+    const endpoint = readEndpoint(subscription.endpoint);
+    if (!endpoint) throw new ApiError(400, "invalid_subscription", "subscription must be a browser's push subscription, from a push service we know.");
+    return { apns_token: endpoint, environment: "web", keys: await keys(subscription.keys) };
+  }
   if (body.fcmToken !== undefined) {
     if (typeof body.fcmToken !== "string" || !FCM_TOKEN.test(body.fcmToken)) throw new ApiError(400, "invalid_fcm_token", "fcmToken must be a Firebase registration token.");
-    return { apns_token: body.fcmToken, environment: "fcm" };
+    return { apns_token: body.fcmToken, environment: "fcm", keys: await keys(body.keys) };
   }
   const apnsToken = typeof body.apnsToken === "string" ? body.apnsToken.trim().toLowerCase() : "";
   if (!APNS_TOKEN.test(apnsToken)) throw new ApiError(400, "invalid_apns_token", "apnsToken must be a hex APNs device token.");
@@ -210,20 +230,26 @@ function readDevice(body: Record<string, unknown>): Device {
   return { apns_token: apnsToken, environment };
 }
 
+/** Nobody has more browsers than this, and each one makes everybody's push to them slower. */
+const MOST_BROWSERS = 10;
+
 async function putDevice(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
-  const device = readDevice(await readJson(c.request));
+  const device = await readDevice(await readJson(c.request));
   // A token belongs to one install; if it moved accounts, it moves with it.
-  await c.env.DB.prepare(
-    `INSERT INTO devices (apns_token, account_id, environment, updated_at) VALUES (?1, ?2, ?3, ?4)
+  const db = c.env.DB;
+  const put = db.prepare(
+    `INSERT INTO devices (apns_token, account_id, environment, updated_at, keys) VALUES (?1, ?2, ?3, ?4, ?5)
      ON CONFLICT(apns_token) DO UPDATE SET account_id = excluded.account_id,
-       environment = excluded.environment, updated_at = excluded.updated_at`,
+       environment = excluded.environment, updated_at = excluded.updated_at, keys = excluded.keys`,
   )
-    .bind(device.apns_token, account.id, device.environment, nowIso())
-    .run();
+    .bind(device.apns_token, account.id, device.environment, nowIso(), device.keys ?? null);
+  const drop = db.prepare(`DELETE FROM devices WHERE account_id = ?1 AND environment = 'web' AND apns_token NOT IN
+    (SELECT apns_token FROM devices WHERE account_id = ?1 AND environment = 'web' ORDER BY updated_at DESC, rowid DESC LIMIT ${MOST_BROWSERS})`).bind(account.id);
+  await db.batch(device.environment === "web" ? [put, drop] : [put]);
   later(c, () => sendMissed(c.env, account.id, device));
   const { apns_token: token, environment } = device;
-  return json({ device: environment === "fcm" ? { fcmToken: token } : { apnsToken: token, environment } }, 201);
+  return json({ device: environment === "fcm" ? { fcmToken: token } : environment === "web" ? { endpoint: token } : { apnsToken: token, environment } }, 201);
 }
 
 async function deleteDevice(c: Ctx): Promise<Response> {

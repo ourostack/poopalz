@@ -13,6 +13,41 @@ struct IdeaBoardPage: View {
     }
 }
 
+/// Under a finished thing: "Your idea" and what you asked for until you leave, or once that it's new. Two lines at most, because a
+/// shut Duo has no room under the wheel for Ouro UI's bigger frame. Put it up only as its page comes to the front: behind another
+/// tab iOS says it came and went in one go, and it would be gone before you got there.
+struct IdeaCaption: View {
+    @Environment(AppModel.self) private var model
+    let place: IdeaPlace
+    /// Without its frame where even that is too tall.
+    var isFramed = true
+
+    var body: some View {
+        if let landing = model.ideas?.landing, landing.spot == place.rawValue {
+            words(landing)
+                .font(.poopalz(.footnote, weight: .regular))
+                .foregroundStyle(Palette.cocoa)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .padding(.horizontal, isFramed ? 14 : 0)
+                .padding(.vertical, isFramed ? 7 : 0)
+                .background(isFramed ? Palette.card : .clear, in: .rect(cornerRadius: 4))
+                .overlay { if isFramed { RoundedRectangle(cornerRadius: 4).strokeBorder(Palette.brown, lineWidth: 3) } }
+                .accessibilityIdentifier("idea.caption")
+                .onAppear { model.captionAppeared() }
+                .onDisappear { model.captionDisappeared(from: place) }
+        } else {
+            IdeasSpotCaption(place.rawValue, model.ideas).accessibilityIdentifier("idea.new")
+        }
+    }
+
+    private func words(_ landing: Ideas.Landing) -> Text {
+        let whose = Text(landing.isYours ? "Your idea" : "You wanted this too").fontWeight(.heavy)
+        guard let words = landing.words else { return whose }
+        return Text("\(whose): \(words.split(whereSeparator: \.isWhitespace).joined(separator: " "))")
+    }
+}
+
 /// "Got an idea?" on Me, with a line under it when there's news. Nothing opens by itself.
 struct IdeasMeRow: View {
     @Environment(AppModel.self) private var model

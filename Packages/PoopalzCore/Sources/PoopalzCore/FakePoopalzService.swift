@@ -134,6 +134,16 @@ public actor FakePoopalzService: PoopalzService {
 
     public func setOffline(_ offline: Bool) { self.offline = offline }
 
+    private var losesProfileAnswer = false
+    /// The next new account or profile change is saved, and the phone never hears. `holdAnswers` keeps it waiting first.
+    public func loseNextProfileAnswer() { losesProfileAnswer = true }
+    private func answerProfile() async throws -> Account {
+        guard losesProfileAnswer else { return account! }
+        losesProfileAnswer = false
+        await answer()
+        throw PoopalzServiceError.unreachable
+    }
+
     /// Signs someone else in, as when the phone's token changes hands.
     public func setAccount(_ account: Account?) { self.account = account }
 
@@ -158,7 +168,7 @@ public actor FakePoopalzService: PoopalzService {
     /// How many calls are waiting for their answer.
     public var heldCount: Int { held.count }
 
-    /// Holds the answers to new and failing drops, invites and findable until it's turned off, as on a slow connection.
+    /// Holds the answers to new and failing drops, invites, who an invite is from, adding them, and findable until it's turned off, as on a slow connection.
     public func holdAnswers(_ on: Bool) {
         holding = on
         guard !on else { return }
@@ -168,6 +178,9 @@ public actor FakePoopalzService: PoopalzService {
 
     /// Gives the answer held longest, and goes on holding the rest.
     public func answerOne() { if !held.isEmpty { held.removeFirst().resume() } }
+
+    /// From now on nothing more is held. What already is stays held.
+    public func holdNoMoreAnswers() { holding = false }
 
     private var holdingBackups = false
     private var heldBackups: [CheckedContinuation<Void, Never>] = []
@@ -190,6 +203,26 @@ public actor FakePoopalzService: PoopalzService {
     public func letBackupsGo() {
         for answer in heldBackups { answer.resume() }
         heldBackups = []
+    }
+
+    public enum LogChange: Sendable { case save, delete }
+    private var holdingNext: LogChange?
+    private var heldLanded: CheckedContinuation<Void, Never>?
+    public var isHoldingLanded: Bool { heldLanded != nil }
+
+    /// Holds the answer to the next save or delete of the locked log once it has landed.
+    public func holdNext(_ change: LogChange) { holdingNext = change }
+
+    public func letLandedGo() {
+        holdingNext = nil
+        heldLanded?.resume()
+        heldLanded = nil
+    }
+
+    private func answerLanded(_ change: LogChange) async {
+        guard holdingNext == change else { return }
+        holdingNext = nil
+        await withCheckedContinuation { heldLanded = $0 }
     }
 
     private func answerBackup() async { if holdingBackups { await withCheckedContinuation { heldBackups.append($0) } } }
@@ -244,6 +277,8 @@ public actor FakePoopalzService: PoopalzService {
     private var lastAddress = ""
     /// Everything counted so far.
     public private(set) var counted: [ProductEvent] = []
+    /// Those of them from somebody who had been told about PostHog. The server decides which of these it gets.
+    public private(set) var shared: [ProductEvent] = []
 
     public func onLink(_ open: @escaping @Sendable (URL) -> Void) { onLink = open }
 
@@ -278,10 +313,11 @@ public actor FakePoopalzService: PoopalzService {
 
     public func signOut(apnsToken: String?) async throws { try check() }
 
-    public func count(_ event: ProductEvent, build: String) async throws {
+    public func count(_ event: ProductEvent, build: String, told: Bool) async throws {
         requestCount += 1
         if offline { throw PoopalzServiceError.unreachable }
         counted.append(event)
+        if told { shared.append(event) }
     }
 
     public func sendDiagnostic(_ report: Data) async -> Int? {
@@ -293,12 +329,14 @@ public actor FakePoopalzService: PoopalzService {
         try check(signedIn: false)
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw PoopalzServiceError.api(status: 400, code: "invalid_name", message: "Pick a name first.") }
+        // Making an account uses the sign-in up.
+        guard account == nil else { throw PoopalzServiceError.api(status: 401, code: "proof_expired", message: "You already have an account. Sign in again to open it.") }
         try checkFree(handle)
         let created = Account(id: makeID("me"), token: "fake-token", name: trimmed, handle: handle, inviteCode: "pal\(nextID % 100)", signIns: [way], findable: findable, byPhone: findable && way == "phone",
                               ideasCode: Self.ideasCode())
         account = created
         if let waiting = logs.removeValue(forKey: "") { logs[created.id] = waiting }
-        return created
+        return try await answerProfile()
     }
 
     public func me() async throws -> Account {
@@ -319,6 +357,8 @@ public actor FakePoopalzService: PoopalzService {
 
     public func checkHandle(_ handle: String) async throws -> HandleCheck {
         try check(signedIn: false)
+        // Nobody signs in to ask, so your own is taken too.
+        if handle == account?.handle { return HandleCheck(available: false, reason: "@\(handle) is taken.", suggestion: "\(handle)2") }
         do { try checkFree(handle) } catch PoopalzServiceError.api(_, let code, let message) {
             return HandleCheck(available: false, reason: message, suggestion: code == "handle_taken" ? "\(handle)2" : nil)
         }
@@ -327,6 +367,7 @@ public actor FakePoopalzService: PoopalzService {
 
     public func inviter(code: String) async throws -> Inviter {
         try check(signedIn: false)
+        await answer()
         guard let pal = invites[code.lowercased()] else {
             throw PoopalzServiceError.api(status: 404, code: "invite_not_found", message: "No pal has that invite code.")
         }
@@ -340,7 +381,7 @@ public actor FakePoopalzService: PoopalzService {
             account!.handle = handle
         }
         account!.name = name
-        return account!
+        return try await answerProfile()
     }
 
     public func deleteMe() async throws {
@@ -357,9 +398,10 @@ public actor FakePoopalzService: PoopalzService {
 
     public func addPal(inviteCode: String) async throws -> Pal {
         try check()
+        await answer()
         if inviteCode.lowercased() == account?.inviteCode { throw PoopalzServiceError.api(status: 400, code: "self", message: "That's your own code, silly.") }
         guard var pal = invites[inviteCode.lowercased()] else {
-            throw PoopalzServiceError.api(status: 404, code: "not_found", message: "No pal has that code.")
+            throw PoopalzServiceError.api(status: 404, code: "invite_not_found", message: "No pal has that invite code.")
         }
         pal.since = Date()
         if !palList.contains(where: { $0.id == pal.id }) { palList.append(pal) }
@@ -375,6 +417,7 @@ public actor FakePoopalzService: PoopalzService {
 
         func backedUpLog() async throws -> LockedLog? { try await api.backedUpLog(of: id) }
         func backUpLog(_ blob: String, keyID: String, base: Int) async throws -> Int { try await api.backUpLog(blob, keyID: keyID, base: base, of: id) }
+        func replaceBackedUpLog(version: Int, with blob: String, keyID: String) async throws -> Int { try await api.replaceBackedUpLog(version: version, with: blob, keyID: keyID, of: id) }
         func deleteBackedUpLog(version: Int) async throws { try await api.deleteBackedUpLog(version: version, of: id) }
         func bowlKeys() async throws -> BowlKeys { try await api.bowlKeys(of: id) }
         func addBowlKey(_ key: String) async throws { try await api.addBowlKey(key, of: id) }
@@ -384,6 +427,7 @@ public actor FakePoopalzService: PoopalzService {
     public nonisolated func lockedLogOfThisSession() -> any LockedLogService { Session(api: self, id: signedInID.token()) }
     public func backedUpLog() async throws -> LockedLog? { try await backedUpLog(of: account?.id) }
     public func backUpLog(_ blob: String, keyID: String, base: Int) async throws -> Int { try await backUpLog(blob, keyID: keyID, base: base, of: account?.id) }
+    public func replaceBackedUpLog(version: Int, with blob: String, keyID: String) async throws -> Int { try await replaceBackedUpLog(version: version, with: blob, keyID: keyID, of: account?.id) }
     public func deleteBackedUpLog(version: Int) async throws { try await deleteBackedUpLog(version: version, of: account?.id) }
 
     public func bowlKeys() async throws -> BowlKeys { try await bowlKeys(of: account?.id) }
@@ -443,31 +487,51 @@ public actor FakePoopalzService: PoopalzService {
         if base == 0 { lastVersion += 1000 }
         let version = base == 0 ? lastVersion : base + 1
         logs[id] = LockedLog(version: version, keyId: keyID, blob: blob)
+        await answerLanded(.save)
         return version
+    }
+
+    private func replaceBackedUpLog(version: Int, with blob: String, keyID: String, of id: String?) async throws -> Int {
+        let id = try signedIn(id)
+        await answerBackup()
+        let trouble = startOverTrouble
+        startOverTrouble = nil
+        if trouble == .neverArrives { throw PoopalzServiceError.unreachable }
+        if trouble == .landsLate {
+            lateStartOver = (id, version, LockedLog(version: version + 1, keyId: keyID, blob: blob))
+            throw PoopalzServiceError.unreachable
+        }
+        guard logs[id]?.version == version else { throw Self.conflict }
+        logs[id] = LockedLog(version: version + 1, keyId: keyID, blob: blob)
+        if trouble == .signalGone { offline = true }
+        if trouble != nil { throw PoopalzServiceError.unreachable }
+        return version + 1
     }
 
     private func deleteBackedUpLog(version: Int, of id: String?) async throws {
         let id = try signedIn(id)
-        let trouble = deleteTrouble
-        deleteTrouble = nil
-        guard trouble != .refused, logs[id] == nil || logs[id]?.version == version else { throw Self.conflict }
-        if trouble == .neverArrives { throw PoopalzServiceError.unreachable }
+        guard logs[id] == nil || logs[id]?.version == version else { throw Self.conflict }
         logs[id] = nil
-        if trouble == .signalGone { offline = true }
-        if trouble != nil { throw PoopalzServiceError.unreachable }
+        await answerLanded(.delete)
     }
 
-    public enum DeleteTrouble: Sendable {
-        /// Another phone saved first.
-        case refused
+    public enum StartOverTrouble: Sendable {
         case neverArrives
+        /// The phone gives up waiting, and it lands at `landLateStartOver()`.
+        case landsLate
         /// It lands, and the phone never hears. With `signalGone` the phone is offline after it.
         case replyLost, signalGone
     }
 
-    private var deleteTrouble: DeleteTrouble?
-    /// What goes wrong with the next delete of a backup.
-    public func failNextDelete(_ trouble: DeleteTrouble) { deleteTrouble = trouble }
+    private var startOverTrouble: StartOverTrouble?
+    /// What goes wrong the next time a backup is started over.
+    public func failNextStartOver(_ trouble: StartOverTrouble) { startOverTrouble = trouble }
+
+    private var lateStartOver: (id: String, losing: Int, log: LockedLog)?
+    public func landLateStartOver() {
+        if let late = lateStartOver, logs[late.id]?.version == late.losing { logs[late.id] = late.log }
+        lateStartOver = nil
+    }
 
     private static let conflict = PoopalzServiceError.api(status: 409, code: "log_conflict", message: "Another phone saved this log first. Read it again.")
 

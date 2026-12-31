@@ -1,0 +1,50 @@
+# The pages in Packages/PoopalzPages on iPhone, on made-up data. It isn't the app in the App Store.
+name: Pages
+options:
+  bundleIdPrefix: com.poopalz.pages
+  deploymentTarget:
+    iOS: "26.0"
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    CODE_SIGN_IDENTITY: "-"
+    CODE_SIGN_STYLE: Manual
+    GENERATE_INFOPLIST_FILE: YES
+packages:
+  PoopalzPages:
+    path: ../../Packages/PoopalzPages
+  OuroUIApple:
+    url: https://github.com/ourostack/ouro-ui-apple
+    revision: 2e5b54476342e8567ddacb1e6cd52436c7cf2473 # the first commit on main with OuroScreen, until a release has it
+targets:
+  Pages:
+    type: application
+    platform: iOS
+    sources: [Sources]
+    dependencies:
+      - package: PoopalzPages
+        product: PoopalzPages
+      - package: OuroUIApple
+        products: [OuroA2UI, OuroApp, OuroHX]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.poopalz.pages
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        TARGETED_DEVICE_FAMILY: "1"
+    info:
+      path: Pages.plist
+      properties:
+        CFBundleURLTypes: [{ CFBundleURLSchemes: [poopalz-pages] }] # poopalz-pages://open/toilet opens The Toilet
+  PagesTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Tests]
+    dependencies:
+      - target: Pages
+schemes:
+  Pages:
+    build:
+      targets:
+        Pages: all
+    test:
+      targets: [PagesTests]

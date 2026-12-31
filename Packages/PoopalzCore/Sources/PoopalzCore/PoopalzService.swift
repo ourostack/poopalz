@@ -6,6 +6,8 @@ public protocol LockedLogService: Sendable {
     func backedUpLog() async throws -> LockedLog?
     /// Saves it if nobody has since `base`, the version last read (0 for none). Returns the new version.
     func backUpLog(_ blob: String, keyID: String, base: Int) async throws -> Int
+    /// Swaps exactly this version for one locked with a new key. Returns the new version.
+    func replaceBackedUpLog(version: Int, with blob: String, keyID: String) async throws -> Int
     func deleteBackedUpLog(version: Int) async throws
     /// Your public keys and your pals', by account id.
     func bowlKeys() async throws -> BowlKeys
@@ -37,7 +39,8 @@ public protocol PoopalzService: LockedLogService {
     /// Throws `handle_taken` or `invalid_handle` when the handle can't be used; the proof is still good then.
     /// `findable` is whether pals can find them by what they signed up with, as they left the switch.
     func createAccount(name: String, handle: String, proof: String, findable: Bool) async throws -> Account
-    func count(_ event: ProductEvent, build: String) async throws
+    /// `told`: whoever is here has been told that PostHog gets the day's totals.
+    func count(_ event: ProductEvent, build: String, told: Bool) async throws
     /// Sends one crash or hang report and gives the HTTP status, or nil when offline.
     func sendDiagnostic(_ report: Data) async -> Int?
     /// Is a handle free? Needs no account.
@@ -140,6 +143,12 @@ public enum PoopalzServiceError: Error, Equatable, Sendable, LocalizedError {
         return false
     }
 
+    /// Poopalz knows of no such invite, so asking again won't help. A 404 from anything in between doesn't count.
+    public var isUnknownInvite: Bool {
+        if case .api(_, let code, _) = self { return code == "invite_not_found" }
+        return false
+    }
+
     /// True when the sign-in behind a new account ran out, so it has to be done again.
     public var isProofExpired: Bool {
         if case .api(_, "proof_expired", _) = self { return true }
@@ -200,7 +209,7 @@ public struct HTTPPoopalzService: PoopalzService {
     private struct SignInBody: Encodable { var apple: AppleBody?; var code: String?; var link: String?; var verifier: String? }
     private struct SignInAnswer: Decodable { var token: String?; var me: Account?; var proof: String?; var foundBy: [String]? }
     private struct CodeBody: Encodable { var to: String; var challenge: String }
-    private struct EventBody: Encodable { var name: ProductEvent; var build: String }
+    private struct EventBody: Encodable { var name: ProductEvent; var build: String; var told: Bool? }
     private struct ProfileBody: Encodable { var name: String; var handle: String?; var proof: String?; var findable: Bool? }
     private struct BlockBody: Encodable { var id: String?; var loo: String?; var seat: Int?; var report: Bool; var drop: String?; var picture: String? }
     private struct PictureAnswer: Decodable { var id: String }
@@ -263,8 +272,8 @@ public struct HTTPPoopalzService: PoopalzService {
         tokens.setToken(nil)
     }
 
-    public func count(_ event: ProductEvent, build: String) async throws {
-        _ = try await raw("POST", "/v1/events", body: EventBody(name: event, build: build), authorized: false)
+    public func count(_ event: ProductEvent, build: String, told: Bool) async throws {
+        _ = try await raw("POST", "/v1/events", body: EventBody(name: event, build: build, told: told ? true : nil), authorized: false)
     }
 
     public func sendDiagnostic(_ report: Data) async -> Int? {
@@ -319,7 +328,7 @@ public struct HTTPPoopalzService: PoopalzService {
     }
 
     private struct LogBody: Decodable { var log: LockedLog? }
-    private struct NewLog: Encodable { var baseVersion: Int; var keyId: String; var blob: String }
+    private struct NewLog: Encodable { var baseVersion: Int; var keyId: String; var blob: String; var startOver: Bool? }
     private struct SavedLog: Decodable { var version: Int }
 
     public func lockedLogOfThisSession() -> any LockedLogService {
@@ -333,6 +342,11 @@ public struct HTTPPoopalzService: PoopalzService {
 
     public func backUpLog(_ blob: String, keyID: String, base: Int) async throws -> Int {
         let saved: SavedLog = try await send("PUT", "/v1/log", body: NewLog(baseVersion: base, keyId: keyID, blob: blob))
+        return saved.version
+    }
+
+    public func replaceBackedUpLog(version: Int, with blob: String, keyID: String) async throws -> Int {
+        let saved: SavedLog = try await send("PUT", "/v1/log", body: NewLog(baseVersion: version, keyId: keyID, blob: blob, startOver: true))
         return saved.version
     }
 

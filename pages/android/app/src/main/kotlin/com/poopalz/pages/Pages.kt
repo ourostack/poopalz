@@ -11,6 +11,8 @@ import bot.ouro.ui.app.OuroAppScreen
 import bot.ouro.ui.app.OuroBrain
 import bot.ouro.ui.app.OuroPacket
 import bot.ouro.ui.hx.OuroTheme
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 class PagesApp : Application() {
     val pages by lazy { OuroApp(this, onProblem = { Log.e("PAGES", "problem $it") }) { SwiftBrain() } }
@@ -31,10 +33,24 @@ class PagesActivity : ComponentActivity() {
 /** The rules and pages in Packages/PoopalzPages. */
 class SwiftBrain : OuroBrain {
     override suspend fun reply(message: OuroPacket): OuroPacket =
-        OuroPacket(checkNotNull(on(message.json.encodeToByteArray())) { "The Swift brain couldn't read a message." }.decodeToString(), emptyList())
+        unframed(checkNotNull(on(framed(message))) { "The Swift brain couldn't read a message." })
 
     companion object {
         init { System.loadLibrary("PagesDoor") }
         @JvmStatic external fun on(message: ByteArray): ByteArray?
     }
+}
+
+/** One run of bytes, as `Packet(framed:)` in Packages/PoopalzPages has it. */
+private fun framed(packet: OuroPacket): ByteArray {
+    val parts = listOf(packet.json.encodeToByteArray()) + packet.bytes
+    val all = ByteBuffer.allocate(parts.sumOf { 4 + it.size }).order(ByteOrder.LITTLE_ENDIAN)
+    parts.forEach { all.putInt(it.size).put(it) }
+    return all.array()
+}
+
+private fun unframed(framed: ByteArray): OuroPacket {
+    val all = ByteBuffer.wrap(framed).order(ByteOrder.LITTLE_ENDIAN)
+    val parts = buildList { while (all.hasRemaining()) add(ByteArray(all.getInt()).also { all.get(it) }) }
+    return OuroPacket(parts.first().decodeToString(), parts.drop(1))
 }

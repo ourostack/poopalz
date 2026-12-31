@@ -1,5 +1,6 @@
 ---
 import Site from "@/layouts/Site.astro";
+import { strangersCan, strangersCant } from "@/strangers";
 import { Button } from "@/components/ouro/button/button";
 import "../styles/site.css";
 ---
@@ -46,6 +47,8 @@ import "../styles/site.css";
       <p class="clock">9:41</p>
       <ol data-lock aria-live="polite">
         <li><div class="notice"><img src="/img/app-icon.webp" alt="" width="144" height="144"><b>Poopalz <small>now</small></b><span>💩 Oren dropped a good ol' poo. A classic. 💩</span></div></li>
+        <li><div class="notice"><img src="/img/app-icon.webp" alt="" width="144" height="144"><b>Poopalz <small>20m ago</small></b><span>☕️ The coffee kicked in. David has taken the throne. 💩</span></div></li>
+        <li><div class="notice"><img src="/img/app-icon.webp" alt="" width="144" height="144"><b>Poopalz <small>1h ago</small></b><span>👌 Chef's kiss! Josh just landed the perfect poo. 💩</span></div></li>
       </ol>
     </div>
   </div>
@@ -58,7 +61,7 @@ import "../styles/site.css";
       <p class="ouro-lede">That's the feed. See who's gone, what they dropped and what they had to say about it, and send a high-five back.</p>
       <p>Nobody in there yet? Send a pal your invite link from the app, and they join you once they have it too. One of them goes a lot? Mute them, and they won't know.</p>
     </div>
-    <ul class="shots">
+    <ul class="shots" tabindex="0" aria-label="Pictures of the app">
   <li><picture><source srcset="/img/app/dropped-night.webp" media="(prefers-color-scheme: dark)"><img class="shot" src="/img/app/dropped.webp" alt="The app saying Dropped! and that three pals have been told" width="750" height="1631"></picture><p>Dropped. Your pals know.</p></li>
   <li><picture><source srcset="/img/app/toilet-night.webp" media="(prefers-color-scheme: dark)"><img class="shot" src="/img/app/toilet.webp" alt="The Toilet, the app's feed, with drops from three pals" width="750" height="1631"></picture><p>The Toilet, with everybody in it.</p></li>
 </ul>
@@ -66,17 +69,18 @@ import "../styles/site.css";
 </section>
 
 <section aria-labelledby="private-h">
-  <div class="ouro-page split">
-    <ul class="shots">
-  <li><picture><source srcset="/img/app/details-night.webp" media="(prefers-color-scheme: dark)"><img class="shot" src="/img/app/details.webp" alt="A poo in the private log: its shape, anything you noticed and what you had the day before" width="750" height="1631"></picture><p>Say how it went.</p></li>
-  <li><picture><source srcset="/img/app/log-night.webp" media="(prefers-color-scheme: dark)"><img class="shot" src="/img/app/log.webp" alt="Your log: a week of poos, with the shape beside two of them" width="750" height="1631"></picture><p>Look back whenever you like.</p></li>
-</ul>
+  <div class="ouro-page split pictures-first">
     <div>
       <h2 id="private-h">Some of it's just between you and your bowels</h2>
       <p class="ouro-lede">Keep a private log: the shape, the color, whether it hurt. Good to have if you ever need to show a doctor.</p>
-      <p>Your phone locks those details before backing them up, and we never get the key. What you send to pals is different: they can see it, and so can we. <a href="https://poopalz.org/privacy">Here's all of it, in plain words</a>, including <a href="https://poopalz.org/privacy#strangers">what strangers on the loo can see</a>.</p>
+      <p>Your phone locks those details before backing them up, and we never get the key, so we can't read them.</p>
+      <p>What you send your pals isn't locked, so we can see it too. And when you're on the loo in the app, strangers can turn up. They can't see {strangersCant}. They can see {strangersCan}. <a href="https://poopalz.org/privacy">The rest of it, in plain words</a>.</p>
       <p>Wondering whether yours looks right? <a href="https://poopalz.org/">See what's normal</a>.</p>
     </div>
+    <ul class="shots" tabindex="0" aria-label="Pictures of the app">
+  <li><picture><source srcset="/img/app/details-night.webp" media="(prefers-color-scheme: dark)"><img class="shot" src="/img/app/details.webp" alt="A poo in the private log: its shape, anything you noticed and what you had the day before" width="750" height="1631"></picture><p>Say how it went.</p></li>
+  <li><picture><source srcset="/img/app/log-night.webp" media="(prefers-color-scheme: dark)"><img class="shot" src="/img/app/log.webp" alt="Your log: a week of poos, with the shape beside two of them" width="750" height="1631"></picture><p>Look back whenever you like.</p></li>
+</ul>
   </div>
 </section>
 
