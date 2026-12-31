@@ -14,8 +14,9 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request ends its old run. On main each push has its own, so none of them ends another's.
 concurrency:
-  group: the-toilet-${{ github.event.pull_request.number || github.ref }}
+  group: the-toilet-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -120,6 +121,10 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.pages != 'no' }}
     runs-on: macos-26
     timeout-minutes: 45
+    # Pushes to main can come faster than a Mac does, so they take turns with one, and each gets its pictures.
+    concurrency:
+      group: the-toilet-iphone-${{ github.event.pull_request.number || github.ref }}
+      queue: max
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/select-xcode
