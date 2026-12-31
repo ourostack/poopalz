@@ -91,8 +91,7 @@ main > section > .ouro-page > h2:first-child, main h2:first-child { margin-top: 
 .shots { display: grid; grid-template-columns: 1fr 1fr; gap: calc(var(--spacing) * 4) calc(var(--spacing) * 6); margin: 0; padding: 0; list-style: none; }
 .shots li { margin: 0; text-align: center; }
 .shots p { margin: calc(var(--spacing) * 3) 0 0; }
-.shots .shot { border-radius: var(--radius-ouro-2xl); }
-@media (min-width: 640px) { .shots .shot { border-radius: var(--radius-ouro-4xl); } }
+@media (width < 640px) { .shots .shot { border-radius: var(--radius-ouro-2xl); } }
 
 /* The high-five: when you press the pals. SVG elements transform from the viewBox's 0 0 unless told otherwise, so each
    animated group gets transform-box: fill-box and an explicit origin: a pal pivots on its own feet, the lines on the hands. */
