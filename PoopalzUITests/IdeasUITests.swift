@@ -5,10 +5,10 @@ import XCTest
 final class IdeasUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
-    private func launch(_ extra: [String] = []) -> XCUIApplication {
+    private func launch(_ extra: [String] = [], tab: String = "me") -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES",
-                               "-PoopalzSeedLog", "YES", "-PoopalzTab", "me"] + extra
+                               "-PoopalzSeedLog", "YES", "-PoopalzTab", tab] + extra
         app.launch()
         return app
     }
@@ -70,6 +70,55 @@ final class IdeasUITests: XCTestCase {
         tap(app.buttons["Take it down"].firstMatch, in: app)
         XCTAssertTrue(app.staticTexts["Yours"].waitForNonExistence(timeout: patience), "it's still there")
         proof(app, "ideas-7-taken-down")
+    }
+
+    /// Me says yours is in. A tap goes to it, with your words under it until you leave. It starts on the wheel, as opening the
+    /// app does, because a wheel that's already there behind Me is told less when you come back to it.
+    func testYoursOpensWhereItIs() {
+        let app = launch(["-PoopalzIdeaIsIn", "yours"], tab: "wheel")
+        let wheel = app.buttons["wheel.drop"].firstMatch, caption = app.descendants(matching: .any)["idea.caption"].firstMatch
+        XCTAssertTrue(wheel.waitForExistence(timeout: patience))
+        app.buttons["Me"].firstMatch.tap()
+        XCTAssertTrue(says("It's in: a poo with a little hat", in: app).waitForExistence(timeout: patience), "Me doesn't say it's in")
+        XCTAssertFalse(wheel.isHittable, "it opened by itself")
+        openTheIdeaBoard(in: app)
+        XCTAssertTrue(caption.waitForExistence(timeout: patience), "nothing at the wheel says it was your idea")
+        XCTAssertEqual(caption.label, "Your idea: a poo with a little hat")
+        XCTAssertTrue(wheel.isHittable && caption.isHittable, "it's off the screen")
+        sleep(3)
+        XCTAssertTrue(caption.exists, "it went while you were looking at it")
+        proof(app, "ideas-in-1-yours-at-the-wheel")
+        app.buttons["Me"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["me.ideas"].firstMatch.waitForExistence(timeout: patience))
+        XCTAssertFalse(says("It's in:", in: app).exists, "it's still news")
+        sleep(3)
+        app.buttons["Drop"].firstMatch.tap()
+        _ = sendInItsPlace(in: app)
+        XCTAssertFalse(caption.exists, "it's still framed the next time")
+        // The board still has the way there.
+        app.buttons["Me"].firstMatch.tap()
+        openTheIdeaBoard(in: app)
+        tap(app.buttons["Show me"].firstMatch, in: app)
+        XCTAssertTrue(caption.waitForExistence(timeout: patience), "Show me didn't go there")
+    }
+
+    /// Somebody else's gets one line under the thing, once.
+    func testSomebodyElsesIsNewOnce() {
+        let app = launch(["-PoopalzIdeaIsIn", "new"], tab: "wheel")
+        let line = app.staticTexts["New: his little hat"].firstMatch
+        XCTAssertTrue(app.buttons["wheel.drop"].firstMatch.waitForExistence(timeout: patience))
+        app.buttons["Me"].firstMatch.tap()
+        // Once the page has it, so does the board.
+        openTheIdeaBoard(in: app)
+        XCTAssertTrue(says("a poo with a little hat", in: app).waitForExistence(timeout: patience))
+        app.buttons["Drop"].firstMatch.tap()
+        XCTAssertTrue(line.waitForExistence(timeout: patience), "the wheel doesn't say what's new")
+        proof(app, "ideas-in-2-new-at-the-wheel")
+        app.buttons["Me"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["me.ideas"].firstMatch.waitForExistence(timeout: patience))
+        app.buttons["Drop"].firstMatch.tap()
+        _ = sendInItsPlace(in: app)
+        XCTAssertFalse(line.exists, "it says so again")
     }
 
     /// With no signal the page says so, and has a way to try again.
