@@ -12,6 +12,15 @@ public struct Brain {
         struct Value: Decodable {
             var text: String?
             var edit: Int?
+
+            /// What a field says. A `device` message's value can be a word or a number, and says nothing here.
+            init(from decoder: any Decoder) throws {
+                guard let fields = try? decoder.container(keyedBy: Key.self) else { return }
+                text = try? fields.decode(String.self, forKey: .text)
+                edit = try? fields.decode(Int.self, forKey: .edit)
+            }
+
+            private enum Key: CodingKey { case text, edit }
         }
 
         var type: String

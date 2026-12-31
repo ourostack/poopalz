@@ -78,7 +78,7 @@ import Testing
         var it = try Page.atCode()
         try it.type("111111", in: "signin-code")
         try it.answer(401, Self.wrong)
-        #expect(it.words.contains("That sign-in ran out. Ask for a new one."))
+        #expect(it.words.contains("That code isn't right."))
         #expect(it.prop("signin-code", "text") as? String == "")
         #expect(it.prop("signin-code", "edit") as? String == String(it.edits))
         #expect(it.focus == "signin-code")
@@ -131,6 +131,55 @@ import Testing
         #expect(it.job?.url == "https://api.poopalz.com/v1/signin/code")
     }
 
+    @Test func anotherCodeGoesWhereTheFirstDid() throws {
+        var it = try Page()
+        try it.type("sam@example.com", in: "signin-address")
+        try it.press("signin-send")
+        let secret = it.job
+        try it.type("sam@example.co", in: "signin-address")
+        it.job = secret
+        try it.answer(bytes: Data(count: 32))
+        #expect(try it.sent()["to"] == "sam@example.com")
+        try it.answer(202)
+        it.now += 30_000
+        try it.press("signin-again")
+        #expect(try it.sent()["to"] == "sam@example.com")
+    }
+
+    @Test func theFirstCodeCountsWhileAnotherIsSent() throws {
+        var it = try Page.atCode()
+        it.now += 30_000
+        try it.press("signin-again")
+        let sending = try #require(it.job)
+        try it.type("123456", in: "signin-code")
+        #expect(it.job == nil)
+        try it.answer(202, to: sending)
+        #expect(try it.sent()["code"] == "123456")
+    }
+
+    @Test func aCodeTheServerNeverTriedStays() throws {
+        var it = try Page.atCode()
+        try it.type("123456", in: "signin-code")
+        try it.answer(429, #"{"error":{"code":"rate_limited","message":"Slow down a moment."}}"#)
+        #expect(it.prop("signin-code", "text") as? String == "123456")
+        try it.press("signin-check")
+        #expect(try it.sent()["code"] == "123456")
+    }
+
+    @Test func aClockPutBackKeepsNobodyWaiting() throws {
+        var it = try Page.atCode()
+        it.now -= 3_600_000
+        try it.tell(["type": "wake"])
+        #expect(it.words.contains("Send it again"))
+    }
+
+    @Test func goingOfflineIsNoTrouble() throws {
+        var it = try Page()
+        try it.tell(["type": "device", "change": "network", "value": "offline"])
+        try it.tell(["type": "device", "change": "textSize", "value": 1.5])
+        #expect(it.words.contains("Who goes there?"))
+    }
+
     @Test func anotherWayKeepsTheAddress() throws {
         var it = try Page.atCode()
         try it.press("signin-other")
@@ -138,7 +187,7 @@ import Testing
         #expect(it.focus == "signin-address")
     }
 
-    private static let wrong = #"{"error":{"code":"proof_expired","message":"That sign-in ran out. Ask for a new one."}}"#
+    private static let wrong = #"{"error":{"code":"wrong_code","message":"That code isn't right."}}"#
 }
 
 @Suite struct SHA256Tests {

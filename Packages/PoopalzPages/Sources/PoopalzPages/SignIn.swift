@@ -15,8 +15,9 @@ struct SignIn {
     }
 
     private enum Waiting {
-        case secret
-        case send(AccountContact)
+        case secret(AccountContact)
+        /// `edit` is the code field's as it was sent for, so a code typed meanwhile is told apart.
+        case send(AccountContact, edit: Int)
         /// `edit` is the one that filled the code in.
         case check(edit: Int)
         case join
@@ -57,8 +58,13 @@ struct SignIn {
     mutating func press(_ id: String, now: Date) -> Job? {
         guard !busy else { return nil }
         switch (id, step) {
-        case ("signin-address", .address), ("signin-send", .address): return send()
-        case ("signin-again", .code) where wait(now: now) == 0: return send()
+        case ("signin-address", .address), ("signin-send", .address):
+            guard let contact = AccountContact(address.text) else {
+                (addressError, focus) = ("That doesn't look like a phone number or an email address.", "signin-address")
+                return nil
+            }
+            return send(to: contact)
+        case ("signin-again", .code(let contact, _)) where wait(now: now) == 0: return send(to: contact)
         case ("signin-check", .code): return check()
         case ("signin-other", .code):
             (step, failure, focus) = (.address, nil, "signin-address")
@@ -73,11 +79,13 @@ struct SignIn {
         guard let waiting, waiting.id == id else { return nil }
         self.waiting = nil
         switch (waiting.for, outcome) {
-        case (.secret, .bytes(let bytes)):
+        case (.secret(let contact), .bytes(let bytes)):
             secret = hex(bytes)
-            return send()
-        case (.send(let contact), .response(200..<300, _)):
+            return send(to: contact)
+        case (.send(let contact, let edit), .response(200..<300, _)):
             (step, focus) = (.code(contact, sentAt: now), "signin-code")
+            // The first code can turn up while a second is being sent, and still works.
+            guard code.edit == edit else { return check() }
             code.clear()
         case (.check, .response(200..<300, let body)):
             guard let answer = try? JSONDecoder().decode(SignedIn.self, from: body), answer.token != nil || answer.proof != nil else { return oddAnswer() }
@@ -104,8 +112,8 @@ struct SignIn {
             // They put it right while the first one was with the server.
             if code.edit != edit, let next = check() { return next }
             failure = words
-            // A code we never heard back about may be right, so it stays. One that's wrong makes room for the next.
-            if problem != nil, code.edit == edit {
+            // One that's wrong makes room for the next. Any other may still be right, so it stays.
+            if let problem, ["wrong_code", "proof_expired"].contains(problem.code), code.edit == edit {
                 code.clear()
                 focus = "signin-code"
             }
@@ -121,14 +129,10 @@ struct SignIn {
         return nil
     }
 
-    private mutating func send() -> Job? {
-        guard let contact = AccountContact(address.text) else {
-            (addressError, focus) = ("That doesn't look like a phone number or an email address.", "signin-address")
-            return nil
-        }
+    private mutating func send(to contact: AccountContact) -> Job? {
         (addressError, failure) = (nil, nil)
-        guard let secret else { return start(.secret, .random(count: 32)) }
-        return post(.send(contact), "/v1/signin/code", SendCode(to: contact.address, challenge: hex(sha256(secret.utf8))))
+        guard let secret else { return start(.secret(contact), .random(count: 32)) }
+        return post(.send(contact, edit: code.edit), "/v1/signin/code", SendCode(to: contact.address, challenge: hex(sha256(secret.utf8))))
     }
 
     private mutating func check() -> Job? {
@@ -172,8 +176,9 @@ struct SignIn {
     /// Seconds until a code can go again.
     private func wait(now: Date) -> Int {
         guard case .code(_, let sentAt) = step else { return 0 }
-        // A clock put back mustn't keep anybody waiting longer.
-        return max(0, min(Int(Self.again), Int((Self.again - now.timeIntervalSince(sentAt)).rounded(.up))))
+        let gone = now.timeIntervalSince(sentAt)
+        // A clock put back mustn't keep anybody waiting.
+        return gone < 0 ? 0 : max(0, Int((Self.again - gone).rounded(.up)))
     }
 
     /// While the page counts down, every second.
