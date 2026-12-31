@@ -19,9 +19,10 @@ const LOO = /^\/v1\/drops\/[^/]+\/play$/;
 
 /**
  * A page on some other site. It can send some requests without the browser asking us first, and so have us email somebody
- * or mark an invite opened. The browser still gives it away: with `Origin`, or on a plain GET such as a picture's, with
- * `Sec-Fetch-Site`, which is "none" only for an address somebody typed. A phone app sends neither. A loo's socket is let
- * by in case an app's says something here: it needs a token in a header, which no page can put on one.
+ * or mark an invite opened. Every browser puts `Origin` on a POST. On a plain GET, such as a picture's, there's only
+ * `Sec-Fetch-Site`, which is "none" for an address somebody typed and which Safari sends from 16.4: from an older one that
+ * GET looks like a phone app's, which sends neither. A loo's socket is let by in case an app's says something here: it
+ * needs a token in a header, which no page can put on one.
  */
 const fromOtherSite = (request: Request): boolean => {
   const fromPage = request.headers.has("origin") || (request.headers.get("sec-fetch-site") ?? "none") !== "none";
@@ -29,7 +30,7 @@ const fromOtherSite = (request: Request): boolean => {
   return fromPage && !fromWebApp(request) && !socket;
 };
 
-/** Lets the web app's pages call the API and read its answers, and turns every other site's away before anything happens. A phone app gets the same answer as without it. */
+/** Lets the web app's pages call the API and read its answers, and turns away what a browser says came from any other site, before anything happens. A phone app gets the same answer as without it. */
 export const openToWebApp = <Env>(answer: Fetch<Env>): Fetch<Env> => async (request, env, exec) => {
   if (fromOtherSite(request)) return errorResponse(new ApiError(403, "other_site", "Only the Poopalz app can ask for that."));
   if (!fromWebApp(request)) return answer(request, env, exec);
