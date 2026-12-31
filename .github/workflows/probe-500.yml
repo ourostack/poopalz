@@ -1,0 +1,83 @@
+name: Probe 500, old and new release
+on: { push: { branches: ["probe/500-old-and-new"] } }
+permissions: { contents: read }
+jobs:
+  updater:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy: { fail-fast: false, matrix: { at: [before, after] } }
+    env: { GH_TOKEN: "${{ github.token }}", LOCAL_GITHUB_ACCESS_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          grep '"commit"' "probe/updater-${{ matrix.at }}.yml"
+          gh release download v1.99.0 -R dependabot/cli -p 'dependabot-v1.99.0-linux-amd64.tar.gz'
+          tar xzf dependabot-v1.99.0-linux-amd64.tar.gz
+          ./dependabot update -f "probe/updater-${{ matrix.at }}.yml" -o out.yml --timeout 15m; echo "PROBE updater ${{ matrix.at }}: exit $?"
+          grep -nE "^ *-? *(type|error-type):" out.yml | sed 's/^/PROBE type /' || true
+          grep -nE "error-type" -A12 out.yml | head -40 || true
+        shell: bash {0}
+  sites:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: 42a9c23e582cad7b99ed7d0d96a99814e56eb9c9, path: old }
+      - uses: actions/checkout@v4
+        with: { ref: d8df8added3836c86cffe68e6a5044f62bc5b1c7, path: new }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - shell: bash {0}
+        run: |
+          # The new pages, built once with the old packages and once with the new ones.
+          cp -R new mixed; cp old/sites/package.json old/sites/package-lock.json mixed/sites/
+          for at in old mixed new; do
+            (cd $at/sites && npm ci --no-audit --no-fund >/dev/null 2>&1; echo "PROBE $at: install exit $?"; npm ls css-what domutils css-select svgo
+             npm audit --json > audit.json; node -e 'const a=JSON.parse(require("fs").readFileSync("audit.json"));console.log("PROBE '$at': audit",JSON.stringify(a.metadata.vulnerabilities),Object.keys(a.vulnerabilities).join(" "))')
+          done
+          for at in mixed new; do for site in com org; do (cd $at/sites && npx astro build --root $site > build-$site.log 2>&1; echo "PROBE $at: build $site exit $?"; tail -3 build-$site.log); done; done
+          for site in com org; do
+            out=$(cd new/sites/$site && find . -name index.html -path '*dist*' -not -path '*/node_modules/*' | head -1 | xargs dirname)
+            echo "PROBE $site: $out has $(find new/sites/$site/$out -type f | wc -l) files"; diff -rq mixed/sites/$site/$out new/sites/$site/$out && echo "PROBE $site: old and new packages build the same files"
+          done
+          (cd new/sites && npm test 2>&1 | tail -12)
+          for u in https://poopalz.com/ https://poopalz.com/support https://poopalz.com/brand https://poopalz.org/; do echo "PROBE live $u $(curl -sL -o page -w '%{http_code} %{size_download}' $u) svgs $(grep -o '<svg' page | wc -l)"; done
+  late:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { app: testflight/82, go: old-1 }
+          - { app: testflight/84, go: new-1 }
+          - { app: testflight/84, go: new-2 }
+    uses: ourostack/ouro-ui-apple/.github/workflows/two-phones.yml@2a48dde7d4c14207924e9087853a34640d2f0c01
+    with:
+      tooling-ref: 2a48dde7d4c14207924e9087853a34640d2f0c01
+      name: Late-${{ matrix.go }}
+      app-ref: ${{ matrix.app }}
+      project: Poopalz.xcodeproj
+      scheme: TwoPhones
+      phone-a: PoopalzTwoPhones/TwoPhones/testComesBack
+      phone-b: PoopalzTwoPhones/TwoPhones/testLatePal
+      prepare: curl -fsSL --retry 5 "https://raw.githubusercontent.com/ourostack/poopalz/$GITHUB_SHA/probe/prepare.sh" -o "$RUNNER_TEMP/prepare.sh" && bash "$RUNNER_TEMP/prepare.sh" ${{ matrix.app }}
+      backend: WALK_FILMS="$RUNNER_TEMP/two-phones/films" node scripts/walk-api.mjs
+      backend-url: http://127.0.0.1:$OURO_BACKEND_PORT/ready
+  start-over:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { app: testflight/82, go: old }
+          - { app: testflight/84, go: new }
+    uses: ourostack/ouro-ui-apple/.github/workflows/two-phones.yml@2a48dde7d4c14207924e9087853a34640d2f0c01
+    with:
+      tooling-ref: 2a48dde7d4c14207924e9087853a34640d2f0c01
+      name: StartOver-${{ matrix.go }}
+      app-ref: ${{ matrix.app }}
+      project: Poopalz.xcodeproj
+      scheme: TwoPhones
+      phone-a: PoopalzTwoPhones/TwoPhones/testStartsOverDuringASync
+      phone-b: PoopalzTwoPhones/TwoPhones/testWaits
+      prepare: curl -fsSL --retry 5 "https://raw.githubusercontent.com/ourostack/poopalz/$GITHUB_SHA/probe/prepare.sh" -o "$RUNNER_TEMP/prepare.sh" && bash "$RUNNER_TEMP/prepare.sh" ${{ matrix.app }}
+      backend: SLOW_LOG=1 node scripts/walk-api.mjs
+      backend-url: http://127.0.0.1:$OURO_BACKEND_PORT/ready
