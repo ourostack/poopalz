@@ -102,7 +102,7 @@ jobs:
       # FirstDropUITests is half the time by itself. The other half is whatever isn't in it, so no test can be left out.
       - name: Test
         run: |
-          set -uo pipefail
+          set +e -uo pipefail # A half that saved no results still has its log asked whether only the machine failed.
           mkdir -p build
           half() ( # <name> <simulator> <which tests>
             name="$1" sim="$2" which="$3" results="build/$1.xcresult" log="$RUNNER_TEMP/$1.log"
@@ -140,7 +140,14 @@ jobs:
           failed=0
           wait "$one" || failed=1
           wait "$two" || failed=1
-          xcrun xcresulttool merge build/first-drop.xcresult build/the-rest.xcresult --output-path build/Test.xcresult || failed=1
+          if ! xcrun xcresulttool merge build/first-drop.xcresult build/the-rest.xcresult --output-path build/Test.xcresult; then
+            failed=1
+            # A half that died before saving any leaves the other's to keep.
+            rm -rf build/Test.xcresult
+            for results in build/first-drop.xcresult build/the-rest.xcresult; do
+              if [ -d "$results" ]; then cp -R "$results" build/Test.xcresult; break; fi
+            done
+          fi
           exit "$failed"
       # The whole results are hundreds of megabytes, too much to fetch just to look at a screen.
       - name: Pick out the pictures asked for
