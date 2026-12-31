@@ -378,9 +378,9 @@ final class FirstDropUITests: XCTestCase {
             app.activate()
             let joined = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Kim joined!'")).firstMatch
             XCTAssertTrue(joined.waitForExistence(timeout: patience), "\(page): nobody said Kim joined")
-            // It slides in from off the screen.
-            let isIn = expectation(for: NSPredicate { _, _ in joined.exists && app.frame.contains(joined.frame) && joined.isHittable }, evaluatedWith: nil)
-            wait(for: [isIn], timeout: 5)
+            // It slides in from off the screen, and asking whether it can be tapped while it moves fails the test (#335).
+            let place = waitUntilStill(joined)
+            XCTAssertTrue(app.frame.contains(place) && joined.isHittable, "\(page): \(place) can't all be seen")
             proof("joined-over-\(page)")
             XCTAssertTrue(joined.waitForNonExistence(timeout: patience))
             if page == "pooping.notNow" {
