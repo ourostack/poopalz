@@ -862,14 +862,17 @@ public actor FakePoopalzService: PoopalzService {
         return drop
     }
 
+    /// The last time each drop was asked to move to, even one it doesn't have.
+    public private(set) var moves: [String: Date] = [:]
     public func moveDrop(id: String, to at: Date) async throws {
         try check()
+        moves[id] = at
         guard let index = items.firstIndex(where: { $0.id == id && $0.mine }) else { throw PoopalzServiceError.api(status: 404, code: "drop_not_found", message: "No such drop.") }
         items[index].at = min(at, Date())
         items.sort { $0.at > $1.at }
     }
 
-    private var deletedKeys: Set<String> = []
+    public private(set) var deletedKeys: Set<String> = []
     public func deleteDrop(key: String) async throws {
         try check()
         let id = byClientID[key]?.id ?? key
