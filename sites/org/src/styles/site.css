@@ -57,3 +57,11 @@ main > section > h2:first-child { margin-top: 0; }
 
 table { width: 100%; border-collapse: collapse; }
 th, td { padding: calc(var(--spacing) * 2) calc(var(--spacing) * 4) calc(var(--spacing) * 2) 0; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+/* Very large text on a phone leaves no room for two columns, so what's in each row goes one under the other. The table's
+   roles are written out in the page, because a screen reader stops calling it a table once its display changes. */
+@media (max-width: 13.25rem) {
+  table, tbody, tr, td { display: block; }
+  thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  td { padding-right: 0; }
+  td:first-child { padding-bottom: 0; border: 0; font-weight: 700; }
+}
