@@ -87,7 +87,22 @@ check("nor when the newer commit leaves the phones to it", False, holds(waits(si
 half_done = [job(pick.PHONE, None, "queued"), job("Sites", "failure"), job("Duo tour / Duo tour / Poopalz on an iPhone Duo", None, "queued")]
 check("nor when it leaves the tour to it", False, holds(half_done, [untested.PHONES]))
 check("but a tour that has passed isn't lost", True, holds(waits(site="failure"), [untested.PHONES]))
+check("and one that was left out has nothing to lose", True, holds(waits(site="failure", tour="skipped"), [untested.PHONES]))
 check("a run without the phones is left alone", False, holds([job(pick.PHONE, "skipped"), job("Sites", "failure"), job("Workers", None, "queued")]))
+
+# again.ahead: which run it stops.
+def stops(**was):
+    old = {"id": 1, "head_sha": "a" * 40, "status": "queued", "run_attempt": 1, "event": "push", "html_url": "u", **was}
+    real, said = (pick.runs_on_main, pick.git, pick.api, again.gh, again.newer), []
+    pick.runs_on_main = lambda *_: [{**old, "id": 2, "status": "pending", "event": "push", "run_attempt": 1}, old]
+    pick.git, pick.api, again.newer = lambda *_: [], lambda _: {"jobs": waits(site="failure")}, lambda *_: True
+    again.gh = lambda *args: said.append(args[:3]) or "stopped"
+    try: again.ahead("o/r")
+    finally: pick.runs_on_main, pick.git, pick.api, again.gh, again.newer = real
+    return said
+check("the failed run ahead is stopped, by its own number", [("run", "cancel", "1")], stops())
+check("one started by hand isn't", [], stops(event="workflow_dispatch"))
+check("nor one that is going again, which queues apart", [], stops(run_attempt=2))
 
 # untested.py: which pushes to main need the phones.
 def ran(*shas): return [{"sha": s.rstrip("!"), "passed": s[-1] != "!", "again": False, "url": "u"} for s in shas]

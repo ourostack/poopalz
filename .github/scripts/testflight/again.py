@@ -122,15 +122,16 @@ def holds_up(jobs, newer):
     if any(j["status"] == "in_progress" for j in jobs) or all(j["status"] == "completed" for j in jobs): return False
     if not any(j["name"] == pick.PHONE and j["conclusion"] != "skipped" for j in jobs): return False
     if not any(j["conclusion"] in ("failure", "timed_out") for j in jobs if not pick.is_tour(j) and j["name"] != pick.ASKS): return False
-    return newer(untested.PHONES) and (pick.verdict(jobs, True) == "passed" or newer(untested.TOUR))
+    toured = any(pick.is_tour(j) and j["conclusion"] != "skipped" for j in jobs)
+    return newer(untested.PHONES) and (not toured or pick.verdict(jobs, True) == "passed" or newer(untested.TOUR))
 
 
 def ahead(repo):
     """main's runs go one at a time, so one that failed early kept the next waiting for hours, for Macs it had no use for (#568)."""
     runs = pick.runs_on_main(repo, "ci.yml", set(pick.git("rev-list", "origin/main")))
-    # A run that goes again queues apart, so it holds nothing up.
+    # A run that goes again queues apart, so it holds nothing up. One started by hand is for its pictures.
     for r in runs[1:] if runs and runs[0]["status"] == "pending" else []:
-        if r["status"] not in ("queued", "in_progress") or r["run_attempt"] > 1: continue
+        if r["status"] not in ("queued", "in_progress") or r["run_attempt"] > 1 or r["event"] != "push": continue
         jobs = pick.api(f"repos/{repo}/actions/runs/{r['id']}/jobs?per_page=100")["jobs"]
         if holds_up(jobs, lambda half: newer(repo, r["head_sha"], half)):
             print(gh("run", "cancel", str(r["id"]), "-R", repo) or f"Stopped {r['html_url']}: it had failed, and {runs[0]['head_sha'][:7]} was waiting for it."); return
