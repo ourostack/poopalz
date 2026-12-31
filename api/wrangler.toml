@@ -44,7 +44,8 @@ new_sqlite_classes = ["Unsent"]
 
 # Secrets (wrangler secret put): APNS_KEY_P8, APNS_KEY_ID, APNS_TEAM_ID. Push is skipped when the key is absent.
 # FCM_SERVICE_ACCOUNT, a Firebase service account's JSON key, sends to Android phones. They get nothing without it.
-# Before adding it or GOOGLE_CLIENT_ID, read "Before anything goes to Google" in README.md.
+# WEB_PUSH_KEY, a P-256 private key as a JWK, sends to browsers. They get nothing without it, and changing it cuts off the ones we have.
+# Before adding either or GOOGLE_CLIENT_ID, read "Before anything goes to Google" in README.md.
 # CONTACT_PEPPER keys the hashes for finding pals and of sign-in codes; changing it only empties what was matched so far.
 # TWILIO_KEY_SID and TWILIO_KEY_SECRET are a key that may only send sign-in codes. Phone sign-in is off without them.
 # Sign-in emails and reports. Email Routing on poopalz.com hands mail for support@ to this Worker, which tells REPORTS_TO and

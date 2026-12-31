@@ -20,7 +20,7 @@ import SwiftUI
             } fallback: { page in
                 Text("The page can't show: \(page.reason.rawValue)")
             }
-            .ouroTheme(.pearl)
+            .ouroTheme(.app)
         }
     }
 }
