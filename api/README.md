@@ -149,6 +149,8 @@ A pal who taps the ping about a poo after the flush gets in anyway, whoever flus
 
 `event_counts` holds a total for each day, build and name, and nothing about who. The room counts its own under build `api`: how many were in at once, how long people stayed and how much they chucked. The app sends the rest, unless that's turned off in Settings, on Me.
 
+**PostHog gets some of the same totals,** so Poopalz can be read beside our other apps. This server sends them once the day is over, as `poopalz_count` events with a `name` and a `count`. PostHog never hears from a phone, so it gets no address, time or ID. A phone's counts join in only once its owner has been told in the app, which the app says with `told`. Totals about poos and what people note never go (`OURS_ALONE` in `src/telemetry.ts`), because [the health data page](https://poopalz.org/health-privacy) promises to ask before a new company gets those. A new name that says something about a poo belongs in that list.
+
 **Coming back, without who:** the phone remembers the first day it used something (`ComingBack` in PoopalzCore). When that's used again in week 1, 2, 4 or 8, it says "somebody used the loo again in week 2", once, at least ten minutes later. Only a failing line is counted with the app's version: one that a single person still uses would say who. So a week's `again_w2_loo` compares with `first_loo` two weeks before.
 
 ## Push

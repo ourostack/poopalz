@@ -1,4 +1,4 @@
-import { addOne } from "app-services";
+import { addOne, share } from "app-services";
 import type { Ctx } from "./context";
 import { ApiError, json, nowIso, onlyKeys, readJson } from "./http";
 import { LIMITS, clientIp, enforce } from "./ratelimit";
@@ -23,18 +23,25 @@ const EVENTS = [
 ];
 /** "Somebody used the loo again, two weeks after their first time." The phone works that out, and says it once. */
 const COMING_BACK = /^(first|again_w[1248])_(app|loo|drawing)$|^used_this_week$/;
+/**
+ * What PostHog never hears about, not even as a total: poos, and what somebody noted about one. The health data page promises to
+ * ask before a new company gets any of that.
+ */
+const OURS_ALONE = new Set(["drop_logged", "send_sheet", "details_saved", "details_skipped", "kept_picture"]);
 const REPORT_KEYS = [
   "kind", "diagnosticId", "environment", "platform", "appVersion", "buildNumber", "osVersion", "deviceModel", "timestampBegin", "timestampEnd",
   "exceptionType", "signal", "exceptionCode", "terminationReason", "hangDurationMilliseconds", "frames",
 ];
 
+/** `told`: somebody on that phone has been told that PostHog gets our totals. Without it, only we count. */
 export async function postEvents(c: Ctx): Promise<Response> {
   const body = await readJson(c.request);
-  onlyKeys(body, ["name", "build"]);
+  onlyKeys(body, ["name", "build", "told"]);
   if (!EVENTS.includes(body.name as string) && !COMING_BACK.test(String(body.name))) throw new ApiError(400, "invalid_event", "The app doesn't count that.");
   if (typeof body.build !== "string" || !/^[0-9.]{1,20}$/.test(body.build)) throw new ApiError(400, "invalid_build", "build must be a build number.");
   await enforce(c.env.DB, [[LIMITS.telemetryPerIp, clientIp(c.request)]]);
   await addOne(c.env.DB, body.name as string, body.build);
+  if (body.told === true && !OURS_ALONE.has(body.name as string)) await share(c.env.DB, body.name as string);
   return json({ ok: true }, 202);
 }
 
