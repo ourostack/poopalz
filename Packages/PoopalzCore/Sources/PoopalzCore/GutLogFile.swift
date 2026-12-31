@@ -35,7 +35,15 @@ public struct GutLogFile: Sendable {
     /// Everyone with a shelf here.
     public var shelved: [String] {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path)) ?? []
-        return names.filter { $0.hasPrefix("gut-log-") && $0.hasSuffix(".json") }.map { String($0.dropFirst("gut-log-".count).dropLast(".json".count)) }
+        return names.compactMap(Self.shelfOwner)
+    }
+
+    /// Whose shelf this is, if it's one.
+    public var shelfOwner: String? { Self.shelfOwner(url.lastPathComponent) }
+
+    private static func shelfOwner(_ name: String) -> String? {
+        guard name.hasPrefix("gut-log-"), name.hasSuffix(".json") else { return nil }
+        return String(name.dropFirst("gut-log-".count).dropLast(".json".count))
     }
 
     public var exists: Bool { FileManager.default.fileExists(atPath: url.path) }

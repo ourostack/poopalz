@@ -15,7 +15,7 @@ struct InviteButtons: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            OuroButton(more ? "Invite more pals" : "Pick your pals", systemImage: "person.2.fill", variant: more ? .soft : .solid, size: .lg, shape: .pill, fullWidth: true) {
+            OuroButton(!more ? "Pick your pals" : model.knowsPals ? "Invite more pals" : "Invite pals", systemImage: "person.2.fill", variant: more ? .soft : .solid, size: .lg, shape: .pill, fullWidth: true) {
                 texter.start(model, handle: account.handle) { toast($0, tone: .destructive) }
             }
             .accessibilityIdentifier("invite.text")
