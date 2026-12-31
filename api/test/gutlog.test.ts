@@ -39,6 +39,24 @@ describe("the backed-up gut log", () => {
     expect((await put(a, { keyId: "0".repeat(16) })).body.version).toBeGreaterThan(version);
   });
 
+  it("starting over swaps the version you agreed to lose for a new backup, and never one saved since", async () => {
+    const a = await account();
+    const over = { keyId: "0".repeat(16), blob: "x".repeat(60), startOver: true };
+    const first = (await put(a)).body.version;
+    const second = (await put(a, { baseVersion: first })).body.version;
+    expect((await put(a, { ...over, baseVersion: first })).body.error.code).toBe("log_conflict");
+    expect(await get(a.token)).toMatchObject({ version: second, keyId: seal.keyId, blob: seal.blob });
+    const { version } = (await put(a, { ...over, baseVersion: second })).body;
+    expect(version).toBeGreaterThan(second);
+    expect(await get(a.token)).toMatchObject({ version, keyId: over.keyId, blob: over.blob });
+    expect((await put(a, { baseVersion: version })).body.error.code, "the old key").toBe("log_conflict");
+    await remove(a, version);
+    expect((await put(a, { ...over, baseVersion: version })).body.error.code, "nothing there").toBe("log_conflict");
+    for (const wrong of [{ baseVersion: 0 }, { baseVersion: version, startOver: "yes" }]) {
+      expect((await put(a, { ...over, ...wrong })).body.error.code).toBe("invalid_start_over");
+    }
+  });
+
   it("a late delete leaves a newer backup alone", async () => {
     const a = await account();
     const first = (await put(a)).body.version;
