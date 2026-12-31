@@ -128,6 +128,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/select-xcode
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
       - name: Install XcodeGen
         run: |
           curl -fsSL --retry 5 -o "$RUNNER_TEMP/install-xcodegen.sh" \
