@@ -8,75 +8,85 @@ import XCTest
 @MainActor
 final class SitePicturesUITests: XCTestCase {
     func testTakeTheSitesPictures() throws {
-        try XCTSkipUnless(ProcessInfo.processInfo.environment["POOPALZ_SITE_PICTURES"] == "1", "site-pictures.yml runs this")
-        continueAfterFailure = false
-        takeAll(ProcessInfo.processInfo.environment["POOPALZ_SITE_PICTURES_NIGHT"] == "1" ? "-night" : "")
+        try onlyForPictures()
+        takeAll(night)
     }
 
-    /// The app's other pages, which stand beside the shared ones: https://github.com/ourostack/poopalz/blob/pages-side-by-side/README.md.
-    /// Each is named after its page's `file` in pages/pages.json, in small letters. The sites show none of them.
-    func testTakeTheOtherPages() throws {
-        try XCTSkipUnless(ProcessInfo.processInfo.environment["POOPALZ_SITE_PICTURES"] == "1", "site-pictures.yml runs this")
-        continueAfterFailure = false
-        let suffix = ProcessInfo.processInfo.environment["POOPALZ_SITE_PICTURES_NIGHT"] == "1" ? "-night" : ""
-        func take(_ name: String, showing: XCUIElement) {
-            XCTAssertTrue(showing.waitForExistence(timeout: patience), "\(name) didn't open")
-            self.take(name + suffix)
-        }
+    // The app's other pages, which stand beside the shared ones: https://github.com/ourostack/poopalz/blob/pages-side-by-side/README.md.
+    // Each is named after its page's `file` in pages/pages.json, in small letters. The sites show none of them, so
+    // site-pictures.yml runs these apart from the sites', and one that fails takes only its own pictures with it.
 
-        let new = XCUIApplication()
-        new.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES"]
-        new.launch()
-        take("firstrun", showing: new.buttons["onboarding.start"])
-        new.terminate()
+    func testOtherPagesFirstRun() throws {
+        try onlyForPictures()
+        let app = XCUIApplication()
+        app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES"]
+        app.launch()
+        take("firstrun", showing: app.buttons["onboarding.start"])
+    }
 
-        let app = launch()
-        func waitForTheWheel() {
-            XCTAssertTrue(app.buttons["wheel.drop"].firstMatch.waitForExistence(timeout: patience), "the wheel didn't open")
-        }
-        waitForTheWheel()
-        open("Pals", in: app)
+    func testOtherPagesPals() throws {
+        let app = try launch(at: "Pals")
         take("pallist", showing: app.buttons["pals.addButton"].firstMatch)
+    }
 
-        open("Me", in: app)
+    func testOtherPagesMe() throws {
+        let app = try launch(at: "Me")
         take("me", showing: app.buttons["me.settings"])
         press("me.review", in: app)
         take("yourreview", showing: app.descendants(matching: .any)["review.share"].firstMatch)
-        press("review.close", in: app)
+    }
+
+    func testOtherPagesSettings() throws {
+        let app = try launch(at: "Me")
         press("me.settings", in: app)
         take("settings", showing: app.switches["me.backup"].firstMatch)
         press("settings.pooping", in: app)
         take("poopingask", showing: app.buttons["pooping.try"])
-        app.terminate()
+    }
 
-        app.launch()
-        waitForTheWheel()
-        open("Me", in: app)
+    func testOtherPagesIdeas() throws {
+        let app = try launch(at: "Me")
         press("me.ideas", in: app)
         take("ideas", showing: app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Ideas")).firstMatch)
-        app.terminate()
+    }
 
-        app.launch()
-        waitForTheWheel()
-        open("Me", in: app)
+    func testOtherPagesExport() throws {
+        let app = try launch(at: "Me")
         press("Export my log", in: app)
         take("export", showing: app.buttons["Share PDF"].firstMatch)
-        app.terminate()
+    }
 
-        app.launch()
-        waitForTheWheel()
-        open("Feed", in: app)
+    func testOtherPagesMeToo() throws {
+        let app = try launch(at: "Feed")
         press("feed.meToo", in: app)
         take("metoo", showing: app.staticTexts["Tell all your pals"])
-        app.terminate()
+    }
 
-        app.launch()
-        waitForTheWheel()
-        open("Feed", in: app)
+    func testOtherPagesDrawing() throws {
+        let app = try launch(at: "Feed")
         press("feed.react", in: app)
         press("react.draw", in: app)
         take("drawing", showing: app.descendants(matching: .any)["draw.paper"])
-        app.terminate()
+    }
+
+    private var night: String { ProcessInfo.processInfo.environment["POOPALZ_SITE_PICTURES_NIGHT"] == "1" ? "-night" : "" }
+
+    private func onlyForPictures() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["POOPALZ_SITE_PICTURES"] == "1", "site-pictures.yml runs this")
+        continueAfterFailure = false
+    }
+
+    private func launch(at tab: String) throws -> XCUIApplication {
+        try onlyForPictures()
+        let app = launch()
+        XCTAssertTrue(app.buttons["wheel.drop"].firstMatch.waitForExistence(timeout: patience), "the wheel didn't open")
+        open(tab, in: app)
+        return app
+    }
+
+    private func take(_ name: String, showing: XCUIElement) {
+        XCTAssertTrue(showing.waitForExistence(timeout: patience), "\(name) didn't open")
+        take(name + night)
     }
 
     private func press(_ id: String, in app: XCUIApplication) {
