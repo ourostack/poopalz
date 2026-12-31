@@ -72,7 +72,7 @@ struct PalsView: View {
                 }
                 .sharedBackgroundVisibility(.hidden)
             }
-            .task { await model.refreshPals() }
+            .task { if model.isInFront { await model.refreshPals() } }
         }
         .ouroFoldSheet(isPresented: model.sheet($addSheet), surface: Palette.cream, closeLabel: nil) { AddPalSheet() }
         .ouroFoldSheet(isPresented: model.sheet($showingCode), surface: Palette.cream) { if let account = model.account { InviteCodeSheet(account: account) } }
@@ -112,7 +112,7 @@ struct PalsView: View {
 
     private var inviteCard: some View {
         VStack(spacing: 12) {
-            if model.pals.isEmpty {
+            if model.isAlone {
                 PalArt(pose: .highFive, height: 96, alive: true)
                 Text("Pooping is better with pals")
                     .font(.poopalz(.title3, weight: .heavy))
@@ -120,7 +120,7 @@ struct PalsView: View {
                     .multilineTextAlignment(.center)
             }
             if let account = model.account {
-                InviteButtons(account: account, more: !model.pals.isEmpty)
+                InviteButtons(account: account, more: !model.isAlone)
                 Menu {
                     Button("Show it as a QR code", systemImage: "qrcode") { showingCode = model.visit }
                     Button("Copy my link", systemImage: "doc.on.doc") {

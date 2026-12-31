@@ -1,6 +1,7 @@
 import { createExecutionContext, runDurableObjectAlarm, runInDurableObject, waitOnExecutionContext } from "cloudflare:test";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { notify } from "../src/context";
+import { inviteOpened } from "../src/pals";
 import type { Env } from "../src/env";
 import { sha256Hex } from "../src/http";
 import { buildCompanyPush, buildPalPush, buildReactionPush, pauses, resetJwtCache } from "../src/push";
@@ -49,13 +50,26 @@ const LOCKED = { "0123456789abcdef": "x".repeat(40) };
 const setDetails = (who: TestAccount, dropId: string, to: unknown) => call(`/v1/drops/${dropId}/details`, { method: "PUT", token: who.token, body: { to }, env: pushEnv });
 const showDetails = async (ari: TestAccount, sam: TestAccount, theirs: { id: string }) => expect((await setDetails(sam, theirs.id, { [ari.id]: LOCKED })).body).toEqual({ shown: [ari.id] });
 
-/** Each thing Sam can do that Ari should hear about: what has to be true first, the request, and Ari's push. */
-const EVENTS: Array<{ what: string; route: string; before?: (ari: TestAccount, sam: TestAccount) => Promise<unknown>; act: (ari: TestAccount, sam: TestAccount, ready: any) => Promise<unknown>; says: string }> = [
+const openInApp = (code: string, who?: TestAccount) => call(`/v1/invites/${code}`, { token: who?.token, env: pushEnv });
+/** Somebody taps Get Poopalz on the invite's page, which can't say who they are. */
+const openOnTheWeb = async (...codes: string[]) => {
+  const ctx = createExecutionContext();
+  await Promise.all(codes.map((code) => inviteOpened({ env: pushEnv, exec: ctx }, code)));
+  await waitOnExecutionContext(ctx);
+};
+
+/** Each thing Sam can do that Ari should hear about: what has to be true first, the request, and Ari's push. `fromAri`: it's kept as Ari's own, so it doesn't say it was Sam. */
+const EVENTS: Array<{ what: string; route: string; before?: (ari: TestAccount, sam: TestAccount) => Promise<unknown>; act: (ari: TestAccount, sam: TestAccount, ready: any) => Promise<unknown>; says: string; fromAri?: true }> = [
   { what: "joins from Ari's link", route: "POST /v1/pals", act: (ari, sam) => post(sam, "/v1/pals", { inviteCode: ari.inviteCode }), says: "Sam said yes" },
   {
     what: "joins from an invite made for Sam", route: "POST /v1/pals",
     before: async (ari) => (await post(ari, "/v1/invites")).body.invite.code,
     act: (_ari, sam, code) => post(sam, "/v1/pals", { inviteCode: code }), says: "Sam said yes",
+  },
+  {
+    what: "opens an invite in the app", route: "GET /v1/invites/:id",
+    before: async (ari) => (await post(ari, "/v1/invites")).body.invite.code,
+    act: (_ari, sam, code) => openInApp(code, sam), says: "invite", fromAri: true,
   },
   { what: "asks by handle", route: "POST /v1/requests", act: (ari, sam) => post(sam, "/v1/requests", { handle: ari.handle }), says: "Sam wants to be your pal" },
   {
@@ -78,6 +92,7 @@ const EVENTS: Array<{ what: string; route: string; before?: (ari: TestAccount, s
 
 /** Routes that change something but tell nobody, each on purpose. */
 const QUIET = [
+  "POST /v1/ideas/news", // the idea board's own news, in ideas.test.ts
   "POST /v1/app/challenge", "POST /v1/app/keys", // showing it's the real app
   "POST /v1/signin", "POST /v1/signin/code", "POST /v1/signin/email", "DELETE /v1/session", "POST /v1/accounts", "PATCH /v1/me", "DELETE /v1/me", "PUT /v1/log", "DELETE /v1/log",
   "POST /v1/devices", "DELETE /v1/devices/:id", "POST /v1/invites", "POST /v1/invites/:id/sent", "DELETE /v1/invites/:id", "POST /v1/me/invite-code",
@@ -86,6 +101,7 @@ const QUIET = [
   "PATCH /v1/pals/:id", "DELETE /v1/pals/:id", "POST /v1/blocks", // muting, removing and blocking
   "POST /v1/events", "POST /v1/diagnostics", "DELETE /v1/drops/:id/reactions", "DELETE /v1/drops/:id/play",
   "DELETE /v1/drops/:id", // taking one back
+  "PATCH /v1/drops/:id", // correcting when one was
   "PUT /v1/bowl/key", // a key for pals to lock things with
   "POST /v1/waiting/seen", // you've seen what they left while you were gone
   "POST /v1/drops/:id/pictures", // the reaction it goes on is what they hear about
@@ -120,6 +136,123 @@ describe("the other person hears about it", () => {
     expect(routes.length).toBeGreaterThan(20);
     const covered = new Set([...EVENTS.map((e) => e.route), ...QUIET]);
     expect(routes.filter((r) => !covered.has(r))).toEqual([]);
+  });
+});
+
+describe("an invite that's opened", () => {
+  const invited = async (ari: TestAccount) => (await post(ari, "/v1/invites")).body.invite.code as string;
+  const openedAt = (code: string) => env.DB.prepare("SELECT opened_at FROM invites WHERE code = ?1").bind(code).first<string>("opened_at");
+
+  it("is told once, however often and wherever it's opened, two at the same moment included", async () => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    await allowPushes(ari);
+    const code = await invited(ari);
+    await openOnTheWeb(code, code.toUpperCase());
+    expect(sent).toEqual([expect.stringContaining("invite")]);
+    await openOnTheWeb(code);
+    await openInApp(code, sam);
+    expect(sent).toHaveLength(1);
+    await openOnTheWeb(await invited(ari));
+    expect(sent).toHaveLength(2);
+  });
+
+  it("isn't told when it's your own, a pal's or across a block, or when the app doesn't say who's asking", async () => {
+    const [ari, sam, kim, lee] = [await account("Ari"), await account("Sam"), await account("Kim"), await account("Lee")];
+    for (const pal of [sam, kim, lee]) await palUp(ari, pal);
+    await post(ari, "/v1/blocks", { id: kim.id });
+    await post(lee, "/v1/blocks", { id: ari.id });
+    await allowPushes(ari);
+    const code = await invited(ari);
+    for (const who of [ari, sam, kim, lee, undefined]) expect((await openInApp(code, who)).status).toBe(200);
+    expect(sent).toEqual([]);
+    expect(await openedAt(code)).toBeNull();
+    await openInApp(code, await account("Max"));
+    expect(sent).toHaveLength(1);
+  });
+
+  it("is told when somebody opens it before they've signed in", async () => {
+    const ari = await account("Ari");
+    await allowPushes(ari);
+    const code = await invited(ari);
+    for (let i = 0; i < 2; i++) expect((await call(`/v1/invites/${code}?signedOut=1`, { env: pushEnv })).status).toBe(200);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("is told once when the database marked it and only the answer got lost, or never got to it", async () => {
+    const ari = await account("Ari");
+    await allowPushes(ari);
+    for (const marks of [true, false]) {
+      sent = [];
+      let lost = 0;
+      const prepare = (text: string) => {
+        const real = env.DB.prepare(text);
+        if (!text.startsWith("UPDATE invites SET opened_at") || lost) return real;
+        return { bind: (...values: unknown[]) => ({ first: async () => {
+          lost++;
+          if (marks) await real.bind(...values).first();
+          throw new Error("the answer got lost");
+        } }) };
+      };
+      const ctx = createExecutionContext();
+      const code = await invited(ari);
+      await inviteOpened({ env: { ...pushEnv, DB: { prepare, batch: (all: D1PreparedStatement[]) => env.DB.batch(all) } as unknown as D1Database }, exec: ctx }, code);
+      await waitOnExecutionContext(ctx);
+      await openOnTheWeb(code);
+      expect(lost).toBe(1);
+      expect(sent).toHaveLength(1);
+    }
+  });
+
+  it("waits beside what else happened until Ari can be told, and takes the place of none of it", async () => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    const [one, two, back] = [await invited(ari), await invited(ari), await invited(ari)];
+    await post(sam, "/v1/requests", { handle: ari.handle });
+    await openInApp(one, sam);
+    await openOnTheWeb(two);
+    await openOnTheWeb(back);
+    await call(`/v1/invites/${back}`, { method: "DELETE", token: ari.token });
+    // What waits doesn't say who opened it.
+    expect((await env.DB.prepare("SELECT DISTINCT from_id FROM missed WHERE account_id = ?1 AND kind LIKE 'invite %'").bind(ari.id).all()).results).toEqual([{ from_id: ari.id }]);
+    await allowPushes(ari);
+    expect(sent.filter((words) => words.includes("wants to be your pal"))).toHaveLength(1);
+    expect(sent.filter((words) => words.includes("invite"))).toHaveLength(2);
+    expect(sent).toHaveLength(3);
+  });
+
+  it("never pushes out a request, however many are opened after it", async () => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    const codes = [await invited(ari), await invited(ari), await invited(ari)];
+    await post(sam, "/v1/requests", { handle: ari.handle });
+    for (const code of codes) await openOnTheWeb(code);
+    await allowPushes(ari);
+    expect(sent.filter((words) => words.includes("wants to be your pal"))).toHaveLength(1);
+    expect(sent).toHaveLength(3);
+  });
+
+  it("isn't told of a link anybody can use, one taken back, or one they've already joined with", async () => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    const [back, joined] = [await invited(ari), await invited(ari)];
+    await call(`/v1/invites/${back}`, { method: "DELETE", token: ari.token });
+    await post(sam, "/v1/pals", { inviteCode: joined });
+    await allowPushes(ari);
+    sent = [];
+    await openOnTheWeb(ari.inviteCode, back, joined, "nonsense");
+    expect(sent).toEqual([]);
+    expect(await openedAt(joined)).not.toBeNull();
+  });
+
+  it("isn't told late, once they've said yes or it's been taken back", async () => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    const [joined, back] = [await invited(ari), await invited(ari)];
+    await openOnTheWeb(joined);
+    await post(sam, "/v1/pals", { inviteCode: joined });
+    await allowPushes(ari);
+    expect(sent).toEqual([expect.stringContaining("Sam")]);
+    await call(`/v1/devices/${phones.toString(16).padStart(64, "0")}`, { method: "DELETE", token: ari.token, env: pushEnv });
+    await openOnTheWeb(back);
+    await call(`/v1/invites/${back}`, { method: "DELETE", token: ari.token });
+    await allowPushes(ari);
+    expect(sent).toHaveLength(1);
   });
 });
 
@@ -270,6 +403,21 @@ describe("what a phone missed", () => {
     await allowPushes(ari);
     expect(sent).toHaveLength(1);
     expect(await waiting(ari)).toBe(0);
+  });
+
+  it("how a 🚨 ended takes its place, though the phone says when the 🚨 was", async () => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    await palUp(ari, sam);
+    await allowPushes(ari);
+    const at = new Date(Date.now() - 1000).toISOString();
+    await unheard(ari, async () => {
+      const brewing = await drop(sam, "warning", "all", pushEnv);
+      await post(ari, `/v1/drops/${brewing.id}/reactions`, { emoji: "🙌" });
+      await post(sam, "/v1/drops", { type: "stanky", to: [], line: 0, brewed: brewing.id, at, loo: "anyone" });
+    });
+    sent = [];
+    await allowPushes(ari);
+    expect(sent).toEqual([expect.stringContaining("Sam has cleared the room")]);
   });
 
   it.each([["nobody has answered", 1], ["they said yes", 0], ["they said no", 0]])("about somebody they invited signing up, when %s", async (when, times) => {
@@ -555,17 +703,18 @@ describe("while the database is down", () => {
   };
   beforeEach(async () => void (await env.DB.prepare("DELETE FROM event_counts").run()));
 
-  it.each(EVENTS)("Ari hears once it's back, and only once, when Sam $what", async ({ before, act, says }) => {
+  it.each(EVENTS)("Ari hears once it's back, and only once, when Sam $what", async ({ before, act, says, fromAri }) => {
     const [ari, sam] = [await account("Ari"), await account("Sam")];
+    const from = fromAri ? ari : sam;
     const ready = await before?.(ari, sam);
     await allowPushes(ari);
     await env.DB.prepare("DELETE FROM event_counts").run();
     await whileDown(() => act(ari, sam, ready));
-    expect(await aMinuteLater(sam, down(FINDING_PHONES))).toBe(true);
+    expect(await aMinuteLater(from, down(FINDING_PHONES))).toBe(true);
     expect(sent).toEqual([]);
-    expect(await aMinuteLater(sam)).toBe(true);
+    expect(await aMinuteLater(from)).toBe(true);
     expect(sent).toEqual([expect.stringContaining(says)]);
-    expect(await aMinuteLater(sam)).toBe(false);
+    expect(await aMinuteLater(from)).toBe(false);
     await allowPushes(ari);
     expect(sent).toHaveLength(1);
     expect(await counts()).toEqual({ told_reached: 1 });

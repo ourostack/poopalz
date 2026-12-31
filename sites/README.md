@@ -2,7 +2,7 @@
 
 Two Cloudflare Workers with static assets. The pages are [Astro](https://astro.build), built with [Ouro HX](https://ui.ouroboros.bot) into plain HTML and CSS, so no page loads React. No trackers.
 
-Both sites are one npm package, here in `sites/`. A page is `<site>/src/pages/<name>.astro`; files served as they are go in `<site>/public/`. `shared/` holds what the sites have in common: the page around every page (`layouts/Site.astro`: head, menu, footer), the look (`styles/brand.css`) and Ouro HX's components.
+Both sites are one npm package, here in `sites/`, built the way `astro.config.mjs` says. A page is `<site>/src/pages/<name>.astro`; files served as they are go in `<site>/public/`. `shared/` holds what the sites have in common: the page around every page (`layouts/Site.astro`: head, menu, footer), the look (`styles/brand.css`) and Ouro HX's components.
 
 | Site | Folder | What |
 |---|---|---|
@@ -24,7 +24,7 @@ All the art is Ari's own, copied from `brand/original/` (rebuild it there, then 
 Three kinds of picture come from elsewhere:
 
 - `com/public/img/on-the-toilet*.webp`, the home page's hero, is Ari's 2016 drawing at 900, 1800 and 2500 wide. The original has a notification painted into it with a person's full name on it. Export from a copy with that notification painted out, at every width, because the page draws its own in HTML.
-- `*/public/img/app-*.webp` are the real app in the simulator, with made-up pals. Each has a `-night` twin taken in dark mode for visitors whose device is dark. Take both in one run, so the clock and the pals match.
+- `*/public/img/app/*.webp` are the real app, with made-up pals, by day and by night. **Nobody takes them, and git ignores them.** When a push to `main` changes the app, [`site-pictures.yml`](../.github/workflows/site-pictures.yml) photographs it, puts what changed on the branch `app-pictures` and deploys both sites. To see them on your machine, run `gh api -H 'Accept: application/vnd.github.raw' repos/ourostack/ouro-ui-apple/contents/scripts/site-pictures.sh | OURO_SITE_SHARED=sites/shared sh -s -- fetch app-pictures sites/com/public sites/org/public`. For a new picture, take it in `PoopalzUITests/SitePicturesUITests.swift` and merge that first, then show it on a page as `/img/app/<name>.webp`, with `<name>-night` for people whose device is dark. That test also checks what each picture's `alt` says is in it.
 - `*/public/img/pose-*.svg` are the pals' poses from `brand/rig/svg`, some with a `-night` twin whose outline shows on the dark page. `com/public/img/qr-get.svg` opens `poopalz.com/get`.
 
 Type: headings use Avenir Next, the face of the wordmark, which every iPhone and Mac has. Elsewhere they fall back to Figtree (self-hosted, OFL). Body text is Atkinson Hyperlegible Next, except its digits, which Figtree draws because Atkinson slashes every zero.
@@ -37,7 +37,7 @@ Ouro HX's files are in `shared/components/ouro/`, `shared/lib/` and `shared/styl
 
 A line that's only true until an app is out carries `data-ouro-until="app-store"` or `data-ouro-until="google-play"`. The poopalz.com Worker takes it out once that store has Poopalz, so a page with one has to go through `livePage` in `com/src/index.js`.
 
-CI's "Sites (Ouro check)" jobs serve each Worker with `wrangler dev` (so the `_headers` CSP applies) and run [Ouro check](https://ui.ouroboros.bot/docs/guardrails/#the-screen-check) on its pages at every screen size, light and dark. They fail on any finding the site's `ouro-check.json` doesn't waive with a reason; the reports are the `ouro-check-com` and `ouro-check-org` artifacts. Run it on a page you change before you open a pull request:
+CI's "Sites (Ouro check)" jobs serve each Worker with `wrangler dev` (so the `_headers` CSP applies) and run [Ouro check](https://ui.ouroboros.bot/docs/guardrails/#the-screen-check) on its pages at every screen size, light and dark. They fail on any finding the site's `ouro-check.json` doesn't waive with a reason; the reports are the `ouro-check-…` artifacts. The same jobs then open every page on narrow phones with text up to three times the usual size and fail if the header's logo is gone, cut off or covered, or a button runs off the screen (`.github/scripts/sites/large-text.mjs`; pictures in the `large-text-…` artifacts). Run Ouro check on a page you change before you open a pull request:
 
 ```sh
 (cd sites && npm ci && npm run build:com && cd com && npx wrangler dev --port 8787) &
@@ -73,5 +73,7 @@ Vars in `com/wrangler.toml`:
 - `TURNSTILE_SITEKEY`, plus a `TURNSTILE_SECRET` secret: these turn on Cloudflare Turnstile. While they're empty, abuse protection is the per-IP rate limit (5 a minute) and a honeypot field.
 
 Tests: `cd sites && npm test` (node:test, mocked App Store Connect, plus a JWT signature check).
+
+`overrides` in `package.json` gives `svgo`, which Astro brings in, fixed versions of `css-select`, `css-what` and `domutils`. `com/test/overrides.test.js` fails when `svgo` asks for them itself and the overrides can go.
 
 `sites/com/public/fonts/gluten.woff2` stays only for the brand guide at `/brand`, which still shows Gluten. The site pages don't load it.

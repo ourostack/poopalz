@@ -10,6 +10,7 @@ struct MeView: View {
     @OuroKeptState private var showingSources: Int? = nil
     @OuroKeptState private var reviewing: Int? = nil
     @OuroKeptState private var inSettings: Int? = nil
+    @OuroKeptState private var inIdeas: Int? = nil
     @State private var asking: SettingsQuestion?
     /// True on the open Duo's Me spread, where the log is the facing page and needs no link.
     var besideTheLog = false
@@ -29,6 +30,7 @@ struct MeView: View {
                     if model.isSignedIn, let id = model.account?.id, let trouble = model.backup.trouble(accountID: id) { backupTrouble(trouble) }
                     if model.saysWhereStopped { whereStopped }
                     PingsRow(id: "me.pings")
+                    IdeasMeRow { inIdeas = model.visit }
                     if !model.redFlags.isEmpty { RedFlagCard(flags: model.redFlags) }
                     GutReportCard(report: model.report, hasLog: model.log.count > 0)
                     VStack(spacing: 0) {
@@ -49,8 +51,22 @@ struct MeView: View {
             .background(Palette.cream)
             .poopalzTopBar("Me")
             .navigationDestination(isPresented: model.sheet($inSettings)) { PushedPage { SettingsView(asking: $asking) } }
+            .navigationDestination(isPresented: model.sheet($inIdeas)) { PushedPage { if let ideas = model.ideas { IdeaBoardPage(ideas: ideas) } } }
+        }
+        .onChange(of: model.ideasAsked && model.ideas != nil, initial: true) { _, isReady in
+            guard isReady, let ideas = model.ideas else { return }
+            model.ideasAsked = false
+            // Whatever is open on Me would be on top of it.
+            (exporting, editing, showingSources, reviewing, inSettings) = (nil, nil, nil, nil, nil)
+            inIdeas = model.visit
+            // The board opens at a question that's waiting, and not wherever you left it.
+            Task {
+                await ideas.refresh()
+                _ = await ideas.open()
+            }
         }
         .settingsQuestions($asking)
+        .onChange(of: model.visit) { asking = nil }
         .ouroFoldSheet(isPresented: model.sheet($exporting), surface: Palette.cream) {
             ExportSheet(log: model.log, name: model.displayName ?? "Me")
                 .presentationDetents([.medium])
@@ -163,8 +179,11 @@ enum Links {
     static let healthPrivacy = URL(string: "https://poopalz.org/health-privacy")!
     static let findingPals = URL(string: "https://poopalz.org/privacy#finding-pals")!
     static let support = URL(string: "https://poopalz.com/support")!
-    /// An email, with the version on it.
-    static let tellUs = URL(string: "mailto:support@poopalz.com?subject=\("Poopalz idea (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"))".addingPercentEncoding(withAllowedCharacters: .alphanumerics)!)")!
+    static let shortcuts = URL(string: "shortcuts://")!
+    /// The ready-made "pooping?" (`shortcut/README.md`).
+    static let poopingShortcut = URL(string: "https://www.icloud.com/shortcuts/6a7f225299e84df89d7615f5d7a2e19f")!
+    /// Runs "pooping?" and comes back to say how it went.
+    static let runPoopingShortcut = URL(string: "shortcuts://x-callback-url/run-shortcut?name=pooping%3F&x-success=poopalz%3A%2F%2Fpooping%2Fworked&x-cancel=poopalz%3A%2F%2Fpooping%2Ffailed&x-error=poopalz%3A%2F%2Fpooping%2Ffailed")!
 }
 
 /// Says this phone doesn't hear about your pals, and turns that on. Gone once it does. Off is a fine answer, so nothing
@@ -190,7 +209,7 @@ struct PingsRow: View {
 }
 
 /// A row on Me that goes somewhere.
-private struct MeRow: View {
+struct MeRow: View {
     let title: String
     let detail: String?
     let systemImage: String

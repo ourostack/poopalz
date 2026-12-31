@@ -21,9 +21,9 @@ const [from, before] = [back(days - 1).slice(0, 10), back(2 * days - 1).slice(0,
 const windows = `WITH spans(span, start, stop) AS (VALUES ('now', '${from}', '9999'), ('before', '${before}', '${from}'))`;
 // How soon the first pal reacted, for poos somebody was told about at least a day ago.
 const answers = `${windows}, first AS (
-    SELECT s.span, (julianday((SELECT MIN(at) FROM reactions WHERE drop_id = d.id AND from_id <> d.from_id)) - julianday(d.at)) * 1440 AS minutes
-    FROM drops d JOIN spans s ON d.at >= s.start AND d.at < s.stop
-    WHERE d.at < '${back(1)}' AND EXISTS (SELECT 1 FROM drop_recipients WHERE drop_id = d.id))
+    SELECT s.span, (julianday((SELECT MIN(at) FROM reactions WHERE drop_id = d.id AND from_id <> d.from_id)) - julianday(COALESCE(d.first_at, d.at))) * 1440 AS minutes
+    FROM drops d JOIN spans s ON COALESCE(d.first_at, d.at) >= s.start AND COALESCE(d.first_at, d.at) < s.stop
+    WHERE d.earlier = 0 AND COALESCE(d.first_at, d.at) < '${back(1)}' AND EXISTS (SELECT 1 FROM drop_recipients WHERE drop_id = d.id))
   SELECT span, CASE WHEN minutes IS NULL THEN 'never' WHEN minutes < 5 THEN 'under 5 min' WHEN minutes < 60 THEN 'under an hour'
     WHEN minutes < 1440 THEN 'under a day' ELSE 'later' END AS name, COUNT(*) AS count FROM first GROUP BY 1, 2`;
 const people = `${windows}, each AS (
@@ -66,12 +66,13 @@ show("And how long a visitor stayed", pick(lengths("visited")));
 show("Which toy? Visits where somebody", pick({ had_company: "had company", chucked: "chucked", poured: "poured", flung: "flung", reacted: "picked an emoji", left_something: "found what a pal left", streak_up: "saw a streak go up", got_one_in: "got one in the 🚽", splatted: "got somebody in the face" }));
 show("Loos where", pick({ loo_filled: "they filled it (25)" }));
 show("Poos sent with", pick({ sent_own_words: "their own words", sent_our_line: "one of our lines" }));
+show("Poos they'd forgotten", pick({ added_earlier: "added later, for pals to see" }));
 show("Something's brewing 🚨", pick({ brewed: "sent", brewed_landed: "and landed" }));
 show("Reactions sent", pick({ reacted_quick: "one of the eight", reacted_any: "any other emoji", reacted_picture: "a genmoji, sticker or drawing", drew_poo: "(and drew their own poo)", reacted_from_push: "(from the notification itself)" }));
 show("How much gets chucked?", pick({ chucked_by_sender: "by poopers", chucked_by_pal: "by visitors" }));
 show("Phones' owners told that", pick({
   pushed_drop: "a pal went", pushed_drop_too: "a pal is going too", pushed_company: "company came in", pushed_reaction: "a pal reacted", pushed_picture: "a pal made them something", pushed_details: "a pal showed them how it went",
-  pushed_pal: "they've a new pal", pushed_ask: "somebody asked", pushed_signup: "an invite signed up", pushed_streak: "(and their streak went up)",
+  pushed_pal: "they've a new pal", pushed_ask: "somebody asked", pushed_opened: "an invite was opened", pushed_signup: "an invite signed up", pushed_streak: "(and their streak went up)",
 }));
 show("Did telling somebody work? People told, except of company", pick({
   told_reached: "their phone was sent it", told_no_phone: "no phone to ping", told_refused: "Apple or Google refused it", told_no_answer: "Apple or Google didn't answer",
@@ -94,6 +95,9 @@ show("Do they come back? Phones that", pick({
   first_drawing: "first drew something", again_w1_drawing: "again a week later", again_w2_drawing: "two weeks later", again_w4_drawing: "four", again_w8_drawing: "eight",
 }));
 show("Where do they drop off?", pick({ opened: "opened the app", send_sheet: "opened the send page (older apps)", drop_logged: "sent or logged it", push_tapped: "tapped a pal's push", came_in: "and got in", came_too_late: "but they'd gone", couldnt_come_in: "but couldn't get a line", barged_in: "got in from the feed" }));
+show("Pals who came after the flush", pick({
+  late_alone: "got in, and they'd gone", late_met: "got in, and they were back", came_back_to_pal: "times the pooper came back and the pal was there", came_back_after_pal: "and the pal had gone",
+}));
 show("\"How'd it go?\", once it was open", pick({ details_saved: "answered", details_skipped: "closed empty", shown_details: "(poos shown to an inner bowl)", kept_picture: "(private pictures added)" }));
 show("Badges", pick({ badge_earned: "earned", badge_tapped: "tapped, to see what it's for" }));
 show("Your year, or month", pick({ saw_review: "opened" }));

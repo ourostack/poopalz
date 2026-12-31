@@ -1,0 +1,122 @@
+name: Pages drawn natively
+
+# The pages in Packages/PoopalzPages on iPhone, Android and the web: each is built, a reaction is pressed, and pictures are kept.
+on:
+  pull_request:
+    paths: &paths [Packages/PoopalzPages/**, Packages/PoopalzCore/Package.swift, Packages/PoopalzCore/Sources/PoopalzRules/**, pages/**, .github/workflows/the-toilet.yml]
+  push:
+    branches: [main]
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: the-toilet-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rules:
+    name: Pages' rules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: pages/swift.sh
+      - run: swift test --build-system native --package-path Packages/PoopalzPages
+
+  web:
+    name: Web
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: pages/swift.sh wasm
+      - name: Build the pages for the browser
+        run: |
+          swift build -c release --build-system native --package-path Packages/PoopalzPages --product PagesWeb --swift-sdk swift-6.4.4-RELEASE_wasm -Xswiftc -Osize \
+            -Xswiftc -Xclang-linker -Xswiftc -mexec-model=reactor -Xlinker --export-if-defined=__main_argc_argv -Xlinker -s
+          mkdir -p pages/web/public
+          cp Packages/PoopalzPages/.build/release/PagesWeb.wasm pages/web/public/
+          ls -l pages/web/public
+      - name: Build the site
+        working-directory: pages/web
+        run: |
+          npm ci
+          ./kit.sh
+          npm run build
+      - name: Press a reaction
+        working-directory: pages/web
+        run: |
+          npx playwright install --with-deps chromium
+          npm run press
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: web
+          path: pages/web/pictures
+          retention-days: 14
+
+  android:
+    name: Android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: pages/swift.sh android
+      - name: Get Android's own build kit
+        run: |
+          curl -fsSo "$RUNNER_TEMP/ndk.zip" https://dl.google.com/android/repository/android-ndk-r30-Linux.zip
+          unzip -qo "$RUNNER_TEMP/ndk.zip" -d "$RUNNER_TEMP"
+          echo "ANDROID_NDK_HOME=$RUNNER_TEMP/android-ndk-r30" >> "$GITHUB_ENV"
+      - name: Build the pages and the app
+        run: |
+          pages/look.sh android
+          pages/android/swift.sh x86_64
+          cd pages/android && ./gradlew --no-daemon -q :app:assembleRelease :press:assemblePress
+      - name: Let the emulator use the machine's own virtual processor
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Press a reaction
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_4
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash pages/android/press.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android
+          path: pages/android/pictures
+          retention-days: 14
+
+  iphone:
+    name: iPhone
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/select-xcode
+      - name: Install XcodeGen
+        run: |
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/install-xcodegen.sh" \
+            https://raw.githubusercontent.com/ourostack/ouro-ui-apple/c033da3a75dcb42bddb8e678777a69ac922a3212/scripts/install-xcodegen.sh
+          bash "$RUNNER_TEMP/install-xcodegen.sh" --prefix "$RUNNER_TEMP/xcodegen"
+      - name: Press a reaction
+        run: pages/iphone/press.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iphone
+          path: pages/iphone/pictures
+          retention-days: 14

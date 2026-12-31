@@ -4,12 +4,21 @@ import SwiftUI
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.ouroToast) private var toast
     @Environment(\.scenePhase) private var scenePhase
+
+    /// Before first run ends, its duo page says so.
+    private var joined: Pal? { model.isOnboarded ? model.justJoined : nil }
 
     var body: some View {
         ZStack {
             Palette.cream.ignoresSafeArea()
-            if model.isOnboarded {
+            if model.offersPooping {
+                PoopingOfferPage()
+                    .transition(.opacity)
+            } else if model.isCheckingPoopingOffer {
+                EmptyView()
+            } else if model.isOnboarded {
                 MainStage()
                     // No zoom: an open Duo's top page measured mid-zoom could keep a title bar 58 points too tall.
                     .transition(.opacity)
@@ -20,33 +29,19 @@ struct RootView: View {
             LaunchHandoff()
         }
         .animation(.smooth(duration: 0.45), value: model.isOnboarded)
+        .animation(.smooth(duration: 0.45), value: model.offersPooping)
+        .sensoryFeedback(.success, trigger: joined) { $1 != nil }
+        .onChange(of: joined) { _, pal in
+            guard let pal else { return }
+            toast("\(pal.name) joined! You're a duo 🙌", tone: .success)
+            model.justJoined = nil
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { model.wentAway() }
-            guard phase == .active else { return }
-            model.opened()
-            Task { await model.forgetDeletedAccounts() }
-            guard model.isOnboarded else { return }
-            Task {
-                await model.registerForPushIfAllowed()
-                await model.flushOutbox(force: true)
-                await model.refreshFeed()
-                #if DEBUG
-                model.tapNewestDrop()
-                #endif
-                await model.refreshPals()
-                await model.syncLog()
-                await model.syncBowl()
-            }
+            if phase == .active { Task { await model.cameToFront() } }
         }
-        .task {
-            model.telemetry.start()
-            // Reacting from a notification starts the app without anybody opening it.
-            if scenePhase == .active { model.opened() }
-            Task { await model.forgetDeletedAccounts() }
-            guard model.isOnboarded else { return }
-            await model.flushOutbox(force: true)
-            await model.registerForPushIfAllowed()
-        }
+        // When it was already in front as this first drew, nothing changes to say so.
+        .task { if scenePhase == .active, !model.isInFront { await model.cameToFront() } }
     }
 }
 
@@ -72,14 +67,8 @@ struct MainTabs: View {
             }
         }
         .tint(Palette.accent)
-        .sensoryFeedback(.success, trigger: model.justJoined) { $1 != nil }
         .onChange(of: scenePhase == .active && model.tooOld > 0, initial: true) { _, isNews in
             if isNews, let words = model.sayTooOld() { toast(words, tone: .warning) }
-        }
-        .onChange(of: model.justJoined) { _, pal in
-            guard let pal else { return }
-            toast("\(pal.name) joined! You're a duo 🙌", tone: .success)
-            model.justJoined = nil
         }
     }
 }

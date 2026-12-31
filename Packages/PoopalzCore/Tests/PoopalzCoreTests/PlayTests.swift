@@ -204,6 +204,17 @@ import Testing
         #expect(field.all().allSatisfy { $0.f == 2 })
     }
 
+    /// The pictures on the websites are taken again after each change to the app, and only change when it did.
+    @Test func whatFallsForAPictureFallsTheSameEachTime() {
+        func fall(_ start: UInt64) -> PlayThing {
+            var chance = SameChance(start)
+            return PlayField().falling(.pizza, by: 0, using: &chance)
+        }
+        #expect(fall(3) == fall(3))
+        #expect(Set((0..<9).map { fall($0).x }).count == 9)
+        #expect(Set((0..<9).map { fall($0).id }).count == 9)
+    }
+
     @Test func youGrabTheNearestOneInReach() {
         var field = PlayField()
         field.put(thing("00000001", x: 0.2, y: 0.5))
@@ -233,6 +244,8 @@ import Testing
         let here = [PlayPerson(seat: 0, poo: true, name: "Riley", kind: .pizza), PlayPerson(seat: 2, hue: 1, asleep: true, pal: "Riley")]
         #expect(try heard(#"{"t":"hi","you":2,"loo":"l1","f":3,"people":\#(people)}"#) == .hi(you: 2, loo: "l1", f: 3, people: here))
         #expect(try heard(#"{"t":"hi","you":2,"loo":"l1","f":3,"people":\#(people),"drop":"d1"}"#) == .hi(you: 2, loo: "l1", f: 3, people: here, drop: "d1"))
+        #expect(try heard(#"{"t":"hi","you":0,"loo":"l1","f":0,"people":[{"seat":0,"hue":0,"poo":false,"asleep":false},{"seat":1,"hue":1,"poo":false,"asleep":false,"name":"Riley","host":true}],"late":"Riley"}"#)
+            == .hi(you: 0, loo: "l1", f: 0, people: [PlayPerson(seat: 0), PlayPerson(seat: 1, hue: 1, name: "Riley", host: true)], late: "Riley"))
         #expect(try heard(#"{"t":"moved"}"#) == .moved)
         #expect(try heard(#"{"t":"who","people":\#(people)}"#) == .who(here))
         #expect(try heard(#"{"t":"hand","to":1}"#) == .hand(to: 1))
@@ -268,6 +281,7 @@ import Testing
     @Test func aPushCanPointAtSomebodyElsesScreen() {
         #expect(PushRoute(userInfo: ["kind": "drop", "dropId": "d2", "liveDropId": "d1"])?.liveDropID == "d1")
         #expect(PushRoute(userInfo: ["kind": "drop", "dropId": "d2"])?.liveDropID == nil)
+        #expect(PushRoute(userInfo: ["kind": "late", "dropId": "d2"]) == PushRoute(kind: .late, dropID: "d2"))
     }
 
     @Test func whoeverIsMissingLetsGo() {

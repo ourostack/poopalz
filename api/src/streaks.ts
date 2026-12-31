@@ -2,6 +2,7 @@ import type { Env } from "./env";
 
 // A streak belongs to two pals: "You + Riley 🔥 12". It goes up once for each date either of them went and the other
 // answered: reacted, came in, or went too. If neither goes, it waits. We keep who answered which drop, and work it out.
+// One added from earlier counts only if they answered: nobody was told, so nobody missed it.
 
 const DAY_MS = 86_400_000;
 /** How long an answer still counts for the date of the drop. */
@@ -20,7 +21,7 @@ export async function answered(db: D1Database, dropId: string, accountId: string
   await db
     .prepare(
       `INSERT OR IGNORE INTO answers (drop_id, account_id)
-       SELECT d.id, r.to_id FROM drops d JOIN drop_recipients r ON r.drop_id = d.id AND r.to_id = ?2 WHERE d.id = ?1 AND d.at > ?3`,
+       SELECT d.id, r.to_id FROM drops d JOIN drop_recipients r ON r.drop_id = d.id AND r.to_id = ?2 WHERE d.id = ?1 AND COALESCE(d.first_at, d.at) > ?3`,
     )
     .bind(dropId, accountId, new Date(Date.now() - ANSWER_WITHIN_MS).toISOString())
     .run();
@@ -87,13 +88,13 @@ export async function streaks(db: D1Database, accountId: string, pal?: string): 
   const { results } = await db
     .prepare(
       `SELECT pal, day, MAX(answered) AS answered FROM (
-         SELECT r.to_id AS pal, COALESCE(d.day, substr(d.at, 1, 10)) AS day,
+         SELECT r.to_id AS pal, COALESCE(d.day, substr(d.at, 1, 10)) AS day, d.earlier,
            EXISTS (SELECT 1 FROM answers a WHERE a.drop_id = d.id AND a.account_id = r.to_id) AS answered
          FROM drops d JOIN drop_recipients r ON r.drop_id = d.id WHERE d.from_id = ?1
          UNION ALL
-         SELECT d.from_id, COALESCE(d.day, substr(d.at, 1, 10)), EXISTS (SELECT 1 FROM answers a WHERE a.drop_id = d.id AND a.account_id = ?1)
+         SELECT d.from_id, COALESCE(d.day, substr(d.at, 1, 10)), d.earlier, EXISTS (SELECT 1 FROM answers a WHERE a.drop_id = d.id AND a.account_id = ?1)
          FROM drop_recipients r JOIN drops d ON d.id = r.drop_id WHERE r.to_id = ?1)
-       WHERE pal IN (SELECT pal_id FROM pals WHERE account_id = ?1) AND (?2 IS NULL OR pal = ?2)
+       WHERE pal IN (SELECT pal_id FROM pals WHERE account_id = ?1) AND (?2 IS NULL OR pal = ?2) AND (answered OR NOT earlier)
        GROUP BY pal, day ORDER BY pal, day`,
     )
     .bind(accountId, pal ?? null)

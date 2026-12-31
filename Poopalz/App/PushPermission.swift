@@ -5,6 +5,7 @@ import UserNotifications
 /// iOS's side of notifications, swapped out in tests.
 struct PushPermission {
     enum Status { case neverAsked, off, on }
+    typealias DropDown = PoopingAsk.DropDown
 
     /// What this phone says now. iOS's own question can only be asked while it's `neverAsked`.
     var status: @MainActor () async -> Status
@@ -14,6 +15,9 @@ struct PushPermission {
     var register: @MainActor () async -> Void
     /// Poopalz's notifications in the iPhone's Settings.
     var openSettings: @MainActor () async -> Void
+    var dropDown: @MainActor () async -> DropDown
+    /// Shows "pooping?" now, and says whether iOS took it. It's this phone's own, so nothing is sent anywhere.
+    var showPooping: @MainActor () async -> Bool = { (try? await UNUserNotificationCenter.current().add(PoopingQuestion.request)) != nil }
 
     static let system = PushPermission(
         status: {
@@ -30,8 +34,21 @@ struct PushPermission {
         },
         openSettings: {
             if let page = URL(string: UIApplication.openNotificationSettingsURLString) { await UIApplication.shared.open(page) }
+        },
+        dropDown: {
+            let settings = await UNUserNotificationCenter.current().notificationSettings()
+            return dropDown(settings.authorizationStatus, alerts: settings.alertSetting, style: settings.alertStyle, summary: settings.scheduledDeliverySetting)
         }
     )
+
+    static func dropDown(_ status: UNAuthorizationStatus, alerts: UNNotificationSetting, style: UNAlertStyle, summary: UNNotificationSetting) -> DropDown {
+        switch status {
+        case .notDetermined: .neverAsked
+        case .denied: .off
+        case .provisional: .noBanners
+        default: alerts != .enabled || style == .none ? .noBanners : summary == .enabled ? .inSummary : .shows
+        }
+    }
 
     /// A phone for a fake run, which says yes when it's asked.
     @MainActor static func pretend(_ pings: Pings) -> PushPermission {
@@ -40,7 +57,21 @@ struct PushPermission {
         case .off: .off
         case .on, .broken: .on
         }
-        return PushPermission(status: { status }, ask: { status = .on; return true }, register: {}, openSettings: system.openSettings)
+        return PushPermission(status: { status }, ask: { status = .on; return true }, register: {}, openSettings: system.openSettings,
+                              dropDown: { status == .on ? .shows : status == .off ? .off : .neverAsked })
+    }
+}
+
+/// The "pooping?" that drops over whatever you're scrolling. A tap opens the wheel.
+enum PoopingQuestion {
+    static let id = "pooping"
+
+    /// No sound: you're on the loo.
+    static var request: UNNotificationRequest {
+        let content = UNMutableNotificationContent()
+        content.title = "pooping?"
+        content.body = "Tap to open the wheel."
+        return UNNotificationRequest(identifier: id, content: content, trigger: nil)
     }
 }
 

@@ -1,4 +1,5 @@
-import { alreadyHasAccount, clearExpired, identityRows, newSecret, postChallenge, postKey, proven, signUpProof } from "app-services";
+import { WorkerEntrypoint } from "cloudflare:workers";
+import { alreadyHasAccount, clearExpired, identityRows, newSecret, postChallenge, postKey, proven, sendShared, signUpProof } from "app-services";
 import PostalMime from "postal-mime";
 import type { Env } from "./env";
 import { getBowl, putBowlKey, putDetails } from "./bowl";
@@ -6,8 +7,9 @@ import { authenticate, forgetOld, later, me, notify, sendMissed, type Account, t
 import { claimInvites, findPals, hideSuggestion, setFindable } from "./findpals";
 import { assertKind, cleanHandle, suggestHandle, cleanWords } from "./handles";
 import { deleteLog, getLog, putLog } from "./gutlog";
+import { deleteIdeas, ideasGo, ideasIds, ideasNews } from "./ideas";
 import { ApiError, INVITE_ALPHABET, errorResponse, json, nowIso, onlyKeys, randomFrom, readJson, sha256Hex } from "./http";
-import { acceptRequest, addPal, areMutualPals, askPal, blockAccount, cancelInvite, createInvite, declineRequest, getInvite, inviteSent, listPals, newInviteCode, patchPal, removePal } from "./pals";
+import { acceptRequest, addPal, areMutualPals, askPal, blockAccount, cancelInvite, createInvite, declineRequest, getInvite, inviteOpened, inviteSent, listPals, newInviteCode, patchPal, removePal } from "./pals";
 import { PICTURE_EMOJI, getPicture, isTheirPicture, postPicture } from "./pictures";
 import { again, buildCompanyPush, buildDropPush, buildLatePush, buildReactionPush, named, ourLine, type Device, type Says } from "./push";
 import { LIMITS, clientIp, enforce } from "./ratelimit";
@@ -18,9 +20,17 @@ import { LONGEST_MS, WAITS_FOR_MS, comeBack, company, deleting, goIn, goToo, lea
 import { Room, type Seated, type Waiting } from "./room";
 import { KINDS, POO_TYPES, REACTION_EMOJI, isPooType, normalizeEmoji, readable, type PooType } from "./types";
 import { Unsent } from "./unsent";
+import { openToWebApp } from "./web";
 
 export type { Env };
 export { Room, Unsent };
+
+/** What poopalz.com calls. A Worker of ours reaches it by a binding, and nobody else can. */
+export class Invites extends WorkerEntrypoint<Env> {
+  opened(code: string): Promise<void> {
+    return inviteOpened({ env: this.env, exec: this.ctx }, code);
+  }
+}
 
 const NAME_MAX = 24;
 
@@ -83,7 +93,7 @@ async function createAccount(c: Ctx): Promise<Response> {
       // Only a build that shows the switch in sign-up asks for this. If it fails the account still stands, and the app shows it's off.
       const account = { id, findable: 0 };
       if (body.findable === true) await setFindable(c, account, true, true).catch((err) => console.error("findable at sign-up", err));
-      return json({ id, token, name, handle, inviteCode, signIns: [proof.kind, ...(proof.email ? ["email"] : [])], findable: account.findable === 1, byPhone: account.findable === 1 && proof.kind === "phone" }, 201);
+      return json({ id, token, name, handle, inviteCode, signIns: [proof.kind, ...(proof.email ? ["email"] : [])], findable: account.findable === 1, byPhone: account.findable === 1 && proof.kind === "phone", ...await ideasIds(c.env.DB, id).catch(() => null) }, 201);
     } catch (err) {
       if (chosen && handleTaken(err)) throw takenError(chosen);
       if (alreadyHasAccount(err)) throw new ApiError(409, "identity_taken", "You already have an account. Sign in again to open it.");
@@ -173,8 +183,11 @@ async function deleteMe(c: Ctx): Promise<Response> {
     db.prepare("DELETE FROM sessions WHERE account_id = ?1").bind(account.id),
     db.prepare("DELETE FROM proofs WHERE subject IN (SELECT subject FROM identities WHERE account_id = ?1)").bind(account.id),
     db.prepare("DELETE FROM identities WHERE account_id = ?1").bind(account.id),
+    // Before the account, which is what says which are theirs.
+    ideasGo(db, account.id),
     db.prepare("DELETE FROM accounts WHERE id = ?1").bind(account.id),
   ]);
+  later(c, () => deleteIdeas(c.env));
   return json({ ok: true, deleted: true });
 }
 
@@ -261,6 +274,32 @@ async function deleteDrop(c: Ctx): Promise<Response> {
   return json({ ok: true });
 }
 
+/** When they say it happened. A clock a little ahead is clamped to now. */
+function happened(at: unknown): Date {
+  const when = typeof at === "string" ? Date.parse(at) : NaN;
+  if (Number.isNaN(when)) throw new ApiError(400, "invalid_at", "at must be an ISO 8601 time.");
+  return new Date(Math.min(when, Date.now()));
+}
+
+/**
+ * Changes when one of your poos was. Nobody hears. The date it counts for in a streak, and how long a pal has to answer it,
+ * stay as they were when it was sent, so this can't end a streak.
+ */
+async function moveDrop(c: Ctx): Promise<Response> {
+  const account = await authenticate(c);
+  const body = await readJson(c.request);
+  onlyKeys(body, ["at"]);
+  const at = happened(body.at).toISOString();
+  await enforce(c.env.DB, [
+    [LIMITS.logWritesPerAccount, account.id],
+    [LIMITS.logWritesPerIp, clientIp(c.request)],
+  ]);
+  const { meta } = await c.env.DB.prepare("UPDATE drops SET at = ?3, first_at = COALESCE(first_at, at), day = COALESCE(day, substr(at, 1, 10)) WHERE id = ?1 AND from_id = ?2")
+    .bind(decodeURIComponent(c.params[0]), account.id, at).run();
+  if (meta.changes === 0) throw new ApiError(404, "drop_not_found", "No such drop.");
+  return json({ ok: true, at });
+}
+
 /** We changed their name, handle or words after a report. */
 const isMuzzled = async (db: D1Database, id: string): Promise<boolean> =>
   (await db.prepare("SELECT 1 FROM accounts WHERE id = ?1 AND muzzled = 1").bind(id).first()) !== null;
@@ -290,7 +329,9 @@ async function createDrop(c: Ctx): Promise<Response> {
   // `too` is a drop they're answering with theirs, from the feed. `day` is the date where they are.
   // `loo` is from builds that can share one: "pals", or "anyone" once they've been told strangers can turn up.
   // `brewed` is their own 🚨 that this turned out to be. It becomes that drop instead of making another.
-  onlyKeys(body, ["type", "to", "clientId", "at", "with", "too", "day", "loo", "line", "words", "brewed"]);
+  // With both `at` and `loo` it's a first try that was slow to start. One from the outbox has no `loo`.
+  // `earlier` is one they forgot to send, from any time before now. It goes in the feed, and nobody is told.
+  onlyKeys(body, ["type", "to", "clientId", "at", "with", "too", "day", "loo", "line", "words", "brewed", "earlier"]);
   if (body.line !== undefined && !(Number.isInteger(body.line) && (body.line as number) >= 0)) throw new ApiError(400, "invalid_line", "line must be a whole number.");
   if (body.loo !== undefined && body.loo !== "pals" && body.loo !== "anyone") throw new ApiError(400, "invalid_loo", 'loo must be "pals" or "anyone".');
   if (body.with !== undefined && typeof body.with !== "string") throw new ApiError(400, "invalid_with", "with must be a drop's id.");
@@ -299,6 +340,11 @@ async function createDrop(c: Ctx): Promise<Response> {
   if (!isPooType(body.type)) throw new ApiError(400, "invalid_type", `type must be one of the ${POO_TYPES.length} poo types.`);
   const type = body.type;
   const db = c.env.DB;
+  const earlier = body.earlier === true;
+  if (body.earlier !== undefined && !earlier) throw new ApiError(400, "invalid_earlier", "earlier must be true, or left out.");
+  if (earlier && (body.at === undefined || type === "warning" || [body.with, body.too, body.loo, body.brewed].some((it) => it !== undefined))) {
+    throw new ApiError(400, "invalid_earlier", "One from earlier needs its time. It can't be a warning, answer another, or go in a loo.");
+  }
 
   let clientId: string | null = null;
   let brewed = body.brewed as string | undefined;
@@ -318,14 +364,12 @@ async function createDrop(c: Ctx): Promise<Response> {
     else if (again) return already(c, again, account.name);
   }
 
-  let at = nowIso();
+  const arrived = nowIso();
+  let at = arrived;
   if (body.at !== undefined) {
-    const when = typeof body.at === "string" ? Date.parse(body.at) : NaN;
-    if (Number.isNaN(when)) throw new ApiError(400, "invalid_at", "at must be an ISO 8601 time.");
-    const now = Date.now();
-    if (when < now - MAX_DROP_AGE_MS) throw new ApiError(400, "stale_drop", "That drop is more than a day old.");
-    // A clock a little ahead is clamped to now.
-    at = new Date(Math.min(when, now)).toISOString();
+    const when = happened(body.at);
+    if (!earlier && when.getTime() < Date.now() - MAX_DROP_AGE_MS) throw new ApiError(400, "stale_drop", "That drop is more than a day old.");
+    at = when.toISOString();
   }
 
   const { results: palRows } = await db.prepare("SELECT pal_id FROM pals WHERE account_id = ?1").bind(account.id).all<{ pal_id: string }>();
@@ -349,7 +393,8 @@ async function createDrop(c: Ctx): Promise<Response> {
   // A poo always goes out. Words that can't go with it are left behind, and the answer says so.
   const words = body.words === undefined || (await isMuzzled(db, account.id)) ? null : cleanWords(body.words);
   const says: Says = { line: (body.line as number | undefined) ?? Math.floor(Math.random() * 100), ...(words && { words }) };
-  const our_line = words ? null : ourLine(type, says.line);
+  // Nobody got a line about one from earlier, so it has none unless its sender picked one.
+  const our_line = words || (earlier && body.line === undefined) ? null : ourLine(type, says.line);
   const landing = () => (brewed && type !== "warning" ? land(db, account.id, brewed, type, clientId, body.words === undefined ? undefined : words, our_line, recipients, recipients.length > 0 && !sameKey) : null);
   let landed = await landing();
   // It landed already, on another phone of theirs.
@@ -361,8 +406,8 @@ async function createDrop(c: Ctx): Promise<Response> {
   while (!landed?.now) try {
     // Unless it was deleted since we looked, or it's what a deleted 🚨 turned out to be. Then the rest finds no drop to go with.
     const [made] = await db.batch([
-      db.prepare("INSERT INTO drops (id, from_id, type, at, client_id, landed_id, day, words, our_line) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9 WHERE NOT EXISTS (SELECT 1 FROM deleted_drops WHERE from_id = ?2 AND key IN (?5, ?6, ?10))")
-        .bind(id, account.id, type, at, sameKey ? null : clientId, sameKey ? clientId : null, dayOf(body.day, at), words, our_line, brewed ?? null),
+      db.prepare("INSERT INTO drops (id, from_id, type, at, client_id, landed_id, day, words, our_line, earlier) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?11 WHERE NOT EXISTS (SELECT 1 FROM deleted_drops WHERE from_id = ?2 AND key IN (?5, ?6, ?10))")
+        .bind(id, account.id, type, at, sameKey ? null : clientId, sameKey ? clientId : null, dayOf(body.day, at), words, our_line, brewed ?? null, earlier ? 1 : 0),
       ...recipients.map((to) => db.prepare("INSERT INTO drop_recipients (drop_id, to_id) SELECT id, ?2 FROM drops WHERE id = ?1").bind(id, to)),
       db.prepare("UPDATE accounts SET poo_count = poo_count + 1 WHERE id = ?1 AND EXISTS (SELECT 1 FROM drops WHERE id = ?2)").bind(account.id, id),
     ]);
@@ -379,7 +424,12 @@ async function createDrop(c: Ctx): Promise<Response> {
   }
   if (landed?.now) id = landed.id;
 
-  // One sent late has no loo. If the loo fails, the pals are still told, and the phone asks again when it opens its line.
+  if (earlier) {
+    later(c, () => addOne(db, "added_earlier"));
+    return json({ drop: answer(c, { id, type, at, words, our_line, recipient_count: recipients.length }, account.name) }, 201);
+  }
+
+  // One from the outbox has no loo. If the loo fails, the pals are still told, and the phone asks again when it opens its line.
   const mine = { id, type, at };
   // Whoever answered the 🚨 hears how it ended, and anybody they picked this time. With its key, they only picked once.
   const picked = landed?.now && sameKey ? landed.added : recipients;
@@ -389,9 +439,9 @@ async function createDrop(c: Ctx): Promise<Response> {
   let because: Because | null = null;
   const sitDown = async () => {
     if (typeof answering === "string") await answered(db, answering, account.id);
-    if (body.with !== undefined || landed?.now) seated = await goToo(c.env, account, mine, told, body.at !== undefined);
+    if (body.with !== undefined || landed?.now) seated = await goToo(c.env, account, mine, told, body.at !== undefined && body.loo === undefined);
     // Not in there any more: everybody else has just flushed, or their line is down.
-    if (!seated && body.loo !== undefined && body.at === undefined && told.length > 0) {
+    if (!seated && body.loo !== undefined && told.length > 0) {
       seated = await goIn(c.env, account, mine, { v: 2, strangers: body.loo === "anyone", anyKind: anyKind(c) });
     }
   };
@@ -404,8 +454,8 @@ async function createDrop(c: Ctx): Promise<Response> {
   } catch (err) {
     console.error("loo failed", err);
   }
-  // Somebody whose 🚨 has landed was in there already.
-  await tell(c, account, mine, landed?.now && landed.words ? { ...says, words: landed.words } : says, toTell, seated, because, landed?.now === true);
+  // Somebody whose 🚨 has landed was in there already. How it ended is news from now, or it would count as older than the 🚨.
+  await tell(c, account, landed?.now ? { ...mine, at: arrived } : mine, landed?.now && landed.words ? { ...says, words: landed.words } : says, toTell, seated, because, landed?.now === true);
   if (landed?.now) {
     later(c, () => addOne(db, "brewed_landed"));
     return json({ drop: answer(c, landed, account.name) }, 201);
@@ -426,7 +476,7 @@ async function land(db: D1Database, accountId: string, id: string, type: PooType
   const told = results.map((row) => row.id);
   if (to.length > 0 && !told.every((one) => to.includes(one))) return null;
   const added = to.filter((one) => !told.includes(one));
-  const brewing = "id = ?1 AND from_id = ?2 AND type = 'warning' AND at > ?3";
+  const brewing = "id = ?1 AND from_id = ?2 AND type = 'warning' AND COALESCE(first_at, at) > ?3";
   const since = new Date(Date.now() - MAX_DROP_AGE_MS).toISOString();
   // All or nothing: once it has landed, sending it again tells nobody, so whoever has to hear is found in the same go.
   const [, landing, drops, answers] = await db.batch<unknown>([
@@ -533,41 +583,61 @@ async function waiting(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
   const { results } = await c.env.DB
     .prepare(
-      `SELECT l.drop_id, l.account_id, a.name, l.came_at, l.left_at, l.things, d.type, d.at FROM late l
+      `SELECT l.drop_id, l.account_id, a.name, l.came_at, l.left_at, l.things, d.type, d.at,
+         EXISTS (SELECT 1 FROM here h JOIN here mine ON mine.loo = h.loo WHERE mine.account_id = ?1 AND h.account_id = l.account_id AND h.loo = l.loo
+           AND (h.drop_id IS NULL OR EXISTS (SELECT 1 FROM drop_recipients WHERE drop_id = h.drop_id AND to_id = ?1))) AS here
+       FROM late l
          JOIN drops d ON d.id = l.drop_id JOIN accounts a ON a.id = l.account_id JOIN pals p ON p.account_id = ?1 AND p.pal_id = l.account_id
        WHERE d.from_id = ?1 AND l.seen = 0 AND l.came_at > ?2
          AND NOT EXISTS (SELECT 1 FROM blocks WHERE (account_id = ?1 AND blocked_id = l.account_id) OR (account_id = l.account_id AND blocked_id = ?1)) ORDER BY l.came_at LIMIT 50`,
     )
     .bind(account.id, new Date(Date.now() - WAITS_FOR_MS).toISOString())
-    .all<{ drop_id: string; account_id: string; name: string; came_at: string; left_at: string; things: string; type: PooType; at: string }>();
+    .all<{ drop_id: string; account_id: string; name: string; came_at: string; left_at: string; things: string; type: PooType; at: string; here: number }>();
   return json({
     visits: results.map((row) => ({
-      dropId: row.drop_id, type: readable(row.type, anyKind(c)), at: row.at, from: { id: row.account_id, name: row.name }, came: row.came_at, left: row.left_at,
+      dropId: row.drop_id, type: readable(row.type, anyKind(c)), at: row.at, from: { id: row.account_id, name: row.name }, came: row.came_at, left: row.left_at, here: row.here === 1,
       things: (JSON.parse(row.things) as Waiting[]).map((thing) => ({ ...thing, kind: readable(thing.kind as PooType, anyKind(c)) })),
     })),
   });
 }
 
-/** Their phone has shown them these. Anything chucked in since then still waits. */
+/** Their phone has shown them these. Anything chucked in since then still waits, without the `things` they've been shown. */
 async function sawWaiting(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
   const body = await readJson(c.request);
   onlyKeys(body, ["visits"]);
   const visits = body.visits;
-  if (!Array.isArray(visits) || visits.length > 50 || !visits.every((one) => [one?.dropId, one?.from, one?.left].every((it) => typeof it === "string"))) {
-    throw new ApiError(400, "invalid_visits", "visits must be up to 50 of {dropId, from, left}.");
+  if (!Array.isArray(visits) || visits.length > 50 || !visits.every((one) => [one?.dropId, one?.from, one?.left].every((it) => typeof it === "string") && isShown(one.things))) {
+    throw new ApiError(400, "invalid_visits", "visits must be up to 50 of {dropId, from, left, things?}.");
   }
   await enforce(c.env.DB, [
     [LIMITS.logWritesPerAccount, account.id],
     [LIMITS.logWritesPerIp, clientIp(c.request)],
   ]);
   if (visits.length > 0) {
-    await c.env.DB.batch(visits.map((one) => c.env.DB
-      .prepare("UPDATE late SET seen = 1, things = '[]' WHERE drop_id = ?1 AND account_id = ?2 AND left_at <= ?3 AND drop_id IN (SELECT id FROM drops WHERE from_id = ?4)")
-      .bind(one.dropId, one.from, one.left, account.id)));
+    await c.env.DB.batch(visits.flatMap((one) => [
+      c.env.DB
+        .prepare("UPDATE late SET seen = 1, things = '[]' WHERE drop_id = ?1 AND account_id = ?2 AND left_at <= ?3 AND drop_id IN (SELECT id FROM drops WHERE from_id = ?4)")
+        .bind(one.dropId, one.from, one.left, account.id),
+      c.env.DB
+        .prepare(
+          `UPDATE late SET things = (SELECT json_group_array(json(one.value)) FROM json_each(late.things) AS one WHERE NOT EXISTS (
+             SELECT 1 FROM json_each(?5) AS shown
+             WHERE json_extract(shown.value, '$.id') = json_extract(one.value, '$.id') AND json_extract(shown.value, '$.kind') = json_extract(one.value, '$.kind')
+               AND json_extract(shown.value, '$.emoji') IS json_extract(one.value, '$.emoji') AND json_extract(shown.value, '$.picture') IS json_extract(one.value, '$.picture')))
+           WHERE drop_id = ?1 AND account_id = ?2 AND left_at > ?3 AND drop_id IN (SELECT id FROM drops WHERE from_id = ?4)`,
+        )
+        .bind(one.dropId, one.from, one.left, account.id, JSON.stringify(one.things ?? [])),
+    ]));
   }
   return json({ ok: true });
 }
+
+/** The whole of each thing, because its ID can be used again for another. */
+const isShown = (things: unknown) =>
+  things === undefined ||
+  (Array.isArray(things) && things.length <= 50 &&
+    things.every((one) => [one?.id, one?.kind, one?.emoji ?? "", one?.picture ?? ""].every((it) => typeof it === "string" && it.length <= 64)));
 
 async function letIn(c: Ctx, account: Account, seated: Seated | null): Promise<Response> {
   const line = seated && (await open(c.env, account.id));
@@ -609,8 +679,10 @@ async function feed(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
   const db = c.env.DB;
   const before = c.url.searchParams.get("before");
-  if (before && Number.isNaN(Date.parse(before))) throw new ApiError(400, "invalid_before", "before must be an ISO 8601 time.");
-  const beforeIso = before ? new Date(before).toISOString() : "9999-12-31T23:59:59.999Z";
+  // The last one's time and id, as people pick round times and two can be at the same one. Older apps' pages may have only a time.
+  const [time, last = ""] = before?.split("_") ?? [];
+  if (time && Number.isNaN(Date.parse(time))) throw new ApiError(400, "invalid_before", "before must be a page's nextBefore.");
+  const beforeIso = time ? new Date(time).toISOString() : "9999-12-31T23:59:59.999Z";
   const rawLimit = Number(c.url.searchParams.get("limit") ?? 50);
   const limit = Number.isFinite(rawLimit) ? Math.min(90, Math.max(1, Math.floor(rawLimit))) : 50;
 
@@ -622,11 +694,11 @@ async function feed(c: Ctx): Promise<Response> {
                   ON (b.account_id = ?1 AND b.blocked_id = x.account_id) OR (b.account_id = x.account_id AND b.blocked_id = ?1)
                 WHERE x.loo = h.loo)) AS here
        FROM drops d JOIN accounts a ON a.id = d.from_id
-       WHERE d.at < ?2 AND (d.from_id = ?1 OR d.id IN (SELECT drop_id FROM drop_recipients WHERE to_id = ?1))
+       WHERE (d.at < ?2 OR (d.at = ?2 AND d.id < ?5)) AND (d.from_id = ?1 OR d.id IN (SELECT drop_id FROM drop_recipients WHERE to_id = ?1))
        ORDER BY d.at DESC, d.id DESC
        LIMIT ?3`,
     )
-    .bind(account.id, beforeIso, limit, new Date(Date.now() - LONGEST_MS).toISOString())
+    .bind(account.id, beforeIso, limit, new Date(Date.now() - LONGEST_MS).toISOString(), last)
     .all<FeedRow>();
 
   const reactionsByDrop = new Map<string, Array<{ from: { id: string; name: string }; emoji: string; picture?: string; at: string }>>();
@@ -667,14 +739,16 @@ async function feed(c: Ctx): Promise<Response> {
     here: r.here === 1,
     reactions: reactionsByDrop.get(r.id) ?? [],
   }));
-  const nextBefore = rows.length === limit ? rows[rows.length - 1].at : null;
+  const end = rows.length === limit ? rows[rows.length - 1] : null;
+  const nextBefore = end && `${end.at}_${end.id}`;
   return json({ items, nextBefore });
 }
 
+/** `at` is when it was sent: changing its time later doesn't open its loo again, or shut a pal out. */
 async function canSeeDrop(db: D1Database, dropId: string, accountId: string): Promise<(MyDrop & { from_id: string }) | null> {
   return db
     .prepare(
-      `SELECT d.id, d.at, d.from_id, d.type FROM drops d WHERE d.id = ?1
+      `SELECT d.id, COALESCE(d.first_at, d.at) AS at, d.from_id, d.type FROM drops d WHERE d.id = ?1
        AND (d.from_id = ?2 OR EXISTS (SELECT 1 FROM drop_recipients WHERE drop_id = ?1 AND to_id = ?2))`,
     )
     .bind(dropId, accountId)
@@ -734,7 +808,7 @@ async function unreact(c: Ctx): Promise<Response> {
 type Handler = (c: Ctx) => Promise<Response>;
 
 const routes: Array<[string, RegExp, Handler]> = [
-  ["GET", /^\/health$/, async () => json({ ok: true })],
+  ["GET", /^\/health$/, async ({ env }) => json({ ok: true, commit: env.COMMIT })],
   ["POST", /^\/v1\/accounts$/, proven("account", signInWith, createAccount)],
   ["GET", /^\/v1\/accounts\/([^/]+)$/, accountExists],
   ["POST", /^\/v1\/signin$/, proven("signin", signInWith, postSignIn)],
@@ -759,6 +833,7 @@ const routes: Array<[string, RegExp, Handler]> = [
   ["DELETE", /^\/v1\/log$/, deleteLog],
   ["GET", /^\/v1\/bowl$/, getBowl],
   ["PUT", /^\/v1\/bowl\/key$/, putBowlKey],
+  ["POST", /^\/v1\/ideas\/news$/, ideasNews],
   ["POST", /^\/v1\/devices$/, putDevice],
   ["DELETE", /^\/v1\/devices\/([^/]+)$/, deleteDevice],
   ["POST", /^\/v1\/pals$/, addPal],
@@ -772,6 +847,7 @@ const routes: Array<[string, RegExp, Handler]> = [
   ["DELETE", /^\/v1\/requests\/([^/]+)$/, declineRequest],
   ["POST", /^\/v1\/blocks$/, blockAccount],
   ["POST", /^\/v1\/drops$/, createDrop],
+  ["PATCH", /^\/v1\/drops\/([^/]+)$/, moveDrop],
   ["DELETE", /^\/v1\/drops\/([^/]+)$/, deleteDrop],
   ["GET", /^\/v1\/drops\/([^/]+)\/play$/, play],
   ["DELETE", /^\/v1\/drops\/([^/]+)\/play$/, stopPlaying],
@@ -806,8 +882,10 @@ export default {
     if (failed) throw failed.reason;
   },
 
-  /** Clears out what has expired: sign-in proofs, app keys no phone uses any more, pictures that were only thrown or have been taken back, rate-limit counts with their IP addresses, crash reports, and who old invites went to. */
+  /** Tells PostHog yesterday's totals, takes down what deleted accounts left on the idea board, and clears out what has expired: sign-in proofs, app keys no phone uses any more, pictures that were only thrown or have been taken back, rate-limit counts with their IP addresses, crash reports, and who old invites went to. */
   async scheduled(_event: ScheduledController, env: Env): Promise<void> {
+    await sendShared(env.DB, { app: "poopalz", key: env.POSTHOG_KEY }).catch((err) => console.error("PostHog didn't take the totals", err));
+    await deleteIdeas(env).catch((err) => console.error("ideas not deleted yet", err));
     await forgetOld(env.DB);
     await env.DB.batch([
       ...clearExpired({ db: env.DB }),
@@ -816,14 +894,16 @@ export default {
       env.DB.prepare("DELETE FROM pictures WHERE at < ?1 AND id NOT IN (SELECT picture FROM reactions WHERE picture IS NOT NULL UNION SELECT picture FROM drops WHERE picture IS NOT NULL UNION SELECT json_extract(t.value, '$.picture') FROM late l, json_each(l.things) t WHERE json_extract(t.value, '$.picture') IS NOT NULL)").bind(new Date(Date.now() - 86_400_000).toISOString()),
       // Once seen, it's only there so that nobody is pinged about the same pal twice, and nobody comes in on a poo after a day.
       env.DB.prepare("DELETE FROM late WHERE came_at < ?1 OR (seen = 1 AND came_at < ?2)").bind(new Date(Date.now() - WAITS_FOR_MS).toISOString(), new Date(Date.now() - 86_400_000).toISOString()),
-      // Nothing sends a poo more than a day after it happened.
+      // Long enough for a send that was on its way. A phone takes what's still waiting out itself when it's deleted.
       env.DB.prepare("DELETE FROM deleted_drops WHERE at < ?1").bind(new Date(Date.now() - 2 * 86_400_000).toISOString()),
+      // A changed time's old one, once neither leaves a pal time to answer that poo. One moved to today must stay as old as it was.
+      env.DB.prepare("UPDATE drops SET first_at = NULL WHERE first_at < ?1 AND at < ?1").bind(new Date(Date.now() - 2 * 86_400_000).toISOString()),
       env.DB.prepare("DELETE FROM diagnostics WHERE received_at < ?1").bind(new Date(Date.now() - 90 * 86_400_000).toISOString()),
       env.DB.prepare("UPDATE invites SET to_hash = NULL, to_phone_hash = NULL WHERE (to_hash IS NOT NULL OR to_phone_hash IS NOT NULL) AND (joined_id IS NOT NULL OR created_at < ?1)").bind(new Date(Date.now() - 90 * 86_400_000).toISOString()),
     ]);
   },
 
-  async fetch(request: Request, env: Env, exec: ExecutionContext): Promise<Response> {
+  fetch: openToWebApp<Env>(async (request, env, exec) => {
     const url = new URL(request.url);
     try {
       let pathMatched = false;
@@ -841,5 +921,5 @@ export default {
       console.error("unhandled", err);
       return errorResponse(new ApiError(500, "internal", "Something went wrong. It's not you, it's us."));
     }
-  },
+  }),
 } satisfies ExportedHandler<Env>;
