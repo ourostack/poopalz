@@ -1,0 +1,36 @@
+name: The web app
+
+# Signs made-up people in to the web app in Chromium, Firefox and WebKit, against this commit's own server, then opens it with
+# the server stopped and moves it to newer builds. It's apart from
+# the-toilet.yml so that a change to the server doesn't bring a Mac and an Android phone with it.
+on:
+  pull_request:
+    paths: [sites/app/**, api/**, Packages/PoopalzPages/**, Packages/PoopalzCore/Package.swift, Packages/PoopalzCore/Sources/PoopalzRules/**, pages/**, "!pages/android/**", "!pages/iphone/**", .github/workflows/web-app.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-app-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  signin:
+    name: Sign in to the web app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: pages/swift.sh wasm
+      - run: sites/app/build.sh
+      - run: sites/app/signin.sh
+      - run: node offline.mjs
+        working-directory: sites/app
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: signin
+          path: sites/app/pictures
+          retention-days: 14

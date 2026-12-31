@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc && vite build",
+    "build": "tsc && vite build && node write-worker.mjs",
     "press": "node press.mjs && ../../pages/look.sh seen ../sites/app"
   },
   "dependencies": {

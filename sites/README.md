@@ -8,7 +8,7 @@ The two websites are one npm package, here in `sites/`, built the way `astro.con
 |---|---|---|
 | poopalz.com | `com/` | The fun side: home, `/get` (the one link to the app, from [get-the-app](https://github.com/ourostack/get-the-app)), `/beta` (TestFlight invite box), `/android` (the list for when it lands there), `/p/<code>` (a pal invite, naming who sent it: `src/invite.js`, with its preview picture at `/p/<code>/card.png`), `/support`. `/privacy` redirects to the .org. Also serves the Apple app-site-association file and `POST /api/beta`. |
 | poopalz.org | `org/` | The health side: home, `/checkup`, `/45`, `/privacy` (the app's privacy policy), `/health-privacy` (the separate health data policy Washington and Nevada ask for), `/about`. Static only. |
-| app.poopalz.com | `app/` | Poopalz in a browser, an npm package of its own: [Ouro UI](https://ui.ouroboros.bot)'s React screen drawing the pages in [`Packages/PoopalzPages`](../Packages/PoopalzPages), which are Swift built for the browser. `app/build.sh` builds it. It isn't live yet ([#512](https://github.com/ourostack/poopalz/issues/512)). |
+| app.poopalz.com | `app/` | Poopalz in a browser, an npm package of its own: [Ouro UI](https://ui.ouroboros.bot)'s React screen drawing the pages in [`Packages/PoopalzPages`](../Packages/PoopalzPages), which are Swift built for the browser. `app/build.sh` builds it. It installs on a phone or a computer and opens without a connection (below). Nothing links to it and search engines are asked to leave it out, because it can't keep your log yet ([#512](https://github.com/ourostack/poopalz/issues/512)). |
 
 All the art is Ari's own, copied from `brand/original/` (rebuild it there, then copy again):
 
@@ -45,6 +45,12 @@ CI's "Sites (Ouro check)" jobs serve each Worker with `wrangler dev` (so the `_h
 curl -fsSL https://ui.ouroboros.bot/check.sh | bash -s -- http://127.0.0.1:8787/ --config sites/com/ouro-check.json
 ```
 
+## The installed web app
+
+`app/worker.js` keeps one whole version of the web app on the device and opens that, connection or not. `app/write-worker.mjs` lists the build's files and their hashes in it, so every build that differs is a new version, and one whose files don't all match isn't used. Opening the app looks for a newer version and moves to it once it's all there, unless somebody has started using the page: then the next opening has it (`app/src/updates.ts`). `app/offline.mjs` tries all this in Chromium, Firefox and WebKit on each pull request, and on the live site after each deploy. `/version.txt` always comes from the server.
+
+`app/public/icon-round-512.png` is the high-five pals (`brand/original/svg/pals-high-five.svg`) on the icon's cream, small enough for Android to cut to any shape. The other icons are `brand/original/png/AppIcon-1024.png`, resized. The line saying the pals are made up is `app/src/made-up.ts`.
+
 ## Deploy
 
 ```sh
@@ -54,6 +60,8 @@ cd sites && npm ci && npm test && npm run build
 ```
 
 Both custom domains (apex and www) are attached by `routes` in each `wrangler.toml`.
+
+The web app goes out by itself, with [`deploy-web-app.yml`](../.github/workflows/deploy-web-app.yml), because its pages need Swift to build.
 
 ## The beta box (`POST /api/beta`)
 

@@ -9,7 +9,7 @@ for (const file of (await readdir("press")).sort()) {
   const { default: press } = await import(`./press/${file}`);
   const name = file.replace(".mjs", "");
   for (const look of ["light", "dark"]) {
-    const page = await browser.newPage({ baseURL: "http://localhost:4173", viewport: { width: 393, height: 480 }, deviceScaleFactor: 2, colorScheme: look });
+    const page = await browser.newPage({ baseURL: "http://localhost:4173", viewport: { width: 393, height: 480 }, deviceScaleFactor: 2, colorScheme: look, serviceWorkers: "block" });
     const wrong = [];
     page.on("console", (line) => line.type() === "error" && wrong.push(line.text()));
     page.on("pageerror", (error) => wrong.push(error.message));
