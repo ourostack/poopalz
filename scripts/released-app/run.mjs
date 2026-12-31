@@ -44,7 +44,7 @@ cpSync(existsSync(its) ? its : path.join(here, "Walk.swift"), path.join(sources,
 const rules = targets.includes("PoopalzRules");
 writeFileSync(path.join(build, "Package.swift"), `// swift-tools-version: 6.0
 import PackageDescription
-let package = Package(name: "ReleasedApp", dependencies: [.package(url: "https://github.com/apple/swift-crypto.git", from: "3.15.0")], targets: [
+let package = Package(name: "ReleasedApp", dependencies: [.package(url: "https://github.com/apple/swift-crypto.git", exact: "3.15.0")], targets: [
     ${rules ? '.target(name: "PoopalzRules"),' : ""}
     .target(name: "PoopalzCore", dependencies: [${rules ? '"PoopalzRules", ' : ""}.product(name: "Crypto", package: "swift-crypto")], resources: [.process("Resources")]),
     .executableTarget(name: "Walk", dependencies: ["PoopalzCore"]),
@@ -58,7 +58,7 @@ const helper = http.createServer(async (request, response) => {
   const url = new URL(request.url, "http://lines"), answer = (status, body = "") => { response.writeHead(status); response.end(body); };
   const name = url.searchParams.get("who");
   if (url.pathname === "/open") {
-    const socket = new WebSocket(`ws://127.0.0.1:${API}/v1/drops/${url.searchParams.get("drop")}/play?loo=anyone`, { headers: { authorization: request.headers.authorization } });
+    const socket = new WebSocket(`ws://127.0.0.1:${API}${url.searchParams.get("path")}`, { headers: { authorization: request.headers.authorization } });
     const line = { socket, heard: [] };
     socket.addEventListener("message", ({ data }) => { if (data !== "pong") line.heard.push(data); });
     socket.addEventListener("open", () => { lines.set(name, line); answer(200); });
@@ -88,8 +88,8 @@ try {
   clearTimeout(late);
 } finally {
   helper.close();
-  api.kill("SIGTERM");
-  await new Promise((r) => { api.on("exit", r); setTimeout(r, 10_000).unref(); });
+  // The next walk uses the same ports, so this one's API has to be gone.
+  if (api.exitCode === null) { api.kill("SIGTERM"); await new Promise((r) => api.on("exit", r)); }
 }
 console.log(status === 0 ? `${tag ?? "This checkout"}'s client works with this server.` : `::error::${tag ?? "This checkout"}'s client doesn't work with this server. What it was doing is the last line above.`);
 process.exit(status);

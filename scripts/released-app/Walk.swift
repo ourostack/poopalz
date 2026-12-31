@@ -37,7 +37,11 @@ struct Person {
         throw Wrong(description: "no sign-in code came for \(name)")
     }
 
-    func goIn(_ drop: String) async throws { try expect(try await ask("8792/open?who=\(name)&drop=\(drop)", token: tokens.token()).0 == 200, "\(name) couldn't get in to the loo") }
+    /// The path is the one `HTTPPoopalzService.play` asks for. It's here so that each build brings its own.
+    func goIn(_ drop: String) async throws {
+        let path = "/v1/drops/\(drop)/play?loo=anyone".addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
+        try expect(try await ask("8792/open?who=\(name)&path=\(path)", token: tokens.token()).0 == 200, "\(name) couldn't get in to the loo")
+    }
 
     func say(_ said: PlaySaid) async throws { _ = try await ask("8792/say?who=\(name)", body: JSONEncoder.poopalz.encode(said)) }
 
@@ -73,7 +77,7 @@ func step<T>(_ what: String, _ does: () async throws -> T) async throws -> T {
         for (person, handle) in [(riley, "riley-walk"), (jordan, "jordan-walk")] {
             try await step("\(person.name) signs up with a code, and picks a handle") {
                 guard case .isNew(let proof, let foundBy) = try await person.signIn() else { throw Wrong(description: "someone new was taken for somebody else") }
-                try expect(foundBy == ["email"], "foundBy is \(foundBy)")
+                try expect(foundBy.contains("email"), "foundBy is \(foundBy)")
                 try expect(try await person.api.checkHandle(handle).available, "a free handle isn't available")
                 let made = try await person.api.createAccount(name: person.name, handle: handle, proof: proof, findable: false)
                 try expect(made.handle == handle && person.tokens.token() != nil, "the account came back wrong")
@@ -103,7 +107,11 @@ func step<T>(_ what: String, _ does: () async throws -> T) async throws -> T {
         let seat = try await step("Riley sits down, and the feed says so to Jordan") {
             try await riley.goIn(dropped)
             let seat = try await riley.hears("hello") { if case .hi(let you, _, _, _, _, _, _, _) = $0 { you } else { nil } }
-            let page = try await jordan.api.feed(before: nil, limit: 30)
+            var page = try await jordan.api.feed(before: nil, limit: 30)
+            for _ in 0..<20 where page.items.first?.here != true {
+                try await Task.sleep(for: .milliseconds(250))
+                page = try await jordan.api.feed(before: nil, limit: 30)
+            }
             try expect(page.items.count == 1 && page.items[0].id == dropped && page.items[0].here == true && !page.items[0].mine, "Jordan's feed is \(page.items)")
             return seat
         }

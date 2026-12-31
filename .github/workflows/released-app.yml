@@ -1,10 +1,14 @@
 name: Released app
 
-# A server change goes live minutes after it merges, to every app already on somebody's phone. So before it merges, two people
+# A server change goes live minutes after it merges, to apps already on people's phones. So before it merges, two people
 # use the newest TestFlight build's own client against it (scripts/released-app/run.mjs), and this pull request's client too,
 # because it's the next build's. The two-phone walk (two-phones.yml) checks the screens as well, but it waits for a Mac.
 on:
   pull_request:
+  # Fills the cache that pull requests start from.
+  push:
+    branches: [main]
+    paths: ["Packages/PoopalzCore/Sources/**", "scripts/released-app/**", .github/workflows/released-app.yml]
   workflow_dispatch:
 
 permissions:
