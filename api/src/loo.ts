@@ -25,8 +25,7 @@ async function sit(env: Env, loo: string, guest: Guest): Promise<Seated | null> 
   if (before?.loo === loo && before.drop_id !== guest.drop) await room(env, loo).out(guest.id);
   await env.DB
     .prepare("INSERT OR REPLACE INTO here (account_id, loo, drop_id, at) VALUES (?1, ?2, ?3, ?4)")
-    // `goIn` goes by who sat down first, so that can't change while they stay put.
-    .bind(guest.id, loo, guest.drop, guest.drop && before?.loo === loo && before.drop_id === guest.drop ? before.at : nowIso())
+    .bind(guest.id, loo, guest.drop, nowIso())
     .run();
   const drew = guest.drop && (await env.DB.prepare("SELECT picture FROM drops WHERE id = ?1").bind(guest.drop).first<string>("picture"));
   const seated = await room(env, loo).sit({ ...guest, picture: drew || undefined }, loo);
@@ -47,8 +46,8 @@ async function sit(env: Env, loo: string, guest: Guest): Promise<Seated | null> 
 
 /**
  * Finds somebody who is pooping a loo: a pal's, if they told each other and the pal is still in it, or their own. The one
- * with most people pooping comes first, then the oldest. Two who send at the same moment both look for somebody who sat
- * down before them, so exactly one of them moves. A drop's own time won't do: one that was slow to get here happened earlier.
+ * with most people pooping comes first, then the oldest. Two who send at the same moment both look for an earlier drop,
+ * so exactly one of them moves.
  */
 export async function goIn(env: Env, account: Account, drop: MyDrop, build: Build): Promise<Seated | null> {
   if (Date.now() - Date.parse(drop.at) > LONGEST_MS) return null;
@@ -59,23 +58,22 @@ export async function goIn(env: Env, account: Account, drop: MyDrop, build: Buil
     if (seated) return seated;
   }
   const own = crypto.randomUUID();
-  const sat = nowIso();
   if (build.v === 2) {
     if (back) await room(env, back.loo).out(account.id);
     await env.DB
       .prepare("INSERT OR REPLACE INTO here (account_id, loo, drop_id, at) VALUES (?1, ?2, ?3, ?4)")
-      .bind(account.id, own, drop.id, sat)
+      .bind(account.id, own, drop.id, nowIso())
       .run();
     const { results } = await env.DB
       .prepare(
         `SELECT h.loo, (SELECT COUNT(*) FROM here x WHERE x.loo = h.loo AND x.drop_id IS NOT NULL) AS many, MIN(d.at) AS since
          FROM here h JOIN drops d ON d.id = h.drop_id
-         WHERE d.from_id <> ?1 AND h.at > ?4 AND (h.at < ?3 OR (h.at = ?3 AND d.id < ?2))
+         WHERE d.from_id <> ?1 AND h.at > ?4 AND (d.at < ?3 OR (d.at = ?3 AND d.id < ?2))
            AND EXISTS (SELECT 1 FROM drop_recipients WHERE drop_id = d.id AND to_id = ?1)
            AND EXISTS (SELECT 1 FROM drop_recipients WHERE drop_id = ?2 AND to_id = d.from_id)
          GROUP BY h.loo ORDER BY many DESC, since LIMIT 3`,
       )
-      .bind(account.id, drop.id, sat, new Date(Date.now() - LONGEST_MS).toISOString())
+      .bind(account.id, drop.id, drop.at, new Date(Date.now() - LONGEST_MS).toISOString())
       .all<{ loo: string }>();
     for (const { loo } of results) {
       const seated = await sit(env, loo, guest);
