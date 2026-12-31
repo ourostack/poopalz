@@ -7,7 +7,7 @@ const WEB_APP = "app.poopalz.com";
  * Whether a page of the web app sent this. A browser writes `Origin` itself, so no other site's page can claim it. A script
  * can, so it's no proof of who is asking.
  */
-const fromWebApp = (request: Request): boolean => request.headers.get("origin") === `https://${WEB_APP}`;
+export const fromWebApp = (request: Request): boolean => request.headers.get("origin") === `https://${WEB_APP}`;
 
 /** Where a sign-in email's link opens: the app it was asked for in. Never an address the request gave us, or anybody could have us email a link to their site. */
 export const linkHost = (request: Request): string => (fromWebApp(request) ? WEB_APP : "poopalz.com");
