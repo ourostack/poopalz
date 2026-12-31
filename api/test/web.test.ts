@@ -69,6 +69,24 @@ describe("the web app", () => {
     }
   });
 
+  it("reads about its browser in a sign-in email and a refused link, and a phone about the phone", async () => {
+    const said = async (path: string, field: string, headers: Record<string, string>) => {
+      const sent: { text: string; html?: string }[] = [];
+      const EMAIL = { send: async (mail: { text: string; html?: string }) => void sent.push(mail) };
+      const e = { ...env, EMAIL, EMAIL_FROM: "hello@poopalz.com" } as typeof env;
+      const body = { [field]: `${crypto.randomUUID()}@example.com`, challenge: await sha256Hex("secret") };
+      expect((await call(path, { headers, env: e, body })).status).toBe(202);
+      const link = sent[0].text.match(/\/signin#([\w-]+)/)![1];
+      const refused = await call("/v1/signin", { headers, env: e, body: { link, verifier: "asked somewhere else" } });
+      expect([refused.status, refused.body.error.code]).toEqual([401, "proof_expired"]);
+      return [sent[0].text, sent[0].html!, refused.body.error.message as string].map((words) => [/\bbrowser\b/.test(words), /\bphone\b/.test(words)]);
+    };
+    for (const [path, field] of [["/v1/signin/code", "to"], ["/v1/signin/email", "email"]]) {
+      expect(await said(path, field, { origin: WEB })).toEqual(Array(3).fill([true, false]));
+      expect(await said(path, field, {})).toEqual(Array(3).fill([false, true]));
+    }
+  });
+
   it("is the only site that can have a code sent, even by a POST the browser sends without asking", async () => {
     const challenge = await sha256Hex("secret");
     const sent = { emails: 0, twilio: 0, texts: 0 };
