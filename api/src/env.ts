@@ -5,6 +5,8 @@ export interface Env {
   /** The commit this was deployed from, so a deploy can see it live (deploy-workers.yml). Absent on a local Worker. */
   COMMIT?: string;
   DB: D1Database;
+  /** PostHog's project key, which is public. It gets no totals when absent. */
+  POSTHOG_KEY?: string;
   /** The loos, by name. */
   ROOMS: DurableObjectNamespace<Room>;
   /** Pings that wait for the database to come back, by who they're about. */

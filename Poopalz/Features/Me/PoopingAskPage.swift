@@ -24,13 +24,18 @@ struct PoopingAskPage: View {
             VStack(spacing: 16) {
                 example
                 switch model.dropDown {
-                case .shows: if #available(iOS 27, *) { readyMade } else { byHand }
+                case .shows:
+                    if model.hasReadyMade {
+                        PoopingAddCard(heading: "1. Add the shortcut", inFull: true) { openURL(Links.poopingShortcut) }
+                        PoopingRunCard(heading: "2. Let it run")
+                        PoopingAutomationCard()
+                    } else { byHand }
                 case .neverAsked, .off:
-                    first("First, turn on pings", "“pooping?” is a ping from your own phone, so it can’t show while they’re off.", "Turn on pings", opensSettings: model.dropDown == .off)
+                    PoopingPingsCard(opensSettings: model.dropDown == .off)
                 case .noBanners:
-                    first("First, turn on Banners", "Your iPhone keeps Poopalz’s pings out of sight, so “pooping?” can’t drop down. In Settings, tick **Banners**.", "Open Settings", opensSettings: true)
+                    PoopingPingsCard(heading: "First, turn on Banners", why: "Your iPhone keeps Poopalz’s pings out of sight, so “pooping?” can’t drop down. In Settings, tick **Banners**.", button: "Open Settings", opensSettings: true)
                 case .inSummary:
-                    first("First, let it come straight away", "Your iPhone saves Poopalz’s pings for a summary, so “pooping?” would come too late. In Settings, pick **Immediate Delivery**.", "Open Settings", opensSettings: true)
+                    PoopingPingsCard(heading: "First, let it come straight away", why: "Your iPhone saves Poopalz’s pings for a summary, so “pooping?” would come too late. In Settings, pick **Immediate Delivery**.", button: "Open Settings", opensSettings: true)
                 case nil: EmptyView()
                 }
             }
@@ -40,19 +45,13 @@ struct PoopingAskPage: View {
         }
         .background(Palette.cream)
         .poopalzTopBar("pooping?", pushed: true)
-        .onAppear { model.poopingPageIsUp = true }
-        .onDisappear { model.poopingPageIsUp = false }
-        .task(id: model.poopingRun) {
-            // Once VoiceOver has said it's back in Poopalz.
-            guard let run = model.poopingRun, (try? await Task.sleep(for: .seconds(1))) != nil else { return }
-            AccessibilityNotification.Announcement(run.words).post()
-        }
+        .saysPoopingRun()
     }
 
     private var example: some View {
         PoopalzCard {
             VStack(alignment: .leading, spacing: 10) {
-                heading("A nudge while you scroll")
+                cardHeading("A nudge while you scroll")
                 words("Open an app you scroll on the loo and a small “pooping?” drops down. Tap it and you’re on the wheel.")
                 words("It asks once a day at most, around when you usually go, and never just after you’ve been. Poopalz doesn’t know which app you opened.")
                 if model.dropDown == .shows {
@@ -63,11 +62,46 @@ struct PoopingAskPage: View {
         }
     }
 
-    /// What stops it dropping down, and the way to change that.
-    private func first(_ title: String, _ why: LocalizedStringKey, _ button: String, opensSettings: Bool) -> some View {
+    private var byHand: some View {
+        PoopalzCard {
+            VStack(alignment: .leading, spacing: 12) {
+                cardHeading("Set it up in Shortcuts")
+                words("It takes a minute in Apple’s Shortcuts app:")
+                Step(1, "Tap **Automation**, then **+**.")
+                Step(2, "Pick **App**, then tap **Choose**. Tick the apps you scroll, such as \(apps).")
+                Step(3, "Keep **Is Opened** ticked, pick **Run Immediately** and tap **Next**.")
+                Step(4, "Search for **Poopalz** and tap **Ask If I’m Pooping**.")
+                OuroButton("Open Shortcuts", systemImage: "square.stack.3d.up.fill", shape: .pill, fullWidth: true) { openURL(Links.shortcuts) }
+                    .accessibilityIdentifier("pooping.open")
+            }
+        }
+    }
+}
+
+private func cardHeading(_ text: String) -> some View {
+    Text(text).font(.poopalz(.headline)).foregroundStyle(Palette.cocoa).accessibilityAddTraits(.isHeader)
+}
+
+private func words(_ text: LocalizedStringKey) -> some View {
+    Text(text).font(.poopalz(.subheadline, weight: .regular)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+}
+
+/// The ones in the ready-made shortcut (`shortcut/make.py`).
+private let apps = "Instagram, TikTok, YouTube, Reddit, X, Facebook, Snapchat and Threads"
+private let fewApps = "Instagram, TikTok and six more"
+
+/// What stops it dropping down, and the way to change that.
+struct PoopingPingsCard: View {
+    @Environment(AppModel.self) private var model
+    var heading = "First, turn on pings"
+    var why: LocalizedStringKey = "It’s a ping from your own phone, so pings have to be on."
+    var button = "Turn on pings"
+    var opensSettings = false
+
+    var body: some View {
         PoopalzCard {
             VStack(alignment: .leading, spacing: 10) {
-                heading(title)
+                cardHeading(heading)
                 words(why)
                 OuroButton(button, systemImage: "bell.fill", shape: .pill, fullWidth: true) { Task { await model.letPoopingDropDown() } }
                     .accessibilityHint(opensSettings ? "Opens the iPhone's Settings" : "")
@@ -75,85 +109,137 @@ struct PoopingAskPage: View {
             }
         }
     }
+}
 
-    private var readyMade: some View {
-        Group {
-            PoopalzCard {
-                VStack(alignment: .leading, spacing: 12) {
-                    heading("1. Add the shortcut")
-                    words("Poopalz opens Apple’s Shortcuts app. There:")
-                    Step("Tap **Set Up Shortcut**.")
-                    Step("Turn on **Automation**. It starts off, and nothing happens without it.")
-                    Step("Tap **Add Shortcut**.")
-                    OuroButton("Add it in Shortcuts", systemImage: "square.stack.3d.up.fill", shape: .pill, fullWidth: true) { openURL(Links.poopingShortcut) }
-                        .accessibilityIdentifier("pooping.add")
-                    words("It comes with \(Self.apps). You can change them in Shortcuts.")
-                }
-            }
-            PoopalzCard {
-                VStack(alignment: .leading, spacing: 12) {
-                    heading("2. Let it run")
-                    words("Your iPhone asks once whether the shortcut may use Poopalz. Tap **Allow** and “pooping?” shows.")
-                    // Above the button, where the tab bar can't cover it.
-                    if let run = model.poopingRun {
-                        Text(run.words).font(.poopalz(.subheadline, weight: .semibold)).foregroundStyle(Palette.cocoa).accessibilityIdentifier("pooping.result")
-                    }
-                    OuroButton("Run it once", systemImage: "play.fill", variant: .soft, shape: .pill, fullWidth: true) {
-                        model.tryPoopingShortcut()
-                        openURL(Links.runPoopingShortcut)
-                    }
-                    .accessibilityIdentifier("pooping.run")
-                }
-            }
-        }
-    }
+/// Adds the ready-made shortcut. Settings and first run both show it.
+struct PoopingAddCard: View {
+    let heading: String
+    /// First run keeps it short, and says what to do if it fails once they're back.
+    var inFull = false
+    let add: () -> Void
 
-    private var byHand: some View {
+    var body: some View {
         PoopalzCard {
             VStack(alignment: .leading, spacing: 12) {
-                heading("Set it up in Shortcuts")
-                words("It takes a minute in Apple’s Shortcuts app:")
-                Step("Tap **Automation**, then **+**.")
-                Step("Pick **App**, then tap **Choose**. Tick the apps you scroll, such as \(Self.apps).")
-                Step("Keep **Is Opened** ticked, pick **Run Immediately** and tap **Next**.")
-                Step("Search for **Poopalz** and tap **Ask If I’m Pooping**.")
-                OuroButton("Open Shortcuts", systemImage: "square.stack.3d.up.fill", shape: .pill, fullWidth: true) { openURL(Links.shortcuts) }
-                    .accessibilityIdentifier("pooping.open")
+                cardHeading(heading)
+                words("Poopalz opens Apple’s Shortcuts app. There:")
+                Step(1, "Tap **Set Up Shortcut**.")
+                Step(2, "Turn on **Automation**. It’s off until you do, and nothing happens without it.")
+                Step(3, "Tap **Add Shortcut**, then come back here.")
+                OuroButton("Add it in Shortcuts", systemImage: "square.stack.3d.up.fill", shape: .pill, fullWidth: true, action: add)
+                    .accessibilityIdentifier("pooping.add")
+                if inFull {
+                    words("If it says **Can’t connect to the Gallery**, tap the small arrow under that, or come back and add it again.")
+                    words("It comes with \(apps). You can change them in Shortcuts.")
+                } else { words("It works with \(fewApps). Poopalz can’t see which one you opened.") }
             }
         }
     }
+}
 
-    /// The ones in the ready-made shortcut (`shortcut/make.py`).
-    private static let apps = "Instagram, TikTok, YouTube, Reddit, X, Facebook, Snapchat and Threads"
+/// For somebody who came back from Shortcuts without it. Apple's sheet can come up empty, and then nothing was added.
+struct PoopingAgainCard: View {
+    let add: () -> Void
 
-    private func heading(_ text: String) -> some View {
-        Text(text).font(.poopalz(.headline)).foregroundStyle(Palette.cocoa).accessibilityAddTraits(.isHeader)
+    var body: some View {
+        PoopalzCard {
+            VStack(alignment: .leading, spacing: 12) {
+                cardHeading("Didn’t get that far?")
+                words("If Shortcuts said **Can’t connect to the Gallery**, add it again.")
+                OuroButton("Add it again", systemImage: "square.stack.3d.up.fill", variant: .soft, shape: .pill, fullWidth: true, action: add)
+                    .accessibilityIdentifier("pooping.again")
+            }
+        }
     }
+}
 
-    private func words(_ text: LocalizedStringKey) -> some View {
-        Text(text).font(.poopalz(.subheadline, weight: .regular)).foregroundStyle(Palette.muted)
+/// Once it runs, only its automation can be off, and Poopalz can't see that. Adding it again doesn't turn it on: Shortcuts asks
+/// whether to replace the one that's there.
+struct PoopingAutomationCard: View {
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        PoopalzCard {
+            VStack(alignment: .leading, spacing: 12) {
+                cardHeading("How to check")
+                words("In Shortcuts, go back to **Library** and tap **Automation**. If the switch is off, turn it on.")
+                OuroButton("Open Shortcuts", systemImage: "square.stack.3d.up.fill", variant: .soft, shape: .pill, fullWidth: true) { openURL(Links.shortcuts) }
+                    .accessibilityIdentifier("pooping.automation")
+            }
+        }
+    }
+}
+
+/// Runs the shortcut, so iOS asks its question now and not over Instagram.
+struct PoopingRunCard: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.openURL) private var openURL
+    let heading: String
+    var isNext = false
+
+    var body: some View {
+        PoopalzCard {
+            VStack(alignment: .leading, spacing: 12) {
+                cardHeading(heading)
+                if model.poopingRun != .worked { words("Your iPhone asks once whether the shortcut may use Poopalz. Tap **Allow** and “pooping?” shows.") }
+                // Above the button, where the tab bar can't cover it.
+                if let run = model.poopingRun {
+                    Text(run.words)
+                        .font(.poopalz(.subheadline, weight: .semibold))
+                        .foregroundStyle(Palette.cocoa)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("pooping.result")
+                }
+                OuroButton("Run it once", systemImage: "play.fill", variant: isNext ? .solid : .soft, shape: .pill, fullWidth: true) {
+                    model.tryPoopingShortcut()
+                    openURL(Links.runPoopingShortcut)
+                }
+                .accessibilityIdentifier("pooping.run")
+            }
+        }
+    }
+}
+
+extension View {
+    /// For a page with a `PoopingRunCard`: it says how the run went, so no toast has to.
+    func saysPoopingRun() -> some View { modifier(SaysPoopingRun()) }
+}
+
+private struct SaysPoopingRun: ViewModifier {
+    @Environment(AppModel.self) private var model
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { model.poopingPageIsUp = true }
+            .onDisappear { model.poopingPageIsUp = false }
+            .task(id: model.poopingRun) {
+                // Once VoiceOver has said it's back in Poopalz.
+                guard let run = model.poopingRun, (try? await Task.sleep(for: .seconds(1))) != nil else { return }
+                AccessibilityNotification.Announcement(run.words).post()
+            }
     }
 }
 
 extension AppModel.PoopingRun {
     var words: String {
         switch self {
-        case .worked: "It runs. If you turned on Automation, you’re all set."
+        case .worked: "It runs! It only asks by itself while Automation is on."
         case .quiet: "The shortcut ran, but “pooping?” didn’t show. Run it once more."
-        case .failed: "That didn’t run. Check that “pooping?” is in Shortcuts, then try again."
+        case .failed: "That didn’t run. If “pooping?” is in Shortcuts, just run it again. If it isn’t, add it again."
         }
     }
 }
 
 /// One thing to do in Shortcuts, with the words they'll see there in bold.
 private struct Step: View {
+    let number: Int
     let text: LocalizedStringKey
 
-    init(_ text: LocalizedStringKey) { self.text = text }
+    init(_ number: Int, _ text: LocalizedStringKey) { (self.number, self.text) = (number, text) }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: "arrow.right.circle.fill").foregroundStyle(Palette.teal).accessibilityHidden(true)
+            Image(systemName: "\(number).circle.fill").foregroundStyle(Palette.teal).accessibilityLabel("Step \(number)")
             Text(text).foregroundStyle(Palette.cocoa)
         }
         .font(.poopalz(.subheadline, weight: .regular))
