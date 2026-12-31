@@ -329,6 +329,7 @@ async function createDrop(c: Ctx): Promise<Response> {
   // `too` is a drop they're answering with theirs, from the feed. `day` is the date where they are.
   // `loo` is from builds that can share one: "pals", or "anyone" once they've been told strangers can turn up.
   // `brewed` is their own 🚨 that this turned out to be. It becomes that drop instead of making another.
+  // With both `at` and `loo` it's a first try that was slow to start. One from the outbox has no `loo`.
   // `earlier` is one they forgot to send, from any time before now. It goes in the feed, and nobody is told.
   onlyKeys(body, ["type", "to", "clientId", "at", "with", "too", "day", "loo", "line", "words", "brewed", "earlier"]);
   if (body.line !== undefined && !(Number.isInteger(body.line) && (body.line as number) >= 0)) throw new ApiError(400, "invalid_line", "line must be a whole number.");
@@ -363,7 +364,8 @@ async function createDrop(c: Ctx): Promise<Response> {
     else if (again) return already(c, again, account.name);
   }
 
-  let at = nowIso();
+  const arrived = nowIso();
+  let at = arrived;
   if (body.at !== undefined) {
     const when = happened(body.at);
     if (!earlier && when.getTime() < Date.now() - MAX_DROP_AGE_MS) throw new ApiError(400, "stale_drop", "That drop is more than a day old.");
@@ -427,7 +429,7 @@ async function createDrop(c: Ctx): Promise<Response> {
     return json({ drop: answer(c, { id, type, at, words, our_line, recipient_count: recipients.length }, account.name) }, 201);
   }
 
-  // One sent late has no loo. If the loo fails, the pals are still told, and the phone asks again when it opens its line.
+  // One from the outbox has no loo. If the loo fails, the pals are still told, and the phone asks again when it opens its line.
   const mine = { id, type, at };
   // Whoever answered the 🚨 hears how it ended, and anybody they picked this time. With its key, they only picked once.
   const picked = landed?.now && sameKey ? landed.added : recipients;
@@ -437,10 +439,11 @@ async function createDrop(c: Ctx): Promise<Response> {
   let because: Because | null = null;
   const sitDown = async () => {
     if (typeof answering === "string") await answered(db, answering, account.id);
-    if (body.with !== undefined || landed?.now) seated = await goToo(c.env, account, mine, told, body.at !== undefined);
+    if (body.with !== undefined || landed?.now) seated = await goToo(c.env, account, mine, told, body.at !== undefined && body.loo === undefined);
     // Not in there any more: everybody else has just flushed, or their line is down.
-    if (!seated && body.loo !== undefined && body.at === undefined && told.length > 0) {
-      seated = await goIn(c.env, account, mine, { v: 2, strangers: body.loo === "anyone", anyKind: anyKind(c) });
+    if (!seated && body.loo !== undefined && told.length > 0) {
+      // By when it got here, or it would miss a pal who sat down while it waited.
+      seated = await goIn(c.env, account, { ...mine, at: arrived }, { v: 2, strangers: body.loo === "anyone", anyKind: anyKind(c) });
     }
   };
   const answering = body.with ?? body.too;
