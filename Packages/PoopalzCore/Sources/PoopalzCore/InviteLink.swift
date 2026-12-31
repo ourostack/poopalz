@@ -26,7 +26,7 @@ public enum InviteLink {
     /// The invite code in a link the app was opened with (https://poopalz.com/p/CODE, www., or poopalz://p/CODE).
     public static func code(from url: URL) -> String? {
         let parts = url.pathComponents.filter { $0 != "/" }
-        if url.scheme == "poopalz" {
+        if url.scheme?.lowercased() == "poopalz" {
             // poopalz://p/CODE puts "p" in the host.
             if url.host == "p", let code = parts.first { return clean(code) }
             if parts.count >= 2, parts[0] == "p" { return clean(parts[1]) }
@@ -36,6 +36,16 @@ public enum InviteLink {
               let host = url.host?.lowercased(), host == Self.host || host == "www.\(Self.host)",
               parts.count >= 2, parts[0] == "p" else { return nil }
         return clean(parts[1])
+    }
+
+    /// Whether this is a pal's invite link, even one so mangled that `code(from:)` finds no code in it.
+    public static func isInvite(_ url: URL) -> Bool {
+        let parts = url.pathComponents.filter { $0 != "/" }
+        switch url.scheme?.lowercased() {
+        case "poopalz": return url.host == "p" || (url.host ?? "").isEmpty && parts.first == "p"
+        case "https", "http": return [host, "www.\(host)"].contains(url.host?.lowercased()) && parts.first == "p"
+        default: return false
+        }
     }
 
     /// A code typed or pasted by a person: a bare code or a whole link.
