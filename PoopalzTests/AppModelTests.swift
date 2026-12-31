@@ -222,7 +222,9 @@ struct AppModelTests {
         clock = date(20)
         await model.loadReviewFeed()
         #expect(model.reviewFeed?.count == 91)
-        #expect(model.review?.inSync == Review.InSync(palID: "pal", name: "Pal", count: 5))
+        #expect(model.review?.inSync?.palID == "pal")
+        #expect(model.review?.inSync?.name == "Pal")
+        #expect(model.review?.inSync?.count == 5)
     }
 
     @Test func nothingYouWriteIsLookedUpBeforeYouSendIt() {

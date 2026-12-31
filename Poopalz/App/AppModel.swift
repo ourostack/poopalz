@@ -1481,7 +1481,9 @@ final class AppModel {
             reviewFeed = nil
             return
         }
-        let before = ISO8601Format.string(period.end.addingTimeInterval(600.001))
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let before = formatter.string(from: period.end.addingTimeInterval(600.00100001))
         let after = period.start.addingTimeInterval(-600)
         do {
             var page = try await api.feed(before: before, limit: 90)

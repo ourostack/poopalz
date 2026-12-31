@@ -73,7 +73,8 @@ struct ReviewSheet: View {
             .padding(.horizontal, 20)
             TabView(selection: $page) {
                 ForEach(pages.indices, id: \.self) { index in
-                    ReviewPage(page: pages[index], index: index, name: review.name, place: pages[index].id == "in-sync" ? .inSync : nil)
+                    ReviewPage(page: pages[index], index: index, name: review.name,
+                               place: pages[index].id == "in-sync" ? .inSync : nil, isCurrent: pages[index].id == page)
                         .clipShape(.rect(cornerRadius: 32, style: .continuous))
                         .padding(.horizontal, 20)
                         .tag(pages[index].id)
@@ -140,7 +141,7 @@ struct ReviewSheet: View {
 
     private func picture(_ page: Page, index: Int) -> Image? {
         guard page.id != "in-sync" else { return nil }
-        let renderer = ImageRenderer(content: ReviewPage(page: page, index: index, name: review.name, place: nil).frame(width: 360, height: 450).dynamicTypeSize(.large))
+        let renderer = ImageRenderer(content: ReviewPage(page: page, index: index, name: review.name, place: nil, isCurrent: false).frame(width: 360, height: 450).dynamicTypeSize(.large))
         renderer.scale = 3
         return renderer.uiImage.map(Image.init(uiImage:))
     }
@@ -151,6 +152,7 @@ private struct ReviewPage: View {
     let index: Int
     let name: String
     let place: IdeaPlace?
+    let isCurrent: Bool
 
     var body: some View {
         // Big words, or a short screen: scroll rather than cut anything off.
@@ -173,7 +175,7 @@ private struct ReviewPage: View {
             Text(page.emoji).font(.system(size: 96)).accessibilityHidden(true)
             Text(page.title).font(.poopalz(.largeTitle, weight: .heavy))
             Text(page.words).font(.poopalz(.title3, weight: .semibold))
-            if let place { IdeaCaption(place: place, isFramed: false) }
+            if isCurrent, let place { IdeaCaption(place: place, isFramed: false) }
             Spacer(minLength: 0)
             Text("\(name) on Poopalz").font(.poopalz(.footnote, weight: .heavy))
         }

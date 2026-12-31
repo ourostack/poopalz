@@ -37,7 +37,8 @@ public struct Review: Equatable, Sendable {
     /// Fewer than this says nothing.
     static let fewest = 5
 
-    static func period(asOf now: Date, calendar: Calendar = .current) -> DateInterval? {
+    /// The year or month covered by a review, when one is due.
+    public static func period(asOf now: Date, calendar: Calendar = .current) -> DateInterval? {
         let today = calendar.dateComponents([.month, .day], from: now)
         guard let month = today.month, let day = today.day else { return nil }
         let isYear = month == 1 || (month == 12 && day >= 15)
