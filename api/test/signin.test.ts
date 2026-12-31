@@ -435,11 +435,11 @@ describe("telemetry", () => {
     expect((await post({ name: "drop_logged", build: "12", type: "spicy" })).body.error.code).toBe("unexpected_field");
   });
 
-  it("tells PostHog a day's totals once it's over, and never about a poo or a phone nobody has told", async () => {
+  it("tells PostHog a day's totals once it's over, and never about a poo or for somebody who hasn't said yes", async () => {
     await env.DB.prepare("DELETE FROM shared_counts").run();
     const post = (body: object) => call("/v1/events", { body: { build: "0", ...body } });
     await post({ name: "opened" });
-    for (const name of ["opened", "opened", "drop_logged", "details_saved", "again_w2_loo"]) expect((await post({ name, told: true })).status).toBe(202);
+    for (const name of ["opened", "opened", "drop_logged", "details_saved", "again_w2_loo", "try.pooping-lines.plops.logged"]) expect((await post({ name, agreed: true })).status).toBe(202);
     const { results } = await env.DB.prepare("SELECT name, count FROM shared_counts ORDER BY name").all();
     expect(results).toEqual([{ name: "again_w2_loo", count: 1 }, { name: "opened", count: 2 }]);
 
@@ -454,6 +454,12 @@ describe("telemetry", () => {
     const { batch } = JSON.parse(toPostHog()[0][1]!.body as string);
     expect(batch).toMatchObject([{ event: "poopalz_count", distinct_id: "poopalz-app", timestamp: "2026-12-01T12:00:00Z", properties: { name: "again_w2_loo", count: 1 } }, { properties: { name: "opened", count: 2 } }]);
     sent.mockRestore();
+  });
+
+  it("counts only the versions being tried", async () => {
+    const answer = async (name: string) => (await call("/v1/events", { body: { name, build: "0" } })).status;
+    for (const what of ["shown", "tapped", "logged", "off"]) expect(await answer(`try.pooping-lines.throne-or-sofa.${what}`)).toBe(202);
+    for (const name of ["try.pooping-lines.throne-or-sofa.bristol", "try.pooping-lines.mine.shown", "try.other.plops.shown"]) expect(await answer(name)).toBe(400);
   });
 
   it("keeps a crash report once, for 90 days, and refuses an install ID", async () => {

@@ -1,1 +1,1 @@
-Told in the app: a card at the top of the feed says PostHog adds up our daily totals, what it never gets and how to turn that off. A phone's counts go to PostHog only after somebody there has answered it, or joined with this page in front of them, and no build out now says so.
+Asked in the app: a card at the top of the feed asks whether PostHog may add up our daily totals, and says what it never gets. Nothing from a phone reaches PostHog until somebody there says yes, and no build out now can.
