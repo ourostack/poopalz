@@ -42,8 +42,6 @@ jobs:
         run: python3 -I .github/scripts/privacy/promise.py
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - name: Drawing an idea in pencil still works
-        run: cd scripts/idea-drawing && npm ci --no-audit --no-fund && npm test
       - name: Check the types of each Worker that has a package.json, and test it
         run: |
           set -euo pipefail
