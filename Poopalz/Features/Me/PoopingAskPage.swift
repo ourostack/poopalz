@@ -124,14 +124,14 @@ struct PoopingAddCard: View {
                 cardHeading(heading)
                 words("Poopalz opens Apple’s Shortcuts app. There:")
                 Step("Tap **Set Up Shortcut**.")
-                Step("Turn on **Automation**. It starts off, and nothing happens without it.")
+                Step("Turn on **Automation**. It’s off until you do, and nothing happens without it.")
                 Step("Tap **Add Shortcut**.")
                 OuroButton("Add it in Shortcuts", systemImage: "square.stack.3d.up.fill", shape: .pill, fullWidth: true, action: add)
                     .accessibilityIdentifier("pooping.add")
                 if inFull {
                     words("If it says **Can’t connect to the Gallery**, tap the small arrow under that, or come back and add it again.")
                     words("It comes with \(apps). You can change them in Shortcuts.")
-                } else { words("It works with \(fewApps).") }
+                } else { words("It works with \(fewApps). Poopalz can’t see which one you opened.") }
             }
         }
     }
@@ -161,7 +161,7 @@ struct PoopingAutomationCard: View {
     var body: some View {
         PoopalzCard {
             VStack(alignment: .leading, spacing: 12) {
-                cardHeading("Left Automation off?")
+                cardHeading("Not sure Automation is on?")
                 words("In Shortcuts, go back to **Library**, tap **Automation** and switch it on.")
                 OuroButton("Open Shortcuts", systemImage: "square.stack.3d.up.fill", variant: .soft, shape: .pill, fullWidth: true) { openURL(Links.shortcuts) }
                     .accessibilityIdentifier("pooping.automation")
@@ -223,7 +223,7 @@ private struct SaysPoopingRun: ViewModifier {
 extension AppModel.PoopingRun {
     var words: String {
         switch self {
-        case .worked: "It works! If you turned on Automation, you’re all set."
+        case .worked: "It works! With Automation on, it asks by itself."
         case .quiet: "The shortcut ran, but “pooping?” didn’t show. Run it once more."
         case .failed: "That didn’t run. If “pooping?” is in Shortcuts, just run it again. If it isn’t, add it first."
         }
