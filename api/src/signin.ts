@@ -28,7 +28,8 @@ export const addressOf = (proof: Proof): string | null => (proof.kind === "email
 
 /**
  * Moves an account made before sign-in into the one its owner signed in to, so the pals and drops made on this phone
- * come along.
+ * come along. Its token opens that account from then on: if the answer never reaches the phone, that's the only one it
+ * has, and a refusal makes the app forget the poos it still has to send.
  */
 async function merge(db: D1Database, from: string, into: string): Promise<void> {
   const move = (sql: string) => db.prepare(sql).bind(from, into);
@@ -53,6 +54,7 @@ async function merge(db: D1Database, from: string, into: string): Promise<void> 
     move("DELETE FROM missed WHERE from_id = ?1 AND EXISTS (SELECT 1 FROM missed n WHERE n.from_id = ?2 AND n.account_id = missed.account_id AND n.kind = missed.kind AND n.created_at > missed.created_at)"),
     move("UPDATE OR REPLACE missed SET from_id = ?2 WHERE from_id = ?1 AND account_id <> ?2"),
     move("UPDATE accounts SET poo_count = poo_count + (SELECT poo_count FROM accounts WHERE id = ?1) WHERE id = ?2"),
+    db.prepare("INSERT INTO sessions (token_hash, account_id, created_at) SELECT token_hash, ?2, ?3 FROM accounts WHERE id = ?1").bind(from, into, nowIso()),
     move("DELETE FROM accounts WHERE id = ?1 AND ?2 IS NOT NULL"),
   ]);
 }
