@@ -6,8 +6,6 @@ import Foundation
 import PoopalzRules
 
 /// The Toilet: what your pals have dropped, and what everybody made of it.
-///
-/// Draws: FeedView
 struct Toilet: Page {
     var items: [FeedItem]
     var me: PersonRef
