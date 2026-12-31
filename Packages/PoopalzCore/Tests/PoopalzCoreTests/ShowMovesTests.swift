@@ -37,11 +37,11 @@ struct ShowMovesTests {
 
     private struct Watcher {
         var last: Show.Frame? = nil, name: String, isStill: Bool, worst = 0.0
-        mutating func look(_ show: Show, _ t: Double) {
+        mutating func look(_ show: Show, _ t: Double, names: Bool = true) {
             let frame = show.frame(at: t)
             defer { last = frame }
             guard let last else { return }
-            let old = ShowMovesTests.seen(last), new = ShowMovesTests.seen(frame)
+            let old = ShowMovesTests.seen(last).filter { names || !$0.key.hasPrefix("tag") }, new = ShowMovesTests.seen(frame).filter { names || !$0.key.hasPrefix("tag") }
             if isStill { places(old, new, t) } else { moves(old, new, t) }
             let shade = zip(ShowMovesTests.channels(last.background), ShowMovesTests.channels(frame.background)).map { abs($0 - $1) }.max()!
             #expect(shade < 20, "\(name): the colour jumped \(shade) at \(t)")
@@ -253,7 +253,8 @@ struct ShowMovesTests {
             if let x = taps[i] { show.poke(at: t, x, 40) }
             if i == 1300 { show.write(at: t, true) }
             if i == 1420 { show.write(at: t, false) }
-            watcher.look(show, t)
+            // From when he puts his pen down, his arm swings through the name, and that goes in a frame or two (#645).
+            watcher.look(show, t, names: i < 1420)
             let mine = show.figures(show.me, t), ids = show.frame(at: t).items.map { if case .shape(let shape) = $0 { shape.id } else { "" } }
             let there = mine.reduce(0) { $0 + $1.opacity }
             #expect(there > 0.97 && there < 1.03, "only \(there) of him at \(t), at \(show.me.doing.act)")
