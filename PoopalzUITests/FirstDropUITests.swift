@@ -1132,8 +1132,9 @@ final class FirstDropUITests: XCTestCase {
             let any = app.buttons["react.any"]
             XCTAssertTrue(any.waitForExistence(timeout: patience))
             // Asking whether it can be tapped fails the test while the ring springs open (#335). The taps below go by place.
-            waitUntilStill(any)
-            let corner = any.coordinate(withNormalizedOffset: .zero)
+            // A tap that finds + again can get it without a place, while it's in plain sight, so its place is read once.
+            let place = waitUntilStill(any)
+            let corner = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: place.minX, dy: place.minY))
             // Beside +, on the ring: the ring stays, so the next tap still finds it.
             corner.withOffset(CGVector(dx: 62, dy: 25)).tap()
             // Its corner is it too. XCTest sometimes picks that by itself (#228), and so can a finger.
