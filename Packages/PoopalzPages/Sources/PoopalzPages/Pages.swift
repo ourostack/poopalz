@@ -15,6 +15,7 @@ enum Pages {
         "hello": FirstRun.init(given:now:),
         "how": HowItWent.init(given:now:),
         "ideas": Ideas.init(given:now:),
+        "invite": Invite.init(given:now:),
         "log": LogBook.init(given:now:),
         "loo": Loo.init(given:now:),
         "me": Me.init(given:now:),

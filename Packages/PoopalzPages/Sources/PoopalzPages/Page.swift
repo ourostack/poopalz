@@ -4,6 +4,14 @@ import FoundationEssentials
 import Foundation
 #endif
 
+/// Who is signed in on this device. Nobody is while `token` is nil.
+struct Session: Equatable {
+    /// What the server knows them by, for a request's `authorization`.
+    var token: String?
+    /// Their account's id.
+    var account: String?
+}
+
 /// Something a person did to a part of the page, by the part's id.
 struct Event {
     var id: String
@@ -29,6 +37,9 @@ enum Go: Equatable {
 
 /// One page, or a sheet over one, whose `page` is then a `Screen.Sheet`. How to add one is in pages/README.md.
 protocol Page {
+    /// Comes once the page is open and the device has said who is signed in, and again when somebody has signed in over it.
+    /// The place to ask for what it shows.
+    mutating func begin(_ session: Session, now: Date) -> Job?
     /// Hears what somebody did, and may ask the host for something.
     mutating func hear(_ event: Event, now: Date) -> Job?
     mutating func answer(_ id: String, _ outcome: Outcome, now: Date) -> Job?
@@ -42,6 +53,7 @@ protocol Page {
 }
 
 extension Page {
+    mutating func begin(_ session: Session, now: Date) -> Job? { nil }
     mutating func answer(_ id: String, _ outcome: Outcome, now: Date) -> Job? { nil }
     func nextChange(after now: Date) -> Date? { nil }
     mutating func takeFocus() -> String? { nil }

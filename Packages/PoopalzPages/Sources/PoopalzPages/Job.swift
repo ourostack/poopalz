@@ -62,18 +62,26 @@ enum Outcome: Equatable {
 extension Job {
     static let api = "https://api.poopalz.com"
 
-    /// As the host reads it. A body goes in `bytes`, and its place goes here.
+    /// The field of a job's input that names its bytes by their place, for the kinds that have one.
+    private static let byteFields = ["request": "body", "file-write": "bytes", "key-write": "bytes"]
+
+    /// As the host reads it. Its bytes go in `bytes` after those of the reply's other jobs, and their place goes here.
     func written(bytes: inout [Data]) -> Written {
         switch work {
         case .ask(let kind, let input, let given):
-            bytes = given
+            var input = input
+            if !bytes.isEmpty, case .fields(var fields) = input, let field = Self.byteFields[kind], let place = fields[field]?.number {
+                fields[field] = .number(place + Double(bytes.count))
+                input = .fields(fields)
+            }
+            bytes += given
             return Written(id: id, kind: kind, input: input)
         case .random(let count): return Written(id: id, kind: "random", input: .fields(["count": .number(Double(count))]))
         case .post(let path, let body):
-            bytes = [body]
+            bytes.append(body)
             // Sent once: a code asked for twice is two texts, and a code or a proof can't be used twice.
             return Written(id: id, kind: "request", input: .fields(["url": .text(Self.api + path), "method": "POST", "headers": .fields(["content-type": "application/json"]),
-                                                                  "body": .number(0), "retryable": .flag(false)]))
+                                                                  "body": .number(Double(bytes.count - 1)), "retryable": .flag(false)]))
         }
     }
 

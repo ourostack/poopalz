@@ -26,6 +26,7 @@ struct SignIn: Page {
     private(set) var step = Step.address
     /// The account's token, once you're in.
     private(set) var token: String?
+    private(set) var account: String?
     /// Where typing should go next. Read it once.
     private(set) var focus: String?
 
@@ -104,11 +105,11 @@ struct SignIn: Page {
             guard let answer = try? JSONDecoder().decode(SignedIn.self, from: body), answer.token != nil || answer.proof != nil else { return oddAnswer() }
             secret = nil
             code.clear()
-            token = answer.token
+            (token, account) = (answer.token, answer.me?.id)
             if token == nil, let proof = answer.proof { (step, focus) = (.name(proof: proof), "signin-name") }
         case (.join, .response(200..<300, let body)):
             guard let made = try? JSONDecoder().decode(SignedIn.self, from: body), let token = made.token else { return oddAnswer() }
-            self.token = token
+            (self.token, account) = (token, made.id)
         default: return fail(waiting.for, outcome)
         }
         return nil
@@ -282,6 +283,10 @@ private struct Typed {
 private struct SendCode: Encodable { var to: String; var challenge: String }
 private struct UseCode: Encodable { var code: String; var verifier: String }
 private struct Join: Encodable { var name: String; var handle: String?; var proof: String }
-private struct SignedIn: Decodable { var token: String?; var proof: String? }
+/// Signing in answers with `me`, and a new account is the answer itself.
+private struct SignedIn: Decodable {
+    struct Me: Decodable { var id: String? }
+    var token: String?, proof: String?, id: String?, me: Me?
+}
 private struct Problem: Decodable { var code: String; var message: String }
 private struct Refusal: Decodable { var error: Problem }
