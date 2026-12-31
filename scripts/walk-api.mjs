@@ -16,7 +16,8 @@
 //
 // Without a key for Apple's pushes, it stands in for Apple: GET /phone/<name> gives that person a pretend phone, and GET /pings
 // answers with how many pushes pretend phones have been sent. GET /banner/<simulator> shows the newest one on that simulator
-// as it was sent, once, and answers with its words.
+// as it was sent, once, and answers with its words, the title first. It also tells the app there where the API is, because a tap
+// that starts it does so without the test's launch arguments.
 //
 // GET /days-pass/<n> makes every poo so far <n> days older, as if that long had gone by since.
 //
@@ -208,9 +209,15 @@ async function main() {
       if (!newest) return answer(404);
       const push = newest;
       newest = null;
+      const told = spawnSync("xcrun", ["simctl", "spawn", shown, "defaults", "write", "com.poopalz.app", "PoopalzAPIBase", `http://127.0.0.1:${API}`], { encoding: "utf8" });
+      if (told.status !== 0) {
+        console.log(`walk: couldn't tell the app where the API is: ${told.stderr}`);
+        return answer(500);
+      }
       const put = spawnSync("xcrun", ["simctl", "push", shown, "com.poopalz.app", "-"], { input: push, encoding: "utf8" });
       console.log(`walk: showed it on ${shown}: ${put.status} ${put.stdout}${put.stderr}`);
-      return put.status === 0 ? answer(200, JSON.parse(push).aps.alert.body) : answer(500);
+      const { title, body } = JSON.parse(push).aps.alert;
+      return put.status === 0 ? answer(200, `${title}\n${body}`) : answer(500);
     }
     if (url.pathname === "/device") return answer(reader.device ? 200 : 404);
     if (url.pathname.startsWith("/texts/")) {

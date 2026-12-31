@@ -75,6 +75,8 @@ public actor FakePoopalzService: PoopalzService {
     public private(set) var devices: [String] = []
     /// Drops by client id, so a retry returns the original (as the API's clientId does).
     private var byClientID: [String: Drop] = [:]
+    /// Who sent each. The API gives a repeat back only to the account that has it.
+    private var senders: [String: String] = [:]
     /// How many drops were actually made (retries excluded).
     public private(set) var dropsMade = 0
     /// For each drop made, the one whose loo it was sent from, if any.
@@ -564,7 +566,7 @@ public actor FakePoopalzService: PoopalzService {
             throw error
         }
         if let clientID, deletedKeys.contains(clientID) { throw PoopalzServiceError.api(status: 410, code: "drop_deleted", message: "You deleted that one.") }
-        if let clientID, let existing = byClientID[clientID] { return existing }
+        if let clientID, let existing = byClientID[clientID], senders[clientID] == account?.id { return existing }
         if let at, at < Date().addingTimeInterval(-86_400) {
             throw PoopalzServiceError.api(status: 400, code: "stale_drop", message: "That drop is more than a day old.")
         }
@@ -588,14 +590,14 @@ public actor FakePoopalzService: PoopalzService {
             if case .pals(let ids) = audience { picked.formIntersection(ids) }
             let everybody = (told[brewed] ?? Set(palList.map(\.id))).union(picked)
             let drop = Drop(id: brewed, type: type, at: items[index].at, recipientCount: everybody.count, words: items[index].words, ourLine: items[index].ourLine)
-            if let clientID { byClientID[clientID] = drop }
+            if let clientID { (byClientID[clientID], senders[clientID]) = (drop, account?.id) }
             await answer()
             return drop
         }
         let drop = Drop(id: makeID("drop"), type: type, at: min(at ?? Date(), Date()), recipientCount: recipients, words: words, ourLine: ourLine)
         said.append(says)
         if case .pals(let ids) = audience { told[drop.id] = Set(ids) }
-        if let clientID { byClientID[clientID] = drop }
+        if let clientID { (byClientID[clientID], senders[clientID]) = (drop, account?.id) }
         let me = account!
         items.insert(FeedItem(id: drop.id, from: PersonRef(id: me.id, name: me.name, handle: me.handle), type: type, at: drop.at, mine: true, words: words, ourLine: ourLine), at: 0)
         await answer()

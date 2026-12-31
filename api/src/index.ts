@@ -7,7 +7,7 @@ import { authenticate, forgetOld, later, me, notify, sendMissed, type Account, t
 import { claimInvites, findPals, hideSuggestion, setFindable } from "./findpals";
 import { assertKind, cleanHandle, suggestHandle, cleanWords } from "./handles";
 import { deleteLog, getLog, putLog } from "./gutlog";
-import { deleteIdeas, ideasCode, ideasGo } from "./ideas";
+import { deleteIdeas, ideasGo, ideasIds, ideasNews } from "./ideas";
 import { ApiError, INVITE_ALPHABET, errorResponse, json, nowIso, onlyKeys, randomFrom, readJson, sha256Hex } from "./http";
 import { acceptRequest, addPal, areMutualPals, askPal, blockAccount, cancelInvite, createInvite, declineRequest, getInvite, inviteOpened, inviteSent, listPals, newInviteCode, patchPal, removePal } from "./pals";
 import { PICTURE_EMOJI, getPicture, isTheirPicture, postPicture } from "./pictures";
@@ -20,6 +20,7 @@ import { LONGEST_MS, WAITS_FOR_MS, comeBack, company, deleting, goIn, goToo, lea
 import { Room, type Seated, type Waiting } from "./room";
 import { KINDS, POO_TYPES, REACTION_EMOJI, isPooType, normalizeEmoji, readable, type PooType } from "./types";
 import { Unsent } from "./unsent";
+import { openToWebApp } from "./web";
 
 export type { Env };
 export { Room, Unsent };
@@ -94,7 +95,7 @@ async function createAccount(c: Ctx): Promise<Response> {
       // Only a build that shows the switch in sign-up asks for this. If it fails the account still stands, and the app shows it's off.
       const account = { id, findable: 0 };
       if (body.findable === true) await setFindable(c, account, true, true).catch((err) => console.error("findable at sign-up", err));
-      return json({ id, token, name, handle, inviteCode, signIns: [proof.kind, ...(proof.email ? ["email"] : [])], findable: account.findable === 1, byPhone: account.findable === 1 && proof.kind === "phone", ideasCode: await ideasCode(c.env.DB, id).catch(() => null) }, 201);
+      return json({ id, token, name, handle, inviteCode, signIns: [proof.kind, ...(proof.email ? ["email"] : [])], findable: account.findable === 1, byPhone: account.findable === 1 && proof.kind === "phone", ...await ideasIds(c.env.DB, id).catch(() => null) }, 201);
     } catch (err) {
       const clash = chosen !== undefined && handleTaken(err);
       // A second try can overtake a first whose answer never arrived, and then the handle in the way is their own.
@@ -837,6 +838,7 @@ const routes: Array<[string, RegExp, Handler]> = [
   ["DELETE", /^\/v1\/log$/, deleteLog],
   ["GET", /^\/v1\/bowl$/, getBowl],
   ["PUT", /^\/v1\/bowl\/key$/, putBowlKey],
+  ["POST", /^\/v1\/ideas\/news$/, ideasNews],
   ["POST", /^\/v1\/devices$/, putDevice],
   ["DELETE", /^\/v1\/devices\/([^/]+)$/, deleteDevice],
   ["POST", /^\/v1\/pals$/, addPal],
@@ -905,7 +907,7 @@ export default {
     ]);
   },
 
-  async fetch(request: Request, env: Env, exec: ExecutionContext): Promise<Response> {
+  fetch: openToWebApp<Env>(async (request, env, exec) => {
     const url = new URL(request.url);
     try {
       let pathMatched = false;
@@ -923,5 +925,5 @@ export default {
       console.error("unhandled", err);
       return errorResponse(new ApiError(500, "internal", "Something went wrong. It's not you, it's us."));
     }
-  },
+  }),
 } satisfies ExportedHandler<Env>;
