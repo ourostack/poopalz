@@ -344,8 +344,8 @@ export async function sendPush(env: Env, devices: Device[], message: PushMessage
   // A try whose answer got lost may have been taken. With the same id, the next one takes its place on the phone.
   const same = { ...message, collapseId: message.collapseId ?? crypto.randomUUID() };
   const send = async (to: Device[]) => {
-    const { fcm = [], web = [], iPhones = [] } = Object.groupBy(to, ({ environment }) => (environment === "fcm" || environment === "web" ? environment : "iPhones"));
-    const all = await Promise.all([sendApns(env, iPhones, same, until), sendFcm(env, fcm, same, until), sendWeb(env, web, same, until)]);
+    const on = (environment: Device["environment"]) => to.filter((device) => device.environment === environment);
+    const all = await Promise.all([sendApns(env, [...on("sandbox"), ...on("production")], same, until), sendFcm(env, on("fcm"), same, until), sendWeb(env, on("web"), same, until)]);
     return all.flatMap((answers) => [...answers]);
   };
   const answers = new Map(await send(devices));
