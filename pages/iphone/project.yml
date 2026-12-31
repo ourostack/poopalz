@@ -31,6 +31,10 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.poopalz.pages
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         TARGETED_DEVICE_FAMILY: "1"
+    info:
+      path: build/Info.plist
+      properties:
+        CFBundleURLTypes: [{ CFBundleURLSchemes: [poopalz-pages] }] # poopalz-pages://open/toilet opens The Toilet
   PagesTests:
     type: bundle.ui-testing
     platform: iOS

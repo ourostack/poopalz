@@ -1,0 +1,15 @@
+{
+  "originHash" : "b3b595d6470df9b31659d0635d27467889b0ce7caba762ee813ce11dd369ba0d",
+  "pins" : [
+    {
+      "identity" : "app-services",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/ourostack/app-services",
+      "state" : {
+        "revision" : "b611976786369723a1f80f50d8b5c5d3fc7d391e",
+        "version" : "0.5.0"
+      }
+    }
+  ],
+  "version" : 3
+}
