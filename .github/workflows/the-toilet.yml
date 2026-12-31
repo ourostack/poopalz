@@ -60,6 +60,11 @@ jobs:
         with: { node-version: 24 }
       - run: pages/swift.sh wasm
       - run: sites/app/build.sh
+      - name: Lock and open the log in WebAssembly
+        run: |
+          swift build --build-tests --build-system native --package-path Packages/PoopalzPages --scratch-path .build/tests-wasm --swift-sdk swift-6.4.4-RELEASE_wasm
+          wasmkit run --dir / .build/tests-wasm/debug/PoopalzPagesPackageTests.xctest --testing-library swift-testing --filter LocksTests | tee said.txt
+          grep -q 'Test run with [1-9].* passed' said.txt
       - name: Press a reaction
         working-directory: sites/app
         run: |
@@ -94,6 +99,7 @@ jobs:
         run: |
           pages/look.sh android
           pages/android/swift.sh x86_64
+          pages/android/locks.sh build
           cd pages/android && ./gradlew --no-daemon -q :app:assembleRelease :press:assemblePress
       - name: Let the emulator use the machine's own virtual processor
         run: |
@@ -107,7 +113,7 @@ jobs:
           profile: pixel_4
           emulator-boot-timeout: 600
           emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash pages/android/press.sh
+          script: bash pages/android/locks.sh run && bash pages/android/press.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

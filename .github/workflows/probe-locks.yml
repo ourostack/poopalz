@@ -1,0 +1,12 @@
+name: Probe the locks on a Mac
+on: { push: { branches: ["probe/**"] } }
+permissions: { contents: read }
+jobs:
+  mac:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/select-xcode
+      - run: swift test --package-path Packages/PoopalzPages --filter LocksTests
+      - run: cat Packages/PoopalzPages/Package.resolved
