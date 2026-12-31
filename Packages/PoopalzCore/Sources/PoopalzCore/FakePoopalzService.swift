@@ -105,7 +105,9 @@ public actor FakePoopalzService: PoopalzService {
     /// When true, every call fails as if offline.
     public var offline = false
 
-    public init(seed: Seed = Seed(), account: Account? = nil) {
+    /// `holdingReads`: who you are, your pals and the feed don't answer until ``letReadsGo()``.
+    public init(seed: Seed = Seed(), account: Account? = nil, holdingReads: Bool = false) {
+        self.holdingReads = holdingReads
         self.palList = seed.pals
         self.items = seed.feed
         self.invites = seed.invites
@@ -191,6 +193,25 @@ public actor FakePoopalzService: PoopalzService {
     }
 
     private func answerBackup() async { if holdingBackups { await withCheckedContinuation { heldBackups.append($0) } } }
+
+    private var holdingReads: Bool
+    private var heldReads: [CheckedContinuation<Void, Never>] = []
+
+    /// Lets the held reads answer, and holds no more. Returns how many were waiting.
+    @discardableResult
+    public func letReadsGo() -> Int {
+        defer { heldReads = [] }
+        holdingReads = false
+        for read in heldReads { read.resume() }
+        return heldReads.count
+    }
+
+    /// Returns once a read is waiting, or at once when none are held.
+    public func untilReadHeld() async {
+        while holdingReads, heldReads.isEmpty { try? await Task.sleep(for: .milliseconds(10)) }
+    }
+
+    private func read() async { if holdingReads { await withCheckedContinuation { heldReads.append($0) } } }
 
     private func answer() async { if holding { await withCheckedContinuation { held.append($0) } } }
 
@@ -281,6 +302,7 @@ public actor FakePoopalzService: PoopalzService {
     }
 
     public func me() async throws -> Account {
+        await read()
         try check()
         if account!.ideasCode == nil { account!.ideasCode = Self.ideasCode() }
         return account!
@@ -449,6 +471,7 @@ public actor FakePoopalzService: PoopalzService {
     private static let conflict = PoopalzServiceError.api(status: 409, code: "log_conflict", message: "Another phone saved this log first. Read it again.")
 
     public func pals() async throws -> PalList {
+        await read()
         try check()
         return PalList(pals: palList.map { pal in
             var pal = pal
@@ -690,6 +713,7 @@ public actor FakePoopalzService: PoopalzService {
     }
 
     public func feed(before: String?, limit: Int) async throws -> FeedPage {
+        await read()
         try check()
         // Compare the times as the API writes them (ISO 8601, whole milliseconds, always the same length), so the
         // drop a page ended on is never earlier than its own cursor. Rounding the dates here instead disagreed with
