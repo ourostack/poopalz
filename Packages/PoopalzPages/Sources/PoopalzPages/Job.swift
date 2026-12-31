@@ -10,6 +10,30 @@ public struct Packet {
     public var bytes: [Data]
 
     public init(json: Data, bytes: [Data] = []) { (self.json, self.bytes) = (json, bytes) }
+
+    /// One run of bytes, for a door that carries only that: the JSON and then each byte string, every one after its length
+    /// as four bytes, the smallest first. `pages/web/src/packet.ts` and `Pages.kt` write and read the same.
+    public init?(framed: Data) {
+        var parts: [Data] = []
+        var rest = framed[...]
+        while !rest.isEmpty {
+            guard rest.count >= 4 else { return nil }
+            let length = rest.prefix(4).reversed().reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
+            rest = rest.dropFirst(4)
+            guard length <= rest.count else { return nil }
+            parts.append(Data(rest.prefix(Int(length))))
+            rest = rest.dropFirst(Int(length))
+        }
+        guard let json = parts.first else { return nil }
+        self.init(json: json, bytes: Array(parts.dropFirst()))
+    }
+
+    public var framed: Data {
+        ([json] + bytes).reduce(into: Data()) { all, part in
+            withUnsafeBytes(of: UInt32(part.count).littleEndian) { all.append(contentsOf: $0) }
+            all.append(part)
+        }
+    }
 }
 
 /// Something only the host can do. It answers each one once, by its id.
