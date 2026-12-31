@@ -46,7 +46,16 @@ const look = (smallest) => {
     words.selectNodeContents(button);
     const w = words.getBoundingClientRect();
     if (w.left < b.left - 0.5 || w.right > b.right + 0.5 || w.top < b.top - 0.5 || w.bottom > b.bottom + 0.5) wrong.push(`the words of ${name} run out of it`);
-    if (!button.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2))) wrong.push(`a tap on the middle of ${name} misses it`);
+    const over = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
+    if (!button.contains(over)) wrong.push(`a tap on the middle of ${name} hits "${over?.textContent.trim().slice(0, 40) || over?.tagName}"`);
+    const texts = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
+    for (let text; (text = texts.nextNode()); ) {
+      for (const { 0: word, index } of text.data.matchAll(/[\p{L}\p{N}'’]+/gu)) {
+        words.setStart(text, index);
+        words.setEnd(text, index + word.length);
+        if (new Set([...words.getClientRects()].map((line) => Math.round(line.top))).size > 1) wrong.push(`${name} splits "${word}" over two lines`);
+      }
+    }
   }
   scrollTo({ top: 0, behavior: "instant" });
   if (!buttons) wrong.push("there is no button");

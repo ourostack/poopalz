@@ -1,5 +1,6 @@
 import type { Env } from "./env";
 import { ApiError, nowIso, sha256Hex } from "./http";
+import { ideasIds } from "./ideas";
 import { addOne } from "./telemetry";
 import { again, buildReactionPush, inTime, NEWS, patience, pauses, pushConfigured, sendPush, type Answer, type Device, type News, type PushMessage } from "./push";
 
@@ -39,7 +40,7 @@ export async function authenticate(c: Ctx): Promise<Account> {
 }
 
 const MISSED_FOR_MS = 2 * 86_400_000;
-/** "Tap to go back in" is no use to them long after the pal has left. */
+/** "See if they're still in there" is no use to them long after the pal has left. */
 const LATE_NEWS_FOR_MS = 3_600_000;
 
 /** Something `from` did, and who still has to hear. It's plain data, so `Unsent` can keep it while the database is down. */
@@ -310,5 +311,6 @@ export async function me(c: Ctx, account: Account) {
     findable: account.findable === 1,
     byPhone: !!kept && kept === signIns.filter((kind) => kind === "email" || kind === "phone").length,
     signIns,
+    ...await ideasIds(db, account.id),
   };
 }

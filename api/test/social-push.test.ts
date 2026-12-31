@@ -92,6 +92,7 @@ const EVENTS: Array<{ what: string; route: string; before?: (ari: TestAccount, s
 
 /** Routes that change something but tell nobody, each on purpose. */
 const QUIET = [
+  "POST /v1/ideas/news", // the idea board's own news, in ideas.test.ts
   "POST /v1/app/challenge", "POST /v1/app/keys", // showing it's the real app
   "POST /v1/signin", "POST /v1/signin/code", "POST /v1/signin/email", "DELETE /v1/session", "POST /v1/accounts", "PATCH /v1/me", "DELETE /v1/me", "PUT /v1/log", "DELETE /v1/log",
   "POST /v1/devices", "DELETE /v1/devices/:id", "POST /v1/invites", "POST /v1/invites/:id/sent", "DELETE /v1/invites/:id", "POST /v1/me/invite-code",
@@ -100,6 +101,7 @@ const QUIET = [
   "PATCH /v1/pals/:id", "DELETE /v1/pals/:id", "POST /v1/blocks", // muting, removing and blocking
   "POST /v1/events", "POST /v1/diagnostics", "DELETE /v1/drops/:id/reactions", "DELETE /v1/drops/:id/play",
   "DELETE /v1/drops/:id", // taking one back
+  "PATCH /v1/drops/:id", // correcting when one was
   "PUT /v1/bowl/key", // a key for pals to lock things with
   "POST /v1/waiting/seen", // you've seen what they left while you were gone
   "POST /v1/drops/:id/pictures", // the reaction it goes on is what they hear about

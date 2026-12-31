@@ -9,5 +9,7 @@ Poopalz.xcodeproj/
 node_modules/
 .wrangler/
 .dev.vars
+# The app's pictures, fetched from the branch app-pictures (sites/README.md)
+sites/*/public/img/app/
 .astro/
 sites/*/dist/

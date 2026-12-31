@@ -69,7 +69,7 @@ describe("push payloads", () => {
       pal: bodies("pal", (line) => buildPalPush({ id: "a1", name: "{emoji} $&" }, "pal", line)),
       ask: bodies("ask", (line) => buildPalPush({ id: "a1", name: "{emoji} $&" }, "ask", line)),
       company: bodies("company", (line) => buildCompanyPush(["{emoji} $&"], "d1", line)),
-      late: bodies("late", (line) => buildLatePush(["{emoji} $&"], "d1", line)),
+      late: NEWS.late.map((_, line) => (buildLatePush(["{emoji} $&"], "d1", line).payload.aps as any).alert.title as string),
     };
     for (const lines of Object.values(all)) {
       expect(new Set(lines).size).toBe(lines.length);
@@ -89,13 +89,14 @@ describe("push payloads", () => {
     expect(buildDropPush("Sam", "coffee", "d1", { line: 0, words: "Mum says hi" }, { too: true, streak: 8 }).payload.aps).toMatchObject({ alert: { title: "Sam is going too ☕️", body: "Mum says hi\n🔥 8-day streak with Sam!" } });
   });
 
-  it("says all of what a late pal's ping has to say before the banner cuts it off", () => {
-    const names = ["J".repeat(24), "M".repeat(24)];
+  it("says who came late and where, and under it, whole, what a tap does", () => {
+    const names = ["Jordan", "Maya"];
     for (const [line] of NEWS.late.entries()) {
       const { title, body } = (buildLatePush(names, "d1", line).payload.aps as any).alert;
-      expect(title).toBe("Tap to go back in, no poo needed");
-      expect(body).toContain(names.join(" and "));
-      expect(body).toContain("your loo");
+      expect(title).toContain(names.join(" and "));
+      expect(title).toContain("your loo");
+      // Its title may be cut off after a long name, so this has to make sense without it.
+      expect(body).toBe("You'd already flushed! Tap to see if they're still in there.");
       expect(body.length).toBeLessThanOrEqual(83);
     }
   });
@@ -143,6 +144,22 @@ describe("push delivery", () => {
       expect(x.headers.authorization).toMatch(/^bearer [\w-]+\.[\w-]+\.[\w-]+$/);
       expect(x.body).toEqual(buildDropPush("Ari", "stanky", d.id, { line: 0 }).payload);
     }
+  });
+
+  it("one added from earlier, and a changed time, ping nobody, now or when their phone turns up", async () => {
+    const [a, b, c] = [await account("Ari"), await account("Sam"), await account("Cal")];
+    for (const pal of [b, c]) await palUp(a, pal);
+    await call("/v1/devices", { token: b.token, body: { apnsToken: "ab".repeat(32), environment: "production" } });
+    const calls = mockApns();
+    const at = new Date(Date.now() - 3 * 60_000).toISOString();
+    const added = await call("/v1/drops", { token: a.token, env: pushEnv, body: { type: "giant", to: "all", at, earlier: true } });
+    expect(added.status).toBe(201);
+    expect((await call(`/v1/drops/${added.body.drop.id}`, { method: "PATCH", token: a.token, env: pushEnv, body: { at: new Date().toISOString() } })).status).toBe(200);
+    await call("/v1/devices", { token: c.token, env: pushEnv, body: { apnsToken: "cd".repeat(32), environment: "production" } });
+    expect(calls).toEqual([]);
+    // The same one, sent the usual way, does.
+    await drop(a, "giant", "all", pushEnv);
+    expect(calls).toHaveLength(2);
   });
 
   it("a local Worker's pushes go to the relay it's given, and are otherwise the same", async () => {

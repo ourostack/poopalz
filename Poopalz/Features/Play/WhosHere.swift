@@ -327,14 +327,15 @@ enum PlayWords {
         return who
     }
 
-    /// "Jordan came by at 9:42, after your coffee one, and chucked these in." It may be read days later, and Jordan
+    /// "Jordan came by at 9:42, after your coffee poo, and chucked these in." It may be read days later, and Jordan
     /// needn't be there, so it can't sound as if they are.
     static func came(_ visit: LateVisit, now: Date = .now, calendar: Calendar = .current) -> String {
         let time = visit.came.formatted(Date.FormatStyle(date: .omitted, time: .shortened, calendar: calendar, timeZone: calendar.timeZone))
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: visit.came), to: calendar.startOfDay(for: now)).day ?? 0
         let weekday = Date.FormatStyle(locale: Locale(identifier: "en_US"), calendar: calendar, timeZone: calendar.timeZone).weekday(.wide)
         let when = days < 1 ? "at \(time)" : days == 1 ? "yesterday at \(time)" : "on \(visit.came.formatted(weekday)) at \(time)"
-        let poo = visit.type.one.split(separator: " ").dropFirst().joined(separator: " ")
+        let words = visit.type.one.split(separator: " ").dropFirst()
+        let poo = (words.last == "one" ? words.dropLast() + ["poo"] : words).joined(separator: " ")
         return "\(visit.from.name) came by \(when), after your \(poo)" + (visit.things.isEmpty ? "." : ", and chucked \(visit.things.count == 1 ? "this" : "these") in.")
     }
 

@@ -75,6 +75,8 @@ public actor FakePoopalzService: PoopalzService {
     public private(set) var devices: [String] = []
     /// Drops by client id, so a retry returns the original (as the API's clientId does).
     private var byClientID: [String: Drop] = [:]
+    /// Who sent each. The API gives a repeat back only to the account that has it.
+    private var senders: [String: String] = [:]
     /// How many drops were actually made (retries excluded).
     public private(set) var dropsMade = 0
     /// For each drop made, the one whose loo it was sent from, if any.
@@ -262,7 +264,8 @@ public actor FakePoopalzService: PoopalzService {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw PoopalzServiceError.api(status: 400, code: "invalid_name", message: "Pick a name first.") }
         try checkFree(handle)
-        let created = Account(id: makeID("me"), token: "fake-token", name: trimmed, handle: handle, inviteCode: "pal\(nextID % 100)", signIns: [way], findable: findable, byPhone: findable && way == "phone")
+        let created = Account(id: makeID("me"), token: "fake-token", name: trimmed, handle: handle, inviteCode: "pal\(nextID % 100)", signIns: [way], findable: findable, byPhone: findable && way == "phone",
+                              ideasCode: Self.ideasCode())
         account = created
         if let waiting = logs.removeValue(forKey: "") { logs[created.id] = waiting }
         return created
@@ -270,8 +273,11 @@ public actor FakePoopalzService: PoopalzService {
 
     public func me() async throws -> Account {
         try check()
+        if account!.ideasCode == nil { account!.ideasCode = Self.ideasCode() }
         return account!
     }
+
+    private static func ideasCode() -> String { (UUID().uuidString + UUID().uuidString).replacingOccurrences(of: "-", with: "").lowercased() }
 
     private func checkFree(_ handle: String) throws {
         if let problem = Handle.problem(handle) { throw PoopalzServiceError.api(status: 400, code: "invalid_handle", message: problem) }
@@ -546,7 +552,7 @@ public actor FakePoopalzService: PoopalzService {
             throw error
         }
         if let clientID, deletedKeys.contains(clientID) { throw PoopalzServiceError.api(status: 410, code: "drop_deleted", message: "You deleted that one.") }
-        if let clientID, let existing = byClientID[clientID] { return existing }
+        if let clientID, let existing = byClientID[clientID], senders[clientID] == account?.id { return existing }
         if let at, at < Date().addingTimeInterval(-86_400) {
             throw PoopalzServiceError.api(status: 400, code: "stale_drop", message: "That drop is more than a day old.")
         }
@@ -570,14 +576,14 @@ public actor FakePoopalzService: PoopalzService {
             if case .pals(let ids) = audience { picked.formIntersection(ids) }
             let everybody = (told[brewed] ?? Set(palList.map(\.id))).union(picked)
             let drop = Drop(id: brewed, type: type, at: items[index].at, recipientCount: everybody.count, words: items[index].words, ourLine: items[index].ourLine)
-            if let clientID { byClientID[clientID] = drop }
+            if let clientID { (byClientID[clientID], senders[clientID]) = (drop, account?.id) }
             await answer()
             return drop
         }
         let drop = Drop(id: makeID("drop"), type: type, at: min(at ?? Date(), Date()), recipientCount: recipients, words: words, ourLine: ourLine)
         said.append(says)
         if case .pals(let ids) = audience { told[drop.id] = Set(ids) }
-        if let clientID { byClientID[clientID] = drop }
+        if let clientID { (byClientID[clientID], senders[clientID]) = (drop, account?.id) }
         let me = account!
         items.insert(FeedItem(id: drop.id, from: PersonRef(id: me.id, name: me.name, handle: me.handle), type: type, at: drop.at, mine: true, words: words, ourLine: ourLine), at: 0)
         await answer()
@@ -736,6 +742,28 @@ public actor FakePoopalzService: PoopalzService {
         try check()
         let me = account!
         if let index = items.firstIndex(where: { $0.id == dropID }) { items[index].reactions.removeAll { $0.from.id == me.id } }
+    }
+
+    /// The keys of those sent as ones from earlier.
+    public private(set) var sentEarlier: [String] = []
+    public func sendEarlier(type: PooType, to audience: Audience, clientID: String, at: Date, says: Says) async throws -> Drop {
+        try check()
+        if deletedKeys.contains(clientID) { throw PoopalzServiceError.api(status: 410, code: "drop_deleted", message: "You deleted that one.") }
+        if let existing = byClientID[clientID] { return existing }
+        let count = if case .pals(let ids) = audience { ids.filter { id in palList.contains { $0.id == id } }.count } else { palList.count }
+        let line = says.words == nil ? says.line.map { Says.line($0, for: type, name: account!.name) } : nil
+        let drop = Drop(id: makeID("drop"), type: type, at: min(at, Date()), recipientCount: count, words: says.words, ourLine: line)
+        (byClientID[clientID], sentEarlier) = (drop, sentEarlier + [clientID])
+        items.append(FeedItem(id: drop.id, from: PersonRef(id: account!.id, name: account!.name, handle: account!.handle), type: type, at: drop.at, mine: true, words: drop.words, ourLine: drop.ourLine))
+        items.sort { $0.at > $1.at }
+        return drop
+    }
+
+    public func moveDrop(id: String, to at: Date) async throws {
+        try check()
+        guard let index = items.firstIndex(where: { $0.id == id && $0.mine }) else { throw PoopalzServiceError.api(status: 404, code: "drop_not_found", message: "No such drop.") }
+        items[index].at = min(at, Date())
+        items.sort { $0.at > $1.at }
     }
 
     private var deletedKeys: Set<String> = []
