@@ -39,12 +39,13 @@ final class PagesUITests: XCTestCase {
         let signedIn = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzLine", "0",
                         "-PoopalzNow", "2026-12-28T12:00:00Z"]
         for (state, more) in [("No signal", ["-PoopalzSeedPals", "YES", "-PoopalzOffline", "YES"]), ("No pals yet", [])] {
-            for (tab, name) in [("wheel", "The wheel"), ("feed", "What pals sent"), ("pals", "Pals"), ("me", "Me")] {
+            for (tab, name) in [("wheel", "Drop"), ("feed", "Feed"), ("pals", "Pals"), ("me", "Me")] {
                 let app = XCUIApplication()
                 app.launchArguments = signedIn + more + ["-PoopalzTab", tab]
                 app.launch()
-                guard app.descendants(matching: .any)["page.\(tab == "feed" ? "wheel" : tab)"].firstMatch.waitForExistence(timeout: patience) else {
-                    XCTFail("\(state), \(name): the app never opened, so it was not saved")
+                let isOpen = expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: app.tabBars.buttons[name])
+                guard XCTWaiter.wait(for: [isOpen], timeout: patience) == .completed else {
+                    XCTFail("\(state), \(name): the tab never opened, so it was not saved")
                     continue
                 }
                 let feel = OuroFeel(app)
