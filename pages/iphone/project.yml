@@ -15,7 +15,7 @@ packages:
     path: ../../Packages/PoopalzPages
   OuroUIApple:
     url: https://github.com/ourostack/ouro-ui-apple
-    revision: be8ebea790a24d2ebad1671e6ff7efd11b75c443 # ouro-ui-apple#777, until a release has it
+    revision: 2e5b54476342e8567ddacb1e6cd52436c7cf2473 # the first commit on main with OuroScreen, until a release has it
 targets:
   Pages:
     type: application
