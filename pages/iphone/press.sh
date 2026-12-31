@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the app, presses the reaction on a simulator and keeps the pictures. Needs a Mac with Xcode and XcodeGen.
+# Builds the app, presses each page on a simulator and keeps the pictures. Needs a Mac with Xcode and XcodeGen.
 set -euo pipefail
 cd "$(dirname "$0")"
 xcodegen generate
@@ -19,7 +19,7 @@ for look in light dark; do
   xcrun xcresulttool get test-results summary --path "$run" | jq -r --arg look "$look" '"\($look): \(.passedTests) passed, \(.failedTests) failed", (.testFailures[]? | .failureText)'
   xcrun xcresulttool export attachments --path "$run" --output-path "build/$look"
   jq -r '.[].attachments[] | [.exportedFileName, .suggestedHumanReadableName] | @tsv' "build/$look/manifest.json" | while IFS=$'\t' read -r file name; do
-    case "$name" in toilet-*) mv "build/$look/$file" "pictures/${name%%_*}.png" ;; esac
+    case "$name" in *-light*|*-dark*) mv "build/$look/$file" "pictures/${name%%_*}.png" ;; esac
   done
 done
 exit "$result"
