@@ -35,6 +35,13 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [selected], timeout: patience), .completed, "the \(name) tab didn't open", file: file, line: line)
     }
 
+    /// iOS can suspend it before anything here sees it running in the background.
+    @MainActor private func waitUntilAway(_ app: XCUIApplication, _ words: String = "it's still in front", line: UInt = #line) {
+        let end = Date.now + patience
+        while app.state == .runningForeground, Date.now < end { _ = app.wait(for: .runningBackground, timeout: 1) }
+        XCTAssertTrue([.runningBackground, .runningBackgroundSuspended].contains(app.state), "\(words): state \(app.state.rawValue)", line: line)
+    }
+
     /// Saves proof screenshots when `POOPALZ_PROOF_DIR` is set (pass it as TEST_RUNNER_POOPALZ_PROOF_DIR).
     private func proof(_ name: String) {
         let shot = XCUIScreen.main.screenshot()
@@ -161,7 +168,7 @@ final class FirstDropUITests: XCTestCase {
     private func signIn(_ app: XCUIApplication) {
         askForCode(app, to: "ari@example.com", button: "Email me a code", shot: "email")
         XCUIDevice.shared.press(.home)
-        XCTAssertTrue(app.wait(for: .runningBackground, timeout: patience) || app.state == .runningBackgroundSuspended)
+        waitUntilAway(app)
         app.activate()
     }
 
@@ -300,7 +307,7 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(app.buttons["pooping.add"].waitForExistence(timeout: patience), "a yes to pings didn't lead to the steps")
         assertAllShows(app, "pooping.add", as: "first-run-pooping")
         app.buttons["pooping.add"].tap()
-        XCTAssertTrue(app.wait(for: .runningBackground, timeout: patience) || app.state == .runningBackgroundSuspended, "Shortcuts didn't open")
+        waitUntilAway(app, "Shortcuts didn't open")
 
         // iOS can close Poopalz while they're there.
         app.terminate()
@@ -352,7 +359,7 @@ final class FirstDropUITests: XCTestCase {
             solo.tap()
             XCTAssertTrue(app.buttons[page].waitForExistence(timeout: patience))
             XCUIDevice.shared.press(.home)
-            XCTAssertTrue(app.wait(for: .runningBackground, timeout: patience) || app.state == .runningBackgroundSuspended)
+            waitUntilAway(app)
             app.activate()
             let joined = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Kim joined!'")).firstMatch
             XCTAssertTrue(joined.waitForExistence(timeout: patience), "\(page): nobody said Kim joined")
@@ -393,7 +400,7 @@ final class FirstDropUITests: XCTestCase {
         app.buttons["pooping.pings"].tap()
         reach("pooping.add")
         app.buttons["pooping.add"].tap()
-        XCTAssertTrue(app.wait(for: .runningBackground, timeout: patience) || app.state == .runningBackgroundSuspended, "Shortcuts didn't open")
+        waitUntilAway(app, "Shortcuts didn't open")
         app.activate()
         XCTAssertTrue(app.buttons["pooping.run"].waitForExistence(timeout: patience))
         XCTAssertTrue(app.staticTexts["pooping.title"].isHittable, "it came back partway down the page")
