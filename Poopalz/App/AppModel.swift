@@ -1041,12 +1041,12 @@ final class AppModel {
         guard let person = owner, account != nil else {
             // Nothing here tries it, so it isn't on its way any more.
             sending.remove(queued.id)
-            changeOutbox(of: owner) { $0.remove(queued.id); $0.add(queued); $0.failed(queued.id, now: now()) }
+            changeOutbox(of: owner) { $0.replace(queued.id, with: queued); $0.failed(queued.id, now: now()) }
             return (entry.id, .queued, nil)
         }
         // Saved first, so a drop the app closes on is sent when it opens again. Its key keeps that from making a second one.
         sending.insert(queued.id)
-        changeOutbox(of: owner) { $0.remove(queued.id); $0.add(queued) }
+        changeOutbox(of: owner) { $0.replace(queued.id, with: queued) }
         let (before, savedAt) = (firstTries[person], now())
         let run = Task { [queued] in
             let earlier = await before?.value
@@ -1075,7 +1075,7 @@ final class AppModel {
         guard let holder = holders.first(where: { savedOutbox(of: $0).items.contains { $0.id == saved.id } }) else { return saved }
         sending.remove(saved.id)
         sending.insert(own.id)
-        changeOutbox(of: holder) { $0.remove(saved.id); $0.add(own) }
+        changeOutbox(of: holder) { $0.replace(saved.id, with: own) }
         return own
     }
 

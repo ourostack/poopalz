@@ -26,6 +26,14 @@ import Testing
         #expect(outbox.count == 1)
     }
 
+    @Test func oneThatTurnsIntoAnotherKeepsItsTurn() {
+        var outbox = Outbox()
+        for id in ["c1", "c2"] { outbox.add(OutboxDrop(id: id, type: .warning, audience: .all, at: now)) }
+        outbox.replace("c1", with: OutboxDrop(id: "c3", type: .baby, audience: .all, at: now))
+        outbox.replace("gone", with: OutboxDrop(id: "c4", type: .baby, audience: .all, at: now))
+        #expect(outbox.items.map(\.id) == ["c3", "c2", "c4"])
+    }
+
     @Test func backoffDoublesUpToFifteenMinutes() {
         #expect(Outbox.backoff(attempts: 1) == 5)
         #expect(Outbox.backoff(attempts: 2) == 10)
