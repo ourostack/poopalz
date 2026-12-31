@@ -49,6 +49,8 @@ final class FeelUITests: XCTestCase {
                     shot.lifetime = .keepAlways
                     add(shot)
                 }
+                // Colours and pictures can still be fading in once everything is in its place.
+                sleep(1)
                 check(OuroFeel(app))
             }
         }
@@ -101,7 +103,7 @@ final class FeelUITests: XCTestCase {
         sources.tap()
         let title = app.staticTexts["Where our health facts come from"].firstMatch
         XCTAssertTrue(title.waitForExistence(timeout: patience), "the sources didn't open")
-        let half = title.frame.minY
+        let half = waitUntilStill(title).minY
         title.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             .press(forDuration: 0.1, thenDragTo: app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.02)))
         sleep(1)
@@ -338,7 +340,7 @@ final class FeelUITests: XCTestCase {
                     app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", tab, "-PoopalzHoldAnswers", "YES"] + kept
                     app.launch()
                     XCTAssertTrue(app.buttons["Me"].firstMatch.waitForExistence(timeout: patience), "\(tab) didn't open")
-                    XCTAssertFalse(app.staticTexts["Pooping is better with pals"].exists, "it says you have no pals before it knows")
+                    XCTAssertFalse(app.staticTexts["Pooping is better with pals"].waitForExistence(timeout: 2), "it says you have no pals before it knows")
                     let feel = OuroFeel(app)
                     let known = feel.record(feel.saysOnlyWhatItKnows(when: "\(tab), \(when)") {
                         // A remembered launch draws its saved pals before any answer, so the app says when it let them go.

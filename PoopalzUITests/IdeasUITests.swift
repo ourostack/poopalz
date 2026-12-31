@@ -59,7 +59,7 @@ final class IdeasUITests: XCTestCase {
         app.buttons["Feed"].firstMatch.tap()
         app.buttons["Me"].firstMatch.tap()
         XCTAssertTrue(says("There's an answer", in: app).waitForExistence(timeout: patience), "Me doesn't say there's an answer")
-        XCTAssertFalse(app.buttons["Yes, that!"].exists, "it opened by itself")
+        XCTAssertFalse(app.buttons["Yes, that!"].waitForExistence(timeout: 2), "it opened by itself")
         proof(app, "ideas-4-news-on-me")
         openTheIdeaBoard(in: app)
         XCTAssertTrue(app.buttons["Yes, that!"].waitForExistence(timeout: patience))

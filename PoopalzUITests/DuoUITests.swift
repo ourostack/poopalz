@@ -198,6 +198,7 @@ final class DuoUITests: XCTestCase {
             XCTAssertTrue(window.contains(row.frame), "\(posture), \(many): the row is off the screen, \(row.frame)")
             keep(app, "loo-\(posture)-\(many)-arriving")
             let flush = app.buttons["celebration.done"]
+            XCTAssertTrue(flush.waitForExistence(timeout: patience), "\(posture), \(many): no Flush")
             XCTAssertTrue(flush.isHittable, "\(posture), \(many): Flush can't be tapped")
             sleep(4)
             keep(app, "loo-\(posture)-\(many)")
@@ -434,7 +435,7 @@ final class DuoUITests: XCTestCase {
         showDelete(on: mine, in: app, patience: patience).tap()
         let sure = app.buttons["Delete poo"].firstMatch
         XCTAssertTrue(sure.waitForExistence(timeout: patience))
-        XCTAssertTrue(done.exists, "the details went before you answered")
+        XCTAssertFalse(done.waitForNonExistence(timeout: 2), "the details went before you answered")
         try hinge.shot("beside-details-sure")
         sure.tap()
         let gone = done.waitForNonExistence(timeout: patience)
@@ -509,6 +510,7 @@ final class DuoUITests: XCTestCase {
         // The book held half open is still a book.
         try hinge.set(.partiallyOpen)
         XCTAssertTrue(fold.waitForExistence(timeout: patience), "half open, the book should stay a book")
+        waitUntilStill(wheel)
         XCTAssertLessThanOrEqual(wheel.frame.maxX, fold.frame.minX, "half open: the wheel belongs on the left page")
         assertClearOfTheFold(app, spread: true, posture: "book held half open")
         try hinge.shot("journey-3-book-half-open")

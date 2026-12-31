@@ -31,6 +31,7 @@ final class SlideToDeleteUITests: XCTestCase {
         proof(app, "\(name)-sure")
         app.buttons["Cancel"].firstMatch.tap()
         XCTAssertTrue(sure.waitForNonExistence(timeout: patience))
+        sleep(1)
         XCTAssertEqual(row.label, before, "Cancel changed something")
         delete = showDelete(on: row, in: app, patience: patience)
         delete.tap()

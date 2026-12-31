@@ -497,7 +497,7 @@ final class FirstDropUITests: XCTestCase {
         let settings = app.buttons["me.settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: patience))
         XCTAssertTrue(settings.isHittable, "Settings is on Me without scrolling")
-        XCTAssertFalse(app.staticTexts["Badges"].exists, "no badges yet, so no card")
+        XCTAssertFalse(app.staticTexts["Badges"].waitForExistence(timeout: 1), "no badges yet, so no card")
         proof("me")
         settings.tap()
         XCTAssertTrue(app.switches["me.backup"].firstMatch.waitForExistence(timeout: patience))
@@ -800,7 +800,7 @@ final class FirstDropUITests: XCTestCase {
         assertPushQuestionFits(app)
         // Nothing opens by itself, not even how it went.
         let bristol = app.buttons["bristol.4"]
-        XCTAssertFalse(bristol.exists)
+        XCTAssertFalse(bristol.waitForExistence(timeout: 2))
         skip.tap()
         XCTAssertTrue(app.staticTexts["push.question"].waitForNonExistence(timeout: patience))
 
@@ -1342,7 +1342,7 @@ final class FirstDropUITests: XCTestCase {
         proof("few-picker")
         app.buttons["picker.close"].tap()
         XCTAssertTrue(pals.firstMatch.waitForNonExistence(timeout: patience))
-        XCTAssertFalse(app.buttons["celebration.done"].exists, "picking shouldn't send")
+        XCTAssertFalse(app.buttons["celebration.done"].waitForExistence(timeout: 2), "picking shouldn't send")
         XCTAssertTrue(who.label.hasPrefix("To Felix and Maya"), who.label)
         XCTAssertEqual(app.buttons["wheel.brewing"].value as? String, "Sends Felix and Maya a poo warning instead, right away")
         proof("few-wheel")
@@ -1660,7 +1660,7 @@ final class FirstDropUITests: XCTestCase {
     func testSomethingsBrewing() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES"])
         XCTAssertTrue(app.buttons["wheel.brewing"].waitForExistence(timeout: patience))
-        XCTAssertEqual(app.buttons["wheel.brewing"].value as? String, "Sends all 3 pals a poo warning instead, right away")
+        wait(for: "value == 'Sends all 3 pals a poo warning instead, right away'", on: app.buttons["wheel.brewing"])
         proof("brewing-button")
         app.buttons["wheel.brewing"].tap()
         let landed = app.buttons["brewing.landed"]
