@@ -91,7 +91,7 @@ extension Show {
     }
 
     /// With Reduce Motion nobody slides, grows or shrinks. When he's another kind he's gone for a moment, and there again as that one.
-    /// If he's only changing how he stands, his arms go there gently. Standing somewhere else, he's in both places as one gives way
+    /// If he's only changing how he stands, he gets there gently on the spot. Standing somewhere else, he's in both places as one gives way
     /// to the other, and never gone.
     func still(_ old: Stance, _ now: Stance, _ u: Double) -> Stance {
         guard u < 0.4 else { return now }
@@ -103,7 +103,7 @@ extension Show {
         var out = now
         if abs(old.x - now.x) < 6, abs(old.y - now.y) < 6, abs(old.h - now.h) < 9 {
             let to = old.pose.toward(now.pose, Self.ease(u / 0.4))
-            (out.pose.left, out.pose.right, out.pose.legL, out.pose.legR, out.pose.tilt) = (to.left, to.right, to.legL, to.legR, to.tilt)
+            (out.pose.left, out.pose.right, out.pose.legL, out.pose.legR, out.pose.tilt, out.pose.squash) = (to.left, to.right, to.legL, to.legR, to.tilt, to.squash)
             // Caught on his way in, he carries on.
             let e = Self.ease(u / 0.24)
             out.opacity = old.opacity * (1 - e) + now.opacity * e
