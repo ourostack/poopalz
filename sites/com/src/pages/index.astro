@@ -1,5 +1,6 @@
 ---
 import Site from "@/layouts/Site.astro";
+import { strangersCan, strangersCant } from "@/lib/strangers";
 import { Button } from "@/components/ouro/button/button";
 import "../styles/site.css";
 ---
@@ -73,7 +74,7 @@ import "../styles/site.css";
       <h2 id="private-h">Some of it's just between you and your bowels</h2>
       <p class="ouro-lede">Keep a private log: the shape, the color, whether it hurt. Good to have if you ever need to show a doctor.</p>
       <p>Your phone locks those details before backing them up, and we never get the key, so we can't read them.</p>
-      <p>What you send your pals isn't locked: your name, which poo it was, and any words or pictures. They can see those, and so can we. And while you're on the loo in the app, people you don't know can turn up on the same screen. They can't see your name, words or pictures, but they can see you come and go. <a href="https://poopalz.org/privacy#strangers">All of what strangers see</a>, and <a href="https://poopalz.org/privacy">the rest of it, in plain words</a>.</p>
+      <p>What you send your pals isn't locked, so we can see it too. And when you're on the loo in the app, strangers can turn up. They can't see {strangersCant}. They can see {strangersCan}. <a href="https://poopalz.org/privacy">The rest of it, in plain words</a>.</p>
       <p>Wondering whether yours looks right? <a href="https://poopalz.org/">See what's normal</a>.</p>
     </div>
     <ul class="shots" tabindex="0" aria-label="Pictures of the app">

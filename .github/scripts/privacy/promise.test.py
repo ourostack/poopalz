@@ -57,6 +57,13 @@ class Promise(unittest.TestCase):
         self.assertIn("ask first about health", said)
         self.assertIn("is kept", self.change(**{HEALTH: HEALTHY.replace("your name", "your shoe size").replace("December 27, 2020", TODAY), NOTE: "Asked in the app: before the first shoe is saved."}))
 
+    def test_words_a_page_takes_from_the_shared_file_count_too(self):
+        main = {PAGE: page().replace("<Site", 'import { strangersCan } from "@/lib/strangers";\n<Site', 1), HEALTH: HEALTHY, promise.SHARED: 'export const strangersCan = "your hat";\n'}
+        said = self.change(main, **{promise.SHARED: 'export const strangersCan = "your shoes";\n'})
+        self.assertIn("privacy.astro has new words but still says December 27, 2020", said)
+        self.assertNotIn("health-privacy.astro has", said)
+        self.assertIn("is kept", self.change(main, **{promise.SHARED: '/** A comment. */\nexport const strangersCan = "your hat";\n'}))
+
     def test_keeping_more_counts_even_if_the_page_is_forgotten(self):
         said = self.change(**{PAGE: page("your shoe size", TODAY), SQL: "CREATE TABLE shoes (size TEXT);", promise.APPLE: "<plist/>"})
         for reason in (PAGE, SQL, promise.APPLE): self.assertIn(reason, said)

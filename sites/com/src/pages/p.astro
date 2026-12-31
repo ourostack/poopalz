@@ -1,5 +1,6 @@
 ---
 import Site from "@/layouts/Site.astro";
+import { strangersCan, strangersCant } from "@/lib/strangers";
 import { Button } from "@/components/ouro/button/button";
 import "../styles/site.css";
 ---
@@ -43,7 +44,7 @@ import "../styles/site.css";
       <h3>What do pals see?</h3>
       <p>Your name, your handle, which poo you dropped and when, and any words or pictures you send with it.</p>
       <h3>What do strangers see?</h3>
-      <p>While you're on the loo in the app, people you don't know can turn up on the same screen. They can't see your name, words or pictures, but they can see you come and go, and might guess it's you. <a href="https://poopalz.org/privacy#strangers">All of what they see</a>.</p>
+      <p>While you're on the loo in the app, people you don't know can turn up on the same screen. They can't see {strangersCant}. They can see {strangersCan}, so they might guess it's you. <a href="https://poopalz.org/privacy#strangers">More about strangers</a>.</p>
     </div>
     <ul class="shots" tabindex="0" aria-label="Pictures of the app">
   <li><picture><source srcset="/img/app/wheel-night.webp" media="(prefers-color-scheme: dark)"><img class="shot" src="/img/app/wheel.webp" alt="The app's wheel, with the poo waiting in the middle and a Send button that goes to all three pals" width="750" height="1631"></picture><p>Pick your poo.</p></li>

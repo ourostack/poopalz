@@ -1,5 +1,6 @@
 ---
 import Site from "@/layouts/Site.astro";
+import { strangersCan, strangersCant } from "@/lib/strangers";
 import "../styles/site.css";
 ---
 <Site
@@ -37,7 +38,7 @@ import "../styles/site.css";
 <p>We keep your ideas, and which ones you want, report or have seen, under a random code we can match to your account. You can take an idea down any time, and if you delete your account they all go. What we wrote on GitHub stays. If somebody else wants the same thing, so does our short description or drawing of it. If we stop somebody sending ideas because they were cruel, we keep a scrambled note of that.</p>
 
 <h2 id="strangers">Strangers</h2>
-<p>When you're on the loo, or keeping a pal company, you share a live screen. People you don't know can turn up there, and so can a pal you didn't tell. They can't see your name, words or pictures. They can see when you come and go, if you're pooping, what you throw (often the kind you dropped) and usually which pal you know, so they might guess it's you. You can block or report them.</p>
+<p>When you're on the loo, or keeping a pal company, you share a live screen. People you don't know can turn up there, and so can a pal you didn't tell. They can't see {strangersCant}. They can see {strangersCan}, so they might guess it's you. What you throw is often the kind you dropped. You can block or report them.</p>
 
 <h2 id="finding-pals">Finding pals</h2>
 <p>Yes, we match phone numbers, and email addresses too. We get only the contacts you pick, scrambled, and don't keep them. Text somebody an invite and we keep their number and email, scrambled, for up to 90 days, so your invite is waiting when they join. We could still work out whose they are.</p>
@@ -60,10 +61,10 @@ import "../styles/site.css";
 <ul>
   <li><strong>Cloudflare</strong> runs our sites, servers and email, and the AI that reads ideas.</li>
   <li><strong>HEY</strong> keeps support mail and reports.</li>
-  <li><strong>Twilio</strong> texts sign-in codes.</li>
+  <li><strong>Twilio</strong> texts sign-in codes. It will also send the one text you asked for, if you join our Android list with your number.</li>
   <li><strong>Apple</strong> runs its sign-in, notifications (names, words and all), maps and beta invites.</li>
-  <li><strong>Google</strong> runs its sign-in and carries notifications to Android phones. Those are locked: it can tell one came from us, and when, but not what it says.</li>
-  <li><strong>PostHog</strong> adds up how the app gets used, such as how often it's opened, once the app has told you so or if you joined after this was here. It gets each day's totals from our servers and nothing from your phone. Nothing about poos or loos goes to it.</li>
+  <li><strong>Google</strong> runs its sign-in, and will carry notifications to Android phones once there's an Android app. Those are locked: it can tell one came from us, and when, but not what it says.</li>
+  <li><strong>PostHog</strong> adds up how the app gets used, such as how often it's opened. If you were here before we used it, that starts only once the app has told you. It gets each day's totals from our servers and nothing from your phone. Nothing about poos or loos goes to it.</li>
   <li><strong>GitHub</strong> runs the AI that reads support mail and reports first, usually Anthropic's Claude. Then a person can. A report can include what that person last sent you. GitHub also has your idea and its picture for the few minutes it takes to answer.</li>
 </ul>
 
@@ -73,7 +74,7 @@ import "../styles/site.css";
 
 <h2 id="children-and-changes">Children and changes</h2>
 <p>Poopalz isn't for children under 13, and we delete any account we learn is theirs.</p>
-<p>We'll tell you in the app before we break a promise here, collect a new kind of information about you, use it for something new or share it with a new company. Other edits only change the date at the top.</p>
+<p>We'll tell you in the app before we change a promise here, collect a new kind of information about you, use it for something new or share it with a new company. Other edits only change the date at the top.</p>
 </div>
 </div>
 </Site>

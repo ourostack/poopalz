@@ -7,6 +7,8 @@ import collections, datetime, html, re, subprocess, sys, zoneinfo
 
 # Each page, and where it was before the sites moved to Astro.
 PAGES = {f"sites/org/src/pages/{name}.astro": f"sites/org/public/{name}/index.html" for name in ("privacy", "health-privacy")}
+# Words some of those pages share with the other site's.
+SHARED = "sites/shared/lib/strangers.ts"
 APPLE = "Poopalz/Support/PrivacyInfo.xcprivacy"
 DATE = re.compile(r"[Ee]ffective ([A-Z][a-z]+ \d{1,2}, \d{4})")
 NOTE = re.compile(r"(Asked in the app|Told in the app|Nobody needs telling): \S.{4,}")
@@ -43,6 +45,9 @@ def keeps_more(pattern, now, before):
     return bool(counts[0] - counts[1])
 
 
+def shared(ref): return re.findall(r'"([^"]*)"', at(ref, SHARED))
+
+
 def git(*args): return subprocess.run(["git", "-c", "core.quotePath=false", *args], check=True, capture_output=True, text=True).stdout
 
 
@@ -56,10 +61,10 @@ def before(page): return at("HEAD^1", page) or at("HEAD^1", PAGES[page])
 def check(today):
     changed = git("diff", "--name-only", "--no-renames", "HEAD^1", "HEAD").splitlines()
     why, found = [], []
+    reworded = at("HEAD^1", SHARED) and shared("HEAD") != shared("HEAD^1")
     for page in PAGES:
-        if page not in changed: continue
         now = at("HEAD", page)
-        if words(now) == words(before(page)): continue
+        if words(now) == words(before(page)) and not (reworded and "@/lib/strangers" in now): continue
         why.append(f"changes what {page} says")
         if now and (wrong := stale(now, before(page), today)):
             found.append(f"{page} has new words but {wrong}. Put the day it goes out.")
