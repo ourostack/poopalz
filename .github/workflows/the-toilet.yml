@@ -3,7 +3,7 @@ name: Pages drawn natively
 # The pages in Packages/PoopalzPages on iPhone, Android and the web: each is built, a reaction is pressed, and pictures are kept.
 on:
   pull_request:
-    paths: &paths [Packages/PoopalzPages/**, Packages/PoopalzCore/Package.swift, Packages/PoopalzCore/Sources/PoopalzRules/**, pages/**, sites/app/**, .github/workflows/the-toilet.yml]
+    paths: &paths [Packages/PoopalzPages/**, Packages/PoopalzCore/Package.swift, Packages/PoopalzCore/Sources/PoopalzRules/**, pages/**, sites/app/**, api/src/signin.ts, api/src/web.ts, .github/workflows/the-toilet.yml]
   push:
     branches: [main]
     paths: *paths
@@ -38,8 +38,17 @@ jobs:
       - name: Press a reaction
         working-directory: sites/app
         run: |
-          npx playwright install --with-deps chromium
+          npx playwright install --with-deps chromium firefox webkit
           npm run press
+      # The app and the server run here at their own addresses, so the browsers hold both to the rules they'd have there.
+      - name: Sign made-up people in
+        if: always()
+        working-directory: sites/app
+        run: |
+          (cd ../../api && npm ci --no-audit --no-fund)
+          echo "127.0.0.1 app.poopalz.com api.poopalz.com" | sudo tee -a /etc/hosts
+          sudo sysctl net.ipv4.ip_unprivileged_port_start=443
+          npm run signin
       - uses: actions/upload-artifact@v4
         if: always()
         with:

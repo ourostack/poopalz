@@ -2,7 +2,7 @@ name: Deploy Workers
 
 # Every push to main that touches a Worker deploys them all: api.poopalz.com (api/, D1 migrations first), poopalz.com (sites/com)
 # and poopalz.org (sites/org). CI tests each Worker on the pull request before it can merge.
-# site-pictures.yml starts it too, when the app's screens have changed. sites/app isn't one of them.
+# site-pictures.yml starts it too, when the app's screens have changed. deploy-web-app.yml deploys sites/app.
 #
 # One job, because each job waits for a machine of its own: as three in a row that was up to 8 minutes of waiting for a minute
 # and a half of work. The job ends once all three addresses answer with this commit, and GitHub keeps that time as a deployment
