@@ -5,7 +5,12 @@ import Testing
 /// The examples every platform's tests open, from api/test/log-vectors.json.
 struct Examples: Decodable {
     struct Seal: Decodable { var accountId, key, keyId, plaintext, blob: String }
+    struct Bowl: Decodable { var key, from, to, drop, plaintext: String }
+    /// The same log and details, locked by this code somewhere else.
+    struct Locked: Decodable { var by, log, bowl: String }
     var seal: Seal
+    var bowl: Bowl
+    var locked: [Locked]
 
     static let file: Data = {
         let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../../api/test/log-vectors.json").path
@@ -24,6 +29,13 @@ struct Examples: Decodable {
     @Test func opensTheSharedExample() throws {
         #expect(LogLock.keyID(key) == example.keyId)
         #expect(try LogLock.open(example.blob, key: key, accountID: example.accountId) == Data(example.plaintext.utf8))
+    }
+
+    @Test(arguments: Examples.shared.locked.indices) func opensWhatEachPlatformLocked(_ index: Int) throws {
+        let (made, bowl) = (Examples.shared.locked[index], Examples.shared.bowl)
+        #expect(try LogLock.open(made.log, key: key, accountID: example.accountId) == Data(example.plaintext.utf8), "\(made.by)")
+        let details = try BowlLock.open(made.bowl, key: #require(Data(base64URL: bowl.key)), from: bowl.from, to: bowl.to, drop: bowl.drop)
+        #expect(details.starts(with: Data(bowl.plaintext.utf8)), "\(made.by)")
     }
 
     @Test(arguments: [1, 70_000]) func opensWhatItLocked(_ count: Int) throws {
@@ -68,27 +80,5 @@ struct Examples: Decodable {
         #expect(throws: (any Error).self) { try BowlLock.open(blob, key: sams, from: "ari", to: "sam", drop: "d2") }
         #expect(throws: (any Error).self) { try BowlLock.open(blob, key: sams, from: "kim", to: "sam", drop: "d1") }
         #expect(try BowlLock.lock(details + details, for: BowlLock.publicKey(of: sams), from: "ari", to: "sam", drop: "d1").count == blob.count, "Its length says nothing")
-    }
-
-    // PROBE: prints what goes in the shared examples, and times a long log.
-    @Test func probe() throws {
-        #if os(WASI)
-        let by = "web"
-        #elseif os(Android)
-        let by = "android"
-        #elseif canImport(CryptoKit)
-        let by = "iphone"
-        #else
-        let by = "linux"
-        #endif
-        let me = Data((1...32).map { UInt8($0) })
-        print("PROBE \(by) log", try LogLock.lock(Data(example.plaintext.utf8), kinds: ["perfect"], key: key, accountID: example.accountId))
-        print("PROBE \(by) bowl", try BowlLock.lock(Data(#"{"ate":["spicy"],"bristol":6,"notices":["bloating"]}"#.utf8), for: BowlLock.publicKey(of: me), from: "ari", to: "sam", drop: "d1"))
-        let long = Data(("[" + (0..<1500).map { #"{"at":"2026-12-22T08:00:00.\#($0 % 1000)Z","id":"\#(UUID().uuidString)","notices":["bloating"],"type":"perfect","bristol":\#($0 % 7 + 1)}"# }.joined(separator: ",") + "]").utf8)
-        let start = Date()
-        let blob = try LogLock.lock(long, kinds: ["perfect"], key: key, accountID: "a")
-        let middle = Date()
-        _ = try LogLock.open(blob, key: key, accountID: "a")
-        print("PROBE \(by) 1500 entries: \(long.count) bytes, blob \(blob.count), lock \(middle.timeIntervalSince(start) * 1000) ms, open \(Date().timeIntervalSince(middle) * 1000) ms")
     }
 }
