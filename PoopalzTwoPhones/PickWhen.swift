@@ -13,7 +13,8 @@ extension XCTestCase {
         let picked = app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", ", " + words)).firstMatch
         let before = app.buttons["Previous Month"].firstMatch
         XCTAssertTrue(before.waitForExistence(timeout: patience), "the calendar didn't open", file: file, line: line)
-        if !calendar.isDate(day, equalTo: .now, toGranularity: .month) { before.tap() }
+        // It opens on the month of the day in the field, which isn't this month just after midnight on the 1st.
+        if !calendar.isDate(day, equalTo: .now, toGranularity: .month), !picked.waitForExistence(timeout: 2) { before.tap() }
         XCTAssertTrue(picked.waitForExistence(timeout: patience), "the calendar has no \(words)", file: file, line: line)
         picked.tap()
         if let shot {
