@@ -280,7 +280,15 @@ struct ShowMovesTests {
             for i in 0..<240 {
                 let t = 9 + Double(i) / 120
                 show.tick(at: t)
-                if i == Int(after * 120) { if comes { show.visit(at: t, [pal]) } else { show.poke(at: t, -56, 40) } }
+                if i == Int(after * 120) {
+                    if comes {
+                        show.visit(at: t, [pal])
+                    } else {
+                        let his = show.stance(show.guest!, t)
+                        show.poke(at: t, his.x, his.y - his.h / 2)
+                        #expect(show.guest!.pokes == 1, "the tap missed his visitor")
+                    }
+                }
                 let mine = show.figures(show.me, t)
                 if mine.reduce(0, { $0 + $1.opacity }) < 0.6 { away += 1 }
                 doubled = mine.count { $0.opacity > 0.1 } > 1 ? doubled + 1 : 0
