@@ -1138,6 +1138,27 @@ final class FirstDropUITests: XCTestCase {
         proof("pals-findable")
     }
 
+    /// Signing up left pals finding you on, but both tries failed. It still shows on, and you can turn it off (#534).
+    func testFindingYouStaysOnWhenSignUpCouldNotTurnItOn() {
+        let app = launch(["-PoopalzFindableFails", "2"])
+        signIn(app)
+        pickHandle(app)
+        let solo = app.buttons["duo.solo"]
+        XCTAssertTrue(solo.waitForExistence(timeout: patience))
+        solo.tap()
+        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
+        openTab("Pals", in: app)
+        let findable = app.switches["findable"].firstMatch
+        for _ in 0..<6 where !findable.isHittable { app.swipeUp() }
+        XCTAssertTrue(findable.isHittable, "\"Let pals find me\" can't be reached")
+        XCTAssertEqual(findable.value as? String, "1", "it says off, after you left it on")
+        proof("pals-findable-after-sign-up")
+        // The switch itself, at the end of its words.
+        waitUntilStill(findable)
+        findable.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        wait(for: "value == '0'", on: findable)
+    }
+
     /// Invites are out: first run says where each person is, going on doesn't cancel them, and My Pals has the same list.
     func testInvitesOutOnFirstRunAndInMyPals() {
         var app = launch(["-PoopalzSeedInvites", "YES"])

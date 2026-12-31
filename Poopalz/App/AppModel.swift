@@ -314,6 +314,8 @@ final class AppModel {
             if let id = saved?.id, !model.backup.isOff(accountID: id) { model.backup.forget(accountID: id) }
             let crowd = UserDefaults.standard.integer(forKey: "PoopalzCrowd")
             if crowd > 1 { Task { await fake.setCrowd(crowd, watching: UserDefaults.standard.bool(forKey: "PoopalzWatching")) } }
+            let findableFails = UserDefaults.standard.integer(forKey: "PoopalzFindableFails")
+            if findableFails > 0 { Task { await fake.setFailNextFindable(findableFails) } }
             if let elsewhere = UserDefaults.standard.string(forKey: "PoopalzElsewhere").flatMap(FakePoopalzService.Elsewhere.init) { Task { await fake.setElsewhere(elsewhere) } }
             if UserDefaults.standard.bool(forKey: "PoopalzPicture"), let png = UIImage(named: PalPose.highFive.rawValue).flatMap(Pictures.small) {
                 Task {
@@ -1795,12 +1797,17 @@ final class AppModel {
 
     func setFindable(_ on: Bool) async throws {
         // Off ends what you left on while joining. A try at on that fails doesn't.
+        let asked = asksToBeFound
         if !on { asksToBeFound = false }
         let (id, session) = (account?.id, session)
         // One on its way goes first, so what you chose last is what stays. Someone else may have signed in by then.
         await turningOn?.value
         guard account?.id == id, self.session == session else { return }
-        refresh(try await api.setFindable(on))
+        do { refresh(try await api.setFindable(on)) } catch {
+            // The server may have it on already, so the switch can't say off until that worked.
+            if asked, account?.id == id, self.session == session, account?.findable != true { asksToBeFound = true }
+            throw error
+        }
     }
 
     /// Whether you joined with "Let pals find me" on, and the server hasn't turned it on yet.

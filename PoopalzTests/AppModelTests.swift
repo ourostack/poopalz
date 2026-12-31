@@ -628,6 +628,8 @@ struct AppModelTests {
         #expect(model.asksToBeFound)
         await #expect(throws: PoopalzServiceError.self) { try await model.setFindable(true) }
         #expect(model.asksToBeFound, "a tap that fails gives up on it")
+        await #expect(throws: PoopalzServiceError.self) { try await model.setFindable(false) }
+        #expect(model.asksToBeFound, "it says off, and the server may have it on")
         await fake.setFailNextFindable(0)
         try await model.setFindable(false)
         await model.flushOutbox(force: true)
