@@ -2,7 +2,7 @@
 export default async function ({ page, see, picture, wrong }) {
   const pages = /PagesWeb.*\.wasm/;
   await page.route(pages, (route) => route.abort());
-  await page.goto("/");
+  await page.goto("/toilet");
   await see("Poopalz didn't load");
   await picture("offline");
   if (!wrong.length) throw new Error("The console didn't say why.");

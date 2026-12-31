@@ -1,6 +1,6 @@
 export default async function ({ page, see, picture }) {
   await page.clock.install();
-  await page.goto("/");
+  await page.goto("/toilet");
   await see("dropped a stanky one · 6 minutes ago");
   await see("🙌 Maya");
   await picture();

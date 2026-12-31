@@ -5,7 +5,7 @@
   "platforms": {
     "iPhone": ["pages/iphone/Tests"],
     "Android": ["pages/android/press/src"],
-    "web": ["pages/web/press.mjs", "sites/app/press.mjs", "sites/app/press"]
+    "web": ["sites/app/press"]
   },
   "pages": {
     "The frame": { "views": ["RootView", "TurningPage"], "note": "The four tabs, the brown header, toasts, and the two-page layouts of an open or half-folded phone. A computer gets the two-page layout too." },

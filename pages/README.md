@@ -19,7 +19,7 @@ Several people do this at once, so each page has files of its own.
 5. **Press it** on each platform, in light and dark. Call the pictures `<page>-light` and `<page>-dark`, as in `settings-light`.
    - **iPhone:** `pages/iphone/Tests/<Page>Tests.swift`
    - **Android:** `pages/android/press/src/main/java/com/poopalz/pages/test/<Page>Test.java`
-   - **Web:** beside The Toilet's, in the browser app's `press` script
+   - **Web:** `sites/app/press/<page>.mjs`
 6. **Look at the pictures** beside today's page. They're in the run's artifacts `iphone`, `android` and `web`. Put them in the pull request.
 
 **When a part is missing:** a kit that doesn't draw one of core's parts yet has an issue for it, so land the page with its tests on the platforms that can draw it, and leave the page's issue open for the rest. A part core doesn't have gets one issue in [ouro-ui-core](https://github.com/ourostack/ouro-ui-core/issues), written for any app. Look for it first, because another page may need it too. Don't draw it here by hand.
