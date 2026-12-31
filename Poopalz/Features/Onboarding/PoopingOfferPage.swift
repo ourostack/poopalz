@@ -23,8 +23,9 @@ struct PoopingOfferPage: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .safeAreaInset(edge: .bottom, spacing: 0) { way }
         .background(Palette.cream.ignoresSafeArea())
-        .animation(.smooth(duration: 0.3), value: model.dropDown)
+        .animation(.smooth(duration: 0.3), value: model.poopingDropDown)
         .animation(.smooth(duration: 0.3), value: model.poopingRun)
+        .animation(.smooth(duration: 0.3), value: step == .works)
         .saysPoopingRun()
         // Turned over as they leave, so it doesn't change under them and it's saved if iOS closes Poopalz meanwhile.
         .onChange(of: phase) { _, phase in
@@ -34,12 +35,14 @@ struct PoopingOfferPage: View {
         }
     }
 
-    private var isBack: Bool { model.poopingOffer == .beenToShortcuts && model.dropDown == .shows }
-
     private enum Step { case pings, add, run, works }
     private var step: Step {
-        if isBack { return model.poopingRun == .worked ? .works : .run }
-        return model.dropDown == .shows ? .add : .pings
+        guard model.poopingDropDown == .shows else { return .pings }
+        return switch model.poopingOffer {
+        case .worked: .works
+        case .beenToShortcuts: .run
+        case .new, .pings, .add, nil: .add
+        }
     }
 
     private var title: String {
@@ -52,7 +55,7 @@ struct PoopingOfferPage: View {
 
     private func page(pal: CGFloat) -> some View {
         VStack(spacing: 12) {
-            if pal > 0 { PalArt(pose: isBack ? .cheer : .point, height: pal, alive: true) }
+            if pal > 0 { PalArt(pose: step == .run || step == .works ? .cheer : .point, height: pal, alive: true) }
             Text(title).stepTitle().accessibilityIdentifier("pooping.title")
             switch step {
             case .run:
@@ -64,7 +67,7 @@ struct PoopingOfferPage: View {
             case .pings, .add:
                 Text("Open an app you scroll on the loo and a small “pooping?” drops down. Tap it to log one. It never asks just after you’ve been.")
                     .offerWords()
-                switch model.dropDown {
+                switch model.poopingDropDown {
                 case .shows: PoopingAddCard(heading: "Set it up", add: add)
                 case .neverAsked: PoopingPingsCard()
                 default: EmptyView()
@@ -79,7 +82,7 @@ struct PoopingOfferPage: View {
     /// Always in view, so nobody has to set it up to get in.
     private var way: some View {
         VStack(spacing: 0) {
-            if model.poopingRun == .worked {
+            if step == .works {
                 OuroButton("Let’s go", size: .lg, shape: .pill, fullWidth: true, haptic: .finished) { model.answerPoopingOffer() }
                     .accessibilityIdentifier("pooping.done")
                     .padding(.vertical, 8)

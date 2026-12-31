@@ -115,6 +115,7 @@ final class TwoPhones: XCTestCase {
         XCTAssertTrue(app.staticTexts["You and Riley are a duo!"].waitForExistence(timeout: patience), "still on \"\(title.exists ? title.label : "no title")\"")
         try phone.post("joined")
         try sayYesToPushes(phone, asked: "Want to know when Riley drops one?")
+        try leaveFirstRun(phone)
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
         phone.goHome()
         try phone.post("away")
@@ -226,6 +227,7 @@ final class TwoPhones: XCTestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Nora (@'")).firstMatch.waitForExistence(timeout: patience))
         try await signUp(phone, as: "Felix")
         try tap(phone, "onboarding.skipNotify")
+        try leaveFirstRun(phone)
         try tap(phone, "wheel.drop")
         try tap(phone, "celebration.done")
         try tap(phone, "onboarding.skipNotify")
@@ -256,7 +258,7 @@ final class TwoPhones: XCTestCase {
         try tap(phone, "invite.share")
         copyFromTheShareSheet(app, patience: patience)
         try tap(phone, "onboarding.skipNotify")
-        try tap(phone, "duo.solo")
+        try goSolo(phone)
         try openTab(phone, "Pals")
         let mine = app.buttons["pals.myCode"]
         XCTAssertTrue(mine.waitForExistence(timeout: patience))
@@ -318,6 +320,7 @@ final class TwoPhones: XCTestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Nora (@'")).firstMatch.waitForExistence(timeout: patience))
         try await signUp(phone, as: "Felix")
         try tap(phone, "onboarding.skipNotify")
+        try leaveFirstRun(phone)
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
         phone.goHome()
         try phone.post("joined")
@@ -426,6 +429,7 @@ final class TwoPhones: XCTestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Nora (@'")).firstMatch.waitForExistence(timeout: patience))
         try await signUp(phone, as: "Felix")
         try tap(phone, "onboarding.skipNotify")
+        try leaveFirstRun(phone)
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
         phone.goHome()
         try phone.post("joined")
@@ -451,6 +455,7 @@ final class TwoPhones: XCTestCase {
         try await signUp(phone, as: "Jordan")
         XCTAssertTrue(app.staticTexts["You and Riley are a duo!"].waitForExistence(timeout: patience))
         try sayYesToPushes(phone, asked: "Want to know when Riley drops one?")
+        try leaveFirstRun(phone)
         _ = try await Self.ask("device", port: XCTUnwrap(phone.backendPort), or: "this phone never registered for pushes")
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
 
@@ -571,6 +576,7 @@ final class TwoPhones: XCTestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Riley (@'")).firstMatch.waitForExistence(timeout: patience))
         try await signUp(phone, as: "Jordan")
         try tap(phone, "onboarding.skipNotify")
+        try leaveFirstRun(phone)
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
         phone.goHome()
         try phone.post("joined")
@@ -921,9 +927,14 @@ final class TwoPhones: XCTestCase {
         try tap(phone, "meToo.drop")
     }
 
-    /// Out of first run without a pal. On iOS 27 it ends by offering "pooping?", which these walks leave for later.
+    /// Out of first run without a pal.
     @MainActor private func goSolo(_ phone: OuroPhone) throws {
         try tap(phone, "duo.solo")
+        try leaveFirstRun(phone)
+    }
+
+    /// On iOS 27 first run ends by offering "pooping?", which these walks leave for later.
+    @MainActor private func leaveFirstRun(_ phone: OuroPhone) throws {
         let notNow = app.buttons["pooping.notNow"], tabs = app.tabBars.firstMatch
         let end = Date.now.addingTimeInterval(patience)
         while Date.now < end, !notNow.exists, !tabs.exists { usleep(200_000) }

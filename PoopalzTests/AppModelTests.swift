@@ -130,6 +130,14 @@ struct AppModelTests {
         var bannersOff = false
         var failsToShow = false
         var takesForever = false
+        /// While true, what `dropDown` says is kept back until `letGo`.
+        var holds = false
+        private(set) var held: [CheckedContinuation<Void, Never>] = []
+        func letGo() {
+            holds = false
+            held.forEach { $0.resume() }
+            held = []
+        }
         var permission: PushPermission {
             PushPermission(status: { !self.answered ? .neverAsked : self.says ? .on : .off },
                            ask: { self.asked += 1; self.answered = true; return self.says },
@@ -137,7 +145,9 @@ struct AppModelTests {
                            openSettings: { self.openedSettings += 1 },
                            dropDown: {
                                if self.takesForever { try? await Task.sleep(for: .seconds(60)) }
-                               return !self.answered ? .neverAsked : !self.says ? .off : self.bannersOff ? .noBanners : .shows
+                               let said: PushPermission.DropDown = !self.answered ? .neverAsked : !self.says ? .off : self.bannersOff ? .noBanners : .shows
+                               if self.holds { await withCheckedContinuation { self.held.append($0) } }
+                               return said
                            },
                            showPooping: {
                                guard !self.failsToShow else { return false }
@@ -1862,7 +1872,7 @@ struct AppModelTests {
 
         // iOS closed Poopalz while they were in Shortcuts.
         let second = model(phone, on: fake)
-        #expect(second.isCheckingPoopingOffer, "neither the wheel nor a card shows until the phone has said")
+        #expect(second.offersPooping && !second.isCheckingPoopingOffer, "it's there at once")
         await second.cameToFront()
         #expect(second.offersPooping && second.poopingOffer == .beenToShortcuts && second.dropDown == .shows)
         second.answerPoopingOffer()
@@ -1884,10 +1894,67 @@ struct AppModelTests {
         model.open(URL(string: "poopalz://pooping/worked")!)
         await until { model.poopingRun != nil }
         #expect(model.poopingRun == .worked)
-        #expect(model.offersPooping)
+        #expect(model.offersPooping && model.poopingOffer == .worked)
         model.open(URL(string: "poopalz://drop")!)
         #expect(!model.offersPooping)
         #expect(model.tab == .wheel)
+    }
+
+    /// iOS can close Poopalz on any step, and then take minutes to say whether pings show. They're back on that step meanwhile.
+    @Test func aRestartComesBackToTheStepTheyWereOn() async throws {
+        for step in [AppModel.PoopingOffer.pings, .add, .beenToShortcuts, .worked] {
+            let (phone, fake) = (Phone(), FakePoopalzService())
+            phone.answered = step != .pings
+            let first = model(phone, on: fake)
+            await join(first)
+            await until { first.offersPooping }
+            if step == .beenToShortcuts || step == .worked { first.wentToAddPooping() }
+            if step == .beenToShortcuts {
+                first.open(URL(string: "poopalz://pooping/failed")!)
+                await until { first.poopingRun != nil }
+                #expect(first.poopingRun == .failed)
+            }
+            if step == .worked {
+                await first.askIfPooping()
+                first.open(URL(string: "poopalz://pooping/worked")!)
+                await until { first.poopingRun != nil }
+            }
+
+            phone.holds = true
+            let second = model(phone, on: fake)
+            let coming = Task { await second.cameToFront() }
+            // Past the limit on how long an empty screen may show.
+            try await Task.sleep(for: .seconds(3.5))
+            #expect(second.dropDown == nil && !second.isCheckingPoopingOffer)
+            #expect(second.offersPooping && second.poopingOffer == step)
+            #expect(second.poopingDropDown == (step == .pings ? .neverAsked : .shows))
+            phone.letGo()
+            await coming.value
+            #expect(second.offersPooping && second.poopingOffer == step && second.dropDown != nil)
+            await second.signOut()
+        }
+    }
+
+    /// What the phone said before they answered iOS can arrive after what it said since.
+    @Test func theirLastWordOnPingsCounts() async throws {
+        for yes in [true, false] {
+            let phone = Phone()
+            (phone.says, phone.holds) = (yes, true)
+            let model = model(phone)
+            try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+            try await model.createAccount(name: "Ari", handle: "poopalz_ari")
+            await until { !phone.held.isEmpty }
+            #expect(phone.held.count == 1)
+            phone.holds = false
+            await model.enableNotifications()
+            #expect(model.dropDown == (yes ? .shows : .off))
+            phone.letGo()
+            try await Task.sleep(for: .milliseconds(200))
+            #expect(model.dropDown == (yes ? .shows : .off))
+            model.finishOnboarding()
+            #expect(model.offersPooping == yes && !model.isCheckingPoopingOffer)
+            await model.signOut()
+        }
     }
 
     @Test func nobodyElseIsOfferedPooping() async throws {

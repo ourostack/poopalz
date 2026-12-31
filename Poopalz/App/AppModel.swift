@@ -2264,17 +2264,19 @@ final class AppModel {
 
     /// `answered`: a try to register has just ended. Only then is it counted as working or not, so an old failure isn't counted again.
     private func checkPings(answered: Bool = false) async {
-        let session = session
+        let (session, question) = (session, nextPingQuestion())
         let (status, dropDown) = (await permission.status(), await permission.dropDown())
         guard account != nil, self.session == session else { return }
-        self.dropDown = dropDown
-        settlePoopingOffer()
-        pings = switch status {
-        case .neverAsked: .neverAsked
-        case .off: .off
-        case .on: registered == false ? .broken : .on
+        if isNews(question) {
+            self.dropDown = dropDown
+            settlePoopingOffer()
+            pings = switch status {
+            case .neverAsked: .neverAsked
+            case .off: .off
+            case .on: registered == false ? .broken : .on
+            }
         }
-        if let pings, status != .on || answered, let event = pings.event(environment: AppConfig.apnsEnvironment) {
+        if let pings, pings == .neverAsked || pings == .off || answered, let event = pings.event(environment: AppConfig.apnsEnvironment) {
             telemetry.countOnceADay(event, at: now())
         }
     }
@@ -2311,18 +2313,36 @@ final class AppModel {
 
     /// The last page of first run, which offers to set it up. Saved until it's answered, so it's still there if iOS closes Poopalz
     /// while they're in Shortcuts. It outlives `isOnboarded` turning true, because "Run it once" only works after that.
-    enum PoopingOffer: String { case new, beenToShortcuts }
+    enum PoopingOffer: String {
+        /// Not shown yet.
+        case new
+        /// Asking for pings, or saying how to add it.
+        case pings, add
+        /// Back to let it run, or it has.
+        case beenToShortcuts, worked
+    }
     private(set) var poopingOffer: PoopingOffer? { didSet { defaults.set(poopingOffer?.rawValue, forKey: Keys.poopingOffer) } }
 
     /// Whether that page is what shows now.
     var offersPooping: Bool {
-        guard isOnboarded, let dropDown else { return false }
-        return PoopingAsk.offersSetUp(isNew: poopingOffer != nil, hasReadyMade: hasReadyMade, dropDown: dropDown)
+        guard isOnboarded, let poopingDropDown else { return false }
+        return PoopingAsk.offersSetUp(isNew: poopingOffer != nil, hasReadyMade: hasReadyMade, dropDown: poopingDropDown)
     }
 
-    /// The page is unanswered, and the phone hasn't said yet whether pings show. It mostly takes no time, but without this the
+    /// Whether pings show, as that page goes by it. After a restart it's what the page went by before, until the phone says, so
+    /// they're back where they were however long that takes.
+    var poopingDropDown: PushPermission.DropDown? {
+        if let dropDown { return dropDown }
+        return switch poopingOffer {
+        case .new, nil: nil
+        case .pings: .neverAsked
+        case .add, .beenToShortcuts, .worked: .shows
+        }
+    }
+
+    /// The page hasn't shown yet, and the phone hasn't said whether pings do. It mostly takes no time, but without this the
     /// wheel or the wrong card would flash by.
-    var isCheckingPoopingOffer: Bool { isOnboarded && poopingOffer != nil && dropDown == nil }
+    var isCheckingPoopingOffer: Bool { isOnboarded && poopingOffer != nil && poopingDropDown == nil }
 
     /// Nothing shows meanwhile, so it can't take long. The wheel comes instead, and the set-up is still in Settings.
     private func limitPoopingCheck() {
@@ -2341,7 +2361,10 @@ final class AppModel {
 
     /// Not offered now is never offered, so it can't turn up over the app the day they turn pings on.
     private func settlePoopingOffer() {
-        if isOnboarded, poopingOffer != nil, dropDown != nil, !offersPooping { poopingOffer = nil }
+        guard isOnboarded, let offer = poopingOffer, let dropDown else { return }
+        guard offersPooping else { return poopingOffer = nil }
+        let card: PoopingOffer = dropDown == .shows ? .add : .pings
+        if offer != card, offer != .beenToShortcuts, offer != .worked { poopingOffer = card }
     }
 
     /// They tapped something that shows elsewhere, such as a pal's notification or the "pooping?" they've just tried. That's
@@ -2349,11 +2372,26 @@ final class AppModel {
     private func leavePoopingOffer() { if isOnboarded { poopingOffer = nil } }
 
     private func checkDropDown() async {
-        let session = session
+        let (session, question) = (session, nextPingQuestion())
         let dropDown = await permission.dropDown()
-        guard account != nil, self.session == session else { return }
+        guard account != nil, self.session == session, isNews(question) else { return }
         self.dropDown = dropDown
         settlePoopingOffer()
+    }
+
+    /// The phone can take minutes to say how pings are, so an answer can come after one to a later question. The later one
+    /// counts: it knows what they've since told iOS.
+    private var pingQuestions = (asked: 0, answered: 0)
+
+    private func nextPingQuestion() -> Int {
+        pingQuestions.asked += 1
+        return pingQuestions.asked
+    }
+
+    private func isNews(_ question: Int) -> Bool {
+        guard question > pingQuestions.answered else { return false }
+        pingQuestions.answered = question
+        return true
     }
 
     /// Whether the question would drop down here, once that's known.
@@ -2385,7 +2423,7 @@ final class AppModel {
 
     /// iOS asks once. After that, only its Settings can let it drop down.
     func letPoopingDropDown() async {
-        if dropDown == .neverAsked { await enableNotifications() } else { await permission.openSettings() }
+        if poopingDropDown == .neverAsked { await enableNotifications() } else { await permission.openSettings() }
     }
 
     /// Shows it once so they can see it. Today's ask is still to come.
@@ -2417,6 +2455,7 @@ final class AppModel {
             guard isOnboarded else { return }
             poopingRun = showed ? .worked : .quiet
         }
+        if poopingRun == .worked, poopingOffer != nil { poopingOffer = .worked }
     }
 
     /// Which time zones this phone has been in lately, to know what time of day a poo was. Kept here and sent nowhere.

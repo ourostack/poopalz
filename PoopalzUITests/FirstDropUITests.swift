@@ -341,6 +341,11 @@ final class FirstDropUITests: XCTestCase {
             XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", old)).firstMatch.exists, "it works, and it still says \(old)")
         }
         assertAllShows(app, "pooping.automation", over: "pooping.done", as: "first-run-pooping-worked")
+        // Its button leads to Shortcuts, where iOS can close Poopalz again.
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(done.waitForExistence(timeout: patience), "it forgot that it worked")
+        assertAllShows(app, "pooping.automation", over: "pooping.done", as: "first-run-pooping-worked-back")
         done.tap()
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
         XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'asks by itself'")).firstMatch.waitForExistence(timeout: 4),
