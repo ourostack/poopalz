@@ -74,6 +74,12 @@ extension Show {
         var layers: [Stance] { past + [{ var now = self; now.past = []; return now }()] }
         /// How much of him there is, all told.
         var seen: Double { layers.reduce(0) { $0 + $1.opacity } }
+        /// All of him as he stands now.
+        var alone: Stance {
+            var out = self
+            (out.opacity, out.past) = (seen, [])
+            return out
+        }
         /// Less of him, however he's standing.
         func faded(_ by: Double) -> Stance {
             var out = self

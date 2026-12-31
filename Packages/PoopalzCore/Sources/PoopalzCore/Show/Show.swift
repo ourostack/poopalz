@@ -229,7 +229,8 @@ public struct Show: Sendable {
 
     private mutating func start(_ who: Who, _ act: Act, _ t: Double, _ more: (inout Doing) -> Void = { _ in }) {
         guard let actor = one(who) else { return }
-        let now = stance(actor, t)
+        // Whatever he was still leaving behind is `smoothly`'s to finish, or he'd be in two places until he begins.
+        let now = stance(actor, t).alone
         var doing = Doing(act: act, at: t, x0: now.x)
         more(&doing)
         (doing.being, doing.woundAt, doing.wound) = (kind, t, act == .tumble ? Self.short(now.spin) / Self.over(who) : 0)
@@ -487,7 +488,11 @@ public struct Show: Sendable {
         for a in [guest, friend, me].compactMap({ $0 }) {
             let s = stance(a, t)
             guard s.seen >= 0.3 else { continue }
-            if abs(x - s.x) < s.h * 0.42 * (a.who == .me ? 1 : 1.25), y > s.y - s.h * 1.08, y < s.y + 8 { return a.who }
+            // While one place gives way to another, he's in either.
+            let isHit = ([s] + s.past.filter { $0.opacity >= 0.3 }).contains { s in
+                abs(x - s.x) < s.h * 0.42 * (a.who == .me ? 1 : 1.25) && y > s.y - s.h * 1.08 && y < s.y + 8
+            }
+            if isHit { return a.who }
         }
         return nil
     }

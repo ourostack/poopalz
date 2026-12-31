@@ -52,15 +52,14 @@ extension Show {
         let left = lines.map { edge($0.y) + half($0.words, $0.size) }.max()!, right = lines.map { wall - half($0.words, $0.size) }.min()!
         // He throws his arms about, or gets pulled. It's gone before he touches it, unless he's only just fading in there.
         let mine = figures(me, t).map { (id: $0.who.rawValue + $0.layer + ".", faint: 1 - 3 * $0.opacity) }
-        for one in places(g, t, { Point(min(max($0.x - 6, left), right), 0) }) {
-            // Behind yours, he isn't anywhere to be named.
-            var seen = min(isOut * Self.clamp((one.s.x + 104) / 8, 0, 1), Self.clamp((-20 - one.s.x) / 12, 0, 1))
+        // Behind yours, he isn't anywhere to be named.
+        for one in places(g, t, { Point(min(max($0.x - 6, left), right), 0) }, { min(isOut * Self.clamp(($0.x + 104) / 8, 0, 1), Self.clamp((-20 - $0.x) / 12, 0, 1)) }) {
+            var seen = one.seen
             let x = one.at.x
             for line in lines {
                 let end = Self.stage(Point(x + half(line.words, line.size) + 1.5, 0)).x, middle = Self.stage(Point(0, line.y)).y, high = line.size * 0.47 + 1.5
                 for him in mine { seen = min(seen, max(him.faint, Self.clamp((Self.reach(items, him.id, middle - high, middle + high) - end - 1) / 3, 0, 1))) }
             }
-            seen *= one.part
             guard seen > 0 else { continue }
             for line in lines {
                 items.append(.text(Text(id: "tag" + one.layer + line.id, text: line.words, size: line.size * 0.94, color: Color(0xFFFFFF), outline: Self.outline, transform: Self.stage * .move(x, line.y), opacity: seen)))
@@ -68,15 +67,15 @@ extension Show {
         }
     }
 
-    /// Where words of his go, for each way he's to be seen standing, and how much of them goes there. The ways that would put them in
-    /// the same place count as one.
-    func places(_ a: Actor, _ t: Double, _ at: (Stance) -> Point) -> [(layer: String, s: Stance, at: Point, part: Double)] {
+    /// Where words of his go, for each way he's to be seen standing, and how much of them is to be seen there. The ways that would
+    /// put them in the same place count as one.
+    func places(_ a: Actor, _ t: Double, _ at: (Stance) -> Point, _ seen: (Stance) -> Double) -> [(layer: String, at: Point, seen: Double)] {
         let layers = stance(a, t).layers, all = layers.reduce(0) { $0 + $1.opacity }
-        var out: [(layer: String, s: Stance, at: Point, part: Double)] = []
+        var out: [(layer: String, at: Point, seen: Double)] = []
         for (i, s) in layers.enumerated().reversed() {
-            let part = all > 0.001 ? s.opacity / all : i == layers.count - 1 ? 1 : 0, p = at(s)
-            if let same = out.firstIndex(where: { abs($0.at.x - p.x) < 1 && abs($0.at.y - p.y) < 1 }) { out[same].part += part } else {
-                out.append((i == layers.count - 1 ? "" : "~\(layers.count - 1 - i)", s, p, part))
+            let part = (all > 0.001 ? s.opacity / all : i == layers.count - 1 ? 1 : 0) * seen(s), p = at(s)
+            if let same = out.firstIndex(where: { abs($0.at.x - p.x) < 1 && abs($0.at.y - p.y) < 1 }) { out[same].seen += part } else {
+                out.append((i == layers.count - 1 ? "" : "~\(layers.count - 1 - i)", p, part))
             }
         }
         return out

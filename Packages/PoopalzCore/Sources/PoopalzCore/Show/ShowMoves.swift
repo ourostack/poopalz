@@ -107,7 +107,7 @@ extension Show {
             // Caught on his way in, he carries on.
             let e = Self.ease(u / 0.24)
             out.opacity = old.opacity + (now.opacity - old.opacity) * e
-            out.past = old.faded(1 - e).past
+            out.past = old.faded(1 - e).past + now.faded(e).past
         } else {
             let e = Self.ease(u / 0.4)
             out = now.faded(e)

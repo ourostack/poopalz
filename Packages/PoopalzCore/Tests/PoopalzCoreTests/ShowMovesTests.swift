@@ -237,6 +237,34 @@ struct ShowMovesTests {
         #expect(acts.contains(.dizzy) && acts.contains(.home) && (isAlone || acts.contains(.poke)))
     }
 
+    /// Taps come while he's still changing how he stands. Nobody cuts, he's never in two places for long, and his pal is never hidden
+    /// by an enormous one on his way out.
+    @Test(arguments: ShowTests.kinds) func theCalmWayTakesAnyTap(kind: PooType) {
+        var show = Show(seed: 4, isStill: true), watcher = Watcher(name: "\(kind) tapped", isStill: true), doubled = 0
+        show.enter(at: 0, saying: "Hi")
+        show.turn(at: 1, to: kind, speed: 0, clockwise: true)
+        show.land(at: 1)
+        show.visit(at: 2, [.init(name: "Bartholomew", kind: .goodOl, when: "a while ago", brief: "6m ago")])
+        let taps: [Int: Double] = [720: 40, 744: -56, 834: -56, 1000: -56, 1012: 40, 1560: 40, 1584: 40, 1800: -56, 1812: -56]
+        for i in 600..<2400 {
+            let t = Double(i) / 120
+            show.tick(at: t)
+            if i == 1012 { #expect(show.who(at: t, -56, 40) == .guest, "he's still to be seen there") }
+            if let x = taps[i] { show.poke(at: t, x, 40) }
+            if i == 1300 { show.write(at: t, true) }
+            if i == 1420 { show.write(at: t, false) }
+            watcher.look(show, t)
+            let mine = show.figures(show.me, t), ids = show.frame(at: t).items.map { if case .shape(let shape) = $0 { shape.id } else { "" } }
+            let there = mine.reduce(0) { $0 + $1.opacity }
+            #expect(there > 0.97 && there < 1.03, "only \(there) of him at \(t), at \(show.me.doing.act)")
+            doubled = mine.count { $0.opacity > 0.1 } > 1 ? doubled + 1 : 0
+            #expect(doubled < 72, "in two places for \(doubled) frames at \(t)")
+            if let pal = ids.firstIndex(of: "guest.body") {
+                for one in mine where one.h > 150 { #expect(ids.firstIndex(of: "me\(one.layer).body")! < pal, "he's over his pal at \(t)") }
+            }
+        }
+    }
+
     /// A fast spin that stops soon leaves him dizzy, on another kind or not, and with Reduce Motion too.
     @Test(arguments: [false, true], [false, true]) func aFastSpinAlwaysEndsDizzy(isStill: Bool, isAnother: Bool) {
         for slows in [[0.0], [600, 0], [600, 60, 0]] {

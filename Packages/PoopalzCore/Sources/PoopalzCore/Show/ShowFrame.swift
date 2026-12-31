@@ -81,9 +81,9 @@ extension Show {
             items.append(.shape(Shape(id: "sign", path: Self.card, fill: .flat(Color(0xFCF5EB)), stroke: Stroke(color: Color(0xFCF5EB), width: 8), transform: at, opacity: signed)))
             items.append(.text(Text(id: "sign.words", text: "BACK IN 5", size: 16, color: Color(0x71421D), transform: at * .move(0, -6), opacity: signed)))
         }
-        // Yours stands in front, unless he's enormous.
+        // Yours stands in front, unless he's enormous, and then for as long as any of that is to be seen.
         let mine = figures(me, t), others = [guest, friend].compactMap { $0 }.flatMap { figures($0, t) }
-        for f in mine.last!.h > 150 ? mine + others : others + mine {
+        for f in mine.filter({ $0.h > 150 }) + others + mine.filter({ $0.h <= 150 }) {
             items += Self.draw(f, wearing: f.who == .me ? outfit : .bare, asleep: f.who == .me && sleepiness(t) > 0.5, at: t, still: isStill, in: stage)
         }
         for (kind, q) in things {
@@ -131,8 +131,8 @@ extension Show {
             let big = Self.big(points), grown = big / 13
             // It's one line, so on a small wheel it goes above his eyes.
             let high = -72 + (big - 13) * 1.6, seen = isBusy(friend) ? 0 : hush(friend, t) * Self.clamp((t - friend.came - 0.1) * 4, 0, 1)
-            for one in places(friend, t, { Self.fit($0.x - 6, grown > 1.2 ? high : max($0.y - $0.h * 1.16 - 12 * grown, high), 52 * grown) }) {
-                text("tag" + one.layer, "Your new " + friend.kind.emoji, big, Self.outline, one.at, seen * one.part)
+            for one in places(friend, t, { Self.fit($0.x - 6, grown > 1.2 ? high : max($0.y - $0.h * 1.16 - 12 * grown, high), 52 * grown) }, { _ in seen }) {
+                text("tag" + one.layer, "Your new " + friend.kind.emoji, big, Self.outline, one.at, one.seen)
             }
         }
         for sound in heardNow where t >= sound.at && t < sound.at + 1 {
@@ -140,8 +140,8 @@ extension Show {
             let u = t - sound.at
             // His name goes first, from the same place.
             let isClear = sound.who == .me || sound.isMore ? 1 : Self.ease((u - 0.12) / 0.08)
-            for one in places(a, t, { Self.fit($0.x + (a.who == .me ? 26 : 6), $0.y - $0.h * 1.05 - (isStill ? 6 : u * 16), Double(sound.text.count) * 4.6 + 4) }) {
-                text("noise.\(sound.who.rawValue)" + one.layer, sound.text, 16, Stroke(color: Color(0x441400), width: 4), one.at, min(isClear, Self.clamp((1 - u) * 3, 0, 1)) * one.part)
+            for one in places(a, t, { Self.fit($0.x + (a.who == .me ? 26 : 6), $0.y - $0.h * 1.05 - (isStill ? 6 : u * 16), Double(sound.text.count) * 4.6 + 4) }, { _ in min(isClear, Self.clamp((1 - u) * 3, 0, 1)) }) {
+                text("noise.\(sound.who.rawValue)" + one.layer, sound.text, 16, Stroke(color: Color(0x441400), width: 4), one.at, one.seen)
             }
         }
     }
