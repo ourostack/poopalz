@@ -66,7 +66,7 @@ struct SettingsView: View {
                 Toggle(isOn: $telemetry.isOn) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Help fix Poopalz").font(.poopalz(.subheadline, weight: .semibold)).foregroundStyle(Palette.cocoa)
-                        Text("Sends us crash reports, and totals like how many poos were sent today. Never your name, or anything from your private log.")
+                        Text("Sends us crash reports, and totals like how many poos were sent today. PostHog adds up some of them, but never the ones about poos. Never your name, or anything from your private log.")
                             .font(.poopalz(.footnote, weight: .regular))
                             .foregroundStyle(Palette.muted)
                     }

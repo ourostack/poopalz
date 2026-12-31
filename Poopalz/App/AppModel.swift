@@ -42,6 +42,17 @@ final class AppModel {
     var step: OnboardingStep = .hello
     /// Who sent the invite waiting in `pendingInvite`.
     private(set) var inviter: Inviter?
+    /// The invite you opened is old or was changed. The page says so until you close it, also after iOS closed the app before you saw it.
+    private(set) var inviteIsDead = false { didSet { defaults.set(inviteIsDead, forKey: Keys.inviteIsDead) } }
+    /// Counts dead invites, so the page comes back to the note when another one is opened.
+    private(set) var deadInvites = 0
+    /// The latest time an invite was asked about, while its offer still waits a moment for the answer: a dead one never shows it.
+    private var asking: Int?
+    private var asks = 0
+    /// How long the offer waits.
+    var answerPatience: Duration = .seconds(1)
+    /// Whether to ask if you want the pal behind `pendingInvite`.
+    var offersInvite: Bool { pendingInvite != nil && asking == nil }
     /// Why the last sign-in or invite link didn't work, for the step you're on.
     private(set) var stepError: String?
     /// Proves who you are while you pick a name and handle.
@@ -149,6 +160,7 @@ final class AppModel {
 
     let api: any PoopalzService
     let telemetry: Telemetry
+    private let poopingLines: PoopingLines
     let pictures: Pictures
     let backup: LogBackup
     let bowl: InnerBowl
@@ -199,10 +211,12 @@ final class AppModel {
         privatePictures = PrivatePictures(beside: logFile.url)
         bowl = InnerBowl(keys: logKeys, defaults: defaults)
         telemetry = Telemetry(api: api, defaults: defaults, folder: logFile.url.deletingLastPathComponent())
+        poopingLines = PoopingLines(defaults: defaults, telemetry: telemetry)
         pictures = Pictures(api: api)
         lastLines = defaults.dictionary(forKey: Keys.lastLines) as? [String: Int] ?? [:]
         displayName = defaults.string(forKey: Keys.name)
         pendingInvite = defaults.string(forKey: Keys.pendingInvite)
+        inviteIsDead = defaults.bool(forKey: Keys.inviteIsDead)
         if let data = defaults.data(forKey: Keys.account) { account = try? JSONDecoder.poopalz.decode(Account.self, from: data) }
         if let data = defaults.data(forKey: Keys.pals), let saved = try? JSONDecoder.poopalz.decode([Pal].self, from: data) { (pals, knowsPals) = (saved, true) }
         logID = defaults.string(forKey: Keys.lastHere).map { $0.isEmpty ? nil : $0 } ?? defaults.string(forKey: Keys.logOwner)
@@ -251,6 +265,7 @@ final class AppModel {
         /// Followed by the account id: log entries whose drops the server still has at an old time.
         static let toMove = "poopalz.toMove"
         static let pendingInvite = "poopalz.pendingInvite"
+        static let inviteIsDead = "poopalz.inviteIsDead"
         static let poopingOffer = "poopalz.poopingOffer"
         static let askedPooping = "poopalz.askedPooping"
         static let ranPooping = "poopalz.ranPooping"
@@ -355,6 +370,8 @@ final class AppModel {
                         model.poopingOffer = nil
                         model.finishOnboarding()
                     }
+                    // As if they'd joined before PostHog got any totals.
+                    if UserDefaults.standard.bool(forKey: "PoopalzUntold") { model.telemetry.forgetTold() }
                     if pretendPings == .broken { await model.noteRegistered(false) }
                 }
             }
@@ -448,6 +465,7 @@ final class AppModel {
         self.proof = nil
         setName(name)
         offline = false
+        telemetry.wasTold()
         telemetry.count(.signupDone)
         await acceptInvite()
         // The account can be made and this not. Then it's asked for again, as the switch said it's on.
@@ -458,18 +476,28 @@ final class AppModel {
         // nobody waits for it here.
         Task { _ = await learnPings() }
         step = .duo
+        Task { await resumeInvite() }
     }
 
     /// Someone who came from an invite said yes by joining. If it can't be added yet, Pals asks again later.
-    private func acceptInvite() async {
-        guard let code = pendingInvite else { return }
+    /// False when no answer came, so it's worth another try.
+    @discardableResult private func acceptInvite() async -> Bool {
+        guard let code = pendingInvite else { return true }
         do {
             _ = try await addPal(code: code)
-            pendingInvite = nil
+            // Another link may have come while it was asking.
+            if pendingInvite == code { (pendingInvite, stepError) = (nil, nil) }
+        } catch PoopalzServiceError.unreachable {
+            if pendingInvite == code { stepError = PoopalzServiceError.unreachable.localizedDescription }
+            return false
+        } catch let error as PoopalzServiceError where error.isUnknownInvite {
+            // If you've moved on while it was asking, the note waits on My Pals. Turning the page would close what you've opened.
+            inviteDied(code)
         } catch {
             stepError = error.localizedDescription
-            if Outbox.disposition(for: error) == .drop { pendingInvite = nil }
+            if Outbox.disposition(for: error) == .drop, pendingInvite == code { pendingInvite = nil }
         }
+        return true
     }
 
     func finishOnboarding() {
@@ -481,6 +509,11 @@ final class AppModel {
         limitPoopingCheck()
         if pushAsk != nil { pushAsk = .pals }
         opened()
+        // One that couldn't be added in first run is asked about again, so a dead one isn't offered.
+        if pendingInvite != nil, inviter == nil {
+            askWhoInvited()
+            Task { await resumeInvite() }
+        }
         Task { await registerForPushIfAllowed() }
         // So pals can show you theirs, and whatever you took back while signed out goes.
         Task { await syncBowl() }
@@ -492,6 +525,8 @@ final class AppModel {
         realApp?.startOver()
         UIApplication.shared.unregisterForRemoteNotifications()
         forgetAccount()
+        // Whoever signs in next didn't tap it. Signing up forgets an account too, and there it's still you who did.
+        closeDeadInvite()
         tokens.setToken(nil)
         // What iOS holds could still go as you.
         await iPhoneSends?.settled()
@@ -514,6 +549,8 @@ final class AppModel {
         leaveVisit()
         (landed, tappedDrop, joinedIn, pushAsk, pings, dropDown, registered) = (nil, nil, [], nil, nil, nil, nil)
         defaults.removeObject(forKey: Keys.ranPooping)
+        poopingLines.startOver()
+        telemetry.forgetTold()
         poopingOffer = nil
         LogDocuments.forget()
         pictures.forget()
@@ -949,7 +986,7 @@ final class AppModel {
         forgetAccount()
         tokens.setToken(nil)
         displayName = nil
-        (pendingInvite, inviter) = (nil, nil)
+        (pendingInvite, inviter, inviteIsDead) = (nil, nil, false)
         defaults.removeObject(forKey: Keys.name)
         defaults.removeObject(forKey: Keys.pushAsked)
         defaults.removeObject(forKey: Keys.pushAskedAtDrop)
@@ -1067,6 +1104,7 @@ final class AppModel {
         if pals.contains(where: { ($0.streak ?? 0) >= 7 }) { earn(.regulars) }
         var queued = OutboxDrop(type: type, audience: audience, at: entry.at, logEntry: entry.id, too: live ?? too, says: says, brewed: isLanding ? entry.dropID : brewed)
         if !isLanding { telemetry.count(.dropLogged) }
+        if type != .warning, audience != .pals([]) { poopingLines.went(at: entry.at) }
         let (owner, session) = (owner, session)
         // The 🚨 never went, or not that we've heard. While it's on its way for the first time only a 🚨 counts: what it became goes by its drop.
         let warning = isLanding ? savedOutbox(of: owner).items.first { $0.logEntry == entry.id && ($0.type == .warning || !sending.contains($0.id)) } : nil
@@ -1925,31 +1963,70 @@ final class AppModel {
             Task { await openSignInLink(link) }
             return
         }
-        guard let code = InviteLink.code(from: url) else { return }
-        if code == account?.inviteCode { return }
-        pendingInvite = code
-        inviter = nil
-        if isOnboarded { tab = .pals }
+        guard InviteLink.isInvite(url) else { return }
+        let code = InviteLink.code(from: url)
+        if let code, code == account?.inviteCode { return }
+        (pendingInvite, inviter, inviteIsDead) = (code, nil, false)
+        InviteTexter.putAway()
+        // In first run or already on My Pals, this still closes a sheet that's up there. See `sheet(_:)`.
+        if isOnboarded, tab != .pals { tab = .pals } else { visit += 1 }
         leavePoopingOffer()
+        // No code could look like that.
+        if code == nil { return sayInviteIsDead() }
+        askWhoInvited()
         Task { await resumeInvite() }
     }
+
+    private func askWhoInvited() {
+        asks += 1
+        let ask = asks
+        asking = ask
+        let patience = answerPatience
+        Task {
+            try? await Task.sleep(for: patience)
+            if asking == ask { asking = nil }
+        }
+    }
+
+    /// Takes the offer away and says the invite is dead, unless another one has come since.
+    func inviteDied(_ code: String) {
+        guard pendingInvite == code else { return }
+        (pendingInvite, inviter) = (nil, nil)
+        sayInviteIsDead()
+    }
+
+    private func sayInviteIsDead() {
+        inviteIsDead = true
+        deadInvites += 1
+        // Once you've joined, it's about an invite too, and an earlier one.
+        if account != nil { stepError = nil }
+    }
+
+    func closeDeadInvite() { inviteIsDead = false }
 
     /// Picks up the invite you came with, also after the phone closed the app halfway through signing up.
     func resumeInvite() async {
         guard let code = pendingInvite else { return }
+        // On a poor connection it keeps asking, so the answer comes when the network does.
+        var pause = 1
         if account != nil, !isOnboarded {
-            await acceptInvite()
+            while pendingInvite == code, !isOnboarded, !(await acceptInvite()) {
+                guard (try? await Task.sleep(for: .seconds(pause))) != nil else { return }
+                pause = min(pause * 2, 30)
+            }
             return
         }
-        // On a poor connection it keeps asking, so the name shows up when the network does.
-        var pause = 1
+        guard inviter == nil else { return }
+        if asking == nil { askWhoInvited() }
         while pendingInvite == code, inviter == nil {
             do {
                 let from = try await api.inviter(code: code)
-                if pendingInvite == code { inviter = from }
+                if pendingInvite == code { (inviter, asking) = (from, nil) }
             } catch PoopalzServiceError.unreachable {
                 guard (try? await Task.sleep(for: .seconds(pause))) != nil else { return }
                 pause = min(pause * 2, 30)
+            } catch let error as PoopalzServiceError where error.isUnknownInvite {
+                inviteDied(code)
             } catch { return }
         }
     }
@@ -1957,7 +2034,7 @@ final class AppModel {
     /// An invite pasted on first run, before there's an account. False when no pal is behind it.
     func claimInvite(_ pasted: String) async -> Bool {
         guard let code = InviteLink.code(fromInput: pasted), let from = try? await api.inviter(code: code) else { return false }
-        (pendingInvite, inviter) = (code, from)
+        (pendingInvite, inviter, inviteIsDead, asking) = (code, from, false, nil)
         return true
     }
 
@@ -2327,6 +2404,7 @@ final class AppModel {
         guard question > pingQuestions.answered else { return true }
         pingQuestions.answered = question
         self.dropDown = dropDown
+        if dropDown != .shows { poopingLines.turnedOff() }
         settlePoopingOffer()
         pings = switch status {
         case .neverAsked: .neverAsked
@@ -2431,7 +2509,8 @@ final class AppModel {
     /// Whether the question would drop down here, once that's known.
     private(set) var dropDown: PushPermission.DropDown?
 
-    /// A chosen app was opened, and Shortcuts said so but not which. Nothing about this leaves the phone, so nothing counts it.
+    /// A chosen app was opened, and Shortcuts said so but not which. Nothing leaves the phone now. Once somebody opens Poopalz,
+    /// how the line went joins the day's totals, never when it was asked.
     func askIfPooping() async {
         guard isOnboarded else { return }
         noteZone()
@@ -2441,8 +2520,10 @@ final class AppModel {
         if showed {
             // Before it shows, so two apps opened together ask once.
             defaults.set(now(), forKey: Keys.askedPooping)
-            showed = await permission.showPooping()
-            if !showed { defaults.set(last, forKey: Keys.askedPooping) }
+            poopingLines.settle(at: now())
+            let line = poopingLines.next()
+            showed = await permission.showPooping(line)
+            if showed { poopingLines.showed(line, at: now()) } else { defaults.set(last, forKey: Keys.askedPooping) }
         }
         defaults.set(try? JSONEncoder().encode(PoopingAskRun(at: now(), showed: showed, before: last)), forKey: Keys.ranPooping)
     }
@@ -2461,7 +2542,9 @@ final class AppModel {
     }
 
     /// Shows it once so they can see it. Today's ask is still to come.
-    func tryPooping() async { _ = await permission.showPooping() }
+    func tryPooping() async { _ = await permission.showPooping(.classic) }
+
+    func tappedPooping(_ line: String?) { poopingLines.tapped(line) }
 
     func tryPoopingShortcut() { poopingRun = nil }
 
@@ -2483,9 +2566,10 @@ final class AppModel {
         guard let ran, abs(now().timeIntervalSince(ran.at)) < 5 * 60 else { return poopingRun = .quiet }
         if ran.showed {
             defaults.set(ran.before, forKey: Keys.askedPooping)
+            poopingLines.takeBack()
             poopingRun = .worked
         } else {
-            let showed = await permission.showPooping()
+            let showed = await permission.showPooping(.classic)
             guard isOnboarded else { return }
             poopingRun = showed ? .worked : .quiet
         }
@@ -2532,12 +2616,16 @@ final class AppModel {
         if poopingOffer != nil { _ = await learnPings() }
         guard isOnboarded else { return }
         noteZone()
+        poopingLines.settle(at: now())
+        telemetry.sendKept()
         Task {
             await findIdeas()
             // Something new that's on the wheel now has been seen, so another look would take it down in front of you.
             if ideas?.page?.new == nil { await ideas?.refresh() }
         }
         await registerForPushIfAllowed()
+        // Pings may have just turned out to be off.
+        telemetry.sendKept()
         await flushOutbox(force: true)
         await refreshFeed()
         #if DEBUG
