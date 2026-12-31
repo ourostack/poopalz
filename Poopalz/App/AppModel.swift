@@ -1040,11 +1040,11 @@ final class AppModel {
         // Saved first, so a drop the app closes on is sent when it opens again. Its key keeps that from making a second one.
         sending.insert(queued.id)
         changeOutbox(of: owner) { $0.add(queued) }
-        let before = firstTries[person]
+        let (before, asked) = (firstTries[person], now())
         let run = Task { [queued] in
             _ = await before?.value
             let next = isLanding ? asItsWarning(queued) : queued
-            return await tryFirst(next, entry: entry.id, live: live, too: too, for: person, in: session)
+            return await tryFirst(next, asked: asked, entry: entry.id, live: live, too: too, for: person, in: session)
         }
         firstTries[person] = run
         return await run.value
@@ -1076,7 +1076,11 @@ final class AppModel {
         return landing
     }
 
-    private func tryFirst(_ queued: OutboxDrop, entry: UUID, live: String?, too: String?, for owner: String?, in session: Int) async -> (entry: UUID, outcome: DropOutcome, dropID: String?) {
+    /// A try that starts this long after you tapped says when it happened. A prompt one leaves that to the server, whose
+    /// clock is right even when the phone's isn't.
+    private static let slowStart: TimeInterval = 10
+
+    private func tryFirst(_ queued: OutboxDrop, asked: Date, entry: UUID, live: String?, too: String?, for owner: String?, in session: Int) async -> (entry: UUID, outcome: DropOutcome, dropID: String?) {
         let says = queued.says ?? Says()
         defer { sentByIPhone[queued.id] = nil }
         do {
@@ -1084,7 +1088,8 @@ final class AppModel {
             guard await waitingWent(for: owner), self.session == session else { throw PoopalzServiceError.unreachable }
             if unsendable.contains(entry) { throw PoopalzServiceError.api(status: 410, code: "drop_deleted", message: "") }
             if let drop = sentByIPhone[queued.id] { return sentAlready(drop, queued, entry: entry, for: owner) }
-            let drop = try await api.sendDrop(type: queued.type, to: queued.audience, clientID: queued.id, at: nil, live: live, too: too, loo: .anyone, says: says, brewed: queued.brewed)
+            let at = now().timeIntervalSince(asked) < Self.slowStart ? nil : queued.at
+            let drop = try await api.sendDrop(type: queued.type, to: queued.audience, clientID: queued.id, at: at, live: live, too: too, loo: .anyone, says: says, brewed: queued.brewed)
             settle(queued, for: owner) { $0.remove(queued.id) }
             if isHere(owner) {
                 delivered(drop, logEntry: entry)
