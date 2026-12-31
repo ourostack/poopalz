@@ -36,7 +36,7 @@ final class FirstDropUITests: XCTestCase {
     }
 
     /// iOS can suspend it before anything here sees it running in the background.
-    @MainActor private func waitUntilAway(_ app: XCUIApplication, _ words: String = "it's still in front", line: UInt = #line) {
+    private func waitUntilAway(_ app: XCUIApplication, _ words: String = "it's still in front", line: UInt = #line) {
         let end = Date.now + patience
         while app.state == .runningForeground, Date.now < end { _ = app.wait(for: .runningBackground, timeout: 1) }
         XCTAssertTrue([.runningBackground, .runningBackgroundSuspended].contains(app.state), "\(words): state \(app.state.rawValue)", line: line)
