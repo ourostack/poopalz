@@ -40,7 +40,11 @@ const look = (smallest) => {
     const names = wide.filter((el) => !wide.some((other) => other !== el && el.contains(other))).map((el) => `${el.tagName.toLowerCase()}${el.classList[0] ? `.${el.classList[0]}` : ""} "${el.textContent.trim().slice(0, 30)}" by ${Math.round(past(el) - innerWidth)}px`);
     wrong.push(`the page scrolls ${over}px sideways: ${names.slice(0, 6).join(", ")}`);
   }
-  // A word about as wide as the screen may break, but one that splits with room to spare is in a column squeezed too thin.
+  // A word about as wide as the screen may break, but one that splits with room to spare is in a column squeezed too thin. Long words
+  // may break with a hyphen anywhere, so hyphens are off while this looks.
+  const hyphens = document.createElement("style");
+  hyphens.textContent = "* { hyphens: manual !important; }";
+  document.head.append(hyphens);
   const split = new Set();
   const all = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   const part = document.createRange();
@@ -49,14 +53,15 @@ const look = (smallest) => {
     if (!el.checkVisibility({ visibilityProperty: true })) continue;
     while (el && el.offsetWidth !== 1) el = el.parentElement;
     if (el) continue; // Text for screen readers only, or for nobody, sits in a box 1px wide.
-    for (const { 0: word, index } of text.data.matchAll(/[^ \t\r\n]+/g)) {
-      if (!/[\p{L}\p{N}]/u.test(word) || /[-–—/\u00a0]/.test(word)) continue;
+    for (const { 0: word, index } of text.data.matchAll(/\S+/g)) {
+      if (!/[\p{L}\p{N}]/u.test(word) || /[-–—/]/.test(word)) continue;
       part.setStart(text, index);
       part.setEnd(text, index + word.length);
       const lines = [...part.getClientRects()];
       if (new Set(lines.map((line) => Math.round(line.top))).size > 1 && lines.reduce((sum, line) => sum + line.width, 0) < innerWidth * 0.6) split.add(word);
     }
   }
+  hyphens.remove();
   if (split.size) wrong.push(`it splits words that have room to fit: ${[...split].slice(0, 8).join(", ")}`);
   const width = Math.round(box.width);
   let buttons = 0;

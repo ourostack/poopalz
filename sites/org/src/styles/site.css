@@ -35,6 +35,7 @@ main > section > h2:first-child { margin-top: 0; }
 .facts strong { font-family: var(--font-heading); font-size: 1.875rem; line-height: 1.2; color: var(--primary); }
 
 .note, .urgent { margin-block: calc(var(--spacing) * 6) 0; padding: calc(var(--spacing) * 5); border-radius: var(--radius-ouro-xl); background: var(--muted); }
+@media (max-width: 13.25rem) { .note, .urgent { padding-inline: 5vw; } }
 .note p, .urgent p { margin: 0; }
 .urgent { background: color-mix(in oklab, var(--destructive) 12%, var(--background)); }
 .urgent strong { color: var(--destructive); }

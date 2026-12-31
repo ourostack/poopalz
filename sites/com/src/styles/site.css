@@ -70,6 +70,7 @@ main > section > .ouro-page > h2:first-child, main h2:first-child { margin-top: 
   .lock .clock { font-size: 3.75rem; }
   .lock li + li { display: grid; }
 }
+@media (max-width: 15.9rem) { .lock { padding-inline: 4vw; } }
 
 /* The app's wheel (PooWheel.swift), in its own measure: the wheel is 400 across, so a hundredth of its width is 4. The ring
    turns (app.js rotates it with the SVG transform attribute, which pivots on the viewBox origin, the ring's exact centre).
