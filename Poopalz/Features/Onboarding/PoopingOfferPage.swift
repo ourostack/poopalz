@@ -60,7 +60,7 @@ struct PoopingOfferPage: View {
                 PoopingAgainCard(add: add)
             case .works:
                 Text("If you turned on **Automation**, you’re all set.").offerWords().accessibilityIdentifier("pooping.result")
-                PoopingAgainCard(ran: true, add: add)
+                PoopingAutomationCard()
             case .pings, .add:
                 Text("Open an app you scroll on the loo and a small “pooping?” drops down. Tap it and you’re on the wheel. It never asks just after you’ve been.")
                     .offerWords()

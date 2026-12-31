@@ -111,12 +111,16 @@ struct AppModelTests {
         var showedPooping = 0
         var bannersOff = false
         var failsToShow = false
+        var takesForever = false
         var permission: PushPermission {
             PushPermission(status: { !self.answered ? .neverAsked : self.says ? .on : .off },
                            ask: { self.asked += 1; self.answered = true; return self.says },
                            register: { if self.answered && self.says { self.registered += 1 } },
                            openSettings: { self.openedSettings += 1 },
-                           dropDown: { !self.answered ? .neverAsked : !self.says ? .off : self.bannersOff ? .noBanners : .shows },
+                           dropDown: {
+                               if self.takesForever { try? await Task.sleep(for: .seconds(60)) }
+                               return !self.answered ? .neverAsked : !self.says ? .off : self.bannersOff ? .noBanners : .shows
+                           },
                            showPooping: {
                                guard !self.failsToShow else { return false }
                                self.showedPooping += 1
@@ -300,6 +304,7 @@ struct AppModelTests {
         try? await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
         try? await model.createAccount(name: "Ari", handle: handle)
         model.finishOnboarding()
+        await until { !model.isCheckingPoopingOffer }
     }
 
     @Test func firstRunSignsInPicksAHandleAndOffersADuo() async throws {
@@ -1967,7 +1972,23 @@ struct AppModelTests {
         await until { model.pals.count > before && model.pendingInvite == nil }
         #expect(model.pals.count > before)
         model.finishOnboarding()
+        await until { model.offersPooping }
         #expect(model.offersPooping)
+    }
+
+    /// A new iPhone can take minutes to say whether pings show. Nobody's stuck in sign-up or on an empty page meanwhile.
+    @Test func aSlowIPhoneHoldsNobodyUpInFirstRun() async throws {
+        let phone = Phone()
+        phone.takesForever = true
+        let model = model(phone)
+        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        let start = ContinuousClock.now
+        try await model.createAccount(name: "Ari", handle: "poopalz_ari")
+        #expect(model.step == .duo && ContinuousClock.now - start < .seconds(20))
+        model.finishOnboarding()
+        #expect(model.isCheckingPoopingOffer)
+        for _ in 0..<5 where model.isCheckingPoopingOffer { await until { !model.isCheckingPoopingOffer } }
+        #expect(model.isOnboarded && !model.isCheckingPoopingOffer && !model.offersPooping)
     }
 
     /// The next account on this phone doesn't get the last one's page.
@@ -2009,6 +2030,7 @@ struct AppModelTests {
         await model.refreshPals()
         #expect(model.justJoined?.name == "One")
         model.finishOnboarding()
+        await until { model.offersPooping }
         #expect(model.offersPooping && model.justJoined == nil)
         await fake.palJoins(Pal(id: "pal-two", name: "Two", handle: "two"))
         await model.refreshPals()

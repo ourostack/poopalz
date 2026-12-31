@@ -437,8 +437,9 @@ final class AppModel {
         if findable, account?.findable == false { try? await setFindable(true) }
         await refreshPals()
         Task { await flushOutbox(force: true) }
-        // Known before first run ends, so its last page is there at once or not at all.
-        await checkDropDown()
+        // Usually known before first run ends, so its last page is there at once. iOS can take minutes over it on a new phone, so
+        // nobody waits for it here.
+        Task { await checkDropDown() }
         step = .duo
     }
 
@@ -460,6 +461,7 @@ final class AppModel {
         // The duo page has just said so.
         if step == .duo { justJoined = nil }
         settlePoopingOffer()
+        limitPoopingCheck()
         if pushAsk != nil { pushAsk = .pals }
         opened()
         Task { await registerForPushIfAllowed() }
@@ -2304,9 +2306,19 @@ final class AppModel {
         return PoopingAsk.offersSetUp(isNew: poopingOffer != nil, hasReadyMade: hasReadyMade, dropDown: dropDown)
     }
 
-    /// Opened again with the page unanswered, and the phone hasn't said yet whether pings show. It takes no time, but without
-    /// this the wheel or the wrong card would flash by.
+    /// The page is unanswered, and the phone hasn't said yet whether pings show. It mostly takes no time, but without this the
+    /// wheel or the wrong card would flash by.
     var isCheckingPoopingOffer: Bool { isOnboarded && poopingOffer != nil && dropDown == nil }
+
+    /// Nothing shows meanwhile, so it can't take long. The wheel comes instead, and the set-up is still in Settings.
+    private func limitPoopingCheck() {
+        guard isCheckingPoopingOffer else { return }
+        let session = session
+        Task {
+            try? await Task.sleep(for: .seconds(3))
+            if self.session == session, isCheckingPoopingOffer { poopingOffer = nil }
+        }
+    }
 
     func wentToAddPooping() { if poopingOffer != nil { poopingOffer = .beenToShortcuts } }
 
@@ -2429,6 +2441,7 @@ final class AppModel {
         opened()
         Task { await forgetDeletedAccounts() }
         // They may have changed it in the iPhone's Settings, also before first run ends.
+        limitPoopingCheck()
         if poopingOffer != nil { await checkDropDown() }
         guard isOnboarded else { return }
         noteZone()

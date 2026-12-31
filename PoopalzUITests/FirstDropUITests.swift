@@ -340,7 +340,7 @@ final class FirstDropUITests: XCTestCase {
         for old in ["Allow", "get that far"] {
             XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", old)).firstMatch.exists, "it works, and it still says \(old)")
         }
-        assertAllShows(app, "pooping.again", over: "pooping.done", as: "first-run-pooping-worked")
+        assertAllShows(app, "pooping.automation", over: "pooping.done", as: "first-run-pooping-worked")
         done.tap()
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
         XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'all set'")).firstMatch.waitForExistence(timeout: 4),

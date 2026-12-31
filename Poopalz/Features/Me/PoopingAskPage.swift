@@ -28,6 +28,7 @@ struct PoopingAskPage: View {
                     if model.hasReadyMade {
                         PoopingAddCard(heading: "1. Add the shortcut", inFull: true) { openURL(Links.poopingShortcut) }
                         PoopingRunCard(heading: "2. Let it run")
+                        PoopingAutomationCard()
                     } else { byHand }
                 case .neverAsked, .off:
                     PoopingPingsCard(opensSettings: model.dropDown == .off)
@@ -137,18 +138,33 @@ struct PoopingAddCard: View {
 }
 
 /// For somebody who came back from Shortcuts without it. Apple's sheet can come up empty, and then nothing was added.
-/// Once it has run, only Automation can be missing, and Poopalz can't see that.
 struct PoopingAgainCard: View {
-    var ran = false
     let add: () -> Void
 
     var body: some View {
         PoopalzCard {
             VStack(alignment: .leading, spacing: 12) {
-                cardHeading(ran ? "Left Automation off?" : "Didn’t get that far?")
-                words(ran ? "Add it again and turn it on." : "If Shortcuts said **Can’t connect to the Gallery**, or you left **Automation** off, add it again.")
+                cardHeading("Didn’t get that far?")
+                words("If Shortcuts said **Can’t connect to the Gallery**, add it again.")
                 OuroButton("Add it again", systemImage: "square.stack.3d.up.fill", variant: .soft, shape: .pill, fullWidth: true, action: add)
                     .accessibilityIdentifier("pooping.again")
+            }
+        }
+    }
+}
+
+/// Once it runs, only its automation can be off, and Poopalz can't see that. Adding it again doesn't turn it on: Shortcuts asks
+/// whether to replace the one that's there.
+struct PoopingAutomationCard: View {
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        PoopalzCard {
+            VStack(alignment: .leading, spacing: 12) {
+                cardHeading("Left Automation off?")
+                words("In Shortcuts, go back to **Library**, tap **Automation** and switch it on.")
+                OuroButton("Open Shortcuts", systemImage: "square.stack.3d.up.fill", variant: .soft, shape: .pill, fullWidth: true) { openURL(Links.shortcuts) }
+                    .accessibilityIdentifier("pooping.automation")
             }
         }
     }
