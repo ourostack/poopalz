@@ -35,29 +35,44 @@ const look = (smallest) => {
   }
   const width = Math.round(box.width);
   let buttons = 0;
-  for (const button of document.querySelectorAll('[data-ouro="button"]')) {
+  for (const button of document.querySelectorAll('button, [data-ouro="button"]')) {
     if (!button.checkVisibility({ visibilityProperty: true })) continue;
     buttons++;
     button.scrollIntoView({ block: "center", behavior: "instant" });
+    scrollTo({ left: 0, behavior: "instant" });
     const b = button.getBoundingClientRect();
-    const name = `the button "${button.textContent.trim()}"`;
-    if (b.left < -0.5 || b.right > innerWidth + 0.5) wrong.push(`${name} runs off the screen`);
+    const name = `the button "${button.innerText?.trim().replace(/\s+/g, " ") || button.className}"`;
+    const faults = new Set();
+    const onScreen = (r) => { if (r.left < -0.5 || r.right > innerWidth + 0.5) faults.add(`${name} runs off the screen`); };
+    const tap = (x, y, where) => {
+      const over = document.elementFromPoint(x, y);
+      if (!button.contains(over)) faults.add(`a tap on the ${where} of ${name} hits "${over?.textContent.trim().slice(0, 40) || over?.tagName}"`);
+    };
+    onScreen(b);
+    for (const [x, y, where] of [[0.5, 0.5, "middle"], [0.5, 0.1, "top"], [0.5, 0.9, "bottom"], [0.1, 0.5, "left"], [0.9, 0.5, "right"]]) tap(b.x + b.width * x, b.y + b.height * y, where);
     const words = document.createRange();
-    words.selectNodeContents(button);
-    const w = words.getBoundingClientRect();
-    if (w.left < b.left - 0.5 || w.right > b.right + 0.5 || w.top < b.top - 0.5 || w.bottom > b.bottom + 0.5) wrong.push(`the words of ${name} run out of it`);
-    const over = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
-    if (!button.contains(over)) wrong.push(`a tap on the middle of ${name} hits "${over?.textContent.trim().slice(0, 40) || over?.tagName}"`);
+    if (button.dataset.ouro === "button") {
+      words.selectNodeContents(button);
+      const w = words.getBoundingClientRect();
+      if (w.left < b.left - 0.5 || w.right > b.right + 0.5 || w.top < b.top - 0.5 || w.bottom > b.bottom + 0.5) faults.add(`the words of ${name} run out of it`);
+    }
     const texts = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
     for (let text; (text = texts.nextNode()); ) {
+      if (!text.parentElement.checkVisibility({ visibilityProperty: true })) continue;
       for (const { 0: word, index } of text.data.matchAll(/[\p{L}\p{N}'’]+/gu)) {
         words.setStart(text, index);
         words.setEnd(text, index + word.length);
-        if (new Set([...words.getClientRects()].map((line) => Math.round(line.top))).size > 1) wrong.push(`${name} splits "${word}" over two lines`);
+        const lines = [...words.getClientRects()];
+        if (!lines.length) continue;
+        if (new Set(lines.map((line) => Math.round(line.top))).size > 1) faults.add(`${name} splits "${word}" over two lines`);
+        for (const line of lines) tap(line.x + line.width / 2, line.y + line.height / 2, `word "${word}"`);
+        // Send's words sit on a shape wider than the button they're in.
+        for (let part = text.parentElement; part !== button; part = part.parentElement) onScreen(part.getBoundingClientRect());
       }
     }
+    wrong.push(...faults);
   }
-  scrollTo({ top: 0, behavior: "instant" });
+  scrollTo({ top: 0, left: 0, behavior: "instant" });
   if (!buttons) wrong.push("there is no button");
   return { wrong, width, buttons };
 };
