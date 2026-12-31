@@ -24,7 +24,7 @@
     "Settings": {"views": ["SettingsView", "SourcesSheet"], "file": "Settings.swift"},
     "Export": {"views": ["ExportSheet"], "file": "Export.swift", "note": "The words and pages are written in Swift, once. Each platform only draws and shares them."},
     "Got an idea?": {"views": ["IdeaBoardPage"], "file": "Ideas.swift", "note": "The board is Ouro UI's own, on every platform that has it. A page here only opens it."},
-    "\"pooping?\"": {"views": ["PoopingAskPage", "PoopingOfferPage"], "file": "PoopingAsk.swift", "note": "It's an iPhone Shortcut. List what each of the others has in its place, or why it has none, before you draw anything."}
+    "pooping?": {"views": ["PoopingAskPage", "PoopingOfferPage"], "file": "PoopingAsk.swift", "note": "It's an iPhone Shortcut. List what each of the others has in its place, or why it has none, before you draw anything."}
   },
   "notPages": {
     "ChosenView": "one picked reaction, drawn inside other pages",
