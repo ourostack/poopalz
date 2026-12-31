@@ -60,9 +60,10 @@ public struct Brain {
         var focus: String?
     }
 
-    private var page: (any Page)?
-    /// What the host is doing for us.
-    private var working: [String: Job.Work] = [:]
+    /// The page on the screen, last, over the ones it goes back to.
+    private var open: [(name: String, page: any Page)] = []
+    /// What the host is doing for us, and for which page.
+    private var working: [String: (work: Job.Work, for: String)] = [:]
 
     public init() {}
 
@@ -72,27 +73,59 @@ public struct Brain {
     public mutating func reply(to packet: Packet) throws -> Packet {
         let message = try JSONDecoder().decode(Message.self, from: packet.json)
         let now = Date(timeIntervalSince1970: message.now / 1000)
-        // A link's path names the page it opens, whether it started the app or came later.
+        if message.type == "start" { (open, working) = ([], [:]) }
+        // A link's path names the page it opens, whether it started the app or came later. One that is open already stays as
+        // it is, with what was typed in it.
         let link = message.type == "device" && message.change == "link" ? message.value?.text : message.link
-        let named = link.flatMap { URL(string: $0) }.map { String($0.path.dropFirst()) }
-        var page = (message.type == "start" || link != nil ? nil : page) ?? Pages.open(named, now: now)
+        if let name = link.flatMap({ URL(string: $0) })?.path.dropFirst(), name != open.last?.name ?? "" { start(String(name), now: now) }
+        if open.isEmpty { start(Pages.first, now: now) }
 
         var job: Job?
+        var at = open.count - 1
         switch (message.type, message.id) {
         case ("event", let id?):
-            job = page.hear(Event(id: id, name: message.event ?? "", text: message.value?.text, edit: message.value?.edit), now: now)
+            job = open[at].page.hear(Event(id: id, name: message.event ?? "", text: message.value?.text, edit: message.value?.edit), now: now)
         case ("answer", let id?):
-            if let work = working.removeValue(forKey: id) { job = page.answer(id, try outcome(of: work, in: packet), now: now) }
+            // The page that asked may be under another by now, or gone.
+            if let (work, name) = working.removeValue(forKey: id), let asked = open.lastIndex(where: { $0.name == name }) {
+                at = asked
+                job = open[at].page.answer(id, try outcome(of: work, in: packet), now: now)
+            }
         default: break
         }
-        if let job { working[job.id] = job.work }
-        if let next = page.next { page = Pages.open(next, now: now) }
+        if let job { working[job.id] = (job.work, open[at].name) }
+        let focus = open[at].page.takeFocus()
+        if let go = open[at].page.takeGo() { self.go(go, from: at, now: now) }
 
         var bytes: [Data] = []
         let jobs = job.map { [$0.written(bytes: &bytes)] }
-        let focus = page.takeFocus()
-        self.page = page
-        return try Packet(json: JSONEncoder().encode(Reply(tree: page.page(now: now), jobs: jobs, wakeAt: page.nextChange(after: now).map(Self.milliseconds), focus: focus)), bytes: bytes)
+        let wakeAt = open.compactMap { $0.page.nextChange(after: now) }.min().map(Self.milliseconds)
+        return try Packet(json: JSONEncoder().encode(Reply(tree: tree(now: now), jobs: jobs, wakeAt: wakeAt, focus: focus)), bytes: bytes)
+    }
+
+    /// Opens a page with nothing under it. A name that is no page's changes nothing.
+    private mutating func start(_ name: String, now: Date) {
+        if let page = Pages.open(name, now: now) { open = [(name, page)] }
+    }
+
+    private mutating func go(_ go: Go, from place: Int, now: Date) {
+        switch go {
+        case .to(let name): if let page = Pages.open(name, now: now) { open = open.prefix(place) + [(name, page)] }
+        case .open(let name): if let page = Pages.open(name, now: now) { open.append((name, page)) }
+        case .back: if place > 0 { open.removeSubrange(place...) }
+        }
+    }
+
+    /// The page on the screen. A sheet goes in the page it is over.
+    private func tree(now: Date) -> Node {
+        var sheets: [Node] = []
+        for (_, page) in open.reversed() {
+            let node = page.page(now: now)
+            guard node.component == "Screen.Sheet" else { return node.holding(sheets) }
+            sheets.insert(node, at: 0)
+        }
+        // A sheet opened by a link has nothing under it.
+        return Node("Stack", "under", [:], sheets)
     }
 
     private func outcome(of work: Job.Work, in packet: Packet) throws -> Outcome {
@@ -109,4 +142,18 @@ public struct Brain {
     }
 
     private static func milliseconds(_ date: Date) -> Int64 { Int64((date.timeIntervalSince1970 * 1000).rounded()) }
+}
+
+extension Node {
+    /// This page with sheets over it. The tabs hold only pages, so there they go in the one that is showing.
+    func holding(_ sheets: [Node]) -> Node {
+        guard !sheets.isEmpty else { return self }
+        var node = self
+        if component == "Screen.TabView" || component == "Screen.Tab", let shown = children.lastIndex(where: { !$0.children.isEmpty }) {
+            node.children[shown] = children[shown].holding(sheets)
+        } else {
+            node.children += sheets
+        }
+        return node
+    }
 }

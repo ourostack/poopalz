@@ -42,7 +42,7 @@ struct SignIn: Page {
     private static let again: TimeInterval = 30
 
     /// Being let in shows The Toilet.
-    var next: String? { token == nil ? nil : "toilet" }
+    mutating func takeGo() -> Go? { token == nil ? nil : .to("toilet") }
 
     // MARK: What happens
 

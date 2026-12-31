@@ -15,7 +15,17 @@ struct Event {
     var edit: Int?
 }
 
-/// One page, or a sheet over one. How to add one is in pages/README.md.
+/// Where a page sends the person.
+enum Go: Equatable {
+    /// To another page in place of this one, by its name in `Pages`.
+    case to(String)
+    /// To a page or a sheet over this one, which stays as it is underneath.
+    case open(String)
+    /// Back to what is under this one.
+    case back
+}
+
+/// One page, or a sheet over one, whose `page` is then a `Screen.Sheet`. How to add one is in pages/README.md.
 protocol Page {
     /// Hears what somebody did, and may ask the host for something.
     mutating func hear(_ event: Event, now: Date) -> Job?
@@ -25,13 +35,21 @@ protocol Page {
     func nextChange(after now: Date) -> Date?
     /// Where typing should go, read once.
     mutating func takeFocus() -> String?
-    /// The name of the page that comes after this one, once this one is done.
-    var next: String? { get }
+    /// Where to go after what just happened, read once.
+    mutating func takeGo() -> Go?
 }
 
 extension Page {
     mutating func answer(_ id: String, _ outcome: Outcome, now: Date) -> Job? { nil }
     func nextChange(after now: Date) -> Date? { nil }
     mutating func takeFocus() -> String? { nil }
-    var next: String? { nil }
+    mutating func takeGo() -> Go? { nil }
+}
+
+/// A page nobody has described yet.
+func unmade(_ title: String, _ id: String) -> Node {
+    Node("Stack", id, [:], [
+        Node("Heading", "\(id)-title", ["text": .text(title), "level": 2]),
+        Node("Text", "\(id)-unmade", ["text": "Nobody has drawn this page yet.", "tone": "muted"]),
+    ])
 }
