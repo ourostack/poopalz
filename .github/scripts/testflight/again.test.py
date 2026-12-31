@@ -65,6 +65,15 @@ check("the tour's scripts aren't the tour", None, pick.verdict([job("Duo tour / 
 check("but when they fail, there is no tour", "failed", pick.verdict([job("Duo tour / Duo tour scripts", "failure"), job("Duo tour / Duo tour", "skipped")], True))
 check("the job that decides what runs isn't one of the tests", ("passed", "passed"), both(run_of() + [job(pick.ASKS, "failure")]))
 
+# pick.settled: a phone GitHub never gave a Mac, and the fresh Mac that took its place.
+duo = "Ouro Feel, shut Duo / Poopalz Duo on iPhone Duo"
+def with_duo(first, fresh, steps=()): return pick.settled(run_of() + [{**job(duo, first), "steps": list(steps)}, job(duo + ", on a fresh runner", fresh)])
+says = lambda jobs: (pick.verdict(jobs, False), pick.felt(jobs))
+check("a phone that never got a Mac and passed on a fresh one has passed", ("passed", True), says(with_duo("cancelled", "success")))
+check("one that failed on the fresh Mac has failed", ("failed", False), says(with_duo("cancelled", "failure")))
+check("and one the fresh Mac never tested hasn't passed", (None, False), says(with_duo("cancelled", "skipped")))
+check("nor has one that was stopped while it ran", (None, False), says(with_duo("cancelled", "success", steps=[{}])))
+
 # untested.py: which pushes to main need the phones.
 def ran(*shas): return [{"sha": s.rstrip("!"), "passed": s[-1] != "!", "again": False, "url": "u"} for s in shas]
 def ask(tested, half=untested.PHONES, **changed): return untested.needed(ran(*tested), lambda sha: changed[sha], half)[0]
