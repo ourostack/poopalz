@@ -158,7 +158,7 @@ public actor FakePoopalzService: PoopalzService {
     /// How many calls are waiting for their answer.
     public var heldCount: Int { held.count }
 
-    /// Holds the answers to new and failing drops, invites and findable until it's turned off, as on a slow connection.
+    /// Holds the answers to new and failing drops, invites, who an invite is from, adding them, and findable until it's turned off, as on a slow connection.
     public func holdAnswers(_ on: Bool) {
         holding = on
         guard !on else { return }
@@ -168,6 +168,9 @@ public actor FakePoopalzService: PoopalzService {
 
     /// Gives the answer held longest, and goes on holding the rest.
     public func answerOne() { if !held.isEmpty { held.removeFirst().resume() } }
+
+    /// From now on nothing more is held. What already is stays held.
+    public func holdNoMoreAnswers() { holding = false }
 
     private var holdingBackups = false
     private var heldBackups: [CheckedContinuation<Void, Never>] = []
@@ -327,6 +330,7 @@ public actor FakePoopalzService: PoopalzService {
 
     public func inviter(code: String) async throws -> Inviter {
         try check(signedIn: false)
+        await answer()
         guard let pal = invites[code.lowercased()] else {
             throw PoopalzServiceError.api(status: 404, code: "invite_not_found", message: "No pal has that invite code.")
         }
@@ -357,9 +361,10 @@ public actor FakePoopalzService: PoopalzService {
 
     public func addPal(inviteCode: String) async throws -> Pal {
         try check()
+        await answer()
         if inviteCode.lowercased() == account?.inviteCode { throw PoopalzServiceError.api(status: 400, code: "self", message: "That's your own code, silly.") }
         guard var pal = invites[inviteCode.lowercased()] else {
-            throw PoopalzServiceError.api(status: 404, code: "not_found", message: "No pal has that code.")
+            throw PoopalzServiceError.api(status: 404, code: "invite_not_found", message: "No pal has that invite code.")
         }
         pal.since = Date()
         if !palList.contains(where: { $0.id == pal.id }) { palList.append(pal) }
