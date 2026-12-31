@@ -4,12 +4,12 @@ name: Pages drawn natively
 #
 # The branch rules require the rules, the web and Android, so a page can't merge before it has been pressed there. They skip
 # themselves on a pull request that changes nothing they read, which counts as passed. iPhone isn't required: a Mac can take
-# an hour or more to come free. When it fails on main, an issue says so.
+# an hour or more to come free. When it keeps failing on main, auto-revert.yml opens an issue.
 on:
   pull_request:
   push:
     branches: [main]
-    paths: [Packages/PoopalzPages/**, Packages/PoopalzCore/Package.swift, Packages/PoopalzCore/Sources/PoopalzRules/**, pages/**, sites/app/**, .github/workflows/the-toilet.yml]
+    paths: [Packages/PoopalzPages/**, Packages/PoopalzCore/Package.swift, Packages/PoopalzCore/Sources/PoopalzRules/**, pages/**, sites/app/**, .github/actions/select-xcode/**, .github/workflows/the-toilet.yml]
 
 permissions:
   contents: read
@@ -31,7 +31,7 @@ jobs:
         with: { fetch-depth: 2 }
       - id: look
         env:
-          READS: Packages/PoopalzPages Packages/PoopalzCore/Package.swift Packages/PoopalzCore/Sources/PoopalzRules pages sites/app .github/workflows/the-toilet.yml
+          READS: Packages/PoopalzPages Packages/PoopalzCore/Package.swift Packages/PoopalzCore/Sources/PoopalzRules pages sites/app .github/actions/select-xcode .github/workflows/the-toilet.yml
         run: |
           # Only a clear no skips them. If this can't tell, they run.
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- $READS; then echo "pages=no" | tee -a "$GITHUB_OUTPUT"; fi
