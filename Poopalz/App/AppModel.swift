@@ -2357,7 +2357,8 @@ final class AppModel {
         }
         // London, mostly, and a trip to Paris.
         for (index, entry) in log.entries.enumerated() { log.setSpot(index % 6 == 0 ? [48.86, 2.35] : index % 3 == 0 ? [51.45, -0.10] : [51.51, -0.13], on: entry.id) }
-        log.add(GutLogEntry(type: .watery, at: start.addingTimeInterval(-3 * 3600), bristol: .six))
+        // Always from today, even just after midnight.
+        log.add(GutLogEntry(type: .watery, at: max(start.addingTimeInterval(-3 * 3600), Calendar.current.startOfDay(for: start)), bristol: .six))
         saveLog()
     }
 }
