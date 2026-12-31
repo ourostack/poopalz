@@ -2,11 +2,12 @@ import { accountFor, identityRows, keepProof, newSecret, normalizeEmail, prove, 
 import { authenticate, bearer, later, me, type Account, type Ctx } from "./context";
 import { claimInvites } from "./findpals";
 import { ApiError, json, nowIso, onlyKeys, readJson, sha256Hex } from "./http";
+import { linkHost } from "./web";
 
 const BUNDLE_ID = "com.poopalz.app";
 
 /** What app-services needs from us to sign people in. A way whose settings are missing is off. */
-export function signInWith({ env, exec }: Pick<Ctx, "env" | "exec">): SignIn {
+export function signInWith({ env, exec, request }: Pick<Ctx, "env" | "exec" | "request">): SignIn {
   const { APPLE_KEY_ID, APPLE_KEY_P8: privateKey, APNS_TEAM_ID: teamId, EMAIL, EMAIL_FROM } = env;
   const { TWILIO_KEY_SID: keySid, TWILIO_KEY_SECRET: keySecret, TWILIO_VERIFY_SERVICE: serviceSid, TWILIO_VERIFY_TEMPLATE: templateSid, TEXT_RELAY: relay } = env;
   return {
@@ -15,7 +16,7 @@ export function signInWith({ env, exec }: Pick<Ctx, "env" | "exec">): SignIn {
     exec,
     secret: env.CONTACT_PEPPER,
     appId: env.APP_ATTEST_ID,
-    email: EMAIL && EMAIL_FROM ? { linkHost: "poopalz.com", send: (to, mail) => EMAIL.send({ from: { email: EMAIL_FROM, name: "Poopalz" }, to, ...mail }) } : null,
+    email: EMAIL && EMAIL_FROM ? { linkHost: linkHost(request), send: (to, mail) => EMAIL.send({ from: { email: EMAIL_FROM, name: "Poopalz" }, to, ...mail }) } : null,
     text: keySid && keySecret && serviceSid ? { keySid, keySecret, serviceSid, templateSid, relay } : null,
     apple: { clientIds: [BUNDLE_ID], key: APPLE_KEY_ID && privateKey && teamId ? { keyId: APPLE_KEY_ID, privateKey, teamId, clientId: BUNDLE_ID } : null },
     google: env.GOOGLE_CLIENT_ID ? { clientIds: [env.GOOGLE_CLIENT_ID] } : null,

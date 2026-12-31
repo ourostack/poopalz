@@ -20,6 +20,7 @@ import { LONGEST_MS, WAITS_FOR_MS, comeBack, company, deleting, goIn, goToo, lea
 import { Room, type Seated, type Waiting } from "./room";
 import { KINDS, POO_TYPES, REACTION_EMOJI, isPooType, normalizeEmoji, readable, type PooType } from "./types";
 import { Unsent } from "./unsent";
+import { openToWebApp } from "./web";
 
 export type { Env };
 export { Room, Unsent };
@@ -899,7 +900,7 @@ export default {
     ]);
   },
 
-  async fetch(request: Request, env: Env, exec: ExecutionContext): Promise<Response> {
+  fetch: openToWebApp<Env>(async (request, env, exec) => {
     const url = new URL(request.url);
     try {
       let pathMatched = false;
@@ -917,5 +918,5 @@ export default {
       console.error("unhandled", err);
       return errorResponse(new ApiError(500, "internal", "Something went wrong. It's not you, it's us."));
     }
-  },
+  }),
 } satisfies ExportedHandler<Env>;
