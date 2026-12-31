@@ -1199,6 +1199,31 @@ final class FirstDropUITests: XCTestCase {
         proof("onboarding-invited")
     }
 
+    func testPastedInviteWithoutAnAnswerCanBeRetried() {
+        UIPasteboard.general.string = "https://poopalz.com/p/nina4242"
+        let app = launch(["-PoopalzOffline", "YES"])
+        let paste = app.buttons["onboarding.paste"].firstMatch
+        XCTAssertTrue(paste.waitForExistence(timeout: patience))
+        paste.tap()
+        let error = app.staticTexts["Couldn't check that invite. Try again."]
+        XCTAssertTrue(error.waitForExistence(timeout: patience))
+        let retry = app.buttons["onboarding.retryInvite"]
+        XCTAssertTrue(retry.waitForExistence(timeout: patience))
+        UIPasteboard.general.string = "something else"
+        retry.tap()
+        XCTAssertTrue(error.waitForExistence(timeout: patience))
+        XCTAssertFalse(app.staticTexts["This invite has gone down the drain. The link is old or was changed. Ask your pal to send you a fresh one from the app."].exists)
+    }
+
+    func testPastedInviteTheServerDoesNotKnow() {
+        UIPasteboard.general.string = "https://poopalz.com/p/goneaway"
+        let app = launch()
+        let paste = app.buttons["onboarding.paste"].firstMatch
+        XCTAssertTrue(paste.waitForExistence(timeout: patience))
+        paste.tap()
+        XCTAssertTrue(app.staticTexts["This invite has gone down the drain. The link is old or was changed. Ask your pal to send you a fresh one from the app."].waitForExistence(timeout: patience))
+    }
+
     /// Send and who gets it are on screen however big the words are. What it says is a scroll away.
     func testSendIsInReachAtTheLargestText() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES",

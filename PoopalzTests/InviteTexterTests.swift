@@ -43,7 +43,9 @@ import Testing
         let model = AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: log), defaults: defaults)
         let texter = InviteTexter(model: model)
 
-        texter.contactPicker(CNContactPickerViewController(), didSelect: [Self.contact("Anna")])
+        let person = Self.contact("Anna")
+        person.emailAddresses = [CNLabeledValue(label: CNLabelHome, value: "anna@example.com" as NSString)]
+        texter.contactPicker(CNContactPickerViewController(), didSelect: [person])
         try await until { !texter.picked.isEmpty }
         #expect(texter.checkFailed)
         #expect(texter.picked.map(\.person.name) == ["Anna"])
@@ -55,7 +57,7 @@ import Testing
         while !done() { try await Task.sleep(for: .milliseconds(20)) }
     }
 
-    private static func contact(_ name: String) -> CNContact {
+    private static func contact(_ name: String) -> CNMutableContact {
         let contact = CNMutableContact()
         contact.givenName = name
         contact.phoneNumbers = [CNLabeledValue(label: CNLabelPhoneNumberMobile, value: CNPhoneNumber(stringValue: "555-0100"))]
