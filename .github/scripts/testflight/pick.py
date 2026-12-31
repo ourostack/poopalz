@@ -13,13 +13,13 @@ the same app the one that has it goes, and the build doesn't wait for one more M
 """
 import json, os, re, subprocess, sys
 
-# A change here makes no new build.
-NOT_THE_APP = re.compile(r"^(sites/|api/|brand/|docs/|scripts/|\.github/|.*\.md$)")
+# A change here makes no new build. The pages drawn natively aren't in the iPhone app yet: take both out once they are.
+NOT_THE_APP = re.compile(r"^(pages/|Packages/PoopalzPages/|sites/|api/|brand/|docs/|scripts/|\.github/|ouro-check\.json$|.*\.md$)")
 # Nor can a change here alter what a tour sees.
 NOT_ON_SCREEN = re.compile(NOT_THE_APP.pattern + r"|^(PoopalzTests/|distribution/|\.gitignore$)")
 # After a failure, only a change here is sure not to be the fix, so anything else gets the phones, or the tour, again.
 NOT_A_FIX = re.compile(r"^(docs/|.*\.md$)")
-NOT_A_TOUR_FIX = re.compile(NOT_A_FIX.pattern + r"|^(sites/|api/|brand/|PoopalzTests/|distribution/|\.gitignore$)")
+NOT_A_TOUR_FIX = re.compile(NOT_A_FIX.pattern + r"|^(pages/|Packages/PoopalzPages/|sites/|api/|brand/|PoopalzTests/|distribution/|\.gitignore$)")
 
 # Tests never ship. A commit's own run still decides for it, so a new test that fails holds its commit back.
 TESTS = re.compile(r"^(PoopalzTests|PoopalzUITests|PoopalzTwoPhones)/")

@@ -2,6 +2,8 @@ import type { Room } from "./room";
 import type { Unsent } from "./unsent";
 
 export interface Env {
+  /** The commit this was deployed from, so a deploy can see it live (deploy-workers.yml). Absent on a local Worker. */
+  COMMIT?: string;
   DB: D1Database;
   /** The loos, by name. */
   ROOMS: DurableObjectNamespace<Room>;
@@ -35,6 +37,8 @@ export interface Env {
   TWILIO_VERIFY_TEMPLATE?: string;
   /** Keys the hashes of emails kept for finding pals. Finding pals answers 503 when absent; everything else works. */
   CONTACT_PEPPER?: string;
+  /** Poopalz's board on the idea service. Deleted accounts' ideas wait when absent. */
+  IDEAS_BOARD?: string;
   /** Who answers mail to EMAIL_FROM, reports included. */
   REPORTS_TO?: string;
   /** Also gets the original of that mail. A secret, because this repository is public. */

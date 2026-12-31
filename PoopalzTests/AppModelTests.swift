@@ -1,4 +1,6 @@
 import Foundation
+import os
+import OuroIdeas
 import PencilKit
 import SwiftUI
 import Testing
@@ -18,6 +20,103 @@ struct AppModelTests {
 
     func model(_ fake: FakePoopalzService = FakePoopalzService(seed: .crowd())) -> AppModel {
         AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults)
+    }
+
+    /// What one person was writing never shows to the next one on this phone, and each opens the board with their own code.
+    @Test func everybodyHasTheirOwnIdeaBoard() async throws {
+        let opened = OSAllocatedUnfairLock(initialState: [String]())
+        let boards = IdeaBoards { code in
+            opened.withLock { $0.append(code) }
+            return PretendIdeas(offline: false).store
+        }
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, ideaBoards: boards)
+        #expect(model.ideas == nil)
+        await join(model)
+        let him = try await fake.me()
+        let ari = try #require(him.ideasCode), mine = try #require(model.ideas)
+        #expect(opened.withLock { $0 } == [ari])
+        mine.draft = "a poo with a hat"
+        // Looking again at the same account keeps what you were writing.
+        try await model.updateProfile(name: "Ari M", handle: "poopalz_ari")
+        #expect(model.ideas === mine)
+        await model.signOut()
+        #expect(model.ideas == nil)
+
+        let theirs = String(repeating: "b", count: 64)
+        await fake.setAccount(Account(id: "someone-else", name: "Nina", handle: "nina_p", inviteCode: "x", signIns: ["apple"], ideasCode: theirs))
+        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        #expect(model.account?.id == "someone-else")
+        #expect(opened.withLock { $0 } == [ari, theirs])
+        #expect(model.ideas?.draft == "")
+    }
+
+    /// The code is never in the saved account, so opening the app asks for it. So does the first build with a board in it.
+    @Test func openingTheAppBringsTheIdeaBoard() async throws {
+        let fake = FakePoopalzService(seed: .crowd()), before = model(fake)
+        await join(before)
+        #expect(before.account?.ideasCode != nil)
+        let saved = try #require(defaults.data(forKey: "poopalz.account"))
+        #expect(!String(decoding: saved, as: UTF8.self).contains("ideasCode"))
+        let model = AppModel(api: fake, tokens: MemoryTokenStore("t"), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, ideaBoards: .pretend())
+        #expect(model.isSignedIn)
+        #expect(model.ideas == nil)
+        await model.findIdeas()
+        #expect(model.ideas != nil)
+    }
+
+    /// You deleted your account on another phone while this one had the board open. What you send here must not go up.
+    @Test func nothingGoesUpOnceTheAccountIsGone() async throws {
+        let sent = OSAllocatedUnfairLock(initialState: 0)
+        let boards = IdeaBoards { _ in
+            var store = PretendIdeas(offline: false).store
+            store.send = { draft in sent.withLock { $0 += 1 }; return IdeasMine(id: draft.id, words: draft.words) }
+            return store
+        }
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, ideaBoards: boards)
+        await join(model)
+        let ideas = try #require(model.ideas)
+        ideas.draft = "a poo with a hat"
+        await ideas.send()
+        #expect(sent.withLock { $0 } == 1)
+        await fake.deleteElsewhere(try #require(model.account?.id))
+        ideas.draft = "a poo with a scarf"
+        await ideas.send()
+        #expect(sent.withLock { $0 } == 1)
+        #expect(model.account == nil)
+        #expect(model.ideas == nil)
+    }
+
+    /// A tap on its news turns to Me, which opens the board. Turning away first means you no longer want it.
+    @Test func newsFromTheIdeaBoardOpensIt() async throws {
+        let model = model(FakePoopalzService(seed: .crowd()))
+        await join(model)
+        model.open(push: PushRoute(kind: .ideas, dropID: nil))
+        #expect(model.tab == .me)
+        #expect(model.ideasAsked)
+        model.tab = .feed
+        #expect(!model.ideasAsked)
+        model.open(push: PushRoute(kind: .ideas, dropID: nil))
+        model.wentAway()
+        #expect(!model.ideasAsked)
+        // An old one tapped after signing out isn't for whoever signs in next.
+        await model.signOut()
+        model.open(push: PushRoute(kind: .ideas, dropID: nil))
+        #expect(!model.ideasAsked)
+    }
+
+    @Test func nothingYouWriteIsLookedUpBeforeYouSendIt() {
+        #expect(IdeaBoards.service("rehearsal", at: URL(string: "http://127.0.0.1:9")!).store(String(repeating: "a", count: 64)).find == nil)
+    }
+
+    /// Until our server has said which board is yours, there's no row.
+    @Test func noCodeMeansNoIdeaBoard() async throws {
+        let fake = FakePoopalzService(account: Account(id: "a", name: "Ari", handle: "ari_g", inviteCode: "x", signIns: ["apple"]))
+        let model = AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, ideaBoards: .pretend())
+        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        #expect(model.account != nil)
+        #expect(model.ideas == nil)
     }
 
     /// iOS's side of notifications, remembering what it was asked.
@@ -1381,7 +1480,7 @@ struct AppModelTests {
         one.addDetails(to: id, bristol: .six, notices: [.blood])
         await one.syncLog()
         let two = try await phone("two")
-        // A sync asked for while one is going returns before it's done, so each wait asks again.
+        // A change may not be there the first time, so each wait asks again.
         func wait(until ready: @MainActor () async -> Bool) async {
             for _ in 0..<50 where !(await ready()) {
                 try? await Task.sleep(for: .milliseconds(100))
@@ -1837,7 +1936,8 @@ struct AppModelTests {
         await before.setOffline(true)
         _ = await earlier.drop(.coffee, to: .all)
         let fake = FakePoopalzService(account: try #require(earlier.account))
-        let model = AppModel(api: fake, tokens: MemoryTokenStore("t"), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, permission: phone.permission, now: { today(10) })
+        // An hour on, so the one waiting is due to go again.
+        let model = AppModel(api: fake, tokens: MemoryTokenStore("t"), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, permission: phone.permission, now: { today(11) })
         #expect(model.isOnboarded)
         var given: [[OutboxDrop]] = []
         model.handOver = { given.append($0) }
@@ -1845,12 +1945,15 @@ struct AppModelTests {
         await model.tryPooping()
         await model.askIfPooping()
         #expect(phone.showedPooping == 1, "just been")
+        // Longer than anything the run could have put off: a backup of the log waits 3 seconds, and a waiting drop's next try at least one.
+        try await Task.sleep(for: .seconds(4))
+        #expect(await fake.requestCount == 0)
         #expect(given.isEmpty)
         #expect(model.outbox.items.count == 1)
         #expect(phone.registered == 0)
-        #expect(await fake.counted.isEmpty)
         #expect(!model.feedLoaded)
         await model.cameToFront()
+        #expect(await fake.requestCount > 0)
         #expect(given.first?.count == 1)
         #expect(model.outbox.items.isEmpty)
         #expect(phone.registered == 1)
@@ -2174,6 +2277,237 @@ struct AppModelTests {
         #expect(await sendsItsDrop(model, fake))
     }
 
+    /// The answer comes while nobody is signed in, or while a guest is.
+    @Test(arguments: [false, true]) func signingOutWhileOneIsSentStillLinksIt(_ guestIsHere: Bool) async throws {
+        let fake = service(for: "ari")
+        let model = try await signIn(as: "ari", on: fake)
+        await fake.holdAnswers(true)
+        let dropping = Task { await model.drop(.coffee, to: .all, says: Says(words: "Worth the wait")).dropID }
+        try await wait { await fake.heldCount == 1 }
+        await model.signOut()
+        if guestIsHere { try await signsIn("guest", model, fake) }
+        await fake.holdAnswers(false)
+        let sent = try #require(await dropping.value)
+        #expect(model.ownWords.isEmpty, "Ari's words are left for whoever is next")
+        if guestIsHere {
+            #expect(model.log.count == 0)
+            await model.signOut()
+        }
+        try await signsIn("ari", model, fake)
+        #expect(model.log.entries.map(\.dropID) == [sent])
+        await model.flushOutbox(force: true)
+        #expect(await fake.dropsMade == 1)
+        #expect(self.model(fake).log.entries.map(\.dropID) == [sent], "It's saved")
+    }
+
+    /// Signing in to an account you already had moves the outbox and the log there, with the answer still to come.
+    @Test(arguments: [false, true]) func oneThatArrivedBeforeItsAccountMovedIsNotSentAgain(_ signsOutToo: Bool) async throws {
+        let old = Account(id: "old", name: "Ari", handle: "ari-7k2", inviteCode: "code1234")
+        defaults.set(try JSONEncoder.poopalz.encode(old), forKey: "poopalz.account")
+        let fake = FakePoopalzService(seed: .crowd(), account: old)
+        let model = model(fake)
+        await fake.holdAnswers(true)
+        let dropping = Task { await model.drop(.coffee, to: .all, says: Says(words: "Worth the wait")).dropID }
+        try await wait { await fake.heldCount == 1 }
+        try await signsIn("ari", model, fake)
+        if signsOutToo { await model.signOut() }
+        await fake.holdAnswers(false)
+        let sent = try #require(await dropping.value)
+        #expect(model.ownWords == (signsOutToo ? [] : ["Worth the wait"]))
+        #expect(model.feed.contains { $0.id == sent } != signsOutToo)
+        if signsOutToo { try await signsIn("ari", model, fake) }
+        await model.flushOutbox(force: true)
+        #expect(await fake.dropsMade == 1)
+        #expect(model.outbox.isEmpty)
+        #expect(model.log.entries.map(\.dropID) == [sent])
+    }
+
+    @Test func yourWordsAreRememberedWhenYourAccountMovesAndTheTryFails() async throws {
+        let old = Account(id: "old", name: "Ari", handle: "ari-7k2", inviteCode: "code1234")
+        defaults.set(try JSONEncoder.poopalz.encode(old), forKey: "poopalz.account")
+        let fake = FakePoopalzService(seed: .crowd(), account: old)
+        let model = model(fake)
+        await fake.holdAnswers(true)
+        await fake.setFailNextDrops(1)
+        let dropping = Task { await model.drop(.coffee, to: .all, says: Says(words: "Worth the wait")).outcome }
+        try await wait { await fake.heldCount == 1 }
+        try await signsIn("ari", model, fake)
+        await fake.holdAnswers(false)
+        #expect(await dropping.value == .queued)
+        #expect(model.ownWords == ["Worth the wait"])
+        await model.flushOutbox(force: true)
+        #expect(await fake.dropsMade == 1)
+        #expect(model.outbox.isEmpty)
+    }
+
+    /// Who is signed in when the 🚨's answer comes.
+    enum Next: CaseIterable { case nobody, guest, ari }
+
+    @Test(arguments: Next.allCases, [false, true]) func aWarningAndWhatItBecameAreOnePooAfterSigningOut(_ next: Next, _ fails: Bool) async throws {
+        let fake = service(for: "ari")
+        let model = try await signIn(as: "ari", on: fake)
+        await fake.holdAnswers(true)
+        if fails { await fake.setFailNextDrops(1) }
+        let warning = Task { await model.drop(.warning, to: .all).dropID }
+        try await wait { await fake.heldCount == 1 }
+        let landing = Task { await model.drop(.pizza, to: .all).dropID }
+        try await wait { model.log.entries.map(\.type) == [.pizza] }
+        await model.signOut()
+        if next == .guest { try await signsIn("guest", model, fake) }
+        if next == .ari { try await signsIn("ari", model, fake) }
+        await fake.holdAnswers(false)
+        let warned = await warning.value
+        #expect((warned == nil) == fails)
+        _ = await landing.value
+        if next == .guest {
+            await model.flushOutbox(force: true)
+            #expect(model.log.count == 0)
+            #expect(model.outbox.isEmpty)
+            await model.signOut()
+        }
+        if next != .ari { try await signsIn("ari", model, fake) }
+        await model.flushOutbox(force: true)
+        #expect(model.outbox.isEmpty)
+        let mine = try await fake.feed(before: nil, limit: 50).items.filter(\.mine)
+        #expect(mine.map(\.type) == [.pizza])
+        #expect(model.log.entries.map(\.type) == [.pizza])
+        #expect(model.log.entries.map(\.dropID) == mine.map(\.id))
+    }
+
+    private func mine(_ fake: FakePoopalzService) async throws -> [FeedItem] {
+        try await fake.feed(before: nil, limit: 50).items.filter(\.mine)
+    }
+
+    /// The app closes with the 🚨's answer still to come, so all that's left is what was saved.
+    @Test(arguments: [false, true]) func aWarningThatBecameSomethingIsOnePooWhenTheAppClosesFirst(_ fails: Bool) async throws {
+        let fake = service(for: "ari")
+        let closing = try await signIn(as: "ari", on: fake)
+        var given: [OutboxDrop] = []
+        closing.handOver = { given = $0 }
+        await fake.holdAnswers(true)
+        if fails { await fake.setFailNextDrops(1) }
+        Task { await closing.drop(.warning, to: .pals(["pal-maya"]), says: Says(words: "Pray for me")) }
+        try await wait { await fake.heldCount == 1 }
+        Task { await closing.drop(.pizza, to: .pals([])) }
+        try await wait { closing.log.entries.map(\.type) == [.pizza] && given.map(\.type) == [.pizza] }
+        #expect(given.first?.audience == .pals(["pal-maya"]) && given.first?.says?.words == "Pray for me")
+        await fake.loseAnswers()
+
+        let opened = model(fake)
+        await opened.flushOutbox(force: true)
+        #expect(opened.outbox.isEmpty)
+        let sent = try await mine(fake)
+        #expect(sent.map(\.type) == [.pizza])
+        #expect(sent.map(\.words) == ["Pray for me"])
+        #expect(opened.log.entries.map(\.type) == [.pizza])
+        #expect(opened.log.entries.map(\.dropID) == sent.map(\.id))
+        opened.deletePoo(try #require(opened.log.entries.first?.id))
+        try await wait { try! await self.mine(fake).isEmpty }
+    }
+
+    @Test func aWarningAloneAndTwoPoosStayWhatTheyAreWhenTheAppCloses() async throws {
+        let fake = service(for: "ari")
+        let closing = try await signIn(as: "ari", on: fake)
+        await fake.holdAnswers(true)
+        await fake.setFailNextDrops(1)
+        Task { await closing.drop(.coffee, to: .all, says: Says(words: "first")) }
+        try await wait { await fake.heldCount == 1 }
+        Task { await closing.drop(.warning, to: .all, says: Says(words: "second")) }
+        try await wait { closing.log.count == 2 }
+        await fake.loseAnswers()
+        let opened = model(fake)
+        await opened.flushOutbox(force: true)
+        #expect(await fake.said.map(\.words) == ["first", "second"])
+        #expect(try await mine(fake).map(\.type) == [.warning, .coffee])
+    }
+
+    /// iOS sends what it became while the 🚨's answer is still to come.
+    @Test(arguments: [false, true]) func whatIOSSentWhileTheWarningWasOnItsWayIsNotSentAgain(_ fails: Bool) async throws {
+        let fake = service(for: "ari")
+        let model = try await signIn(as: "ari", on: fake)
+        var given: [OutboxDrop] = []
+        model.handOver = { given = $0 }
+        await fake.holdAnswers(true)
+        if fails { await fake.setFailNextDrops(1) }
+        let warning = Task { await model.drop(.warning, to: .all).outcome }
+        try await wait { await fake.heldCount == 1 }
+        let landing = Task { await model.drop(.pizza, to: .all).dropID }
+        try await wait { given.map(\.type) == [.pizza] }
+        let copy = try #require(given.first)
+        let sending = Task { try await fake.sendDrop(type: copy.type, to: copy.audience, clientID: copy.id, at: copy.at, live: nil, too: nil, loo: nil, says: copy.says ?? Says(), brewed: copy.brewed) }
+        try await wait { await fake.heldCount == 2 }
+        let landed = try #require(try await mine(fake).first)
+        await model.iPhoneSent(IPhoneSends.label(copy), answer: try JSONEncoder.poopalz.encode(["drop": Drop(id: landed.id, type: .pizza, at: landed.at, recipientCount: 3)]))
+        await fake.holdAnswers(false)
+        _ = try await sending.value
+        #expect(await warning.value == .sent(recipients: 3))
+        #expect(await landing.value == landed.id)
+        #expect(try await mine(fake).map(\.type) == [.pizza])
+        #expect(model.feed.filter(\.mine).map(\.type) == [.pizza])
+        #expect(model.outbox.isEmpty && given.isEmpty)
+    }
+
+    /// Whoever you pick again hears, even if they heard the 🚨. That takes the 🚨's id and a key of its own.
+    @Test func whoeverYouPickAgainStillHearsWhatAWarningOnItsWayBecame() async throws {
+        let fake = service(for: "ari")
+        let model = try await signIn(as: "ari", on: fake)
+        var given: [[OutboxDrop]] = []
+        model.handOver = { given.append($0) }
+        await fake.holdAnswers(true)
+        let warning = Task { await model.drop(.warning, to: .all).dropID }
+        try await wait { await fake.heldCount == 1 }
+        let landing = Task { await model.drop(.pizza, to: .all).dropID }
+        try await wait { given.last?.map(\.type) == [.pizza] }
+        await fake.holdAnswers(false)
+        let warned = try #require(await warning.value)
+        #expect(await landing.value == warned)
+        let last = try #require(given.last { !$0.isEmpty })
+        #expect(last.map(\.brewed) == [warned])
+        #expect(last.first?.id != given.first?.first?.id)
+        #expect(given.allSatisfy { $0.count <= 1 }, "iOS never has both")
+    }
+
+    /// Siri can say how it ended after you've signed out, while the 🚨 waits or is still on its way.
+    @Test(arguments: [false, true]) func aWarningLandedThroughSiriAfterSigningOutIsOnePoo(_ onItsWay: Bool) async throws {
+        let fake = service(for: "ari")
+        let model = try await signIn(as: "ari", on: fake)
+        if onItsWay { await fake.holdAnswers(true) } else { await fake.setFailNextDrops(1) }
+        let warning = Task { await model.drop(.warning, to: .all).outcome }
+        if onItsWay { try await wait { await fake.heldCount == 1 } } else { #expect(await warning.value == .queued) }
+        await model.signOut()
+        #expect(await model.drop(.pizza, to: .all).outcome == .queued)
+        await fake.holdAnswers(false)
+        _ = await warning.value
+        try await signsIn("ari", model, fake)
+        await model.flushOutbox(force: true)
+        #expect(model.outbox.isEmpty)
+        let sent = try await mine(fake)
+        #expect(sent.map(\.type) == [.pizza])
+        #expect(model.log.entries.map(\.dropID) == sent.map(\.id))
+    }
+
+    @Test(arguments: [false, true]) func aWarningOnItsWayWhenItsAccountMovesIsOnePoo(_ fails: Bool) async throws {
+        let old = Account(id: "old", name: "Ari", handle: "ari-7k2", inviteCode: "code1234")
+        defaults.set(try JSONEncoder.poopalz.encode(old), forKey: "poopalz.account")
+        let fake = FakePoopalzService(seed: .crowd(), account: old)
+        let model = model(fake)
+        await fake.holdAnswers(true)
+        if fails { await fake.setFailNextDrops(1) }
+        let warning = Task { await model.drop(.warning, to: .all).dropID }
+        try await wait { await fake.heldCount == 1 }
+        try await signsIn("ari", model, fake)
+        let landing = Task { await model.drop(.pizza, to: .all).dropID }
+        try await wait { model.log.entries.map(\.type) == [.pizza] }
+        await fake.holdAnswers(false)
+        _ = await warning.value
+        let landed = try #require(await landing.value)
+        await model.flushOutbox(force: true)
+        #expect(model.outbox.isEmpty)
+        #expect(try await mine(fake).map(\.id) == [landed])
+        #expect(try await mine(fake).map(\.type) == [.pizza])
+        #expect(model.log.entries.map(\.dropID) == [landed])
+    }
+
     /// What's kept on this phone for someone: who they invited, and their unsent drops.
     private func keeps(_ id: String) -> Bool {
         defaults.object(forKey: "poopalz.invited.\(id)") != nil || FileManager.default.fileExists(atPath: dir.appendingPathComponent("outbox-\(id).json").path)
@@ -2445,6 +2779,23 @@ struct AppModelTests {
         try await expectTheGuestIsBackedUp(model, fake)
     }
 
+    /// A sync stops when you sign out, so the key was never tried and there's nothing to say about it.
+    @Test(arguments: [true, false]) func aPastedKeyIsOnlyJudgedForWhoeverPastedIt(_ stays: Bool) async throws {
+        let fake = service(for: "ari")
+        await fake.setLockedLog(LockedLog(version: 1, keyId: "0123456789abcdef", blob: "AQ"))
+        let model = try await signIn(as: "ari", on: fake)
+        await until { model.backup.status == .needsKey }
+        #expect(model.backup.status == .needsKey)
+        await fake.holdBackups(true)
+        let key = String(repeating: "A", count: 43)
+        let pasting = model.pasteBackupKey(key)
+        try await wait { await fake.heldBackupCount > 0 }
+        if !stays { await model.signOut() }
+        await fake.holdBackups(false)
+        #expect(await pasting.value == (stays ? .forAnotherLog : .taken))
+        #expect(await model.pasteBackupKey("not a key").value == (stays ? .notAKey : .taken))
+    }
+
     /// Signing out stops a backup that's going, so signing back in starts another.
     @Test func signingBackInAsTheSamePersonFinishesTheBackup() async throws {
         let fake = service(for: "ari")
@@ -2620,6 +2971,148 @@ struct AppModelTests {
         #expect(try await !fake.feed(before: nil, limit: 50).items.contains { $0.id == oops.dropID })
         #expect(again.log.count == 1)
         #expect(again.streak == 1)
+    }
+
+    @Test func onePickedInTheFeedGoesFromTheLogToo() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        await join(model)
+        let logged = await model.drop(.goodOl, to: .all)
+        let drop = try #require(logged.dropID)
+        let again = await model.drop(.stanky, to: .all)
+        let other = try #require(again.dropID)
+        #expect(model.logEntry(ofDrop: drop)?.id == logged.entry)
+        model.deletePoo(drop: drop)
+        #expect(model.log.entries.map(\.id) == [again.entry])
+        try await wait { (try? await fake.feed(before: nil, limit: 50).items.contains { $0.id == drop }) == false }
+        #expect(try await fake.feed(before: nil, limit: 50).items.contains { $0.id == other })
+    }
+
+    @Test func oneThatIsntInTheLogStillLeavesEveryFeed() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        await join(model)
+        let drop = try #require(await model.drop(.goodOl, to: .all).dropID)
+        model.deleteLog()
+        await model.refreshFeed()
+        #expect(model.feed.contains { $0.id == drop })
+        #expect(model.logEntry(ofDrop: drop) == nil)
+        await fake.setOffline(true)
+        model.deletePoo(drop: drop)
+        #expect(!model.feed.contains { $0.id == drop })
+        await fake.setOffline(false)
+        await model.flushOutbox(force: true)
+        try await wait { (try? await fake.feed(before: nil, limit: 50).items.contains { $0.id == drop }) == false }
+    }
+
+    private func onServer(_ fake: FakePoopalzService) async -> [FeedItem] { (try? await fake.feed(before: nil, limit: 50).items.filter(\.mine)) ?? [] }
+
+    @Test func oneFromEarlierGoesInItsPlaceAndIsntSentAsNews() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        await join(model)
+        await model.refreshFeed()
+        _ = await model.drop(.goodOl, to: .all)
+        let at = Date.now.addingTimeInterval(-6 * 86_400)
+        model.addEarlier(.giant, at: at, showing: .all)
+        #expect(model.log.entries.map(\.type) == [.giant, .goodOl])
+        #expect(model.waitingToTell == 0)
+        try await wait { model.log.entries.first?.dropID != nil }
+        #expect(model.outbox.isEmpty)
+        #expect(await fake.dropsMade == 1)
+        #expect(await fake.sentEarlier.count == 1)
+        #expect(model.feed.last?.type == .giant && model.feed.last?.ourLine == nil)
+        #expect(abs(try #require(model.feed.last).at.timeIntervalSince(at)) < 0.01)
+        // Kept to yourself, it goes nowhere.
+        model.addEarlier(.baby, at: at, showing: .pals([]))
+        await model.flushOutbox(force: true)
+        #expect(model.log.count == 3)
+        #expect(await fake.sentEarlier.count == 1)
+    }
+
+    @Test func oneFromEarlierWaitsForSignalHoweverLong() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        await join(model)
+        await fake.setOffline(true)
+        model.addEarlier(.giant, at: .now.addingTimeInterval(-6 * 86_400), showing: .all)
+        await model.flushOutbox(force: true)
+        #expect(model.outbox.count == 1 && model.tooOld == 0 && model.waitingToTell == 0)
+        await fake.setOffline(false)
+        let again = self.model(fake)
+        await again.flushOutbox(force: true)
+        #expect(again.outbox.isEmpty)
+        #expect(await onServer(fake).map(\.type) == [.giant])
+    }
+
+    @Test func aChangedTimeReachesTheServerEvenAfterARelaunch() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        await join(model)
+        let first = await model.drop(.goodOl, to: .all)
+        let second = await model.drop(.giant, to: .all)
+        let (one, two) = (Date.now.addingTimeInterval(-2 * 86_400), Date.now.addingTimeInterval(-3 * 86_400))
+        await model.refreshFeed()
+        model.changeTime(of: second.entry, to: one)
+        #expect(model.log.entries.map(\.id) == [second.entry, first.entry])
+        #expect(model.feed.filter(\.mine).map(\.id) == [first.dropID, second.dropID])
+        try await wait { abs(await self.onServer(fake).last?.at.timeIntervalSince(one) ?? 9) < 0.01 }
+
+        await fake.setOffline(true)
+        model.changeTime(of: second.entry, to: two)
+        await model.flushOutbox(force: true)
+        await fake.setOffline(false)
+        #expect(abs(await onServer(fake).last?.at.timeIntervalSince(one) ?? 9) < 0.01)
+        await self.model(fake).flushOutbox(force: true)
+        #expect(abs(await onServer(fake).last?.at.timeIntervalSince(two) ?? 9) < 0.01)
+        // Never later than now, and nothing was sent again.
+        model.changeTime(of: second.entry, to: .now.addingTimeInterval(86_400))
+        #expect(try #require(model.log.entries.last?.at) <= .now)
+        #expect(await fake.dropsMade == 2)
+        #expect(await fake.sentEarlier.isEmpty)
+    }
+
+    @Test func aTimeChangedWhileItsOnItsWayWins() async throws {
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = model(fake)
+        await join(model)
+        await fake.holdAnswers(true)
+        let sending = Task { await model.drop(.goodOl, to: .all) }
+        try await wait { await fake.heldCount == 1 }
+        let at = Date.now.addingTimeInterval(-3 * 86_400)
+        model.changeTime(of: try #require(model.log.entries.last?.id), to: at)
+        await fake.holdAnswers(false)
+        #expect(await sending.value.outcome == .sent(recipients: 3))
+        try await wait { abs(await self.onServer(fake).first?.at.timeIntervalSince(at) ?? 9) < 0.01 }
+        #expect(await onServer(fake).count == 1)
+        #expect(model.outbox.isEmpty)
+    }
+
+    /// It isn't too old to send: it was only just sent. Its new time follows it.
+    @Test func changingTheTimeOfOneThatWaitsStillTellsYourPals() async throws {
+        let (model, fake) = await oneWaiting()
+        let at = Date.now.addingTimeInterval(-86_400 + 600)
+        model.changeTime(of: try #require(model.log.entries.last?.id), to: at)
+        #expect(model.waitingToTell == 1)
+        await model.flushOutbox(force: true)
+        #expect(model.outbox.isEmpty && model.tooOld == 0)
+        #expect(await fake.said.map(\.words) == ["first"])
+        try await wait { abs(await self.onServer(fake).first?.at.timeIntervalSince(at) ?? 9) < 0.01 }
+        #expect(await fake.sentEarlier.isEmpty)
+    }
+
+    @Test func oneFromEarlierStartsAnHourAgoOnARoundTime() {
+        let now = Date(timeIntervalSince1970: 1_797_789_600 + 7 * 60 + 12)
+        #expect(EarlierSheet.start(from: now) == Date(timeIntervalSince1970: 1_797_789_600 - 3600 + 5 * 60))
+    }
+
+    @Test func theDeleteQuestionSaysOnlyWhatGoes() {
+        let sent = DeletePooQuestion.whatGoes(with: GutLogEntry(type: .goodOl, at: .now, dropID: "d"))
+        #expect(sent.contains("your log and your pals' feeds") && sent.contains("notification"))
+        let kept = DeletePooQuestion.whatGoes(with: GutLogEntry(type: .goodOl, at: .now))
+        #expect(kept.contains("your log") && !kept.contains("pals"))
+        let unlogged = DeletePooQuestion.whatGoes(with: nil)
+        #expect(!unlogged.contains("log") && unlogged.contains("your pals' feeds") && unlogged.contains("notification"))
     }
 
     @Test func aDeletedPooThatWasWaitingNeverGoes() async throws {

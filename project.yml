@@ -37,7 +37,7 @@ targets:
       - package: AppServices
         products: [AccountKit, AppProofKit, DiagnosticsKit]
       - package: OuroUIApple
-        product: OuroHX
+        products: [OuroHX, OuroIdeas, OuroIdeasService]
       - target: PoopalzWidgets
     settings:
       base:
@@ -93,7 +93,7 @@ targets:
   PoopalzUITests:
     type: bundle.ui-testing
     platform: iOS
-    sources: [PoopalzUITests, PoopalzTwoPhones/ShareSheet.swift]
+    sources: [PoopalzUITests, PoopalzTwoPhones/ShareSheet.swift, PoopalzTwoPhones/DeleteRow.swift, PoopalzTwoPhones/PickWhen.swift]
     dependencies:
       - target: Poopalz
       # Ouro Feel checks every main screen, and that nothing crosses the iPhone Duo's fold; OuroHXTesting folds the

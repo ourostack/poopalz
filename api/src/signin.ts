@@ -2,11 +2,12 @@ import { accountFor, identityRows, keepProof, newSecret, normalizeEmail, prove, 
 import { authenticate, bearer, later, me, type Account, type Ctx } from "./context";
 import { claimInvites } from "./findpals";
 import { ApiError, json, nowIso, onlyKeys, readJson, sha256Hex } from "./http";
+import { linkHost } from "./web";
 
 const BUNDLE_ID = "com.poopalz.app";
 
 /** What app-services needs from us to sign people in. A way whose settings are missing is off. */
-export function signInWith({ env, exec }: Pick<Ctx, "env" | "exec">): SignIn {
+export function signInWith({ env, exec, request }: Pick<Ctx, "env" | "exec" | "request">): SignIn {
   const { APPLE_KEY_ID, APPLE_KEY_P8: privateKey, APNS_TEAM_ID: teamId, EMAIL, EMAIL_FROM } = env;
   const { TWILIO_KEY_SID: keySid, TWILIO_KEY_SECRET: keySecret, TWILIO_VERIFY_SERVICE: serviceSid, TWILIO_VERIFY_TEMPLATE: templateSid, TEXT_RELAY: relay } = env;
   return {
@@ -15,7 +16,7 @@ export function signInWith({ env, exec }: Pick<Ctx, "env" | "exec">): SignIn {
     exec,
     secret: env.CONTACT_PEPPER,
     appId: env.APP_ATTEST_ID,
-    email: EMAIL && EMAIL_FROM ? { linkHost: "poopalz.com", send: (to, mail) => EMAIL.send({ from: { email: EMAIL_FROM, name: "Poopalz" }, to, ...mail }) } : null,
+    email: EMAIL && EMAIL_FROM ? { linkHost: linkHost(request), send: (to, mail) => EMAIL.send({ from: { email: EMAIL_FROM, name: "Poopalz" }, to, ...mail }) } : null,
     text: keySid && keySecret && serviceSid ? { keySid, keySecret, serviceSid, templateSid, relay } : null,
     apple: { clientIds: [BUNDLE_ID], key: APPLE_KEY_ID && privateKey && teamId ? { keyId: APPLE_KEY_ID, privateKey, teamId, clientId: BUNDLE_ID } : null },
     google: env.GOOGLE_CLIENT_ID ? { clientIds: [env.GOOGLE_CLIENT_ID] } : null,
@@ -27,7 +28,8 @@ export const addressOf = (proof: Proof): string | null => (proof.kind === "email
 
 /**
  * Moves an account made before sign-in into the one its owner signed in to, so the pals and drops made on this phone
- * come along.
+ * come along. Its token opens that account from then on: if the answer never reaches the phone, that's the only one it
+ * has, and a refusal makes the app forget the poos it still has to send.
  */
 async function merge(db: D1Database, from: string, into: string): Promise<void> {
   const move = (sql: string) => db.prepare(sql).bind(from, into);
@@ -52,6 +54,7 @@ async function merge(db: D1Database, from: string, into: string): Promise<void> 
     move("DELETE FROM missed WHERE from_id = ?1 AND EXISTS (SELECT 1 FROM missed n WHERE n.from_id = ?2 AND n.account_id = missed.account_id AND n.kind = missed.kind AND n.created_at > missed.created_at)"),
     move("UPDATE OR REPLACE missed SET from_id = ?2 WHERE from_id = ?1 AND account_id <> ?2"),
     move("UPDATE accounts SET poo_count = poo_count + (SELECT poo_count FROM accounts WHERE id = ?1) WHERE id = ?2"),
+    db.prepare("INSERT INTO sessions (token_hash, account_id, created_at) SELECT token_hash, ?2, ?3 FROM accounts WHERE id = ?1").bind(from, into, nowIso()),
     move("DELETE FROM accounts WHERE id = ?1 AND ?2 IS NOT NULL"),
   ]);
 }

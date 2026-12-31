@@ -134,6 +134,7 @@ public struct LogReader: InPieces {
             case "spot": try once(12); e.spot = try r.numbers()
             case "shown": try once(13); e.shown = try r.strings()
             case "shownAt": try once(14); e.shownAt = try r.date()
+            case "movedAt": try once(15); e.movedAt = try r.date()
             default: throw Odd()
             }
         }
@@ -391,6 +392,7 @@ public struct LogWriter: InPieces {
         if let v = e.earlierDrops { put(",\"earlierDrops\":"); strings(v) }
         if let v = e.editedAt { put(",\"editedAt\":"); date(v) }
         put(",\"id\":\""); uuid(e.id); put("\"")
+        if let v = e.movedAt { put(",\"movedAt\":"); date(v) }
         if let v = e.noticed { put(",\"noticed\":"); strings(v) }
         put(",\"notices\":["); for (k, n) in e.plainNotices.enumerated() { if k > 0 { put(",") }; string(n.rawValue) }; put("]")
         if let v = e.shown { put(",\"shown\":"); strings(v) }

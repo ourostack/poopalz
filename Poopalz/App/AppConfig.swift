@@ -18,7 +18,21 @@ struct AppConfig {
         #endif
     }
 
+    static let defaultIdeasBase = URL(string: "https://ideas.ouro.bot")!
+
+    static var unnamedIdeasBase: URL {
+        #if targetEnvironment(simulator)
+        URL(string: "http://127.0.0.1:9")!
+        #else
+        defaultIdeasBase
+        #endif
+    }
+
     var apiBase: URL
+    /// Where the idea board is, and which one. A simulator goes nowhere, as with the API. Named with `-PoopalzIdeasBoard`, it's
+    /// the real service even in a fake run, and `rehearsal` is the board for made-up ideas.
+    var ideasBase = AppConfig.unnamedIdeasBase
+    var ideasBoard: String?
     /// Use ``FakePoopalzService`` (UI tests, screenshots, previews).
     var fakeAPI: Bool
     /// Seed the fake with pals and a feed.
@@ -49,6 +63,8 @@ struct AppConfig {
         let base = defaults.string(forKey: "PoopalzAPIBase").flatMap(URL.init(string:)) ?? unnamedAPIBase
         return AppConfig(
             apiBase: base,
+            ideasBase: defaults.string(forKey: "PoopalzIdeasBoard") == nil ? unnamedIdeasBase : defaultIdeasBase,
+            ideasBoard: defaults.string(forKey: "PoopalzIdeasBoard"),
             fakeAPI: defaults.bool(forKey: "PoopalzFakeAPI"),
             seedPals: defaults.bool(forKey: "PoopalzSeedPals"),
             invited: defaults.bool(forKey: "PoopalzInvited"),

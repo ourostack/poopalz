@@ -1,0 +1,8 @@
+.gradle/
+pictures/
+android/app/src/main/jniLibs/
+web/public/PagesWeb.wasm
+web/dist/
+web/src/components/
+web/src/hooks/
+web/src/lib/

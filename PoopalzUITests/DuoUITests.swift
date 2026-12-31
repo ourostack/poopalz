@@ -4,7 +4,7 @@ import OuroHXTesting
 import XCTest
 
 /// Poopalz on the iPhone Duo. The first tests ask a Debug build for a pose (`-PoopalzPosture`), so they run on any
-/// iPhone simulator with every pull request. The last two fold a real iPhone Duo simulator through Device Hub; they
+/// iPhone simulator with every pull request. The last three fold a real iPhone Duo simulator through Device Hub; they
 /// need Xcode 27.1 and `ouro-devicehub serve`, which the Duo tour workflow provides, and skip everywhere else.
 @MainActor
 final class DuoUITests: XCTestCase {
@@ -218,7 +218,7 @@ final class DuoUITests: XCTestCase {
 
     /// The cover screen shows the newest drop under the wheel and says what is inside; tapping the drop shows the feed.
     func testTheCoverShowsTheNewestDropUnderTheWheel() {
-        let app = launch(["-PoopalzPosture", "closed"])
+        let app = launch(["-PoopalzPosture", "closed", "-PoopalzHold", "Lift the lid"])
         let newest = app.buttons["cover.newest"]
         XCTAssertTrue(newest.waitForExistence(timeout: patience), "the newest drop should sit under the wheel")
         XCTAssertTrue(newest.label.localizedCaseInsensitiveContains("dropped a"), "it should use the feed row's words, not \(newest.label)")
@@ -226,7 +226,7 @@ final class DuoUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(newest.frame.minY, wheel.frame.maxY, "the strip belongs under the wheel")
         XCTAssertTrue(app.buttons["line.text"].isHittable, "you should see what it says before you tap")
         XCTAssertGreaterThanOrEqual(newest.frame.height, 44)
-        // Your poo says it, once he has said hello.
+        // Your poo says it, once he has said hello. He says it for seconds, so he holds it for a slow test.
         let hint = app.staticTexts.matching(NSPredicate(format: "identifier == 'show.says' AND label BEGINSWITH 'Lift the lid'")).firstMatch
         XCTAssertTrue(hint.waitForExistence(timeout: patience), "a Duo that has never been opened should say what is inside")
         keep(app, "duo-cover-strip")
@@ -258,7 +258,7 @@ final class DuoUITests: XCTestCase {
 
     /// An ordinary iPhone has no cover strip: the wheel screen is as it was.
     func testAnOrdinaryIPhoneHasNoCoverStrip() {
-        let app = launch()
+        let app = launch(["-PoopalzHold", "Lift the lid"])
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
         sleep(2)
         XCTAssertFalse(app.buttons["cover.newest"].exists)
@@ -407,6 +407,39 @@ final class DuoUITests: XCTestCase {
         }
         let isBook = try turn(hinge, 3, toTall: false)
         XCTAssertTrue(isBook, "the Duo should be a book again for whatever runs next")
+    }
+
+    /// Open wide, the wheel is beside The Toilet, so the one you delete there can have its details up here. Only a real fold
+    /// keeps them on the wheel's page: asked for with `-PoopalzPosture`, they cover both.
+    func testDetailsCloseWhenTheirPooIsDeletedBesideThem() throws {
+        guard ProcessInfo.processInfo.environment["OURO_DUO_POSTURE_DIR"] != nil else {
+            throw XCTSkip("Needs an iPhone Duo and ouro-devicehub serve; the Duo tour workflow runs it.")
+        }
+        continueAfterFailure = false
+        let hinge = try OuroDuoHinge()
+        try hinge.set(.open)
+        let app = launch()
+        XCTAssertTrue(element(app, "ouro.fold").waitForExistence(timeout: patience), "open wide, the Duo should be a book")
+        pressSend(in: app)
+        for button in ["celebration.done", "wheel.howWasIt"].map({ app.buttons[$0].firstMatch }) {
+            XCTAssertTrue(button.waitForExistence(timeout: patience))
+            waitUntilStill(button)
+            button.tap()
+        }
+        let done = app.buttons["details.done"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: patience))
+        let mine = app.staticTexts.matching(identifier: "feed.name").firstMatch
+        XCTAssertEqual(mine.label.lowercased(), "you")
+        waitUntilStill(mine)
+        showDelete(on: mine, in: app, patience: patience).tap()
+        let sure = app.buttons["Delete poo"].firstMatch
+        XCTAssertTrue(sure.waitForExistence(timeout: patience))
+        XCTAssertTrue(done.exists, "the details went before you answered")
+        try hinge.shot("beside-details-sure")
+        sure.tap()
+        let gone = done.waitForNonExistence(timeout: patience)
+        try hinge.shot("beside-details-gone")
+        XCTAssertTrue(gone, "the details of a poo that's gone stay up")
     }
 
     /// A real iPhone Duo, folded by Device Hub: open wide it is a book with the wheel on the left page and the feed on

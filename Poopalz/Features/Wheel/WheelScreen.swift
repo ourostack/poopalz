@@ -181,8 +181,8 @@ struct WheelScreen: View {
                 .accessibilityIdentifier("wheel.howWasIt")
                 .transition(.identity)
             }
-            if !model.outbox.isEmpty {
-                Label(model.outbox.count == 1 ? "1 drop waiting to tell your pals" : "\(model.outbox.count) drops waiting to tell your pals",
+            if model.waitingToTell > 0 {
+                Label(model.waitingToTell == 1 ? "1 drop waiting to tell your pals" : "\(model.waitingToTell) drops waiting to tell your pals",
                       systemImage: "tray.and.arrow.up")
                     .font(.poopalz(.footnote, weight: .semibold))
                     .foregroundStyle(Palette.muted)

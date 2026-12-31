@@ -122,6 +122,15 @@ describe("who ends up where", () => {
     }
   });
 
+  it("does it at the very same moment when one of them was slow to get here", async () => {
+    for (let i = 0; i < 5; i++) {
+      const pair = await chain("Riley", "Jordan");
+      const drops = await Promise.all(pair.map((who, n) => send(who, n ? { at: new Date(Date.now() - 30_000).toISOString() } : {})));
+      const phones = await Promise.all(pair.map((who, n) => enter(who, drops[n])));
+      await soon(() => expect(phones.map((phone) => phone.others)).toEqual([["Jordan goodOl"], ["Riley goodOl"]]));
+    }
+  });
+
   it("says nobody is there until their phone is", async () => {
     const [riley, jordan, sam] = await chain("Riley", "Jordan", "Sam");
     const one = await poop(riley);
@@ -152,7 +161,7 @@ describe("who ends up where", () => {
     expect((await poop(ari)).others).toEqual(["One goodOl"]);
   });
 
-  it("gives you your own when a pal didn't tell you, you didn't tell them, or yours went late", async () => {
+  it("gives you your own when a pal didn't tell you, you didn't tell them, or yours waited in the outbox", async () => {
     const [riley, jordan, sam] = await people("Riley", "Jordan", "Sam");
     await palUp(riley, jordan);
     await palUp(riley, sam);
@@ -161,8 +170,18 @@ describe("who ends up where", () => {
     expect((await poop(sam, { to: [riley.id] })).others).toEqual(["Riley goodOl"]);
     const [a, b] = await chain("A", "B");
     await poop(a);
-    await send(b, { at: new Date().toISOString() });
+    await send(b, { at: new Date().toISOString(), loo: undefined });
     expect(await looOf(b)).toBeUndefined();
+  });
+
+  it("still seats a first try that was slow to start, at the time it happened", async () => {
+    const [a, b] = await chain("A", "B");
+    const there = await poop(a);
+    const at = new Date(Date.now() - 180_000).toISOString();
+    const slow = await poop(b, { at });
+    expect(slow.hi.loo).toBe(there.hi.loo);
+    const { items } = (await call("/v1/feed", { token: a.token })).body;
+    expect(items.find((item: { id: string }) => item.id === slow.drop).at).toBe(at);
   });
 
   it("lets a pal in on any drop there, to the same loo", async () => {
