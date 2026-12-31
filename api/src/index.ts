@@ -442,8 +442,7 @@ async function createDrop(c: Ctx): Promise<Response> {
     if (body.with !== undefined || landed?.now) seated = await goToo(c.env, account, mine, told, body.at !== undefined && body.loo === undefined);
     // Not in there any more: everybody else has just flushed, or their line is down.
     if (!seated && body.loo !== undefined && told.length > 0) {
-      // By when it got here, or it would miss a pal who sat down while it waited.
-      seated = await goIn(c.env, account, { ...mine, at: arrived }, { v: 2, strangers: body.loo === "anyone", anyKind: anyKind(c) });
+      seated = await goIn(c.env, account, mine, { v: 2, strangers: body.loo === "anyone", anyKind: anyKind(c) });
     }
   };
   const answering = body.with ?? body.too;
@@ -455,8 +454,8 @@ async function createDrop(c: Ctx): Promise<Response> {
   } catch (err) {
     console.error("loo failed", err);
   }
-  // Somebody whose 🚨 has landed was in there already.
-  await tell(c, account, mine, landed?.now && landed.words ? { ...says, words: landed.words } : says, toTell, seated, because, landed?.now === true);
+  // Somebody whose 🚨 has landed was in there already. How it ended is news from now, or it would count as older than the 🚨.
+  await tell(c, account, landed?.now ? { ...mine, at: arrived } : mine, landed?.now && landed.words ? { ...says, words: landed.words } : says, toTell, seated, because, landed?.now === true);
   if (landed?.now) {
     later(c, () => addOne(db, "brewed_landed"));
     return json({ drop: answer(c, landed, account.name) }, 201);

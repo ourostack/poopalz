@@ -122,6 +122,15 @@ describe("who ends up where", () => {
     }
   });
 
+  it("does it at the very same moment when one of them was slow to get here", async () => {
+    for (let i = 0; i < 5; i++) {
+      const pair = await chain("Riley", "Jordan");
+      const drops = await Promise.all(pair.map((who, n) => send(who, n ? { at: new Date(Date.now() - 30_000).toISOString() } : {})));
+      const phones = await Promise.all(pair.map((who, n) => enter(who, drops[n])));
+      await soon(() => expect(phones.map((phone) => phone.others)).toEqual([["Jordan goodOl"], ["Riley goodOl"]]));
+    }
+  });
+
   it("says nobody is there until their phone is", async () => {
     const [riley, jordan, sam] = await chain("Riley", "Jordan", "Sam");
     const one = await poop(riley);
