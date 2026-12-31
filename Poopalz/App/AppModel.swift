@@ -835,7 +835,7 @@ final class AppModel {
     private func showLog() {
         // Nobody is here, and the loose log is already someone's, or may be.
         let isLoose = saver.file.url == logFile.loose.url
-        let hidden = isLoose && (!looseIsKnown || logID == nil && defaults.string(forKey: Keys.looseOwner) != nil)
+        let hidden = isLoose && (!looseIsKnown || logID == nil && (looseNext ?? defaults.string(forKey: Keys.looseOwner)) != nil)
         var new = hidden ? GutLog() : saver.log
         // Some of it may be waiting to go back in someone's.
         if isLoose, !new.entries.isEmpty { new.leaveOut(looseHad) }
@@ -865,14 +865,20 @@ final class AppModel {
             let isErasing = savers[logFile.loose.url]?.erasing == true
             let isEmptied = isErasing && savers[logFile.loose.url]?.log == GutLog()
             if isHere(logFile.loose), !isEmptied {
-                if defaults.string(forKey: Keys.looseOwner) == nil { defaults.set(id, forKey: Keys.looseOwner) } else if isErasing { looseNext = looseNext ?? id }
+                if isErasing {
+                    looseNext = looseNext ?? id
+                } else if defaults.string(forKey: Keys.looseOwner) == nil {
+                    defaults.set(id, forKey: Keys.looseOwner)
+                }
             }
         }
         logID = id
         let own = file(of: id)
         if isNew { use(own) }
         // Builds up to 27 could leave a log on its shelf and call the main file its owner's.
-        let others = [logFile.shelf(for: id), isTidy && defaults.string(forKey: Keys.looseOwner) == id ? logFile.loose : nil].compactMap(\.self)
+        // While its old file is being deleted, all that's in the loose log is what was logged since.
+        let looseIsFor = savers[logFile.loose.url]?.erasing == true ? looseNext : defaults.string(forKey: Keys.looseOwner)
+        let others = [logFile.shelf(for: id), isTidy && looseIsFor == id ? logFile.loose : nil].compactMap(\.self)
         for file in others where file.url != own.url && isHere(file) { fold(file, into: saver) }
         if isNew { backUpLog() }
     }
@@ -947,11 +953,8 @@ final class AppModel {
         if done.isEmpty { return unsaved.isEmpty }
         if done != ids {
             loose.change { $0.leaveOut(done) }
-        } else if owner != nil {
-            erase(loose)
         } else {
-            // It may be someone's by the time the file is gone, with something new in it, and stays theirs.
-            loose.erase()
+            erase(loose)
         }
         return unsaved.isEmpty
     }
@@ -991,6 +994,8 @@ final class AppModel {
             guard await mine.saved() else { return }
             let other = saver(of: file)
             guard !other.unread, other.log == found else { return letGo(of: other) }
+            // They have all of it now, so what's logged from here on may be someone else's.
+            if other.erasing, other.file.url == logFile.loose.url { looseNext = nil }
             erase(other)
         }
     }
@@ -1013,8 +1018,9 @@ final class AppModel {
                 // Already gone on the server.
             }
         }
-        // If someone else has signed in meanwhile, the rest of this phone is theirs.
-        let erasing = [account == nil || account?.id == id ? wipeLocal() : nil, id.map { forgetKept(for: $0) }]
+        // If someone else has signed in meanwhile, the rest of this phone is theirs, even once they've signed out again.
+        let isStillTheirs = account?.id == id || account == nil && logID == id
+        let erasing = [isStillTheirs ? wipeLocal() : nil, id.map { forgetKept(for: $0) }]
         for files in erasing { await files?.value }
     }
 

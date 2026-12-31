@@ -3746,6 +3746,26 @@ struct AppModelTests {
         #expect(try savedLog(of: "guest").entries.map(\.type) == [.coffee])
     }
 
+    /// Ari's account is slow to go. Ari signs out, and a guest comes and goes before it has.
+    @Test func aSlowDeletionLeavesTheNextPersonsLogAlone() async throws {
+        let fake = service(for: "ari")
+        let model = try await ariLogsOne(fake)
+        await fake.holdDeletion()
+        let deleting = Task { try await model.deleteAccount() }
+        try await wait { await fake.isDeleting }
+        await model.signOut()
+        try await signsIn("guest", model, fake)
+        model.logPrivately(.pizza)
+        await model.logSaved()
+        await model.signOut()
+        await fake.letDeletionGo()
+        try await deleting.value
+        #expect(!keepsLog(of: "ari"))
+        #expect(try savedLog(of: "guest").entries.map(\.type) == [.pizza])
+        try await signsIn("guest", model, fake)
+        #expect(model.log.entries.map(\.type) == [.pizza])
+    }
+
     @Test func aLogThatCannotBeDeletedIsNeverSeenAgain() async throws {
         let fake = service(for: "ari")
         let model = try await ariLogsOne(fake)
@@ -4051,6 +4071,7 @@ struct AppModelTests {
         try await signsIn("guest", model, fake)
         await model.syncLog()
         #expect(!model.log.entries.contains { $0.type == .coffee })
+        #expect(try savedLog(of: "guest").entries.map(\.type) == [.beer], "It would go if the app closed before the old file has")
         if deletesAgain { await model.forgetDeletedAccounts() }
         try keepsLoose(false)
         await model.syncLog()
@@ -4076,6 +4097,34 @@ struct AppModelTests {
         #expect(model.log.entries.map(\.type) == [.pizza])
         #expect(!mainLog.loose.exists && !mainLog.shelf(for: "guest").exists)
         #expect(try savedLog(of: "bo").entries.map(\.type) == [.pizza])
+    }
+
+    /// The same, but the loose file is an older build's, which didn't say it was Ari's.
+    @Test(arguments: [false, true]) func whatIsLoggedAfterAnAccountGoesIsNeverStillIts(duringItsSave: Bool) async throws {
+        try anOlderBuildLeftAris(oldCoffee, onAShelf: true)
+        try keepsLoose(true)
+        defer { try? keepsLoose(false) }
+        let fake = service(for: "guest")
+        let model = self.model(fake)
+        model.logPrivately(.beer)
+        await until { !model.isSaving }
+        #expect(model.log.entries.map(\.type) == [.beer])
+        if duringItsSave { logFiles.shut() }
+        try await signsIn("guest", model, fake)
+        let deleting = Task { try await model.deleteAccount() }
+        await until { model.account == nil }
+        model.logPrivately(.pizza)
+        #expect(model.log.entries.map(\.type) == [.pizza])
+        try await signsIn("bo", model, fake)
+        try keepsLoose(false)
+        logFiles.open()
+        try await deleting.value
+        await model.syncLog()
+        await until { model.log.count == 1 && !mainLog.loose.exists && !mainLog.shelf(for: "guest").exists }
+        #expect(model.log.entries.map(\.type) == [.pizza])
+        #expect(!mainLog.loose.exists && !mainLog.shelf(for: "guest").exists)
+        #expect(try savedLog(of: "bo").entries.map(\.type) == [.pizza])
+        #expect(try savedLog(of: "ari").entries.map(\.id) == [oldCoffee.id])
     }
 
     /// Ari has two files and only the shelf can be read when Ari's account goes, so it's all that ever says what was Ari's.
