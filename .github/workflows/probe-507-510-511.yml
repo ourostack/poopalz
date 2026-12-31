@@ -1,0 +1,39 @@
+name: Probe 507, 510 and 511
+on: { push: { branches: [probe/507-510-511] } }
+permissions: { contents: read }
+jobs:
+  look:
+    runs-on: macos-26
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/select-xcode
+      - run: |
+          set +e -uo pipefail
+          mkdir -p out
+          (cd Packages/PoopalzCore && swift test > ../../out/core.txt 2>&1); echo "core exit $?"; grep -E "error:|✘|Test run" out/core.txt | cut -c1-600 | tail -20
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/x.sh" https://raw.githubusercontent.com/ourostack/ouro-ui-apple/c033da3a75dcb42bddb8e678777a69ac922a3212/scripts/install-xcodegen.sh
+          bash "$RUNNER_TEMP/x.sh" --prefix "$RUNNER_TEMP/xcodegen"; export PATH="$RUNNER_TEMP/xcodegen/bin:$PATH"
+          xcodegen generate
+          PHONE="iPhone 17"
+          xcrun simctl list runtimes -j > "$RUNNER_TEMP/rt.json"
+          RT="$(jq -r --arg p "$PHONE" '[.runtimes[]|select(.isAvailable and .platform=="iOS" and any(.supportedDeviceTypes[]; .name==$p))|. + {v:(.version|split(".")|map(tonumber))}] | max_by(.v).bundlePath' "$RUNNER_TEMP/rt.json")"
+          SIM="$(xcrun simctl create probe "$PHONE" "$RT")"; echo "$RT $SIM"
+          xcrun simctl boot "$SIM"; xcrun simctl bootstatus "$SIM" -b >/dev/null
+          D=(-project Poopalz.xcodeproj -scheme Poopalz -destination "id=$SIM" CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO)
+          say() { grep -E "error:|✘|Test run|^Test Case.*(passed|failed)" "$1" | cut -c1-600 | sort -u | tail -40; }
+          xcodebuild build-for-testing -quiet "${D[@]}" > out/build.txt 2>&1; echo "build exit $?"; grep "error:" out/build.txt | sort -u | head -30
+          xcodebuild test-without-building "${D[@]}" -only-testing:PoopalzTests/AppModelTests -only-testing:PoopalzTests/InviteTexterTests > out/unit.txt 2>&1; echo "unit exit $?"; say out/unit.txt
+          U=PoopalzUITests/FirstDropUITests
+          for look in light dark; do
+            xcrun simctl ui "$SIM" appearance $look
+            xcodebuild test-without-building "${D[@]}" -only-testing:$U/testAPastedInviteNobodyCouldCheck -only-testing:$U/testPicksNobodyCouldCheck -only-testing:$U/testAnInviteSurvivesTheInstall -only-testing:$U/testPalsAskingAndWaiting -resultBundlePath out/T.xcresult > out/$look.txt 2>&1; echo "$look exit $?"; say out/$look.txt
+            bash pictures.sh out/T.xcresult out/$look; rm -rf out/T.xcresult
+          done
+          echo "=== 507 without its fix: this should fail"
+          sed -i '' 's/owner == id ? wipeLocal()/account == nil || account?.id == id ? wipeLocal()/' Poopalz/App/AppModel.swift; git diff --stat -- Poopalz | cat
+          xcodebuild test "${D[@]}" -only-testing:PoopalzTests/AppModelTests > out/without.txt 2>&1; echo "without exit $?"; say out/without.txt
+          true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: probe, path: out, retention-days: 7 }
