@@ -35,6 +35,7 @@ public class ToiletTest {
             phone.executeShellCommand("cmd uimode night " + (look.equals("dark") ? "yes" : "no"));
             phone.executeShellCommand("am start -W -n com.poopalz.pages/.PagesActivity");
             see("dropped a stanky one · 6 minutes ago");
+            see("“Open a window. Open them all.”");
             see("🙌 Maya");
             picture(look);
             press("React 🙌");

@@ -10,6 +10,7 @@ import XCTest
         app.launch()
         see(app.staticTexts["🙌 Maya"])
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "dropped a stanky one · [67] minutes ago")).firstMatch.exists)
+        see(app.staticTexts["“Open a window. Open them all.”"])
         picture(look)
         press("React 🙌")
         see(app.staticTexts["🙌 You, Maya"])
