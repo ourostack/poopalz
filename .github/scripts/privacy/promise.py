@@ -45,7 +45,7 @@ def keeps_more(pattern, now, before):
     return bool(counts[0] - counts[1])
 
 
-def shared(ref): return re.findall(r'"([^"]*)"', at(ref, SHARED))
+def shared(ref): return re.findall(r"^export .*", at(ref, SHARED), re.M)
 
 
 def git(*args): return subprocess.run(["git", "-c", "core.quotePath=false", *args], check=True, capture_output=True, text=True).stdout
