@@ -13,12 +13,84 @@ final class SitePicturesUITests: XCTestCase {
         takeAll(ProcessInfo.processInfo.environment["POOPALZ_SITE_PICTURES_NIGHT"] == "1" ? "-night" : "")
     }
 
-    private func takeAll(_ suffix: String) {
+    /// The app's other pages, which stand beside the shared ones: https://github.com/ourostack/poopalz/blob/pages-side-by-side/README.md.
+    /// Each is named after its page's `file` in pages/pages.json, in small letters. The sites show none of them.
+    func testTakeTheOtherPages() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["POOPALZ_SITE_PICTURES"] == "1", "site-pictures.yml runs this")
+        continueAfterFailure = false
+        let suffix = ProcessInfo.processInfo.environment["POOPALZ_SITE_PICTURES_NIGHT"] == "1" ? "-night" : ""
+        func take(_ name: String, showing: XCUIElement) {
+            XCTAssertTrue(showing.waitForExistence(timeout: patience), "\(name) didn't open")
+            self.take(name + suffix)
+        }
+
+        let new = XCUIApplication()
+        new.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES"]
+        new.launch()
+        take("firstrun", showing: new.buttons["onboarding.start"])
+        new.terminate()
+
+        let app = launch()
+        XCTAssertTrue(app.buttons["wheel.drop"].firstMatch.waitForExistence(timeout: patience), "the wheel didn't open")
+        open("Pals", in: app)
+        take("pallist", showing: app.buttons["pals.addButton"].firstMatch)
+
+        open("Me", in: app)
+        take("me", showing: app.buttons["me.settings"])
+        press("me.review", in: app)
+        take("yourreview", showing: app.descendants(matching: .any)["review.share"].firstMatch)
+        press("review.close", in: app)
+        press("me.settings", in: app)
+        take("settings", showing: app.switches["me.backup"].firstMatch)
+        press("settings.pooping", in: app)
+        take("poopingask", showing: app.staticTexts["pooping.title"])
+        app.terminate()
+
+        app.launch()
+        open("Me", in: app)
+        press("me.ideas", in: app)
+        take("ideas", showing: app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Ideas")).firstMatch)
+        app.terminate()
+
+        app.launch()
+        open("Me", in: app)
+        press("Export my log", in: app)
+        take("export", showing: app.buttons["Share PDF"].firstMatch)
+        app.terminate()
+
+        app.launch()
+        open("Feed", in: app)
+        press("feed.meToo", in: app)
+        take("metoo", showing: app.staticTexts["Tell all your pals"])
+        app.terminate()
+
+        app.launch()
+        open("Feed", in: app)
+        press("feed.react", in: app)
+        press("react.draw", in: app)
+        take("drawing", showing: app.descendants(matching: .any)["draw.paper"])
+        app.terminate()
+    }
+
+    private func press(_ id: String, in app: XCUIApplication) {
+        let button = app.descendants(matching: .any)[id].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: patience), "there's no \(id)")
+        for _ in 0..<6 where !button.isHittable { app.swipeUp() }
+        waitUntilStill(button)
+        button.tap()
+    }
+
+    private func launch() -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES",
                                "-PoopalzSeedPals", "YES", "-PoopalzSeedLog", "YES",
                                "-PoopalzLine", "0", "-PoopalzNow", "2026-12-28T12:00:00Z"]
         app.launch()
+        return app
+    }
+
+    private func takeAll(_ suffix: String) {
+        let app = launch()
 
         // "The app's wheel, with the poo waiting in the middle and a Send button that goes to all three pals"
         let send = app.buttons["wheel.drop"].firstMatch
