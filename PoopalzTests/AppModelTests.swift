@@ -3937,6 +3937,13 @@ struct AppModelTests {
         #expect(model.log.entries.allSatisfy { $0.type == .beer })
         #expect(try mainLog.loose.load().entries.contains { $0.id == oldCoffee.id }, "Nothing on the phone has the coffee now")
         try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: shelf)
+        // Next time, Ari's log can't even be read.
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: shelf)
+        let locked = self.model(fake)
+        await locked.syncLog()
+        await until { !locked.isSaving }
+        #expect(try mainLog.loose.load().entries.contains { $0.id == oldCoffee.id }, "Nothing on the phone has the coffee now")
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: shelf)
         let again = self.model(fake)
         await until { !mainLog.loose.exists }
         #expect(!mainLog.loose.exists)
@@ -3982,6 +3989,23 @@ struct AppModelTests {
         #expect(Set(model.log.entries.map(\.type)) == (logsOne ? [.beer, .pizza] : [.beer]))
     }
 
+    /// The loose log is unlocked while something new is being saved in it, and the sync that follows is already waiting for that.
+    @Test func aLooseLogShowsAsSoonAsItsSaveSaysWhatIsInIt() async throws {
+        try anOlderBuildLeftAris(oldCoffee, onAShelf: true)
+        try mainLog.loose.save(GutLog(entries: [oldCoffee, laterBeer]))
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: mainLog.loose.url.path)
+        let model = model(service(for: "guest"))
+        logFiles.shut()
+        model.logPrivately(.pizza)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: mainLog.loose.url.path)
+        // The sync comes three seconds after a change, and nothing else would look again.
+        try await Task.sleep(for: .seconds(4))
+        #expect(model.log.count == 0)
+        logFiles.open()
+        await until { model.log.count == 2 }
+        #expect(Set(model.log.entries.map(\.type)) == [.beer, .pizza])
+    }
+
     /// The folder can't be listed, so nobody can tell who has a log in it.
     @Test(arguments: Coffee.allCases) func aFolderThatCantBeListedNeverMeansNobodyHadIt(ari: Coffee) async throws {
         try anOlderBuildLeftAris(oldCoffee, alsoHad: ari != .neverHad, onAShelf: true, deleted: ari == .deleted)
@@ -4018,7 +4042,7 @@ struct AppModelTests {
     }
 
     /// Ari's account has gone, but not the loose file it left. The next to sign in gets only what was logged since.
-    @Test func whatNobodyLoggedDuringADeleteGoesToTheNextToSignIn() async throws {
+    @Test(arguments: [false, true]) func whatNobodyLoggedDuringADeleteGoesToTheNextToSignIn(deletesAgain: Bool) async throws {
         let fake = service(for: "ari")
         let model = try await ariLeavesALooseFile(fake)
         defer { try? keepsLoose(false) }
@@ -4027,6 +4051,7 @@ struct AppModelTests {
         try await signsIn("guest", model, fake)
         await model.syncLog()
         #expect(!model.log.entries.contains { $0.type == .coffee })
+        if deletesAgain { await model.forgetDeletedAccounts() }
         try keepsLoose(false)
         await model.syncLog()
         await until { model.log.count == 1 && !mainLog.loose.exists }
@@ -4134,10 +4159,28 @@ struct AppModelTests {
         #expect(try savedLog(of: "guest").count == 0)
     }
 
-    private func damageAris() throws {
-        let shelf = mainLog.shelf(for: "ari").url
-        try (Data(contentsOf: shelf).dropLast() + Data("oops".utf8)).write(to: shelf)
-        #expect(throws: (any Error).self) { try mainLog.shelf(for: "ari").load() }
+    private func damageAris(_ file: GutLogFile? = nil) throws {
+        let file = file ?? mainLog.shelf(for: "ari")
+        try (Data(contentsOf: file.url).dropLast() + Data("oops".utf8)).write(to: file.url)
+        #expect(throws: (any Error).self) { try file.load() }
+    }
+
+    /// Older builds could leave Ari two files. Both are damaged, and only one says whether the coffee was deleted.
+    @Test(arguments: [false, true]) func aDeletionInOneOfYourFilesHoldsForBoth(deleted: Bool) async throws {
+        try anOlderBuildLeftAris(oldCoffee, alsoHad: deleted, deleted: deleted)
+        try mainLog.shelf(for: "ari").save(GutLog(entries: [oldCoffee]))
+        try damageAris(mainLog)
+        try damageAris()
+        let fake = service(for: "guest")
+        let model = try await signIn(as: "guest", on: fake)
+        await model.syncLog()
+        await until { !mainLog.loose.exists }
+        #expect(!mainLog.loose.exists && model.log.count == 0)
+        await model.signOut()
+        try await signsIn("ari", model, fake)
+        await model.syncLog()
+        #expect(model.log.entries.map(\.id) == (deleted ? [] : [oldCoffee.id]))
+        #expect(try savedLog(of: "ari").entries.map(\.id) == (deleted ? [] : [oldCoffee.id]))
     }
 
     /// A damaged log still holds the ids of what was in it, so its owner gets back what they hadn't deleted, and nobody else does.

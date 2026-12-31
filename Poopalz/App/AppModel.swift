@@ -732,6 +732,11 @@ final class AppModel {
         let files = isTidy ? all : all.filter { $0.url != logFile.loose.url && $0.isReadable && logFile.loose.isReadable }
         let theirs = files.map(saver(of:))
         for one in theirs {
+            // Tried before, and what's in it now was logged since.
+            if one.erasing, one.file.url == logFile.loose.url {
+                one.retry()
+                continue
+            }
             privatePictures.delete(one.log.entries.map(\.id))
             erase(one)
         }
@@ -803,6 +808,8 @@ final class AppModel {
 
     private func heard(from one: SavedLog) {
         if one === saver { showLog() }
+        // Its save may have been all that was in the way.
+        if !looseIsKnown, one.file.url == logFile.loose.url, !one.busy, !one.failed { Task { claimLog() } }
         if isSaving {
             savingTime = savingTime ?? ExtraTime()
         } else {
@@ -905,26 +912,30 @@ final class AppModel {
         let others = Set((shelved ?? []) + [main].compactMap(\.self)).subtracting([owner].compactMap(\.self))
         // Its owner last, once it's known what is someone else's.
         for id in Array(others) + [owner].compactMap(\.self) {
-            for file in [logFile.shelf(for: id), id == main ? logFile : nil].compactMap(\.self) {
-                guard let found = try? file.mentions(of: ids) else { isKnown = false; continue }
-                // The rest of its owner's is about to go in theirs anyway.
-                had.formUnion(id == owner ? found.deleted : found.all)
-                let live = found.all.subtracting(found.deleted).intersection(had)
-                guard !live.isEmpty else { continue }
-                let own = saver(of: file)
-                // A damaged log had them. These may be the last copies, so they stay here until they're safely back in theirs.
-                let lost = live.subtracting((try? file.load())?.ids ?? [])
-                if !own.erasing, !lost.isEmpty {
-                    unsaved.formUnion(lost)
-                    if !lost.isSubset(of: own.log.ids) { giveBack(lost, of: loose.log, to: own) }
-                }
-                letGo(of: own)
+            let files = [logFile.shelf(for: id), id == main ? logFile : nil].compactMap(\.self)
+            guard let found = try? files.map({ try $0.mentions(of: ids) }) else { isKnown = false; continue }
+            // Deleted from one of theirs is deleted from them all.
+            let deleted = found.reduce(into: Set()) { $0.formUnion($1.deleted) }
+            var live = found.reduce(into: Set()) { $0.formUnion($1.all) }.subtracting(deleted)
+            had.formUnion(deleted)
+            // The rest of its owner's is about to go in theirs anyway.
+            if id != owner { had.formUnion(live) }
+            live.formIntersection(had)
+            guard !live.isEmpty else { continue }
+            // A damaged log had them. These may be the last copies, so they stay here until they're safely back in theirs.
+            let lost = files.reduce(into: live) { $0.subtract((try? $1.load())?.ids ?? []) }
+            let own = saver(of: file(of: id))
+            if !own.erasing, !lost.isEmpty {
+                unsaved.formUnion(lost)
+                if !lost.isSubset(of: own.log.ids) { giveBack(lost, of: loose.log, to: own) }
             }
+            letGo(of: own)
         }
         looseIsKnown = isKnown
         looseHad.formUnion(had)
+        guard isKnown else { return false }
         let done = had.subtracting(unsaved)
-        if done.isEmpty { return isKnown && unsaved.isEmpty }
+        if done.isEmpty { return unsaved.isEmpty }
         if done != ids {
             loose.change { $0.leaveOut(done) }
         } else if owner != nil {
@@ -933,7 +944,7 @@ final class AppModel {
             // It may be someone's by the time the file is gone, with something new in it, and stays theirs.
             loose.erase()
         }
-        return isKnown && unsaved.isEmpty
+        return unsaved.isEmpty
     }
 
     private func giveBack(_ ids: Set<String>, of loose: GutLog, to own: SavedLog) {
