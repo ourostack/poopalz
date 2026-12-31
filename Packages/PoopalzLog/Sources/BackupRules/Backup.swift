@@ -9,6 +9,8 @@ import PoopalzRules
 /// Brings one account's log and its locked backup together, by the rules in api/LOG-FORMAT.md.
 /// It does nothing itself. It asks for one thing at a time, and each answer says how that went. Anything it can't be sure
 /// of ends the job, so a backup it can't open, or doesn't know it can't, is never replaced.
+/// Run one job per account at a time. When you erase what this device keeps for an account, drop its job as well: do nothing
+/// more that it asked for, or some of what you erased comes back.
 public struct Backup {
     /// What this device remembers about the account's backup.
     public struct Memory: Codable, Equatable, Sendable {
@@ -98,8 +100,6 @@ public struct Backup {
         case recalling, fetching, noticing(Locked), readingKey(Locked), readingFirstKey, makingKey, savingKey(Data), rememberingKey
         case uploading(GutLog, keyID: String), rememberingUpload(GutLog), keeping(GutLog), noticingAnother
         case deleting, ending(Ending)
-        /// They signed out with a save on its way. It's written down for them, unless what this device knew has been erased.
-        case leaving
         /// Starting over: what went wrong, while it looks at what the server has now.
         case checking(keyID: String, wasRefused: Bool, problem: String), checkingKey(Locked, wasRefused: Bool, problem: String)
     }
@@ -190,15 +190,14 @@ public struct Backup {
         }
     }
 
+    /// What the server did with a save that was on its way as they signed out is still written down for them.
     private mutating func leave(_ answer: Answer) -> Next {
         switch (step, answer) {
         case (.uploading(_, let keyID), .uploaded(let version)): (memory.keyID, memory.version) = (keyID, version)
         case (.uploading, .changed) where memory.version == nil: memory.version = 0
-        case (.leaving, .recalled(let known)) where known != nil: return remember(then: .ending(.signedOut))
         default: return .finished(.signedOut)
         }
-        step = .leaving
-        return .ask(.recall)
+        return remember(then: .ending(.signedOut))
     }
 
     private mutating func fetch() -> Next {

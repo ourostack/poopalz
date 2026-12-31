@@ -342,10 +342,16 @@ private struct Merges: Decodable {
         one.log = GutLog(entries: [poo(1)])
         #expect(one.run(.sync) == .off, "It was stopped, so it doesn't come back")
 
-        let erased = Device(Server(), [poo(1)])
-        erased.after = { if case .upload = $0 { (erased.log, erased.memory) = (nil, nil) } }
-        #expect(erased.run(.sync) == .signedOut)
-        #expect(erased.memory == nil)
+        let first = Device(server, [poo(2)]), late = Device(server, [poo(3)])
+        late.after = { ask in
+            if ask == .fetch { first.run(.sync) }
+            if case .upload = ask { late.log = nil }
+        }
+        #expect(late.run(.sync) == .signedOut)
+        first.run(.turnOff)
+        late.after = { _ in }
+        late.log = GutLog(entries: [poo(3)])
+        #expect(late.run(.sync) == .off)
     }
 
     @Test func stoppingGoesOnAfterSigningOut() {
