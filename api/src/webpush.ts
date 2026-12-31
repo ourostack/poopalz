@@ -10,6 +10,8 @@ const SERVICES = /^fcm\.googleapis\.com$|\.(?:push\.apple|push\.services\.mozill
 export function readEndpoint(value: unknown): string | undefined {
   if (typeof value !== "string" || value.length > 2048 || !URL.canParse(value)) return undefined;
   const url = new URL(value);
+  // It's never sent, so with it one browser could be here many times.
+  url.hash = "";
   return url.protocol === "https:" && !url.port && !url.username && !url.password && SERVICES.test(url.hostname) ? url.href : undefined;
 }
 

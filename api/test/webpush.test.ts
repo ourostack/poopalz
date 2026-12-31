@@ -56,6 +56,7 @@ describe("pushes to browsers", () => {
       expect(await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, publicKey, bytes(signature), new TextEncoder().encode(`${head}.${claims}`))).toBe(true);
       const { aud, exp, sub } = JSON.parse(new TextDecoder().decode(bytes(claims)));
       expect([aud, sub]).toEqual([new URL(url).origin, "https://poopalz.com"]);
+      expect(exp - Date.now() / 1000).toBeGreaterThan(3600);
       expect(exp - Date.now() / 1000).toBeLessThan(86_400);
     }
   });
@@ -111,6 +112,15 @@ describe("pushes to browsers", () => {
     expect((await call("/v1/devices", { token: a.token, body: { subscription: null } })).body.error.code).toBe("invalid_subscription");
     expect((await register(a, SAFARI, env, { p256dh: browser.keys.p256dh })).body.error.code).toBe("invalid_keys");
     expect(await devices(a.id)).toEqual([]);
+  });
+
+  it("keeps each browser once, and only somebody's newest ten", async () => {
+    const a = await account();
+    for (const part of ["#1", "#2", ""]) expect((await register(a, SAFARI + part)).body).toEqual({ device: { endpoint: SAFARI } });
+    expect(await devices(a.id)).toHaveLength(1);
+    await call("/v1/devices", { token: a.token, body: { apnsToken: "cd".repeat(32) } });
+    for (let n = 10; n < 21; n++) await register(a, `${CHROME}${n}`);
+    expect((await devices(a.id)).map((d) => d.token)).toEqual(["cd".repeat(32), ...Array.from({ length: 10 }, (_, n) => `${CHROME}${n + 11}`)]);
   });
 
   it("goes with whoever registers it last, with its new keys, and is forgotten", async () => {

@@ -18,6 +18,9 @@ const ascii = (words: string) => [...words].map((char) => char.charCodeAt(0));
 export async function unlock({ keys, privateKey }: Receiver, locked: Uint8Array): Promise<string> {
   const salt = locked.slice(0, 16);
   const size = locked[20];
+  // A browser refuses a record longer than the header says.
+  const record = new DataView(locked.buffer, locked.byteOffset).getUint32(16);
+  if (record < 18 || locked.length - 21 - size > record) throw new Error("the record is longer than it says");
   const sender = locked.slice(21, 21 + size);
   const from = await crypto.subtle.importKey("raw", sender, P256, false, []);
   const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: "ECDH", public: from } as unknown as SubtleCryptoDeriveKeyAlgorithm, privateKey, 256));

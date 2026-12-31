@@ -230,17 +230,23 @@ async function readDevice(body: Record<string, unknown>): Promise<Device> {
   return { apns_token: apnsToken, environment };
 }
 
+/** Nobody has more browsers than this, and each one makes everybody's push to them slower. */
+const MOST_BROWSERS = 10;
+
 async function putDevice(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
   const device = await readDevice(await readJson(c.request));
   // A token belongs to one install; if it moved accounts, it moves with it.
-  await c.env.DB.prepare(
+  const db = c.env.DB;
+  const put = db.prepare(
     `INSERT INTO devices (apns_token, account_id, environment, updated_at, keys) VALUES (?1, ?2, ?3, ?4, ?5)
      ON CONFLICT(apns_token) DO UPDATE SET account_id = excluded.account_id,
        environment = excluded.environment, updated_at = excluded.updated_at, keys = excluded.keys`,
   )
-    .bind(device.apns_token, account.id, device.environment, nowIso(), device.keys ?? null)
-    .run();
+    .bind(device.apns_token, account.id, device.environment, nowIso(), device.keys ?? null);
+  const drop = db.prepare(`DELETE FROM devices WHERE account_id = ?1 AND environment = 'web' AND apns_token NOT IN
+    (SELECT apns_token FROM devices WHERE account_id = ?1 AND environment = 'web' ORDER BY updated_at DESC, rowid DESC LIMIT ${MOST_BROWSERS})`).bind(account.id);
+  await db.batch(device.environment === "web" ? [put, drop] : [put]);
   later(c, () => sendMissed(c.env, account.id, device));
   const { apns_token: token, environment } = device;
   return json({ device: environment === "fcm" ? { fcmToken: token } : environment === "web" ? { endpoint: token } : { apnsToken: token, environment } }, 201);
