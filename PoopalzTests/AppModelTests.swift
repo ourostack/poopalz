@@ -4059,6 +4059,45 @@ struct AppModelTests {
         #expect(try savedLog(of: "guest").entries.map(\.type) == [.beer])
     }
 
+    /// The guest's account goes too, before Ari's file has. What's logged after that is Bo's.
+    @Test func whatIsLoggedAfterASecondAccountGoesIsTheNextPersons() async throws {
+        let fake = service(for: "ari")
+        let model = try await ariLeavesALooseFile(fake)
+        defer { try? keepsLoose(false) }
+        try await model.deleteAccount()
+        model.logPrivately(.beer)
+        try await signsIn("guest", model, fake)
+        try await model.deleteAccount()
+        model.logPrivately(.pizza)
+        try await signsIn("bo", model, fake)
+        try keepsLoose(false)
+        await model.syncLog()
+        await until { model.log.count == 1 && !mainLog.loose.exists }
+        #expect(model.log.entries.map(\.type) == [.pizza])
+        #expect(!mainLog.loose.exists && !mainLog.shelf(for: "guest").exists)
+        #expect(try savedLog(of: "bo").entries.map(\.type) == [.pizza])
+    }
+
+    /// Ari has two files and only the shelf can be read when Ari's account goes, so it's all that ever says what was Ari's.
+    @Test(arguments: Coffee.allCases) func whatOneOfYourFilesSaysOutlivesIt(ari: Coffee) async throws {
+        try anOlderBuildLeftAris(oldCoffee, alsoHad: ari != .neverHad, onAShelf: true, deleted: ari == .deleted)
+        defaults.set("ari", forKey: "poopalz.logOwner")
+        try mainLog.save(GutLog(entries: [laterBeer]))
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: mainLog.url.path)
+        let fake = service(for: "guest")
+        let model = try await signIn(as: "guest", on: fake)
+        await fake.deleteElsewhere("ari")
+        await model.forgetDeletedAccounts()
+        #expect(!mainLog.shelf(for: "ari").exists)
+        #expect(model.log.count == 0 && mainLog.loose.exists)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: mainLog.url.path)
+        await model.syncLog()
+        await until { !mainLog.loose.exists }
+        #expect(!mainLog.loose.exists)
+        #expect(model.log.entries.map(\.id) == (ari == .neverHad ? [oldCoffee.id] : []))
+        #expect(try savedLog(of: "guest").entries.map(\.id) == (ari == .neverHad ? [oldCoffee.id] : []))
+    }
+
     /// The file can't be changed, and what's in it turns out to be Ari's first and Bo's later.
     @Test func whatIsKnownToBeSomeonesStaysKnown() async throws {
         try anOlderBuildLeftAris(oldCoffee, onAShelf: true)

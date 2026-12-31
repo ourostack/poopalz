@@ -740,6 +740,13 @@ final class AppModel {
             privatePictures.delete(one.log.entries.map(\.id))
             erase(one)
         }
+        // What was logged for them behind someone else's file goes too, so whatever comes next is the next person's.
+        if let id, looseNext == id {
+            looseNext = nil
+            let loose = saver(of: logFile.loose)
+            privatePictures.delete(loose.log.entries.map(\.id))
+            loose.erase()
+        }
         if logID == id {
             logID = nil
             use(file(of: nil))
@@ -913,13 +920,15 @@ final class AppModel {
         // Its owner last, once it's known what is someone else's.
         for id in Array(others) + [owner].compactMap(\.self) {
             let files = [logFile.shelf(for: id), id == main ? logFile : nil].compactMap(\.self)
-            guard let found = try? files.map({ try $0.mentions(of: ids) }) else { isKnown = false; continue }
+            let found = files.compactMap { try? $0.mentions(of: ids) }
             // Deleted from one of theirs is deleted from them all.
-            let deleted = found.reduce(into: Set()) { $0.formUnion($1.deleted) }
-            var live = found.reduce(into: Set()) { $0.formUnion($1.all) }.subtracting(deleted)
+            let deleted = found.reduce(into: Set<String>()) { $0.formUnion($1.deleted) }
+            var live = found.reduce(into: Set<String>()) { $0.formUnion($1.all) }.subtracting(deleted)
             had.formUnion(deleted)
             // The rest of its owner's is about to go in theirs anyway.
             if id != owner { had.formUnion(live) }
+            // What one of them says still counts, as that one may be gone by the time the other can be read.
+            guard found.count == files.count else { isKnown = false; continue }
             live.formIntersection(had)
             guard !live.isEmpty else { continue }
             // A damaged log had them. These may be the last copies, so they stay here until they're safely back in theirs.
