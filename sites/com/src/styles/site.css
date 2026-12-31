@@ -153,7 +153,7 @@ main > section > .ouro-page > h2:first-child, main h2:first-child { margin-top: 
 /* Questions, two across where they fit. */
 .faq { display: grid; gap: calc(var(--spacing) * 8); margin-block: calc(var(--spacing) * 12) 0; }
 @media (min-width: 640px) { .faq { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: clamp(calc(var(--spacing) * 8), 5vw, calc(var(--spacing) * 16)); } }
-.faq dt { margin: 0; font-family: var(--font-heading); font-size: 1.25rem; font-weight: 800; color: var(--primary); text-wrap: balance; }
+.faq dt { margin: 0; font-family: var(--font-heading); font-size: 1.25rem; font-weight: 800; color: var(--primary); }
 .faq dd { margin: calc(var(--spacing) * 1) 0 0; }
 .hero { display: grid; gap: calc(var(--spacing) * 8) calc(var(--spacing) * 16); align-items: center; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); }
 .hero > * { min-width: 0; container-type: inline-size; }

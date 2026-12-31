@@ -21,7 +21,7 @@ main > section > h2:first-child { margin-top: 0; }
 .bands > section { padding: calc(var(--spacing) * 6) calc(var(--spacing) * 4); border-radius: var(--radius-ouro-3xl); background: var(--muted); }
 .bands h2 { margin: 0; font-size: 1.5rem; }
 .bands ul { display: flex; flex-wrap: wrap; gap: calc(var(--spacing) * 4) calc(var(--spacing) * 2); margin: calc(var(--spacing) * 4) 0; padding: 0; list-style: none; }
-.bands li { flex: 1 1 6rem; margin: 0; text-align: center; font-size: 1rem; line-height: 1.35; text-wrap: balance; }
+.bands li { flex: 1 1 6rem; margin: 0; text-align: center; font-size: 1rem; line-height: 1.35; }
 .bands svg { display: block; width: 100%; max-width: 8rem; height: auto; margin: 0 auto calc(var(--spacing) * 2); fill: var(--poo); }
 .bands .crack { stroke: var(--muted); }
 .bands .snake { fill: none; stroke: var(--poo); }

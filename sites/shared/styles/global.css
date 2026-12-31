@@ -401,14 +401,7 @@
     corner-shape: var(--ouro-corner-shape);
     }
   [data-ouro] {
-    text-wrap-style: pretty;
     --default-transition-timing-function: var(--ouro-ease-out);
-    }
-  [data-ouro] :is(h1, h2, h3, h4, h5, h6, [role="heading"], [data-slot="item-title"]), :is(h1, h2, h3, h4, h5, h6, [role="heading"])[data-ouro] {
-    text-wrap-style: balance;
-    }
-  [data-ouro="message-list"] :is([data-ouro], [role="heading"], [data-slot="item-title"]) {
-    text-wrap-style: auto;
     }
 
 @media (width >= 150rem) {
@@ -579,7 +572,6 @@
     font-family: var(--font-heading, inherit);
     font-weight: var(--ouro-heading-weight, 600);
     letter-spacing: -0.02em;
-    text-wrap: balance;
     }
   .ouro-site :where(h1) {
     font-size: clamp(clamp(1.75rem, 8.75vw, 2rem), min(9cqi, 12svh), 3.75rem);
@@ -601,9 +593,6 @@
     }
   .ouro-site :where(* + h3) {
     margin-top: 2rem;
-    }
-  .ouro-site :where(p, li, dd, td, figcaption, blockquote) {
-    text-wrap: pretty;
     }
   .ouro-site :where(ul, ol) {
     padding-inline-start: 1.25em;
