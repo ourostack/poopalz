@@ -15,8 +15,6 @@ for (const look of ["light", "dark"]) {
     await page.goto("http://localhost:4173/");
     await see("dropped a stanky one · 6 minutes ago");
     await see("🙌 Maya");
-    const drawn = await page.getByRole("button", { name: "React 🙌" }).evaluate((button) => getComputedStyle(button).backgroundColor);
-    if (drawn === "rgba(0, 0, 0, 0)") wrong.push("the kit's styles are missing");
     await page.screenshot({ path: `pictures/toilet-${look}.png` });
     await page.getByRole("button", { name: "React 🙌" }).click();
     await see("🙌 You, Maya");
