@@ -1,5 +1,6 @@
 import CoreLocation
 import XCTest
+import notify
 
 /// First run → the wheel → a drop → private details, against the in-memory fake API.
 final class FirstDropUITests: XCTestCase {
@@ -201,6 +202,25 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertLessThanOrEqual(findable.frame.maxY, keys, "the keyboard covers \"Let pals find me\"")
         proof("onboarding-findable")
         save.tap()
+    }
+
+    func testReopeningFirstRunWithoutAListDoesNotSayYouHaveNoPals() {
+        let held = XCTDarwinNotificationExpectation(notificationName: "com.poopalz.answersHeld")
+        let app = launch(["-PoopalzSeedPals", "YES", "-PoopalzHoldAnswers", "YES"])
+        signIn(app)
+        pickHandle(app)
+        XCTAssertEqual(XCTWaiter().wait(for: [held], timeout: patience), .completed)
+        app.terminate()
+        app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzSeedPals", "YES", "-PoopalzHoldAnswers", "YES"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Bring your pals"].waitForExistence(timeout: patience))
+        XCTAssertFalse(app.staticTexts["Who's your number two?"].exists)
+        XCTAssertFalse(app.buttons["Pick your pals"].exists)
+        XCTAssertFalse(app.buttons["Go solo for now"].exists)
+        let went = XCTDarwinNotificationExpectation(notificationName: "com.poopalz.answersWent")
+        notify_post("com.poopalz.letAnswersGo")
+        XCTAssertEqual(XCTWaiter().wait(for: [went], timeout: patience), .completed)
+        XCTAssertTrue(app.staticTexts["Bring your pals"].waitForNonExistence(timeout: patience))
     }
 
     /// A phone number in the same field: a wrong code says so and clears, another can go half a

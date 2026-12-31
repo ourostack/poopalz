@@ -85,6 +85,7 @@ final class AppModel {
     private(set) var pals: [Pal] = []
     /// False on a new phone until they've loaded, when nobody listed doesn't mean nobody to tell.
     private(set) var knowsPals = false
+    private var palsRevision = 0
     var isAlone: Bool { knowsPals && pals.isEmpty }
     /// People who asked to be your pal.
     private(set) var requests: [Pal] = []
@@ -204,7 +205,7 @@ final class AppModel {
         displayName = defaults.string(forKey: Keys.name)
         pendingInvite = defaults.string(forKey: Keys.pendingInvite)
         if let data = defaults.data(forKey: Keys.account) { account = try? JSONDecoder.poopalz.decode(Account.self, from: data) }
-        if let data = defaults.data(forKey: Keys.pals), let saved = try? JSONDecoder.poopalz.decode([Pal].self, from: data) { (pals, knowsPals) = (saved, true) }
+        if defaults.bool(forKey: Keys.completePals), let data = defaults.data(forKey: Keys.pals), let saved = try? JSONDecoder.poopalz.decode([Pal].self, from: data) { (pals, knowsPals) = (saved, true) }
         logID = defaults.string(forKey: Keys.lastHere).map { $0.isEmpty ? nil : $0 } ?? defaults.string(forKey: Keys.logOwner)
         if logID != nil, isSignedIn { logID = account?.id }
         log = (try? file(of: logID).load()) ?? GutLog()
@@ -225,6 +226,7 @@ final class AppModel {
         static let name = "poopalz.name"
         static let account = "poopalz.account"
         static let pals = "poopalz.pals"
+        static let completePals = "poopalz.completePals"
         static let sawReactions = "poopalz.sawReactions"
         static let sawStreaks = "poopalz.sawStreaks"
         static let ownWords = "poopalz.ownWords"
@@ -298,6 +300,10 @@ final class AppModel {
                 var token: Int32 = 0
                 notify_register_dispatch(AppConfig.letAnswersGo, &token, .main) { _ in
                     Task { if await fake.letReadsGo() > 0 { notify_post(AppConfig.answersWent) } }
+                }
+                Task {
+                    await fake.untilReadHeld()
+                    notify_post("com.poopalz.answersHeld")
                 }
             }
             // `-PoopalzPings real` asks the simulator itself, so a notification can really show.
@@ -508,6 +514,7 @@ final class AppModel {
         defaults.removeObject(forKey: Keys.lastLines)
         lastLines = [:]
         defaults.removeObject(forKey: Keys.pals)
+        defaults.removeObject(forKey: Keys.completePals)
         knowsPals = false
         (pals, requests, suggestions, waiting, asked, joinedIDs, justJoined) = ([], [], [], [], [], [], nil)
         feed = []
@@ -1686,10 +1693,10 @@ final class AppModel {
 
     func refreshPals() async {
         guard let id = account?.id else { return }
-        let session = session
+        let (session, revision) = (session, palsRevision)
         do {
             let list = try await api.pals()
-            guard account?.id == id, self.session == session else { return }
+            guard account?.id == id, self.session == session, palsRevision == revision else { return }
             (pals, requests, suggestions, waiting) = (list.pals, list.requests, list.suggestions, list.invites.filter { $0.joinedId == nil })
             asked = list.asked ?? []
             joinedIDs = Set(list.invites.compactMap(\.joinedId))
@@ -1835,6 +1842,7 @@ final class AppModel {
         let (id, session) = (account?.id, session)
         let pal = try await api.addPal(inviteCode: code)
         guard id != nil, account?.id == id, self.session == session else { return pal }
+        palsRevision += 1
         stepError = nil
         if !pals.contains(where: { $0.id == pal.id }) {
             pals.append(pal)
@@ -1849,6 +1857,7 @@ final class AppModel {
         let (id, session) = (account?.id, session)
         try await api.mutePal(id: pal.id, on)
         guard id != nil, account?.id == id, self.session == session else { return }
+        palsRevision += 1
         if let i = pals.firstIndex(where: { $0.id == pal.id }) { pals[i].muted = on }
         savePals()
     }
@@ -1857,6 +1866,7 @@ final class AppModel {
         let (id, session) = (account?.id, session)
         try await api.removePal(id: pal.id)
         guard id != nil, account?.id == id, self.session == session else { return }
+        palsRevision += 1
         partWays(pal)
     }
 
@@ -1865,6 +1875,7 @@ final class AppModel {
         let (id, session) = (account?.id, session)
         try await api.block(id: pal.id, report: report, drop: drop, picture: picture)
         guard id != nil, account?.id == id, self.session == session else { return }
+        palsRevision += 1
         partWays(pal)
     }
 
@@ -1877,7 +1888,10 @@ final class AppModel {
 
     private func savePals() {
         guard knowsPals else { return }
-        if let data = try? JSONEncoder.poopalz.encode(pals) { defaults.set(data, forKey: Keys.pals) }
+        if let data = try? JSONEncoder.poopalz.encode(pals) {
+            defaults.set(data, forKey: Keys.pals)
+            defaults.set(true, forKey: Keys.completePals)
+        }
     }
 
     /// A kind picked on the widget, for the wheel to turn to. Sending it is still up to you.

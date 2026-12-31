@@ -343,11 +343,13 @@ final class FeelUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["invite.text"].waitForExistence(timeout: patience))
         XCTAssertFalse(app.staticTexts["Pooping is better with pals"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["pals.highFive"].exists)
         XCTAssertNotEqual(app.buttons["invite.text"].label, "Pick your pals")
         let went = XCTDarwinNotificationExpectation(notificationName: "com.poopalz.answersWent")
         notify_post("com.poopalz.letAnswersGo")
         XCTAssertEqual(XCTWaiter().wait(for: [went], timeout: patience), .completed)
         XCTAssertTrue(app.staticTexts["Pooping is better with pals"].waitForExistence(timeout: patience))
+        XCTAssertTrue(app.descendants(matching: .any)["pals.highFive"].exists)
         XCTAssertEqual(app.buttons["invite.text"].label, "Pick your pals")
     }
     /// Changing your mind halfway never makes anything jump: the reactions put away as they fan out go back from where they are.

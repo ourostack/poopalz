@@ -472,13 +472,14 @@ public actor FakePoopalzService: PoopalzService {
     private static let conflict = PoopalzServiceError.api(status: 409, code: "log_conflict", message: "Another phone saved this log first. Read it again.")
 
     public func pals() async throws -> PalList {
-        await read()
-        try check()
-        return PalList(pals: palList.map { pal in
+        let list = PalList(pals: palList.map { pal in
             var pal = pal
             pal.streak = pal.streak ?? 0
             return pal
         }, requests: requests, invites: made, asked: asked, suggestions: suggestions)
+        await read()
+        try check()
+        return list
     }
 
     public func findPals(_ contacts: [String]) async throws -> [FoundPal] {

@@ -1677,6 +1677,39 @@ struct AppModelTests {
         #expect(self.model(fake).pals == model.pals)
     }
 
+    @Test func anOldUnmarkedCacheDoesNotProveTheListIsComplete() async throws {
+        let account = Account(id: "u1", name: "Ari", handle: "ari_m", inviteCode: "code1234", signIns: ["apple"])
+        defaults.set(try JSONEncoder.poopalz.encode(account), forKey: "poopalz.account")
+        defaults.set(try JSONEncoder.poopalz.encode([Pal]()), forKey: "poopalz.pals")
+        let fake = FakePoopalzService(seed: .crowd(), account: account)
+        let model = model(fake)
+        #expect(!model.knowsPals)
+        #expect(!model.isAlone)
+        await model.refreshPals()
+        #expect(model.knowsPals)
+        #expect(self.model(fake).pals == model.pals)
+    }
+
+    @Test func aListRequestedBeforeAnAddCannotEraseTheNewPal() async throws {
+        let account = Account(id: "u1", name: "Ari", handle: "ari_m", inviteCode: "code1234", signIns: ["apple"])
+        defaults.set(try JSONEncoder.poopalz.encode(account), forKey: "poopalz.account")
+        var seed = FakePoopalzService.Seed.crowd()
+        seed.pals = []
+        let fake = FakePoopalzService(seed: seed, account: account, holdingReads: true)
+        let model = model(fake)
+        let refreshing = Task { await model.refreshPals() }
+        await fake.untilReadHeld()
+        let pal = try await model.addPal(code: "NINA4242")
+        await fake.letReadsGo()
+        await refreshing.value
+        #expect(model.pals.map(\.id) == [pal.id])
+        #expect(!model.knowsPals)
+        #expect(!self.model(fake).knowsPals)
+        await model.refreshPals()
+        #expect(model.knowsPals)
+        #expect(model.pals.map(\.id) == [pal.id])
+    }
+
     @Test(arguments: ["add", "mute", "remove", "block"])
     func aLatePalChangeDoesNotReturnAfterSignOut(change: String) async throws {
         let account = Account(id: "u1", name: "Ari", handle: "ari_m", inviteCode: "code1234", signIns: ["apple"])
@@ -1705,6 +1738,32 @@ struct AppModelTests {
         #expect(model.pals.isEmpty)
         #expect(!model.knowsPals)
         #expect(!self.model(fake).knowsPals)
+    }
+
+    @Test func aLateRemovalCannotChangeTheNextPersonsList() async throws {
+        let account = Account(id: "u1", name: "Ari", handle: "ari_m", inviteCode: "code1234", signIns: ["apple"])
+        defaults.set(try JSONEncoder.poopalz.encode(account), forKey: "poopalz.account")
+        let fake = FakePoopalzService(seed: .crowd(), account: account)
+        let model = model(fake)
+        await model.refreshPals()
+        let pal = try #require(model.pals.first)
+        await fake.holdAnswers(true)
+        let removal = Task { try await model.removePal(pal) }
+        for _ in 0..<200 {
+            if await fake.heldCount > 0 { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(await fake.heldCount > 0)
+        await model.signOut()
+        await fake.palJoins(pal)
+        await fake.setAccount(Account(id: "u2", name: "Nina", handle: "nina_p", inviteCode: "other123", signIns: ["apple"]))
+        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        let theirs = model.pals
+        #expect(theirs.contains { $0.id == pal.id })
+        await fake.holdAnswers(false)
+        try await removal.value
+        #expect(model.pals == theirs)
+        #expect(self.model(fake).pals == theirs)
     }
 
     @Test func aFailedListRemainsUnknownWhenFirstRunReopens() async throws {
