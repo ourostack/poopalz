@@ -6,7 +6,7 @@ import Foundation
 
 /// Me: your profile, your counts and your badges. Nobody has described it yet.
 struct Me: Page {
-    init(now: Date) {}
+    init(given: Value, now: Date) {}
 
     mutating func hear(_ event: Event, now: Date) -> Job? { nil }
 

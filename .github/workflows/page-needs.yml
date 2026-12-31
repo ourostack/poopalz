@@ -15,9 +15,9 @@ jobs:
   pages:
     name: Pages left to draw
     # The commit in ourostack/ouro-ui#7914, so this needn't wait for it. Both become main once it has merged.
-    uses: ourostack/ouro-ui/.github/workflows/page-needs.yml@a0ce948cc16bb5b9f3eb594ec5fe34fe9c551d90
+    uses: ourostack/ouro-ui/.github/workflows/page-needs.yml@560ed91bdd1b5386904ec7a1d9a565b7412a5f7b
     with:
-      tool-ref: a0ce948cc16bb5b9f3eb594ec5fe34fe9c551d90
+      tool-ref: 560ed91bdd1b5386904ec7a1d9a565b7412a5f7b
     permissions:
       contents: read
       issues: write

@@ -41,6 +41,8 @@ struct Job: Equatable {
     enum Work: Equatable {
         case random(count: Int)
         case post(path: String, body: Data)
+        /// Any other job in core's list, such as a save, as that list has it. Its bytes are named by their place in `bytes`.
+        case ask(kind: String, input: Value, bytes: [Data] = [])
     }
 
     var id: String
@@ -51,6 +53,8 @@ struct Job: Equatable {
 enum Outcome: Equatable {
     case bytes(Data)
     case response(status: Int, body: Data)
+    /// What an `ask` came to, as core's list has it, and the bytes it names.
+    case value(Value, bytes: [Data])
     /// The host couldn't, such as `offline` or `timed-out`.
     case failed(String)
 }
@@ -61,27 +65,21 @@ extension Job {
     /// As the host reads it. A body goes in `bytes`, and its place goes here.
     func written(bytes: inout [Data]) -> Written {
         switch work {
-        case .random(let count): return Written(id: id, kind: "random", input: .init(count: count))
+        case .ask(let kind, let input, let given):
+            bytes = given
+            return Written(id: id, kind: kind, input: input)
+        case .random(let count): return Written(id: id, kind: "random", input: .fields(["count": .number(Double(count))]))
         case .post(let path, let body):
-            bytes.append(body)
+            bytes = [body]
             // Sent once: a code asked for twice is two texts, and a code or a proof can't be used twice.
-            return Written(id: id, kind: "request", input: .init(url: Self.api + path, method: "POST", headers: ["content-type": "application/json"],
-                                                                body: bytes.count - 1, retryable: false))
+            return Written(id: id, kind: "request", input: .fields(["url": .text(Self.api + path), "method": "POST", "headers": .fields(["content-type": "application/json"]),
+                                                                  "body": .number(0), "retryable": .flag(false)]))
         }
     }
 
     struct Written: Encodable {
-        struct Input: Encodable {
-            var count: Int?
-            var url: String?
-            var method: String?
-            var headers: [String: String]?
-            var body: Int?
-            var retryable: Bool?
-        }
-
         var id: String
         var kind: String
-        var input: Input
+        var input: Value
     }
 }

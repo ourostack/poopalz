@@ -6,7 +6,7 @@ import Foundation
 
 /// A drawing: a reaction you draw. Nobody has described it yet.
 struct Drawing: Page {
-    init(now: Date) {}
+    init(given: Value, now: Date) {}
 
     mutating func hear(_ event: Event, now: Date) -> Job? { nil }
 

@@ -6,7 +6,7 @@ import Foundation
 
 /// How'd it go?: what one was like, for your log only. Nobody has described it yet.
 struct HowItWent: Page {
-    init(now: Date) {}
+    init(given: Value, now: Date) {}
 
     mutating func hear(_ event: Event, now: Date) -> Job? { nil }
 

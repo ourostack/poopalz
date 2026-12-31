@@ -6,7 +6,7 @@
   "platforms": {
     "iPhone": ["pages/iphone/Tests"],
     "Android": ["pages/android/press/src"],
-    "web": ["pages/web/press.mjs", "sites/app/press.mjs", "sites/app/press"]
+    "web": ["sites/app/press"]
   },
   "pages": {
     "The frame": {"views": ["RootView", "TurningPage"], "file": "Frame.swift", "note": "It holds the four tabs' pages, each from its own file, and passes what happens to the one that is showing. Then the brown header, toasts, and the two-page layouts of an open or half-folded phone, which a computer gets too."},

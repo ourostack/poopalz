@@ -6,7 +6,7 @@ import Foundation
 
 /// Hello: what somebody new meets before the wheel. Nobody has described it yet.
 struct FirstRun: Page {
-    init(now: Date) {}
+    init(given: Value, now: Date) {}
 
     mutating func hear(_ event: Event, now: Date) -> Job? { nil }
 
