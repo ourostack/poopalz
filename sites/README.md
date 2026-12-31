@@ -2,7 +2,7 @@
 
 Two Cloudflare Workers with static assets. The pages are [Astro](https://astro.build), built with [Ouro HX](https://ui.ouroboros.bot) into plain HTML and CSS, so no page loads React. No trackers.
 
-Both sites are one npm package, here in `sites/`. A page is `<site>/src/pages/<name>.astro`; files served as they are go in `<site>/public/`. `shared/` holds what the sites have in common: the page around every page (`layouts/Site.astro`: head, menu, footer), the look (`styles/brand.css`) and Ouro HX's components.
+Both sites are one npm package, here in `sites/`, built the way `astro.config.mjs` says. A page is `<site>/src/pages/<name>.astro`; files served as they are go in `<site>/public/`. `shared/` holds what the sites have in common: the page around every page (`layouts/Site.astro`: head, menu, footer), the look (`styles/brand.css`) and Ouro HX's components.
 
 | Site | Folder | What |
 |---|---|---|
@@ -37,7 +37,7 @@ Ouro HX's files are in `shared/components/ouro/`, `shared/lib/` and `shared/styl
 
 A line that's only true until an app is out carries `data-ouro-until="app-store"` or `data-ouro-until="google-play"`. The poopalz.com Worker takes it out once that store has Poopalz, so a page with one has to go through `livePage` in `com/src/index.js`.
 
-CI's "Sites (Ouro check)" jobs serve each Worker with `wrangler dev` (so the `_headers` CSP applies) and run [Ouro check](https://ui.ouroboros.bot/docs/guardrails/#the-screen-check) on its pages at every screen size, light and dark. They fail on any finding the site's `ouro-check.json` doesn't waive with a reason; the reports are the `ouro-check-com` and `ouro-check-org` artifacts. Run it on a page you change before you open a pull request:
+CI's "Sites (Ouro check)" jobs serve each Worker with `wrangler dev` (so the `_headers` CSP applies) and run [Ouro check](https://ui.ouroboros.bot/docs/guardrails/#the-screen-check) on its pages at every screen size, light and dark. They fail on any finding the site's `ouro-check.json` doesn't waive with a reason; the reports are the `ouro-check-…` artifacts. The same jobs then open every page on narrow phones with text up to three times the usual size and fail if the header's logo is gone, cut off or covered, or a button runs off the screen (`.github/scripts/sites/large-text.mjs`; pictures in the `large-text-…` artifacts). Run Ouro check on a page you change before you open a pull request:
 
 ```sh
 (cd sites && npm ci && npm run build:com && cd com && npx wrangler dev --port 8787) &

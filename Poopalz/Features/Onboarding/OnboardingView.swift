@@ -21,28 +21,33 @@ struct OnboardingView: View {
     /// iPhone SE has 387 points, a 13 mini 418 and an iPhone 17 about 478.
     private static let tightHeight: CGFloat = 430
     private static let titleID = "profile.title", stepID = "step"
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         GeometryReader { screen in
             ScrollViewReader { proxy in
                 ScrollView {
-                    Group {
-                        switch model.step {
-                        case .hello: hello
-                        case .signIn: signIn
-                        case .profile: profile(proxy, height: screen.size.height)
-                        case .duo: DuoStep()
-                        case .notifications: notifications
+                    VStack(spacing: 0) {
+                        if model.inviteIsDead, textSize.isAccessibilitySize { DeadInviteNote().padding(.bottom, 20) }
+                        Group {
+                            switch model.step {
+                            case .hello: hello
+                            case .signIn: signIn
+                            case .profile: profile(proxy, height: screen.size.height)
+                            case .duo: DuoStep()
+                            case .notifications: notifications
+                            }
                         }
+                        .transition(reduceMotion ? .opacity : .asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity),
+                                                                          removal: .move(edge: .leading).combined(with: .opacity)))
                     }
-                    .transition(reduceMotion ? .opacity : .asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity),
-                                                                      removal: .move(edge: .leading).combined(with: .opacity)))
                     .padding(.horizontal, 24)
                     .padding(.vertical, Self.stepPadding)
                     // At least the screen's height, so a short step sits in the middle and a tall one scrolls.
                     .frame(maxWidth: .infinity, minHeight: screen.size.height)
                     .id(Self.stepID)
                 }
+                .onChange(of: model.deadInvites) { if textSize.isAccessibilitySize { proxy.scrollTo(Self.stepID, anchor: .top) } }
                 .scrollBounceBehavior(.basedOnSize)
                 .scrollDismissesKeyboard(.interactively)
                 .animation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.5, dampingFraction: 0.82), value: model.step)
@@ -53,6 +58,15 @@ struct OnboardingView: View {
                         .offset(y: -screen.safeAreaInsets.top)
                         .allowsHitTesting(false)
                 }
+            }
+        }
+        // Above the steps, so every one shows it however far it's scrolled. In the largest text it can be taller than the
+        // screen, so there it scrolls with the step.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if model.inviteIsDead, !textSize.isAccessibilitySize {
+                DeadInviteNote()
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 8)
             }
         }
         .background(Palette.cream.ignoresSafeArea())
@@ -283,6 +297,8 @@ private struct DuoStep: View {
         .animation(.spring(response: 0.5, dampingFraction: 0.6), value: model.pals.isEmpty)
         .sensoryFeedback(.success, trigger: model.pals.isEmpty)
         .ouroFoldSheet(isPresented: $addingByCode, surface: Palette.cream, closeLabel: nil) { AddPalSheet() }
+        // Tapping an invite closes it. An answer that comes later doesn't, or what you've typed since would go.
+        .onChange(of: model.visit) { addingByCode = false }
         .task {
             while !Task.isCancelled {
                 await model.refreshPals()

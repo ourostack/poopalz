@@ -1,6 +1,6 @@
 name: Pages drawn natively
 
-# The pages in Packages/PoopalzPages on Android and the web: each is built, a reaction is pressed, and pictures are kept.
+# The pages in Packages/PoopalzPages on iPhone, Android and the web: each is built, a reaction is pressed, and pictures are kept.
 on:
   pull_request:
     paths: &paths [Packages/PoopalzPages/**, Packages/PoopalzCore/Package.swift, Packages/PoopalzCore/Sources/PoopalzRules/**, pages/**, .github/workflows/the-toilet.yml]
@@ -67,6 +67,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
       - run: pages/swift.sh android
       - name: Get Android's own build kit
         run: |
@@ -75,6 +77,7 @@ jobs:
           echo "ANDROID_NDK_HOME=$RUNNER_TEMP/android-ndk-r30" >> "$GITHUB_ENV"
       - name: Build the pages and the app
         run: |
+          pages/look.sh android
           pages/android/swift.sh x86_64
           cd pages/android && ./gradlew --no-daemon -q :app:assembleRelease :press:assemblePress
       - name: Let the emulator use the machine's own virtual processor
@@ -95,4 +98,25 @@ jobs:
         with:
           name: android
           path: pages/android/pictures
+          retention-days: 14
+
+  iphone:
+    name: iPhone
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/select-xcode
+      - name: Install XcodeGen
+        run: |
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/install-xcodegen.sh" \
+            https://raw.githubusercontent.com/ourostack/ouro-ui-apple/c033da3a75dcb42bddb8e678777a69ac922a3212/scripts/install-xcodegen.sh
+          bash "$RUNNER_TEMP/install-xcodegen.sh" --prefix "$RUNNER_TEMP/xcodegen"
+      - name: Press a reaction
+        run: pages/iphone/press.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iphone
+          path: pages/iphone/pictures
           retention-days: 14

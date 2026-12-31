@@ -53,6 +53,10 @@ extension Show {
         var pull = Pull.oops
         var side = 1.0
         var face: Face?
+        /// How far his legs have run or he has turned over, up to `woundAt`. Kept as it goes, as the wheel's speed changes under him.
+        var wound = 0.0, woundAt = -9.0
+        /// Which kind the wheel was on when it began.
+        var being: PooType?
     }
 
     struct Stance: Sendable, Equatable {
@@ -61,6 +65,8 @@ extension Show {
         var spin = 0.0, opacity = 1.0
         var face: Face
         var look: Point?
+        /// Which kind yours is. Halfway through something else, he's still the one he was when he began it.
+        var being: PooType?
     }
 
     private struct Move {
@@ -164,22 +170,59 @@ extension Show {
 
     /// Somebody at a moment, on their way out of what they did before.
     func stance(_ a: Actor, _ t: Double) -> Stance {
+        if isStill { return calmly(a, t) }
+        let now = acting(a, t)
+        guard let shift = a.shift, t < shift.at + 0.7 else { return now }
+        let e = Self.settle(t - shift.at)
+        var out = between(shift.from, now, e)
+        out.spin += shift.turned * (1 - e)
+        return out
+    }
+
+    /// The short way round, from -180 to 180.
+    static func short(_ degrees: Double) -> Double { degrees - (degrees / 360).rounded() * 360 }
+
+    /// How far he's run or turned over by now, before anything of his own.
+    func wound(_ d: Doing, _ t: Double) -> Double {
+        let rate = switch d.act {
+        case .tumble: min(900, speed) * direction
+        case .run: 7 + speed / 45
+        default: 0.0
+        }
+        return d.wound + max(0, t - d.woundAt) * rate
+    }
+    /// A visitor goes over the other way, and quicker.
+    static func over(_ who: Who) -> Double { who == .me ? 1 : -1.4 }
+
+    /// With Reduce Motion only the newest change is ever on its way, from whatever was on screen as it began. One fade over another
+    /// would show him in the wrong place.
+    private func calmly(_ a: Actor, _ t: Double) -> Stance {
+        let shift = a.shift.flatMap { $0.at <= t ? $0 : nil }
+        guard let old = a.from else { return shift.map { still($0.from, at(a, t), t - $0.at) } ?? at(a, t) }
+        guard t >= a.doing.at else { return shift.map { still($0.from, old, t - $0.at) } ?? old }
+        if let shift, shift.at >= a.doing.at { return still(shift.from, at(a, t), t - shift.at) }
+        return still(shift.map { still($0.from, old, a.doing.at - $0.at) } ?? old, at(a, t), t - a.doing.at)
+    }
+
+    func acting(_ a: Actor, _ t: Double) -> Stance {
         guard let old = a.from else { return at(a, t) }
         guard t >= a.doing.at else { return old }
         let now = at(a, t), e = 1 - exp(-a.doing.act.snap * (t - a.doing.at))
-        if e > 0.999 || isStill { return now }
+        if isStill { return still(old, now, t - a.doing.at) }
+        if e > 0.999 { return now }
         func mix(_ a: Double, _ b: Double) -> Double { a + (b - a) * e }
-        // The short way back up.
-        let turned = (old.spin + 180).truncatingRemainder(dividingBy: 360), left = (turned + 360).truncatingRemainder(dividingBy: 360) - 180
-        return Stance(pose: old.pose.toward(now.pose, e), x: mix(old.x, now.x), y: mix(old.y, now.y), h: mix(old.h, now.h), spin: now.spin != 0 ? now.spin : left * (1 - e),
-                      opacity: mix(old.opacity, now.opacity), face: now.face, look: now.look)
+        // He weighs something, so he grows and rises from a standstill.
+        let k = a.doing.act.snap * (t - a.doing.at), heavy = 1 - (1 + k) * exp(-k)
+        let left = Self.short(old.spin)
+        return Stance(pose: old.pose.toward(now.pose, e), x: mix(old.x, now.x), y: old.y + (now.y - old.y) * heavy, h: old.h + (now.h - old.h) * heavy, spin: a.doing.act == .tumble ? now.spin : left * (1 - e),
+                      opacity: mix(old.opacity, now.opacity), face: now.face, look: now.look, being: now.being)
     }
 
     private func at(_ a: Actor, _ t: Double) -> Stance {
         let isMe = a.who == .me, m = move(a, t - a.doing.at, t)
         let home = isMe ? mySpot : Self.spot
         let h = m.h ?? (isMe ? (guest == nil ? 118 : 112) : a.build.size)
-        return Stance(pose: m.pose, x: m.x ?? home, y: m.y ?? 62, h: isMe && guest != nil && !isHeavy ? min(h, Self.beside) : h, spin: m.spin, opacity: m.opacity, face: m.face ?? m.pose.face, look: m.look)
+        return Stance(pose: m.pose, x: m.x ?? home, y: m.y ?? 62, h: isMe && guest != nil && !isHeavy ? min(h, Self.beside) : h, spin: m.spin, opacity: m.opacity, face: m.face ?? m.pose.face, look: m.look, being: isMe ? a.doing.act == .home ? kind : a.doing.being : nil)
     }
 
     private static func striding(_ phase: Double, _ reach: Double, _ pose: Pose) -> Pose {
@@ -222,13 +265,13 @@ extension Show {
         case .run:
             let face: Face = speed > 420 ? .surprised : .grin
             if isStill { return Move(pose: stand.arms(Arm(75, 95), Arm(75, 95)), face: face) }
-            let f = Self.clamp(speed / 600, 0.35, 1), phase = u * (7 + speed / 45) * (isMe ? 1 : 1.25) + (isMe ? 0 : 1.3), swing = sin(phase)
+            let f = Self.clamp(speed / 600, 0.35, 1), phase = wound(d, t) * (isMe ? 1 : 1.25) + (isMe ? 0 : 1.3), swing = sin(phase)
             let pose = Self.striding(phase, 44, stand.arms(Arm(55 + swing * 38, 70), Arm(55 - swing * 38, 70))).with { $0.tilt = direction * f * 13 }
             return Move(pose: pose, x: isMe ? (guest == nil ? 0 : Self.aside) : Self.spot - direction * f * 7 + sin(u * 3) * 4, y: 62, h: mine(112), face: face)
         case .tumble:
             let pose = Pose(left: Arm(120, 10), right: Arm(120, 10), legL: 38, legR: -38, squash: 1.02, face: .surprised)
             return Move(pose: pose, x: isMe ? (guest == nil ? 0 : Self.aside) : -44 + m * sin(u * 5) * 16, y: isMe ? 50 : 34 + m * cos(u * 4) * 16, h: mine(96),
-                        spin: m * (isMe ? 1 : -1.4) * u * min(900, speed) * direction, face: .surprised)
+                        spin: m * Self.over(a.who) * wound(d, t), face: .surprised)
         case .dizzy:
             let o = isMe ? 0 : 1.7
             let pose = Pose(left: Arm(40, -20), right: Arm(40, -20), legL: 12, legR: -12, tilt: m * sin(t * 5.9 + o) * 14, face: .surprised)
@@ -327,7 +370,7 @@ extension Show {
         let c = Self.scene(kind)
         guard settled > 0 || isStill else { return Move(pose: .stand, x: guest == nil ? 0 : Self.aside, y: 62, h: guest == nil ? 118 : 112) }
         var pose = c.pose, x = c.x, y = c.y, face: Face?
-        let w = t - settled
+        let w = settled > 0 ? t - settled : 0
         if !isStill {
             switch kind {
             case .gassy: y += sin(t * 1.67) * 7
@@ -339,9 +382,11 @@ extension Show {
             }
         }
         // He's waiting, so he does what people do: arms down, a wave now and then, a sip.
-        if w > 4, w.truncatingRemainder(dividingBy: 11) > 2.4, [.goodOl, .splash, .explosive, .gassy, .perfect, .brick].contains(kind) {
-            (pose.left, pose.right) = (.loose, .loose)
-            if kind == .perfect || kind == .brick { pose.tilt = 0 } else { (pose.legL, pose.legR) = (0, 0) }
+        let p = w.truncatingRemainder(dividingBy: 11), down = w < 4 ? 0 : Self.ease((w - 4) / 0.4) * Self.ease((p - 2.4) / 0.4) * (1 - Self.ease((p - 10.6) / 0.4))
+        if down > 0, [.goodOl, .splash, .explosive, .gassy, .perfect, .brick].contains(kind) {
+            var rested = pose.arms(.loose, .loose)
+            if kind == .perfect || kind == .brick { rested.tilt = 0 } else { (rested.legL, rested.legR) = (0, 0) }
+            pose = pose.toward(rested, down)
         }
         if c.holds, w > 2 {
             let q = isStill ? 0 : Self.ease(sin(Self.clamp(w.truncatingRemainder(dividingBy: 6.5) - 3, 0, 1.5) / 1.5 * .pi) * 1.4)
@@ -357,10 +402,11 @@ extension Show {
 
     /// Company, making of it what they will.
     private func visitor(_ a: Actor, _ t: Double) -> Move {
-        let u = t - settled - a.slow, hasSeen = settled > 0 && u > 0, r = hasSeen ? Self.reaction(kind) : .stand
-        let isWild = u < 3.2 || hasSeen && u.truncatingRemainder(dividingBy: 11) < 2.4
-        var pose = isWild ? r : Pose(tilt: r.tilt * 0.4), x = Self.spot, y = 62.0, h: Double?
-        if isWild, hasSeen, !isStill {
+        let u = t - settled - a.slow, hasSeen = settled > 0 && u > 0, r = Self.reaction(kind), p = u.truncatingRemainder(dividingBy: 11)
+        // He takes it in, settles down, and every so often it gets him again.
+        let wild = !hasSeen ? 0 : Self.ease((u < 3.2 ? u : p) / 0.3) * (1 - Self.ease(((u < 3.2 ? u - 2.8 : p - 2)) / 0.4))
+        var pose = r, x = Self.spot, y = 62.0, h: Double?
+        if wild > 0, !isStill {
             switch kind {
             case .perfect:
                 let clap = Arm(118 + sin(u * 15) * 12, 38)
@@ -370,6 +416,8 @@ extension Show {
             default: break
             }
         }
+        pose = Pose(tilt: hasSeen ? r.tilt * 0.4 * Self.ease(u / 0.3) : 0).toward(pose, wild)
+        if wild < 0.5 { pose.face = .happy }
         if !isStill {
             if a.build.sways || hasSeen && kind == .beer { pose.tilt += sin(t * 2.1 + 1) * 7 }
             if a.build.shakes { x += sin(t * 41) * 1.2 }
@@ -377,7 +425,7 @@ extension Show {
         if a.build.floats { y = 54 + (isStill ? 0 : sin(t * 1.9) * 5) }
         if settled > 0 {
             if kind == .giant { (x, h) = (-74, a.build.size * 0.86) }
-            if kind == .explosive, isWild { x = -70 }
+            if kind == .explosive { x -= 14 * wild }
             if kind == .splash { y = 66 }
         }
         return Move(pose: pose, x: x, y: y, h: h)

@@ -7,6 +7,7 @@ somebody hears. None of it happens once a newer commit is getting a run of its o
 
     again.py <owner/repo> <run id> <attempt>    needs main's history and tags: actions/checkout with fetch-depth: 0
     again.py <owner/repo> out                   closes that issue once a build has every commit it names
+    again.py <owner/repo> ahead                 stops a run that has failed and only waits for Macs, when a newer commit waits behind it
 """
 import pathlib, re, subprocess, sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # python3 -I leaves this folder out.
@@ -115,8 +116,31 @@ def newer(repo, sha, half):
     return bool(runs) and untested.needed([{"sha": sha, "passed": False, "again": False, "url": ""}], changed, half)[0] == "yes"
 
 
+def holds_up(jobs, newer):
+    """Can this unfinished run no longer lead to a build, while a newer commit waits for it to end? newer(half): does that
+    commit get this half of CI for itself? A tour that passed here still counts once the run is stopped (pick.halves)."""
+    if any(j["status"] == "in_progress" for j in jobs) or all(j["status"] == "completed" for j in jobs): return False
+    if not any(j["name"] == pick.PHONE and j["conclusion"] != "skipped" for j in jobs): return False
+    if not any(j["conclusion"] in ("failure", "timed_out") for j in jobs if not pick.is_tour(j) and j["name"] != pick.ASKS): return False
+    toured = any(pick.is_tour(j) and j["conclusion"] != "skipped" for j in jobs)
+    return newer(untested.PHONES) and (not toured or pick.verdict(jobs, True) == "passed" or newer(untested.TOUR))
+
+
+def ahead(repo):
+    """main's runs go one at a time, so one that failed early kept the next waiting for hours, for Macs it had no use for (#568)."""
+    runs = pick.runs_on_main(repo, "ci.yml", set(pick.git("rev-list", "origin/main")))
+    # A run that goes again queues apart, so it holds nothing up. One started by hand is for its pictures.
+    for r in runs[1:] if runs and runs[0]["status"] == "pending" else []:
+        if r["status"] not in ("queued", "in_progress") or r["run_attempt"] > 1 or r["event"] != "push": continue
+        jobs = pick.api(f"repos/{repo}/actions/runs/{r['id']}/jobs?per_page=100")["jobs"]
+        if holds_up(jobs, lambda half: newer(repo, r["head_sha"], half)):
+            print(gh("run", "cancel", str(r["id"]), "-R", repo) or f"Stopped {r['html_url']}: it had failed, and {runs[0]['head_sha'][:7]} was waiting for it."); return
+    print("No failed run holds up a newer one.")
+
+
 def main():
     if sys.argv[2:] == ["out"]: out(sys.argv[1]); return
+    if sys.argv[2:] == ["ahead"]: ahead(sys.argv[1]); return
     repo, id, n = sys.argv[1], sys.argv[2], int(sys.argv[3])
     run = pick.api(f"repos/{repo}/actions/runs/{id}/attempts/{n}")
     sha, url = run["head_sha"], run["html_url"].split("/attempts/")[0]

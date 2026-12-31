@@ -17,7 +17,7 @@
       "distribution": "testflight",
       "bundleId": "com.poopalz.app",
       "buildCommand": "swift test --package-path Packages/PoopalzCore && xcodegen generate",
-      "packageCommand": "scripts/ci-publish-testflight.sh",
+      "packageCommand": "scripts/ci-publish-testflight.sh build",
       "store": {
         "version": "1.0",
         "copyright": "Copyright (c) 2026 Ari Mendelow",

@@ -53,6 +53,18 @@ struct MeView: View {
             .navigationDestination(isPresented: model.sheet($inSettings)) { PushedPage { SettingsView(asking: $asking) } }
             .navigationDestination(isPresented: model.sheet($inIdeas)) { PushedPage { if let ideas = model.ideas { IdeaBoardPage(ideas: ideas) } } }
         }
+        .onChange(of: model.ideasAsked && model.ideas != nil, initial: true) { _, isReady in
+            guard isReady, let ideas = model.ideas else { return }
+            model.ideasAsked = false
+            // Whatever is open on Me would be on top of it.
+            (exporting, editing, showingSources, reviewing, inSettings) = (nil, nil, nil, nil, nil)
+            inIdeas = model.visit
+            // The board opens at a question that's waiting, and not wherever you left it.
+            Task {
+                await ideas.refresh()
+                _ = await ideas.open()
+            }
+        }
         .settingsQuestions($asking)
         .onChange(of: model.visit) { asking = nil }
         .ouroFoldSheet(isPresented: model.sheet($exporting), surface: Palette.cream) {

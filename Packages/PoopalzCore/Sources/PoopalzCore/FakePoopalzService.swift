@@ -75,6 +75,10 @@ public actor FakePoopalzService: PoopalzService {
     public private(set) var devices: [String] = []
     /// Drops by client id, so a retry returns the original (as the API's clientId does).
     private var byClientID: [String: Drop] = [:]
+    /// What each 🚨 that landed is now.
+    private var byDropID: [String: Drop] = [:]
+    /// Who sent each. The API gives a repeat back only to the account that has it.
+    private var senders: [String: String] = [:]
     /// How many drops were actually made (retries excluded).
     public private(set) var dropsMade = 0
     /// For each drop made, the one whose loo it was sent from, if any.
@@ -101,7 +105,9 @@ public actor FakePoopalzService: PoopalzService {
     /// When true, every call fails as if offline.
     public var offline = false
 
-    public init(seed: Seed = Seed(), account: Account? = nil) {
+    /// `holdingReads`: who you are, your pals and the feed don't answer until ``letReadsGo()``.
+    public init(seed: Seed = Seed(), account: Account? = nil, holdingReads: Bool = false) {
+        self.holdingReads = holdingReads
         self.palList = seed.pals
         self.items = seed.feed
         self.invites = seed.invites
@@ -152,7 +158,7 @@ public actor FakePoopalzService: PoopalzService {
     /// How many calls are waiting for their answer.
     public var heldCount: Int { held.count }
 
-    /// Holds the answers to new and failing drops, invites and findable until it's turned off, as on a slow connection.
+    /// Holds the answers to new and failing drops, invites, who an invite is from, adding them, and findable until it's turned off, as on a slow connection.
     public func holdAnswers(_ on: Bool) {
         holding = on
         guard !on else { return }
@@ -162,6 +168,9 @@ public actor FakePoopalzService: PoopalzService {
 
     /// Gives the answer held longest, and goes on holding the rest.
     public func answerOne() { if !held.isEmpty { held.removeFirst().resume() } }
+
+    /// From now on nothing more is held. What already is stays held.
+    public func holdNoMoreAnswers() { holding = false }
 
     private var holdingBackups = false
     private var heldBackups: [CheckedContinuation<Void, Never>] = []
@@ -208,7 +217,33 @@ public actor FakePoopalzService: PoopalzService {
 
     private func answerBackup() async { if holdingBackups { await withCheckedContinuation { heldBackups.append($0) } } }
 
+    private var holdingReads: Bool
+    private var heldReads: [CheckedContinuation<Void, Never>] = []
+
+    /// Lets the held reads answer, and holds no more. Returns how many were waiting.
+    @discardableResult
+    public func letReadsGo() -> Int {
+        defer { heldReads = [] }
+        holdingReads = false
+        for read in heldReads { read.resume() }
+        return heldReads.count
+    }
+
+    /// Returns once a read is waiting, or at once when none are held.
+    public func untilReadHeld() async {
+        while holdingReads, heldReads.isEmpty { try? await Task.sleep(for: .milliseconds(10)) }
+    }
+
+    private func read() async { if holdingReads { await withCheckedContinuation { heldReads.append($0) } } }
+
     private func answer() async { if holding { await withCheckedContinuation { held.append($0) } } }
+
+    /// The app closed before these answers came, so nothing ever hears them.
+    public func loseAnswers() {
+        lost += held
+        (held, holding) = ([], false)
+    }
+    private var lost: [CheckedContinuation<Void, Never>] = []
 
     /// How many requests of any kind have come in.
     public private(set) var requestCount = 0
@@ -290,6 +325,7 @@ public actor FakePoopalzService: PoopalzService {
     }
 
     public func me() async throws -> Account {
+        await read()
         try check()
         if account!.ideasCode == nil { account!.ideasCode = Self.ideasCode() }
         return account!
@@ -314,6 +350,7 @@ public actor FakePoopalzService: PoopalzService {
 
     public func inviter(code: String) async throws -> Inviter {
         try check(signedIn: false)
+        await answer()
         guard let pal = invites[code.lowercased()] else {
             throw PoopalzServiceError.api(status: 404, code: "invite_not_found", message: "No pal has that invite code.")
         }
@@ -344,9 +381,10 @@ public actor FakePoopalzService: PoopalzService {
 
     public func addPal(inviteCode: String) async throws -> Pal {
         try check()
+        await answer()
         if inviteCode.lowercased() == account?.inviteCode { throw PoopalzServiceError.api(status: 400, code: "self", message: "That's your own code, silly.") }
         guard var pal = invites[inviteCode.lowercased()] else {
-            throw PoopalzServiceError.api(status: 404, code: "not_found", message: "No pal has that code.")
+            throw PoopalzServiceError.api(status: 404, code: "invite_not_found", message: "No pal has that invite code.")
         }
         pal.since = Date()
         if !palList.contains(where: { $0.id == pal.id }) { palList.append(pal) }
@@ -480,6 +518,7 @@ public actor FakePoopalzService: PoopalzService {
     private static let conflict = PoopalzServiceError.api(status: 409, code: "log_conflict", message: "Another phone saved this log first. Read it again.")
 
     public func pals() async throws -> PalList {
+        await read()
         try check()
         return PalList(pals: palList.map { pal in
             var pal = pal
@@ -584,6 +623,7 @@ public actor FakePoopalzService: PoopalzService {
 
     public private(set) var sentTo: [Audience] = []
     public func sendDrop(type: PooType, to audience: Audience, clientID: String?, at: Date?, live: String?, too: String?, loo: Company?, says: Says, brewed: String?) async throws -> Drop {
+        var brewed = brewed
         try check()
         if failNextDrops > 0 {
             failNextDrops -= 1
@@ -592,7 +632,11 @@ public actor FakePoopalzService: PoopalzService {
             throw error
         }
         if let clientID, deletedKeys.contains(clientID) { throw PoopalzServiceError.api(status: 410, code: "drop_deleted", message: "You deleted that one.") }
-        if let clientID, let existing = byClientID[clientID] { return existing }
+        if let clientID, let existing = byClientID[clientID], senders[clientID] == account?.id {
+            // As the API does: what a 🚨 turned out to be has its key, and lands it. Anything else is a repeat.
+            guard let now = items.first(where: { $0.id == existing.id }), now.type == .warning, type != .warning else { return byDropID[existing.id] ?? existing }
+            brewed = existing.id
+        }
         if let at, at < Date().addingTimeInterval(-86_400) {
             throw PoopalzServiceError.api(status: 400, code: "stale_drop", message: "That drop is more than a day old.")
         }
@@ -616,14 +660,15 @@ public actor FakePoopalzService: PoopalzService {
             if case .pals(let ids) = audience { picked.formIntersection(ids) }
             let everybody = (told[brewed] ?? Set(palList.map(\.id))).union(picked)
             let drop = Drop(id: brewed, type: type, at: items[index].at, recipientCount: everybody.count, words: items[index].words, ourLine: items[index].ourLine)
-            if let clientID { byClientID[clientID] = drop }
+            byDropID[brewed] = drop
+            if let clientID { (byClientID[clientID], senders[clientID]) = (drop, account?.id) }
             await answer()
             return drop
         }
         let drop = Drop(id: makeID("drop"), type: type, at: min(at ?? Date(), Date()), recipientCount: recipients, words: words, ourLine: ourLine)
         said.append(says)
         if case .pals(let ids) = audience { told[drop.id] = Set(ids) }
-        if let clientID { byClientID[clientID] = drop }
+        if let clientID { (byClientID[clientID], senders[clientID]) = (drop, account?.id) }
         let me = account!
         items.insert(FeedItem(id: drop.id, from: PersonRef(id: me.id, name: me.name, handle: me.handle), type: type, at: drop.at, mine: true, words: words, ourLine: ourLine), at: 0)
         await answer()
@@ -715,6 +760,7 @@ public actor FakePoopalzService: PoopalzService {
     }
 
     public func feed(before: String?, limit: Int) async throws -> FeedPage {
+        await read()
         try check()
         // Compare the times as the API writes them (ISO 8601, whole milliseconds, always the same length), so the
         // drop a page ended on is never earlier than its own cursor. Rounding the dates here instead disagreed with

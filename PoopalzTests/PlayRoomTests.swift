@@ -802,7 +802,7 @@ struct PlayRoomTests {
         var one = LateVisit(dropID: "d", type: .coffee, from: PersonRef(id: "j", name: "Jordan"), came: came, left: "", things: [.init(id: "1", kind: .pizza), .init(id: "2", kind: .pizza)])
         func says(_ days: Double) -> String { PlayWords.came(one, now: came + days * 86400, calendar: calendar) }
         #expect(says(0).hasPrefix("Jordan came by at 9:42"))
-        #expect(says(0).hasSuffix(", after your coffee one, and chucked these in."))
+        #expect(says(0).hasSuffix(", after your coffee poo, and chucked these in."))
         #expect(says(1).hasPrefix("Jordan came by yesterday at 9:42"))
         #expect(says(3).hasPrefix("Jordan came by on Tuesday at 9:42"))
         (one.type, one.things) = (.brick, [])
