@@ -120,9 +120,10 @@ jobs:
             }
             tests && exit
             why
-            # The script below reads the reasons from the log.
-            xcrun xcresulttool get test-results summary --path "$results" | jq -r '.testFailures[]? |
-              "\(.targetName): error: -[\(.testIdentifierString)] : \(.failureText)"' >> "$log"
+            # The script below reads the reasons from the log. Without them it can't tell a test that failed from the
+            # machine, so then a log that names one ends this half.
+            xcrun xcresulttool get test-results summary --path "$results" | jq -er '.testFailures | arrays | .[] |
+              "\(.targetName): error: -[\(.testIdentifierString)] : \(.failureText)"' >> "$log" || ! grep -q "^Failing tests:" "$log" || exit 1
             # Ouro UI's script, at a fixed commit, says whether only the machine failed, such as a simulator that never
             # loaded its test runner (#124). Then the simulator is rebooted and this half gets one more go.
             curl -fsSL --retry 5 -o "$RUNNER_TEMP/$name-infra.sh" \
@@ -142,11 +143,7 @@ jobs:
           wait "$two" || failed=1
           if ! xcrun xcresulttool merge build/first-drop.xcresult build/the-rest.xcresult --output-path build/Test.xcresult; then
             failed=1
-            # A half that died before saving any leaves the other's to keep.
-            rm -rf build/Test.xcresult
-            for results in build/first-drop.xcresult build/the-rest.xcresult; do
-              if [ -d "$results" ]; then cp -R "$results" build/Test.xcresult; break; fi
-            done
+            echo "APART=1" >> "$GITHUB_ENV"
           fi
           exit "$failed"
       # The whole results are hundreds of megabytes, too much to fetch just to look at a screen.
@@ -170,6 +167,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: test-results, path: build/Test.xcresult, retention-days: 7 }
+      # When they couldn't be made one, such as after a crash that saved none.
+      - uses: actions/upload-artifact@v4
+        if: always() && env.APART == '1'
+        with: { name: test-results-in-halves, path: "build/*.xcresult", retention-days: 7 }
 
   # Ouro Feel's tests on the whole iPhone lineup, largest to smallest: Ouro UI's shared workflow builds once and tests on
   # each phone. The iPhone Duo is the Duo tour's (duo-tour.yml). A pull request gets them on one phone, in the app job, and

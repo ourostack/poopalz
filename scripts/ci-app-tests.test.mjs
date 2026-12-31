@@ -45,10 +45,10 @@ function go(reasons, env = {}) {
       { nodeType: "Test Case", name: "testFine()", result: "Passed" },
     ] }],
   }));
-  const { status, stdout, stderr } = spawnSync("bash", ["-ec", xcode + step], { cwd, encoding: "utf8", env: { ...process.env, RUNNER_TEMP: cwd, SIM: "a-phone", SECOND: "another", SAYS: "", ...env } });
+  const { status, stdout, stderr } = spawnSync("bash", ["-ec", xcode + step], { cwd, encoding: "utf8", env: { ...process.env, RUNNER_TEMP: cwd, SIM: "a-phone", SECOND: "another", SAYS: "", GITHUB_ENV: path.join(cwd, "env"), ...env } });
   const times = (what) => readFileSync(path.join(cwd, what), "utf8").length;
   assert.deepEqual([times("first"), times("merges")], [1, 1], "the half that passed runs once, and both halves' results are kept");
-  return { passed: status === 0, runs: times("runs"), said: stdout + stderr, kept: existsSync(path.join(cwd, "build/Test.xcresult")) };
+  return { passed: status === 0, runs: times("runs"), said: stdout + stderr, apart: existsSync(path.join(cwd, "env")) };
 }
 
 const machine = "Failed to get screenshot: Timed out while requesting screenshot.";
@@ -71,10 +71,15 @@ test("the log says which line failed, and why", () => {
   assert.doesNotMatch(said, /testFine/);
 });
 
-test("a half that ends before saving any results is asked about too, and the other half's are kept", () => {
+test("a half that saved no results gets one more go only when its log names the machine and no failed test", () => {
   const lost = "Lost connection to testmanagerd";
-  for (const [env, passed, runs] of [[{ DIES: "1", SAYS: lost }, true, 2], [{ DIES: "2", SAYS: lost }, false, 2], [{ DIES: "1", SAYS: "something else" }, false, 1]]) {
+  for (const [env, passed, runs, apart] of [
+    [{ DIES: "1", SAYS: lost }, true, 2, false],
+    [{ DIES: "2", SAYS: lost }, false, 2, true],
+    [{ DIES: "1", SAYS: "something else" }, false, 1, true],
+    [{ DIES: "1", SAYS: `${lost}\nFailing tests:\n\tDuoUITests.testAddAPalCoversNothing()` }, false, 1, true],
+  ]) {
     const was = go([], env);
-    assert.deepEqual({ passed: was.passed, runs: was.runs, kept: was.kept }, { passed, runs, kept: true }, was.said);
+    assert.deepEqual({ passed: was.passed, runs: was.runs, apart: was.apart }, { passed, runs, apart }, was.said);
   }
 });
