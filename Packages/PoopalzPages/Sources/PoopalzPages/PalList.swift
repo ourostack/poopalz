@@ -21,8 +21,8 @@ struct PalList: Page {
             Node("Heading", "pals-title", ["text": "My Pals", "level": 1]),
             section("requests", requests.count == 1 ? "Someone wants in" : "\(requests.count) people want in", requests.map { person in
                 row("request-\(person.id)", person.name, person.handle.map { "@\($0)" }, [
-                    Node("Screen.Button", Self.yesID(person), ["label": .text("Be pals with \(person.name)"), "variant": "soft"]),
-                    Node("Screen.Button", Self.noID(person), ["label": .text("Not now, \(person.name)"), "variant": "plain"]),
+                    Node("Screen.Button", Self.yesID(person), ["label": "Be pals", "@label": .text("Be pals with \(person.name)"), "variant": "soft"]),
+                    Node("Screen.Button", Self.noID(person), ["label": "Not now", "@label": .text("Not now, \(person.name)"), "variant": "plain"]),
                 ])
             }),
             pals.isEmpty
@@ -32,7 +32,7 @@ struct PalList: Page {
             section("invited", "Who you've invited", invited.map { row("invited-\($0.id)", $0.name, words($0.status, now: now)) }),
             section("suggestions", "You might know", suggestions.map { person in
                 row("suggestion-\(person.id)", person.name, "@\(person.handle) · pals with \(person.via)", [
-                    Node("Screen.Button", Self.askID(person), ["label": .text("Add \(person.name)"), "variant": "soft"]),
+                    Node("Screen.Button", Self.askID(person), ["label": "Add", "@label": .text("Add \(person.name)"), "variant": "soft"]),
                 ])
             }),
         ].compactMap(\.self))

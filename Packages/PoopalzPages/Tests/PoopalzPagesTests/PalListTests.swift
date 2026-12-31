@@ -9,11 +9,16 @@ import Testing
 
     @Test func whoWantsInComesFirstThenYourPals() {
         #expect(words(PalList(given: .nothing, now: now)) == [
-            "My Pals", "2 people want in", "Noa", "@noaconstrictor", "Be pals with Noa", "Not now, Noa", "Kim", "@kimpossible", "Be pals with Kim", "Not now, Kim",
+            "My Pals", "2 people want in", "Noa", "@noaconstrictor", "Be pals", "Not now", "Kim", "@kimpossible", "Be pals", "Not now",
             "Your pals (2)", "Felix 🔥 4", "@felixcited", "Maya", "@mayapapaya · Best 🔥 9 · Muted", "Your code: pal42",
             "Who you've invited", "Sam", "Invite sent 3 minutes ago", "Ivy", "Opened your invite",
-            "You might know", "Lee", "@leewhiz · pals with Felix", "Add Lee",
+            "You might know", "Lee", "@leewhiz · pals with Felix", "Add",
         ])
+    }
+
+    @Test func aScreenReaderHearsWhoEachButtonIsFor() {
+        func names(_ node: Node) -> [Prop] { [node.props["@label"]].compactMap(\.self) + node.children.flatMap(names) }
+        #expect(names(PalList(given: .nothing, now: now).page(now: now)) == ["Be pals with Noa", "Not now, Noa", "Be pals with Kim", "Not now, Kim", "Add Lee"])
     }
 
     @Test func aYesMakesAPalAndANoIsQuiet() {

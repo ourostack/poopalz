@@ -31,8 +31,9 @@ public class PalListTest {
         phone.waitForIdle();
     }
 
-    private void press(String label) {
-        phone.findObject(By.text(label)).click();
+    /** By what a screen reader says. */
+    private void press(String name) {
+        phone.findObject(By.desc(name)).click();
     }
 
     private void picture(String name) throws Exception {
@@ -53,7 +54,7 @@ public class PalListTest {
             see("Someone wants in");
             press("Be pals with Noa");
             see("Your pals (3)");
-            scrollTo("Add Lee");
+            scrollTo("Add");
             picture(look + "-further");
             press("Add Lee");
             scrollTo("On Poopalz, hasn't said yes yet");
