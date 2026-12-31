@@ -31,7 +31,9 @@ jobs:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
       - id: ask
-        env: { EVENT: "${{ github.event_name }}" }
+        env:
+          EVENT: "${{ github.event_name }}"
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           changed=$([ "$EVENT" != pull_request ] || git diff --name-only --no-renames HEAD^1 HEAD)

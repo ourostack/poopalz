@@ -69,9 +69,10 @@ assert "cursor=next" in requests[1]
 tags.run = original_run
 
 legacy = [{"oid": "d", "status": {"context": {"state": "SUCCESS", "description": "Build 87 is on TestFlight"}}},
+          {"oid": "c", "status": {"context": {"state": "SUCCESS", "description": "Build 86 is on TestFlight"}}},
           {"oid": "e", "status": {"context": {"state": "FAILURE", "description": "Build 88 is on TestFlight"}}}]
-assert tags.legacy(legacy) == [{"description": "Build 87", "oid": "d"}], tags.legacy(legacy)
-assert tags.missing(tags.include_legacy([], legacy), set()) == {"testflight/87": "d"}
+assert tags.legacy(legacy) == [{"description": "Build 86", "oid": "c"}, {"description": "Build 87", "oid": "d"}], tags.legacy(legacy)
+assert tags.missing(tags.include_legacy([], legacy), set()) == {"testflight/86": "c", "testflight/87": "d"}
 
 testflight = (here / "../../workflows/testflight.yml").read_text()
 assert 'environment:"testflight-builds"' in testflight and "deployments: write" in testflight
@@ -80,6 +81,7 @@ released_app = (here / "../../workflows/released-app.yml").read_text()
 assert "python3 -I .github/scripts/testflight/tags.py" in released_app
 assert "git ls-remote --tags origin" not in released_app
 assert "statuses: read" in released_app
+assert "GH_TOKEN: ${{ github.token }}" in released_app
 see_it_working = (here / "../../workflows/see-it-working.yml").read_text()
 assert "deployments:testflight-builds" in see_it_working
 assert "deployments: read" in see_it_working

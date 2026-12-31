@@ -35,7 +35,8 @@ def legacy(commits):
         build = re.fullmatch(r"Build (\d+) is on TestFlight", status.get("description") or "")
         if status.get("state") == "SUCCESS" and build:
             found.setdefault(f"Build {build[1]}", commit["oid"])
-    return [{"description": description, "oid": oid} for description, oid in found.items()]
+    return sorted(({"description": description, "oid": oid} for description, oid in found.items()),
+                  key=lambda old: int(old["description"].split()[1]))
 
 
 def include_legacy(deployments, commits):
