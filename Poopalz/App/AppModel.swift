@@ -782,18 +782,30 @@ final class AppModel {
 
     /// Deletes your account on the server and everything on this phone.
     func deleteAccount() async throws {
-        let id = account?.id
-        if id != nil {
-            do {
-                try await api.deleteMe()
-            } catch let error as PoopalzServiceError where error.isUnauthorized {
-                // Already gone on the server.
+        guard let id = account?.id else { return await wipeLocal().value }
+        let session = session
+        do {
+            try await api.deleteMe()
+        } catch let error as PoopalzServiceError where error.isUnauthorized {
+            // Already gone on the server, or this phone's sign-in ended first and the account is still there.
+            if try await api.accountExists(id: id) {
+                noteFailure(error, for: id, in: session)
+                if owner == id, account == nil { stepError = Self.notDeletedWords }
+                throw error
             }
         }
         // If someone else has signed in meanwhile, the rest of this phone is theirs, even if they've signed out again.
-        let erasing = [id == nil || owner == id ? wipeLocal() : nil, id.map { forgetKept(for: $0) }]
-        for files in erasing { await files?.value }
+        // With nobody known here, this person was already found to be gone, and any log here was made since.
+        let arriving = proof == nil ? nil : (pendingInvite, inviter)
+        let wiping = owner == id ? wipeLocal() : nil
+        if owner == nil { forgetPerson() }
+        // Someone new picking their name stays there, with the invite that brought them.
+        if let arriving, account == nil { ((pendingInvite, inviter), step) = (arriving, .profile) }
+        await forgetKept(for: id).value
+        await wiping?.value
     }
+
+    static let notDeletedWords = "You were signed out before your account could be deleted, so it's still there. Sign in and delete it again."
 
     /// Deletes every entry in the private log, here and on your other phones.
     func deleteLog() {
@@ -951,6 +963,12 @@ final class AppModel {
 
     /// Everything is out of sight at once, and the log's file is gone when this has ended.
     @discardableResult func wipeLocal() -> Task<Void, Never> {
+        forgetPerson()
+        return eraseLog(of: logID)
+    }
+
+    /// Everything about whoever was here last, but their log.
+    private func forgetPerson() {
         realApp?.startOver()
         forgetAccount()
         tokens.setToken(nil)
@@ -962,7 +980,6 @@ final class AppModel {
         defaults.removeObject(forKey: Keys.askedPooping)
         try? outboxFile.delete()
         step = .hello
-        return eraseLog(of: logID)
     }
 
     // MARK: Drops

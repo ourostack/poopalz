@@ -2811,12 +2811,93 @@ struct AppModelTests {
         try await deleting.value
         let left: [PooType] = aGuestComesAndGoes ? [.coffee] : []
         #expect(!keepsLog(of: "ari"))
+        #expect(!mainLog.exists, "Ari's log was in the main file")
         #expect(model.log.entries.map(\.type) == left)
         #expect(self.model(fake).log.entries.map(\.type) == left)
         guard aGuestComesAndGoes else { return }
         try await signsIn("guest", model, fake)
         #expect(model.log.entries.map(\.type) == [.coffee])
         #expect(try savedLog(of: "guest").entries.map(\.type) == [.coffee])
+    }
+
+    @Test func aDeletionAnsweredLateLeavesTheMainFileToTheGuestWhoHasIt() async throws {
+        let fake = service(for: "guest")
+        let model = try await signIn(as: "guest", on: fake)
+        model.logPrivately(.coffee)
+        await model.logSaved()
+        await model.signOut()
+        try await signsIn("ari", model, fake)
+        model.logPrivately(.goodOl)
+        await model.logSaved()
+        await fake.holdDeletion()
+        let deleting = Task { try await model.deleteAccount() }
+        try await wait { await fake.heldCount == 1 }
+        await model.signOut()
+        await fake.holdAnswers(false)
+        try await deleting.value
+        #expect(!keepsLog(of: "ari"))
+        #expect(model.log.count == 0)
+        #expect(try savedLog(of: "guest").entries.map(\.type) == [.coffee])
+        try await signsIn("guest", model, fake)
+        #expect(model.log.entries.map(\.type) == [.coffee])
+    }
+
+    /// The app can find an account gone by itself before the deletion answers.
+    @Test(arguments: [false, true]) func nothingPersonalStaysOnceADeletionAnswers(logsSince: Bool) async throws {
+        let fake = service(for: "ari")
+        let model = try await ariLogsOne(fake)
+        #expect(defaults.string(forKey: "poopalz.name") != nil)
+        await fake.holdDeletion()
+        let deleting = Task { try await model.deleteAccount() }
+        try await wait { await fake.heldCount == 1 }
+        await model.signOut()
+        model.pendingInvite = "nina4242"
+        await model.forgetDeletedAccounts()
+        #expect(!keepsLog(of: "ari"))
+        if logsSince {
+            model.logPrivately(.coffee)
+            await model.logSaved()
+        }
+        await fake.holdAnswers(false)
+        try await deleting.value
+        #expect(defaults.string(forKey: "poopalz.name") == nil)
+        #expect(model.displayName == nil)
+        #expect(model.pendingInvite == nil)
+        #expect(model.step == .hello)
+        let left: [PooType] = logsSince ? [.coffee] : []
+        #expect(model.log.entries.map(\.type) == left)
+        #expect(self.model(fake).log.entries.map(\.type) == left)
+    }
+
+    @Test func aDeletionAnsweredLateLeavesSomeoneNewPickingTheirName() async throws {
+        let fake = service(for: "ari")
+        let model = try await ariLogsOne(fake)
+        await fake.holdDeletion()
+        let deleting = Task { try await model.deleteAccount() }
+        try await wait { await fake.heldCount == 1 }
+        await model.signOut()
+        try await model.signIn(.apple(identityToken: "new", nonce: "n", code: nil))
+        #expect(model.step == .profile)
+        model.pendingInvite = "nina4242"
+        await fake.holdAnswers(false)
+        try await deleting.value
+        #expect(model.step == .profile)
+        #expect(model.pendingInvite == "nina4242")
+        #expect(!keepsLog(of: "ari"))
+        try await model.createAccount(name: "Guest", handle: "guest")
+        #expect(model.account?.handle == "guest")
+        #expect(model.log.count == 0)
+    }
+
+    /// A 401 can't tell an account that's gone from a sign-in that ended first.
+    @Test(arguments: [false, true]) func aRefusedDeletionErasesOnlyWhatIsReallyGone(isGone: Bool) async throws {
+        let fake = service(for: "ari")
+        let model = try await ariLogsOne(fake)
+        if isGone { await fake.deleteElsewhere("ari") } else { await fake.setAccount(nil) }
+        if isGone { try await model.deleteAccount() } else { await #expect(throws: PoopalzServiceError.self) { try await model.deleteAccount() } }
+        #expect(model.account == nil)
+        #expect(keepsLog(of: "ari") == !isGone)
+        #expect(model.stepError == (isGone ? nil : AppModel.notDeletedWords))
     }
 
     @Test func aLogThatCannotBeDeletedIsNeverSeenAgain() async throws {

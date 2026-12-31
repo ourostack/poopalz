@@ -433,6 +433,17 @@ private actor CountingProver: RequestProver {
         #expect(String(decoding: StubProtocol.requests[0].httpBody ?? Data(), as: UTF8.self) == #"{"emoji":"🙌"}"#)
     }
 
+    @Test func aDeletionAnsweredLateLeavesTheNextPersonSignedIn() async throws {
+        let (api, tokens) = client()
+        StubProtocol.handler = { _ in
+            tokens.setToken("guest")
+            return (200, Data(#"{"ok":true}"#.utf8))
+        }
+        try await api.deleteMe()
+        #expect(tokens.token() == "guest")
+        #expect(StubProtocol.requests.map { $0.value(forHTTPHeaderField: "Authorization") } == ["Bearer t0k"])
+    }
+
     @Test func aPictureGoesAsItIsAndThenByName() async throws {
         let (api, _) = client()
         StubProtocol.handler = { _ in (201, Data(#"{"id":"p1"}"#.utf8)) }

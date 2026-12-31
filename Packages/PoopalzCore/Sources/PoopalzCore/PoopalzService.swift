@@ -303,8 +303,10 @@ public struct HTTPPoopalzService: PoopalzService {
     }
 
     public func deleteMe() async throws {
+        let mine = tokens.token()
         let _: Empty? = try await sendOptional("DELETE", "/v1/me")
-        tokens.setToken(nil)
+        // Someone else can have signed in before the answer came.
+        if tokens.token() == mine { tokens.setToken(nil) }
     }
 
     public func registerDevice(apnsToken: String, environment: String) async throws {
