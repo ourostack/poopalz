@@ -24,7 +24,7 @@ packages:
   # Sign-in, crash reports and showing the API it's the real app. The API can be on a newer version (api/package.json) when only the server half changed.
   AppServices:
     url: https://github.com/ourostack/app-services
-    exactVersion: 0.1.0
+    exactVersion: 0.4.0
 targets:
   Poopalz:
     type: application
@@ -32,10 +32,13 @@ targets:
     sources:
       - path: Poopalz
         excludes: ["**/.DS_Store"]
+      # The server reads it too.
+      - path: api/experiments/pooping-lines.json
+        buildPhase: resources
     dependencies:
       - package: PoopalzCore
       - package: AppServices
-        products: [AccountKit, AppProofKit, DiagnosticsKit]
+        products: [AccountKit, AppProofKit, DiagnosticsKit, ExperimentKit]
       - package: OuroUIApple
         products: [OuroHX, OuroIdeas, OuroIdeasService]
       - target: PoopalzWidgets

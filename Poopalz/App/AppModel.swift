@@ -148,6 +148,7 @@ final class AppModel {
 
     let api: any PoopalzService
     let telemetry: Telemetry
+    private let poopingLines: PoopingLines
     let pictures: Pictures
     let backup: LogBackup
     let bowl: InnerBowl
@@ -198,6 +199,7 @@ final class AppModel {
         privatePictures = PrivatePictures(beside: logFile.url)
         bowl = InnerBowl(keys: logKeys, defaults: defaults)
         telemetry = Telemetry(api: api, defaults: defaults, folder: logFile.url.deletingLastPathComponent())
+        poopingLines = PoopingLines(defaults: defaults, telemetry: telemetry)
         pictures = Pictures(api: api)
         lastLines = defaults.dictionary(forKey: Keys.lastLines) as? [String: Int] ?? [:]
         displayName = defaults.string(forKey: Keys.name)
@@ -346,6 +348,8 @@ final class AppModel {
                         model.poopingOffer = nil
                         model.finishOnboarding()
                     }
+                    // As if they'd joined before PostHog got any totals.
+                    if UserDefaults.standard.bool(forKey: "PoopalzUntold") { model.telemetry.forgetTold() }
                     if pretendPings == .broken { await model.noteRegistered(false) }
                 }
             }
@@ -439,6 +443,7 @@ final class AppModel {
         self.proof = nil
         setName(name)
         offline = false
+        telemetry.wasTold()
         telemetry.count(.signupDone)
         await acceptInvite()
         // The account can be made and this not. Then it's asked for again, as the switch said it's on.
@@ -505,6 +510,8 @@ final class AppModel {
         leaveVisit()
         (landed, tappedDrop, joinedIn, pushAsk, pings, dropDown, registered) = (nil, nil, [], nil, nil, nil, nil)
         defaults.removeObject(forKey: Keys.ranPooping)
+        poopingLines.startOver()
+        telemetry.forgetTold()
         poopingOffer = nil
         LogDocuments.forget()
         pictures.forget()
@@ -1034,6 +1041,7 @@ final class AppModel {
         if pals.contains(where: { ($0.streak ?? 0) >= 7 }) { earn(.regulars) }
         var queued = OutboxDrop(type: type, audience: audience, at: entry.at, logEntry: entry.id, too: live ?? too, says: says, brewed: isLanding ? entry.dropID : brewed)
         if !isLanding { telemetry.count(.dropLogged) }
+        if type != .warning { poopingLines.went(at: entry.at) }
         let (owner, session) = (owner, session)
         // The 🚨 never went, or not that we've heard. While it's on its way for the first time only a 🚨 counts: what it became goes by its drop.
         let warning = isLanding ? savedOutbox(of: owner).items.first { $0.logEntry == entry.id && ($0.type == .warning || !sending.contains($0.id)) } : nil
@@ -2289,6 +2297,7 @@ final class AppModel {
         guard question > pingQuestions.answered else { return true }
         pingQuestions.answered = question
         self.dropDown = dropDown
+        if dropDown != .shows { poopingLines.turnedOff() }
         settlePoopingOffer()
         pings = switch status {
         case .neverAsked: .neverAsked
@@ -2393,7 +2402,8 @@ final class AppModel {
     /// Whether the question would drop down here, once that's known.
     private(set) var dropDown: PushPermission.DropDown?
 
-    /// A chosen app was opened, and Shortcuts said so but not which. Nothing about this leaves the phone, so nothing counts it.
+    /// A chosen app was opened, and Shortcuts said so but not which. Nothing leaves the phone now. Once somebody opens Poopalz,
+    /// how the line went joins the day's totals, never when it was asked.
     func askIfPooping() async {
         guard isOnboarded else { return }
         noteZone()
@@ -2403,8 +2413,10 @@ final class AppModel {
         if showed {
             // Before it shows, so two apps opened together ask once.
             defaults.set(now(), forKey: Keys.askedPooping)
-            showed = await permission.showPooping()
-            if !showed { defaults.set(last, forKey: Keys.askedPooping) }
+            poopingLines.settle(at: now())
+            let line = poopingLines.next()
+            showed = await permission.showPooping(line)
+            if showed { poopingLines.showed(line, at: now()) } else { defaults.set(last, forKey: Keys.askedPooping) }
         }
         defaults.set(try? JSONEncoder().encode(PoopingAskRun(at: now(), showed: showed, before: last)), forKey: Keys.ranPooping)
     }
@@ -2423,7 +2435,9 @@ final class AppModel {
     }
 
     /// Shows it once so they can see it. Today's ask is still to come.
-    func tryPooping() async { _ = await permission.showPooping() }
+    func tryPooping() async { _ = await permission.showPooping(.classic) }
+
+    func tappedPooping(_ line: String?) { poopingLines.tapped(line) }
 
     func tryPoopingShortcut() { poopingRun = nil }
 
@@ -2445,9 +2459,10 @@ final class AppModel {
         guard let ran, abs(now().timeIntervalSince(ran.at)) < 5 * 60 else { return poopingRun = .quiet }
         if ran.showed {
             defaults.set(ran.before, forKey: Keys.askedPooping)
+            poopingLines.takeBack()
             poopingRun = .worked
         } else {
-            let showed = await permission.showPooping()
+            let showed = await permission.showPooping(.classic)
             guard isOnboarded else { return }
             poopingRun = showed ? .worked : .quiet
         }
@@ -2494,8 +2509,12 @@ final class AppModel {
         if poopingOffer != nil { _ = await learnPings() }
         guard isOnboarded else { return }
         noteZone()
+        poopingLines.settle(at: now())
+        telemetry.sendKept()
         Task { await findIdeas() }
         await registerForPushIfAllowed()
+        // Pings may have just turned out to be off.
+        telemetry.sendKept()
         await flushOutbox(force: true)
         await refreshFeed()
         #if DEBUG

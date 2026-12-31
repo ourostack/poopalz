@@ -223,6 +223,8 @@ public actor FakePoopalzService: PoopalzService {
     private var lastAddress = ""
     /// Everything counted so far.
     public private(set) var counted: [ProductEvent] = []
+    /// Those of them from somebody who had been told about PostHog. The server decides which of these it gets.
+    public private(set) var shared: [ProductEvent] = []
 
     public func onLink(_ open: @escaping @Sendable (URL) -> Void) { onLink = open }
 
@@ -257,10 +259,11 @@ public actor FakePoopalzService: PoopalzService {
 
     public func signOut(apnsToken: String?) async throws { try check() }
 
-    public func count(_ event: ProductEvent, build: String) async throws {
+    public func count(_ event: ProductEvent, build: String, told: Bool) async throws {
         requestCount += 1
         if offline { throw PoopalzServiceError.unreachable }
         counted.append(event)
+        if told { shared.append(event) }
     }
 
     public func sendDiagnostic(_ report: Data) async -> Int? {

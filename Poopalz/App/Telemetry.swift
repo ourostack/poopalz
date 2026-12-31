@@ -3,7 +3,8 @@ import Foundation
 import Observation
 import PoopalzCore
 
-/// What Poopalz tells us about itself, and only us: a few counts, and where the app stopped when it crashed or hung.
+/// What Poopalz tells us about itself: a few counts, and where the app stopped when it crashed or hung. Our server passes some of
+/// the counts on to PostHog as each day's totals, only once somebody here has been told so (`told`).
 /// Neither says who you are or anything about your gut. Off means nothing is kept or sent.
 @MainActor @Observable
 final class Telemetry {
@@ -11,6 +12,7 @@ final class Telemetry {
     private static let comingBackKey = "poopalz.comingBack"
     private static let unsentKey = "poopalz.unsentCounts"
     private static let onceADayKey = "poopalz.countedOn"
+    private static let toldKey = "poopalz.toldAboutPostHog"
 
     var isOn: Bool {
         didSet {
@@ -20,6 +22,15 @@ final class Telemetry {
         }
     }
 
+    /// Whether whoever is here knows that PostHog adds our totals up. Until then this phone's counts stay out of them.
+    private(set) var told: Bool { didSet { defaults.set(told, forKey: Self.toldKey) } }
+
+    /// They answered the card, or made their account with the privacy page in front of them.
+    func wasTold() { told = true }
+
+    /// Somebody else may be next.
+    func forgetTold() { told = false }
+
     private let api: any PoopalzService
     private let defaults: UserDefaults
     @ObservationIgnored private var reporter: DiagnosticsReporter!
@@ -28,6 +39,7 @@ final class Telemetry {
         self.api = api
         self.defaults = defaults
         isOn = !defaults.bool(forKey: Self.offKey)
+        told = defaults.bool(forKey: Self.toldKey)
         reporter = DiagnosticsReporter(
             queue: DiagnosticsQueue(fileURL: folder.appendingPathComponent("diagnostics.json")),
             environment: AppConfig.apnsEnvironment,
@@ -46,8 +58,13 @@ final class Telemetry {
     func count(_ event: ProductEvent) {
         guard isOn else { return }
         guard [.neverConnected, .neverGotBack, .couldntComeIn].contains(event) else { return tell(event) }
-        defaults.set((defaults.stringArray(forKey: Self.unsentKey) ?? []) + [event.rawValue], forKey: Self.unsentKey)
+        keep([event])
         tellUnsent()
+    }
+
+    /// Keeps these for the next time somebody opens the app.
+    func keep(_ events: [ProductEvent]) {
+        if isOn { unsent = (unsent + events.map(\.rawValue)).suffix(100) }
     }
 
     /// Adds one to today's count, unless this phone has today. Days are the server's, in UTC.
@@ -56,7 +73,7 @@ final class Telemetry {
         guard isOn, countedOn[event.rawValue] != day else { return }
         countedOn[event.rawValue] = day
         Task {
-            do { try await api.count(event, build: "0") } catch { countedOn[event.rawValue] = nil }
+            do { try await api.count(event, build: "0", told: told) } catch { countedOn[event.rawValue] = nil }
         }
     }
 
@@ -65,18 +82,32 @@ final class Telemetry {
         set { defaults.set(newValue, forKey: Self.onceADayKey) }
     }
 
-    private func tell(_ event: ProductEvent) { Task { try? await api.count(event, build: "0") } }
+    private func tell(_ event: ProductEvent) {
+        let told = told
+        Task { try? await api.count(event, build: "0", told: told) }
+    }
 
+    func sendKept() { tellUnsent() }
+
+    private var unsent: [String] {
+        get { defaults.stringArray(forKey: Self.unsentKey) ?? [] }
+        set { defaults.set(newValue, forKey: Self.unsentKey) }
+    }
+    @ObservationIgnored private var isTelling = false
+
+    /// One at a time, and each stays until the server has answered. None of what waits here is for PostHog, so it never says `told`.
     private func tellUnsent() {
-        let unsent = defaults.stringArray(forKey: Self.unsentKey) ?? []
-        guard isOn, !unsent.isEmpty else { return }
-        defaults.removeObject(forKey: Self.unsentKey)
+        guard isOn, !isTelling, !unsent.isEmpty else { return }
+        isTelling = true
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
         Task {
-            for name in unsent.suffix(20) {
-                do { try await api.count(ProductEvent(rawValue: name), build: build) } catch PoopalzServiceError.unreachable where isOn {
-                    defaults.set((defaults.stringArray(forKey: Self.unsentKey) ?? []) + [name], forKey: Self.unsentKey)
-                } catch {}
+            defer { isTelling = false }
+            while isOn, let name = unsent.first {
+                do { try await api.count(ProductEvent(rawValue: name), build: name.hasPrefix("try.") ? "0" : build, told: false) }
+                catch PoopalzServiceError.unreachable { return }
+                catch PoopalzServiceError.api(let status, _, _) where status == 429 || status >= 500 { return }
+                catch {}
+                if unsent.first == name { unsent.removeFirst() }
             }
         }
     }

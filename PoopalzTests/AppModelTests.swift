@@ -127,6 +127,7 @@ struct AppModelTests {
         var registered = 0
         var openedSettings = 0
         var showedPooping = 0
+        var lines: [PoopingLine] = []
         var bannersOff = false
         var failsToShow = false
         var takesForever = false
@@ -152,6 +153,7 @@ struct AppModelTests {
                            showPooping: {
                                guard !self.failsToShow else { return false }
                                self.showedPooping += 1
+                               self.lines.append($0)
                                return true
                            })
         }
@@ -2176,6 +2178,93 @@ struct AppModelTests {
         #expect(phone.showedPooping == 2)
         await model.askIfPooping()
         #expect(phone.showedPooping == 3, "an ask nobody could see used nothing up")
+    }
+
+    /// The first is the one they know. After that each comes once before any comes again, and what came of it is counted later.
+    @Test func poopingChangesItsWordsAndSaysLaterHowEachWent() async throws {
+        let phone = Phone()
+        phone.answered = true
+        let fake = FakePoopalzService()
+        // A day the experiment runs.
+        var clock = try #require(Calendar.current.date(from: DateComponents(year: 2027, month: 1, day: 11, hour: 12)))
+        let model = try await onboarded(phone, on: fake, now: { clock })
+        func tried() async -> [String] { await fake.counted.map(\.rawValue).filter { $0.hasPrefix("try.") }.sorted() }
+
+        await model.askIfPooping()
+        #expect(phone.lines == [.classic])
+        for _ in 0..<14 {
+            clock += 24 * 3600
+            await model.askIfPooping()
+        }
+        let names = phone.lines.dropFirst().compactMap(\.name)
+        #expect(names.count == 14 && Set(names).count == 14)
+        #expect(await tried().isEmpty, "nothing leaves the phone until somebody opens Poopalz")
+
+        // The last one is tapped, and a poo follows.
+        let last = try #require(names.last)
+        model.tappedPooping("pooping-lines")
+        model.tappedPooping(last)
+        model.tappedPooping(last)
+        clock += 10 * 60
+        _ = await model.drop(.perfect, to: .all)
+        clock += 30 * 60
+        await model.cameToFront()
+        try await wait { await tried().count == 16 }
+        let (all, now) = (await tried(), await fake.shared.map(\.rawValue))
+        #expect(all.filter { $0.hasSuffix(".shown") }.count == 14)
+        #expect(all.filter { !$0.hasSuffix(".shown") } == ["try.pooping-lines.\(last).logged", "try.pooping-lines.\(last).tapped"])
+        #expect(!now.contains { $0.hasPrefix("try.") }, "never as one for PostHog")
+
+        // Pings off: the last line anybody saw takes the blame, once.
+        phone.says = false
+        for _ in 0..<2 { await model.cameToFront() }
+        try await wait { await tried().contains("try.pooping-lines.\(last).off") }
+        #expect(await tried().count == 17)
+    }
+
+    /// A poo only their private log knows about, and anything while they've turned our counts off, stays on the phone.
+    @Test func whatOnlyThePhoneKnowsIsNeverCountedForALine() async throws {
+        let phone = Phone()
+        phone.answered = true
+        let fake = FakePoopalzService()
+        var clock = try #require(Calendar.current.date(from: DateComponents(year: 2027, month: 1, day: 11, hour: 12)))
+        let model = try await onboarded(phone, on: fake, now: { clock })
+        func ask() async { clock += 24 * 3600; await model.askIfPooping() }
+        await ask()
+        await ask()
+        clock += 60
+        model.logPrivately(.perfect)
+        clock += 3600
+        await model.cameToFront()
+        try await wait { await fake.counted.contains { $0.rawValue.hasSuffix(".shown") } }
+
+        model.telemetry.isOn = false
+        await ask()
+        model.tappedPooping(phone.lines.last?.name)
+        clock += 3600
+        model.telemetry.isOn = true
+        await model.cameToFront()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(await fake.counted.filter { $0.rawValue.hasPrefix("try.") }.count == 1)
+    }
+
+    /// PostHog is a new company, so whoever was here before hears about it first.
+    @Test func postHogGetsNothingUntilTheyHaveBeenTold() async throws {
+        let fake = service(for: "a")
+        let model = AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults)
+        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        #expect(model.account != nil && !model.telemetry.told)
+        model.telemetry.count(.inviteSent)
+        try await wait { await fake.counted.contains(.inviteSent) }
+        #expect(await fake.shared.isEmpty)
+
+        model.telemetry.wasTold()
+        model.telemetry.count(.inviteAccepted)
+        try await wait { await fake.counted.contains(.inviteAccepted) }
+        #expect(await fake.shared == [.inviteAccepted])
+        #expect(Telemetry(api: fake, defaults: defaults, folder: dir).told, "asked once")
+        await model.signOut()
+        #expect(!model.telemetry.told, "the next person hasn't been")
     }
 
     /// Shortcuts comes back to say how "Run it once" went. The run itself went by the usual rules.
