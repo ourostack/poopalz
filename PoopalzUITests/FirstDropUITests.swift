@@ -335,7 +335,7 @@ final class FirstDropUITests: XCTestCase {
         app.open(URL(string: "poopalz://pooping/worked")!)
         let done = app.buttons["pooping.done"]
         XCTAssertTrue(done.waitForExistence(timeout: patience), "it ran, and there's no way on")
-        XCTAssertEqual(app.staticTexts["pooping.title"].label, "It works!")
+        XCTAssertEqual(app.staticTexts["pooping.title"].label, "It runs! Is Automation on?")
         XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'asks by itself'")).count, 1, "it's said once, on the page")
         for old in ["Allow", "get that far"] {
             XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", old)).firstMatch.exists, "it works, and it still says \(old)")
@@ -367,7 +367,8 @@ final class FirstDropUITests: XCTestCase {
             XCTAssertTrue(solo.waitForExistence(timeout: patience))
             solo.tap()
             XCTAssertTrue(app.buttons[page].waitForExistence(timeout: patience))
-            XCUIDevice.shared.press(.home)
+            // Not the Home button: a shut Duo's simulator can stay where it was.
+            XCUIApplication(bundleIdentifier: "com.apple.Preferences").activate()
             waitUntilAway(app)
             app.activate()
             let joined = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Kim joined!'")).firstMatch
@@ -395,7 +396,10 @@ final class FirstDropUITests: XCTestCase {
         func reach(_ id: String) {
             let button = app.buttons[id], notNow = app.buttons["pooping.notNow"]
             XCTAssertTrue(button.waitForExistence(timeout: patience), id)
-            for _ in 0..<12 where !button.isHittable || button.frame.maxY > notNow.frame.minY { app.swipeUp(velocity: .slow) }
+            // On a shut Duo one swipe can carry it past the top.
+            for _ in 0..<16 where !button.isHittable || button.frame.maxY > notNow.frame.minY {
+                if button.frame.minY < 0 { app.swipeDown(velocity: .slow) } else { app.swipeUp(velocity: .slow) }
+            }
             waitUntilStill(button)
             proof("largest-text-\(id)")
             XCTAssertTrue(button.isHittable && button.frame.maxY <= notNow.frame.minY, "\(id) can't be reached")

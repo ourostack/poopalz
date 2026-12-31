@@ -49,7 +49,7 @@ struct PoopingOfferPage: View {
         switch step {
         case .pings, .add: "One last thing: “pooping?”"
         case .run: "Now let it run"
-        case .works: "It works!"
+        case .works: "It runs! Is Automation on?"
         }
     }
 
@@ -62,7 +62,7 @@ struct PoopingOfferPage: View {
                 PoopingRunCard(heading: "See it work", isNext: true)
                 PoopingAgainCard(add: add)
             case .works:
-                Text("With **Automation** on, it asks by itself.").offerWords().accessibilityIdentifier("pooping.result")
+                Text("It only asks by itself while **Automation** is on.").offerWords().accessibilityIdentifier("pooping.result")
                 PoopingAutomationCard()
             case .pings, .add:
                 Text("Open an app you scroll on the loo and a small “pooping?” drops down. Tap it to log one. It never asks just after you’ve been.")
@@ -83,7 +83,7 @@ struct PoopingOfferPage: View {
     private var way: some View {
         VStack(spacing: 0) {
             if step == .works {
-                OuroButton("Let’s go", size: .lg, shape: .pill, fullWidth: true, haptic: .finished) { model.answerPoopingOffer() }
+                OuroButton("It’s on, let’s go", size: .lg, shape: .pill, fullWidth: true, haptic: .finished) { model.answerPoopingOffer() }
                     .accessibilityIdentifier("pooping.done")
                     .padding(.vertical, 8)
             } else {

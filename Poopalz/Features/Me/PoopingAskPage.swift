@@ -67,10 +67,10 @@ struct PoopingAskPage: View {
             VStack(alignment: .leading, spacing: 12) {
                 cardHeading("Set it up in Shortcuts")
                 words("It takes a minute in Apple’s Shortcuts app:")
-                Step("Tap **Automation**, then **+**.")
-                Step("Pick **App**, then tap **Choose**. Tick the apps you scroll, such as \(apps).")
-                Step("Keep **Is Opened** ticked, pick **Run Immediately** and tap **Next**.")
-                Step("Search for **Poopalz** and tap **Ask If I’m Pooping**.")
+                Step(1, "Tap **Automation**, then **+**.")
+                Step(2, "Pick **App**, then tap **Choose**. Tick the apps you scroll, such as \(apps).")
+                Step(3, "Keep **Is Opened** ticked, pick **Run Immediately** and tap **Next**.")
+                Step(4, "Search for **Poopalz** and tap **Ask If I’m Pooping**.")
                 OuroButton("Open Shortcuts", systemImage: "square.stack.3d.up.fill", shape: .pill, fullWidth: true) { openURL(Links.shortcuts) }
                     .accessibilityIdentifier("pooping.open")
             }
@@ -123,9 +123,9 @@ struct PoopingAddCard: View {
             VStack(alignment: .leading, spacing: 12) {
                 cardHeading(heading)
                 words("Poopalz opens Apple’s Shortcuts app. There:")
-                Step("Tap **Set Up Shortcut**.")
-                Step("Turn on **Automation**. It’s off until you do, and nothing happens without it.")
-                Step("Tap **Add Shortcut**.")
+                Step(1, "Tap **Set Up Shortcut**.")
+                Step(2, "Turn on **Automation**. It’s off until you do, and nothing happens without it.")
+                Step(3, "Tap **Add Shortcut**, then come back here.")
                 OuroButton("Add it in Shortcuts", systemImage: "square.stack.3d.up.fill", shape: .pill, fullWidth: true, action: add)
                     .accessibilityIdentifier("pooping.add")
                 if inFull {
@@ -161,8 +161,8 @@ struct PoopingAutomationCard: View {
     var body: some View {
         PoopalzCard {
             VStack(alignment: .leading, spacing: 12) {
-                cardHeading("Not sure Automation is on?")
-                words("In Shortcuts, go back to **Library**, tap **Automation** and switch it on.")
+                cardHeading("How to check")
+                words("In Shortcuts, go back to **Library** and tap **Automation**. If the switch is off, turn it on.")
                 OuroButton("Open Shortcuts", systemImage: "square.stack.3d.up.fill", variant: .soft, shape: .pill, fullWidth: true) { openURL(Links.shortcuts) }
                     .accessibilityIdentifier("pooping.automation")
             }
@@ -223,22 +223,23 @@ private struct SaysPoopingRun: ViewModifier {
 extension AppModel.PoopingRun {
     var words: String {
         switch self {
-        case .worked: "It works! With Automation on, it asks by itself."
+        case .worked: "It runs! It only asks by itself while Automation is on."
         case .quiet: "The shortcut ran, but “pooping?” didn’t show. Run it once more."
-        case .failed: "That didn’t run. If “pooping?” is in Shortcuts, just run it again. If it isn’t, add it first."
+        case .failed: "That didn’t run. If “pooping?” is in Shortcuts, just run it again. If it isn’t, add it again."
         }
     }
 }
 
 /// One thing to do in Shortcuts, with the words they'll see there in bold.
 private struct Step: View {
+    let number: Int
     let text: LocalizedStringKey
 
-    init(_ text: LocalizedStringKey) { self.text = text }
+    init(_ number: Int, _ text: LocalizedStringKey) { (self.number, self.text) = (number, text) }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: "arrow.right.circle.fill").foregroundStyle(Palette.teal).accessibilityHidden(true)
+            Image(systemName: "\(number).circle.fill").foregroundStyle(Palette.teal).accessibilityLabel("Step \(number)")
             Text(text).foregroundStyle(Palette.cocoa)
         }
         .font(.poopalz(.subheadline, weight: .regular))
