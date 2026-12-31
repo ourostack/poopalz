@@ -405,6 +405,21 @@ describe("what a phone missed", () => {
     expect(await waiting(ari)).toBe(0);
   });
 
+  it("how a 🚨 ended takes its place, though the phone says when the 🚨 was", async () => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    await palUp(ari, sam);
+    await allowPushes(ari);
+    const at = new Date(Date.now() - 1000).toISOString();
+    await unheard(ari, async () => {
+      const brewing = await drop(sam, "warning", "all", pushEnv);
+      await post(ari, `/v1/drops/${brewing.id}/reactions`, { emoji: "🙌" });
+      await post(sam, "/v1/drops", { type: "stanky", to: [], line: 0, brewed: brewing.id, at, loo: "anyone" });
+    });
+    sent = [];
+    await allowPushes(ari);
+    expect(sent).toEqual([expect.stringContaining("Sam has cleared the room")]);
+  });
+
   it.each([["nobody has answered", 1], ["they said yes", 0], ["they said no", 0]])("about somebody they invited signing up, when %s", async (when, times) => {
     const [ari, sam] = [await account("Ari"), await account("Sam")];
     await env.DB.prepare("INSERT INTO requests (from_id, to_id, created_at) VALUES (?1, ?2, ?3)").bind(ari.id, sam.id, new Date().toISOString()).run();
