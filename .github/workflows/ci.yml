@@ -164,7 +164,7 @@ jobs:
       prepare: |
         xcodegen generate
 
-  # The kit sends no build without this on its commit. Here it waits for a Mac beside the others; in testflight.yml it waited
+  # No tester gets a build without this on its commit. Here it waits for a Mac beside the others; in testflight.yml it waited
   # after them, up to 97 minutes more (#460). pick.py and the kit read the phone's job by its name, "... on iPhone Duo".
   shut-duo:
     name: Ouro Feel, shut Duo

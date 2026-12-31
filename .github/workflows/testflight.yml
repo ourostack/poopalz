@@ -159,7 +159,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ourostack/apple-distribution-kit
-          ref: 8d6da2fb3b464759d5bcacf2b5ff2d883ebcaa29
+          ref: e283c5145fb82ea6a11de62f7e9be98a97958d9a
           path: .ci/apple-distribution-kit
           persist-credentials: false
       - &node
