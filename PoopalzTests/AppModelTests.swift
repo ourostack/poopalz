@@ -4111,6 +4111,10 @@ struct AppModelTests {
         #expect(model.log.entries.map(\.type) == [.beer])
         if duringItsSave { logFiles.shut() }
         try await signsIn("guest", model, fake)
+        if !duringItsSave {
+            await model.syncLog()
+            #expect(try savedLog(of: "guest").entries.map(\.type) == [.beer])
+        }
         let deleting = Task { try await model.deleteAccount() }
         await until { model.account == nil }
         model.logPrivately(.pizza)
