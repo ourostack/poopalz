@@ -1,3 +1,3 @@
-import { site } from "../shared/astro.mjs";
+import { site } from "../astro.config.mjs";
 
 export default site("https://poopalz.org");

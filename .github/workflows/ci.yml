@@ -164,7 +164,7 @@ jobs:
       prepare: |
         xcodegen generate
 
-  # The kit sends no build without this on its commit. Here it waits for a Mac beside the others; in testflight.yml it waited
+  # No tester gets a build without this on its commit. Here it waits for a Mac beside the others; in testflight.yml it waited
   # after them, up to 97 minutes more (#460). pick.py and the kit read the phone's job by its name, "... on iPhone Duo".
   shut-duo:
     name: Ouro Feel, shut Duo
@@ -264,3 +264,13 @@ jobs:
           targets: ${{ steps.serve.outputs.pages }}
           config: sites/${{ matrix.site }}/ouro-check.json
           artifact: ouro-check-${{ matrix.site }}
+      # Ouro check reads pages at the usual text size, and the faults in #491 and #516 showed only at a large one.
+      - name: The logo and buttons fit at every text size
+        if: ${{ !cancelled() && steps.serve.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          check=$(curl -fsSL https://ui.ouroboros.bot/check.sh | bash -s -- --path)
+          node .github/scripts/sites/large-text.mjs "$check" "$RUNNER_TEMP/large-text" ${{ steps.serve.outputs.pages }}
+      - if: ${{ !cancelled() && steps.serve.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with: { name: "large-text-${{ matrix.site }}", path: "${{ runner.temp }}/large-text", if-no-files-found: ignore }

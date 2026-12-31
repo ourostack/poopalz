@@ -1,0 +1,60 @@
+name: Released app
+
+# A server change goes live minutes after it merges, to apps already on people's phones. So before it merges, two people
+# use the newest TestFlight build's own client against it (scripts/released-app/run.mjs), and this pull request's client too,
+# because it's the next build's. The two-phone walk (two-phones.yml) checks the screens as well, but it waits for a Mac.
+on:
+  pull_request:
+  # Fills the cache that pull requests start from.
+  push:
+    branches: [main]
+    paths: ["Packages/PoopalzCore/Sources/**", "scripts/released-app/**", .github/workflows/released-app.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: released-app-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # It runs on every pull request, so that it can be required, and stops at once when neither the server nor the client changed.
+  walk:
+    name: The released app on this server
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      # A pull request is checked out as its merge with main, so its first parent is main.
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 2 }
+      - id: ask
+        env: { EVENT: "${{ github.event_name }}" }
+        run: |
+          set -euo pipefail
+          changed=$([ "$EVENT" != pull_request ] || git diff --name-only --no-renames HEAD^1 HEAD)
+          if [ "$EVENT" = pull_request ] && ! grep -qE '^(api/|Packages/PoopalzCore/Sources/|scripts/(released-app/|walk-api\.mjs)|\.github/workflows/released-app\.yml)' <<<"$changed"; then
+            echo "Neither the server nor the client changed." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          tag=$(git ls-remote --tags origin 'testflight/*' | sed -nE 's,.*refs/tags/(testflight/[0-9]+)$,\1,p' | sort -t/ -k2n | tail -1)
+          git fetch -q --depth 1 origin "refs/tags/$tag:refs/tags/$tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v4
+        if: steps.ask.outputs.tag
+        with: { node-version: 24 }
+      - run: cd api && npm ci --no-audit --no-fund
+        if: steps.ask.outputs.tag
+      - uses: actions/cache@v4
+        if: steps.ask.outputs.tag
+        with:
+          path: build/released-app/.build
+          key: released-app-${{ steps.ask.outputs.tag }}
+          restore-keys: released-app-
+      - name: The newest TestFlight build
+        if: steps.ask.outputs.tag
+        env: { TAG: "${{ steps.ask.outputs.tag }}" }
+        run: node scripts/released-app/run.mjs "$TAG"
+      - name: The app in this pull request
+        if: ${{ !cancelled() && steps.ask.outputs.tag }}
+        run: node scripts/released-app/run.mjs
