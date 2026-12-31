@@ -1,0 +1,30 @@
+{
+  "name": "pooping-lines",
+  "question": "Which ways of asking \"pooping?\" get tapped?",
+  "guess": "Silly ones get tapped more than plain ones, and most lines come out about the same.",
+  "shown": "shown",
+  "decides": "tapped",
+  "guards": {
+    "logged": "less is worse",
+    "off": "more is worse"
+  },
+  "compareWith": "pooping",
+  "from": "2027-01-04",
+  "to": "2027-04-04",
+  "versions": [
+    {"name": "pooping", "kind": "plain", "words": "pooping?"},
+    {"name": "quick-question", "kind": "plain", "words": "Quick question. Pooping?"},
+    {"name": "no-judgement", "kind": "plain", "words": "Pooping? No judgement."},
+    {"name": "just-scrolling", "kind": "either-or", "words": "Pooping, or just scrolling?"},
+    {"name": "just-bored", "kind": "either-or", "words": "Number two, or just bored?"},
+    {"name": "throne-or-sofa", "kind": "either-or", "words": "Throne or sofa?"},
+    {"name": "for-a-friend", "kind": "mate", "words": "On the toilet? Asking for a friend."},
+    {"name": "be-honest", "kind": "mate", "words": "Be honest. Are you pooping?"},
+    {"name": "plops", "kind": "silly", "words": "Any plops to report?"},
+    {"name": "declare", "kind": "silly", "words": "Anything to declare? 💩"},
+    {"name": "toilet-scroll", "kind": "silly", "words": "Is this a toilet scroll?"},
+    {"name": "knock-knock", "kind": "silly", "words": "Knock knock. Pooping?"},
+    {"name": "in-the-room", "kind": "silly", "words": "Is the poo in the room with us right now?"},
+    {"name": "poo-oclock", "kind": "silly", "words": "Poo o'clock?"}
+  ]
+}

@@ -435,6 +435,33 @@ describe("telemetry", () => {
     expect((await post({ name: "drop_logged", build: "12", type: "spicy" })).body.error.code).toBe("unexpected_field");
   });
 
+  it("tells PostHog a day's totals once it's over, and never about a poo, a loo or a phone nobody has told", async () => {
+    await env.DB.prepare("DELETE FROM shared_counts").run();
+    const post = (body: object) => call("/v1/events", { body: { build: "0", ...body } });
+    await post({ name: "opened" });
+    for (const name of ["opened", "opened", "drop_logged", "details_saved", "badge_earned", "had_company", "push_tapped", "again_w2_loo", "again_w2_app", "try.pooping-lines.plops.tapped"]) expect((await post({ name, told: true })).status).toBe(202);
+    const { results } = await env.DB.prepare("SELECT name, count FROM shared_counts ORDER BY name").all();
+    expect(results).toEqual([{ name: "again_w2_app", count: 1 }, { name: "opened", count: 2 }]);
+
+    const sent = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}"));
+    const toPostHog = () => sent.mock.calls.filter(([url]) => String(url).includes("posthog"));
+    await worker.scheduled({} as ScheduledController, env);
+    expect(toPostHog()).toHaveLength(0);
+    await env.DB.prepare("UPDATE shared_counts SET day = '2026-12-01'").run();
+    await worker.scheduled({} as ScheduledController, env);
+    await worker.scheduled({} as ScheduledController, env);
+    expect(toPostHog()).toHaveLength(1);
+    const { batch } = JSON.parse(toPostHog()[0][1]!.body as string);
+    expect(batch).toMatchObject([{ event: "poopalz_count", distinct_id: "poopalz-app", timestamp: "2026-12-01T12:00:00Z", properties: { name: "again_w2_app", count: 1 } }, { properties: { name: "opened", count: 2 } }]);
+    sent.mockRestore();
+  });
+
+  it("counts only the versions being tried", async () => {
+    const answer = async (name: string) => (await call("/v1/events", { body: { name, build: "0" } })).status;
+    for (const what of ["shown", "tapped", "logged", "off"]) expect(await answer(`try.pooping-lines.throne-or-sofa.${what}`)).toBe(202);
+    for (const name of ["try.pooping-lines.throne-or-sofa.bristol", "try.pooping-lines.mine.shown", "try.other.plops.shown"]) expect(await answer(name)).toBe(400);
+  });
+
   it("keeps a crash report once, for 90 days, and refuses an install ID", async () => {
     const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
     await env.DB.prepare("INSERT INTO diagnostics VALUES ('day-91', ?1, '{}'), ('day-89', ?2, '{}')").bind(daysAgo(91), daysAgo(89)).run();
