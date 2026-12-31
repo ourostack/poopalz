@@ -113,11 +113,18 @@ try {
       });
       const page = await context.newPage();
       const wrong = [];
+      let pictured = false;
       page.on("pageerror", (error) => wrong.push(error.message));
       // A browser also says when a request fails, which these mean to happen.
-      page.on("console", (line) => line.type() === "error" && /^(refused|problems)|WebAssembly|Error:/.test(line.text()) && wrong.push(line.text()));
+      page.on("console", (line) => line.type() === "error" && /^(refused|problems)|WebAssembly|Error:/.test(line.text())
+        // Playwright puts an empty style in the page for each picture it takes in WebKit.
+        && !(pictured && line.text().startsWith("refused style-src-elem inline")) && wrong.push(line.text()));
       await page.addInitScript(() => addEventListener("securitypolicyviolation", (event) => console.error("refused", event.violatedDirective, event.blockedURI, event.sample)));
-      const picture = (step) => page.screenshot({ path: `pictures/signin-${kind.name()}-${step}.png` });
+      const picture = async (step) => {
+        pictured = true;
+        await page.screenshot({ path: `pictures/signin-${kind.name()}-${step}.png`, animations: "disabled" });
+        pictured = false;
+      };
       try {
         await use({ page, address, picture, see: (words) => page.getByText(words, { exact: true }).waitFor({ timeout: 20_000 }) });
       } catch (error) {
