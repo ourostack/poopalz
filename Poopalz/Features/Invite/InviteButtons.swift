@@ -79,8 +79,11 @@ private struct PickedPalsSheet: View {
                     OuroButton("Done", variant: .plain) { close() }.accessibilityIdentifier("picked.done")
                 }
                 .padding(20)
-                if texter.picked.contains(where: \.unchecked) {
-                    OuroBanner("Couldn't check who's already here", description: "Anyone marked \"not checked\" may be on Poopalz already. You can still text them.", tone: .warning) {
+                if let problem = texter.problem {
+                    OuroBanner(problem, tone: .destructive).padding(.horizontal, 20).padding(.bottom, 8)
+                }
+                if texter.picked.contains(where: { texter.isUnchecked($0) }) {
+                    OuroBanner("Couldn't check who's already here", description: "Anyone marked \"not checked\" may be on Poopalz already.", tone: .warning) {
                         OuroButton("Try again", variant: .soft, size: .sm, shape: .pill, loading: looking) {
                             looking = true
                             Task {
@@ -97,7 +100,7 @@ private struct PickedPalsSheet: View {
                     PalRow(index: index, title: pick.person.name, subtitle: subtitle(pick)) {
                         if let handle = pick.handle {
                             if !isPal(handle) { AskButton(name: pick.person.name, handle: handle, person: pick.person) }
-                        } else if !invited(pick.person) {
+                        } else if !texter.invited(pick.person) {
                             OuroButton("Text", variant: .soft, shape: .pill) { Task { await texter.invite(pick.person) } }
                                 .accessibilityLabel("Text \(pick.person.name) an invite")
                                 .accessibilityIdentifier("picked.text")
@@ -112,10 +115,9 @@ private struct PickedPalsSheet: View {
     }
 
     private func isPal(_ handle: String) -> Bool { model.pals.contains { $0.handle == handle } }
-    private func invited(_ person: AppModel.Invitee) -> Bool { model.waiting.contains { model.invited[$0.code]?.contact == person.contact } }
 
     private func subtitle(_ pick: InviteTexter.Picked) -> String {
-        guard let handle = pick.handle else { return invited(pick.person) ? "Invited" : pick.person.contact + (pick.unchecked ? " · not checked" : "") }
+        guard let handle = pick.handle else { return texter.invited(pick.person) ? "Invited" : pick.person.contact + (texter.isUnchecked(pick) ? " · not checked" : "") }
         return isPal(handle) ? "Already your pal" : "Already here as @\(handle)"
     }
 }

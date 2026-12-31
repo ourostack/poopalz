@@ -141,7 +141,16 @@ final class AppModel {
     /// Counts page turns. A sheet belongs to the visit it was opened on; see `sheet(_:)`.
     private(set) var visit = 0
     /// An invite code from a link the app was opened with, waiting for the person to confirm.
-    var pendingInvite: String? { didSet { defaults.set(pendingInvite, forKey: Keys.pendingInvite) } }
+    var pendingInvite: String? {
+        didSet {
+            defaults.set(pendingInvite, forKey: Keys.pendingInvite)
+            if pendingInvite != oldValue { inviteUnanswered = false }
+        }
+    }
+    /// The last time anyone asked who the waiting invite is from, no answer came.
+    private(set) var inviteUnanswered = false
+    /// The invites being asked about until there's a connection.
+    private var resuming: Set<String> = []
 
     /// Whether the sheet opened on `visit` is up. Folding the Duo keeps it open; turning to another page closes it for
     /// good. An open Duo's facing page still takes taps, so you can leave a page with its sheet up, and the kept value
@@ -1729,39 +1738,44 @@ final class AppModel {
         }
         guard inviter == nil else { return }
         if asking == nil { askWhoInvited() }
+        let isFirst = resuming.insert(code).inserted
+        defer { if isFirst { resuming.remove(code) } }
         while pendingInvite == code, inviter == nil {
-            do {
-                let from = try await api.inviter(code: code)
-                if pendingInvite == code { (inviter, asking) = (from, nil) }
-            } catch PoopalzServiceError.unreachable {
+            do { try await askInviter(code) } catch PoopalzServiceError.unreachable {
                 guard (try? await Task.sleep(for: .seconds(pause))) != nil else { return }
                 pause = min(pause * 2, 30)
-            } catch let error as PoopalzServiceError where error.isUnknownInvite {
-                inviteDied(code)
             } catch { return }
         }
     }
 
-    enum InviteAnswer { case found, notFound, noAnswer }
+    /// An invite pasted on first run, before there's an account. From here on it's like a link you tapped.
+    /// False when there's no invite in it.
+    func claimInvite(_ pasted: String) async -> Bool {
+        guard let code = InviteLink.code(fromInput: pasted) else { return false }
+        (pendingInvite, inviter, inviteIsDead) = (code, nil, false)
+        askWhoInvited()
+        await checkInvite()
+        return true
+    }
 
-    /// An invite pasted on first run, before there's an account. With no answer it's kept, and asked about again like a
-    /// link you tapped.
-    func claimInvite(_ pasted: String) async -> InviteAnswer {
-        guard let code = InviteLink.code(fromInput: pasted) else { return .notFound }
-        let before = pendingInvite
+    /// Asks once more who the waiting invite is from. With no connection, it's asked about again until there's one.
+    func checkInvite() async {
+        guard let code = pendingInvite, inviter == nil else { return }
+        do { try await askInviter(code) } catch PoopalzServiceError.unreachable {
+            if pendingInvite == code, !resuming.contains(code) { Task { await resumeInvite() } }
+        } catch {}
+    }
+
+    /// Takes in who an invite is from, or that it's dead. An answer about one that isn't waiting any more changes nothing.
+    private func askInviter(_ code: String) async throws {
         do {
             let from = try await api.inviter(code: code)
-            (pendingInvite, inviter, inviteIsDead, asking) = (code, from, false, nil)
-            return .found
+            if pendingInvite == code { (inviter, asking, inviteUnanswered) = (from, nil, false) }
         } catch let error as PoopalzServiceError where error.isUnknownInvite {
-            if pendingInvite == code { (pendingInvite, inviter, asking) = (nil, nil, nil) }
-            return .notFound
+            inviteDied(code)
         } catch {
-            // Asked about already, or a newer link was tapped meanwhile.
-            guard pendingInvite != code, pendingInvite == nil || pendingInvite == before else { return .noAnswer }
-            (pendingInvite, inviter, inviteIsDead, asking) = (code, nil, false, nil)
-            Task { await resumeInvite() }
-            return .noAnswer
+            if pendingInvite == code, inviter == nil { inviteUnanswered = true }
+            throw error
         }
     }
 

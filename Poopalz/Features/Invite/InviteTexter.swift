@@ -9,6 +9,8 @@ import PoopalzCore
 final class InviteTexter: NSObject, CNContactPickerDelegate, MFMessageComposeViewControllerDelegate {
     /// The people picked, when there's more to do than text one of them.
     var picked: [Picked] = []
+    /// Why the last text from the list couldn't be started.
+    private(set) var problem: String?
     /// The visit to the page the picks were made on; see `AppModel.sheet(_:)`.
     private(set) var visit: Int?
 
@@ -101,6 +103,15 @@ final class InviteTexter: NSObject, CNContactPickerDelegate, MFMessageComposeVie
         Task { @MainActor in await look(for: people) }
     }
 
+    /// Whether an invite to someone is out.
+    func invited(_ person: AppModel.Invitee) -> Bool {
+        guard let model else { return false }
+        return model.waiting.contains { model.invited[$0.code]?.contact == person.contact }
+    }
+
+    /// Someone you've texted has their invite, so it no longer matters.
+    func isUnchecked(_ pick: Picked) -> Bool { pick.unchecked && !invited(pick.person) }
+
     /// Asks again about everyone no answer came for.
     func lookAgain() async {
         let asked = picked.filter(\.unchecked)
@@ -121,7 +132,7 @@ final class InviteTexter: NSObject, CNContactPickerDelegate, MFMessageComposeVie
         // They've gone to another page, or tapped "pooping?".
         guard model?.visit == visit else { return }
         if list.count == 1, list[0].handle == nil, !list[0].unchecked { return await invite(list[0].person) }
-        (picked, self.visit) = (list, visit)
+        (picked, self.visit, problem) = (list, visit, nil)
     }
 
     /// Your one link, any way you like. Unlike `ShareLink`, this hears whether it went anywhere.
@@ -132,6 +143,7 @@ final class InviteTexter: NSObject, CNContactPickerDelegate, MFMessageComposeVie
     }
 
     func invite(_ person: AppModel.Invitee) async {
+        problem = nil
         do {
             guard let model else { return }
             let (account, visit) = (model.account?.id, model.visit)
@@ -143,7 +155,10 @@ final class InviteTexter: NSObject, CNContactPickerDelegate, MFMessageComposeVie
             compose("\(words) \(InviteLink.url(for: invite.code, contact: person.contact))", to: person.contact) { sent in
                 if sent { model.inviteSent(invite) } else { Task { try? await model.cancelInvite(invite.code) } }
             }
-        } catch { failed(error.localizedDescription) }
+        } catch {
+            // The list covers the page, so it says so itself.
+            if picked.isEmpty { failed(error.localizedDescription) } else { problem = error.localizedDescription }
+        }
     }
 
     private func compose(_ body: String, to contact: String?, closed: @escaping (Bool) -> Void) {

@@ -214,31 +214,31 @@ private struct PasteInvite: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var phase
     @State private var something = false
-    @State private var answer: AppModel.InviteAnswer?
+    @State private var unreadable = false
     @State private var looking = false
 
-    /// The invite nobody could answer for. It goes once an answer comes by itself.
-    private var kept: String? { answer == .noAnswer ? model.pendingInvite : nil }
+    /// An invite is waiting and nobody could say who it's from, now or before the app was closed.
+    private var kept: Bool { model.pendingInvite != nil && model.inviter == nil && model.inviteUnanswered }
 
     private var words: String {
-        if kept != nil { return "Couldn't check that invite. We've kept it, so you can try again or carry on." }
-        return answer == .notFound ? "Couldn't find that invite. You can add your pal later with their code." : "Did a pal invite you? Paste their link and see who it is."
+        if unreadable { return "Couldn't read an invite in that. Copy your pal's link and paste it here." }
+        return kept ? "Couldn't check that invite. We've kept it, so you can try again or carry on." : "Did a pal invite you? Paste their link and see who it is."
     }
 
     var body: some View {
         VStack(spacing: 8) {
-            if something || kept != nil {
+            if something || kept {
                 Text(words)
                     .font(.poopalz(.footnote, weight: .medium))
                     .foregroundStyle(Palette.muted)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
-                if let kept {
-                    OuroButton("Try again", variant: .soft, shape: .pill, loading: looking) { look(for: kept) }
+                if kept {
+                    OuroButton("Try again", variant: .soft, shape: .pill, loading: looking) { look { await model.checkInvite(); return true } }
                         .accessibilityIdentifier("onboarding.paste.again")
                 }
                 if something {
-                    PasteButton(payloadType: String.self) { pasted in Task { @MainActor in look(for: pasted.first ?? "") } }
+                    PasteButton(payloadType: String.self) { pasted in Task { @MainActor in look { await model.claimInvite(pasted.first ?? "") } } }
                         .buttonBorderShape(.capsule)
                         .tint(Palette.accent)
                         .disabled(looking)
@@ -249,11 +249,11 @@ private struct PasteInvite: View {
         .onChange(of: phase, initial: true) { something = UIPasteboard.general.hasStrings || UIPasteboard.general.hasURLs }
     }
 
-    private func look(for invite: String) {
+    private func look(_ asks: @escaping () async -> Bool) {
         guard !looking else { return }
         looking = true
         Task {
-            answer = await model.claimInvite(invite)
+            unreadable = await !asks()
             looking = false
         }
     }

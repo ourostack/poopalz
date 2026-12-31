@@ -290,6 +290,8 @@ public actor FakePoopalzService: PoopalzService {
     public func inviter(code: String) async throws -> Inviter {
         try check(signedIn: false)
         await answer()
+        // The connection can go while it's asking.
+        try check(signedIn: false)
         guard let pal = invites[code.lowercased()] else {
             throw PoopalzServiceError.api(status: 404, code: "invite_not_found", message: "No pal has that invite code.")
         }

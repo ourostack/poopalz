@@ -48,13 +48,15 @@ public enum InviteLink {
         }
     }
 
-    /// A code typed or pasted by a person: a bare code or a whole link.
+    /// A code typed or pasted by a person: a bare code, a link, or the whole message a link came in.
     public static func code(fromInput input: String) -> String? {
-        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.contains("/"), let url = URL(string: trimmed.hasPrefix("http") || trimmed.hasPrefix("poopalz:") ? trimmed : "https://\(trimmed)") {
-            return code(from: url)
+        let words = input.split(whereSeparator: \.isWhitespace)
+        for word in words where word.contains("/") {
+            let link = word.trimmingCharacters(in: CharacterSet(charactersIn: "<>()[]\"'“”‘’.,;:!?"))
+            let hasScheme = ["http://", "https://", "poopalz:"].contains { link.lowercased().hasPrefix($0) }
+            if let url = URL(string: hasScheme ? link : "https://\(link)"), let code = code(from: url) { return code }
         }
-        return clean(trimmed)
+        return words.count == 1 ? clean(String(words[0])) : nil
     }
 
     /// Codes are 8 lowercase characters; the API takes any case, so we send them lowercased.

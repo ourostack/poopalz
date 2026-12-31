@@ -44,7 +44,7 @@ import Testing
         let model = AppModel(api: fake, tokens: MemoryTokenStore("t"), logFile: GutLogFile(url: file), defaults: defaults)
         try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
         try await model.createAccount(name: "Ari", handle: "poopalz_ari")
-        await fake.missNextSearch()
+        await fake.setOffline(true)
 
         let texter = InviteTexter()
         let page = UIViewController()
@@ -53,6 +53,19 @@ import Testing
         try await until { !texter.picked.isEmpty }
         #expect(texter.picked.map(\.person.name) == names)
         #expect(texter.picked.allSatisfy { $0.unchecked && $0.handle == nil })
+
+        // Still nobody to ask, and no invite to text either. The list stays, and says why.
+        await texter.lookAgain()
+        #expect(texter.picked.allSatisfy { texter.isUnchecked($0) })
+        await texter.invite(texter.picked[0].person)
+        #expect(texter.problem == PoopalzServiceError.unreachable.localizedDescription)
+        #expect(texter.picked.map(\.person.name) == names)
+
+        await fake.setOffline(false)
+        // Someone who has their invite no longer needs checking.
+        let invite = try await model.invite(texter.picked[0].person)
+        model.inviteSent(invite)
+        #expect(texter.picked.map { texter.isUnchecked($0) } == names.indices.map { $0 > 0 })
 
         await texter.lookAgain()
         #expect(texter.picked.allSatisfy { !$0.unchecked })
@@ -68,7 +81,7 @@ import Testing
     private static func contact(_ name: String, email: String?) -> CNContact {
         let contact = CNMutableContact()
         contact.givenName = name
-        contact.phoneNumbers = [CNLabeledValue(label: CNLabelPhoneNumberMobile, value: CNPhoneNumber(stringValue: "555-0100"))]
+        contact.phoneNumbers = [CNLabeledValue(label: CNLabelPhoneNumberMobile, value: CNPhoneNumber(stringValue: name == "Kate" ? "555-0101" : "555-0100"))]
         if let email { contact.emailAddresses = [CNLabeledValue(label: CNLabelHome, value: email as NSString)] }
         return contact
     }

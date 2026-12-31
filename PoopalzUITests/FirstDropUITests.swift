@@ -1157,6 +1157,12 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(again.waitForExistence(timeout: patience))
         XCTAssertTrue(app.staticTexts["Couldn't check that invite. We've kept it, so you can try again or carry on."].exists)
         proof("onboarding-paste-unchecked")
+        app.terminate()
+        UIPasteboard.general.items = []
+        app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzOffline", "YES"]
+        app.launch()
+        XCTAssertTrue(again.waitForExistence(timeout: patience), "it's still there after the app was closed")
+        XCTAssertFalse(paste.exists)
     }
 
     /// Nobody could say who's already here, so the list says that, and asks again when you want.
