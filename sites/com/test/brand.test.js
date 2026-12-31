@@ -58,3 +58,12 @@ test("the pictures on the guide are the brand's own", () => {
   assert.ok(both.includes("wheel-ring.svg"));
   for (const f of both) assert.equal(readFileSync(new URL(`assets/${f}`, pub), "utf8"), readFileSync(new URL(f, own), "utf8"), f);
 });
+
+test("the guide's wheel has the app's colours: its drawing, its swatches and the codes beside them", () => {
+  const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+  const fills = JSON.parse(read("../public/app.js").match(/const FILLS = (\[.*\]);/)[1]);
+  const all = (text, pattern) => [...text.matchAll(pattern)].map((m) => m[1]);
+  assert.deepEqual(all(read("../public/brand/assets/wheel.svg"), /<path [^>]*fill="(#\w{6})"/g), fills);
+  assert.deepEqual(all(read("../src/styles/brand-studio.css"), /\.w\d+::before \{ background: (#\w{6})/g), fills);
+  assert.deepEqual(all(html, /<li class="w\d+"><code>(#\w{6})<\/code>/g), fills);
+});
