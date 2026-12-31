@@ -1,0 +1,76 @@
+# Issue 577: the fixes in testflight/86, tried on it and on testflight/85. Runs only on this branch.
+name: see 577 app
+on: { push: { branches: [probe/577-app] } }
+permissions: { contents: read }
+jobs:
+  see:
+    name: build ${{ matrix.build }}
+    strategy: { fail-fast: false, matrix: { build: ["86", "85"] } }
+    runs-on: macos-26
+    timeout-minutes: 170
+    env: { BUILD: "${{ matrix.build }}", OUT: /tmp/see577 }
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: probe }
+      - uses: actions/checkout@v4
+        with: { path: app, ref: "refs/tags/testflight/${{ matrix.build }}" }
+      - uses: ./app/.github/actions/select-xcode
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Tools and a new phone
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT"; touch "$OUT/facts.txt"
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/x.sh" https://raw.githubusercontent.com/ourostack/ouro-ui-apple/c033da3a75dcb42bddb8e678777a69ac922a3212/scripts/install-xcodegen.sh
+          bash "$RUNNER_TEMP/x.sh" --prefix "$RUNNER_TEMP/xcodegen"
+          xcrun simctl list runtimes
+          rt="$(xcrun simctl list runtimes -j | jq -r '[.runtimes[]|select(.platform=="iOS" and .isAvailable and any(.supportedDeviceTypes[]?; .name=="iPhone 17"))]|last|.identifier // empty')"; [ -n "$rt" ]
+          udid="$(xcrun simctl create see577 com.apple.CoreSimulator.SimDeviceType.iPhone-17 "$rt")"
+          echo "UDID=$udid" >> "$GITHUB_ENV"; echo "$rt $udid"
+          (cd app/api && npm ci --no-audit --no-fund --ignore-scripts)
+      - name: Build it with the release's settings, for a simulator
+        working-directory: app
+        run: |
+          set -euo pipefail
+          echo "WHICH COMMIT $(git rev-parse HEAD)" | tee "$OUT/version.txt"
+          cp -R ../probe/see See577; cp ../probe/see577.yml .
+          xcodegen generate --spec see577.yml --quiet
+          version="$(sed -nE 's/^ *MARKETING_VERSION: *"?([0-9.]+)"?.*/\1/p' project.yml | head -1)"
+          xcodebuild build-for-testing -project Poopalz.xcodeproj -scheme See577 -configuration Release \
+            -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -skipPackagePluginValidation \
+            CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO COMPILER_INDEX_STORE_ENABLE=NO CURRENT_PROJECT_VERSION="$BUILD" MARKETING_VERSION="$version" \
+            > "$OUT/build.log" 2>&1 || { grep -E 'error:|FAILED' "$OUT/build.log" | head -40; tail -30 "$OUT/build.log"; exit 1; }
+          built="$(find "$RUNNER_TEMP/dd/Build/Products" -maxdepth 2 -name Poopalz.app)"
+          echo "APP VERSION $(plutil -extract CFBundleShortVersionString raw "$built/Info.plist") ($(plutil -extract CFBundleVersion raw "$built/Info.plist")), $(xcodebuild -version | tr '\n' ' ')" | tee -a "$OUT/version.txt"
+      - name: Try it
+        working-directory: app
+        run: |
+          xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" -b > /dev/null
+          stop() { for p in 8790 8791 8792 8793; do lsof -ti "tcp:$p" -sTCP:LISTEN | xargs kill 2>/dev/null; done; sleep 2; }
+          for t in test505SignOutThenDelete test505AnswerLost test505ClosedBetween test505OwnWords test505Warning test495Earlier test495NoSignal test499Ideas test508News; do
+            most=900; [ "$t" = test499Ideas ] && most=2700
+            for n in 1 2; do
+              stop; rm -rf "${TMPDIR:-/tmp}"/poopalz-walk-*
+              xcrun simctl uninstall "$UDID" com.poopalz.app 2>/dev/null || true
+              echo "TRY $n OF $t" >> "$OUT/facts.txt"
+              node scripts/walk-api.mjs > "$OUT/$t-$n-api.log" 2>&1 &
+              node ../probe/wire.mjs "$PWD" > "$OUT/$t-$n-wire.log" 2>&1 &
+              up=; for _ in $(seq 90); do curl -fs http://127.0.0.1:8793/ready > /dev/null && { up=1; break; }; sleep 2; done
+              [ -n "$up" ] || { echo "THE API NEVER CAME UP" >> "$OUT/facts.txt"; tail -20 "$OUT/$t-$n-api.log"; continue; }
+              TEST_RUNNER_SEE_OUT="$OUT" TEST_RUNNER_SEE_SIM="$UDID" MOST=$most perl -e 'alarm $ENV{MOST}; exec @ARGV' xcodebuild test-without-building -project Poopalz.xcodeproj -scheme See577 -configuration Release \
+                -only-testing:"See577/See577/$t" -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd" -parallel-testing-enabled NO CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO > "$OUT/$t-$n.log" 2>&1 || true
+              grep -E "error:|Test Case.*(passed|failed)" "$OUT/$t-$n.log" | cut -c1-300 | tee -a "$OUT/facts.txt"
+              grep -qE "Test Case.*passed" "$OUT/$t-$n.log" && break
+              xcrun simctl io "$UDID" screenshot "$OUT/$t-$n-end.png" || true
+            done
+          done
+          stop
+          echo "ON THE PHONE $(plutil -extract CFBundleVersion raw "$(xcrun simctl get_app_container "$UDID" com.poopalz.app app)/Info.plist"), iOS $(xcrun simctl getenv "$UDID" SIMULATOR_RUNTIME_VERSION)" | tee -a "$OUT/version.txt"
+      - name: What it did
+        if: always()
+        run: |
+          cat "$OUT/version.txt" "$OUT/facts.txt"
+          for p in "$OUT"/*.png; do sips -Z 1000 -s format jpeg "$p" --out "${p%.png}.jpg" > /dev/null && rm "$p"; done || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "see-577-${{ matrix.build }}", path: /tmp/see577, retention-days: 7 }

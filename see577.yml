@@ -1,0 +1,22 @@
+include: [project.yml]
+targets:
+  See577:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [See577]
+    dependencies:
+      - target: Poopalz
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.poopalz.app.see577
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Poopalz
+schemes:
+  See577:
+    build:
+      targets:
+        Poopalz: all
+        See577: [test]
+    test:
+      config: Release
+      targets: [See577]
