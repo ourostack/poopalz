@@ -1,6 +1,6 @@
 name: Pages drawn natively
 
-# The pages in Packages/PoopalzPages on Android and the web: each is built, a reaction is pressed, and pictures are kept.
+# The pages in Packages/PoopalzPages on iPhone, Android and the web: each is built, a reaction is pressed, and pictures are kept.
 on:
   pull_request:
     paths: &paths [Packages/PoopalzPages/**, Packages/PoopalzCore/Package.swift, Packages/PoopalzCore/Sources/PoopalzRules/**, pages/**, .github/workflows/the-toilet.yml]
@@ -98,4 +98,25 @@ jobs:
         with:
           name: android
           path: pages/android/pictures
+          retention-days: 14
+
+  iphone:
+    name: iPhone
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/select-xcode
+      - name: Install XcodeGen
+        run: |
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/install-xcodegen.sh" \
+            https://raw.githubusercontent.com/ourostack/ouro-ui-apple/c033da3a75dcb42bddb8e678777a69ac922a3212/scripts/install-xcodegen.sh
+          bash "$RUNNER_TEMP/install-xcodegen.sh" --prefix "$RUNNER_TEMP/xcodegen"
+      - name: Press a reaction
+        run: pages/iphone/press.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iphone
+          path: pages/iphone/pictures
           retention-days: 14

@@ -12,6 +12,7 @@ import Testing
         ("https://www.poopalz.com/p/K3X9QA2M/", "k3x9qa2m"),
         ("http://poopalz.com/p/k3x9qa2m?ref=x", "k3x9qa2m"),
         ("poopalz://p/k3x9qa2m", "k3x9qa2m"),
+        ("POOPALZ://p/k3x9qa2m", "k3x9qa2m"),
     ])
     func linksParse(url: String, code: String) {
         #expect(InviteLink.code(from: URL(string: url)!) == code)
@@ -20,6 +21,17 @@ import Testing
     @Test(arguments: ["https://example.com/p/ABC123", "https://poopalz.com/q/ABC123", "https://poopalz.com/p/", "https://poopalz.org/p/ABC"])
     func otherLinksDont(url: String) {
         #expect(InviteLink.code(from: URL(string: url)!) == nil)
+    }
+
+    @Test(arguments: ["https://poopalz.com/p/", "https://www.poopalz.com/p/k3x9qa2m)", "poopalz://p/k!", "poopalz://p"])
+    func aMangledInviteIsStillAnInvite(url: String) {
+        #expect(InviteLink.isInvite(URL(string: url)!))
+        #expect(InviteLink.code(from: URL(string: url)!) == nil)
+    }
+
+    @Test(arguments: ["https://example.com/p/k3x9qa2m", "https://poopalz.com/q/k3x9qa2m", "https://poopalz.com/", "poopalz://drop/coffee", "poopalz://pooping/worked"])
+    func noOtherLinkIsAnInvite(url: String) {
+        #expect(!InviteLink.isInvite(URL(string: url)!))
     }
 
     @Test func emailsGoOutAsTheHashTheAPIExpects() {

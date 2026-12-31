@@ -37,7 +37,8 @@ final class EarlierUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [done], timeout: patience), .completed, "\(problem): \(element.exists ? element.label : "gone")")
     }
 
-    /// The seeded log has one from three hours ago on top, then one a day. Just after midnight that top one is yesterday's, so this adds one from the day before.
+    /// The seeded log has one from three hours ago on top, then one a day. The sheet starts an hour ago, so just after midnight
+    /// both are yesterday. Two days ago is under the top one at any hour (#541).
     @MainActor func testAddOneFromEarlier() {
         let app = launch("me")
         tap(openLog(app))
@@ -57,12 +58,12 @@ final class EarlierUITests: XCTestCase {
         proof(app, "earlier-picked")
         tap(middle)
         XCTAssertTrue(middle.waitForNonExistence(timeout: patience), "the sheet stayed up")
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Added to '")).firstMatch.waitForExistence(timeout: patience))
+        // Not by "Added to ...": that's gone after five seconds, and a slow simulator can take longer to settle after the tap.
+        let rows = app.buttons.matching(identifier: "log.row")
+        XCTAssertTrue(rows.matching(NSPredicate(format: "label CONTAINS[c] 'beer' AND label CONTAINS 'Sent to pals'")).firstMatch.waitForExistence(timeout: patience))
         proof(app, "earlier-added")
         // The newest is still on top, and this one is under it.
-        let rows = app.buttons.matching(identifier: "log.row")
         XCTAssertFalse(rows.firstMatch.label.contains("Beer"), rows.firstMatch.label)
-        XCTAssertTrue(rows.matching(NSPredicate(format: "label CONTAINS[c] 'beer' AND label CONTAINS 'Sent to pals'")).firstMatch.waitForExistence(timeout: patience))
     }
 
     @MainActor func testChangeWhenOneWas() {
