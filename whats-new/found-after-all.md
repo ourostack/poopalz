@@ -1,1 +1,1 @@
-If "Let pals find me" couldn't be turned on while you joined, the app now keeps trying until it's on.
+If "Let pals find me" can't be turned on while you join, or off in My Pals, the app now keeps trying until it works.

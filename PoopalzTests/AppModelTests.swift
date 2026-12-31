@@ -616,7 +616,7 @@ struct AppModelTests {
         #expect(model.account?.findable == true)
     }
 
-    /// Until it's on, the switch says so, and off is one tap away.
+    /// Until it's on, the switch says so, and off is one tap away. Off that fails is what's tried again, never on.
     @Test func whatYouLeftOnCanBeTurnedOffBeforeItWorks() async throws {
         let fake = FakePoopalzService()
         let first = model(fake)
@@ -624,17 +624,29 @@ struct AppModelTests {
         await join(first)
         await first.flushOutbox(force: true)
         // The app was closed and opened again.
-        let model = model(fake)
-        #expect(model.asksToBeFound)
-        await #expect(throws: PoopalzServiceError.self) { try await model.setFindable(true) }
-        #expect(model.asksToBeFound, "a tap that fails gives up on it")
-        await #expect(throws: PoopalzServiceError.self) { try await model.setFindable(false) }
-        #expect(model.asksToBeFound, "it says off, and the server may have it on")
+        let second = model(fake)
+        #expect(second.showsFindable)
+        await #expect(throws: PoopalzServiceError.self) { try await second.setFindable(true) }
+        #expect(second.findableToSend == true, "a tap that fails gives up on it")
+        await #expect(throws: PoopalzServiceError.self) { try await second.setFindable(false) }
+        #expect(second.showsFindable, "it says off before the server does")
         await fake.setFailNextFindable(0)
-        try await model.setFindable(false)
+        let third = model(fake)
+        await third.flushOutbox(force: true)
+        #expect(try await fake.me().findable == false, "it was turned on after you chose off")
+        #expect(!third.showsFindable)
+    }
+
+    @Test func offThatFailsIsTriedAgain() async throws {
+        let fake = FakePoopalzService()
+        let model = model(fake)
+        await join(model)
+        await fake.setFailNextFindable(1)
+        await #expect(throws: PoopalzServiceError.self) { try await model.setFindable(false) }
+        #expect(model.showsFindable)
         await model.flushOutbox(force: true)
-        #expect(!model.asksToBeFound)
         #expect(try await fake.me().findable == false)
+        #expect(!model.showsFindable)
     }
 
     @Test func turningItOffGoesAfterATryOnItsWay() async throws {
@@ -645,7 +657,7 @@ struct AppModelTests {
         await join(model)
         try await wait { await fake.heldCount == 1 }
         let off = Task { try await model.setFindable(false) }
-        try await wait { !model.asksToBeFound }
+        try await wait { model.findableToSend == false }
         await fake.answerOne()
         try await off.value
         #expect(try await fake.me().findable == false)
@@ -661,7 +673,7 @@ struct AppModelTests {
         await join(model)
         try await wait { await fake.heldCount == 1 }
         let off = Task { try await model.setFindable(false) }
-        try await wait { !model.asksToBeFound }
+        try await wait { model.findableToSend == false }
         await model.signOut()
         await fake.answerOne()
         try await off.value

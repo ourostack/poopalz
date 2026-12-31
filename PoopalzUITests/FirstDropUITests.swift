@@ -1153,9 +1153,9 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(findable.isHittable, "\"Let pals find me\" can't be reached")
         XCTAssertEqual(findable.value as? String, "1", "it says off, after you left it on")
         proof("pals-findable-after-sign-up")
-        // The switch itself, at the end of its words.
+        // Held, as `flip` does: iOS's switch often ignores a short touch.
         waitUntilStill(findable)
-        findable.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        findable.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).press(forDuration: 0.2)
         wait(for: "value == '0'", on: findable)
     }
 

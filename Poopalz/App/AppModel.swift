@@ -249,7 +249,7 @@ final class AppModel {
         static let tooOld = "poopalz.tooOld"
         static let toDelete = "poopalz.toDelete"
         /// Each account's own is this with its id on the end.
-        static let asksToBeFound = "poopalz.asksToBeFound"
+        static let findableToSend = "poopalz.findableToSend"
         /// Followed by the account id: log entries whose drops the server still has at an old time.
         static let toMove = "poopalz.toMove"
         static let pendingInvite = "poopalz.pendingInvite"
@@ -443,7 +443,7 @@ final class AppModel {
             session += 1
             setAccount(saved)
             // The account can be made and this not. Then it's asked for until it's on, as the switch said it is.
-            if findable, saved.findable == false { asksToBeFound = true }
+            if findable, saved.findable == false { findableToSend = true }
             poopingOffer = hasReadyMade ? .new : nil
         } catch let error as PoopalzServiceError where error.isProofExpired {
             self.proof = nil
@@ -548,7 +548,7 @@ final class AppModel {
             scheduleRetry()
         }
         // It's on, from here or another phone, so there's nothing left to ask for.
-        if asksToBeFound, account?.findable == true { asksToBeFound = false }
+        if findableToSend == true, account?.findable == true { findableToSend = nil }
         claimLog()
     }
 
@@ -578,7 +578,7 @@ final class AppModel {
         invited = [:]
         queue = account.map { outboxFile.shelf(for: $0.id).load() } ?? Outbox()
         tooOld = account.map { defaults.integer(forKey: "\(Keys.tooOld).\($0.id)") } ?? 0
-        asksToBeFound = account.map { defaults.bool(forKey: asksToBeFoundKey($0.id)) } ?? false
+        findableToSend = account.flatMap { defaults.object(forKey: findableToSendKey($0.id)) as? Bool }
         guard let id = account?.id else { return }
         invited = savedInvited(of: id)
     }
@@ -642,7 +642,7 @@ final class AppModel {
         rememberingWhere[id] = nil
         defaults.removeObject(forKey: toShowKey(id))
         defaults.removeObject(forKey: toDeleteKey(id))
-        defaults.removeObject(forKey: asksToBeFoundKey(id))
+        defaults.removeObject(forKey: findableToSendKey(id))
         defaults.removeObject(forKey: toMoveKey(id))
         defaults.removeObject(forKey: zonesKey(id))
         eraseLog(of: id)
@@ -1378,7 +1378,7 @@ final class AppModel {
             if force { await sendDeletes() }
             await sendWaiting(force: force)
             await sendMoves()
-            if force { await turnOnFinding() }
+            if force { await sendFindable() }
         }
     }
 
@@ -1796,41 +1796,44 @@ final class AppModel {
     private func forget(_ code: String) { changeInvited(of: account?.id) { $0[code] = nil } }
 
     func setFindable(_ on: Bool) async throws {
-        // Off ends what you left on while joining. A try at on that fails doesn't.
-        let asked = asksToBeFound
-        if !on { asksToBeFound = false }
+        // Off is kept until it works, so nothing older can turn it back on. A try at on that fails leaves what you left on.
+        if !on { findableToSend = false } else if findableToSend == false { findableToSend = nil }
         let (id, session) = (account?.id, session)
         // One on its way goes first, so what you chose last is what stays. Someone else may have signed in by then.
-        await turningOn?.value
+        await sendingFindable?.value
         guard account?.id == id, self.session == session else { return }
-        do { refresh(try await api.setFindable(on)) } catch {
-            // The server may have it on already, so the switch can't say off until that worked.
-            if asked, account?.id == id, self.session == session, account?.findable != true { asksToBeFound = true }
-            throw error
-        }
+        tookFindable(on, try await api.setFindable(on), for: id, in: session)
     }
 
-    /// Whether you joined with "Let pals find me" on, and the server hasn't turned it on yet.
-    private(set) var asksToBeFound = false {
-        didSet { if let id = account?.id { defaults.set(asksToBeFound ? true : nil, forKey: asksToBeFoundKey(id)) } }
+    /// What you chose for "Let pals find me" that the server hasn't taken yet: on, from joining, or off.
+    private(set) var findableToSend: Bool? {
+        didSet { if let id = account?.id { defaults.set(findableToSend, forKey: findableToSendKey(id)) } }
     }
-    private func asksToBeFoundKey(_ id: String) -> String { "\(Keys.asksToBeFound).\(id)" }
+    private func findableToSendKey(_ id: String) -> String { "\(Keys.findableToSend).\(id)" }
 
-    @ObservationIgnored private var turningOn: Task<Void, Never>?
+    /// The switch says on until the server has said it's off.
+    var showsFindable: Bool { account?.findable == true || findableToSend != nil }
+
+    @ObservationIgnored private var sendingFindable: Task<Void, Never>?
 
     /// Any failure is tried again when the app opens or the network comes back.
-    private func turnOnFinding() async {
-        while let turningOn { await turningOn.value }
-        guard asksToBeFound, let id = account?.id else { return }
+    private func sendFindable() async {
+        while let sendingFindable { await sendingFindable.value }
+        guard let on = findableToSend, let id = account?.id else { return }
         let session = session
         let run = Task {
-            defer { turningOn = nil }
+            defer { sendingFindable = nil }
             do {
-                refresh(try await api.setFindable(true))
+                tookFindable(on, try await api.setFindable(on), for: id, in: session)
             } catch { noteFailure(error, for: id, in: session) }
         }
-        turningOn = run
+        sendingFindable = run
         await run.value
+    }
+
+    private func tookFindable(_ on: Bool, _ answer: Account, for id: String?, in session: Int) {
+        refresh(answer)
+        if account?.id == id, self.session == session, findableToSend == on { findableToSend = nil }
     }
 
     func hide(_ suggestion: Suggestion) async throws {
