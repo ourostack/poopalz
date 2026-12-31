@@ -41,10 +41,11 @@ const look = (smallest) => {
     wrong.push(`the page scrolls ${over}px sideways: ${names.slice(0, 6).join(", ")}`);
   }
   // A word about as wide as the screen may break, but one that splits with room to spare is in a column squeezed too thin. Long words
-  // may break with a hyphen anywhere, so hyphens are off while this looks.
-  const hyphens = document.createElement("style");
-  hyphens.textContent = "* { hyphens: manual !important; }";
-  document.head.append(hyphens);
+  // may break with a hyphen anywhere, so hyphens are off while this looks. The sites'
+  // security policy refuses a <style> element, but allows a sheet made this way.
+  const hyphens = new CSSStyleSheet();
+  hyphens.replaceSync("* { hyphens: manual !important; }");
+  document.adoptedStyleSheets.push(hyphens);
   const split = new Set();
   const all = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   const part = document.createRange();
@@ -61,7 +62,7 @@ const look = (smallest) => {
       if (new Set(lines.map((line) => Math.round(line.top))).size > 1 && lines.reduce((sum, line) => sum + line.width, 0) < innerWidth * 0.6) split.add(word);
     }
   }
-  hyphens.remove();
+  document.adoptedStyleSheets = document.adoptedStyleSheets.filter((sheet) => sheet !== hyphens);
   if (split.size) wrong.push(`it splits words that have room to fit: ${[...split].slice(0, 8).join(", ")}`);
   const width = Math.round(box.width);
   let buttons = 0;
