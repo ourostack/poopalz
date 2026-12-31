@@ -88,6 +88,24 @@ struct AppModelTests {
         #expect(model.ideas == nil)
     }
 
+    /// A tap on its news turns to Me, which opens the board. Turning away first means you no longer want it.
+    @Test func newsFromTheIdeaBoardOpensIt() async throws {
+        let model = model(FakePoopalzService(seed: .crowd()))
+        await join(model)
+        model.open(push: PushRoute(kind: .ideas, dropID: nil))
+        #expect(model.tab == .me)
+        #expect(model.ideasAsked)
+        model.tab = .feed
+        #expect(!model.ideasAsked)
+        model.open(push: PushRoute(kind: .ideas, dropID: nil))
+        model.wentAway()
+        #expect(!model.ideasAsked)
+        // An old one tapped after signing out isn't for whoever signs in next.
+        await model.signOut()
+        model.open(push: PushRoute(kind: .ideas, dropID: nil))
+        #expect(!model.ideasAsked)
+    }
+
     @Test func nothingYouWriteIsLookedUpBeforeYouSendIt() {
         #expect(IdeaBoards.service("rehearsal", at: URL(string: "http://127.0.0.1:9")!).store(String(repeating: "a", count: 64)).find == nil)
     }
