@@ -9,7 +9,6 @@ if [ "$1" = build ]; then
   swift build --build-tests --package-path Packages/PoopalzLog --scratch-path $made --swift-sdk swift-6.4.4-RELEASE_android --triple $cpu-unknown-linux-android28
   rm -rf $made/phone && mkdir -p $made/phone
   products=$(dirname "$(find $made/ -name 'LogTests-test-runner' -type f | head -1)")
-  ls -la "$products"
   find "$products" -maxdepth 1 -type f -exec cp {} $made/phone/ \;
   swift_libs=$(dirname "$(find ~/.config/swiftpm/swift-sdks ~/.swiftpm -path "*$cpu*" -name libswiftCore.so 2>/dev/null | head -1)")
   cp "$swift_libs"/*.so $made/phone/

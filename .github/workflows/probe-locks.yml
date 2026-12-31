@@ -12,3 +12,13 @@ jobs:
       - if: always()
         run: swift test --package-path Packages/PoopalzCore
       - run: cat Packages/PoopalzLog/Package.resolved
+  pins:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: pages/swift.sh
+      - run: |
+          swift package --package-path Packages/PoopalzLog resolve && echo MERGE && cat Packages/PoopalzLog/Package.resolved
+          rm Packages/PoopalzLog/Package.resolved
+          git fetch -q --depth 1 origin slugger/shared-locks && git checkout -q FETCH_HEAD -- Packages/PoopalzLog/Package.swift
+          swift package --package-path Packages/PoopalzLog resolve && echo LOCKS && cat Packages/PoopalzLog/Package.resolved
