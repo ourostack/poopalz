@@ -790,8 +790,8 @@ final class AppModel {
                 // Already gone on the server.
             }
         }
-        // If someone else has signed in meanwhile, the rest of this phone is theirs.
-        let erasing = [account == nil || account?.id == id ? wipeLocal() : nil, id.map { forgetKept(for: $0) }]
+        // If someone else has signed in meanwhile, the rest of this phone is theirs, even if they've signed out again.
+        let erasing = [id == nil || owner == id ? wipeLocal() : nil, id.map { forgetKept(for: $0) }]
         for files in erasing { await files?.value }
     }
 

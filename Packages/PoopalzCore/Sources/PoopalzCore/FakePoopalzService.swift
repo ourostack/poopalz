@@ -156,9 +156,15 @@ public actor FakePoopalzService: PoopalzService {
     public func holdAnswers(_ on: Bool) {
         holding = on
         guard !on else { return }
+        holdingDeletion = false
         for answer in held { answer.resume() }
         held = []
     }
+
+    private var holdingDeletion = false
+
+    /// Holds the answer to deleting your account until `holdAnswers(false)`.
+    public func holdDeletion() { holdingDeletion = true }
 
     /// Gives the answer held longest, and goes on holding the rest.
     public func answerOne() { if !held.isEmpty { held.removeFirst().resume() } }
@@ -315,6 +321,7 @@ public actor FakePoopalzService: PoopalzService {
         deleteElsewhere(account!.id)
         palList = []
         items = []
+        if holdingDeletion { await withCheckedContinuation { held.append($0) } }
     }
 
     public func registerDevice(apnsToken: String, environment: String) async throws {

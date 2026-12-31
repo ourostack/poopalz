@@ -2794,6 +2794,31 @@ struct AppModelTests {
         #expect(try savedLog(of: "guest").entries.map(\.type) == [.coffee])
     }
 
+    @Test(arguments: [false, true]) func signingOutBeforeADeletionAnswersErasesOnlyThatLog(aGuestComesAndGoes: Bool) async throws {
+        let fake = service(for: "ari")
+        let model = try await ariLogsOne(fake)
+        await fake.holdDeletion()
+        let deleting = Task { try await model.deleteAccount() }
+        try await wait { await fake.heldCount == 1 }
+        await model.signOut()
+        if aGuestComesAndGoes {
+            try await signsIn("guest", model, fake)
+            model.logPrivately(.coffee)
+            await model.logSaved()
+            await model.signOut()
+        }
+        await fake.holdAnswers(false)
+        try await deleting.value
+        let left: [PooType] = aGuestComesAndGoes ? [.coffee] : []
+        #expect(!keepsLog(of: "ari"))
+        #expect(model.log.entries.map(\.type) == left)
+        #expect(self.model(fake).log.entries.map(\.type) == left)
+        guard aGuestComesAndGoes else { return }
+        try await signsIn("guest", model, fake)
+        #expect(model.log.entries.map(\.type) == [.coffee])
+        #expect(try savedLog(of: "guest").entries.map(\.type) == [.coffee])
+    }
+
     @Test func aLogThatCannotBeDeletedIsNeverSeenAgain() async throws {
         let fake = service(for: "ari")
         let model = try await ariLogsOne(fake)
