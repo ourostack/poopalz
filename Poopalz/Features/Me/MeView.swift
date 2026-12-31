@@ -57,15 +57,16 @@ struct MeView: View {
             guard isReady, let ideas = model.ideas else { return }
             model.ideasAsked = false
             // Whatever is open on Me would be on top of it.
-            (exporting, editing, showingSources, reviewing, inSettings, inIdeas) = (nil, nil, nil, nil, nil, nil)
-            // The board opens at a question that's waiting, and not wherever you left it. What's in opens where it is, and never on
-            // the board. Nothing opens once you've gone somewhere else, or when it took so long that you'd have. The row is there to tap.
+            (exporting, editing, showingSources, reviewing, inSettings) = (nil, nil, nil, nil, nil)
+            inIdeas = model.visit
+            // The board opens at a question that's waiting, and not wherever you left it. What's in opens where it is, if that's
+            // known soon enough that you're still looking. After that it's on the board, with "Show me".
             let (visit, tapped) = (model.visit, ContinuousClock.now)
             Task {
-                while ideas.isLoading, (try? await Task.sleep(for: .milliseconds(50))) != nil {}
                 await ideas.refresh()
-                guard model.visit == visit, tapped.duration(to: .now) < .seconds(3), ![exporting, editing, showingSources, reviewing, inSettings, inIdeas].contains(visit) else { return }
-                if await ideas.open() { inIdeas = visit }
+                let isSoon = ideas.draft.isEmpty && tapped.duration(to: .now) < .seconds(3)
+                guard model.visit == visit, inIdeas == visit, isSoon || ideas.yours.contains(where: { $0.state == .asked }) else { return }
+                _ = await ideas.open()
             }
         }
         .settingsQuestions($asking)
