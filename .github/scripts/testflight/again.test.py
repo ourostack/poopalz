@@ -74,6 +74,21 @@ check("one that failed on the fresh Mac has failed", ("failed", False), says(wit
 check("and one the fresh Mac never tested hasn't passed", (None, False), says(with_duo("cancelled", "skipped")))
 check("nor has one that was stopped while it ran", (None, False), says(with_duo("cancelled", "success", steps=[{}])))
 
+# again.holds_up: the run of f2598151 on 31 December 2026, which had failed and kept main's next run waiting for two hours (#568).
+FEEL = "Ouro Feel / Poopalz on iPhone 17"
+def holds(jobs, newer=(untested.PHONES, untested.TOUR)): return again.holds_up(jobs, lambda half: half in newer)
+def waits(**ends): return run_of(**ends) + [job(FEEL, None, "queued")]
+check("a run that failed and only waits for Macs stops for a newer one", True, holds(waits(site="failure", app="failure")))
+check("one that hasn't failed doesn't", False, holds(waits()))
+check("nor one whose tour failed: its app tests can still count", False, holds(waits(tour="failure")))
+check("nor one with a Mac at work", False, holds(waits(site="failure") + [job("PoopalzCore", None, "in_progress")]))
+check("nor one that has finished", False, holds(run_of(site="failure")))
+check("nor when the newer commit leaves the phones to it", False, holds(waits(site="failure"), [untested.TOUR]))
+half_done = [job(pick.PHONE, None, "queued"), job("Sites", "failure"), job("Duo tour / Duo tour / Poopalz on an iPhone Duo", None, "queued")]
+check("nor when it leaves the tour to it", False, holds(half_done, [untested.PHONES]))
+check("but a tour that has passed isn't lost", True, holds(waits(site="failure"), [untested.PHONES]))
+check("a run without the phones is left alone", False, holds([job(pick.PHONE, "skipped"), job("Sites", "failure"), job("Workers", None, "queued")]))
+
 # untested.py: which pushes to main need the phones.
 def ran(*shas): return [{"sha": s.rstrip("!"), "passed": s[-1] != "!", "again": False, "url": "u"} for s in shas]
 def ask(tested, half=untested.PHONES, **changed): return untested.needed(ran(*tested), lambda sha: changed[sha], half)[0]

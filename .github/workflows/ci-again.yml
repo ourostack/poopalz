@@ -2,11 +2,16 @@ name: After CI on main
 
 # Gives what failed another go, a Duo tour for as long as its Mac is to blame, and files an issue when app changes are stuck. The rules are in
 # .github/scripts/testflight/again.py. Apart from testflight.yml, whose queue keeps only the newest run and could drop this.
+# It also stops a run that has failed and holds up a newer commit's (#568).
 on:
   workflow_run:
     workflows: [CI]
     types: [completed]
     branches: [main]
+  push:
+    branches: [main]
+  # In case the run fails after the newer commit has come.
+  schedule: [{ cron: "7,27,47 * * * *" }]
 
 permissions:
   actions: write
@@ -18,7 +23,7 @@ permissions:
 jobs:
   again:
     name: Does anything go again?
-    if: github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'success'
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -32,3 +37,15 @@ jobs:
           set -euo pipefail
           python3 .github/scripts/testflight/tags.py "$GITHUB_REPOSITORY"
           TZ=UTC python3 .github/scripts/testflight/again.py "$GITHUB_REPOSITORY" "$RUN" "$ATTEMPT"
+
+  ahead:
+    name: Does a failed run hold up a newer one?
+    if: github.event_name != 'workflow_run'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main, fetch-depth: 0 }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/testflight/again.py "$GITHUB_REPOSITORY" ahead
