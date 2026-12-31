@@ -13,6 +13,11 @@ describe("health and errors", () => {
     expect(res.body).toEqual({ ok: true });
   });
 
+  it("GET /health says which commit is live", async () => {
+    const res = await call("/health", { env: { ...env, COMMIT: "abc123" } });
+    expect(res.body).toEqual({ ok: true, commit: "abc123" });
+  });
+
   it("unknown routes give a JSON 404", async () => {
     const res = await call("/v1/nope");
     expect(res.status).toBe(404);
