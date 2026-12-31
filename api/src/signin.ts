@@ -2,7 +2,7 @@ import { accountFor, identityRows, keepProof, newSecret, normalizeEmail, prove, 
 import { authenticate, bearer, later, me, type Account, type Ctx } from "./context";
 import { claimInvites } from "./findpals";
 import { ApiError, json, nowIso, onlyKeys, readJson, sha256Hex } from "./http";
-import { linkHost } from "./web";
+import { fromWebApp, linkHost } from "./web";
 
 const BUNDLE_ID = "com.poopalz.app";
 
@@ -12,6 +12,7 @@ export function signInWith({ env, exec, request }: Pick<Ctx, "env" | "exec" | "r
   const { TWILIO_KEY_SID: keySid, TWILIO_KEY_SECRET: keySecret, TWILIO_VERIFY_SERVICE: serviceSid, TWILIO_VERIFY_TEMPLATE: templateSid, TEXT_RELAY: relay } = env;
   return {
     app: "Poopalz",
+    browser: fromWebApp(request),
     db: env.DB,
     exec,
     secret: env.CONTACT_PEPPER,

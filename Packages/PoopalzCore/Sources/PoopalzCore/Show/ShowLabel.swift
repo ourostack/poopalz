@@ -21,23 +21,27 @@ extension Show {
     }()
 
     /// Hidden while they're too busy to be read about.
-    func isBusy(_ a: Actor, _ t: Double) -> Bool {
-        heardNow.contains { $0.who == a.who && t >= $0.at && t < $0.at + 1 } || a.who != .me && stance(a, t).x < -100
-            || [.slap, .panic, .run, .tumble, .jump].contains(a.doing.act)
+    func isBusy(_ a: Actor) -> Bool { [.slap, .panic, .run, .tumble, .jump].contains(a.doing.act) }
+    /// Whatever he shouts goes where his name is, so that makes way.
+    func hush(_ a: Actor, _ t: Double) -> Double {
+        heardNow.filter { $0.who == a.who && t >= $0.at }.map { t < $0.at + 1 ? $0.isMore ? 0 : 1 - Self.ease((t - $0.at) / 0.12) : Self.ease((t - $0.at - 1) / 0.2) }.min() ?? 1
     }
+    /// If there's room for a name: a visitor who isn't up to something, and yours not about to throw himself about.
+    var names: Bool { guest.map { !isBusy($0) && !isHeavy && ![.dance, .bump, .nudge].contains(me.doing.act) } ?? false }
 
     func label(_ g: Actor, _ t: Double, _ items: inout [Item], _ points: Double) {
         let s = stance(g, t)
-        var seen = isBusy(g, t) || [.dance, .bump, .nudge].contains(me.doing.act) ? 0 : Self.clamp((t - g.came - 0.7) * 4, 0, 1)
+        var seen = tagged(t) * hush(g, t) * Self.clamp((t - g.came - 0.7) * 4, 0, 1) * Self.clamp((s.x + 104) / 8, 0, 1)
         // Behind yours, he isn't anywhere to be named.
         seen = min(seen, Self.clamp((-20 - s.x) / 12, 0, 1))
         guard seen > 0 else { return }
-        let big = Self.big(points), small = Self.small(points), row = Self.clamp(s.y - s.h * 1.16 - 12 * big / 13, -46, -20)
+        let big = Self.big(points), small = Self.small(points), row = Self.clamp((g.build.floats ? 49 : 62) - g.build.size * 1.16 - 12 * big / 13, -46, -20)
         // Between the window's edge and where his hand hangs.
         func edge(_ y: Double) -> Double { let high = abs(y - 15) + 9; return -max(0, 104 * 104 - high * high).squareRoot() + 2 }
-        let mine = besides, wall = min(0, mine.x - 0.48 * mine.h - 5)
+        let wall = -13.5
         func half(_ words: String, _ size: Double) -> Double { Self.width(words) / 100 * size * 0.94 / 2 }
         // The whole name if it can be read, without its emoji if need be, as he's standing there, and then without its end.
+        // It stays put while he bobs, so it's always the same words.
         let room = (wall - edge(row)) / 2
         var name = g.name + "’s " + g.kind.emoji, size = big
         if half(name, small) > room { name = g.name + "’s" }
@@ -46,14 +50,15 @@ extension Show {
         if half(name, size) > room { size *= room / half(name, size) }
         var lines = [(id: "tag", words: name, size: size, y: row)]
         let under = row + big
-        let fits = (wall - edge(under)) / 2 / half(g.brief, small)
+        let fits = (wall - edge(row + big)) / 2 / half(g.brief, small)
         if !g.brief.isEmpty, fits > 0.94 { lines.append(("tag.when", g.brief, small * min(1, fits), under)) }
         let left = lines.map { edge($0.y) + half($0.words, $0.size) }.max()!, right = lines.map { wall - half($0.words, $0.size) }.min()!
         let x = min(max(s.x - 6, left), right)
-        // He throws his arms about, or gets pulled. It's gone before he touches it.
+        // He throws his arms about, or gets pulled. It's gone before he touches it, unless he's only just fading in there.
+        let faint = 1 - 3 * stance(me, t).opacity
         for line in lines {
             let end = Self.stage(Point(x + half(line.words, line.size) + 1.5, 0)).x, middle = Self.stage(Point(0, line.y)).y, high = line.size * 0.47 + 1.5
-            seen = min(seen, Self.clamp((Self.reach(items, middle - high, middle + high) - end - 1) / 3, 0, 1))
+            seen = min(seen, max(faint, Self.clamp((Self.reach(items, middle - high, middle + high) - end - 1) / 3, 0, 1)))
         }
         guard seen > 0 else { return }
         for line in lines {
