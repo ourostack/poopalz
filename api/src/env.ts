@@ -2,6 +2,8 @@ import type { Room } from "./room";
 import type { Unsent } from "./unsent";
 
 export interface Env {
+  /** The commit this was deployed from, so a deploy can see it live (deploy-workers.yml). Absent on a local Worker. */
+  COMMIT?: string;
   DB: D1Database;
   /** The loos, by name. */
   ROOMS: DurableObjectNamespace<Room>;

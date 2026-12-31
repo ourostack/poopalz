@@ -806,7 +806,7 @@ async function unreact(c: Ctx): Promise<Response> {
 type Handler = (c: Ctx) => Promise<Response>;
 
 const routes: Array<[string, RegExp, Handler]> = [
-  ["GET", /^\/health$/, async () => json({ ok: true })],
+  ["GET", /^\/health$/, async ({ env }) => json({ ok: true, commit: env.COMMIT })],
   ["POST", /^\/v1\/accounts$/, proven("account", signInWith, createAccount)],
   ["GET", /^\/v1\/accounts\/([^/]+)$/, accountExists],
   ["POST", /^\/v1\/signin$/, proven("signin", signInWith, postSignIn)],

@@ -82,13 +82,16 @@ check("with nothing tested yet it does", "yes", ask([]))
 check("only the newest tested app counts", "yes", ask(["b", "a"], b=["Poopalz/B.swift"], a=[]))
 
 # untested.py on pull requests: (the phones, the two-phone walk).
-def pr(*paths): return untested.proposed(paths)[0], untested.proposed(paths, [untested.API])[0]
+def pr(*paths): return untested.proposed(paths)[0], untested.proposed(paths, [untested.WALK])[0]
 check("a pull request that changes only a site, or Ouro UI's record, takes no Mac", ("no", "no"), pr("sites/com/index.html", ".github/ouro-hx-installed.json", "api/README.md"))
-check("one that changes only the runs on real phones, which are started by hand, takes no Mac", ("no", "no"), pr(".github/workflows/phones.yml"))
+for path in (".github/workflows/deploy-workers.yml", ".github/workflows/phones.yml", ".github/scripts/testflight/untested.py", ".github/scripts/sites/logo.mjs",
+             "scripts/how-its-going.mjs", "scripts/canary.mjs", "ouro-check.json"):
+    check(f"one that changes {path}, which no phone job reads, takes no Mac", ("no", "no"), pr(path))
 check("nor does one to the pages the iPhone app doesn't draw yet", ("no", "no"), pr("pages/web/src/main.tsx", "Packages/PoopalzPages/Package.swift"))
-check("one that changes the API gets only the walk", ("no", "yes"), pr("api/README.md", "api/src/index.ts"))
-for what, path in {"the app": "Poopalz/A.swift", "a test": "PoopalzTwoPhones/T.swift", "a folder nobody listed": "New/a", "a workflow": ".github/workflows/ci.yml",
-                   "an action they use": ".github/actions/select-xcode/select.sh", "a script": "scripts/walk-api.mjs",
+for path in ("api/src/index.ts", "scripts/walk-api.mjs", ".github/workflows/two-phones.yml"):
+    check(f"one that changes {path} gets only the walk", ("no", "yes"), pr("api/README.md", path))
+for what, path in {"the app": "Poopalz/A.swift", "a test": "PoopalzTwoPhones/T.swift", "a folder nobody listed": "New/a", "the workflow they run in": ".github/workflows/ci.yml",
+                   "an action they use": ".github/actions/select-xcode/select.sh",
                    "the log vectors PoopalzCore's tests read": "api/test/log-vectors.json"}.items():
     check(f"one that changes {what} gets both", ("yes", "yes"), pr("README.md", path))
 check("one whose change can't be read gets both", ("yes", "yes"), pr())
