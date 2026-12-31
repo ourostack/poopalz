@@ -31,7 +31,7 @@ main > section > h2:first-child { margin-top: 0; }
 
 .facts { display: grid; gap: calc(var(--spacing) * 5); margin-block: calc(var(--spacing) * 8); padding: 0; list-style: none; }
 .facts li { display: grid; gap: 0 calc(var(--spacing) * 4); align-items: baseline; margin: 0; }
-@media (min-width: 480px) { .facts li { grid-template-columns: 9.5rem minmax(0, 1fr); } }
+@media (min-width: 480px) and (min-width: 26rem) { .facts li { grid-template-columns: 9.5rem minmax(0, 1fr); } }
 .facts strong { font-family: var(--font-heading); font-size: 1.875rem; line-height: 1.2; color: var(--primary); }
 
 .note, .urgent { margin-block: calc(var(--spacing) * 6) 0; padding: calc(var(--spacing) * 5); border-radius: var(--radius-ouro-xl); background: var(--muted); }
