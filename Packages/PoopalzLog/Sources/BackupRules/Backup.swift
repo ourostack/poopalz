@@ -13,26 +13,27 @@ public struct Backup {
     /// What this device remembers about the account's backup.
     public struct Memory: Codable, Equatable, Sendable {
         public var keyID: String?
-        /// The last version it saw, whether or not it could open it. When that backup is gone, somebody stopped it.
-        public var version: Int?
+        /// The last version it saw, whether or not it could open it, or 0 for one it only knows is there. When that backup is
+        /// gone, somebody stopped it. Versions are the time in milliseconds, too big for a browser's `Int`.
+        public var version: Int64?
         public var off: Bool
 
-        public init(keyID: String? = nil, version: Int? = nil, off: Bool = false) { (self.keyID, self.version, self.off) = (keyID, version, off) }
+        public init(keyID: String? = nil, version: Int64? = nil, off: Bool = false) { (self.keyID, self.version, self.off) = (keyID, version, off) }
     }
 
     /// The log as the server keeps it.
     public struct Locked: Codable, Equatable, Sendable {
-        public var version: Int
+        public var version: Int64
         public var keyId: String
         public var blob: String
 
-        public init(version: Int, keyId: String, blob: String) { (self.version, self.keyId, self.blob) = (version, keyId, blob) }
+        public init(version: Int64, keyId: String, blob: String) { (self.version, self.keyId, self.blob) = (version, keyId, blob) }
     }
 
     public enum Job: Equatable, Sendable {
         case sync, turnOff, turnOn
         /// Swaps a backup this device can't open for its own log. `losing` is the version the person agreed to lose, and any other is left alone.
-        case startOver(losing: Int)
+        case startOver(losing: Int64)
     }
 
     /// One thing for the app to do.
@@ -45,10 +46,10 @@ public struct Backup {
         /// `GET /v1/log`
         case fetch
         /// `PUT /v1/log`, with `startOver` only when it's true
-        case upload(blob: String, keyID: String, base: Int, startOver: Bool)
+        case upload(blob: String, keyID: String, base: Int64, startOver: Bool)
         /// `DELETE /v1/log?version=`
-        case delete(version: Int)
-        /// This is the log now: show it, and save it.
+        case delete(version: Int64)
+        /// Merge this into the log as it is by then, with `GutLog.merging(phone: now, server: this)`, then show it and save it.
         case keep(GutLog)
     }
 
@@ -63,7 +64,7 @@ public struct Backup {
         case random(Data)
         /// Nil when there's no backup.
         case fetched(Locked?)
-        case uploaded(version: Int)
+        case uploaded(version: Int64)
         /// The server's 409: it isn't that version any more.
         case changed
         case failed(String)
@@ -74,13 +75,13 @@ public struct Backup {
         case saved(again: Bool)
         case off
         /// There's a backup, and this device doesn't have its key.
-        case needsKey(version: Int)
+        case needsKey(version: Int64)
         /// A newer app wrote the backup.
         case needsUpdate
         /// Ready for a sync: backup was just turned on, or started over.
         case ready
         /// Another device saved this version after the person was asked about losing the one before it. Nothing was replaced.
-        case newer(version: Int)
+        case newer(version: Int64)
         /// Somebody stopped the backup after the person was asked about replacing it.
         case stopped
         /// Nobody is signed in any more.
@@ -95,8 +96,10 @@ public struct Backup {
 
     private enum Step {
         case recalling, fetching, noticing(Locked), readingKey(Locked), readingFirstKey, makingKey, savingKey(Data), rememberingKey
-        case uploading(GutLog, keyID: String), rememberingUpload(GutLog), keeping(again: Bool)
+        case uploading(GutLog, keyID: String), rememberingUpload(GutLog), keeping(GutLog), noticingAnother
         case deleting, ending(Ending)
+        /// They signed out with a save on its way. It's written down for them, unless what this device knew has been erased.
+        case leaving
         /// Starting over: what went wrong, while it looks at what the server has now.
         case checking(keyID: String, wasRefused: Bool, problem: String), checkingKey(Locked, wasRefused: Bool, problem: String)
     }
@@ -114,7 +117,8 @@ public struct Backup {
 
     /// `log` is the log as it is now, since a drop may have been added while it was waiting, or nil once they've signed out.
     public mutating func hear(_ answer: Answer, log: GutLog?) -> Next {
-        guard let log else { return .finished(.signedOut) }
+        // Stopping needs no log, so it goes on to the end for the account it was asked about.
+        guard let log = log ?? (job == .turnOff ? GutLog() : nil) else { return leave(answer) }
         switch (step, answer) {
         case (.recalling, .recalled(let known)):
             memory = known ?? Memory()
@@ -129,14 +133,12 @@ public struct Backup {
         case (.fetching, .fetched(let found)):
             remote = found
             guard let found else { return gone() }
-            if job == .turnOff {
-                step = .deleting
-                return .ask(.delete(version: found.version))
-            }
-            guard job == .sync, found.version != memory.version else { return readKey(found) }
+            if case .startOver = job { return readKey(found) }
+            // Written down before anything else happens to it, since the answer to that may get lost.
+            guard found.version != memory.version else { return noticed(found) }
             memory.version = found.version
             return remember(then: .noticing(found))
-        case (.noticing(let found), .done): return readKey(found)
+        case (.noticing(let found), .done): return noticed(found)
         case (.readingKey(let found), .key(let held)): return heard(held, for: found, log)
         case (.readingFirstKey, .key(let held)):
             // One made before a first backup that failed is used again.
@@ -157,12 +159,16 @@ public struct Backup {
             return remember(then: .rememberingUpload(sent))
         case (.uploading, .changed):
             if case .startOver = job { return check(wasRefused: true, "") }
-            return fetch()
+            // Somebody else's first backup got there before this one.
+            guard memory.version == nil else { return fetch() }
+            memory.version = 0
+            return remember(then: .noticingAnother)
+        case (.noticingAnother, .done): return fetch()
         case (.uploading, .failed(let problem)):
             guard case .startOver = job else { return .finished(.failed(problem)) }
             return check(wasRefused: false, problem)
-        case (.rememberingUpload(let sent), .done): return keep(GutLog.merging(phone: log, server: sent), sent)
-        case (.keeping(let again), .done): return .finished(.saved(again: again))
+        case (.rememberingUpload(let sent), .done): return keep(sent)
+        case (.keeping(let sent), .done): return .finished(.saved(again: GutLog.merging(phone: log, server: sent) != sent))
         case (.deleting, .done): return gone()
         case (.deleting, .changed): return fetch()
         case (.ending(let ending), .done): return .finished(ending)
@@ -184,6 +190,17 @@ public struct Backup {
         }
     }
 
+    private mutating func leave(_ answer: Answer) -> Next {
+        switch (step, answer) {
+        case (.uploading(_, let keyID), .uploaded(let version)): (memory.keyID, memory.version) = (keyID, version)
+        case (.uploading, .changed) where memory.version == nil: memory.version = 0
+        case (.leaving, .recalled(let known)) where known != nil: return remember(then: .ending(.signedOut))
+        default: return .finished(.signedOut)
+        }
+        step = .leaving
+        return .ask(.recall)
+    }
+
     private mutating func fetch() -> Next {
         tries += 1
         guard tries <= 5 else { return .finished(.failed("Your other phone keeps saving. We'll try again soon.")) }
@@ -194,6 +211,12 @@ public struct Backup {
     private mutating func remember(then next: Step) -> Next {
         step = next
         return .ask(.remember(memory))
+    }
+
+    private mutating func noticed(_ found: Locked) -> Next {
+        guard job == .turnOff else { return readKey(found) }
+        step = .deleting
+        return .ask(.delete(version: found.version))
     }
 
     private mutating func readKey(_ found: Locked) -> Next {
@@ -237,7 +260,7 @@ public struct Backup {
         key = held
         let merged = GutLog.merging(phone: log, server: server)
         guard merged == server else { return upload(merged) }
-        guard memory.keyID != found.keyId else { return keep(merged, merged) }
+        guard memory.keyID != found.keyId else { return keep(merged) }
         memory.keyID = found.keyId
         return remember(then: .rememberingUpload(merged))
     }
@@ -251,9 +274,9 @@ public struct Backup {
         return .ask(.upload(blob: blob, keyID: keyID, base: remote?.version ?? 0, startOver: startsOver))
     }
 
-    private mutating func keep(_ log: GutLog, _ sent: GutLog) -> Next {
-        step = .keeping(again: log != sent)
-        return .ask(.keep(log))
+    private mutating func keep(_ sent: GutLog) -> Next {
+        step = .keeping(sent)
+        return .ask(.keep(sent))
     }
 
     private mutating func check(wasRefused: Bool, _ problem: String) -> Next {

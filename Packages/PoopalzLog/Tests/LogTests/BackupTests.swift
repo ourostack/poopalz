@@ -7,16 +7,18 @@ import Testing
 /// A made-up server that keeps versions as ours does.
 private final class Server {
     var log: Backup.Locked?
-    var latest = 0
+    /// A first version is the time in milliseconds.
+    static let start: Int64 = 1_798_742_374_471
+    var latest = start - 1
 
-    func upload(_ blob: String, _ keyID: String, base: Int, startOver: Bool) -> Backup.Answer {
+    func upload(_ blob: String, _ keyID: String, base: Int64, startOver: Bool) -> Backup.Answer {
         guard (log?.version ?? 0) == base, startOver || log == nil || log!.keyId == keyID else { return .changed }
         latest += 1
         log = Backup.Locked(version: latest, keyId: keyID, blob: blob)
         return .uploaded(version: latest)
     }
 
-    func delete(_ version: Int) -> Backup.Answer {
+    func delete(_ version: Int64) -> Backup.Answer {
         guard log?.version == version else { return .changed }
         log = nil
         return .done
@@ -61,13 +63,15 @@ private final class Device {
         case .fetch: return .fetched(server.log)
         case .upload(let blob, let keyID, let base, let startOver): return server.upload(blob, keyID, base: base, startOver: startOver)
         case .delete(let version): return server.delete(version)
-        case .keep(let log): self.log = log
+        case .keep(let saved): self.log = self.log.map { GutLog.merging(phone: $0, server: saved) }
         }
         return .done
     }
 
     var uploaded: Bool { asked.contains { if case .upload = $0 { true } else { false } } }
 }
+
+private let (v1, v2, v3) = (Server.start, Server.start + 1, Server.start + 2)
 
 private func poo(_ hour: Int, _ type: PooType = .perfect) -> GutLogEntry { GutLogEntry(type: type, at: Date(timeIntervalSince1970: 1_798_000_000 + Double(hour) * 3600)) }
 
@@ -131,7 +135,7 @@ private struct Merges: Decodable {
         let backup = try #require(server.log)
 
         let browser = Device(server, [poo(2)])
-        #expect(browser.run(.sync) == .needsKey(version: 1))
+        #expect(browser.run(.sync) == .needsKey(version: v1))
         browser.instead = { if case .readKey = $0 { .failed("busy") } else { nil } }
         #expect(browser.run(.sync) == .failed("busy"), "It may have the key after all")
         browser.instead = { _ in nil }
@@ -163,6 +167,14 @@ private struct Merges: Decodable {
         other.keys = phone.keys
         other.run(.sync)
         #expect(other.log == phone.log)
+    }
+
+    /// Saving takes a moment on Android and the web, so a drop can come in between.
+    @Test func whatYouLogWhileItsKeptIsSavedNext() {
+        let phone = Device(server, [poo(1)])
+        phone.after = { if case .keep = $0 { phone.log?.add(poo(3)) } }
+        #expect(phone.run(.sync) == .saved(again: true))
+        #expect(phone.log?.count == 2)
     }
 
     @Test func twoDevicesSavingAtOnceKeepBoth() {
@@ -199,7 +211,7 @@ private struct Merges: Decodable {
         #expect(one.log?.count == 1)
         for device in [one, two, locked] {
             #expect(device.run(.sync) == .off)
-            #expect(device.run(.startOver(losing: 1)) == .stopped)
+            #expect(device.run(.startOver(losing: v1)) == .stopped)
         }
         #expect(server.log == nil)
 
@@ -217,20 +229,56 @@ private struct Merges: Decodable {
         #expect(server.log != nil)
     }
 
+    @Test func stoppingWhoseAnswersGotLostStaysOff() {
+        let phone = Device(server, [poo(1)])
+        phone.instead = { ask in
+            guard case .upload(let blob, let keyID, let base, let startOver) = ask else { return nil }
+            _ = server.upload(blob, keyID, base: base, startOver: startOver)
+            return .failed("timed-out")
+        }
+        phone.run(.sync)
+        phone.instead = { ask in
+            guard case .delete(let version) = ask else { return nil }
+            _ = server.delete(version)
+            return .failed("timed-out")
+        }
+        #expect(phone.run(.turnOff) == .failed("timed-out"))
+        phone.instead = { _ in nil }
+        #expect(phone.run(.sync) == .off)
+        #expect(server.log == nil)
+    }
+
+    @Test func anotherDevicesFirstBackupThatWasStoppedStaysOff() {
+        let one = Device(server, [poo(1)]), two = Device(server, [poo(2)])
+        var fetches = 0
+        two.instead = { ask in
+            guard ask == .fetch else { return nil }
+            fetches += 1
+            return fetches == 1 ? nil : .failed("offline")
+        }
+        two.after = { if $0 == .fetch, fetches == 1 { one.run(.sync) } }
+        #expect(two.run(.sync) == .failed("offline"))
+        one.run(.turnOff)
+        two.instead = { _ in nil }
+        two.after = { _ in }
+        #expect(two.run(.sync) == .off)
+        #expect(server.log == nil)
+    }
+
     @Test func startingOverOnlyLosesTheBackupYouSaidYesTo() throws {
         let old = Device(server, [poo(1)])
         old.run(.sync)
         let new = Device(server, [poo(2)])
-        #expect(new.run(.sync) == .needsKey(version: 1))
+        #expect(new.run(.sync) == .needsKey(version: v1))
         old.log?.add(poo(3))
         old.run(.sync)
-        #expect(new.run(.startOver(losing: 1)) == .newer(version: 2))
+        #expect(new.run(.startOver(losing: v1)) == .newer(version: v2))
         #expect(!new.uploaded)
-        #expect(new.run(.startOver(losing: 2)) == .saved(again: false))
+        #expect(new.run(.startOver(losing: v2)) == .saved(again: false))
         #expect(new.log?.count == 1)
-        #expect(server.log?.version == 3)
+        #expect(server.log?.version == v3)
         #expect(new.run(.sync) == .saved(again: false))
-        #expect(old.run(.sync) == .needsKey(version: 3), "Its own log stays where it is")
+        #expect(old.run(.sync) == .needsKey(version: v3), "Its own log stays where it is")
         #expect(old.log?.count == 2)
     }
 
@@ -239,7 +287,7 @@ private struct Merges: Decodable {
         old.run(.sync)
         let new = Device(server, [poo(2)])
         new.keys = old.keys
-        #expect(new.run(.startOver(losing: 1)) == .ready)
+        #expect(new.run(.startOver(losing: v1)) == .ready)
         #expect(new.run(.sync) == .saved(again: false))
         #expect(new.log?.count == 2)
     }
@@ -253,14 +301,14 @@ private struct Merges: Decodable {
             _ = server.upload(blob, keyID, base: base, startOver: startOver)
             return .failed("timed-out")
         }
-        #expect(new.run(.startOver(losing: 1)) == .ready)
+        #expect(new.run(.startOver(losing: v1)) == .ready)
         new.instead = { _ in nil }
         #expect(new.run(.sync) == .saved(again: false))
 
         let third = Device(server, [poo(4)])
         third.instead = { if case .upload = $0 { .failed("offline") } else { nil } }
-        #expect(third.run(.startOver(losing: 2)) == .failed("offline"))
-        #expect(server.log?.version == 2)
+        #expect(third.run(.startOver(losing: v2)) == .failed("offline"))
+        #expect(server.log?.version == v2)
     }
 
     @Test func aBackupSavedWhileStartingOverIsKept() {
@@ -272,7 +320,7 @@ private struct Merges: Decodable {
             old.log?.add(poo(3))
             old.run(.sync)
         }
-        #expect(new.run(.startOver(losing: 1)) == .newer(version: 2))
+        #expect(new.run(.startOver(losing: v1)) == .newer(version: v2))
         #expect(old.run(.sync) == .saved(again: false))
     }
 
@@ -281,5 +329,31 @@ private struct Merges: Decodable {
         phone.after = { if $0 == .fetch { phone.log = nil } }
         #expect(phone.run(.sync) == .signedOut)
         #expect(!phone.uploaded)
+    }
+
+    @Test func whatLandedAsTheySignedOutIsRemembered() {
+        let one = Device(server, [poo(1)])
+        one.after = { if case .upload = $0 { one.log = nil } }
+        #expect(one.run(.sync) == .signedOut)
+        #expect(one.memory?.version == v1)
+        let two = Device(server)
+        two.run(.turnOff)
+        one.after = { _ in }
+        one.log = GutLog(entries: [poo(1)])
+        #expect(one.run(.sync) == .off, "It was stopped, so it doesn't come back")
+
+        let erased = Device(Server(), [poo(1)])
+        erased.after = { if case .upload = $0 { (erased.log, erased.memory) = (nil, nil) } }
+        #expect(erased.run(.sync) == .signedOut)
+        #expect(erased.memory == nil)
+    }
+
+    @Test func stoppingGoesOnAfterSigningOut() {
+        let phone = Device(server, [poo(1)])
+        phone.run(.sync)
+        phone.after = { if $0 == .fetch { phone.log = nil } }
+        #expect(phone.run(.turnOff) == .off)
+        #expect(server.log == nil)
+        #expect(phone.memory?.off == true)
     }
 }
