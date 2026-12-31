@@ -54,6 +54,12 @@ public struct Outbox: Codable, Sendable, Equatable {
 
     public mutating func remove(_ id: String) { items.removeAll { $0.id == id } }
 
+    /// Puts one where another was, so it keeps its turn. At the end if that one isn't here.
+    public mutating func replace(_ id: String, with drop: OutboxDrop) {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return add(drop) }
+        items[index] = drop
+    }
+
     public mutating func removeAll() { items.removeAll() }
 
     /// Changes when a waiting one from earlier was. Any other is news from when it was sent, so it goes as it is, and the

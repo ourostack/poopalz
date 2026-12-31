@@ -2374,6 +2374,140 @@ struct AppModelTests {
         #expect(model.log.entries.map(\.dropID) == mine.map(\.id))
     }
 
+    private func mine(_ fake: FakePoopalzService) async throws -> [FeedItem] {
+        try await fake.feed(before: nil, limit: 50).items.filter(\.mine)
+    }
+
+    /// The app closes with the 🚨's answer still to come, so all that's left is what was saved.
+    @Test(arguments: [false, true]) func aWarningThatBecameSomethingIsOnePooWhenTheAppClosesFirst(_ fails: Bool) async throws {
+        let fake = service(for: "ari")
+        let closing = try await signIn(as: "ari", on: fake)
+        var given: [OutboxDrop] = []
+        closing.handOver = { given = $0 }
+        await fake.holdAnswers(true)
+        if fails { await fake.setFailNextDrops(1) }
+        Task { await closing.drop(.warning, to: .pals(["pal-maya"]), says: Says(words: "Pray for me")) }
+        try await wait { await fake.heldCount == 1 }
+        Task { await closing.drop(.pizza, to: .pals([])) }
+        try await wait { closing.log.entries.map(\.type) == [.pizza] && given.map(\.type) == [.pizza] }
+        #expect(given.first?.audience == .pals(["pal-maya"]) && given.first?.says?.words == "Pray for me")
+        await fake.loseAnswers()
+
+        let opened = model(fake)
+        await opened.flushOutbox(force: true)
+        #expect(opened.outbox.isEmpty)
+        let sent = try await mine(fake)
+        #expect(sent.map(\.type) == [.pizza])
+        #expect(sent.map(\.words) == ["Pray for me"])
+        #expect(opened.log.entries.map(\.type) == [.pizza])
+        #expect(opened.log.entries.map(\.dropID) == sent.map(\.id))
+        opened.deletePoo(try #require(opened.log.entries.first?.id))
+        try await wait { try! await self.mine(fake).isEmpty }
+    }
+
+    @Test func aWarningAloneAndTwoPoosStayWhatTheyAreWhenTheAppCloses() async throws {
+        let fake = service(for: "ari")
+        let closing = try await signIn(as: "ari", on: fake)
+        await fake.holdAnswers(true)
+        await fake.setFailNextDrops(1)
+        Task { await closing.drop(.coffee, to: .all, says: Says(words: "first")) }
+        try await wait { await fake.heldCount == 1 }
+        Task { await closing.drop(.warning, to: .all, says: Says(words: "second")) }
+        try await wait { closing.log.count == 2 }
+        await fake.loseAnswers()
+        let opened = model(fake)
+        await opened.flushOutbox(force: true)
+        #expect(await fake.said.map(\.words) == ["first", "second"])
+        #expect(try await mine(fake).map(\.type) == [.warning, .coffee])
+    }
+
+    /// iOS sends what it became while the 🚨's answer is still to come.
+    @Test(arguments: [false, true]) func whatIOSSentWhileTheWarningWasOnItsWayIsNotSentAgain(_ fails: Bool) async throws {
+        let fake = service(for: "ari")
+        let model = try await signIn(as: "ari", on: fake)
+        var given: [OutboxDrop] = []
+        model.handOver = { given = $0 }
+        await fake.holdAnswers(true)
+        if fails { await fake.setFailNextDrops(1) }
+        let warning = Task { await model.drop(.warning, to: .all).outcome }
+        try await wait { await fake.heldCount == 1 }
+        let landing = Task { await model.drop(.pizza, to: .all).dropID }
+        try await wait { given.map(\.type) == [.pizza] }
+        let copy = try #require(given.first)
+        let sending = Task { try await fake.sendDrop(type: copy.type, to: copy.audience, clientID: copy.id, at: copy.at, live: nil, too: nil, loo: nil, says: copy.says ?? Says(), brewed: copy.brewed) }
+        try await wait { await fake.heldCount == 2 }
+        let landed = try #require(try await mine(fake).first)
+        await model.iPhoneSent(IPhoneSends.label(copy), answer: try JSONEncoder.poopalz.encode(["drop": Drop(id: landed.id, type: .pizza, at: landed.at, recipientCount: 3)]))
+        await fake.holdAnswers(false)
+        _ = try await sending.value
+        #expect(await warning.value == .sent(recipients: 3))
+        #expect(await landing.value == landed.id)
+        #expect(try await mine(fake).map(\.type) == [.pizza])
+        #expect(model.feed.filter(\.mine).map(\.type) == [.pizza])
+        #expect(model.outbox.isEmpty && given.isEmpty)
+    }
+
+    /// Whoever you pick again hears, even if they heard the 🚨. That takes the 🚨's id and a key of its own.
+    @Test func whoeverYouPickAgainStillHearsWhatAWarningOnItsWayBecame() async throws {
+        let fake = service(for: "ari")
+        let model = try await signIn(as: "ari", on: fake)
+        var given: [[OutboxDrop]] = []
+        model.handOver = { given.append($0) }
+        await fake.holdAnswers(true)
+        let warning = Task { await model.drop(.warning, to: .all).dropID }
+        try await wait { await fake.heldCount == 1 }
+        let landing = Task { await model.drop(.pizza, to: .all).dropID }
+        try await wait { given.last?.map(\.type) == [.pizza] }
+        await fake.holdAnswers(false)
+        let warned = try #require(await warning.value)
+        #expect(await landing.value == warned)
+        let last = try #require(given.last { !$0.isEmpty })
+        #expect(last.map(\.brewed) == [warned])
+        #expect(last.first?.id != given.first?.first?.id)
+        #expect(given.allSatisfy { $0.count <= 1 }, "iOS never has both")
+    }
+
+    /// Siri can say how it ended after you've signed out, while the 🚨 waits or is still on its way.
+    @Test(arguments: [false, true]) func aWarningLandedThroughSiriAfterSigningOutIsOnePoo(_ onItsWay: Bool) async throws {
+        let fake = service(for: "ari")
+        let model = try await signIn(as: "ari", on: fake)
+        if onItsWay { await fake.holdAnswers(true) } else { await fake.setFailNextDrops(1) }
+        let warning = Task { await model.drop(.warning, to: .all).outcome }
+        if onItsWay { try await wait { await fake.heldCount == 1 } } else { #expect(await warning.value == .queued) }
+        await model.signOut()
+        #expect(await model.drop(.pizza, to: .all).outcome == .queued)
+        await fake.holdAnswers(false)
+        _ = await warning.value
+        try await signsIn("ari", model, fake)
+        await model.flushOutbox(force: true)
+        #expect(model.outbox.isEmpty)
+        let sent = try await mine(fake)
+        #expect(sent.map(\.type) == [.pizza])
+        #expect(model.log.entries.map(\.dropID) == sent.map(\.id))
+    }
+
+    @Test(arguments: [false, true]) func aWarningOnItsWayWhenItsAccountMovesIsOnePoo(_ fails: Bool) async throws {
+        let old = Account(id: "old", name: "Ari", handle: "ari-7k2", inviteCode: "code1234")
+        defaults.set(try JSONEncoder.poopalz.encode(old), forKey: "poopalz.account")
+        let fake = FakePoopalzService(seed: .crowd(), account: old)
+        let model = model(fake)
+        await fake.holdAnswers(true)
+        if fails { await fake.setFailNextDrops(1) }
+        let warning = Task { await model.drop(.warning, to: .all).dropID }
+        try await wait { await fake.heldCount == 1 }
+        try await signsIn("ari", model, fake)
+        let landing = Task { await model.drop(.pizza, to: .all).dropID }
+        try await wait { model.log.entries.map(\.type) == [.pizza] }
+        await fake.holdAnswers(false)
+        _ = await warning.value
+        let landed = try #require(await landing.value)
+        await model.flushOutbox(force: true)
+        #expect(model.outbox.isEmpty)
+        #expect(try await mine(fake).map(\.id) == [landed])
+        #expect(try await mine(fake).map(\.type) == [.pizza])
+        #expect(model.log.entries.map(\.dropID) == [landed])
+    }
+
     /// What's kept on this phone for someone: who they invited, and their unsent drops.
     private func keeps(_ id: String) -> Bool {
         defaults.object(forKey: "poopalz.invited.\(id)") != nil || FileManager.default.fileExists(atPath: dir.appendingPathComponent("outbox-\(id).json").path)
