@@ -242,6 +242,8 @@ final class AppModel {
         /// Each account's own is this with its id on the end.
         static let tooOld = "poopalz.tooOld"
         static let toDelete = "poopalz.toDelete"
+        /// Each account's own is this with its id on the end.
+        static let asksToBeFound = "poopalz.asksToBeFound"
         /// Followed by the account id: log entries whose drops the server still has at an old time.
         static let toMove = "poopalz.toMove"
         static let pendingInvite = "poopalz.pendingInvite"
@@ -427,8 +429,8 @@ final class AppModel {
         offline = false
         telemetry.count(.signupDone)
         await acceptInvite()
-        // The account can be made and this not. Then it's asked for again, as the switch said it's on.
-        if findable, account?.findable == false { try? await setFindable(true) }
+        // The account can be made and this not. Then it's asked for until it's on, as the switch said it is.
+        if findable, account?.findable == false { asksToBeFound = true }
         await refreshPals()
         Task { await flushOutbox(force: true) }
         step = .duo
@@ -604,6 +606,7 @@ final class AppModel {
         rememberingWhere[id] = nil
         defaults.removeObject(forKey: toShowKey(id))
         defaults.removeObject(forKey: toDeleteKey(id))
+        defaults.removeObject(forKey: asksToBeFoundKey(id))
         defaults.removeObject(forKey: toMoveKey(id))
         defaults.removeObject(forKey: zonesKey(id))
         eraseLog(of: id)
@@ -1334,6 +1337,7 @@ final class AppModel {
             if force { await sendDeletes() }
             await sendWaiting(force: force)
             await sendMoves()
+            if force { await turnOnFinding() }
         }
     }
 
@@ -1750,7 +1754,37 @@ final class AppModel {
 
     private func forget(_ code: String) { changeInvited(of: account?.id) { $0[code] = nil } }
 
-    func setFindable(_ on: Bool) async throws { refresh(try await api.setFindable(on)) }
+    func setFindable(_ on: Bool) async throws {
+        // What you choose now replaces what you left on while joining, and goes after it.
+        asksToBeFound = false
+        await turningOn?.value
+        refresh(try await api.setFindable(on))
+    }
+
+    /// Whether you joined with "Let pals find me" on, and the server hasn't turned it on yet.
+    private var asksToBeFound: Bool {
+        get { account.map { defaults.bool(forKey: asksToBeFoundKey($0.id)) } ?? false }
+        set { if let id = account?.id { defaults.set(newValue ? true : nil, forKey: asksToBeFoundKey(id)) } }
+    }
+    private func asksToBeFoundKey(_ id: String) -> String { "\(Keys.asksToBeFound).\(id)" }
+
+    @ObservationIgnored private var turningOn: Task<Void, Never>?
+
+    /// Any failure is tried again when the app opens or the network comes back.
+    private func turnOnFinding() async {
+        while let turningOn { await turningOn.value }
+        guard asksToBeFound, let id = account?.id else { return }
+        let session = session
+        let run = Task {
+            defer { turningOn = nil }
+            do {
+                let updated = try await api.setFindable(true)
+                if refresh(updated) { asksToBeFound = false }
+            } catch { noteFailure(error, for: id, in: session) }
+        }
+        turningOn = run
+        await run.value
+    }
 
     func hide(_ suggestion: Suggestion) async throws {
         try await api.hideSuggestion(id: suggestion.id)

@@ -589,6 +589,35 @@ struct AppModelTests {
         #expect(quiet.account?.findable == false)
     }
 
+    /// The account can be made with "Let pals find me" still off, and turning it on can fail too.
+    @Test func beingFoundIsAskedForUntilItsOn() async throws {
+        let fake = FakePoopalzService()
+        let model = model(fake)
+        await fake.setFailNextFindable(3)
+        await join(model)
+        await model.flushOutbox(force: true)
+        await model.flushOutbox(force: true)
+        await model.flushOutbox(force: true)
+        #expect(model.account?.findable == true)
+    }
+
+    @Test func turningItOffBeforeItsOnKeepsItOff() async throws {
+        let fake = FakePoopalzService()
+        let model = model(fake)
+        await fake.setFailNextFindable(1)
+        await fake.holdAnswers(true)
+        await join(model)
+        // The next try has turned it on, and its answer is still on the way.
+        try await wait { await fake.heldCount == 1 }
+        let off = Task { try await model.setFindable(false) }
+        try await Task.sleep(for: .milliseconds(50))
+        await fake.holdAnswers(false)
+        try await off.value
+        await model.flushOutbox(force: true)
+        #expect(model.account?.findable == false)
+        #expect(try await fake.me().findable == false)
+    }
+
     @Test func aBlockedPalLeavesTheFeed() async throws {
         let model = model()
         await join(model)
