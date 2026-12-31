@@ -65,7 +65,7 @@ jobs:
     needs: untested
     if: ${{ !cancelled() && needs.untested.outputs.phones != 'no' }}
     runs-on: macos-26
-    timeout-minutes: 130 # The tests take 50 to 60, and get a second go when the simulator fails.
+    timeout-minutes: 130 # Each half of the tests gets a second go when its simulator fails.
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/select-xcode
@@ -77,54 +77,71 @@ jobs:
             https://raw.githubusercontent.com/ourostack/ouro-ui-apple/c033da3a75dcb42bddb8e678777a69ac922a3212/scripts/install-xcodegen.sh
           bash "$RUNNER_TEMP/install-xcodegen.sh" --prefix "$RUNNER_TEMP/xcodegen"
       - run: xcodegen generate
-      - name: Boot an iPhone simulator, so it sets itself up while the app builds
+      - name: Pick an iPhone, and make a second one like it
         env:
           PHONE: ${{ inputs.phone || 'iPhone' }}
         run: |
           set -euo pipefail
-          udid="$(xcrun simctl list devices available -j | python3 -c '
+          read -r udid type runtime < <(xcrun simctl list devices available -j | python3 -c '
           import json,os,sys
           d=json.load(sys.stdin)["devices"]
           rt=sorted([k for k in d if "iOS" in k], key=lambda k: [int(x) for x in k.split("iOS-")[-1].split("-")])
           for k in reversed(rt):
               for dev in d[k]:
-                  if dev["name"].startswith("iPhone") and os.environ["PHONE"] in dev["name"]: print(dev["udid"]); sys.exit()
-          ')"
-          xcrun simctl boot "$udid"
-          echo "SIM=$udid" >> "$GITHUB_ENV"
+                  if dev["name"].startswith("iPhone") and os.environ["PHONE"] in dev["name"]: print(dev["udid"], dev["deviceTypeIdentifier"], k); sys.exit()
+          ')
+          second="$(xcrun simctl create "Second iPhone" "$type" "$runtime")"
+          { echo "SIM=$udid"; echo "SECOND=$second"; } >> "$GITHUB_ENV"
+      # Before the iPhones start: a build beside a first boot takes far longer (ouro-ui-apple#524).
+      - name: Build the app and its tests
+        # Signed for this Mac only: iOS refuses every background send from an unsigned app (#365).
+        run: |
+          xcodebuild build-for-testing -quiet -project Poopalz.xcodeproj -scheme Poopalz -destination "id=$SIM" \
+            -derivedDataPath build/derived CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO
+      # The tests mostly wait for the app, so one Mac does two halves at once, each on an iPhone of its own (#579).
+      # FirstDropUITests is half the time by itself. The other half is whatever isn't in it, so no test can be left out.
       - name: Test
         run: |
           set -uo pipefail
           mkdir -p build
-          tests() {
-            xcrun simctl bootstatus "$SIM" -b > /dev/null
-            # Signed for this Mac only: iOS refuses every background send from an unsigned app (#365).
-            xcodebuild test -quiet -project Poopalz.xcodeproj -scheme Poopalz -destination "id=$SIM" \
-              -resultBundlePath build/Test.xcresult CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO 2>&1 | tee "$RUNNER_TEMP/test.log"
-          }
-          # -quiet names a failed test but not the line or the reason, so they're read from the results.
-          why() {
-            echo "Why the tests failed:"
-            xcrun xcresulttool get test-results tests --path build/Test.xcresult | jq -r '.. | objects
-              | select(.nodeType? == "Test Case" and .result? == "Failed") | .name as $test
-              | .. | objects | select(.nodeType? == "Failure Message") | "  \($test) \(.name)"' | sort -u
-          }
-          tests && exit
-          why
-          # The script below reads the reasons from the log.
-          xcrun xcresulttool get test-results summary --path build/Test.xcresult | jq -r '.testFailures[]? |
-            "\(.targetName): error: -[\(.testIdentifierString)] : \(.failureText)"' >> "$RUNNER_TEMP/test.log"
-          # Ouro UI's script, at a fixed commit, says whether only the machine failed, such as a simulator that never
-          # loaded its test runner (#124). Then the simulator is rebooted and the tests get one more go.
-          curl -fsSL --retry 5 -o "$RUNNER_TEMP/ci-ui-infra.sh" \
-            https://raw.githubusercontent.com/ourostack/ouro-ui-apple/5bfb4e05881f8ec1ab8022c6c400bdea902a892b/scripts/ci-ui-infra.sh
-          cause="$(sh "$RUNNER_TEMP/ci-ui-infra.sh" "$RUNNER_TEMP/test.log" build/Test.xcresult)" || exit 1
-          echo "::warning title=Infrastructure retry::$cause. Rebooting the simulator and running the tests once more."
-          mv build/Test.xcresult "$RUNNER_TEMP/first.xcresult"
-          xcrun simctl shutdown "$SIM" || true
-          tests && exit
-          why
-          exit 1
+          half() ( # <name> <simulator> <which tests>
+            name="$1" sim="$2" which="$3" results="build/$1.xcresult" log="$RUNNER_TEMP/$1.log"
+            tests() {
+              xcrun simctl bootstatus "$sim" -b > /dev/null
+              xcodebuild test-without-building -quiet -project Poopalz.xcodeproj -scheme Poopalz -destination "id=$sim" \
+                -derivedDataPath build/derived "$which" -resultBundlePath "$results" 2>&1 | tee "$log"
+            }
+            # -quiet names a failed test but not the line or the reason, so they're read from the results.
+            why() {
+              echo "Why the tests failed ($name):"
+              xcrun xcresulttool get test-results tests --path "$results" | jq -r '.. | objects
+                | select(.nodeType? == "Test Case" and .result? == "Failed") | .name as $test
+                | .. | objects | select(.nodeType? == "Failure Message") | "  \($test) \(.name)"' | sort -u
+            }
+            tests && exit
+            why
+            # The script below reads the reasons from the log.
+            xcrun xcresulttool get test-results summary --path "$results" | jq -r '.testFailures[]? |
+              "\(.targetName): error: -[\(.testIdentifierString)] : \(.failureText)"' >> "$log"
+            # Ouro UI's script, at a fixed commit, says whether only the machine failed, such as a simulator that never
+            # loaded its test runner (#124). Then the simulator is rebooted and this half gets one more go.
+            curl -fsSL --retry 5 -o "$RUNNER_TEMP/$name-infra.sh" \
+              https://raw.githubusercontent.com/ourostack/ouro-ui-apple/5bfb4e05881f8ec1ab8022c6c400bdea902a892b/scripts/ci-ui-infra.sh
+            cause="$(sh "$RUNNER_TEMP/$name-infra.sh" "$log" "$results")" || exit 1
+            echo "::warning title=Infrastructure retry::$cause. Rebooting the simulator and running $name once more."
+            mv "$results" "$RUNNER_TEMP/$name-first.xcresult"
+            xcrun simctl shutdown "$sim" || true
+            tests && exit
+            why
+            exit 1
+          )
+          half first-drop "$SIM" -only-testing:PoopalzUITests/FirstDropUITests & one=$!
+          half the-rest "$SECOND" -skip-testing:PoopalzUITests/FirstDropUITests & two=$!
+          failed=0
+          wait "$one" || failed=1
+          wait "$two" || failed=1
+          xcrun xcresulttool merge build/first-drop.xcresult build/the-rest.xcresult --output-path build/Test.xcresult || failed=1
+          exit "$failed"
       # The whole results are hundreds of megabytes, too much to fetch just to look at a screen.
       - name: Pick out the pictures asked for
         if: always() && inputs.pictures != ''
