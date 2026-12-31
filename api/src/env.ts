@@ -28,6 +28,8 @@ export interface Env {
   GOOGLE_CLIENT_ID?: string;
   /** A Firebase service account's JSON key. Pushes to Android phones are skipped when absent. */
   FCM_SERVICE_ACCOUNT?: string;
+  /** The key that shows browsers' push services it's us, as a P-256 JWK. Pushes to browsers are skipped when absent. */
+  WEB_PUSH_KEY?: string;
   /** Sends sign-in codes and links. Email sign-in answers 503 when absent. */
   EMAIL?: { send(mail: { from: { email: string; name: string }; to: string; replyTo?: string; subject: string; text: string; html?: string; attachments?: { disposition: "attachment"; filename: string; type: string; content: Uint8Array }[] }): Promise<unknown> };
   EMAIL_FROM?: string;
