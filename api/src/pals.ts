@@ -68,8 +68,11 @@ export async function getInvite(c: Ctx): Promise<Response> {
   if (!from) throw new ApiError(404, "invite_not_found", "No pal has that invite code.");
   // Builds from before 30 December 2026 say neither, so they may be asking about their own.
   const signedIn = !!bearer(c.request);
-  if (signedIn || new URL(c.request.url).searchParams.has("signedOut")) later(c, async () => inviteOpened(c, decodeURIComponent(c.params[0]), signedIn ? (await authenticate(c)).id : null));
-  return json({ from: { name: from.name, handle: from.handle } });
+  // Anyone may ask, so a sign-in that has ended is no reason to refuse.
+  const asker = signedIn ? await authenticate(c).catch(() => null) : null;
+  if (asker || (!signedIn && new URL(c.request.url).searchParams.has("signedOut"))) later(c, () => inviteOpened(c, decodeURIComponent(c.params[0]), asker?.id));
+  // Any link of yours, so the app needn't know them all to keep from offering you yourself.
+  return json({ from: { name: from.name, handle: from.handle }, ...(asker?.id === from.id && { yours: true }) });
 }
 
 /** A code for one person, so you can see when they join. `toHash` is the email it goes to, which only builds from before `/sent` say here. */

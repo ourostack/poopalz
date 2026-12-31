@@ -19,6 +19,17 @@ describe("an invite made for one person", () => {
     expect(await mine(ari)).toMatchObject({ pals: [{ id: sam.id }], invites: [{ code, joinedId: sam.id }] });
   });
 
+  it("says when it's your own, also after a new link, and still answers a sign-in that has ended", async () => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    const { inviteCode } = (await call("/v1/me/invite-code", { token: ari.token, method: "POST" })).body;
+    const from = { name: "Ari", handle: ari.handle };
+    for (const code of [inviteCode, await invite(ari)]) {
+      expect((await call(`/v1/invites/${code}`, { token: ari.token })).body).toEqual({ from, yours: true });
+      expect((await call(`/v1/invites/${code}`, { token: sam.token })).body).toEqual({ from });
+      expect(await call(`/v1/invites/${code}`, { token: "ended" })).toMatchObject({ status: 200, body: { from } });
+    }
+  });
+
   it("stops working when it's cancelled, and only its maker can cancel it", async () => {
     const [ari, sam] = [await account("Ari"), await account("Sam")];
     const code = await invite(ari);
