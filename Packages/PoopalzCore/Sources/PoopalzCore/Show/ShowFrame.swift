@@ -82,14 +82,16 @@ extension Show {
             items.append(.text(Text(id: "sign.words", text: "BACK IN 5", size: 16, color: Color(0x71421D), transform: at * .move(0, -6), opacity: signed)))
         }
         // Yours stands in front, unless he's enormous.
-        let mine = figure(me, t), others = [guest, friend].compactMap { $0 }.map { figure($0, t) }
-        for f in mine.h > 150 ? [mine] + others : others + [mine] {
+        let mine = figures(me, t), others = [guest, friend].compactMap { $0 }.flatMap { figures($0, t) }
+        for f in mine.last!.h > 150 ? mine + others : others + mine {
             items += Self.draw(f, wearing: f.who == .me ? outfit : .bare, asleep: f.who == .me && sleepiness(t) > 0.5, at: t, still: isStill, in: stage)
         }
         for (kind, q) in things {
             if let held = Art.held[kind] {
-                let hand = Self.handTip(mine.pose, right: true)
-                put("held", kind, q * mine.opacity, held, stage * .move(mine.x + (hand.x - Self.feet.x) * mine.sx, mine.y + (hand.y - Self.feet.y) * mine.sy))
+                for f in mine {
+                    let hand = Self.handTip(f.pose, right: true)
+                    put("held" + f.layer, kind, q * f.opacity, held, stage * .move(f.x + (hand.x - Self.feet.x) * f.sx, f.y + (hand.y - Self.feet.y) * f.sy))
+                }
             }
             put("front", kind, q, Art.inFront[kind], stage)
         }
@@ -135,7 +137,9 @@ extension Show {
             guard let a = one(sound.who) else { continue }
             let s = stance(a, t), u = t - sound.at
             let at = Self.fit(s.x + (a.who == .me ? 26 : 6), s.y - s.h * 1.05 - (isStill ? 6 : u * 16), Double(sound.text.count) * 4.6 + 4)
-            text("noise.\(sound.who.rawValue)", sound.text, 16, Stroke(color: Color(0x441400), width: 4), at, Self.clamp((1 - u) * 3, 0, 1))
+            // His name goes first, from the same place.
+            let isClear = sound.who == .me || sound.isMore ? 1 : Self.ease((u - 0.12) / 0.08)
+            text("noise.\(sound.who.rawValue)", sound.text, 16, Stroke(color: Color(0x441400), width: 4), at, min(isClear, Self.clamp((1 - u) * 3, 0, 1)))
         }
     }
 

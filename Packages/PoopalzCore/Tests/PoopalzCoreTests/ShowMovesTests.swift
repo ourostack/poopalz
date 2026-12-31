@@ -27,6 +27,12 @@ struct ShowMovesTests {
         return all
     }
 
+    /// What this is a part of, wherever he's standing.
+    private static func part(_ id: String) -> String {
+        guard let from = id.firstIndex(of: "~") else { return id }
+        return String(id[..<from] + id[id.index(after: from)...].drop { $0.isNumber })
+    }
+
     private static func channels(_ color: Show.Color) -> [Double] { [16, 8, 0].map { Double(color.hex >> $0 & 255) } }
 
     private struct Watcher {
@@ -36,6 +42,29 @@ struct ShowMovesTests {
             defer { last = frame }
             guard let last else { return }
             let old = ShowMovesTests.seen(last), new = ShowMovesTests.seen(frame)
+            if isStill { places(old, new, t) } else { moves(old, new, t) }
+            let shade = zip(ShowMovesTests.channels(last.background), ShowMovesTests.channels(frame.background)).map { abs($0 - $1) }.max()!
+            #expect(shade < 20, "\(name): the colour jumped \(shade) at \(t)")
+        }
+
+        /// With Reduce Motion he can be in two places as one gives way to the other. What counts is how much of him there is at each.
+        private mutating func places(_ old: [String: Seen], _ new: [String: Seen], _ t: Double) {
+            func byPart(_ all: [String: Seen]) -> [String: [Seen]] { Dictionary(grouping: all) { ShowMovesTests.part($0.key) }.mapValues { $0.map(\.value) } }
+            func at(_ place: [Show.Point], _ all: [Seen]) -> Double {
+                all.reduce(0) { sum, one in sum + (zip(one.points, place).allSatisfy { abs($0.x - $1.x) < 17 && abs($0.y - $1.y) < 17 } ? one.opacity : 0) }
+            }
+            let (old, new) = (byPart(old), byPart(new))
+            for id in Set(old.keys).union(new.keys) {
+                let (a, b) = (old[id] ?? [], new[id] ?? [])
+                for one in a + b {
+                    let cut = abs(at(one.points, a) - at(one.points, b))
+                    worst = max(worst, cut)
+                    #expect(cut < 0.2, "\(name): \(id) cut by \(cut) at \(t)")
+                }
+            }
+        }
+
+        private mutating func moves(_ old: [String: Seen], _ new: [String: Seen], _ t: Double) {
             for id in Set(old.keys).union(new.keys) {
                 let (a, b) = (old[id], new[id]), most = max(a?.opacity ?? 0, b?.opacity ?? 0), blink = abs((a?.opacity ?? 0) - (b?.opacity ?? 0))
                 worst = max(worst, blink)
@@ -47,8 +76,6 @@ struct ShowMovesTests {
                 worst = max(worst, far)
                 #expect(far < 17, "\(name): \(id) jumped \(far) at \(t)")
             }
-            let shade = zip(ShowMovesTests.channels(last.background), ShowMovesTests.channels(frame.background)).map { abs($0 - $1) }.max()!
-            #expect(shade < 20, "\(name): the colour jumped \(shade) at \(t)")
         }
     }
 
@@ -175,6 +202,34 @@ struct ShowMovesTests {
             }
             #expect(goings == 1 && last > 0.99, "\(kind) to \(to), poked \(isPoked)")
         } }
+    }
+
+    /// Spun fast and let go, he's dizzy, he laughs and he settles down, and with Reduce Motion he and his pal are there all the while.
+    @Test(arguments: ShowTests.kinds, [true, false]) func theCalmWayNobodyBlinksOutOnceItStops(kind: PooType, isAlone: Bool) {
+        let kinds = ShowTests.kinds, first = kinds.firstIndex(of: kind)!
+        var show = Show(seed: 4, isStill: true), watcher = Watcher(name: "\(kind)\(isAlone ? "" : " with Felix")", isStill: true), acts: [Show.Act] = []
+        show.enter(at: 0, saying: "Hi")
+        if !isAlone { show.visit(at: 2, [.init(name: "Felix", kind: .goodOl, when: "a while ago", brief: "6m ago")]) }
+        for i in 960..<2400 {
+            let t = Double(i) / 120, n = i - 960
+            show.tick(at: t)
+            if n % 6 == 0, n < 120 { show.turn(at: t, to: kinds[(first + 20 - n / 6) % kinds.count], speed: 900, clockwise: true, by: 30) }
+            if n == 120 {
+                show.turn(at: t, to: kind, speed: 0, clockwise: true)
+                show.land(at: t)
+            }
+            if acts.last != show.me.doing.act { acts.append(show.me.doing.act) }
+            watcher.look(show, t)
+            let seen = Self.seen(show.frame(at: t))
+            // Becoming the one it stopped on is the one time he's gone.
+            for who in ["me", "guest"] where n > 170 && (who == "me" || !isAlone) {
+                let there = seen.reduce(0) { $0 + (Self.part($1.key) == who + ".body" ? $1.value.opacity : 0) }
+                #expect(there > 0.97, "\(who) was only \(there) there at \(t), with yours at \(show.me.doing.act)")
+            }
+            let isNamed = seen.contains { $0.key.hasPrefix("tag") && $0.value.opacity > 0 }
+            #expect(!isNamed || !show.frame(at: t).items.contains { if case .text(let text) = $0 { text.id == "noise.guest" && text.opacity > 0 } else { false } }, "he shouts over his name at \(t)")
+        }
+        #expect(acts.contains(.dizzy) && acts.contains(.home) && (isAlone || acts.contains(.poke)))
     }
 
     /// A fast spin that stops soon leaves him dizzy, on another kind or not, and with Reduce Motion too.

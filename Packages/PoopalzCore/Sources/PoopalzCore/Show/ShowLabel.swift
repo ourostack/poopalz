@@ -55,10 +55,10 @@ extension Show {
         let left = lines.map { edge($0.y) + half($0.words, $0.size) }.max()!, right = lines.map { wall - half($0.words, $0.size) }.min()!
         let x = min(max(s.x - 6, left), right)
         // He throws his arms about, or gets pulled. It's gone before he touches it, unless he's only just fading in there.
-        let faint = 1 - 3 * stance(me, t).opacity
+        let mine = figures(me, t).map { (id: $0.who.rawValue + $0.layer + ".", faint: 1 - 3 * $0.opacity) }
         for line in lines {
             let end = Self.stage(Point(x + half(line.words, line.size) + 1.5, 0)).x, middle = Self.stage(Point(0, line.y)).y, high = line.size * 0.47 + 1.5
-            seen = min(seen, max(faint, Self.clamp((Self.reach(items, middle - high, middle + high) - end - 1) / 3, 0, 1)))
+            for one in mine { seen = min(seen, max(one.faint, Self.clamp((Self.reach(items, one.id, middle - high, middle + high) - end - 1) / 3, 0, 1))) }
         }
         guard seen > 0 else { return }
         for line in lines {
@@ -67,9 +67,9 @@ extension Show {
     }
 
     /// How far left yours comes between two heights, in the window's measure.
-    static func reach(_ items: [Item], _ top: Double, _ bottom: Double) -> Double {
+    static func reach(_ items: [Item], _ id: String, _ top: Double, _ bottom: Double) -> Double {
         var left = Double.infinity
-        for case .shape(let shape) in items where shape.id.hasPrefix("me.") && shape.opacity > 0 {
+        for case .shape(let shape) in items where shape.id.hasPrefix(id) && shape.opacity > 0 {
             let at = shape.transform, half = (shape.stroke?.width ?? 0) / 2 * (at.a * at.a + at.b * at.b).squareRoot()
             var last = Point(0, 0)
             func see(_ p: Point) { if p.y > top - half, p.y < bottom + half { left = min(left, p.x - half) } }

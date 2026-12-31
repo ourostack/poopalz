@@ -65,8 +65,22 @@ extension Show {
         var spin = 0.0, opacity = 1.0
         var face: Face
         var look: Point?
-        /// Which kind yours is. Halfway through something else, he's still the one he was when he began it.
+        /// Which kind yours is. Halfway through something else, he's still the one he was when he began it, and writing he's none.
         var being: PooType?
+        /// With Reduce Motion, how he stood until a moment ago, oldest first, for as long as any of that is still to be seen.
+        var past: [Stance] = []
+
+        /// Each way he's to be seen standing, the newest last.
+        var layers: [Stance] { past + [{ var now = self; now.past = []; return now }()] }
+        /// How much of him there is, all told.
+        var seen: Double { layers.reduce(0) { $0 + $1.opacity } }
+        /// Less of him, however he's standing.
+        func faded(_ by: Double) -> Stance {
+            var out = self
+            out.opacity *= by
+            out.past = past.map { $0.faded(by) }.filter { $0.opacity > 0.01 }
+            return out
+        }
     }
 
     private struct Move {
@@ -222,7 +236,7 @@ extension Show {
         let isMe = a.who == .me, m = move(a, t - a.doing.at, t)
         let home = isMe ? mySpot : Self.spot
         let h = m.h ?? (isMe ? (guest == nil ? 118 : 112) : a.build.size)
-        return Stance(pose: m.pose, x: m.x ?? home, y: m.y ?? 62, h: isMe && guest != nil && !isHeavy ? min(h, Self.beside) : h, spin: m.spin, opacity: m.opacity, face: m.face ?? m.pose.face, look: m.look, being: isMe ? a.doing.act == .home ? kind : a.doing.being : nil)
+        return Stance(pose: m.pose, x: m.x ?? home, y: m.y ?? 62, h: isMe && guest != nil && !isHeavy ? min(h, Self.beside) : h, spin: m.spin, opacity: m.opacity, face: m.face ?? m.pose.face, look: m.look, being: !isMe || a.doing.act == .write ? nil : a.doing.act == .home ? kind : a.doing.being)
     }
 
     private static func striding(_ phase: Double, _ reach: Double, _ pose: Pose) -> Pose {

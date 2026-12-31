@@ -155,7 +155,7 @@ public struct Show: Sendable {
     /// You've been away for a while. Off behind his sign he's about to change anyway, or he has and you haven't seen it.
     public mutating func changeWhileAway(at t: Double) {
         // A cape or wings come into view well before he does, so only the very start of his walk back is out of sight.
-        let now = stance(me, t), isUnseen = abs(now.x) > 230 || now.opacity < 0.05
+        let now = stance(me, t), isUnseen = abs(now.x) > 230 || now.seen < 0.05
         if phase == .out, isUnseen || cues.contains(where: { if case .comeBack = $0.go { true } else { false } }) { return }
         change()
     }
@@ -486,7 +486,7 @@ public struct Show: Sendable {
     func who(at t: Double, _ x: Double, _ y: Double) -> Who? {
         for a in [guest, friend, me].compactMap({ $0 }) {
             let s = stance(a, t)
-            guard s.opacity >= 0.3 else { continue }
+            guard s.seen >= 0.3 else { continue }
             if abs(x - s.x) < s.h * 0.42 * (a.who == .me ? 1 : 1.25), y > s.y - s.h * 1.08, y < s.y + 8 { return a.who }
         }
         return nil
@@ -1253,6 +1253,8 @@ public struct Show: Sendable {
     /// Somebody at a moment, with every wobble in.
     struct Figure: Sendable, Equatable {
         var who: Who
+        /// Nothing for how he stands now, and a name of its own for each way he stood before.
+        var layer = ""
         var x, y, h, sx, sy, spin, nod, skew, opacity: Double
         var pose: Pose
         var face: Face
@@ -1260,8 +1262,18 @@ public struct Show: Sendable {
         var blinks: Bool
     }
 
-    func figure(_ a: Actor, _ t: Double) -> Figure {
-        let now = stance(a, t)
+    /// Every way he's to be seen standing, the newest last.
+    func figures(_ a: Actor, _ t: Double) -> [Figure] {
+        let layers = stance(a, t).layers
+        return layers.enumerated().map { i, one in
+            var f = figure(a, t, as: one)
+            if i < layers.count - 1 { f.layer = "~\(layers.count - 1 - i)" }
+            return f
+        }
+    }
+
+    func figure(_ a: Actor, _ t: Double, as one: Stance? = nil) -> Figure {
+        let now = one ?? stance(a, t)
         var squash = 1.0, nod = 0.0
         for hit in a.hits where t > hit.at && t - hit.at < 2 { squash += hit.by / 20.5 * Self.wobble(t - hit.at, 20.5) }
         for one in a.nods where t > one.at && t - one.at < 2 { nod += one.by / 16 * Self.wobble(t - one.at, 16) }
