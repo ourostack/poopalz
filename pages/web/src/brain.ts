@@ -1,6 +1,7 @@
 // The rules and pages in Packages/PoopalzPages, built for the browser. ouro-ui#7607's host takes this file's place.
 import { ConsoleStdout, File, OpenFile, WASI } from "@bjorn3/browser_wasi_shim";
 import type { ComposedNode } from "@/lib/ouro/a2ui-core";
+import { framed, unframed } from "./packet";
 
 interface Door {
   memory: WebAssembly.Memory;
@@ -23,13 +24,13 @@ export async function openBrain(): Promise<Brain> {
   const door = instance.exports as unknown as Door;
   let wakeAt: number | undefined;
   const tell: Brain["tell"] = (message) => {
-    const bytes = new TextEncoder().encode(JSON.stringify({ v: 2, now: Date.now(), ...message }));
+    const bytes = framed({ json: JSON.stringify({ v: 2, now: Date.now(), ...message }), bytes: [] });
     const room = door.pages_room(bytes.length);
     new Uint8Array(door.memory.buffer, room, bytes.length).set(bytes);
     const count = door.pages_on(bytes.length);
     if (count < 0) throw new Error("The Swift brain couldn't read a message.");
     const reply = new Uint8Array(door.memory.buffer, door.pages_reply(), count);
-    const answer = JSON.parse(new TextDecoder().decode(reply)) as { tree: ComposedNode; wakeAt?: number };
+    const answer = JSON.parse(unframed(reply).json) as { tree: ComposedNode; wakeAt?: number };
     wakeAt = answer.wakeAt;
     return answer.tree;
   };
