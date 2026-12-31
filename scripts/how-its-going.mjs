@@ -75,10 +75,10 @@ show("Phones' owners told that", pick({
   pushed_pal: "they've a new pal", pushed_ask: "somebody asked", pushed_opened: "an invite was opened", pushed_signup: "an invite signed up", pushed_streak: "(and their streak went up)",
 }));
 show("Did telling somebody work? People told, except of company", pick({
-  told_reached: "their phone was sent it", told_no_phone: "no phone to ping", told_refused: "Apple or Google refused it", told_no_answer: "Apple or Google didn't answer",
+  told_reached: "their phone was sent it", told_no_phone: "no phone to ping", told_refused: "a push service refused it", told_no_answer: "no push service answered",
 }));
 show("Pings that waited for a phone until they weren't news", pick({ missed_too_old: "given up on" }));
-show("Pushes Apple or Google refused that it should have taken, of any kind", pick({ push_refused: "refused" }));
+show("Pushes that should have been taken and were refused, of any kind", pick({ push_refused: "refused" }));
 show("Can we ping them? Phones, once each day they're open", pick({
   pings_on: "yes", pings_off: "they said no", pings_never_asked: "iOS never asked them", pings_broken: "allowed, but couldn't register",
 }));

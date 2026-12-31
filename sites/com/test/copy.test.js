@@ -22,3 +22,11 @@ for (const [name, wrong] of [["nobody is called a poop pal", NOT_OURS], ["nothin
   const found = files.flatMap((file) => readFileSync(new URL(file, root), "utf8").split("\n").flatMap((line, i) => (wrong.test(line) ? [`${file}:${i + 1} ${line.trim()}`] : [])));
   assert.deepEqual(found, []);
 });
+
+test("what strangers see is written once, and every page that says so takes it from there", () => {
+  const pages = execFileSync("git", ["ls-files", "sites/*.astro"], { cwd: root, encoding: "utf8" }).split("\n").filter(Boolean).map((file) => [file, readFileSync(new URL(file, root), "utf8")]);
+  const takes = pages.filter(([, page]) => page.includes('from "@/strangers"'));
+  assert.deepEqual(takes.map(([file]) => file.replace(/^sites\/(\w+)\/src\/pages\/(.+)\.astro$/, "$1 $2")).sort(), ["com index", "com p", "org health-privacy", "org privacy"]);
+  for (const [file, page] of takes) for (const words of ["{strangersCan}", "{strangersCant}"]) assert.ok(page.includes(words), `${file} says ${words}`);
+  assert.deepEqual(pages.filter(([, page]) => /come and go|which pal you know/.test(page)).map(([file]) => file), []);
+});

@@ -9,7 +9,7 @@ on:
   pull_request:
   push:
     branches: [main]
-    paths: [Packages/PoopalzPages/**, Packages/PoopalzCore/Package.swift, Packages/PoopalzCore/Sources/PoopalzRules/**, pages/**, sites/app/**, .github/actions/select-xcode/**, .github/workflows/the-toilet.yml]
+    paths: [Packages/PoopalzPages/**, Packages/PoopalzLog/**, api/test/log-vectors.json, Packages/PoopalzCore/Package.swift, Packages/PoopalzCore/Sources/PoopalzRules/**, pages/**, sites/app/**, .github/actions/select-xcode/**, .github/workflows/the-toilet.yml]
 
 permissions:
   contents: read
@@ -32,7 +32,7 @@ jobs:
         with: { fetch-depth: 2 }
       - id: look
         env:
-          READS: Packages/PoopalzPages Packages/PoopalzCore/Package.swift Packages/PoopalzCore/Sources/PoopalzRules pages sites/app .github/actions/select-xcode .github/workflows/the-toilet.yml
+          READS: Packages/PoopalzPages Packages/PoopalzLog api/test/log-vectors.json Packages/PoopalzCore/Package.swift Packages/PoopalzCore/Sources/PoopalzRules pages sites/app .github/actions/select-xcode .github/workflows/the-toilet.yml
         run: |
           # Only a clear no skips them. If this can't tell, they run.
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- $READS; then echo "pages=no" | tee -a "$GITHUB_OUTPUT"; fi
@@ -47,6 +47,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: pages/swift.sh
       - run: swift test --build-system native --package-path Packages/PoopalzPages
+      - run: swift test --build-system native --package-path Packages/PoopalzLog
 
   web:
     name: Shared pages (web)
@@ -60,6 +61,11 @@ jobs:
         with: { node-version: 24 }
       - run: pages/swift.sh wasm
       - run: sites/app/build.sh
+      - name: Lock and open the log in WebAssembly
+        run: |
+          swift build --build-tests --build-system native --package-path Packages/PoopalzLog --scratch-path .build/log-wasm --swift-sdk swift-6.4.4-RELEASE_wasm
+          wasmkit run --dir / .build/log-wasm/debug/PoopalzLogPackageTests.xctest --testing-library swift-testing 2>&1 | tee said.txt
+          grep -q 'Test run with [1-9].* passed' said.txt
       - name: Press a reaction
         working-directory: sites/app
         run: |
@@ -94,6 +100,7 @@ jobs:
         run: |
           pages/look.sh android
           pages/android/swift.sh x86_64
+          pages/android/locks.sh build
           cd pages/android && ./gradlew --no-daemon -q :app:assembleRelease :press:assemblePress
       - name: Let the emulator use the machine's own virtual processor
         run: |
@@ -107,7 +114,7 @@ jobs:
           profile: pixel_4
           emulator-boot-timeout: 600
           emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash pages/android/press.sh
+          script: bash pages/android/locks.sh run && bash pages/android/press.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -128,6 +135,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/select-xcode
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
       - name: Install XcodeGen
         run: |
           curl -fsSL --retry 5 -o "$RUNNER_TEMP/install-xcodegen.sh" \

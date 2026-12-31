@@ -277,6 +277,8 @@ final class AppModel {
         /// Each account's own is this with its id on the end.
         static let tooOld = "poopalz.tooOld"
         static let toDelete = "poopalz.toDelete"
+        /// Each account's own is this with its id on the end.
+        static let findableToSend = "poopalz.findableToSend"
         /// Followed by the account id: log entries whose drops the server still has at an old time.
         static let toMove = "poopalz.toMove"
         static let pendingInvite = "poopalz.pendingInvite"
@@ -342,6 +344,8 @@ final class AppModel {
             if let id = saved?.id, !model.backup.isOff(accountID: id) { model.backup.forget(accountID: id) }
             let crowd = UserDefaults.standard.integer(forKey: "PoopalzCrowd")
             if crowd > 1 { Task { await fake.setCrowd(crowd, watching: UserDefaults.standard.bool(forKey: "PoopalzWatching")) } }
+            let findableFails = UserDefaults.standard.integer(forKey: "PoopalzFindableFails")
+            if findableFails > 0 { Task { await fake.setFailNextFindable(findableFails) } }
             if let elsewhere = UserDefaults.standard.string(forKey: "PoopalzElsewhere").flatMap(FakePoopalzService.Elsewhere.init) { Task { await fake.setElsewhere(elsewhere) } }
             if UserDefaults.standard.bool(forKey: "PoopalzPicture"), let png = UIImage(named: PalPose.highFive.rawValue).flatMap(Pictures.small) {
                 Task {
@@ -472,6 +476,8 @@ final class AppModel {
             saved.token = nil
             session += 1
             setAccount(saved)
+            // The account can be made and this not. Then it's asked for until it's on, as the switch said it is.
+            if findable, saved.findable == false { findableToSend = true }
             poopingOffer = hasReadyMade ? .new : nil
         } catch let error as PoopalzServiceError where error.isProofExpired {
             self.proof = nil
@@ -488,8 +494,6 @@ final class AppModel {
         telemetry.wasTold()
         telemetry.count(.signupDone)
         await acceptInvite()
-        // The account can be made and this not. Then it's asked for again, as the switch said it's on.
-        if findable, account?.findable == false { try? await setFindable(true) }
         await refreshPals()
         Task { await flushOutbox(force: true) }
         // Usually known before first run ends, so its last page is there at once. iOS can take minutes over it on a new phone, so
@@ -611,6 +615,8 @@ final class AppModel {
             loadWaiting()
             scheduleRetry()
         }
+        // It's on, from here or another phone, so there's nothing left to ask for.
+        if findableToSend == true, account?.findable == true { findableToSend = nil }
         claimLog()
     }
 
@@ -640,6 +646,7 @@ final class AppModel {
         invited = [:]
         queue = account.map { outboxFile.shelf(for: $0.id).load() } ?? Outbox()
         tooOld = account.map { defaults.integer(forKey: "\(Keys.tooOld).\($0.id)") } ?? 0
+        findableToSend = account.flatMap { defaults.object(forKey: findableToSendKey($0.id)) as? Bool }
         guard let id = account?.id else { return }
         invited = savedInvited(of: id)
     }
@@ -703,6 +710,7 @@ final class AppModel {
         rememberingWhere[id] = nil
         defaults.removeObject(forKey: toShowKey(id))
         defaults.removeObject(forKey: toDeleteKey(id))
+        defaults.removeObject(forKey: findableToSendKey(id))
         defaults.removeObject(forKey: toMoveKey(id))
         defaults.removeObject(forKey: zonesKey(id))
         forgetWaiting(of: id)
@@ -1570,6 +1578,7 @@ final class AppModel {
             if force { await sendDeletes() }
             await sendWaiting(force: force)
             await sendMoves()
+            if force { await sendFindable() }
         }
     }
 
@@ -2004,7 +2013,46 @@ final class AppModel {
 
     private func forget(_ code: String) { changeInvited(of: account?.id) { $0[code] = nil } }
 
-    func setFindable(_ on: Bool) async throws { refresh(try await api.setFindable(on)) }
+    func setFindable(_ on: Bool) async throws {
+        // Off is kept until it works, so nothing older can turn it back on. A try at on that fails leaves what you left on.
+        if !on { findableToSend = false } else if findableToSend == false { findableToSend = nil }
+        let (id, session) = (account?.id, session)
+        // One on its way goes first, so what you chose last is what stays. Someone else may have signed in by then.
+        await sendingFindable?.value
+        guard account?.id == id, self.session == session else { return }
+        tookFindable(on, try await api.setFindable(on), for: id, in: session)
+    }
+
+    /// What you chose for "Let pals find me" that the server hasn't taken yet: on, from joining, or off.
+    private(set) var findableToSend: Bool? {
+        didSet { if let id = account?.id { defaults.set(findableToSend, forKey: findableToSendKey(id)) } }
+    }
+    private func findableToSendKey(_ id: String) -> String { "\(Keys.findableToSend).\(id)" }
+
+    /// The switch says on until the server has said it's off.
+    var showsFindable: Bool { account?.findable == true || findableToSend != nil }
+
+    @ObservationIgnored private var sendingFindable: Task<Void, Never>?
+
+    /// Any failure is tried again when the app opens or the network comes back.
+    private func sendFindable() async {
+        while let sendingFindable { await sendingFindable.value }
+        guard let on = findableToSend, let id = account?.id else { return }
+        let session = session
+        let run = Task {
+            defer { sendingFindable = nil }
+            do {
+                tookFindable(on, try await api.setFindable(on), for: id, in: session)
+            } catch { noteFailure(error, for: id, in: session) }
+        }
+        sendingFindable = run
+        await run.value
+    }
+
+    private func tookFindable(_ on: Bool, _ answer: Account, for id: String?, in session: Int) {
+        refresh(answer)
+        if account?.id == id, self.session == session, findableToSend == on { findableToSend = nil }
+    }
 
     func hide(_ suggestion: Suggestion) async throws {
         try await api.hideSuggestion(id: suggestion.id)

@@ -90,25 +90,28 @@ extension Show {
         return Stance(pose: old.pose.toward(now.pose, e), x: mix(old.x, now.x), y: mix(old.y, now.y), h: mix(old.h, now.h), spin: now.spin, opacity: mix(old.opacity, now.opacity), face: now.face, look: now.look, being: now.being)
     }
 
-    /// With Reduce Motion nobody slides, grows or shrinks. He's gone for a moment, and there again as the next one. If he's only
-    /// changing how he stands, his arms go there gently.
+    /// With Reduce Motion nobody slides, grows or shrinks. When he's another kind he's gone for a moment, and there again as that one.
+    /// If he's only changing how he stands, he gets there gently on the spot. Standing somewhere else, he's in both places as one gives way
+    /// to the other, and never gone.
     func still(_ old: Stance, _ now: Stance, _ u: Double) -> Stance {
         guard u < 0.4 else { return now }
-        var out = now
-        if !Self.isAnother(old, now), abs(old.x - now.x) < 6, abs(old.y - now.y) < 6, abs(old.h - now.h) < 9 {
-            let to = old.pose.toward(now.pose, Self.ease(u / 0.4))
-            (out.pose.left, out.pose.right, out.pose.legL, out.pose.legR, out.pose.tilt) = (to.left, to.right, to.legL, to.legR, to.tilt)
-            // Caught on his way in, he carries on.
-            out.opacity = old.opacity + (now.opacity - old.opacity) * Self.ease(u / 0.24)
-        } else {
+        if Self.isAnother(old, now) {
             // The less of him there is, the sooner he's gone.
-            let gone = 0.16 * old.opacity
-            if u < gone {
-                out = old
-                out.opacity *= 1 - Self.ease(u / gone)
-            } else {
-                out.opacity *= Self.ease((u - gone) / 0.24)
-            }
+            let gone = 0.16 * old.seen
+            return u < gone ? old.faded(1 - Self.ease(u / gone)) : now.faded(Self.ease((u - gone) / 0.24))
+        }
+        var out = now
+        if abs(old.x - now.x) < 6, abs(old.y - now.y) < 6, abs(old.h - now.h) < 9 {
+            let to = old.pose.toward(now.pose, Self.ease(u / 0.4))
+            (out.pose.left, out.pose.right, out.pose.legL, out.pose.legR, out.pose.tilt, out.pose.squash) = (to.left, to.right, to.legL, to.legR, to.tilt, to.squash)
+            // Caught on his way in, he carries on.
+            let e = Self.ease(u / 0.24)
+            out.opacity = old.opacity * (1 - e) + now.opacity * e
+            out.past = old.faded(1 - e).past + now.faded(e).past
+        } else {
+            let e = Self.ease(u / 0.4)
+            out = now.faded(e)
+            out.past = old.faded(1 - e).layers + out.past
         }
         return out
     }

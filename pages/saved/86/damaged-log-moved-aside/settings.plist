@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>poopalz.account</key>
+	<data>
+	eyJoYW5kbGUiOiJyb2Jpbl9yb2xscyIsImlkIjoicm9iaW4tbWFkZS11cCIsImludml0
+	ZUNvZGUiOiJyb2JpbjEyMyIsIm5hbWUiOiJSb2JpbiIsInNpZ25JbnMiOlsiYXBwbGUi
+	XX0=
+	</data>
+	<key>poopalz.backup.robin-made-up</key>
+	<data>
+	eyJvZmYiOmZhbHNlLCJrZXlJRCI6ImVkMzA1ZDgxNDc5N2QxYzEiLCJ2ZXJzaW9uIjox
+	MDAwfQ==
+	</data>
+	<key>poopalz.bowl.robin-made-up</key>
+	<array>
+		<string>1ed9c07690591234</string>
+	</array>
+	<key>poopalz.comingBack</key>
+	<data>
+	eyJmaXJzdCI6eyJhcHAiOjgyMDQzMjA1NS4yNzYzNjR9LCJ3ZWVrIjo4MjA0MzIwNTUu
+	Mjc2MzY0LCJ3YWl0aW5nIjp7InVzZWRfdGhpc193ZWVrIjo4MjA0NTQxNjMuNjI3MTE2
+	Mn0sInNhaWQiOlsiZmlyc3RfYXBwIl19
+	</data>
+	<key>poopalz.lastHere</key>
+	<string>robin-made-up</string>
+	<key>poopalz.logOwner</key>
+	<string>robin-made-up</string>
+	<key>poopalz.name</key>
+	<string>Robin</string>
+	<key>poopalz.onboarded</key>
+	<true/>
+	<key>poopalz.pals</key>
+	<data>
+	W3siYmVzdCI6MTIsImhhbmRsZSI6ImZlbGl4Zmx1c2hlcyIsImlkIjoicGFsLWZlbGl4
+	IiwibmFtZSI6IkZlbGl4Iiwic3RyZWFrIjo2fSx7ImJlc3QiOjUsImhhbmRsZSI6Im1h
+	eWFkYXlzIiwiaWQiOiJwYWwtbWF5YSIsIm5hbWUiOiJNYXlhIiwic3RyZWFrIjowfSx7
+	ImhhbmRsZSI6InRoZW90IiwiaWQiOiJwYWwtdGhlbyIsIm5hbWUiOiJUaGVvIiwic3Ry
+	ZWFrIjowfV0=
+	</data>
+	<key>poopalz.sawStreaks</key>
+	<dict>
+		<key>pal-felix</key>
+		<integer>6</integer>
+		<key>pal-maya</key>
+		<integer>0</integer>
+		<key>pal-theo</key>
+		<integer>0</integer>
+	</dict>
+	<key>poopalz.tooOld.robin-made-up</key>
+	<integer>0</integer>
+	<key>poopalz.zones.robin-made-up</key>
+	<data>
+	W3siem9uZSI6IkdNVCIsInNpbmNlIjo4MjA0MTEyMDB9XQ==
+	</data>
+</dict>
+</plist>

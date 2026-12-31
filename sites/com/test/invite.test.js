@@ -81,3 +81,18 @@ test("the Android page's promises to keep an invite are all ones a dead invite r
   assert.notEqual(left, page);
   assert.doesNotMatch(left, /their invite|invited me/);
 });
+
+test("who an invite was texted to leaves the address, with an Android list to go to or without", () => {
+  const script = readFileSync(new URL("../public/invite.js", import.meta.url), "utf8");
+  for (const listed of [true, false]) {
+    let href = "/android?invite=k7qp2xwm", address;
+    const link = { getAttribute: () => href, setAttribute: (_, to) => { href = to; } };
+    new Function("document", "location", "history", script)(
+      { querySelector: (what) => (what === "[data-android]" && listed ? link : null) },
+      { hash: "#cGFs", pathname: "/p/k7qp2xwm", search: "" },
+      { replaceState: (_state, _title, to) => { address = to; } },
+    );
+    assert.equal(address, "/p/k7qp2xwm");
+    assert.equal(href, listed ? "/android?invite=k7qp2xwm#cGFs" : "/android?invite=k7qp2xwm");
+  }
+});
