@@ -1037,6 +1037,21 @@ struct AppModelTests {
         #expect(prompt > clock.addingTimeInterval(300), "A prompt one took the phone's time over the server's")
     }
 
+    @Test func aWarningNobodyHeardLandsAtTheTimeInYourLog() async throws {
+        var clock = Date.now.addingTimeInterval(-3000)
+        let fake = FakePoopalzService(seed: .crowd())
+        let model = AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, now: { clock })
+        await join(model)
+        await fake.setOffline(true)
+        #expect(await model.drop(.warning, to: .all).outcome == .queued)
+        await fake.setOffline(false)
+        clock += 1200
+        #expect(await model.drop(.pizza, to: .all).outcome == .sent(recipients: 3))
+        let logged = try #require(model.log.entries.last)
+        #expect(logged.type == .pizza)
+        #expect(model.feed.first { $0.mine && $0.type == .pizza }?.at == logged.at)
+    }
+
     @Test func aWarningWaitingItsTurnStillBecomesWhatItTurnedOutToBe() async throws {
         let (model, fake) = await oneWaiting()
         await fake.holdAnswers(true)
