@@ -1,6 +1,6 @@
 // Signs made-up people in, in each browser, at the web app's own address: the app and the server both run here as Cloudflare
 // runs them, and the code is read from the email the server sends. It needs this machine to answer for app.poopalz.com and
-// api.poopalz.com on port 443; the-toilet.yml sets that up.
+// api.poopalz.com on port 443; signin.sh sets that up.
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { request } from "node:http";

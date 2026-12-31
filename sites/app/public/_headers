@@ -7,7 +7,8 @@
   Referrer-Policy: no-referrer
   Permissions-Policy: camera=(), microphone=(), geolocation=()
   Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://api.poopalz.com; img-src 'self' data:; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
-# Each build names these after what is in them. Cloudflare compresses nothing marked no-transform, so they go without it.
+# Cloudflare compresses nothing marked no-transform, so these go without it. A browser asks about them each time, because one that
+# isn't there gets the page instead, and a browser told to keep that under a script's name could never open the app again.
 /assets/*
   ! Cache-Control
-  Cache-Control: public, max-age=31536000, immutable
+  Cache-Control: public, max-age=0, must-revalidate

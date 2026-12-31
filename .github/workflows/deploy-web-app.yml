@@ -2,7 +2,7 @@ name: Deploy the web app
 
 # Every push to main that changes what app.poopalz.com is made from builds it and puts it there. It's apart from
 # deploy-workers.yml because it needs Swift, and a change to the server or the websites shouldn't wait for that.
-# the-toilet.yml tests it on the pull request.
+# Nothing goes out that somebody can't sign in to: web-app.yml tries that on the pull request, and this does again.
 on:
   push:
     branches: [main]
@@ -20,7 +20,7 @@ jobs:
   deploy:
     name: Deploy app.poopalz.com
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     environment: { name: production, url: "https://app.poopalz.com" }
     steps:
       - uses: actions/checkout@v4
@@ -28,6 +28,7 @@ jobs:
         with: { node-version: 24 }
       - run: pages/swift.sh wasm
       - run: sites/app/build.sh
+      - run: sites/app/signin.sh
       - name: Deploy it
         working-directory: sites/app
         env:

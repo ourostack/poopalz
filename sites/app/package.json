@@ -4,8 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "tsc && vite build",
-    "press": "node press.mjs && ../../pages/look.sh seen ../sites/app",
-    "signin": "node signin.mjs"
+    "press": "node press.mjs && ../../pages/look.sh seen ../sites/app"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",
