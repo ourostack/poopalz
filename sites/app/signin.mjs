@@ -18,6 +18,7 @@ const servers = [];
 function serve(folder, port, ...more) {
   const server = spawn(wrangler, ["dev", "--port", port, "--inspector-port", port + 100, ...more], { cwd: folder, stdio: ["ignore", "pipe", "pipe"], detached: true });
   for (const stream of [server.stdout, server.stderr]) stream.on("data", (words) => (said += words));
+  server.on("exit", (code) => code && console.error(`The server in ${folder} stopped with ${code}. pictures/signin.log says why.`));
   servers.push(server);
 }
 
@@ -132,5 +133,5 @@ try {
 } finally {
   writeFileSync("pictures/signin.log", said);
   front.close();
-  for (const { pid } of servers) process.kill(-pid);
+  for (const { pid, exitCode } of servers) if (exitCode === null) process.kill(-pid);
 }
