@@ -1,0 +1,49 @@
+name: Probe site look
+on:
+  push:
+    branches: [probe/site-look]
+permissions:
+  contents: read
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - env: { OURO_SITE_SHARED: sites/shared }
+        run: |
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/s.sh" https://raw.githubusercontent.com/ourostack/ouro-ui-apple/2823b7a50b79c1697b9f76e3440a360ef66768be/scripts/site-pictures.sh
+          for s in com org; do sh "$RUNNER_TEMP/s.sh" fetch app-pictures sites/$s/public; done
+          cd sites && npm ci --no-audit --no-fund && npm run build:com && npm run build:org && cd ..
+          (cd sites/com && nohup npx --yes wrangler@4.176.0 dev --ip 127.0.0.1 --port 8787 > /tmp/com.log 2>&1 &)
+          curl -sf -o /dev/null --retry 90 --retry-delay 1 --retry-all-errors http://127.0.0.1:8787/
+          (cd sites/org && nohup npx --yes wrangler@4.176.0 dev --ip 127.0.0.1 --port 8788 --inspector-port 9333 > /tmp/org.log 2>&1 &)
+          curl -sf -o /dev/null --retry 90 --retry-delay 1 --retry-all-errors http://127.0.0.1:8788/
+          mkdir -p w && cd w && npm init -y >/dev/null && npm i --no-audit --no-fund playwright@latest && npx playwright install --with-deps chromium
+          cat > a.mjs <<'J'
+          import { chromium } from "playwright"; import { writeFileSync } from "node:fs";
+          const b = await chromium.launch();
+          const com = "http://127.0.0.1:8787", org = "http://127.0.0.1:8788";
+          const pages = { home: com + "/", android: com + "/android", invite: com + "/p/k7qp2xwm", beta: com + "/beta", support: com + "/support", brand: com + "/brand", org: org + "/", checkup: org + "/checkup", signin: com + "/signin", fortyfive: org + "/45", privacy: org + "/privacy", health: org + "/health-privacy", sources: org + "/sources" };
+          for (const [size, viewport] of Object.entries({ small: { width: 320, height: 568 }, phone: { width: 390, height: 844 }, laptop: { width: 1280, height: 800 } }))
+            for (const colorScheme of size === "small" ? ["light"] : ["light", "dark"]) {
+              const c = await b.newContext({ viewport, colorScheme, reducedMotion: "reduce" });
+              for (const [name, url] of Object.entries(pages)) {
+                const p = await c.newPage(); await p.goto(url);
+                for (const i of await p.locator("img").all()) await i.scrollIntoViewIfNeeded().catch(() => {});
+                await p.evaluate(async () => { await Promise.all([...document.images].map((i) => i.decode().catch(() => {}))); document.querySelectorAll(".shots").forEach((e) => (e.scrollLeft = 0)); scrollTo(0, 0); });
+                const o = `${name}-${size}-${colorScheme}`; if (size === "laptop" && colorScheme === "light") writeFileSync(`${name}.txt`, await p.evaluate(() => document.body.innerText));
+                console.log(o, await p.evaluate(() => JSON.stringify([document.documentElement.scrollWidth, document.querySelector(".notice")?.getBoundingClientRect().bottom])));
+                await p.screenshot({ path: `${o}.png` });
+                await p.screenshot({ path: `${o}-full.png`, fullPage: true }); await p.close();
+              }
+            }
+          await b.close();
+          J
+          node a.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: look, path: "w/*.[pt][nx][gt]" }
