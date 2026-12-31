@@ -8,7 +8,7 @@ on:
   schedule: [{ cron: "23 * * * *" }]
   workflow_dispatch:
 
-permissions: { contents: read, issues: write, pull-requests: read, statuses: read }
+permissions: { contents: read, deployments: read, issues: write, pull-requests: read, statuses: read }
 concurrency: { group: app-store, cancel-in-progress: false }
 
 jobs:

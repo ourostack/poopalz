@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """pick.py's rule, on made-up histories."""
-import pathlib, sys
+import json, pathlib, sys
 here = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(here))
 import pick, tags
@@ -49,11 +49,38 @@ check("but not once publishing it has failed, as the fix may be in the later one
 check("and never an older app", "c", "c a+", "c a", upto="c")
 check("nothing since the last build", None, "d", "d", last="d")
 
-# tags.py: a build GitHub wouldn't let the workflow tag.
-def commit(sha, state=None, text=""): return {"oid": sha, "status": state and {"context": {"state": state, "description": text}}}
-history = [commit("e", "PENDING", "Publishing to TestFlight"), commit("d", "SUCCESS", "Build 33 is on TestFlight"), commit("c"),
-           commit("b", "FAILURE", "Publishing to TestFlight: failure"), commit("a", "SUCCESS", "Build 32 is on TestFlight"), {"oid": "z", "status": {"context": None}}]
-assert tags.missing(history, {"testflight/32"}) == {"testflight/33": "d"}, tags.missing(history, {"testflight/32"})
-words = (here / "../../workflows/testflight.yml").read_text()
-assert 'Build $BUILD is on TestFlight' in words, "testflight.yml's status and tags.py must use the same words"
-print("ok   a build with no tag is found by its status, and only that one")
+# tags.py: a shipped build is recorded even when GitHub refuses its tag.
+def deployment(sha, build, state):
+    return {"description": build, "commit": {"oid": sha}, "latestStatus": {"state": state}}
+
+history = [deployment("e", "Build 88", "FAILURE"), deployment("d", "Build 87", "INACTIVE"),
+           deployment("c", "Build 86", "SUCCESS"), deployment("b", "Not a build", "SUCCESS")]
+assert tags.missing(history, {"testflight/86"}) == {"testflight/87": "d"}, tags.missing(history, {"testflight/86"})
+
+pages = [{"nodes": [{"description": "Build 87"}], "pageInfo": {"hasNextPage": True, "endCursor": "next"}},
+         {"nodes": [{"description": "Build 86"}], "pageInfo": {"hasNextPage": False, "endCursor": None}}]
+requests = []
+def page(*args):
+    requests.append(args)
+    return json.dumps({"data": {"repository": {"deployments": pages[len(requests) - 1]}}})
+tags.run, original_run = page, tags.run
+assert [d["description"] for d in tags.shipped("ourostack", "poopalz")] == ["Build 87", "Build 86"]
+assert "cursor=next" in requests[1]
+tags.run = original_run
+
+legacy = [{"oid": "d", "status": {"context": {"state": "SUCCESS", "description": "Build 87 is on TestFlight"}}},
+          {"oid": "e", "status": {"context": {"state": "FAILURE", "description": "Build 88 is on TestFlight"}}}]
+assert tags.legacy(legacy) == [{"description": "Build 87", "oid": "d"}], tags.legacy(legacy)
+assert tags.missing(tags.include_legacy([], legacy), set()) == {"testflight/87": "d"}
+
+testflight = (here / "../../workflows/testflight.yml").read_text()
+assert 'environment:"testflight-builds"' in testflight and "deployments: write" in testflight
+assert "tags.py \"$GITHUB_REPOSITORY\" --migrate" in testflight
+released_app = (here / "../../workflows/released-app.yml").read_text()
+assert "python3 -I .github/scripts/testflight/tags.py" in released_app
+assert "git ls-remote --tags origin" not in released_app
+assert "statuses: read" in released_app
+see_it_working = (here / "../../workflows/see-it-working.yml").read_text()
+assert "deployments:testflight-builds" in see_it_working
+assert "deployments: read" in see_it_working
+print("ok   shipped deployments recover missing tags and feed both readers")

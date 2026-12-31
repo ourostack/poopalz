@@ -13,6 +13,8 @@ on:
 
 permissions:
   contents: read
+  deployments: read
+  statuses: read
 
 concurrency:
   group: released-app-${{ github.event.pull_request.number || github.ref }}
@@ -27,7 +29,7 @@ jobs:
     steps:
       # A pull request is checked out as its merge with main, so its first parent is main.
       - uses: actions/checkout@v4
-        with: { fetch-depth: 2 }
+        with: { fetch-depth: 0 }
       - id: ask
         env: { EVENT: "${{ github.event_name }}" }
         run: |
@@ -37,8 +39,12 @@ jobs:
             echo "Neither the server nor the client changed." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          tag=$(git ls-remote --tags origin 'testflight/*' | sed -nE 's,.*refs/tags/(testflight/[0-9]+)$,\1,p' | sort -t/ -k2n | tail -1)
-          git fetch -q --depth 1 origin "refs/tags/$tag:refs/tags/$tag"
+          python3 -I .github/scripts/testflight/tags.py "$GITHUB_REPOSITORY"
+          tag=$(git tag --list 'testflight/*' | sort -t/ -k2n | tail -1)
+          if [[ -z "$tag" ]]; then
+            echo "No TestFlight builds have shipped." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
         if: steps.ask.outputs.tag

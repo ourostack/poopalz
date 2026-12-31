@@ -39,7 +39,7 @@ jobs:
     # A push that changes nothing in the app takes no Mac and makes no build.
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions: { contents: read, actions: read, statuses: read, issues: write }
+    permissions: { contents: read, actions: read, deployments: write, statuses: read, issues: write }
     outputs:
       publish: ${{ steps.pick.outputs.publish }}
       sha: ${{ steps.pick.outputs.sha }}
@@ -56,7 +56,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          python3 -I .github/scripts/testflight/tags.py "$GITHUB_REPOSITORY" || [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
+          python3 -I .github/scripts/testflight/tags.py "$GITHUB_REPOSITORY" --migrate || [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
           # By hand: this commit, now.
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then { echo "publish=true"; echo "sha=$GITHUB_SHA"; } >> "$GITHUB_OUTPUT"; exit 0; fi
           python3 -I .github/scripts/testflight/pick.py "$GITHUB_REPOSITORY"
@@ -239,7 +239,7 @@ jobs:
     name: Give it to testers
     needs: [pick, felt, build]
     if: always() && needs.felt.outputs.passed == 'true' && needs.build.result == 'success'
-    permissions: { contents: write }
+    permissions: { contents: write, deployments: write }
     runs-on: ubuntu-latest
     timeout-minutes: 90
     # Whether the build is out, whatever a later step does.
@@ -281,9 +281,23 @@ jobs:
           set -euo pipefail
           build="$(jq -r .buildNumber "$RUNNER_TEMP/ci-testflight/testflight-publish-summary.json")"
           # GitHub refuses the tag on a commit behind main once main's workflow files differ from its own. The build is out
-          # all the same: the job below names it in a status, and tags.py reads that wherever the tags are needed.
+          # all the same: a deployment records the shipped build, and tags.py reads it wherever tags are needed.
           gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/testflight/$build" -f sha="$(git rev-parse HEAD)" --silent \
-            || echo "GitHub refused the tag, so build $build is known by its TestFlight status."
+            || echo "GitHub refused the tag; the TestFlight deployment records build $build."
+      - name: Record the shipped build
+        if: steps.publish.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.pick.outputs.sha }}
+          SUMMARY: ${{ runner.temp }}/ci-testflight/testflight-publish-summary.json
+        run: |
+          set -euo pipefail
+          build="$(jq -r .buildNumber "$SUMMARY")"
+          deployment="$(jq -n --arg ref "$SHA" --arg description "Build $build" \
+            '{ref:$ref, environment:"testflight-builds", description:$description, auto_merge:false, required_contexts:[]}' |
+            gh api --method POST "repos/$GITHUB_REPOSITORY/deployments" --input - --jq .id)"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/deployments/$deployment/statuses" \
+            -f state=success -f description="Build $build is on TestFlight" --silent
       - name: Summarize
         if: always() && steps.publish.outcome != 'skipped'
         run: |
@@ -314,7 +328,7 @@ jobs:
           BUILD: ${{ needs.build.outputs.build }}
           FELT: "${{ needs.felt.result }} ${{ needs.felt.outputs.passed }}"
         run: |
-          # tags.py reads these words back.
+          # Keep the commit status useful to people; shipped builds are recorded as deployments.
           if [[ "$OUT" == success ]]; then state=success; says="Build $BUILD is on TestFlight"
           elif [[ "$FELT" == success* && "$FELT" != "success true" ]]; then state=failure; says="Not given to testers: Ouro Feel didn't pass"; else state=failure; says="Publishing to TestFlight failed"; fi
           gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state="$state" -f context=TestFlight -f description="$says" \
