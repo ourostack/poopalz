@@ -70,7 +70,7 @@ func step<T>(_ what: String, _ does: () async throws -> T) async throws -> T {
         let (riley, jordan) = (Person(name: "Riley"), Person(name: "Jordan"))
         for (person, handle) in [(riley, "riley-walk"), (jordan, "jordan-walk")] {
             try await step("\(person.name) signs up with a code, and picks a handle") {
-                guard case .isNew(let proof, let foundBy) = try await person.api.signIn() else { throw Wrong(description: "someone new was taken for somebody else") }
+                guard case .isNew(let proof, let foundBy) = try await person.signIn() else { throw Wrong(description: "someone new was taken for somebody else") }
                 try expect(foundBy == ["email"], "foundBy is \(foundBy)")
                 try expect(try await person.api.checkHandle(handle).available, "a free handle isn't available")
                 let made = try await person.api.createAccount(name: person.name, handle: handle, proof: proof, findable: false)
@@ -126,7 +126,7 @@ func step<T>(_ what: String, _ does: () async throws -> T) async throws -> T {
         }
         try await step("Riley signs in on a new phone, and it's the same Riley") {
             let phone = Person(name: "Riley")
-            guard case .signedIn(let me) = try await phone.api.signIn() else { throw Wrong(description: "Riley was taken for someone new") }
+            guard case .signedIn(let me) = try await phone.signIn() else { throw Wrong(description: "Riley was taken for someone new") }
             try expect(me.id == pal.id, "it's a different Riley")
         }
         try await step("Riley deletes it, and it's gone from Jordan's feed") {
