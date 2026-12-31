@@ -6,7 +6,7 @@ import Foundation
 import PoopalzRules
 
 /// The Toilet: what your pals have dropped, and what everybody made of it.
-struct Toilet {
+struct Toilet: Page {
     var items: [FeedItem]
     var me: PersonRef
     /// Days, weeks and months turn over by this one.
@@ -36,6 +36,11 @@ struct Toilet {
         ])
     }
 
+    mutating func hear(_ event: Event, now: Date) -> Job? {
+        if event.name == "press" { press(event.id, now: now) }
+        return nil
+    }
+
     /// Sends the reaction the pressed button is for in place of any other you sent, or takes it back.
     mutating func press(_ id: String, now: Date) {
         guard let index = items.firstIndex(where: { Self.reactID($0) == id && !$0.mine }) else { return }
@@ -53,4 +58,18 @@ struct Toilet {
 
     private static let cheer = Chosen(ReactionEmoji.raisedHands.rawValue)
     private static func reactID(_ item: FeedItem) -> String { "\(item.id)-react" }
+}
+
+extension Toilet {
+    /// Made-up pals, until pages read the real feed.
+    static func madeUp(now: Date) -> Toilet {
+        // The host sends the time zone's name, and Swift has no zone tables here, so days turn over in UTC for now.
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let felix = PersonRef(id: "felix", name: "Felix"), maya = PersonRef(id: "maya", name: "Maya")
+        return Toilet(items: [
+            FeedItem(id: "d1", from: felix, type: .stanky, at: now.addingTimeInterval(-6 * 60), mine: false,
+                     reactions: [Reaction(from: maya, emoji: "🙌", at: now.addingTimeInterval(-5 * 60))]),
+        ], me: PersonRef(id: "me", name: "You"), calendar: calendar)
+    }
 }

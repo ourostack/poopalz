@@ -1,13 +1,14 @@
 # Sites
 
-Two Cloudflare Workers with static assets. The pages are [Astro](https://astro.build), built with [Ouro HX](https://ui.ouroboros.bot) into plain HTML and CSS, so no page loads React. No trackers.
+Two Cloudflare Workers with static assets, and the web app. The two websites' pages are [Astro](https://astro.build), built with [Ouro HX](https://ui.ouroboros.bot) into plain HTML and CSS, so no page loads React. No trackers.
 
-Both sites are one npm package, here in `sites/`, built the way `astro.config.mjs` says. A page is `<site>/src/pages/<name>.astro`; files served as they are go in `<site>/public/`. `shared/` holds what the sites have in common: the page around every page (`layouts/Site.astro`: head, menu, footer), the look (`styles/brand.css`) and Ouro HX's components.
+The two websites are one npm package, here in `sites/`, built the way `astro.config.mjs` says. A page is `<site>/src/pages/<name>.astro`; files served as they are go in `<site>/public/`. `shared/` holds what the sites have in common: the page around every page (`layouts/Site.astro`: head, menu, footer), the look (`styles/brand.css`) and Ouro HX's components.
 
 | Site | Folder | What |
 |---|---|---|
 | poopalz.com | `com/` | The fun side: home, `/get` (the one link to the app, from [get-the-app](https://github.com/ourostack/get-the-app)), `/beta` (TestFlight invite box), `/android` (the list for when it lands there), `/p/<code>` (a pal invite, naming who sent it: `src/invite.js`, with its preview picture at `/p/<code>/card.png`), `/support`. `/privacy` redirects to the .org. Also serves the Apple app-site-association file and `POST /api/beta`. |
 | poopalz.org | `org/` | The health side: home, `/checkup`, `/45`, `/privacy` (the app's privacy policy), `/health-privacy` (the separate health data policy Washington and Nevada ask for), `/about`. Static only. |
+| app.poopalz.com | `app/` | Poopalz in a browser, an npm package of its own: [Ouro UI](https://ui.ouroboros.bot)'s React screen drawing the pages in [`Packages/PoopalzPages`](../Packages/PoopalzPages), which are Swift built for the browser. `app/build.sh` builds it. It isn't live yet ([#512](https://github.com/ourostack/poopalz/issues/512)). |
 
 All the art is Ari's own, copied from `brand/original/` (rebuild it there, then copy again):
 

@@ -12,6 +12,7 @@ import Testing
         ("https://www.poopalz.com/p/K3X9QA2M/", "k3x9qa2m"),
         ("http://poopalz.com/p/k3x9qa2m?ref=x", "k3x9qa2m"),
         ("poopalz://p/k3x9qa2m", "k3x9qa2m"),
+        ("POOPALZ://p/k3x9qa2m", "k3x9qa2m"),
     ])
     func linksParse(url: String, code: String) {
         #expect(InviteLink.code(from: URL(string: url)!) == code)
@@ -20,6 +21,17 @@ import Testing
     @Test(arguments: ["https://example.com/p/ABC123", "https://poopalz.com/q/ABC123", "https://poopalz.com/p/", "https://poopalz.org/p/ABC"])
     func otherLinksDont(url: String) {
         #expect(InviteLink.code(from: URL(string: url)!) == nil)
+    }
+
+    @Test(arguments: ["https://poopalz.com/p/", "https://www.poopalz.com/p/k3x9qa2m)", "poopalz://p/k!", "poopalz://p"])
+    func aMangledInviteIsStillAnInvite(url: String) {
+        #expect(InviteLink.isInvite(URL(string: url)!))
+        #expect(InviteLink.code(from: URL(string: url)!) == nil)
+    }
+
+    @Test(arguments: ["https://example.com/p/k3x9qa2m", "https://poopalz.com/q/k3x9qa2m", "https://poopalz.com/", "poopalz://drop/coffee", "poopalz://pooping/worked"])
+    func noOtherLinkIsAnInvite(url: String) {
+        #expect(!InviteLink.isInvite(URL(string: url)!))
     }
 
     @Test func emailsGoOutAsTheHashTheAPIExpects() {
@@ -146,7 +158,7 @@ private actor CountingProver: RequestProver {
         StubProtocol.handler = { _ in (200, Data(#"{"ok":true}"#.utf8)) }
         StubProtocol.failures = [.networkConnectionLost]
         try await api.sendSignInCode(to: "ari@example.com", challenge: "abc")
-        try await api.count(.signupDone, build: "1")
+        try await api.count(.signupDone, build: "1", told: false)
         #expect(StubProtocol.requests.map { $0.value(forHTTPHeaderField: "X-App-Proof") } == ["proof1", "proof2", nil])
         let body = String(decoding: try #require(StubProtocol.requests.first?.httpBody), as: UTF8.self)
         #expect(await prover.asked == Array(repeating: "POST /v1/signin/code \(body)", count: 2))
@@ -186,8 +198,12 @@ private actor CountingProver: RequestProver {
         tokens.setToken("guest")
         _ = try await aris.backedUpLog()
         _ = try await aris.backUpLog("b", keyID: "k", base: 1)
+        _ = try await aris.replaceBackedUpLog(version: 2, with: "c", keyID: "k2")
+        let sent = try #require(StubProtocol.requests.last?.httpBody)
+        let replacing = try #require(JSONSerialization.jsonObject(with: sent) as? NSDictionary)
+        #expect(replacing == ["baseVersion": 2, "keyId": "k2", "blob": "c", "startOver": true])
         try await aris.deleteBackedUpLog(version: 2)
-        #expect(StubProtocol.requests.map { $0.value(forHTTPHeaderField: "Authorization") } == Array(repeating: "Bearer ari", count: 3))
+        #expect(StubProtocol.requests.map { $0.value(forHTTPHeaderField: "Authorization") } == Array(repeating: "Bearer ari", count: 4))
         tokens.setToken(nil)
         let nobodys = api.lockedLogOfThisSession()
         tokens.setToken("guest")
@@ -341,7 +357,7 @@ private actor CountingProver: RequestProver {
     @Test func countsAndReportsNeverCarryTheToken() async throws {
         let (api, _) = client()
         StubProtocol.handler = { _ in (202, Data(#"{"ok":true}"#.utf8)) }
-        try await api.count(.dropLogged, build: "12")
+        try await api.count(.dropLogged, build: "12", told: false)
         #expect(await api.sendDiagnostic(Data("{}".utf8)) == 202)
         #expect(StubProtocol.requests.count == 2)
         #expect(StubProtocol.requests.allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == nil })

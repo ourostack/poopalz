@@ -13,7 +13,7 @@ export const MESSAGES = {
   invited: "You're on the list! Apple will email your invite from TestFlight. While a new beta is in Apple's review, that email can take up to a day.",
   already: "You're already on the list. Look for the email from TestFlight, or tap the link in it again.",
   bad_email: "That email doesn't look right. Check it and try again.",
-  bad_contact: "That doesn't look right. Check it, and start a phone number with its country code, like +44.",
+  bad_contact: "That doesn't look right. Check it. We can only text US and Canadian numbers so far, so anywhere else, use your email.",
   rate_limited: "Too many tries from here. Give it a minute, then try again.",
   not_open: "The beta opens soon. Try again in a little while.",
   apple_down: "TestFlight isn't answering right now. Try again in a few minutes.",
@@ -66,10 +66,13 @@ async function readSignup(request, env, { thanks, read, bad }) {
   return { who, invite: /^[A-Za-z0-9_-]{1,64}$/.exec(body.invite ?? "")?.[0]?.toLowerCase() ?? null };
 }
 
+/** An email address, or a number we can text: US and Canadian ones so far. */
+const reachable = (contact) => (contact?.includes("@") || contact?.startsWith("+1") ? contact : null);
+
 /** The Android list. The answer is the same for someone who's already on it. */
 export async function handleWaitlist(request, env) {
   const listed = (how, what) => ({ status: "invited", title: "You're on the list! 🙌", message: `We'll ${how} once, when Poopalz is on Android. Then we delete your ${what}.` });
-  const signup = await readSignup(request, env, { thanks: listed("email you", "address"), read: (body) => readContact(body.contact, request.cf?.country), bad: MESSAGES.bad_contact });
+  const signup = await readSignup(request, env, { thanks: listed("email you", "address"), read: (body) => reachable(readContact(body.contact, request.cf?.country)), bad: MESSAGES.bad_contact });
   if (signup instanceof Response) return signup;
   await Promise.all([join(env.DB, signup.who, signup.invite), markOpened(signup.invite, env)]);
   return json(200, signup.who.includes("@") ? listed(`email ${signup.who}`, "address") : listed(`text ${signup.who}`, "number"));

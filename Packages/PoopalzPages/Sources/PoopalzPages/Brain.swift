@@ -14,41 +14,152 @@ public struct Brain {
         var now: Double
         var id: String?
         var event: String?
+        var value: Value?
+        var link: String?
+        /// What changed on the device, in a `device` message.
+        var change: String?
+        /// How a job ended. Bytes are places in the packet's list, and only the job says which kind of value this is.
+        var result: Result?
+
+        struct Result: Decodable {
+            var value: Value?
+            var error: String?
+        }
     }
 
     private struct Reply: Encodable {
         var v = 2
         var tree: Node
+        var jobs: [Job.Written]?
         var wakeAt: Int64?
+        var focus: String?
+        /// Whether the system's back is ours: there is a page to go back to.
+        var canBack: Bool
     }
 
-    private var toilet: Toilet?
+    private struct Opened {
+        /// Its place in the order pages were opened in, so an answer never reaches another one of the same name.
+        var number: Int
+        var name: String
+        var page: any Page
+    }
+
+    /// The page on the screen, last, over the ones it goes back to.
+    private var open: [Opened] = []
+    private var opened = 0
+    /// What the host is doing for us, for which page, and what that page calls it. A host does each id once, so ids go on
+    /// for as long as this lives.
+    private var working: [String: (job: Job, page: Int)] = [:]
+    private var jobs = 0
 
     public init() {}
 
-    public mutating func reply(to message: Data) throws -> Data {
-        let message = try JSONDecoder().decode(Message.self, from: message)
+    /// For a page that asks the host for nothing.
+    public mutating func reply(to message: Data) throws -> Data { try reply(to: Packet(json: message)).json }
+
+    public mutating func reply(to packet: Packet) throws -> Packet {
+        let message = try JSONDecoder().decode(Message.self, from: packet.json)
         let now = Date(timeIntervalSince1970: message.now / 1000)
-        var toilet = message.type == "start" ? .madeUp(now: now) : self.toilet ?? .madeUp(now: now)
-        if message.type == "event", message.event == "press", let id = message.id { toilet.press(id, now: now) }
-        self.toilet = toilet
-        return try JSONEncoder().encode(Reply(
-            tree: toilet.page(now: now),
-            wakeAt: toilet.nextChange(after: now).map { Int64(($0.timeIntervalSince1970 * 1000).rounded()) }
-        ))
+        if message.type == "start" { (open, working) = ([], [:]) }
+        // A link's path names the page it opens, whether it started the app or came later. One that is open already stays as
+        // it is, with what was typed in it.
+        let link = message.type == "device" && message.change == "link" ? message.value?.text : message.link
+        if let name = link.flatMap({ URL(string: $0) })?.path.dropFirst(), name != open.last?.name ?? "" { start(String(name), now: now) }
+        if open.isEmpty { start(Pages.first, now: now) }
+
+        var job: Job?
+        var at = open.count - 1
+        switch (message.type, message.id) {
+        case ("event", "back"?) where message.event == "press", ("device", _) where message.change == "back":
+            go(.back(), from: at, now: now)
+        case ("event", let id?):
+            job = open[at].page.hear(Event(id: id, name: message.event ?? "", value: message.value ?? .nothing), now: now)
+        case ("answer", let id?):
+            // The page that asked may be under another by now, or gone.
+            if let asked = working.removeValue(forKey: id), let place = open.firstIndex(where: { $0.number == asked.page }) {
+                at = place
+                job = open[at].page.answer(asked.job.id, outcome(of: asked.job.work, message.result, packet.bytes), now: now)
+            }
+        default: break
+        }
+
+        var bytes: [Data] = []
+        var written: [Job.Written]?
+        if at < open.count {
+            if let job {
+                jobs += 1
+                let id = "job-\(jobs)"
+                working[id] = (job, open[at].number)
+                written = [Job(id: id, work: job.work).written(bytes: &bytes)]
+            }
+            if let go = open[at].page.takeGo() { self.go(go, from: at, now: now) }
+        }
+        let focus = open[open.count - 1].page.takeFocus()
+        let wakeAt = open.compactMap { $0.page.nextChange(after: now) }.min().map(Self.milliseconds)
+        return try Packet(json: JSONEncoder().encode(Reply(tree: tree(now: now), jobs: written, wakeAt: wakeAt, focus: focus, canBack: open.count > 1)), bytes: bytes)
     }
+
+    /// Opens a page with nothing under it. A name that is no page's changes nothing.
+    private mutating func start(_ name: String, now: Date) {
+        if let next = page(name, .nothing, now) { open = [next] }
+    }
+
+    private mutating func page(_ name: String, _ given: Value, _ now: Date) -> Opened? {
+        guard let page = Pages.open(name, given: given, now: now) else { return nil }
+        opened += 1
+        return Opened(number: opened, name: name, page: page)
+    }
+
+    private mutating func go(_ go: Go, from place: Int, now: Date) {
+        switch go {
+        case .to(let name, let given): if let next = page(name, given, now) { open = open.prefix(place) + [next] }
+        case .open(let name, let given): if let next = page(name, given, now) { open.append(next) }
+        case .back(let said):
+            guard place > 0 else { return }
+            let left = open[place].name
+            open.removeSubrange(place...)
+            // It only hears: a page asks the host for something when a person does something to it.
+            _ = open[place - 1].page.hear(Event(id: left, name: "returned", value: said), now: now)
+        }
+    }
+
+    /// The page on the screen. A sheet goes in the page it is over.
+    private func tree(now: Date) -> Node {
+        var sheets: [Node] = []
+        for opened in open.reversed() {
+            let node = opened.page.page(now: now)
+            guard node.component == "Screen.Sheet" else { return node.holding(sheets) }
+            sheets.insert(node, at: 0)
+        }
+        // A sheet opened by a link has nothing under it.
+        return Node("Stack", "under", [:], sheets)
+    }
+
+    private func outcome(of work: Job.Work, _ result: Message.Result?, _ bytes: [Data]) -> Outcome {
+        func given(_ place: Value?) -> Data? { place?.number.flatMap { Int(exactly: $0) }.flatMap { bytes.indices.contains($0) ? bytes[$0] : nil } }
+        guard let value = result?.value else { return .failed(result?.error ?? "refused") }
+        switch work {
+        case .random: return given(value).map(Outcome.bytes) ?? .failed("refused")
+        case .post:
+            guard let status = value["status"]?.number, let body = given(value["body"]) else { return .failed("refused") }
+            return .response(status: Int(status), body: body)
+        case .ask: return .value(value, bytes: bytes)
+        }
+    }
+
+    private static func milliseconds(_ date: Date) -> Int64 { Int64((date.timeIntervalSince1970 * 1000).rounded()) }
 }
 
-extension Toilet {
-    /// Made-up pals, until pages read the real feed.
-    static func madeUp(now: Date) -> Toilet {
-        // The host sends the time zone's name, and Swift has no zone tables here, so days turn over in UTC for now.
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = .gmt
-        let felix = PersonRef(id: "felix", name: "Felix"), maya = PersonRef(id: "maya", name: "Maya")
-        return Toilet(items: [
-            FeedItem(id: "d1", from: felix, type: .stanky, at: now.addingTimeInterval(-6 * 60), mine: false,
-                     reactions: [Reaction(from: maya, emoji: "🙌", at: now.addingTimeInterval(-5 * 60))]),
-        ], me: PersonRef(id: "me", name: "You"), calendar: calendar)
+extension Node {
+    /// This page with sheets over it. The tabs hold only pages, so there they go in the one that is showing.
+    func holding(_ sheets: [Node]) -> Node {
+        guard !sheets.isEmpty else { return self }
+        var node = self
+        if component == "Screen.TabView" || component == "Screen.Tab", let shown = children.lastIndex(where: { !$0.children.isEmpty }) {
+            node.children[shown] = children[shown].holding(sheets)
+        } else {
+            node.children += sheets
+        }
+        return node
     }
 }

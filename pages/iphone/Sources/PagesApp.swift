@@ -20,7 +20,7 @@ import SwiftUI
             } fallback: { page in
                 Text("The page can't show: \(page.reason.rawValue)")
             }
-            .ouroTheme(.pearl)
+            .ouroTheme(.app)
         }
     }
 }
@@ -43,6 +43,7 @@ private actor SwiftBrain {
 
     func reply(to message: OuroAppMessage) -> OuroAppReply {
         // Empty JSON isn't a reply, so the host reports it and shows its fallback.
-        OuroAppReply(OuroAppPacket(json: (try? brain.reply(to: message.packed().json)) ?? Data()))
+        guard let packed = try? message.packed(), let reply = try? brain.reply(to: Packet(json: packed.json, bytes: packed.bytes)) else { return OuroAppReply(OuroAppPacket(json: Data())) }
+        return OuroAppReply(OuroAppPacket(json: reply.json, bytes: reply.bytes))
     }
 }

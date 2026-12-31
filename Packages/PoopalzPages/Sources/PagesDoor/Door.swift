@@ -1,5 +1,5 @@
-// The way in from Java and the browser: ask for room, write the message there, call pages_on with its length, then read
-// that many bytes from pages_reply. One thread at a time. -1 means the message couldn't be read.
+// The way in from Java and the browser: ask for room, write the framed packet there, call pages_on with its length, then
+// read a framed packet of that many bytes from pages_reply. One thread at a time. -1 means the message couldn't be read.
 #if canImport(FoundationEssentials)
 import FoundationEssentials
 #else
@@ -24,7 +24,7 @@ nonisolated(unsafe) private var answer = UnsafeMutableBufferPointer<UInt8>.alloc
 @_expose(wasm, "pages_on")
 #endif
 @_cdecl("pages_on") public func pagesOn(_ count: Int32) -> Int32 {
-    guard let reply = try? brain.reply(to: Data(room.prefix(Int(count)))) else { return -1 }
+    guard let message = Packet(framed: Data(room.prefix(Int(count)))), let reply = try? brain.reply(to: message).framed else { return -1 }
     answer.deallocate()
     answer = .allocate(capacity: max(1, reply.count))
     _ = answer.initialize(from: reply)

@@ -37,7 +37,8 @@ final class EarlierUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [done], timeout: patience), .completed, "\(problem): \(element.exists ? element.label : "gone")")
     }
 
-    /// The seeded log has one from today on top, then one a day.
+    /// The seeded log has one from three hours ago on top, then one a day. The sheet starts an hour ago, so just after midnight
+    /// both are yesterday. Two days ago is under the top one at any hour (#541).
     @MainActor func testAddOneFromEarlier() {
         let app = launch("me")
         tap(openLog(app))
@@ -50,19 +51,19 @@ final class EarlierUITests: XCTestCase {
         XCTAssertEqual(middle.label, "Pick one")
         app.descendants(matching: .any)["earlier"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.41, dy: 0.88)).tap()
         waitFor("label == %@", "Add it, with #beer", on: middle, "the wheel didn't turn")
-        pick(daysAgo: 1, in: app.datePickers["earlier.when"].firstMatch, of: app, patience: patience, "earlier-calendar")
+        pick(daysAgo: 2, in: app.datePickers["earlier.when"].firstMatch, of: app, patience: patience, "earlier-calendar")
         let pals = app.switches["earlier.pals"].firstMatch
         XCTAssertTrue(pals.exists)
         XCTAssertTrue(app.staticTexts["It goes in The Toilet. Nobody gets a ping."].exists)
         proof(app, "earlier-picked")
         tap(middle)
         XCTAssertTrue(middle.waitForNonExistence(timeout: patience), "the sheet stayed up")
-        XCTAssertTrue(app.staticTexts["Added to Yesterday"].waitForExistence(timeout: patience))
-        proof(app, "earlier-added")
-        // Today's is still on top, and this one is under it.
+        // Not by "Added to ...": that's gone after five seconds, and a slow simulator can take longer to settle after the tap.
         let rows = app.buttons.matching(identifier: "log.row")
-        XCTAssertFalse(rows.firstMatch.label.contains("Beer"), rows.firstMatch.label)
         XCTAssertTrue(rows.matching(NSPredicate(format: "label CONTAINS[c] 'beer' AND label CONTAINS 'Sent to pals'")).firstMatch.waitForExistence(timeout: patience))
+        proof(app, "earlier-added")
+        // The newest is still on top, and this one is under it.
+        XCTAssertFalse(rows.firstMatch.label.contains("Beer"), rows.firstMatch.label)
     }
 
     @MainActor func testChangeWhenOneWas() {

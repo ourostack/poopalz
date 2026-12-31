@@ -17,7 +17,10 @@ export async function getLog(c: Ctx): Promise<Response> {
   return json({ log });
 }
 
-/** Replaces the log only when the phone has seen the newest version and holds the same key. */
+/**
+ * Replaces the log only when the phone has seen the newest version and holds the same key. `startOver` takes a new key, for
+ * someone who agreed to lose that version. It's one write, so no other phone finds the backup gone and stops its own.
+ */
 export async function putLog(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
   await enforce(c.env.DB, [
@@ -26,13 +29,16 @@ export async function putLog(c: Ctx): Promise<Response> {
   ]);
   if (Number(c.request.headers.get("content-length") ?? 0) > BLOB_MAX + 1024) throw tooBig();
   const body = await readJson(c.request);
-  onlyKeys(body, ["baseVersion", "keyId", "blob"]);
-  const { baseVersion, keyId, blob } = body;
+  onlyKeys(body, ["baseVersion", "keyId", "blob", "startOver"]);
+  const { baseVersion, keyId, blob, startOver } = body;
   // An account from before sign-in disappears when its owner signs in to another, and its log would go with it.
   const signedIn = await c.env.DB.prepare("SELECT 1 AS ok FROM identities WHERE account_id = ?1").bind(account.id).first();
   if (!signedIn) throw new ApiError(403, "sign_in_first", "Sign in to back up your log.");
   if (typeof baseVersion !== "number" || !Number.isSafeInteger(baseVersion) || baseVersion < 0) {
     throw new ApiError(400, "invalid_base_version", "baseVersion must be the version last read, or 0 for none.");
+  }
+  if (startOver !== undefined && (startOver !== true || baseVersion === 0)) {
+    throw new ApiError(400, "invalid_start_over", "startOver must be true, with the version to replace as baseVersion.");
   }
   if (typeof keyId !== "string" || !KEY_ID.test(keyId)) throw new ApiError(400, "invalid_key_id", "keyId must be 16 hex characters.");
   if (typeof blob === "string" && blob.length > BLOB_MAX) throw tooBig();
@@ -44,7 +50,7 @@ export async function putLog(c: Ctx): Promise<Response> {
   const write = baseVersion === 0
     ? db.prepare("INSERT OR IGNORE INTO gut_logs (account_id, version, key_id, blob, updated_at) VALUES (?1, ?2, ?3, ?4, ?5) RETURNING version")
         .bind(account.id, Date.now(), keyId, blob, at)
-    : db.prepare("UPDATE gut_logs SET version = version + 1, blob = ?4, updated_at = ?5 WHERE account_id = ?1 AND version = ?2 AND key_id = ?3 RETURNING version")
+    : db.prepare(`UPDATE gut_logs SET version = version + 1, key_id = ?3, blob = ?4, updated_at = ?5 WHERE account_id = ?1 AND version = ?2 ${startOver ? "" : "AND key_id = ?3"} RETURNING version`)
         .bind(account.id, baseVersion, keyId, blob, at);
   const saved = await write.first<{ version: number }>();
   if (!saved) throw conflict();

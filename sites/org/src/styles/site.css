@@ -15,19 +15,19 @@
 main > section { margin-top: calc(var(--spacing) * 16); }
 main > section > h2:first-child { margin-top: 0; }
 
-/* The seven shapes, in the app's drawings and words (BristolShape.swift, Bristol.swift). Three groups, sized by how many
-   shapes each holds. */
+/* The seven shapes, in the app's drawings and words (BristolShape.swift, Bristol.swift). Three groups; the middle one has
+   three shapes, so it's a little wider. */
 .bands { display: grid; gap: calc(var(--spacing) * 4); margin-block: calc(var(--spacing) * 8) 0; }
 .bands > section { min-width: 0; padding: calc(var(--spacing) * 6) min(calc(var(--spacing) * 4), 5vw); border-radius: var(--radius-ouro-3xl); background: var(--muted); }
 .bands h2 { margin: 0; font-size: min(1.5rem, 15vw); }
 .bands ul { display: flex; flex-wrap: wrap; gap: calc(var(--spacing) * 4) calc(var(--spacing) * 2); margin: calc(var(--spacing) * 4) 0; padding: 0; list-style: none; }
-.bands li { flex: 1 1 min(100%, 6rem); margin: 0; text-align: center; font-size: 1rem; line-height: 1.35; }
+.bands li { flex: 1 1 min(100%, 5rem); margin: 0; text-align: center; font-size: 1rem; line-height: 1.35; }
 .bands svg { display: block; width: 100%; max-width: 8rem; height: auto; margin: 0 auto calc(var(--spacing) * 2); fill: var(--poo); }
 .bands .crack { stroke: var(--muted); }
 .bands .snake { fill: none; stroke: var(--poo); }
 .bands p { margin: calc(var(--spacing) * 2) 0 0; }
 @media (min-width: 640px) { .bands > section { padding: calc(var(--spacing) * 6); } }
-@media (min-width: 960px) { .bands { grid-template-columns: 2fr 3fr 2fr; } }
+@media (min-width: 960px) { .bands { grid-template-columns: 1fr 1.2fr 1fr; } }
 
 .facts { display: grid; gap: calc(var(--spacing) * 5); margin-block: calc(var(--spacing) * 8); padding: 0; list-style: none; }
 .facts li { display: grid; gap: 0 calc(var(--spacing) * 4); align-items: baseline; margin: 0; }

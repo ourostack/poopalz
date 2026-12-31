@@ -38,6 +38,14 @@ test("signing up again changes nothing, and a later invite is kept if there was 
   assert.equal((await worker.fetch(post({ contact: "nope" }), { DB })).status, 400);
 });
 
+test("a number we can't text is turned away, and the person is told to use their email", async () => {
+  const DB = database();
+  const answer = await worker.fetch(post({ contact: "+44 20 7946 0123" }), { DB });
+  assert.equal(answer.status, 400);
+  assert.match((await answer.json()).message, /only text US and Canadian numbers.*use your email/);
+  assert.deepEqual(DB.rows(), []);
+});
+
 test("nobody hears before the app is on Google Play; then each person hears once and is forgotten", async () => {
   const DB = database();
   const mail = [];

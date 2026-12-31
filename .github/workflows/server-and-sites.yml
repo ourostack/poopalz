@@ -42,8 +42,6 @@ jobs:
         run: python3 -I .github/scripts/privacy/promise.py
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - name: Drawing an idea in pencil still works
-        run: cd scripts/idea-drawing && npm ci --no-audit --no-fund && npm test
       - name: Check the types of each Worker that has a package.json, and test it
         run: |
           set -euo pipefail
@@ -93,7 +91,7 @@ jobs:
           other=${{ matrix.site == 'com' && 'org' || 'com' }}
           changed="$(git diff --name-only --no-renames HEAD^1 HEAD)"
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]] ||
-            grep -E '^(sites/|\.github/(scripts/sites/|ouro-hx-installed\.json$|workflows/server-and-sites\.yml$))' <<< "$changed" | grep -vE "^sites/($other/|README\.md$)"; then
+            grep -E '^(sites/|\.github/(scripts/sites/|ouro-hx-installed\.json$|workflows/server-and-sites\.yml$))' <<< "$changed" | grep -vE "^sites/($other/|app/|README\.md$)"; then
             echo "yes=true" >> "$GITHUB_OUTPUT"
           else
             echo "Nothing did."

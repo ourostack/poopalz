@@ -10,12 +10,18 @@ let package = Package(
         .library(name: "PagesDoor", type: .dynamic, targets: ["PagesDoor"]),
         .executable(name: "PagesWeb", targets: ["PagesWeb"]),
     ],
-    dependencies: [.package(path: "../PoopalzCore")],
+    dependencies: [
+        .package(path: "../PoopalzCore"),
+        .package(url: "https://github.com/ourostack/app-services", exact: "0.5.0"),
+    ],
     targets: [
-        .target(name: "PoopalzPages", dependencies: [.product(name: "PoopalzRules", package: "PoopalzCore")]),
+        .target(name: "PoopalzPages", dependencies: [
+            .product(name: "PoopalzRules", package: "PoopalzCore"),
+            .product(name: "AccountRules", package: "app-services"),
+        ]),
         .target(name: "PagesDoorJava"),
         .target(name: "PagesDoor", dependencies: ["PoopalzPages", "PagesDoorJava"]),
         .executableTarget(name: "PagesWeb", dependencies: ["PagesDoor"]),
-        .testTarget(name: "PoopalzPagesTests", dependencies: ["PoopalzPages"]),
+        .testTarget(name: "PoopalzPagesTests", dependencies: ["PoopalzPages", "PagesDoor"]),
     ]
 )

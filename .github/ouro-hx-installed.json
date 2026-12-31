@@ -1,10 +1,10 @@
 {
-  "tag": "v1.3.1484",
-  "tagCommit": "8bfc7e93bf8a07ed780aed2c177f64997c4e54e3",
+  "tag": "v1.3.1495",
+  "tagCommit": "44c0cfbd684755d98f56cbd2d951190da06eddf0",
   "files": {
     "sites/com/public/ouro/ouro-fragment-focus.js": "0e033f5c7ce4c3fe7edf5b70971bf2371e44437c3caf9156560498e96f9549f6",
     "sites/org/public/ouro/ouro-fragment-focus.js": "0e033f5c7ce4c3fe7edf5b70971bf2371e44437c3caf9156560498e96f9549f6",
-    "sites/shared/components/ouro/README.md": "47b49e55a8a6d6855693dc0474de32e91666399c41ab3da4d02c3f06728c740e",
+    "sites/shared/components/ouro/README.md": "9ccf62fe2f89b4545c5909fba428b1e66d6b3af5353d9616f097b0f3f025e714",
     "sites/shared/components/ouro/button/button.tsx": "faf8d90d40bdfe767d13c99e50985b7cc6626303bd5a1a0f6d6034264beacb16",
     "sites/shared/components/ouro/button/button.usage.md": "92c9915a1876926a90902a525cdaa9cf2784668cdef459cbcd94f6a6a03c82e5",
     "sites/shared/components/ouro/skip-link/skip-link.tsx": "7eae2ea7292cb256b8457bd4843624e9b6281f58a7df05f43babfb3aeeb5531a",
@@ -17,7 +17,7 @@
     "sites/shared/lib/ouro/appearance-hints.ts": "cdaff028ed5da21aa58042e84d911c0d68083c1e55e8462a7ce77e1f2dde1d57",
     "sites/shared/lib/ouro/class-name-check.ts": "abfa70e71df49050c86b934f539b8ace2a7a9847f1c3fb7c3504957fb8cc10d0",
     "sites/shared/lib/ouro/cn.ts": "5c2596c2877ad132be44b8aab69128bdbe99018d5ec56a36f88c2b41fd56017a",
-    "sites/shared/lib/ouro/dev.ts": "84b8f84935c498cbeaec2e07792b036e0c62d8f2af8651f480d0b42941bc4270",
+    "sites/shared/lib/ouro/dev.ts": "d050b0178a8ad9ed194238f6eab5a1eb328512d1246756a6c628de6d104f3f9e",
     "sites/shared/lib/ouro/disabled-reason.tsx": "72737119caf8070444f18b17baacbc7b604368c692046e15e3ebd0236b31a3e0",
     "sites/shared/lib/ouro/env.d.ts": "b9b1f9fbff01e0acecd2452110007846804d4d30e159a302f56312d2771fe90c",
     "sites/shared/lib/ouro/floating.ts": "1a53cc3992b1eb60d24ca9d8c275b86ab32810e334bcb29a4a70da7a75ae88a8",

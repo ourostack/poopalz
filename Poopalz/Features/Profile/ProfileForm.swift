@@ -141,9 +141,9 @@ struct ProfileForm: View {
         }
         check = .checking
         guard (try? await Task.sleep(for: .milliseconds(300))) != nil else { return }
-        let answer = try? await model.api.checkHandle(handle)
+        let answer = await model.checkHandle(handle)
         guard !Task.isCancelled else { return }
-        // No answer isn't a no: saving asks again.
+        // Not knowing isn't a no: saving asks again.
         guard let answer else { return check = .idle }
         check = answer.available ? .free : .problem(answer.reason ?? "@\(handle) is taken.", suggestion: answer.suggestion)
     }
@@ -160,8 +160,8 @@ struct ProfileForm: View {
             do {
                 try await save(cleanName, cleanHandle)
             } catch let problem as PoopalzServiceError where problem.isAboutHandle {
-                let suggestion = try? await model.api.checkHandle(cleanHandle).suggestion
-                check = .problem(problem.localizedDescription, suggestion: suggestion ?? nil)
+                let suggestion = await model.checkHandle(cleanHandle)?.suggestion
+                check = .problem(problem.localizedDescription, suggestion: suggestion)
             } catch { failure.wrappedValue = error.localizedDescription }
         }
     }
