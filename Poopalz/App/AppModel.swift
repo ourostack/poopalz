@@ -447,7 +447,7 @@ final class AppModel {
         Task { await flushOutbox(force: true) }
         // Usually known before first run ends, so its last page is there at once. iOS can take minutes over it on a new phone, so
         // nobody waits for it here.
-        Task { await checkDropDown() }
+        Task { _ = await learnPings() }
         step = .duo
     }
 
@@ -2264,22 +2264,30 @@ final class AppModel {
 
     /// `answered`: a try to register has just ended. Only then is it counted as working or not, so an old failure isn't counted again.
     private func checkPings(answered: Bool = false) async {
-        let (session, question) = (session, nextPingQuestion())
-        let (status, dropDown) = (await permission.status(), await permission.dropDown())
-        guard account != nil, self.session == session else { return }
-        if isNews(question) {
-            self.dropDown = dropDown
-            settlePoopingOffer()
-            pings = switch status {
-            case .neverAsked: .neverAsked
-            case .off: .off
-            case .on: registered == false ? .broken : .on
-            }
-        }
-        if let pings, pings == .neverAsked || pings == .off || answered, let event = pings.event(environment: AppConfig.apnsEnvironment) {
-            telemetry.countOnceADay(event, at: now())
-        }
+        guard await learnPings(), let pings, pings == .neverAsked || pings == .off || answered else { return }
+        if let event = pings.event(environment: AppConfig.apnsEnvironment) { telemetry.countOnceADay(event, at: now()) }
     }
+
+    /// Asks the phone how pings are. It can take minutes to say, so an answer can come after one to a later question. The later
+    /// one stays: it knows what they've since told iOS. False when the account it was for has gone.
+    private func learnPings() async -> Bool {
+        pingQuestions.asked += 1
+        let (session, question) = (session, pingQuestions.asked)
+        let (status, dropDown) = (await permission.status(), await permission.dropDown())
+        guard account != nil, self.session == session else { return false }
+        guard question > pingQuestions.answered else { return true }
+        pingQuestions.answered = question
+        self.dropDown = dropDown
+        settlePoopingOffer()
+        pings = switch status {
+        case .neverAsked: .neverAsked
+        case .off: .off
+        case .on: registered == false ? .broken : .on
+        }
+        return true
+    }
+
+    private var pingQuestions = (asked: 0, answered: 0)
 
     func noteRegistered(_ worked: Bool) async {
         registered = worked
@@ -2370,29 +2378,6 @@ final class AppModel {
     /// They tapped something that shows elsewhere, such as a pal's notification or the "pooping?" they've just tried. That's
     /// what they want to see, and the set-up is still in Settings. Before first run ends there's nothing to leave.
     private func leavePoopingOffer() { if isOnboarded { poopingOffer = nil } }
-
-    private func checkDropDown() async {
-        let (session, question) = (session, nextPingQuestion())
-        let dropDown = await permission.dropDown()
-        guard account != nil, self.session == session, isNews(question) else { return }
-        self.dropDown = dropDown
-        settlePoopingOffer()
-    }
-
-    /// The phone can take minutes to say how pings are, so an answer can come after one to a later question. The later one
-    /// counts: it knows what they've since told iOS.
-    private var pingQuestions = (asked: 0, answered: 0)
-
-    private func nextPingQuestion() -> Int {
-        pingQuestions.asked += 1
-        return pingQuestions.asked
-    }
-
-    private func isNews(_ question: Int) -> Bool {
-        guard question > pingQuestions.answered else { return false }
-        pingQuestions.answered = question
-        return true
-    }
 
     /// Whether the question would drop down here, once that's known.
     private(set) var dropDown: PushPermission.DropDown?
@@ -2495,7 +2480,7 @@ final class AppModel {
         Task { await forgetDeletedAccounts() }
         // They may have changed it in the iPhone's Settings, also before first run ends.
         limitPoopingCheck()
-        if poopingOffer != nil { await checkDropDown() }
+        if poopingOffer != nil { _ = await learnPings() }
         guard isOnboarded else { return }
         noteZone()
         Task { await findIdeas() }

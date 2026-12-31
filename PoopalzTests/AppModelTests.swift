@@ -1947,14 +1947,36 @@ struct AppModelTests {
             #expect(phone.held.count == 1)
             phone.holds = false
             await model.enableNotifications()
-            #expect(model.dropDown == (yes ? .shows : .off))
+            #expect(model.dropDown == (yes ? .shows : .off) && model.pings == (yes ? .on : .off))
             phone.letGo()
             try await Task.sleep(for: .milliseconds(200))
-            #expect(model.dropDown == (yes ? .shows : .off))
+            #expect(model.dropDown == (yes ? .shows : .off) && model.pings == (yes ? .on : .off))
             model.finishOnboarding()
             #expect(model.offersPooping == yes && !model.isCheckingPoopingOffer)
             await model.signOut()
         }
+    }
+
+    /// Coming back to the app asks the phone again, and that answer can be here before the one from their yes.
+    @Test func comingBackDoesntLoseAYesToPings() async throws {
+        let (phone, fake) = (Phone(), FakePoopalzService())
+        let model = model(phone, on: fake)
+        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        try await model.createAccount(name: "Ari", handle: "poopalz_ari")
+        await until { model.pings != nil }
+        #expect(model.pings == .neverAsked)
+        for registering in [false, true] {
+            phone.holds = true
+            let first = Task { if registering { await model.noteRegistered(true) } else { await model.enableNotifications() } }
+            await until { !phone.held.isEmpty }
+            phone.holds = false
+            await model.cameToFront()
+            #expect(model.pings == .on && model.dropDown == .shows)
+            phone.letGo()
+            await first.value
+            #expect(model.pings == .on && model.dropDown == .shows)
+        }
+        try await wait { await fake.counted.contains(ProductEvent(rawValue: "pings_on")) }
     }
 
     @Test func nobodyElseIsOfferedPooping() async throws {
