@@ -68,6 +68,11 @@ import Testing
         #expect(String(decoding: try JSONEncoder().encode(Value.fields(["count": .number(2)])), as: UTF8.self) == #"{"count":2}"#)
     }
 
+    @Test func aPartIsGivenAListAsAList() throws {
+        let row = Node("Screen.Item", "row", ["actions": ["react", "more"]])
+        #expect(String(decoding: try JSONEncoder().encode(row), as: UTF8.self).contains(#""actions":["react","more"]"#))
+    }
+
     @Test func aPageCanAskForAnyJob() throws {
         let job = Job(id: "1", work: .ask(kind: "save", input: .fields(["file": "log", "bytes": .number(0)]), bytes: [Data([7])]))
         var bytes: [Data] = []
