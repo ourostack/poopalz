@@ -15,7 +15,8 @@ final class FirstDropUITests: XCTestCase {
     }
 
     /// Taps the copy of something that can be touched. On a slow runner Apple's contact picker can be in the tree twice,
-    /// with the copy behind listed first, and `firstMatch` takes that one (run 51203280170).
+    /// with the copy behind listed first, and `firstMatch` takes that one (run 51203280170). A tab's button can be there
+    /// twice too, and a plain `tap()` then fails (run 52875691409).
     private func tapInFront(_ query: XCUIElementQuery, _ label: String, file: StaticString = #filePath, line: UInt = #line) {
         let copies = query.matching(NSPredicate(format: "label == %@", label))
         let end = Date(timeIntervalSinceNow: patience)
@@ -28,10 +29,10 @@ final class FirstDropUITests: XCTestCase {
 
     /// Opens a tab and waits until it's selected. A test of one tab's screen launches on it instead (`-PoopalzTab`).
     private func openTab(_ name: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-        let tab = app.tabBars.buttons[name]
-        tab.tap()
-        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == true"), object: tab)
-        XCTAssertEqual(XCTWaiter().wait(for: [selected], timeout: patience), .completed, "the \(name) tab didn't open", file: file, line: line)
+        let tabs = app.tabBars.buttons
+        tapInFront(tabs, name, file: file, line: line)
+        let selected = tabs.matching(NSPredicate(format: "label == %@ AND isSelected == true", name)).firstMatch
+        XCTAssertTrue(selected.waitForExistence(timeout: patience), "the \(name) tab didn't open", file: file, line: line)
     }
 
     /// Saves proof screenshots when `POOPALZ_PROOF_DIR` is set (pass it as TEST_RUNNER_POOPALZ_PROOF_DIR).
@@ -279,7 +280,7 @@ final class FirstDropUITests: XCTestCase {
         proof("onboarding-duo-joined")
         app.buttons["onboarding.skipNotify"].tap()
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
-        app.tabBars.buttons["Feed"].tap()
+        tapInFront(app.tabBars.buttons, "Feed")
         XCTAssertTrue(app.descendants(matching: .any)["feed.joined"].firstMatch.waitForExistence(timeout: patience))
         proof("feed-joined")
     }
@@ -1261,7 +1262,7 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(app.buttons["bowl.shown"].waitForExistence(timeout: patience))
         app.buttons["details.done"].tap()
         XCTAssertTrue(app.buttons["details.done"].waitForNonExistence(timeout: patience))
-        app.tabBars.buttons["Feed"].tap()
+        tapInFront(app.tabBars.buttons, "Feed")
         let his = app.descendants(matching: .any)["feed.shown"]
         XCTAssertTrue(his.waitForExistence(timeout: patience))
         XCTAssertTrue(his.label.contains("Type 6"))
@@ -1381,7 +1382,7 @@ final class FirstDropUITests: XCTestCase {
         app.buttons["details.done"].tap()
         XCTAssertTrue(app.buttons["details.done"].waitForNonExistence(timeout: patience))
         XCTAssertTrue(app.buttons["wheel.howWasIt"].waitForNonExistence(timeout: patience), "closed empty, so it isn't asked again")
-        app.tabBars.buttons["Me"].tap()
+        tapInFront(app.tabBars.buttons, "Me")
         let badge = app.descendants(matching: .any)["badge.poocasso"].firstMatch
         for _ in 0..<6 where !badge.isHittable { app.swipeUp() }
         XCTAssertEqual(badge.label, "Poocasso, You drew something while you went.")
