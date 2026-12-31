@@ -85,7 +85,7 @@ jobs:
           set -euo pipefail
           for url in https://api.poopalz.com/health https://poopalz.com/version.txt https://poopalz.org/version.txt; do
             for try in {1..60}; do
-              if curl -fsS --max-time 10 "$url?$GITHUB_RUN_ID-$try" | grep -qF "$GITHUB_SHA"; then
+              if [[ "$(curl -fsS --max-time 10 "$url?$GITHUB_RUN_ID-$try" || true)" == *"$GITHUB_SHA"* ]]; then
                 echo "- $url: live at $(date -u +%T)Z" | tee -a "$GITHUB_STEP_SUMMARY"
                 continue 2
               fi
