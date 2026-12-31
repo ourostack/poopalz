@@ -6,3 +6,5 @@ web/dist/
 web/src/components/
 web/src/hooks/
 web/src/lib/
+iphone/Pages.xcodeproj/
+iphone/build/
