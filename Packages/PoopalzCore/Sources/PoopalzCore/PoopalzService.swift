@@ -58,7 +58,7 @@ public protocol PoopalzService: LockedLogService {
     /// waiting for them. Only once it has gone, so nobody is matched to a text you didn't send.
     func inviteSent(code: String, number: String?, email: String?) async throws
     /// Which of these belong to people who let pals find them: emails, and numbers such as +15552010123.
-    func findPals(_ contacts: [String]) async throws -> [FoundPal]
+    func findPals(_ contacts: [String]) async -> PalSearch
     func setFindable(_ on: Bool) async throws -> Account
     /// Hides a suggestion for good.
     func hideSuggestion(id: String) async throws
@@ -351,17 +351,20 @@ public struct HTTPPoopalzService: PoopalzService {
         _ = try await raw("POST", "/v1/invites/\(code)/sent", body: SentInvite(toHash: email.map(EmailHash.of), toPhoneHash: number.map(EmailHash.of)))
     }
 
-    public func findPals(_ contacts: [String]) async throws -> [FoundPal] {
-        var found: [FoundPal] = []
+    public func findPals(_ contacts: [String]) async -> PalSearch {
+        var search = PalSearch()
         // The server takes 50 at a time.
         for start in stride(from: 0, to: contacts.count, by: 50) {
             let some = contacts[start..<min(start + 50, contacts.count)]
             do {
                 let body: FoundBody = try await send("POST", "/v1/pals/find", body: FindBody(hashes: some.map(EmailHash.of)))
-                found += body.found
-            } catch { if found.isEmpty { throw error } else { break } }
+                search.found += body.found
+            } catch {
+                search.unchecked = Set(contacts[start...])
+                break
+            }
         }
-        return found
+        return search
     }
 
     public func setFindable(_ on: Bool) async throws -> Account { try await send("PATCH", "/v1/me", body: FindableBody(findable: on)) }

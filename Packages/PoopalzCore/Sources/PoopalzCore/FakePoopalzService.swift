@@ -128,6 +128,10 @@ public actor FakePoopalzService: PoopalzService {
 
     public func setOffline(_ offline: Bool) { self.offline = offline }
 
+    /// The next look for pals gets no answer. The one after does.
+    public func missNextSearch() { missesNextSearch = true }
+    private var missesNextSearch = false
+
     /// Signs someone else in, as when the phone's token changes hands.
     public func setAccount(_ account: Account?) { self.account = account }
 
@@ -422,11 +426,14 @@ public actor FakePoopalzService: PoopalzService {
         }, requests: requests, invites: made, asked: asked, suggestions: suggestions)
     }
 
-    public func findPals(_ contacts: [String]) async throws -> [FoundPal] {
-        try check()
-        return contacts.compactMap { contact in
-            here[contact.lowercased()].map { FoundPal(hash: EmailHash.of(contact), id: $0.id, name: $0.name, handle: $0.handle ?? "") }
+    public func findPals(_ contacts: [String]) async -> PalSearch {
+        if missesNextSearch || (try? check()) == nil {
+            missesNextSearch = false
+            return PalSearch(unchecked: Set(contacts))
         }
+        return PalSearch(found: contacts.compactMap { contact in
+            here[contact.lowercased()].map { FoundPal(hash: EmailHash.of(contact), id: $0.id, name: $0.name, handle: $0.handle ?? "") }
+        })
     }
 
     public func setFindable(_ on: Bool) async throws -> Account {

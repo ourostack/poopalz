@@ -198,9 +198,26 @@ private actor CountingProver: RequestProver {
             guard asked.contains(EmailHash.of(last)) else { return (200, Data(#"{"found":[]}"#.utf8)) }
             return (200, Data(#"{"found":[{"hash":"\#(EmailHash.of(last))","id":"u9","name":"Sam","handle":"sam"}]}"#.utf8))
         }
-        let found = try await api.findPals((100..<170).map { "+15552010\($0)" })
+        let search = await api.findPals((100..<170).map { "+15552010\($0)" })
         #expect(StubProtocol.requests.count == 2)
-        #expect(found.map(\.handle) == ["sam"])
+        #expect(search.found.map(\.handle) == ["sam"])
+        #expect(search.unchecked.isEmpty)
+    }
+
+    @Test(arguments: [0, 1, 2]) func whoeverNoAnswerCameForIsSaidToBeUnchecked(answers: Int) async throws {
+        let (api, _) = client()
+        let people = (100..<250).map { "+15552010\($0)" }
+        let first = EmailHash.of(people[0])
+        StubProtocol.handler = { request in
+            let asked = String(decoding: request.httpBody ?? Data(), as: UTF8.self)
+            guard let batch = (0..<3).first(where: { asked.contains(EmailHash.of(people[$0 * 50])) }), batch < answers else {
+                return (429, Data(#"{"error":{"code":"rate_limited","message":"Slow down."}}"#.utf8))
+            }
+            return (200, Data((batch == 0 ? #"{"found":[{"hash":"\#(first)","id":"u9","name":"Sam","handle":"sam"}]}"# : #"{"found":[]}"#).utf8))
+        }
+        let search = await api.findPals(people)
+        #expect(search.found.map(\.handle) == (answers > 0 ? ["sam"] : []))
+        #expect(search.unchecked == Set(people[(answers * 50)...]))
     }
 
     @Test func openingAnInviteSaysWhosAskingWhenThatsKnown() async throws {

@@ -68,6 +68,7 @@ private struct PickedPalsSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.ouroFoldSheetClose) private var close
     let texter: InviteTexter
+    @State private var looking = false
 
     var body: some View {
         ScrollView {
@@ -78,6 +79,20 @@ private struct PickedPalsSheet: View {
                     OuroButton("Done", variant: .plain) { close() }.accessibilityIdentifier("picked.done")
                 }
                 .padding(20)
+                if texter.picked.contains(where: \.unchecked) {
+                    OuroBanner("Couldn't check who's already here", description: "Anyone marked \"not checked\" may be on Poopalz already. You can still text them.", tone: .warning) {
+                        OuroButton("Try again", variant: .soft, size: .sm, shape: .pill, loading: looking) {
+                            looking = true
+                            Task {
+                                await texter.lookAgain()
+                                looking = false
+                            }
+                        }
+                        .accessibilityIdentifier("picked.again")
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 8)
+                }
                 ForEach(Array(texter.picked.enumerated()), id: \.element.id) { index, pick in
                     PalRow(index: index, title: pick.person.name, subtitle: subtitle(pick)) {
                         if let handle = pick.handle {
@@ -100,7 +115,7 @@ private struct PickedPalsSheet: View {
     private func invited(_ person: AppModel.Invitee) -> Bool { model.waiting.contains { model.invited[$0.code]?.contact == person.contact } }
 
     private func subtitle(_ pick: InviteTexter.Picked) -> String {
-        guard let handle = pick.handle else { return invited(pick.person) ? "Invited" : pick.person.contact }
+        guard let handle = pick.handle else { return invited(pick.person) ? "Invited" : pick.person.contact + (pick.unchecked ? " · not checked" : "") }
         return isPal(handle) ? "Already your pal" : "Already here as @\(handle)"
     }
 }

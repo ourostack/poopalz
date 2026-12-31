@@ -1,4 +1,5 @@
 import ContactsUI
+import PoopalzCore
 import Testing
 @testable import Poopalz
 
@@ -32,14 +33,43 @@ import Testing
         #expect(texter.picked.map(\.person.name) == ["Anna", "Kate"])
     }
 
+    /// One person nobody could check may be here, so they stay in the list instead of going straight to a text.
+    @Test(.timeLimit(.minutes(1)), arguments: [["Kate"], ["Anna", "Kate"]]) func aPickNobodyCouldCheckSaysSoUntilItsChecked(names: [String]) async throws {
+        let kate = Pal(id: "pal-kate", name: "Kate", handle: "kate")
+        var seed = FakePoopalzService.Seed()
+        seed.here = ["kate@example.com": kate]
+        let fake = FakePoopalzService(seed: seed)
+        let defaults = UserDefaults(suiteName: "poopalz.tests.\(UUID().uuidString)")!
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).json")
+        let model = AppModel(api: fake, tokens: MemoryTokenStore("t"), logFile: GutLogFile(url: file), defaults: defaults)
+        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        try await model.createAccount(name: "Ari", handle: "poopalz_ari")
+        await fake.missNextSearch()
+
+        let texter = InviteTexter()
+        let page = UIViewController()
+        (texter.model, texter.page) = (model, page)
+        texter.contactPicker(CNContactPickerViewController(), didSelect: names.map { Self.contact($0, email: "\($0.lowercased())@example.com") })
+        try await until { !texter.picked.isEmpty }
+        #expect(texter.picked.map(\.person.name) == names)
+        #expect(texter.picked.allSatisfy { $0.unchecked && $0.handle == nil })
+
+        await texter.lookAgain()
+        #expect(texter.picked.allSatisfy { !$0.unchecked })
+        #expect(texter.picked.map(\.handle) == names.map { $0 == "Kate" ? "kate" : nil })
+    }
+
     private func until(_ done: () -> Bool) async throws {
         while !done() { try await Task.sleep(for: .milliseconds(20)) }
     }
 
-    private static func contact(_ name: String) -> CNContact {
+    private static func contact(_ name: String) -> CNContact { contact(name, email: nil) }
+
+    private static func contact(_ name: String, email: String?) -> CNContact {
         let contact = CNMutableContact()
         contact.givenName = name
         contact.phoneNumbers = [CNLabeledValue(label: CNLabelPhoneNumberMobile, value: CNPhoneNumber(stringValue: "555-0100"))]
+        if let email { contact.emailAddresses = [CNLabeledValue(label: CNLabelHome, value: email as NSString)] }
         return contact
     }
 }

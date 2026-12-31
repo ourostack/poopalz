@@ -106,6 +106,18 @@ public struct FoundPal: Codable, Sendable, Equatable {
     }
 }
 
+/// What looking people up came to. Not found and never asked about are different answers.
+public struct PalSearch: Sendable, Equatable {
+    public var found: [FoundPal]
+    /// The contacts no answer came for.
+    public var unchecked: Set<String>
+
+    public init(found: [FoundPal] = [], unchecked: Set<String> = []) {
+        self.found = found
+        self.unchecked = unchecked
+    }
+}
+
 /// Emails, and the numbers invites are texted to, go to the API as hashes only.
 public enum EmailHash {
     public static func of(_ email: String) -> String {

@@ -1146,6 +1146,39 @@ final class FirstDropUITests: XCTestCase {
         proof("onboarding-invited")
     }
 
+    /// With no answer, the invite you pasted is kept and you're told so. It isn't called missing.
+    func testAPastedInviteNobodyCouldCheck() {
+        UIPasteboard.general.string = "https://poopalz.com/p/nina4242"
+        let app = launch(["-PoopalzOffline", "YES"])
+        let paste = app.buttons["onboarding.paste"].firstMatch
+        XCTAssertTrue(paste.waitForExistence(timeout: patience))
+        paste.tap()
+        let again = app.buttons["onboarding.paste.again"].firstMatch
+        XCTAssertTrue(again.waitForExistence(timeout: patience))
+        XCTAssertTrue(app.staticTexts["Couldn't check that invite. We've kept it, so you can try again or carry on."].exists)
+        proof("onboarding-paste-unchecked")
+    }
+
+    /// Nobody could say who's already here, so the list says that, and asks again when you want.
+    func testPicksNobodyCouldCheck() {
+        let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", "pals", "-PoopalzMissSearch", "YES"])
+        let text = app.buttons["invite.text"].firstMatch
+        XCTAssertTrue(app.buttons["pals.addButton"].firstMatch.waitForExistence(timeout: patience))
+        for _ in 0..<5 where !text.isHittable { app.swipeUp(velocity: .slow) }
+        text.tap()
+        tapInFront(app.staticTexts, "Anna Haro")
+        tapInFront(app.staticTexts, "Kate Bell")
+        tapInFront(app.buttons, "Done")
+        let again = app.buttons["picked.again"].firstMatch
+        XCTAssertTrue(again.waitForExistence(timeout: patience))
+        XCTAssertTrue(app.buttons["Text Kate an invite"].firstMatch.exists)
+        proof("invite-picked-unchecked")
+        again.tap()
+        XCTAssertTrue(app.buttons["Add Kate"].firstMatch.waitForExistence(timeout: patience))
+        XCTAssertFalse(again.exists)
+        proof("invite-picked-checked")
+    }
+
     /// Send and who gets it are on screen however big the words are. What it says is a scroll away.
     func testSendIsInReachAtTheLargestText() {
         let app = launch(["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES",

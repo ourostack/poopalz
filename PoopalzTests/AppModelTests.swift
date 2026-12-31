@@ -354,14 +354,46 @@ struct AppModelTests {
 
     @Test func aPastedInviteCountsOnlyWithAPalBehindIt() async throws {
         let model = model(FakePoopalzService(seed: .init(invites: FakePoopalzService.Seed.crowd().invites)))
-        #expect(await !model.claimInvite("groceries"))
+        #expect(await model.claimInvite("groceries") == .notFound)
         #expect(model.pendingInvite == nil)
-        #expect(await model.claimInvite("https://poopalz.com/p/nina4242"))
+        #expect(await model.claimInvite("https://poopalz.com/p/nina4242") == .found)
         #expect(model.inviter?.name == "Nina")
         #expect(model.pendingInvite == "nina4242")
         try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
         try await model.createAccount(name: "Ari", handle: "turd_ferguson")
         #expect(model.step == .duo)
+    }
+
+    @Test(arguments: ["nina4242", "goneaway"], [false, true])
+    func aPastedInviteNobodyCouldCheckIsKeptUntilItsAnswered(code: String, byHand: Bool) async throws {
+        let isReal = code == "nina4242"
+        let fake = FakePoopalzService(seed: .init(invites: FakePoopalzService.Seed.crowd().invites))
+        let model = model(fake)
+        await fake.setOffline(true)
+        #expect(await model.claimInvite("https://poopalz.com/p/\(code)") == .noAnswer)
+        #expect(model.pendingInvite == code)
+        #expect(!model.inviteIsDead, "no answer isn't a no")
+        #expect(self.model(fake).pendingInvite == code, "it's still there when the app opens again")
+        await fake.setOffline(false)
+        if byHand {
+            #expect(await model.claimInvite(code) == (isReal ? .found : .notFound))
+        } else {
+            for _ in 0..<1000 where model.inviter == nil && !model.inviteIsDead { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(model.inviteIsDead == !isReal)
+        }
+        #expect(model.inviter?.name == (isReal ? "Nina" : nil))
+        #expect(model.pendingInvite == (isReal ? code : nil))
+    }
+
+    @Test func anInviteNobodyCouldCheckStillMakesYouPalsOnceYouJoin() async throws {
+        let fake = FakePoopalzService(seed: .init(invites: FakePoopalzService.Seed.crowd().invites))
+        let model = model(fake)
+        await fake.setOffline(true)
+        #expect(await model.claimInvite("nina4242") == .noAnswer)
+        await fake.setOffline(false)
+        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
+        try await model.createAccount(name: "Ari", handle: "turd_ferguson")
+        #expect(model.pals.map(\.name) == ["Nina"])
     }
 
     @Test func anInviteWaitsUntilItsPalJoins() async throws {
@@ -1695,7 +1727,7 @@ struct AppModelTests {
         model.open(URL(string: "https://poopalz.com/p/goneaway")!)
         try await wait { await fake.heldCount == 1 }
         await fake.holdNoMoreAnswers()
-        #expect(await model.claimInvite("nina4242"))
+        #expect(await model.claimInvite("nina4242") == .found)
         #expect(model.offersInvite)
         // The link's answer comes too late to matter.
         await fake.holdAnswers(false)

@@ -307,6 +307,7 @@ final class AppModel {
                 }
             }
             if config.offline { Task { await fake.setOffline(true) } }
+            if UserDefaults.standard.bool(forKey: "PoopalzMissSearch") { Task { await fake.missNextSearch() } }
             model.watchNetwork()
             if config.seedLog { model.seedDemoLog() }
             Task {
@@ -1741,11 +1742,27 @@ final class AppModel {
         }
     }
 
-    /// An invite pasted on first run, before there's an account. False when no pal is behind it.
-    func claimInvite(_ pasted: String) async -> Bool {
-        guard let code = InviteLink.code(fromInput: pasted), let from = try? await api.inviter(code: code) else { return false }
-        (pendingInvite, inviter, inviteIsDead, asking) = (code, from, false, nil)
-        return true
+    enum InviteAnswer { case found, notFound, noAnswer }
+
+    /// An invite pasted on first run, before there's an account. With no answer it's kept, and asked about again like a
+    /// link you tapped.
+    func claimInvite(_ pasted: String) async -> InviteAnswer {
+        guard let code = InviteLink.code(fromInput: pasted) else { return .notFound }
+        let before = pendingInvite
+        do {
+            let from = try await api.inviter(code: code)
+            (pendingInvite, inviter, inviteIsDead, asking) = (code, from, false, nil)
+            return .found
+        } catch let error as PoopalzServiceError where error.isUnknownInvite {
+            if pendingInvite == code { (pendingInvite, inviter, asking) = (nil, nil, nil) }
+            return .notFound
+        } catch {
+            // Asked about already, or a newer link was tapped meanwhile.
+            guard pendingInvite != code, pendingInvite == nil || pendingInvite == before else { return .noAnswer }
+            (pendingInvite, inviter, inviteIsDead, asking) = (code, nil, false, nil)
+            Task { await resumeInvite() }
+            return .noAnswer
+        }
     }
 
     // MARK: Feed
