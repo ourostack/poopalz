@@ -27,11 +27,12 @@ struct Toilet: Page {
             Node("Heading", "\(item.id)-name", ["text": .text(item.mine ? "You" : item.from.name), "level": 2]),
             Node("Text", "\(item.id)-what", ["text": "dropped \(item.type.one) · \(timeAgo(item.at, now: now, calendar: calendar))", "tone": "muted"]),
         ]
+        let said = (item.words.map { "“\($0)”" } ?? item.ourLine).map { [Node("Text", "\(item.id)-said", ["text": .text($0)])] } ?? []
         let react = Node("Screen.Button", Self.reactID(item), ["label": .text((mine ? "Take back " : "React ") + Self.cheer.emoji)])
         return Node("Card", item.id, [:], [
             Node("Stack", "\(item.id)-row", ["direction": "horizontal", "gap": "medium"], [
                 Node("Text", "\(item.id)-poo", ["text": .text(item.chosen.emoji)]),
-                Node("Stack", "\(item.id)-words", ["gap": "small"], words + badges + (item.mine ? [] : [react])),
+                Node("Stack", "\(item.id)-words", ["gap": "small"], words + said + badges + (item.mine ? [] : [react])),
             ]),
         ])
     }
@@ -66,10 +67,14 @@ extension Toilet {
         // The host sends the time zone's name, and Swift has no zone tables here, so days turn over in UTC for now.
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .gmt
-        let felix = PersonRef(id: "felix", name: "Felix"), maya = PersonRef(id: "maya", name: "Maya")
+        let felix = PersonRef(id: "felix", name: "Felix"), maya = PersonRef(id: "maya", name: "Maya"), me = PersonRef(id: "me", name: "Sam")
         return Toilet(items: [
             FeedItem(id: "d1", from: felix, type: .stanky, at: now.addingTimeInterval(-6 * 60), mine: false,
-                     reactions: [Reaction(from: maya, emoji: "🙌", at: now.addingTimeInterval(-5 * 60))]),
-        ], me: PersonRef(id: "me", name: "You"), calendar: calendar)
+                     reactions: [Reaction(from: maya, emoji: "🙌", at: now.addingTimeInterval(-5 * 60))],
+                     words: "Open a window. Open them all."),
+            FeedItem(id: "d2", from: me, type: .baby, at: now.addingTimeInterval(-3 * 3600), mine: true,
+                     reactions: [Reaction(from: felix, emoji: "🔥", at: now.addingTimeInterval(-2 * 3600))],
+                     ourLine: "🤏 Sam did a small one. It counts! 💩"),
+        ], me: me, calendar: calendar)
     }
 }
