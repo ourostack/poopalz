@@ -40,9 +40,12 @@ test("signing up again changes nothing, and a later invite is kept if there was 
 
 test("a number we can't text is turned away, and the person is told to use their email", async () => {
   const DB = database();
-  const answer = await worker.fetch(post({ contact: "+44 20 7946 0123" }), { DB });
-  assert.equal(answer.status, 400);
-  assert.match((await answer.json()).message, /only text US and Canadian numbers.*use your email/);
+  // Britain, then the Dominican Republic and Jamaica, which start with +1 as well.
+  for (const contact of ["+44 20 7946 0123", "+1 809 555 0123", "(876) 555-0123"]) {
+    const answer = await worker.fetch(post({ contact }), { DB });
+    assert.equal(answer.status, 400, contact);
+    assert.match((await answer.json()).message, /only text US and Canadian numbers.*use your email/);
+  }
   assert.deepEqual(DB.rows(), []);
 });
 

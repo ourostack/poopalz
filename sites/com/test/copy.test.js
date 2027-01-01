@@ -22,3 +22,27 @@ for (const [name, wrong] of [["nobody is called a poop pal", NOT_OURS], ["nothin
   const found = files.flatMap((file) => readFileSync(new URL(file, root), "utf8").split("\n").flatMap((line, i) => (wrong.test(line) ? [`${file}:${i + 1} ${line.trim()}`] : [])));
   assert.deepEqual(found, []);
 });
+
+test("what strangers see is written once, and every page that says so takes it from there", () => {
+  const pages = execFileSync("git", ["ls-files", "sites/*.astro"], { cwd: root, encoding: "utf8" }).split("\n").filter(Boolean).map((file) => [file, readFileSync(new URL(file, root), "utf8")]);
+  const takes = pages.filter(([, page]) => page.includes('from "@/strangers"'));
+  assert.deepEqual(takes.map(([file]) => file.replace(/^sites\/(\w+)\/src\/pages\/(.+)\.astro$/, "$1 $2")).sort(), ["com index", "com p", "org health-privacy", "org privacy"]);
+  for (const [file, page] of takes) {
+    assert.ok(page.includes("{strangersCant}"), `${file} says what strangers can't see`);
+    assert.ok(page.includes("{strangersCan}") || page.includes("https://poopalz.org/privacy#strangers"), `${file} says what strangers can see, or links to it`);
+  }
+  assert.deepEqual(pages.filter(([, page]) => /come and go|which pal you know/.test(page)).map(([file]) => file), []);
+  // The App Store listing can't take it from there, so it has to say the same words.
+  const listing = readFileSync(new URL("distribution/app-store.json", root), "utf8");
+  const [, cant, can] = /strangersCant = "(.+)";\nexport const strangersCan = "(.+)";/.exec(readFileSync(new URL("sites/shared/strangers.ts", root), "utf8"));
+  for (const words of [`Strangers in the loo don't get ${cant}.`, `They can see ${can},`]) assert.ok(listing.includes(words), `the App Store listing says: ${words}`);
+});
+
+test("what needs medical help right away is written once, and every page that lists the cancer signs says it", () => {
+  const pages = execFileSync("git", ["ls-files", "sites/*.astro"], { cwd: root, encoding: "utf8" }).split("\n").filter(Boolean).map((file) => [file, readFileSync(new URL(file, root), "utf8")]);
+  const signs = pages.filter(([, page]) => page.includes("Losing weight without trying"));
+  assert.ok(signs.length >= 2, "the home page and the checkup page list them");
+  for (const [file, page] of signs) for (const words of ["{helpNow}", "{call911}"]) assert.ok(page.includes(words), `${file} says ${words}`);
+  const own = /coffee grounds|signs of shock|medical help right away(?!<\/strong> if you have \{helpNow\})|call 911(?! or your local emergency number if \{call911\})/i;
+  assert.deepEqual(pages.filter(([, page]) => own.test(page)).map(([file]) => file), []);
+});

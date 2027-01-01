@@ -20,7 +20,7 @@ targets:
   Pages:
     type: application
     platform: iOS
-    sources: [Sources]
+    sources: [Sources, ../parts]
     dependencies:
       - package: PoopalzPages
         product: PoopalzPages
@@ -32,7 +32,7 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         TARGETED_DEVICE_FAMILY: "1"
     info:
-      path: build/Info.plist
+      path: Pages.plist
       properties:
         CFBundleURLTypes: [{ CFBundleURLSchemes: [poopalz-pages] }] # poopalz-pages://open/toilet opens The Toilet
   PagesTests:

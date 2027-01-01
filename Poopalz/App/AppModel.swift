@@ -277,6 +277,8 @@ final class AppModel {
         /// Each account's own is this with its id on the end.
         static let tooOld = "poopalz.tooOld"
         static let toDelete = "poopalz.toDelete"
+        /// Each account's own is this with its id on the end.
+        static let findableToSend = "poopalz.findableToSend"
         /// Followed by the account id: log entries whose drops the server still has at an old time.
         static let toMove = "poopalz.toMove"
         static let pendingInvite = "poopalz.pendingInvite"
@@ -304,14 +306,14 @@ final class AppModel {
             // A drop of your own that everybody reacted to, with the longest name there can be.
             if UserDefaults.standard.bool(forKey: "PoopalzReactions") {
                 let names = [("Felix", "🙌"), ("Bartholomew Featherstone", "🙌"), ("Maya", "🙌"), ("Dana", "🙌"), ("Theo", "🔥"), ("Oren", "😂")]
-                seed.feed.insert(FeedItem(id: "d0", from: PersonRef(id: "me", name: "Ari"), type: .explosive, at: .now, mine: true, reactions: names.map {
+                seed.feed.insert(FeedItem(id: "d0", from: PersonRef(id: "me", name: "Robin"), type: .explosive, at: .now, mine: true, reactions: names.map {
                     Reaction(from: PersonRef(id: "pal-\($0.0)", name: $0.0), emoji: Chosen($0.1), at: .now)
                 }), at: 0)
             }
             // Felix reacted to your last one while you were away.
             if UserDefaults.standard.bool(forKey: "PoopalzEarlier") {
                 defaults.set(Date.distantPast, forKey: Keys.sawReactions)
-                seed.feed.append(FeedItem(id: "d9", from: PersonRef(id: "me", name: "Ari"), type: .coffee, at: .now - 4 * 3600, mine: true, reactions: [Reaction(from: PersonRef(id: "pal-felix", name: "Felix"), emoji: "😂", at: .now - 600)]))
+                seed.feed.append(FeedItem(id: "d9", from: PersonRef(id: "me", name: "Robin"), type: .coffee, at: .now - 4 * 3600, mine: true, reactions: [Reaction(from: PersonRef(id: "pal-felix", name: "Felix"), emoji: "😂", at: .now - 600)]))
             }
             if config.seedInvites {
                 let soon = Date().addingTimeInterval(-3 * 3600)
@@ -334,7 +336,7 @@ final class AppModel {
             let askedPings = UserDefaults.standard.string(forKey: "PoopalzPings")
             let pretendPings = askedPings.flatMap(Pings.init) ?? (config.skipOnboarding && askedPings != "real" ? .on : nil)
             let model = AppModel(api: fake, tokens: MemoryTokenStore("fake-token"), logFile: GutLogFile(url: dir.appendingPathComponent("gut-log.json")), defaults: defaults,
-                                 ideaBoards: config.ideasBoard.map { .service($0, at: config.ideasBase) } ?? .pretend(offline: UserDefaults.standard.bool(forKey: "PoopalzIdeasOffline")), permission: pretendPings.map { .pretend($0) } ?? .system,
+                                 ideaBoards: config.ideasBoard.map { .service($0, at: config.ideasBase) } ?? .pretend(offline: UserDefaults.standard.bool(forKey: "PoopalzIdeasOffline"), finished: UserDefaults.standard.string(forKey: "PoopalzIdeaIsIn")), permission: pretendPings.map { .pretend($0) } ?? .system,
                                  hasReadyMade: UserDefaults.standard.object(forKey: "PoopalzReadyMade") == nil ? systemHasReadyMade : UserDefaults.standard.bool(forKey: "PoopalzReadyMade"), now: fakeNow())
             // As if Shortcuts had just run it, which no test here can make it do.
             if UserDefaults.standard.bool(forKey: "PoopalzRanPooping") { defaults.set(try? JSONEncoder().encode(PoopingAskRun(at: .now, showed: true, before: nil)), forKey: Keys.ranPooping) }
@@ -342,6 +344,8 @@ final class AppModel {
             if let id = saved?.id, !model.backup.isOff(accountID: id) { model.backup.forget(accountID: id) }
             let crowd = UserDefaults.standard.integer(forKey: "PoopalzCrowd")
             if crowd > 1 { Task { await fake.setCrowd(crowd, watching: UserDefaults.standard.bool(forKey: "PoopalzWatching")) } }
+            let findableFails = UserDefaults.standard.integer(forKey: "PoopalzFindableFails")
+            if findableFails > 0 { Task { await fake.setFailNextFindable(findableFails) } }
             if let elsewhere = UserDefaults.standard.string(forKey: "PoopalzElsewhere").flatMap(FakePoopalzService.Elsewhere.init) { Task { await fake.setElsewhere(elsewhere) } }
             if UserDefaults.standard.bool(forKey: "PoopalzPicture"), let png = UIImage(named: PalPose.highFive.rawValue).flatMap(Pictures.small) {
                 Task {
@@ -374,7 +378,7 @@ final class AppModel {
                         defaults.set(true, forKey: Keys.pushAskedAtDrop)
                     }
                     model.proof = "fake-proof"
-                    let joining = Task { try? await model.createAccount(name: "Ari", handle: "poopalz_ari") }
+                    let joining = Task { try? await model.createAccount(name: "Robin", handle: "robinflush") }
                     // Joining waits for your pals, so with answers held it goes on to the app as soon as they've been asked for.
                     if config.holdAnswers { await fake.untilReadHeld() } else { await joining.value }
                     if config.seedInvites {
@@ -472,6 +476,8 @@ final class AppModel {
             saved.token = nil
             session += 1
             setAccount(saved)
+            // The account can be made and this not. Then it's asked for until it's on, as the switch said it is.
+            if findable, saved.findable == false { findableToSend = true }
             poopingOffer = hasReadyMade ? .new : nil
         } catch let error as PoopalzServiceError where error.isProofExpired {
             self.proof = nil
@@ -488,8 +494,6 @@ final class AppModel {
         telemetry.wasTold()
         telemetry.count(.signupDone)
         await acceptInvite()
-        // The account can be made and this not. Then it's asked for again, as the switch said it's on.
-        if findable, account?.findable == false { try? await setFindable(true) }
         await refreshPals()
         Task { await flushOutbox(force: true) }
         // Usually known before first run ends, so its last page is there at once. iOS can take minutes over it on a new phone, so
@@ -611,6 +615,8 @@ final class AppModel {
             loadWaiting()
             scheduleRetry()
         }
+        // It's on, from here or another phone, so there's nothing left to ask for.
+        if findableToSend == true, account?.findable == true { findableToSend = nil }
         claimLog()
     }
 
@@ -640,6 +646,7 @@ final class AppModel {
         invited = [:]
         queue = account.map { outboxFile.shelf(for: $0.id).load() } ?? Outbox()
         tooOld = account.map { defaults.integer(forKey: "\(Keys.tooOld).\($0.id)") } ?? 0
+        findableToSend = account.flatMap { defaults.object(forKey: findableToSendKey($0.id)) as? Bool }
         guard let id = account?.id else { return }
         invited = savedInvited(of: id)
     }
@@ -703,6 +710,7 @@ final class AppModel {
         rememberingWhere[id] = nil
         defaults.removeObject(forKey: toShowKey(id))
         defaults.removeObject(forKey: toDeleteKey(id))
+        defaults.removeObject(forKey: findableToSendKey(id))
         defaults.removeObject(forKey: toMoveKey(id))
         defaults.removeObject(forKey: zonesKey(id))
         forgetWaiting(of: id)
@@ -712,7 +720,31 @@ final class AppModel {
     /// Everybody gets their own board, so a half-written idea never shows to whoever signs in next.
     private func openIdeas() {
         guard isSignedIn, let ideaBoards, let id = account?.id, let code = account?.ideasCode else { return ideas = nil }
-        ideas = Ideas(words: IdeaBoards.words, store: ideaBoards.store(code).asking { [weak self] in try await self?.stillHere(id) })
+        ideas = Ideas(words: IdeaBoards.words, store: ideaBoards.store(code).openingWhereItCan().asking { [weak self] in try await self?.stillHere(id) }) { [weak self] spot in
+            if let place = IdeaPlace(rawValue: spot) { self?.show(place) }
+        }
+    }
+
+    /// Takes you to a finished idea. You pressed "Show me", the row that says it's in, or its ping.
+    private func show(_ place: IdeaPlace) {
+        switch place {
+        case .wheel: openWheel()
+        }
+    }
+
+    /// Whether there's something to say under the thing at `place`: that it was your idea, or once that it's new.
+    func hasIdea(at place: IdeaPlace) -> Bool { ideas?.landing?.spot == place.rawValue || ideas?.page?.new?.spot == place.rawValue }
+
+    /// How many places say "Your idea". Folding puts the new page up before the old one goes, and that isn't leaving.
+    @ObservationIgnored private var captions = 0
+    func captionAppeared() { captions += 1 }
+    func captionDisappeared(from place: IdeaPlace) {
+        captions -= 1
+        let ideas = ideas
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            if captions == 0 { ideas?.left(place.rawValue) }
+        }
     }
 
     /// The idea board can't know an account is gone, so another phone of yours could still put something up that nobody would
@@ -1546,6 +1578,7 @@ final class AppModel {
             if force { await sendDeletes() }
             await sendWaiting(force: force)
             await sendMoves()
+            if force { await sendFindable() }
         }
     }
 
@@ -1980,7 +2013,46 @@ final class AppModel {
 
     private func forget(_ code: String) { changeInvited(of: account?.id) { $0[code] = nil } }
 
-    func setFindable(_ on: Bool) async throws { refresh(try await api.setFindable(on)) }
+    func setFindable(_ on: Bool) async throws {
+        // Off is kept until it works, so nothing older can turn it back on. A try at on that fails leaves what you left on.
+        if !on { findableToSend = false } else if findableToSend == false { findableToSend = nil }
+        let (id, session) = (account?.id, session)
+        // One on its way goes first, so what you chose last is what stays. Someone else may have signed in by then.
+        await sendingFindable?.value
+        guard account?.id == id, self.session == session else { return }
+        tookFindable(on, try await api.setFindable(on), for: id, in: session)
+    }
+
+    /// What you chose for "Let pals find me" that the server hasn't taken yet: on, from joining, or off.
+    private(set) var findableToSend: Bool? {
+        didSet { if let id = account?.id { defaults.set(findableToSend, forKey: findableToSendKey(id)) } }
+    }
+    private func findableToSendKey(_ id: String) -> String { "\(Keys.findableToSend).\(id)" }
+
+    /// The switch says on until the server has said it's off.
+    var showsFindable: Bool { account?.findable == true || findableToSend != nil }
+
+    @ObservationIgnored private var sendingFindable: Task<Void, Never>?
+
+    /// Any failure is tried again when the app opens or the network comes back.
+    private func sendFindable() async {
+        while let sendingFindable { await sendingFindable.value }
+        guard let on = findableToSend, let id = account?.id else { return }
+        let session = session
+        let run = Task {
+            defer { sendingFindable = nil }
+            do {
+                tookFindable(on, try await api.setFindable(on), for: id, in: session)
+            } catch { noteFailure(error, for: id, in: session) }
+        }
+        sendingFindable = run
+        await run.value
+    }
+
+    private func tookFindable(_ on: Bool, _ answer: Account, for id: String?, in session: Int) {
+        refresh(answer)
+        if account?.id == id, self.session == session, findableToSend == on { findableToSend = nil }
+    }
 
     func hide(_ suggestion: Suggestion) async throws {
         try await api.hideSuggestion(id: suggestion.id)
@@ -2069,7 +2141,7 @@ final class AppModel {
     /// Somebody asked for the wheel itself, so whatever is over it goes.
     var clearsWheel = false
 
-    /// Asked for from Control Center or Siri.
+    /// Asked for from Control Center or Siri, or to see an idea that's there.
     func openWheel() {
         leavePoopingOffer()
         tab = .wheel
@@ -2593,7 +2665,7 @@ final class AppModel {
     /// Whether that page is what shows now.
     var offersPooping: Bool {
         guard isOnboarded, let poopingDropDown else { return false }
-        return PoopingAsk.offersSetUp(isNew: poopingOffer != nil, hasReadyMade: hasReadyMade, dropDown: poopingDropDown)
+        return poopingDropDown.offersPooping(isNew: poopingOffer != nil, hasReadyMade: hasReadyMade)
     }
 
     /// Whether pings show, as that page goes by it. After a restart it's what the page went by before, until the phone says, so
@@ -2620,6 +2692,9 @@ final class AppModel {
             if self.session == session, isCheckingPoopingOffer { poopingOffer = nil }
         }
     }
+
+    /// Saved as they tap, because iOS can close Poopalz before it hears it has left. The page itself turns over once they're away.
+    func goingToAddPooping() { if poopingOffer != nil { defaults.set(PoopingOffer.beenToShortcuts.rawValue, forKey: Keys.poopingOffer) } }
 
     func wentToAddPooping() { if poopingOffer != nil { poopingOffer = .beenToShortcuts } }
 
@@ -2750,7 +2825,11 @@ final class AppModel {
         noteZone()
         poopingLines.settle(at: now())
         telemetry.sendKept()
-        Task { await findIdeas() }
+        Task {
+            await findIdeas()
+            // Something new that's on the wheel now has been seen, so another look would take it down in front of you.
+            if ideas?.page?.new == nil { await ideas?.refresh() }
+        }
         await registerForPushIfAllowed()
         // Pings may have just turned out to be off.
         telemetry.sendKept()
@@ -2797,7 +2876,7 @@ final class AppModel {
     /// A few weeks of drops, for screenshots.
     func seedDemoLog() {
         guard log.entries.isEmpty else { return }
-        let types: [PooType] = [.goodOl, .perfect, .coffee, .goodOl, .pizza, .giant, .goodOl, .beer, .perfect, .spicy, .goodOl, .gassy]
+        let types: [PooType] = [.goodOl, .perfect, .coffee, .goodOl, .stanky, .giant, .goodOl, .beer, .perfect, .spicy, .goodOl, .gassy]
         let start = now()
         var demo = GutLog()
         for day in 1..<30 {
@@ -2807,7 +2886,7 @@ final class AppModel {
         }
         // London, mostly, and a trip to Paris.
         for (index, entry) in demo.entries.enumerated() { demo.setSpot(index % 6 == 0 ? [48.86, 2.35] : index % 3 == 0 ? [51.45, -0.10] : [51.51, -0.13], on: entry.id) }
-        demo.add(GutLogEntry(type: .watery, at: start.addingTimeInterval(-3 * 3600), bristol: .six))
+        demo.add(GutLogEntry(type: .watery, at: start.addingTimeInterval(-3 * 3600), bristol: .seven))
         changeLog { [demo] log in demo.entries.forEach { log.add($0) } }
     }
 }

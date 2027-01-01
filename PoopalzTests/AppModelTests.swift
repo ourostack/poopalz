@@ -121,6 +121,47 @@ struct AppModelTests {
         #expect(!model.ideasAsked)
     }
 
+    /// What's in opens where it is, with your words there until you leave. A place only a newer Poopalz has isn't offered.
+    @Test func anIdeaThatIsInOpensWhereItIs() async throws {
+        let boards = IdeaBoards { _ in
+            var store = PretendIdeas(offline: false).store
+            store.load = {
+                IdeasPage(yours: [IdeasMine(id: "hat", words: "a little hat", state: .in, spot: "wheel", unseen: true),
+                                  IdeasMine(id: "boat", words: "a boat", state: .in, spot: "a.newer.place")],
+                          others: [IdeasOther(id: "sail", words: "a sail", place: .in, spot: "a.newer.place"), IdeasOther(id: "tash", words: "a tash", place: .in, spot: "wheel")],
+                          new: IdeasNew(id: "sail", spot: "a.newer.place", name: "the sail"))
+            }
+            return store
+        }
+        let model = AppModel(api: FakePoopalzService(seed: .crowd()), tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, ideaBoards: boards)
+        await join(model)
+        let ideas = try #require(model.ideas)
+        #expect(!model.hasIdea(at: .wheel))
+        await ideas.refresh()
+        #expect(["hat", "boat", "sail", "tash"].filter(ideas.canShow) == ["hat", "tash"])
+        #expect(ideas.page?.new == nil)
+        #expect(!model.hasIdea(at: .wheel))
+        model.tab = .me
+        #expect(await ideas.open() == false)
+        #expect(model.tab == .wheel)
+        #expect(ideas.landing?.words == "a little hat")
+        #expect(model.hasIdea(at: .wheel))
+        // Folding puts the new page up before the old one goes, so your words stay. Leaving takes them down.
+        model.captionAppeared()
+        model.captionAppeared()
+        model.captionDisappeared(from: .wheel)
+        try await Task.sleep(for: .seconds(1.5))
+        #expect(model.hasIdea(at: .wheel))
+        model.captionDisappeared(from: .wheel)
+        for _ in 0..<100 where model.hasIdea(at: .wheel) { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(!model.hasIdea(at: .wheel))
+        // Somebody else's is only a way there. It isn't yours to frame.
+        model.tab = .me
+        await ideas.show("tash")
+        #expect(model.tab == .wheel)
+        #expect(ideas.landing == nil)
+    }
+
     @Test func nothingYouWriteIsLookedUpBeforeYouSendIt() {
         #expect(IdeaBoards.service("rehearsal", at: URL(string: "http://127.0.0.1:9")!).store(String(repeating: "a", count: 64)).find == nil)
     }
@@ -672,6 +713,82 @@ struct AppModelTests {
         #expect(quiet.foundBy == ["phone"])
         try await quiet.createAccount(name: "Sam", handle: "sam_s", findable: false)
         #expect(quiet.account?.findable == false)
+    }
+
+    /// The account can be made with "Let pals find me" still off, and turning it on can fail too.
+    @Test func beingFoundIsAskedForUntilItsOn() async throws {
+        let fake = FakePoopalzService()
+        let model = model(fake)
+        await fake.setFailNextFindable(3)
+        await join(model)
+        await model.flushOutbox(force: true)
+        await model.flushOutbox(force: true)
+        await model.flushOutbox(force: true)
+        #expect(model.account?.findable == true)
+    }
+
+    /// Until it's on, the switch says so, and off is one tap away. Off that fails is what's tried again, never on.
+    @Test func whatYouLeftOnCanBeTurnedOffBeforeItWorks() async throws {
+        let fake = FakePoopalzService()
+        let first = model(fake)
+        await fake.setFailNextFindable(100)
+        await join(first)
+        await first.flushOutbox(force: true)
+        // The app was closed and opened again.
+        let second = model(fake)
+        #expect(second.showsFindable)
+        await #expect(throws: PoopalzServiceError.self) { try await second.setFindable(true) }
+        #expect(second.findableToSend == true, "a tap that fails gives up on it")
+        await #expect(throws: PoopalzServiceError.self) { try await second.setFindable(false) }
+        #expect(second.showsFindable, "it says off before the server does")
+        await fake.setFailNextFindable(0)
+        let third = model(fake)
+        await third.flushOutbox(force: true)
+        #expect(try await fake.me().findable == false, "it was turned on after you chose off")
+        #expect(!third.showsFindable)
+    }
+
+    @Test func offThatFailsIsTriedAgain() async throws {
+        let fake = FakePoopalzService()
+        let model = model(fake)
+        await join(model)
+        await fake.setFailNextFindable(1)
+        await #expect(throws: PoopalzServiceError.self) { try await model.setFindable(false) }
+        #expect(model.showsFindable)
+        await model.flushOutbox(force: true)
+        #expect(try await fake.me().findable == false)
+        #expect(!model.showsFindable)
+    }
+
+    @Test func turningItOffGoesAfterATryOnItsWay() async throws {
+        let fake = FakePoopalzService()
+        let model = model(fake)
+        await fake.setFailNextFindable(1)
+        await fake.holdNextFindable()
+        await join(model)
+        try await wait { await fake.heldCount == 1 }
+        let off = Task { try await model.setFindable(false) }
+        try await wait { model.findableToSend == false }
+        await fake.answerOne()
+        try await off.value
+        #expect(try await fake.me().findable == false)
+        #expect(model.account?.findable == false)
+    }
+
+    /// Whoever signs in next on this phone doesn't get what you chose.
+    @Test func whatYouChooseIsNotSentOnceYouSignOut() async throws {
+        let fake = FakePoopalzService()
+        let model = model(fake)
+        await fake.setFailNextFindable(1)
+        await fake.holdNextFindable()
+        await join(model)
+        try await wait { await fake.heldCount == 1 }
+        let off = Task { try await model.setFindable(false) }
+        try await wait { model.findableToSend == false }
+        await model.signOut()
+        await fake.answerOne()
+        try await off.value
+        #expect(try await fake.me().findable == true, "it was sent after you signed out")
     }
 
     @Test func aBlockedPalLeavesTheFeed() async throws {
@@ -2141,9 +2258,10 @@ struct AppModelTests {
         #expect(first.isOnboarded && first.offersPooping)
         await first.letPoopingDropDown()
         #expect(phone.asked == 1)
-        first.wentToAddPooping()
+        first.goingToAddPooping()
+        #expect(first.poopingOffer == .add, "the page doesn't change while it's still in front")
 
-        // iOS closed Poopalz while they were in Shortcuts.
+        // iOS closed Poopalz while they were in Shortcuts, before it had heard it was in the background.
         let second = model(phone, on: fake)
         #expect(second.offersPooping && !second.isCheckingPoopingOffer, "it's there at once")
         await second.cameToFront()
@@ -2858,6 +2976,7 @@ struct AppModelTests {
         await fake.holdAnswers(true)
         let dropping = Task { await model.drop(.coffee, to: .pals(["pal-felix"])) }
         try await wait { await fake.heldCount == 1 }
+        await model.logSaved()
         let relaunched = self.model(fake)
         #expect(relaunched.outbox.items.map(\.audience) == [.pals(["pal-felix"])])
         await fake.holdAnswers(false)
@@ -2875,6 +2994,7 @@ struct AppModelTests {
         await fake.holdAnswers(true)
         let dropping = Task { await model.drop(.coffee, to: .all) }
         try await wait { await fake.heldCount == 1 }
+        await model.logSaved()
         let relaunched = self.model(fake)
         #expect(relaunched.outbox.count == 1)
         await relaunched.flushOutbox(force: true)

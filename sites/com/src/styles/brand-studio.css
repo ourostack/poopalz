@@ -2,7 +2,9 @@
 :root { --caramel: #9b6c47; --body-dark: #693f19; --body-low: #7c522e; --cocoa: #441400; --teal: #61afae; --spring: cubic-bezier(.34, 1.56, .64, 1); }
 
 .toc { display: flex; flex-wrap: wrap; gap: calc(var(--spacing) * 1) calc(var(--spacing) * 5); margin-bottom: calc(var(--spacing) * 6); }
-.toc a, .files a, .card a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+.toc a, .files a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+/* A link in a caption is as easy to tap, and its padding doesn't push its line down. */
+.card a { padding-block: calc((var(--spacing) * 11 - 1lh) / 2); }
 .hero-stage :is(img, svg), .stage svg, .loop svg { display: block; width: 100%; height: auto; overflow: visible; }
 
 /* Cards of one kind, as many across as fit. */
@@ -14,15 +16,19 @@
 .tiles .card { padding: min(calc(var(--spacing) * 5), 6.25vw); font-size: min(1rem, 11.5vw); }
 .tiles .card > :last-child { margin-bottom: 0; }
 .card img { width: 100%; }
+/* One box for every pose, so a wider picture doesn't lift its card's title above the others. */
+.tiles .card > img { aspect-ratio: 348 / 300; object-fit: contain; }
 .card > b, .card > span { display: block; }
 .plate { display: grid; place-items: center; min-height: 11.5rem; margin-bottom: calc(var(--spacing) * 4); padding: calc(var(--spacing) * 5); border-radius: var(--radius-ouro-lg); background: var(--background); overflow: hidden; }
 .plate img { width: min(100%, 18.75rem); }
 .plate-cocoa { background: var(--cocoa); }
 .plate-bodydark, .on-brown img { background: var(--body-dark); }
-.clear-box { padding: calc(min(100%, 15rem) * .116); outline: 2px dashed var(--teal); }
-.clear-box img { width: min(100%, 15rem); }
+.on-brown img { margin-bottom: calc(var(--spacing) * 2); border-radius: var(--radius-ouro-lg); }
+/* 81% leaves room for the padding, half the wordmark's height, on both sides. */
+.clear-box { --mark: min(81%, 15rem); box-sizing: content-box; width: var(--mark); padding: calc(var(--mark) * .116); outline: 2px dashed var(--teal); }
+.clear-box img { display: block; width: 100%; }
 .sizes { grid-auto-flow: column; justify-content: center; gap: calc(var(--spacing) * 5); }
-.sizes .s120 { width: 120px; } .sizes .s48 { width: 48px; } .sizes .s24 { width: 24px; }
+.sizes .s120 { width: 120px; } .sizes .s48 { width: 48px; border-radius: 22%; outline: 1px solid var(--input); } .sizes .s24 { width: 24px; }
 
 /* The shadow one of these warns against would spill past its card's corner. */
 .dont { overflow: hidden; }
@@ -35,11 +41,11 @@
 .x-shadow { filter: drop-shadow(3px 3px 0 var(--teal)) drop-shadow(0 12px 10px rgba(0, 0, 0, .45)); }
 .no-emoji { display: grid; place-items: center; aspect-ratio: 348 / 300; font-size: 1.875rem; font-weight: 800; color: var(--muted-foreground); }
 
-.sw { box-sizing: border-box; width: 100%; height: 100%; border: 0; color: inherit; font: inherit; text-align: start; cursor: copy; outline-offset: 2px; }
+.sw { display: flex; flex-direction: column; align-items: flex-start; box-sizing: border-box; width: 100%; height: 100%; border: 0; color: inherit; font: inherit; text-align: start; cursor: copy; outline-offset: 2px; }
 .sw:focus-visible { outline: 2px solid var(--ring); }
-.sw .chip { height: min(5rem, 29vw); margin-bottom: calc(var(--spacing) * 4); border: 1px solid var(--border); border-radius: var(--radius-ouro-lg); }
+.sw .chip { flex: none; width: 100%; height: min(5rem, 29vw); margin-bottom: calc(var(--spacing) * 4); border: 1px solid var(--border); border-radius: var(--radius-ouro-lg); }
 .c-cream { background: var(--background); } .c-brown { background: var(--primary); } .c-cocoa { background: var(--cocoa); } .c-caramel { background: var(--caramel); }
-.c-ink { background: #1f140c; } .c-teal { background: var(--teal); } .c-sand { background: var(--border); } .c-bodydark { background: var(--body-dark); } .c-bodylow { background: var(--body-low); }
+.c-ink { background: #1f140c; } .c-text { background: var(--foreground); } .c-link { background: var(--link); } .c-tan { background: #d9a272; } .c-teal { background: var(--teal); } .c-sand { background: var(--border); } .c-bodydark { background: var(--body-dark); } .c-bodylow { background: var(--body-low); }
 .body-ramp, .rows { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin: 0 0 calc(var(--spacing) * 4); padding: 0; border-radius: var(--radius-ouro-lg); overflow: hidden; list-style: none; }
 .body-ramp span { padding: calc(var(--spacing) * 5) min(calc(var(--spacing) * 5), 7vw); color: var(--primary-foreground); font-size: min(1.25rem, 12vw); font-weight: 800; }
 .rows li { margin: 0; padding: calc(var(--spacing) * 5) calc(var(--spacing) * 1); text-align: center; font-size: 1.25rem; font-weight: 800; }

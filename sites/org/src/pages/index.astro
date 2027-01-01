@@ -1,6 +1,7 @@
 ---
 import Site from "@/layouts/Site.astro";
 import { Button } from "@/components/ouro/button/button";
+import { call911, helpNow } from "@/urgent";
 import "../styles/site.css";
 ---
 <Site
@@ -18,69 +19,84 @@ import "../styles/site.css";
     <h2 id="hard-h">On the hard side</h2>
     <ul><li><svg viewBox="0 0 120 60" aria-hidden="true"><circle cx="21.6" cy="33.0" r="10.6"/><circle cx="50.4" cy="25.2" r="11.5"/><circle cx="79.2" cy="34.8" r="9.6"/><circle cx="103.2" cy="26.4" r="8.6"/></svg>Separate hard lumps</li><li><svg viewBox="0 0 120 60" aria-hidden="true"><circle cx="16.8" cy="30.0" r="13.8"/><circle cx="34.2" cy="30.0" r="11.7"/><circle cx="51.6" cy="30.0" r="13.8"/><circle cx="69.0" cy="30.0" r="11.7"/><circle cx="86.4" cy="30.0" r="13.8"/><circle cx="103.8" cy="30.0" r="11.7"/></svg>Lumpy and <span class="keep">sausage-shaped</span></li></ul>
     <p>Hard, lumpy poo is a sign of constipation. Too little fiber, water or moving around can cause it.<sup><a href="#s2" aria-label="Source 2">2</a></sup> <sup><a href="#s3" aria-label="Source 3">3</a></sup></p>
-    <p>See a doctor if it doesn't get better with changes at home. Go right away if there's blood, your belly hurts all the time, you can't pass gas, you're throwing up, you have a fever or lower back pain, or you're losing weight without trying.<sup><a href="#s3" aria-label="Source 3">3</a></sup></p>
+    <p>See a doctor if it doesn't get better with changes at home, or colon or rectal cancer runs in your family. Go right away if there's blood, your belly hurts all the time, you can't pass gas, you're throwing up, you have a fever or lower back pain, or you're losing weight without trying.<sup><a href="#s3" aria-label="Source 3">3</a></sup></p>
   </section>
   <section aria-labelledby="mid-h">
     <h2 id="mid-h">In the comfy middle</h2>
     <ul><li><svg viewBox="0 0 120 60" aria-hidden="true"><rect x="7.199999999999999" y="19.2" width="105.6" height="21.599999999999998" rx="10.799999999999999"/><path class="crack" stroke-width="2" stroke-linecap="round" d="M33.6 21.6 l3 6"/><path class="crack" stroke-width="2" stroke-linecap="round" d="M55.2 21.6 l3 6"/><path class="crack" stroke-width="2" stroke-linecap="round" d="M76.8 21.6 l3 6"/><path class="crack" stroke-width="2" stroke-linecap="round" d="M96.0 21.6 l3 6"/></svg>Sausage with cracks</li><li><svg viewBox="0 0 120 60" aria-hidden="true"><path class="snake" stroke-width="16.8" stroke-linecap="round" d="M12.0 36.0 C42.0 6.0 72.0 57.0 108.0 25.2"/></svg>Smooth and soft, like a snake</li><li><svg viewBox="0 0 120 60" aria-hidden="true"><ellipse cx="24.0" cy="31.2" rx="15" ry="11"/><ellipse cx="57.6" cy="27.0" rx="16" ry="12"/><ellipse cx="94.8" cy="33.0" rx="15" ry="11"/></svg>Soft blobs with clear edges</li></ul>
     <p>Not hard, not loose.<sup><a href="#s2" aria-label="Source 2">2</a></sup> If this is you most days, carry on.</p>
-    <p>How often is up to your body. Fewer than three a week can be constipation,<sup><a href="#s3" aria-label="Source 3">3</a></sup> and three or more loose, watery ones in a day is diarrhea.<sup><a href="#s4" aria-label="Source 4">4</a></sup></p>
+    <p>How often is up to your body. Fewer than three a week can be constipation.<sup><a href="#s3" aria-label="Source 3">3</a></sup></p>
     <p>What's worth knowing is your own normal, so you notice when it changes.</p>
   </section>
   <section aria-labelledby="loose-h">
     <h2 id="loose-h">On the loose side</h2>
     <ul><li><svg viewBox="0 0 120 60" aria-hidden="true"><path stroke="none" d="M50.5 30.0 L44.1 36.2 L41.6 43.1 L35.1 46.9 L28.1 43.5 L19.0 45.3 L19.8 35.5 L11.8 30.0 L18.5 23.9 L20.7 16.8 L27.4 13.3 L34.3 16.4 L43.3 14.8 L42.6 24.5 Z"/><path stroke="none" d="M92.0 27.6 L82.7 33.9 L83.6 45.1 L73.2 43.2 L65.2 46.9 L57.5 42.8 L54.9 34.7 L47.3 27.6 L56.4 21.3 L55.6 10.0 L66.1 12.1 L74.0 8.1 L81.6 12.6 L84.5 20.4 Z"/><path stroke="none" d="M116.2 34.8 L113.4 39.7 L112.6 46.6 L105.4 44.6 L99.8 49.9 L96.5 43.2 L90.7 40.8 L90.3 34.8 L92.8 29.8 L93.8 23.0 L101.0 25.0 L106.7 19.7 L109.8 26.5 L115.8 28.7 Z"/></svg>Mushy, fluffy pieces</li><li><svg viewBox="0 0 120 60" aria-hidden="true"><path opacity=".7" d="M8 40 C10 30 24 34 34 31 S56 27 68 31 S96 28 108 34 S116 46 100 48 S72 46 58 50 S30 47 20 48 S6 46 8 40 Z"/><circle opacity=".7" cx="36" cy="18" r="3.5"/><circle opacity=".7" cx="80" cy="15" r="4.5"/></svg>Watery, no solid pieces</li></ul>
     <p>Three or more loose, watery ones in a day is diarrhea. Stomach bugs, food poisoning and some medicines can cause it.<sup><a href="#s4" aria-label="Source 4">4</a></sup></p>
-    <p>See a doctor if it lasts more than two days, or more than one for a child. Call right away if there's blood, it's black, it hurts a lot, you keep throwing up, you have a high fever, or you're drying out: very thirsty, dizzy, hardly peeing. For a baby, don't wait at all.<sup><a href="#s4" aria-label="Source 4">4</a></sup></p>
+    <p>Call a doctor right away if it lasts more than two days (one for a child), you go six or more times a day, there's blood or pus, it hurts a lot, you keep throwing up, you have a high fever, you're unusually irritable or have no energy, or you're drying out: very thirsty, dizzy, hardly peeing. For any child, don't hesitate to call. For a baby, don't wait at all.<sup><a href="#s4" aria-label="Source 4">4</a></sup></p>
+    <p>Black? Do what the red box says.<sup><a href="#s5" aria-label="Source 5">5</a></sup></p>
   </section>
 </div>
 
-<div class="pairs">
 <section aria-labelledby="doctor-h">
   <h2 id="doctor-h">When to see a doctor</h2>
-  <p>The cards above are about an everyday bout of constipation or diarrhea. These are the signs the American Cancer Society says can mean colorectal cancer, so see a doctor if you notice any of them:<sup><a href="#s5" aria-label="Source 5">5</a></sup></p>
+  <div class="urgent" role="note">
+    <p><strong>Get medical help right away</strong> if you have {helpNow}. Call 911 or your local emergency number if {call911}.<sup><a href="#s5" aria-label="Source 5">5</a></sup></p>
+  </div>
+  <div class="signs">
+  <div>
+  <p>The cards above are about an everyday bout of constipation or diarrhea. These are the signs the American Cancer Society says can mean colorectal cancer, so see a doctor right away if you notice any of them:<sup><a href="#s6" aria-label="Source 6">6</a></sup></p>
   <ul>
     <li>A change in how you go that lasts more than a few days: diarrhea, constipation or narrower poo</li>
     <li>Feeling like you need to go, even after you have</li>
     <li>Bright red blood from your bottom</li>
-    <li>Blood in your poo, which can make it dark brown or black</li>
+    <li>Blood in your poo, which can make it dark brown or black. If it's black, don't wait: do what the box above says</li>
     <li>Cramping or belly pain</li>
     <li>Weakness and tiredness</li>
     <li>Losing weight without trying</li>
   </ul>
-  <p>Usually it's something else, like an infection or hemorrhoids. Still, see your doctor right away, so you know.<sup><a href="#s5" aria-label="Source 5">5</a></sup> <a href="/checkup">More about the signs, and what can't wait</a>.</p>
+  </div>
+  <div>
+  <p>Many of these can come from something else, like an infection or hemorrhoids. A doctor can tell you which.<sup><a href="#s6" aria-label="Source 6">6</a></sup> <a href="/checkup">More about the signs</a>.</p>
+  <p>Red poo, or any blood at all? <a href="/checkup#blood">Call your doctor right away</a>.<sup><a href="#s7" aria-label="Source 7">7</a></sup> A lot of blood can't wait: do what the box above says.<sup><a href="#s5" aria-label="Source 5">5</a></sup></p>
+  <p>Got diarrhea, and you're pregnant, over 65, on antibiotics or have a weak immune system? Keep in touch with your doctor.<sup><a href="#s4" aria-label="Source 4">4</a></sup></p>
+  <p>Pale or clay-colored poo isn't one of those signs, but it's <a href="/checkup#pale">worth a call to your doctor</a> if it lasts several days.<sup><a href="#s8" aria-label="Source 8">8</a></sup> If your skin or eyes look yellow, don't wait: call now.<sup><a href="#s9" aria-label="Source 9">9</a></sup></p>
+  </div>
+  </div>
 </section>
 <section aria-labelledby="talk-h">
   <h2 id="talk-h">Poop talk saves lives</h2>
   <p>Embarrassment keeps people from mentioning a change, and from getting screened. If it's easy to laugh about, it's easier to talk about.</p>
   <ul class="facts">
-    <li><strong>Under 50</strong><span>Colorectal cancer is now the most common cause of cancer death in people this young.<sup><a href="#s6" aria-label="Source 6">6</a></sup></span></li>
-    <li><strong>3% a year</strong><span>How fast it's rising among people aged 20 to 49.<sup><a href="#s6" aria-label="Source 6">6</a></sup></span></li>
-    <li><strong>45</strong><span>When screening should start if you're at average risk.<sup><a href="#s7" aria-label="Source 7">7</a></sup></span></li>
+    <li><strong>Under 50</strong><span>Colorectal cancer is now the most common cause of cancer death in people this young.<sup><a href="#s10" aria-label="Source 10">10</a></sup></span></li>
+    <li><strong>3% a year</strong><span>How fast it's rising among people aged 20 to 49.<sup><a href="#s10" aria-label="Source 10">10</a></sup></span></li>
+    <li><strong>45</strong><span>When screening should start if you're at average risk.<sup><a href="#s11" aria-label="Source 11">11</a></sup></span></li>
   </ul>
-  <p>Some of the tests can be done at home. <a href="/45">Join the 45 Club</a>.</p>
+  <p>Some of the tests can be done at home. <a href="/45">See which</a>.</p>
 </section>
-</div>
 
-<section class="split" aria-labelledby="app-h">
-  <picture><source srcset="/img/app/details-night.webp" media="(prefers-color-scheme: dark)"><img class="shot" src="/img/app/details.webp" alt="A poo in the private log: its shape, anything you noticed and what you had the day before" width="750" height="1631"></picture>
+<section class="split picture-first" aria-labelledby="app-h">
   <div>
     <h2 id="app-h">Know your own normal</h2>
-    <p class="ouro-lede">Poopalz is a silly app with a serious side. Tell your pals you've gone, and add the shape and color to your private log if you like.</p>
+    <p class="ouro-lede">Poopalz is a silly app with a serious side. Tell your pals you've gone, or keep it to yourself. Add the shape and color to your private log if you like.</p>
     <p>When something changes, you'll have something real to show a doctor. Your phone locks the details you add, and we can't read them. <a href="/privacy">How that works</a>.</p>
     <p><Button size="lg" href="https://poopalz.com/#get">Get Poopalz</Button></p>
     <p>Free, for iPhone. On Android? <a href="https://poopalz.com/android">Hear when it's ready</a>.</p>
   </div>
+  <picture><source srcset="/img/app/details-night.webp" media="(prefers-color-scheme: dark)"><img class="shot" src="/img/app/details.webp" alt="A poo in the private log: its shape, anything you noticed and what you had the day before" width="750" height="1631"></picture>
 </section>
 
 <h2 id="sources">Sources</h2>
 <ol class="small">
   <li id="s1"><a href="https://pubmed.ncbi.nlm.nih.gov/9299672/">Lewis SJ, Heaton KW. “Stool form scale as a useful guide to intestinal transit time.” Scandinavian Journal of Gastroenterology, 1997</a></li>
   <li id="s2"><a href="https://pubmed.ncbi.nlm.nih.gov/27144627/">Mearin F and others. “Bowel Disorders.” Gastroenterology, 2016</a>: the Rome IV paper that groups types 1 and 2 as hard, and 6 and 7 as loose</li>
-  <li id="s3"><a href="https://www.niddk.nih.gov/health-information/digestive-diseases/constipation/symptoms-causes">National Institute of Diabetes and Digestive and Kidney Diseases (NIH), Symptoms &amp; Causes of Constipation</a></li>
+  <li id="s3"><a href="https://www.niddk.nih.gov/health-information/digestive-diseases/constipation/symptoms-causes">National Institute of Diabetes and Digestive and Kidney Diseases (NIDDK), part of the NIH, Symptoms &amp; Causes of Constipation</a></li>
   <li id="s4"><a href="https://www.niddk.nih.gov/health-information/digestive-diseases/diarrhea/symptoms-causes">NIDDK, Symptoms &amp; Causes of Diarrhea</a></li>
-  <li id="s5"><a href="https://www.cancer.org/cancer/types/colon-rectal-cancer/detection-diagnosis-staging/signs-and-symptoms.html">American Cancer Society, Colorectal Cancer Signs and Symptoms</a></li>
-  <li id="s6"><a href="https://www.cancer.org/research/acs-research-news/colorectal-cancer-drops-in-older-adults-and-rises-in-young-ones.html">American Cancer Society, “Colorectal cancer drops in older adults and rises in young ones” (March 2, 2026)</a></li>
-  <li id="s7"><a href="https://www.uspreventiveservicestaskforce.org/uspstf/recommendation/colorectal-cancer-screening">US Preventive Services Task Force, Colorectal Cancer: Screening (May 18, 2021)</a></li>
+  <li id="s5"><a href="https://www.niddk.nih.gov/health-information/digestive-diseases/gastrointestinal-bleeding/symptoms-causes">NIDDK, Symptoms &amp; Causes of GI Bleeding</a></li>
+  <li id="s6"><a href="https://www.cancer.org/cancer/types/colon-rectal-cancer/detection-diagnosis-staging/signs-and-symptoms.html">American Cancer Society, Colorectal Cancer Signs and Symptoms</a></li>
+  <li id="s7"><a href="https://medlineplus.gov/ency/article/003130.htm">MedlinePlus, Black or tarry stools</a></li>
+  <li id="s8"><a href="https://medlineplus.gov/ency/article/003129.htm">MedlinePlus, Stools: pale or clay-colored</a></li>
+  <li id="s9"><a href="https://medlineplus.gov/ency/article/000210.htm">MedlinePlus, Jaundice</a></li>
+  <li id="s10"><a href="https://www.cancer.org/research/acs-research-news/colorectal-cancer-drops-in-older-adults-and-rises-in-young-ones.html">American Cancer Society, “Colorectal cancer drops in older adults and rises in young ones” (March 2, 2026)</a></li>
+  <li id="s11"><a href="https://www.uspreventiveservicestaskforce.org/uspstf/recommendation/colorectal-cancer-screening">US Preventive Services Task Force, Colorectal Cancer: Screening (May 18, 2021)</a></li>
 </ol>
 </Site>

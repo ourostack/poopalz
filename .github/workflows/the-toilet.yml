@@ -1,32 +1,58 @@
 name: Pages drawn natively
 
-# The pages in Packages/PoopalzPages on iPhone, Android and the web: each is built, a reaction is pressed, and pictures are kept.
+# The pages in Packages/PoopalzPages on iPhone, Android and the web: each is built and pressed, and pictures are kept.
+#
+# The branch rules require the rules, the web and Android, so a page can't merge before it has been pressed there. They skip
+# themselves on a pull request that changes nothing they read, which counts as passed. iPhone isn't required: a Mac can take
+# an hour or more to come free. When it keeps failing on main, auto-revert.yml opens an issue.
 on:
   pull_request:
-    paths: &paths [Packages/PoopalzPages/**, Packages/PoopalzCore/Package.swift, Packages/PoopalzCore/Sources/PoopalzRules/**, pages/**, sites/app/**, .github/workflows/the-toilet.yml]
   push:
     branches: [main]
-    paths: *paths
+    paths: [Packages/PoopalzPages/**, Packages/PoopalzLog/**, api/test/log-vectors.json, Packages/PoopalzCore/Package.swift, Packages/PoopalzCore/Sources/PoopalzRules/**, pages/**, sites/app/**, .github/actions/select-xcode/**, .github/workflows/the-toilet.yml]
 
 permissions:
   contents: read
 
+# A new push to a pull request ends its old run. On main each push has its own, so none of them ends another's.
 concurrency:
-  group: the-toilet-${{ github.event.pull_request.number || github.ref }}
+  group: the-toilet-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Did the shared pages change?
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      pages: ${{ steps.look.outputs.pages }}
+    steps:
+      # A pull request is checked out as its merge with main, so its first parent is main.
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 2 }
+      - id: look
+        env:
+          READS: Packages/PoopalzPages Packages/PoopalzLog api/test/log-vectors.json Packages/PoopalzCore/Package.swift Packages/PoopalzCore/Sources/PoopalzRules pages sites/app .github/actions/select-xcode .github/workflows/the-toilet.yml
+        run: |
+          # Only a clear no skips them. If this can't tell, they run.
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- $READS; then echo "pages=no" | tee -a "$GITHUB_OUTPUT"; fi
+
   rules:
-    name: Pages' rules
+    name: Shared pages (rules)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.pages != 'no' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - run: pages/swift.sh
       - run: swift test --build-system native --package-path Packages/PoopalzPages
+      - run: swift test --build-system native --package-path Packages/PoopalzLog
 
   web:
-    name: Web
+    name: Shared pages (web)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.pages != 'no' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -35,6 +61,11 @@ jobs:
         with: { node-version: 24 }
       - run: pages/swift.sh wasm
       - run: sites/app/build.sh
+      - name: Lock and open the log in WebAssembly
+        run: |
+          swift build --build-tests --build-system native --package-path Packages/PoopalzLog --scratch-path .build/log-wasm --swift-sdk swift-6.4.4-RELEASE_wasm
+          wasmkit run --dir / .build/log-wasm/debug/PoopalzLogPackageTests.xctest --testing-library swift-testing 2>&1 | tee said.txt
+          grep -q 'Test run with [1-9].* passed' said.txt
       - name: Press a reaction
         working-directory: sites/app
         run: |
@@ -48,7 +79,9 @@ jobs:
           retention-days: 14
 
   android:
-    name: Android
+    name: Shared pages (Android)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.pages != 'no' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -67,6 +100,7 @@ jobs:
         run: |
           pages/look.sh android
           pages/android/swift.sh x86_64
+          pages/android/locks.sh build
           cd pages/android && ./gradlew --no-daemon -q :app:assembleRelease :press:assemblePress
       - name: Let the emulator use the machine's own virtual processor
         run: |
@@ -80,7 +114,7 @@ jobs:
           profile: pixel_4
           emulator-boot-timeout: 600
           emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash pages/android/press.sh
+          script: bash pages/android/locks.sh run && bash pages/android/press.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -89,12 +123,22 @@ jobs:
           retention-days: 14
 
   iphone:
-    name: iPhone
-    runs-on: macos-26
+    name: Shared pages (iPhone)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.pages != 'no' }}
+    runs-on: ${{ github.ref == 'refs/heads/main' && 'macos-26' || 'macos-latest' }}
     timeout-minutes: 45
+    # Pushes to main can come faster than a Mac does, so they take turns with one, and each gets its pictures.
+    concurrency:
+      group: the-toilet-iphone-${{ github.event.pull_request.number || github.ref }}
+      queue: max
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/select-xcode
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Lock and open the log, and let today's app open it
+        run: swift test --package-path Packages/PoopalzLog
       - name: Install XcodeGen
         run: |
           curl -fsSL --retry 5 -o "$RUNNER_TEMP/install-xcodegen.sh" \
@@ -107,4 +151,14 @@ jobs:
         with:
           name: iphone
           path: pages/iphone/pictures
+          retention-days: 14
+      # What was on the screen when a press failed, in words and as a film.
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: iphone-failed
+          path: |
+            pages/iphone/build/*Tests/*.txt
+            pages/iphone/build/*Tests/*.mp4
+          if-no-files-found: ignore
           retention-days: 14

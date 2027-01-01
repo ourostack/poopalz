@@ -99,13 +99,10 @@ sup { line-height: 0; }
 }
 
 /* Side by side where they fit, stacked where they don't. */
-.split, .thirds, .pairs { display: grid; gap: calc(var(--spacing) * 8) calc(var(--spacing) * 16); align-items: center; }
+.split, .thirds { display: grid; gap: calc(var(--spacing) * 8) calc(var(--spacing) * 16); align-items: center; }
 .split { grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); }
-.pairs { grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); align-items: start; gap: calc(var(--spacing) * 12) calc(var(--spacing) * 16); }
-.split > *, .thirds > *, .pairs > * { min-width: 0; }
-.split > :not(img, picture, figure), .pairs > * { container-type: inline-size; }
-.pairs > * > :first-child { margin-top: 0; }
-.pairs { margin-top: calc(var(--spacing) * 12); }
+.split > *, .thirds > * { min-width: 0; }
+.split > :not(img, picture, figure) { container-type: inline-size; }
 
 /* A real picture of the app: the whole screen, since a cut one with a phone's round corners looks broken. */
 .shot { display: block; width: 100%; max-width: 20rem; height: auto; margin-inline: auto; border: 1px solid var(--border); border-radius: var(--radius-ouro-4xl); }

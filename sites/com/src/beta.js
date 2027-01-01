@@ -66,8 +66,10 @@ async function readSignup(request, env, { thanks, read, bad }) {
   return { who, invite: /^[A-Za-z0-9_-]{1,64}$/.exec(body.invite ?? "")?.[0]?.toLowerCase() ?? null };
 }
 
+/** Countries that share +1 but cost far more to text, and 900 numbers: the list behind `canText` in ourostack/app-services, which signs people in. */
+const NOT_US_OR_CANADA = /^\+1(242|246|264|268|284|345|441|473|649|658|664|721|758|767|784|809|829|849|868|869|876|900)/;
 /** An email address, or a number we can text: US and Canadian ones so far. */
-const reachable = (contact) => (contact?.includes("@") || contact?.startsWith("+1") ? contact : null);
+const reachable = (contact) => (contact?.includes("@") || (contact?.startsWith("+1") && !NOT_US_OR_CANADA.test(contact)) ? contact : null);
 
 /** The Android list. The answer is the same for someone who's already on it. */
 export async function handleWaitlist(request, env) {

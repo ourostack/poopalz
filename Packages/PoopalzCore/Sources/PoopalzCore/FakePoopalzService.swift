@@ -187,8 +187,8 @@ public actor FakePoopalzService: PoopalzService {
     public var heldBackupCount: Int { heldBackups.count }
 
     /// Holds the answers to reading the locked log, and saves on their way in, until it's turned off or `limit` is up, so a test
-    /// that waits for one fails instead of hanging.
-    public func holdBackups(_ on: Bool, limit: Duration = .seconds(20)) {
+    /// that waits for one fails instead of hanging. A busy Mac can stop every test for most of a minute, so the limit is far longer (#471).
+    public func holdBackups(_ on: Bool, limit: Duration = .seconds(300)) {
         holdingBackups = on
         guard on else { return letBackupsGo() }
         Task {
@@ -325,13 +325,23 @@ public actor FakePoopalzService: PoopalzService {
         return offline ? nil : 202
     }
 
-    public func createAccount(name: String, handle: String, proof: String, findable: Bool = false) async throws -> Account {
+    private var failNextFindable = 0
+    /// The next few tries at letting pals find someone don't work. Joining goes on without it, as on the server.
+    public func setFailNextFindable(_ count: Int) { failNextFindable = count }
+
+    private var holdsNextFindable = false
+    /// The next change to whether pals can find you waits on its way in, until `answerOne`. Later ones don't.
+    public func holdNextFindable() { holdsNextFindable = true }
+
+    public func createAccount(name: String, handle: String, proof: String, findable asked: Bool = false) async throws -> Account {
         try check(signedIn: false)
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw PoopalzServiceError.api(status: 400, code: "invalid_name", message: "Pick a name first.") }
         // Making an account uses the sign-in up.
         guard account == nil else { throw PoopalzServiceError.api(status: 401, code: "proof_expired", message: "You already have an account. Sign in again to open it.") }
         try checkFree(handle)
+        let findable = asked && failNextFindable == 0
+        if asked, !findable { failNextFindable -= 1 }
         let created = Account(id: makeID("me"), token: "fake-token", name: trimmed, handle: handle, inviteCode: "pal\(nextID % 100)", signIns: [way], findable: findable, byPhone: findable && way == "phone",
                               ideasCode: Self.ideasCode())
         account = created
@@ -553,6 +563,15 @@ public actor FakePoopalzService: PoopalzService {
 
     public func setFindable(_ on: Bool) async throws -> Account {
         try check()
+        if failNextFindable > 0 {
+            failNextFindable -= 1
+            throw PoopalzServiceError.api(status: 500, code: "internal", message: "Something went wrong.")
+        }
+        if holdsNextFindable {
+            holdsNextFindable = false
+            await withCheckedContinuation { held.append($0) }
+            try check()
+        }
         account!.findable = on
         account!.byPhone = on && account!.signIns?.contains("phone") == true
         let mine = account!
@@ -862,14 +881,17 @@ public actor FakePoopalzService: PoopalzService {
         return drop
     }
 
+    /// The last time each drop was asked to move to, even one it doesn't have.
+    public private(set) var moves: [String: Date] = [:]
     public func moveDrop(id: String, to at: Date) async throws {
         try check()
+        moves[id] = at
         guard let index = items.firstIndex(where: { $0.id == id && $0.mine }) else { throw PoopalzServiceError.api(status: 404, code: "drop_not_found", message: "No such drop.") }
         items[index].at = min(at, Date())
         items.sort { $0.at > $1.at }
     }
 
-    private var deletedKeys: Set<String> = []
+    public private(set) var deletedKeys: Set<String> = []
     public func deleteDrop(key: String) async throws {
         try check()
         let id = byClientID[key]?.id ?? key

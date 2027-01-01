@@ -13,12 +13,13 @@ jobs:
     permissions:
       actions: read
       contents: read
+      deployments: read
       issues: write
       pull-requests: read
     uses: ourostack/.github/.github/workflows/see-it-working-reusable.yml@main
     with:
       from: 2026-12-25T22:36Z
       ships: |
-        tags:testflight/ Poopalz/ PoopalzWidgets/ Packages/PoopalzCore/ project.yml
+        deployments:testflight-builds Poopalz/ PoopalzWidgets/ Packages/ project.yml
         runs:deploy-web-app.yml sites/app/ pages/ Packages/PoopalzPages/ Packages/PoopalzCore/Sources/PoopalzRules/
         runs:deploy-workers.yml api/ sites/com/ sites/org/ sites/shared/ sites/package sites/astro.config.mjs

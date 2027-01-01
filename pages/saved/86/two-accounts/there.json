@@ -1,0 +1,26 @@
+{
+  "account" : "sam-made-up",
+  "logs" : {
+    "robin-made-up" : [
+      "3CD7F2B6-B086-4D33-816A-62691B7400B1",
+      "AA23EAD2-D0D5-49D2-BE0A-9F2BAB94FF14",
+      "B90AC11F-8D7F-4744-90AD-A96E7F4DBBCE",
+      "D90E36EB-E754-446A-AA6C-AE1691D5FE20"
+    ],
+    "sam-made-up" : [
+      "802A6045-3326-4F4D-B732-D439C7607F09",
+      "A0D74FF9-C22A-415B-A7FB-0404BE9043AB"
+    ]
+  },
+  "pictures" : [
+
+  ],
+  "unsent" : {
+    "robin-made-up" : [
+      "C6E4768B-4087-4F63-86D7-ECB20C34C486"
+    ],
+    "sam-made-up" : [
+      "93B83026-574C-40DF-BCF4-04EC0EA13AA7"
+    ]
+  }
+}

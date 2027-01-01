@@ -483,7 +483,7 @@ final class FirstDropUITests: XCTestCase {
         let save = app.buttons["profile.save"]
         wait(for: "isEnabled == true", on: save)
         save.tap()
-        wait(for: "label == '@poopalz_ari2'", on: app.staticTexts["me.handle"])
+        wait(for: "label == '@robinflush2'", on: app.staticTexts["me.handle"])
         for _ in 0..<6 where !app.buttons["me.sources"].isHittable { app.swipeUp() }
         proof("me-account")
         app.buttons["me.sources"].tap()
@@ -1191,8 +1191,9 @@ final class FirstDropUITests: XCTestCase {
         let opened = XCUIApplication(bundleIdentifier: "com.poopalz.app")
         XCTAssertTrue(opened.wait(for: .runningForeground, timeout: patience), "the app should come to the foreground after its icon is tapped")
         // Opened from the icon, the app has no test launch arguments, so it may open on the wheel or on first run.
-        let firstScreen = opened.buttons["wheel.drop"].waitForExistence(timeout: patience) || opened.buttons["onboarding.start"].exists
-        XCTAssertTrue(firstScreen, "the app should open on the wheel or first run after the launch screen")
+        // Waited for together: one after the other, first run spent the wheel's whole wait on every run, three minutes (#579).
+        let firstScreen = opened.buttons.matching(NSPredicate(format: "identifier IN {'wheel.drop', 'onboarding.start'}")).firstMatch
+        XCTAssertTrue(firstScreen.waitForExistence(timeout: patience), "the app should open on the wheel or first run after the launch screen")
         sleep(1)
         proof("launch-after")
     }
@@ -1243,6 +1244,27 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(findable.isHittable, "\"Let pals find me\" can't be reached")
         XCTAssertGreaterThanOrEqual(findable.frame.minY, lee.frame.maxY, "people you might know come before \"Let pals find me\"")
         proof("pals-findable")
+    }
+
+    /// Signing up left pals finding you on, but both tries failed. It still shows on, and you can turn it off (#534).
+    func testFindingYouStaysOnWhenSignUpCouldNotTurnItOn() {
+        let app = launch(["-PoopalzFindableFails", "2"])
+        signIn(app)
+        pickHandle(app)
+        let solo = app.buttons["duo.solo"]
+        XCTAssertTrue(solo.waitForExistence(timeout: patience))
+        solo.tap()
+        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
+        openTab("Pals", in: app)
+        let findable = app.switches["findable"].firstMatch
+        for _ in 0..<6 where !findable.isHittable { app.swipeUp() }
+        XCTAssertTrue(findable.isHittable, "\"Let pals find me\" can't be reached")
+        XCTAssertEqual(findable.value as? String, "1", "it says off, after you left it on")
+        proof("pals-findable-after-sign-up")
+        // Held, as `flip` does: iOS's switch often ignores a short touch.
+        waitUntilStill(findable)
+        findable.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).press(forDuration: 0.2)
+        wait(for: "value == '0'", on: findable)
     }
 
     /// Invites are out: first run says where each person is, going on doesn't cancel them, and My Pals has the same list.

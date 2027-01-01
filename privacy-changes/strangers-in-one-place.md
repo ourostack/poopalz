@@ -1,0 +1,1 @@
+Nobody needs telling: the pages say more plainly what we already did, and nothing is newly kept, used or shared. One promise is wider: we'll tell people before we change a promise on the privacy page, and it used to say before we break one.

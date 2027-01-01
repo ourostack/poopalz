@@ -75,10 +75,10 @@ show("Phones' owners told that", pick({
   pushed_pal: "they've a new pal", pushed_ask: "somebody asked", pushed_opened: "an invite was opened", pushed_signup: "an invite signed up", pushed_streak: "(and their streak went up)",
 }));
 show("Did telling somebody work? People told, except of company", pick({
-  told_reached: "their phone was sent it", told_no_phone: "no phone to ping", told_refused: "Apple or Google refused it", told_no_answer: "Apple or Google didn't answer",
+  told_reached: "their phone was sent it", told_no_phone: "no phone to ping", told_refused: "a push service refused it", told_no_answer: "no push service answered",
 }));
 show("Pings that waited for a phone until they weren't news", pick({ missed_too_old: "given up on" }));
-show("Pushes Apple or Google refused that it should have taken, of any kind", pick({ push_refused: "refused" }));
+show("Pushes that should have been taken and were refused, of any kind", pick({ push_refused: "refused" }));
 show("Can we ping them? Phones, once each day they're open", pick({
   pings_on: "yes", pings_off: "they said no", pings_never_asked: "iOS never asked them", pings_broken: "allowed, but couldn't register",
 }));
@@ -87,6 +87,12 @@ known.add("used_this_week");
 for (const [what, title] of [["account", "New accounts"], ["code", "Sign-in codes sent"], ["signin", "Sign-ins"], ["find", "Looking for pals"]]) {
   show(`${title}: is it the real app?`, pick(Object.fromEntries(Object.entries(real).map(([answer, words]) => [`proof_${what}_${answer}`, words]))));
 }
+const steps = { challenge: "asking us for a challenge", make: "making its key", attest: "asking Apple about the key", keep: "giving us the key", sign: "signing" };
+show("Why had a phone no proof? Where it got to", Object.keys(counted).filter((name) => name.startsWith("proof_why_")).sort().map((name) => {
+  known.add(name);
+  const [, answer, step, why] = name.match(/^proof_why_([a-z]+)_([a-z]+)_?(.*)$/);
+  return [`${answer}: ${steps[step] ?? "a reason we don't know"}${why && `, ${why.replaceAll("_", " ")}`}`, counted[name]];
+}));
 show("Keys phones sent us", pick({ proof_key_ok: "kept", proof_key_wrong: "refused" }));
 show("How many phones open it in a week, on average?", [["phones", weekly && { now: Math.round((weekly.now * 7) / days), before: Math.round((weekly.before * 7) / days) }]]);
 show("Do they come back? Phones that", pick({

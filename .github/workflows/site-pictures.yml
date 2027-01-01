@@ -5,6 +5,10 @@ name: Site pictures
 # (PoopalzUITests/SitePicturesUITests.swift). When a picture has changed, it goes to the branch `app-pictures`, which only
 # this writes, and both sites are deployed again with it (deploy-workers.yml). A pull request that touches how they're taken
 # takes them too and keeps them as the run's `site-pictures` artifact, and publishes nothing.
+#
+# It photographs the app's other pages too, for the page that shows every page side by side:
+# https://github.com/ourostack/poopalz/blob/pages-side-by-side/README.md. The sites show none of those, so one that fails is
+# left out and turns the run red, and the sites' still go out.
 on:
   push:
     branches: [main]
@@ -29,8 +33,10 @@ env:
 jobs:
   take:
     name: Take the pictures
-    runs-on: macos-26
-    timeout-minutes: 60
+    runs-on: ${{ github.ref == 'refs/heads/main' && 'macos-26' || 'macos-latest' }}
+    timeout-minutes: 90
+    # What the last job says: the other pages with no pictures.
+    outputs: { missing: "${{ steps.others.outcome == 'success' && steps.others.outputs.missing || 'any of them (the step stopped)' }}", all: "${{ steps.others.outputs.all }}" }
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/select-xcode
@@ -51,41 +57,69 @@ jobs:
           # What moves would be caught somewhere different each time.
           xcrun simctl spawn "$udid" defaults write com.apple.Accessibility ReduceMotionEnabled -bool true
           echo "SIM=$udid" >> "$GITHUB_ENV"
-      - name: Take them
-        env:
-          TEST_RUNNER_POOPALZ_SITE_PICTURES: "1"
-        run: |
-          set -uo pipefail
-          take() { # <light|dark> <1 at night>
-            xcrun simctl ui "$SIM" appearance "$1" || return
-            for _ in 1 2; do
-              rm -rf "build/Site-$1.xcresult"
-              TEST_RUNNER_POOPALZ_SITE_PICTURES_NIGHT="$2" xcodebuild test -quiet -project Poopalz.xcodeproj -scheme Poopalz \
-                -destination "id=$SIM" -only-testing:PoopalzUITests/SitePicturesUITests -resultBundlePath "build/Site-$1.xcresult" \
-                CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO && return
-              xcrun xcresulttool get test-results summary --path "build/Site-$1.xcresult" | jq -r '.testFailures[]?.failureText' || true
-            done
-            return 1
-          }
-          take light 0 && take dark 1
-      - name: Keep the ones for the sites
+      - name: Write down how they're taken
         run: |
           curl -fsSL --retry 5 -o "$RUNNER_TEMP/site-pictures.sh" "$SCRIPT"
-          for look in light dark; do sh "$RUNNER_TEMP/site-pictures.sh" pick "build/Site-$look.xcresult" "build/$look"; done
+          cat > "$RUNNER_TEMP/take.sh" <<'EOF'
+          # take <folder> <light|dark> <tests>: one try. It keeps what a test took even when it fails later.
+          take() {
+            local night=0; [ "$2" = light ] || night=1
+            xcrun simctl ui "$SIM" appearance "$2" || return
+            rm -rf "build/$1-$2.xcresult"
+            TEST_RUNNER_POOPALZ_SITE_PICTURES=1 TEST_RUNNER_POOPALZ_SITE_PICTURES_NIGHT="$night" xcodebuild test -quiet \
+              -project Poopalz.xcodeproj -scheme Poopalz -destination "id=$SIM" $3 -resultBundlePath "build/$1-$2.xcresult" \
+              CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO && return
+            xcrun xcresulttool get test-results summary --path "build/$1-$2.xcresult" | jq -r '.testFailures[]? | "::warning::\(.testName), \(.failureText)"' || true
+            return 1
+          }
+          pick() { sh "$RUNNER_TEMP/site-pictures.sh" pick "build/$1-$2.xcresult" "build/$1/$2"; }
+          EOF
+      - name: Take the sites'
+        run: |
+          set -euo pipefail
+          . "$RUNNER_TEMP/take.sh"
+          tests=-only-testing:PoopalzUITests/SitePicturesUITests/testTakeTheSitesPictures
+          for look in light dark; do
+            take sites "$look" "$tests" || take sites "$look" "$tests"
+            pick sites "$look"
+          done
           mkdir -p build/site-pictures
-          cp build/light/* build/dark/* build/site-pictures
-          ls -l build/site-pictures
+          cp build/sites/light/* build/sites/dark/* build/site-pictures
           # An iPhone that stayed light would put daytime pictures on the dark pages, and nothing else would notice.
-          for night in build/dark/*-night.png; do
-            day="build/light/$(basename "$night" -night.png).png"
+          for night in build/sites/dark/*-night.png; do
+            day="build/sites/light/$(basename "$night" -night.png).png"
             [ -f "$day" ] || { echo "::error::$night has no daytime picture"; exit 1; }
             if cmp -s "$day" "$night"; then echo "::error::$night is the same as $day: the iPhone never went dark"; exit 1; fi
           done
+      - name: Take the other pages'
+        id: others
+        # Whatever happens here, the sites' pictures are good and go out.
+        continue-on-error: true
+        timeout-minutes: 40
+        run: |
+          # A page that fails mustn't stop the rest, and GitHub stops at the first failure unless told not to.
+          set +e -uo pipefail
+          . "$RUNNER_TEMP/take.sh"
+          file=PoopalzUITests/SitePicturesUITests.swift
+          tests="$(sed -n 's|^    func \(testOtherPages[A-Za-z]*\)().*|-only-testing:PoopalzUITests/SitePicturesUITests/\1|p' "$file" | tr '\n' ' ')"
+          for look in light dark; do
+            # The second try's pictures go over the first's, so a page is missing only when both tries failed.
+            take others "$look" "$tests" || { pick others "$look"; take others "$look" "$tests"; }
+            pick others "$look"
+          done
+          missing=""
+          for name in $(sed -n 's/^        take("\([a-z]*\)", showing:.*/\1/p' "$file"); do
+            day="build/others/light/$name.png" night="build/others/dark/$name-night.png"
+            if [ -f "$day" ] && [ -f "$night" ] && ! cmp -s "$day" "$night"; then cp "$day" "$night" build/site-pictures
+            else missing="$missing $name"; fi
+          done
+          ls -l build/site-pictures
+          if [ -n "$missing" ]; then echo "missing=$missing" >> "$GITHUB_OUTPUT"; else echo "all=yes" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/upload-artifact@v4
         with: { name: site-pictures, path: build/site-pictures, retention-days: 30 }
       - uses: actions/upload-artifact@v4
-        if: failure()
-        with: { name: site-pictures-results, path: build/Site-*.xcresult, retention-days: 7 }
+        if: failure() || (success() && steps.others.outputs.all != 'yes')
+        with: { name: site-pictures-results, path: build/*.xcresult, retention-days: 7 }
 
   publish:
     name: Put them on the sites
@@ -117,3 +151,17 @@ jobs:
             echo "::error::The pictures are saved and the sites aren't deployed. Run this job again."
             exit 1
           fi
+
+  others:
+    name: Every other page has its pictures
+    # After the sites have theirs, so this can only say what's missing.
+    needs: [take, publish]
+    if: "!cancelled() && needs.take.result == 'success' && needs.take.outputs.all != 'yes'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      MISSING: ${{ needs.take.outputs.missing }}
+    steps:
+      - run: |
+          echo "::error::There are no new pictures of $MISSING. The step \"Take the other pages'\" says why. The sites' pictures are fine. To take them again, choose Re-run all jobs: this job alone only repeats what it said."
+          exit 1

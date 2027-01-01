@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>poopalz.backup.robin-made-up</key>
+	<data>
+	eyJvZmYiOmZhbHNlLCJrZXlJRCI6Ijk1MTNkZjlhNDZiN2JhZTQiLCJ2ZXJzaW9uIjox
+	MDAwfQ==
+	</data>
+	<key>poopalz.backup.sam-made-up</key>
+	<data>
+	eyJrZXlJRCI6IjlkNjM4MGY5NGMzYzE0YjEiLCJvZmYiOmZhbHNlLCJ2ZXJzaW9uIjoy
+	MDAwfQ==
+	</data>
+	<key>poopalz.bowl.robin-made-up</key>
+	<array>
+		<string>0bcbfe6fb381621c</string>
+	</array>
+	<key>poopalz.bowl.sam-made-up</key>
+	<array>
+		<string>b0589376b2173502</string>
+	</array>
+	<key>poopalz.comingBack</key>
+	<data>
+	eyJmaXJzdCI6eyJhcHAiOjgyMDQzMjA1Ni41MDY3NTl9LCJ3YWl0aW5nIjp7InVzZWRf
+	dGhpc193ZWVrIjo4MjA0NTkyMjYuNDIyMjM4NX0sInNhaWQiOlsiZmlyc3RfYXBwIl0s
+	IndlZWsiOjgyMDQzMjA1Ni41MDY3NTl9
+	</data>
+	<key>poopalz.countedOn</key>
+	<dict>
+		<key>pings_never_asked</key>
+		<string>2026-12-31</string>
+	</dict>
+	<key>poopalz.lastHere</key>
+	<string>sam-made-up</string>
+	<key>poopalz.logOwner</key>
+	<string>robin-made-up</string>
+	<key>poopalz.name</key>
+	<string>Sam</string>
+	<key>poopalz.tooOld.robin-made-up</key>
+	<integer>0</integer>
+	<key>poopalz.tooOld.sam-made-up</key>
+	<integer>0</integer>
+	<key>poopalz.zones.robin-made-up</key>
+	<data>
+	W3sic2luY2UiOjgyMDQxMTIwMCwiem9uZSI6IkdNVCJ9XQ==
+	</data>
+	<key>poopalz.zones.sam-made-up</key>
+	<data>
+	W3siem9uZSI6IkdNVCIsInNpbmNlIjo4MjA0MTEyMDB9XQ==
+	</data>
+</dict>
+</plist>

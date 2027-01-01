@@ -18,7 +18,7 @@
     ["💥", "explosive", "💥 KABOOM! {name} had an explosive one. Stand back! 💩"],
     ["💩", "good'ol", "💩 {name} dropped a good ol' poo. A classic. 💩"],
   ];
-  // The app's colour for each, in the same order (ShowFrame.swift; test/wheel.test.js checks them too).
+  // The app's colour for each, in the same order (PooType.swift; test/wheel.test.js checks them too).
   const FILLS = ["#889f2a", "#3c7ac1", "#96303c", "#4eac63", "#4e95b7", "#51554d", "#9c9b00", "#629d1c", "#6b8166", "#2f629c", "#aa1427", "#f89836", "#61afae"];
 
   // The wheel is a dial: turn it (drag or flick) or tap a kind, and the one you chose snaps under the pointer.
@@ -220,7 +220,9 @@
       }
     });
 
-    const say = (msg, bad = false) => { status.textContent = msg; status.classList.toggle("bad", bad); };
+    /** The page's own words have printed apostrophes (shared/curly.mjs), so these do too. */
+    const curly = (words) => words.replaceAll("'", "’");
+    const say = (msg, bad = false) => { status.textContent = curly(msg); status.classList.toggle("bad", bad); };
     const setArt = (key) => { if (art) art.src = ART[key] || restArt; };
 
     form.addEventListener("submit", async (e) => {
@@ -250,8 +252,8 @@
       setArt(data.status);
       if (data.status === "invited" || data.status === "already") {
         box.classList.add("is-done");
-        done.querySelector("[data-done-title]").textContent = data.title ?? (data.status === "invited" ? "Invite sent! 🎉" : "You're already in 🙌");
-        done.querySelector("[data-done-body]").textContent = data.message;
+        done.querySelector("[data-done-title]").textContent = curly(data.title ?? (data.status === "invited" ? "Invite sent! 🎉" : "You're already in 🙌"));
+        done.querySelector("[data-done-body]").textContent = curly(data.message ?? "");
         say("");
         done.querySelector("[data-done-title]").focus();
         return;

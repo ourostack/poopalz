@@ -256,7 +256,7 @@ struct SignIn: Page {
 }
 
 /// What's in a field, and which of the person's edits it answers. Typing runs ahead of us, so an old edit changes nothing.
-private struct Typed {
+struct Typed {
     private(set) var text = ""
     private(set) var edit = 0
 
@@ -267,7 +267,10 @@ private struct Typed {
     }
 
     /// Empties it. Only for what the latest edit said: a kit drops this when they've typed since.
-    mutating func clear() { text = "" }
+    mutating func clear() { put("") }
+
+    /// Something the page puts there, such as words they used before.
+    mutating func put(_ text: String) { self.text = text }
 
     var props: [String: Prop] { ["text": .text(text), "edit": .text(String(edit))] }
 

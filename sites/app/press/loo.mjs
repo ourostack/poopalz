@@ -1,0 +1,33 @@
+export default async function ({ page, see, picture }) {
+  await page.clock.install({ time: 0 });
+  await page.clock.pauseAt(1000);
+  await page.goto("/loo");
+  await see("TRIPLE POOP!");
+  await see("Maya and 2 others are in here with you");
+  await see("☕️ Maya");
+  await picture();
+  await page.clock.runFor("00:05");
+  await see("3 pooping, 1 watching");
+  // What rained down has come to rest. A tap adds one, and a key does too.
+  const throwing = page.getByRole("button", { name: "Chuck one", exact: true });
+  const holds = (words) => page.locator("#loo-throwing-value", { hasText: new RegExp(`^${words}$`) }).waitFor({ state: "attached" });
+  await page.clock.runFor("00:08");
+  await holds("9 on the screen");
+  await picture("company");
+  // High up, where nothing lies that it could grab.
+  await throwing.click({ position: { x: 100, y: 20 } });
+  await holds("10 on the screen");
+  await throwing.press("Enter");
+  await holds("11 on the screen");
+  await page.getByRole("button", { name: "Get one in the loo" }).press("Enter");
+  await page.clock.runFor("00:03");
+  await holds("11 on the screen, 1 in the loo");
+  await see("1 in the loo");
+  await picture("scored");
+  await page.getByRole("button", { name: "Flush 🚽" }).click();
+  await see("Flushed! 🚽");
+  await see("Flushed!");
+  await picture("flushed");
+  await page.clock.runFor("00:02");
+  await see("🙌 Maya");
+}

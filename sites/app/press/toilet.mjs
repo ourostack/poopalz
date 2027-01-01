@@ -2,6 +2,7 @@ export default async function ({ page, see, picture }) {
   await page.clock.install();
   await page.goto("/");
   await see("dropped a stanky one · 6 minutes ago");
+  await see("“Open a window. Open them all.”");
   await see("🙌 Maya");
   await picture();
   await page.getByRole("button", { name: "React 🙌" }).click();

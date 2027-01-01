@@ -7,7 +7,7 @@ import { authenticate, forgetOld, later, me, notify, sendMissed, type Account, t
 import { claimInvites, findPals, hideSuggestion, setFindable } from "./findpals";
 import { assertKind, cleanHandle, suggestHandle, cleanWords } from "./handles";
 import { deleteLog, getLog, putLog } from "./gutlog";
-import { deleteIdeas, ideasGo, ideasIds, ideasNews } from "./ideas";
+import { deleteIdeas, ideasAddress, ideasGo, ideasIds, ideasNews } from "./ideas";
 import { ApiError, INVITE_ALPHABET, errorResponse, json, nowIso, onlyKeys, randomFrom, readJson, sha256Hex } from "./http";
 import { acceptRequest, addPal, areMutualPals, askPal, blockAccount, cancelInvite, createInvite, declineRequest, getInvite, inviteOpened, inviteSent, listPals, newInviteCode, patchPal, removePal } from "./pals";
 import { PICTURE_EMOJI, getPicture, isTheirPicture, postPicture } from "./pictures";
@@ -16,11 +16,13 @@ import { LIMITS, clientIp, enforce } from "./ratelimit";
 import { addressOf, deleteSession, postSignIn, postSignInCode, postSignInEmail, revokeSignIns, signInWith } from "./signin";
 import { answered, dayOf, rise } from "./streaks";
 import { addOne, postDiagnostics, postEvents } from "./telemetry";
+import { readKeys } from "./lock";
 import { LONGEST_MS, WAITS_FOR_MS, comeBack, company, deleting, goIn, goToo, leave, reacted, visit, open, type MyDrop } from "./loo";
 import { Room, type Seated, type Waiting } from "./room";
 import { KINDS, POO_TYPES, REACTION_EMOJI, isPooType, normalizeEmoji, readable, type PooType } from "./types";
 import { Unsent } from "./unsent";
 import { openToWebApp } from "./web";
+import { readEndpoint } from "./webpush";
 
 export type { Env };
 export { Room, Unsent };
@@ -117,7 +119,8 @@ async function getMe(c: Ctx): Promise<Response> {
 async function patchMe(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
   const body = await readJson(c.request);
-  onlyKeys(body, ["name", "handle", "findable", "byPhone"]);
+  onlyKeys(body, ["name", "handle", "findable", "byPhone", "ideasPings"]);
+  if (body.ideasPings !== undefined && typeof body.ideasPings !== "boolean") throw new ApiError(400, "invalid_ideas_pings", "ideasPings must be true or false.");
   const changes = (body.name !== undefined && body.name !== account.name) || (body.handle !== undefined && body.handle !== account.handle);
   if (changes && (await isMuzzled(c.env.DB, account.id))) throw new ApiError(403, "muzzled", "We had to change yours after a report. Write to support@poopalz.com to pick another.");
   if (body.name !== undefined) account.name = cleanName(body.name);
@@ -128,7 +131,8 @@ async function patchMe(c: Ctx): Promise<Response> {
   }
   if (body.findable !== undefined) await setFindable(c, account, body.findable, body.byPhone);
   try {
-    await c.env.DB.prepare("UPDATE accounts SET name = ?1, handle = ?2 WHERE id = ?3").bind(account.name, account.handle, account.id).run();
+    await c.env.DB.prepare("UPDATE accounts SET name = ?1, handle = ?2, ideas_pings = COALESCE(?4, ideas_pings) WHERE id = ?3")
+      .bind(account.name, account.handle, account.id, body.ideasPings === undefined ? null : Number(body.ideasPings)).run();
   } catch (err) {
     throw handleTaken(err) ? takenError(account.handle) : err;
   }
@@ -202,11 +206,22 @@ const APNS_TOKEN = /^[0-9a-fA-F]{32,200}$/;
 /** Firebase says only that a token is text. Today's have letters, digits, `:`, `-` and `_`. */
 const FCM_TOKEN = /^[A-Za-z0-9_:.-]{20,1024}$/;
 
-/** What to register: an iPhone's `apnsToken` and `environment`, or an Android phone's `fcmToken`. */
-function readDevice(body: Record<string, unknown>): Device {
+/** What to register: an iPhone's `apnsToken` and `environment`, an Android phone's `fcmToken` and `keys`, or a browser's `subscription`. */
+async function readDevice(body: Record<string, unknown>): Promise<Device> {
+  const keys = async (from: unknown) => {
+    const found = await readKeys(from);
+    if (!found) throw new ApiError(400, "invalid_keys", "Pushes to it have to be locked: keys must be {p256dh, auth}, as in a browser's push subscription.");
+    return JSON.stringify(found);
+  };
+  if (body.subscription !== undefined) {
+    const subscription = (body.subscription ?? {}) as Record<string, unknown>;
+    const endpoint = readEndpoint(subscription.endpoint);
+    if (!endpoint) throw new ApiError(400, "invalid_subscription", "subscription must be a browser's push subscription, from a push service we know.");
+    return { apns_token: endpoint, environment: "web", keys: await keys(subscription.keys) };
+  }
   if (body.fcmToken !== undefined) {
     if (typeof body.fcmToken !== "string" || !FCM_TOKEN.test(body.fcmToken)) throw new ApiError(400, "invalid_fcm_token", "fcmToken must be a Firebase registration token.");
-    return { apns_token: body.fcmToken, environment: "fcm" };
+    return { apns_token: body.fcmToken, environment: "fcm", keys: await keys(body.keys) };
   }
   const apnsToken = typeof body.apnsToken === "string" ? body.apnsToken.trim().toLowerCase() : "";
   if (!APNS_TOKEN.test(apnsToken)) throw new ApiError(400, "invalid_apns_token", "apnsToken must be a hex APNs device token.");
@@ -217,20 +232,26 @@ function readDevice(body: Record<string, unknown>): Device {
   return { apns_token: apnsToken, environment };
 }
 
+/** Nobody has more browsers than this, and each one makes everybody's push to them slower. */
+const MOST_BROWSERS = 10;
+
 async function putDevice(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
-  const device = readDevice(await readJson(c.request));
+  const device = await readDevice(await readJson(c.request));
   // A token belongs to one install; if it moved accounts, it moves with it.
-  await c.env.DB.prepare(
-    `INSERT INTO devices (apns_token, account_id, environment, updated_at) VALUES (?1, ?2, ?3, ?4)
+  const db = c.env.DB;
+  const put = db.prepare(
+    `INSERT INTO devices (apns_token, account_id, environment, updated_at, keys) VALUES (?1, ?2, ?3, ?4, ?5)
      ON CONFLICT(apns_token) DO UPDATE SET account_id = excluded.account_id,
-       environment = excluded.environment, updated_at = excluded.updated_at`,
+       environment = excluded.environment, updated_at = excluded.updated_at, keys = excluded.keys`,
   )
-    .bind(device.apns_token, account.id, device.environment, nowIso())
-    .run();
+    .bind(device.apns_token, account.id, device.environment, nowIso(), device.keys ?? null);
+  const drop = db.prepare(`DELETE FROM devices WHERE account_id = ?1 AND environment = 'web' AND apns_token NOT IN
+    (SELECT apns_token FROM devices WHERE account_id = ?1 AND environment = 'web' ORDER BY updated_at DESC, rowid DESC LIMIT ${MOST_BROWSERS})`).bind(account.id);
+  await db.batch(device.environment === "web" ? [put, drop] : [put]);
   later(c, () => sendMissed(c.env, account.id, device));
   const { apns_token: token, environment } = device;
-  return json({ device: environment === "fcm" ? { fcmToken: token } : { apnsToken: token, environment } }, 201);
+  return json({ device: environment === "fcm" ? { fcmToken: token } : environment === "web" ? { endpoint: token } : { apnsToken: token, environment } }, 201);
 }
 
 async function deleteDevice(c: Ctx): Promise<Response> {
@@ -840,6 +861,7 @@ const routes: Array<[string, RegExp, Handler]> = [
   ["DELETE", /^\/v1\/log$/, deleteLog],
   ["GET", /^\/v1\/bowl$/, getBowl],
   ["PUT", /^\/v1\/bowl\/key$/, putBowlKey],
+  ["GET", /^\/v1\/ideas\/news$/, ideasAddress],
   ["POST", /^\/v1\/ideas\/news$/, ideasNews],
   ["POST", /^\/v1\/devices$/, putDevice],
   ["DELETE", /^\/v1\/devices\/([^/]+)$/, deleteDevice],
