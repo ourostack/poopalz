@@ -1,6 +1,6 @@
 export default async function ({ page, see, picture }) {
   const press = (name) => page.getByRole("button", { name, exact: true }).click();
-  await page.goto("/frame");
+  await page.goto("/");
   await see("To all 2 pals");
   await picture();
   await press("Pick who gets it");
@@ -17,6 +17,7 @@ export default async function ({ page, see, picture }) {
   await see("To Maya");
   await press("Feed");
   await see("🙌 You, Maya");
-  await page.goto("/frame?tab=feed");
+  await page.goto("/toilet");
+  await page.getByRole("button", { name: "Feed, showing" }).waitFor();
   await see("🙌 Maya");
 }

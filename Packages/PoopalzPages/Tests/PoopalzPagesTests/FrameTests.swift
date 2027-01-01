@@ -67,35 +67,50 @@ struct FrameTests {
         #expect(self.frame(.fields(["tab": "me"])).tab == .me)
     }
 
-    @Test func aTabThatSendsYouToAnotherKeepsTheFrame() {
-        var frame = frame()
-        _ = frame.hear(press("to-feed"), now: now)
-        #expect(frame.tab == .feed)
-        #expect(frame.takeGo() == nil)
-        #expect(heard(frame) == "toilet: shown")
-        _ = frame.hear(press("to-pals-with"), now: now)
-        #expect(heard(frame) == "pals+felix: shown")
+    @Test func aTabThatSendsYouToAnotherKeepsTheFrame() throws {
+        var app = App()
+        #expect(try app.press("to-feed") == "toilet: shown")
+        #expect(try app.press("to-pals-with") == "pals+felix: shown")
+        #expect(try app.press("open-drop") == "drop: to-feed shown")
     }
 
-    /// The reply has room for one job, so the tab it sends you to hears `shown` with the next thing that happens.
-    @Test func aTabThatAsksAsItLeavesLosesNeither() {
-        var frame = frame()
-        #expect(frame.hear(press("ask-to-feed"), now: now)?.id == "drop/1/1/2")
-        #expect(frame.takeGo() == nil)
-        #expect(frame.tab == .feed)
-        #expect(heard(frame) == "toilet:")
-        _ = frame.answer("drop/1/1/2", .failed("offline"), now: now)
-        #expect(heard(frame) == "toilet: shown")
+    /// The tab that leaves asks for its own, and the one it sends you to loads at once.
+    @Test func aTabThatAsksAsItLeavesLosesNeither() throws {
+        var app = App()
+        #expect(try app.press("ask-to-asker") == "me: shown")
+        #expect(app.asked == 2)
     }
 
-    /// Brain drops the job of a page that hears `returned`.
-    @Test func aTabItReturnsToCanSendYouToAnother() {
-        var frame = frame()
-        _ = frame.hear(Event(id: "to-feed", name: "returned"), now: now)
-        #expect(frame.takeGo() == nil)
-        #expect(heard(frame) == "toilet:")
-        _ = frame.hear(press("one"), now: now)
-        #expect(heard(frame) == "toilet: one shown")
+    @Test func aTabYouComeBackToCanSendYouToAnother() throws {
+        var app = App()
+        _ = try app.press("open-to-feed")
+        #expect(try app.press("back") == "toilet: shown")
+    }
+
+    @Test(arguments: ["pals", "frame?tab=pals"]) func aLinkToATabOpensItInTheFrame(link: String) throws {
+        var app = App()
+        #expect(try app.tell(#"{"type":"start","now":0,"link":"poopalz-pages://open/\#(link)"}"#) == "pals: shown")
+    }
+
+    @Test func aLinkToATabKeepsWhatYouDidThereAndClosesWhatsOver() throws {
+        var app = App()
+        _ = try app.tell(#"{"type":"start","now":0}"#)
+        _ = try app.press("one")
+        _ = try app.press("open")
+        #expect(try app.tell(#"{"type":"device","now":0,"change":"link","value":"poopalz-pages://open/drop?kind=stanky"}"#) == "drop: shown one open shown+stanky")
+        #expect(!app.canBack)
+    }
+
+    /// As first run does when it's over, and a page over the frame that sends you to the wheel.
+    @Test func aPageOutsideTheFrameSendsYouToATabInIt() throws {
+        var app = App()
+        #expect(try app.tell(#"{"type":"start","now":0,"link":"poopalz-pages://open/hello"}"#) == nil)
+        #expect(try app.press("to-pals-with") == "pals+felix: shown")
+        #expect(!app.canBack)
+        _ = try app.press("open")
+        #expect(try app.press("to-feed") == "toilet: shown")
+        #expect(!app.canBack)
+        #expect(try app.press("frame-pals") == "pals+felix: shown open shown")
     }
 
     @Test func anAnswerNeverReachesAPageThatTookItsPlace() {
@@ -103,8 +118,37 @@ struct FrameTests {
         _ = frame.hear(press("frame-pals"), now: now)
         let asked = frame.hear(press("ask"), now: now)
         _ = frame.hear(press("to-pals-with"), now: now)
+        _ = frame.takeGo()
+        _ = frame.hear(Event(id: "frame", name: "shown"), now: now)
         _ = frame.answer(asked?.id ?? "", .failed("offline"), now: now)
         #expect(heard(frame) == "pals+felix: shown")
+    }
+
+    /// The whole app, with a `Spy` for every page but the frame. Each message answers with what the tab that's showing has
+    /// heard, or nil when another page shows.
+    private struct App {
+        private struct Reply: Decodable {
+            struct Tree: Decodable { var id: String; var props: [String: Value]?; var children: [Tree]? }
+            struct Job: Decodable {}
+            var tree: Tree
+            var jobs: [Job]?
+            var canBack: Bool
+        }
+
+        private var brain = Brain { name, given, now in
+            guard name == "frame" else { return Spy(name: name, given: given.text ?? "") }
+            return Frame(given: given, now: now) { name, given, _ in Spy(name: name, given: given.text ?? "") }
+        }
+        private(set) var asked = 0
+        private(set) var canBack = false
+
+        mutating func press(_ id: String) throws -> String? { try tell(#"{"type":"event","now":0,"event":"press","id":"\#(id)"}"#) }
+
+        mutating func tell(_ message: String) throws -> String? {
+            let reply = try JSONDecoder().decode(Reply.self, from: brain.reply(to: Data(message.utf8)))
+            (asked, canBack) = (reply.jobs?.count ?? 0, reply.canBack)
+            return reply.tree.id == "frame" ? reply.tree.children?.last?.props?["heard"]?.text : nil
+        }
     }
 
     private struct Spy: Page {
@@ -114,14 +158,17 @@ struct FrameTests {
         var go: Go?
 
         mutating func hear(_ event: Event, now: Date) -> Job? {
-            heard.append(event.name == "press" ? event.id : event.name)
+            heard.append(event.name == "press" ? event.id : event.name + (event.value["kind"]?.text.map { "+\($0)" } ?? ""))
             switch event.id {
             case "open": go = .open("how")
-            case "to-feed", "ask-to-feed": go = .to("toilet")
+            case "open-to-feed": go = .open("to-feed")
+            case "to-feed": go = .to("toilet")
+            case "open-drop": go = .open("drop")
+            case "ask-to-asker": go = .to("me")
             case "to-pals-with": go = .to("pals", given: "felix")
             default: break
             }
-            return event.id.hasPrefix("ask") ? Job(id: "1/2", work: .random(count: 1)) : nil
+            return event.id.hasPrefix("ask") || name == "me" && event.name == "shown" ? Job(id: "1/2", work: .random(count: 1)) : nil
         }
 
         mutating func answer(_ id: String, _ outcome: Outcome, now: Date) -> Job? {
