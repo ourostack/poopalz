@@ -1,6 +1,7 @@
 ---
 import Site from "@/layouts/Site.astro";
 import { Button } from "@/components/ouro/button/button";
+import { call911, helpNow } from "@/urgent";
 import "../styles/site.css";
 ---
 <Site
@@ -38,7 +39,10 @@ import "../styles/site.css";
 <div class="pairs">
 <section aria-labelledby="doctor-h">
   <h2 id="doctor-h">When to see a doctor</h2>
-  <p>The cards above are about an everyday bout of constipation or diarrhea. These are the signs the American Cancer Society says can mean colorectal cancer, so see a doctor if you notice any of them:<sup><a href="#s5" aria-label="Source 5">5</a></sup></p>
+  <div class="urgent" role="note">
+    <p><strong>Get medical help right away</strong> if you have {helpNow}. Call 911 or your local emergency number if {call911}.<sup><a href="#s5" aria-label="Source 5">5</a></sup></p>
+  </div>
+  <p>The cards above are about an everyday bout of constipation or diarrhea. These are the signs the American Cancer Society says can mean colorectal cancer, so see a doctor if you notice any of them:<sup><a href="#s6" aria-label="Source 6">6</a></sup></p>
   <ul>
     <li>A change in how you go that lasts more than a few days: diarrhea, constipation or narrower poo</li>
     <li>Feeling like you need to go, even after you have</li>
@@ -48,16 +52,16 @@ import "../styles/site.css";
     <li>Weakness and tiredness</li>
     <li>Losing weight without trying</li>
   </ul>
-  <p>Many of these can come from something else, like an infection or hemorrhoids. Still, see your doctor right away, so you know.<sup><a href="#s5" aria-label="Source 5">5</a></sup> <a href="/checkup">More about the signs, and what can't wait</a>.</p>
-  <p>Pale or clay-colored poo isn't one of those signs, but it's <a href="/checkup#pale">worth a call to your doctor</a> if it lasts several days.</p>
+  <p>Many of these can come from something else, like an infection or hemorrhoids. Still, see your doctor right away, so you know.<sup><a href="#s6" aria-label="Source 6">6</a></sup> <a href="/checkup">More about the signs</a>.</p>
+  <p>Pale or clay-colored poo isn't one of those signs, but it's <a href="/checkup#pale">worth a call to your doctor</a> if it lasts several days.<sup><a href="#s7" aria-label="Source 7">7</a></sup> If your skin or eyes look yellow, don't wait: call now.<sup><a href="#s8" aria-label="Source 8">8</a></sup></p>
 </section>
 <section aria-labelledby="talk-h">
   <h2 id="talk-h">Poop talk saves lives</h2>
   <p>Embarrassment keeps people from mentioning a change, and from getting screened. If it's easy to laugh about, it's easier to talk about.</p>
   <ul class="facts">
-    <li><strong>Under 50</strong><span>Colorectal cancer is now the most common cause of cancer death in people this young.<sup><a href="#s6" aria-label="Source 6">6</a></sup></span></li>
-    <li><strong>3% a year</strong><span>How fast it's rising among people aged 20 to 49.<sup><a href="#s6" aria-label="Source 6">6</a></sup></span></li>
-    <li><strong>45</strong><span>When screening should start if you're at average risk.<sup><a href="#s7" aria-label="Source 7">7</a></sup></span></li>
+    <li><strong>Under 50</strong><span>Colorectal cancer is now the most common cause of cancer death in people this young.<sup><a href="#s9" aria-label="Source 9">9</a></sup></span></li>
+    <li><strong>3% a year</strong><span>How fast it's rising among people aged 20 to 49.<sup><a href="#s9" aria-label="Source 9">9</a></sup></span></li>
+    <li><strong>45</strong><span>When screening should start if you're at average risk.<sup><a href="#s10" aria-label="Source 10">10</a></sup></span></li>
   </ul>
   <p>Some of the tests can be done at home. <a href="/45">Join the 45 Club</a>.</p>
 </section>
@@ -80,8 +84,11 @@ import "../styles/site.css";
   <li id="s2"><a href="https://pubmed.ncbi.nlm.nih.gov/27144627/">Mearin F and others. “Bowel Disorders.” Gastroenterology, 2016</a>: the Rome IV paper that groups types 1 and 2 as hard, and 6 and 7 as loose</li>
   <li id="s3"><a href="https://www.niddk.nih.gov/health-information/digestive-diseases/constipation/symptoms-causes">National Institute of Diabetes and Digestive and Kidney Diseases (NIH), Symptoms &amp; Causes of Constipation</a></li>
   <li id="s4"><a href="https://www.niddk.nih.gov/health-information/digestive-diseases/diarrhea/symptoms-causes">NIDDK, Symptoms &amp; Causes of Diarrhea</a></li>
-  <li id="s5"><a href="https://www.cancer.org/cancer/types/colon-rectal-cancer/detection-diagnosis-staging/signs-and-symptoms.html">American Cancer Society, Colorectal Cancer Signs and Symptoms</a></li>
-  <li id="s6"><a href="https://www.cancer.org/research/acs-research-news/colorectal-cancer-drops-in-older-adults-and-rises-in-young-ones.html">American Cancer Society, “Colorectal cancer drops in older adults and rises in young ones” (March 2, 2026)</a></li>
-  <li id="s7"><a href="https://www.uspreventiveservicestaskforce.org/uspstf/recommendation/colorectal-cancer-screening">US Preventive Services Task Force, Colorectal Cancer: Screening (May 18, 2021)</a></li>
+  <li id="s5"><a href="https://www.niddk.nih.gov/health-information/digestive-diseases/gastrointestinal-bleeding/symptoms-causes">NIDDK, Symptoms &amp; Causes of GI Bleeding</a></li>
+  <li id="s6"><a href="https://www.cancer.org/cancer/types/colon-rectal-cancer/detection-diagnosis-staging/signs-and-symptoms.html">American Cancer Society, Colorectal Cancer Signs and Symptoms</a></li>
+  <li id="s7"><a href="https://medlineplus.gov/ency/article/003129.htm">MedlinePlus, Stools: pale or clay-colored</a></li>
+  <li id="s8"><a href="https://medlineplus.gov/ency/article/000210.htm">MedlinePlus, Jaundice</a></li>
+  <li id="s9"><a href="https://www.cancer.org/research/acs-research-news/colorectal-cancer-drops-in-older-adults-and-rises-in-young-ones.html">American Cancer Society, “Colorectal cancer drops in older adults and rises in young ones” (March 2, 2026)</a></li>
+  <li id="s10"><a href="https://www.uspreventiveservicestaskforce.org/uspstf/recommendation/colorectal-cancer-screening">US Preventive Services Task Force, Colorectal Cancer: Screening (May 18, 2021)</a></li>
 </ol>
 </Site>
