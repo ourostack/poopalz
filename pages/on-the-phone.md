@@ -68,6 +68,7 @@ Lose one of these and something a person did, such as deleting a drop, never hap
 | `poopalz.toDelete.<account id>` | Drops to delete | List of text, drop ids |
 | `poopalz.toShow.<account id>` | Drops whose details changed for the inner bowl | List of text, drop ids |
 | `poopalz.toMove.<account id>` | Log entries whose drops have an old time there | List of text, entry ids |
+| `poopalz.findableToSend.<account id>` | What they chose for "Let pals find me", until our server has it. **Losing a no would leave somebody findable who asked not to be.** | Yes or no |
 | `poopalz.tooOld.<account id>` | How many drops got too old to send, to tell them | Number |
 | `poopalz.invited.<account id>` | Who each invite code was texted to | JSON as data, text dates: invite code to `Invitee` (`name`, `contact`, `email`, `nudgedAt`, `unsaid`) |
 | `poopalz.invited` | The same, from builds up to 1.0 that kept one for the whole phone. It moves to the first account. | The same |
