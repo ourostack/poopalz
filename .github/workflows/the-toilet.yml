@@ -24,12 +24,26 @@ jobs:
     name: Did the shared pages change?
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions: { contents: read, issues: read, pull-requests: read }
     outputs:
+      mac-line: ${{ steps.line.outputs.mac }}
       pages: ${{ steps.look.outputs.pages }}
     steps:
       # A pull request is checked out as its merge with main, so its first parent is main.
       - uses: actions/checkout@v4
         with: { fetch-depth: 2 }
+      - id: line
+        # A fix for a red main gets its Mac from main's line. Whatever goes wrong here, it just waits in the usual one.
+        # https://github.com/ourostack/.github/tree/main/tools/mac-line
+        name: Is this a fix for a red main?
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -H 'Accept: application/vnd.github.raw' repos/ourostack/.github/contents/tools/mac-line/mac-line.mjs > "$RUNNER_TEMP/mac-line.mjs"
+          echo "mac=$(node "$RUNNER_TEMP/mac-line.mjs" macos-26)" >> "$GITHUB_OUTPUT"
       - id: look
         env:
           READS: Packages/PoopalzPages Packages/PoopalzLog api/test/log-vectors.json Packages/PoopalzCore/Package.swift Packages/PoopalzCore/Sources/PoopalzRules pages sites/app .github/actions/select-xcode .github/workflows/the-toilet.yml
@@ -128,7 +142,7 @@ jobs:
     name: Shared pages (iPhone)
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.pages != 'no' }}
-    runs-on: ${{ github.ref == 'refs/heads/main' && 'macos-26' || 'macos-latest' }}
+    runs-on: ${{ github.ref == 'refs/heads/main' && 'macos-26' || needs.changes.outputs.mac-line || 'macos-latest' }}
     timeout-minutes: 45
     # Pushes to main come faster than a Mac does, so they take turns with one. The one whose turn it is finishes, then the newest
     # goes. GitHub cancels this job for those in between: the newest has their changes too.

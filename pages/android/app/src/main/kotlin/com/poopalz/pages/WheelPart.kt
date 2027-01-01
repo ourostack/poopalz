@@ -320,7 +320,7 @@ private fun Wheel(
 
 @Composable
 private fun Ring(turner: Turner, marks: List<String>, fills: List<String>, top: Int, side: Dp) {
-    val colors = remember(fills) { fills.map { Color(0xFF000000 or it.drop(1).toLong(16)) } }
+    val colors = remember(fills) { fills.map(::color) }
     val still = Ouro.look.reduceMotion
     // How far each slice stands out, from 0 to 1.
     val out = marks.indices.map { animateFloatAsState(if (it == top) 1f else 0f, if (still) snap() else tween(180), label = "slice").value }

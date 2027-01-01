@@ -37,7 +37,13 @@ import UserNotifications
         return .object(said)
     }
 
-    private static var hasReadyMade: Bool { if #available(iOS 27, *) { true } else { false } }
+    private static var hasReadyMade: Bool {
+        #if DEBUG
+        // `-ReadyMade YES`, for a press on an older iOS.
+        if UserDefaults.standard.bool(forKey: "ReadyMade") { return true }
+        #endif
+        if #available(iOS 27, *) { return true } else { return false }
+    }
 
     /// By the names `PingsDropDown` has.
     private static func dropDown() async -> String {

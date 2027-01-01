@@ -1,6 +1,7 @@
 package com.poopalz.pages
 
 import android.content.Context
+import androidx.compose.ui.graphics.Color
 import bot.ouro.ui.app.OuroAppJobScope
 import bot.ouro.ui.app.OuroAppPart
 import bot.ouro.ui.hx.OuroScreenPart
@@ -23,6 +24,9 @@ private fun plain(value: Any): Any = when (value) {
 
 internal fun OuroScreenPart.words(name: String) = props[name] as? String ?: ""
 internal fun OuroScreenPart.list(name: String) = (props[name] as? List<*>).orEmpty().filterIsInstance<String>()
+
+/** One of a part's colours, such as #4eac63. */
+internal fun color(hex: String) = Color(0xFF000000 or hex.drop(1).toLong(16))
 
 /** What a page asks this phone for. Each file in `jobs/` is one, named after it: `App.Pings` is the object `Pings` in `Pings.kt`. */
 interface PageJob {

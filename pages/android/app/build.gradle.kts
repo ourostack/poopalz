@@ -29,4 +29,4 @@ androidComponents {
         fileTree("src/main/manifests").files.sorted().forEach { variant.sources.manifests.addStaticManifestFile(it.path) }
     }
 }
-dependencies { implementation("bot.ouro.ui:ouro-app:0.28.1") }
+dependencies { implementation("bot.ouro.ui:ouro-app:0.28.2") }
