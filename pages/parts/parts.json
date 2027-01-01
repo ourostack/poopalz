@@ -27,9 +27,9 @@
       "kind": { "description": "Your kind, which one in four of what you chuck is.", "required": true, "type": { "kind": "string" } },
       "seat": { "description": "Your seat's number.", "required": true, "type": { "kind": "string" } },
       "seats": { "description": "Everybody's seat numbers, yours too.", "required": true, "type": { "kind": "strings" } },
-      "start": { "description": "What a new loo starts with: a few that rain down because you dropped one, or a few that fly up because you came in.", "required": true, "type": { "kind": "enum", "values": ["rain", "toss"] } },
-      "landed": { "description": "What was brewing has come, so five of it fly up.", "type": { "kind": "boolean" } },
-      "over": { "description": "Everything goes down the pan, and nothing more can be thrown.", "type": { "kind": "boolean" } }
+      "start": { "description": "What a new loo starts with: a few that rain down because you dropped one, or a few that fly up because you came in.", "required": true, "type": { "kind": "enum", "values": ["rain", "toss"], "default": "rain" } },
+      "landed": { "description": "What was brewing has come, so five of it fly up.", "type": { "kind": "boolean", "default": false } },
+      "over": { "description": "Everything goes down the pan, and nothing more can be thrown.", "type": { "kind": "boolean", "default": false } }
     },
     "events": {
       "scored": { "description": "One went in the 🚽.", "value": { "count": { "description": "How many are in.", "type": "number" } } },

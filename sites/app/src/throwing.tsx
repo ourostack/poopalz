@@ -142,6 +142,8 @@ export function Throwing({ node, emit }: OuroScreenPartProps) {
     if (finger.current !== event.pointerId) return;
     finger.current = null;
     point(type, event);
+    // Its click comes at once, if it has one. A drag often has none, and the next may be a screen reader's.
+    setTimeout(() => { if (finger.current === null) touched.current = false; }, 100);
   }
 
   function press(type: string) {

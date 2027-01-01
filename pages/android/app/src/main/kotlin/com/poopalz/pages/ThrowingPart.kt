@@ -16,12 +16,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -54,6 +54,7 @@ import bot.ouro.ui.hx.Ouro
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.max
+import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -115,8 +116,12 @@ fun Throwing(
         }
     }
     // Only while something flies: a still screen costs nothing and lets the phone rest.
-    val isMoving by remember { derivedStateOf { scene?.isMoving == true } }
-    LaunchedEffect(isMoving) { while (isMoving) tell("frame", withFrameNanos { it } / 1e9) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            snapshotFlow { scene?.isMoving == true }.first { it }
+            tell("frame", withFrameNanos { it } / 1e9)
+        }
+    }
     DisposableEffect(Unit) { onDispose { tell("lost") } }
 
     val window = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
