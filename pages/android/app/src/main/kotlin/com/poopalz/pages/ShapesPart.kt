@@ -54,14 +54,15 @@ fun Shapes(label: String, options: List<String>, names: List<String>, drawings: 
                         Column(
                             Modifier.weight(1f).clip(edge).background(colors.card).background(colors.primary.copy(alpha = if (on) 0.2f else 0f)).border(2.dp, if (on) colors.primary else colors.border, edge)
                                 .toggleable(on, role = Role.Checkbox) { onPick(option) }
-                                .semantics { contentDescription = names[index] }.padding(vertical = 8.dp),
+                                // With anything left inside it, Android puts the name on one part and whether it's picked on another.
+                                .clearAndSetSemantics { contentDescription = names[index] }.padding(vertical = 8.dp),
                             Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally,
                         ) {
                             val path = remember(drawings[index]) { PathParser().parsePathString(drawings[index]).toPath() }
                             Canvas(Modifier.padding(horizontal = 4.dp).widthIn(max = 64.dp).fillMaxWidth().aspectRatio(WIDE / HIGH)) {
                                 scale(size.width / WIDE, size.height / HIGH, Offset.Zero) { drawPath(path, colors.primary) }
                             }
-                            BasicText(option, Modifier.clearAndSetSemantics {}, TextStyle(colors.foreground, 14.sp, FontWeight.SemiBold))
+                            BasicText(option, style = TextStyle(colors.foreground, 14.sp, FontWeight.SemiBold))
                         }
                     }
                     repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
