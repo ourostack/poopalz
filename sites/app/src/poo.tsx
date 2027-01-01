@@ -256,7 +256,7 @@ function paint(context: CanvasRenderingContext2D, scale: number, { numbers, word
     context.transform(next(), next(), next(), next(), next(), next());
     if (isWords) {
       const text = words[next()]!;
-      context.font = `900 ${next()}px "Avenir Next", "Geist Variable", sans-serif`;
+      context.font = `900 ${next()}px "Avenir Next", "Figtree Variable", "Geist Variable", sans-serif`;
       context.fillStyle = color();
       if (next() === 1) {
         context.strokeStyle = color();
