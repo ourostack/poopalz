@@ -21,9 +21,11 @@ struct Frame: Page {
     private(set) var tab = Tab.drop
     /// The ones that have been opened.
     private var pages: [Tab: any Page] = [:]
+    /// Which of its tab's pages each one is, so an answer never reaches one that took its place.
+    private var numbers: [Tab: Int] = [:]
     private var say: String?
     private var go: Go?
-    /// The tab that's showing came up while another's job was going out, so it hasn't heard `shown` yet.
+    /// The tab that's showing came up when nobody could do a job for it, so it hears `shown` with the next thing that happens.
     private var isUntold = false
     private var latest: Date
     private let find: @Sendable (String, Value, Date) -> (any Page)?
@@ -34,7 +36,12 @@ struct Frame: Page {
     init(given: Value, now: Date, find: @escaping @Sendable (String, Value, Date) -> (any Page)?) {
         (self.find, latest) = (find, now)
         if let asked = given["tab"]?.text.flatMap(Tab.init(rawValue:)) { tab = asked }
-        pages[tab] = find(tab.page, .nothing, now)
+        open(tab, now: now)
+    }
+
+    private mutating func open(_ tab: Tab, given: Value = .nothing, now: Date) {
+        pages[tab] = find(tab.page, given, now)
+        numbers[tab, default: 0] += 1
     }
 
     // MARK: What happens
@@ -49,7 +56,9 @@ struct Frame: Page {
         if event.name == "shown" {
             return show(event.value["tab"]?.text.flatMap(Tab.init(rawValue:)) ?? tab, saying: event.value, now: now)
         }
-        return next(ours(pages[tab]?.hear(event, now: now), for: tab), now: now)
+        let job = ours(pages[tab]?.hear(event, now: now), for: tab)
+        // Nobody does the job of a page that hears `returned`, so a tab it sends you to hears `shown` after that.
+        return event.name == "returned" ? job : next(job, now: now)
     }
 
     /// One reply has one job. With none of the page's own there's room for the job of a tab it sends you to.
@@ -64,23 +73,24 @@ struct Frame: Page {
         go = pages[tab]?.takeGo() ?? go
         guard case .to(let name, let given)? = go, let next = Tab.allCases.first(where: { $0.page == name }) else { return }
         (go, tab, isUntold) = (nil, next, true)
-        if pages[next] == nil || given != .nothing { pages[next] = find(next.page, given, now) }
+        if pages[next] == nil || given != .nothing { open(next, given: given, now: now) }
     }
 
     private mutating func show(_ next: Tab, saying value: Value = .nothing, now: Date) -> Job? {
         (tab, isUntold) = (next, false)
-        if pages[next] == nil { pages[next] = find(next.page, .nothing, now) }
+        if pages[next] == nil { open(next, now: now) }
         return ours(pages[next]?.hear(Event(id: next.page, name: "shown", value: value), now: now), for: next)
     }
 
-    /// Two tabs may call their jobs the same, so each goes out with its tab's name before it.
-    private func ours(_ job: Job?, for tab: Tab) -> Job? { job.map { Job(id: "\(tab.rawValue)/\($0.id)", work: $0.work) } }
+    /// Two tabs may call their jobs the same, so each goes out with its tab's name and number before it.
+    private func ours(_ job: Job?, for tab: Tab) -> Job? { job.map { Job(id: "\(tab.rawValue)/\(numbers[tab] ?? 0)/\($0.id)", work: $0.work) } }
 
     /// The tab that asked may not be the one showing by now.
     mutating func answer(_ id: String, _ outcome: Outcome, now: Date) -> Job? {
         latest = now
-        guard let slash = id.firstIndex(of: "/"), let asked = Tab(rawValue: String(id[..<slash])) else { return nil }
-        return next(ours(pages[asked]?.answer(String(id[id.index(after: slash)...]), outcome, now: now), for: asked), now: now)
+        let parts = id.split(separator: "/", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 3, let asked = Tab(rawValue: parts[0]), Int(parts[1]) == numbers[asked] else { return nil }
+        return next(ours(pages[asked]?.answer(parts[2], outcome, now: now), for: asked), now: now)
     }
 
     /// Only the one that's showing sends you anywhere. Another's waits until you're back on its tab.

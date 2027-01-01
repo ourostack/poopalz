@@ -47,8 +47,8 @@ struct FrameTests {
         var frame = frame()
         let asked = frame.hear(press("ask"), now: now)
         _ = frame.hear(press("frame-me"), now: now)
-        #expect(asked?.id == "drop/1/2")
-        #expect(frame.answer("drop/1/2", .failed("offline"), now: now) == nil)
+        #expect(asked?.id == "drop/1/1/2")
+        #expect(frame.answer("drop/1/1/2", .failed("offline"), now: now) == nil)
         #expect(heard(frame) == "me: shown")
         _ = frame.hear(press("frame-drop"), now: now)
         #expect(heard(frame) == "drop: ask answer-1/2 shown")
@@ -80,12 +80,31 @@ struct FrameTests {
     /// The reply has room for one job, so the tab it sends you to hears `shown` with the next thing that happens.
     @Test func aTabThatAsksAsItLeavesLosesNeither() {
         var frame = frame()
-        #expect(frame.hear(press("ask-to-feed"), now: now)?.id == "drop/1/2")
+        #expect(frame.hear(press("ask-to-feed"), now: now)?.id == "drop/1/1/2")
         #expect(frame.takeGo() == nil)
         #expect(frame.tab == .feed)
         #expect(heard(frame) == "toilet:")
-        _ = frame.answer("drop/1/2", .failed("offline"), now: now)
+        _ = frame.answer("drop/1/1/2", .failed("offline"), now: now)
         #expect(heard(frame) == "toilet: shown")
+    }
+
+    /// Brain drops the job of a page that hears `returned`.
+    @Test func aTabItReturnsToCanSendYouToAnother() {
+        var frame = frame()
+        _ = frame.hear(Event(id: "to-feed", name: "returned"), now: now)
+        #expect(frame.takeGo() == nil)
+        #expect(heard(frame) == "toilet:")
+        _ = frame.hear(press("one"), now: now)
+        #expect(heard(frame) == "toilet: one shown")
+    }
+
+    @Test func anAnswerNeverReachesAPageThatTookItsPlace() {
+        var frame = frame()
+        _ = frame.hear(press("frame-pals"), now: now)
+        let asked = frame.hear(press("ask"), now: now)
+        _ = frame.hear(press("to-pals-with"), now: now)
+        _ = frame.answer(asked?.id ?? "", .failed("offline"), now: now)
+        #expect(heard(frame) == "pals+felix: shown")
     }
 
     private struct Spy: Page {
