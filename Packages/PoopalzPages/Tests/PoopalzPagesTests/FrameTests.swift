@@ -163,17 +163,18 @@ struct FrameTests {
         #expect(app.job?.kind != "setting-delete")
     }
 
-    @Test func aTabHearsItShowsOnceWhileTheOfferIsForgotten() {
-        var frame = frame(offer: .failed("timed-out"))
-        #expect(heard(frame) == "drop:")
-        // Another tab before the phone has answered.
-        _ = frame.hear(press("frame-pals"), now: now)
-        #expect(frame.answer("frame-offer-forget", .failed("refused"), now: now) == nil)
-        #expect(heard(frame) == "pals: shown")
+    /// Me asks for something as it shows.
+    @Test func whatATabAsksForWaitsUntilTheOfferIsForgotten() {
+        var frame = frame(.fields(["tab": "me"]))
+        let shown = Event(id: "frame", name: "shown", value: .fields(["tab": "me", "kind": "stanky"]))
+        #expect(frame.hear(shown, now: now)?.id == "frame-offer-forget")
+        #expect(heard(frame) == "me: shown+stanky")
+        // It still goes out when another tab shows before the phone has answered.
+        #expect(frame.hear(press("frame-pals"), now: now) == nil)
+        #expect(frame.answer("frame-offer-forget", .failed("refused"), now: now)?.id == "me/1/1/2")
         // It didn't work, so it's tried again with the next tab.
         #expect(frame.hear(press("frame-feed"), now: now)?.id == "frame-offer-forget")
-        #expect(heard(frame) == "toilet:")
-        _ = frame.answer("frame-offer-forget", .value(.nothing, bytes: []), now: now)
+        #expect(frame.answer("frame-offer-forget", .value(.nothing, bytes: []), now: now) == nil)
         #expect(heard(frame) == "toilet: shown")
         #expect(frame.hear(press("frame-pals"), now: now) == nil)
     }

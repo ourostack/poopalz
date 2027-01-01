@@ -46,8 +46,8 @@ struct Frame: Page {
         case gone
     }
     private var offer: Offer
-    /// What the tab that's showing hears as `shown`, once the phone has forgotten the offer.
-    private var held: Value?
+    /// What a tab asked for as it showed, which goes out once the phone has forgotten the offer.
+    private var held: Job?
     private var latest: Date
     private let find: @Sendable (String, Value, Date) -> (any Page)?
 
@@ -114,14 +114,12 @@ struct Frame: Page {
     private mutating func show(_ next: Tab, saying value: Value = .nothing, now: Date) -> Job? {
         (tab, isUntold) = (next, false)
         endOffer()
-        held = nil
         if pages[next] == nil { open(next, now: now) }
-        if offer == .ended {
-            // First, because a tab's page can have many jobs, and an app closed during them would show the offer again.
-            (offer, held) = (.gone, value)
-            return Job(id: Self.forgetJob, work: .ask(kind: "setting-delete", input: .fields(["key": .text(PoopingAsk.offerKey)])))
-        }
-        return ours(pages[next]?.hear(Event(id: next.page, name: "shown", value: value), now: now), for: next)
+        let job = ours(pages[next]?.hear(Event(id: next.page, name: "shown", value: value), now: now), for: next)
+        guard offer == .ended else { return job }
+        // First, because a tab's page can have many jobs, and an app closed during them would show the offer again.
+        (offer, held) = (.gone, job)
+        return Job(id: Self.forgetJob, work: .ask(kind: "setting-delete", input: .fields(["key": .text(PoopingAsk.offerKey)])))
     }
 
     private mutating func endOffer() { if offer != .gone { offer = .ended } }
@@ -146,10 +144,10 @@ struct Frame: Page {
             return show(tab, now: now)
         }
         if id == Self.forgetJob {
-            let job = held.flatMap { show(tab, saying: $0, now: now) }
             // Tried again the next time a tab shows.
             if case .failed(let why) = outcome, !["missing", "unsupported"].contains(why) { offer = .ended }
-            return job
+            defer { held = nil }
+            return held
         }
         let parts = id.split(separator: "/", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
         guard parts.count == 3, let asked = Tab(rawValue: parts[0]), Int(parts[1]) == numbers[asked] else { return nil }
