@@ -7,6 +7,8 @@
    a close open-source cousin, fills in elsewhere; font-display: optional on both, so a late font never moves the page. */
 
 .small { color: var(--muted-foreground); }
+/* Room for two digits, so "10." doesn't stick out past the words above. */
+main ol.small { padding-inline-start: calc(var(--spacing) * 7); }
 .small li:target { background: var(--muted); }
 .art { display: block; width: 8rem; margin-bottom: calc(var(--spacing) * 8); }
 @media (min-width: 640px) { .art { width: 11rem; } }
@@ -22,22 +24,37 @@ main > section > h2:first-child { margin-top: 0; }
 .bands h2 { margin: 0; font-size: min(1.5rem, 15vw); }
 .bands ul { display: flex; flex-wrap: wrap; gap: calc(var(--spacing) * 4) calc(var(--spacing) * 2); margin: calc(var(--spacing) * 4) 0; padding: 0; list-style: none; }
 .bands li { flex: 1 1 min(100%, 5rem); margin: 0; text-align: center; font-size: 1rem; line-height: 1.35; }
-.bands svg { display: block; width: 100%; max-width: 8rem; height: auto; margin: 0 auto calc(var(--spacing) * 2); fill: var(--poo); }
+.bands svg { display: block; width: 100%; max-width: 8rem; height: 4rem; margin: 0 auto calc(var(--spacing) * 2); fill: var(--poo); }
 .bands .crack { stroke: var(--muted); }
 .bands .snake { fill: none; stroke: var(--poo); }
 .bands p { margin: calc(var(--spacing) * 2) 0 0; }
 @media (min-width: 640px) { .bands > section { padding: calc(var(--spacing) * 6); } }
 @media (min-width: 960px) { .bands { grid-template-columns: 1fr 1.2fr 1fr; } }
 
+/* On a laptop the signs sit beside what to do about them. */
+.signs { margin-top: calc(var(--spacing) * 5); }
+.signs > div > p:first-child { margin-top: 0; }
+.signs > div + div { margin-top: calc(var(--spacing) * 5); }
+@media (min-width: 960px) {
+  .signs { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: calc(var(--spacing) * 16); }
+  .signs > div + div { margin-top: 0; }
+  .picture-first > picture { order: -1; }
+}
+
 .facts { display: grid; gap: calc(var(--spacing) * 5); margin-block: calc(var(--spacing) * 8); padding: 0; list-style: none; }
 .facts li { display: grid; gap: 0 calc(var(--spacing) * 4); align-items: baseline; margin: 0; }
 @media (min-width: 480px) and (min-width: 26rem) { .facts li { grid-template-columns: 9.5rem minmax(0, 1fr); } }
+@media (min-width: 960px) {
+  .facts { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: calc(var(--spacing) * 16); }
+  .facts li { grid-template-columns: minmax(0, 1fr); align-content: start; }
+}
 .facts strong { font-family: var(--font-heading); font-size: 1.875rem; line-height: 1.2; color: var(--primary); }
 
 .note, .urgent { margin-block: calc(var(--spacing) * 6) 0; padding: calc(var(--spacing) * 5); border-radius: var(--radius-ouro-xl); background: var(--muted); }
 @media (max-width: 13.25rem) { .note, .urgent { padding-inline: 5vw; } }
 .note p, .urgent p { margin: 0; }
 .urgent { background: color-mix(in oklab, var(--destructive) 12%, var(--background)); }
+@media (prefers-color-scheme: dark) { .urgent { background: color-mix(in oklab, var(--destructive) 24%, var(--background)); } }
 .urgent strong { color: var(--destructive); }
 .urgent + p { margin-top: calc(var(--spacing) * 5); }
 

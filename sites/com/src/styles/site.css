@@ -17,9 +17,9 @@ main > section > .ouro-page > h2:first-child, main h2:first-child { margin-top: 
 .first .words { container-type: inline-size; padding-block: calc(var(--spacing) * 6) calc(var(--spacing) * 8); }
 .tag { font-family: var(--font-heading); font-size: 1.25rem; }
 .sitting { position: relative; order: -1; background: var(--accent); }
-/* On a phone it comes first. The notification hangs from its top edge, so it hides some of the shirt and none of the joke, and on a short phone a little of the drawing's top gives way so the button still shows. */
-.sitting > img { display: block; width: 100%; height: clamp(66vw, 38svh, 75.6vw); object-fit: cover; object-position: 50% 100%; }
-.sitting .notice { position: absolute; left: max(1rem, env(safe-area-inset-left, 0px)); top: -2.5rem; width: clamp(min(15rem, 100% - 2rem), 100% - 7rem, 19rem); }
+/* On a phone it comes first, whole: the phone in the hand at its top is half the joke and the jeans at its bottom are the other. The notification hangs from the top edge over the shirt. */
+.sitting > img { display: block; width: 100%; height: auto; }
+.sitting .notice { position: absolute; left: max(1rem, env(safe-area-inset-left, 0px)); top: -1.25rem; width: clamp(min(15rem, 100% - 2rem), 100% - 7rem, 19rem); }
 @media (min-width: 960px) {
   /* The words end where the page's column ends, and the drawing has all the room to the left of them. It's never drawn so
      tall that its top or bottom is lost: past that, the panel shows beside it. */
@@ -177,6 +177,7 @@ main > section > .ouro-page > h2:first-child, main h2:first-child { margin-top: 
 @media (min-width: 640px) { .faq { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: clamp(calc(var(--spacing) * 8), 5vw, calc(var(--spacing) * 16)); } }
 .faq dt { margin: 0; font-family: var(--font-heading); font-size: 1.25rem; font-weight: 800; color: var(--primary); }
 .faq dd { margin: calc(var(--spacing) * 1) 0 0; }
+.faq dd p { margin: calc(var(--spacing) * 3) 0 0; }
 .hero { display: grid; gap: calc(var(--spacing) * 8) calc(var(--spacing) * 16); align-items: center; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); }
 .hero > * { min-width: 0; container-type: inline-size; }
 .seat { container-type: normal; width: min(100%, 24rem); margin-inline: auto; padding: calc(var(--spacing) * 6); box-sizing: border-box; border-radius: var(--radius-ouro-4xl); text-align: center; }
