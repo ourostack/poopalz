@@ -6,7 +6,7 @@ import XCTest
 
     func testGoingThroughTheCards() {
         continueAfterFailure = false
-        // The link starts it. It starts again for sharing, and a third start within a minute wouldn't open.
+        // The link starts it. It starts again for sharing, and a third quick start can be refused.
         app.open(URL(string: "poopalz-pages://open/review")!)
         see(app.staticTexts["Your 2026"])
         var card = shows("42 poos")
