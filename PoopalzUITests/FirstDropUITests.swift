@@ -1191,8 +1191,9 @@ final class FirstDropUITests: XCTestCase {
         let opened = XCUIApplication(bundleIdentifier: "com.poopalz.app")
         XCTAssertTrue(opened.wait(for: .runningForeground, timeout: patience), "the app should come to the foreground after its icon is tapped")
         // Opened from the icon, the app has no test launch arguments, so it may open on the wheel or on first run.
-        let firstScreen = opened.buttons["wheel.drop"].waitForExistence(timeout: patience) || opened.buttons["onboarding.start"].exists
-        XCTAssertTrue(firstScreen, "the app should open on the wheel or first run after the launch screen")
+        // Waited for together: one after the other, first run spent the wheel's whole wait on every run, three minutes (#579).
+        let firstScreen = opened.buttons.matching(NSPredicate(format: "identifier IN {'wheel.drop', 'onboarding.start'}")).firstMatch
+        XCTAssertTrue(firstScreen.waitForExistence(timeout: patience), "the app should open on the wheel or first run after the launch screen")
         sleep(1)
         proof("launch-after")
     }
