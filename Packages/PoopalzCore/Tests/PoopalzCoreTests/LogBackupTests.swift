@@ -216,9 +216,12 @@ struct Vectors: Decodable {
         #expect(await api.heldBackupCount == 1)
         await api.holdNoMoreBackups()
         try await new.startOver(losing: lost.version)
-        await new.sync()
+        // It waits for the sync that's held, so waiting for it here would hold both.
+        let again = Task { await new.sync() }
+        await Task.yield()
         await api.letBackupsGo()
         await syncing.value
+        await again.value
         #expect(new.backup.status == .saved)
         let saved = await api.lockedLog?.keyId
         #expect(saved != nil && saved != lost.keyId)
