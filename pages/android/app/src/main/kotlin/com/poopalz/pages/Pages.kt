@@ -15,12 +15,13 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 class PagesApp : Application() {
-    val pages by lazy { OuroApp(this, parts = appParts(this), jobs = mapOf("App.Pings" to pingsJob(this)), onProblem = { Log.e("PAGES", "problem $it") }) { SwiftBrain() } }
+    val pages by lazy { OuroApp(this, parts = appParts(this), jobs = appJobs(this), onProblem = { Log.e("PAGES", "problem $it") }) { SwiftBrain() } }
 }
 
 class PagesActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) ownJobs.values.forEach { it.opened(this) }
         enableEdgeToEdge()
         setContent {
             OuroTheme(AppLook) {
