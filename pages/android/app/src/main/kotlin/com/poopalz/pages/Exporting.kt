@@ -25,8 +25,8 @@ import kotlinx.coroutines.withContext
  */
 object Exporting {
     suspend fun answer(context: Context, input: Any?): Any? {
-        val asked = input as? Map<*, *>
-        return when (asked?.get("do")) {
+        val asked = input as? Map<*, *> ?: throw OuroJobFailed(OuroJobFailure.Unsupported)
+        return when (asked["do"]) {
             "times" -> times(context, numbers(asked["at"]))
             "csv" -> share(context, asked, "text/csv") { it.write("${asked["text"]}".encodeToByteArray()) }
             "pdf" -> share(context, asked, "application/pdf") { pdf(asked, it) }
