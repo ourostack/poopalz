@@ -159,7 +159,7 @@ struct SignIn: Page {
 
     private mutating func fail(_ what: Waiting, _ outcome: Outcome) -> Job? {
         let problem = outcome.refusal, words = outcome.trouble
-        if case .join = what, problem == nil { unanswered.insert(Handle.clean(handle.text)) }
+        if case .join = what, !outcome.mayPass { unanswered.remove(Handle.clean(handle.text)) }
         switch (what, problem?.code) {
         case (.join, "handle_taken"), (.join, "invalid_handle"):
             (handleIs, focus) = (.problem(words), "signin-handle")
@@ -205,6 +205,7 @@ struct SignIn: Page {
             return nil
         }
         failure = nil
+        unanswered.insert(Handle.clean(handle.text))
         return post(.join, "/v1/accounts", Join(name: name.trimmed, handle: Handle.clean(handle.text), proof: proof, findable: isFindable))
     }
 

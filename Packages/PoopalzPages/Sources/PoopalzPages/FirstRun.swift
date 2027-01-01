@@ -40,9 +40,11 @@ struct FirstRun: Page {
     /// The invite they came with, until it's added or dead.
     private var invite: String?
     private var inviteIsDead = false
+    /// Why it isn't added. They can try again while there's still an invite.
+    private var inviteTrouble: String?
     /// The invite that's being looked up. An answer about any other is too late.
     private var lookingAt: String?
-    private var pasted = Typed(), pasteMissed = false
+    private var pasted = Typed(), pastedError: String?
 
     private var pals: [Person] = [], requests: [Person] = [], waiting: [Person] = []
     /// Goes up with every pal, so a list from before one is told apart.
@@ -65,7 +67,11 @@ struct FirstRun: Page {
         case ("shown", _): return shown(event.value, now: now)
         case ("returned", "pooping"): next = .to("drop")
         case ("change", "hello-invite"):
-            if let text = event.text, let edit = event.edit, pasted.take(text, edit) { pasteMissed = false }
+            let before = pasted.text
+            guard let text = event.text, let edit = event.edit, pasted.take(text, edit) else { return nil }
+            pastedError = nil
+            // One nobody could look up yet goes with its link.
+            if let invite, invite == InviteLink.code(fromInput: before) { self.invite = nil }
         case ("change", "pal-code"):
             if let text = event.text, let edit = event.edit, typed.take(text, edit) { typedError = nil }
         case ("press", "hello-start"):
@@ -74,7 +80,9 @@ struct FirstRun: Page {
         case ("press", "hello-look"), ("submit", "hello-invite"): return lookAtPasted()
         case ("press", "hello-dead-close"):
             inviteIsDead = false
-            if step == .adding { next = .to("drop") }
+            guard step == .adding else { return nil }
+            if signIn.isNew { return bringAPal() }
+            next = .to("drop")
         case ("press", "pal-again"): return claim()
         case ("press", "adding-skip"): next = .to("drop")
         case ("press", "pal-another"): (anotherWay, focus) = (true, "pal-code")
@@ -104,35 +112,36 @@ struct FirstRun: Page {
                 (inviter, invite, inviteIsDead) = (from, code, false)
                 if step == .hello { say = Self.hello(from) }
             } else if pasted {
-                (pasteMissed, say) = (true, Self.missed)
+                // It can still be theirs, so it's asked about again once they're in.
+                if outcome.mayPass { invite = code }
+                pastedError = outcome.mayPass ? outcome.trouble : Self.missed
+                say = pastedError
             } else if outcome.refusal?.code == "invite_not_found" {
                 inviteDied()
             }
         case .claim(let code):
             let pal = outcome.read(Paired.self)?.pal
-            if let pal { _ = paired(with: pal) }
-            // Another link came while it was asking.
-            guard invite == code else { return claim() }
-            if pal != nil {
-                (invite, trouble) = (nil, nil)
+            if let pal {
+                let anotherIsDead = inviteIsDead
+                _ = paired(with: pal)
+                inviteIsDead = anotherIsDead
+            }
+            if invite != code {
+                // Another link came while it was asking.
+                if invite != nil { return claim() }
+            } else if pal != nil {
+                (invite, inviteTrouble) = (nil, nil)
             } else if outcome.refusal?.code == "invite_not_found" {
                 inviteDied()
-            } else if outcome.mayPass {
-                trouble = outcome.trouble
             } else {
-                invite = nil
                 // Their own link isn't from anybody.
-                if outcome.refusal?.code != "cannot_pal_self" { trouble = outcome.trouble }
+                inviteTrouble = outcome.refusal?.code == "cannot_pal_self" ? nil : outcome.trouble
+                if !outcome.mayPass { invite = nil }
             }
-            guard signIn.isNew else {
-                if trouble == nil, !inviteIsDead { next = .to("drop") }
-                return nil
-            }
-            step = .pal
-            return look()
+            return letIn()
         case .findable:
             isStillHidden = outcome.mayPass && outcome.read(Findable.self)?.findable != true
-            return claim() ?? look()
+            return claim() ?? letIn()
         case .pals(let news):
             guard news == happened, let list = outcome.read(Pals.self) else { return nil }
             let hadNobody = pals.isEmpty
@@ -159,7 +168,7 @@ struct FirstRun: Page {
     private mutating func shown(_ said: Value, now: Date) -> Job? {
         if let link = said["invite"]?.text {
             if isMadeUp { self = FirstRun(given: .nothing, now: now) }
-            (inviter, invite, lookingAt, inviteIsDead) = (nil, InviteLink.code(fromInput: link), nil, false)
+            (inviter, invite, lookingAt, inviteIsDead, inviteTrouble) = (nil, InviteLink.code(fromInput: link), nil, false, nil)
             guard let code = invite else {
                 inviteDied()
                 return nil
@@ -186,7 +195,7 @@ struct FirstRun: Page {
     private mutating func lookAtPasted() -> Job? {
         guard !isLookingAtPasted else { return nil }
         guard let code = InviteLink.code(fromInput: pasted.text) else {
-            (pasteMissed, say, focus) = (true, Self.missed, "hello-invite")
+            (pastedError, say, focus) = (Self.missed, Self.missed, "hello-invite")
             return nil
         }
         return lookAt(code, pasted: true)
@@ -203,16 +212,23 @@ struct FirstRun: Page {
         step = invite == nil ? .pal : .adding
         isStillHidden = signIn.isStillHidden
         if isStillHidden { return findable() }
-        if let claiming = claim() { return claiming }
-        guard signIn.isNew else {
-            next = .to("drop")
-            return nil
-        }
+        return claim() ?? letIn()
+    }
+
+    /// Nothing is left to wait for: somebody new brings a pal, and anybody else goes on once they've read what went wrong.
+    private mutating func letIn() -> Job? {
+        if signIn.isNew { return bringAPal() }
+        if inviteTrouble == nil, !inviteIsDead { next = .to("drop") }
+        return nil
+    }
+
+    private mutating func bringAPal() -> Job? {
+        step = .pal
         return look()
     }
 
     private mutating func inviteDied() {
-        (inviteIsDead, invite, inviter, trouble, say) = (true, nil, nil, nil, Self.dead)
+        (inviteIsDead, invite, inviter, inviteTrouble, say) = (true, nil, nil, nil, Self.dead)
     }
 
     private mutating func add() -> Job? {
@@ -344,7 +360,7 @@ struct FirstRun: Page {
     private var adding: [Node] {
         guard !inviteIsDead else { return [] }
         let name = inviter?.name ?? "your pal"
-        guard trouble != nil else { return [heading("adding-title", "Adding \(name)")] }
+        guard inviteTrouble != nil else { return [heading("adding-title", "Adding \(name)")] }
         return [heading("adding-title", "You're in, but \(name) isn't added yet")] + problem + [button("adding-skip", "Skip for now", "plain")]
     }
 
@@ -356,7 +372,7 @@ struct FirstRun: Page {
         ]
         guard inviter == nil else { return top }
         var field = pasted.props.merging(["label": "Did a pal invite you?", "placeholder": "poopalz.com/p/…", "description": "Paste their link and see who it is.", "type": "url", "disabled": .flag(isLookingAtPasted)]) { $1 }
-        if pasteMissed { field["error"] = .text(Self.missed) }
+        if let pastedError { field["error"] = .text(pastedError) }
         return top + [Node("Stack", "hello-paste", ["gap": "small"], [
             Node("Screen.TextField", "hello-invite", field),
             Node("Screen.Button", "hello-look", ["label": "See who it is", "variant": "soft", "busy": .flag(isLookingAtPasted), "disabled": .flag(pasted.trimmed.isEmpty)]),
@@ -394,11 +410,14 @@ struct FirstRun: Page {
     }
 
     private var problem: [Node] {
-        guard let trouble else { return [] }
-        return [Node("Alert", "pal-trouble", ["title": .text(trouble), "tone": "danger"])] + (invite == nil ? [] : [
-            Node("Screen.Button", "pal-again", ["label": "Try again", "variant": "soft", "size": "lg", "busy": .flag(isClaiming)]),
-        ])
+        (inviteTrouble.map { [alert("invite-trouble", $0)] } ?? [])
+            + (inviteTrouble == nil || invite == nil ? [] : [
+                Node("Screen.Button", "pal-again", ["label": "Try again", "variant": "soft", "size": "lg", "busy": .flag(isClaiming)]),
+            ])
+            + (trouble.map { [alert("pal-trouble", $0)] } ?? [])
     }
+
+    private func alert(_ id: String, _ text: String) -> Node { Node("Alert", id, ["title": .text(text), "tone": "danger"]) }
 
     /// Who hasn't said yes yet.
     private var asking: [Node] {

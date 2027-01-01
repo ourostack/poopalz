@@ -149,6 +149,41 @@ import Testing
         #expect(it.words.contains("You and Maya are a duo!"))
     }
 
+    @Test(arguments: [true, false]) func aBrokenLinkWhileTheFirstIsAddedLeavesAWayOn(isNew: Bool) throws {
+        let noa = #"{"from":{"name":"Noa","handle":"noa"}}"#
+        var it = try isNew ? Self.joined("hello?invite=abc234", invite: noa) : FakeHost("hello?invite=abc234")
+        if !isNew {
+            try it.answer(200, noa)
+            try it.comeBack()
+        }
+        let first = try #require(it.job)
+        try it.open("hello?invite=!")
+        try it.answer(201, #"{"pal":\#(Self.noa)}"#, to: first)
+        #expect(it.words.contains("This invite has gone down the drain"))
+        try it.press("hello-dead-close")
+        #expect(it.words.contains(isNew ? "You and Noa are a duo!" : "To all 2 pals"))
+    }
+
+    @Test func aPastedInviteNobodyCouldCheckIsStillAdded() throws {
+        var it = try FakeHost("hello")
+        try it.type("abc234", in: "hello-invite")
+        try it.press("hello-look")
+        try it.fail("offline")
+        #expect(it.prop("hello-invite", "error") as? String == "Can't reach Poopalz right now. Try again in a moment.")
+        try it.comeBack()
+        #expect(try it.sent() == ["inviteCode": "abc234"])
+    }
+
+    @Test func askingSomebodyElseKeepsTheInviteToTryAgain() throws {
+        var it = try Self.joined("hello?invite=abc234", invite: #"{"from":{"name":"Noa","handle":"noa"}}"#)
+        try it.fail("offline")
+        try it.answer(200, Self.nobody)
+        try it.press("pal-another")
+        try it.type("@maya", in: "pal-code")
+        try it.press("pal-add")
+        #expect(it.words.contains("Try again"))
+    }
+
     @Test func aBrokenInviteIsDead() throws {
         let it = try FakeHost("hello?invite=!")
         #expect(it.job == nil)

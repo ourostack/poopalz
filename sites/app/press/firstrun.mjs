@@ -11,6 +11,7 @@ export default async function ({ page, picture }) {
     "GET /v1/handles/sampoole": { available: true },
     "POST /v1/accounts": { token: "made-up" },
     "POST /v1/pals": { pal: noa },
+    "GET /v1/pals": { pals: [noa], requests: [], asked: [] },
   };
   const sent = {};
   await page.route("https://api.poopalz.com/**", (route) => {
