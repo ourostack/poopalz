@@ -37,7 +37,7 @@ export default async function ({ page, see, picture }) {
   await picture("add");
   await who.fill("zoe4you");
   await press("Add pal");
-  await hear("You and Zoe are a duo 🙌");
+  await hear("Zoe is your pal now 🙌");
   await see("Your pals (3)");
 
   await page.goto("/pals?invite=zoe4you");

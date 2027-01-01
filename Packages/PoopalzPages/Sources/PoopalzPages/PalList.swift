@@ -184,7 +184,7 @@ struct PalList: Page {
             // They're pals at once when it was a code, or when they had asked you.
             if said["isCode"]?.flag == true || (requests + pals).contains(where: { $0.id == pal.id }) {
                 join(pal, now: now)
-                tell(Self.duo(pal))
+                tell("\(pal.name) is your pal now 🙌")
             } else {
                 ask(pal.name, handle)
                 tell("Asked! You'll be pals when they say yes.")

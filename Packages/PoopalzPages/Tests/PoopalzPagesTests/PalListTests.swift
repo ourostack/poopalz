@@ -110,8 +110,8 @@ import Testing
     }
 
     /// A code or their own ask makes you pals at once. A handle asks them.
-    @Test(arguments: [("zoe4you", "You and Zoe are a duo 🙌", "zoe"), (" https://poopalz.com/p/ZOE4YOU ", "You and Zoe are a duo 🙌", "zoe"),
-                      ("@noaconstrictor", "You and Noa are a duo 🙌", "noa"), ("GusTotal", "Asked! You'll be pals when they say yes.", nil)])
+    @Test(arguments: [("zoe4you", "Zoe is your pal now 🙌", "zoe"), (" https://poopalz.com/p/ZOE4YOU ", "Zoe is your pal now 🙌", "zoe"),
+                      ("@noaconstrictor", "Noa is your pal now 🙌", "noa"), ("GusTotal", "Asked! You'll be pals when they say yes.", nil)])
     func aPalYouTypeIn(typed: String, says: String, pal: String?) {
         var page = PalList(given: .nothing, now: now), add = AddPal(given: .nothing, now: now)
         type(typed, 1, &add)
