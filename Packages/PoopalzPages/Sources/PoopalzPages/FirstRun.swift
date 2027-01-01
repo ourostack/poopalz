@@ -14,6 +14,8 @@ struct FirstRun: Page {
         /// Waiting for the pal whose invite they came with.
         case adding
         case pal
+        /// Somebody coming back, who may not have been asked about pings on this phone.
+        case comingIn
     }
     private enum Asked {
         case inviter(code: String, pasted: Bool)
@@ -54,6 +56,12 @@ struct FirstRun: Page {
     private var typed = Typed(), typedError: String?
     private var news: String?, trouble: String?
 
+    private var pushAsking = PushAsking()
+    /// The phone may have another answer about pings than it had.
+    private var pingsAreOld = true
+    /// The question they said yes to, while the phone asks its own. The page holds still for it.
+    private var saidYesTo: String?
+
     private var asked: [String: Asked] = [:]
     private var jobs = 0
     private var focus: String?, say: String?, next: Go?
@@ -63,6 +71,26 @@ struct FirstRun: Page {
     // MARK: What happens
 
     mutating func hear(_ event: Event, now: Date) -> Job? {
+        if event.name == "shown" { pingsAreOld = true }
+        return lookAtPings(after: heard(event, now: now))
+    }
+
+    mutating func answer(_ id: String, _ outcome: Outcome, now: Date) -> Job? {
+        lookAtPings(after: answered(id, outcome, now: now))
+    }
+
+    /// One job at a time, and the phone is asked about pings when there's no other.
+    private mutating func lookAtPings(after job: Job?) -> Job? {
+        var job = job
+        if job == nil, pingsAreOld {
+            pingsAreOld = false
+            job = pushAsking.shown()
+        }
+        if step == .comingIn, !pingsAreOld, !pushAsking.isLooking, pingsQuestion == nil { next = .to("drop") }
+        return job
+    }
+
+    private mutating func heard(_ event: Event, now: Date) -> Job? {
         switch (event.name, event.id) {
         case ("shown", _): return shown(event.value, now: now)
         case ("returned", "pooping"): next = .to("drop")
@@ -82,12 +110,20 @@ struct FirstRun: Page {
             inviteIsDead = false
             guard step == .adding else { return nil }
             if signIn.isNew { return bringAPal() }
-            next = .to("drop")
+            comeIn()
         case ("press", "pal-again"): return claim()
-        case ("press", "adding-skip"): next = .to("drop")
+        case ("press", "adding-skip"): comeIn()
         case ("press", "pal-another"): (anotherWay, focus) = (true, "pal-code")
         case ("press", "pal-add"), ("submit", "pal-code"): return add()
-        case ("press", "pal-solo"), ("press", "pal-go"): next = .open("pooping", given: .fields(["firstRun": .flag(true)]))
+        case ("press", "pal-solo"), ("press", "pal-go"): goOn()
+        case ("press", "pings-yes"):
+            guard saidYesTo == nil, let question = pushAsking.question else { return nil }
+            if !isAlone { saidYesTo = question }
+            return pushAsking.answered(true)
+        case ("press", "pings-no"):
+            saidYesTo = nil
+            if !isAlone { goOn() }
+            return pushAsking.answered(false)
         case ("press", let id) where id.hasPrefix("pal-yes-"):
             guard let person = requests.first(where: { "pal-yes-\($0.id ?? "")" == id }) else { return nil }
             return accept(person)
@@ -100,7 +136,14 @@ struct FirstRun: Page {
         return nil
     }
 
-    mutating func answer(_ id: String, _ outcome: Outcome, now: Date) -> Job? {
+    private mutating func answered(_ id: String, _ outcome: Outcome, now: Date) -> Job? {
+        if PushAsking.isMine(id) {
+            if PushAsking.isAnswer(id), saidYesTo != nil {
+                saidYesTo = nil
+                goOn()
+            }
+            return pushAsking.answer(id, outcome)
+        }
         guard let asked = asked.removeValue(forKey: id) else {
             return step == .signIn ? signInCame(to: signIn.answer(id, outcome, now: now)) : nil
         }
@@ -146,7 +189,10 @@ struct FirstRun: Page {
             guard news == happened, let list = outcome.read(Pals.self) else { return nil }
             let hadNobody = pals.isEmpty
             (pals, requests, waiting) = (list.pals, list.requests, list.asked ?? [])
-            if hadNobody, let pal = pals.last { say = Self.duo(pal) }
+            if let pal = pals.last {
+                if hadNobody { say = Self.duo(pal) }
+                pushAsking.happened(.drops(pal.name))
+            }
         case .add(let words):
             if let pal = outcome.read(Paired.self)?.pal { return added(pal) }
             if let person = outcome.read(AskedFor.self)?.asked { return added(asking: person) }
@@ -168,6 +214,7 @@ struct FirstRun: Page {
     private mutating func shown(_ said: Value, now: Date) -> Job? {
         if let link = said["invite"]?.text {
             if isMadeUp { self = FirstRun(given: .nothing, now: now) }
+            if step == .comingIn { step = .adding }
             (inviter, invite, lookingAt, inviteIsDead, inviteTrouble) = (nil, InviteLink.code(fromInput: link), nil, false, nil)
             guard let code = invite else {
                 inviteDied()
@@ -185,7 +232,7 @@ struct FirstRun: Page {
         case .hello:
             guard inviter == nil, lookingAt == nil, let invite else { return nil }
             return lookAt(invite, pasted: false)
-        case .signIn: return nil
+        case .signIn, .comingIn: return nil
         case .adding: return claim()
         // Somebody may have said yes meanwhile.
         case .pal: return claim() ?? look()
@@ -218,8 +265,19 @@ struct FirstRun: Page {
     /// Nothing is left to wait for: somebody new brings a pal, and anybody else goes on once they've read what went wrong.
     private mutating func letIn() -> Job? {
         if signIn.isNew { return bringAPal() }
-        if inviteTrouble == nil, !inviteIsDead { next = .to("drop") }
+        if inviteTrouble == nil, !inviteIsDead { comeIn() }
         return nil
+    }
+
+    /// On to the wheel, once it's known whether to ask about pings, and they've answered.
+    private mutating func comeIn() {
+        step = .comingIn
+        pushAsking.happened(.pals)
+    }
+
+    /// Past the last question here. Somebody coming back goes by themselves when there's nothing to ask.
+    private mutating func goOn() {
+        if step == .pal { next = .open("pooping", given: .fields(["firstRun": .flag(true)])) }
     }
 
     private mutating func bringAPal() -> Job? {
@@ -254,6 +312,7 @@ struct FirstRun: Page {
         waiting.removeAll { $0.handle != nil && $0.handle == person.handle }
         waiting.append(person)
         (news, say) = (Self.askedThem, Self.askedThem)
+        if pals.isEmpty { pushAsking.happened(.saysYes(person.name)) }
         return look()
     }
 
@@ -269,6 +328,7 @@ struct FirstRun: Page {
         pals.append(pal)
         (happened, inviteIsDead) = (happened + 1, false)
         say = Self.duo(pal)
+        pushAsking.happened(.drops(pal.name))
         return nil
     }
 
@@ -294,6 +354,8 @@ struct FirstRun: Page {
         return Job(id: id, work: .request(method, path, token: signIn.token, body: body.flatMap { try? JSONEncoder().encode($0) }))
     }
 
+    private var isAlone: Bool { step == .pal && pals.isEmpty }
+    private var pingsQuestion: String? { saidYesTo ?? pushAsking.question }
     private func isAsking(_ what: (Asked) -> Bool) -> Bool { asked.values.contains(where: what) }
     private var isLookingAtPasted: Bool { isAsking { if case .inviter(let code, true) = $0 { code == lookingAt } else { false } } }
     private var isClaiming: Bool { isAsking { if case .claim = $0 { true } else { false } } }
@@ -344,6 +406,7 @@ struct FirstRun: Page {
         case .signIn: [signIn.page(now: now)]
         case .adding: adding
         case .pal: pals.last.map { duo($0) } ?? alone
+        case .comingIn: pingsQuestion.map { [heading("pings-question", $0)] + pingsAnswers } ?? [heading("pings-title", "You're in")]
         }
         return Node("Stack", "hello", ["gap": "large"], deadInvite + parts)
     }
@@ -393,6 +456,7 @@ struct FirstRun: Page {
             words("pal-later", isWaiting ? "You'll find who you asked in My Pals." : "You can invite pals any time."),
         ]
         return [heading("pal-title", isWaiting ? "You've asked" : "Who's your number two?")]
+            + (pushAsking.question.map { [pingsCard($0)] } ?? [])
             + invites
             + [words("pal-words", isWaiting ? "Here's where everyone's at." : "One pal is all you need. Pick someone who'll laugh.")]
             + problem
@@ -406,7 +470,31 @@ struct FirstRun: Page {
     }
 
     private func duo(_ pal: Person) -> [Node] {
-        [heading("pal-title", Self.duo(pal)), words("pal-words", "Drop one and they'll know. They drop one, you'll know."), button("pal-go", "Let's go", "solid")] + problem + asking
+        let rest = pingsQuestion.map { [heading("pings-question", $0, level: 2)] + pingsAnswers }
+            ?? [words("pal-words", "Drop one and they'll know. They drop one, you'll know."), button("pal-go", "Let's go", "solid")]
+        return [heading("pal-title", Self.duo(pal))] + rest + problem + asking
+    }
+
+    /// "Not now" stays while the phone asks its own question, because a browser's can stay up for good.
+    private var pingsAnswers: [Node] {
+        [
+            words("pings-words", "We'll only ping you when a pal drops one, reacts or joins you. Never ads, never your health details."),
+            Node("Stack", "pings-answers", ["gap": "small"], [
+                Node("Screen.Button", "pings-yes", ["label": "Yes, ping me", "size": "lg", "busy": .flag(saidYesTo != nil)]),
+                button("pings-no", "Not now", "plain"),
+            ]),
+        ]
+    }
+
+    private func pingsCard(_ question: String) -> Node {
+        Node("Card", "pings", [:], [
+            heading("pings-question", question, level: 3),
+            words("pings-words", "Only ever about your pals. Never ads."),
+            Node("Stack", "pings-answers", ["direction": "horizontal", "gap": "small"], [
+                Node("Screen.Button", "pings-yes", ["label": "Yes, ping me"]),
+                Node("Screen.Button", "pings-no", ["label": "Not now", "variant": "plain"]),
+            ]),
+        ])
     }
 
     private var problem: [Node] {

@@ -13,11 +13,15 @@ import XCTest
         picture("\(look)-pal")
         press("Be pals with Noa")
         see(app.staticTexts["You and Noa are a duo!"])
+        see(app.staticTexts["Want to know when Noa drops one?"])
         picture("\(look)-duo")
         // A button that has just turned into another one does nothing for a second.
         Thread.sleep(forTimeInterval: 1)
-        press("Let's go")
-        XCTAssertTrue(app.staticTexts["You and Noa are a duo!"].waitForNonExistence(timeout: 30), "Let's go stayed on the page")
+        press("Yes, ping me")
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
+        see(allow)
+        allow.tap()
+        XCTAssertTrue(app.staticTexts["You and Noa are a duo!"].waitForNonExistence(timeout: 30), "it stayed on the page")
     }
 
     private func see(_ element: XCUIElement) {
