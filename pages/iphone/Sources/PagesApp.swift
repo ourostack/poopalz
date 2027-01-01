@@ -36,6 +36,7 @@ private struct Page: View {
     var body: some View {
         ScrollView {
             OuroAppParts(screen, components: [
+                "App.Faces": OuroScreenComponent { FacesPart(part: $0) },
                 "App.ReviewCards": OuroScreenComponent { ReviewCardsPart(part: $0) },
                 "App.Throwing": OuroScreenComponent { ThrowingPart(part: $0) },
                 "App.Wheel": OuroScreenComponent { WheelPart(part: $0) },

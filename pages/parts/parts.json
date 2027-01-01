@@ -1,4 +1,17 @@
 {
+  "App.Faces": {
+    "description": "Who's here, in one row: a face each, you first, and a number for those who don't fit.",
+    "namedBy": "label",
+    "props": {
+      "label": { "description": "The whole row in one line, which is all a screen reader says of it.", "required": true, "type": { "kind": "string" } },
+      "seats": { "description": "Everybody's seat number. The other lists are in the same order.", "required": true, "type": { "kind": "strings" } },
+      "names": { "description": "What goes under each face when there are five or fewer. Yours is first, and is in your ring when there are more.", "required": true, "type": { "kind": "strings" } },
+      "initials": { "description": "What's in each ring. An empty one is somebody you don't know, drawn as a head and shoulders.", "required": true, "type": { "kind": "strings" } },
+      "hues": { "description": "The colour of each ring: 1 to 8, one of Ouro's avatar colours.", "required": true, "type": { "kind": "strings" } },
+      "marks": { "description": "The emoji in each corner.", "required": true, "type": { "kind": "strings" } },
+      "asleep": { "description": "The seat numbers of those whose phone is away.", "required": true, "type": { "kind": "strings" } }
+    }
+  },
   "App.Wheel": {
     "description": "The wheel of kinds: turned or tapped until one is at the top. Its middle is the button that sends it.",
     "namedBy": "label",
