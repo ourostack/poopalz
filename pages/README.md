@@ -1,8 +1,10 @@
 # The shared pages
 
-Poopalz on iPhone, Android and the web, described once in Swift ([`Packages/PoopalzPages`](../Packages/PoopalzPages)) and drawn by each platform's own Ouro UI kit. Nobody gets these yet: people on iPhone have the app in [`Poopalz`](../Poopalz).
+Poopalz on iPhone, Android and the web, described once in Swift ([`Packages/PoopalzPages`](../Packages/PoopalzPages)) and drawn by each platform's own Ouro UI kit. Nobody gets these yet: people on iPhone have the app in [`Poopalz`](../Poopalz). [`Packages/PoopalzLog`](../Packages/PoopalzLog) locks and opens the private log and what pals show each other, the way the iPhone app does ([format](../api/LOG-FORMAT.md)). No page uses it yet.
 
 **What's left** is the [open issues labelled `page-needed`](https://github.com/ourostack/poopalz/issues?q=is%3Aopen+label%3Apage-needed). A workflow keeps them, from today's app and what's here ([how it knows](https://github.com/ourostack/ouro-ui/blob/main/scripts/page-needs.mjs)). [`pages.json`](pages.json) says which of the app's views are one page, and why some aren't pages.
+
+**What the switch must not lose** is in [on-the-phone.md](on-the-phone.md): every file, key and setting today's iPhone app keeps, and which of them the shared pages can open.
 
 ## Add a page
 
@@ -26,3 +28,9 @@ Many people do this at once, so each page has files of its own, and every page h
 7. **When everything marked keep is there,** put `/// Draws: SettingsView, SourcesSheet` above its type, with the views the issue names. The issue closes by itself. Until then, write "Part of" the issue in a pull request.
 
 **When a part is missing:** a kit that doesn't draw one of core's parts yet has an issue for it, so land what the others can draw. A part core doesn't have gets one issue in [ouro-ui-core](https://github.com/ourostack/ouro-ui-core/issues), written for any app. Look for it first, because another page may need it too. Don't draw it here by hand.
+
+## Nobody loses anything
+
+People on iPhone get these pages as an update to the app they have, so the pages must open everything it kept. [`on-the-phone.md`](on-the-phone.md) lists it. [`saved`](saved) has sets of it, one folder for each kind of phone, which a released build's own code saved for made-up people. `PoopalzTests/SavedSetsTests.swift` opens each and looks for everything in its `there.json`.
+
+When a release keeps something new, add it to [`MakeSavedSets.swift`](../scripts/saved-sets/MakeSavedSets.swift), run the [Saved sets workflow](https://github.com/ourostack/poopalz/actions/workflows/saved-sets.yml), and commit what it uploads as a new `pages/saved/<build>`. Keep the older ones, because people update from those too.

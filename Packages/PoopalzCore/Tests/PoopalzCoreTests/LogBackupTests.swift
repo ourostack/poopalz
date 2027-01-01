@@ -4,10 +4,15 @@ import Testing
 @testable import PoopalzCore
 
 /// The examples both apps must pass, from api/test/log-vectors.json.
-private struct Vectors: Decodable {
+struct Vectors: Decodable {
     struct Seal: Decodable { var accountId, key, keyId, plaintext, blob: String }
     struct Merge: Decodable { var name: String; var phone, server, merged: GutLog }
+    struct Bowl: Decodable { var key, from, to, drop, plaintext: String }
+    /// The same log and details, locked by the shared code on each platform.
+    struct Locked: Decodable { var by, log, bowl: String }
     var seal: Seal
+    var bowl: Bowl
+    var locked: [Locked]
     var merges: [Merge]
 
     static let shared: Vectors = {
@@ -28,6 +33,12 @@ private struct Vectors: Decodable {
         #expect(try LogSeal.open(LogSeal.lock(log, key: key, accountID: "a"), key: key, accountID: "a") == log)
         #expect(throws: (any Error).self) { try LogSeal.open(example.blob, key: key, accountID: "someone-else") }
         #expect(throws: LogSeal.TooNew.self) { try LogSeal.open("Aw" + example.blob.dropFirst(2), key: key, accountID: example.accountId) }
+    }
+
+    @Test(arguments: Vectors.shared.locked.indices) func opensWhatAndroidAndTheWebLocked(_ index: Int) throws {
+        let (made, example) = (Vectors.shared.locked[index], Vectors.shared.seal)
+        let key = SymmetricKey(data: try #require(Data(base64URL: example.key)))
+        #expect(try LogSeal.open(made.log, key: key, accountID: example.accountId) == LogSeal.open(example.blob, key: key, accountID: example.accountId), "\(made.by)")
     }
 
     /// The first app can't read a log with a brick in it, so that log says to update. Until there is one, both can read it.

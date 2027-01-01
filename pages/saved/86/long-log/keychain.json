@@ -1,0 +1,23 @@
+[
+  {
+    "account" : "api-token",
+    "data" : "bWFkZS11cC10b2tlbi1yb2Jpbi1tYWRlLXVw",
+    "kept" : "cku",
+    "service" : "com.poopalz.app",
+    "synced" : false
+  },
+  {
+    "account" : "robin-made-up.bowl.47ca0ca10b57ed23",
+    "data" : "IF9Cn+GHfMfPzATPldLdrxWhuRm78C\/AcmHvrchp\/24=",
+    "kept" : "ck",
+    "service" : "com.poopalz.app.log-key",
+    "synced" : true
+  },
+  {
+    "account" : "robin-made-up.c244f8fd58b7aa89",
+    "data" : "sFmn9filb3btNYhnSDW8DJ3OUgwjQqU9VPunO+jIoUI=",
+    "kept" : "ck",
+    "service" : "com.poopalz.app.log-key",
+    "synced" : true
+  }
+]

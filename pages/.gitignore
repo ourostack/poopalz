@@ -6,3 +6,4 @@ iphone/Pages.xcodeproj/
 iphone/Pages.plist
 iphone/build/
 iphone/Sources/Look.swift
+!saved/**/pictures/

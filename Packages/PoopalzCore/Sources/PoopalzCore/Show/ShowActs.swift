@@ -65,8 +65,22 @@ extension Show {
         var spin = 0.0, opacity = 1.0
         var face: Face
         var look: Point?
-        /// Which kind yours is. Halfway through something else, he's still the one he was when he began it.
+        /// Which kind yours is. Halfway through something else, he's still the one he was when he began it, and writing he's none.
         var being: PooType?
+        /// With Reduce Motion, how he stood until a moment ago, oldest first, for as long as any of that is still to be seen.
+        var past: [Stance] = []
+
+        /// Each way he's to be seen standing, the newest last.
+        var layers: [Stance] { past + [{ var now = self; now.past = []; return now }()] }
+        /// How much of him there is, all told.
+        var seen: Double { layers.reduce(0) { $0 + $1.opacity } }
+        /// Less of him, however he's standing.
+        func faded(_ by: Double) -> Stance {
+            var out = self
+            out.opacity *= by
+            out.past = past.map { $0.faded(by) }.filter { $0.opacity > 0.01 }
+            return out
+        }
     }
 
     private struct Move {
@@ -201,7 +215,20 @@ extension Show {
         guard let old = a.from else { return shift.map { still($0.from, at(a, t), t - $0.at) } ?? at(a, t) }
         guard t >= a.doing.at else { return shift.map { still($0.from, old, t - $0.at) } ?? old }
         if let shift, shift.at >= a.doing.at { return still(shift.from, at(a, t), t - shift.at) }
-        return still(shift.map { still($0.from, old, a.doing.at - $0.at) } ?? old, at(a, t), t - a.doing.at)
+        return still(begins(a, old), at(a, t), t - a.doing.at)
+    }
+    /// How he looked as he began what he's doing, `old` being what he was on his way to.
+    private func begins(_ a: Actor, _ old: Stance) -> Stance {
+        a.shift.flatMap { $0.at < a.doing.at ? still($0.from, old, a.doing.at - $0.at) : nil } ?? old
+    }
+
+    /// What he sets off from when he's given something else to do. With Reduce Motion a fade that's under way carries on until he
+    /// begins, or he'd wait for it half gone.
+    func leaving(_ a: Actor, _ t: Double) -> (from: Stance, shift: Shift?) {
+        guard isStill else { return (stance(a, t), nil) }
+        guard t >= a.doing.at else { return (a.from ?? stance(a, t), a.shift) }
+        if let shift = a.shift, shift.at >= a.doing.at { return (at(a, t), shift) }
+        return (at(a, t), a.from.map { Shift(from: begins(a, $0), at: a.doing.at) } ?? a.shift)
     }
 
     func acting(_ a: Actor, _ t: Double) -> Stance {
@@ -222,7 +249,7 @@ extension Show {
         let isMe = a.who == .me, m = move(a, t - a.doing.at, t)
         let home = isMe ? mySpot : Self.spot
         let h = m.h ?? (isMe ? (guest == nil ? 118 : 112) : a.build.size)
-        return Stance(pose: m.pose, x: m.x ?? home, y: m.y ?? 62, h: isMe && guest != nil && !isHeavy ? min(h, Self.beside) : h, spin: m.spin, opacity: m.opacity, face: m.face ?? m.pose.face, look: m.look, being: isMe ? a.doing.act == .home ? kind : a.doing.being : nil)
+        return Stance(pose: m.pose, x: m.x ?? home, y: m.y ?? 62, h: isMe && guest != nil && !isHeavy ? min(h, Self.beside) : h, spin: m.spin, opacity: m.opacity, face: m.face ?? m.pose.face, look: m.look, being: !isMe || a.doing.act == .write ? nil : a.doing.act == .home ? kind : a.doing.being)
     }
 
     private static func striding(_ phase: Double, _ reach: Double, _ pose: Pose) -> Pose {
