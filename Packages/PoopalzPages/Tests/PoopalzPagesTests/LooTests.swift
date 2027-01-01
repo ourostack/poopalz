@@ -25,6 +25,11 @@ import Testing
         #expect(loo.takeGo() == .back())
     }
 
+    @Test func withNobodyToTellItStillSaysDropped() {
+        var loo = Loo(given: .fields(["kind": "giant", "pals": .number(0)]), now: now)
+        #expect(loo.takeSay() == "Dropped. Logged and posted to your feed. Invite pals to share the joy.")
+    }
+
     @Test func somebodyWatchingIsSaidAfterWhoItWentTo() {
         let loo = Loo(given: .fields(["kind": "baby", "pals": .number(2), "people": .list([person(1, "Felix", poo: false)])]), now: now)
         #expect(said(loo, after: 0) == ["Dropped! 👶", "Sent to 2 pals."])
