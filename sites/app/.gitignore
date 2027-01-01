@@ -1,6 +1,7 @@
 pictures/
 src/PagesWeb.wasm
 src/look.css
+src/lists.ts
 src/components/
 src/hooks/
 src/lib/

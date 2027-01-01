@@ -46,6 +46,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: pages/swift.sh
+      - run: node --test pages/lists.test.mjs
       - run: swift test --build-system native --package-path Packages/PoopalzPages
       - run: swift test --build-system native --package-path Packages/PoopalzLog
 
@@ -99,6 +100,7 @@ jobs:
       - name: Build the pages and the app
         run: |
           pages/look.sh android
+          node pages/lists.mjs android
           pages/android/swift.sh x86_64
           pages/android/locks.sh build
           cd pages/android && ./gradlew --no-daemon -q :app:assembleRelease :press:assemblePress

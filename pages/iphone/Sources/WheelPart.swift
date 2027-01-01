@@ -3,7 +3,7 @@ import OuroApp
 import OuroHX
 import SwiftUI
 
-/// `App.Wheel` in pages/parts/parts.json, as Poopalz/Features/Wheel/PooWheel.swift turns and draws it.
+/// `App.Wheel` in pages/parts/App.Wheel.json, as Poopalz/Features/Wheel/PooWheel.swift turns and draws it.
 struct WheelPart: View {
     /// The parts only Poopalz has, which the host checks each page against.
     static let rules: OuroScreenCatalog = {

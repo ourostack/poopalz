@@ -3,13 +3,11 @@ import UIKit
 import UserNotifications
 
 /// What the "pooping?" page asks this iPhone for. Each thing it can ask, and what comes back, is at the top of `PoopingAsk.swift`.
-@MainActor enum Pooping {
-    static var jobs: OuroAppJobs {
-        var jobs = OuroAppJobs()
-        // iOS's own question waits for as long as they think about it.
-        jobs.kind("App.Pooping", limit: .seconds(600)) { try await answer($0["do"]?.string ?? "") }
-        return jobs
-    }
+@MainActor enum Pooping: PageJob {
+    // iOS's own question waits for as long as they think about it.
+    static let limit = Duration.seconds(600)
+
+    static func answer(_ input: OuroAppValue) async throws -> OuroAppValue { try await answer(input["do"]?.string ?? "") }
 
     /// The ready-made one, as in the app's `Links`.
     private static let readyMade = "https://www.icloud.com/shortcuts/6a7f225299e84df89d7615f5d7a2e19f"
@@ -70,8 +68,8 @@ import UserNotifications
     private static let taps = Taps()
 
     /// Hears taps from the start, because one can open the app.
-    static func opens(_ page: @escaping @MainActor (URL) -> Void) {
-        taps.open = page
+    static func started(open: @escaping @MainActor (URL) -> Void) {
+        taps.open = open
         center.delegate = taps
     }
 

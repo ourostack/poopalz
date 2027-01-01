@@ -29,7 +29,20 @@ Many people do this at once, so each page has files of its own, and every page h
 6. **Look at the pictures** beside today's page. The pull request's own run of "Pages drawn natively" presses all three on GitHub's machines, so you need no Mac or phone. It can't merge before the web and Android have passed; iPhone waits longer for a Mac, so look at it too. The run keeps the pictures as its artifacts `iphone`, `android` and `web`. Today's pages are in the artifacts of the newest [Pages run](https://github.com/ourostack/poopalz/actions/workflows/pages.yml). Link both in the pull request, or put the pictures in it. Once it's on `main`, [all four are side by side on one page](https://github.com/ourostack/poopalz/blob/pages-side-by-side/README.md). If today's page has no picture there, take one in [`SitePicturesUITests.swift`](../PoopalzUITests/SitePicturesUITests.swift), named after the page's file: `settings` for `Settings.swift`.
 7. **When everything marked keep is there,** put `/// Draws: SettingsView, SourcesSheet` above its type, with the views the issue names. The issue closes by itself. Until then, write "Part of" the issue in a pull request.
 
-**When a part is missing:** a kit that doesn't draw one of core's parts yet has an issue for it, so land what the others can draw. A part core doesn't have gets one issue in [ouro-ui-core](https://github.com/ourostack/ouro-ui-core/issues), written for any app. Look for it first, because another page may need it too. A part that is only Poopalz's, such as the wheel, is described once in [`parts/parts.json`](parts/parts.json) and drawn by this app on each platform ([how](https://github.com/ourostack/ouro-ui-core/blob/main/docs/guides/a2ui.md)).
+**When a part is missing:** a kit that doesn't draw one of core's parts yet has an issue for it, so land what the others can draw. A part core doesn't have gets one issue in [ouro-ui-core](https://github.com/ourostack/ouro-ui-core/issues), written for any app. Look for it first, because another page may need it too. A part that is only Poopalz's, such as the wheel, is described once in [`parts`](parts) and drawn by this app on each platform, in files of its own ([below](#what-only-poopalz-has)).
+
+## What only Poopalz has
+
+A page brings files of its own for these too, and never edits a list, so two pages can merge in either order. [`lists.mjs`](lists.mjs) makes the lists from the files that are there, each time a platform is built. The names below are for a part called `App.ReviewCards` and a job called `App.Pings`.
+
+| | Described in | iPhone, in `pages/iphone/Sources` | Android, in `pages/android/app/src/main/kotlin/com/poopalz/pages` | Web, in `sites/app/src` |
+|---|---|---|---|---|
+| **A part** a page shows | `pages/parts/App.ReviewCards.json` ([how](https://github.com/ourostack/ouro-ui-core/blob/main/docs/guides/a2ui.md)) | `ReviewCardsPart.swift`, with `ReviewCardsPart(part:)` | `ReviewCardsPart.kt`, with `OuroScreenPart.ReviewCardsPart()` | `review-cards.tsx`, with `ReviewCards` |
+| **A job** a page asks the phone or browser for | the top of the page's Swift file | `jobs/Pings.swift`, with an `enum Pings: PageJob` | `jobs/Pings.kt`, with an `object Pings : PageJob`, still in `com.poopalz.pages` | `jobs/pings.ts`, with `export const pings: PageJob` |
+
+- **A part needs a drawing on all three,** or that platform doesn't build. A job can be on only some: the others answer `unsupported`.
+- **A permission or provider on Android** goes in a manifest of the page's own, `pages/android/app/src/main/manifests/<page>.xml`. Give a `FileProvider` a class of its own, such as `class ReviewFiles : FileProvider()`, because Android keeps only one of each class.
+- **A part that Swift draws at every frame** has a way in of its own: a file each in `PagesDoor` and `PagesDoorJava`, as [`ThrowingDoor.swift`](../Packages/PoopalzPages/Sources/PagesDoor/ThrowingDoor.swift) and [`throwing.c`](../Packages/PoopalzPages/Sources/PagesDoorJava/throwing.c) are. The web asks it through `DrawContext`.
 
 ## Nobody loses anything
 
