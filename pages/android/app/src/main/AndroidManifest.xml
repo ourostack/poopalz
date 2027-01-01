@@ -12,5 +12,9 @@
                 <data android:scheme="poopalz-pages" />
             </intent-filter>
         </activity>
+        <!-- Lets the app somebody shares an export with read that one file. -->
+        <provider android:name="androidx.core.content.FileProvider" android:authorities="com.poopalz.pages.export" android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/export" />
+        </provider>
     </application>
 </manifest>
