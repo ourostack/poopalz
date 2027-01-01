@@ -1228,10 +1228,10 @@ final class AppModel {
     /// Logs the drop privately first, then tells your pals. If that can't happen now, it waits in the outbox.
     /// Returns once it's saved, with the log entry, so details can be added, and the drop's id once it's sent. `live` is the drop whose live
     /// screen it was sent from. If you've had one brewing 🚨, that one becomes this. `brewed` says which, from its screen.
-    func drop(_ type: PooType, to audience: Audience, live: String? = nil, too: String? = nil, says: Says = Says(), brewed: String? = nil) async -> (entry: UUID, outcome: DropOutcome, dropID: String?) {
+    func drop(_ type: PooType, to audience: Audience, live: String? = nil, too: String? = nil, says: Says = Says(), brewed: String? = nil, brewingEntry: UUID? = nil) async -> (entry: UUID, outcome: DropOutcome, dropID: String?) {
         await stayingAwake {
             let mine: SavedLog = saver
-            let result = await log(type, andTell: audience, live: live, too: too, says: says, brewed: brewed)
+            let result = await log(type, andTell: audience, live: live, too: too, says: says, brewed: brewed, brewingEntry: brewingEntry)
             await mine.saved()
             // It may have gone, or been refused, while the log was being saved.
             guard let outcome = stopped[result.entry], result.outcome == .queued else { return result }
@@ -1240,10 +1240,10 @@ final class AppModel {
         }
     }
 
-    private func log(_ type: PooType, andTell audience: Audience, live: String?, too: String?, says: Says, brewed: String?) async -> (entry: UUID, outcome: DropOutcome, dropID: String?) {
-        let isLanding = brewing(brewed) != nil && type != .warning
+    private func log(_ type: PooType, andTell audience: Audience, live: String?, too: String?, says: Says, brewed: String?, brewingEntry: UUID?) async -> (entry: UUID, outcome: DropOutcome, dropID: String?) {
+        let isLanding = brewing(brewed, entry: brewingEntry) != nil && type != .warning
         var says = says
-        let entry = logPrivately(type, brewed: brewed)
+        let entry = logPrivately(type, brewed: brewed, brewingEntry: brewingEntry)
         if isLanding { earn(.calledIt) }
         if says.words != nil, audience != .pals([]) { earn(.poet) }
         if log.hasHadEveryKind { earn(.fullMenu) }
@@ -1391,8 +1391,9 @@ final class AppModel {
 
     func remember(_ words: String) { defaults.set(Array(([words] + ownWords.filter { $0 != words }).prefix(3)), forKey: Keys.ownWords) }
 
-    /// The 🚨 in your log to turn into something: the one a screen is about, even if another phone or a shortcut got there first, or one from the last hour.
-    private func brewing(_ dropID: String? = nil) -> GutLogEntry? {
+    /// Finds the loo's entry, a drop by its ID, or otherwise the latest warning from the last hour.
+    private func brewing(_ dropID: String? = nil, entry: UUID? = nil) -> GutLogEntry? {
+        if let entry { return log.entries.last(where: { $0.id == entry }) }
         if let dropID, let one = log.entries.last(where: { $0.dropID == dropID }) { return one }
         return log.entries.last.flatMap { $0.type == .warning && now().timeIntervalSince($0.at) < 3600 ? $0 : nil }
     }
@@ -1400,8 +1401,8 @@ final class AppModel {
     /// "It's happening!", from the loo you were waiting in. Your pals hear if they answered the 🚨, and see it land if they're there.
     func land(_ type: PooType, in room: PlayRoom) async {
         // This says how it went itself.
-        if let mine = brewing(room.dropID) { saysItself(mine.id, in: room) }
-        let result = await drop(type, to: .pals([]), brewed: room.dropID)
+        if let mine = brewing(room.dropID, entry: room.brewingEntry) { saysItself(mine.id, in: room) }
+        let result = await drop(type, to: .pals([]), brewed: room.dropID, brewingEntry: room.brewingEntry)
         let words = { [weak self] (outcome: DropOutcome) -> String in
             if case .sent(let recipients) = outcome, recipients != 0 { return "Your pals can see how it ended." }
             return self?.words(for: outcome, to: .pals([])) ?? ""
@@ -1458,8 +1459,8 @@ final class AppModel {
     var review: Review? { Review.due(log, asOf: now()) }
 
     /// Adds a drop to the log and tells nobody. One you had brewing becomes this one.
-    @discardableResult func logPrivately(_ type: PooType, brewed: String? = nil) -> GutLogEntry {
-        if type != .warning, var landing = brewing(brewed) {
+    @discardableResult func logPrivately(_ type: PooType, brewed: String? = nil, brewingEntry: UUID? = nil) -> GutLogEntry {
+        if type != .warning, var landing = brewing(brewed, entry: brewingEntry) {
             let (id, now) = (landing.id, now())
             changeLog { $0.edit(id, now: now) { $0.type = type } }
             landing.type = type
@@ -2380,8 +2381,8 @@ final class AppModel {
     }
 
     /// The way into a loo. It says what people do in there, and never who.
-    private func room(_ dropID: String?, _ kind: PooType = .goodOl, isPooping: Bool, returning: Bool = false) -> PlayRoom {
-        PlayRoom(api: api, dropID: dropID, kind: kind, isPooping: isPooping, returning: returning, pictures: pictures, earn: { [weak self] in self?.earn($0) }) { [telemetry] event in
+    private func room(_ dropID: String?, _ kind: PooType = .goodOl, isPooping: Bool, returning: Bool = false, brewingEntry: UUID? = nil) -> PlayRoom {
+        PlayRoom(api: api, dropID: dropID, kind: kind, isPooping: isPooping, returning: returning, pictures: pictures, brewingEntry: brewingEntry, earn: { [weak self] in self?.earn($0) }) { [telemetry] event in
             telemetry.count(event)
             if event == .hadCompany { telemetry.used(.loo) }
         }
@@ -2515,7 +2516,7 @@ final class AppModel {
     func celebration(of type: PooType, _ result: (entry: UUID, outcome: DropOutcome, dropID: String?), to audience: Audience, dropID: String?) -> WheelScreen.Celebration {
         let sent = if case .sent = result.outcome { true } else { false }
         let told = result.outcome != .sent(recipients: 0)
-        let room = room(told ? dropID : nil, type, isPooping: true)
+        let room = room(told ? dropID : nil, type, isPooping: true, brewingEntry: type == .warning ? result.entry : nil)
         if dropID != nil { sitting = room }
         sayWhenItStopsWaiting(result, in: room) { [weak self] in self?.words(for: $0, to: audience) ?? "" }
         return WheelScreen.Celebration(type: type, message: words(for: result.outcome, to: audience) + (dropID != nil && leftBehind == dropID ? " Your words didn't fit, so they got one of ours." : "") + (sent && streak > 1 ? " 🔥 \(streak) days in a row!" : ""), sent: sent, isAlone: pals.isEmpty, room: room)

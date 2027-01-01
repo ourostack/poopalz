@@ -9,6 +9,8 @@ import SwiftUI
 @MainActor @Observable final class PlayRoom: Identifiable {
     /// Your own drop, or the pal's you came in on. Nil for a drop nobody was told about, which has no line.
     private(set) var dropID: String?
+    /// The local log entry this loo was opened for, even if its drop hasn't gone yet.
+    private(set) var brewingEntry: UUID?
     /// You're pooping, so you're in until you flush. If not, you came to keep somebody company.
     private(set) var isPooping: Bool
     /// What you dropped, or what you throw.
@@ -121,8 +123,8 @@ import SwiftUI
     /// Since when the line has been wanted and not there. Nil while it's up, or nobody is looking.
     @ObservationIgnored private var without: Double?
 
-    init(api: any PoopalzService, dropID: String?, kind: PooType, isPooping: Bool, returning: Bool = false, pictures: Pictures? = nil, earn: @escaping (Badge) -> Void = { _ in }, tally: @escaping (ProductEvent) -> Void = { _ in }) {
-        (self.api, self.dropID, self.kind, self.isPooping, self.returning, self.earn, self.tally) = (api, dropID, kind, isPooping, returning, earn, tally)
+    init(api: any PoopalzService, dropID: String?, kind: PooType, isPooping: Bool, returning: Bool = false, pictures: Pictures? = nil, brewingEntry: UUID? = nil, earn: @escaping (Badge) -> Void = { _ in }, tally: @escaping (ProductEvent) -> Void = { _ in }) {
+        (self.api, self.dropID, self.brewingEntry, self.kind, self.isPooping, self.returning, self.earn, self.tally) = (api, dropID, brewingEntry, kind, isPooping, returning, earn, tally)
         self.pictures = pictures ?? Pictures(api: api)
         field.advance(to: Self.now)
     }
