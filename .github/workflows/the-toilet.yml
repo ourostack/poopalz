@@ -126,7 +126,7 @@ jobs:
     name: Shared pages (iPhone)
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.pages != 'no' }}
-    runs-on: macos-26
+    runs-on: ${{ github.ref == 'refs/heads/main' && 'macos-26' || 'macos-latest' }}
     timeout-minutes: 45
     # Pushes to main can come faster than a Mac does, so they take turns with one, and each gets its pictures.
     concurrency:

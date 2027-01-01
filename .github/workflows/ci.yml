@@ -13,6 +13,9 @@ on:
       phone: { description: "Part of the iPhone's name", default: iPhone }
       pictures: { description: "Screens to keep as small pictures, by the start of their names, like picture|review", type: string, default: "" }
 
+# GitHub hands out Macs per repository and label, oldest first, so main has macos-26 to itself and every other run asks for
+# macos-latest, the same image: main then doesn't wait behind pull requests.
+
 permissions:
   contents: read
 
@@ -53,7 +56,7 @@ jobs:
     name: PoopalzCore
     needs: untested
     if: ${{ !cancelled() && needs.untested.outputs.phones != 'no' }}
-    runs-on: macos-26
+    runs-on: ${{ github.ref == 'refs/heads/main' && 'macos-26' || 'macos-latest' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -64,7 +67,7 @@ jobs:
     name: App tests (simulator)
     needs: untested
     if: ${{ !cancelled() && needs.untested.outputs.phones != 'no' }}
-    runs-on: macos-26
+    runs-on: ${{ github.ref == 'refs/heads/main' && 'macos-26' || 'macos-latest' }}
     timeout-minutes: 130 # The tests take 50 to 60, and get a second go when the simulator fails.
     steps:
       - uses: actions/checkout@v4
