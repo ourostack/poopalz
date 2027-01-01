@@ -1,4 +1,9 @@
 export default async function ({ page, see, picture }) {
+  // A browser with nobody at it says no by itself, so somebody who hasn't been asked, and then says yes, stands in.
+  await page.addInitScript(() => {
+    let said = "default";
+    window.Notification = { get permission() { return said; }, requestPermission: async () => { window.asked = navigator.userActivation.isActive; return said = "granted"; } };
+  });
   const press = (name) => page.getByRole("button", { name, exact: true }).click();
   await page.goto("/drop");
   await see("To all 2 pals");
@@ -64,9 +69,28 @@ export default async function ({ page, see, picture }) {
   await picture("picking");
   await press("Done");
   await press("Send, with #stanky");
-  await page.getByRole("button", { name: "Flush 🚽" }).waitFor();
-  await page.goto("/drop?kind=stanky");
+  const flush = async () => {
+    await press("Flush 🚽");
+    await see("Want to know when your pals poo?");
+  };
+  const down = () => page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await flush();
+  await down();
+  await picture("pings");
+  await press("Not now");
+  await page.getByText("How was the one").waitFor();
+  // Its first taps are taken for ones meant for the loo.
+  await page.waitForTimeout(1000);
+  await press("Send, with #stanky");
+  await flush();
+  await press("Yes, ping me");
+  await page.waitForFunction(() => window.asked === true);
+  await page.getByText("How was the one").waitFor();
+  await page.goto("/drop?kind=stanky&idea=yours");
   await page.getByRole("button", { name: "Send, with #stanky" }).waitFor();
+  await see("Your idea: a poo with a little hat");
+  await down();
+  await picture("idea");
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/drop");
   await see("To all 2 pals");
