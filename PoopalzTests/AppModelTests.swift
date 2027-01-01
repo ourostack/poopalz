@@ -1,5 +1,6 @@
 import Foundation
 import os
+import struct OuroHX.OuroActionReport
 import OuroIdeas
 import PencilKit
 import SwiftUI
@@ -879,6 +880,27 @@ struct AppModelTests {
         try await Task.sleep(for: .milliseconds(100))
         #expect(await fake.counted.count == 4)
         #expect(!self.model(fake).telemetry.isOn)
+    }
+
+    @Test func aLogWorkedOnceItsSavedEvenIfPalsHearLater() {
+        func worked(_ outcome: AppModel.DropOutcome, to audience: Audience = .all, isSaved: Bool = true) -> Bool { AppModel.worked(outcome, to: audience, isSaved: isSaved) }
+        #expect(worked(.sent(recipients: 2)))
+        #expect(worked(.queued))
+        #expect(worked(.loggedOnly("Logged privately."), to: .pals([])))
+        #expect(!worked(.loggedOnly("Logged privately. They're not your pal.")))
+        #expect(!worked(.queued, isSaved: false))
+    }
+
+    @Test func whatYouDidIsCountedOnceThereIsALine() async throws {
+        let fake = FakePoopalzService()
+        let model = model(fake)
+        await join(model)
+        await fake.setOffline(true)
+        model.telemetry.did(try JSONDecoder().decode(OuroActionReport.self, from: Data(#"{"action":"drop-log","outcome":"failed","ms":1200}"#.utf8)))
+        try await Task.sleep(for: .milliseconds(100))
+        await fake.setOffline(false)
+        model.telemetry.used(.app)
+        try await wait { await fake.counted.contains(.did("drop-log", "failed", ms: 1_200)) }
     }
 
     @Test func aLostLineIsCountedOnceThereIsOneAgain() async throws {

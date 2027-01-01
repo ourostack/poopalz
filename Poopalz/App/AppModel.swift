@@ -2,6 +2,7 @@ import AccountKit
 import AppProofKit
 import Foundation
 import Observation
+import enum OuroHX.OuroReports
 import OuroIdeas
 import PoopalzCore
 import SwiftUI
@@ -1229,15 +1230,25 @@ final class AppModel {
     /// Returns once it's saved, with the log entry, so details can be added, and the drop's id once it's sent. `live` is the drop whose live
     /// screen it was sent from. If you've had one brewing 🚨, that one becomes this. `brewed` says which, from its screen.
     func drop(_ type: PooType, to audience: Audience, live: String? = nil, too: String? = nil, says: Says = Says(), brewed: String? = nil) async -> (entry: UUID, outcome: DropOutcome, dropID: String?) {
-        await stayingAwake {
+        let finish = OuroReports.startActionReport("drop-log")
+        return await stayingAwake {
             let mine: SavedLog = saver
             let result = await log(type, andTell: audience, live: live, too: too, says: says, brewed: brewed)
-            await mine.saved()
+            let isSaved = await mine.saved()
             // It may have gone, or been refused, while the log was being saved.
-            guard let outcome = stopped[result.entry], result.outcome == .queued else { return result }
+            let outcome = result.outcome == .queued ? stopped[result.entry] ?? .queued : result.outcome
+            finish(Self.worked(outcome, to: audience, isSaved: isSaved) ? .worked : .failed)
+            guard outcome != result.outcome else { return result }
             guard case .sent = outcome else { return (result.entry, outcome, nil) }
             return (result.entry, outcome, log.entries.first { $0.id == result.entry }?.dropID)
         }
+    }
+
+    /// Whether logging it did what it says: it's in your log, and your pals heard or will. Offline, they hear later, so that
+    /// worked. It didn't if the phone couldn't save it, or our server wouldn't pass it on.
+    static func worked(_ outcome: DropOutcome, to audience: Audience, isSaved: Bool) -> Bool {
+        if case .loggedOnly = outcome, audience != .pals([]) { return false }
+        return isSaved
     }
 
     private func log(_ type: PooType, andTell audience: Audience, live: String?, too: String?, says: Says, brewed: String?) async -> (entry: UUID, outcome: DropOutcome, dropID: String?) {

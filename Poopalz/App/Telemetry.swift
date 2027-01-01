@@ -1,6 +1,7 @@
 import DiagnosticsKit
 import Foundation
 import Observation
+import OuroHX
 import PoopalzCore
 
 /// What Poopalz tells us about itself: a few counts, and where the app stopped when it crashed or hung. Our server passes some of
@@ -62,6 +63,12 @@ final class Telemetry {
         tellUnsent()
     }
 
+    /// Something you did ended. It waits for the server, as what fails offline would be missed the most.
+    func did(_ report: OuroActionReport) {
+        keep([.did(report.action, report.outcome.rawValue, ms: report.ms)])
+        tellUnsent()
+    }
+
     /// Keeps these for the next time somebody opens the app.
     func keep(_ events: [ProductEvent]) {
         if isOn { unsent = (unsent + events.map(\.rawValue)).suffix(100) }
@@ -103,7 +110,7 @@ final class Telemetry {
         Task {
             defer { isTelling = false }
             while isOn, let name = unsent.first {
-                do { try await api.count(ProductEvent(rawValue: name), build: name.hasPrefix("try.") ? "0" : build, told: false) }
+                do { try await api.count(ProductEvent(rawValue: name), build: name.hasPrefix("try.") || name.hasPrefix("did.") ? "0" : build, told: false) }
                 catch PoopalzServiceError.unreachable { return }
                 catch PoopalzServiceError.api(let status, _, _) where status == 429 || status >= 500 { return }
                 catch {}
