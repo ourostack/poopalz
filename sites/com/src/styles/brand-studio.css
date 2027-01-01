@@ -4,7 +4,7 @@
 .toc { display: flex; flex-wrap: wrap; gap: calc(var(--spacing) * 1) calc(var(--spacing) * 5); margin-bottom: calc(var(--spacing) * 6); }
 .toc a, .files a { display: inline-flex; align-items: center; min-height: 2.75rem; }
 /* A link in a caption is as easy to tap, and its padding doesn't push its line down. */
-.card a { padding-block: calc((2.75rem - 1lh) / 2); }
+.card a { padding-block: calc((var(--spacing) * 11 - 1lh) / 2); }
 .hero-stage :is(img, svg), .stage svg, .loop svg { display: block; width: 100%; height: auto; overflow: visible; }
 
 /* Cards of one kind, as many across as fit. */
