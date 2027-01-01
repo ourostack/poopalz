@@ -28,7 +28,7 @@
 .clear-box { --mark: min(81%, 15rem); box-sizing: content-box; width: var(--mark); padding: calc(var(--mark) * .116); outline: 2px dashed var(--teal); }
 .clear-box img { display: block; width: 100%; }
 .sizes { grid-auto-flow: column; justify-content: center; gap: calc(var(--spacing) * 5); }
-.sizes .s120 { width: 120px; } .sizes .s48 { width: 48px; } .sizes .s24 { width: 24px; }
+.sizes .s120 { width: 120px; } .sizes .s48 { width: 48px; border-radius: 22%; outline: 1px solid var(--input); } .sizes .s24 { width: 24px; }
 
 /* The shadow one of these warns against would spill past its card's corner. */
 .dont { overflow: hidden; }
@@ -45,7 +45,7 @@
 .sw:focus-visible { outline: 2px solid var(--ring); }
 .sw .chip { flex: none; width: 100%; height: min(5rem, 29vw); margin-bottom: calc(var(--spacing) * 4); border: 1px solid var(--border); border-radius: var(--radius-ouro-lg); }
 .c-cream { background: var(--background); } .c-brown { background: var(--primary); } .c-cocoa { background: var(--cocoa); } .c-caramel { background: var(--caramel); }
-.c-ink { background: #1f140c; } .c-teal { background: var(--teal); } .c-sand { background: var(--border); } .c-bodydark { background: var(--body-dark); } .c-bodylow { background: var(--body-low); }
+.c-ink { background: #1f140c; } .c-text { background: var(--foreground); } .c-link { background: var(--link); } .c-tan { background: #d9a272; } .c-teal { background: var(--teal); } .c-sand { background: var(--border); } .c-bodydark { background: var(--body-dark); } .c-bodylow { background: var(--body-low); }
 .body-ramp, .rows { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin: 0 0 calc(var(--spacing) * 4); padding: 0; border-radius: var(--radius-ouro-lg); overflow: hidden; list-style: none; }
 .body-ramp span { padding: calc(var(--spacing) * 5) min(calc(var(--spacing) * 5), 7vw); color: var(--primary-foreground); font-size: min(1.25rem, 12vw); font-weight: 800; }
 .rows li { margin: 0; padding: calc(var(--spacing) * 5) calc(var(--spacing) * 1); text-align: center; font-size: 1.25rem; font-weight: 800; }
