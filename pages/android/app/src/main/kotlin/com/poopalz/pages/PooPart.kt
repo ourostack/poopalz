@@ -32,6 +32,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,8 +46,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.TransformOrigin
@@ -320,13 +321,16 @@ internal fun Bubble(stage: OnStage) {
             if (stage.says.isEmpty()) return@Box
             key(stage.sayings) {
                 val grown = remember { Animatable(if (isStill) 1f else 0.86f) }
+                var widest by remember { mutableFloatStateOf(0f) }
                 LaunchedEffect(Unit) { grown.animateTo(1f, spring(0.6f, (4 * PI * PI / (0.28 * 0.28)).toFloat())) }
                 BasicText(
                     stage.says,
                     Modifier
                         .graphicsLayer { scaleX = grown.value; scaleY = grown.value; transformOrigin = TransformOrigin(0.5f, 1f) }
                         .drawBehind {
-                            val bubble = ComposePath().apply { addRoundRect(RoundRect(size.toRect(), CornerRadius(22.dp.toPx()))) }
+                            // Words on two lines are as wide as the page, however short each line is.
+                            val wide = min(size.width, widest + 36.dp.toPx())
+                            val bubble = ComposePath().apply { addRoundRect(RoundRect(Rect(center.x - wide / 2, 0f, center.x + wide / 2, size.height), CornerRadius(22.dp.toPx()))) }
                             val tail = ComposePath().apply {
                                 moveTo(center.x - 11.dp.toPx(), size.height - 1)
                                 lineTo(center.x, size.height + 11.dp.toPx())
@@ -339,6 +343,7 @@ internal fun Bubble(stage: OnStage) {
                         }
                         .padding(18.dp, 9.dp),
                     TextStyle(Color(0xFF441400), 20.sp, FontWeight.Black, textAlign = TextAlign.Center, lineHeight = 1.2.em, lineBreak = LineBreak.Heading),
+                    onTextLayout = { words -> widest = (0..<words.lineCount).maxOf { words.getLineRight(it) - words.getLineLeft(it) } },
                     maxLines = 2,
                     // His longest lines shrink, as they do on iPhone, so the end of a joke is never cut off.
                     autoSize = TextAutoSize.StepBased(12.sp, 20.sp, 1.sp),
