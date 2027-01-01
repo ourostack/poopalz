@@ -1,0 +1,48 @@
+import { readFile } from "node:fs/promises";
+
+export default async function ({ page, see, picture }) {
+  // What a phone's browser would be handed.
+  await page.addInitScript(() => {
+    navigator.canShare = ({ files }) => files?.[0]?.type === "image/png" && !window.hasNoShare;
+    navigator.share = async ({ files, title }) => { window.shared = [title, files[0].name]; };
+  });
+  await page.goto("/review");
+  await see("Your 2026");
+  const cards = page.getByRole("group", { name: "Your 2026, in cards" }), share = page.getByRole("button", { name: "Share this one" });
+  const shows = async (title) => {
+    await page.waitForFunction((title) => document.querySelector("[aria-current]")?.getAttribute("aria-label") === title, title);
+    await page.waitForTimeout(500);
+  };
+  await shows("42 poos");
+  await share.click();
+  const shared = await page.evaluate(() => window.shared);
+  if (shared?.join() !== "My 2026 on Poopalz,My 2026 on Poopalz.png") throw new Error(`shared ${shared}`);
+  await picture();
+
+  // A finger's swipe, which the browser scrolls with.
+  const box = await cards.boundingBox(), touch = await page.context().newCDPSession(page);
+  await touch.send("Input.synthesizeScrollGesture", { x: box.x + box.width * 0.8, y: box.y + box.height / 2, xDistance: -box.width * 0.7, gestureSourceType: "touch" });
+  await shows("Stanky");
+  await picture("kind");
+
+  // Keys, then a browser with no share sheet, which saves the picture.
+  await cards.press("ArrowRight");
+  await shows("8:00\u00a0AM");
+  await cards.press("ArrowRight");
+  await shows("9 days running");
+  await page.evaluate(() => { window.hasNoShare = true; });
+  const [saved] = await Promise.all([page.waitForEvent("download"), share.click()]);
+  const bytes = await readFile(await saved.path());
+  if (saved.suggestedFilename() !== "My 2026 on Poopalz.png" || bytes.readUInt32BE(16) !== 1080 || bytes.readUInt32BE(20) !== 1350) throw new Error(`saved ${saved.suggestedFilename()}`);
+  const look = await page.evaluate(() => (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+  await saved.saveAs(`pictures/yourreview-${look}-shared.png`);
+
+  await page.getByRole("button", { name: "3 places" }).click();
+  await shows("3 places");
+  await see("This one stays private.");
+  await see("343\u00a0km from there: 3 poos");
+  if (await share.count()) throw new Error("where you went can be shared");
+  await picture("places");
+  await page.getByRole("button", { name: "Close" }).click();
+  await see("The Toilet");
+}

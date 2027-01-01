@@ -4,12 +4,13 @@ import { OuroScreen, type OuroScreenProps } from "@/components/ouro/ouro-screen/
 import { PageSection, PageShell } from "@/components/ouro/page-shell/page-shell";
 import { screenCatalog, type ComposedNode } from "@/lib/ouro/a2ui-core";
 import { openBrain, type Brain } from "./brain";
+import { ReviewCards } from "./review-cards";
 import { Wheel } from "./wheel";
 import parts from "../../../pages/parts/parts.json";
 import "./index.css";
 
 const catalog = screenCatalog(parts as unknown as Parameters<typeof screenCatalog>[0]);
-const components = { "App.Wheel": Wheel };
+const components = { "App.ReviewCards": ReviewCards, "App.Wheel": Wheel };
 
 function Screen(props: Pick<OuroScreenProps, "tree" | "onEvent">) {
   return (
