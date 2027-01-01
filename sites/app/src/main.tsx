@@ -4,6 +4,7 @@ import { OuroScreen, type OuroScreenProps } from "@/components/ouro/ouro-screen/
 import { PageSection, PageShell } from "@/components/ouro/page-shell/page-shell";
 import { screenCatalog, type ComposedNode } from "@/lib/ouro/a2ui-core";
 import { openBrain, type Brain } from "./brain";
+import { PooContext } from "./poo";
 import { Wheel } from "./wheel";
 import parts from "../../../pages/parts/parts.json";
 import "./index.css";
@@ -38,10 +39,10 @@ function Pages({ brain }: { brain: Brain }) {
     if (say) setSaid((was) => (was === say ? `${say}\u00a0` : say));
   }, [page]);
   return (
-    <>
+    <PooContext value={brain.askPoo}>
       <Screen tree={page.tree} onEvent={({ id, event, value }) => brain.tell({ type: "event", id, event, value }).tree} />
       <p role="status" className="sr-only">{said}</p>
-    </>
+    </PooContext>
   );
 }
 

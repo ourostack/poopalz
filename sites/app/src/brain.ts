@@ -10,6 +10,9 @@ interface Door {
   pages_room(count: number): number;
   pages_on(count: number): number;
   pages_reply(): number;
+  poo_room(count: number): number;
+  poo_on(count: number): number;
+  poo_reply(): number;
 }
 
 type Job =
@@ -29,7 +32,27 @@ interface Reply extends Page {
   wakeAt?: number;
 }
 
+/** The poo in the wheel, as `PooStage` in Packages/PoopalzPages has him. */
+export interface Poo {
+  state: {
+    says: string;
+    /** How many things he has said, so the same words again are new. */
+    sayings: number;
+    /** What a screen reader calls him. */
+    spoken: string;
+    thumps: number;
+    /** Seconds until he needs drawing again, or never while he's asleep. */
+    next?: number;
+  };
+  words: string[];
+  numbers: Float32Array;
+}
+
+/** Tells him what happened, and gets how he is. */
+export type AskPoo = (message: Record<string, unknown>) => Poo;
+
 export interface Brain {
+  askPoo: AskPoo;
   /** The page as it is now. The same object until something changes. */
   page(): Page;
   tell(message: Record<string, unknown>, bytes?: Uint8Array[]): Page;
@@ -75,7 +98,18 @@ export async function openBrain(link: string): Promise<Brain> {
     if (document.visibilityState === "visible") tell({ type: "life", state: "foreground" });
   });
 
+  const askPoo: AskPoo = (message) => {
+    const bytes = new TextEncoder().encode(JSON.stringify({ now: Date.now() / 1000, ...message }));
+    const room = door.poo_room(bytes.length);
+    new Uint8Array(door.memory.buffer, room, bytes.length).set(bytes);
+    const count = door.poo_on(bytes.length);
+    if (count < 0) throw new Error("The poo couldn't read a message.");
+    const { json, bytes: [numbers] } = unframed(new Uint8Array(door.memory.buffer, door.poo_reply(), count));
+    return { ...(JSON.parse(json) as Omit<Poo, "numbers">), numbers: new Float32Array(numbers!.buffer) };
+  };
+
   return {
+    askPoo,
     page: () => reply,
     tell,
     onPage: (heard) => {
