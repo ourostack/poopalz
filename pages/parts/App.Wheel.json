@@ -1,0 +1,21 @@
+{
+  "description": "The wheel of kinds: turned or tapped until one is at the top. Its middle is the button that sends it.",
+  "namedBy": "label",
+  "props": {
+    "label": { "description": "What a screen reader calls it.", "required": true, "type": { "kind": "string" } },
+    "options": { "description": "The kinds, clockwise. The other lists are in the same order.", "required": true, "type": { "kind": "strings" } },
+    "names": { "description": "What a screen reader calls each.", "required": true, "type": { "kind": "strings" } },
+    "marks": { "description": "The emoji on each slice.", "required": true, "type": { "kind": "strings" } },
+    "tags": { "description": "What the middle says for each, such as #stanky.", "required": true, "type": { "kind": "strings" } },
+    "fills": { "description": "The colour of each slice, such as #4eac63.", "required": true, "type": { "kind": "strings" } },
+    "chosen": { "description": "The kind at the top.", "required": true, "type": { "kind": "string" } },
+    "action": { "description": "What pressing the middle does, such as Send.", "required": true, "type": { "kind": "string" } },
+    "prompt": { "description": "What the middle says until one is picked, such as Pick one. While it's there, the middle does nothing.", "type": { "kind": "string" } },
+    "poo": { "description": "Whose poo lives in the middle, over the button: the name he says hello to, such as Sam. Packages/PoopalzPages/Sources/PoopalzPages/PooStage.swift runs him.", "type": { "kind": "string" } },
+    "alone": { "description": "Whoever's poo it is has no pals.", "type": { "kind": "boolean", "default": false } }
+  },
+  "events": {
+    "pick": { "description": "It's coming to rest on another kind, or on any kind while there's a prompt.", "value": { "option": { "description": "Which one.", "type": "string", "names": "options" } } },
+    "send": { "description": "The middle was pressed while it stood still." }
+  }
+}

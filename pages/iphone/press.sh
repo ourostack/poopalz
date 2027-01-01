@@ -3,6 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 ../look.sh iphone
+node ../lists.mjs iphone
 xcodegen generate
 phone="$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')"
 xcrun simctl bootstatus "$phone" -b > /dev/null
