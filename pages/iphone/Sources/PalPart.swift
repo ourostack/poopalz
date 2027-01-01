@@ -1,7 +1,7 @@
 import OuroA2UI
 import SwiftUI
 
-/// `App.Pal` in pages/parts/parts.json, as Poopalz/Design/PalArt.swift draws it, from the same pictures.
+/// `App.Pal` in pages/parts/App.Pal.json, as Poopalz/Design/PalArt.swift draws it, from the same pictures.
 struct PalPart: View {
     let part: OuroScreenPartContent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

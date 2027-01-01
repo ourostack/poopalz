@@ -75,9 +75,9 @@ private class ReviewCard(val mark: String, val title: String, val words: String,
 
 private val round = RoundedCornerShape(32.dp)
 
-/** `App.ReviewCards` in pages/parts/parts.json, as Poopalz/Features/Me/ReviewSheet.swift draws it. */
+/** `App.ReviewCards` in pages/parts/App.ReviewCards.json, as Poopalz/Features/Me/ReviewSheet.swift draws it. */
 @Composable
-internal fun OuroScreenPart.ReviewCards() {
+internal fun OuroScreenPart.ReviewCardsPart() {
     val (marks, words, fills) = listOf(list("marks"), list("words"), list("fills"))
     val cards = list("titles").mapIndexed { index, title -> ReviewCard(marks[index], title, words[index], color(fills[index])) }
     val places = props["places"] as? String

@@ -30,7 +30,7 @@ private val poses = mapOf(
 )
 private val easeInOut = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
 
-/** `App.Pal` in pages/parts/parts.json, as Poopalz/Design/PalArt.swift draws it. */
+/** `App.Pal` in pages/parts/App.Pal.json, as Poopalz/Design/PalArt.swift draws it. */
 @Composable
 internal fun OuroScreenPart.PalPart() {
     val density = LocalDensity.current

@@ -1,8 +1,19 @@
-import { createContext, useContext, useEffect, useRef, useState, type PointerEvent } from "react";
+import { useContext, useEffect, useRef, useState, type PointerEvent } from "react";
 import type { OuroScreenPartProps } from "@/components/ouro/ouro-screen/ouro-screen";
-import type { Play, Scene } from "./brain";
+import { DrawContext } from "./draw";
 
-export const PlayContext = createContext<Play | null>(null);
+/** What `App.Throwing` draws, as `Throwing.Scene` in Packages/PoopalzPages has it. */
+interface Scene {
+  emoji: string[];
+  size: number;
+  tag?: { words: string; x: number; y: number; after: number };
+  isMoving: boolean;
+  value: string;
+  buzz?: "light" | "medium";
+  news: { name: string; count: number }[];
+  /** Nine for each: which emoji, x, y, width and height it's squashed to, turn, scale, opacity, and 1 if it's lifted. */
+  sprites: Float32Array;
+}
 
 /** How far one is drawn past the edge, so none is cut off flat. */
 const spill = 60;
@@ -73,10 +84,10 @@ function painter(canvas: HTMLCanvasElement) {
   };
 }
 
-/** `App.Throwing` in pages/parts/parts.json. Swift decides everything, and this passes on the finger and draws. */
+/** `App.Throwing` in pages/parts/App.Throwing.json. Swift decides everything, and this passes on the finger and draws. */
 export function Throwing({ node, emit }: OuroScreenPartProps) {
   const { label, lob, room, kind, seat, seats, start, landed = false, over = false } = node.props as Record<"label" | "lob" | "room" | "kind" | "seat" | "start", string> & { seats: string[]; landed?: boolean; over?: boolean };
-  const play = useContext(PlayContext)!;
+  const draw = useContext(DrawContext)!;
   const canvas = useRef<HTMLCanvasElement>(null);
   const paint = useRef<ReturnType<typeof painter>>(undefined);
   const size = useRef({ width: 0, height: 0 });
@@ -88,7 +99,8 @@ export function Throwing({ node, emit }: OuroScreenPartProps) {
 
   function tell(type: string, now = performance.now(), more: Record<string, unknown> = {}) {
     if (!size.current.width) return;
-    const scene = play({ type, now: now / 1000, ...more });
+    const { json, bytes: [sprites] } = draw("play", { type, now: now / 1000, ...more });
+    const scene: Scene = { ...(JSON.parse(json) as Omit<Scene, "sprites">), sprites: new Float32Array(sprites!.buffer) };
     paint.current ??= painter(canvas.current!);
     paint.current(scene, size.current.width, size.current.height);
     setValue(scene.value);

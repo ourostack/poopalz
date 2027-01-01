@@ -5,7 +5,7 @@ const catalog = "../../../Poopalz/Resources/Assets.xcassets";
 const art = import.meta.glob<string>("../../../Poopalz/Resources/Assets.xcassets/Pose*.imageset/*.svg", { query: "?url", import: "default", eager: true });
 const heights = { sm: "h-[110px]", md: "h-[140px]", lg: "h-[200px]" };
 
-/** `App.Pal` in pages/parts/parts.json, as Poopalz/Design/PalArt.swift draws it. */
+/** `App.Pal` in pages/parts/App.Pal.json, as Poopalz/Design/PalArt.swift draws it. */
 export function Pal({ node }: OuroScreenPartProps) {
   const { pose = "stand", size = "md", givesWay } = node.props as { pose?: string; size?: keyof typeof heights; givesWay?: boolean };
   const name = `Pose${pose[0]!.toUpperCase()}${pose.slice(1)}`;

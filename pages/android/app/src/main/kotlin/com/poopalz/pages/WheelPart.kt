@@ -1,6 +1,5 @@
 package com.poopalz.pages
 
-import android.content.Context
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -74,7 +73,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.min
-import bot.ouro.ui.app.OuroAppPart
 import bot.ouro.ui.hx.Ouro
 import bot.ouro.ui.hx.OuroScreenPart
 import bot.ouro.ui.hx.OuroTurn
@@ -88,43 +86,13 @@ import kotlin.math.sqrt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import org.json.JSONArray
-import org.json.JSONObject
 
-/** The parts only Poopalz has, which the host checks each page against. */
-fun appParts(context: Context): Map<String, OuroAppPart> {
-    val parts = JSONObject(context.assets.open("parts.json").bufferedReader().use { it.readText() })
-    return mapOf(
-        "App.Pal" to OuroAppPart(plain(parts.getJSONObject("App.Pal"))) { PalPart() },
-        "App.ReviewCards" to OuroAppPart(plain(parts.getJSONObject("App.ReviewCards"))) { ReviewCards() },
-        "App.Throwing" to OuroAppPart(plain(parts.getJSONObject("App.Throwing"))) {
-            Throwing(
-                words("label"), words("lob"), words("room"), words("kind"), words("seat"), list("seats"), words("start"),
-                props["landed"] == true, props["over"] == true, Modifier.focusRequester(focus),
-            ) { name, count -> send(name, mapOf("count" to count)) }
-        },
-        "App.Wheel" to OuroAppPart(plain(parts.getJSONObject("App.Wheel"))) {
-            Wheel(
-                words("label"), list("options"), list("names"), list("marks"), list("tags"), list("fills"), words("chosen"), words("action"), props["prompt"] as? String, Modifier.focusRequester(focus),
-                onPick = { send("pick", mapOf("option" to it)) }, onSend = { send("send") },
-            )
-        },
-    )
-}
-
-internal fun OuroScreenPart.words(name: String) = props[name] as? String ?: ""
-internal fun OuroScreenPart.list(name: String) = (props[name] as? List<*>).orEmpty().filterIsInstance<String>()
-
-/** One of a part's colours, such as #4eac63. */
-internal fun color(hex: String) = Color(0xFF000000 or hex.drop(1).toLong(16))
-
-private fun plain(json: JSONObject): Map<String, Any?> = json.keys().asSequence().associateWith { plain(json.get(it)) }
-
-private fun plain(value: Any): Any = when (value) {
-    is JSONObject -> plain(value)
-    is JSONArray -> List(value.length()) { plain(value.get(it)) }
-    else -> value
-}
+/** `App.Wheel` in pages/parts/App.Wheel.json. */
+@Composable
+internal fun OuroScreenPart.WheelPart() = Wheel(
+    words("label"), list("options"), list("names"), list("marks"), list("tags"), list("fills"), words("chosen"), words("action"), props["prompt"] as? String, Modifier.focusRequester(focus),
+    onPick = { send("pick", mapOf("option" to it)) }, onSend = { send("send") },
+)
 
 private val cream = Color(0xFFFCF5EB)
 private val teal = Color(0xFF61AFAE)

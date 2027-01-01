@@ -11,6 +11,8 @@ settings:
     CODE_SIGN_STYLE: Manual
     GENERATE_INFOPLIST_FILE: YES
 packages:
+  PoopalzCore:
+    path: ../../Packages/PoopalzCore
   PoopalzPages:
     path: ../../Packages/PoopalzPages
   OuroUIApple:
@@ -20,12 +22,14 @@ targets:
   Pages:
     type: application
     platform: iOS
-    sources: [Sources, ../parts, ../../Poopalz/Resources/Assets.xcassets] # the last has the pals
+    sources: [Sources, ../parts, ../../Poopalz/App/IdeaBoards.swift, ../../Poopalz/Resources/Assets.xcassets] # the last has the pals
     dependencies:
+      - package: PoopalzCore
+        product: PoopalzCore
       - package: PoopalzPages
         product: PoopalzPages
       - package: OuroUIApple
-        products: [OuroA2UI, OuroApp, OuroHX]
+        products: [OuroA2UI, OuroApp, OuroHX, OuroIdeas, OuroIdeasService]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.poopalz.pages

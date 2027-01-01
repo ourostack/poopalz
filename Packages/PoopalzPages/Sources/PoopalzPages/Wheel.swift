@@ -98,7 +98,7 @@ struct Wheel: Page {
             unsaved.insert(.lastLines)
         }
         unasked = kind == .warning ? nil : now
-        go = .open("loo", given: .fields(["kind": .text(kind.rawValue), "pals": .number(Double(told.count))]))
+        go = .open("loo", given: .fields(["kind": .text(kind.rawValue), "pals": .number(Double(told.count)), "name": .text(name)]))
         (chosen, rolls, isChoosing, isWriting) = ([], 0, false, false)
         words.clear()
     }

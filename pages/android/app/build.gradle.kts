@@ -5,6 +5,12 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+// What a page needs in AndroidManifest.xml is a file of its own in src/main/manifests.
+androidComponents {
+    onVariants { variant ->
+        fileTree("src/main/manifests").files.sorted().forEach { variant.sources.manifests.addStaticManifestFile(it.path) }
+    }
+}
 android {
     namespace = "com.poopalz.pages"
     compileSdk = 37
@@ -47,4 +53,4 @@ val palDrawables = tasks.register<PalDrawables>("palDrawables") {
 androidComponents {
     onVariants { it.sources.res?.addGeneratedSourceDirectory(palDrawables, PalDrawables::made) }
 }
-dependencies { implementation("bot.ouro.ui:ouro-app:0.28.2") }
+dependencies { implementation("bot.ouro.ui:ouro-app:0.29.0") }
