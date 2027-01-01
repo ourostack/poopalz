@@ -550,8 +550,9 @@ struct WheelScreen: View {
         guard !sending, celebration == nil, model.visiting == nil, Date.now.timeIntervalSince(back) > 0.8 else { return }
         // Held here, as a fold before the answer comes builds this view again.
         let (sending, celebration, held) = ($sending, $celebration, $held)
+        let foot = foot
+        let hold = foot.id
         held.wrappedValue = foot
-        let hold = held.wrappedValue?.id
         let (audience, says) = (pick.audience(of: model.pals), pick.says(for: type))
         (sending.wrappedValue, isWarning, pick.isWriting, pick.isSending) = (true, type == .warning, false, true)
         // The high five. It's on its way to them already.
