@@ -49,5 +49,5 @@ export default async function ({ page, see, picture }) {
   await picture("picking");
   await press("Done");
   await press("Send, with #stanky");
-  await see("The loo");
+  await page.getByRole("button", { name: "Flush 🚽" }).waitFor();
 }
