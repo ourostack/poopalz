@@ -70,8 +70,12 @@ import UIKit
         let tasks = await session.allTasks
         // It changed meanwhile, perhaps because they signed out. The newer one is next.
         guard wanted == nil else { return }
+        var gone: [URLSessionTask] = []
         for task in tasks where task.state == .running || task.state == .suspended {
-            if missing.removeValue(forKey: task.taskDescription ?? "") == nil { task.cancel() }
+            if missing.removeValue(forKey: task.taskDescription ?? "") == nil {
+                task.cancel()
+                gone.append(task)
+            }
         }
         for (label, copy) in missing {
             // A download, because iOS takes an upload in the background only from a file.
@@ -80,6 +84,9 @@ import UIKit
             task.earliestBeginDate = max(copy.drop.nextAttempt, .now + (copy.drop.attempts == 0 ? Self.headStart : 0))
             task.resume()
         }
+        // iOS still has one for a moment after `cancel`, usually a few milliseconds. Signing out waits for this, so never for long.
+        let end = ContinuousClock.now + .seconds(5)
+        while gone.contains(where: { $0.state != .completed }), .now < end { try? await Task.sleep(for: .milliseconds(5)) }
     }
 
     /// The same until something your pals would get changes, such as a 🚨 that became something under the same key.
