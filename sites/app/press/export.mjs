@@ -8,6 +8,7 @@ export default async function ({ page, see, picture }) {
   const download = async (button) => {
     const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: button }).click()]);
     await page.getByRole("button", { name: button, disabled: false }).waitFor();
+    if (await page.getByText("That didn’t work. Try again.").count()) throw new Error(`${button} worked, and the page said it didn't.`);
     return { name: file.suggestedFilename(), bytes: await readFile(await file.path()) };
   };
   const pdf = await download("Share PDF");

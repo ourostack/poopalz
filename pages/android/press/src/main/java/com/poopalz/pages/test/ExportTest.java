@@ -6,6 +6,7 @@ import static org.junit.Assert.assertTrue;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.uiautomator.By;
+import androidx.test.uiautomator.BySelector;
 import androidx.test.uiautomator.UiDevice;
 import androidx.test.uiautomator.Until;
 import org.junit.Test;
@@ -41,12 +42,16 @@ public class ExportTest {
             for (String[] file : new String[][] {{"Share PDF", "pdf"}, {"Share spreadsheet (CSV)", "csv"}}) {
                 press(file[0]);
                 // Android's own share sheet, which names the file.
-                assertTrue("never offered the " + file[1], phone.wait(Until.hasObject(By.textContains("Poopalz gut log." + file[1])), 30_000));
+                BySelector offered = By.textContains("Poopalz gut log." + file[1]);
+                boolean isOffered = phone.wait(Until.hasObject(offered), 30_000);
                 picture(look + "-" + file[1]);
+                assertTrue("never offered the " + file[1], isOffered);
                 phone.pressBack();
+                // The page shows behind the sheet, so only this says that it's closed and the next press reaches the page.
+                assertTrue("the share sheet stayed", phone.wait(Until.gone(offered), 30_000));
                 see("For your doctor");
+                assertFalse("it said the " + file[1] + " failed", phone.hasObject(By.text("That didn’t work. Try again.")));
             }
-            assertFalse("it said it failed", phone.hasObject(By.text("That didn’t work. Try again.")));
             press("Back");
             assertTrue("Back stayed on the page", phone.wait(Until.gone(By.text("For your doctor")), 30_000));
             // The app counts a start soon after the last as a bad one, and won't open after two, so the next is a new install.

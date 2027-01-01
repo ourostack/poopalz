@@ -21,8 +21,8 @@ import XCTest
             // Above the sheet, which closes it.
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
             XCTAssertTrue(sheet.waitForNonExistence(timeout: 30), "the share sheet stayed")
+            XCTAssertFalse(app.staticTexts["That didn’t work. Try again."].exists, "it said the \(kind) failed")
         }
-        XCTAssertFalse(app.staticTexts["That didn’t work. Try again."].exists)
         app.buttons["Back"].tap()
         XCTAssertTrue(app.staticTexts["For your doctor"].waitForNonExistence(timeout: 30), "Back stayed on the page")
     }
