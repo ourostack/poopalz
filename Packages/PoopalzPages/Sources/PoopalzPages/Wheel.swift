@@ -32,6 +32,10 @@ struct Wheel: Page {
     private var haveRead: Set<Kept> = []
     private var unsaved: Set<Kept> = []
     private var isAsking = false
+    private var pushAsking = PushAsking()
+    private var idea: Idea?
+    /// An idea of yours that's in the app now, or a new thing somebody asked for.
+    private enum Idea { case yours(String), wanted(String), new(String) }
     private var focus: String?
     /// When your last one went, until you've been asked how it was. A 🚨 hasn't gone anywhere yet.
     private var unasked: Date?
@@ -49,16 +53,21 @@ struct Wheel: Page {
     // MARK: What happens
 
     mutating func hear(_ event: Event, now: Date) -> Job? {
+        // It's said until you leave the page.
+        if event.name == "returned" { idea = nil }
         switch (event.name, event.id) {
         case ("shown", _):
             // The widget's buttons name a kind.
             if let kind = PooType.onTheWheel.first(where: { $0.rawValue == event.value["kind"]?.text }) { type = kind }
-            return keep()
+            idea = Self.idea(event.value["idea"]?.text) ?? idea
+            return keep() ?? pushAsking.shown()
         case ("change", "drop-own"): if let text = event.text, let edit = event.edit { _ = words.take(fitting(text), edit) }
         case ("submit", "drop-own"), ("press", "drop-written"): isWriting = false
         case ("press", "drop-write"): (isWriting, focus) = (true, "drop-own")
         case ("returned", "how"): unasked = nil
-        case ("returned", "loo"): back = now
+        case ("returned", "loo"): back = now; pushAsking.dropped()
+        case ("press", "drop-ping"): return pushAsking.answered(true)
+        case ("press", "drop-no-ping"): return pushAsking.answered(false)
         case ("press", "drop-choose"): isChoosing.toggle()
         case ("press", "drop-pal-all"): chosen = []
         case ("press", "drop-another"): (rolls, isWriting) = (rolls + 1, false); words.clear()
@@ -120,7 +129,7 @@ struct Wheel: Page {
 
     /// What can't be read or saved now is tried again the next time you send one or come back to the page.
     mutating func answer(_ id: String, _ outcome: Outcome, now: Date) -> Job? {
-        guard let kept = Kept(rawValue: id) else { return nil }
+        guard let kept = Kept(rawValue: id) else { return pushAsking.answer(id, outcome) }
         isAsking = false
         let isSaved = haveRead.contains(kept)
         switch outcome {
@@ -128,10 +137,10 @@ struct Wheel: Page {
         case .failed("missing") where !isSaved, .failed("damaged") where !isSaved: break
         default:
             if isSaved { unsaved.insert(kept) }
-            return nil
+            return pushAsking.shown()
         }
         haveRead.insert(kept)
-        return keep()
+        return keep() ?? pushAsking.shown()
     }
 
     /// What was kept goes behind anything you've sent since.
@@ -191,7 +200,39 @@ struct Wheel: Page {
             Node("Text", "drop-who", ["text": .text(who), "tone": "muted"]),
         ] + choosing + says + [
             button("drop-brewing", kept("One brewing? \(warns) 🚨"), ["variant": "soft"]),
-        ] + (asks(now: now).map { [button("drop-how", "How was the one \(timeAgo($0, now: now, calendar: Self.calendar))?", ["variant": "plain"])] } ?? []))
+        ] + last(now: now))
+    }
+
+    /// One thing at a time under the wheel: an idea that's in, the question about pings, or how yours was.
+    private func last(now: Date) -> [Node] {
+        if let idea {
+            let words = switch idea {
+            case .yours(let words): "Your idea: \(words)"
+            case .wanted(let words): "You wanted this too: \(words)"
+            case .new(let name): "New: \(name)"
+            }
+            return [Node("Text", "drop-idea", ["text": .text(words)])]
+        }
+        if let question = pushAsking.question {
+            return [Node("Stack", "drop-pings", ["gap": "small"], [
+                Node("Text", "drop-pings-question", ["text": .text(question)]),
+                Node("Stack", "drop-pings-answers", ["direction": "horizontal", "gap": "small"], [
+                    button("drop-ping", "Yes, ping me", [:]),
+                    button("drop-no-ping", "Not now", ["variant": "plain"]),
+                ]),
+            ])]
+        }
+        return asks(now: now).map { [button("drop-how", "How was the one \(timeAgo($0, now: now, calendar: Self.calendar))?", ["variant": "plain"])] } ?? []
+    }
+
+    /// Made-up ones, for a link to show, until pages read the real ideas.
+    private static func idea(_ name: String?) -> Idea? {
+        switch name {
+        case "yours": .yours("a poo with a little hat")
+        case "wanted": .wanted("a poo with a little hat")
+        case "new": .new("his little hat")
+        default: nil
+        }
     }
 
     /// Under a day, no calendar's days come into it.

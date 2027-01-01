@@ -17,7 +17,8 @@ interface Door {
 
 type Job =
   | { id: string; kind: "random"; input: { count: number } }
-  | { id: string; kind: "request"; input: { url: string; method: string; headers: Record<string, string>; body?: number } };
+  | { id: string; kind: "request"; input: { url: string; method: string; headers: Record<string, string>; body?: number } }
+  | { id: string; kind: "App.Pings"; input: { do: "look" | "ask" } };
 
 export interface Page {
   tree: ComposedNode;
@@ -120,6 +121,11 @@ type Ended = { result: { value: unknown } | { error: "offline" | "timed-out" | "
 
 async function perform(job: Job, { bytes }: Packet): Promise<Ended> {
   if (job.kind === "random") return { result: { value: 0 }, bytes: [crypto.getRandomValues(new Uint8Array(job.input.count))] };
+  // Before anything here waits, because a browser only asks while it's still the press that wanted it. A tab on an iPhone has none.
+  if (job.kind === "App.Pings" && "Notification" in window) {
+    const said = job.input.do === "ask" ? await Notification.requestPermission() : Notification.permission;
+    return { result: { value: { pings: { default: "neverAsked", granted: "on", denied: "off" }[said] } } };
+  }
   // The pages can ask for more than this does yet.
   if (job.kind !== "request") return { result: { error: "unsupported" } };
   const { url, method, headers, body } = job.input;

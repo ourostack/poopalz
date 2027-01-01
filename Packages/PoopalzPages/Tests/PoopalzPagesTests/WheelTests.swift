@@ -260,7 +260,7 @@ import Testing
     @Test func whatCannotBeReadIsNeverSavedOver() {
         var phone: [String: Value] = ["poopalz.ownWords": .list(["One"])], wheel = Wheel(name: "Sam", pals: five)
         let asked = shown(&wheel)
-        #expect(asked != nil && wheel.answer(asked!.id, .failed("locked"), now: now) == nil)
+        #expect(asked != nil && wheel.answer(asked!.id, .failed("locked"), now: now)?.id != asked?.id)
         press("drop-write", &wheel)
         write("Two", 1, &wheel)
         let again = wheel.hear(Event(id: "drop-wheel", name: "send"), now: now)
@@ -273,7 +273,7 @@ import Testing
         var phone: [String: Value] = [:], wheel = Wheel(name: "Sam", pals: five)
         serve(shown(&wheel), &wheel, &phone)
         let save = wheel.hear(Event(id: "drop-wheel", name: "send"), now: now)
-        #expect(save != nil && wheel.answer(save!.id, .failed("locked"), now: now) == nil)
+        #expect(save != nil && wheel.answer(save!.id, .failed("locked"), now: now)?.id != save?.id)
         serve(shown(&wheel), &wheel, &phone)
         #expect(phone["poopalz.lastLines"] == .fields(["goodOl": .number(0)]))
     }
@@ -302,17 +302,106 @@ import Testing
         #expect(saved == ["poopalz.ownWords", "poopalz.lastLines"])
     }
 
+    // MARK: Pings, and an idea that's in
+
+    @Test func itAsksAboutPingsAfterADropOnceMoreAndThenNeverAgain() {
+        var phone: [String: Value] = ["pings": "neverAsked"], wheel = Wheel(name: "Sam", pals: five)
+        serve(shown(&wheel), &wheel, &phone)
+        #expect(said("drop-pings-question", wheel) == nil)
+        drop(&wheel, &phone)
+        #expect(said("drop-pings-question", wheel) == "Want to know when your pals poo?" && said("drop-how", wheel) == nil)
+        serve(wheel.hear(Event(id: "drop-no-ping", name: "press"), now: now), &wheel, &phone)
+        #expect(said("drop-pings-question", wheel) == nil && said("drop-how", wheel) != nil)
+        #expect(phone["poopalz.pushAsked"] == .flag(true) && phone["poopalz.pushAskedAtDrop"] == nil)
+
+        wheel = Wheel(name: "Sam", pals: five)
+        serve(shown(&wheel), &wheel, &phone)
+        drop(&wheel, &phone)
+        #expect(said("drop-pings-question", wheel) != nil)
+        serve(wheel.hear(Event(id: "drop-no-ping", name: "press"), now: now), &wheel, &phone)
+        #expect(phone["poopalz.pushAskedAtDrop"] == .flag(true) && phone["pings"] == "neverAsked")
+        drop(&wheel, &phone)
+        #expect(said("drop-pings-question", wheel) == nil)
+    }
+
+    @Test func aYesIsSavedBeforeThePhoneAsks() throws {
+        var phone: [String: Value] = ["pings": "neverAsked"], wheel = Wheel(name: "Sam", pals: five)
+        serve(shown(&wheel), &wheel, &phone)
+        drop(&wheel, &phone)
+        let saves = wheel.hear(Event(id: "drop-ping", name: "press"), now: now)
+        let save = try #require(saves)
+        #expect(save.work == .ask(kind: "setting-write", input: .fields(["key": "poopalz.pushAsked", "value": .flag(true)])))
+        // It asks even when the save failed, and saves again the next time the page shows.
+        let asks = wheel.answer(save.id, .failed("locked"), now: now)
+        let ask = try #require(asks)
+        #expect(ask.work == .ask(kind: "App.Pings", input: .fields(["do": "ask"])))
+        // A browser's question can stay up for good, and what comes after doesn't wait for it.
+        serve(shown(&wheel), &wheel, &phone)
+        #expect(phone["poopalz.pushAsked"] == .flag(true))
+        #expect(wheel.answer(ask.id, .value(.fields(["pings": "on"]), bytes: []), now: now) == nil)
+        drop(&wheel, &phone, look: false)
+        #expect(said("drop-pings-question", wheel) == nil)
+    }
+
+    @Test(arguments: ["on", "off", "unsupported"]) func itAsksOnlyWhereThePhoneNeverHas(pings: String) {
+        var phone: [String: Value] = pings == "unsupported" ? [:] : ["pings": .text(pings)], wheel = Wheel(name: "Sam", pals: five)
+        serve(shown(&wheel), &wheel, &phone)
+        drop(&wheel, &phone)
+        #expect(said("drop-pings-question", wheel) == nil)
+    }
+
+    @Test func theQuestionGoesWhenPingsWereTurnedOnInSettings() {
+        var phone: [String: Value] = ["pings": "neverAsked"], wheel = Wheel(name: "Sam", pals: five)
+        serve(shown(&wheel), &wheel, &phone)
+        drop(&wheel, &phone)
+        phone["pings"] = "on"
+        serve(shown(&wheel), &wheel, &phone)
+        #expect(said("drop-pings-question", wheel) == nil)
+    }
+
+    @Test func nobodyIsAskedWhileWhatTheySaidCannotBeRead() {
+        var phone: [String: Value] = ["pings": "neverAsked"], wheel = Wheel(name: "Sam", pals: five)
+        serve(shown(&wheel), &wheel, &phone, locked: "poopalz.pushAskedAtDrop")
+        drop(&wheel, &phone, look: false)
+        #expect(said("drop-pings-question", wheel) == nil)
+        serve(shown(&wheel), &wheel, &phone)
+        #expect(said("drop-pings-question", wheel) != nil)
+    }
+
+    @Test(arguments: [("yours", "Your idea: a poo with a little hat"), ("wanted", "You wanted this too: a poo with a little hat"), ("new", "New: his little hat")])
+    func anIdeaIsSaidUntilYouLeaveAndThenItAsks(link: String, words: String) {
+        var phone: [String: Value] = ["pings": "neverAsked"], wheel = Wheel(name: "Sam", pals: five)
+        serve(wheel.hear(Event(id: "drop", name: "shown", value: .fields(["idea": .text(link)])), now: now), &wheel, &phone)
+        #expect(said("drop-idea", wheel) == words)
+        serve(shown(&wheel), &wheel, &phone)
+        #expect(said("drop-idea", wheel) == words)
+        drop(&wheel, &phone)
+        #expect(said("drop-idea", wheel) == nil && said("drop-pings-question", wheel) != nil)
+    }
+
+    /// Sends one and comes back from its loo.
+    private func drop(_ wheel: inout Wheel, _ phone: inout [String: Value], look: Bool = true) {
+        let job = wheel.hear(Event(id: "drop-wheel", name: "send"), now: now.addingTimeInterval(-10))
+        if look { serve(job, &wheel, &phone) }
+        _ = wheel.hear(Event(id: "loo", name: "returned"), now: now.addingTimeInterval(-5))
+    }
+
     private func shown(_ wheel: inout Wheel) -> Job? { wheel.hear(Event(id: "drop", name: "shown"), now: now) }
 
     private func offered(_ wheel: Wheel) -> [Prop?] { nodes(wheel.page(now: now)).filter { $0.id.hasPrefix("drop-said-") }.map(\.props["label"]) }
 
     /// Does what the page asks for, and whatever it asks for next, as a phone that keeps settings would.
-    private func serve(_ job: Job?, _ wheel: inout Wheel, _ phone: inout [String: Value]) {
+    private func serve(_ job: Job?, _ wheel: inout Wheel, _ phone: inout [String: Value], locked: String? = nil) {
         var next = job
         while let job = next {
+            if case .ask("App.Pings", _, _) = job.work {
+                next = wheel.answer(job.id, phone["pings"].map { .value(.fields(["pings": $0]), bytes: []) } ?? .failed("unsupported"), now: now)
+                continue
+            }
             guard case .ask(let kind, let input, _) = job.work, let key = input["key"]?.text else { Issue.record("asked for \(job)"); return }
             var outcome = Outcome.value(.nothing, bytes: [])
             if kind == "setting-write" { phone[key] = input["value"] } else { outcome = phone[key].map { .value($0, bytes: []) } ?? .failed("missing") }
+            if key == locked { outcome = .failed("locked") }
             next = wheel.answer(job.id, outcome, now: now)
         }
     }

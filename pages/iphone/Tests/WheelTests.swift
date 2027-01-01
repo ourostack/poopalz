@@ -38,13 +38,30 @@ import XCTest
         picture("\(look)-picking")
         press("Done")
         press("Send, with #stanky")
-        see(app.buttons["Flush 🚽"])
+        press("Flush 🚽")
+        see(app.staticTexts["Want to know when your pals poo?"])
+        down()
+        picture("\(look)-pings")
+        press("Yes, ping me")
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
+        see(allow)
+        allow.tap()
+        see(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'How was the one'")).firstMatch)
         // Opened again by a link that names a kind, it still knows the last line sent.
         Thread.sleep(forTimeInterval: 1)
         app.terminate()
-        app.open(URL(string: "poopalz-pages://open/drop?kind=stanky")!)
+        app.open(URL(string: "poopalz-pages://open/drop?kind=stanky&idea=yours")!)
         see(app.buttons["Send, with #stanky"])
         see(app.staticTexts["“🦨 A skunk just complimented Sam.\u{00A0}😷”"])
+        see(app.staticTexts["Your idea: a poo with a little hat"])
+        down()
+        picture("\(look)-idea")
+    }
+
+    /// Down the page's edge, because a finger on the wheel turns it.
+    private func down() {
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.7))
+        edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.2)))
     }
 
     private func see(_ element: XCUIElement) {
