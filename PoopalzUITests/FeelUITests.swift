@@ -387,6 +387,8 @@ final class FeelUITests: XCTestCase {
         guard file(FeelRecording.recordingFile(request.id)) else { return .unseen("the film never started") }
         send.tap()
         let sent = app.buttons["celebration.done"].firstMatch.waitForExistence(timeout: patience)
+        // It's there as the loo sets off. The film ends soon after it's told to stop, and has to see the line covered.
+        sleep(2)
         FeelClock.darwinNotification(FeelRecording.stopNotification)()
         XCTAssertTrue(sent, "Nothing was sent")
         guard file(FeelRecording.filmFile(request.id)),

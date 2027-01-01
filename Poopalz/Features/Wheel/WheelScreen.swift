@@ -67,6 +67,7 @@ struct WheelScreen: View {
 
     /// The lines under Send.
     struct Foot {
+        let id = UUID()
         /// One thing at a time, so a shut Duo has room for it.
         enum Line { case idea, pushAsk, newest(FeedItem?), howWasIt(GutLogEntry), nothing }
         var line: Line
@@ -361,7 +362,10 @@ struct WheelScreen: View {
         .onChange(of: celebration == nil && model.visiting == nil) { back = .now }
         .onChange(of: model.clearsWheel, initial: true) { _, clears in
             guard clears else { return }
-            if let celebration { finish(celebration) }
+            if let celebration {
+                letGo($held, of: held?.id)
+                finish(celebration)
+            }
             model.leaveVisit()
             (detailsFor, choosing, pickingToo) = (nil, nil, nil)
             model.clearsWheel = false
@@ -478,17 +482,28 @@ struct WheelScreen: View {
     /// Down it goes, and then you're out.
     private func flush(_ celebration: Celebration) {
         // Already, on another phone of yours.
-        guard !celebration.room.isOver else { return finish(celebration) }
+        guard !celebration.room.isOver else {
+            letGo($held, of: held?.id)
+            return finish(celebration)
+        }
         celebration.room.flush()
         // Held here, as a fold meanwhile builds this view again, and the button is off by then.
-        let (shown, held) = ($celebration, $held)
+        let (shown, held, hold) = ($celebration, $held, held?.id)
         Task {
             try? await Task.sleep(for: .seconds(PlayRoom.flushTime))
             // While the loo's still over it.
-            held.wrappedValue = nil
+            letGo(held, of: hold)
             if shown.wrappedValue == celebration { withAnimation(.smooth) { shown.wrappedValue = nil } }
             await model.askForPushAfterDrop()
         }
+    }
+
+    /// The lines under Send are today's again, unless another send has held them since.
+    private func letGo(_ held: Binding<Foot?>, of hold: UUID?) {
+        guard let foot = held.wrappedValue, foot.id == hold else { return }
+        // You've left that idea. Its words only stayed until the loo was over them.
+        if case .idea = foot.line { model.ideas?.left(IdeaPlace.wheel.rawValue) }
+        held.wrappedValue = nil
     }
 
     private func finish(_ celebration: Celebration) {
@@ -536,6 +551,7 @@ struct WheelScreen: View {
         // Held here, as a fold before the answer comes builds this view again.
         let (sending, celebration, held) = ($sending, $celebration, $held)
         held.wrappedValue = foot
+        let hold = held.wrappedValue?.id
         let (audience, says) = (pick.audience(of: model.pals), pick.says(for: type))
         (sending.wrappedValue, isWarning, pick.isWriting, pick.isSending) = (true, type == .warning, false, true)
         // The high five. It's on its way to them already.
@@ -562,7 +578,7 @@ struct WheelScreen: View {
                 // SwiftUI can say it's done as the loo sets off, and it takes up to a second to get here.
                 Task {
                     try? await Task.sleep(for: .seconds(1))
-                    held.wrappedValue = nil
+                    letGo(held, of: hold)
                 }
             }
             sending.wrappedValue = false
