@@ -23,14 +23,27 @@ struct PalPart: View {
                 .resizable()
                 .scaledToFit()
                 .frame(height: height)
-                .phaseAnimator(reduceMotion ? [nil] : [false, true]) { pal, up in
-                    pal
-                        .offset(y: up.map { $0 ? -5 : 3 } ?? 0)
-                        .rotationEffect(.degrees(up.map { $0 ? 1.5 : -1.5 } ?? 0), anchor: .bottom)
-                        .scaleEffect(x: up.map { $0 ? 0.985 : 1.015 } ?? 1, y: up.map { $0 ? 1.02 : 0.98 } ?? 1, anchor: .bottom)
-                } animation: { _ in .easeInOut(duration: 1.1) }
+                .modifier(Bob(on: !reduceMotion))
                 .frame(maxWidth: .infinity)
                 .accessibilityHidden(true)
+        }
+    }
+}
+
+private struct Bob: ViewModifier {
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        // Two views, because an animator whose phases change doesn't start again.
+        if on {
+            content.phaseAnimator([false, true]) { pal, up in
+                pal
+                    .offset(y: up ? -5 : 3)
+                    .rotationEffect(.degrees(up ? 1.5 : -1.5), anchor: .bottom)
+                    .scaleEffect(x: up ? 0.985 : 1.015, y: up ? 1.02 : 0.98, anchor: .bottom)
+            } animation: { _ in .easeInOut(duration: 1.1) }
+        } else {
+            content
         }
     }
 }
