@@ -13,7 +13,7 @@ on:
       phone: { description: "Part of the iPhone's name", default: iPhone }
       pictures: { description: "Screens to keep as small pictures, by the start of their names, like picture|review", type: string, default: "" }
 
-# GitHub hands out Macs per repository and label, oldest first, so main has macos-26 to itself and every other run asks for
+# GitHub hands out Macs per repository and label, roughly oldest first, so main has macos-26 to itself and every other run asks for
 # macos-latest, the same image: main then doesn't wait behind pull requests.
 
 permissions:
