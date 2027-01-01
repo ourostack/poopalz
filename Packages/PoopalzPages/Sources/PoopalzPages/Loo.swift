@@ -54,8 +54,9 @@ struct Loo: Page {
     ]
 
     /// You and the four above, then people you don't know.
-    private mutating func makeUp(_ count: Int) {
+    private mutating func makeUp(_ count: Int, now: Date) {
         people = people.filter { $0.seat == you } + Self.madeUp + (5..<max(5, count)).map { PlayPerson(seat: $0, hue: $0 % 8, poo: $0 % 3 != 2, pal: $0 % 2 == 1 ? "Felix" : nil) }
+        if let kind = me?.kind { drop(kind, now: now) }
     }
 
     /// One from a newer app is a 💩 here, as it is in a feed.
@@ -89,7 +90,7 @@ struct Loo: Page {
     mutating func hear(_ event: Event, now: Date) -> Job? {
         let before = buttons
         switch (event.name, Button(rawValue: event.id)) {
-        case ("shown", _): if ending == nil, let count = event.value["people"]?.text.flatMap(Int.init), count <= 99 { makeUp(count) }
+        case ("shown", _): if ending == nil, let count = event.value["people"]?.text.flatMap(Int.init), count <= 99 { makeUp(count, now: now) }
         // It may have turned into this one under your finger.
         case ("press", let button?) where ending == nil && before.contains(button) && now.timeIntervalSince(turned) > 1: press(button, now: now)
         case ("returned", _) where event.id == "metoo":

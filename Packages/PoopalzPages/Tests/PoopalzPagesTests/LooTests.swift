@@ -60,6 +60,7 @@ import Testing
         _ = loo.hear(Event(id: "loo", name: "shown", value: .fields(["people": "12"])), now: now)
         #expect(faces(loo).count == 12 && faces(loo)[0] == "🔥 You")
         #expect(here(loo).props["label"] == "Here: you, Maya, having a coffee one, Felix, Priya, phone away, 4 of Felix's pals, Maya's pal, and 3 others")
+        #expect(said(loo, after: 0).prefix(2) == ["SEVEN ON THE THRONE!", "Maya and 9 others are in here with you"])
         // Coming back to the app says "shown" again, without it.
         _ = loo.hear(Event(id: "loo", name: "shown"), now: now)
         #expect(faces(loo).count == 12)
