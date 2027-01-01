@@ -33,7 +33,10 @@ private struct Page: View {
 
     var body: some View {
         ScrollView {
-            OuroAppParts(screen, components: ["App.Wheel": OuroScreenComponent { WheelPart(part: $0) }]).padding(16)
+            OuroAppParts(screen, components: [
+                "App.ReviewCards": OuroScreenComponent { ReviewCardsPart(part: $0) },
+                "App.Wheel": OuroScreenComponent { WheelPart(part: $0) },
+            ]).padding(16)
         }
         .background(colors.background.ignoresSafeArea())
     }
