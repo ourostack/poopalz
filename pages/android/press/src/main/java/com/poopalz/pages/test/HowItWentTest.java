@@ -32,8 +32,8 @@ public class HowItWentTest {
             see(part);
             Point at = Still.wait(phone, part);
             if (at == null) continue;
-            // The page goes on under the phone's own buttons, where a tap would be theirs.
-            if (at.y < high * 4 / 5) {
+            // The page goes on under the phone's own buttons, where a tap would be theirs. Its last button stops just above them.
+            if (at.y < phone.findObject(By.res("com.android.systemui", "home")).getVisibleBounds().top) {
                 phone.click(at.x, at.y);
                 phone.waitForIdle();
                 return;
