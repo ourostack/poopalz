@@ -28,7 +28,7 @@ public class IdeasTest {
             phone.waitForIdle();
             Thread.sleep(700);
             phone.executeShellCommand("screencap -p /sdcard/ideas-" + look + ".png");
-            phone.findObject(By.text("Back")).click();
+            Press.on(phone, By.text("Back"), () -> see("Back"));
             assertTrue("Back did nothing", phone.wait(Until.gone(By.text("Got an idea?")), 10_000));
             // The app counts a start soon after the last as a bad one, and won't open after two, so the next is a new install.
             phone.executeShellCommand("pm clear com.poopalz.pages");
