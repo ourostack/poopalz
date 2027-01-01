@@ -5,25 +5,23 @@ import UIKit
 
 @MainActor struct ClockTests {
     /// iOS looked at the bar while it was still light, and nobody had it look again once the bar was dark (#535).
+    /// There's no SwiftUI page here, because SwiftUI keeps its own bar dark and the test couldn't make it light first.
     @Test(.timeLimit(.minutes(1))) func iOSLooksAtTheClockAgainWhenTheBarDarkensLate() async throws {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
-        let stack = CountingStack(rootViewController: UIHostingController(rootView: Color.white.poopalzTopBar("Pals")))
+        window.overrideUserInterfaceStyle = .light
+        let stack = CountingStack(rootViewController: ClockFollowsBar.Page())
         window.rootViewController = stack
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
-
         try await Task.sleep(for: .seconds(1))
 
-        // Light and dark again with nothing else running in between: given a moment, SwiftUI turns the bar dark itself.
         let bar = stack.navigationBar
-        bar.overrideUserInterfaceStyle = .light
-        bar.updateTraitsIfNeeded()
         try #require(bar.traitCollection.userInterfaceStyle == .light)
         let before = stack.looks
-
         bar.overrideUserInterfaceStyle = .dark
         bar.updateTraitsIfNeeded()
+        try #require(bar.traitCollection.userInterfaceStyle == .dark)
         #expect(stack.looks > before, "the bar turned dark and nobody had iOS look at the clock again")
     }
 
