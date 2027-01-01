@@ -4,7 +4,8 @@ export default async function ({ page, see, picture }) {
   await see("@turd_ferguson");
   await see("💩 16");
   await picture();
-  await page.getByText("You noted blood recently.").scrollIntoViewIfNeeded();
+  await see("You noted blood recently.");
+  await page.getByRole("heading", { name: "Worth getting checked", exact: true }).evaluate((heading) => heading.scrollIntoView());
   await picture("flags");
   await page.getByText("The 45 Club").scrollIntoViewIfNeeded();
   await picture("end");
