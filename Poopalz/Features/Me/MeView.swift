@@ -338,14 +338,6 @@ struct FormMixBar: View {
 }
 
 extension StoolForm {
-    var label: String {
-        switch self {
-        case .hard: "Hard"
-        case .middle: "Middle"
-        case .loose: "Loose"
-        }
-    }
-
     var color: Color {
         switch self {
         case .hard: Palette.dynamic(light: 0x5A3418, dark: 0xA86F45)

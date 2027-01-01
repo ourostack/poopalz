@@ -242,6 +242,8 @@ extension PalWhoSees {
     }
 }
 
+extension InnerBowlPicker { static var link: String { "bowl" } }
+
 /// Who can see this one?: it goes back saying who is `shown` how it went, or nothing when you change your mind.
 struct InnerBowlPicker: Page {
     private let pals: [PalWhoSees]

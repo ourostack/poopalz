@@ -34,6 +34,14 @@ public enum BristolType: Int, CaseIterable, Codable, Sendable, Identifiable, Com
 public enum StoolForm: String, CaseIterable, Codable, Sendable {
     case hard, middle, loose
 
+    public var label: String {
+        switch self {
+        case .hard: "Hard"
+        case .middle: "Middle"
+        case .loose: "Loose"
+        }
+    }
+
     /// Plain words for the band.
     public var words: String {
         switch self {

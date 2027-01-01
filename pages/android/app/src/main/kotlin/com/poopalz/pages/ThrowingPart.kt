@@ -24,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -51,6 +52,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import bot.ouro.ui.hx.Ouro
+import bot.ouro.ui.hx.OuroScreenPart
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.max
@@ -82,9 +84,16 @@ private class Scene(packed: ByteArray) {
 private const val CREAM = 0xFFFCF5EB.toInt()
 private const val BROWN = 0xFF71421D.toInt()
 
-/** `App.Throwing` in pages/parts/parts.json. It passes on the finger and draws. */
+/** `App.Throwing` in pages/parts/App.Throwing.json. */
 @Composable
-fun Throwing(
+internal fun OuroScreenPart.ThrowingPart() = Throwing(
+    words("label"), words("lob"), words("room"), words("kind"), words("seat"), list("seats"), words("start"),
+    props["landed"] == true, props["over"] == true, Modifier.focusRequester(focus),
+) { name, count -> send(name, mapOf("count" to count)) }
+
+/** It passes on the finger and draws. */
+@Composable
+private fun Throwing(
     label: String, lob: String, room: String, kind: String, seat: String, seats: List<String>, start: String, landed: Boolean, over: Boolean,
     modifier: Modifier, onNews: (String, Int) -> Unit,
 ) {

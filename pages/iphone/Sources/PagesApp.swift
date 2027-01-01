@@ -7,13 +7,15 @@ import SwiftUI
 @main struct PagesApp: App {
     private static let host = makeHost()
 
-    init() { Pooping.opens { Self.host.open($0) } }
+    init() {
+        for job in ownJobs.values { job.started { Self.host.open($0) } }
+    }
 
     private static func makeHost() -> OuroAppHost {
         let store = OuroAppStore(folder: .applicationSupportDirectory.appending(path: "Pages"), keychainService: "com.poopalz.pages")
         let brain = SwiftBrain()
-        var jobs = Pooping.jobs
-        Pings.add(to: &jobs)
+        var jobs = OuroAppJobs()
+        for (kind, job) in ownJobs { jobs.kind(kind, limit: job.limit) { try await job.answer($0) } }
         return OuroAppHost(store: store, jobs: jobs, rules: WheelPart.rules, report: { print("PAGES problem \($0)") }) { await brain.reply(to: $0) }
     }
 
@@ -35,13 +37,9 @@ private struct Page: View {
 
     var body: some View {
         ScrollView {
-            OuroAppParts(screen, components: [
-                "App.ReviewCards": OuroScreenComponent { ReviewCardsPart(part: $0) },
-                "App.Shapes": OuroScreenComponent { ShapesPart(part: $0) },
-                "App.Throwing": OuroScreenComponent { ThrowingPart(part: $0) },
-                "App.Wheel": OuroScreenComponent { WheelPart(part: $0) },
-            ]).padding(16)
+            OuroAppParts(screen, components: ownParts).padding(16)
         }
+        .scrollDismissesKeyboard(.interactively)
         .background(colors.background.ignoresSafeArea())
     }
 }

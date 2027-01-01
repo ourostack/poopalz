@@ -1,6 +1,6 @@
 import type { OuroScreenPartProps } from "@/components/ouro/ouro-screen/ouro-screen";
 
-/** `App.Shapes` in pages/parts/parts.json: the shapes under How'd it go? */
+/** `App.Shapes` in pages/parts/App.Shapes.json: the shapes under How'd it go? */
 export function Shapes({ node, emit }: OuroScreenPartProps) {
   const { label, options, names, drawings, chosen } = node.props as Record<"options" | "names" | "drawings", string[]> & { label: string; chosen?: string };
   return (

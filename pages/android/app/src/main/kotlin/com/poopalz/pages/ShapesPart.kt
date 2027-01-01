@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.PathParser
@@ -33,13 +34,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import bot.ouro.ui.hx.Ouro
+import bot.ouro.ui.hx.OuroScreenPart
 
 private const val WIDE = 42f
 private const val HIGH = 32f
 
-/** `App.Shapes` in pages/parts/parts.json: the shapes under How'd it go? */
+/** `App.Shapes` in pages/parts/App.Shapes.json: the shapes under How'd it go? */
 @Composable
-fun Shapes(label: String, options: List<String>, names: List<String>, drawings: List<String>, chosen: String?, modifier: Modifier = Modifier, onPick: (String) -> Unit) {
+internal fun OuroScreenPart.ShapesPart() =
+    Shapes(words("label"), list("options"), list("names"), list("drawings"), props["chosen"] as? String, Modifier.focusRequester(focus)) { send("pick", mapOf("option" to it)) }
+
+@Composable
+private fun Shapes(label: String, options: List<String>, names: List<String>, drawings: List<String>, chosen: String?, modifier: Modifier, onPick: (String) -> Unit) {
     val colors = Ouro.look.colors
     BoxWithConstraints(modifier.fillMaxWidth().semantics { contentDescription = label }) {
         val least = 42.dp * maxOf(1f, LocalDensity.current.fontScale)
