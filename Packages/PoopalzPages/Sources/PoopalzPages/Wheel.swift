@@ -53,7 +53,7 @@ struct Wheel: Page {
         case ("press", "drop-pal-all"): chosen = []
         case ("press", "drop-another"): (rolls, isWriting) = (rolls + 1, false); words.clear()
         case ("pick", "drop-wheel"):
-            if let kind = PooType.onTheWheel.first(where: { $0.rawValue == event.value["option"]?.text }) { type = kind }
+            if let kind = PooType(picked: event) { type = kind }
         case ("send", "drop-wheel"), ("press", "drop-brewing"):
             guard back.map({ now.timeIntervalSince($0) > 0.8 }) ?? true else { break }
             send(event.name == "send" ? type : .warning, now: now)
@@ -119,13 +119,9 @@ struct Wheel: Page {
     }
 
     func page(now: Date) -> Node {
-        let kinds = PooType.onTheWheel
-        return Node("Stack", "drop", ["gap": "medium"], [
+        Node("Stack", "drop", ["gap": "medium"], [
             Node("Heading", "drop-title", ["text": "Poopalz", "level": 1]),
-            Node("App.Wheel", "drop-wheel", [
-                "label": "Poo wheel", "options": .list(kinds.map(\.rawValue)), "names": .list(kinds.map(\.name)), "marks": .list(kinds.map(\.emoji)),
-                "tags": .list(kinds.map(\.hashtag)), "fills": .list(kinds.map { hex($0.hex) }), "chosen": .text(type.rawValue), "action": told.isEmpty ? "Log it" : "Send",
-            ]),
+            wheelOfKinds("drop-wheel", on: type, action: told.isEmpty ? "Log it" : "Send"),
             Node("Text", "drop-who", ["text": .text(who), "tone": "muted"]),
         ] + choosing + says + [
             button("drop-brewing", kept("One brewing? \(warns) 🚨"), ["variant": "soft"]),
@@ -177,6 +173,25 @@ struct Wheel: Page {
     }
 
     private static func id(_ pal: PersonRef) -> String { "drop-pal-\(pal.id)" }
+}
+
+/// The wheel itself, turned to one kind. With a `prompt` its middle says that and sends nothing, until the page hears a pick.
+func wheelOfKinds(_ id: String, on kind: PooType, action: String, prompt: String? = nil) -> Node {
+    let kinds = PooType.onTheWheel
+    var props: [String: Prop] = [
+        "label": "Poo wheel", "options": .list(kinds.map(\.rawValue)), "names": .list(kinds.map(\.name)), "marks": .list(kinds.map(\.emoji)),
+        "tags": .list(kinds.map(\.hashtag)), "fills": .list(kinds.map { hex($0.hex) }), "chosen": .text(kind.rawValue), "action": .text(action),
+    ]
+    if let prompt { props["prompt"] = .text(prompt) }
+    return Node("App.Wheel", id, props)
+}
+
+extension PooType {
+    /// The kind a wheel's `pick` names.
+    init?(picked event: Event) {
+        guard let kind = Self.onTheWheel.first(where: { $0.rawValue == event.value["option"]?.text }) else { return nil }
+        self = kind
+    }
 }
 
 /// Such as "Felix and Maya", or "Felix, Maya, and 3 more".

@@ -45,6 +45,8 @@ struct WheelPart: View {
     private func words(_ name: String) -> String { part.node.props[name]?.string ?? "" }
     private func list(_ name: String) -> [String] { part.node.props[name]?.array?.compactMap(\.string) ?? [] }
     private var options: [String] { list("options") }
+    /// What the middle says until one is picked. While it's there, the middle does nothing.
+    private var prompt: String? { part.node.props["prompt"]?.string }
     private var segment: Double { 360 / Double(max(1, options.count)) }
     private var top: Int {
         let count = max(1, options.count)
@@ -71,10 +73,14 @@ struct WheelPart: View {
                     .accessibilityHint("Swipe up or down, or turn the wheel or tap a kind")
                     .accessibilityAdjustableAction { direction in
                         switch direction {
-                        case .increment: settle(to: rotation - segment)
-                        case .decrement: settle(to: rotation + segment)
+                        case .increment: settle(to: rotation - segment, means: true)
+                        case .decrement: settle(to: rotation + segment, means: true)
                         @unknown default: break
                         }
+                    }
+                    // The one it's on. By name, because a double tap would make all of it a button.
+                    .accessibilityActions {
+                        if prompt != nil { Button("Pick \(list("names")[top])") { settle(to: rotation, means: true) } }
                     }
                 button(unit)
             }
@@ -136,18 +142,20 @@ struct WheelPart: View {
         let tag = list("tags")[top]
         return Button(action: send) {
             VStack(spacing: 4 * unit) {
-                Text(list("marks")[top]).font(.system(size: 48 * unit))
-                Text(tag)
+                if prompt == nil { Text(list("marks")[top]).font(.system(size: 48 * unit)) }
+                Text(prompt ?? tag)
                     .font(.system(size: 26 * grows * unit, weight: .semibold))
                     .foregroundStyle(Self.brown)
-                Text(words("action"))
-                    .font(.system(size: 18 * grows * unit, weight: .heavy))
-                    .textCase(.uppercase)
-                    .kerning(1)
-                    .foregroundStyle(Self.brown)
-                    .padding(.horizontal, 16 * unit)
-                    .padding(.vertical, 5 * unit)
-                    .background(Self.cream, in: .capsule)
+                if prompt == nil {
+                    Text(words("action"))
+                        .font(.system(size: 18 * grows * unit, weight: .heavy))
+                        .textCase(.uppercase)
+                        .kerning(1)
+                        .foregroundStyle(Self.brown)
+                        .padding(.horizontal, 16 * unit)
+                        .padding(.vertical, 5 * unit)
+                        .background(Self.cream, in: .capsule)
+                }
             }
             .lineLimit(1)
             .minimumScaleFactor(0.5)
@@ -172,7 +180,8 @@ struct WheelPart: View {
                 }
                 .onEnded { _ in press?.ended = Date() }
         )
-        .accessibilityLabel("\(words("action")), with \(tag)")
+        .disabled(prompt != nil)
+        .accessibilityLabel(prompt ?? "\(words("action")), with \(tag)")
     }
 
     /// There's no untelling them, so a finger that slid across it doesn't count, and a press that began while it was going round only stopped it.
@@ -206,7 +215,7 @@ struct WheelPart: View {
                     guard hypot(value.location.x - centre, value.location.y - centre) > Self.inner * unit else { return settle(to: rotation) }
                     turn(to: Int(((Self.angle(of: value.location, around: centre) - rotation) / segment).rounded()))
                 } else if reduceMotion || value.time.timeIntervalSince(held.at) > 0.08 || abs(held.speed) <= 40 {
-                    settle(to: rotation)
+                    settle(to: rotation, means: true)
                 } else {
                     coast(from: max(-2400, min(2400, held.speed)))
                 }
@@ -214,7 +223,7 @@ struct WheelPart: View {
     }
 
     private func turn(to index: Int, tells: Bool = true) {
-        settle(to: rotation + Self.short(-Double(index) * segment - rotation), tells: tells)
+        settle(to: rotation + Self.short(-Double(index) * segment - rotation), tells: tells, means: tells)
     }
 
     /// 18% of its speed is left after each second, until it's slow enough to settle.
@@ -224,7 +233,7 @@ struct WheelPart: View {
             while !Task.isCancelled {
                 let time = min(lasts, Date().timeIntervalSince(began))
                 rotation = from + speed * (pow(0.18, time) - 1) / log(0.18)
-                if time == lasts { return settle(to: rotation) }
+                if time == lasts { return settle(to: rotation, means: true) }
                 try? await Task.sleep(for: .milliseconds(8))
             }
         }
@@ -235,16 +244,15 @@ struct WheelPart: View {
         coasting = nil
     }
 
-    private func settle(to target: Double, tells: Bool = true) {
+    /// `means` it: the person chose this one, so with a prompt it's a pick even where the wheel already was.
+    private func settle(to target: Double, tells: Bool = true, means: Bool = false) {
         halt()
         withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.38, dampingFraction: 0.55)) {
             rotation = (target / segment).rounded() * segment
         }
         let option = options[top]
-        if tells, option != picked {
-            told.append(option)
-            part.emit("pick", ["option": .string(option)])
-        }
+        if tells, option != picked { told.append(option) }
+        if tells, option != picked || means && prompt != nil { part.emit("pick", ["option": .string(option)]) }
         picked = option
     }
 

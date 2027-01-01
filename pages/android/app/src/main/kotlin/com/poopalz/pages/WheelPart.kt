@@ -61,6 +61,7 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
@@ -96,7 +97,7 @@ fun appParts(context: Context): Map<String, OuroAppPart> {
         fun words(name: String) = props[name] as? String ?: ""
         fun list(name: String) = (props[name] as? List<*>).orEmpty().filterIsInstance<String>()
         Wheel(
-            words("label"), list("options"), list("names"), list("marks"), list("tags"), list("fills"), words("chosen"), words("action"), Modifier.focusRequester(focus),
+            words("label"), list("options"), list("names"), list("marks"), list("tags"), list("fills"), words("chosen"), words("action"), props["prompt"] as? String, Modifier.focusRequester(focus),
             onPick = { send("pick", mapOf("option" to it)) }, onSend = { send("send") },
         )
     })
@@ -132,6 +133,8 @@ private class Turner(private val options: List<String>, chosen: String, private 
     var isCoasting = false
         private set
     var reduced = false
+    /** The middle waits for a pick, so choosing the one it's on is one too. */
+    var waits = false
     var onPick: (String) -> Unit = {}
     private var moving: Job? = null
     private var picked = chosen
@@ -171,33 +174,32 @@ private class Turner(private val options: List<String>, chosen: String, private 
         val turning = held ?: return
         held = null
         val end = OuroTurn.release(turning, at, count, reduced)
-        if (end.coastFor == 0.0) return settle(end.rest)
+        if (end.coastFor == 0.0) return settle(end.rest, means = true)
         isCoasting = true
-        run(end.coastFor, { OuroTurn.coast(turning, it) }) { settle(end.rest) }
+        run(end.coastFor, { OuroTurn.coast(turning, it) }) { settle(end.rest, means = true) }
     }
 
     fun stop() {
         held = null
-        settle(OuroTurn.nearestStop(rotation, count))
+        settle(OuroTurn.nearestStop(rotation, count), means = isCoasting)
     }
 
-    fun go(index: Int) = settle(OuroTurn.stopFor(Math.floorMod(index, count), rest ?: rotation, count))
+    fun go(index: Int) = settle(OuroTurn.stopFor(Math.floorMod(index, count), rest ?: rotation, count), means = true)
 
     private fun halt() {
         moving?.cancel()
         isCoasting = false
     }
 
-    private fun settle(to: Double, tells: Boolean = true) {
+    /** [means] it: the person chose this one. */
+    private fun settle(to: Double, tells: Boolean = true, means: Boolean = false) {
         halt()
         val from = rotation
         val eases = reduced
         rest = to
         val option = options[OuroTurn.onTop(to, count)]
-        if (tells && option != picked) {
-            told += option
-            onPick(option)
-        }
+        if (tells && option != picked) told += option
+        if (tells && (option != picked || means && waits)) onPick(option)
         picked = option
         val lasts = if (eases) OuroTurn.defaults.reducedFor else 1.0
         run(lasts, { from + (to - from) * if (eases) 1 - (1 - it / lasts) * (1 - it / lasts) else spring(it) }) { rotation = to }
@@ -228,12 +230,13 @@ private class Turner(private val options: List<String>, chosen: String, private 
 /** `App.Wheel` in pages/parts/parts.json, as Poopalz/Features/Wheel/PooWheel.swift turns and draws it. */
 @Composable
 private fun Wheel(
-    label: String, options: List<String>, names: List<String>, marks: List<String>, tags: List<String>, fills: List<String>, chosen: String, action: String,
+    label: String, options: List<String>, names: List<String>, marks: List<String>, tags: List<String>, fills: List<String>, chosen: String, action: String, prompt: String?,
     modifier: Modifier, onPick: (String) -> Unit, onSend: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val turner = remember(options) { Turner(options, chosen, scope) }
     turner.reduced = Ouro.look.reduceMotion
+    turner.waits = prompt != null
     turner.onPick = onPick
     val send by rememberUpdatedState(onSend)
     LaunchedEffect(turner, chosen) { turner.hear(chosen) }
@@ -266,6 +269,7 @@ private fun Wheel(
                         when (event.key) {
                             Key.DirectionRight, Key.DirectionUp -> turner.go(top + 1)
                             Key.DirectionLeft, Key.DirectionDown -> turner.go(top - 1)
+                            Key.Enter, Key.Spacebar, Key.DirectionCenter -> if (prompt != null) turner.go(top) else return@onKeyEvent false
                             else -> return@onKeyEvent false
                         }
                         true
@@ -281,6 +285,7 @@ private fun Wheel(
                             turner.go(to.roundToInt())
                             true
                         }
+                        if (prompt != null) onClick("Pick ${names[top]}") { turner.go(top); true }
                     }
                     .pointerInput(turner) {
                         awaitEachGesture {
@@ -325,7 +330,7 @@ private fun Wheel(
                 if (focused) Box(Modifier.size(side).border(3.dp, Ouro.look.colors.foreground, CircleShape))
                 Ring(turner, marks, fills, top, side)
             }
-            Middle(marks[top], tags[top], action, unit, ::land) { if (turner.held == null) send() }
+            Middle(marks[top], tags[top], action, prompt, unit, ::land) { if (turner.held == null) send() }
         }
     }
 }
@@ -375,9 +380,9 @@ private fun Mark(words: String, size: Dp, modifier: Modifier = Modifier, style: 
     BasicText(words, modifier, style.copy(fontSize = with(LocalDensity.current) { size.toSp() }), maxLines = 1, softWrap = false)
 
 @Composable
-private fun Middle(mark: String, tag: String, action: String, unit: Dp, onLand: () -> Boolean, onPress: () -> Unit) {
+private fun Middle(mark: String, tag: String, action: String, prompt: String?, unit: Dp, onLand: () -> Boolean, onPress: () -> Unit) {
     val land by rememberUpdatedState(onLand)
-    val press by rememberUpdatedState(onPress)
+    val press by rememberUpdatedState { if (prompt == null) onPress() }
     // What the key that's down did when it went down.
     val key = remember { arrayOf<Boolean?>(null) }
     var isDown by remember { mutableStateOf(false) }
@@ -389,7 +394,7 @@ private fun Middle(mark: String, tag: String, action: String, unit: Dp, onLand: 
     Box(
         Modifier
             .size(unit * (2 * MIDDLE))
-            .graphicsLayer { scaleX = if (isDown) 0.97f else 1f; scaleY = scaleX }
+            .graphicsLayer { scaleX = if (isDown && prompt == null) 0.97f else 1f; scaleY = scaleX }
             .drawBehind {
                 val one = size.width / (2 * MIDDLE)
                 fun x(at: Float) = center.x + at * one
@@ -417,9 +422,9 @@ private fun Middle(mark: String, tag: String, action: String, unit: Dp, onLand: 
             }
             .focusable(interactionSource = interaction)
             .clearAndSetSemantics {
-                contentDescription = "$action, with $tag"
+                contentDescription = prompt ?: "$action, with $tag"
                 role = Role.Button
-                onClick { if (!land()) press(); true }
+                if (prompt == null) onClick { if (!land()) press(); true } else disabled()
             }
             .pointerInput(Unit) {
                 awaitEachGesture {
@@ -448,9 +453,10 @@ private fun Middle(mark: String, tag: String, action: String, unit: Dp, onLand: 
         Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(unit * 2)) {
-            Mark(mark, unit * 48)
-            Mark(tag, unit * minOf(26 * grows, 170 / (0.62f * tag.length)), style = TextStyle(color = brown, fontWeight = FontWeight.SemiBold))
-            Mark(
+            val says = prompt ?: tag
+            if (prompt == null) Mark(mark, unit * 48)
+            Mark(says, unit * minOf(26 * grows, 170 / (0.62f * says.length)), style = TextStyle(color = brown, fontWeight = FontWeight.SemiBold))
+            if (prompt == null) Mark(
                 action.uppercase(), unit * (18 * grows), Modifier.background(cream, CircleShape).padding(horizontal = unit * 16, vertical = unit * 4),
                 TextStyle(color = brown, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.05.em),
             )
