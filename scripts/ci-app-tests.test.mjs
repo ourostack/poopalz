@@ -29,7 +29,7 @@ function run(...reasons) {
       { nodeType: "Test Case", name: "quick()", nodeIdentifier: "ClockTests/quick()", result: "Passed" },
     ] }],
   }));
-  const { status, stdout, stderr } = spawnSync("bash", ["-c", xcode + step], { cwd, encoding: "utf8", env: { ...process.env, RUNNER_TEMP: cwd, SIM: "a-phone" } });
+  const { status, stdout, stderr } = spawnSync("bash", ["-c", xcode + step], { cwd, encoding: "utf8", env: { ...process.env, RUNNER_TEMP: cwd, UDID: "a-phone" } });
   const asked = readFileSync(path.join(cwd, "runs"), "utf8").trim().split("\n");
   return { passed: status === 0, runs: asked.length, skipped: asked.map((args) => args.match(/-skip-testing:\S+/g) ?? []), said: stdout + stderr };
 }
