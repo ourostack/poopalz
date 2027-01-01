@@ -109,7 +109,7 @@ A script can sign up as easily as a person, so the app shows it's real with Appl
 
 - **Once:** the phone makes a key, Apple vouches for it, and `POST /v1/app/keys` keeps it. It isn't tied to an account, keeps only the day it was last used, and goes 90 days after that.
 - **Each time:** making an account, asking for a code, signing in and looking for pals carry `X-App-Proof`: base64 of `{key, challenge, assertion}`. The assertion signs the challenge, method, path and SHA-256 of the body in hex, a line each. A challenge lasts 10 minutes and works once.
-- **Without one,** the header says why: `unsupported`, `unavailable`, `failed` or `late`. The app waits 1.5 seconds for a proof at most.
+- **Without one,** the header says why: `unsupported`, `unavailable`, `failed` or `late`. The app waits 1.5 seconds for a proof at most. A newer app adds how far it got and what stopped it, such as `failed attest_invalid_key`, and that is counted as `proof_why_failed_attest_invalid_key` too.
 - **Nobody is refused yet.** Each request that works is counted, such as `proof_account_ok`, and `node scripts/how-its-going.mjs` shows them. A response with `X-App-Proof: unknown` tells the app to make a new key.
 
 ### Streaks
