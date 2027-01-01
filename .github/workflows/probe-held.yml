@@ -1,0 +1,52 @@
+name: Send with the old jump and without
+on: { push: { branches: [probe/631-held] } }
+permissions: { contents: read }
+jobs:
+  send:
+    name: ${{ matrix.what }}
+    strategy: { fail-fast: false, matrix: { what: [fixed, planted] } }
+    runs-on: xcode-27
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/select-xcode
+      - continue-on-error: true
+        timeout-minutes: 110
+        env: { WHAT: "${{ matrix.what }}" }
+        run: |
+          set +e -uo pipefail
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/x.sh" https://raw.githubusercontent.com/ourostack/ouro-ui-apple/c033da3a75dcb42bddb8e678777a69ac922a3212/scripts/install-xcodegen.sh
+          bash "$RUNNER_TEMP/x.sh" --prefix "$RUNNER_TEMP/xcodegen"; export PATH="$RUNNER_TEMP/xcodegen/bin:$PATH"
+          xcodegen generate
+          xcrun simctl list runtimes -j > "$RUNNER_TEMP/rt.json"
+          RT="$(jq -r '[.runtimes[]|select(.isAvailable and any(.supportedDeviceTypes[]; .name=="iPhone Duo"))|. + {v:(.version|split(".")|map(tonumber))}] | ([.[]|select(.v[0:2] <= [27,1])] | if length>0 then . else empty end) // . | max_by(.v).bundlePath' "$RUNNER_TEMP/rt.json")"
+          SIM="$(xcrun simctl create probe-duo "iPhone Duo" "$RT")"; echo "$RT $SIM"
+          xcrun simctl boot "$SIM"; xcrun simctl bootstatus "$SIM" -b >/dev/null
+          mkdir -p out
+          D=(-project Poopalz.xcodeproj -scheme Poopalz -destination "id=$SIM" CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO)
+          T=PoopalzUITests/FeelUITests
+          build() { xcodebuild build-for-testing -quiet "${D[@]}" > "out/$1-build.txt" 2>&1 || true; grep "error:" "out/$1-build.txt" | sort -u | head; }
+          try() { # name, test, goes
+            f="out/$1-$2"; again=""; [ "$3" -gt 1 ] && again="-test-iterations $3"
+            xcodebuild test-without-building $again "${D[@]}" -only-testing:$T/$2 > "$f.txt" 2>&1 || true
+            echo "== $1 $2: $(grep -cE "^Test Case.*passed" "$f.txt") passed, $(grep -cE "^Test Case.*failed" "$f.txt") failed" | tee -a "$GITHUB_STEP_SUMMARY"
+            grep -E "^Test Case.*(passed|failed)|error:|^WHY|^FILM" "$f.txt" | cut -c1-2500
+          }
+          if [ "$WHAT" = fixed ]; then
+            python3 why.py; build fixed
+            try fixed testWhatsUnderSendStaysAsYouSend 12
+            try fixed testNothingJumpsAsYouSend 4
+          else
+            for what in leaves early delayed; do
+              git checkout -q -- Poopalz PoopalzUITests
+              [ $what = leaves ] && python3 leaves.py || python3 jump.py
+              [ $what = delayed ] && python3 delay.py
+              git diff -- Poopalz | grep "^[+-]"
+              build $what
+              try $what testWhatsUnderSendStaysAsYouSend 1
+              try $what testNothingJumpsAsYouSend 1
+            done
+          fi
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "${{ matrix.what }}", path: out }
