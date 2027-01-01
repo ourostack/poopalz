@@ -28,8 +28,7 @@ public class FrameTest {
     private void press(String label) throws Exception {
         // A button that has just come does nothing for a second.
         Thread.sleep(1200);
-        see(label);
-        phone.findObject(By.text(label)).click();
+        Press.on(phone, By.text(label), () -> see(label));
         phone.waitForIdle();
     }
 
