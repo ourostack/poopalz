@@ -27,7 +27,7 @@ struct PoopingOfferPage: View {
         .animation(.smooth(duration: 0.3), value: model.poopingRun)
         .animation(.smooth(duration: 0.3), value: step == .works)
         .saysPoopingRun()
-        // Turned over as they leave, so it doesn't change under them and it's saved if iOS closes Poopalz meanwhile.
+        // Turned over as they leave, so it doesn't change under them.
         .onChange(of: phase) { _, phase in
             guard adding, phase == .background else { return }
             adding = false
@@ -103,6 +103,7 @@ struct PoopingOfferPage: View {
 
     private func add() {
         adding = true
+        model.goingToAddPooping()
         openURL(Links.poopingShortcut)
     }
 }
