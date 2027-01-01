@@ -55,6 +55,12 @@ import Testing
         #expect(part("how-bowl", HowItWent(.init(at: now), asking: true, pals: [])) == nil)
     }
 
+    @Test func takingItBackForgetsWhomItNeverReached() {
+        var page = made { ($0.shown, $0.missed) = (["felix"], ["felix"]) }
+        press("how-bowl-back", &page)
+        #expect(words("how-bowl-words", page)?.hasPrefix("Just this poo.") == true)
+    }
+
     @Test func whoYouPickIsOfferedAgainOnceYouTakeItBack() {
         var page = made()
         press("how-bowl-pick", &page)

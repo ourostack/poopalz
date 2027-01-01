@@ -53,14 +53,17 @@ struct HowItWent: Page {
         case ("pick", "how-shapes"):
             guard let type = event.value["option"]?.text.flatMap({ Int($0) }).flatMap(BristolType.init) else { break }
             entry.bristol = entry.bristol == type ? nil : type
-        case ("press", "how-bowl-show"): entry.shown = innerBowl
-        case ("press", "how-bowl-back"): (entry.shown, focus) = ([], innerBowl.isEmpty ? "how-bowl-pick" : "how-bowl-show")
+        case ("press", "how-bowl-show"): show(innerBowl)
+        case ("press", "how-bowl-back"):
+            show([])
+            focus = innerBowl.isEmpty ? "how-bowl-pick" : "how-bowl-show"
         case ("press", "how-bowl-pick"):
             let picked = seers.isEmpty ? innerBowl : entry.shown
             go = .open("bowl", given: .fields(["pals": .list(pals.map(\.value)), "picked": .list(picked.sorted().map { .text($0) })]))
         case ("returned", "bowl"):
             guard let picked = event.value["shown"]?.list?.compactMap(\.text), !picked.isEmpty else { break }
-            (entry.shown, innerBowl, focus) = (Set(picked), Set(picked), "how-bowl-pick")
+            (innerBowl, focus) = (Set(picked), "how-bowl-pick")
+            show(innerBowl)
         case ("press", "how-delete"): (isDeleting, focus, say) = (true, "how-delete-no", "Delete this poo? \(whatGoes)")
         case ("press", "how-delete-no"): (isDeleting, focus) = (false, "how-delete")
         case ("press", "how-delete-yes"): if isDeleting { go = .back(said: .fields(["deleted": .flag(true)])) }
@@ -71,6 +74,9 @@ struct HowItWent: Page {
         }
         return nil
     }
+
+    /// Whom an earlier try didn't reach says nothing about this one.
+    private mutating func show(_ ids: Set<String>) { (entry.shown, entry.missed) = (ids, []) }
 
     mutating func takeFocus() -> String? {
         defer { focus = nil }
