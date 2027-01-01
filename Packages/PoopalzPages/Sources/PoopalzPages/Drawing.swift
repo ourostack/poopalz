@@ -11,8 +11,8 @@ struct Drawing: Page {
     private let paper: String
     private var next: Go?
 
-    /// `paper` is which one to draw on. Whoever opens this keeps the same one until what was on it has gone, so a drawing
-    /// that couldn't be sent isn't lost, and then gives a new one.
+    /// `paper` is which one to draw on. Whoever opens this gives a new one once a drawing is on its way, so you can start
+    /// another, and the old one again if it couldn't be sent and nothing is on the new one.
     init(given: Value, now: Date) { paper = given["paper"]?.text ?? "drawing-paper" }
 
     func page(now: Date) -> Node {
