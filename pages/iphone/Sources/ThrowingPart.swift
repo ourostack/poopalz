@@ -26,7 +26,7 @@ struct ThrowingPart: View {
     }
 
     private func words(_ name: String) -> String { part.node.props[name]?.string ?? "" }
-    private func flag(_ name: String) -> Bool { part.node.props[name]?.bool ?? false }
+    private func flag(_ name: String) -> Bool { part.node.props[name] == .bool(true) }
     private var room: Throwing.Room {
         Throwing.Room(id: words("room"), kind: words("kind"), seat: words("seat"), seats: part.node.props["seats"]?.array?.compactMap(\.string) ?? [], start: words("start"), hasLanded: flag("landed"), isOver: flag("over"))
     }

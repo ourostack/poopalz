@@ -48,6 +48,7 @@ jobs:
       name: Poopalz
       project: Poopalz.xcodeproj
       scheme: TwoPhones
+      runner: ${{ github.ref == 'refs/heads/main' && 'macos-26' || 'macos-latest' }}  # ci.yml says why
       phone-a: PoopalzTwoPhones/TwoPhones/${{ fromJSON('{"testForgetful testPalOfForgetful":"testForgetful","testNoSignal testGetsItAnyway":"testNoSignal","testComesBack testLatePal":"testComesBack","testSender testPingsOff":"testSender","testFinder testFound":"testFinder"}')[inputs.walk] || 'testInviter' }}
       phone-b: PoopalzTwoPhones/TwoPhones/${{ fromJSON('{"testForgetful testPalOfForgetful":"testPalOfForgetful","testNoSignal testGetsItAnyway":"testGetsItAnyway","testComesBack testLatePal":"testLatePal","testSender testPingsOff":"testPingsOff","testFinder testFound":"testFound"}')[inputs.walk] || 'testJoiner' }}
       prepare: |
