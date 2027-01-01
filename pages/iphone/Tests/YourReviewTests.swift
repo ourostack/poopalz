@@ -23,8 +23,8 @@ import XCTest
         XCTAssertFalse(app.buttons["Share this one"].exists, "where you went can be shared")
         picture("\(look)-places")
         press("Close")
-        // The Toilet, which the app starts with.
-        see(app.staticTexts["🙌 Maya"])
+        // Drop, which the app starts with.
+        see(app.staticTexts["To all 2 pals"])
 
         // Last, because Apple's share sheet has a Close of its own.
         app.open(URL(string: "poopalz-pages://open/review")!)

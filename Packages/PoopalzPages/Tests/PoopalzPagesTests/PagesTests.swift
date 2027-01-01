@@ -13,11 +13,22 @@ import Testing
         if let next = page.nextChange(after: now) { #expect(next > now) }
     }
 
+    /// A host opens no page whose answer isn't in its own version, and the three kits move up at different times.
+    @Test(arguments: [(2, #""Europe/Oslo""#), (3, #"{"name":"Europe/Oslo","from":0,"until":1,"offsetSeconds":3600,"transitions":[]}"#)])
+    func aHostIsAnsweredInItsOwnVersion(version: Int, zone: String) throws {
+        struct Reply: Decodable { var v: Int }
+        var brain = Brain()
+        for message in [#""type":"start","device":{"timeZone":\#(zone)}"#, #""type":"device","change":"timeZone","value":\#(zone)"#] {
+            let reply = try brain.reply(to: Data(#"{"v":\#(version),"now":0,\#(message)}"#.utf8))
+            #expect(try JSONDecoder().decode(Reply.self, from: reply).v == version)
+        }
+    }
+
     @Test func aLinkOpensAPageWheneverItComes() throws {
         #expect(try drawn(start(at: "https://app.poopalz.com/signin")) == ["signin"])
-        #expect(try drawn(start(), later("poopalz-pages://open/signin"), wake) == ["toilet", "signin", "signin"])
-        #expect(try drawn(start(at: "https://app.poopalz.com/nowhere")) == ["toilet"])
-        #expect(try drawn(start(), #"{"type":"device","now":0,"change":"textScale","value":1.5}"#) == ["toilet", "toilet"])
+        #expect(try drawn(start(), later("poopalz-pages://open/signin"), wake) == ["frame", "signin", "signin"])
+        #expect(try drawn(start(at: "https://app.poopalz.com/nowhere")) == ["frame"])
+        #expect(try drawn(start(), #"{"type":"device","now":0,"change":"textScale","value":1.5}"#) == ["frame", "frame"])
     }
 
     @Test(arguments: ["https://app.poopalz.com/signin", "https://app.poopalz.com/nowhere", "https://app.poopalz.com/"])
@@ -41,7 +52,7 @@ import Testing
 
     @Test func aPageALinkOpenedGoesBackToTheFirst() throws {
         let press = #"{"type":"event","now":0,"event":"press","id":"back"}"#, back = #"{"type":"device","now":0,"change":"back"}"#
-        #expect(try drawn(start(at: "poopalz-pages://open/settings"), back, press, press) == ["settings", "settings", "toilet", "toilet"])
+        #expect(try drawn(start(at: "poopalz-pages://open/settings"), back, press, press) == ["settings", "settings", "frame", "frame"])
     }
 
     /// The loo says it aloud and closes by itself, whether the host wakes it in time or something else comes first.
@@ -54,7 +65,7 @@ import Testing
         #expect(try tell(wake).say == nil)
         let flushed = try tell(#"{"type":"event","now":5000,"event":"press","id":"loo-flush"}"#)
         #expect(flushed.tree.id == "loo" && flushed.say == "Flushed!" && flushed.wakeAt == 6400)
-        #expect(try tell(next).tree.id == "toilet")
+        #expect(try tell(next).tree.id == "frame")
     }
 
     /// A host does a job's id only once, so signing in again after leaving halfway has to use new ones.
@@ -68,7 +79,7 @@ import Testing
         }
         _ = try jobs(start(at: "https://app.poopalz.com/signin"))
         let first = try send()
-        _ = try jobs(later("https://app.poopalz.com/toilet"))
+        _ = try jobs(later("https://app.poopalz.com/me"))
         _ = try jobs(later("https://app.poopalz.com/signin"))
         let again = try send()
         #expect(first.count == 1 && again.count == 1 && first != again)
@@ -89,11 +100,23 @@ import Testing
         #expect(try heard(later("poopalz-pages://open/b?c=1")) == ["b shown c=1"])
         // The page that was pressed asks first, then the one it opens, and that one only hears of its own coming.
         #expect(try heard(#"{"type":"event","now":0,"event":"open","id":"c"}"#) == ["b open", "c shown"])
-        #expect(try heard(#"{"type":"event","now":0,"event":"press","id":"back"}"#) == [])
+        #expect(try heard(#"{"type":"event","now":0,"event":"press","id":"back"}"#) == ["b returned"])
         // Under a sheet a page is still on the screen.
         #expect(try heard(#"{"type":"event","now":0,"event":"open","id":"sheet"}"#) == ["b open", "sheet shown"])
         #expect(try heard(#"{"type":"life","now":0,"state":"foreground"}"#) == ["b shown", "sheet shown"])
         #expect(try heard(later("poopalz-pages://open/nowhere?c=1")) == [])
+    }
+
+    /// Signing out starts again: neither the phone's back nor a button reaches what was open.
+    @Test(arguments: [("x", ["x"]), ("drop", ["frame"]), ("nowhere", ["a", "b"])])
+    func aPageCanStartAgainWithNothingUnderIt(name: String, left: [String]) throws {
+        struct Reply: Decodable { struct Tree: Decodable { var id: String }; var tree: Tree; var canBack: Bool }
+        var brain = Brain { name, given, now in if name == "frame" { Frame(given: given, now: now) } else { Spy(name: name, given: given) } }
+        func tell(_ message: String) throws -> Reply { try JSONDecoder().decode(Reply.self, from: brain.reply(to: Data(message.utf8))) }
+        _ = try tell(start(at: "poopalz-pages://open/a"))
+        _ = try tell(#"{"type":"event","now":0,"event":"open","id":"b"}"#)
+        let started = try tell(#"{"type":"event","now":0,"event":"start","id":"\#(name)"}"#)
+        #expect(started.tree.id == left.last && started.canBack == (left.count > 1))
     }
 
     private struct Spy: Page {
@@ -107,6 +130,7 @@ import Testing
 
         mutating func hear(_ event: Event, now: Date) -> Job? {
             if event.name == "open" { go = .open(event.id) }
+            if event.name == "start" { go = .start(event.id) }
             let said = if case .fields(let fields) = event.value { fields.sorted { $0.key < $1.key }.map { " \($0.key)=\($0.value.text ?? "")" }.joined() } else { "" }
             return Job(id: "1", work: .ask(kind: "\(name) \(event.name)\(said)", input: .nothing))
         }

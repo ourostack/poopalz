@@ -32,6 +32,10 @@ struct Wheel: Page {
     private var haveRead: Set<Kept> = []
     private var unsaved: Set<Kept> = []
     private var isAsking = false
+    private var pushAsking = PushAsking()
+    private var idea: Idea?
+    /// An idea of yours that's in the app now, or a new thing somebody asked for.
+    private enum Idea { case yours(String), wanted(String), new(String) }
     private var focus: String?
     /// When your last one went, until you've been asked how it was. A 🚨 hasn't gone anywhere yet.
     private var unasked: Date?
@@ -49,16 +53,21 @@ struct Wheel: Page {
     // MARK: What happens
 
     mutating func hear(_ event: Event, now: Date) -> Job? {
+        // It's said until you leave the page.
+        if event.name == "returned" { idea = nil }
         switch (event.name, event.id) {
         case ("shown", _):
             // The widget's buttons name a kind.
             if let kind = PooType.onTheWheel.first(where: { $0.rawValue == event.value["kind"]?.text }) { type = kind }
-            return keep()
+            idea = Self.idea(event.value["idea"]?.text) ?? idea
+            return keep() ?? pushAsking.shown()
         case ("change", "drop-own"): if let text = event.text, let edit = event.edit { _ = words.take(fitting(text), edit) }
         case ("submit", "drop-own"), ("press", "drop-written"): isWriting = false
         case ("press", "drop-write"): (isWriting, focus) = (true, "drop-own")
         case ("returned", "how"): unasked = nil
-        case ("returned", "loo"): back = now
+        case ("returned", "loo"): back = now; pushAsking.dropped()
+        case ("press", "drop-ping"): return pushAsking.answered(true)
+        case ("press", "drop-no-ping"): return pushAsking.answered(false)
         case ("press", "drop-choose"): isChoosing.toggle()
         case ("press", "drop-pal-all"): chosen = []
         case ("press", "drop-another"): (rolls, isWriting) = (rolls + 1, false); words.clear()
@@ -120,7 +129,7 @@ struct Wheel: Page {
 
     /// What can't be read or saved now is tried again the next time you send one or come back to the page.
     mutating func answer(_ id: String, _ outcome: Outcome, now: Date) -> Job? {
-        guard let kept = Kept(rawValue: id) else { return nil }
+        guard let kept = Kept(rawValue: id) else { return pushAsking.answer(id, outcome) }
         isAsking = false
         let isSaved = haveRead.contains(kept)
         switch outcome {
@@ -128,10 +137,10 @@ struct Wheel: Page {
         case .failed("missing") where !isSaved, .failed("damaged") where !isSaved: break
         default:
             if isSaved { unsaved.insert(kept) }
-            return nil
+            return pushAsking.shown()
         }
         haveRead.insert(kept)
-        return keep()
+        return keep() ?? pushAsking.shown()
     }
 
     /// What was kept goes behind anything you've sent since.
@@ -188,27 +197,61 @@ struct Wheel: Page {
         Node("Stack", "drop", ["gap": "medium"], [
             Node("Heading", "drop-title", ["text": "Poopalz", "level": 1]),
             wheelOfKinds("drop-wheel", on: type, action: told.isEmpty ? "Log it" : "Send"),
-            Node("Text", "drop-who", ["text": .text(who), "tone": "muted"]),
+            row("drop-to", [Node("Text", "drop-who", ["text": .text(who), "tone": "muted"])] + (canChoose && !isChoosing ? [choose("Pick who gets it")] : [])),
         ] + choosing + says + [
             button("drop-brewing", kept("One brewing? \(warns) 🚨"), ["variant": "soft"]),
-        ] + (asks(now: now).map { [button("drop-how", "How was the one \(timeAgo($0, now: now, calendar: Self.calendar))?", ["variant": "plain"])] } ?? []))
+        ] + last(now: now))
+    }
+
+    /// One thing at a time under the wheel: an idea that's in, the question about pings, or how yours was.
+    private func last(now: Date) -> [Node] {
+        if let idea {
+            let words = switch idea {
+            case .yours(let words): "Your idea: \(words)"
+            case .wanted(let words): "You wanted this too: \(words)"
+            case .new(let name): "New: \(name)"
+            }
+            return [Node("Text", "drop-idea", ["text": .text(words)])]
+        }
+        if let question = pushAsking.question {
+            return [Node("Stack", "drop-pings", ["gap": "small"], [
+                Node("Text", "drop-pings-question", ["text": .text(question)]),
+                Node("Stack", "drop-pings-answers", ["direction": "horizontal", "gap": "small"], [
+                    button("drop-ping", "Yes, ping me", [:]),
+                    button("drop-no-ping", "Not now", ["variant": "plain"]),
+                ]),
+            ])]
+        }
+        return asks(now: now).map { [button("drop-how", "How was the one \(timeAgo($0, now: now, calendar: Self.calendar))?", ["variant": "plain"])] } ?? []
+    }
+
+    /// Made-up ones, for a link to show, until pages read the real ideas.
+    private static func idea(_ name: String?) -> Idea? {
+        switch name {
+        case "yours": .yours("a poo with a little hat")
+        case "wanted": .wanted("a poo with a little hat")
+        case "new": .new("his little hat")
+        default: nil
+        }
     }
 
     /// Under a day, no calendar's days come into it.
     private static let calendar = Calendar(identifier: .gregorian)
 
     /// With one pal there's nobody else to pick, unless the ones you picked have gone.
+    private var canChoose: Bool { pals.count > 1 || !pals.isEmpty && told.isEmpty }
+
+    private func choose(_ label: String) -> Node { button("drop-choose", label, ["variant": "outline", "size": "sm"]) }
+
     private var choosing: [Node] {
-        guard pals.count > 1 || !pals.isEmpty && told.isEmpty else { return [] }
-        let toggle = button("drop-choose", isChoosing ? "Done" : "Pick who gets it", ["variant": "outline", "size": "sm"])
-        guard isChoosing else { return [toggle] }
-        func row(_ id: String, _ name: String, _ isOn: Bool) -> Node { button(id, isOn ? "✓ \(name)" : name, ["variant": isOn ? "solid" : "outline"]) }
+        guard canChoose, isChoosing else { return [] }
+        func pal(_ id: String, _ name: String, _ isOn: Bool) -> Node { button(id, isOn ? "✓ \(name)" : name, ["variant": isOn ? "solid" : "outline"]) }
         return [Node("Card", "drop-pals", [:], [
             Node("Heading", "drop-pals-title", ["text": "Who do you want to tell?", "level": 3]),
-            row("drop-pal-all", "All pals", chosen.isEmpty),
-        ] + pals.map { row(Self.id($0), $0.name, chosen.contains($0.id)) } + [
+            pal("drop-pal-all", "All pals", chosen.isEmpty),
+        ] + pals.map { pal(Self.id($0), $0.name, chosen.contains($0.id)) } + [
             Node("Text", "drop-privacy", ["text": "This sends the poo, not your private details. Poopalz can't read those.", "tone": "muted"]),
-            toggle,
+            choose("Done"),
         ])]
     }
 
@@ -219,13 +262,12 @@ struct Wheel: Page {
             let field = words.props.merging(["label": "Your own words", "placeholder": "Your plumbing, in your words", "clearable": true]) { $1 }
             return [Node("Screen.TextField", "drop-own", field)]
                 + ownWords.filter { $0.words != words.trimmed }.map { button($0.id, $0.words, ["variant": "soft", "size": "sm"]) }
-                + [button("drop-written", "Done writing", ["variant": "outline", "size": "sm"]), another]
+                + [row("drop-words", [button("drop-written", "Done writing", ["variant": "outline", "size": "sm"]), another])]
         }
         let own = words.trimmed
         return [
             Node("Text", "drop-line", ["text": "“\(kept(own.isEmpty ? Says.line(line, for: type, name: name) : own))”"]),
-            another,
-            button("drop-write", own.isEmpty ? "Write your own" : "Change your words", ["variant": "plain", "size": "sm"]),
+            row("drop-words", [another, button("drop-write", own.isEmpty ? "Write your own" : "Change your words", ["variant": "plain", "size": "sm"])]),
         ]
     }
 
@@ -233,6 +275,9 @@ struct Wheel: Page {
         if told.isEmpty { return "Log it" }
         return told.count == 1 ? "Warn \(short(told[0].name))" : "Warn them"
     }
+
+    /// Side by side, or under each other where they don't fit.
+    private func row(_ id: String, _ nodes: [Node]) -> Node { Node("Stack", id, ["direction": "horizontal", "gap": "small"], nodes) }
 
     private func button(_ id: String, _ label: String, _ props: [String: Prop]) -> Node {
         Node("Screen.Button", id, props.merging(["label": .text(label)]) { $1 })

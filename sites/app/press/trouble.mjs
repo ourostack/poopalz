@@ -9,7 +9,7 @@ export default async function ({ page, see, picture, wrong }) {
   wrong.length = 0;
   await page.unroute(pages);
   await page.getByRole("button", { name: "Try again" }).click();
-  await see("dropped a stanky one · 6 minutes ago");
+  await see("To all 2 pals");
 
   await page.addInitScript(() => delete globalThis.WebAssembly);
   await page.reload();

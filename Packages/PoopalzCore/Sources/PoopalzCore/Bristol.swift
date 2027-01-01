@@ -80,3 +80,14 @@ public enum GutNotice: String, CaseIterable, Codable, Sendable, Identifiable {
     /// Blood, black (tarry) and pale (chalky) stool are worth getting checked even once.
     public var isRedFlag: Bool { [.blood, .black, .pale].contains(self) }
 }
+
+extension RedFlag {
+    /// The source behind the nudge.
+    public var source: HealthSource {
+        switch self {
+        case .noticed(.pale): .paleStool
+        case .noticed: .bleeding
+        case .persistentChange: .warningSigns
+        }
+    }
+}

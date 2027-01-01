@@ -58,6 +58,6 @@ export default async function ({ page, see, picture }) {
   if (await share.count()) throw new Error("where you went can be shared");
   await picture("places");
   await page.getByRole("button", { name: "Close" }).click();
-  // The Toilet, which the app starts with.
-  await see("🙌 Maya");
+  // Drop, which the app starts with.
+  await see("To all 2 pals");
 }

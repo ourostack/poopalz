@@ -54,13 +54,13 @@ struct Loo: Page {
 
     func page(now: Date) -> Node {
         let headline = showing(at: now), message = message(at: now)
-        var said = [Node("Heading", "loo-title", ["text": .text(headline?.words ?? title), "level": 1])]
+        var said = [Node("Heading", "loo-title", ["text": .text(headline?.words ?? title), "level": 2])]
         if !message.isEmpty { said.append(Node("Text", "loo-message", ["text": .text(message)])) }
         // That can be a pal who didn't tell you about their poo, so it never says they're new, a stranger, or can't see you.
         if ending == nil, others.contains(where: { $0.name == nil }) {
             said.append(Node("Text", "loo-hidden", ["text": "Some names are hidden. Only your pals see your name.", "tone": "muted"]))
         }
-        let whose = Node("Text", "loo-whose", ["text": .text(host.map { "\($0)'s loo" } ?? "Your loo"), "tone": "muted"])
+        let whose = Node("Heading", "loo-whose", ["text": .text(host.map { "\($0)'s loo" } ?? "Your loo"), "level": 1])
         return Node("Stack", "loo", ["gap": "large"], [
             whose,
             Node("Stack", "loo-here", ["direction": "horizontal", "gap": "small"], faces),
