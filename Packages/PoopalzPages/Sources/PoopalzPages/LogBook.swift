@@ -29,7 +29,7 @@ struct LogBook: Page {
 
     mutating func hear(_ event: Event, now: Date) -> Job? {
         switch (event.name, event.id) {
-        case ("shown", _): if let log { return clock.ask(about: log.entries.map(\.at) + [now]) }
+        case ("shown", _): if let log { return clock.ask(about: log.entries.map(\.at) + DeviceClock.dayAhead(of: now)) }
         case ("returned", "earlier"): add(event.value, now: now)
         case ("returned", "how"):
             guard let id = opened else { break }
@@ -171,6 +171,8 @@ struct EarlierPoo: Page {
     private var isPicked = false
     private var showPals = true
     private var clock = DeviceClock()
+    /// The last change's question to the clock. What to say waits for it, so it's what the page shows.
+    private var changed: String?
     private var say: String?
     private var go: Go?
 
@@ -182,7 +184,7 @@ struct EarlierPoo: Page {
 
     mutating func hear(_ event: Event, now: Date) -> Job? {
         switch (event.name, event.id) {
-        case ("shown", _): return clock.ask(about: [at, now])
+        case ("shown", _): return ask(now: now)
         case ("pick", "earlier-wheel"): if let kind = PooType(picked: event) { (self.kind, isPicked) = (kind, true) }
         case ("send", "earlier-wheel"):
             guard isPicked else { break }
@@ -192,16 +194,25 @@ struct EarlierPoo: Page {
         case ("press", "earlier-pals"): showPals.toggle()
         case ("press", let id):
             guard let step = Self.steps.first(where: { $0.id == id }) else { break }
-            at = min(at.addingTimeInterval(step.minutes * 60), now)
-            say = when(now: now)
-            return clock.ask(about: [at, now])
+            at = min(after(step.minutes), now)
+            let job = ask(now: now)
+            changed = job.id
+            return job
         default: break
         }
         return nil
     }
 
+    private func after(_ minutes: Double) -> Date { abs(minutes) == 1440 ? clock.days(minutes / 1440, from: at) : at.addingTimeInterval(minutes * 60) }
+
+    /// It asks about where each button would go too, as a day is longer or shorter when the clocks change.
+    private mutating func ask(now: Date) -> Job {
+        clock.ask(about: [at] + Self.steps.map { at.addingTimeInterval($0.minutes * 60) } + DeviceClock.dayAhead(of: now))
+    }
+
     mutating func answer(_ id: String, _ outcome: Outcome, now: Date) -> Job? {
         clock.answer(id, outcome)
+        if id == changed { (changed, say) = (nil, when(now: now)) }
         return nil
     }
 
