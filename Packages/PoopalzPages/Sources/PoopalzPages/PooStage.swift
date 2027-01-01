@@ -33,8 +33,6 @@ public struct PooStage: Sendable {
         /// What he calls them.
         public var name: String
         public var kind: PooType
-        /// They've never dropped one, so he says who he is.
-        public var isNew: Bool
         /// They've no pals, so he has no news of any.
         public var isAlone: Bool
         /// Reduce Motion.
@@ -42,8 +40,8 @@ public struct PooStage: Sendable {
         /// How many seconds their clock is ahead of UTC.
         public var zone: Double
 
-        public init(name: String, kind: String, isNew: Bool, isAlone: Bool, isStill: Bool, zone: Double) {
-            (self.name, self.kind, self.isNew, self.isAlone, self.isStill, self.zone) = (name, PooType(rawValue: kind) ?? .goodOl, isNew, isAlone, isStill, zone)
+        public init(name: String, kind: String, isAlone: Bool, isStill: Bool, zone: Double) {
+            (self.name, self.kind, self.isAlone, self.isStill, self.zone) = (name, PooType(rawValue: kind) ?? .goodOl, isAlone, isStill, zone)
         }
     }
 
@@ -139,7 +137,7 @@ public struct PooStage: Sendable {
         if away > Self.longAway {
             let (hour, day) = clock(now)
             var opening = Show.Opening(name: owner.name, hour: hour, day: day)
-            (opening.isFirst, opening.isAlone) = (owner.isNew, owner.isAlone)
+            opening.isAlone = owner.isAlone
             act(now) { $0.open(at: $1, opening) }
         } else if away >= Self.quickLook {
             act(now) { $0.changeWhileAway(at: $1) }
@@ -175,12 +173,12 @@ extension PooStage {
         var type: String, now: Double
         var x, y, by, speed, points, zone: Double?
         var kind, name: String?
-        var isNew, isAlone, isStill: Bool?
+        var isAlone, isStill: Bool?
 
         var happened: Happened? {
             let (x, y, kind) = (x ?? 0, y ?? 0, kind ?? "")
             return switch type {
-            case "show": .show(Owner(name: name ?? "", kind: kind, isNew: isNew ?? false, isAlone: isAlone ?? false, isStill: isStill ?? false, zone: zone ?? 0))
+            case "show": .show(Owner(name: name ?? "", kind: kind, isAlone: isAlone ?? false, isStill: isStill ?? false, zone: zone ?? 0))
             case "gone": .gone
             case "turn": .turn(PooType(rawValue: kind) ?? .goodOl, by: by ?? 0, speed: speed ?? 0)
             case "land": .land(PooType(rawValue: kind) ?? .goodOl)

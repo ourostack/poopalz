@@ -121,7 +121,7 @@ struct Wheel: Page {
     func page(now: Date) -> Node {
         Node("Stack", "drop", ["gap": "medium"], [
             Node("Heading", "drop-title", ["text": "Poopalz", "level": 1]),
-            wheelOfKinds("drop-wheel", on: type, action: told.isEmpty ? "Log it" : "Send"),
+            wheelOfKinds("drop-wheel", on: type, action: told.isEmpty ? "Log it" : "Send", poo: name, isAlone: pals.isEmpty),
             Node("Text", "drop-who", ["text": .text(who), "tone": "muted"]),
         ] + choosing + says + [
             button("drop-brewing", kept("One brewing? \(warns) 🚨"), ["variant": "soft"]),
@@ -176,13 +176,15 @@ struct Wheel: Page {
 }
 
 /// The wheel itself, turned to one kind. With a `prompt` its middle says that and sends nothing, until the page hears a pick.
-func wheelOfKinds(_ id: String, on kind: PooType, action: String, prompt: String? = nil) -> Node {
+/// With a `poo`, the poo of whoever that names lives in there, over the button.
+func wheelOfKinds(_ id: String, on kind: PooType, action: String, prompt: String? = nil, poo: String? = nil, isAlone: Bool = false) -> Node {
     let kinds = PooType.onTheWheel
     var props: [String: Prop] = [
         "label": "Poo wheel", "options": .list(kinds.map(\.rawValue)), "names": .list(kinds.map(\.name)), "marks": .list(kinds.map(\.emoji)),
         "tags": .list(kinds.map(\.hashtag)), "fills": .list(kinds.map { hex($0.hex) }), "chosen": .text(kind.rawValue), "action": .text(action),
     ]
     if let prompt { props["prompt"] = .text(prompt) }
+    if let poo { (props["poo"], props["alone"]) = (.text(short(poo)), .flag(isAlone)) }
     return Node("App.Wheel", id, props)
 }
 
