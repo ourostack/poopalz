@@ -39,7 +39,7 @@ import XCTest
         picture("\(look)-picking")
         press("Done")
         press("Send, with #stanky")
-        see(app.staticTexts["The loo"])
+        see(app.buttons["Flush 🚽"])
     }
 
     private func see(_ element: XCUIElement) {

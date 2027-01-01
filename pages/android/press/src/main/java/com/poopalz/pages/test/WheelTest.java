@@ -81,7 +81,7 @@ public class WheelTest {
             for (int tries = 0; tries < 6 && !phone.hasObject(By.desc("Send, with #stanky")); tries++) phone.swipe(20, phone.getDisplayHeight() * 2 / 5, 20, phone.getDisplayHeight() * 3 / 5, 20);
             sees("Send, with #stanky");
             phone.findObject(By.desc("Send, with #stanky")).click();
-            see("The loo");
+            see("Flush 🚽");
             // The app counts a start soon after the last as a bad one, and won't open after two, so the next is a new install.
             phone.executeShellCommand("pm clear com.poopalz.pages");
         }
