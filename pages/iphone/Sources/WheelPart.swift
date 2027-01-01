@@ -181,6 +181,8 @@ struct WheelPart: View {
                 .onEnded { _ in press?.ended = Date() }
         )
         .disabled(prompt != nil)
+        // A new button once there's a pick: one that was disabled can miss its first tap.
+        .id(prompt == nil)
         .accessibilityLabel(prompt ?? "\(words("action")), with \(tag)")
     }
 
