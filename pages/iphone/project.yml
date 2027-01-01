@@ -20,7 +20,7 @@ targets:
   Pages:
     type: application
     platform: iOS
-    sources: [Sources]
+    sources: [Sources, ../parts]
     dependencies:
       - package: PoopalzPages
         product: PoopalzPages

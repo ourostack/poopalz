@@ -2693,6 +2693,9 @@ final class AppModel {
         }
     }
 
+    /// Saved as they tap, because iOS can close Poopalz before it hears it has left. The page itself turns over once they're away.
+    func goingToAddPooping() { if poopingOffer != nil { defaults.set(PoopingOffer.beenToShortcuts.rawValue, forKey: Keys.poopingOffer) } }
+
     func wentToAddPooping() { if poopingOffer != nil { poopingOffer = .beenToShortcuts } }
 
     /// Set up or not now: either way, on to the wheel.

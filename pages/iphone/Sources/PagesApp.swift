@@ -12,7 +12,7 @@ import SwiftUI
     private static func makeHost() -> OuroAppHost {
         let store = OuroAppStore(folder: .applicationSupportDirectory.appending(path: "Pages"), keychainService: "com.poopalz.pages")
         let brain = SwiftBrain()
-        return OuroAppHost(store: store, jobs: Pooping.jobs, rules: OuroScreenCatalog(), report: { print("PAGES problem \($0)") }) { await brain.reply(to: $0) }
+        return OuroAppHost(store: store, jobs: Pooping.jobs, rules: WheelPart.rules, report: { print("PAGES problem \($0)") }) { await brain.reply(to: $0) }
     }
 
     var body: some Scene {
@@ -33,7 +33,7 @@ private struct Page: View {
 
     var body: some View {
         ScrollView {
-            OuroAppParts(screen).padding(16)
+            OuroAppParts(screen, components: ["App.Wheel": OuroScreenComponent { WheelPart(part: $0) }]).padding(16)
         }
         .background(colors.background.ignoresSafeArea())
     }
