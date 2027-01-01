@@ -1,6 +1,10 @@
+#if canImport(FoundationEssentials)
+import FoundationEssentials
+#else
 import Foundation
+#endif
 
-/// One drop in the private gut log. The API only ever gets the whole log locked, by ``LogSeal``.
+/// One drop in the private gut log. The API only ever gets the whole log locked, as api/LOG-FORMAT.md says.
 public struct GutLogEntry: Codable, Sendable, Identifiable, Equatable {
     public var id: UUID
     public var type: PooType {
@@ -8,10 +12,10 @@ public struct GutLogEntry: Codable, Sendable, Identifiable, Equatable {
         set { kind = newValue.rawValue }
     }
     /// The `type`, by name, so one from a newer app is still itself when this app saves the log.
-    var kind: String
+    package var kind: String
     public var at: Date
     /// When they last changed `at`. Its own time, so an edit on a phone that hasn't heard can't undo it.
-    public internal(set) var movedAt: Date?
+    public package(set) var movedAt: Date?
     /// The person's own Bristol pick, if they added details.
     public var bristol: BristolType?
     /// Anything they noticed. Private, but for the pals in `shown`.
@@ -24,27 +28,27 @@ public struct GutLogEntry: Codable, Sendable, Identifiable, Equatable {
             if noticed != nil || !names.isEmpty { noticed = names }
         }
     }
-    var plainNotices: Set<GutNotice>
+    package var plainNotices: Set<GutNotice>
     /// The ones an older app doesn't know, by name.
-    var noticed: Set<String>?
+    package var noticed: Set<String>?
     /// The shared drop's server id, when it was sent to pals.
     public var dropID: String?
     /// The ones it was before that, as a 🚨 sent again to fewer pals leaves its first drop where it was.
-    public internal(set) var earlierDrops: Set<String>?
+    public package(set) var earlierDrops: Set<String>?
     /// When its details last changed. Nil until they do.
     public var editedAt: Date?
     /// The ``Badge``s it earned, by name, so a badge from a newer app can't stop an older one reading the log.
-    public internal(set) var badges: Set<String>?
+    public package(set) var badges: Set<String>?
     /// What they'd eaten: ``Food``s by name. Nil until they say, and empty if they took it back.
     public var ate: Set<String>?
     /// The same in their own words. Never shown to a pal.
     public var ateNote: String?
     /// Roughly where: latitude and longitude. Nil unless they've turned it on.
-    public internal(set) var spot: [Double]?
+    public package(set) var spot: [Double]?
     /// The pals who can see how it went, by account id. Nil until they pick, and empty if they took it back.
-    public internal(set) var shown: Set<String>?
+    public package(set) var shown: Set<String>?
     /// When they last changed `shown`. Its own time, so an edit on a phone that hasn't heard can't undo a take-back.
-    public internal(set) var shownAt: Date?
+    public package(set) var shownAt: Date?
 
     public init(id: UUID = UUID(), type: PooType, at: Date, bristol: BristolType? = nil, notices: Set<GutNotice> = [], dropID: String? = nil, ate: Set<Food>? = nil) {
         self.id = id
@@ -58,7 +62,7 @@ public struct GutLogEntry: Codable, Sendable, Identifiable, Equatable {
     }
 
     /// For a reader to fill in.
-    static let blank = GutLogEntry(type: .goodOl, at: Date(timeIntervalSince1970: 0))
+    package static let blank = GutLogEntry(type: .goodOl, at: Date(timeIntervalSince1970: 0))
 
     private enum CodingKeys: String, CodingKey {
         case id, kind = "type", at, movedAt, bristol, plainNotices = "notices", noticed, dropID, earlierDrops, editedAt, badges, ate, ateNote, spot, shown, shownAt
@@ -78,16 +82,16 @@ public struct GutLogEntry: Codable, Sendable, Identifiable, Equatable {
 
 /// The whole private log, newest last, and everything computed from it.
 public struct GutLog: Codable, Sendable, Equatable {
-    public internal(set) var entries: [GutLogEntry]
+    public package(set) var entries: [GutLogEntry]
     /// When each deleted entry went, by id, so another phone's copy can't bring it back.
-    public internal(set) var deleted: [String: Date]?
+    public package(set) var deleted: [String: Date]?
     /// The shared drops of each entry deleted by itself, by the entry's id. Those go from everybody's feed, and a phone
     /// may only learn of one after the entry has gone. Emptying the whole log leaves feeds alone, so it adds none.
-    public internal(set) var deletedDrops: [String: Set<String>]?
+    public package(set) var deletedDrops: [String: Set<String>]?
     /// Who's in your inner bowl.
-    public internal(set) var bowl: Bowl?
+    public package(set) var bowl: Bowl?
     /// When they last had every place forgotten. Nothing logged up to then keeps one, whichever phone it comes from.
-    public internal(set) var forgot: Date?
+    public package(set) var forgot: Date?
 
     public struct Bowl: Codable, Sendable, Equatable {
         /// Account ids.
@@ -97,7 +101,7 @@ public struct GutLog: Codable, Sendable, Equatable {
 
     public init(entries: [GutLogEntry] = []) { self.entries = entries.sorted(by: Self.inOrder) }
 
-    static func inOrder(_ a: GutLogEntry, _ b: GutLogEntry) -> Bool { a.at != b.at ? a.at < b.at : a.id.comesBefore(b.id) }
+    package static func inOrder(_ a: GutLogEntry, _ b: GutLogEntry) -> Bool { a.at != b.at ? a.at < b.at : a.id.comesBefore(b.id) }
 
     public mutating func add(_ entry: GutLogEntry) {
         let index = entries.firstIndex { Self.inOrder(entry, $0) } ?? entries.endIndex
@@ -188,7 +192,7 @@ public struct GutLog: Codable, Sendable, Equatable {
     }
 
     /// One entry out of two copies of it.
-    static func oneOf(mine: GutLogEntry, theirs: GutLogEntry) -> GutLogEntry {
+    package static func oneOf(mine: GutLogEntry, theirs: GutLogEntry) -> GutLogEntry {
         var (kept, other) = (mine.editedAt ?? .distantPast) > (theirs.editedAt ?? .distantPast) ? (mine, theirs) : (theirs, mine)
         let drops = kept.drops.union(other.drops)
         // The other copy's, if it knows that this one's was replaced.

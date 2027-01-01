@@ -22,10 +22,10 @@ const platforms = {
       made,
       'import type { PageJob } from "./brain";',
       ...parts.map((name) => `import { ${name} } from "./${file(name)}";`),
-      ...jobs.map(([job, name]) => `import { ${name} } from "./jobs/${job}";`),
+      ...jobs.map(([job, name]) => `import { ${name}Job } from "./jobs/${job}";`),
       "",
       `export const components = { ${parts.map((name) => `"App.${name}": ${name}`).join(", ")} };`,
-      `export const jobs: Record<string, PageJob> = { ${jobs.map(([, name]) => `"App.${name[0].toUpperCase()}${name.slice(1)}": ${name}`).join(", ")} };`,
+      `export const jobs: Record<string, PageJob> = { ${jobs.map(([, name]) => `"App.${name[0].toUpperCase()}${name.slice(1)}": ${name}Job`).join(", ")} };`,
     ]);
   },
   android() {

@@ -36,9 +36,9 @@ test("each part and job is listed by the name of its file", () => {
   put(`${kotlin}/jobs/ShareSheet.kt`);
   const web = lists("web", "sites/app/src/lists.ts");
   assert.match(web, /import \{ ReviewCards \} from "\.\/review-cards";/);
-  assert.match(web, /import \{ shareSheet \} from "\.\/jobs\/share-sheet";/);
+  assert.match(web, /import \{ shareSheetJob \} from "\.\/jobs\/share-sheet";/);
   assert.match(web, /"App\.ReviewCards": ReviewCards, "App\.Wheel": Wheel /);
-  assert.match(web, /"App\.ShareSheet": shareSheet /);
+  assert.match(web, /"App\.ShareSheet": shareSheetJob /);
   const iphone = lists("iphone", "pages/iphone/Sources/Lists.swift");
   assert.match(iphone, /^import OuroA2UI$/m);
   assert.match(iphone, /"App\.ReviewCards": OuroScreenComponent \{ ReviewCardsPart\(part: \$0\) \},/);

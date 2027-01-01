@@ -38,10 +38,10 @@ A page brings files of its own for these too, so two pages can merge in either o
 | | Described in | iPhone, in `pages/iphone/Sources` | Android, in `pages/android/app/src/main/kotlin/com/poopalz/pages` | Web, in `sites/app/src` |
 |---|---|---|---|---|
 | **A part** a page shows | `pages/parts/App.ReviewCards.json` ([how](https://github.com/ourostack/ouro-ui-core/blob/main/docs/guides/a2ui.md)) | `ReviewCardsPart.swift`, with `ReviewCardsPart(part:)` | `ReviewCardsPart.kt`, with `OuroScreenPart.ReviewCardsPart()` | `review-cards.tsx`, with `ReviewCards` |
-| **A job** a page asks the phone or browser for | the top of the page's Swift file | `jobs/Pings.swift`, with an `enum Pings: PageJob` | `jobs/Pings.kt`, with an `object Pings : PageJob`, still in `com.poopalz.pages` | `jobs/pings.ts`, with `export const pings: PageJob` |
+| **A job** a page asks the phone or browser for | the top of the page's Swift file | `jobs/Pings.swift`, with an `enum Pings: PageJob` | `jobs/Pings.kt`, with an `object Pings : PageJob`, still in `com.poopalz.pages` | `jobs/pings.ts`, with `export const pingsJob: PageJob` |
 
 - **A part needs a drawing on all three,** or that platform doesn't build. A job can be on only some: the others answer `unsupported`.
-- **A permission or provider on Android** goes in a manifest of the page's own, `pages/android/app/src/main/manifests/<page>.xml`. Give a `FileProvider` a class of its own, such as `class ReviewFiles : FileProvider()`, because Android keeps only one of each class.
+- **A permission on Android** goes in a manifest of the page's own, `pages/android/app/src/main/manifests/<page>.xml`. To let another app open a file, keep it in a folder of its own inside the cache's `shared` folder, which `manifests/sharing.xml` lets them open already.
 - **A part that Swift draws at every frame** has a way in of its own: a file each in `PagesDoor` and `PagesDoorJava`, as [`ThrowingDoor.swift`](../Packages/PoopalzPages/Sources/PagesDoor/ThrowingDoor.swift) and [`throwing.c`](../Packages/PoopalzPages/Sources/PagesDoorJava/throwing.c) are. The web asks it through `DrawContext`.
 
 ## Nobody loses anything

@@ -71,9 +71,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Lets another app read a picture that was shared. Android keeps one provider of each class. */
-class ReviewFiles : FileProvider()
-
 private class ReviewCard(val mark: String, val title: String, val words: String, val fill: Color)
 
 private val round = RoundedCornerShape(32.dp)
