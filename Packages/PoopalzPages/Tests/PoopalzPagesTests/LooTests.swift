@@ -15,14 +15,21 @@ import Testing
         #expect(loo.nextChange(after: now + 4) == nil)
         press(&loo, "loo-flush", after: 5)
         #expect(said(loo, after: 5) == ["Flushed! 🚽"])
-        #expect(faces(loo) == [])
+        #expect(faces(loo).count == 5)
         #expect(buttons(loo) == ["Done"])
     }
 
-    @Test func somebodyWatchingIsSaidUnderYourDrop() {
+    @Test func somebodyWatchingIsSaidAfterWhoItWentTo() {
         let loo = Loo(given: .fields(["kind": "baby", "pals": .number(2), "people": .list([person(1, "Felix", poo: false)])]), now: now)
-        #expect(said(loo, after: 0) == ["Dropped! 👶", "Felix is in here with you"])
+        #expect(said(loo, after: 0) == ["Dropped! 👶", "Sent to 2 pals."])
         #expect(said(loo, after: 5) == ["Felix is in here with you", "Popped in to keep you company 👀"])
+    }
+
+    @Test func othersPoopingAreSaidWhileYoursIsBrewing() {
+        let two = [person(1, "Maya", kind: "baby"), person(2, "Sam", kind: "coffee")]
+        let loo = Loo(given: .fields(["kind": "warning", "pals": .number(2), "people": .list(two)]), now: now)
+        #expect(said(loo, after: 0)[0] == "Poop synced! 👶☕️")
+        #expect(buttons(loo) == ["It's happening!", "False alarm"])
     }
 
     @Test func aCrowdIsCounted() {

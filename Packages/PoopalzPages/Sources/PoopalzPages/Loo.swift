@@ -56,9 +56,9 @@ struct Loo: Page {
             said.append(Node("Text", "loo-hidden", ["text": "Some names are hidden. Only your pals see your name.", "tone": "muted"]))
         }
         let whose = Node("Text", "loo-whose", ["text": .text(host.map { "\($0)'s loo" } ?? "Your loo"), "tone": "muted"])
-        // You've gone, so who's in it is no longer yours to see.
-        let here = ending == nil ? [Node("Stack", "loo-here", ["direction": "horizontal", "gap": "small"], faces)] : []
-        return Node("Stack", "loo", ["gap": "large"], [whose] + here + [
+        return Node("Stack", "loo", ["gap": "large"], [
+            whose,
+            Node("Stack", "loo-here", ["direction": "horizontal", "gap": "small"], faces),
             Node("Stack", "loo-said", ["gap": "small"], said),
             Node("Stack", "loo-buttons", ["gap": "small"], buttons.map(\.node)),
         ])
@@ -102,11 +102,11 @@ struct Loo: Page {
         (people[place].kind, people[place].poo) = (kind, kind != .warning)
         told = landed && pals > 0 ? "Your pals can see how it ended." : Self.sent(to: pals)
         let pooping = people.filter { $0.poo && !$0.asleep }.sorted { $0.seat < $1.seat }
-        if !isBrewing, pooping.count > 1 {
+        // With one brewing you hear of others who are already at it, but at a pal's you saw them before.
+        if pooping.count > 1, !isBrewing || host == nil {
             headline = Headline(words: PlayWords.synced(pooping), under: company, until: now.addingTimeInterval(4))
         } else if host == nil || landed {
-            // Whoever is in there with you is said from the first moment.
-            headline = Headline(words: own, under: others.isEmpty ? told ?? "" : company, until: now.addingTimeInterval(5))
+            headline = Headline(words: own, under: told ?? "", until: now.addingTimeInterval(5))
         }
     }
 
