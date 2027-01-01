@@ -18,8 +18,13 @@ import PoopalzRules
 ///
 /// Each answers with `dropDown`, a `PingsDropDown`, and `readyMade`, whether this iOS takes a ready-made shortcut. `ran` adds
 /// `showed`. A platform without the job says so, and then the page does too.
+///
+/// First run's version keeps how far they are under `offerKey`, with the words today's app uses, because iOS can close Poopalz while
+/// they're in Shortcuts. `Frame` shows it again until it's answered, and then forgets it.
 struct PoopingAsk: Page {
     private enum Run { case worked, quiet, failed }
+    enum Offer: String { case new, pings, add, beenToShortcuts, worked }
+    static let offerKey = "poopalz.poopingOffer"
 
     /// The last page of a new account's first run.
     private var isFirstRun: Bool
@@ -33,13 +38,32 @@ struct PoopingAsk: Page {
     /// Shortcuts or the settings didn't open.
     private var stuck = false
     private var jobs = (asked: 0, answered: 0)
+    /// How far the phone knows they are with first run's.
+    private var saved: Offer?
+    private var hasShown = false
+    /// How the run went, for when the phone has said whether first run's was still open.
+    private var ran: String?
     private var next: Go?
 
-    /// `firstRun` is true at the end of a new account's first run. `beenToShortcuts` is true if they'd got that far when the phone
-    /// closed the app. A link can say `firstRun` too.
+    /// `firstRun` is true at the end of a new account's first run, and `offer` is how far they had got when the phone closed the app.
+    /// A link can say `firstRun` too.
     init(given: Value, now: Date) {
         isFirstRun = given["firstRun"]?.flag ?? false
-        beenToShortcuts = given["beenToShortcuts"]?.flag ?? false
+        if let offer = given["offer"]?.text { takeUp(offer) }
+    }
+
+    /// Goes by what the page went by before, until the phone says how pings are now.
+    private mutating func takeUp(_ offer: String) {
+        (isFirstRun, saved) = (true, Offer(rawValue: offer))
+        switch saved {
+        case .new, nil: return
+        case .pings: dropDown = .neverAsked
+        case .add: dropDown = .shows
+        case .beenToShortcuts: (dropDown, beenToShortcuts) = (.shows, true)
+        case .worked: (dropDown, beenToShortcuts, run) = (.shows, true, .worked)
+        }
+        // It was offered, so there was one.
+        hasReadyMade = true
     }
 
     // MARK: What happens
@@ -49,18 +73,20 @@ struct PoopingAsk: Page {
         case ("shown", _):
             if adding { (adding, beenToShortcuts) = (false, true) }
             if event.value["firstRun"]?.text == "yes" { isFirstRun = true }
-            switch event.value["ran"]?.text {
-            case "yes": return ask("ran")
-            case "no": run = .failed
-            default: break
+            defer { hasShown = true }
+            // Coming back from Shortcuts opened the app, so it may have been closed in the middle of first run.
+            if !hasShown, !isFirstRun, let went = event.value["ran"]?.text {
+                ran = went
+                return Job(id: "offer", work: .ask(kind: "setting-read", input: .fields(["key": .text(Self.offerKey)])))
             }
-            return ask("look")
-        case ("press", "pooping-not-now"), ("press", "pooping-done"): next = .back()
+            return came(back: event.value["ran"]?.text)
+        case ("press", "pooping-not-now"), ("press", "pooping-done"): next = onward
         case ("press", "pooping-pings"): return ask("pings")
         case ("press", "pooping-try"): return ask("try")
         case ("press", "pooping-add"), ("press", "pooping-again"):
             adding = true
-            return ask("add")
+            // Saved before they leave, because iOS can close Poopalz before it hears that they have.
+            return save(then: "add") ?? ask("add")
         case ("press", "pooping-run"):
             run = nil
             return ask("run")
@@ -70,6 +96,24 @@ struct PoopingAsk: Page {
         return nil
     }
 
+    private mutating func came(back ran: String?) -> Job {
+        if ran == "yes" { return ask("ran") }
+        if ran == "no" { run = .failed }
+        return ask("look")
+    }
+
+    /// First run goes on to the tabs, where its "pooping?" is forgotten.
+    private var onward: Go { isFirstRun ? .to("drop") : .back() }
+
+    /// Keeps how far they are with first run's, when the phone doesn't know yet.
+    private mutating func save(then what: String = "") -> Job? {
+        guard isFirstRun, let dropDown else { return nil }
+        let now: Offer = dropDown != .shows ? .pings : run == .worked ? .worked : adding || beenToShortcuts ? .beenToShortcuts : .add
+        guard now != saved else { return nil }
+        saved = now
+        return Job(id: "saved \(what)", work: .ask(kind: "setting-write", input: .fields(["key": .text(Self.offerKey), "value": .text(now.rawValue)])))
+    }
+
     private mutating func ask(_ what: String) -> Job {
         jobs.asked += 1
         stuck = false
@@ -77,6 +121,13 @@ struct PoopingAsk: Page {
     }
 
     mutating func answer(_ id: String, _ outcome: Outcome, now: Date) -> Job? {
+        if id == "offer" {
+            if case .value(let offer, _) = outcome, let offer = offer.text { takeUp(offer) }
+            defer { ran = nil }
+            return came(back: ran)
+        }
+        // Not saved only means it may not come back by itself.
+        if id.hasPrefix("saved ") { return id == "saved add" ? ask("add") : nil }
         let parts = id.split(separator: " "), what = parts.last ?? ""
         switch outcome {
         case .value(let said, _):
@@ -95,10 +146,13 @@ struct PoopingAsk: Page {
         }
         // First run has nothing to offer here, or not any more.
         let offers = dropDown?.offersPooping(isNew: true, hasReadyMade: hasReadyMade) ?? true
-        if isFirstRun, isElsewhere || !offers { next = .back() }
+        if isFirstRun, isElsewhere || !offers {
+            next = onward
+            return nil
+        }
         // They may have left with iOS's question up, and then this answer is older than what the page heard on coming back.
         if what == "pings", case .value = outcome { return ask("look") }
-        return nil
+        return save()
     }
 
     mutating func takeGo() -> Go? {
