@@ -1,9 +1,7 @@
 import Foundation
 
-/// Pal invite links: https://poopalz.com/p/<inviteCode>.
-public enum InviteLink {
-    public static let host = "poopalz.com"
-
+/// Reading the code in one is in PoopalzRules.
+extension InviteLink {
     /// `contact` is the phone number or email it's texted to, so poopalz.com can fill it in on a waitlist. It rides after
     /// the "#", which browsers never send: the site gets it only if that person presses the button.
     public static func url(for code: String, contact: String? = nil) -> URL {
@@ -23,21 +21,6 @@ public enum InviteLink {
     /// The same, to someone who has Poopalz and hasn't said yes. The link asks them.
     public static let nudgeHere = "You're on Poopalz! Tap to be pals 🚽"
 
-    /// The invite code in a link the app was opened with (https://poopalz.com/p/CODE, www., or poopalz://p/CODE).
-    public static func code(from url: URL) -> String? {
-        let parts = url.pathComponents.filter { $0 != "/" }
-        if url.scheme?.lowercased() == "poopalz" {
-            // poopalz://p/CODE puts "p" in the host.
-            if url.host == "p", let code = parts.first { return clean(code) }
-            if parts.count >= 2, parts[0] == "p" { return clean(parts[1]) }
-            return nil
-        }
-        guard ["https", "http"].contains(url.scheme?.lowercased() ?? ""),
-              let host = url.host?.lowercased(), host == Self.host || host == "www.\(Self.host)",
-              parts.count >= 2, parts[0] == "p" else { return nil }
-        return clean(parts[1])
-    }
-
     /// Whether this is a pal's invite link, even one so mangled that `code(from:)` finds no code in it.
     public static func isInvite(_ url: URL) -> Bool {
         let parts = url.pathComponents.filter { $0 != "/" }
@@ -46,22 +29,5 @@ public enum InviteLink {
         case "https", "http": return [host, "www.\(host)"].contains(url.host?.lowercased()) && parts.first == "p"
         default: return false
         }
-    }
-
-    /// A code typed or pasted by a person: a bare code or a whole link.
-    public static func code(fromInput input: String) -> String? {
-        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.contains("/"), let url = URL(string: trimmed.hasPrefix("http") || trimmed.hasPrefix("poopalz:") ? trimmed : "https://\(trimmed)") {
-            return code(from: url)
-        }
-        return clean(trimmed)
-    }
-
-    /// Codes are 8 lowercase characters; the API takes any case, so we send them lowercased.
-    static func clean(_ code: String) -> String? {
-        let code = code.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard (3...64).contains(code.count), code.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }),
-              code.unicodeScalars.allSatisfy(\.isASCII) else { return nil }
-        return code
     }
 }

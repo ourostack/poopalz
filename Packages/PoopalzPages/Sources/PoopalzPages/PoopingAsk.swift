@@ -22,7 +22,7 @@ struct PoopingAsk: Page {
     private enum Run { case worked, quiet, failed }
 
     /// The last page of a new account's first run.
-    private let isFirstRun: Bool
+    private var isFirstRun: Bool
     private var dropDown: PingsDropDown?
     private var hasReadyMade = false
     private var isElsewhere = false
@@ -36,7 +36,7 @@ struct PoopingAsk: Page {
     private var next: Go?
 
     /// `firstRun` is true at the end of a new account's first run. `beenToShortcuts` is true if they'd got that far when the phone
-    /// closed the app.
+    /// closed the app. A link can say `firstRun` too.
     init(given: Value, now: Date) {
         isFirstRun = given["firstRun"]?.flag ?? false
         beenToShortcuts = given["beenToShortcuts"]?.flag ?? false
@@ -48,6 +48,7 @@ struct PoopingAsk: Page {
         switch (event.name, event.id) {
         case ("shown", _):
             if adding { (adding, beenToShortcuts) = (false, true) }
+            if event.value["firstRun"]?.text == "yes" { isFirstRun = true }
             switch event.value["ran"]?.text {
             case "yes": return ask("ran")
             case "no": run = .failed

@@ -89,6 +89,7 @@ public class WheelTest {
             press("🎲 Another line");
             see("“🕯️ Sam needs a candle. Maybe two.\u00a0😷”");
             sideBySide("🎲 Another line", "Write your own");
+            sideBySide("To all 2 pals", "Pick who gets it");
             press("Pick who gets it");
             press("Maya");
             see("To Maya");

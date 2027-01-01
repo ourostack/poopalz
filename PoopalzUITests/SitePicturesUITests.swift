@@ -44,6 +44,28 @@ final class SitePicturesUITests: XCTestCase {
         take("poopingask", showing: app.buttons["pooping.try"])
     }
 
+    /// The end of first run, which only iOS 27 has without `-PoopalzReadyMade`.
+    func testOtherPagesPoopingInFirstRun() throws {
+        try onlyForPictures()
+        let app = XCUIApplication()
+        let asNew = ["-PoopalzFakeAPI", "YES", "-PoopalzSeedInvites", "YES", "-PoopalzPings", "on", "-PoopalzReadyMade", "YES"]
+        app.launchArguments = asNew + ["-PoopalzReset", "YES"]
+        app.launch()
+        press("duo.solo", in: app)
+        take("poopingask-firstrun", showing: app.buttons["pooping.add"])
+        press("pooping.add", in: app)
+        // iOS can suspend it before anything here sees it running in the background.
+        let end = Date.now + patience
+        while app.state == .runningForeground, Date.now < end { _ = app.wait(for: .runningBackground, timeout: 1) }
+        XCTAssertNotEqual(app.state, .runningForeground, "Shortcuts didn't open")
+        app.terminate()
+        app.launchArguments = asNew + ["-PoopalzRanPooping", "YES"]
+        app.launch()
+        take("poopingask-firstrun-back", showing: app.buttons["pooping.run"])
+        app.open(URL(string: "poopalz://pooping/worked")!)
+        take("poopingask-firstrun-works", showing: app.buttons["pooping.done"])
+    }
+
     func testOtherPagesIdeas() throws {
         let app = try launch(at: "Me")
         press("me.ideas", in: app)
