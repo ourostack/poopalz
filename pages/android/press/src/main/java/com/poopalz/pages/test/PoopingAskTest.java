@@ -19,8 +19,7 @@ public class PoopingAskTest {
     }
 
     private void press(String label) {
-        see(label);
-        phone.findObject(By.text(label)).click();
+        Press.on(phone, By.text(label), () -> see(label));
     }
 
     private void picture(String name) throws Exception {

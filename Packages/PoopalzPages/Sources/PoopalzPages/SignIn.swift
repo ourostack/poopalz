@@ -41,8 +41,8 @@ struct SignIn: Page {
     private var busy: Bool { waiting != nil }
     private static let again: TimeInterval = 30
 
-    /// Being let in shows The Toilet.
-    mutating func takeGo() -> Go? { token == nil ? nil : .to("toilet") }
+    /// Being let in shows Drop.
+    mutating func takeGo() -> Go? { token == nil ? nil : .to("drop") }
 
     // MARK: What happens
 

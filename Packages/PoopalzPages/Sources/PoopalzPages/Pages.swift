@@ -4,11 +4,11 @@ import FoundationEssentials
 import Foundation
 #endif
 
-/// Every page, by the name a link opens it with: `/toilet` is The Toilet. The list is made from the files here each time
+/// Every page, by the name a link opens it with: `/settings` is Settings. The list is made from the files here each time
 /// they're built (Plugins/ListPages), so a new page is in it without anybody writing it down.
 enum Pages {
     /// What opens when nothing else is asked for.
-    static let first = "toilet"
+    static let first = "frame"
 
     /// The page of that name, given what it needs to know. Without that, it shows something made up.
     static func open(_ name: String, given: Value = .nothing, now: Date) -> (any Page)? { all[name]?(given, now) }
