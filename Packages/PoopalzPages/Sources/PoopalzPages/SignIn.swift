@@ -29,6 +29,8 @@ struct SignIn: Page {
     private(set) var token: String?
     /// Whether that account was made just now.
     private(set) var isNew = false
+    /// The account was made, but pals can't find them yet, as they were told they could.
+    private(set) var isStillHidden = false
     /// Where typing should go next. Read it once.
     private(set) var focus: String?
 
@@ -40,6 +42,10 @@ struct SignIn: Page {
     private var handleIs = Check.unknown
     /// The handle the server is looking up, and the job it is.
     private var lookingUp: (id: String, handle: String)?
+    /// When a handle that can't be was typed. It may be half of one that can, so it's said once they stop.
+    private var typedAt = Date.distantPast
+    /// Handles sent to save, with no answer. The server may have made them theirs, and then says they're taken.
+    private var unanswered: Set<String> = []
     private var isFindable = true
     /// What they signed up with, and so what pals can find them by: `phone` or `email`.
     private var foundBy: [String] = []
@@ -58,7 +64,7 @@ struct SignIn: Page {
     }
 
     private var busy: Bool { waiting != nil }
-    private static let again: TimeInterval = 30
+    private static let again: TimeInterval = 30, pause: TimeInterval = 0.7
 
     /// Being let in shows The Toilet.
     mutating func takeGo() -> Go? { token == nil ? nil : .to("toilet") }
@@ -84,11 +90,11 @@ struct SignIn: Page {
             guard !hasOwnHandle else { return nil }
             let before = handle.text
             handle.put(Handle.suggestion(fromLatin: text))
-            return handle.text == before ? nil : lookUp()
+            return handle.text == before ? nil : lookUp(now: now)
         case "signin-handle":
             guard handle.take(text, edit) else { return nil }
             hasOwnHandle = true
-            return lookUp()
+            return lookUp(now: now)
         case "signin-code": if code.take(text, edit), !busy { return check() }
         default: break
         }
@@ -117,7 +123,7 @@ struct SignIn: Page {
             guard case .problem(_, let free?) = handleIs else { return nil }
             handle.put(free)
             hasOwnHandle = true
-            return lookUp()
+            return lookUp(now: now)
         case ("signin-findable", .name): isFindable.toggle()
         default: break
         }
@@ -125,7 +131,7 @@ struct SignIn: Page {
     }
 
     mutating func answer(_ id: String, _ outcome: Outcome, now: Date) -> Job? {
-        if let asked = lookingUp, asked.id == id { return lookedUp(asked.handle, outcome) }
+        if let asked = lookingUp, asked.id == id { return lookedUp(asked.handle, outcome, now: now) }
         guard let waiting, waiting.id == id else { return nil }
         self.waiting = nil
         switch (waiting.for, outcome) {
@@ -145,7 +151,7 @@ struct SignIn: Page {
             if token == nil, let proof = answer.proof { (step, focus, foundBy) = (.name(proof: proof), "signin-name", answer.foundBy ?? []) }
         case (.join, .response(200..<300, let body)):
             guard let made = try? JSONDecoder().decode(SignedIn.self, from: body), let token = made.token else { return oddAnswer() }
-            (self.token, isNew) = (token, true)
+            (self.token, isNew, isStillHidden) = (token, true, isFindable && made.findable == false)
         default: return fail(waiting.for, outcome)
         }
         return nil
@@ -153,6 +159,7 @@ struct SignIn: Page {
 
     private mutating func fail(_ what: Waiting, _ outcome: Outcome) -> Job? {
         let problem = outcome.refusal, words = outcome.trouble
+        if case .join = what, problem == nil { unanswered.insert(Handle.clean(handle.text)) }
         switch (what, problem?.code) {
         case (.join, "handle_taken"), (.join, "invalid_handle"):
             (handleIs, focus) = (.problem(words), "signin-handle")
@@ -209,14 +216,14 @@ struct SignIn: Page {
 
     // MARK: Whether a handle is free
 
-    private mutating func lookUp() -> Job? {
+    private mutating func lookUp(now: Date) -> Job? {
         let handle = Handle.clean(handle.text)
         guard !handle.isEmpty else {
             handleIs = .unknown
             return nil
         }
         if let problem = Handle.problem(handle) {
-            handleIs = .problem(problem)
+            (handleIs, typedAt) = (.problem(problem), now)
             return nil
         }
         handleIs = .checking
@@ -231,11 +238,11 @@ struct SignIn: Page {
         return Job(id: id, work: .request("GET", "/v1/handles/\(handle)"))
     }
 
-    private mutating func lookedUp(_ handle: String, _ outcome: Outcome) -> Job? {
+    private mutating func lookedUp(_ handle: String, _ outcome: Outcome, now: Date) -> Job? {
         lookingUp = nil
         guard case .name = step else { return nil }
-        guard handle == Handle.clean(self.handle.text) else { return lookUp() }
-        guard let found = outcome.read(HandleCheck.self) else {
+        guard handle == Handle.clean(self.handle.text) else { return lookUp(now: now) }
+        guard let found = outcome.read(HandleCheck.self), found.available || !unanswered.contains(handle) else {
             // Not knowing isn't a no.
             if handleIs == .checking { handleIs = .unknown }
             return nil
@@ -272,8 +279,13 @@ struct SignIn: Page {
         return gone < 0 ? 0 : max(0, Int((Self.again - gone).rounded(.up)))
     }
 
+    private func isStillTyping(now: Date) -> Bool { 0..<Self.pause ~= now.timeIntervalSince(typedAt) }
+
     /// While the page counts down, every second.
-    func nextChange(after now: Date) -> Date? { wait(now: now) > 0 ? now.addingTimeInterval(1) : nil }
+    func nextChange(after now: Date) -> Date? {
+        if case .name = step, isStillTyping(now: now) { return typedAt.addingTimeInterval(Self.pause) }
+        return wait(now: now) > 0 ? now.addingTimeInterval(1) : nil
+    }
 
     func page(now: Date) -> Node {
         let trouble = failure.map { [Node("Alert", "signin-failure", ["title": .text($0), "tone": "danger"])] } ?? []
@@ -318,7 +330,9 @@ struct SignIn: Page {
         case .name:
             let typed = Handle.clean(handle.text)
             let (about, problem, free): (String, String?, String?) = switch handleIs {
-            case .unknown: ("How pals know it's you. Change it any time.", nil, nil)
+            // Their name has no letters to make one from.
+            case .unknown where typed.isEmpty && !name.trimmed.isEmpty: ("Pick one too, with letters from a to z. It's how pals know it's you.", nil, nil)
+            case .problem where isStillTyping(now: now), .unknown: ("How pals know it's you. Change it any time.", nil, nil)
             case .checking: ("Checking @\(typed)", nil, nil)
             case .free: ("@\(typed) is yours if you want it", nil, nil)
             case .problem(let words, let free): ("How pals know it's you. Change it any time.", words, free)
@@ -379,7 +393,7 @@ struct Typed {
 private struct SendCode: Encodable { var to: String; var challenge: String }
 private struct UseCode: Encodable { var code: String; var verifier: String }
 private struct Join: Encodable { var name: String; var handle: String; var proof: String; var findable: Bool }
-private struct SignedIn: Decodable { var token: String?; var proof: String?; var foundBy: [String]? }
+private struct SignedIn: Decodable { var token: String?; var proof: String?; var foundBy: [String]?; var findable: Bool? }
 
 extension SignIn {
     /// Somebody made up, picking a name.

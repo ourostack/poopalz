@@ -44,6 +44,12 @@ extension Outcome {
 
     var refusal: Refusal? { reply.flatMap { try? JSONDecoder().decode(Refused.self, from: $0.body) }?.error }
 
+    /// Whether asking the same again may go better, because nobody said no for good.
+    var mayPass: Bool {
+        guard let status = reply?.status else { return true }
+        return status < 400 || status >= 500 || [401, 408, 429].contains(status)
+    }
+
     /// What went wrong, for a person.
     var trouble: String { refusal?.message ?? (reply == nil ? "Can't reach Poopalz right now. Try again in a moment." : Self.odd) }
 }

@@ -9,11 +9,18 @@ import PoopalzRules
 ///
 /// `/hello?invite=CODE` is a pal's invite. `/hello?step=` shows one step with made-up people: `invited`, `dead`, `name` or `pal`.
 struct FirstRun: Page {
-    private enum Step { case hello, signIn, pal }
+    private enum Step {
+        case hello, signIn
+        /// Waiting for the pal whose invite they came with.
+        case adding
+        case pal
+    }
     private enum Asked {
         case inviter(code: String, pasted: Bool)
-        case claim
-        case pals
+        case claim(code: String)
+        /// `news` is how much had happened here by then.
+        case pals(news: Int)
+        case findable
         case add(String)
         case accept(Person)
     }
@@ -33,9 +40,14 @@ struct FirstRun: Page {
     /// The invite they came with, until it's added or dead.
     private var invite: String?
     private var inviteIsDead = false
+    /// The invite that's being looked up. An answer about any other is too late.
+    private var lookingAt: String?
     private var pasted = Typed(), pasteMissed = false
 
     private var pals: [Person] = [], requests: [Person] = [], waiting: [Person] = []
+    /// Goes up with every pal, so a list from before one is told apart.
+    private var happened = 0
+    private var isStillHidden = false
     private var anotherWay = false
     private var typed = Typed(), typedError: String?
     private var news: String?, trouble: String?
@@ -50,16 +62,21 @@ struct FirstRun: Page {
 
     mutating func hear(_ event: Event, now: Date) -> Job? {
         switch (event.name, event.id) {
-        case ("shown", _): return shown(event.value)
+        case ("shown", _): return shown(event.value, now: now)
         case ("returned", "pooping"): next = .to("drop")
         case ("change", "hello-invite"):
             if let text = event.text, let edit = event.edit, pasted.take(text, edit) { pasteMissed = false }
         case ("change", "pal-code"):
             if let text = event.text, let edit = event.edit, typed.take(text, edit) { typedError = nil }
-        case ("press", "hello-start"): step = .signIn
+        case ("press", "hello-start"):
+            // Made-up people sign in to nothing.
+            if isMadeUp { makeUp("name") } else { step = .signIn }
         case ("press", "hello-look"), ("submit", "hello-invite"): return lookAtPasted()
-        case ("press", "hello-dead-close"): inviteIsDead = false
+        case ("press", "hello-dead-close"):
+            inviteIsDead = false
+            if step == .adding { next = .to("drop") }
         case ("press", "pal-again"): return claim()
+        case ("press", "adding-skip"): next = .to("drop")
         case ("press", "pal-another"): (anotherWay, focus) = (true, "pal-code")
         case ("press", "pal-add"), ("submit", "pal-code"): return add()
         case ("press", "pal-solo"), ("press", "pal-go"): next = .open("pooping", given: .fields(["firstRun": .flag(true)]))
@@ -69,7 +86,8 @@ struct FirstRun: Page {
         case ("press", "signin-join") where isMadeUp, ("submit", "signin-handle") where isMadeUp: makeUp("pal")
         default:
             guard step == .signIn else { return nil }
-            return signInCame(to: signIn.hear(event, now: now))
+            let job = signIn.hear(event, now: now)
+            return isMadeUp ? nil : signInCame(to: job)
         }
         return nil
     }
@@ -80,30 +98,43 @@ struct FirstRun: Page {
         }
         switch asked {
         case .inviter(let code, let pasted):
+            guard lookingAt == code else { return nil }
+            lookingAt = nil
             if let from = outcome.read(InviteFrom.self)?.from {
                 (inviter, invite, inviteIsDead) = (from, code, false)
                 if step == .hello { say = Self.hello(from) }
             } else if pasted {
-                pasteMissed = true
-                say = Self.missed
+                (pasteMissed, say) = (true, Self.missed)
             } else if outcome.refusal?.code == "invite_not_found" {
                 inviteDied()
             }
-        case .claim:
-            if let pal = outcome.read(Paired.self)?.pal {
+        case .claim(let code):
+            let pal = outcome.read(Paired.self)?.pal
+            if let pal { _ = paired(with: pal) }
+            // Another link came while it was asking.
+            guard invite == code else { return claim() }
+            if pal != nil {
                 (invite, trouble) = (nil, nil)
-                return paired(with: pal)
-            }
-            if outcome.refusal?.code == "invite_not_found" {
+            } else if outcome.refusal?.code == "invite_not_found" {
                 inviteDied()
-            } else {
+            } else if outcome.mayPass {
                 trouble = outcome.trouble
-                // One the server turned down won't do better next time.
-                if outcome.refusal != nil { invite = nil }
+            } else {
+                invite = nil
+                // Their own link isn't from anybody.
+                if outcome.refusal?.code != "cannot_pal_self" { trouble = outcome.trouble }
             }
+            guard signIn.isNew else {
+                if trouble == nil, !inviteIsDead { next = .to("drop") }
+                return nil
+            }
+            step = .pal
             return look()
-        case .pals:
-            guard let list = outcome.read(Pals.self) else { return nil }
+        case .findable:
+            isStillHidden = outcome.mayPass && outcome.read(Findable.self)?.findable != true
+            return claim() ?? look()
+        case .pals(let news):
+            guard news == happened, let list = outcome.read(Pals.self) else { return nil }
             let hadNobody = pals.isEmpty
             (pals, requests, waiting) = (list.pals, list.requests, list.asked ?? [])
             if hadNobody, let pal = pals.last { say = Self.duo(pal) }
@@ -112,7 +143,7 @@ struct FirstRun: Page {
             if let person = outcome.read(AskedFor.self)?.asked { return added(asking: person) }
             // A bare word can be a code or a handle.
             if outcome.refusal?.code == "invite_not_found", !words.contains("/"), !words.hasPrefix("@") {
-                return ask(.add("@" + words), "POST", "/v1/requests", ["handle": Handle.clean(words)])
+                return ask(.add("@" + words), "POST", "/v1/requests", ["handle": .text(Handle.clean(words))])
             }
             (typedError, focus) = (outcome.trouble, "pal-code")
         case .accept:
@@ -125,42 +156,63 @@ struct FirstRun: Page {
         return nil
     }
 
-    private mutating func shown(_ said: Value) -> Job? {
-        if let code = said["invite"]?.text.flatMap(InviteLink.code(fromInput:)) {
-            invite = code
+    private mutating func shown(_ said: Value, now: Date) -> Job? {
+        if let link = said["invite"]?.text {
+            if isMadeUp { self = FirstRun(given: .nothing, now: now) }
+            (inviter, invite, lookingAt, inviteIsDead) = (nil, InviteLink.code(fromInput: link), nil, false)
+            guard let code = invite else {
+                inviteDied()
+                return nil
+            }
             guard signIn.token == nil else { return claim() }
-            return ask(.inviter(code: code, pasted: false), "GET", "/v1/invites/\(code)?signedOut=1")
+            return lookAt(code, pasted: false)
         }
         if let step = said["step"]?.text {
             makeUp(step)
             return nil
         }
+        if isStillHidden { return findable() }
+        switch step {
+        case .hello:
+            guard inviter == nil, lookingAt == nil, let invite else { return nil }
+            return lookAt(invite, pasted: false)
+        case .signIn: return nil
+        case .adding: return claim()
         // Somebody may have said yes meanwhile.
-        return step == .pal ? look() : nil
+        case .pal: return claim() ?? look()
+        }
     }
 
     private mutating func lookAtPasted() -> Job? {
-        guard !isAsking({ if case .inviter = $0 { true } else { false } }) else { return nil }
+        guard !isLookingAtPasted else { return nil }
         guard let code = InviteLink.code(fromInput: pasted.text) else {
             (pasteMissed, say, focus) = (true, Self.missed, "hello-invite")
             return nil
         }
-        return ask(.inviter(code: code, pasted: true), "GET", "/v1/invites/\(code)?signedOut=1")
+        return lookAt(code, pasted: true)
+    }
+
+    private mutating func lookAt(_ code: String, pasted: Bool) -> Job? {
+        lookingAt = code
+        return ask(.inviter(code: code, pasted: pasted), "GET", "/v1/invites/\(code)?signedOut=1")
     }
 
     /// The sign-in did something, which may have let them in.
     private mutating func signInCame(to job: Job?) -> Job? {
         guard signIn.token != nil else { return job }
+        step = invite == nil ? .pal : .adding
+        isStillHidden = signIn.isStillHidden
+        if isStillHidden { return findable() }
+        if let claiming = claim() { return claiming }
         guard signIn.isNew else {
             next = .to("drop")
-            return claim()
+            return nil
         }
-        step = .pal
-        return claim() ?? look()
+        return look()
     }
 
     private mutating func inviteDied() {
-        (inviteIsDead, invite, inviter, say) = (true, nil, nil, Self.dead)
+        (inviteIsDead, invite, inviter, trouble, say) = (true, nil, nil, nil, Self.dead)
     }
 
     private mutating func add() -> Job? {
@@ -172,8 +224,8 @@ struct FirstRun: Page {
             (typedError, focus) = ("That doesn't look like a pal code.", "pal-code")
             return nil
         }
-        if let code { return ask(.add(words), "POST", "/v1/pals", ["inviteCode": code]) ?? added(asking: Person(name: "@\(words)")) }
-        return ask(.add(words), "POST", "/v1/requests", ["handle": Handle.clean(words)]) ?? added(asking: Person(name: words))
+        if let code { return ask(.add(words), "POST", "/v1/pals", ["inviteCode": .text(code)]) ?? added(asking: Person(name: "@\(words)")) }
+        return ask(.add(words), "POST", "/v1/requests", ["handle": .text(Handle.clean(words))]) ?? added(asking: Person(name: words))
     }
 
     private mutating func added(_ pal: Person) -> Job? {
@@ -199,17 +251,26 @@ struct FirstRun: Page {
         requests.removeAll { $0.id == pal.id }
         pals.removeAll { $0.id == pal.id }
         pals.append(pal)
+        (happened, inviteIsDead) = (happened + 1, false)
         say = Self.duo(pal)
         return nil
     }
 
     /// They joined from a pal's invite, and that's a yes to it.
-    private mutating func claim() -> Job? { invite.flatMap { ask(.claim, "POST", "/v1/pals", ["inviteCode": $0]) } }
+    private mutating func claim() -> Job? {
+        guard let code = invite, !isAsking({ if case .claim(code) = $0 { true } else { false } }) else { return nil }
+        return ask(.claim(code: code), "POST", "/v1/pals", ["inviteCode": .text(code)])
+    }
 
-    private mutating func look() -> Job? { ask(.pals, "GET", "/v1/pals") }
+    private mutating func look() -> Job? { ask(.pals(news: happened), "GET", "/v1/pals") }
+
+    private mutating func findable() -> Job? {
+        guard !isAsking({ if case .findable = $0 { true } else { false } }) else { return nil }
+        return ask(.findable, "PATCH", "/v1/me", ["findable": .flag(true), "byPhone": .flag(true)])
+    }
 
     /// Nothing for made-up people, whom the server doesn't know.
-    private mutating func ask(_ what: Asked, _ method: String, _ path: String, _ body: [String: String]? = nil) -> Job? {
+    private mutating func ask(_ what: Asked, _ method: String, _ path: String, _ body: [String: Value]? = nil) -> Job? {
         guard !isMadeUp else { return nil }
         jobs += 1
         let id = "hello-\(jobs)"
@@ -218,6 +279,8 @@ struct FirstRun: Page {
     }
 
     private func isAsking(_ what: (Asked) -> Bool) -> Bool { asked.values.contains(where: what) }
+    private var isLookingAtPasted: Bool { isAsking { if case .inviter(let code, true) = $0 { code == lookingAt } else { false } } }
+    private var isClaiming: Bool { isAsking { if case .claim = $0 { true } else { false } } }
     private var isAdding: Bool { isAsking { if case .add = $0 { true } else { false } } }
 
     private mutating func makeUp(_ step: String) {
@@ -263,6 +326,7 @@ struct FirstRun: Page {
         let parts = switch step {
         case .hello: hello
         case .signIn: [signIn.page(now: now)]
+        case .adding: adding
         case .pal: pals.last.map { duo($0) } ?? alone
         }
         return Node("Stack", "hello", ["gap": "large"], deadInvite + parts)
@@ -277,6 +341,13 @@ struct FirstRun: Page {
         ])]
     }
 
+    private var adding: [Node] {
+        guard !inviteIsDead else { return [] }
+        let name = inviter?.name ?? "your pal"
+        guard trouble != nil else { return [heading("adding-title", "Adding \(name)")] }
+        return [heading("adding-title", "You're in, but \(name) isn't added yet")] + problem + [button("adding-skip", "Skip for now", "plain")]
+    }
+
     private var hello: [Node] {
         let top = [
             Node("Stack", "hello-top", ["gap": "small"], [heading("hello-title", "Poopalz"), Node("Text", "hello-why", ["text": "Because sharing is caring."])]),
@@ -284,12 +355,11 @@ struct FirstRun: Page {
             button("hello-start", .text("Say hi to \(inviter?.name ?? "the pals")"), "solid"),
         ]
         guard inviter == nil else { return top }
-        let looking = isAsking { if case .inviter(_, true) = $0 { true } else { false } }
-        var field = pasted.props.merging(["label": "Did a pal invite you?", "placeholder": "poopalz.com/p/…", "description": "Paste their link and see who it is.", "type": "url"]) { $1 }
+        var field = pasted.props.merging(["label": "Did a pal invite you?", "placeholder": "poopalz.com/p/…", "description": "Paste their link and see who it is.", "type": "url", "disabled": .flag(isLookingAtPasted)]) { $1 }
         if pasteMissed { field["error"] = .text(Self.missed) }
         return top + [Node("Stack", "hello-paste", ["gap": "small"], [
             Node("Screen.TextField", "hello-invite", field),
-            Node("Screen.Button", "hello-look", ["label": "See who it is", "variant": "soft", "busy": .flag(looking), "disabled": .flag(pasted.trimmed.isEmpty)]),
+            Node("Screen.Button", "hello-look", ["label": "See who it is", "variant": "soft", "busy": .flag(isLookingAtPasted), "disabled": .flag(pasted.trimmed.isEmpty)]),
         ])]
     }
 
@@ -325,7 +395,9 @@ struct FirstRun: Page {
 
     private var problem: [Node] {
         guard let trouble else { return [] }
-        return [Node("Alert", "pal-trouble", ["title": .text(trouble), "tone": "danger"])] + (invite == nil ? [] : [button("pal-again", "Try again", "soft")])
+        return [Node("Alert", "pal-trouble", ["title": .text(trouble), "tone": "danger"])] + (invite == nil ? [] : [
+            Node("Screen.Button", "pal-again", ["label": "Try again", "variant": "soft", "size": "lg", "busy": .flag(isClaiming)]),
+        ])
     }
 
     /// Who hasn't said yes yet.
@@ -338,7 +410,7 @@ struct FirstRun: Page {
     }
 
     private var byCode: Node {
-        var field = typed.props.merging(["label": "Handle, code or link", "placeholder": "@theirhandle", "description": "Type their handle, or the code or link they sent you."]) { $1 }
+        var field = typed.props.merging(["label": "Handle, code or link", "placeholder": "@theirhandle", "description": "Type their handle, or the code or link they sent you.", "disabled": .flag(isAdding)]) { $1 }
         if let typedError { field["error"] = .text(typedError) }
         return Node("Stack", "pal-by-code", ["gap": "small"], [
             Node("Screen.TextField", "pal-code", field),
@@ -355,3 +427,4 @@ private struct InviteFrom: Decodable { var from: FirstRun.Person }
 private struct Paired: Decodable { var pal: FirstRun.Person }
 private struct AskedFor: Decodable { var asked: FirstRun.Person }
 private struct Pals: Decodable { var pals: [FirstRun.Person]; var requests: [FirstRun.Person]; var asked: [FirstRun.Person]? }
+private struct Findable: Decodable { var findable: Bool }

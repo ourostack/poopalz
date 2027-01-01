@@ -9,7 +9,7 @@ import Testing
     private static let gone = #"{"error":{"code":"invite_not_found","message":"That invite is gone."}}"#
 
     /// Somebody new who has just made their account.
-    private static func joined(_ path: String = "hello", invite: String? = nil) throws -> FakeHost {
+    private static func joined(_ path: String = "hello", invite: String? = nil, answer: String = #"{"token":"made-up"}"#) throws -> FakeHost {
         var it = try FakeHost(path)
         if let invite { try it.answer(200, invite) }
         try it.press("hello-start")
@@ -17,7 +17,7 @@ import Testing
         try it.letIn(#"{"proof":"made-up","foundBy":["email"]}"#)
         try it.type("Sam", in: "signin-name")
         try it.press("signin-join")
-        try it.answer(201, #"{"token":"made-up"}"#)
+        try it.answer(201, answer)
         return it
     }
 
@@ -87,11 +87,96 @@ import Testing
 
     @Test func somebodyComingBackOnlySignsIn() throws {
         var it = try FakeHost("hello")
-        try it.press("hello-start")
-        try it.askForCode()
-        try it.letIn(#"{"token":"made-up","me":{"id":"a"}}"#)
-        #expect(it.tree["id"] as? String != "hello")
-        #expect(!it.words.contains("Who's your number two?"))
+        try it.comeBack()
+        #expect(it.words.contains("To all 2 pals"))
+    }
+
+    @Test func somebodyComingBackWaitsUntilTheirInviteIsAnswered() throws {
+        var it = try FakeHost("hello?invite=abc234")
+        try it.answer(200, #"{"from":{"name":"Noa","handle":"noa"}}"#)
+        try it.comeBack()
+        #expect(it.words.contains("Adding Noa"))
+        try it.answer(429, #"{"error":{"code":"rate_limited","message":"Slow down a moment."}}"#)
+        #expect(it.words.contains("You're in, but Noa isn't added yet"))
+        #expect(it.words.contains("Slow down a moment."))
+        try it.press("pal-again")
+        #expect(try it.sent() == ["inviteCode": "abc234"])
+        try it.answer(201, #"{"pal":\#(Self.noa)}"#)
+        #expect(it.words.contains("To all 2 pals"))
+    }
+
+    @Test func somebodyComingBackHearsThatTheirInviteDied() throws {
+        var it = try FakeHost("hello?invite=abc234")
+        try it.fail("offline")
+        try it.comeBack()
+        try it.answer(404, Self.gone)
+        #expect(it.words.contains("This invite has gone down the drain"))
+        try it.press("hello-dead-close")
+        #expect(it.words.contains("To all 2 pals"))
+    }
+
+    @Test func aBusyServerDoesntLoseTheInviteAndANoDoes() throws {
+        for (status, again) in [(429, true), (503, true), (400, false)] {
+            var it = try Self.joined("hello?invite=abc234", invite: #"{"from":{"name":"Noa","handle":"noa"}}"#)
+            try it.answer(status, #"{"error":{"code":"other","message":"Not now."}}"#)
+            #expect(it.words.contains("Not now."))
+            #expect(it.words.contains("Try again") == again)
+        }
+    }
+
+    @Test func aSecondInviteTakesTheFirstOnesPlace() throws {
+        var it = try FakeHost("hello?invite=abc234")
+        let first = try #require(it.job)
+        try it.open("hello?invite=xyz789")
+        let second = try #require(it.job)
+        try it.answer(200, #"{"from":{"name":"Maya","handle":"maya"}}"#, to: second)
+        try it.answer(404, Self.gone, to: first)
+        #expect(it.words.contains("Say hi to Maya"))
+        #expect(!it.words.contains("This invite has gone down the drain"))
+        try it.open("hello?invite=abc234")
+        #expect(it.words.contains("Say hi to the pals"))
+    }
+
+    @Test func anInviteThatComesWhileTheFirstIsAddedIsAddedToo() throws {
+        var it = try Self.joined("hello?invite=abc234", invite: #"{"from":{"name":"Noa","handle":"noa"}}"#)
+        let first = try #require(it.job)
+        try it.open("hello?invite=xyz789")
+        let second = try #require(it.job)
+        #expect(try it.sent() == ["inviteCode": "xyz789"])
+        try it.answer(201, #"{"pal":\#(Self.noa)}"#, to: first)
+        #expect(it.job == nil)
+        try it.answer(201, #"{"pal":{"id":"m","name":"Maya","handle":"maya"}}"#, to: second)
+        #expect(it.words.contains("You and Maya are a duo!"))
+    }
+
+    @Test func aBrokenInviteIsDead() throws {
+        let it = try FakeHost("hello?invite=!")
+        #expect(it.job == nil)
+        #expect(it.words.contains("This invite has gone down the drain"))
+    }
+
+    @Test func aListFromBeforeAYesDoesntUndoIt() throws {
+        var it = try Self.joined()
+        try it.answer(200, #"{"pals":[],"requests":[\#(Self.noa)],"asked":[]}"#)
+        try it.open("hello")
+        let old = try #require(it.job)
+        try it.press("pal-yes-n")
+        try it.answer(201, #"{"pal":\#(Self.noa)}"#)
+        try it.answer(200, #"{"pals":[],"requests":[\#(Self.noa)],"asked":[]}"#, to: old)
+        #expect(it.words.contains("You and Noa are a duo!"))
+    }
+
+    @Test func lettingPalsFindYouIsAskedAgainWhenItDidntTake() throws {
+        var it = try Self.joined(answer: #"{"token":"made-up","findable":false}"#)
+        #expect(it.job?.path == "/v1/me")
+        #expect(try it.sent()["findable"] == .flag(true))
+        try it.fail("offline")
+        #expect(it.job?.path == "/v1/pals")
+        try it.answer(200, Self.nobody)
+        try it.open("hello")
+        #expect(it.job?.path == "/v1/me")
+        try it.answer(200, #"{"findable":true}"#)
+        #expect(it.job?.path == "/v1/pals")
     }
 
     @Test func somebodyWhoAskedForYouIsOneTapAway() throws {
@@ -136,20 +221,23 @@ import Testing
 
     @Test func aYesThatCameMeanwhileShowsWhenYouLookAgain() throws {
         var it = try Self.alone()
-        try it.tell(["type": "device", "change": "link", "value": "https://app.poopalz.com/hello"])
+        try it.open("hello")
         #expect(it.job?.path == "/v1/pals")
         try it.answer(200, #"{"pals":[\#(Self.noa)],"requests":[],"asked":[]}"#)
         #expect(it.words.contains("You and Noa are a duo!"))
     }
 
-    @Test(arguments: ["pal-solo", "pal-go"]) func goingOnAsksAboutPooping(_ button: String) throws {
+    @Test(arguments: ["pal-solo", "pal-go"]) func goingOnOffersPoopingAndThenTheWheel(_ button: String) throws {
         var it = try Self.alone()
         if button == "pal-go" {
-            try it.tell(["type": "device", "change": "link", "value": "https://app.poopalz.com/hello"])
+            try it.open("hello")
             try it.answer(200, #"{"pals":[\#(Self.noa)],"requests":[],"asked":[]}"#)
         }
         try it.press(button)
-        #expect(it.tree["id"] as? String != "hello")
+        #expect(it.job?.kind == "App.Pooping")
+        // Only an iPhone can do that.
+        try it.fail("unsupported")
+        #expect(it.words.contains("To all 2 pals"))
     }
 
     @Test func madeUpPeopleNeverReachTheServer() throws {
@@ -157,7 +245,10 @@ import Testing
         try it.press("pal-yes-noa")
         #expect(it.job == nil)
         #expect(it.words.contains("You and Noa are a duo!"))
-        it = try FakeHost("hello?step=name")
+        it = try FakeHost("hello?step=invited")
+        try it.press("hello-start")
+        try it.type("Sam", in: "signin-name")
+        #expect(it.job == nil)
         try it.press("signin-handle", event: "submit")
         #expect(it.job == nil)
         #expect(it.words.contains("Who's your number two?"))

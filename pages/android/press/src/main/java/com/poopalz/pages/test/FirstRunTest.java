@@ -52,8 +52,13 @@ public class FirstRunTest {
             open("hello?step=pal");
             see("Noa invited you");
             picture(look + "-pal");
-            press("Go solo for now");
-            assertTrue("Go solo stayed on the page", phone.wait(Until.gone(By.text("Who's your number two?")), 30_000));
+            press("Be pals");
+            see("You and Noa are a duo!");
+            picture(look + "-duo");
+            // A button that has just turned into another one does nothing for a second.
+            Thread.sleep(1_000);
+            press("Let's go");
+            assertTrue("Let's go stayed on the page", phone.wait(Until.gone(By.text("You and Noa are a duo!")), 30_000));
             phone.executeShellCommand("pm clear com.poopalz.pages");
         }
     }

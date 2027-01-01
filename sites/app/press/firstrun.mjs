@@ -1,5 +1,8 @@
 // Made-up people, and a server that lives in here.
-export default async function ({ page, see, picture }) {
+export default async function ({ page, picture }) {
+  // The line for screen readers says some of it too.
+  const words = (text) => page.getByRole("main").getByText(text, { exact: true });
+  const see = (text) => words(text).waitFor({ timeout: 20_000 });
   const noa = { id: "noa", name: "Noa", handle: "noaconstrictor" };
   const answers = {
     "GET /v1/invites/abc234": { from: noa },
@@ -49,7 +52,7 @@ export default async function ({ page, see, picture }) {
   if (joined?.name !== "Sam Poole" || joined.handle !== "sampoole" || joined.findable !== true) throw new Error(`made the account with ${JSON.stringify(joined)}`);
   if (added?.inviteCode !== "abc234") throw new Error(`added a pal with ${JSON.stringify(added)}`);
   await press("Let's go");
-  await page.getByText("You and Noa are a duo!").waitFor({ state: "detached" });
+  await words("You and Noa are a duo!").waitFor({ state: "detached" });
 
   await page.goto("/hello?step=pal");
   await see("Who's your number two?");
@@ -61,5 +64,5 @@ export default async function ({ page, see, picture }) {
   await see("You've asked");
   await picture("asked");
   await press("Start logging while you wait");
-  await page.getByText("You've asked").waitFor({ state: "detached" });
+  await words("You've asked").waitFor({ state: "detached" });
 }

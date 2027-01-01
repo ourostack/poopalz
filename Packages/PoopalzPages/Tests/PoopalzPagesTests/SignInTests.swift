@@ -78,8 +78,35 @@ import Testing
         try it.type("Sam", in: "signin-name")
         try it.type("s", in: "signin-handle")
         #expect(it.job == nil)
+        // It may be half of one that can be.
+        #expect(it.prop("signin-handle", "error") == nil)
+        #expect(it.wakeAt == it.now + 700)
+        it.now += 700
+        try it.tell(["type": "wake"])
         #expect(it.prop("signin-handle", "error") != nil)
         #expect(it.prop("signin-join", "disabled") as? Bool == true)
+    }
+
+    @Test func aHandleTheServerMayHaveMadeTheirsIsntTaken() throws {
+        var it = try FakeHost.atName()
+        try it.type("Sam", in: "signin-name")
+        try it.answer(200, #"{"available":true}"#)
+        try it.press("signin-join")
+        try it.fail("offline")
+        try it.type("sam2", in: "signin-handle")
+        try it.fail("offline")
+        try it.type("sam", in: "signin-handle")
+        try it.answer(200, #"{"available":false,"reason":"@sam is taken."}"#)
+        #expect(it.prop("signin-handle", "error") == nil)
+        try it.press("signin-join")
+        #expect(try it.sent()["handle"] == "sam")
+    }
+
+    @Test func aNameWithNoLatinLettersIsToldToPickAHandle() throws {
+        var it = try FakeHost.atName()
+        try it.type("Мария", in: "signin-name")
+        #expect(it.job == nil)
+        #expect(it.prop("signin-handle", "description") as? String == "Pick one too, with letters from a to z. It's how pals know it's you.")
     }
 
     @Test func aSignInThatRanOutStartsAgain() throws {

@@ -47,6 +47,16 @@ struct FakeHost {
         try self.answer(200, answer)
     }
 
+    /// Signs in to the account they have, from first run.
+    mutating func comeBack() throws {
+        try press("hello-start")
+        try askForCode()
+        try letIn(#"{"token":"made-up","me":{"id":"a"}}"#)
+    }
+
+    /// A link that comes while the app is open.
+    mutating func open(_ path: String) throws { try tell(["type": "device", "change": "link", "value": "https://app.poopalz.com/\(path)"]) }
+
     mutating func tell(_ message: [String: Any], bytes: [Data] = []) throws {
         let json = try JSONSerialization.data(withJSONObject: message.merging(["v": 2, "now": now]) { $1 })
         let reply = try brain.reply(to: Packet(json: json, bytes: bytes))
