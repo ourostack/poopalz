@@ -10,7 +10,7 @@ import XCTest
         app.open(URL(string: "poopalz-pages://open/loo")!)
         see(app.staticTexts["Maya and 2 others are in here with you"])
         see(app.staticTexts["3 pooping, 1 watching"])
-        see(app.staticTexts["☕️ Maya"])
+        seeFaces("Here: you, Maya, having a coffee one, Felix, Priya, phone away, and Maya's pal")
         let throwing = app.buttons["Chuck one"]
         see(throwing)
         // What rained down has come to rest.
@@ -25,6 +25,14 @@ import XCTest
         press("Flush 🚽")
         // It says so for a moment, and closes by itself.
         see(app.staticTexts["To all 2 pals"])
+        app.open(URL(string: "poopalz-pages://open/loo?people=12")!)
+        seeFaces("Here: you, Maya, having a coffee one, Felix, Priya, phone away, 4 of Felix's pals, Maya's pal, and 3 others")
+        picture("\(look)-crowd")
+    }
+
+    /// The whole row in one line. A label this long can't be asked for by name.
+    private func seeFaces(_ line: String) {
+        see(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", line)).firstMatch)
     }
 
     private func see(_ element: XCUIElement) {

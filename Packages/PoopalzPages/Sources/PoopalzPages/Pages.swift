@@ -4,32 +4,9 @@ import FoundationEssentials
 import Foundation
 #endif
 
-/// Every page, by the name a link opens it with: `/settings` is Settings. They're all here already, so whoever describes
-/// one changes only its own file.
+/// Every page, by the name a link opens it with: `/settings` is Settings. The list is made from the files here each time
+/// they're built (Plugins/ListPages), so a new page is in it without anybody writing it down.
 enum Pages {
-    private static let all: [String: @Sendable (Value, Date) -> any Page] = [
-        "addpal": AddPal.init(given:now:),
-        "drawing": Drawing.init(given:now:),
-        "drop": Wheel.init(given:now:),
-        "editprofile": EditProfile.init(given:now:),
-        "export": Export.init(given:now:),
-        "frame": Frame.init(given:now:),
-        "hello": FirstRun.init(given:now:),
-        "how": HowItWent.init(given:now:),
-        "ideas": Ideas.init(given:now:),
-        "log": LogBook.init(given:now:),
-        "loo": Loo.init(given:now:),
-        "me": Me.init(given:now:),
-        "metoo": MeToo.init(given:now:),
-        "newlink": NewLink.init(given:now:),
-        "palmore": PalMore.init(given:now:),
-        "pals": PalList.init(given:now:),
-        "pooping": PoopingAsk.init(given:now:),
-        "review": YourReview.init(given:now:),
-        "settings": Settings.init(given:now:),
-        "signin": { _, _ in SignIn() },
-        "toilet": { Toilet.madeUp(now: $1) },
-    ]
     /// What opens when nothing else is asked for.
     static let first = "frame"
 
@@ -38,3 +15,19 @@ enum Pages {
 
     static var names: [String] { all.keys.sorted() }
 }
+
+extension Page {
+    /// What a link calls it: its type's name in lower case. A page that wants another says so in its own file, as below.
+    static var link: String { String(describing: Self.self).lowercased() }
+}
+
+extension FirstRun { static var link: String { "hello" } }
+extension HowItWent { static var link: String { "how" } }
+extension LogBook { static var link: String { "log" } }
+extension PalList { static var link: String { "pals" } }
+extension PoopingAsk { static var link: String { "pooping" } }
+extension Wheel { static var link: String { "drop" } }
+extension YourReview { static var link: String { "review" } }
+
+extension SignIn { init(given: Value, now: Date) { self.init() } }
+extension Toilet { init(given: Value, now: Date) { self = .madeUp(now: now) } }

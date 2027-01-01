@@ -3,7 +3,7 @@ import OuroApp
 import OuroHX
 import SwiftUI
 
-/// `App.Wheel` in pages/parts/parts.json, as Poopalz/Features/Wheel/PooWheel.swift turns and draws it.
+/// `App.Wheel` in pages/parts/App.Wheel.json, as Poopalz/Features/Wheel/PooWheel.swift turns and draws it.
 struct WheelPart: View {
     /// The parts only Poopalz has, which the host checks each page against.
     static let rules: OuroScreenCatalog = {
@@ -181,6 +181,8 @@ struct WheelPart: View {
                 .onEnded { _ in press?.ended = Date() }
         )
         .disabled(prompt != nil)
+        // A new button once there's a pick: one that was disabled can miss its first tap.
+        .id(prompt == nil)
         .accessibilityLabel(prompt ?? "\(words("action")), with \(tag)")
     }
 
