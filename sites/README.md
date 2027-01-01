@@ -2,7 +2,7 @@
 
 Two Cloudflare Workers with static assets, and the web app. The two websites' pages are [Astro](https://astro.build), built with [Ouro HX](https://ui.ouroboros.bot) into plain HTML and CSS, so no page loads React. No trackers.
 
-The two websites are one npm package, here in `sites/`, built the way `astro.config.mjs` says. A page is `<site>/src/pages/<name>.astro`; files served as they are go in `<site>/public/`. `shared/` holds what the sites have in common: the page around every page (`layouts/Site.astro`: head, menu, footer), the look (`styles/brand.css`), what strangers see (`strangers.ts`: words on several pages, written once) and Ouro HX's components.
+The two websites are one npm package, here in `sites/`, built the way `astro.config.mjs` says. A page is `<site>/src/pages/<name>.astro`; files served as they are go in `<site>/public/`. `shared/` holds what the sites have in common: the page around every page (`layouts/Site.astro`: head, menu, footer), the look (`styles/brand.css`), what strangers see (`strangers.ts`: words on several pages, written once) and Ouro HX's components. Type straight quotes: the build prints them curly (`shared/curly.mjs`), except in the app's own notifications, code and drawings.
 
 | Site | Folder | What |
 |---|---|---|
