@@ -12,6 +12,7 @@ final class Press {
     static void on(UiDevice phone, BySelector button, Runnable see) {
         for (int tries = 0; tries < 5; tries++) {
             see.run();
+            Still.wait(phone, button);
             UiObject2 found = phone.findObject(button);
             if (found == null) continue;
             try {
