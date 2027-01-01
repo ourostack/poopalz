@@ -81,6 +81,33 @@ describe("signing in with Apple", () => {
     expect((await signUp("made-up")).status).toBe(401);
   });
 
+  it.each([
+    ["the same handle", "overtaken", "overtaken"],
+    ["another handle", "overtaken_2", "overtaken_3"],
+  ])("a second try that overtakes the first says to sign in again, asking for %s", async (_, mine, handle) => {
+    const sub = `signs-up-${mine}`;
+    const { proof } = (await apple(sub)).body;
+    // The first try finishes after the second has read the proof and before it writes.
+    let first: ReturnType<typeof signUp> | undefined;
+    let writing = false;
+    const DB = {
+      prepare: (sql: string) => {
+        writing ||= sql.includes("INSERT INTO accounts");
+        return env.DB.prepare(sql);
+      },
+      batch: async (rows: D1PreparedStatement[]) => {
+        if (writing) await (first ??= signUp(proof, mine));
+        return env.DB.batch(rows);
+      },
+    } as unknown as D1Database;
+    const second = await call("/v1/accounts", { env: { ...env, DB }, body: { name: "Sam", handle, proof } });
+    const made = await first!;
+    expect(made.status).toBe(201);
+    expect(second.status).toBe(401);
+    expect(second.body.error).toMatchObject({ code: "proof_expired", message: "You already have an account. Sign in again to open it." });
+    expect((await apple(sub)).body.me).toMatchObject({ id: made.body.id, handle: mine });
+  });
+
   it("an account from before sign-in keeps its token, handle and pals", async () => {
     const [a, b] = [await account("Ari"), await account("Bo")];
     await palUp(a, b);
@@ -112,6 +139,23 @@ describe("signing in with Apple", () => {
     expect(await myPals(dee.token)).toEqual([]);
     const { items } = (await call("/v1/feed", { token: res.body.token })).body;
     expect(items.map((i: { from: { id: string } }) => i.from.id).sort()).toEqual([one.id, one.id, cy.id].sort());
+  });
+
+  it("a phone that never hears it joined an account still sends what's waiting, once, from that account", async () => {
+    const [one, two, bo] = [await account("One"), await account("Two"), await account("Bo")];
+    await palUp(two, bo);
+    await apple("lost-1", { token: one.token });
+    await apple("lost-1", { token: two.token });
+    // The answer got lost, so the phone still has only its old token.
+    const waiting = () => call("/v1/drops", { token: two.token, body: { type: "goodOl", to: "all", clientId: "waiting-1", at: new Date(Date.now() - 60_000).toISOString() } });
+    const sent = await waiting();
+    expect(sent.status).toBe(201);
+    const again = await apple("lost-1", { token: two.token });
+    expect(again.body.me).toMatchObject({ id: one.id, pooCount: 1 });
+    expect((await call("/v1/drops", { token: again.body.token, body: { type: "goodOl", to: "all", clientId: "waiting-1" } })).body).toMatchObject({ duplicate: true, drop: { id: sent.body.drop.id } });
+    const { items } = (await call("/v1/feed", { token: bo.token })).body;
+    expect(items.map((i: { from: { id: string } }) => i.from.id)).toEqual([one.id]);
+    await call("/v1/me", { method: "DELETE", token: again.body.token });
     expect((await call("/v1/me", { token: two.token })).status).toBe(401);
   });
 
@@ -416,6 +460,33 @@ describe("telemetry", () => {
     for (const name of ["bristol_4", "again_w3_loo", "again_w2_details"]) expect((await post({ name, build: "12" })).body.error.code).toBe("invalid_event");
     expect((await post({ name: "again_w2_loo", build: "0" })).status).toBe(202);
     expect((await post({ name: "drop_logged", build: "12", type: "spicy" })).body.error.code).toBe("unexpected_field");
+  });
+
+  it("tells PostHog a day's totals once it's over, and never about a poo, a loo or a phone nobody has told", async () => {
+    await env.DB.prepare("DELETE FROM shared_counts").run();
+    const post = (body: object) => call("/v1/events", { body: { build: "0", ...body } });
+    await post({ name: "opened" });
+    for (const name of ["opened", "opened", "drop_logged", "details_saved", "badge_earned", "had_company", "push_tapped", "again_w2_loo", "again_w2_app", "try.pooping-lines.plops.tapped"]) expect((await post({ name, told: true })).status).toBe(202);
+    const { results } = await env.DB.prepare("SELECT name, count FROM shared_counts ORDER BY name").all();
+    expect(results).toEqual([{ name: "again_w2_app", count: 1 }, { name: "opened", count: 2 }]);
+
+    const sent = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}"));
+    const toPostHog = () => sent.mock.calls.filter(([url]) => String(url).includes("posthog"));
+    await worker.scheduled({} as ScheduledController, env);
+    expect(toPostHog()).toHaveLength(0);
+    await env.DB.prepare("UPDATE shared_counts SET day = '2026-12-01'").run();
+    await worker.scheduled({} as ScheduledController, env);
+    await worker.scheduled({} as ScheduledController, env);
+    expect(toPostHog()).toHaveLength(1);
+    const { batch } = JSON.parse(toPostHog()[0][1]!.body as string);
+    expect(batch).toMatchObject([{ event: "poopalz_count", distinct_id: "poopalz-app", timestamp: "2026-12-01T12:00:00Z", properties: { name: "again_w2_app", count: 1 } }, { properties: { name: "opened", count: 2 } }]);
+    sent.mockRestore();
+  });
+
+  it("counts only the versions being tried", async () => {
+    const answer = async (name: string) => (await call("/v1/events", { body: { name, build: "0" } })).status;
+    for (const what of ["shown", "tapped", "logged", "off"]) expect(await answer(`try.pooping-lines.throne-or-sofa.${what}`)).toBe(202);
+    for (const name of ["try.pooping-lines.throne-or-sofa.bristol", "try.pooping-lines.mine.shown", "try.other.plops.shown"]) expect(await answer(name)).toBe(400);
   });
 
   it("keeps a crash report once, for 90 days, and refuses an install ID", async () => {

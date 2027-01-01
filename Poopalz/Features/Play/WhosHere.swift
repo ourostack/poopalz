@@ -232,94 +232,8 @@ struct PlayHues: ViewModifier {
     }
 }
 
-/// What the loo says about who's in it. A name and a kind only ever come from the server for pals who were told.
-enum PlayWords {
-    /// "Jordan", "Dana's pal" or "Somebody".
-    static func name(_ person: PlayPerson) -> String { person.name ?? person.pal.map { "\($0)'s pal" } ?? "Somebody" }
-
-    /// What's on their face: what they dropped, a plain one if you weren't told, 🚨 for one that's brewing, or eyes if they only came to look.
-    static func emoji(_ person: PlayPerson) -> String { person.poo ? (person.kind ?? .goodOl).emoji : isBrewing(person) ? PooType.warning.emoji : "👀" }
-
-    static func isBrewing(_ person: PlayPerson) -> Bool { !person.poo && person.kind == .warning }
-
-    /// You, then people you know, then the rest.
-    static func inOrder(_ people: [PlayPerson], you: Int) -> [PlayPerson] {
-        func rank(_ one: PlayPerson) -> Int { one.seat == you ? 0 : one.name != nil ? 1 : one.pal != nil ? 2 : 3 }
-        return people.sorted { (rank($0), $0.seat) < (rank($1), $1.seat) }
-    }
-
-    /// "Jordan is here!", "Jordan, 2 of Dana's pals and somebody are here!".
-    static func here(_ people: [PlayPerson]) -> String {
-        let words = list(people) { $0.name ?? "" }
-        return "\(words.prefix(1).uppercased())\(words.dropFirst()) \(areHere(people))"
-    }
-
-    /// The pal you came to see had flushed, so they're back.
-    static func areHere(_ people: [PlayPerson]) -> String { people.count > 1 ? "are here!" : people.first?.host == true ? "is back!" : "is here!" }
-
-    /// The whole row, for VoiceOver.
-    static func row(_ people: [PlayPerson], you: Int) -> String {
-        "Here: " + list(people.filter { $0.seat != you }, after: ["you"]) { one in
-            (one.name ?? "") + (isBrewing(one) ? ", with one brewing" : one.kind.map { ", having \($0.one)" } ?? "") + (one.asleep ? ", phone away" : "")
-        }
-    }
-
-    private static func list(_ people: [PlayPerson], after first: [String] = [], _ known: (PlayPerson) -> String) -> String {
-        let strangers = Dictionary(grouping: people.filter { $0.name == nil }, by: \.pal)
-        let through = strangers.keys.compactMap(\.self).sorted().map { pal in strangers[pal]!.count == 1 ? "\(pal)'s pal" : "\(strangers[pal]!.count) of \(pal)'s pals" }
-        let rest = strangers[nil]?.count ?? 0
-        let all = first + people.filter { $0.name != nil }.map(known) + through + (rest == 0 ? [] : [rest == 1 ? "somebody" : "\(rest) others"])
-        return all.formatted(.list(type: .and).locale(Locale(identifier: "en_US")))
-    }
-
-    /// The moment one more starts.
-    static func synced(_ pooping: [PlayPerson]) -> String {
-        switch pooping.count {
-        case ...2: return "Poop synced! " + pooping.map(emoji).joined()
-        case 3: return "TRIPLE POOP!"
-        default:
-            let spell = NumberFormatter()
-            (spell.numberStyle, spell.locale) = (.spellOut, Locale(identifier: "en_US"))
-            return "\((spell.string(from: pooping.count as NSNumber) ?? "\(pooping.count)").uppercased()) ON THE THRONE!"
-        }
-    }
-
-    /// Who, in few enough words for the big line: "Jordan", "Jordan and Maya", "Jordan and 4 others".
-    static func few(_ people: [PlayPerson]) -> String {
-        let people = inOrder(people, you: -1)
-        guard let first = people.first else { return "Nobody" }
-        if people.count == 1 { return name(first) }
-        if first.name == nil, first.pal == nil { return "\(people.count) people" }
-        if people.count == 2, people[1].name != nil { return "\(name(first)) and \(name(people[1]))" }
-        return "\(name(first)) and \(people.count - 1) other\(people.count == 2 ? "" : "s")"
-    }
-
-    /// Whether you're alone, and if not, who's with you.
-    static func company(_ people: [PlayPerson], you: Int) -> String {
-        let others = people.filter { $0.seat != you }
-        let awake = others.filter { !$0.asleep }
-        if others.isEmpty { return "Just you and your poo" }
-        return awake.isEmpty ? "Just you for now" : "\(few(awake)) \(awake.count == 1 ? "is" : "are") in here with you"
-    }
-
-    /// What they're doing there, under who they are.
-    static func doing(_ people: [PlayPerson], you: Int) -> String {
-        let others = people.filter { $0.seat != you }
-        let awake = others.filter { !$0.asleep }
-        // The poos have faces, so it says what somebody coming in looks like.
-        if others.isEmpty { return "If a pal pops in, you'll see their name up there." }
-        if awake.isEmpty { return others.count == 1 ? "\(name(others[0]))'s phone is away 💤" : "Their phones are away 💤" }
-        if awake.count == 1, let one = awake.first {
-            if one.poo, let me = people.first(where: { $0.seat == you }), me.poo { return synced([me, one]) }
-            if one.poo { return one.kind.map { "Having \($0.one) \($0.emoji)" } ?? "Pooping too 💩" }
-            return isBrewing(one) ? "Has one brewing 🚨" : one.host == true ? "Back to see you 👀" : "Popped in to keep you company 👀"
-        }
-        let here = people.filter { !$0.asleep }
-        let (pooping, brewing) = (here.filter(\.poo).count, here.filter(isBrewing).count)
-        return [(pooping, "pooping"), (brewing, "brewing"), (here.count - pooping - brewing, "watching")]
-            .filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }.joined(separator: ", ")
-    }
-
+/// The half that reads a room or a date, which only this app has so far.
+extension PlayWords {
     /// The smaller line. While the big one is about something else, it says who's here instead, so that's always on the screen.
     @MainActor static func under(_ room: PlayRoom) -> String {
         let (who, what) = (company(room.people, you: room.seat), doing(room.people, you: room.seat))
@@ -327,14 +241,15 @@ enum PlayWords {
         return who
     }
 
-    /// "Jordan came by at 9:42, after your coffee one, and chucked these in." It may be read days later, and Jordan
+    /// "Jordan came by at 9:42, after your coffee poo, and chucked these in." It may be read days later, and Jordan
     /// needn't be there, so it can't sound as if they are.
     static func came(_ visit: LateVisit, now: Date = .now, calendar: Calendar = .current) -> String {
         let time = visit.came.formatted(Date.FormatStyle(date: .omitted, time: .shortened, calendar: calendar, timeZone: calendar.timeZone))
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: visit.came), to: calendar.startOfDay(for: now)).day ?? 0
         let weekday = Date.FormatStyle(locale: Locale(identifier: "en_US"), calendar: calendar, timeZone: calendar.timeZone).weekday(.wide)
         let when = days < 1 ? "at \(time)" : days == 1 ? "yesterday at \(time)" : "on \(visit.came.formatted(weekday)) at \(time)"
-        let poo = visit.type.one.split(separator: " ").dropFirst().joined(separator: " ")
+        let words = visit.type.one.split(separator: " ").dropFirst()
+        let poo = (words.last == "one" ? words.dropLast() + ["poo"] : words).joined(separator: " ")
         return "\(visit.from.name) came by \(when), after your \(poo)" + (visit.things.isEmpty ? "." : ", and chucked \(visit.things.count == 1 ? "this" : "these") in.")
     }
 
@@ -371,11 +286,4 @@ enum PlayWords {
             : "🔥 Streaks: " + pals.prefix(3).map { "\($0.name) \($0.streak ?? 0)" }.joined(separator: ", ") + (pals.count > 3 ? " and \(pals.count - 3) more" : "")
         return [words, pals.lazy.compactMap { parties[$0.streak ?? 0] }.first].compactMap(\.self).joined(separator: " ")
     }
-
-    /// Everybody has gone.
-    static func over(_ lastOut: String?, _ people: [PlayPerson] = []) -> String {
-        lastOut == nil && !people.isEmpty && !people.contains(where: \.poo) ? falseAlarm : "\(lastOut ?? "Everybody") is done!"
-    }
-
-    static let falseAlarm = "False alarm! 🚨"
 }

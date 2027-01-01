@@ -1,0 +1,71 @@
+name: Saved sets
+
+# Makes pages/saved: what a released iPhone app keeps on a phone, on made-up people, saved by that release's own code.
+# To add a release, run it by hand and commit what it uploads as pages/saved/<the build's number>.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release, such as testflight/87. Empty for the newest.
+        default: ""
+  pull_request:
+    paths: ["scripts/saved-sets/**", .github/workflows/saved-sets.yml]
+
+permissions:
+  contents: read
+  deployments: read
+
+concurrency:
+  group: saved-sets-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  make:
+    name: Save what the released app keeps
+    runs-on: ${{ github.ref == 'refs/heads/main' && 'macos-26' || 'macos-latest' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/select-xcode
+      - name: Put the set-maker into the release's own tests
+        env: { TAG: "${{ inputs.tag }}", GH_TOKEN: "${{ github.token }}" }
+        run: |
+          set -euo pipefail
+          tag=$(python3 -I .github/scripts/testflight/tags.py "$GITHUB_REPOSITORY" "${TAG:-newest}")
+          git worktree add -q build/released "$tag"
+          cp scripts/saved-sets/MakeSavedSets.swift build/released/PoopalzTests/
+          echo "BUILD=${tag#testflight/}" >> "$GITHUB_ENV"
+          echo "Saved by $tag." >> "$GITHUB_STEP_SUMMARY"
+      - name: Install XcodeGen
+        run: |
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/install-xcodegen.sh" \
+            https://raw.githubusercontent.com/ourostack/ouro-ui-apple/c033da3a75dcb42bddb8e678777a69ac922a3212/scripts/install-xcodegen.sh
+          bash "$RUNNER_TEMP/install-xcodegen.sh" --prefix "$RUNNER_TEMP/xcodegen"
+      - name: Save the sets
+        working-directory: build/released
+        run: |
+          set -euo pipefail
+          xcodegen generate
+          phone="$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone")) | .udid][-1]')"
+          xcrun simctl bootstatus "$phone" -b > /dev/null
+          # Signed for this Mac only, or there's no Keychain.
+          TEST_RUNNER_SAVED_SETS="$GITHUB_WORKSPACE/build/saved/$BUILD" xcodebuild test -quiet -project Poopalz.xcodeproj -scheme Poopalz \
+            -destination "id=$phone" -only-testing:PoopalzTests/MakeSavedSets -parallel-testing-enabled NO \
+            -resultBundlePath "$RUNNER_TEMP/Sets.xcresult" CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO
+      - name: Why it failed
+        if: failure()
+        run: |
+          xcrun xcresulttool get test-results tests --path "$RUNNER_TEMP/Sets.xcresult" | jq -r '.. | objects
+            | select(.nodeType? == "Test Case" and .result? == "Failed") | .name as $test
+            | .. | objects | select(.nodeType? == "Failure Message") | "\($test) \(.name)"' | sort -u
+      - name: Every set is there
+        run: |
+          set -euo pipefail
+          cd "build/saved/$BUILD"
+          find . -type f | sort | xargs ls -l
+          for set in long-log damaged-log damaged-log-moved-aside unsent-drops backup-off two-accounts signed-out; do
+            for part in settings.plist keychain.json there.json backups.json; do test -s "$set/$part"; done
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: saved-sets, path: build/saved, retention-days: 7 }

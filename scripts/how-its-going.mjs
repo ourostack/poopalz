@@ -21,9 +21,9 @@ const [from, before] = [back(days - 1).slice(0, 10), back(2 * days - 1).slice(0,
 const windows = `WITH spans(span, start, stop) AS (VALUES ('now', '${from}', '9999'), ('before', '${before}', '${from}'))`;
 // How soon the first pal reacted, for poos somebody was told about at least a day ago.
 const answers = `${windows}, first AS (
-    SELECT s.span, (julianday((SELECT MIN(at) FROM reactions WHERE drop_id = d.id AND from_id <> d.from_id)) - julianday(d.at)) * 1440 AS minutes
-    FROM drops d JOIN spans s ON d.at >= s.start AND d.at < s.stop
-    WHERE d.at < '${back(1)}' AND EXISTS (SELECT 1 FROM drop_recipients WHERE drop_id = d.id))
+    SELECT s.span, (julianday((SELECT MIN(at) FROM reactions WHERE drop_id = d.id AND from_id <> d.from_id)) - julianday(COALESCE(d.first_at, d.at))) * 1440 AS minutes
+    FROM drops d JOIN spans s ON COALESCE(d.first_at, d.at) >= s.start AND COALESCE(d.first_at, d.at) < s.stop
+    WHERE d.earlier = 0 AND COALESCE(d.first_at, d.at) < '${back(1)}' AND EXISTS (SELECT 1 FROM drop_recipients WHERE drop_id = d.id))
   SELECT span, CASE WHEN minutes IS NULL THEN 'never' WHEN minutes < 5 THEN 'under 5 min' WHEN minutes < 60 THEN 'under an hour'
     WHEN minutes < 1440 THEN 'under a day' ELSE 'later' END AS name, COUNT(*) AS count FROM first GROUP BY 1, 2`;
 const people = `${windows}, each AS (
@@ -66,6 +66,7 @@ show("And how long a visitor stayed", pick(lengths("visited")));
 show("Which toy? Visits where somebody", pick({ had_company: "had company", chucked: "chucked", poured: "poured", flung: "flung", reacted: "picked an emoji", left_something: "found what a pal left", streak_up: "saw a streak go up", got_one_in: "got one in the 🚽", splatted: "got somebody in the face" }));
 show("Loos where", pick({ loo_filled: "they filled it (25)" }));
 show("Poos sent with", pick({ sent_own_words: "their own words", sent_our_line: "one of our lines" }));
+show("Poos they'd forgotten", pick({ added_earlier: "added later, for pals to see" }));
 show("Something's brewing 🚨", pick({ brewed: "sent", brewed_landed: "and landed" }));
 show("Reactions sent", pick({ reacted_quick: "one of the eight", reacted_any: "any other emoji", reacted_picture: "a genmoji, sticker or drawing", drew_poo: "(and drew their own poo)", reacted_from_push: "(from the notification itself)" }));
 show("How much gets chucked?", pick({ chucked_by_sender: "by poopers", chucked_by_pal: "by visitors" }));
@@ -74,10 +75,10 @@ show("Phones' owners told that", pick({
   pushed_pal: "they've a new pal", pushed_ask: "somebody asked", pushed_opened: "an invite was opened", pushed_signup: "an invite signed up", pushed_streak: "(and their streak went up)",
 }));
 show("Did telling somebody work? People told, except of company", pick({
-  told_reached: "their phone was sent it", told_no_phone: "no phone to ping", told_refused: "Apple or Google refused it", told_no_answer: "Apple or Google didn't answer",
+  told_reached: "their phone was sent it", told_no_phone: "no phone to ping", told_refused: "a push service refused it", told_no_answer: "no push service answered",
 }));
 show("Pings that waited for a phone until they weren't news", pick({ missed_too_old: "given up on" }));
-show("Pushes Apple or Google refused that it should have taken, of any kind", pick({ push_refused: "refused" }));
+show("Pushes that should have been taken and were refused, of any kind", pick({ push_refused: "refused" }));
 show("Can we ping them? Phones, once each day they're open", pick({
   pings_on: "yes", pings_off: "they said no", pings_never_asked: "iOS never asked them", pings_broken: "allowed, but couldn't register",
 }));
@@ -86,6 +87,12 @@ known.add("used_this_week");
 for (const [what, title] of [["account", "New accounts"], ["code", "Sign-in codes sent"], ["signin", "Sign-ins"], ["find", "Looking for pals"]]) {
   show(`${title}: is it the real app?`, pick(Object.fromEntries(Object.entries(real).map(([answer, words]) => [`proof_${what}_${answer}`, words]))));
 }
+const steps = { challenge: "asking us for a challenge", make: "making its key", attest: "asking Apple about the key", keep: "giving us the key", sign: "signing" };
+show("Why had a phone no proof? Where it got to", Object.keys(counted).filter((name) => name.startsWith("proof_why_")).sort().map((name) => {
+  known.add(name);
+  const [, answer, step, why] = name.match(/^proof_why_([a-z]+)_([a-z]+)_?(.*)$/);
+  return [`${answer}: ${steps[step] ?? "a reason we don't know"}${why && `, ${why.replaceAll("_", " ")}`}`, counted[name]];
+}));
 show("Keys phones sent us", pick({ proof_key_ok: "kept", proof_key_wrong: "refused" }));
 show("How many phones open it in a week, on average?", [["phones", weekly && { now: Math.round((weekly.now * 7) / days), before: Math.round((weekly.before * 7) / days) }]]);
 show("Do they come back? Phones that", pick({

@@ -17,11 +17,12 @@ import pick
 # For each half: what can't change its result, and what can't be the fix once it has failed.
 PHONES, TOUR = (pick.NOT_THE_APP, pick.NOT_A_FIX), (pick.NOT_ON_SCREEN, pick.NOT_A_TOUR_FIX)
 
-# None of this is the app, but a pull request that changes how things are checked gets every check. PoopalzCore's tests
-# read the log vectors too. phones.yml is no check: it's started by hand, and nothing here runs or reads it.
-CHECKS = re.compile(r"^((scripts|\.github/(actions|scripts|workflows(?!/phones\.yml$)))/|api/test/log-vectors\.json$)")
-# The two-phone walk runs against the API too.
-API = re.compile(r"^api/(?!.*\.md$)")
+# None of this is the app, but a pull request that changes it can change what the phones find, so it gets them. Everything else
+# under scripts/ and .github/ is left out by name: no phone job runs or reads it, and what decides whether they run has its
+# own tests (pick.test.py, again.test.py). A phone job that starts to read another file adds it here.
+CHECKS = re.compile(r"^(\.github/(actions/|workflows/ci\.yml$)|api/test/log-vectors\.json$|pages/saved/|pages/on-the-phone\.md$)")
+# The two-phone walk runs against the API too, through a script of its own (two-phones.yml).
+WALK = re.compile(r"^(api/(?!.*\.md$)|scripts/walk-api\.mjs$|\.github/workflows/two-phones\.yml$)")
 
 
 def needed(tested, changed, half):
@@ -53,7 +54,7 @@ def main():
         # Only a merge has a second parent. Without one this stops with an error, and everything runs.
         pick.git("rev-parse", "--verify", "HEAD^2")
         paths = pick.git("diff", "--name-only", "--no-renames", "HEAD^1", "HEAD")
-        return write({"phones": proposed(paths), "walk": proposed(paths, [API])})
+        return write({"phones": proposed(paths), "walk": proposed(paths, [WALK])})
     repo, here = sys.argv[1:]
     runs = [r for r in pick.runs_on_main(repo, "ci.yml", set(pick.git("rev-list", here))) if r["head_sha"] != here]
     changed = lambda sha: pick.git("diff", "--name-only", "--no-renames", sha, here)

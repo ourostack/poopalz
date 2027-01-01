@@ -29,7 +29,7 @@ final class TwoPhones: XCTestCase {
         // Nobody joins until the API can reach this phone, so the push that comes is the one for the join, not a catch-up.
         if phone.getsPushes { _ = try await Self.ask("device", port: XCTUnwrap(phone.backendPort), or: "this phone never registered for pushes") }
 
-        try tap(phone, "duo.solo")
+        try goSolo(phone)
         try openTab(phone, "Pals")
         let mine = app.buttons["pals.myCode"]
         XCTAssertTrue(mine.waitForExistence(timeout: patience))
@@ -115,6 +115,7 @@ final class TwoPhones: XCTestCase {
         XCTAssertTrue(app.staticTexts["You and Riley are a duo!"].waitForExistence(timeout: patience), "still on \"\(title.exists ? title.label : "no title")\"")
         try phone.post("joined")
         try sayYesToPushes(phone, asked: "Want to know when Riley drops one?")
+        try leaveFirstRun(phone)
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
         phone.goHome()
         try phone.post("away")
@@ -181,7 +182,7 @@ final class TwoPhones: XCTestCase {
         XCTAssertTrue(app.buttons["duo.solo"].waitForExistence(timeout: patience))
         try phone.post("joined")
         try phone.wait(for: "asked", timeout: turn)
-        try tap(phone, "duo.solo")
+        try goSolo(phone)
         let notNow = app.buttons["onboarding.skipNotify"]
         if notNow.waitForExistence(timeout: 20) { try tap(phone, "onboarding.skipNotify") }
         try openTab(phone, "Pals")
@@ -200,7 +201,7 @@ final class TwoPhones: XCTestCase {
         try tap(phone, "invite.share")
         copyFromTheShareSheet(app, patience: patience)
         try tap(phone, "onboarding.skipNotify")
-        try tap(phone, "duo.solo")
+        try goSolo(phone)
         try openTab(phone, "Pals")
         let mine = app.buttons["pals.myCode"]
         XCTAssertTrue(mine.waitForExistence(timeout: patience))
@@ -226,6 +227,7 @@ final class TwoPhones: XCTestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Nora (@'")).firstMatch.waitForExistence(timeout: patience))
         try await signUp(phone, as: "Felix")
         try tap(phone, "onboarding.skipNotify")
+        try leaveFirstRun(phone)
         try tap(phone, "wheel.drop")
         try tap(phone, "celebration.done")
         try tap(phone, "onboarding.skipNotify")
@@ -245,6 +247,120 @@ final class TwoPhones: XCTestCase {
         try phone.post("done")
     }
 
+    /// Nora and Felix have a streak. Over a week later Nora adds two they'd forgotten, on dates in a row, and moves an old one.
+    /// Felix sees them where they belong, hears nothing, and the streak is still there on both phones.
+    @MainActor func testForgetful() async throws {
+        let phone = try OuroPhone(self)
+        let port = try XCTUnwrap(phone.backendPort)
+        try launch(phone, tapsNewest: false)
+        try await signUp(phone, as: "Nora")
+        try tap(phone, "duo.another")
+        try tap(phone, "invite.share")
+        copyFromTheShareSheet(app, patience: patience)
+        try tap(phone, "onboarding.skipNotify")
+        try goSolo(phone)
+        try openTab(phone, "Pals")
+        let mine = app.buttons["pals.myCode"]
+        XCTAssertTrue(mine.waitForExistence(timeout: patience))
+        try phone.post("invite", XCTUnwrap(mine.label.split(separator: " ").last.map(String.init)))
+        try phone.wait(for: "joined", timeout: turn)
+        // GitHub's Macs can't get a push, so the helper gives Felix a phone and counts its pushes.
+        _ = try await Self.ask("phone/Felix", port: port, or: "Felix got no phone")
+        try openTab(phone, "Drop")
+        try tap(phone, "wheel.drop")
+        try tap(phone, "celebration.done")
+        XCTAssertTrue(app.buttons["play.area"].waitForNonExistence(timeout: patience))
+        let one = try await Self.ask("pings", port: port, or: "Felix was never pinged about the first")
+        XCTAssertEqual(one, "1")
+        try phone.post("dropped")
+        try phone.wait(for: "reacted", timeout: turn)
+
+        // Now it's eight days later: long enough that two dates nobody answered would have ended the streak.
+        let older = try await Self.ask("days-pass/8", port: port, or: "the days wouldn't pass")
+        XCTAssertEqual(older, "1")
+        try streakIsAlive(phone, with: "Felix", "streak-before")
+        try openTab(phone, "Me")
+        try tap(phone, "me.log")
+        for day in [6, 5] {
+            try tap(phone, "log.addEarlier")
+            let middle = app.buttons["earlier.drop"].firstMatch
+            XCTAssertTrue(middle.waitForExistence(timeout: patience))
+            pick(daysAgo: day, in: app.datePickers["earlier.when"].firstMatch, of: app, patience: patience)
+            app.descendants(matching: .any)["earlier"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.41, dy: 0.88)).tap()
+            let turned = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == 'Add it, with #beer'"), object: middle)
+            XCTAssertEqual(XCTWaiter().wait(for: [turned], timeout: patience), .completed, "the wheel didn't turn to #beer")
+            phone.shot("adding-\(day)-days-ago")
+            try tap(phone, "earlier.drop")
+            XCTAssertTrue(middle.waitForNonExistence(timeout: patience))
+        }
+        let sent = app.buttons.matching(NSPredicate(format: "identifier == 'log.row' AND label CONTAINS[c] 'beer' AND label CONTAINS 'Sent to pals'"))
+        XCTAssertTrue(sent.element(boundBy: 1).waitForExistence(timeout: patience), "both should be in Nora's log, and sent")
+        phone.shot("both-in-the-log")
+        // The first one of all is on top in the log. It was really three days ago.
+        try tap(phone, "log.row")
+        pick(daysAgo: 3, in: app.datePickers["details.when"].firstMatch, of: app, patience: patience)
+        try tap(phone, "details.done")
+        XCTAssertTrue(app.buttons["details.done"].waitForNonExistence(timeout: patience))
+        phone.shot("moved-in-the-log")
+        try streakIsAlive(phone, with: "Felix", "streak-after")
+        let after = try await Self.ask("pings", port: port, or: "Felix was never pinged")
+        XCTAssertEqual(after, "1", "Felix was pinged about one from earlier, or a changed time")
+        try phone.post("added")
+        try phone.wait(for: "seen", timeout: turn)
+        let end = try await Self.ask("pings", port: port, or: "Felix was never pinged")
+        XCTAssertEqual(end, "1", "Felix was pinged later on")
+        try phone.post("done")
+    }
+
+    @MainActor func testPalOfForgetful() async throws {
+        let phone = try OuroPhone(self)
+        let code = try phone.wait(for: "invite", timeout: turn)
+        try launch(phone, tapsNewest: false)
+        app.open(try XCTUnwrap(URL(string: "poopalz://p/\(code)")))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Nora (@'")).firstMatch.waitForExistence(timeout: patience))
+        try await signUp(phone, as: "Felix")
+        try tap(phone, "onboarding.skipNotify")
+        try leaveFirstRun(phone)
+        XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
+        phone.goHome()
+        try phone.post("joined")
+        try phone.wait(for: "dropped", timeout: turn)
+        app.activate()
+        try openTab(phone, "Feed")
+        try phone.tap(app.buttons["feed.react"].firstMatch, "Nora's drop", timeout: patience)
+        try tap(phone, "react.Fire")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == '🔥 from You'")).firstMatch.waitForExistence(timeout: patience))
+        phone.shot("reacted")
+        phone.goHome()
+        try phone.post("reacted")
+
+        try phone.wait(for: "added", timeout: turn * 2)
+        app.activate()
+        try openTab(phone, "Feed")
+        // Newest first: the one Nora moved, then the two from earlier.
+        for (index, days) in [3, 5, 6].enumerated() {
+            let line = app.staticTexts.matching(NSPredicate(format: "identifier == 'feed.subline' AND label CONTAINS '\(days) days ago'")).firstMatch
+            XCTAssertTrue(line.waitForExistence(timeout: patience), "nothing of Nora's from \(days) days ago is in Felix's feed")
+            XCTAssertEqual(app.staticTexts.matching(identifier: "feed.subline").element(boundBy: index).label, line.label, "it's in the wrong place")
+        }
+        phone.shot("three-of-noras")
+        try streakIsAlive(phone, with: "Nora", "streak-on-felixs")
+        try phone.post("seen")
+        try phone.wait(for: "done", timeout: turn)
+    }
+
+    /// Pals is where it says so. The number is one: a date one of them went and the other answered.
+    @MainActor private func streakIsAlive(_ phone: OuroPhone, with pal: String, _ shot: String) throws {
+        phone.goHome()
+        app.activate()
+        try openTab(phone, "Pals")
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", "\(pal) 🔥 1")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: patience), "the streak with \(pal) is gone")
+        // Long enough for a newer answer to take its place.
+        XCTAssertFalse(row.waitForNonExistence(timeout: 10), "the streak with \(pal) went")
+        phone.shot(shot)
+    }
+
     /// Nora sends one with no signal and puts the phone away. The signal comes back, nobody touches the phone, and Felix
     /// gets it.
     @MainActor func testNoSignal() async throws {
@@ -256,7 +372,7 @@ final class TwoPhones: XCTestCase {
         try tap(phone, "invite.share")
         copyFromTheShareSheet(app, patience: patience)
         try tap(phone, "onboarding.skipNotify")
-        try tap(phone, "duo.solo")
+        try goSolo(phone)
         try openTab(phone, "Pals")
         let mine = app.buttons["pals.myCode"]
         XCTAssertTrue(mine.waitForExistence(timeout: patience))
@@ -313,6 +429,7 @@ final class TwoPhones: XCTestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Nora (@'")).firstMatch.waitForExistence(timeout: patience))
         try await signUp(phone, as: "Felix")
         try tap(phone, "onboarding.skipNotify")
+        try leaveFirstRun(phone)
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
         phone.goHome()
         try phone.post("joined")
@@ -338,6 +455,7 @@ final class TwoPhones: XCTestCase {
         try await signUp(phone, as: "Jordan")
         XCTAssertTrue(app.staticTexts["You and Riley are a duo!"].waitForExistence(timeout: patience))
         try sayYesToPushes(phone, asked: "Want to know when Riley drops one?")
+        try leaveFirstRun(phone)
         _ = try await Self.ask("device", port: XCTUnwrap(phone.backendPort), or: "this phone never registered for pushes")
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
 
@@ -368,7 +486,7 @@ final class TwoPhones: XCTestCase {
         phone.goHome()
         try phone.post("away-again")
 
-        // Riley has gone: the push still opens Riley's loo, which says so, with "Me too!" on it.
+        // Riley has gone: the push still opens Riley's loo, which says so, with "I'm pooing now!" on it.
         try phone.wait(for: "gone", timeout: turn)
         try hear(phone, "Ring of fire! Riley")
         try isTooLate(phone, "after-riley-left")
@@ -383,7 +501,7 @@ final class TwoPhones: XCTestCase {
     }
 
     /// Riley flushes before Jordan comes. The first time Jordan is still there when Riley taps the ping, the second time
-    /// Jordan has left, and the third time Riley never taps it and hears about Jordan in the next loo.
+    /// Jordan has left and Riley's app is closed, and the third time Riley never taps it and hears about Jordan in the next loo.
     @MainActor func testComesBack() async throws {
         let phone = try OuroPhone(self)
         let port = try XCTUnwrap(phone.backendPort)
@@ -393,7 +511,7 @@ final class TwoPhones: XCTestCase {
         try tap(phone, "invite.share")
         copyFromTheShareSheet(app, patience: patience)
         try sayYesToPushes(phone, asked: "Want to know when your pal joins?")
-        try tap(phone, "duo.solo")
+        try goSolo(phone)
         try openTab(phone, "Pals")
         let mine = app.buttons["pals.myCode"]
         XCTAssertTrue(mine.waitForExistence(timeout: patience))
@@ -420,7 +538,7 @@ final class TwoPhones: XCTestCase {
         try dropAndFlush(phone)
         try phone.post("flushed-again")
         try phone.wait(for: "left", timeout: turn)
-        try await tapTheLatePing(phone, "ping-after-jordan-left")
+        try await tapTheLatePing(phone, "ping-after-jordan-left", closed: true)
         XCTAssertTrue(jordanCameBy.waitForExistence(timeout: patience), "Riley's loo doesn't say Jordan came")
         try isBackInOwnLoo()
         XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'play.here' AND label CONTAINS 'Jordan'")).firstMatch.exists, "Jordan has left, and looks as if they're there")
@@ -458,6 +576,7 @@ final class TwoPhones: XCTestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Riley (@'")).firstMatch.waitForExistence(timeout: patience))
         try await signUp(phone, as: "Jordan")
         try tap(phone, "onboarding.skipNotify")
+        try leaveFirstRun(phone)
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
         phone.goHome()
         try phone.post("joined")
@@ -504,8 +623,9 @@ final class TwoPhones: XCTestCase {
         phone.goHome()
     }
 
-    /// Taps the ping about a pal who came too late, as the server worded it.
-    @MainActor private func tapTheLatePing(_ phone: OuroPhone, _ shot: String) async throws {
+    /// Taps the ping about a pal who came too late, as the server worded it. `closed`: the app isn't running, so the tap starts it.
+    @MainActor private func tapTheLatePing(_ phone: OuroPhone, _ shot: String, closed: Bool = false) async throws {
+        if closed { app.terminate() }
         let simulator = try XCTUnwrap(ProcessInfo.processInfo.environment["SIMULATOR_UDID"])
         let words = try await Self.ask("banner/\(simulator)", port: XCTUnwrap(phone.backendPort), or: "Riley was never pinged")
         XCTAssertTrue(words.contains("Jordan") && words.contains("your loo"), "Riley was told: \(words)")
@@ -513,6 +633,7 @@ final class TwoPhones: XCTestCase {
             .matching(NSPredicate(format: "label CONTAINS 'your loo'")).firstMatch
         XCTAssertTrue(ping.waitForExistence(timeout: 60), "the ping never showed: \(words)")
         phone.shot(shot)
+        if closed { XCTAssertEqual(app.state, .notRunning, "the app was already running") }
         ping.tap()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: patience), "the app didn't open")
     }
@@ -804,6 +925,20 @@ final class TwoPhones: XCTestCase {
         let turned = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Send it, with \(kind)"), object: middle)
         XCTAssertEqual(XCTWaiter().wait(for: [turned], timeout: patience), .completed, "the wheel didn't turn to \(kind)")
         try tap(phone, "meToo.drop")
+    }
+
+    /// Out of first run without a pal.
+    @MainActor private func goSolo(_ phone: OuroPhone) throws {
+        try tap(phone, "duo.solo")
+        try leaveFirstRun(phone)
+    }
+
+    /// On iOS 27 first run ends by offering "pooping?", which these walks leave for later.
+    @MainActor private func leaveFirstRun(_ phone: OuroPhone) throws {
+        let notNow = app.buttons["pooping.notNow"], tabs = app.tabBars.firstMatch
+        let end = Date.now.addingTimeInterval(patience)
+        while Date.now < end, !notNow.exists, !tabs.exists { usleep(200_000) }
+        if notNow.exists { try tap(phone, "pooping.notNow") }
     }
 
     @MainActor private func openTab(_ phone: OuroPhone, _ name: String) throws { try phone.tap(app.tabBars.buttons[name], "the \(name) tab", timeout: patience) }

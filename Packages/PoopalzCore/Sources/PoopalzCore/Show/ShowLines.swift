@@ -289,7 +289,7 @@ extension Show {
                 "Eeee!",
             ],
         ]
-        /// What he says about today's outfit, and when you poke it.
+        /// What he says about what he has on, and when you poke it.
         static let outfits: [Outfit: (say: String, poke: String)] = [
             .roll: ("New hat. It’s two-ply.", "Mind the hat. It’s absorbent."),
             .shades: ("No photos. Fine. One.", "You’ve smudged them."),
@@ -300,6 +300,17 @@ extension Show {
             .snorkel: ("I’ve seen the water. I’m ready.", "Blub."),
             .crown: ("The throne’s taken. By me.", "You may kiss the swirl."),
             .bow: ("I dressed up. Did you?", "It’s a clip-on. Tell nobody."),
+            .party: ("It’s somebody’s birthday somewhere.", "Hands off till there’s cake."),
+            .chef: ("Today’s special? Don’t ask.", "Hygiene rating pending."),
+            .pirate: ("Arrr. X marks the pot.", "That’s my good eye."),
+            .topHat: ("One doesn’t poo. One retires.", "Mind the monocle."),
+            .cowboy: ("This bowl ain’t big enough for two.", "Yee-plop."),
+            .headphones: ("Turn it up. I’m on a roll.", "Sorry, can’t hear you."),
+            .duck: ("He followed me home from the bath.", "Quack. That was him."),
+            .graduate: ("I’ve a degree in number twos.", "That’s Doctor Poo to you."),
+            .woolly: ("It’s chilly down there.", "My nan knitted it."),
+            .viking: ("I’ve come for the two-ply.", "The horns stay on."),
+            .halo: ("Holy… well, you know.", "Bless you. Now wash your hands."),
             .bare: ("No outfit today. Just raw beauty.", "My eyes are up here."),
         ]
         static let poke = [

@@ -1,0 +1,1 @@
+Nobody needs telling: the page now says the database's 30 days of history holds what you delete in the app too, which the privacy page and Help already said. What we keep, and for how long, is the same.

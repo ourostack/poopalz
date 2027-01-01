@@ -26,6 +26,14 @@ import Testing
         #expect(outbox.count == 1)
     }
 
+    @Test func oneThatTurnsIntoAnotherKeepsItsTurn() {
+        var outbox = Outbox()
+        for id in ["c1", "c2"] { outbox.add(OutboxDrop(id: id, type: .warning, audience: .all, at: now)) }
+        outbox.replace("c1", with: OutboxDrop(id: "c3", type: .baby, audience: .all, at: now))
+        outbox.replace("gone", with: OutboxDrop(id: "c4", type: .baby, audience: .all, at: now))
+        #expect(outbox.items.map(\.id) == ["c3", "c2", "c4"])
+    }
+
     @Test func backoffDoublesUpToFifteenMinutes() {
         #expect(Outbox.backoff(attempts: 1) == 5)
         #expect(Outbox.backoff(attempts: 2) == 10)
@@ -59,6 +67,30 @@ import Testing
         outbox.add(OutboxDrop(id: "new", type: .baby, audience: .all, at: now.addingTimeInterval(-60)))
         #expect(outbox.pruneStale(now: now).map(\.id) == ["old"])
         #expect(outbox.items.map(\.id) == ["new"])
+    }
+
+    @Test func oneFromEarlierIsNeverTooOld() throws {
+        var outbox = Outbox()
+        outbox.add(OutboxDrop(id: "earlier", type: .baby, audience: .all, at: now.addingTimeInterval(-9 * 86_400), earlier: true))
+        #expect(outbox.pruneStale(now: now).isEmpty)
+        #expect(outbox.due(now: now).map(\.id) == ["earlier"])
+        // One saved by a build from before there were any reads back as an ordinary one.
+        let old = try JSONEncoder.poopalz.encode(OutboxDrop(id: "c1", type: .baby, audience: .all, at: now))
+        #expect(!String(decoding: old, as: UTF8.self).contains("earlier"))
+    }
+
+    @Test func changingTheTimeOfOneThatWaits() {
+        var outbox = Outbox()
+        let (news, warning, earlier) = (UUID(), UUID(), UUID())
+        outbox.add(OutboxDrop(id: "news", type: .baby, audience: .all, at: now, logEntry: news, too: "theirs"))
+        outbox.add(OutboxDrop(id: "warning", type: .warning, audience: .all, at: now, logEntry: warning))
+        outbox.add(OutboxDrop(id: "earlier", type: .baby, audience: .all, at: now, logEntry: earlier, earlier: true))
+        let before = outbox
+        for id in [news, warning] { outbox.move(id, to: now.addingTimeInterval(-86_000)) }
+        #expect(outbox == before)
+        outbox.move(earlier, to: now.addingTimeInterval(-3 * 86_400))
+        #expect(outbox.items.last?.at == now.addingTimeInterval(-3 * 86_400))
+        #expect(outbox.pruneStale(now: now.addingTimeInterval(3600)).isEmpty)
     }
 
     @Test func whatToDoAfterAFailure() {

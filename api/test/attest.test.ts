@@ -107,8 +107,8 @@ describe("a request's proof", () => {
   });
 
   it("stops nobody who has none, and says which it was", async () => {
-    for (const proof of [undefined, "unsupported", "unavailable", "failed", "late"]) expect((await signUp(proof)).status).toBe(201);
-    expect(await counts()).toEqual({ proof_account_missing: 1, proof_account_unsupported: 1, proof_account_unavailable: 1, proof_account_failed: 1, proof_account_late: 1 });
+    for (const proof of [undefined, "unsupported", "unavailable", "failed attest_invalid_key", "late"]) expect((await signUp(proof)).status).toBe(201);
+    expect(await counts()).toEqual({ proof_account_missing: 1, proof_account_unsupported: 1, proof_account_unavailable: 1, proof_account_failed: 1, proof_account_late: 1, proof_why_failed_attest_invalid_key: 1 });
   });
 
   it("stops nobody when checking breaks", async () => {

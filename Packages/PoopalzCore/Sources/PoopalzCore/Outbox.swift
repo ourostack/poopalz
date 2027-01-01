@@ -15,11 +15,13 @@ public struct OutboxDrop: Codable, Sendable, Equatable, Identifiable {
     public var too: String?
     /// Your own 🚨 that this turned out to be.
     public var brewed: String?
+    /// One you'd forgotten and added later. It goes in your pals' feeds without a ping, so it's never too old to go.
+    public var earlier: Bool?
     public var attempts: Int
     public var nextAttempt: Date
 
-    public init(id: String = UUID().uuidString, type: PooType, audience: Audience, at: Date, logEntry: UUID? = nil, too: String? = nil, says: Says? = nil, brewed: String? = nil) {
-        (self.too, self.says, self.brewed) = (too, says, brewed)
+    public init(id: String = UUID().uuidString, type: PooType, audience: Audience, at: Date, logEntry: UUID? = nil, too: String? = nil, says: Says? = nil, brewed: String? = nil, earlier: Bool? = nil) {
+        (self.too, self.says, self.brewed, self.earlier) = (too, says, brewed, earlier)
         self.id = id
         self.type = type
         self.audience = audience
@@ -52,14 +54,26 @@ public struct Outbox: Codable, Sendable, Equatable {
 
     public mutating func remove(_ id: String) { items.removeAll { $0.id == id } }
 
+    /// Puts one where another was, so it keeps its turn. At the end if that one isn't here.
+    public mutating func replace(_ id: String, with drop: OutboxDrop) {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return add(drop) }
+        items[index] = drop
+    }
+
     public mutating func removeAll() { items.removeAll() }
+
+    /// Changes when a waiting one from earlier was. Any other is news from when it was sent, so it goes as it is, and the
+    /// API hears its new time once it's there. Otherwise it could be too old to go, or count for another date in a streak.
+    public mutating func move(_ entry: UUID, to at: Date) {
+        for index in items.indices where items[index].logEntry == entry && items[index].earlier == true { items[index].at = at }
+    }
 
     /// Lets go of drops too old for the API to take. Returns them.
     @discardableResult
     public mutating func pruneStale(now: Date) -> [OutboxDrop] {
-        let stale = items.filter { now.timeIntervalSince($0.at) > Self.maxAge }
-        items.removeAll { now.timeIntervalSince($0.at) > Self.maxAge }
-        return stale
+        let isStale = { (drop: OutboxDrop) in drop.earlier != true && now.timeIntervalSince(drop.at) > Self.maxAge }
+        defer { items.removeAll(where: isStale) }
+        return items.filter(isStale)
     }
 
     /// What to send now, oldest first: every drop whose backoff has passed, and those before it, so pals hear in order.

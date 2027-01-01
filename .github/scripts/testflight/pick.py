@@ -13,13 +13,13 @@ the same app the one that has it goes, and the build doesn't wait for one more M
 """
 import json, os, re, subprocess, sys
 
-# A change here makes no new build.
-NOT_THE_APP = re.compile(r"^(sites/|api/|brand/|docs/|scripts/|\.github/|.*\.md$)")
+# A change here makes no new build. The app ships what the server says is being tried, so that does. The pages drawn natively aren't in the iPhone app yet: take both out once they are.
+NOT_THE_APP = re.compile(r"^(pages/|Packages/Poopalz(Pages|Log)/|sites/|api/(?!experiments/)|brand/|docs/|scripts/|\.github/|ouro-check\.json$|.*\.md$)")
 # Nor can a change here alter what a tour sees.
 NOT_ON_SCREEN = re.compile(NOT_THE_APP.pattern + r"|^(PoopalzTests/|distribution/|\.gitignore$)")
-# After a failure, only a change here is sure not to be the fix, so anything else gets the phones, or the tour, again.
-NOT_A_FIX = re.compile(r"^(docs/|.*\.md$)")
-NOT_A_TOUR_FIX = re.compile(NOT_A_FIX.pattern + r"|^(sites/|api/|brand/|PoopalzTests/|distribution/|\.gitignore$)")
+# After a failure, only a change here is sure not to be the fix, so anything else gets the phones, or the tour, again. KeptOnThePhoneTests reads on-the-phone.md.
+NOT_A_FIX = re.compile(r"^(docs/|(?!pages/on-the-phone\.md$).*\.md$)")
+NOT_A_TOUR_FIX = re.compile(NOT_A_FIX.pattern + r"|^(pages/|Packages/Poopalz(Pages|Log)/|sites/|api/|brand/|PoopalzTests/|distribution/|\.gitignore$)")
 
 # Tests never ship. A commit's own run still decides for it, so a new test that fails holds its commit back.
 TESTS = re.compile(r"^(PoopalzTests|PoopalzUITests|PoopalzTwoPhones)/")
@@ -31,7 +31,7 @@ PHONE, TOUR, ASKS = "App tests (simulator)", "Duo tour", "Is this app untested?"
 def choose(commits, last, ci, tours, changed, attempts=lambda sha: 0):
     """(sha or None, why). commits: main's since the last build, newest first. ci and tours: finished runs, newest first,
     each {sha, passed, url}, and again=True while one that finished runs again. A CI run has felt=True when the shut Duo passed in it. changed(a, b): the paths that differ.
-    attempts(sha): how many times this commit's publish has started."""
+    attempts(sha): how many times this commit's publish has got a Mac."""
     def app(a, b): return [p for p in changed(a, b) if not (NOT_THE_APP.match(p) or TESTS.match(p))]
     def screen(a, b): return [p for p in changed(a, b) if not (NOT_ON_SCREEN.match(p) or TESTS.match(p))]
     if not commits or (last and not app(last, commits[0])):
@@ -69,6 +69,12 @@ def runs_on_main(repo, workflow, ours):
             if r["event"] in ("push", "workflow_dispatch") and r["head_sha"] in ours]
 
 
+def settled(jobs):
+    """These jobs, without a phone GitHub never gave a Mac when a fresh Mac passed it. GitHub calls the lost one cancelled."""
+    fresh = {j["name"].replace(", on a fresh runner", "") for j in jobs if ", on a fresh runner" in j["name"] and j["conclusion"] == "success"}
+    return [j for j in jobs if not (j["name"] in fresh and j["conclusion"] == "cancelled" and not j.get("steps"))]
+
+
 def felt(jobs):
     """Did Ouro Feel pass on a shut Duo here? By the name the kit goes by; the tour's says "on an iPhone Duo"."""
     ends = {j["conclusion"] for j in jobs if " on iPhone Duo" in j["name"]} - {"skipped"}
@@ -97,7 +103,7 @@ def halves(repo, runs):
     ci, tours = [], []
     for r in runs:
         # By its attempt: another can start while this reads, and what it hasn't finished isn't this one's answer.
-        jobs = lambda n: api(f"repos/{repo}/actions/runs/{r['id']}/attempts/{n}/jobs?per_page=100")["jobs"]
+        jobs = lambda n: settled(api(f"repos/{repo}/actions/runs/{r['id']}/attempts/{n}/jobs?per_page=100")["jobs"])
         now, n = jobs(r["run_attempt"]), r["run_attempt"]
         for tour, into in ((False, ci), (True, tours)):
             v = verdict(now, tour, r["status"] == "completed")
@@ -132,7 +138,7 @@ def main():
     tours = sorted(tours + by_hand(repo, history), key=lambda t: t["at"], reverse=True)
     sha, why = choose(commits, last, ci, tours,
                       lambda a, b: git("diff", "--name-only", "--no-renames", a, b),
-                      # testflight.yml leaves one pending status on the commit each time it starts a publish.
+                      # testflight.yml leaves one pending status on the commit each time a publish gets its Mac.
                       lambda sha: sum(x["context"] == "TestFlight" and x["state"] == "pending" for x in api(f"repos/{repo}/commits/{sha}/statuses?per_page=100")))
     with open(os.environ.get("GITHUB_OUTPUT", "/dev/null"), "a") as f: f.write(f"publish={'true' if sha else 'false'}\nsha={sha or ''}\nfelt={'true' if any(r['sha'] == sha and r['felt'] for r in ci) else 'false'}\n")
     with open(os.environ.get("GITHUB_STEP_SUMMARY", "/dev/null"), "a") as f: f.write(why + "\n")

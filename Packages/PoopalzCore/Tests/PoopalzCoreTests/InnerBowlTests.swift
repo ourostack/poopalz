@@ -39,6 +39,13 @@ import Testing
         #expect(less.count == blob.count)
     }
 
+    @Test(arguments: Vectors.shared.locked.indices) func opensWhatEachPlatformLocked(_ index: Int) throws {
+        let (made, bowl) = (Vectors.shared.locked[index], Vectors.shared.bowl)
+        let key = try BowlSeal.Private(rawRepresentation: #require(Data(base64URL: bowl.key)))
+        let details = try BowlSeal.open(made.bowl, with: key, from: bowl.from, to: bowl.to, drop: bowl.drop)
+        #expect(try details == JSONDecoder.poopalz.decode(ShownDetails.self, from: Data(bowl.plaintext.utf8)), "\(made.by)")
+    }
+
     @Test func aSecondPhoneUsesTheKeyTheFirstOneMade() async throws {
         let (api, keychain) = (fake(), MemoryLogKeyStore())
         for _ in 0..<2 { try await InnerBowl(keys: keychain, defaults: defaults()).refresh(accountID: "acct-1", api: api) { true } }

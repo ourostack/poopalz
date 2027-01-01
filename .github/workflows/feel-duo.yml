@@ -34,7 +34,7 @@ jobs:
       project: Poopalz.xcodeproj
       scheme: Poopalz
       # Rows slide only when the app is built with Xcode 27, which the ordinary app tests don't have.
-      only-testing: PoopalzUITests/FeelUITests PoopalzUITests/DuoUITests/testAddAPalCoversNothing PoopalzUITests/SlideToDeleteUITests
+      only-testing: PoopalzUITests/FeelUITests PoopalzUITests/DuoUITests/testAddAPalCoversNothing PoopalzUITests/SlideToDeleteUITests PoopalzUITests/EarlierUITests
       phones: '["iPhone Duo"]'
       runner: xcode-27
       prepare: |

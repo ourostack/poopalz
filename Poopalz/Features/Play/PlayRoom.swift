@@ -32,7 +32,7 @@ import SwiftUI
     /// Whose loo you came in to, when it isn't yours.
     var host: String?
     /// The pal you came to see, if they'd flushed by then.
-    private var late: String?
+    private(set) var late: String?
     /// You'd flushed, and came back to see who had come. It isn't another poo.
     private let returning: Bool
     var isBack: Bool { returning && !isPooping }
@@ -523,9 +523,13 @@ import SwiftUI
     /// whatever pals left after your last one.
     func rain() async {
         hasRained = true
+        // `-PoopalzLine` makes a picture of this come out the same each time, so they land in the same places too.
+        let isPosing = UserDefaults.standard.object(forKey: "PoopalzLine") != nil
         for index in 0..<9 {
             catchUp()
-            put(field.falling(index.isMultiple(of: 2) ? kind : .goodOl, by: seat))
+            let kind = index.isMultiple(of: 2) ? kind : .goodOl
+            var same = SameChance(UInt64(index))
+            put(isPosing ? field.falling(kind, by: seat, using: &same) : field.falling(kind, by: seat))
             try? await Task.sleep(for: .milliseconds(90))
         }
         showWhoCame(after: 5)

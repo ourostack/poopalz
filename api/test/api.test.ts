@@ -2,6 +2,7 @@ import { cleanWords } from "../src/handles";
 import type { Env } from "../src/env";
 import { describe, expect, it } from "vitest";
 import { sha256Hex } from "../src/http";
+import worker from "../src/index";
 import { POO_TYPES, REACTION_EMOJI } from "../src/types";
 import { account, call, drop, env, freshIp, newProof, palUp } from "./helpers";
 
@@ -10,6 +11,11 @@ describe("health and errors", () => {
     const res = await call("/health");
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ ok: true });
+  });
+
+  it("GET /health says which commit is live", async () => {
+    const res = await call("/health", { env: { ...env, COMMIT: "abc123" } });
+    expect(res.body).toEqual({ ok: true, commit: "abc123" });
   });
 
   it("unknown routes give a JSON 404", async () => {
@@ -216,7 +222,7 @@ describe("me", () => {
     await drop(a, "coffee");
     const me = await call("/v1/me", { token: a.token });
     expect(me.status).toBe(200);
-    expect(me.body).toEqual({ id: a.id, name: "Ari", handle: a.handle, inviteCode: a.inviteCode, pooCount: 2, palCount: 1, findable: false, byPhone: false, signIns: ["email"] });
+    expect(me.body).toEqual({ id: a.id, name: "Ari", handle: a.handle, inviteCode: a.inviteCode, pooCount: 2, palCount: 1, findable: false, byPhone: false, signIns: ["email"], ideasCode: expect.stringMatching(/^[0-9a-f]{64}$/), ideasNews: expect.stringMatching(/^[0-9a-f]{64}$/), ideasPings: true });
 
     const patched = await call("/v1/me", { method: "PATCH", token: a.token, body: { name: "Ari M" } });
     expect(patched.status).toBe(200);
@@ -448,6 +454,98 @@ describe("drops", () => {
     const res = await call("/v1/drops", { token: a.token, body: { type: "giant", to: "all" } });
     expect(res.status).toBe(429);
     expect(res.body.error.code).toBe("rate_limited");
+  });
+});
+
+describe("one from earlier, and changing when one was", () => {
+  const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+  const add = (token: string, more: object = {}) => call("/v1/drops", { token, body: { type: "giant", to: "all", clientId: "earlier-0001", at: ago(5), earlier: true, ...more } });
+  const move = (token: string, id: string, at: unknown) => call(`/v1/drops/${id}`, { method: "PATCH", token, body: { at } });
+  const feed = async (token: string) => (await call("/v1/feed", { token })).body.items as { id: string; at: string; ourLine?: string; here: boolean; mine: boolean }[];
+
+  it("goes in both feeds where it belongs, with no line, and once", async () => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    await palUp(ari, sam);
+    const now = await drop(ari);
+    const at = ago(5);
+    const added = await add(ari.token, { at });
+    expect(added).toMatchObject({ status: 201, body: { drop: { at, recipientCount: 1 } } });
+    expect(await add(ari.token, { at })).toMatchObject({ status: 200, body: { duplicate: true } });
+    for (const who of [ari, sam]) {
+      const items = await feed(who.token);
+      expect(items.map((item) => [item.id, item.here])).toEqual([[now.id, false], [added.body.drop.id, false]]);
+      expect(items[1]).toMatchObject({ at });
+      expect(items[1].ourLine).toBeUndefined();
+    }
+    expect((await call("/v1/me", { token: ari.token })).body.pooCount).toBe(2);
+    // Theirs can be reacted to and deleted like any other.
+    expect((await call(`/v1/drops/${added.body.drop.id}/reactions`, { token: sam.token, body: { emoji: "🔥" } })).status).toBe(201);
+    expect((await call(`/v1/drops/${added.body.drop.id}`, { method: "DELETE", token: ari.token })).status).toBe(200);
+    expect(await feed(sam.token)).toHaveLength(1);
+  });
+
+  it("shows both of two at the same time, however the pages fall", async () => {
+    const ari = await account("Ari");
+    const at = ago(5);
+    const ids = [1, 2, 3].map(async (n) => (await add(ari.token, { at, clientId: `same-time-${n}` })).body.drop.id as string);
+    const all = (await Promise.all(ids)).sort().reverse();
+    const seen: string[] = [];
+    let before: string | null = "";
+    while (before !== null) {
+      const page = (await call(`/v1/feed?limit=1${before && `&before=${encodeURIComponent(before)}`}`, { token: ari.token })).body as { items: { id: string }[]; nextBefore: string | null };
+      seen.push(...page.items.map((item) => item.id));
+      before = page.nextBefore;
+    }
+    expect(seen).toEqual(all);
+  });
+
+  it("lands a 🚨 whose time was changed as the same one", async () => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    await palUp(ari, sam);
+    const brewing = await drop(ari, "warning");
+    expect((await move(ari.token, brewing.id, ago(3))).status).toBe(200);
+    expect((await call("/v1/drops", { token: ari.token, body: { type: "giant", to: "all", brewed: brewing.id } })).body.drop.id).toBe(brewing.id);
+    expect((await feed(sam.token)).map((item) => item.id)).toEqual([brewing.id]);
+  });
+
+  it("needs a time, isn't in the future, and is nobody's answer, loo or 🚨", async () => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    await palUp(ari, sam);
+    const theirs = await drop(sam);
+    for (const bad of [{ at: undefined }, { earlier: false }, { earlier: "yes" }, { type: "warning" }, { loo: "pals" }, { with: theirs.id }, { too: theirs.id }, { brewed: theirs.id }]) {
+      expect(await add(ari.token, bad), JSON.stringify(bad)).toMatchObject({ status: 400, body: { error: { code: "invalid_earlier" } } });
+    }
+    expect((await add(ari.token, { at: "last week" })).body.error.code).toBe("invalid_at");
+    expect(Date.parse((await add(ari.token, { at: ago(-1) })).body.drop.at)).toBeLessThanOrEqual(Date.now());
+  });
+
+  it("changes the time for everybody, only on your own, and never to the future", async () => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    await palUp(ari, sam);
+    const [one, two] = [await drop(ari), await drop(ari)];
+    const at = ago(3);
+    expect(await move(ari.token, two.id, at)).toEqual(expect.objectContaining({ status: 200, body: { ok: true, at } }));
+    for (const who of [ari, sam]) expect((await feed(who.token)).map((item) => [item.id, item.at])).toEqual([[one.id, one.at], [two.id, at]]);
+    expect((await move(sam.token, two.id, ago(1))).status).toBe(404);
+    expect((await move(ari.token, "nothing", ago(1))).status).toBe(404);
+    expect((await move(ari.token, two.id, "noon")).body.error.code).toBe("invalid_at");
+    expect((await call(`/v1/drops/${two.id}`, { method: "PATCH", token: ari.token, body: { at, type: "baby" } })).body.error.code).toBe("unexpected_field");
+    expect((await feed(sam.token))[1].at).toBe(at);
+    expect(Date.parse((await move(ari.token, two.id, ago(-2))).body.at)).toBeLessThanOrEqual(Date.now());
+
+    // The time it had goes after two days, and the date it counts for stays.
+    const kept = () => env.DB.prepare("SELECT first_at, day FROM drops WHERE id = ?1").bind(two.id).first<{ first_at: string | null; day: string }>();
+    const clear = () => worker.scheduled({} as ScheduledController, env);
+    await clear();
+    expect(await kept()).toEqual({ first_at: two.at, day: two.at.slice(0, 10) });
+    const old = ago(2.1);
+    await env.DB.prepare("UPDATE drops SET first_at = ?2 WHERE id = ?1").bind(two.id, old).run();
+    // Moved to today, it's still too old to answer.
+    await clear();
+    expect((await kept())!.first_at).toBe(old);
+    await move(ari.token, two.id, ago(4));
+    await clear();
+    expect(await kept()).toEqual({ first_at: null, day: two.at.slice(0, 10) });
   });
 });
 

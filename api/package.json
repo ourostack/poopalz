@@ -9,7 +9,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "app-services": "https://github.com/ourostack/app-services/releases/download/v0.2.0/app-services-0.2.0.tgz",
+    "app-services": "https://github.com/ourostack/app-services/releases/download/v0.7.0/app-services-0.7.0.tgz",
     "postal-mime": "^4.3.0"
   },
   "devDependencies": {

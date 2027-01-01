@@ -71,7 +71,21 @@ test("Android: the list until there's a Play listing, and the invite comes along
   assert.equal(await get("", ANDROID), "/android");
   assert.equal(await get("?go=1", ANDROID), "/android");
   assert.equal(await get("?invite=k7qp2xwm&go=1", ANDROID), "/p/k7qp2xwm");
-  assert.equal(await get("?invite=k7qp2xwm", ANDROID, { PLAY_PACKAGE: "com.poopalz.app" }), "https://play.google.com/store/apps/details?id=com.poopalz.app&referrer=invite%3Dk7qp2xwm#get");
+});
+
+test("Android with a Play listing: the invite's page first, and Google never gets the code", async () => {
+  const opened = [];
+  const live = { PLAY_PACKAGE: "com.poopalz.app", INVITES: { opened: async (code) => { opened.push(code); } } };
+  const play = "https://play.google.com/store/apps/details?id=com.poopalz.app#get";
+  assert.equal(await get("", ANDROID, live), play);
+  assert.equal(await get("?invite=k7qp2xwm", ANDROID, live), "https://poopalz.com/p/k7qp2xwm");
+  assert.equal(await get("?invite=//evil.example", ANDROID, live), "https://poopalz.com/p/%2F%2Fevil.example");
+  assert.deepEqual(opened, [], "seeing the page isn't opening the invite yet");
+  assert.equal(await get("?invite=k7qp2xwm&go=1", ANDROID, live), play);
+  assert.deepEqual(opened, ["k7qp2xwm"]);
+  const list = async (query) => (await worker.fetch(new Request(`https://poopalz.com/android${query}`), { ...env, ...live }, {})).headers.get("location");
+  assert.equal(await list(""), play);
+  assert.equal(await list("?invite=k7qp2xwm"), "https://poopalz.com/p/k7qp2xwm");
 });
 
 test("an invite goes by its page first, and that page's button goes on to the store", async () => {

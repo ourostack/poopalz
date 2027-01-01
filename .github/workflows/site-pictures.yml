@@ -1,0 +1,119 @@
+name: Site pictures
+
+# The pictures of the app on poopalz.com and poopalz.org are taken here, so nobody has to remember them. Every push to main
+# that changes the app photographs it on a simulator, with made-up pals, by day and by night
+# (PoopalzUITests/SitePicturesUITests.swift). When a picture has changed, it goes to the branch `app-pictures`, which only
+# this writes, and both sites are deployed again with it (deploy-workers.yml). A pull request that touches how they're taken
+# takes them too and keeps them as the run's `site-pictures` artifact, and publishes nothing.
+on:
+  push:
+    branches: [main]
+    paths: ["Poopalz/**", "Packages/**", "project.yml", "PoopalzUITests/SitePicturesUITests.swift", ".github/workflows/site-pictures.yml"]
+  pull_request:
+    paths: ["PoopalzUITests/SitePicturesUITests.swift", ".github/workflows/site-pictures.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # On main a run always finishes, so busy days still get new pictures; of the pushes that wait meanwhile, only the newest
+  # app is photographed.
+  group: site-pictures-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Ouro UI's script, at a fixed commit.
+  SCRIPT: https://raw.githubusercontent.com/ourostack/ouro-ui-apple/2823b7a50b79c1697b9f76e3440a360ef66768be/scripts/site-pictures.sh
+
+jobs:
+  take:
+    name: Take the pictures
+    runs-on: ${{ github.ref == 'refs/heads/main' && 'macos-26' || 'macos-latest' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/select-xcode
+      - name: Get XcodeGen
+        run: |
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/install-xcodegen.sh" \
+            https://raw.githubusercontent.com/ourostack/ouro-ui-apple/c033da3a75dcb42bddb8e678777a69ac922a3212/scripts/install-xcodegen.sh
+          bash "$RUNNER_TEMP/install-xcodegen.sh" --prefix "$RUNNER_TEMP/xcodegen"
+      - run: xcodegen generate
+      - name: Start an iPhone whose pictures are the shape the pages expect
+        run: |
+          set -euo pipefail
+          runtime="$(xcrun simctl list runtimes available -j | jq -r '[.runtimes[] | select(.platform == "iOS")] | last | .identifier')"
+          udid="$(xcrun simctl create "Site pictures" "iPhone 17 Pro" "$runtime")"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b > /dev/null
+          xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4
+          # What moves would be caught somewhere different each time.
+          xcrun simctl spawn "$udid" defaults write com.apple.Accessibility ReduceMotionEnabled -bool true
+          echo "SIM=$udid" >> "$GITHUB_ENV"
+      - name: Take them
+        env:
+          TEST_RUNNER_POOPALZ_SITE_PICTURES: "1"
+        run: |
+          set -uo pipefail
+          take() { # <light|dark> <1 at night>
+            xcrun simctl ui "$SIM" appearance "$1" || return
+            for _ in 1 2; do
+              rm -rf "build/Site-$1.xcresult"
+              TEST_RUNNER_POOPALZ_SITE_PICTURES_NIGHT="$2" xcodebuild test -quiet -project Poopalz.xcodeproj -scheme Poopalz \
+                -destination "id=$SIM" -only-testing:PoopalzUITests/SitePicturesUITests -resultBundlePath "build/Site-$1.xcresult" \
+                CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO && return
+              xcrun xcresulttool get test-results summary --path "build/Site-$1.xcresult" | jq -r '.testFailures[]?.failureText' || true
+            done
+            return 1
+          }
+          take light 0 && take dark 1
+      - name: Keep the ones for the sites
+        run: |
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/site-pictures.sh" "$SCRIPT"
+          for look in light dark; do sh "$RUNNER_TEMP/site-pictures.sh" pick "build/Site-$look.xcresult" "build/$look"; done
+          mkdir -p build/site-pictures
+          cp build/light/* build/dark/* build/site-pictures
+          ls -l build/site-pictures
+          # An iPhone that stayed light would put daytime pictures on the dark pages, and nothing else would notice.
+          for night in build/dark/*-night.png; do
+            day="build/light/$(basename "$night" -night.png).png"
+            [ -f "$day" ] || { echo "::error::$night has no daytime picture"; exit 1; }
+            if cmp -s "$day" "$night"; then echo "::error::$night is the same as $day: the iPhone never went dark"; exit 1; fi
+          done
+      - uses: actions/upload-artifact@v4
+        with: { name: site-pictures, path: build/site-pictures, retention-days: 30 }
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: site-pictures-results, path: build/Site-*.xcresult, retention-days: 7 }
+
+  publish:
+    name: Put them on the sites
+    needs: take
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # contents to push the pictures' branch, actions to start the deploy.
+    permissions: { contents: write, actions: write }
+    steps:
+      # All of it, so an old run started again can tell that the pictures are of a newer app.
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/download-artifact@v4
+        with: { name: site-pictures, path: shots }
+      - name: Publish the ones that changed, and deploy the sites
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq webp > /dev/null
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/site-pictures.sh" "$SCRIPT"
+          said="$(sh "$RUNNER_TEMP/site-pictures.sh" publish shots app-pictures "${GITHUB_SHA:0:9}")"
+          echo "$said" | tee -a "$GITHUB_STEP_SUMMARY"
+          # A push made with this token starts no workflow, so the deploy is started by name. A run started again deploys
+          # whatever it found: the first try may have saved the pictures and got no further.
+          if grep -qx changed=true <<< "$said" || [ "$GITHUB_RUN_ATTEMPT" -gt 1 ]; then
+            for wait in 10 30 60 0; do gh workflow run deploy-workers.yml --ref main && exit; sleep "$wait"; done
+            echo "::error::The pictures are saved and the sites aren't deployed. Run this job again."
+            exit 1
+          fi
