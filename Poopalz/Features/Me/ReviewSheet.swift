@@ -37,21 +37,9 @@ struct ReviewSheet: View {
     @Environment(AppModel.self) private var model
     @OuroKeptState private var page = 0
 
-    struct Page: Equatable {
-        var emoji: String
-        var title: String
-        var words: String
-    }
-
-    static func pages(_ review: Review) -> [Page] {
+    static func pages(_ review: Review) -> [Review.Card] {
         let hour = Calendar.current.date(bySettingHour: review.hour, minute: 0, second: 0, of: .now)?.formatted(date: .omitted, time: .shortened) ?? ""
-        return [
-            Page(emoji: "💩", title: "\(review.count) poos", words: review.weight),
-            Page(emoji: review.favourite.emoji, title: review.favourite.name, words: "Your kind of poo. \(review.favouriteCount) of them."),
-            Page(emoji: "⏰", title: hour, words: "The hour you're most likely to be on the loo."),
-            Page(emoji: "🔥", title: review.run == 1 ? "Free spirit" : "\(review.run) days running",
-                 words: review.run == 1 ? "Never two days running. Unpredictable." : "Your longest run."),
-        ]
+        return review.cards(time: hour, weight: review.weight)
     }
 
     var body: some View {
@@ -119,12 +107,12 @@ struct ReviewSheet: View {
                 }
             }
             .clipShape(.rect(cornerRadius: 32, style: .continuous))
-            Text(review.spots.count == 1 ? "All in one place" : "\(review.spots.count) places").font(.poopalz(.title3, weight: .heavy)).foregroundStyle(Palette.cocoa)
+            Text(review.places).font(.poopalz(.title3, weight: .heavy)).foregroundStyle(Palette.cocoa)
         }
         .accessibilityIdentifier("review.map")
     }
 
-    private func picture(_ page: Page, index: Int) -> Image? {
+    private func picture(_ page: Review.Card, index: Int) -> Image? {
         let renderer = ImageRenderer(content: ReviewPage(page: page, index: index, name: review.name).frame(width: 360, height: 450).dynamicTypeSize(.large))
         renderer.scale = 3
         return renderer.uiImage.map(Image.init(uiImage:))
@@ -132,7 +120,7 @@ struct ReviewSheet: View {
 }
 
 private struct ReviewPage: View {
-    let page: ReviewSheet.Page
+    let page: Review.Card
     let index: Int
     let name: String
 

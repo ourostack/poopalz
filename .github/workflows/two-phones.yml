@@ -27,16 +27,30 @@ jobs:
   # A pull request that changes neither the app, the API nor a check takes no Mac. If this fails, the walk runs.
   ask:
     name: Does it change what the walk checks?
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions: { contents: read, issues: read, pull-requests: read }
     outputs:
+      mac-line: ${{ steps.line.outputs.mac }}
       walk: ${{ steps.ask.outputs.walk }}
     steps:
       # A pull request is checked out as its merge with main, so its first parent is main.
       - uses: actions/checkout@v4
         with: { fetch-depth: 2 }
+      - id: line
+        # A fix for a red main gets its Mac from main's line. Whatever goes wrong here, it just waits in the usual one.
+        # https://github.com/ourostack/.github/tree/main/tools/mac-line
+        name: Is this a fix for a red main?
+        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -H 'Accept: application/vnd.github.raw' repos/ourostack/.github/contents/tools/mac-line/mac-line.mjs > "$RUNNER_TEMP/mac-line.mjs"
+          echo "mac=$(node "$RUNNER_TEMP/mac-line.mjs" macos-26)" >> "$GITHUB_OUTPUT"
       - id: ask
+        if: github.event_name == 'pull_request' # A run by hand always walks.
         run: python3 .github/scripts/testflight/untested.py
 
   walk:
@@ -47,7 +61,7 @@ jobs:
       name: Poopalz
       project: Poopalz.xcodeproj
       scheme: TwoPhones
-      runner: ${{ github.ref == 'refs/heads/main' && 'macos-26' || 'macos-latest' }}  # ci.yml says why
+      runner: ${{ github.ref == 'refs/heads/main' && 'macos-26' || needs.ask.outputs.mac-line || 'macos-latest' }}  # ci.yml says why
       phone-a: PoopalzTwoPhones/TwoPhones/${{ fromJSON('{"testForgetful testPalOfForgetful":"testForgetful","testNoSignal testGetsItAnyway":"testNoSignal","testComesBack testLatePal":"testComesBack","testSender testPingsOff":"testSender","testFinder testFound":"testFinder"}')[inputs.walk] || 'testInviter' }}
       phone-b: PoopalzTwoPhones/TwoPhones/${{ fromJSON('{"testForgetful testPalOfForgetful":"testPalOfForgetful","testNoSignal testGetsItAnyway":"testGetsItAnyway","testComesBack testLatePal":"testLatePal","testSender testPingsOff":"testPingsOff","testFinder testFound":"testFound"}')[inputs.walk] || 'testJoiner' }}
       prepare: |

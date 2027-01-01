@@ -75,7 +75,7 @@ object Exporting {
                 throw OuroJobFailed(OuroJobFailure.Refused, problem)
             }
         }
-        val link = FileProvider.getUriForFile(context, "com.poopalz.pages.export", file)
+        val link = FileProvider.getUriForFile(context, "${context.packageName}.shared", file)
         val send = Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, link).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         // The share sheet may read only what the clip names, and shows its name.
         send.clipData = ClipData.newRawUri(file.name, link)
