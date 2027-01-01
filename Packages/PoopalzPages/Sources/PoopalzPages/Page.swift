@@ -4,7 +4,9 @@ import FoundationEssentials
 import Foundation
 #endif
 
-/// Something a person did to a part of the page, by the part's id.
+/// Something a person did to a part of the page, by the part's id. A page also hears one called `shown`, with its own name for the
+/// id: when it opens, when the app comes back to the front with it on the screen, and when a link names it. `value` is then what
+/// the link says after its `?`, as texts.
 struct Event {
     var id: String
     /// What the part calls it, such as `press`. A part's spec in ouro-ui-core lists its events.
