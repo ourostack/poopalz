@@ -70,7 +70,10 @@ export async function openBrain(link: string): Promise<Brain> {
   };
   tell({ type: "start", link });
   setInterval(look, 1000);
-  document.addEventListener("visibilitychange", look);
+  document.addEventListener("visibilitychange", () => {
+    look();
+    if (document.visibilityState === "visible") tell({ type: "life", state: "foreground" });
+  });
 
   return {
     page: () => reply,
@@ -82,10 +85,12 @@ export async function openBrain(link: string): Promise<Brain> {
   };
 }
 
-type Ended = { result: { value: unknown } | { error: "offline" | "timed-out" }; bytes?: Uint8Array[] };
+type Ended = { result: { value: unknown } | { error: "offline" | "timed-out" | "unsupported" }; bytes?: Uint8Array[] };
 
 async function perform(job: Job, { bytes }: Packet): Promise<Ended> {
   if (job.kind === "random") return { result: { value: 0 }, bytes: [crypto.getRandomValues(new Uint8Array(job.input.count))] };
+  // The pages can ask for more than this does yet.
+  if (job.kind !== "request") return { result: { error: "unsupported" } };
   const { url, method, headers, body } = job.input;
   try {
     const response = await fetch(url, {
