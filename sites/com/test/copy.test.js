@@ -27,7 +27,10 @@ test("what strangers see is written once, and every page that says so takes it f
   const pages = execFileSync("git", ["ls-files", "sites/*.astro"], { cwd: root, encoding: "utf8" }).split("\n").filter(Boolean).map((file) => [file, readFileSync(new URL(file, root), "utf8")]);
   const takes = pages.filter(([, page]) => page.includes('from "@/strangers"'));
   assert.deepEqual(takes.map(([file]) => file.replace(/^sites\/(\w+)\/src\/pages\/(.+)\.astro$/, "$1 $2")).sort(), ["com index", "com p", "org health-privacy", "org privacy"]);
-  for (const [file, page] of takes) for (const words of ["{strangersCan}", "{strangersCant}"]) assert.ok(page.includes(words), `${file} says ${words}`);
+  for (const [file, page] of takes) {
+    assert.ok(page.includes("{strangersCant}"), `${file} says what strangers can't see`);
+    assert.ok(page.includes("{strangersCan}") || page.includes("https://poopalz.org/privacy#strangers"), `${file} says what strangers can see, or links to it`);
+  }
   assert.deepEqual(pages.filter(([, page]) => /come and go|which pal you know/.test(page)).map(([file]) => file), []);
   // The App Store listing can't take it from there, so it has to say the same words.
   const listing = readFileSync(new URL("distribution/app-store.json", root), "utf8");

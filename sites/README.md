@@ -38,7 +38,7 @@ Ouro HX's files are in `shared/components/ouro/`, `shared/lib/` and `shared/styl
 
 A line that's only true until an app is out carries `data-ouro-until="app-store"` or `data-ouro-until="google-play"`. The poopalz.com Worker takes it out once that store has Poopalz, so a page with one has to go through `livePage` in `com/src/index.js`.
 
-On a pull request that changes `sites/`, [`feel-pages.yml`](../.github/workflows/feel-pages.yml) has Ouro Feel read every page of both sites against one another and comment when the change made two of them disagree. It blocks nothing, and it can be wrong, so check what it says against the server.
+On a pull request that changes `sites/`, [`feel-pages.yml`](../.github/workflows/feel-pages.yml) has Ouro Feel read the pages of both sites against one another: every page linked from the home pages, and the invite. It comments when the change made two of them disagree or left out what another says, and when it couldn't finish. It blocks nothing, and it can be wrong, so check what it says against the server.
 
 CI's "Sites (Ouro check)" jobs serve each Worker with `wrangler dev` (so the `_headers` CSP applies) and run [Ouro check](https://ui.ouroboros.bot/docs/guardrails/#the-screen-check) on its pages at every screen size, light and dark. They fail on any finding the site's `ouro-check.json` doesn't waive with a reason; the reports are the `ouro-check-…` artifacts. The same jobs then open every page on narrow phones with text up to three times the usual size and fail if the header's logo is gone, cut off or covered, or a button runs off the screen (`.github/scripts/sites/large-text.mjs`; pictures in the `large-text-…` artifacts). Run Ouro check on a page you change before you open a pull request:
 
