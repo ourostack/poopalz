@@ -1,0 +1,1 @@
+Nobody needs telling: the privacy policy now says what the health data page already did, that the map company can tell roughly where you've been when you open your map. The health data page now says what the live loo has always done: a pal you didn't tell sees only what a stranger does. What we collect, use and share is the same.

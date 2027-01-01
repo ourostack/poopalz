@@ -2,7 +2,7 @@
 
 Two Cloudflare Workers with static assets, and the web app. The two websites' pages are [Astro](https://astro.build), built with [Ouro HX](https://ui.ouroboros.bot) into plain HTML and CSS, so no page loads React. No trackers.
 
-The two websites are one npm package, here in `sites/`, built the way `astro.config.mjs` says. A page is `<site>/src/pages/<name>.astro`; files served as they are go in `<site>/public/`. `shared/` holds what the sites have in common: the page around every page (`layouts/Site.astro`: head, menu, footer), the look (`styles/brand.css`), what strangers see (`strangers.ts`: words on several pages, written once) and Ouro HX's components.
+The two websites are one npm package, here in `sites/`, built the way `astro.config.mjs` says. A page is `<site>/src/pages/<name>.astro`; files served as they are go in `<site>/public/`. `shared/` holds what the sites have in common: the page around every page (`layouts/Site.astro`: head, menu, footer), the look (`styles/brand.css`), what strangers see (`strangers.ts`: words on several pages, written once) and Ouro HX's components. Type straight quotes: the build prints them curly (`shared/curly.mjs`), except in the app's own notifications, code and drawings.
 
 | Site | Folder | What |
 |---|---|---|
@@ -37,6 +37,8 @@ Animating SVG: an SVG element transforms from the viewBox's `0 0` by default, no
 Ouro HX's files are in `shared/components/ouro/`, `shared/lib/` and `shared/styles/`. Don't edit them; Ouro Current moves them to each new release. Add one from `sites/` with `npx shadcn@latest add ourostack/ouro-ui/<name>#<tag>`. A site's own look goes in its `src/styles/site.css`, which never sets a side margin.
 
 A line that's only true until an app is out carries `data-ouro-until="app-store"` or `data-ouro-until="google-play"`. The poopalz.com Worker takes it out once that store has Poopalz, so a page with one has to go through `livePage` in `com/src/index.js`.
+
+On a pull request that changes `sites/`, [`feel-pages.yml`](../.github/workflows/feel-pages.yml) has Ouro Feel read the pages of both sites against one another: every page linked from the home pages, and the invite. It comments when the change made two of them disagree or left out what another says, and when it couldn't finish. It blocks nothing, and it can be wrong, so check what it says against the server.
 
 CI's "Sites (Ouro check)" jobs serve each Worker with `wrangler dev` (so the `_headers` CSP applies) and run [Ouro check](https://ui.ouroboros.bot/docs/guardrails/#the-screen-check) on its pages at every screen size, light and dark. They fail on any finding the site's `ouro-check.json` doesn't waive with a reason; the reports are the `ouro-check-…` artifacts. The same jobs then open every page on narrow phones with text up to three times the usual size and fail if the header's logo is gone, cut off or covered, or a button runs off the screen (`.github/scripts/sites/large-text.mjs`; pictures in the `large-text-…` artifacts). Run Ouro check on a page you change before you open a pull request:
 

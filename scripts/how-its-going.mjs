@@ -87,6 +87,12 @@ known.add("used_this_week");
 for (const [what, title] of [["account", "New accounts"], ["code", "Sign-in codes sent"], ["signin", "Sign-ins"], ["find", "Looking for pals"]]) {
   show(`${title}: is it the real app?`, pick(Object.fromEntries(Object.entries(real).map(([answer, words]) => [`proof_${what}_${answer}`, words]))));
 }
+const steps = { challenge: "asking us for a challenge", make: "making its key", attest: "asking Apple about the key", keep: "giving us the key", sign: "signing" };
+show("Why had a phone no proof? Where it got to", Object.keys(counted).filter((name) => name.startsWith("proof_why_")).sort().map((name) => {
+  known.add(name);
+  const [, answer, step, why] = name.match(/^proof_why_([a-z]+)_([a-z]+)_?(.*)$/);
+  return [`${answer}: ${steps[step] ?? "a reason we don't know"}${why && `, ${why.replaceAll("_", " ")}`}`, counted[name]];
+}));
 show("Keys phones sent us", pick({ proof_key_ok: "kept", proof_key_wrong: "refused" }));
 show("How many phones open it in a week, on average?", [["phones", weekly && { now: Math.round((weekly.now * 7) / days), before: Math.round((weekly.before * 7) / days) }]]);
 show("Do they come back? Phones that", pick({

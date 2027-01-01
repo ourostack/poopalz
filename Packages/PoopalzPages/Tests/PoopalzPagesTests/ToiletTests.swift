@@ -10,9 +10,9 @@ import Testing
 
     @Test func aReactionIsSentAndTakenBack() throws {
         var brain = Brain()
-        #expect(try words(&brain, message("start")) == ["😷", "Felix", "dropped a stanky one · 6 minutes ago", "🙌 Maya", "React 🙌"])
-        #expect(try words(&brain, press(after: 1)).suffix(2) == ["🙌 You, Maya", "Take back 🙌"])
-        #expect(try words(&brain, press(after: 2)).suffix(2) == ["🙌 Maya", "React 🙌"])
+        #expect(try words(&brain, message("start")).prefix(6) == ["😷", "Felix", "dropped a stanky one · 6 minutes ago", "“Open a window. Open them all.”", "🙌 Maya", "React 🙌"])
+        #expect(try words(&brain, press(after: 1))[4...5] == ["🙌 You, Maya", "Take back 🙌"])
+        #expect(try words(&brain, press(after: 2))[4...5] == ["🙌 Maya", "React 🙌"])
     }
 
     @Test func theTimeMovesOnWhenAskedTo() throws {
@@ -39,6 +39,13 @@ import Testing
         #expect(!ids(page).contains("d-react"))
         toilet.press("d-react", now: now)
         #expect(toilet.items == [own])
+    }
+
+    /// Our line is only for a drop with no words, and one from before the server kept it has neither.
+    @Test(arguments: [("Hi", "Ours", "“Hi”"), ("Hi", nil, "“Hi”"), (nil, "Ours", "Ours"), (nil, nil, nil)] as [(String?, String?, String?)])
+    func theirOwnWordsComeBeforeOurs(words: String?, ours: String?, shown: String?) {
+        let item = FeedItem(id: "d", from: maya, type: .baby, at: now, mine: false, words: words, ourLine: ours)
+        #expect(texts(holding(item).page(now: now)).dropFirst(3) == [shown].compactMap { $0.map(Prop.text) }[...])
     }
 
     @Test func everyIdIsItsOwn() {
