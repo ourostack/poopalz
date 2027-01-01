@@ -125,6 +125,13 @@ import Testing
         #expect(titles(page).contains(title) && page.takeGo() == nil)
     }
 
+    @Test(arguments: [("pings", "point"), ("add", "point"), ("beenToShortcuts", "cheer"), ("worked", "cheer")])
+    func firstRunsPalCheersOnceTheyveBeenToShortcuts(offer: String, pose: String) {
+        let page = PoopingAsk(given: .fields(["firstRun": .flag(true), "offer": .text(offer)]), now: now)
+        #expect(words(page, "pose") { $0 == "App.Pal" } == [pose])
+        #expect(words(opened(), "pose") { $0 == "App.Pal" }.isEmpty)
+    }
+
     @Test func firstRunKeepsHowFarItIs() {
         var page = opened(firstRun: true), settings = opened()
         #expect(saves(answer(&page, .neverAsked)) == "pings")

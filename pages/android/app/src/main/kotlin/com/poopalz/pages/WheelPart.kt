@@ -95,6 +95,7 @@ import org.json.JSONObject
 fun appParts(context: Context): Map<String, OuroAppPart> {
     val parts = JSONObject(context.assets.open("parts.json").bufferedReader().use { it.readText() })
     return mapOf(
+        "App.Pal" to OuroAppPart(plain(parts.getJSONObject("App.Pal"))) { PalPart() },
         "App.ReviewCards" to OuroAppPart(plain(parts.getJSONObject("App.ReviewCards"))) { ReviewCards() },
         "App.Throwing" to OuroAppPart(plain(parts.getJSONObject("App.Throwing"))) {
             Throwing(

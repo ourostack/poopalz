@@ -9,7 +9,7 @@ on:
   pull_request:
   push:
     branches: [main]
-    paths: [Packages/PoopalzPages/**, Packages/PoopalzLog/**, api/test/log-vectors.json, Packages/PoopalzCore/Package.swift, Packages/PoopalzCore/Sources/PoopalzRules/**, pages/**, sites/app/**, .github/actions/select-xcode/**, .github/workflows/the-toilet.yml]
+    paths: [Packages/PoopalzPages/**, Packages/PoopalzLog/**, api/test/log-vectors.json, Packages/PoopalzCore/Package.swift, Packages/PoopalzCore/Sources/PoopalzRules/**, pages/**, sites/app/**, Poopalz/Resources/Assets.xcassets/Pose*/**, .github/actions/select-xcode/**, .github/workflows/the-toilet.yml]
 
 permissions:
   contents: read
@@ -46,7 +46,7 @@ jobs:
           echo "mac=$(node "$RUNNER_TEMP/mac-line.mjs" macos-26)" >> "$GITHUB_OUTPUT"
       - id: look
         env:
-          READS: Packages/PoopalzPages Packages/PoopalzLog api/test/log-vectors.json Packages/PoopalzCore/Package.swift Packages/PoopalzCore/Sources/PoopalzRules pages sites/app .github/actions/select-xcode .github/workflows/the-toilet.yml
+          READS: Packages/PoopalzPages Packages/PoopalzLog api/test/log-vectors.json Packages/PoopalzCore/Package.swift Packages/PoopalzCore/Sources/PoopalzRules pages sites/app Poopalz/Resources/Assets.xcassets/Pose* .github/actions/select-xcode .github/workflows/the-toilet.yml
         run: |
           # Only a clear no skips them. If this can't tell, they run.
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- $READS; then echo "pages=no" | tee -a "$GITHUB_OUTPUT"; fi

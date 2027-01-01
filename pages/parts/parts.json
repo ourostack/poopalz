@@ -18,6 +18,14 @@
       "send": { "description": "The middle was pressed while it stood still." }
     }
   },
+  "App.Pal": {
+    "description": "One of Ari's pals, in the middle of the page and bobbing a little. It's only there to look nice, so a screen reader skips it.",
+    "props": {
+      "pose": { "description": "What the pal is doing. highFive is two of them.", "type": { "kind": "enum", "values": ["stand", "wave", "cheer", "sleepy", "point", "send", "proud", "oh", "highFive"], "default": "stand" } },
+      "size": { "description": "How tall: 110, 140 or 200 points.", "type": { "kind": "enum", "values": ["sm", "md", "lg"], "default": "md" } },
+      "givesWay": { "description": "Leaves the pal out where the screen is under 700 points tall at the usual text size, or the same with larger text, so the words get the room.", "type": { "kind": "boolean", "default": false } }
+    }
+  },
   "App.ReviewCards": {
     "description": "A review's cards, one at a time: swiped through, with a button that shares a picture of the one that's showing. The last says where you went, and nobody can share it.",
     "namedBy": "label",
