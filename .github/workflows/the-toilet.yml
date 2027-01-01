@@ -130,10 +130,10 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.pages != 'no' }}
     runs-on: ${{ github.ref == 'refs/heads/main' && 'macos-26' || 'macos-latest' }}
     timeout-minutes: 45
-    # Pushes to main can come faster than a Mac does, so they take turns with one, and each gets its pictures.
+    # Pushes to main come faster than a Mac does, so they take turns with one. The one whose turn it is finishes, then the newest
+    # goes. GitHub cancels this job for those in between: the newest has their changes too.
     concurrency:
       group: the-toilet-iphone-${{ github.event.pull_request.number || github.ref }}
-      queue: max
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/select-xcode

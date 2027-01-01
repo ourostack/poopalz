@@ -24,7 +24,7 @@ private fun plain(value: Any): Any = when (value) {
 internal fun OuroScreenPart.words(name: String) = props[name] as? String ?: ""
 internal fun OuroScreenPart.list(name: String) = (props[name] as? List<*>).orEmpty().filterIsInstance<String>()
 
-/** What a page asks this phone for. Each file in `jobs/` is one, named after it: `App.Pings` would be the object `Pings` in `Pings.kt`. */
+/** What a page asks this phone for. Each file in `jobs/` is one, named after it: `App.Pings` is the object `Pings` in `Pings.kt`. */
 interface PageJob {
     suspend fun OuroAppJobScope.answer(context: Context, input: Any?): Any?
     /** Somebody has opened the app, and not only turned the phone. */
