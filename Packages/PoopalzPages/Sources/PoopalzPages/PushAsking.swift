@@ -20,6 +20,8 @@ struct PushAsking {
     private var unsaved: [Kept] = []
     private var pings: String?
     private var ask: PushAsk?
+    /// The moment that somebody who said "Not now" before is asked at too.
+    private var isAfterDrop = false
     private var steps: [Step] = []
     private var doing: Step?
 
@@ -27,9 +29,12 @@ struct PushAsking {
 
     /// The question to show now.
     var question: String? {
-        guard let ask, kept[.asked] != nil, kept[.askedAtDrop] == false, pings == "neverAsked" else { return nil }
+        guard let ask, kept[.asked] != nil, kept[isAfterDrop ? .askedAtDrop : .asked] == false, pings == "neverAsked" else { return nil }
         return ask.question
     }
+
+    /// What the phone has isn't known yet, so there may still be something to ask.
+    var isLooking: Bool { (steps + [doing].compactMap { $0 }).contains { if case .read = $0 { true } else { $0 == .look } } }
 
     /// Looks again, because pings may have been turned on or off in the phone's settings.
     mutating func shown() -> Job? {
@@ -38,7 +43,10 @@ struct PushAsking {
     }
 
     /// You're back from a drop. Anyone who said "Not now" before, or was never asked, is asked once more.
-    mutating func dropped() { ask = .pals }
+    mutating func dropped() { (ask, isAfterDrop) = (.pals, true) }
+
+    /// There's something to hear about before the first drop. Only somebody who was never asked is.
+    mutating func happened(_ moment: PushAsk) { (ask, isAfterDrop) = (moment, false) }
 
     /// "Yes, ping me" or "Not now". The second answer is the last time it's asked.
     mutating func answered(_ isYes: Bool) -> Job? {
@@ -51,6 +59,11 @@ struct PushAsking {
         steps += [.save(said)] + (isYes ? [.ask] : [])
         return next()
     }
+
+    static func isMine(_ id: String) -> Bool { [work, asking].contains(id) }
+
+    /// Whether this is the phone's own question, answered.
+    static func isAnswer(_ id: String) -> Bool { id == asking }
 
     /// The next job, when this was one of its own.
     mutating func answer(_ id: String, _ outcome: Outcome) -> Job? {

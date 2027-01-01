@@ -78,6 +78,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.min
 import bot.ouro.ui.app.OuroAppPart
 import bot.ouro.ui.hx.Ouro
+import bot.ouro.ui.hx.OuroScreenPart
 import bot.ouro.ui.hx.OuroTurn
 import kotlin.math.PI
 import kotlin.math.cos
@@ -96,21 +97,28 @@ import org.json.JSONObject
 /** The parts only Poopalz has, which the host checks each page against. */
 fun appParts(context: Context): Map<String, OuroAppPart> {
     val parts = JSONObject(context.assets.open("parts.json").bufferedReader().use { it.readText() })
-    return mapOf("App.Wheel" to OuroAppPart(plain(parts.getJSONObject("App.Wheel"))) {
-        fun words(name: String) = props[name] as? String ?: ""
-        fun list(name: String) = (props[name] as? List<*>).orEmpty().filterIsInstance<String>()
-        Wheel(
-            words("label"), list("options"), list("names"), list("marks"), list("tags"), list("fills"), words("chosen"), words("action"), props["prompt"] as? String, props["poo"] as? String, props["alone"] == true, Modifier.focusRequester(focus),
-            onPick = { send("pick", mapOf("option" to it)) }, onSend = { send("send") },
-        )
-    }, "App.Throwing" to OuroAppPart(plain(parts.getJSONObject("App.Throwing"))) {
-        fun words(name: String) = props[name] as? String ?: ""
-        Throwing(
-            words("label"), words("lob"), words("room"), words("kind"), words("seat"), (props["seats"] as? List<*>).orEmpty().filterIsInstance<String>(), words("start"),
-            props["landed"] == true, props["over"] == true, Modifier.focusRequester(focus),
-        ) { name, count -> send(name, mapOf("count" to count)) }
-    })
+    return mapOf(
+        "App.ReviewCards" to OuroAppPart(plain(parts.getJSONObject("App.ReviewCards"))) { ReviewCards() },
+        "App.Throwing" to OuroAppPart(plain(parts.getJSONObject("App.Throwing"))) {
+            Throwing(
+                words("label"), words("lob"), words("room"), words("kind"), words("seat"), list("seats"), words("start"),
+                props["landed"] == true, props["over"] == true, Modifier.focusRequester(focus),
+            ) { name, count -> send(name, mapOf("count" to count)) }
+        },
+        "App.Wheel" to OuroAppPart(plain(parts.getJSONObject("App.Wheel"))) {
+            Wheel(
+                words("label"), list("options"), list("names"), list("marks"), list("tags"), list("fills"), words("chosen"), words("action"), props["prompt"] as? String, props["poo"] as? String, props["alone"] == true, Modifier.focusRequester(focus),
+                onPick = { send("pick", mapOf("option" to it)) }, onSend = { send("send") },
+            )
+        },
+    )
 }
+
+internal fun OuroScreenPart.words(name: String) = props[name] as? String ?: ""
+internal fun OuroScreenPart.list(name: String) = (props[name] as? List<*>).orEmpty().filterIsInstance<String>()
+
+/** One of a part's colours, such as #4eac63. */
+internal fun color(hex: String) = Color(0xFF000000 or hex.drop(1).toLong(16))
 
 private fun plain(json: JSONObject): Map<String, Any?> = json.keys().asSequence().associateWith { plain(json.get(it)) }
 
@@ -375,7 +383,7 @@ private fun Wheel(
 
 @Composable
 private fun Ring(turner: Turner, marks: List<String>, fills: List<String>, top: Int, side: Dp) {
-    val colors = remember(fills) { fills.map { Color(0xFF000000 or it.drop(1).toLong(16)) } }
+    val colors = remember(fills) { fills.map(::color) }
     val still = Ouro.look.reduceMotion
     // How far each slice stands out, from 0 to 1.
     val out = marks.indices.map { animateFloatAsState(if (it == top) 1f else 0f, if (still) snap() else tween(180), label = "slice").value }
