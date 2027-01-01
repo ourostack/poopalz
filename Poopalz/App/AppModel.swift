@@ -252,6 +252,8 @@ final class AppModel {
         static let name = "poopalz.name"
         static let account = "poopalz.account"
         static let pals = "poopalz.pals"
+        /// This phone's token, once our server has it.
+        static let registeredToken = "poopalz.registeredToken"
         static let sawReactions = "poopalz.sawReactions"
         static let sawStreaks = "poopalz.sawStreaks"
         static let ownWords = "poopalz.ownWords"
@@ -583,6 +585,7 @@ final class AppModel {
         feedLoaded = false
         leaveVisit()
         (landed, tappedDrop, joinedIn, pushAsk, pings, dropDown, registered) = (nil, nil, [], nil, nil, nil, nil)
+        defaults.removeObject(forKey: Keys.registeredToken)
         defaults.removeObject(forKey: Keys.ranPooping)
         poopingLines.startOver()
         telemetry.forgetTold()
@@ -720,9 +723,50 @@ final class AppModel {
     /// Everybody gets their own board, so a half-written idea never shows to whoever signs in next.
     private func openIdeas() {
         guard isSignedIn, let ideaBoards, let id = account?.id, let code = account?.ideasCode else { return ideas = nil }
-        ideas = Ideas(words: IdeaBoards.words, store: ideaBoards.store(code).openingWhereItCan().asking { [weak self] in try await self?.stillHere(id) }) { [weak self] spot in
+        ideas = Ideas(words: IdeaBoards.words, store: ideaBoards.store(code).openingWhereItCan().asking { [weak self] in try await self?.stillHere(id) }, phone: IdeasPhone(
+            canAsk: { [weak self] in await self?.permission.status() == .neverAsked },
+            ask: { [weak self] in
+                await self?.enableNotifications()
+                return await self?.permission.status() == .on
+            },
+            address: { [weak self] in try await self?.ideasAddress(of: id) }
+        )) { [weak self] spot in
             if let place = IdeaPlace(rawValue: spot) { self?.show(place) }
         }
+    }
+
+    /// How long a new phone's token may take to reach our server.
+    @ObservationIgnored var longestToken: Duration = .seconds(30)
+
+    /// Where news about this person's ideas goes. It's one address for all their phones, so our server decides, once it knows
+    /// whether this phone shows pings.
+    private func ideasAddress(of id: String) async throws -> String? {
+        let (session, start) = (session, ContinuousClock.now)
+        func check() throws { guard account?.id == id, self.session == session else { throw URLError(.userAuthenticationRequired) } }
+        try check()
+        if await permission.status() == .on {
+            while registered == nil, start.duration(to: .now) < longestToken { try await Task.sleep(for: .milliseconds(100)) }
+            guard registered == true else { throw URLError(.timedOut) }
+        } else if let token = defaults.string(forKey: Keys.registeredToken) {
+            try await api.forgetDevice(apnsToken: token)
+            defaults.removeObject(forKey: Keys.registeredToken)
+        }
+        try check()
+        let address = try await api.ideasAddress()
+        try check()
+        return address
+    }
+
+    /// Pings about your ideas, by themselves. They can't be chosen while this phone shows no pings at all.
+    var canChooseIdeasPings: Bool { ideas != nil && pings == .on && account?.ideasPings != nil }
+
+    func setIdeasPings(_ on: Bool) async throws {
+        let (id, session) = (account?.id, session)
+        let answer = try await api.setIdeasPings(on)
+        guard account?.id == id, self.session == session else { return }
+        refresh(answer)
+        // The idea board hears where news goes now, or that it goes nowhere.
+        await ideas?.refresh()
     }
 
     /// Takes you to a finished idea. You pressed "Show me", the row that says it's in, or its ping.
@@ -2640,6 +2684,7 @@ final class AppModel {
         do {
             try await api.registerDevice(apnsToken: hex, environment: AppConfig.apnsEnvironment)
             guard self.session == session else { return }
+            defaults.set(hex, forKey: Keys.registeredToken)
             await noteRegistered(true)
         } catch PoopalzServiceError.api(let status, _, _) where status != 401 && self.session == session {
             await noteRegistered(false)

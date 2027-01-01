@@ -343,7 +343,7 @@ public actor FakePoopalzService: PoopalzService {
         let findable = asked && failNextFindable == 0
         if asked, !findable { failNextFindable -= 1 }
         let created = Account(id: makeID("me"), token: "fake-token", name: trimmed, handle: handle, inviteCode: "pal\(nextID % 100)", signIns: [way], findable: findable, byPhone: findable && way == "phone",
-                              ideasCode: Self.ideasCode())
+                              ideasCode: Self.ideasCode(), ideasPings: true)
         account = created
         if let waiting = logs.removeValue(forKey: "") { logs[created.id] = waiting }
         return try await answerProfile()
@@ -353,6 +353,7 @@ public actor FakePoopalzService: PoopalzService {
         await read()
         try check()
         if account!.ideasCode == nil { account!.ideasCode = Self.ideasCode() }
+        if account!.ideasPings == nil { account!.ideasPings = true }
         return account!
     }
 
@@ -559,6 +560,22 @@ public actor FakePoopalzService: PoopalzService {
         return contacts.compactMap { contact in
             here[contact.lowercased()].map { FoundPal(hash: EmailHash.of(contact), id: $0.id, name: $0.name, handle: $0.handle ?? "") }
         }
+    }
+
+    public func setIdeasPings(_ on: Bool) async throws -> Account {
+        try check()
+        account!.ideasPings = on
+        return account!
+    }
+
+    public func ideasAddress() async throws -> String? {
+        try check()
+        return account!.ideasPings != false && !devices.isEmpty ? "news-of-\(account!.id)" : nil
+    }
+
+    public func forgetDevice(apnsToken: String) async throws {
+        try check()
+        devices.removeAll { $0 == apnsToken }
     }
 
     public func setFindable(_ on: Bool) async throws -> Account {

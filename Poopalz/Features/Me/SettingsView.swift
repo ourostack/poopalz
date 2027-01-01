@@ -11,6 +11,7 @@ struct SettingsView: View {
         ScrollView {
             VStack(spacing: 16) {
                 PingsRow(id: "settings.pings")
+                if model.canChooseIdeasPings { PoopalzCard { IdeasPingsToggle() } }
                 PoopingAskRow()
                 switches
                 VStack(spacing: 8) {
@@ -78,8 +79,29 @@ struct SettingsView: View {
     }
 }
 
-/// Its own view because it reads `ouroToast`. When the whole page read that, opening Settings could go round and round,
+/// The switches are views of their own because they read `ouroToast`. When the whole page read that, opening Settings could go round and round,
 /// rebuilding itself with no end (#289).
+private struct IdeasPingsToggle: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.ouroToast) private var toast
+
+    var body: some View {
+        Toggle(isOn: Binding(get: { model.account?.ideasPings != false }, set: { on in
+            Task { do { try await model.setIdeasPings(on) } catch { toast(error.localizedDescription, tone: .destructive) } }
+        })) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Pings about your ideas").font(.poopalz(.subheadline, weight: .semibold)).foregroundStyle(Palette.cocoa)
+                Text("When one has an answer, and when it's in Poopalz.")
+                    .font(.poopalz(.footnote, weight: .regular))
+                    .foregroundStyle(Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .tint(Palette.teal)
+        .accessibilityIdentifier("settings.ideasPings")
+    }
+}
+
 private struct WhereToggle: View {
     @Environment(AppModel.self) private var model
     @Environment(\.ouroToast) private var toast

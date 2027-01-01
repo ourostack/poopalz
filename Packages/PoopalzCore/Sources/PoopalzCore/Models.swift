@@ -16,11 +16,13 @@ public struct Account: Codable, Sendable, Equatable {
     public var byPhone: Bool?
     /// What the idea board knows you by. It says which ideas are yours, so treat it like a password. Nil until our server has said.
     public var ideasCode: String?
+    /// Pings about their ideas are on. Nil until our server has said.
+    public var ideasPings: Bool?
 
     /// What you signed up with that pals can find you by now, or could if you turned it on.
     public var findableBy: [String] { (signIns ?? []).filter { $0 != "phone" || findable != true || byPhone == true } }
 
-    public init(id: String, token: String? = nil, name: String, handle: String, inviteCode: String, signIns: [String]? = nil, findable: Bool? = nil, byPhone: Bool? = nil, ideasCode: String? = nil) {
+    public init(id: String, token: String? = nil, name: String, handle: String, inviteCode: String, signIns: [String]? = nil, findable: Bool? = nil, byPhone: Bool? = nil, ideasCode: String? = nil, ideasPings: Bool? = nil) {
         self.id = id
         self.token = token
         self.name = name
@@ -30,6 +32,7 @@ public struct Account: Codable, Sendable, Equatable {
         self.findable = findable
         self.byPhone = byPhone
         self.ideasCode = ideasCode
+        self.ideasPings = ideasPings
     }
 }
 
