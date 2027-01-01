@@ -1,0 +1,150 @@
+import Foundation
+import PoopalzRules
+import Testing
+@testable import PoopalzPages
+
+@Suite struct LogBookTests {
+    /// Friday 15 January 2027, 08:00 UTC: midnight in California.
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    // MARK: The log
+
+    @Test func eachDayIsTheDevicesOwnNewestFirst() throws {
+        var page = try book([entry(-60), entry(-61 * 60), entry(3600), entry(-26 * 3600)])
+        #expect(!texts(page).contains("Today"), "a day could be the wrong one before the device has said")
+        show(&page, minutes: -480)
+        #expect(texts(page).filter { ["Today", "Yesterday"].contains($0) || $0.contains(", Jan") || $0.hasSuffix("M") } == ["Today", "1:00 AM", "Yesterday", "11:59 PM", "10:59 PM", "Wednesday, Jan 13", "10:00 PM"])
+        // Nothing but the clock has changed.
+        #expect(page.nextChange(after: now) == now.addingTimeInterval(86_400))
+        #expect(texts(page, at: now.addingTimeInterval(86_400)).contains("Thursday, Jan 14"))
+    }
+
+    @Test func theClocksMayHaveChangedInBetween() throws {
+        var page = try book([entry(-86_400), entry(-60)])
+        let job = page.hear(Event(id: "", name: "shown"), now: now)
+        answer(&page, job, minutes: [-420, -480, -480], words: ["Jan 14, 2027 at 1:00\u{202F}AM", "", ""])
+        #expect(texts(page).filter { $0.hasSuffix("M") } == ["11:59 PM", "1:00 AM"])
+    }
+
+    @Test(arguments: [("15 Jan 2027, 08:00", "08:00"), ("15 Jan 2027 at 8:00 am", "8:00 AM"), ("15 ene 2027, 8:00 a. m.", "8:00 AM")])
+    func timesReadLikeTheDevices(words: String, time: String) throws {
+        var page = try book([entry(0)])
+        answer(&page, page.hear(Event(id: "", name: "shown"), now: now), minutes: [0, 0], words: [words, words])
+        #expect(texts(page).contains(time))
+    }
+
+    @Test func aDeviceThatCantSayStillShowsTheLog() throws {
+        var page = try book([entry(0)])
+        let job = page.hear(Event(id: "", name: "shown"), now: now)
+        _ = page.answer(job?.id ?? "", .failed("unsupported"), now: now)
+        #expect(texts(page).contains("8:00 AM"))
+    }
+
+    @Test func aRowSaysAllYouSaid() throws {
+        var one = GutLogEntry(type: .spicy, at: now, bristol: .six, notices: [.rushed, .cramps], dropID: "d", ate: [.coffee])
+        one.ateNote = "toast"
+        var log = GutLog(entries: [one])
+        log.show(one.id, to: ["maya"], now: now)
+        var page = LogBook(given: try given(log), now: now)
+        show(&page, minutes: 0)
+        #expect(texts(page).contains("8:00 AM · Sent to pals · 🥣 Shown to your inner bowl"))
+        #expect(texts(page).contains { $0.hasPrefix("Bristol 6: ") && $0.hasSuffix(" · \(Food.coffee.emoji) · toast") && $0.contains(GutNotice.cramps.label) })
+    }
+
+    @Test func anEmptyLogSaysWhatStartsIt() throws {
+        let page = try book([])
+        #expect(texts(page).contains("Nothing logged yet") && texts(page).contains("Your log is private. Poopalz can't read it."))
+    }
+
+    @Test func aLogItCantReadIsNeverAMadeUpOne() {
+        var page = LogBook(given: .fields(["log": "what?"]), now: now)
+        #expect(page.hear(Event(id: "", name: "shown"), now: now) == nil)
+        #expect(texts(page).contains("Your log can’t be read right now."))
+        #expect(!ids(page.page(now: now)).contains("log-add"))
+    }
+
+    @Test func oneDeletedWhileOpenGoes() throws {
+        let gone = entry(-60), stays = entry(-3600)
+        var page = try book([gone, stays])
+        // Nothing is open, so nothing goes.
+        _ = page.hear(Event(id: "how", name: "returned", value: .fields(["deleted": .flag(true)])), now: now)
+        #expect(page.log?.entries.count == 2)
+        _ = page.hear(Event(id: "log-\(gone.id.uuidString)", name: "press"), now: now)
+        guard case .open("how", let given)? = page.takeGo() else { Issue.record("it opened nothing"); return }
+        #expect(given["asking"] == .flag(false) && given["entry"]?["id"]?.text == gone.id.uuidString)
+        _ = page.hear(Event(id: "how", name: "returned"), now: now)
+        #expect(page.log?.entries.count == 2)
+        _ = page.hear(Event(id: "log-\(gone.id.uuidString)", name: "press"), now: now)
+        _ = page.hear(Event(id: "how", name: "returned", value: .fields(["deleted": .flag(true)])), now: now)
+        #expect(page.log?.entries.map(\.id) == [stays.id])
+        // So another phone's copy can't bring it back.
+        #expect(page.log?.deleted?.count == 1)
+    }
+
+    // MARK: One from earlier
+
+    @Test func oneFromEarlierGoesInItsPlace() throws {
+        var book = try book([entry(-60)]), page = EarlierPoo(given: .fields(["pals": .number(2)]), now: now)
+        show(&book, minutes: -480)
+        answer(&page, page.hear(Event(id: "", name: "shown"), now: now), minutes: [-480, -480], words: ["11:00 PM", ""])
+        #expect(texts(page).contains("Yesterday, 11:00 PM"))
+        let job = press(&page, "earlier-day-back")
+        answer(&page, job, minutes: [-480, -480], words: ["11:00 PM", ""])
+        #expect(texts(page).contains("Wednesday, Jan 13, 11:00 PM"))
+
+        _ = page.hear(Event(id: "earlier-wheel", name: "send"), now: now)
+        #expect(page.takeGo() == nil, "one stray tap would add it")
+        _ = page.hear(Event(id: "earlier-wheel", name: "pick", value: .fields(["option": .text(PooType.stanky.rawValue)])), now: now)
+        _ = press(&page, "earlier-pals")
+        _ = page.hear(Event(id: "earlier-wheel", name: "send"), now: now)
+        guard case .back(let said)? = page.takeGo() else { Issue.record("it didn't go back"); return }
+        _ = book.hear(Event(id: "earlier", name: "returned", value: said), now: now)
+        #expect(book.takeSay() == "Added to Wednesday, Jan 13")
+        #expect(book.log?.entries.map(\.type) == [.stanky, .goodOl])
+        #expect(book.log?.entries.first?.at == now.addingTimeInterval(-25 * 3600) && book.log?.entries.first?.dropID == nil)
+    }
+
+    @Test func itIsNeverLaterThanNow() {
+        var page = EarlierPoo(given: .nothing, now: now)
+        #expect(page.at == now.addingTimeInterval(-3600))
+        _ = press(&page, "earlier-day-on")
+        #expect(page.at == now)
+        let on = all(page.page(now: now)).filter { ["earlier-day-on", "earlier-hour-on", "earlier-five-on"].contains($0.id) }
+        #expect(on.count == 3 && on.allSatisfy { $0.props["disabled"] == .flag(true) })
+    }
+
+    @Test func aChangeOfMindAddsNothing() throws {
+        var page = try book([])
+        _ = page.hear(Event(id: "earlier", name: "returned"), now: now)
+        #expect(page.log?.entries.isEmpty == true && page.takeSay() == nil)
+    }
+
+    @Test func withNoPalsThereIsNobodyToShow() {
+        let page = EarlierPoo(given: .fields(["pals": .number(0)]), now: now)
+        #expect(!ids(page.page(now: now)).contains("earlier-pals"))
+    }
+
+    // MARK: Helpers
+
+    private func entry(_ seconds: Double) -> GutLogEntry { GutLogEntry(type: .goodOl, at: now.addingTimeInterval(seconds)) }
+    private func book(_ entries: [GutLogEntry]) throws -> LogBook { LogBook(given: try given(GutLog(entries: entries)), now: now) }
+    private func given(_ log: GutLog) throws -> Value { .fields(["log": try JSONDecoder().decode(Value.self, from: JSONEncoder.poopalz.encode(log))]) }
+    private func press(_ page: inout some Page, _ id: String) -> Job? { page.hear(Event(id: id, name: "press"), now: now) }
+
+    private func show(_ page: inout LogBook, minutes: Double) {
+        let count = (page.log?.entries.count ?? 0) + 1
+        answer(&page, page.hear(Event(id: "", name: "shown"), now: now), minutes: Array(repeating: minutes, count: count), words: Array(repeating: "Jan 15, 2027 at 1:00\u{202F}AM", count: count))
+    }
+
+    private func answer(_ page: inout some Page, _ job: Job?, minutes: [Double], words: [String]) {
+        guard let job, case .ask("App.Export", let input, _) = job.work else { Issue.record("it asked nothing"); return }
+        #expect(input["at"]?.list?.count == minutes.count)
+        _ = page.answer(job.id, .value(.fields(["minutes": .list(minutes.map { .number($0) }), "words": .list(words.map { .text($0) })]), bytes: []), now: now)
+    }
+
+    private func all(_ node: Node) -> [Node] { [node] + node.children.flatMap(all) }
+    private func ids(_ node: Node) -> [String] { all(node).map(\.id) }
+    private func texts(_ page: some Page, at date: Date? = nil) -> [String] {
+        all(page.page(now: date ?? now)).flatMap { node in ["text", "title"].compactMap { node.props[$0] } }.compactMap { if case .text(let text) = $0 { text } else { nil } }
+    }
+}

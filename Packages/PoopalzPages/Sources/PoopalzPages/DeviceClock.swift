@@ -1,0 +1,81 @@
+#if canImport(FoundationEssentials)
+import FoundationEssentials
+#else
+import Foundation
+#endif
+
+/// How the device's own clock reads, in the iPhone app's words. Shared code has no time zones on every platform, so it asks the
+/// device with the job `Export` describes, each time a page is shown and for each new time on it.
+struct DeviceClock {
+    /// How far ahead of UTC it is, by the time asked about.
+    private var minutes: [Date: Double] = [:]
+    private var hasAMAndPM = true
+    private var asked: [String: [Date]] = [:]
+    private var count = 0
+    /// It has answered, or said it can't. Until then, a day could be the wrong one.
+    private(set) var isKnown = false
+
+    mutating func ask(about dates: [Date]) -> Job {
+        count += 1
+        let id = "clock-\(count)"
+        asked[id] = dates
+        return Job(id: id, work: .ask(kind: "App.Export", input: .fields(["do": "times", "at": .list(dates.map { .number(($0.timeIntervalSince1970 * 1000).rounded()) })])))
+    }
+
+    mutating func answer(_ id: String, _ outcome: Outcome) {
+        guard let dates = asked.removeValue(forKey: id) else { return }
+        isKnown = true
+        guard case .value(let said, _) = outcome, let all = said["minutes"]?.list?.compactMap(\.number), all.count == dates.count else { return }
+        for (date, ahead) in zip(dates, all) { minutes[date] = ahead }
+        if let words = said["words"]?.list?.compactMap(\.text), !words.isEmpty { hasAMAndPM = words.contains(where: Self.saysAMOrPM) }
+    }
+
+    /// Such as "6:25 AM", "6:25am" or "6:25 a. m.".
+    private static func saysAMOrPM(_ words: String) -> Bool {
+        words.lowercased().filter { $0 != "." && !$0.isWhitespace }.split { !$0.isLetter }.contains { $0 == "am" || $0 == "pm" }
+    }
+
+    /// Notes what another page heard about one time.
+    mutating func note(_ ahead: Double, at date: Date) { minutes[date] = ahead }
+
+    /// What it said about this time, or about the nearest one it was asked about.
+    func minutes(at date: Date) -> Double {
+        minutes[date] ?? minutes.min { abs($0.key.timeIntervalSince(date)) < abs($1.key.timeIntervalSince(date)) }?.value ?? 0
+    }
+
+    private func local(_ date: Date) -> Double { date.timeIntervalSince1970 + minutes(at: date) * 60 }
+
+    /// The day it was, counted from 1 January 1970.
+    func day(of date: Date) -> Int { Int((local(date) / 86_400).rounded(.down)) }
+
+    /// When the day after this one begins.
+    func midnight(after date: Date) -> Date { date.addingTimeInterval(Double(day(of: date) + 1) * 86_400 - local(date)) }
+
+    /// Such as "6:25 AM", or "06:25" on a clock without them.
+    func time(of date: Date) -> String {
+        let minute = Int((local(date) / 60).rounded(.down)) - day(of: date) * 1440
+        let hour = minute / 60, past = minute % 60 < 10 ? "0\(minute % 60)" : "\(minute % 60)"
+        guard hasAMAndPM else { return "\(hour < 10 ? "0" : "")\(hour):\(past)" }
+        return "\((hour + 11) % 12 + 1):\(past) \(hour < 12 ? "AM" : "PM")"
+    }
+
+    /// "Today", "Yesterday", then the weekday and date.
+    func title(of date: Date, asOf now: Date) -> String {
+        let day = day(of: date)
+        switch self.day(of: now) - day {
+        case 0: return "Today"
+        case 1: return "Yesterday"
+        default:
+            let parts = Self.calendar.dateComponents([.weekday, .month, .day], from: Date(timeIntervalSince1970: Double(day) * 86_400))
+            return "\(Self.weekdays[(parts.weekday ?? 1) - 1]), \(Self.months[(parts.month ?? 1) - 1]) \(parts.day ?? 1)"
+        }
+    }
+
+    private static let calendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        return calendar
+    }()
+    private static let weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+    private static let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+}
