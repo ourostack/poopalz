@@ -1,1 +1,1 @@
-Nobody needs telling: the health page now says what the privacy page already did, that what you throw in the live loo is often the kind you dropped. Nothing is newly kept, used or shared.
+Nobody needs telling: the health page now says what the privacy page already did, that what you throw in the live loo is often the kind you dropped. The privacy page now says rightly which invites can outlast a deleted account: ones you never accepted, for up to 90 days. Nothing is newly kept, used or shared.
