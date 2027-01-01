@@ -118,6 +118,15 @@ import Testing
         #expect(titles(page)[0] == "Now let it run")
     }
 
+    @Test func aLinkOpensFirstRunsVersion() {
+        var page = PoopingAsk(given: .nothing, now: now)
+        let job = page.hear(Event(id: "pooping", name: "shown", value: .fields(["firstRun": .text("yes")])), now: now)
+        answer(&page, .shows, job: job)
+        #expect(titles(page) == ["One last thing: “pooping?”", "Set it up"])
+        answer(&page, .shows, job: shown(&page, ran: "yes"), showed: true)
+        #expect(titles(page)[0] == "It runs! Is Automation on?")
+    }
+
     private func opened(firstRun: Bool = false) -> PoopingAsk {
         var page = PoopingAsk(given: firstRun ? .fields(["firstRun": .flag(true)]) : .nothing, now: now)
         _ = shown(&page)
