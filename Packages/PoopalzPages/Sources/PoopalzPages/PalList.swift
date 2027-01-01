@@ -43,7 +43,7 @@ struct PalList: Page {
                     Node("Heading", "pals-inviter-title", ["text": "Add a pal?", "level": 2]),
                     Node("Text", "pals-inviter-words", ["text": .text("\(from.name)\(from.handle.map { " (@\($0))" } ?? "") sent you their link. You'll each know when the other one goes.")]),
                     Node("Stack", "pals-inviter-buttons", ["direction": "horizontal", "gap": "small"], [
-                        Node("Screen.Button", "pals-inviter-yes", ["label": "Add pal", "@label": .text("Add \(from.name)")]),
+                        Node("Screen.Button", "pals-inviter-yes", ["label": "Add pal", "@label": .text("Add pal, \(from.name)")]),
                         Node("Screen.Button", "pals-inviter-no", ["label": "Not now", "@label": .text("Not now, \(from.name)"), "variant": "plain"]),
                     ]),
                 ])
@@ -65,7 +65,7 @@ struct PalList: Page {
             ]),
             section("invited", "Who you've invited", invited.map { person in
                 row("invited-\(person.id)", person.name, words(person.status, now: now), person.invite == nil || person.status == .pals ? [] : [
-                    Node("Screen.Button", Self.takeBackID(person), ["label": "Take it back", "@label": .text("Take back \(person.name)'s invite"), "variant": "plain"]),
+                    Node("Screen.Button", Self.takeBackID(person), ["label": "Take it back", "@label": .text("Take it back from \(person.name)"), "variant": "plain"]),
                 ])
             }),
             section("suggestions", "You might know", suggestions.map { person in

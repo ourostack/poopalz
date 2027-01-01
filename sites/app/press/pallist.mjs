@@ -43,6 +43,6 @@ export default async function ({ page, see, picture }) {
   await page.goto("/pals?invite=zoe4you");
   await hear("Zoe (@zoeology) sent you their link. You'll each know when the other one goes.");
   await picture("invited");
-  await press("Add Zoe");
+  await press("Add pal, Zoe");
   await hear("Zoe is your pal now 🙌");
 }

@@ -123,7 +123,7 @@ public class PalListTest {
 
             open("pals?invite=zoe4you", "Add a pal?");
             picture(look + "-invited");
-            press("Add Zoe");
+            press("Add pal, Zoe");
             see("Your pals (3)");
         }
     }

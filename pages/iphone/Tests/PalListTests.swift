@@ -48,7 +48,7 @@ import XCTest
         open("pals?invite=zoe4you")
         see("Add a pal?")
         picture("\(look)-invited")
-        press("Add Zoe")
+        press("Add pal, Zoe")
         see("Your pals (3)")
     }
 

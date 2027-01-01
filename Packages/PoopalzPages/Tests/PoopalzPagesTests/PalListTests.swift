@@ -21,7 +21,7 @@ import Testing
         func names(_ node: Node) -> [Prop] { [node.props["@label"]].compactMap(\.self) + node.children.flatMap(names) }
         #expect(names(PalList(given: .nothing, now: now).page(now: now)) == [
             "Be pals with Noa", "Not now, Noa", "More about Noa", "Be pals with Kim", "Not now, Kim", "More about Kim", "More about Felix", "More about Maya",
-            "Take back Sam's invite", "Take back Ivy's invite", "Add Lee", "Hide Lee", "Turn off finding me",
+            "Take it back from Sam", "Take it back from Ivy", "Add Lee", "Hide Lee", "Turn off finding me",
         ])
     }
 
