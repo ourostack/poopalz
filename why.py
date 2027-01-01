@@ -17,7 +17,7 @@ sub("Poopalz/Design/TimeAgo.swift", [
 sub("Poopalz/Features/Wheel/WheelScreen.swift", [
     ("        held.wrappedValue = foot\n", '        held.wrappedValue = foot\n        why("send")\n'),
     ("            withAnimation(.smooth, completionCriteria: .removed) {\n", '            why("loo")\n            withAnimation(.smooth, completionCriteria: .removed) {\n'),
-    ("                    held.wrappedValue = nil\n", '                    why("release")\n                    held.wrappedValue = nil\n'),
+    ("        held.wrappedValue = nil\n", '        why("release")\n        held.wrappedValue = nil\n'),
     ("            } completion: {\n", '            } completion: {\n                why("signal")\n'),
 ])
 sub("PoopalzUITests/FeelUITests.swift", [
