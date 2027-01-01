@@ -17,8 +17,13 @@ struct FakeHost {
     var last: [String: Any] = [:]
     var tree: [String: Any] = [:]
     var job: Asked?
+    /// The phone's settings, and its `pings`. `says` is what somebody answers to its own question; without it, the question stays up.
+    var phone: [String: Value] = [:]
 
-    init(_ path: String = "signin") throws { try tell(["type": "start", "link": "https://app.poopalz.com/\(path)"]) }
+    init(_ path: String = "signin", phone: [String: Value] = [:]) throws {
+        self.phone = phone
+        try tell(["type": "start", "link": "https://app.poopalz.com/\(path)"])
+    }
 
     /// Asked for a code by email, which has gone.
     static func atCode(_ path: String = "signin") throws -> FakeHost {
@@ -62,11 +67,32 @@ struct FakeHost {
         let reply = try brain.reply(to: Packet(json: json, bytes: bytes))
         last = try #require(try JSONSerialization.jsonObject(with: reply.json) as? [String: Any])
         tree = try #require(last["tree"] as? [String: Any])
-        let asked = (last["jobs"] as? [[String: Any]])?.first
-        job = try asked.map { asked in
-            let input = try #require(asked["input"] as? [String: Any])
-            return Asked(id: try #require(asked["id"] as? String), kind: try #require(asked["kind"] as? String), url: input["url"] as? String,
-                         body: (input["body"] as? Int).map { reply.bytes[$0] })
+        let jobs = last["jobs"] as? [[String: Any]] ?? []
+        job = nil
+        for asked in jobs {
+            let input = try #require(asked["input"] as? [String: Any]), id = try #require(asked["id"] as? String), kind = try #require(asked["kind"] as? String)
+            if let said = phoneSays(kind, input) {
+                try tell(["type": "answer", "id": id, "result": said])
+            } else if job == nil {
+                job = Asked(id: id, kind: kind, url: input["url"] as? String, body: (input["body"] as? Int).map { reply.bytes[$0] })
+            }
+        }
+    }
+
+    /// Settings and pings are answered at once, as a phone does. The rest is for the test to answer.
+    private mutating func phoneSays(_ kind: String, _ input: [String: Any]) -> [String: Any]? {
+        switch (kind, input["key"] as? String) {
+        case ("setting-read", let key?): return phone[key]?.flag.map { ["ok": true, "value": $0] } ?? ["ok": false, "error": "missing"]
+        case ("setting-write", let key?):
+            phone[key] = (input["value"] as? Bool).map(Value.flag) ?? .nothing
+            return ["ok": true, "value": NSNull()]
+        case ("App.Pings", _):
+            guard let pings = phone["pings"]?.text else { return ["ok": false, "error": "unsupported"] }
+            guard input["do"] as? String == "ask" else { return ["ok": true, "value": ["pings": pings]] }
+            guard let says = phone["says"] else { return nil }
+            phone["pings"] = says
+            return ["ok": true, "value": ["pings": says.text ?? ""]]
+        default: return nil
         }
     }
 

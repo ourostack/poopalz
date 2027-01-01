@@ -9,8 +9,8 @@ import Testing
     private static let gone = #"{"error":{"code":"invite_not_found","message":"That invite is gone."}}"#
 
     /// Somebody new who has just made their account.
-    private static func joined(_ path: String = "hello", invite: String? = nil, answer: String = #"{"token":"made-up"}"#) throws -> FakeHost {
-        var it = try FakeHost(path)
+    private static func joined(_ path: String = "hello", invite: String? = nil, answer: String = #"{"token":"made-up"}"#, phone: [String: Value] = [:]) throws -> FakeHost {
+        var it = try FakeHost(path, phone: phone)
         if let invite { try it.answer(200, invite) }
         try it.press("hello-start")
         try it.askForCode()
@@ -273,6 +273,90 @@ import Testing
         // Only an iPhone can do that.
         try it.fail("unsupported")
         #expect(it.words.contains("To all 2 pals"))
+    }
+
+    // MARK: Pings
+
+    private static let duo = #"{"pals":[\#(noa)],"requests":[],"asked":[]}"#
+    private static let question = "Want to know when Noa drops one?"
+
+    private static func paired(_ phone: [String: Value]) throws -> FakeHost {
+        var it = try joined(phone: phone)
+        try it.answer(200, duo)
+        return it
+    }
+
+    @Test(arguments: ["on", "off"]) func aYesAsksThePhoneAndGoesOnWhateverItSays(says: String) throws {
+        var it = try Self.paired(["pings": "neverAsked", "says": .text(says)])
+        #expect(it.words.contains(Self.question) && !it.words.contains("Let's go"))
+        try it.press("pings-yes")
+        #expect(it.phone["pings"] == .text(says) && it.phone["poopalz.pushAsked"] == .flag(true))
+        #expect(it.job?.kind == "App.Pooping")
+    }
+
+    @Test func notNowIsKeptAndGoesOn() throws {
+        var it = try Self.paired(["pings": "neverAsked"])
+        try it.press("pings-no")
+        #expect(it.phone["pings"] == "neverAsked" && it.phone["poopalz.pushAsked"] == .flag(true))
+        #expect(it.phone["poopalz.pushAskedAtDrop"] == nil)
+        #expect(it.job?.kind == "App.Pooping")
+    }
+
+    @Test func thePageHoldsStillWhileThePhoneAsksAndStillHasAWayOn() throws {
+        var it = try Self.paired(["pings": "neverAsked"])
+        try it.press("pings-yes")
+        #expect(it.words.contains(Self.question) && it.prop("pings-yes", "busy") as? Bool == true)
+        let asks = try #require(it.job)
+        #expect(asks.kind == "App.Pings")
+        try it.press("pings-no")
+        #expect(it.job?.kind == "App.Pooping")
+        try it.fail("unsupported")
+        #expect(it.words.contains("To all 2 pals"))
+        try it.tell(["type": "answer", "id": asks.id, "result": ["ok": true, "value": ["pings": "on"]]])
+        #expect(it.words.contains("To all 2 pals"))
+    }
+
+    @Test(arguments: [["pings": "on"], ["pings": "off"], [:], ["pings": "neverAsked", "poopalz.pushAsked": .flag(true)]] as [[String: Value]])
+    func nobodyIsAskedWhoWasOrWhereThereAreNone(phone: [String: Value]) throws {
+        let it = try Self.paired(phone)
+        #expect(!it.words.contains(Self.question) && it.words.contains("Let's go"))
+        var back = try FakeHost("hello", phone: phone)
+        try back.comeBack()
+        #expect(back.words.contains("To all 2 pals"))
+    }
+
+    @Test func somebodyYouAskedIsAReasonToo() throws {
+        var it = try Self.joined(phone: ["pings": "neverAsked", "says": "on"])
+        try it.answer(200, Self.nobody)
+        #expect(!it.words.contains("Yes, ping me"))
+        try it.press("pal-another")
+        try it.type("@noa", in: "pal-code")
+        try it.press("pal-add")
+        try it.answer(202, #"{"asked":{"name":"Noa","handle":"noa"}}"#)
+        #expect(it.words.contains("Want to know when Noa says yes?"))
+        try it.press("pings-yes")
+        #expect(!it.words.contains("Yes, ping me") && it.words.contains("You've asked"))
+        try it.open("hello")
+        try it.answer(200, Self.duo)
+        #expect(it.words.contains("You and Noa are a duo!") && !it.words.contains(Self.question))
+    }
+
+    @Test(arguments: ["pings-yes", "pings-no"]) func somebodyComingBackIsAskedBeforeTheWheel(_ button: String) throws {
+        var it = try FakeHost("hello", phone: ["pings": "neverAsked", "says": "on"])
+        try it.comeBack()
+        #expect(it.words.contains("Want to know when your pals poo?"))
+        try it.press(button)
+        #expect(it.phone["pings"] == (button == "pings-yes" ? "on" : "neverAsked"))
+        #expect(it.words.contains("To all 2 pals"))
+    }
+
+    @Test func aBrokenInviteIsReadBeforeSomebodyComingBackGoesOn() throws {
+        var it = try FakeHost("hello", phone: ["pings": "neverAsked"])
+        try it.comeBack()
+        try it.open("hello?invite=!")
+        #expect(it.words.contains("This invite has gone down the drain"))
+        try it.press("hello-dead-close")
+        #expect(it.words.contains("Want to know when your pals poo?"))
     }
 
     @Test func madeUpPeopleNeverReachTheServer() throws {

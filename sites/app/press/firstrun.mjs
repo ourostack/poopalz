@@ -9,6 +9,11 @@ export default async function ({ page, picture }) {
     await page.getByRole("button", { name, exact: true }).click();
   };
 
+  // A browser with nobody at it says no to pings by itself, so somebody who hasn't been asked, and then says yes, stands in.
+  await page.addInitScript(() => {
+    let said = "default";
+    window.Notification = { get permission() { return said; }, requestPermission: async () => { window.asked = navigator.userActivation.isActive; return said = "granted"; } };
+  });
   // Made-up people, so nobody signs in to the real server.
   await page.goto("/hello?step=pal");
   await see("Who's your number two?");
@@ -16,7 +21,9 @@ export default async function ({ page, picture }) {
   await picture("pal");
   await press("Be pals with Noa");
   await see("You and Noa are a duo!");
+  await see("Want to know when Noa drops one?");
   await picture("duo");
-  await press("Let's go");
+  await press("Yes, ping me");
+  await page.waitForFunction(() => window.asked === true);
   await words("You and Noa are a duo!").waitFor({ state: "detached" });
 }

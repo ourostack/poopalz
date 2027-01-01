@@ -10,6 +10,8 @@ import androidx.test.uiautomator.Until;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
+import java.util.regex.Pattern;
+
 @RunWith(AndroidJUnit4.class)
 public class FirstRunTest {
     private final UiDevice phone = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation());
@@ -44,11 +46,15 @@ public class FirstRunTest {
             assertTrue("never saw Be pals with Noa", phone.wait(Until.hasObject(By.desc("Be pals with Noa")), 10_000));
             phone.findObject(By.desc("Be pals with Noa")).click();
             see("You and Noa are a duo!");
+            see("Want to know when Noa drops one?");
+            see("Not now");
             picture(look + "-duo");
             // A button that has just turned into another one does nothing for a second.
             Thread.sleep(1_000);
-            press("Let's go");
-            assertTrue("Let's go stayed on the page", phone.wait(Until.gone(By.text("You and Noa are a duo!")), 30_000));
+            press("Yes, ping me");
+            assertTrue("Android never asked", phone.wait(Until.hasObject(By.res(Pattern.compile(".*:id/permission_allow_button"))), 30_000));
+            phone.findObject(By.res(Pattern.compile(".*:id/permission_allow_button"))).click();
+            assertTrue("it stayed on the page", phone.wait(Until.gone(By.text("You and Noa are a duo!")), 30_000));
             // The app counts a start soon after the last as a bad one, and won't open after two, so the next is a new install.
             phone.executeShellCommand("pm clear com.poopalz.pages");
         }
