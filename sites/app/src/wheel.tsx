@@ -19,7 +19,7 @@ function slice(width: number) {
   return `M${-x * outer} ${y * outer}A${outer} ${outer} 0 0 1 ${x * outer} ${y * outer}L${x * inner} ${y * inner}A${inner} ${inner} 0 0 0 ${-x * inner} ${y * inner}Z`;
 }
 
-/** `App.Wheel` in pages/parts/parts.json, as Poopalz/Features/Wheel/PooWheel.swift turns and draws it. */
+/** `App.Wheel` in pages/parts/App.Wheel.json, as Poopalz/Features/Wheel/PooWheel.swift turns and draws it. */
 export function Wheel({ node, emit }: OuroScreenPartProps) {
   const { label, options, names, marks, tags, fills, chosen, action, prompt, poo: owner, alone } = node.props as Record<"options" | "names" | "marks" | "tags" | "fills", string[]> & Record<"label" | "chosen" | "action", string> & { prompt?: string; poo?: string; alone?: boolean };
   const count = options.length;

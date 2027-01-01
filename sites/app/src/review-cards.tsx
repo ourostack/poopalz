@@ -6,7 +6,7 @@ interface Card { mark: string; title: string; words: string; fill: string }
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const cardShape = "min-h-[min(28rem,60svh)] w-full shrink-0 snap-center snap-always rounded-[2rem] p-6";
 
-/** `App.ReviewCards` in pages/parts/parts.json, as Poopalz/Features/Me/ReviewSheet.swift draws it. */
+/** `App.ReviewCards` in pages/parts/App.ReviewCards.json, as Poopalz/Features/Me/ReviewSheet.swift draws it. */
 export function ReviewCards({ node }: OuroScreenPartProps) {
   const { label, marks, titles, words, fills, footer, share, picture, places, private: kept, spotWords } = node.props as Record<"marks" | "titles" | "words" | "fills", string[]> & Record<"label" | "footer" | "share" | "picture", string> & { places?: string; private?: string; spotWords?: string[] };
   const cards = titles.map((title, index): Card => ({ title, mark: marks[index]!, words: words[index]!, fill: fills[index]! }));

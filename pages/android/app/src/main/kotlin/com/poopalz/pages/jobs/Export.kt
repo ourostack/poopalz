@@ -9,6 +9,7 @@ import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.text.format.DateFormat
 import androidx.core.content.FileProvider
+import bot.ouro.ui.app.OuroAppJobScope
 import bot.ouro.ui.app.OuroJobFailed
 import bot.ouro.ui.app.OuroJobFailure
 import java.io.File
@@ -23,8 +24,8 @@ import kotlinx.coroutines.withContext
  * Makes the files the Export page asks for, and hands them to Android's share sheet. What it can ask, and what comes back, is at
  * the top of `Export.swift`.
  */
-object Exporting {
-    suspend fun answer(context: Context, input: Any?): Any? {
+object Export : PageJob {
+    override suspend fun OuroAppJobScope.answer(context: Context, input: Any?): Any? {
         val asked = input as? Map<*, *> ?: throw OuroJobFailed(OuroJobFailure.Unsupported)
         return when (asked["do"]) {
             "times" -> times(context, numbers(asked["at"]))
@@ -33,6 +34,9 @@ object Exporting {
             else -> throw OuroJobFailed(OuroJobFailure.Unsupported)
         }
     }
+
+    // Not as the process starts, because one may start only to let another app read the file.
+    override fun opened(context: Context) = forget(context)
 
     private fun times(context: Context, all: List<Double>): Map<String, Any> {
         val (day, time) = DateFormat.getMediumDateFormat(context) to DateFormat.getTimeFormat(context)
@@ -88,7 +92,7 @@ object Exporting {
     private fun folder(context: Context) = File(context.cacheDir, "export")
 
     /** Deletes the last export, which holds the whole log. */
-    fun forget(context: Context) {
+    private fun forget(context: Context) {
         folder(context).deleteRecursively()
     }
 

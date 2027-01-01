@@ -1,10 +1,21 @@
-import { createContext, useContext, useEffect, useRef, useState, type PointerEvent, type RefObject } from "react";
-import type { AskPoo, Poo } from "./brain";
+import { useContext, useEffect, useRef, useState, type PointerEvent, type RefObject } from "react";
+import { DrawContext } from "./draw";
 
-/** Tells the poo in the wheel what happened. `PooStage` in Packages/PoopalzPages decides what he makes of it. */
-export const PooContext = createContext<AskPoo>(() => {
-  throw new Error("There's no PooContext round the wheel.");
-});
+/** The poo in the wheel, as `PooStage` in Packages/PoopalzPages has him. */
+interface Poo {
+  state: {
+    says: string;
+    /** How many things he has said, so the same words again are new. */
+    sayings: number;
+    /** What a screen reader calls him. */
+    spoken: string;
+    thumps: number;
+    /** Seconds until he needs drawing again, or never while he's asleep. */
+    next?: number;
+  };
+  words: string[];
+  numbers: Float32Array;
+}
 
 const cream = "#fcf5eb";
 /** The canvas's width, in the hundredths of the window's radius that he's drawn in, with room round the window for its frame. */
@@ -26,13 +37,19 @@ interface OnStage {
 
 /** Keeps him going while he's on the screen. Without an `owner` there's nobody in the wheel, and nothing here does anything. */
 export function usePoo(owner: string | undefined, isAlone: boolean, kind: () => string): OnStage {
-  const ask = useContext(PooContext);
+  const swift = useContext(DrawContext)!;
   const canvas = useRef<HTMLCanvasElement>(null);
   const [{ says, sayings, spoken }, setSaid] = useState({ says: "", sayings: 0, spoken: "Your poo." });
   const isOn = useRef(false);
   const next = useRef<{ frame?: number; timer?: ReturnType<typeof setTimeout> }>({});
   const landing = useRef<{ kind: string; timer: ReturnType<typeof setTimeout> | undefined } | null>(null);
   const thumps = useRef<number | undefined>(undefined);
+
+  /** Tells him what happened, and gets how he is. */
+  function ask(message: Record<string, unknown>): Poo {
+    const { json, bytes: [numbers] } = swift("poo", { now: Date.now() / 1000, ...message });
+    return { ...(JSON.parse(json) as Omit<Poo, "numbers">), numbers: new Float32Array(numbers!.buffer) };
+  }
 
   function rest() {
     cancelAnimationFrame(next.current.frame ?? 0);

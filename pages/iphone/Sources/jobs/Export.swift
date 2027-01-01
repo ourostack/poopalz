@@ -3,12 +3,10 @@ import UIKit
 
 /// Makes the files the Export page asks for, and hands them to the share sheet. What it can ask, and what comes back, is at the top
 /// of `Export.swift`.
-@MainActor enum Exporting {
-    static func add(to jobs: inout OuroAppJobs) {
-        jobs.kind("App.Export") { try await answer($0) }
-    }
+@MainActor enum Export: PageJob {
+    static func started(open: @escaping @MainActor (URL) -> Void) { forget() }
 
-    private static func answer(_ input: OuroAppValue) async throws -> OuroAppValue {
+    static func answer(_ input: OuroAppValue) async throws -> OuroAppValue {
         switch input["do"]?.string {
         case "times": return times((input["at"]?.array ?? []).compactMap(\.number))
         case "csv": try share(Data((input["text"]?.string ?? "").utf8), as: input["name"]?.string)
