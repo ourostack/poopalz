@@ -88,7 +88,7 @@ public class WheelTest {
             picture(look + "-picking");
             press("Done");
             for (int tries = 0; tries < 6 && !phone.hasObject(By.desc("Send, with #stanky")); tries++) phone.swipe(20, phone.getDisplayHeight() * 2 / 5, 20, phone.getDisplayHeight() * 3 / 5, 20);
-            sees("Send, with #stanky");
+            Still.wait(phone, By.desc("Send, with #stanky"));
             phone.findObject(By.desc("Send, with #stanky")).click();
             press("Flush 🚽");
             see("Want to know when your pals poo?");
