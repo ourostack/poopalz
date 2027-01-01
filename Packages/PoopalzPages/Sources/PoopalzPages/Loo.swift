@@ -116,7 +116,7 @@ struct Loo: Page {
         landed = isBrewing
         (people[place].kind, people[place].poo) = (kind, kind != .warning)
         told = landed && pals > 0 ? "Your pals can see how it ended." : Self.sent(to: pals)
-        say = landed ? told : "\(pals > 0 ? "Dropped" : "Logged"). \(told ?? "")"
+        say = landed ? told : "Dropped. \(told ?? "")"
         let pooping = people.filter { $0.poo && !$0.asleep }.sorted { $0.seat < $1.seat }
         // With one brewing you hear of others who are already at it, but at a pal's you saw them before.
         if pooping.count > 1, !isBrewing || host == nil {
