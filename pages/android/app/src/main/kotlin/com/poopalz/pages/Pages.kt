@@ -51,7 +51,7 @@ private fun framed(packet: OuroPacket): ByteArray {
     return all.array()
 }
 
-private fun unframed(framed: ByteArray): OuroPacket {
+internal fun unframed(framed: ByteArray): OuroPacket {
     val all = ByteBuffer.wrap(framed).order(ByteOrder.LITTLE_ENDIAN)
     val parts = buildList { while (all.hasRemaining()) add(ByteArray(all.getInt()).also { all.get(it) }) }
     return OuroPacket(parts.first().decodeToString(), parts.drop(1))

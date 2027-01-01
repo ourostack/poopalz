@@ -7,7 +7,7 @@ somebody hears. None of it happens once a newer commit is getting a run of its o
 
     again.py <owner/repo> <run id> <attempt>    needs main's history and tags: actions/checkout with fetch-depth: 0
     again.py <owner/repo> out                   closes that issue once a build has every commit it names
-    again.py <owner/repo> ahead                 stops a run that has failed and only waits for Macs, when a newer commit waits behind it
+    again.py <owner/repo> ahead                 stops a run that has failed, when a newer commit waits behind it
 """
 import pathlib, re, subprocess, sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # python3 -I leaves this folder out.
@@ -118,8 +118,9 @@ def newer(repo, sha, half):
 
 def holds_up(jobs, newer):
     """Can this unfinished run no longer lead to a build, while a newer commit waits for it to end? newer(half): does that
-    commit get this half of CI for itself? A tour that passed here still counts once the run is stopped (pick.halves)."""
-    if any(j["status"] == "in_progress" for j in jobs) or all(j["status"] == "completed" for j in jobs): return False
+    commit get this half of CI for itself? A tour that passed here still counts once the run is stopped (pick.halves), so one
+    that has its Mac may finish. Anything else at work can't change the answer, and took main up to two more hours."""
+    if any(pick.is_tour(j) and j["status"] == "in_progress" for j in jobs) or all(j["status"] == "completed" for j in jobs): return False
     if not any(j["name"] == pick.PHONE and j["conclusion"] != "skipped" for j in jobs): return False
     if not any(j["conclusion"] in ("failure", "timed_out") for j in jobs if not pick.is_tour(j) and j["name"] != pick.ASKS): return False
     toured = any(pick.is_tour(j) and j["conclusion"] != "skipped" for j in jobs)

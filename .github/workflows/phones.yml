@@ -15,7 +15,7 @@ on:
       ref:
         description: The branch or commit whose phone/build.sh makes phone/app.apk and phone/test.apk, or phone/test.zip for an iPhone. Needed when you pick a phone.
       results:
-        description: The gs:// place an earlier run printed. Fetches that run's answer and starts no phone. Pick the same phone again.
+        description: The matrix-... name or gs:// place an earlier run printed. Fetches that run's answer and starts no phone. The name also gets Test Lab's reason when a test never started. Pick the same phone again.
 
 permissions:
   contents: read
@@ -111,7 +111,27 @@ jobs:
           RESULTS: ${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           set -euo pipefail
-          code=0 tries=1 where=$EARLIER
+          code=0 tries=1 where=$EARLIER matrix=
+          ask() {
+            curl -sSf -H "Authorization: Bearer $(gcloud auth print-access-token)" \
+              "https://testing.googleapis.com/v1/projects/poopalz/testMatrices/$matrix" > matrix.json
+          }
+          # When an app never starts, gcloud says only "Test failed to run". The reason is in here.
+          explain() {
+            [ -n "$matrix" ] && ask || return 0
+            local quiet
+            quiet=$(uuidgen)
+            echo "::stop-commands::$quiet"
+            echo "What Test Lab said about $matrix:"
+            jq '{state, outcomeSummary, invalidMatrixDetails, extendedInvalidMatrixDetails, tests: [.testExecutions[]? | {state, testDetails}]}' matrix.json || true
+            echo "::$quiet::"
+          }
+          if [[ "$EARLIER" =~ ^matrix-[a-z0-9]+$ ]]; then
+            matrix=$EARLIER
+            ask
+            where=$(jq -er .resultStorage.googleCloudStorage.gcsPath matrix.json)
+            where=${where%/}
+          fi
           answer=instrumentation.results said='^PHONE ' passed='^OK [(]'
           if [ "$PHONE" = iphonese3 ]; then answer=xcodebuild_output.log said='PHONE |Test .* (passed|failed|skipped)|Test run with' passed='TEST (EXECUTE )?SUCCEEDED'; fi
           if [ -z "$where" ]; then
@@ -126,13 +146,14 @@ jobs:
             bucket=$(grep -oE 'storage/browser/[a-z0-9._-]+' run.txt | head -1 | cut -d/ -f3) || true
             [ -n "$bucket" ] || { echo "::error::gcloud stopped with $code before naming a bucket"; exit 1; }
             where="gs://$bucket/$RESULTS"
+            matrix=$(grep -oE 'matrix-[a-z0-9]+' run.txt | head -1) || true
             # Any other code can mean gcloud gave up asking while the phone was still running, so its answer is still to come.
             case "$code" in 0|10|15|18|19|20) ;; *) tries=30 ;; esac
           fi
           echo "Results: $where" | tee -a "$GITHUB_STEP_SUMMARY"
           until gcloud storage cp "$where/**/$answer" results.txt; do
             tries=$((tries - 1))
-            [ "$tries" -gt 0 ] || { gcloud storage ls "$where/**" || true; echo "::error::No answer at $where yet; gcloud ended with $code. Start this again with that as results to look later."; exit 1; }
+            [ "$tries" -gt 0 ] || { gcloud storage ls "$where/**" || true; explain; echo "::error::No answer at $where yet; gcloud ended with $code. Start this again with that as results to look later."; exit 1; }
             sleep 60
           done
           grep -aE "$said" results.txt > said.txt || { echo "::error::The phone sent no PHONE lines"; [ "$code" != 0 ] || code=1; }
@@ -145,5 +166,6 @@ jobs:
           [ "$code" = 0 ] || tail -n 80 results.txt
           echo "::$quiet::"
           { echo '```'; cat said.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          [ "$code" = 0 ] || explain
           [ "$code" = 0 ] || echo "::error::Ended with $code (10 a test failed, 15 no verdict, 18 this phone can't run it, 19 cancelled, 20 Google's fault); what the phone said is above"
           exit "$code"

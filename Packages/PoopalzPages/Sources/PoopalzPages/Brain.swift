@@ -182,7 +182,9 @@ public struct Brain {
 
     private func outcome(of work: Job.Work, _ result: Message.Result?, _ bytes: [Data]) -> Outcome {
         func given(_ place: Value?) -> Data? { place?.number.flatMap { Int(exactly: $0) }.flatMap { bytes.indices.contains($0) ? bytes[$0] : nil } }
-        guard let value = result?.value else { return .failed(result?.error ?? "refused") }
+        guard let result, result.error == nil else { return .failed(result?.error ?? "refused") }
+        // A save that worked answers with null, which decodes as no value.
+        let value = result.value ?? .nothing
         switch work {
         case .random: return given(value).map(Outcome.bytes) ?? .failed("refused")
         case .post:

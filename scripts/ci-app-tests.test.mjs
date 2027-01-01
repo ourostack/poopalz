@@ -10,7 +10,7 @@ import test from "node:test";
 const step = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8")
   .match(/- name: Test\n {8}run: \|\n((?: {10}.*\n|\n)+)/)[1].replace(/^ {10}/gm, "");
 const xcode = `
-xcodebuild() { echo >> runs; mkdir -p build/Test.xcresult; [ "$(wc -l < runs)" -gt 1 ]; }
+xcodebuild() { echo "$*" >> runs; mkdir -p build/Test.xcresult; [ "$(wc -l < runs)" -gt 1 ]; }
 xcrun() { case "$*" in *"test-results summary"*) cat summary.json;; *"test-results tests"*) cat tests.json;; esac; }
 export -f xcrun
 `;
@@ -22,13 +22,16 @@ function run(...reasons) {
     testFailures: reasons.map((failureText) => ({ failureText, targetName: "PoopalzUITests", testIdentifierString: "DuoUITests/testAddAPalCoversNothing()" })),
   }));
   writeFileSync(path.join(cwd, "tests.json"), JSON.stringify({
-    testNodes: [{ nodeType: "Test Suite", name: "DuoUITests", result: "Failed", children: [
-      { nodeType: "Test Case", name: "testAddAPalCoversNothing()", result: "Failed", children: reasons.map((reason) => ({ nodeType: "Failure Message", name: `DuoUITests.swift:42: ${reason}`, result: "Failed" })) },
-      { nodeType: "Test Case", name: "testFine()", result: "Passed" },
+    testNodes: [{ nodeType: "UI test bundle", name: "PoopalzUITests", result: "Failed", children: [
+      { nodeType: "Test Case", name: "testAddAPalCoversNothing()", nodeIdentifier: "DuoUITests/testAddAPalCoversNothing()", result: "Failed", children: reasons.map((reason) => ({ nodeType: "Failure Message", name: `DuoUITests.swift:42: ${reason}`, result: "Failed" })) },
+      { nodeType: "Test Case", name: "testFine()", nodeIdentifier: "DuoUITests/testFine()", result: "Passed" },
+    ] }, { nodeType: "Unit test bundle", name: "PoopalzTests", result: "Passed", children: [
+      { nodeType: "Test Case", name: "quick()", nodeIdentifier: "ClockTests/quick()", result: "Passed" },
     ] }],
   }));
   const { status, stdout, stderr } = spawnSync("bash", ["-c", xcode + step], { cwd, encoding: "utf8", env: { ...process.env, RUNNER_TEMP: cwd, SIM: "a-phone" } });
-  return { passed: status === 0, runs: readFileSync(path.join(cwd, "runs"), "utf8").length, said: stdout + stderr };
+  const asked = readFileSync(path.join(cwd, "runs"), "utf8").trim().split("\n");
+  return { passed: status === 0, runs: asked.length, skipped: asked.map((args) => args.match(/-skip-testing:\S+/g) ?? []), said: stdout + stderr };
 }
 
 const machine = "Failed to get screenshot: Timed out while requesting screenshot.";
@@ -36,6 +39,10 @@ const machine = "Failed to get screenshot: Timed out while requesting screenshot
 test("the app tests get one more go when only the simulator failed", () => {
   const { passed, runs, said } = run(machine);
   assert.deepEqual({ passed, runs }, { passed: true, runs: 2 }, said);
+});
+
+test("that go leaves out the UI tests that passed, which take over an hour", () => {
+  assert.deepEqual(run(machine).skipped, [[], ["-skip-testing:PoopalzUITests/DuoUITests/testFine"]]);
 });
 
 test("a test that failed is never run again, even beside a simulator that did", () => {
