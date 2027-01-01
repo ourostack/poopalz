@@ -50,7 +50,7 @@ final class PagesUITests: XCTestCase {
         XCTAssertTrue(saying("Felix", in: app).waitForExistence(timeout: patience), "the pals never came")
         app.terminate()
         // Each says something it says only with no signal, or only to somebody signed in.
-        for (tab, name, says) in [("wheel", "Drop", "Offline: drops still go"), ("feed", "Feed", "You're offline"), ("pals", "Pals", "Felix"), ("me", "Me", "poopalz_ari")] {
+        for (tab, name, says) in [("wheel", "Drop", "Offline: drops still go"), ("feed", "Feed", "You're offline"), ("pals", "Pals", "Felix"), ("me", "Me", "robinflush")] {
             saveBetween("No signal: \(name)", tab, name, pals + ["-PoopalzOffline", "YES"], says: says)
         }
     }
