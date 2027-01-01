@@ -22,7 +22,7 @@ concurrency:
 jobs:
   make:
     name: Save what the released app keeps
-    runs-on: macos-26
+    runs-on: ${{ github.ref == 'refs/heads/main' && 'macos-26' || 'macos-latest' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
