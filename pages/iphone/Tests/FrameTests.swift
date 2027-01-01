@@ -23,8 +23,16 @@ import XCTest
         see(app.staticTexts["To Maya"])
         press("Feed")
         see(app.staticTexts["🙌 You, Maya"])
-        app.open(URL(string: "poopalz-pages://open/drop")!)
+        tapLink("poopalz-pages://open/drop")
         see(app.staticTexts["To Maya"])
+    }
+
+    /// Hands a link to the app as it was left. `app.open` would start it again, and it would forget who it goes to.
+    private func tapLink(_ link: String) {
+        XCUIDevice.shared.system.open(URL(string: link)!)
+        // Some versions of iOS ask first.
+        let yes = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Open"].firstMatch
+        if yes.waitForExistence(timeout: 5) { yes.tap() }
     }
 
     private func see(_ element: XCUIElement) {
