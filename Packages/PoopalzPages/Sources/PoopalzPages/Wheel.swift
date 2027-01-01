@@ -188,7 +188,7 @@ struct Wheel: Page {
         Node("Stack", "drop", ["gap": "medium"], [
             Node("Heading", "drop-title", ["text": "Poopalz", "level": 1]),
             wheelOfKinds("drop-wheel", on: type, action: told.isEmpty ? "Log it" : "Send"),
-            row("drop-to", [Node("Text", "drop-who", ["text": .text(who), "tone": "muted"])] + (canChoose && !isChoosing ? [choose("Pick who gets it")] : [])),
+            Node("Text", "drop-who", ["text": .text(who), "tone": "muted"]),
         ] + choosing + says + [
             button("drop-brewing", kept("One brewing? \(warns) 🚨"), ["variant": "soft"]),
         ] + (asks(now: now).map { [button("drop-how", "How was the one \(timeAgo($0, now: now, calendar: Self.calendar))?", ["variant": "plain"])] } ?? []))
@@ -198,35 +198,34 @@ struct Wheel: Page {
     private static let calendar = Calendar(identifier: .gregorian)
 
     /// With one pal there's nobody else to pick, unless the ones you picked have gone.
-    private var canChoose: Bool { pals.count > 1 || !pals.isEmpty && told.isEmpty }
-
-    private func choose(_ label: String) -> Node { button("drop-choose", label, ["variant": "outline", "size": "sm"]) }
-
     private var choosing: [Node] {
-        guard canChoose, isChoosing else { return [] }
-        func pal(_ id: String, _ name: String, _ isOn: Bool) -> Node { button(id, isOn ? "✓ \(name)" : name, ["variant": isOn ? "solid" : "outline"]) }
+        guard pals.count > 1 || !pals.isEmpty && told.isEmpty else { return [] }
+        let toggle = button("drop-choose", isChoosing ? "Done" : "Pick who gets it", ["variant": "outline", "size": "sm"])
+        guard isChoosing else { return [toggle] }
+        func row(_ id: String, _ name: String, _ isOn: Bool) -> Node { button(id, isOn ? "✓ \(name)" : name, ["variant": isOn ? "solid" : "outline"]) }
         return [Node("Card", "drop-pals", [:], [
             Node("Heading", "drop-pals-title", ["text": "Who do you want to tell?", "level": 3]),
-            pal("drop-pal-all", "All pals", chosen.isEmpty),
-        ] + pals.map { pal(Self.id($0), $0.name, chosen.contains($0.id)) } + [
+            row("drop-pal-all", "All pals", chosen.isEmpty),
+        ] + pals.map { row(Self.id($0), $0.name, chosen.contains($0.id)) } + [
             Node("Text", "drop-privacy", ["text": "This sends the poo, not your private details. Poopalz can't read those.", "tone": "muted"]),
-            choose("Done"),
+            toggle,
         ])]
     }
 
     private var says: [Node] {
         guard !told.isEmpty else { return [] }
+        func row(_ buttons: [Node]) -> Node { Node("Stack", "drop-words", ["direction": "horizontal", "gap": "small"], buttons) }
         let another = button("drop-another", "🎲 Another line", ["variant": "soft", "size": "sm"])
         if isWriting {
             let field = words.props.merging(["label": "Your own words", "placeholder": "Your plumbing, in your words", "clearable": true]) { $1 }
             return [Node("Screen.TextField", "drop-own", field)]
                 + ownWords.filter { $0.words != words.trimmed }.map { button($0.id, $0.words, ["variant": "soft", "size": "sm"]) }
-                + [row("drop-words", [button("drop-written", "Done writing", ["variant": "outline", "size": "sm"]), another])]
+                + [row([button("drop-written", "Done writing", ["variant": "outline", "size": "sm"]), another])]
         }
         let own = words.trimmed
         return [
             Node("Text", "drop-line", ["text": "“\(kept(own.isEmpty ? Says.line(line, for: type, name: name) : own))”"]),
-            row("drop-words", [another, button("drop-write", own.isEmpty ? "Write your own" : "Change your words", ["variant": "plain", "size": "sm"])]),
+            row([another, button("drop-write", own.isEmpty ? "Write your own" : "Change your words", ["variant": "plain", "size": "sm"])]),
         ]
     }
 
@@ -234,9 +233,6 @@ struct Wheel: Page {
         if told.isEmpty { return "Log it" }
         return told.count == 1 ? "Warn \(short(told[0].name))" : "Warn them"
     }
-
-    /// Side by side, or under each other where they don't fit.
-    private func row(_ id: String, _ nodes: [Node]) -> Node { Node("Stack", id, ["direction": "horizontal", "gap": "small"], nodes) }
 
     private func button(_ id: String, _ label: String, _ props: [String: Prop]) -> Node {
         Node("Screen.Button", id, props.merging(["label": .text(label)]) { $1 })
