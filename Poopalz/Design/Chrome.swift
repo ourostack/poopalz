@@ -78,7 +78,7 @@ extension View {
 
 /// Has iOS look at the clock's colour again once the bar is dark. On a busy phone iOS could look before that, and SwiftUI
 /// didn't always ask it to look again, so the clock stayed black on the brown until you left the page (#535).
-private struct ClockFollowsBar: UIViewControllerRepresentable {
+struct ClockFollowsBar: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> Page { Page() }
     func updateUIViewController(_ page: Page, context: Context) {}
 
