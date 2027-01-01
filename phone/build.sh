@@ -21,8 +21,8 @@ targets:
     type: bundle.ui-testing
     platform: iOS
     sources:
-      - path: ../../Tests/OuroAppTests
-        excludes: [ReferenceCaseTests.swift, Resources]
+      # The one file that is XCTest: Xcode has no Swift Testing for a target of this type.
+      - path: ../../Tests/OuroAppTests/RealPhoneTests.swift
     dependencies:
       - target: OuroAppExample
       - package: OuroUIApple
@@ -84,18 +84,17 @@ find Debug-iphoneos -maxdepth 4 | sort
 if find Debug-iphoneos \( -name 'XCT*.framework' -o -name 'Testing.framework' -o -name 'libXCTest*' \) | grep .; then echo "Xcode's test frameworks are still in there"; exit 1; fi
 cd "$here"
 
-# A phone run is scarce, so a simulator first shows that a runner of this kind finds and runs these tests. It skips RealPhoneTests by
-# design, so PartsTests are there to be run.
+# A phone run is scarce, so a simulator first shows that a runner of this kind starts and finds these tests, which skip themselves there.
 build 'generic/platform=iOS Simulator' sim
 plan=$(ls "$PWD"/sim/Build/Products/*.xctestrun)
-only "$plan" RealPhoneTests PartsTests
+only "$plan" RealPhoneTests
 phone=$(xcrun simctl list devices available -j | python3 -I -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print([p["udid"] for r in sorted(d) if "iOS-26-2" in r for p in d[r] if p["name"].startswith("iPhone")][-1])')
 code=0
 xcodebuild test-without-building -xctestrun "$plan" -destination "id=$phone" -parallel-testing-enabled NO > sim.log 2>&1 || code=$?
 grep -aE 'Test .*(passed|failed|skipped)|Suite |Test run with|TEST ' sim.log | tail -60 || true
 [ "$code" = 0 ] || { tail -60 sim.log; echo "The simulator's run ended with $code"; exit 1; }
-grep -aqE '(aProtectedFileStaysProtectedWhenItIsWrittenOver|RealPhoneTests).* skipped' sim.log || { tail -60 sim.log; echo "The runner never found RealPhoneTests"; exit 1; }
-grep -aqE 'Test run with [1-9][0-9]* tests?.* passed' sim.log || { echo "The runner ran no test"; exit 1; }
+found=$(grep -acE "^Test Case .*RealPhoneTests test.* skipped" sim.log || true)
+[ "$found" = 2 ] || { tail -60 sim.log; echo "The runner found $found of the 2 RealPhoneTests"; exit 1; }
 
 cd dd/Build/Products
 zip -qry "$here/test.zip" Debug-iphoneos "$run"
