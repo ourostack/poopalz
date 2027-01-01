@@ -2,6 +2,9 @@ package com.poopalz.pages.test;
 
 import static org.junit.Assert.assertTrue;
 
+import android.graphics.Point;
+import android.graphics.Rect;
+
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.uiautomator.By;
@@ -18,8 +21,9 @@ public class WheelTest {
     private void see(String words) {
         for (int tries = 0; tries < 12; tries++) {
             if (phone.wait(Until.hasObject(By.text(words)), tries == 0 ? 30_000 : 1_000)) return;
-            int middle = phone.getDisplayWidth() / 2, high = phone.getDisplayHeight() * 2 / 5, low = phone.getDisplayHeight() * 3 / 5;
-            phone.swipe(middle, tries < 6 ? low : high, middle, tries < 6 ? high : low, 20);
+            // Down the edge, because a finger on the wheel turns it.
+            int edge = phone.getDisplayWidth() / 40, high = phone.getDisplayHeight() * 2 / 5, low = phone.getDisplayHeight() * 3 / 5;
+            phone.swipe(edge, tries < 6 ? low : high, edge, tries < 6 ? high : low, 20);
         }
         assertTrue("never saw " + words, false);
     }
@@ -28,6 +32,17 @@ public class WheelTest {
         see(label);
         phone.findObject(By.text(label)).click();
         phone.waitForIdle();
+    }
+
+    private void sees(String label) {
+        assertTrue("never saw " + label, phone.wait(Until.hasObject(By.desc(label)), 10_000));
+    }
+
+    /** A place on the ring, in slices from the top. */
+    private Point at(int slices) {
+        Rect wheel = phone.findObject(By.desc("Poo wheel")).getVisibleBounds();
+        double angle = slices * 2 * Math.PI / 13;
+        return new Point((int) (wheel.exactCenterX() + 0.39 * wheel.width() * Math.sin(angle)), (int) (wheel.exactCenterY() - 0.39 * wheel.width() * Math.cos(angle)));
     }
 
     private void picture(String name) throws Exception {
@@ -43,7 +58,12 @@ public class WheelTest {
             phone.executeShellCommand("am start -W -a android.intent.action.VIEW -d poopalz-pages://open/drop com.poopalz.pages");
             see("To all 2 pals");
             picture(look);
-            press("😷 Stanky");
+            phone.click(at(-5).x, at(-5).y);
+            sees("Send, with #stanky");
+            // The last two stand still, because a finger that lifts as it moves is a flick.
+            phone.swipe(new Point[] {at(0), at(-2), at(-2), at(-2)}, 40);
+            sees("Send, with #splash");
+            phone.click(at(-2).x, at(-2).y);
             see("“Bada-Bing, Bada-Boom, Sam has cleared the room 😷💩”");
             press("🎲 Another line");
             see("“🕯️ Sam needs a candle. Maybe two.\u00a0😷”");
@@ -57,7 +77,9 @@ public class WheelTest {
             see("To Maya");
             picture(look + "-picking");
             press("Done");
-            press("Send");
+            for (int tries = 0; tries < 6 && !phone.hasObject(By.desc("Send, with #stanky")); tries++) phone.swipe(20, phone.getDisplayHeight() * 2 / 5, 20, phone.getDisplayHeight() * 3 / 5, 20);
+            sees("Send, with #stanky");
+            phone.findObject(By.desc("Send, with #stanky")).click();
             see("The loo");
             // The app counts a start soon after the last as a bad one, and won't open after two, so the next is a new install.
             phone.executeShellCommand("pm clear com.poopalz.pages");

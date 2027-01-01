@@ -52,13 +52,14 @@ struct Wheel: Page {
         case ("press", "drop-choose"): isChoosing.toggle()
         case ("press", "drop-pal-all"): chosen = []
         case ("press", "drop-another"): (rolls, isWriting) = (rolls + 1, false); words.clear()
-        case ("press", "drop-send"), ("press", "drop-brewing"):
+        case ("pick", "drop-wheel"):
+            if let kind = PooType.onTheWheel.first(where: { $0.rawValue == event.value["option"]?.text }) { type = kind }
+        case ("send", "drop-wheel"), ("press", "drop-brewing"):
             guard back.map({ now.timeIntervalSince($0) > 0.8 }) ?? true else { break }
-            send(event.id == "drop-send" ? type : .warning, now: now)
+            send(event.name == "send" ? type : .warning, now: now)
         case ("press", "drop-how"): go = .open("how")
         case ("press", let id):
             if let said = ownWords.first(where: { $0.id == id }) { words.put(said.words); isWriting = false }
-            if let kind = PooType.onTheWheel.first(where: { Self.id($0) == id }) { type = kind }
             if let pal = pals.first(where: { Self.id($0) == id }) { chosen = Set(told(of: chosen)).symmetricDifference([pal.id]) }
         default: break
         }
@@ -118,16 +119,15 @@ struct Wheel: Page {
     }
 
     func page(now: Date) -> Node {
-        let kinds = PooType.onTheWheel.map { kind in
-            button(Self.id(kind), "\(kind.emoji) \(kind.name)", ["variant": kind == type ? "solid" : "outline", "size": "sm"])
-        }
+        let kinds = PooType.onTheWheel
         return Node("Stack", "drop", ["gap": "medium"], [
             Node("Heading", "drop-title", ["text": "Poopalz", "level": 1]),
-            Node("Heading", "drop-kind", ["text": "\(type.emoji) \(type.hashtag)", "level": 2]),
-            Node("Stack", "drop-kinds", ["direction": "horizontal", "gap": "small"], kinds),
+            Node("App.Wheel", "drop-wheel", [
+                "label": "Poo wheel", "options": .list(kinds.map(\.rawValue)), "names": .list(kinds.map(\.name)), "marks": .list(kinds.map(\.emoji)),
+                "tags": .list(kinds.map(\.hashtag)), "fills": .list(kinds.map { hex($0.hex) }), "chosen": .text(type.rawValue), "action": told.isEmpty ? "Log it" : "Send",
+            ]),
             Node("Text", "drop-who", ["text": .text(who), "tone": "muted"]),
         ] + choosing + says + [
-            button("drop-send", told.isEmpty ? "Log it" : "Send", ["size": "lg"]),
             button("drop-brewing", kept("One brewing? \(warns) 🚨"), ["variant": "soft"]),
         ] + (asks(now: now).map { [button("drop-how", "How was the one \(timeAgo($0, now: now, calendar: Self.calendar))?", ["variant": "plain"])] } ?? []))
     }
@@ -176,7 +176,6 @@ struct Wheel: Page {
         Node("Screen.Button", id, props.merging(["label": .text(label)]) { $1 })
     }
 
-    private static func id(_ kind: PooType) -> String { "drop-kind-\(kind.rawValue)" }
     private static func id(_ pal: PersonRef) -> String { "drop-pal-\(pal.id)" }
 }
 
@@ -184,6 +183,12 @@ struct Wheel: Page {
 private func names(_ people: [PersonRef]) -> String {
     let all = people.count > 3 ? people.prefix(2).map(\.name) + ["\(people.count - 2) more"] : people.map(\.name)
     return all.count < 3 ? all.joined(separator: " and ") : "\(all.dropLast().joined(separator: ", ")), and \(all[all.count - 1])"
+}
+
+/// Such as "#0a14ff". A page on the web has no `String(format:)`.
+private func hex(_ color: UInt32) -> String {
+    let digits = String(color, radix: 16)
+    return "#" + String(repeating: "0", count: 6 - digits.count) + digits
 }
 
 /// As much of it as the API takes, and never half an emoji.

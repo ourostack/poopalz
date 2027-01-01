@@ -9,17 +9,19 @@ import Testing
 
     @Test func pickingAKindChangesWhatGoes() {
         var wheel = Wheel(name: "Sam", pals: five)
-        #expect(said("drop-kind", wheel) == "💩 \(PooType.goodOl.hashtag)")
-        press("drop-kind-stanky", &wheel)
-        #expect(said("drop-kind", wheel) == "\(PooType.stanky.emoji) \(PooType.stanky.hashtag)")
+        #expect(said("drop-wheel", wheel, "chosen") == "goodOl")
+        _ = wheel.hear(Event(id: "drop-wheel", name: "pick", value: .fields(["option": .text("stanky")])), now: now)
+        #expect(said("drop-wheel", wheel, "chosen") == "stanky")
         #expect(said("drop-line", wheel) == "“Bada-Bing, Bada-Boom, Sam has cleared the room 😷💩”")
-        press("drop-send", &wheel)
+        send(&wheel)
         #expect(wheel.takeGo() == .open("loo", given: .fields(["kind": .text("stanky"), "pals": .number(5)])))
     }
 
-    @Test func itOffersEveryKindOnTheWheelAndNoOther() {
-        let kinds = nodes(Wheel(name: "Sam", pals: five).page(now: now)).map(\.id).filter { $0.hasPrefix("drop-kind-") }
-        #expect(kinds == PooType.onTheWheel.map { "drop-kind-\($0.rawValue)" })
+    @Test func theWheelHasEveryKindButTheOnesThatCameOff() throws {
+        let wheel = try #require(nodes(Wheel(name: "Sam", pals: five).page(now: now)).first { $0.id == "drop-wheel" })
+        #expect(wheel.props["options"] == .list(PooType.onTheWheel.map(\.rawValue)))
+        guard case .list(let fills)? = wheel.props["fills"] else { Issue.record("no colours"); return }
+        #expect(fills == PooType.onTheWheel.map { String(format: "#%06x", $0.hex) })
     }
 
     @Test func whoGetsItIsSaidAsYouPick() {
@@ -50,7 +52,7 @@ import Testing
     @Test func withNoPalsItGoesInYourLog() {
         let wheel = Wheel(name: "Sam", pals: [])
         #expect(said("drop-who", wheel) == "No pals yet. It still goes in your log.")
-        #expect(said("drop-send", wheel) == "Log it" && said("drop-brewing", wheel) == "One brewing? Log it\u{00A0}🚨")
+        #expect(said("drop-wheel", wheel, "action") == "Log it" && said("drop-brewing", wheel) == "One brewing? Log it\u{00A0}🚨")
         #expect(said("drop-line", wheel) == nil && said("drop-another", wheel) == nil && said("drop-choose", wheel) == nil)
     }
 
@@ -73,7 +75,7 @@ import Testing
         var wheel = Wheel(name: "Sam", pals: five), sent: [String?] = []
         for _ in 0..<Says.count(for: .goodOl) {
             sent.append(said("drop-line", wheel))
-            press("drop-send", &wheel)
+            send(&wheel)
         }
         #expect(Set(sent).count == Says.count(for: .goodOl) && said("drop-line", wheel) == sent[0])
     }
@@ -82,14 +84,14 @@ import Testing
         var wheel = Wheel(name: "Sam", pals: five)
         press("drop-choose", &wheel)
         press("drop-pal-maya", &wheel)
-        press("drop-send", &wheel)
+        send(&wheel)
         #expect(said("drop-who", wheel) == "To all 5 pals" && said("drop-pal-maya", wheel) == nil)
     }
 
     @Test func itAsksHowTheLastOneWasForHalfADay() {
         var wheel = Wheel(name: "Sam", pals: five)
         #expect(said("drop-how", wheel) == nil && wheel.nextChange(after: now) == nil)
-        press("drop-send", &wheel)
+        send(&wheel)
         #expect(said("drop-how", wheel) == "How was the one just now?")
         #expect(wheel.nextChange(after: now) == now.addingTimeInterval(60))
         #expect(said("drop-how", wheel, after: 6 * 60) == "How was the one 6 minutes ago?")
@@ -101,7 +103,7 @@ import Testing
 
     @Test func itStopsAskingOnceYouHaveBeen() {
         var wheel = Wheel(name: "Sam", pals: five)
-        press("drop-send", &wheel)
+        send(&wheel)
         _ = wheel.takeGo()
         press("drop-how", &wheel)
         #expect(wheel.takeGo() == .open("how"))
@@ -111,12 +113,12 @@ import Testing
 
     @Test func aWarningIsNotAPooYet() {
         var wheel = Wheel(name: "Sam", pals: five)
-        press("drop-send", &wheel)
+        send(&wheel)
         let line = said("drop-line", wheel)
         press("drop-brewing", &wheel)
         #expect(wheel.takeGo() == .open("loo", given: .fields(["kind": .text("warning"), "pals": .number(5)])))
         #expect(said("drop-how", wheel) == nil && said("drop-line", wheel) == line)
-        press("drop-send", &wheel)
+        send(&wheel)
         #expect(said("drop-how", wheel) != nil)
     }
 
@@ -125,7 +127,7 @@ import Testing
         press("drop-pal-maya", &wheel)
         wheel.pals = Array(five.filter { $0.id != "maya" }.prefix(left))
         #expect(said("drop-who", wheel) == "To nobody. It still goes in your log.")
-        #expect(said("drop-send", wheel) == "Log it" && said("drop-brewing", wheel) == "One brewing? Log it\u{00A0}🚨")
+        #expect(said("drop-wheel", wheel, "action") == "Log it" && said("drop-brewing", wheel) == "One brewing? Log it\u{00A0}🚨")
         #expect(said("drop-line", wheel) == nil && said("drop-choose", wheel) != nil)
     }
 
@@ -162,7 +164,7 @@ import Testing
         for (edit, words) in ["One", "Two", "Three", "Four", "Two"].enumerated() {
             press("drop-write", &wheel)
             write(words, edit + 1, &wheel)
-            press("drop-send", &wheel)
+            send(&wheel)
             #expect(said("drop-own", wheel) == nil && said("drop-line", wheel)?.contains(words) == false)
         }
         press("drop-write", &wheel)
@@ -177,12 +179,12 @@ import Testing
         for (edit, words) in ["One", "Two"].enumerated() {
             press("drop-write", &wheel)
             write(words, edit + 1, &wheel)
-            press("drop-send", &wheel)
+            send(&wheel)
         }
         func offered() -> [Node] { nodes(wheel.page(now: now)).filter { $0.id.hasPrefix("drop-said-") } }
         press("drop-write", &wheel)
         press(offered()[1].id, &wheel)
-        press("drop-send", &wheel)
+        send(&wheel)
         press("drop-write", &wheel)
         #expect(offered().map(\.props["label"]) == ["One", "Two"])
         #expect(Set(offered().map(\.id)).count == 2)
@@ -193,11 +195,11 @@ import Testing
     @Test func aTapMeantForTheLooSendsNothingAsItGoes() {
         var wheel = Wheel(name: "Sam", pals: five)
         _ = wheel.hear(Event(id: "loo", name: "returned"), now: now)
-        for id in ["drop-send", "drop-brewing"] {
-            _ = wheel.hear(Event(id: id, name: "press"), now: now.addingTimeInterval(0.5))
+        for (id, name) in [("drop-wheel", "send"), ("drop-brewing", "press")] {
+            _ = wheel.hear(Event(id: id, name: name), now: now.addingTimeInterval(0.5))
             #expect(wheel.takeGo() == nil)
         }
-        _ = wheel.hear(Event(id: "drop-send", name: "press"), now: now.addingTimeInterval(1))
+        _ = wheel.hear(Event(id: "drop-wheel", name: "send"), now: now.addingTimeInterval(1))
         #expect(wheel.takeGo() != nil)
     }
 
@@ -223,6 +225,8 @@ import Testing
     }
 
     private func press(_ id: String, _ wheel: inout Wheel) { _ = wheel.hear(Event(id: id, name: "press", value: .nothing), now: now) }
+
+    private func send(_ wheel: inout Wheel) { _ = wheel.hear(Event(id: "drop-wheel", name: "send"), now: now) }
 
     private func said(_ id: String, _ wheel: Wheel, _ prop: String? = nil, after seconds: TimeInterval = 0) -> String? {
         let props = nodes(wheel.page(now: now.addingTimeInterval(seconds))).first { $0.id == id }?.props

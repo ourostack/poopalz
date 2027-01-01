@@ -4,16 +4,19 @@ import { OuroScreen, type OuroScreenProps } from "@/components/ouro/ouro-screen/
 import { PageSection, PageShell } from "@/components/ouro/page-shell/page-shell";
 import { screenCatalog, type ComposedNode } from "@/lib/ouro/a2ui-core";
 import { openBrain, type Brain } from "./brain";
+import { Wheel } from "./wheel";
+import parts from "../../../pages/parts/parts.json";
 import "./index.css";
 
-const catalog = screenCatalog();
+const catalog = screenCatalog(parts as unknown as Parameters<typeof screenCatalog>[0]);
+const components = { "App.Wheel": Wheel };
 
 function Screen(props: Pick<OuroScreenProps, "tree" | "onEvent">) {
   return (
     <PageShell>
       <main>
         <PageSection>
-          <OuroScreen catalog={catalog} onProblems={(problems) => console.error("problems", JSON.stringify(problems))} {...props} />
+          <OuroScreen catalog={catalog} components={components} onProblems={(problems) => console.error("problems", JSON.stringify(problems))} {...props} />
         </PageSection>
       </main>
     </PageShell>

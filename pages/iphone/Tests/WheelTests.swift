@@ -10,7 +10,18 @@ import XCTest
         app.open(URL(string: "poopalz-pages://open/drop")!)
         see(app.staticTexts["To all 2 pals"])
         picture(look)
-        press("😷 Stanky")
+        let wheel = app.descendants(matching: .any)["Poo wheel"].firstMatch
+        see(wheel)
+        // A place on the ring, in slices from the top.
+        func at(_ slices: Double) -> XCUICoordinate {
+            let angle = slices * 2 * .pi / 13
+            return wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.5 + 0.39 * sin(angle), dy: 0.5 - 0.39 * cos(angle)))
+        }
+        at(-5).tap()
+        see(app.buttons["Send, with #stanky"])
+        at(0).press(forDuration: 0.05, thenDragTo: at(-2), withVelocity: .slow, thenHoldForDuration: 0.3)
+        see(app.buttons["Send, with #splash"])
+        at(-2).tap()
         see(app.staticTexts["“Bada-Bing, Bada-Boom, Sam has cleared the room 😷💩”"])
         press("🎲 Another line")
         see(app.staticTexts["“🕯️ Sam needs a candle. Maybe two.\u{00A0}😷”"])
@@ -25,7 +36,7 @@ import XCTest
         see(app.staticTexts["To Maya"])
         picture("\(look)-picking")
         press("Done")
-        press("Send")
+        press("Send, with #stanky")
         see(app.staticTexts["The loo"])
     }
 
