@@ -14,15 +14,19 @@ for look in light dark; do
   xcrun simctl ui "$phone" appearance "$look"
   for tests in Tests/*.swift; do
     page="$(basename "$tests" .swift)"
-    # The app counts a start soon after the last as a bad one, and won't open after two, so each page gets a new install.
-    xcrun simctl uninstall "$phone" com.poopalz.pages 2> /dev/null || true
-    run="build/$look-$page.xcresult"
-    TEST_RUNNER_LOOK="$look" xcodebuild test-without-building -quiet -project Pages.xcodeproj -scheme Pages -destination "id=$phone" -only-testing:"PagesTests/$page" -resultBundlePath "$run" || result=$?
-    [ -d "$run" ] || exit "$result"
-    xcrun xcresulttool get test-results summary --path "$run" | jq -r --arg run "$look $page" '"\($run): \(.passedTests) passed, \(.failedTests) failed", (.testFailures[]? | .failureText)'
-    xcrun xcresulttool export attachments --path "$run" --output-path "build/$look-$page"
-    jq -r '.[].attachments[] | [.exportedFileName, .suggestedHumanReadableName] | @tsv' "build/$look-$page/manifest.json" | while IFS=$'\t' read -r file name; do
-      case "$name" in *-light*|*-dark*) mv "build/$look-$page/$file" "pictures/${name%%_*}.png" ;; esac
+    names="$(sed -nE 's/^ *func (test[A-Za-z0-9_]*)\(.*/\1/p' "$tests")"
+    [ -n "$names" ] || { echo "$tests has no tests"; exit 1; }
+    for name in $names; do
+      # The app counts a start soon after the last as a bad one, and won't open after two, so each test gets a new install.
+      xcrun simctl uninstall "$phone" com.poopalz.pages 2> /dev/null || true
+      to="build/$look-$page-$name" run="build/$look-$page-$name.xcresult"
+      TEST_RUNNER_LOOK="$look" xcodebuild test-without-building -quiet -project Pages.xcodeproj -scheme Pages -destination "id=$phone" -only-testing:"PagesTests/$page/$name" -resultBundlePath "$run" || result=$?
+      [ -d "$run" ] || exit "$result"
+      xcrun xcresulttool get test-results summary --path "$run" | jq -r --arg run "$look $page $name" '"\($run): \(.passedTests) passed, \(.failedTests) failed", (.testFailures[]? | .failureText)'
+      xcrun xcresulttool export attachments --path "$run" --output-path "$to"
+      jq -r '.[].attachments[] | [.exportedFileName, .suggestedHumanReadableName] | @tsv' "$to/manifest.json" | while IFS=$'\t' read -r file picture; do
+        case "$picture" in *-light*|*-dark*) mv "$to/$file" "pictures/${picture%%_*}.png" ;; esac
+      done
     done
   done
 done

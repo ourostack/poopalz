@@ -172,7 +172,7 @@ jobs:
         with:
           name: iphone-failed
           path: |
-            pages/iphone/build/*Tests/*.txt
-            pages/iphone/build/*Tests/*.mp4
+            pages/iphone/build/*Tests-*/*.txt
+            pages/iphone/build/*Tests-*/*.mp4
           if-no-files-found: ignore
           retention-days: 14
