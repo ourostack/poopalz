@@ -36,7 +36,7 @@ struct Me: Page {
         case ("press", "me-edit"): next = .open("editprofile", given: .fields(["name": .text(name), "handle": .text(handle)]))
         case ("press", "me-settings"): next = .open("settings")
         case ("press", "me-review"): next = .open("review")
-        case ("press", "me-log"): next = .open("log")
+        case ("press", "me-log"): next = savedLog.map { .open("log", given: .fields(["log": $0])) }
         case ("press", "me-ideas"): next = .open("ideas")
         case ("press", "me-sources"): next = .open("settings", given: .fields(["show": "sources"]))
         case ("press", "me-export"): next = export
@@ -46,9 +46,11 @@ struct Me: Page {
     }
 
     private var export: Go? {
-        guard log.count > 0, let data = try? JSONEncoder.poopalz.encode(log), let log = try? JSONDecoder().decode(Value.self, from: data) else { return nil }
-        return .open("export", given: .fields(["name": .text(name), "log": log]))
+        guard log.count > 0, let savedLog else { return nil }
+        return .open("export", given: .fields(["name": .text(name), "log": savedLog]))
     }
+
+    private var savedLog: Value? { (try? JSONEncoder.poopalz.encode(log)).flatMap { try? JSONDecoder().decode(Value.self, from: $0) } }
 
     /// The job is described in `PoopingAsk.swift`.
     private mutating func ask(_ what: String) -> Job {

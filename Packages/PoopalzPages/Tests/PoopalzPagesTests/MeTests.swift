@@ -37,6 +37,13 @@ import Testing
         #expect(words(Export(given: given, now: now).page(now: now)).contains { $0.hasPrefix("16 drops, ") })
     }
 
+    @Test func yourLogGetsThisLog() throws {
+        var page = Me(given: .nothing, now: now)
+        _ = press(&page, "me-log")
+        guard case .open("log", let given)? = page.takeGo() else { Issue.record("it stayed"); return }
+        #expect(LogBook(given: given, now: now).log?.count == 16)
+    }
+
     @Test(arguments: [("neverAsked", true), ("off", true), ("noBanners", false), ("inSummary", false), ("shows", false)])
     func itOffersPingsOnlyWhileTheyreOff(dropDown: String, offers: Bool) {
         var page = Me(given: .nothing, now: now)
