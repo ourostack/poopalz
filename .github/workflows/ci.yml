@@ -65,7 +65,7 @@ jobs:
     needs: untested
     if: ${{ !cancelled() && needs.untested.outputs.phones != 'no' }}
     runs-on: macos-26
-    timeout-minutes: 130 # The tests take 50 to 60, and get a second go when the simulator fails.
+    timeout-minutes: 130 # The tests take about 75, and what hasn't passed gets a second go when the simulator fails.
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/select-xcode
@@ -100,7 +100,7 @@ jobs:
             xcrun simctl bootstatus "$SIM" -b > /dev/null
             # Signed for this Mac only: iOS refuses every background send from an unsigned app (#365).
             xcodebuild test -quiet -project Poopalz.xcodeproj -scheme Poopalz -destination "id=$SIM" \
-              -resultBundlePath build/Test.xcresult CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO 2>&1 | tee "$RUNNER_TEMP/test.log"
+              -resultBundlePath build/Test.xcresult "$@" CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO 2>&1 | tee "$RUNNER_TEMP/test.log"
           }
           # -quiet names a failed test but not the line or the reason, so they're read from the results.
           why() {
@@ -115,14 +115,19 @@ jobs:
           xcrun xcresulttool get test-results summary --path build/Test.xcresult | jq -r '.testFailures[]? |
             "\(.targetName): error: -[\(.testIdentifierString)] : \(.failureText)"' >> "$RUNNER_TEMP/test.log"
           # Ouro UI's script, at a fixed commit, says whether only the machine failed, such as a simulator that never
-          # loaded its test runner (#124). Then the simulator is rebooted and the tests get one more go.
+          # loaded its test runner (#124). Then the simulator is rebooted and the tests get one more go, without the UI tests
+          # that passed: all of them again never fitted in the job's time, so main failed for the simulator's fault (#568).
           curl -fsSL --retry 5 -o "$RUNNER_TEMP/ci-ui-infra.sh" \
             https://raw.githubusercontent.com/ourostack/ouro-ui-apple/5bfb4e05881f8ec1ab8022c6c400bdea902a892b/scripts/ci-ui-infra.sh
           cause="$(sh "$RUNNER_TEMP/ci-ui-infra.sh" "$RUNNER_TEMP/test.log" build/Test.xcresult)" || exit 1
-          echo "::warning title=Infrastructure retry::$cause. Rebooting the simulator and running the tests once more."
-          mv build/Test.xcresult "$RUNNER_TEMP/first.xcresult"
+          echo "::warning title=Infrastructure retry::$cause. Rebooting the simulator and running what hasn't passed once more."
+          mv build/Test.xcresult build/First.xcresult
+          while IFS= read -r passed; do set -- "$@" "-skip-testing:$passed"; done < <(
+            xcrun xcresulttool get test-results tests --path build/First.xcresult | jq -r '.. | objects
+              | select(.nodeType? == "UI test bundle") | .name as $bundle | .. | objects
+              | select(.nodeType? == "Test Case" and .result? == "Passed") | "\($bundle)/\(.nodeIdentifier | rtrimstr("()"))"')
           xcrun simctl shutdown "$SIM" || true
-          tests && exit
+          tests "$@" && exit
           why
           exit 1
       # The whole results are hundreds of megabytes, too much to fetch just to look at a screen.
@@ -131,12 +136,15 @@ jobs:
         env:
           WANTED: ${{ inputs.pictures }}
         run: |
-          mkdir -p build/all build/pictures
-          xcrun xcresulttool export attachments --path build/Test.xcresult --output-path build/all
-          jq -r --arg wanted "^($WANTED)" '.[].attachments[] | (.suggestedHumanReadableName | sub("_[0-9]+_[0-9A-F-]+\\.png$"; "")) as $name
-            | select((.exportedFileName | endswith(".png")) and ($name | test($wanted))) | "\(.exportedFileName) \($name)"' build/all/manifest.json |
-          while read -r file name; do
-            sips -s format jpeg -s formatOptions 80 --resampleWidth 800 "build/all/$file" --out "build/pictures/$name.jpg" > /dev/null
+          mkdir -p build/pictures
+          for results in build/*.xcresult; do # two, after a second go
+            all="$RUNNER_TEMP/all-$(basename "$results")"
+            xcrun xcresulttool export attachments --path "$results" --output-path "$all"
+            jq -r --arg wanted "^($WANTED)" '.[].attachments[] | (.suggestedHumanReadableName | sub("_[0-9]+_[0-9A-F-]+\\.png$"; "")) as $name
+              | select((.exportedFileName | endswith(".png")) and ($name | test($wanted))) | "\(.exportedFileName) \($name)"' "$all/manifest.json" |
+            while read -r file name; do
+              sips -s format jpeg -s formatOptions 80 --resampleWidth 800 "$all/$file" --out "build/pictures/$name.jpg" > /dev/null
+            done
           done
           ls -l build/pictures
       - uses: actions/upload-artifact@v4
@@ -146,6 +154,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: test-results, path: build/Test.xcresult, retention-days: 7 }
+      # A second go has only what hadn't passed, so the rest of the screenshots are in the first.
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('build/First.xcresult/Info.plist') != ''
+        with: { name: test-results-first-go, path: build/First.xcresult, retention-days: 7 }
 
   # Ouro Feel's tests on the whole iPhone lineup, largest to smallest: Ouro UI's shared workflow builds once and tests on
   # each phone. The iPhone Duo is the Duo tour's (duo-tour.yml). A pull request gets them on one phone, in the app job, and
