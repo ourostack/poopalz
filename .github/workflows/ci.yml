@@ -87,24 +87,36 @@ jobs:
           PHONE: ${{ inputs.phone || 'iPhone' }}
         run: |
           set -euo pipefail
-          udid="$(xcrun simctl list devices available -j | python3 -c '
+          # Ouro UI's script makes a new iPhone of this kind without the jobs of its first day, such as indexing and widgets:
+          # they overload the runner's 3 cores (ouro-ui-apple#560). It writes the phone's UDID to $GITHUB_ENV.
+          OURO_SIM_DEVICE="$(xcrun simctl list devices available -j | python3 -c '
           import json,os,sys
           d=json.load(sys.stdin)["devices"]
           rt=sorted([k for k in d if "iOS" in k], key=lambda k: [int(x) for x in k.split("iOS-")[-1].split("-")])
           for k in reversed(rt):
               for dev in d[k]:
-                  if dev["name"].startswith("iPhone") and os.environ["PHONE"] in dev["name"]: print(dev["udid"]); sys.exit()
+                  if dev["name"].startswith("iPhone") and os.environ["PHONE"] in dev["name"]: print(dev["name"]); sys.exit()
           ')"
-          xcrun simctl boot "$udid"
-          echo "SIM=$udid" >> "$GITHUB_ENV"
+          export OURO_SIM_DEVICE
+          echo "OURO_SIM_DEVICE=$OURO_SIM_DEVICE" >> "$GITHUB_ENV"
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/ci-simulator.py" \
+            https://raw.githubusercontent.com/ourostack/ouro-ui-apple/main/scripts/ci-simulator.py
+          python3 -I "$RUNNER_TEMP/ci-simulator.py" start app-tests --no-first-boot-jobs
+      - name: Build
+        # Signed for this Mac only: iOS refuses every background send from an unsigned app (#365).
+        run: |
+          xcodebuild build-for-testing -quiet -project Poopalz.xcodeproj -scheme Poopalz -destination "id=$UDID" \
+            CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO
+      - name: Wait for the simulator
+        timeout-minutes: 24
+        run: python3 -I "$RUNNER_TEMP/ci-simulator.py" wait app-tests 300 --no-first-boot-jobs
       - name: Test
         run: |
           set -uo pipefail
           mkdir -p build
           tests() {
-            xcrun simctl bootstatus "$SIM" -b > /dev/null
-            # Signed for this Mac only: iOS refuses every background send from an unsigned app (#365).
-            xcodebuild test -quiet -project Poopalz.xcodeproj -scheme Poopalz -destination "id=$SIM" \
+            xcrun simctl bootstatus "$UDID" -b > /dev/null
+            xcodebuild test-without-building -quiet -project Poopalz.xcodeproj -scheme Poopalz -destination "id=$UDID" \
               -resultBundlePath build/Test.xcresult CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO 2>&1 | tee "$RUNNER_TEMP/test.log"
           }
           # -quiet names a failed test but not the line or the reason, so they're read from the results.
@@ -126,7 +138,7 @@ jobs:
           cause="$(sh "$RUNNER_TEMP/ci-ui-infra.sh" "$RUNNER_TEMP/test.log" build/Test.xcresult)" || exit 1
           echo "::warning title=Infrastructure retry::$cause. Rebooting the simulator and running the tests once more."
           mv build/Test.xcresult "$RUNNER_TEMP/first.xcresult"
-          xcrun simctl shutdown "$SIM" || true
+          xcrun simctl shutdown "$UDID" || true
           tests && exit
           why
           exit 1
