@@ -108,7 +108,7 @@ jobs:
             pick others "$look"
           done
           missing=""
-          for name in $(sed -n 's/^        take("\([a-z]*\)", showing:.*/\1/p' "$file"); do
+          for name in $(sed -n 's/^        take("\([a-z-]*\)", showing:.*/\1/p' "$file"); do
             day="build/others/light/$name.png" night="build/others/dark/$name-night.png"
             if [ -f "$day" ] && [ -f "$night" ] && ! cmp -s "$day" "$night"; then cp "$day" "$night" build/site-pictures
             else missing="$missing $name"; fi
