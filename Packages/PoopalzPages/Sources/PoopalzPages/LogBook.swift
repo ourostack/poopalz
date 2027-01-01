@@ -255,3 +255,5 @@ struct EarlierPoo: Page {
         ])
     }
 }
+
+extension EarlierPoo { static var link: String { "earlier" } }

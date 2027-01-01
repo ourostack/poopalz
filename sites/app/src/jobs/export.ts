@@ -1,14 +1,18 @@
+import type { PageJob } from "../brain";
+
 // Makes the files the Export page asks for, and shares or downloads them. What it can ask, and what comes back, is at the top of
 // Export.swift.
 
 interface Line { text: string; x: number; y: number; size: number; bold: boolean; color: string; width: number }
 
-export type Export =
+type Export =
   | { do: "times"; at: number[] }
   | { do: "csv"; name: string; text: string }
   | { do: "pdf"; name: string; width: number; height: number; pages: Line[][] };
 
-export async function exporting(input: Export): Promise<{ value: unknown } | { error: "cancelled" | "refused" | "unsupported" }> {
+export const exportJob: PageJob = async (input: Export) => ({ result: await answer(input) });
+
+async function answer(input: Export): Promise<{ value: unknown } | { error: "cancelled" | "refused" | "unsupported" }> {
   try {
     if (input.do === "times") return { value: times(input.at) };
     if (input.do === "csv") return await share(new File([input.text], input.name, { type: "text/csv" }));

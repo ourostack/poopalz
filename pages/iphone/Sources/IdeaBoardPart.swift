@@ -2,7 +2,7 @@ import OuroA2UI
 import OuroIdeas
 import SwiftUI
 
-/// `App.IdeaBoard` in pages/parts/parts.json: Ouro UI's own board, on made-up ideas.
+/// `App.IdeaBoard` in pages/parts/App.IdeaBoard.json: Ouro UI's own board, on made-up ideas.
 struct IdeaBoardPart: View {
     let part: OuroScreenPartContent
     @Environment(\.scenePhase) private var phase

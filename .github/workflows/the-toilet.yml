@@ -60,6 +60,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: pages/swift.sh
+      - run: node --test pages/lists.test.mjs
       - run: swift test --build-system native --package-path Packages/PoopalzPages
       - run: swift test --build-system native --package-path Packages/PoopalzLog
 
@@ -113,6 +114,7 @@ jobs:
       - name: Build the pages and the app
         run: |
           pages/look.sh android
+          node pages/lists.mjs android
           pages/android/swift.sh x86_64
           pages/android/locks.sh build
           cd pages/android && ./gradlew --no-daemon -q :app:assembleRelease :press:assemblePress
@@ -127,8 +129,10 @@ jobs:
           arch: x86_64
           profile: pixel_4
           emulator-boot-timeout: 600
-          emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash pages/android/locks.sh run && bash pages/android/press.sh
+          emulator-options: -no-window -no-snapshot -gpu swangle_indirect -noaudio -no-boot-anim -camera-back none
+          # swiftshader_indirect, the runner's usual way of drawing, crashes the emulator as the review's cards slide (#779).
+          # adb waits forever for an emulator that has died. The presses take about 8 minutes.
+          script: bash pages/android/locks.sh run && timeout -k 30 1200 bash pages/android/press.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

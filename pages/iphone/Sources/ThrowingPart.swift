@@ -4,7 +4,7 @@ import OuroHX
 import PoopalzPages
 import SwiftUI
 
-/// `App.Throwing` in pages/parts/parts.json. `Throwing` in Packages/PoopalzPages decides everything, and this passes on the
+/// `App.Throwing` in pages/parts/App.Throwing.json. `Throwing` in Packages/PoopalzPages decides everything, and this passes on the
 /// finger and draws.
 struct ThrowingPart: View {
     let part: OuroScreenPartContent
