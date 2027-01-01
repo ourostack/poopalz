@@ -1,4 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application android:label="Poopalz pages" android:theme="@style/Pages" android:name=".PagesApp">
         <activity android:name=".PagesActivity" android:exported="true">
             <intent-filter>

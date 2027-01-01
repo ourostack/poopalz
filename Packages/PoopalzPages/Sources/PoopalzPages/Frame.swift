@@ -4,13 +4,19 @@ import FoundationEssentials
 import Foundation
 #endif
 
-/// Poopalz: Drop, Feed, Pals and Me, and the page of the one that's showing, each from its own file. `frame?tab=pals` opens on
-/// Pals.
+/// Poopalz: Drop, Feed, Pals and Me, and the page of the one that's showing, each from its own file. The app opens on it, and
+/// whoever names a tab's page, such as `/pals`, gets this with that tab chosen. So does `frame?tab=pals`.
 ///
 /// A page stays as you left it while another tab shows. It hears `shown` each time its tab comes up, not only the first.
 struct Frame: Page {
     enum Tab: String, CaseIterable {
         case drop, feed, pals, me
+
+        /// The one that holds this page, by its name in `Pages`.
+        init?(page: String) {
+            guard let tab = Self.allCases.first(where: { $0.page == page }) else { return nil }
+            self = tab
+        }
 
         /// Its name in `Pages`.
         var page: String { self == .feed ? "toilet" : rawValue }
@@ -25,8 +31,8 @@ struct Frame: Page {
     private var numbers: [Tab: Int] = [:]
     private var say: String?
     private var go: Go?
-    /// The tab that's showing came up when nobody could do a job for it, so it hears `shown` with the next thing that happens.
-    private var isUntold = false
+    /// The tab that's showing has come up and hasn't heard `shown`. `Brain` then has the frame hear it.
+    private(set) var isUntold = false
     private var latest: Date
     private let find: @Sendable (String, Value, Date) -> (any Page)?
 
@@ -56,24 +62,25 @@ struct Frame: Page {
         if event.name == "shown" {
             return show(event.value["tab"]?.text.flatMap(Tab.init(rawValue:)) ?? tab, saying: event.value, now: now)
         }
-        let job = ours(pages[tab]?.hear(event, now: now), for: tab)
-        // Nobody does the job of a page that hears `returned`, so a tab it sends you to hears `shown` after that.
-        return event.name == "returned" ? job : next(job, now: now)
+        return ours(pages[tab]?.hear(event, now: now), for: tab)
     }
 
-    /// One reply has one job. With none of the page's own there's room for the job of a tab it sends you to.
-    private mutating func next(_ job: Job?, now: Date) -> Job? {
-        guard job == nil else { return job }
-        follow(now: now)
-        return isUntold ? show(tab, now: now) : nil
+    /// Goes to a tab. Its page stays as you left it, unless there's something new it needs to know.
+    mutating func choose(_ next: Tab, given: Value = .nothing, now: Date) {
+        (tab, isUntold) = (next, true)
+        if pages[next] == nil || given != .nothing { open(next, given: given, now: now) }
     }
 
     /// A tab's page that sends you to another tab's page chooses that tab. Anything else is for whoever holds the frame.
     private mutating func follow(now: Date) {
         go = pages[tab]?.takeGo() ?? go
-        guard case .to(let name, let given)? = go, let next = Tab.allCases.first(where: { $0.page == name }) else { return }
-        (go, tab, isUntold) = (nil, next, true)
-        if pages[next] == nil || given != .nothing { open(next, given: given, now: now) }
+        switch go {
+        case .to(let name, let given), .open(let name, let given):
+            guard let next = Tab(page: name) else { return }
+            go = nil
+            choose(next, given: given, now: now)
+        case .start, .back, nil: break
+        }
     }
 
     private mutating func show(_ next: Tab, saying value: Value = .nothing, now: Date) -> Job? {
@@ -90,7 +97,7 @@ struct Frame: Page {
         latest = now
         let parts = id.split(separator: "/", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
         guard parts.count == 3, let asked = Tab(rawValue: parts[0]), Int(parts[1]) == numbers[asked] else { return nil }
-        return next(ours(pages[asked]?.answer(parts[2], outcome, now: now), for: asked), now: now)
+        return ours(pages[asked]?.answer(parts[2], outcome, now: now), for: asked)
     }
 
     /// Only the one that's showing sends you anywhere. Another's waits until you're back on its tab.

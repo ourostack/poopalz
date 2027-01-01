@@ -42,9 +42,8 @@ jobs:
   walk:
     needs: ask
     if: ${{ !cancelled() && needs.ask.outputs.walk != 'no' }}
-    uses: ourostack/ouro-ui-apple/.github/workflows/two-phones.yml@7f85e188b1555ffd5a668b601ce5c9d9f7d80148 # v1.27.0
+    uses: ourostack/ouro-ui-apple/.github/workflows/two-phones.yml@main
     with:
-      tooling-ref: 7f85e188b1555ffd5a668b601ce5c9d9f7d80148
       name: Poopalz
       project: Poopalz.xcodeproj
       scheme: TwoPhones

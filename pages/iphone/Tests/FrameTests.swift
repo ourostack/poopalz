@@ -7,7 +7,6 @@ import XCTest
     func testGoingBetweenTabs() {
         continueAfterFailure = false
         app.launch()
-        app.open(URL(string: "poopalz-pages://open/frame")!)
         see(app.staticTexts["To all 2 pals"])
         picture(look)
         press("Pick who gets it")
@@ -24,8 +23,18 @@ import XCTest
         see(app.staticTexts["To Maya"])
         press("Feed")
         see(app.staticTexts["🙌 You, Maya"])
-        app.open(URL(string: "poopalz-pages://open/frame?tab=drop")!)
-        see(app.staticTexts["To Maya"])
+        tapLink("poopalz-pages://open/drop", until: app.staticTexts["To Maya"])
+    }
+
+    /// Hands a link to the app as it was left. `app.open` would start it again, and it would forget who it goes to.
+    private func tapLink(_ link: String, until shown: XCUIElement) {
+        XCUIDevice.shared.system.open(URL(string: link)!)
+        // Some versions of iOS ask first, however late on a slow machine.
+        let yes = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Open"].firstMatch
+        let end = Date().addingTimeInterval(60)
+        var answered = false
+        while !shown.waitForExistence(timeout: 1), Date() < end { if !answered, yes.exists { yes.tap(); answered = true } }
+        XCTAssertTrue(shown.exists, "\(link) never got there")
     }
 
     private func see(_ element: XCUIElement) {

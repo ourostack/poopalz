@@ -19,7 +19,8 @@ interface Door {
 type Job =
   | { id: string; kind: "random"; input: { count: number } }
   | { id: string; kind: "request"; input: { url: string; method: string; headers: Record<string, string>; body?: number } }
-  | { id: string; kind: "App.Export"; input: Export };
+  | { id: string; kind: "App.Export"; input: Export }
+  | { id: string; kind: "App.Pings"; input: { do: "look" | "ask" } };
 
 export interface Page {
   tree: ComposedNode;
@@ -77,7 +78,8 @@ export async function openBrain(link: string): Promise<Brain> {
     if (count < 0) throw new Error("The Swift brain couldn't read a message.");
     const answer = unframed(new Uint8Array(door.memory.buffer, door.pages_reply(), count));
     reply = JSON.parse(answer.json) as Reply;
-    for (const job of reply.jobs ?? []) void perform(job, answer).then(({ result, bytes }) => tell({ type: "answer", id: job.id, result }, bytes));
+    // Each answer has a turn of its own. One that came before the screen had drawn what this returns would be drawn over by it.
+    for (const job of reply.jobs ?? []) void perform(job, answer).then(({ result, bytes }) => setTimeout(() => tell({ type: "answer", id: job.id, result }, bytes)));
     clearTimeout(waking);
     // What's due within a minute comes on time. `look` finds the rest.
     const due = reply.wakeAt === undefined ? Infinity : reply.wakeAt - Date.now();
@@ -123,6 +125,11 @@ type Ended = { result: { value: unknown } | { error: "cancelled" | "offline" | "
 async function perform(job: Job, { bytes }: Packet): Promise<Ended> {
   if (job.kind === "random") return { result: { value: 0 }, bytes: [crypto.getRandomValues(new Uint8Array(job.input.count))] };
   if (job.kind === "App.Export") return { result: await exporting(job.input) };
+  // Before anything here waits, because a browser only asks while it's still the press that wanted it. A tab on an iPhone has none.
+  if (job.kind === "App.Pings" && "Notification" in window) {
+    const said = job.input.do === "ask" ? await Notification.requestPermission() : Notification.permission;
+    return { result: { value: { pings: { default: "neverAsked", granted: "on", denied: "off" }[said] } } };
+  }
   // The pages can ask for more than this does yet.
   if (job.kind !== "request") return { result: { error: "unsupported" } };
   const { url, method, headers, body } = job.input;

@@ -17,6 +17,7 @@ import SwiftUI
         let brain = SwiftBrain()
         var jobs = Pooping.jobs
         Exporting.add(to: &jobs)
+        Pings.add(to: &jobs)
         return OuroAppHost(store: store, jobs: jobs, rules: WheelPart.rules, report: { print("PAGES problem \($0)") }) { await brain.reply(to: $0) }
     }
 
