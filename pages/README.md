@@ -6,7 +6,7 @@ Poopalz on iPhone, Android and the web, described once in Swift ([`Packages/Poop
 
 **What the switch must not lose** is in [on-the-phone.md](on-the-phone.md): every file, key and setting today's iPhone app keeps, and which of them the shared pages can open.
 
-**Colours and type** are today's app's, chosen once for all three in [`look.json`](look.json) ([what it can say](https://github.com/ourostack/ouro-ui-core/blob/main/standard/hx/look.md)), so a page never picks its own. The one difference is the ring round what a keyboard is on: today's teal is too faint on cream, so it's darker. Headings are in Avenir Next where the device has it and Figtree elsewhere, as on [our sites](../sites/README.md). The web's other text is too, and the phones' is in the phone's own font. Android draws headings in its own font, and buttons without fully round ends, until [its kit can](https://github.com/ourostack/ouro-ui-android/issues/264).
+**Colours and type** are today's app's, chosen once for all three in [`look.json`](look.json) ([what it can say](https://github.com/ourostack/ouro-ui-core/blob/main/standard/hx/look.md)), so a page never picks its own. The one colour that differs is the ring round what a keyboard is on: today's teal is too faint on cream, so it's darker. Headings are in Avenir Next where the device has it and Figtree elsewhere, as on [our sites](../sites/README.md). The web's other text is too. The phones' is in the phone's own font, where today's app has Avenir Next. Android draws headings in its own font, and buttons without fully round ends, until [its kit can](https://github.com/ourostack/ouro-ui-android/issues/264).
 
 ## Add a page
 

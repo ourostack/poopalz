@@ -188,9 +188,10 @@ export function Wheel({ node, emit }: OuroScreenPartProps) {
       </div>
       <button type="button" disabled={!!prompt} aria-label={prompt ?? `${action}, with ${tags[top]}`} onPointerDown={down} onPointerMove={slide} onClick={press}
         onKeyDown={(event) => { if (!event.repeat && (event.key === "Enter" || event.key === " ")) keyStopped.current = stop(); }}
-        className="absolute inset-[24%] cursor-pointer touch-manipulation rounded-full outline-none transition-transform duration-150 focus-visible:ring-4 focus-visible:ring-ring active:scale-[0.97] disabled:cursor-default disabled:active:scale-100 motion-reduce:transition-none">
+        className="group absolute inset-[24%] cursor-pointer touch-manipulation rounded-full outline-none transition-transform duration-150 active:scale-[0.97] disabled:cursor-default disabled:active:scale-100 motion-reduce:transition-none">
         <svg viewBox="-104 -104 208 208" aria-hidden className="pointer-events-none size-full overflow-visible" textAnchor="middle">
-          <path d={teardrop} fill={teal} stroke={cream} strokeWidth={6} strokeLinejoin="round" style={{ filter: "drop-shadow(0 3px 6px rgb(0 0 0 / 0.18))" }} />
+          {/* Brown when a keyboard is on it, because the disc under it is cream in dark too, where the page's ring is too faint. */}
+          <path d={teardrop} fill={teal} stroke={cream} strokeWidth={6} strokeLinejoin="round" className="group-focus-visible:stroke-[#71421d]" style={{ filter: "drop-shadow(0 3px 6px rgb(0 0 0 / 0.18))" }} />
           <text y={prompt ? 0 : 14} fontSize={26} fontWeight={600} fill={brown} dominantBaseline="central">{prompt ?? tags[top]}</text>
           {!prompt && (
             <>

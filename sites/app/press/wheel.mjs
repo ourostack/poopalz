@@ -52,4 +52,9 @@ export default async function ({ page, see, picture }) {
   await page.getByRole("button", { name: "Flush 🚽" }).waitFor();
   await page.goto("/drop?kind=stanky");
   await page.getByRole("button", { name: "Send, with #stanky" }).waitFor();
+  // The disc under the middle button is cream in dark too, so its ring can't be the page's.
+  await wheel.press("Tab");
+  const middle = page.getByRole("button", { name: "Send, with #stanky" });
+  const ring = await middle.locator("path").evaluate((path) => [path.closest("button") === document.activeElement, getComputedStyle(path).stroke].join(" "));
+  if (ring !== "true rgb(113, 66, 29)") throw new Error(`The wheel's middle button has no brown ring when a keyboard is on it: ${ring}`);
 }
