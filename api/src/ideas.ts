@@ -1,20 +1,31 @@
-import type { Ctx } from "./context";
+import { authenticate, type Ctx } from "./context";
 import type { Env } from "./env";
 import { ApiError, json, nowIso, onlyKeys, readJson } from "./http";
 import { buildIdeasPush, sendPush, type Device } from "./push";
 import { LIMITS, enforce } from "./ratelimit";
 
-export interface IdeasIds { ideasCode: string | null; ideasNews: string | null }
+export interface IdeasIds { ideasCode: string | null; ideasNews: string | null; ideasPings: boolean }
 
 /**
  * The idea board is a service of its own (ourostack/ouro-work-substrate, docs/idea-board.md), and knows people only by a
  * random code. We make each account's, so all your phones have the same one and your ideas can go when your account does.
- * `ideasNews` is where the board tells us there's news for them.
+ * `ideasNews` is where the board tells us there's news for them, and `ideasPings` whether they want to hear it on their phones.
  */
 export async function ideasIds(db: D1Database, accountId: string): Promise<IdeasIds> {
   const row = await db.prepare(`UPDATE accounts SET ideas_code = COALESCE(ideas_code, lower(hex(randomblob(32)))), ideas_news = COALESCE(ideas_news, lower(hex(randomblob(32))))
-    WHERE id = ?1 RETURNING ideas_code AS ideasCode, ideas_news AS ideasNews`).bind(accountId).first<IdeasIds>();
-  return row ?? { ideasCode: null, ideasNews: null };
+    WHERE id = ?1 RETURNING ideas_code AS ideasCode, ideas_news AS ideasNews, ideas_pings AS ideasPings`).bind(accountId).first<Omit<IdeasIds, "ideasPings"> & { ideasPings: number }>();
+  return row ? { ...row, ideasPings: row.ideasPings === 1 } : { ideasCode: null, ideasNews: null, ideasPings: true };
+}
+
+/**
+ * Where the app tells the board to send this account's news, or null for nowhere: they turned it off, or none of their
+ * phones can be told. The board keeps one address for the account, so one phone must never answer for the others.
+ */
+export async function ideasAddress(c: Ctx): Promise<Response> {
+  const { id } = await authenticate(c);
+  const { ideasNews, ideasPings } = await ideasIds(c.env.DB, id);
+  const phone = await c.env.DB.prepare("SELECT 1 AS ok FROM devices WHERE account_id = ?1 LIMIT 1").bind(id).first();
+  return json({ to: ideasPings && phone ? ideasNews : null });
 }
 
 /** The board gives up on us after 10 seconds, and asks again later. */
@@ -31,7 +42,7 @@ export async function ideasNews(c: Ctx): Promise<Response> {
   const { to, kind, update } = body;
   if (typeof to !== "string" || (kind !== "answer" && kind !== "in")) throw new ApiError(400, "invalid_news", "That isn't news.");
   const db = c.env.DB;
-  const { results } = await db.prepare("SELECT a.id, d.apns_token, d.environment, d.keys FROM accounts a LEFT JOIN devices d ON d.account_id = a.id WHERE a.ideas_news = ?1").bind(to).all<{ id: string } & (Device | { apns_token: null })>();
+  const { results } = await db.prepare("SELECT a.id, d.apns_token, d.environment, d.keys FROM accounts a LEFT JOIN devices d ON d.account_id = a.id AND a.ideas_pings = 1 WHERE a.ideas_news = ?1").bind(to).all<{ id: string } & (Device | { apns_token: null })>();
   if (results.length === 0) throw new ApiError(410, "gone", "Nobody's here any more.");
   await enforce(db, [[LIMITS.ideasNewsPerAccount, results[0].id]]);
   const phones = results.filter((row): row is { id: string } & Device => row.apns_token !== null);

@@ -7,7 +7,7 @@ import { authenticate, forgetOld, later, me, notify, sendMissed, type Account, t
 import { claimInvites, findPals, hideSuggestion, setFindable } from "./findpals";
 import { assertKind, cleanHandle, suggestHandle, cleanWords } from "./handles";
 import { deleteLog, getLog, putLog } from "./gutlog";
-import { deleteIdeas, ideasGo, ideasIds, ideasNews } from "./ideas";
+import { deleteIdeas, ideasAddress, ideasGo, ideasIds, ideasNews } from "./ideas";
 import { ApiError, INVITE_ALPHABET, errorResponse, json, nowIso, onlyKeys, randomFrom, readJson, sha256Hex } from "./http";
 import { acceptRequest, addPal, areMutualPals, askPal, blockAccount, cancelInvite, createInvite, declineRequest, getInvite, inviteOpened, inviteSent, listPals, newInviteCode, patchPal, removePal } from "./pals";
 import { PICTURE_EMOJI, getPicture, isTheirPicture, postPicture } from "./pictures";
@@ -119,7 +119,8 @@ async function getMe(c: Ctx): Promise<Response> {
 async function patchMe(c: Ctx): Promise<Response> {
   const account = await authenticate(c);
   const body = await readJson(c.request);
-  onlyKeys(body, ["name", "handle", "findable", "byPhone"]);
+  onlyKeys(body, ["name", "handle", "findable", "byPhone", "ideasPings"]);
+  if (body.ideasPings !== undefined && typeof body.ideasPings !== "boolean") throw new ApiError(400, "invalid_ideas_pings", "ideasPings must be true or false.");
   const changes = (body.name !== undefined && body.name !== account.name) || (body.handle !== undefined && body.handle !== account.handle);
   if (changes && (await isMuzzled(c.env.DB, account.id))) throw new ApiError(403, "muzzled", "We had to change yours after a report. Write to support@poopalz.com to pick another.");
   if (body.name !== undefined) account.name = cleanName(body.name);
@@ -130,7 +131,8 @@ async function patchMe(c: Ctx): Promise<Response> {
   }
   if (body.findable !== undefined) await setFindable(c, account, body.findable, body.byPhone);
   try {
-    await c.env.DB.prepare("UPDATE accounts SET name = ?1, handle = ?2 WHERE id = ?3").bind(account.name, account.handle, account.id).run();
+    await c.env.DB.prepare("UPDATE accounts SET name = ?1, handle = ?2, ideas_pings = COALESCE(?4, ideas_pings) WHERE id = ?3")
+      .bind(account.name, account.handle, account.id, body.ideasPings === undefined ? null : Number(body.ideasPings)).run();
   } catch (err) {
     throw handleTaken(err) ? takenError(account.handle) : err;
   }
@@ -859,6 +861,7 @@ const routes: Array<[string, RegExp, Handler]> = [
   ["DELETE", /^\/v1\/log$/, deleteLog],
   ["GET", /^\/v1\/bowl$/, getBowl],
   ["PUT", /^\/v1\/bowl\/key$/, putBowlKey],
+  ["GET", /^\/v1\/ideas\/news$/, ideasAddress],
   ["POST", /^\/v1\/ideas\/news$/, ideasNews],
   ["POST", /^\/v1\/devices$/, putDevice],
   ["DELETE", /^\/v1\/devices\/([^/]+)$/, deleteDevice],

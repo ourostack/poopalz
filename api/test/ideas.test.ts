@@ -113,6 +113,30 @@ describe("news from the idea board", () => {
     }
   });
 
+  it("gives the board an address while any phone of theirs wants to hear", async () => {
+    const ari = await account("Ari");
+    const goes = async () => (await call("/v1/ideas/news", { token: ari.token })).body.to;
+    const pings = (on: unknown) => call("/v1/me", { method: "PATCH", token: ari.token, body: { ideasPings: on } });
+    const to = await address(ari.token);
+    expect(await goes()).toBeNull();
+    await phone(ari.token, "a");
+    expect(await goes()).toBe(to);
+    const it = apns();
+    expect((await pings(false)).body.ideasPings).toBe(false);
+    expect(await goes()).toBeNull();
+    // The board may not have heard yet, and mustn't think the account has gone.
+    expect((await news({ to, kind: "in", update: false })).status).toBe(200);
+    expect(it.sent).toEqual([]);
+    // A new name, or a build from before the switch, leaves it off.
+    expect((await call("/v1/me", { method: "PATCH", token: ari.token, body: { name: "Ari M" } })).body.ideasPings).toBe(false);
+    expect((await pings("yes")).status).toBe(400);
+    expect((await pings(true)).body.ideasPings).toBe(true);
+    expect(await goes()).toBe(to);
+    await news({ to, kind: "in", update: false });
+    expect(it.sent).toHaveLength(1);
+    expect((await call("/v1/ideas/news", {})).status).toBe(401);
+  });
+
   it("answers the board so it asks again only when that could help", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const ari = await account("Ari");
