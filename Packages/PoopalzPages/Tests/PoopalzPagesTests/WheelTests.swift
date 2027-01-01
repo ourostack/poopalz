@@ -14,7 +14,7 @@ import Testing
         #expect(said("drop-wheel", wheel, "chosen") == "stanky")
         #expect(said("drop-line", wheel) == "“Bada-Bing, Bada-Boom, Sam has cleared the room 😷💩”")
         send(&wheel)
-        #expect(wheel.takeGo() == .open("loo", given: .fields(["kind": .text("stanky"), "pals": .number(5)])))
+        #expect(wheel.takeGo() == .open("loo", given: .fields(["kind": .text("stanky"), "pals": .number(5), "name": "Sam"])))
     }
 
     @Test func theWheelHasEveryKindButTheOnesThatCameOff() throws {
@@ -116,7 +116,7 @@ import Testing
         send(&wheel)
         let line = said("drop-line", wheel)
         press("drop-brewing", &wheel)
-        #expect(wheel.takeGo() == .open("loo", given: .fields(["kind": .text("warning"), "pals": .number(5)])))
+        #expect(wheel.takeGo() == .open("loo", given: .fields(["kind": .text("warning"), "pals": .number(5), "name": "Sam"])))
         #expect(said("drop-how", wheel) == nil && said("drop-line", wheel) == line)
         send(&wheel)
         #expect(said("drop-how", wheel) != nil)
