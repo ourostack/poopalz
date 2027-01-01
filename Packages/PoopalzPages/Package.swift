@@ -18,7 +18,9 @@ let package = Package(
         .target(name: "PoopalzPages", dependencies: [
             .product(name: "PoopalzRules", package: "PoopalzCore"),
             .product(name: "AccountRules", package: "app-services"),
-        ]),
+        ], plugins: ["ListPages"]),
+        .executableTarget(name: "PageList"),
+        .plugin(name: "ListPages", capability: .buildTool(), dependencies: ["PageList"]),
         .target(name: "PagesDoorJava"),
         .target(name: "PagesDoor", dependencies: ["PoopalzPages", "PagesDoorJava"]),
         .executableTarget(name: "PagesWeb", dependencies: ["PagesDoor"]),
