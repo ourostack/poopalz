@@ -12,7 +12,7 @@ import PoopalzCore
         return builds.flatMap { build in ((try? files.contentsOfDirectory(atPath: saved.appendingPathComponent(build).path)) ?? []).map { "\(build)/\($0)" } }
             .filter { files.fileExists(atPath: saved.appendingPathComponent($0).appendingPathComponent("there.json").path) }.sorted()
     }()
-    nonisolated private static let saved = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("pages/saved", isDirectory: true)
+    nonisolated static let saved = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("pages/saved", isDirectory: true)
 
     @Test func hasEverySet() {
         let kinds = Set(Self.sets.map { $0.split(separator: "/").last! })
