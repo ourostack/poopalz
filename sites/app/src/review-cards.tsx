@@ -105,6 +105,8 @@ async function draw({ mark, title, words, fill }: Card, footer: string): Promise
   at.fillRect(0, 0, 360, 450);
   [at.fillStyle, at.textAlign, at.textBaseline] = ["#fff", "center", "middle"];
   const family = getComputedStyle(document.body).fontFamily;
+  // A canvas doesn't wait for a font as a page does. Without one, the browser's own will do.
+  await Promise.all([800, 600].map((weight) => document.fonts.load(`${weight} 20px ${family}`, title + words + footer))).catch(() => {});
   const look = (size: number, weight: number) => { at.font = `${weight} ${size}px ${family}`; };
   const lines = (text: string) => text.split(" ").reduce<string[]>((lines, word) => {
     const longer = lines.length ? `${lines.at(-1)} ${word}` : word;

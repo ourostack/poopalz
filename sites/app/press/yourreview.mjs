@@ -4,7 +4,7 @@ export default async function ({ page, see, picture }) {
   // What a phone's browser would be handed.
   await page.addInitScript(() => {
     navigator.canShare = ({ files }) => files?.[0]?.type === "image/png" && !window.hasNoShare;
-    navigator.share = async ({ files, title }) => { window.shared = [title, files[0].name]; };
+    navigator.share = async ({ files, title }) => { window.shared = [title, files[0].name]; window.sharedBytes = new Uint8Array(await files[0].arrayBuffer()).join(); };
   });
   await page.goto("/review");
   await see("Your 2026");
@@ -24,6 +24,16 @@ export default async function ({ page, see, picture }) {
   await touch.send("Input.synthesizeScrollGesture", { x: box.x + box.width * 0.8, y: box.y + box.height / 2, xDistance: -box.width * 0.7, gestureSourceType: "touch" });
   await shows("Stanky");
   await picture("kind");
+
+  // The first picture was made while the page's font was still coming, and has to be the same as one made since.
+  const first = await page.evaluate(() => { const first = window.sharedBytes; window.sharedBytes = null; return first; });
+  await cards.press("ArrowLeft");
+  await shows("42 poos");
+  await share.click();
+  await page.waitForFunction(() => window.sharedBytes);
+  if (first !== (await page.evaluate(() => window.sharedBytes))) throw new Error("the first picture was made without the page's font");
+  await cards.press("ArrowRight");
+  await shows("Stanky");
 
   // Keys, then a browser with no share sheet, which saves the picture.
   await cards.press("ArrowRight");
