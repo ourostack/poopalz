@@ -187,8 +187,8 @@ public actor FakePoopalzService: PoopalzService {
     public var heldBackupCount: Int { heldBackups.count }
 
     /// Holds the answers to reading the locked log, and saves on their way in, until it's turned off or `limit` is up, so a test
-    /// that waits for one fails instead of hanging.
-    public func holdBackups(_ on: Bool, limit: Duration = .seconds(20)) {
+    /// that waits for one fails instead of hanging. A busy Mac can stop every test for most of a minute, so the limit is far longer (#471).
+    public func holdBackups(_ on: Bool, limit: Duration = .seconds(300)) {
         holdingBackups = on
         guard on else { return letBackupsGo() }
         Task {

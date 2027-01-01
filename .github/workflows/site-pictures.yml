@@ -33,7 +33,7 @@ env:
 jobs:
   take:
     name: Take the pictures
-    runs-on: macos-26
+    runs-on: ${{ github.ref == 'refs/heads/main' && 'macos-26' || 'macos-latest' }}
     timeout-minutes: 90
     # What the last job says: the other pages with no pictures.
     outputs: { missing: "${{ steps.others.outcome == 'success' && steps.others.outputs.missing || 'any of them (the step stopped)' }}", all: "${{ steps.others.outputs.all }}" }

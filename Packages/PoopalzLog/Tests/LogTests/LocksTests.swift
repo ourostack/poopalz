@@ -6,7 +6,7 @@ import Testing
 struct Examples: Decodable {
     struct Seal: Decodable { var accountId, key, keyId, plaintext, blob: String }
     struct Bowl: Decodable { var key, from, to, drop, plaintext: String }
-    /// The same log and details, locked by this code somewhere else.
+    /// The same log and details, locked somewhere else.
     struct Locked: Decodable { var by, log, bowl: String }
     var seal: Seal
     var bowl: Bowl
@@ -33,7 +33,8 @@ struct Examples: Decodable {
 
     @Test(arguments: Examples.shared.locked.indices) func opensWhatEachPlatformLocked(_ index: Int) throws {
         let (made, bowl) = (Examples.shared.locked[index], Examples.shared.bowl)
-        #expect(try LogLock.open(made.log, key: key, accountID: example.accountId) == Data(example.plaintext.utf8), "\(made.by)")
+        // An iPhone writes a log's fields in any order.
+        #expect(try JSON(LogLock.open(made.log, key: key, accountID: example.accountId)) == JSON(Data(example.plaintext.utf8)), "\(made.by)")
         let details = try BowlLock.open(made.bowl, key: #require(Data(base64URL: bowl.key)), from: bowl.from, to: bowl.to, drop: bowl.drop)
         #expect(details.starts(with: Data(bowl.plaintext.utf8)), "\(made.by)")
     }
