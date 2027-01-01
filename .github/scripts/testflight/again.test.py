@@ -79,9 +79,11 @@ FEEL = "Ouro Feel / Poopalz on iPhone 17"
 def holds(jobs, newer=(untested.PHONES, untested.TOUR)): return again.holds_up(jobs, lambda half: half in newer)
 def waits(**ends): return run_of(**ends) + [job(FEEL, None, "queued")]
 check("a run that failed and only waits for Macs stops for a newer one", True, holds(waits(site="failure", app="failure")))
+# af11a191 on 1 January 2027: PoopalzCore failed at 06:02 UTC, and the app tests kept the next run waiting until 07:36.
+check("so does one whose app tests are still at work", True, holds([job("PoopalzCore", "failure"), job(pick.PHONE, None, "in_progress"), job("Duo tour", "skipped")]))
 check("one that hasn't failed doesn't", False, holds(waits()))
 check("nor one whose tour failed: its app tests can still count", False, holds(waits(tour="failure")))
-check("nor one with a Mac at work", False, holds(waits(site="failure") + [job("PoopalzCore", None, "in_progress")]))
+check("nor one whose tour has its Mac", False, holds(waits(site="failure") + [job("Duo tour / Duo tour / x", None, "in_progress")]))
 check("nor one that has finished", False, holds(run_of(site="failure")))
 check("nor when the newer commit leaves the phones to it", False, holds(waits(site="failure"), [untested.TOUR]))
 half_done = [job(pick.PHONE, None, "queued"), job("Sites", "failure"), job("Duo tour / Duo tour / Poopalz on an iPhone Duo", None, "queued")]

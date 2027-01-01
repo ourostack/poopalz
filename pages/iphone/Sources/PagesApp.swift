@@ -34,7 +34,9 @@ private struct Page: View {
     var body: some View {
         ScrollView {
             OuroAppParts(screen, components: [
-                "App.Wheel": OuroScreenComponent { WheelPart(part: $0) }, "App.IdeaBoard": OuroScreenComponent { IdeaBoardPart(part: $0) },
+                "App.IdeaBoard": OuroScreenComponent { IdeaBoardPart(part: $0) },
+                "App.Throwing": OuroScreenComponent { ThrowingPart(part: $0) },
+                "App.Wheel": OuroScreenComponent { WheelPart(part: $0) },
             ]).padding(16)
         }
         .scrollDismissesKeyboard(.interactively)

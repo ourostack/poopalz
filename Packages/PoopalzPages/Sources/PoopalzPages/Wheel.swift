@@ -26,6 +26,12 @@ struct Wheel: Page {
     private var ownWords: [Said] = []
     private var saidSoFar = 0
     private struct Said { var id: String, words: String }
+    /// What the host keeps for the next time the app opens, by the names and in the form the iPhone app has always had.
+    private enum Kept: String, CaseIterable { case ownWords = "poopalz.ownWords", lastLines = "poopalz.lastLines" }
+    /// Nothing is saved before it has been read, or what was there would be lost.
+    private var haveRead: Set<Kept> = []
+    private var unsaved: Set<Kept> = []
+    private var isAsking = false
     private var focus: String?
     /// When your last one went, until you've been asked how it was. A 🚨 hasn't gone anywhere yet.
     private var unasked: Date?
@@ -44,6 +50,10 @@ struct Wheel: Page {
 
     mutating func hear(_ event: Event, now: Date) -> Job? {
         switch (event.name, event.id) {
+        case ("shown", _):
+            // The widget's buttons name a kind.
+            if let kind = PooType.onTheWheel.first(where: { $0.rawValue == event.value["kind"]?.text }) { type = kind }
+            return keep()
         case ("change", "drop-own"): if let text = event.text, let edit = event.edit { _ = words.take(fitting(text), edit) }
         case ("submit", "drop-own"), ("press", "drop-written"): isWriting = false
         case ("press", "drop-write"): (isWriting, focus) = (true, "drop-own")
@@ -57,6 +67,7 @@ struct Wheel: Page {
         case ("send", "drop-wheel"), ("press", "drop-brewing"):
             guard back.map({ now.timeIntervalSince($0) > 0.8 }) ?? true else { break }
             send(event.name == "send" ? type : .warning, now: now)
+            return keep()
         case ("press", "drop-how"): go = .open("how")
         case ("press", let id):
             if let said = ownWords.first(where: { $0.id == id }) { words.put(said.words); isWriting = false }
@@ -70,16 +81,71 @@ struct Wheel: Page {
     private mutating func send(_ kind: PooType, now: Date) {
         let own = words.trimmed
         if !told.isEmpty, !own.isEmpty {
-            saidSoFar += 1
-            ownWords = Array(([Said(id: "drop-said-\(saidSoFar)", words: own)] + ownWords.filter { $0.words != own }).prefix(3))
+            ownWords = Array(([newly(own)] + ownWords.filter { $0.words != own }).prefix(3))
+            unsaved.insert(.ownWords)
         } else if kind != .warning {
             // A 🚨 has lines of its own, so the one on the page hasn't gone.
             last[kind] = line
+            unsaved.insert(.lastLines)
         }
         unasked = kind == .warning ? nil : now
         go = .open("loo", given: .fields(["kind": .text(kind.rawValue), "pals": .number(Double(told.count))]))
         (chosen, rolls, isChoosing, isWriting) = ([], 0, false, false)
         words.clear()
+    }
+
+    private mutating func newly(_ words: String) -> Said {
+        saidSoFar += 1
+        return Said(id: "drop-said-\(saidSoFar)", words: words)
+    }
+
+    // MARK: What it keeps
+
+    /// The next thing to read or save, one at a time.
+    private mutating func keep() -> Job? {
+        guard !isAsking else { return nil }
+        if let kept = Kept.allCases.first(where: { !haveRead.contains($0) }) {
+            isAsking = true
+            return Job(id: kept.rawValue, work: .ask(kind: "setting-read", input: .fields(["key": .text(kept.rawValue)])))
+        }
+        guard let kept = Kept.allCases.first(where: unsaved.contains) else { return nil }
+        unsaved.remove(kept)
+        isAsking = true
+        let value: Value = switch kept {
+        case .ownWords: .list(ownWords.map { .text($0.words) })
+        case .lastLines: .fields(Dictionary(uniqueKeysWithValues: last.map { ($0.key.rawValue, .number(Double($0.value))) }))
+        }
+        return Job(id: kept.rawValue, work: .ask(kind: "setting-write", input: .fields(["key": .text(kept.rawValue), "value": value])))
+    }
+
+    /// What can't be read or saved now is tried again the next time you send one or come back to the page.
+    mutating func answer(_ id: String, _ outcome: Outcome, now: Date) -> Job? {
+        guard let kept = Kept(rawValue: id) else { return nil }
+        isAsking = false
+        let isSaved = haveRead.contains(kept)
+        switch outcome {
+        case .value(let value, _): if !isSaved { take(value, kept) }
+        case .failed("missing") where !isSaved, .failed("damaged") where !isSaved: break
+        default:
+            if isSaved { unsaved.insert(kept) }
+            return nil
+        }
+        haveRead.insert(kept)
+        return keep()
+    }
+
+    /// What was kept goes behind anything you've sent since.
+    private mutating func take(_ value: Value, _ kept: Kept) {
+        switch kept {
+        case .ownWords:
+            for words in (value.list ?? []).compactMap(\.text) where ownWords.count < 3 && !words.isEmpty && !ownWords.contains(where: { $0.words == words }) {
+                ownWords.append(newly(words))
+            }
+        case .lastLines:
+            for kind in PooType.allCases where last[kind] == nil {
+                last[kind] = value[kind.rawValue]?.number.flatMap { Int(exactly: $0) }.flatMap { (0..<Says.count(for: kind)).contains($0) ? $0 : nil }
+            }
+        }
     }
 
     mutating func takeFocus() -> String? {
@@ -148,18 +214,18 @@ struct Wheel: Page {
 
     private var says: [Node] {
         guard !told.isEmpty else { return [] }
+        func row(_ buttons: [Node]) -> Node { Node("Stack", "drop-words", ["direction": "horizontal", "gap": "small"], buttons) }
         let another = button("drop-another", "🎲 Another line", ["variant": "soft", "size": "sm"])
         if isWriting {
             let field = words.props.merging(["label": "Your own words", "placeholder": "Your plumbing, in your words", "clearable": true]) { $1 }
             return [Node("Screen.TextField", "drop-own", field)]
                 + ownWords.filter { $0.words != words.trimmed }.map { button($0.id, $0.words, ["variant": "soft", "size": "sm"]) }
-                + [button("drop-written", "Done writing", ["variant": "outline", "size": "sm"]), another]
+                + [row([button("drop-written", "Done writing", ["variant": "outline", "size": "sm"]), another])]
         }
         let own = words.trimmed
         return [
             Node("Text", "drop-line", ["text": "“\(kept(own.isEmpty ? Says.line(line, for: type, name: name) : own))”"]),
-            another,
-            button("drop-write", own.isEmpty ? "Write your own" : "Change your words", ["variant": "plain", "size": "sm"]),
+            row([another, button("drop-write", own.isEmpty ? "Write your own" : "Change your words", ["variant": "plain", "size": "sm"])]),
         ]
     }
 

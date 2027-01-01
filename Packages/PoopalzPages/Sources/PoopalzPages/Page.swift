@@ -22,9 +22,12 @@ struct Event {
 /// Where a page sends the person.
 enum Go: Equatable {
     /// To another page in place of this one, by its name in `Pages`. `given` is what it needs to know, such as which entry.
+    /// A tab's page, such as `drop`, shows in the frame, and whatever was over the frame closes.
     case to(String, given: Value = .nothing)
     /// To a page or a sheet over this one, which stays as it is underneath.
     case open(String, given: Value = .nothing)
+    /// To a page with nothing under it, for when there's no way back to what was open, such as after signing out.
+    case start(String, given: Value = .nothing)
     /// Back to what is under this one, which hears an event called `returned` with this page's name for its id and `said`.
     /// With nothing under it, to the page the app starts with.
     case back(said: Value = .nothing)
@@ -63,6 +66,5 @@ func unmade(_ title: String, _ id: String) -> Node {
     Node("Stack", id, [:], [
         Node("Heading", "\(id)-title", ["text": .text(title), "level": 2]),
         Node("Text", "\(id)-unmade", ["text": "Nobody has drawn this page yet.", "tone": "muted"]),
-        Node("Screen.Button", "back", ["label": "Back"]),
-    ])
+    ] + (Frame.Tab(page: id) == nil ? [Node("Screen.Button", "back", ["label": "Back"])] : []))
 }

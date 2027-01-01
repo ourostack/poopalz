@@ -29,9 +29,15 @@ public class WheelTest {
     }
 
     private void press(String label) {
-        see(label);
-        phone.findObject(By.text(label)).click();
+        Press.on(phone, By.text(label), () -> see(label));
         phone.waitForIdle();
+    }
+
+    private void sideBySide(String one, String other) {
+        see(one);
+        see(other);
+        int apart = phone.findObject(By.text(one)).getVisibleCenter().y - phone.findObject(By.text(other)).getVisibleCenter().y;
+        assertTrue("not side by side: " + one + " and " + other, Math.abs(apart) < 12);
     }
 
     private void sees(String label) {
@@ -73,6 +79,7 @@ public class WheelTest {
             see("“Bada-Bing, Bada-Boom, Sam has cleared the room 😷💩”");
             press("🎲 Another line");
             see("“🕯️ Sam needs a candle. Maybe two.\u00a0😷”");
+            sideBySide("🎲 Another line", "Write your own");
             press("Pick who gets it");
             press("Maya");
             see("To Maya");
@@ -82,6 +89,12 @@ public class WheelTest {
             sees("Send, with #stanky");
             phone.findObject(By.desc("Send, with #stanky")).click();
             see("Flush 🚽");
+            // Opened again by a link that names a kind, it still knows the last line sent.
+            Thread.sleep(1000);
+            phone.executeShellCommand("am force-stop com.poopalz.pages");
+            phone.executeShellCommand("am start -W -a android.intent.action.VIEW -d poopalz-pages://open/drop?kind=stanky com.poopalz.pages");
+            sees("Send, with #stanky");
+            see("“🦨 A skunk just complimented Sam.\u00a0😷”");
             // The app counts a start soon after the last as a bad one, and won't open after two, so the next is a new install.
             phone.executeShellCommand("pm clear com.poopalz.pages");
         }

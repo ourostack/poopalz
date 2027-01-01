@@ -45,7 +45,7 @@ struct AppConfig {
     var seedLog: Bool
     /// There's a backed-up log this phone has no key for (fake only).
     var lostKey: Bool
-    /// Start signed in as "Ari" (fake only).
+    /// Start signed in as "Robin", who is made up (fake only).
     var skipOnboarding: Bool
     /// Wipe everything at launch.
     var reset: Bool

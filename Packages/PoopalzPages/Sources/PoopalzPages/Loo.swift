@@ -13,6 +13,8 @@ struct Loo: Page {
     /// Whose loo it is, when it isn't yours.
     private let host: String?
     private let you: Int
+    /// This time in the loo, so what's been thrown stays for as long as it lasts.
+    private let room: String
     private var people: [PlayPerson]
     /// How many pals you tell.
     private let pals: Int
@@ -37,7 +39,7 @@ struct Loo: Page {
         pals = given["pals"]?.number.flatMap { Int(exactly: $0) } ?? (given == .nothing ? 2 : 0)
         let others = given == .nothing ? Self.madeUp : given["people"].flatMap { try? JSONDecoder().decode([PlayPerson].self, from: JSONEncoder().encode($0)) } ?? []
         let seat = (0...).first { free in !others.contains { $0.seat == free } } ?? 0
-        you = seat
+        (you, room) = (seat, "\(now.timeIntervalSince1970)")
         people = others + [PlayPerson(seat: seat)]
         if host == nil { drop(given == .nothing ? .spicy : Self.kind(given), now: now) }
     }
@@ -63,6 +65,7 @@ struct Loo: Page {
             whose,
             Node("Stack", "loo-here", ["direction": "horizontal", "gap": "small"], faces),
             Node("Stack", "loo-said", ["gap": "small"], said),
+            throwing,
             Node("Stack", "loo-buttons", ["gap": "small"], buttons.map { $0.node(isOff: ending != nil) }),
         ])
     }
@@ -82,11 +85,18 @@ struct Loo: Page {
         case ("returned", _) where event.id == "metoo":
             // Closed without picking one, it brings nothing.
             if ending == nil, event.value["kind"] != nil, !isPooping || isBrewing { drop(Self.kind(event.value), now: now) }
+        case ("scored", _) where ending == nil: if let count = Self.count(event) { say = "\(count) in the loo" }
+        case ("full", _) where ending == nil:
+            guard let count = Self.count(event) else { break }
+            say = "\(count) in the loo!"
+            headline = Headline(words: "\(count) in the loo! 🚽", under: message(at: now), until: now.addingTimeInterval(4))
         default: break
         }
         if buttons != before { turned = now }
         return nil
     }
+
+    private static func count(_ event: Event) -> Int? { event.value["count"]?.number.flatMap { Int(exactly: $0) } }
 
     mutating func takeGo() -> Go? {
         defer { next = nil }
@@ -142,6 +152,15 @@ struct Loo: Page {
             Node("Badge", "loo-face-\(one.seat)", ["text": .text("\(PlayWords.emoji(one)) \(one.seat == you ? "You" : PlayWords.name(one))\(one.asleep ? " 💤" : "")")])
         }
         return each + (shown.count < all.count ? [Node("Badge", "loo-more", ["text": "+\(all.count - shown.count)"])] : [])
+    }
+
+    /// What you throw is often your own kind, or whoever's loo it is until you have one.
+    private var throwing: Node {
+        let kind = me?.kind ?? people.first { $0.host == true }?.kind ?? .goodOl
+        return Node("App.Throwing", "loo-throwing", [
+            "label": "Chuck one", "lob": "Get one in the loo", "room": .text(room), "kind": .text(kind.rawValue), "seat": .text("\(you)"), "seats": .list(people.map { "\($0.seat)" }),
+            "start": host == nil ? "rain" : "toss", "landed": .flag(landed), "over": .flag(ending != nil),
+        ])
     }
 
     // MARK: What it says

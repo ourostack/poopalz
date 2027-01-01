@@ -42,6 +42,9 @@ export default async function ({ page, see, picture }) {
   await see("“Bada-Bing, Bada-Boom, Sam has cleared the room 😷💩”");
   await press("🎲 Another line");
   await see("“🕯️ Sam needs a candle. Maybe two.\u00a0😷”");
+  const middleOf = async (part) => { const box = await part.boundingBox(); return box.y + box.height / 2; };
+  const [another, write] = ["🎲 Another line", "Write your own"].map((name) => page.getByRole("button", { name, exact: true }));
+  if (Math.abs(await middleOf(another) - await middleOf(write)) > 4) throw new Error("Another line and Write your own aren't side by side");
   await press("Pick who gets it");
   await press("Maya");
   await see("To Maya");
@@ -50,4 +53,6 @@ export default async function ({ page, see, picture }) {
   await press("Done");
   await press("Send, with #stanky");
   await page.getByRole("button", { name: "Flush 🚽" }).waitFor();
+  await page.goto("/drop?kind=stanky");
+  await page.getByRole("button", { name: "Send, with #stanky" }).waitFor();
 }
