@@ -2,11 +2,16 @@ package com.poopalz.pages.test;
 
 import static org.junit.Assert.assertTrue;
 
+import android.graphics.Point;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.uiautomator.By;
+import androidx.test.uiautomator.StaleObjectException;
 import androidx.test.uiautomator.UiDevice;
+import androidx.test.uiautomator.UiObject2;
 import androidx.test.uiautomator.Until;
+import java.util.Objects;
+import org.junit.After;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
@@ -25,10 +30,43 @@ public class SettingsTest {
         assertTrue("never saw " + words, false);
     }
 
-    private void press(String label) {
-        see(label);
-        phone.findObject(By.text(label)).click();
-        phone.waitForIdle();
+    /** Where it is once the page has stopped moving, or nothing if it has moved off the screen. */
+    private Point settled(String label) throws Exception {
+        Point was = null;
+        for (int tries = 0; tries < 20; tries++) {
+            Point now = null;
+            try {
+                UiObject2 found = phone.findObject(By.text(label));
+                if (found != null) now = found.getVisibleCenter();
+            } catch (StaleObjectException drawnAgain) { }
+            if (tries > 0 && Objects.equals(now, was)) return now;
+            was = now;
+            Thread.sleep(250);
+        }
+        throw new AssertionError(label + " never stopped moving");
+    }
+
+    private void press(String label) throws Exception {
+        int across = phone.getDisplayWidth() / 2, high = phone.getDisplayHeight();
+        for (int tries = 0; tries < 6; tries++) {
+            see(label);
+            Point at = settled(label);
+            if (at == null) continue;
+            // The page goes on under the phone's own buttons at the bottom, and a press there is theirs.
+            if (at.y < high * 9 / 10) {
+                phone.click(at.x, at.y);
+                phone.waitForIdle();
+                return;
+            }
+            phone.swipe(across, high * 6 / 10, across, high * 4 / 10, 60);
+        }
+        throw new AssertionError("never got to " + label);
+    }
+
+    /** So that what fails here doesn't fail the next page too. */
+    @After
+    public void leaveNothingOpen() throws Exception {
+        phone.executeShellCommand("pm clear com.poopalz.pages");
     }
 
     private void open(String page, String first) throws Exception {
