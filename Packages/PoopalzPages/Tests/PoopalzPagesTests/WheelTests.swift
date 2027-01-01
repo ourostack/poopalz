@@ -220,6 +220,79 @@ import Testing
         #expect(nodes(wheel.page(now: now)).contains { $0.props["label"] == "Clear the hall" })
     }
 
+    @Test func aLinkPicksAKindThatIsOnTheWheel() {
+        var wheel = Wheel(name: "Sam", pals: five)
+        for (kind, then) in [("coffee", "coffee"), ("warning", "coffee"), ("nonsense", "coffee"), ("gassy", "gassy")] {
+            _ = wheel.hear(Event(id: "drop", name: "shown", value: .fields(["kind": .text(kind)])), now: now)
+            #expect(said("drop-wheel", wheel, "chosen") == then)
+        }
+        _ = wheel.hear(Event(id: "drop", name: "shown"), now: now)
+        #expect(said("drop-wheel", wheel, "chosen") == "gassy")
+    }
+
+    @Test func yourWordsAndLastLinesAreThereTheNextTime() {
+        var phone: [String: Value] = [:], first = Wheel(name: "Sam", pals: five)
+        serve(shown(&first), &first, &phone)
+        serve(first.hear(Event(id: "drop-wheel", name: "send"), now: now), &first, &phone)
+        press("drop-write", &first)
+        write("Clear the hall", 1, &first)
+        serve(first.hear(Event(id: "drop-wheel", name: "send"), now: now), &first, &phone)
+        #expect(phone == ["poopalz.ownWords": .list(["Clear the hall"]), "poopalz.lastLines": .fields(["goodOl": .number(0)])])
+
+        var second = Wheel(name: "Sam", pals: five)
+        serve(shown(&second), &second, &phone)
+        #expect(said("drop-line", second) == said("drop-line", first))
+        press("drop-write", &second)
+        #expect(offered(second) == ["Clear the hall"])
+    }
+
+    /// One sent before the phone has answered goes in front of what was kept, and neither is lost.
+    @Test func sendingBeforeItHasReadLosesNothing() {
+        var phone: [String: Value] = ["poopalz.ownWords": .list(["One", "Two", "Three"])], wheel = Wheel(name: "Sam", pals: five)
+        let asked = shown(&wheel)
+        press("drop-write", &wheel)
+        write("Two", 1, &wheel)
+        #expect(wheel.hear(Event(id: "drop-wheel", name: "send"), now: now) == nil)
+        serve(asked, &wheel, &phone)
+        #expect(phone["poopalz.ownWords"] == .list(["Two", "One", "Three"]))
+    }
+
+    @Test func whatCannotBeReadIsNeverSavedOver() {
+        var phone: [String: Value] = ["poopalz.ownWords": .list(["One"])], wheel = Wheel(name: "Sam", pals: five)
+        let asked = shown(&wheel)
+        #expect(asked != nil && wheel.answer(asked!.id, .failed("locked"), now: now) == nil)
+        press("drop-write", &wheel)
+        write("Two", 1, &wheel)
+        let again = wheel.hear(Event(id: "drop-wheel", name: "send"), now: now)
+        #expect(again == asked)
+        serve(again, &wheel, &phone)
+        #expect(phone["poopalz.ownWords"] == .list(["Two", "One"]))
+    }
+
+    @Test func aSaveThatFailedIsTriedAgain() {
+        var phone: [String: Value] = [:], wheel = Wheel(name: "Sam", pals: five)
+        serve(shown(&wheel), &wheel, &phone)
+        let save = wheel.hear(Event(id: "drop-wheel", name: "send"), now: now)
+        #expect(save != nil && wheel.answer(save!.id, .failed("locked"), now: now) == nil)
+        serve(shown(&wheel), &wheel, &phone)
+        #expect(phone["poopalz.lastLines"] == .fields(["goodOl": .number(0)]))
+    }
+
+    private func shown(_ wheel: inout Wheel) -> Job? { wheel.hear(Event(id: "drop", name: "shown"), now: now) }
+
+    private func offered(_ wheel: Wheel) -> [Prop?] { nodes(wheel.page(now: now)).filter { $0.id.hasPrefix("drop-said-") }.map(\.props["label"]) }
+
+    /// Does what the page asks for, and whatever it asks for next, as a phone that keeps settings would.
+    private func serve(_ job: Job?, _ wheel: inout Wheel, _ phone: inout [String: Value]) {
+        var next = job
+        while let job = next {
+            guard case .ask(let kind, let input, _) = job.work, let key = input["key"]?.text else { Issue.record("asked for \(job)"); return }
+            var outcome = Outcome.value(.nothing, bytes: [])
+            if kind == "setting-write" { phone[key] = input["value"] } else { outcome = phone[key].map { .value($0, bytes: []) } ?? .failed("missing") }
+            next = wheel.answer(job.id, outcome, now: now)
+        }
+    }
+
     private func write(_ words: String, _ edit: Int, _ wheel: inout Wheel) {
         _ = wheel.hear(Event(id: "drop-own", name: "change", value: .fields(["text": .text(words), "edit": .number(Double(edit))])), now: now)
     }
