@@ -4,6 +4,7 @@ import { OuroScreen, type OuroScreenProps } from "@/components/ouro/ouro-screen/
 import { PageSection, PageShell } from "@/components/ouro/page-shell/page-shell";
 import { screenCatalog, type ComposedNode } from "@/lib/ouro/a2ui-core";
 import { openBrain, type Brain } from "./brain";
+import { ReviewCards } from "./review-cards";
 import { Shapes } from "./shapes";
 import { PlayContext, Throwing } from "./throwing";
 import { Wheel } from "./wheel";
@@ -12,6 +13,7 @@ import "./index.css";
 
 const catalog = screenCatalog(parts as unknown as Parameters<typeof screenCatalog>[0]);
 const components = {
+  "App.ReviewCards": ReviewCards,
   "App.Shapes": Shapes,
   "App.Throwing": Throwing,
   "App.Wheel": Wheel,

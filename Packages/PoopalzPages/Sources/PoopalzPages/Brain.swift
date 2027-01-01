@@ -9,6 +9,8 @@ import PoopalzRules
 /// The messages are in ouro-ui-core's docs/decisions/2026-12-29-app-host.md.
 public struct Brain {
     private struct Message: Decodable {
+        /// The version of these shapes. 3 adds the device's time-zone rules and first day of the week.
+        var v: Int?
         var type: String
         /// Milliseconds since 1970.
         var now: Double
@@ -30,7 +32,7 @@ public struct Brain {
     }
 
     private struct Reply: Encodable {
-        var v = 2
+        var v: Int
         var tree: Node
         var jobs: [Job.Written]?
         var wakeAt: Int64?
@@ -70,6 +72,8 @@ public struct Brain {
         let message = try JSONDecoder().decode(Message.self, from: packet.json)
         let now = Date(timeIntervalSince1970: message.now / 1000)
         let newest = opened
+        var bytes: [Data] = []
+        var written: [Job.Written] = []
         if message.type == "start" { (open, working) = ([], [:]) }
         // A link's path names the page it opens, whether it started the app or came later. One that is open already stays as
         // it is, with what was typed in it.
@@ -81,9 +85,9 @@ public struct Brain {
         var job: Job?
         var at = open.count - 1
         switch (message.type, message.id) {
-        case ("event", "back"?) where message.event == "press": go(.back(), from: at, now: now)
+        case ("event", "back"?) where message.event == "press": go(.back(), from: at, &written, &bytes, now: now)
         // The phone's own back leaves the app when there's no page to go back to.
-        case ("device", _) where message.change == "back" && open.count > 1: go(.back(), from: at, now: now)
+        case ("device", _) where message.change == "back" && open.count > 1: go(.back(), from: at, &written, &bytes, now: now)
         case ("event", let id?):
             job = open[at].page.hear(Event(id: id, name: message.event ?? "", value: message.value ?? .nothing), now: now)
         case ("answer", let id?):
@@ -95,12 +99,10 @@ public struct Brain {
         default: break
         }
 
-        var bytes: [Data] = []
-        var written: [Job.Written] = []
         if at < open.count { settle(job, at, &written, &bytes, now: now) }
         let top = open.count - 1
         open[top].page.passed(now: now)
-        if let go = open[top].page.takeGo() { self.go(go, from: top, now: now) }
+        if let go = open[top].page.takeGo() { self.go(go, from: top, &written, &bytes, now: now) }
         // A link that named no page leaves the one that's open as it was.
         let reached = tab != nil || asked == open[open.count - 1].name
         var shown = newest, said = reached ? Self.said(by: link) : .nothing
@@ -125,7 +127,8 @@ public struct Brain {
         }
         let focus = open[open.count - 1].page.takeFocus(), say = open[open.count - 1].page.takeSay()
         let wakeAt = open.compactMap { $0.page.nextChange(after: now) }.min().map(Self.milliseconds)
-        return try Packet(json: JSONEncoder().encode(Reply(tree: tree(now: now), jobs: written.isEmpty ? nil : written, wakeAt: wakeAt, focus: focus, say: say, canBack: open.count > 1)), bytes: bytes)
+        // A host takes only its own version, and Apple's is at 3 before Android's and the web's. No page reads what 3 adds.
+        return try Packet(json: JSONEncoder().encode(Reply(v: message.v == 3 ? 3 : 2, tree: tree(now: now), jobs: written.isEmpty ? nil : written, wakeAt: wakeAt, focus: focus, say: say, canBack: open.count > 1)), bytes: bytes)
     }
 
     /// Hands the host what a page asks for, and goes where it sends the person.
@@ -136,7 +139,7 @@ public struct Brain {
             working[id] = (job, open[place].number)
             written.append(Job(id: id, work: job.work).written(bytes: &bytes))
         }
-        if let go = open[place].page.takeGo() { self.go(go, from: place, now: now) }
+        if let go = open[place].page.takeGo() { self.go(go, from: place, &written, &bytes, now: now) }
     }
 
     /// What a link says after its `?`, each by its name.
@@ -168,15 +171,18 @@ public struct Brain {
         open[top].page = frame
     }
 
-    private mutating func go(_ go: Go, from place: Int, now: Date) {
+    private mutating func go(_ go: Go, from place: Int, _ written: inout [Job.Written], _ bytes: inout [Data], now: Date) {
         switch go {
         case .to(let name, let given), .open(let name, let given):
             if let tab = Frame.Tab(page: name) { return choose(tab, given: given, under: place, now: now) }
+        case .start(let name, let given):
+            if let tab = Frame.Tab(page: name) { return choose(tab, given: given, under: 0, now: now) }
         case .back: break
         }
         switch go {
         case .to(let name, let given): if let next = page(name, given, now) { open = open.prefix(place) + [next] }
         case .open(let name, let given): if let next = page(name, given, now) { open.append(next) }
+        case .start(let name, let given): start(name, given: given, now: now)
         case .back(let said):
             // A link opened this page, so its own way back is to the page the app starts with.
             guard place > 0 else {
@@ -185,8 +191,7 @@ public struct Brain {
             }
             let left = open[place].name
             open.removeSubrange(place...)
-            // It only hears: a page asks the host for something when a person does something to it.
-            _ = open[place - 1].page.hear(Event(id: left, name: "returned", value: said), now: now)
+            settle(open[place - 1].page.hear(Event(id: left, name: "returned", value: said), now: now), place - 1, &written, &bytes, now: now)
         }
     }
 

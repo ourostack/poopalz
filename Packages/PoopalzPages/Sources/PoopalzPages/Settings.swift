@@ -44,6 +44,8 @@ struct Settings: Page {
             return ask("look")
         case ("returned", "settings"):
             if let yes = event.value["yes"]?.text.flatMap(Question.init(rawValue:)) { agreed(to: yes) }
+        // They may have turned pings on there.
+        case ("returned", "pooping"): return ask("look")
         case ("press", "settings-yes"):
             if case .asking(let question) = shown { next = .back(said: .fields(["yes": .text(question.rawValue)])) }
         case ("press", "settings-pings"): return ask("pings")
@@ -70,7 +72,7 @@ struct Settings: Page {
         case .stopBackup: isBackedUp = false
         case .forgetWhere: remembersWhere = false
         case .deleteLog: (hasDeletedLog, say) = (true, Self.logIsGone)
-        case .signOut, .deleteAccount: next = .to("hello")
+        case .signOut, .deleteAccount: next = .start("hello")
         }
     }
 

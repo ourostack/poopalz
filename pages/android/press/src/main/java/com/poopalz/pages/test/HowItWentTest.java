@@ -2,6 +2,7 @@ package com.poopalz.pages.test;
 
 import static org.junit.Assert.assertTrue;
 
+import android.graphics.Point;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.uiautomator.By;
@@ -26,15 +27,20 @@ public class HowItWentTest {
     }
 
     private void press(BySelector part) {
-        see(part);
-        // The page goes on under the phone's own buttons, where a tap would be theirs.
-        int clear = phone.getDisplayHeight() * 17 / 20, middle = phone.getDisplayWidth() / 2;
-        for (int tries = 0; tries < 4 && phone.findObject(part).getVisibleBounds().bottom > clear; tries++) {
-            phone.swipe(middle, phone.getDisplayHeight() * 3 / 5, middle, phone.getDisplayHeight() * 2 / 5, 20);
+        int middle = phone.getDisplayWidth() / 2, high = phone.getDisplayHeight();
+        for (int tries = 0; tries < 6; tries++) {
             see(part);
+            Point at = Still.wait(phone, part);
+            if (at == null) continue;
+            // The page goes on under the phone's own buttons, where a tap would be theirs.
+            if (at.y < high * 4 / 5) {
+                phone.click(at.x, at.y);
+                phone.waitForIdle();
+                return;
+            }
+            phone.swipe(middle, high * 3 / 5, middle, high * 2 / 5, 60);
         }
-        phone.findObject(part).click();
-        phone.waitForIdle();
+        throw new AssertionError("never got to " + part);
     }
 
     private void picture(String name) throws Exception {
