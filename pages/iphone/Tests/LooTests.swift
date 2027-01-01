@@ -24,7 +24,7 @@ import XCTest
         picture(look)
         press("Flush 🚽")
         // It says so for a moment, and closes by itself.
-        see(app.staticTexts["🙌 Maya"])
+        see(app.staticTexts["To all 2 pals"])
     }
 
     private func see(_ element: XCUIElement) {

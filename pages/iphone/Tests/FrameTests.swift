@@ -7,7 +7,6 @@ import XCTest
     func testGoingBetweenTabs() {
         continueAfterFailure = false
         app.launch()
-        app.open(URL(string: "poopalz-pages://open/frame")!)
         see(app.staticTexts["To all 2 pals"])
         picture(look)
         press("Pick who gets it")
@@ -24,7 +23,7 @@ import XCTest
         see(app.staticTexts["To Maya"])
         press("Feed")
         see(app.staticTexts["🙌 You, Maya"])
-        app.open(URL(string: "poopalz-pages://open/frame?tab=drop")!)
+        app.open(URL(string: "poopalz-pages://open/drop")!)
         see(app.staticTexts["To Maya"])
     }
 

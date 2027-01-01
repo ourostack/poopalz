@@ -4,7 +4,7 @@ import FoundationEssentials
 import Foundation
 #endif
 
-/// Every page, by the name a link opens it with: `/toilet` is The Toilet. They're all here already, so whoever describes
+/// Every page, by the name a link opens it with: `/settings` is Settings. They're all here already, so whoever describes
 /// one changes only its own file.
 enum Pages {
     private static let all: [String: @Sendable (Value, Date) -> any Page] = [
@@ -30,7 +30,7 @@ enum Pages {
         "toilet": { Toilet.madeUp(now: $1) },
     ]
     /// What opens when nothing else is asked for.
-    static let first = "toilet"
+    static let first = "frame"
 
     /// The page of that name, given what it needs to know. Without that, it shows something made up.
     static func open(_ name: String, given: Value = .nothing, now: Date) -> (any Page)? { all[name]?(given, now) }
