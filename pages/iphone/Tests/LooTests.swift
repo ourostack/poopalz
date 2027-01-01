@@ -11,6 +11,16 @@ import XCTest
         see(app.staticTexts["Maya and 2 others are in here with you"])
         see(app.staticTexts["3 pooping, 1 watching"])
         see(app.staticTexts["☕️ Maya"])
+        let throwing = app.buttons["Chuck one"]
+        see(throwing)
+        // What rained down has come to rest.
+        waits(for: "value == '9 on the screen'", of: throwing)
+        // High up, where nothing lies that it could grab. By the fifth, one has gone in.
+        for _ in 0..<5 {
+            throwing.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.05)).tap()
+            Thread.sleep(forTimeInterval: 2)
+        }
+        waits(for: "value == '13 on the screen, 1 in the loo'", of: throwing)
         picture(look)
         press("Flush 🚽")
         // It says so for a moment, and closes by itself.
@@ -19,6 +29,11 @@ import XCTest
 
     private func see(_ element: XCUIElement) {
         XCTAssertTrue(element.waitForExistence(timeout: 30), "never saw \(element)")
+    }
+
+    private func waits(for what: String, of element: XCUIElement) {
+        let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: what), object: element)
+        XCTAssertEqual(XCTWaiter().wait(for: [done], timeout: 30), .completed, "\(element.value ?? "nothing") isn't \(what)")
     }
 
     private func press(_ label: String) {

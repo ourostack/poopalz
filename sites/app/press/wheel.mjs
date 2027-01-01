@@ -50,4 +50,6 @@ export default async function ({ page, see, picture }) {
   await press("Done");
   await press("Send, with #stanky");
   await page.getByRole("button", { name: "Flush 🚽" }).waitFor();
+  await page.goto("/drop?kind=stanky");
+  await page.getByRole("button", { name: "Send, with #stanky" }).waitFor();
 }

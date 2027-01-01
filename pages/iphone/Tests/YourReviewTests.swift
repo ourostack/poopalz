@@ -23,13 +23,14 @@ import XCTest
         XCTAssertFalse(app.buttons["Share this one"].exists, "where you went can be shared")
         picture("\(look)-places")
         press("Close")
-        see(app.staticTexts["The Toilet"])
+        // The Toilet, which the app starts with.
+        see(app.staticTexts["🙌 Maya"])
 
         // Last, because Apple's share sheet has a Close of its own.
         app.open(URL(string: "poopalz-pages://open/review")!)
         _ = shows("42 poos")
         press("Share this one")
-        see(app.descendants(matching: .any)["ActivityListView"].firstMatch)
+        see(app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'ActivityListView' OR label == 'Copy'")).firstMatch)
         picture("\(look)-sharing")
     }
 

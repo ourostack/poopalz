@@ -37,5 +37,24 @@
       "spotNames": { "description": "What a screen reader says for each on the map.", "type": { "kind": "strings" } },
       "spotWords": { "description": "Each place in words, for where there's no map.", "type": { "kind": "strings" } }
     }
+  },
+  "App.Throwing": {
+    "description": "Where things fly in the loo: tap to chuck one, hold to pour them, grab one to fling it in the 🚽.",
+    "namedBy": "label",
+    "props": {
+      "label": { "description": "What a screen reader calls it. Pressing it chucks one.", "required": true, "type": { "kind": "string" } },
+      "lob": { "description": "What a screen reader calls getting one in the 🚽 without a finger.", "required": true, "type": { "kind": "string" } },
+      "room": { "description": "Which loo it is. What's in it stays for as long as this does.", "required": true, "type": { "kind": "string" } },
+      "kind": { "description": "Your kind, which one in four of what you chuck is.", "required": true, "type": { "kind": "string" } },
+      "seat": { "description": "Your seat's number.", "required": true, "type": { "kind": "string" } },
+      "seats": { "description": "Everybody's seat numbers, yours too.", "required": true, "type": { "kind": "strings" } },
+      "start": { "description": "What a new loo starts with: a few that rain down because you dropped one, or a few that fly up because you came in.", "required": true, "type": { "kind": "enum", "values": ["rain", "toss"], "default": "rain" } },
+      "landed": { "description": "What was brewing has come, so five of it fly up.", "type": { "kind": "boolean", "default": false } },
+      "over": { "description": "Everything goes down the pan, and nothing more can be thrown.", "type": { "kind": "boolean", "default": false } }
+    },
+    "events": {
+      "scored": { "description": "One went in the 🚽.", "value": { "count": { "description": "How many are in.", "type": "number" } } },
+      "full": { "description": "One more made it flush itself.", "value": { "count": { "description": "How many went in.", "type": "number" } } }
+    }
   }
 }

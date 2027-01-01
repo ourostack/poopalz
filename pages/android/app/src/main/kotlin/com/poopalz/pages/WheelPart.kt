@@ -96,6 +96,12 @@ fun appParts(context: Context): Map<String, OuroAppPart> {
     val parts = JSONObject(context.assets.open("parts.json").bufferedReader().use { it.readText() })
     return mapOf(
         "App.ReviewCards" to OuroAppPart(plain(parts.getJSONObject("App.ReviewCards"))) { ReviewCards() },
+        "App.Throwing" to OuroAppPart(plain(parts.getJSONObject("App.Throwing"))) {
+            Throwing(
+                words("label"), words("lob"), words("room"), words("kind"), words("seat"), list("seats"), words("start"),
+                props["landed"] == true, props["over"] == true, Modifier.focusRequester(focus),
+            ) { name, count -> send(name, mapOf("count" to count)) }
+        },
         "App.Wheel" to OuroAppPart(plain(parts.getJSONObject("App.Wheel"))) {
             Wheel(
                 words("label"), list("options"), list("names"), list("marks"), list("tags"), list("fills"), words("chosen"), words("action"), props["prompt"] as? String, Modifier.focusRequester(focus),

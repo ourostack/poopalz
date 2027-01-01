@@ -64,7 +64,8 @@ public class YourReviewTest {
             assertFalse("where you went can be shared", phone.hasObject(By.text("Share this one")));
             picture(look + "-places");
             press("Close");
-            see(By.text("The Toilet"));
+            // The Toilet, which the app starts with.
+            see(By.text("🙌 Maya"));
             // The app counts a start soon after the last as a bad one, and won't open after two, so the next is a new install.
             phone.executeShellCommand("pm clear com.poopalz.pages");
         }

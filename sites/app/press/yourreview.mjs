@@ -19,9 +19,13 @@ export default async function ({ page, see, picture }) {
   if (shared?.join() !== "My 2026 on Poopalz,My 2026 on Poopalz.png") throw new Error(`shared ${shared}`);
   await picture();
 
-  // A finger's swipe, which the browser scrolls with.
+  // A finger's swipe, which the browser scrolls with. Chrome's own `synthesizeScrollGesture` moves nothing on Linux.
   const box = await cards.boundingBox(), touch = await page.context().newCDPSession(page);
-  await touch.send("Input.synthesizeScrollGesture", { x: box.x + box.width * 0.8, y: box.y + box.height / 2, xDistance: -box.width * 0.7, gestureSourceType: "touch" });
+  const finger = (type, ...at) => touch.send("Input.dispatchTouchEvent", { type, touchPoints: at.map((x) => ({ x: box.x + box.width * x, y: box.y + box.height / 2 })) });
+  await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  await finger("touchStart", 0.8);
+  for (let step = 1; step <= 10; step++) await finger("touchMove", 0.8 - step * 0.07);
+  await finger("touchEnd");
   await shows("Stanky");
   await picture("kind");
 
@@ -54,5 +58,6 @@ export default async function ({ page, see, picture }) {
   if (await share.count()) throw new Error("where you went can be shared");
   await picture("places");
   await page.getByRole("button", { name: "Close" }).click();
-  await see("The Toilet");
+  // The Toilet, which the app starts with.
+  await see("🙌 Maya");
 }

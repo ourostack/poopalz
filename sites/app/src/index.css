@@ -781,3 +781,8 @@
     inherits: false;
     initial-value: 1;
 }
+
+/* What's thrown is drawn a little past the page's edge, and must not make it scroll sideways. */
+#root {
+  overflow-x: clip;
+}
