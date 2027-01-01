@@ -38,18 +38,35 @@ struct DeviceClock {
     /// Notes what another page heard about one time.
     mutating func note(_ ahead: Double, at date: Date) { minutes[date] = ahead }
 
-    /// What it said about this time, or about the nearest one it was asked about.
+    /// What it said about this time, or about the last one before it that it was asked about.
     func minutes(at date: Date) -> Double {
-        minutes[date] ?? minutes.min { abs($0.key.timeIntervalSince(date)) < abs($1.key.timeIntervalSince(date)) }?.value ?? 0
+        minutes[date] ?? (minutes.filter { $0.key < date }.max { $0.key < $1.key } ?? minutes.min { $0.key < $1.key })?.value ?? 0
     }
 
-    private func local(_ date: Date) -> Double { date.timeIntervalSince1970 + minutes(at: date) * 60 }
+    /// Kept within some 30,000 years, as a log may hold any number for a date.
+    private func local(_ date: Date) -> Double { min(max(date.timeIntervalSince1970 + minutes(at: date) * 60, -1e12), 1e12) }
+
+    /// Each half hour of the next day, so a page that stays open has the time right on the night the clocks change.
+    static func dayAhead(of now: Date) -> [Date] {
+        let half = (now.timeIntervalSince1970 / 1800).rounded(.down)
+        return [now] + (1...50).map { Date(timeIntervalSince1970: (half + Double($0)) * 1800) }
+    }
 
     /// The day it was, counted from 1 January 1970.
     func day(of date: Date) -> Int { Int((local(date) / 86_400).rounded(.down)) }
 
     /// When the day after this one begins.
-    func midnight(after date: Date) -> Date { date.addingTimeInterval(Double(day(of: date) + 1) * 86_400 - local(date)) }
+    func midnight(after date: Date) -> Date {
+        let asItIs = date.addingTimeInterval(Double(day(of: date) + 1) * 86_400 - local(date))
+        let changed = asItIs.addingTimeInterval((minutes(at: date) - minutes(at: asItIs)) * 60)
+        return changed > date ? changed : asItIs
+    }
+
+    /// The same time on another day, when the clocks may have changed in between.
+    func days(_ count: Double, from date: Date) -> Date {
+        let same = date.addingTimeInterval(count * 86_400)
+        return same.addingTimeInterval((minutes(at: date) - minutes(at: same)) * 60)
+    }
 
     /// Such as "6:25 AM", or "06:25" on a clock without them.
     func time(of date: Date) -> String {

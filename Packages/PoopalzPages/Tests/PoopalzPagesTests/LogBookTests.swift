@@ -12,24 +12,36 @@ import Testing
     @Test func eachDayIsTheDevicesOwnNewestFirst() throws {
         var page = try book([entry(-60), entry(-61 * 60), entry(3600), entry(-26 * 3600)])
         #expect(!texts(page).contains("Today"), "a day could be the wrong one before the device has said")
-        show(&page, minutes: -480)
+        show(&page, ahead: california)
         #expect(texts(page).filter { ["Today", "Yesterday"].contains($0) || $0.contains(", Jan") || $0.hasSuffix("M") } == ["Today", "1:00 AM", "Yesterday", "11:59 PM", "10:59 PM", "Wednesday, Jan 13", "10:00 PM"])
         // Nothing but the clock has changed.
         #expect(page.nextChange(after: now) == now.addingTimeInterval(86_400))
         #expect(texts(page, at: now.addingTimeInterval(86_400)).contains("Thursday, Jan 14"))
     }
 
-    @Test func theClocksMayHaveChangedInBetween() throws {
-        var page = try book([entry(-86_400), entry(-60)])
-        let job = page.hear(Event(id: "", name: "shown"), now: now)
-        answer(&page, job, minutes: [-420, -480, -480], words: ["Jan 14, 2027 at 1:00\u{202F}AM", "", ""])
-        #expect(texts(page).filter { $0.hasSuffix("M") } == ["11:59 PM", "1:00 AM"])
+    @Test func aLogLeftOpenHasItRightTheNightTheClocksChange() throws {
+        // Saturday 6 November 2027, 8 PM. The clocks go back at 2 AM on Sunday.
+        let opened = Date(timeIntervalSince1970: 1_825_556_400)
+        var page = LogBook(given: try given(GutLog(entries: [GutLogEntry(type: .goodOl, at: opened)])), now: opened)
+        show(&page, at: opened, ahead: california)
+        let midnight = opened.addingTimeInterval(4 * 3600)
+        #expect(page.nextChange(after: opened) == midnight)
+        #expect(page.nextChange(after: midnight) == midnight.addingTimeInterval(25 * 3600))
+        #expect(texts(page, at: midnight.addingTimeInterval(24.5 * 3600)).contains("Yesterday"))
+    }
+
+    @Test func aDateBeyondAnyCalendarIsNoCrash() throws {
+        let log = Value.fields(["entries": .list([.fields(["id": .text(UUID().uuidString), "type": "goodOl", "at": .number(1e300), "notices": .list([])])])])
+        var page = LogBook(given: .fields(["log": log]), now: now)
+        try #require(page.log?.entries.count == 1)
+        show(&page) { _ in 0 }
+        #expect(texts(page).contains("💩 Good ol'"))
     }
 
     @Test(arguments: [("15 Jan 2027, 08:00", "08:00"), ("15 Jan 2027 at 8:00 am", "8:00 AM"), ("15 ene 2027, 8:00 a. m.", "8:00 AM")])
     func timesReadLikeTheDevices(words: String, time: String) throws {
         var page = try book([entry(0)])
-        answer(&page, page.hear(Event(id: "", name: "shown"), now: now), minutes: [0, 0], words: [words, words])
+        show(&page, words: words) { _ in 0 }
         #expect(texts(page).contains(time))
     }
 
@@ -46,7 +58,7 @@ import Testing
         var log = GutLog(entries: [one])
         log.show(one.id, to: ["maya"], now: now)
         var page = LogBook(given: try given(log), now: now)
-        show(&page, minutes: 0)
+        show(&page) { _ in 0 }
         #expect(texts(page).contains("8:00 AM · Sent to pals · 🥣 Shown to your inner bowl"))
         #expect(texts(page).contains { $0.hasPrefix("Bristol 6: ") && $0.hasSuffix(" · \(Food.coffee.emoji) · toast") && $0.contains(GutNotice.cramps.label) })
     }
@@ -85,11 +97,12 @@ import Testing
 
     @Test func oneFromEarlierGoesInItsPlace() throws {
         var book = try book([entry(-60)]), page = EarlierPoo(given: .fields(["pals": .number(2)]), now: now)
-        show(&book, minutes: -480)
-        answer(&page, page.hear(Event(id: "", name: "shown"), now: now), minutes: [-480, -480], words: ["11:00 PM", ""])
+        show(&book, ahead: california)
+        show(&page, ahead: california)
         #expect(texts(page).contains("Yesterday, 11:00 PM"))
         let job = press(&page, "earlier-day-back")
-        answer(&page, job, minutes: [-480, -480], words: ["11:00 PM", ""])
+        answer(&page, job, ahead: california)
+        #expect(page.takeSay() == "Wednesday, Jan 13, 11:00 PM")
         #expect(texts(page).contains("Wednesday, Jan 13, 11:00 PM"))
 
         _ = page.hear(Event(id: "earlier-wheel", name: "send"), now: now)
@@ -102,6 +115,17 @@ import Testing
         #expect(book.takeSay() == "Added to Wednesday, Jan 13")
         #expect(book.log?.entries.map(\.type) == [.stanky, .goodOl])
         #expect(book.log?.entries.first?.at == now.addingTimeInterval(-25 * 3600) && book.log?.entries.first?.dropID == nil)
+    }
+
+    /// Monday 15 March 2027, 12:30 AM, the day after the clocks went forward, and Sunday 7 November, 11:30 PM, when they went back.
+    @Test(arguments: [(1_805_095_800, "Sunday, Mar 14, 12:30 AM"), (1_825_659_000, "Saturday, Nov 6, 11:30 PM")])
+    func aDayBeforeIsTheSameTimeThatDay(at: Int, before: String) {
+        let later = Date(timeIntervalSince1970: Double(at) + 2 * 86_400)
+        var page = EarlierPoo(given: .nothing, now: Date(timeIntervalSince1970: Double(at) + 3600))
+        show(&page, at: later, ahead: california)
+        let job = page.hear(Event(id: "earlier-day-back", name: "press"), now: later)
+        answer(&page, job, at: later, ahead: california)
+        #expect(page.takeSay() == before)
     }
 
     @Test func itIsNeverLaterThanNow() {
@@ -131,16 +155,17 @@ import Testing
     private func given(_ log: GutLog) throws -> Value { .fields(["log": try JSONDecoder().decode(Value.self, from: JSONEncoder.poopalz.encode(log))]) }
     private func press(_ page: inout some Page, _ id: String) -> Job? { page.hear(Event(id: id, name: "press"), now: now) }
 
-    private func show(_ page: inout LogBook, minutes: Double) {
-        let count = (page.log?.entries.count ?? 0) + 1
-        answer(&page, page.hear(Event(id: "", name: "shown"), now: now), minutes: Array(repeating: minutes, count: count), words: Array(repeating: "Jan 15, 2027 at 1:00\u{202F}AM", count: count))
+    private func show(_ page: inout some Page, at date: Date? = nil, words: String = "Jan 15, 2027 at 1:00\u{202F}AM", ahead: (Date) -> Double) {
+        answer(&page, page.hear(Event(id: "", name: "shown"), now: date ?? now), at: date, words: words, ahead: ahead)
     }
 
-    private func answer(_ page: inout some Page, _ job: Job?, minutes: [Double], words: [String]) {
-        guard let job, case .ask("App.Export", let input, _) = job.work else { Issue.record("it asked nothing"); return }
-        #expect(input["at"]?.list?.count == minutes.count)
-        _ = page.answer(job.id, .value(.fields(["minutes": .list(minutes.map { .number($0) }), "words": .list(words.map { .text($0) })]), bytes: []), now: now)
+    private func answer(_ page: inout some Page, _ job: Job?, at date: Date? = nil, words: String = "Jan 15, 2027 at 1:00\u{202F}AM", ahead: (Date) -> Double) {
+        guard let job, case .ask("App.Export", let input, _) = job.work, let times = input["at"]?.list?.compactMap(\.number) else { Issue.record("it asked nothing"); return }
+        _ = page.answer(job.id, .value(.fields(["minutes": .list(times.map { .number(ahead(Date(timeIntervalSince1970: $0 / 1000))) }), "words": .list(times.map { _ in .text(words) })]), bytes: []), now: date ?? now)
     }
+
+    /// California's clock, by the real rules.
+    private func california(_ date: Date) -> Double { Double(TimeZone(identifier: "America/Los_Angeles")!.secondsFromGMT(for: date)) / 60 }
 
     private func all(_ node: Node) -> [Node] { [node] + node.children.flatMap(all) }
     private func ids(_ node: Node) -> [String] { all(node).map(\.id) }
