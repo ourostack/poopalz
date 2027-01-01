@@ -13,6 +13,8 @@ settings:
 packages:
   PoopalzPages:
     path: ../../Packages/PoopalzPages
+  PoopalzCore:
+    path: ../../Packages/PoopalzCore
   OuroUIApple:
     url: https://github.com/ourostack/ouro-ui-apple
     revision: 2e5b54476342e8567ddacb1e6cd52436c7cf2473 # the first commit on main with OuroScreen, until a release has it
@@ -20,10 +22,17 @@ targets:
   Pages:
     type: application
     platform: iOS
-    sources: [Sources, ../parts]
+    sources:
+      - Sources
+      - ../parts
+      # How today's app draws him, until it draws its pages this way too.
+      - ../../Poopalz/Features/Wheel/ShowDrawing.swift
+      - ../../Poopalz/Design/Palette.swift
     dependencies:
       - package: PoopalzPages
         product: PoopalzPages
+      - package: PoopalzCore
+        product: PoopalzCore
       - package: OuroUIApple
         products: [OuroA2UI, OuroApp, OuroHX]
     settings:
