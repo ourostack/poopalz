@@ -42,7 +42,8 @@ public class LooTest {
             see("Flushed! 🚽");
             see("Done");
             picture(look + "-flushed");
-            phone.executeShellCommand("am force-stop com.poopalz.pages");
+            // The app counts a start soon after the last as a bad one, and won't open after two, so the next is a new install.
+            phone.executeShellCommand("pm clear com.poopalz.pages");
         }
     }
 }
