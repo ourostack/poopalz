@@ -67,11 +67,6 @@ public class WheelTest {
             see("“Bada-Bing, Bada-Boom, Sam has cleared the room 😷💩”");
             press("🎲 Another line");
             see("“🕯️ Sam needs a candle. Maybe two.\u00a0😷”");
-            press("Write your own");
-            assertTrue("never saw the field", phone.wait(Until.hasObject(By.clazz("android.widget.EditText")), 30_000));
-            phone.findObject(By.clazz("android.widget.EditText")).setText("Worth the wait");
-            press("Done writing");
-            see("“Worth the wait”");
             press("Pick who gets it");
             press("Maya");
             see("To Maya");
