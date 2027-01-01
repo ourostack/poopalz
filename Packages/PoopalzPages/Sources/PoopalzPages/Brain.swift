@@ -35,6 +35,8 @@ public struct Brain {
         var jobs: [Job.Written]?
         var wakeAt: Int64?
         var focus: String?
+        /// Words for a screen reader.
+        var say: String?
         /// Whether the system's back is ours: there is a page to go back to.
         var canBack: Bool
     }
@@ -95,6 +97,9 @@ public struct Brain {
         var bytes: [Data] = []
         var written: [Job.Written] = []
         if at < open.count { settle(job, at, &written, &bytes, now: now) }
+        let top = open.count - 1
+        open[top].page.passed(now: now)
+        if let go = open[top].page.takeGo() { self.go(go, from: top, now: now) }
         // A link that named no page leaves the one that's open as it was.
         let reached = link.map { $0.path.dropFirst() == open[open.count - 1].name } ?? false
         var shown = newest, said = reached ? Self.said(by: link) : .nothing
@@ -113,9 +118,9 @@ public struct Brain {
             settle(open[at].page.hear(Event(id: top.name, name: "shown", value: said), now: now), at, &written, &bytes, now: now)
             said = .nothing
         }
-        let focus = open[open.count - 1].page.takeFocus()
+        let focus = open[open.count - 1].page.takeFocus(), say = open[open.count - 1].page.takeSay()
         let wakeAt = open.compactMap { $0.page.nextChange(after: now) }.min().map(Self.milliseconds)
-        return try Packet(json: JSONEncoder().encode(Reply(tree: tree(now: now), jobs: written.isEmpty ? nil : written, wakeAt: wakeAt, focus: focus, canBack: open.count > 1)), bytes: bytes)
+        return try Packet(json: JSONEncoder().encode(Reply(tree: tree(now: now), jobs: written.isEmpty ? nil : written, wakeAt: wakeAt, focus: focus, say: say, canBack: open.count > 1)), bytes: bytes)
     }
 
     /// Hands the host what a page asks for, and goes where it sends the person.
