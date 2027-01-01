@@ -31,8 +31,9 @@ export default async function ({ page, see, picture }) {
   await picture("flushed");
   await page.clock.runFor("00:02");
   await see("To all 2 pals");
-  // Nobody else in, as in today's picture.
-  await page.goto("/loo?kind=goodOl");
+  // Nobody else is in the one you get from Drop, as in today's picture.
+  await page.clock.runFor("00:02");
+  await page.getByRole("button", { name: "Send, with #good'ol", exact: true }).click();
   await see("Dropped! 💩");
   await page.clock.runFor("00:04");
   await picture("alone");
