@@ -20,7 +20,8 @@ import XCTest
         see(app.buttons["Open Shortcuts"])
         picture(look)
         press("Try it now")
-        let question = springboard.otherElements.matching(NSPredicate(format: "label CONTAINS 'pooping?'")).firstMatch
+        // iOS doesn't say what kind of element a banner is, and it has changed.
+        let question = springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'pooping?'")).firstMatch
         see(question)
         question.tap()
         // Its page is the wheel's, whoever has drawn it by now.
