@@ -29,5 +29,5 @@ export default async function ({ page, see, picture }) {
   await see("Flushed!");
   await picture("flushed");
   await page.clock.runFor("00:02");
-  await see("🙌 Maya");
+  await see("To all 2 pals");
 }

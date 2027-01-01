@@ -33,7 +33,7 @@ public class ToiletTest {
     public void aReactionChangesTheRow() throws Exception {
         for (String look : new String[] {"light", "dark"}) {
             phone.executeShellCommand("cmd uimode night " + (look.equals("dark") ? "yes" : "no"));
-            phone.executeShellCommand("am start -W -n com.poopalz.pages/.PagesActivity");
+            phone.executeShellCommand("am start -W -a android.intent.action.VIEW -d poopalz-pages://open/toilet com.poopalz.pages");
             see("dropped a stanky one · 6 minutes ago");
             see("“Open a window. Open them all.”");
             see("🙌 Maya");

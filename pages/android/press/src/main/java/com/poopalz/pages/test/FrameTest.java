@@ -43,7 +43,7 @@ public class FrameTest {
     public void goingBetweenTabs() throws Exception {
         for (String look : new String[] {"light", "dark"}) {
             phone.executeShellCommand("cmd uimode night " + (look.equals("dark") ? "yes" : "no"));
-            phone.executeShellCommand("am start -W -a android.intent.action.VIEW -d poopalz-pages://open/frame com.poopalz.pages");
+            phone.executeShellCommand("am start -W -n com.poopalz.pages/.PagesActivity");
             see("Feed");
             picture(look);
             press("Pick who gets it");
