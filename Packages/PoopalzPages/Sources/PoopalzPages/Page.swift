@@ -38,8 +38,13 @@ protocol Page {
     func page(now: Date) -> Node
     /// When something on the page next reads differently.
     func nextChange(after now: Date) -> Date?
+    /// It's this late now, and the page is on the screen. Comes after everything that happens, and when `nextChange` is due,
+    /// for a page that does something by itself, such as close.
+    mutating func passed(now: Date)
     /// Where typing should go, read once.
     mutating func takeFocus() -> String?
+    /// What a screen reader says now, read once. For news that nobody who can't see the page would hear of otherwise.
+    mutating func takeSay() -> String?
     /// Where to go after what just happened, read once.
     mutating func takeGo() -> Go?
 }
@@ -47,7 +52,9 @@ protocol Page {
 extension Page {
     mutating func answer(_ id: String, _ outcome: Outcome, now: Date) -> Job? { nil }
     func nextChange(after now: Date) -> Date? { nil }
+    mutating func passed(now: Date) {}
     mutating func takeFocus() -> String? { nil }
+    mutating func takeSay() -> String? { nil }
     mutating func takeGo() -> Go? { nil }
 }
 

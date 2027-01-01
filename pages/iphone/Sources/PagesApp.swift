@@ -7,10 +7,12 @@ import SwiftUI
 @main struct PagesApp: App {
     private static let host = makeHost()
 
+    init() { Pooping.opens { Self.host.open($0) } }
+
     private static func makeHost() -> OuroAppHost {
         let store = OuroAppStore(folder: .applicationSupportDirectory.appending(path: "Pages"), keychainService: "com.poopalz.pages")
         let brain = SwiftBrain()
-        return OuroAppHost(store: store, rules: OuroScreenCatalog(), report: { print("PAGES problem \($0)") }) { await brain.reply(to: $0) }
+        return OuroAppHost(store: store, jobs: Pooping.jobs, rules: OuroScreenCatalog(), report: { print("PAGES problem \($0)") }) { await brain.reply(to: $0) }
     }
 
     var body: some Scene {

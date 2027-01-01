@@ -23,6 +23,9 @@ struct Loo: Page {
     /// The big line says this first, for a moment.
     private var headline: Headline?
     private var ending: Ending?
+    /// Once it's over it closes by itself, when everything has gone down the pan.
+    private var closes: Date?
+    private var say: String?
     /// When a button last became another one.
     private var turned = Date.distantPast
     private var next: Go?
@@ -60,17 +63,22 @@ struct Loo: Page {
             whose,
             Node("Stack", "loo-here", ["direction": "horizontal", "gap": "small"], faces),
             Node("Stack", "loo-said", ["gap": "small"], said),
-            Node("Stack", "loo-buttons", ["gap": "small"], buttons.map(\.node)),
+            Node("Stack", "loo-buttons", ["gap": "small"], buttons.map { $0.node(isOff: ending != nil) }),
         ])
     }
 
-    func nextChange(after now: Date) -> Date? { headline.flatMap { $0.until > now ? $0.until : nil } }
+    func nextChange(after now: Date) -> Date? { [headline?.until, closes].compactMap { $0 }.filter { $0 > now }.min() }
+
+    mutating func passed(now: Date) {
+        guard let closes, now >= closes else { return }
+        (self.closes, next) = (nil, .back())
+    }
 
     mutating func hear(_ event: Event, now: Date) -> Job? {
         let before = buttons
         switch (event.name, Button(rawValue: event.id)) {
         // It may have turned into this one under your finger.
-        case ("press", let button?) where before.contains(button) && now.timeIntervalSince(turned) > 1: press(button)
+        case ("press", let button?) where ending == nil && before.contains(button) && now.timeIntervalSince(turned) > 1: press(button, now: now)
         case ("returned", _) where event.id == "metoo":
             // Closed without picking one, it brings nothing.
             if ending == nil, event.value["kind"] != nil, !isPooping || isBrewing { drop(Self.kind(event.value), now: now) }
@@ -85,14 +93,21 @@ struct Loo: Page {
         return next
     }
 
-    private mutating func press(_ button: Button) {
+    mutating func takeSay() -> String? {
+        defer { say = nil }
+        return say
+    }
+
+    private mutating func press(_ button: Button, now: Date) {
         switch button {
         case .meToo, .landing: next = .open("metoo", given: .fields(["pals": .number(Double(pals)), "landing": .flag(button == .landing)]))
-        case .bye, .done: next = .back()
+        case .bye: next = .back()
         case .flush: ending = .flushed
         case .falseAlarm: ending = .falseAlarm
         }
-        if ending != nil { headline = nil }
+        guard let ending else { return }
+        (headline, closes) = (nil, now.addingTimeInterval(1.4))
+        say = ending == .flushed ? "Flushed!" : PlayWords.falseAlarm
     }
 
     /// Yours: the one you opened this with, a "me too", or the 🚨 landing.
@@ -101,6 +116,7 @@ struct Loo: Page {
         landed = isBrewing
         (people[place].kind, people[place].poo) = (kind, kind != .warning)
         told = landed && pals > 0 ? "Your pals can see how it ended." : Self.sent(to: pals)
+        say = landed ? told : "Dropped. \(told ?? "")"
         let pooping = people.filter { $0.poo && !$0.asleep }.sorted { $0.seat < $1.seat }
         // With one brewing you hear of others who are already at it, but at a pal's you saw them before.
         if pooping.count > 1, !isBrewing || host == nil {
@@ -169,24 +185,22 @@ struct Loo: Page {
 
     /// Each is always the same button, by its id.
     private enum Button: String {
-        case meToo = "loo-me-too", landing = "loo-landing", falseAlarm = "loo-false-alarm", bye = "loo-bye", flush = "loo-flush", done = "loo-done"
+        case meToo = "loo-me-too", landing = "loo-landing", falseAlarm = "loo-false-alarm", bye = "loo-bye", flush = "loo-flush"
 
-        var node: Node {
+        func node(isOff: Bool) -> Node {
             switch self {
-            case .meToo: make("Me too!", "solid")
-            case .landing: make("It's happening!", "solid")
-            case .falseAlarm: make("False alarm", "plain")
-            case .bye: make("Bye!", "plain")
-            case .flush: make("Flush 🚽", "solid")
-            case .done: make("Done", "solid")
+            case .meToo: make("Me too!", "solid", isOff)
+            case .landing: make("It's happening!", "solid", isOff)
+            case .falseAlarm: make("False alarm", "plain", isOff)
+            case .bye: make("Bye!", "plain", isOff)
+            case .flush: make("Flush 🚽", "solid", isOff)
             }
         }
 
-        private func make(_ label: Prop, _ variant: Prop) -> Node { Node("Screen.Button", rawValue, ["label": label, "variant": variant, "size": "lg"]) }
+        private func make(_ label: Prop, _ variant: Prop, _ isOff: Bool) -> Node { Node("Screen.Button", rawValue, ["label": label, "variant": variant, "size": "lg", "disabled": .flag(isOff)]) }
     }
 
     private var buttons: [Button] {
-        if ending != nil { return [.done] }
         if isBrewing { return [.landing, .falseAlarm] }
         return isPooping ? [.flush] : [.meToo, .bye]
     }

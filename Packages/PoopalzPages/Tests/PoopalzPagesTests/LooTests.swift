@@ -16,7 +16,18 @@ import Testing
         press(&loo, "loo-flush", after: 5)
         #expect(said(loo, after: 5) == ["Flushed! 🚽"])
         #expect(faces(loo).count == 5)
-        #expect(buttons(loo) == ["Done"])
+        #expect(loo.nextChange(after: now + 5) == now + 6.4)
+        // It's over, so another press does nothing.
+        press(&loo, "loo-flush", after: 6.3)
+        loo.passed(now: now + 6.3)
+        #expect(loo.takeGo() == nil)
+        loo.passed(now: now + 6.4)
+        #expect(loo.takeGo() == .back())
+    }
+
+    @Test func withNobodyToTellItStillSaysDropped() {
+        var loo = Loo(given: .fields(["kind": "giant", "pals": .number(0)]), now: now)
+        #expect(loo.takeSay() == "Dropped. Logged and posted to your feed. Invite pals to share the joy.")
     }
 
     @Test func somebodyWatchingIsSaidAfterWhoItWentTo() {
@@ -44,12 +55,13 @@ import Testing
     }
 
     @Test func aPressMeantForTheButtonBeforeDoesNothing() {
-        var loo = Loo(given: .nothing, now: now)
-        press(&loo, "loo-flush", after: 1)
-        press(&loo, "loo-done", after: 1.9)
-        #expect(loo.takeGo() == nil)
-        press(&loo, "loo-done", after: 2.1)
-        #expect(loo.takeGo() == .back())
+        var loo = Loo(given: .fields(["kind": "warning", "pals": .number(2)]), now: now)
+        _ = loo.hear(Event(id: "metoo", name: "returned", value: .fields(["kind": "giant"])), now: now + 1)
+        #expect(buttons(loo) == ["Flush 🚽"])
+        press(&loo, "loo-flush", after: 1.9)
+        #expect(said(loo, after: 1.9)[0] == "It landed! 🐘")
+        press(&loo, "loo-flush", after: 2.1)
+        #expect(said(loo, after: 2.1) == ["Flushed! 🚽"])
     }
 
     @Test func nobodyIsThereUntilTheyAre() {
