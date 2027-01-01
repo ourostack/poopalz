@@ -30,7 +30,7 @@ struct WheelPart: View {
     private var grows: CGFloat { min(max(1, textSize), 1.5) }
 
     private struct Press {
-        var start: CGPoint, stopped: Bool, moved: CGFloat = 0, ended: Date?
+        var start: CGPoint, stopped: Bool, moved: CGFloat = 0, ended: Date? = nil
     }
 
     private struct Held {

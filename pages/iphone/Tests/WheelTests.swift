@@ -21,9 +21,15 @@ import XCTest
         see(app.buttons["Send, with #stanky"])
         // Its name shows before it has come to rest.
         Thread.sleep(forTimeInterval: 1.2)
-        at(0).press(forDuration: 0.05, thenDragTo: at(-2), withVelocity: .slow, thenHoldForDuration: 0.3)
+        // Up the ring's right side and back down it: the wheel turns, and the page it's on doesn't scroll.
+        let place = wheel.frame
+        at(4).press(forDuration: 0.05, thenDragTo: at(2), withVelocity: .slow, thenHoldForDuration: 0.3)
         see(app.buttons["Send, with #splash"])
-        at(-2).tap()
+        XCTAssertEqual(wheel.frame.midY, place.midY, accuracy: 1, "the page scrolled")
+        Thread.sleep(forTimeInterval: 1.2)
+        at(2).press(forDuration: 0.05, thenDragTo: at(4), withVelocity: .slow, thenHoldForDuration: 0.3)
+        see(app.buttons["Send, with #stanky"])
+        XCTAssertEqual(wheel.frame.midY, place.midY, accuracy: 1, "the page scrolled")
         see(app.staticTexts["“Bada-Bing, Bada-Boom, Sam has cleared the room 😷💩”"])
         press("🎲 Another line")
         see(app.staticTexts["“🕯️ Sam needs a candle. Maybe two.\u{00A0}😷”"])
