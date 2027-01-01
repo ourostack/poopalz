@@ -46,6 +46,8 @@ struct Frame: Page {
         case gone
     }
     private var offer: Offer
+    /// What the tab that's showing hears as `shown`, once the phone has forgotten the offer.
+    private var held: Value?
     private var latest: Date
     private let find: @Sendable (String, Value, Date) -> (any Page)?
 
@@ -112,20 +114,19 @@ struct Frame: Page {
     private mutating func show(_ next: Tab, saying value: Value = .nothing, now: Date) -> Job? {
         (tab, isUntold) = (next, false)
         endOffer()
+        held = nil
         if pages[next] == nil { open(next, now: now) }
-        return ours(pages[next]?.hear(Event(id: next.page, name: "shown", value: value), now: now), for: next) ?? forgetOffer()
+        if offer == .ended {
+            // First, because a tab's page can have many jobs, and an app closed during them would show the offer again.
+            (offer, held) = (.gone, value)
+            return Job(id: Self.forgetJob, work: .ask(kind: "setting-delete", input: .fields(["key": .text(PoopingAsk.offerKey)])))
+        }
+        return ours(pages[next]?.hear(Event(id: next.page, name: "shown", value: value), now: now), for: next)
     }
 
     private mutating func endOffer() { if offer != .gone { offer = .ended } }
 
-    /// One job goes out at a time, so this waits until the tab's page has no more of its own.
-    private mutating func forgetOffer() -> Job? {
-        guard offer == .ended else { return nil }
-        offer = .gone
-        return Job(id: Self.offerJob, work: .ask(kind: "setting-delete", input: .fields(["key": .text(PoopingAsk.offerKey)])))
-    }
-
-    private static let offerJob = "frame-offer"
+    private static let offerJob = "frame-offer", forgetJob = "frame-offer-forget"
 
     /// Two tabs may call their jobs the same, so each goes out with its tab's name and number before it.
     private func ours(_ job: Job?, for tab: Tab) -> Job? { job.map { Job(id: "\(tab.rawValue)/\(numbers[tab] ?? 0)/\($0.id)", work: $0.work) } }
@@ -144,9 +145,15 @@ struct Frame: Page {
             offer = outcome == .failed("missing") ? .gone : .ended
             return show(tab, now: now)
         }
+        if id == Self.forgetJob {
+            let job = held.flatMap { show(tab, saying: $0, now: now) }
+            // Tried again the next time a tab shows.
+            if case .failed(let why) = outcome, !["missing", "unsupported"].contains(why) { offer = .ended }
+            return job
+        }
         let parts = id.split(separator: "/", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
         guard parts.count == 3, let asked = Tab(rawValue: parts[0]), Int(parts[1]) == numbers[asked] else { return nil }
-        return ours(pages[asked]?.answer(parts[2], outcome, now: now), for: asked) ?? forgetOffer()
+        return ours(pages[asked]?.answer(parts[2], outcome, now: now), for: asked)
     }
 
     /// Only the one that's showing sends you anywhere. Another's waits until you're back on its tab.

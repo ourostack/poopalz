@@ -100,7 +100,6 @@ struct FrameTests {
     @Test func aLinkToATabKeepsWhatYouDidThereAndClosesWhatsOver() throws {
         var app = App()
         _ = try app.tell(#"{"type":"start","now":0}"#)
-        _ = try app.tell(#"{"type":"answer","now":0,"id":"job-1","result":{"ok":false,"error":"missing"}}"#)
         _ = try app.press("one")
         _ = try app.press("open")
         #expect(try app.tell(#"{"type":"device","now":0,"change":"link","value":"poopalz-pages://open/drop?kind=stanky"}"#) == "drop: shown one open shown+stanky")
@@ -142,7 +141,8 @@ struct FrameTests {
             default: try app.open("toilet")
             }
             #expect(app.words.contains("Feed") && app.last["canBack"] as? Bool == false)
-            #expect(try app.forgets(), "after a \(way)")
+            // Before anything the tab asks for, or closing the app now would show it again.
+            #expect(app.job?.kind == "setting-delete", "after a \(way)")
         }
     }
 
@@ -150,25 +150,40 @@ struct FrameTests {
     @Test func poopingIsForgottenWhenSomethingElseShowsFirst() throws {
         var link = try FakeHost("pals"), unread = try FakeHost("")
         #expect(link.words.contains("Feed"))
-        #expect(try link.forgets())
+        #expect(link.job?.kind == "setting-delete")
         try unread.fail("timed-out")
         #expect(unread.words.contains("Feed"))
-        #expect(try unread.forgets())
+        #expect(unread.job?.kind == "setting-delete")
     }
 
     @Test func nobodyWithoutItIsAskedToForgetIt() throws {
         var app = try FakeHost("")
         try app.fail("missing")
         #expect(app.words.contains("Feed"))
-        #expect(try !app.forgets())
+        #expect(app.job?.kind != "setting-delete")
+    }
+
+    @Test func aTabHearsItShowsOnceWhileTheOfferIsForgotten() {
+        var frame = frame(offer: .failed("timed-out"))
+        #expect(heard(frame) == "drop:")
+        // Another tab before the phone has answered.
+        _ = frame.hear(press("frame-pals"), now: now)
+        #expect(frame.answer("frame-offer-forget", .failed("refused"), now: now) == nil)
+        #expect(heard(frame) == "pals: shown")
+        // It didn't work, so it's tried again with the next tab.
+        #expect(frame.hear(press("frame-feed"), now: now)?.id == "frame-offer-forget")
+        #expect(heard(frame) == "toilet:")
+        _ = frame.answer("frame-offer-forget", .value(.nothing, bytes: []), now: now)
+        #expect(heard(frame) == "toilet: shown")
+        #expect(frame.hear(press("frame-pals"), now: now) == nil)
     }
 
     /// The whole app, with a `Spy` for every page but the frame. Each message answers with what the tab that's showing has
-    /// heard, or nil when another page shows.
+    /// heard, or nil when another page shows. The phone keeps no setting.
     private struct App {
         private struct Reply: Decodable {
             struct Tree: Decodable { var id: String; var props: [String: Value]?; var children: [Tree]? }
-            struct Job: Decodable {}
+            struct Job: Decodable { var id: String; var kind: String }
             var tree: Tree
             var jobs: [Job]?
             var canBack: Bool
@@ -184,8 +199,16 @@ struct FrameTests {
         mutating func press(_ id: String) throws -> String? { try tell(#"{"type":"event","now":0,"event":"press","id":"\#(id)"}"#) }
 
         mutating func tell(_ message: String) throws -> String? {
-            let reply = try JSONDecoder().decode(Reply.self, from: brain.reply(to: Data(message.utf8)))
-            (asked, canBack) = (reply.jobs?.count ?? 0, reply.canBack)
+            var reply = try JSONDecoder().decode(Reply.self, from: brain.reply(to: Data(message.utf8)))
+            asked = 0
+            while true {
+                let settings = (reply.jobs ?? []).filter { $0.kind.hasPrefix("setting-") }
+                asked += (reply.jobs?.count ?? 0) - settings.count
+                guard let setting = settings.first else { break }
+                let missing = #"{"type":"answer","now":0,"id":"\#(setting.id)","result":{"ok":false,"error":"missing"}}"#
+                reply = try JSONDecoder().decode(Reply.self, from: brain.reply(to: Data(missing.utf8)))
+            }
+            canBack = reply.canBack
             return reply.tree.id == "frame" ? reply.tree.children?.last?.props?["heard"]?.text : nil
         }
     }
