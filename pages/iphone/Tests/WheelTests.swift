@@ -6,7 +6,6 @@ import XCTest
 
     func testDroppingOne() {
         continueAfterFailure = false
-        app.launch()
         app.open(URL(string: "poopalz-pages://open/drop")!)
         see(app.staticTexts["To all 2 pals"])
         picture(look)

@@ -278,6 +278,30 @@ import Testing
         #expect(phone["poopalz.lastLines"] == .fields(["goodOl": .number(0)]))
     }
 
+    /// A phone answers a save that worked with null. One message of your own mustn't keep our lines from being saved after it.
+    @Test func aPhoneThatSaysItSavedIsBelieved() throws {
+        struct Reply: Decodable { struct Job: Decodable { var id, kind: String, input: Value }; var jobs: [Job]? }
+        var brain = Brain(), saved: [String] = []
+        func tell(_ message: String) throws {
+            var message = message
+            while let job = try JSONDecoder().decode(Reply.self, from: brain.reply(to: Data(message.utf8))).jobs?.first {
+                let isSave = job.kind == "setting-write"
+                if isSave { saved.append(job.input["key"]?.text ?? "") }
+                message = #"{"type":"answer","now":0,"id":"\#(job.id)","result":\#(isSave ? #"{"ok":true,"value":null}"# : #"{"ok":false,"error":"missing"}"#)}"#
+            }
+        }
+        func does(_ event: String, _ id: String, now: Int = 0, _ value: String = "null") throws {
+            try tell(#"{"type":"event","now":\#(now),"event":"\#(event)","id":"\#(id)","value":\#(value)}"#)
+        }
+        try tell(#"{"type":"start","now":0,"link":"https://app.poopalz.com/drop"}"#)
+        try does("press", "drop-write")
+        try does("change", "drop-own", #"{"text":"Clear the hall","edit":1}"#)
+        try does("send", "drop-wheel")
+        try does("press", "back")
+        try does("send", "drop-wheel", now: 5000)
+        #expect(saved == ["poopalz.ownWords", "poopalz.lastLines"])
+    }
+
     private func shown(_ wheel: inout Wheel) -> Job? { wheel.hear(Event(id: "drop", name: "shown"), now: now) }
 
     private func offered(_ wheel: Wheel) -> [Prop?] { nodes(wheel.page(now: now)).filter { $0.id.hasPrefix("drop-said-") }.map(\.props["label"]) }
