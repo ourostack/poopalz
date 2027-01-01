@@ -129,7 +129,8 @@ jobs:
           arch: x86_64
           profile: pixel_4
           emulator-boot-timeout: 600
-          emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -no-snapshot -gpu swangle_indirect -noaudio -no-boot-anim -camera-back none
+          # swiftshader_indirect, the runner's usual way of drawing, crashes the emulator as the review's cards slide (#779).
           # adb waits forever for an emulator that has died. The presses take about 8 minutes.
           script: bash pages/android/locks.sh run && timeout -k 30 1200 bash pages/android/press.sh
       - uses: actions/upload-artifact@v4
