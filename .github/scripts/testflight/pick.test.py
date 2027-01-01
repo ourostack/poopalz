@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """pick.py's rule, on made-up histories."""
-import pathlib, sys
+import os, pathlib, subprocess, sys, tempfile
 here = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(here))
-import pick, tags
+import pick
 
 # Oldest first: each commit and what it changed. "old" is the last build.
 HISTORY = [("old", []), ("a", ["Poopalz/A.swift"]), ("b", ["sites/x.html"]), ("c", ["PoopalzWidgets/W.swift"]), ("d", ["PoopalzTests/T.swift"]), ("e", ["PoopalzUITests/U.swift"])]
@@ -49,11 +49,25 @@ check("but not once publishing it has failed, as the fix may be in the later one
 check("and never an older app", "c", "c a+", "c a", upto="c")
 check("nothing since the last build", None, "d", "d", last="d")
 
-# tags.py: a build GitHub wouldn't let the workflow tag.
-def commit(sha, state=None, text=""): return {"oid": sha, "status": state and {"context": {"state": state, "description": text}}}
-history = [commit("e", "PENDING", "Publishing to TestFlight"), commit("d", "SUCCESS", "Build 33 is on TestFlight"), commit("c"),
-           commit("b", "FAILURE", "Publishing to TestFlight: failure"), commit("a", "SUCCESS", "Build 32 is on TestFlight"), {"oid": "z", "status": {"context": None}}]
-assert tags.missing(history, {"testflight/32"}) == {"testflight/33": "d"}, tags.missing(history, {"testflight/32"})
-words = (here / "../../workflows/testflight.yml").read_text()
-assert 'Build $BUILD is on TestFlight' in words, "testflight.yml's status and tags.py must use the same words"
-print("ok   a build with no tag is found by its status, and only that one")
+# tags.py: build 10 is out, and GitHub wouldn't let the workflow tag it.
+with tempfile.TemporaryDirectory() as tmp:
+    def sh(*args, at="origin"): return subprocess.run(args, cwd=pathlib.Path(tmp, at), env=env, check=True, capture_output=True, text=True).stdout.strip()
+    env = {**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}", **{f"GIT_{who}_{what}": "a@b.c" for who in ("AUTHOR", "COMMITTER") for what in ("NAME", "EMAIL")}}
+    pathlib.Path(tmp, "origin").mkdir()
+    sh("git", "init", "-q", "-b", "main")
+    for name in ("nine", "ten", "later"): sh("git", "commit", "-q", "--allow-empty", "-m", name)
+    sh("git", "tag", "testflight/9", "main~2")
+    ten = sh("git", "rev-parse", "main~1")
+    gh = pathlib.Path(tmp, "gh")
+    gh.write_text(f"#!/bin/sh\necho {ten} testflight/10\necho {ten} something else\n")
+    gh.chmod(0o755)
+    for at, depth in (("shallow", ["--depth", "1"]), ("full", [])): sh("git", "clone", "-q", *depth, f"file://{tmp}/origin", at, at=".")
+    def tags(at, *wanted): return sh(sys.executable, here / "tags.py", "o/r", *wanted, at=at)
+    assert tags("shallow", "newest") == "testflight/10" and sh("git", "log", "-1", "--format=%s", "testflight/10", at="shallow") == "ten"
+    assert tags("shallow", "testflight/9") == "testflight/9"
+    tags("full")
+    assert sh("git", "describe", "--tags", "--abbrev=0", at="full") == "testflight/10" and sh("git", "rev-list", "--count", "main", at="full") == "3"
+workflows = {p.name: p.read_text() for p in (here / "../../workflows").glob("*.yml")}
+alone = [name for name, text in workflows.items() if "ls-remote --tags" in text or "tags:testflight/" in text]
+assert not alone, f"GitHub's tags leave builds out, so go by tags.py: {alone}"
+print("ok   a build GitHub wouldn't tag is found, and is the newest")

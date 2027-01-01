@@ -50,7 +50,7 @@ final class SitePicturesUITests: XCTestCase {
 
         // "A poo in the private log: its shape, anything you noticed and what you had the day before"
         row.tap()
-        let shape = app.buttons["bristol.6"]
+        let shape = app.buttons["bristol.7"]
         XCTAssertTrue(shape.waitForExistence(timeout: patience), "the poo didn't open")
         waitUntilStill(shape)
         XCTAssertTrue(shape.isSelected, "the poo has no shape picked")

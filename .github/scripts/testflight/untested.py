@@ -20,7 +20,7 @@ PHONES, TOUR = (pick.NOT_THE_APP, pick.NOT_A_FIX), (pick.NOT_ON_SCREEN, pick.NOT
 # None of this is the app, but a pull request that changes it can change what the phones find, so it gets them. Everything else
 # under scripts/ and .github/ is left out by name: no phone job runs or reads it, and what decides whether they run has its
 # own tests (pick.test.py, again.test.py). A phone job that starts to read another file adds it here.
-CHECKS = re.compile(r"^(\.github/(actions/|workflows/ci\.yml$)|api/test/log-vectors\.json$)")
+CHECKS = re.compile(r"^(\.github/(actions/|workflows/ci\.yml$)|api/test/log-vectors\.json$|pages/saved/|pages/on-the-phone\.md$)")
 # The two-phone walk runs against the API too, through a script of its own (two-phones.yml).
 WALK = re.compile(r"^(api/(?!.*\.md$)|scripts/walk-api\.mjs$|\.github/workflows/two-phones\.yml$)")
 

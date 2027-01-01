@@ -715,6 +715,82 @@ struct AppModelTests {
         #expect(quiet.account?.findable == false)
     }
 
+    /// The account can be made with "Let pals find me" still off, and turning it on can fail too.
+    @Test func beingFoundIsAskedForUntilItsOn() async throws {
+        let fake = FakePoopalzService()
+        let model = model(fake)
+        await fake.setFailNextFindable(3)
+        await join(model)
+        await model.flushOutbox(force: true)
+        await model.flushOutbox(force: true)
+        await model.flushOutbox(force: true)
+        #expect(model.account?.findable == true)
+    }
+
+    /// Until it's on, the switch says so, and off is one tap away. Off that fails is what's tried again, never on.
+    @Test func whatYouLeftOnCanBeTurnedOffBeforeItWorks() async throws {
+        let fake = FakePoopalzService()
+        let first = model(fake)
+        await fake.setFailNextFindable(100)
+        await join(first)
+        await first.flushOutbox(force: true)
+        // The app was closed and opened again.
+        let second = model(fake)
+        #expect(second.showsFindable)
+        await #expect(throws: PoopalzServiceError.self) { try await second.setFindable(true) }
+        #expect(second.findableToSend == true, "a tap that fails gives up on it")
+        await #expect(throws: PoopalzServiceError.self) { try await second.setFindable(false) }
+        #expect(second.showsFindable, "it says off before the server does")
+        await fake.setFailNextFindable(0)
+        let third = model(fake)
+        await third.flushOutbox(force: true)
+        #expect(try await fake.me().findable == false, "it was turned on after you chose off")
+        #expect(!third.showsFindable)
+    }
+
+    @Test func offThatFailsIsTriedAgain() async throws {
+        let fake = FakePoopalzService()
+        let model = model(fake)
+        await join(model)
+        await fake.setFailNextFindable(1)
+        await #expect(throws: PoopalzServiceError.self) { try await model.setFindable(false) }
+        #expect(model.showsFindable)
+        await model.flushOutbox(force: true)
+        #expect(try await fake.me().findable == false)
+        #expect(!model.showsFindable)
+    }
+
+    @Test func turningItOffGoesAfterATryOnItsWay() async throws {
+        let fake = FakePoopalzService()
+        let model = model(fake)
+        await fake.setFailNextFindable(1)
+        await fake.holdNextFindable()
+        await join(model)
+        try await wait { await fake.heldCount == 1 }
+        let off = Task { try await model.setFindable(false) }
+        try await wait { model.findableToSend == false }
+        await fake.answerOne()
+        try await off.value
+        #expect(try await fake.me().findable == false)
+        #expect(model.account?.findable == false)
+    }
+
+    /// Whoever signs in next on this phone doesn't get what you chose.
+    @Test func whatYouChooseIsNotSentOnceYouSignOut() async throws {
+        let fake = FakePoopalzService()
+        let model = model(fake)
+        await fake.setFailNextFindable(1)
+        await fake.holdNextFindable()
+        await join(model)
+        try await wait { await fake.heldCount == 1 }
+        let off = Task { try await model.setFindable(false) }
+        try await wait { model.findableToSend == false }
+        await model.signOut()
+        await fake.answerOne()
+        try await off.value
+        #expect(try await fake.me().findable == true, "it was sent after you signed out")
+    }
+
     @Test func aBlockedPalLeavesTheFeed() async throws {
         let model = model()
         await join(model)

@@ -1,4 +1,4 @@
-// Uses each page in a real browser, light and dark, and takes its pictures. Every file in press/ is one page's.
+// Uses each page in a real browser, light and dark, and takes its pictures, at a phone's size: `look.sh seen` takes the colour there is most of for the page. Every file in press/ is one page's.
 import { readdir } from "node:fs/promises";
 import { chromium } from "playwright";
 import { preview } from "vite";
@@ -9,7 +9,7 @@ for (const file of (await readdir("press")).sort()) {
   const { default: press } = await import(`./press/${file}`);
   const name = file.replace(".mjs", "");
   for (const look of ["light", "dark"]) {
-    const page = await browser.newPage({ baseURL: "http://localhost:4173", viewport: { width: 393, height: 480 }, deviceScaleFactor: 2, colorScheme: look });
+    const page = await browser.newPage({ baseURL: "http://localhost:4173", viewport: { width: 393, height: 852 }, deviceScaleFactor: 2, colorScheme: look });
     const wrong = [];
     page.on("console", (line) => line.type() === "error" && wrong.push(line.text()));
     page.on("pageerror", (error) => wrong.push(error.message));

@@ -1,6 +1,6 @@
 # The backed-up gut log
 
-The iPhone and Android apps both read and write this, so a person can move between them. `test/log-vectors.json` holds examples that both apps' tests must pass.
+The iPhone, Android and web apps all read and write this, so a person can move between them. `test/log-vectors.json` holds examples that every platform's tests must pass. The shared Swift in `Packages/PoopalzLog` locks and opens it on Android and the web, and `locked` there holds what it made on each.
 
 ## The blob
 

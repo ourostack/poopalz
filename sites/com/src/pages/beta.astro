@@ -14,6 +14,10 @@ import "../styles/site.css";
   <div>
     <h1>Get the Poopalz beta</h1>
     <p>Pop in your email and Apple will send you an invite to the beta. You'll need an iPhone and the free TestFlight app.</p>
+    <div class="instant on-phone">
+      <span>On your iPhone? Skip the email.</span>
+      <Button size="lg" href="/get?go=1">Get Poopalz</Button>
+    </div>
     <form action="/api/beta" method="post" novalidate>
       <label for="beta-email">Email</label>
       <div class="field">
@@ -27,11 +31,7 @@ import "../styles/site.css";
     <div class="done" data-done>
       <p class="big" data-done-title tabindex="-1"></p>
       <p data-done-body></p>
-      <p class="small">No email after a few minutes? Check spam for one from TestFlight, then <button class="linkish" type="button" data-again>try another address</button>.</p>
-    </div>
-    <div class="instant on-phone">
-      <span>On your iPhone? Skip the email.</span>
-      <Button size="lg" href="/get?go=1">Get Poopalz</Button>
+      <p class="small">No email after ten minutes? Check spam for one from TestFlight, then <button class="linkish" type="button" data-again>try another address</button>.</p>
     </div>
     <div class="scan on-desk">
       <img class="qr" src="/img/qr-get.svg" alt="QR code for poopalz.com/get" width="240" height="240">

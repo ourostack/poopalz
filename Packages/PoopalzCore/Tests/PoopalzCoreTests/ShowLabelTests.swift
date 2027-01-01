@@ -18,7 +18,7 @@ struct ShowLabelTests {
     /// Points all along what he's drawn with, and how thick the line is there.
     static func outline(_ frame: Show.Frame) -> [(at: Show.Point, half: Double)] {
         var all: [(Show.Point, Double)] = []
-        for case .shape(let shape) in frame.items where shape.id.hasPrefix("me.") && shape.opacity > 0 {
+        for case .shape(let shape) in frame.items where (shape.id.hasPrefix("me.") || shape.id.hasPrefix("me~")) && shape.opacity > 0 {
             let at = shape.transform, half = (shape.stroke?.width ?? 0) / 2 * hypot(at.a, at.b)
             var last = Show.Point(0, 0)
             for step in shape.path.steps {

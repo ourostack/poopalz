@@ -71,8 +71,7 @@ public struct Show: Sendable {
     }
 
     struct Speech: Sendable { var text = "", at = -9.0, until = -9.0 }
-    /// `isMore` when it came while the last one was still up.
-    struct Sound: Sendable { var who: Who, at: Double, text: String, isMore = false }
+    struct Sound: Sendable { var who: Who, at: Double, text: String }
     struct Burst: Sendable { var at: Double, bit: Bit, count: Int, x, y, speed: Double, seed: Int }
 
     enum Go: Sendable {
@@ -155,7 +154,7 @@ public struct Show: Sendable {
     /// You've been away for a while. Off behind his sign he's about to change anyway, or he has and you haven't seen it.
     public mutating func changeWhileAway(at t: Double) {
         // A cape or wings come into view well before he does, so only the very start of his walk back is out of sight.
-        let now = stance(me, t), isUnseen = abs(now.x) > 230 || now.opacity < 0.05
+        let now = stance(me, t), isUnseen = abs(now.x) > 230 || now.seen < 0.05
         if phase == .out, isUnseen || cues.contains(where: { if case .comeBack = $0.go { true } else { false } }) { return }
         change()
     }
@@ -229,12 +228,12 @@ public struct Show: Sendable {
 
     private mutating func start(_ who: Who, _ act: Act, _ t: Double, _ more: (inout Doing) -> Void = { _ in }) {
         guard let actor = one(who) else { return }
-        let now = stance(actor, t)
+        let now = stance(actor, t), (from, shift) = leaving(actor, t)
         var doing = Doing(act: act, at: t, x0: now.x)
         more(&doing)
         (doing.being, doing.woundAt, doing.wound) = (kind, t, act == .tumble ? Self.short(now.spin) / Self.over(who) : 0)
         alter(who) {
-            ($0.from, $0.doing, $0.shift) = (now, doing, nil)
+            ($0.from, $0.doing, $0.shift) = (from, doing, shift)
             if [.home, .run, .tumble, .walk].contains(act) { $0.looking = nil }
         }
     }
@@ -255,8 +254,9 @@ public struct Show: Sendable {
     private mutating func hush() { speech.until = -9 }
     private mutating func noise(_ who: Who, _ t: Double, _ text: String) {
         guard one(who) != nil else { return }
-        let isMore = sounds.contains { $0.who == who && $0.at <= t && t < $0.at + 1.1 }
-        sounds = sounds.filter { t - $0.at < 1.2 && $0.who != who } + [Sound(who: who, at: t, text: text, isMore: isMore)]
+        // One he hasn't finished isn't heard any more, and keeps his name out of the way until this one does.
+        // `t` can be half a second from now.
+        sounds = sounds.filter { t - $0.at < 2 } + [Sound(who: who, at: t, text: text)]
     }
     private mutating func burst(_ t: Double, _ bit: Bit, _ count: Int, _ x: Double = 0, _ y: Double = 0, _ speed: Double = 1) {
         let seed = Int(chance() * 1e6)
@@ -333,7 +333,7 @@ public struct Show: Sendable {
 
     private mutating func next(_ t: Double) {
         guard phase == .on, !line.isEmpty else { return }
-        let visitor = line.removeFirst(), build = Build(visitor.kind), was = stance(me, t)
+        let visitor = line.removeFirst(), build = Build(visitor.kind), was = stance(me, t), leaves = leaving(me, t)
         drop(.idle, .visit, .hello)
         var new = actor(.guest, build)
         (new.name, new.kind, new.when, new.brief, new.went, new.came) = (visitor.name, visitor.kind, visitor.when, visitor.brief, visitor.at, t)
@@ -346,7 +346,7 @@ public struct Show: Sendable {
         hit(.me, t + 0.1, 3)
         start(.me, .walk, t + 0.25) { ($0.x0, $0.x, $0.lasts) = (was.x, Self.aside, 0.7) }
         // Company makes him smaller, so he sets off from how he was without it.
-        me.from = was
+        (me.from, me.shift) = leaves
         if build.stomps { for i in 1..<4 { cue(t + Double(i) * 0.45 / build.pace, .thud, .visit) } }
         cue(there, .greet, .visit)
         cue(there + 0.9, .gossip(visitor), .visit)
@@ -486,8 +486,12 @@ public struct Show: Sendable {
     func who(at t: Double, _ x: Double, _ y: Double) -> Who? {
         for a in [guest, friend, me].compactMap({ $0 }) {
             let s = stance(a, t)
-            guard s.opacity >= 0.3 else { continue }
-            if abs(x - s.x) < s.h * 0.42 * (a.who == .me ? 1 : 1.25), y > s.y - s.h * 1.08, y < s.y + 8 { return a.who }
+            guard s.seen >= 0.3 else { continue }
+            // While one place gives way to another, he's in either.
+            let isHit = ([s] + s.past.filter { $0.opacity >= 0.3 }).contains { s in
+                abs(x - s.x) < s.h * 0.42 * (a.who == .me ? 1 : 1.25) && y > s.y - s.h * 1.08 && y < s.y + 8
+            }
+            if isHit { return a.who }
         }
         return nil
     }
@@ -960,11 +964,11 @@ public struct Show: Sendable {
             cue(t + 0.5, .home(.me), .visit)
             cue(t + lasts, .gone, .leaving)
         case .gone:
-            let was = stance(me, t)
+            let leaves = leaving(me, t)
             if let guest, guest.doing.act == .walk, guest.doing.x < -100 { self.guest = nil }
             guard phase == .on else { return }
             start(.me, .home, t)
-            me.from = was
+            (me.from, me.shift) = leaves
             callNext(t + 1.6)
             rest(t)
         case .nextUp:
@@ -1253,6 +1257,8 @@ public struct Show: Sendable {
     /// Somebody at a moment, with every wobble in.
     struct Figure: Sendable, Equatable {
         var who: Who
+        /// Nothing for how he stands now, and a name of its own for each way he stood before.
+        var layer = ""
         var x, y, h, sx, sy, spin, nod, skew, opacity: Double
         var pose: Pose
         var face: Face
@@ -1260,8 +1266,18 @@ public struct Show: Sendable {
         var blinks: Bool
     }
 
-    func figure(_ a: Actor, _ t: Double) -> Figure {
-        let now = stance(a, t)
+    /// Every way he's to be seen standing, the newest last.
+    func figures(_ a: Actor, _ t: Double) -> [Figure] {
+        let layers = stance(a, t).layers
+        return layers.enumerated().map { i, one in
+            var f = figure(a, t, as: one)
+            if i < layers.count - 1 { f.layer = "~\(layers.count - 1 - i)" }
+            return f
+        }
+    }
+
+    func figure(_ a: Actor, _ t: Double, as one: Stance? = nil) -> Figure {
+        let now = one ?? stance(a, t)
         var squash = 1.0, nod = 0.0
         for hit in a.hits where t > hit.at && t - hit.at < 2 { squash += hit.by / 20.5 * Self.wobble(t - hit.at, 20.5) }
         for one in a.nods where t > one.at && t - one.at < 2 { nod += one.by / 16 * Self.wobble(t - one.at, 16) }

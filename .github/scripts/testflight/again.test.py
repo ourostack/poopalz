@@ -110,6 +110,8 @@ def ask(tested, half=untested.PHONES, **changed): return untested.needed(ran(*te
 check("a site change on a tested app takes no Mac", "no", ask(["a"], a=["sites/com/index.html", ".github/ouro-hx-installed.json"]))
 check("nor when the app failed: running it again is again.py's to say", "no", ask(["a!"], a=["README.md"]))
 check("after a failure, a change that could be its fix does", "yes", ask(["a!"], a=["sites/com/index.html"]))
+check("and so does one to the list a test reads, though it's a .md", "yes", ask(["a!"], a=["pages/on-the-phone.md"]))
+check("which can't fix the tour", "no", ask(["a!"], untested.TOUR, a=["pages/on-the-phone.md"]))
 check("and so does one to the tour's own scripts, for the tour", "yes", ask(["a!"], untested.TOUR, a=[".github/scripts/duo/pose.sh"]))
 check("which a site can't fix", "no", ask(["a!"], untested.TOUR, a=["sites/com/index.html", "distribution/x.json"]))
 check("nor can the pages the iPhone app doesn't draw yet", "no", ask(["a!"], untested.TOUR, a=["pages/look.sh", "Packages/PoopalzPages/Package.swift"]))
@@ -131,7 +133,9 @@ for path in ("api/src/index.ts", "scripts/walk-api.mjs", ".github/workflows/two-
     check(f"one that changes {path} gets only the walk", ("no", "yes"), pr("api/README.md", path))
 for what, path in {"the app": "Poopalz/A.swift", "a test": "PoopalzTwoPhones/T.swift", "a folder nobody listed": "New/a", "the workflow they run in": ".github/workflows/ci.yml",
                    "an action they use": ".github/actions/select-xcode/select.sh",
-                   "the log vectors PoopalzCore's tests read": "api/test/log-vectors.json"}.items():
+                   "the log vectors PoopalzCore's tests read": "api/test/log-vectors.json",
+                   "what a released app kept on a phone": "pages/saved/86/long-log/there.json",
+                   "the list of what the app keeps": "pages/on-the-phone.md"}.items():
     check(f"one that changes {what} gets both", ("yes", "yes"), pr("README.md", path))
 check("one whose change can't be read gets both", ("yes", "yes"), pr())
 

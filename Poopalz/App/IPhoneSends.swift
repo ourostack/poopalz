@@ -9,6 +9,9 @@ import UIKit
 @MainActor final class IPhoneSends: NSObject {
     /// How long the app's own try gets first.
     static let headStart: TimeInterval = 20
+    /// iOS keeps the copies under this, so it stays the same from one build to the next.
+    static let name = "com.poopalz.app.drops"
+    static let iOSWakesUs: @MainActor () -> Bool = { UIApplication.shared.backgroundRefreshStatus == .available }
 
     private struct Copy {
         var drop: OutboxDrop
@@ -22,14 +25,14 @@ import UIKit
     private let wakes: @MainActor () -> Bool
     private var given: [OutboxDrop]?
     private var answers: [Int: Data] = [:]
-    private var session: URLSession!
+    private(set) var session: URLSession!
     private var wanted: [String: Copy]?
     private var matching: Task<Void, Never>?
     private var hearing: Task<Void, Never>?
     /// iOS woke the app for this, and wants to know when it's done.
     var woken: (() -> Void)?
 
-    init(name: String = "com.poopalz.app.drops", request: @escaping @MainActor (OutboxDrop) throws -> URLRequest, wakes: @escaping @MainActor () -> Bool = { UIApplication.shared.backgroundRefreshStatus == .available }, answered: @escaping @MainActor (String, Data?) async -> Void) {
+    init(name: String = IPhoneSends.name, request: @escaping @MainActor (OutboxDrop) throws -> URLRequest, wakes: @escaping @MainActor () -> Bool = IPhoneSends.iOSWakesUs, answered: @escaping @MainActor (String, Data?) async -> Void) {
         (self.request, self.wakes, self.answered) = (request, wakes, answered)
         super.init()
         let how = URLSessionConfiguration.background(withIdentifier: name)
@@ -67,8 +70,12 @@ import UIKit
         let tasks = await session.allTasks
         // It changed meanwhile, perhaps because they signed out. The newer one is next.
         guard wanted == nil else { return }
+        var gone: [URLSessionTask] = []
         for task in tasks where task.state == .running || task.state == .suspended {
-            if missing.removeValue(forKey: task.taskDescription ?? "") == nil { task.cancel() }
+            if missing.removeValue(forKey: task.taskDescription ?? "") == nil {
+                task.cancel()
+                gone.append(task)
+            }
         }
         for (label, copy) in missing {
             // A download, because iOS takes an upload in the background only from a file.
@@ -77,6 +84,9 @@ import UIKit
             task.earliestBeginDate = max(copy.drop.nextAttempt, .now + (copy.drop.attempts == 0 ? Self.headStart : 0))
             task.resume()
         }
+        // iOS still has one for a moment after `cancel`, usually a few milliseconds. Signing out waits for this, so never for long.
+        let end = ContinuousClock.now + .seconds(5)
+        while gone.contains(where: { $0.state != .completed }), .now < end { try? await Task.sleep(for: .milliseconds(5)) }
     }
 
     /// The same until something your pals would get changes, such as a 🚨 that became something under the same key.
