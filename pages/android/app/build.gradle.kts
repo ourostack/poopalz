@@ -22,4 +22,4 @@ android {
     packaging { jniLibs { useLegacyPackaging = true; keepDebugSymbols += "**/*.so" } }
     lint { checkReleaseBuilds = false }
 }
-dependencies { implementation("bot.ouro.ui:ouro-app:0.27.0") }
+dependencies { implementation("bot.ouro.ui:ouro-app:0.28.1") }
