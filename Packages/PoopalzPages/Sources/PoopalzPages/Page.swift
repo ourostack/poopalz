@@ -24,6 +24,7 @@ enum Go: Equatable {
     /// To a page or a sheet over this one, which stays as it is underneath.
     case open(String, given: Value = .nothing)
     /// Back to what is under this one, which hears an event called `returned` with this page's name for its id and `said`.
+    /// With nothing under it, to the page the app starts with.
     case back(said: Value = .nothing)
 }
 

@@ -70,8 +70,9 @@ public struct Brain {
         var job: Job?
         var at = open.count - 1
         switch (message.type, message.id) {
-        case ("event", "back"?) where message.event == "press", ("device", _) where message.change == "back":
-            go(.back(), from: at, now: now)
+        case ("event", "back"?) where message.event == "press": go(.back(), from: at, now: now)
+        // The phone's own back leaves the app when there's no page to go back to.
+        case ("device", _) where message.change == "back" && open.count > 1: go(.back(), from: at, now: now)
         case ("event", let id?):
             job = open[at].page.hear(Event(id: id, name: message.event ?? "", value: message.value ?? .nothing), now: now)
         case ("answer", let id?):
@@ -115,7 +116,11 @@ public struct Brain {
         case .to(let name, let given): if let next = page(name, given, now) { open = open.prefix(place) + [next] }
         case .open(let name, let given): if let next = page(name, given, now) { open.append(next) }
         case .back(let said):
-            guard place > 0 else { return }
+            // A link opened this page, so its own way back is to the page the app starts with.
+            guard place > 0 else {
+                if open[0].name != Pages.first { start(Pages.first, now: now) }
+                return
+            }
             let left = open[place].name
             open.removeSubrange(place...)
             // It only hears: a page asks the host for something when a person does something to it.

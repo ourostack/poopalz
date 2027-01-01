@@ -39,9 +39,9 @@ import Testing
         #expect(over.children[1].children[0].children.map(\.id) == ["words", "sheet"])
     }
 
-    @Test func anUnmadePageGoesBackToNothing() throws {
+    @Test func aPageALinkOpenedGoesBackToTheFirst() throws {
         let press = #"{"type":"event","now":0,"event":"press","id":"back"}"#, back = #"{"type":"device","now":0,"change":"back"}"#
-        #expect(try drawn(start(at: "poopalz-pages://open/settings"), press, back) == ["settings", "settings", "settings"])
+        #expect(try drawn(start(at: "poopalz-pages://open/settings"), back, press, press) == ["settings", "settings", "toilet", "toilet"])
     }
 
     /// A host does a job's id only once, so signing in again after leaving halfway has to use new ones.
