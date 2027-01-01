@@ -39,6 +39,7 @@ main > section > h2:first-child { margin-top: 0; }
 .note p, .urgent p { margin: 0; }
 .urgent { background: color-mix(in oklab, var(--destructive) 12%, var(--background)); }
 .urgent strong { color: var(--destructive); }
+.urgent + p { margin-top: calc(var(--spacing) * 5); }
 
 .club { display: flex; flex-wrap: wrap; align-items: center; gap: calc(var(--spacing) * 4) calc(var(--spacing) * 12); }
 .club > div { flex: 1 1 18rem; }
