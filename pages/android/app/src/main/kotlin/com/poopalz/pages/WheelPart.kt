@@ -103,6 +103,12 @@ fun appParts(context: Context): Map<String, OuroAppPart> {
             words("label"), list("options"), list("names"), list("marks"), list("tags"), list("fills"), words("chosen"), words("action"), props["prompt"] as? String, props["poo"] as? String, props["alone"] == true, Modifier.focusRequester(focus),
             onPick = { send("pick", mapOf("option" to it)) }, onSend = { send("send") },
         )
+    }, "App.Throwing" to OuroAppPart(plain(parts.getJSONObject("App.Throwing"))) {
+        fun words(name: String) = props[name] as? String ?: ""
+        Throwing(
+            words("label"), words("lob"), words("room"), words("kind"), words("seat"), (props["seats"] as? List<*>).orEmpty().filterIsInstance<String>(), words("start"),
+            props["landed"] == true, props["over"] == true, Modifier.focusRequester(focus),
+        ) { name, count -> send(name, mapOf("count" to count)) }
     })
 }
 

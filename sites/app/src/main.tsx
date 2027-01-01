@@ -5,12 +5,13 @@ import { PageSection, PageShell } from "@/components/ouro/page-shell/page-shell"
 import { screenCatalog, type ComposedNode } from "@/lib/ouro/a2ui-core";
 import { openBrain, type Brain } from "./brain";
 import { PooContext } from "./poo";
+import { PlayContext, Throwing } from "./throwing";
 import { Wheel } from "./wheel";
 import parts from "../../../pages/parts/parts.json";
 import "./index.css";
 
 const catalog = screenCatalog(parts as unknown as Parameters<typeof screenCatalog>[0]);
-const components = { "App.Wheel": Wheel };
+const components = { "App.Throwing": Throwing, "App.Wheel": Wheel };
 
 function Screen(props: Pick<OuroScreenProps, "tree" | "onEvent">) {
   return (
@@ -40,8 +41,10 @@ function Pages({ brain }: { brain: Brain }) {
   }, [page]);
   return (
     <PooContext value={brain.askPoo}>
-      <Screen tree={page.tree} onEvent={({ id, event, value }) => brain.tell({ type: "event", id, event, value }).tree} />
-      <p role="status" className="sr-only">{said}</p>
+      <PlayContext value={brain.play}>
+        <Screen tree={page.tree} onEvent={({ id, event, value }) => brain.tell({ type: "event", id, event, value }).tree} />
+        <p role="status" className="sr-only">{said}</p>
+      </PlayContext>
     </PooContext>
   );
 }

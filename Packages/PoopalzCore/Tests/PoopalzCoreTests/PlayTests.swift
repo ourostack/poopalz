@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import PoopalzCore
+@testable import PoopalzRules
 
 @Suite struct Playing {
     private func thing(_ id: String = "0a1b2c3d", n: Int = 1, by: Int = 0, x: Double = 0.5, y: Double = 0.5, vx: Double = 0, vy: Double = 0, held: Bool = false, age: Double = 0) -> PlayThing {

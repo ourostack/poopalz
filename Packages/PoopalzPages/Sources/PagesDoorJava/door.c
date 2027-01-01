@@ -8,6 +8,9 @@ uint8_t *pages_reply(void);
 uint8_t *poo_room(int32_t count);
 int32_t poo_on(int32_t count);
 uint8_t *poo_reply(void);
+uint8_t *play_room(int32_t count);
+int32_t play_on(int32_t count);
+uint8_t *play_reply(void);
 
 static jbyteArray ask(JNIEnv *env, jbyteArray message, uint8_t *(*room)(int32_t), int32_t (*on)(int32_t), uint8_t *(*reply)(void)) {
     jsize count = (*env)->GetArrayLength(env, message);
@@ -25,5 +28,9 @@ JNIEXPORT jbyteArray JNICALL Java_com_poopalz_pages_SwiftBrain_on(JNIEnv *env, j
 
 JNIEXPORT jbyteArray JNICALL Java_com_poopalz_pages_PooDoor_on(JNIEnv *env, jclass c, jbyteArray message) {
     return ask(env, message, poo_room, poo_on, poo_reply);
+}
+
+JNIEXPORT jbyteArray JNICALL Java_com_poopalz_pages_ThrowingDoor_play(JNIEnv *env, jclass c, jbyteArray message) {
+    return ask(env, message, play_room, play_on, play_reply);
 }
 #endif
