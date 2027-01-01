@@ -32,6 +32,10 @@ import XCTest
         see(app.staticTexts["“Bada-Bing, Bada-Boom, Sam has cleared the room 😷💩”"])
         press("🎲 Another line")
         see(app.staticTexts["“🕯️ Sam needs a candle. Maybe two.\u{00A0}😷”"])
+        for (one, other) in [(app.staticTexts["To all 2 pals"], app.buttons["Pick who gets it"]), (app.buttons["🎲 Another line"], app.buttons["Write your own"])] {
+            see(other)
+            XCTAssertEqual(one.frame.midY, other.frame.midY, accuracy: 4, "not side by side: \(one) and \(other)")
+        }
         press("Pick who gets it")
         press("Maya")
         see(app.staticTexts["To Maya"])

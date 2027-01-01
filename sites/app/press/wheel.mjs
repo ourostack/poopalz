@@ -42,6 +42,11 @@ export default async function ({ page, see, picture }) {
   await see("“Bada-Bing, Bada-Boom, Sam has cleared the room 😷💩”");
   await press("🎲 Another line");
   await see("“🕯️ Sam needs a candle. Maybe two.\u00a0😷”");
+  const middleOf = async (part) => { const box = await part.boundingBox(); return box.y + box.height / 2; };
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  for (const [one, other] of [[page.getByText("To all 2 pals", { exact: true }), button("Pick who gets it")], [button("🎲 Another line"), button("Write your own")]]) {
+    if (Math.abs(await middleOf(one) - await middleOf(other)) > 4) throw new Error(`Not side by side: ${one} and ${other}`);
+  }
   await press("Pick who gets it");
   await press("Maya");
   await see("To Maya");
