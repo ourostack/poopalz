@@ -52,7 +52,7 @@ fun Shapes(label: String, options: List<String>, names: List<String>, drawings: 
                         val on = option == chosen
                         val edge = RoundedCornerShape(12.dp)
                         Column(
-                            Modifier.weight(1f).clip(edge).background(colors.card).border(2.dp, if (on) colors.primary else colors.border, edge)
+                            Modifier.weight(1f).clip(edge).background(colors.card).background(colors.primary.copy(alpha = if (on) 0.2f else 0f)).border(2.dp, if (on) colors.primary else colors.border, edge)
                                 .toggleable(on, role = Role.Checkbox) { onPick(option) }
                                 .semantics { contentDescription = names[index] }.padding(vertical = 8.dp),
                             Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally,

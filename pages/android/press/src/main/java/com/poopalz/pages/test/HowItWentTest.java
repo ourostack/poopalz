@@ -27,6 +27,12 @@ public class HowItWentTest {
 
     private void press(BySelector part) {
         see(part);
+        // The page goes on under the phone's own buttons, where a tap would be theirs.
+        int clear = phone.getDisplayHeight() * 17 / 20, middle = phone.getDisplayWidth() / 2;
+        for (int tries = 0; tries < 4 && phone.findObject(part).getVisibleBounds().bottom > clear; tries++) {
+            phone.swipe(middle, phone.getDisplayHeight() * 3 / 5, middle, phone.getDisplayHeight() * 2 / 5, 20);
+            see(part);
+        }
         phone.findObject(part).click();
         phone.waitForIdle();
     }
@@ -47,7 +53,8 @@ public class HowItWentTest {
             picture(look);
             press(four);
             see(By.text("Type 4: smooth and soft, like a snake"));
-            assertTrue("the shape doesn't say it's picked", phone.hasObject(By.desc("Type 4: Smooth and soft, like a snake").checked(true)));
+            // Android hears about each part on its own, so this can come just after the words.
+            assertTrue("the shape doesn't say it's picked", phone.wait(Until.hasObject(By.desc("Type 4: Smooth and soft, like a snake").checked(true)), 10_000));
             press(By.text("Blood"));
             see(By.text("✓ Blood"));
             press(By.text("☕️ Coffee"));

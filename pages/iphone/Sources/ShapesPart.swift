@@ -23,6 +23,7 @@ struct ShapesPart: View {
                     }
                     .padding(.vertical, 8)
                     .frame(maxWidth: .infinity)
+                    .background(colors.primary.opacity(option == chosen ? 0.2 : 0), in: .rect(cornerRadius: 12))
                     .background(colors.card, in: .rect(cornerRadius: 12))
                     .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(option == chosen ? colors.primary : colors.border, lineWidth: 2) }
                     .contentShape(.rect)
