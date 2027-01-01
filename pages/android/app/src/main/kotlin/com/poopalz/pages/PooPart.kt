@@ -45,11 +45,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.Path as ComposePath
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -307,6 +313,7 @@ internal fun Bubble(stage: OnStage) {
     val density = LocalDensity.current
     val isStill = Ouro.look.reduceMotion
     val fill = if (isSystemInDarkTheme()) Color(0xFFFCF5EB) else Color.White
+    val ink = remember(fill) { Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fill.toArgb() } }
     // Any bigger and it's most of the page.
     CompositionLocalProvider(LocalDensity provides Density(density.density, min(density.fontScale, 1.6f))) {
         Box(Modifier.fillMaxWidth().height(with(LocalDensity.current) { 48.sp.toDp() } + 29.dp).padding(bottom = 11.dp), Alignment.BottomCenter) {
@@ -319,14 +326,16 @@ internal fun Bubble(stage: OnStage) {
                     Modifier
                         .graphicsLayer { scaleX = grown.value; scaleY = grown.value; transformOrigin = TransformOrigin(0.5f, 1f) }
                         .drawBehind {
-                            drawRoundRect(Color.Black.copy(alpha = 0.06f), Offset(-1.dp.toPx(), 1.dp.toPx()), size.copy(width = size.width + 2.dp.toPx(), height = size.height + 2.dp.toPx()), CornerRadius(23.dp.toPx()))
-                            drawRoundRect(fill, cornerRadius = CornerRadius(22.dp.toPx()))
-                            drawPath(androidx.compose.ui.graphics.Path().apply {
+                            val bubble = ComposePath().apply { addRoundRect(RoundRect(size.toRect(), CornerRadius(22.dp.toPx()))) }
+                            val tail = ComposePath().apply {
                                 moveTo(center.x - 11.dp.toPx(), size.height - 1)
                                 lineTo(center.x, size.height + 11.dp.toPx())
                                 lineTo(center.x + 11.dp.toPx(), size.height - 1)
                                 close()
-                            }, fill)
+                            }
+                            // As one shape, so the shadow goes round the tail too. Without it, a white bubble is lost on a white page.
+                            ink.setShadowLayer(9.dp.toPx(), 0f, 2.dp.toPx(), 0x21000000)
+                            drawIntoCanvas { it.nativeCanvas.drawPath(ComposePath.combine(PathOperation.Union, bubble, tail).asAndroidPath(), ink) }
                         }
                         .padding(18.dp, 9.dp),
                     TextStyle(Color(0xFF441400), 20.sp, FontWeight.Black, textAlign = TextAlign.Center, lineHeight = 1.2.em, lineBreak = LineBreak.Heading),

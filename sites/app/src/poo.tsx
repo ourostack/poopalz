@@ -180,7 +180,7 @@ export function Bubble({ poo: { says, sayings } }: { poo: OnStage }) {
   return (
     <div className="pointer-events-none relative z-10 flex h-[calc(3rem+29px)] items-end justify-center pb-[11px]">
       {says && (
-        <p key={sayings} className="relative origin-bottom animate-in rounded-[22px] bg-white px-[18px] py-[9px] text-center text-xl leading-6 font-extrabold text-balance text-[#441400] duration-200 fade-in zoom-in-[0.86] motion-reduce:animate-none dark:bg-[#fcf5eb]"
+        <p key={sayings} className="relative origin-bottom animate-in rounded-[22px] [corner-shape:round] bg-white px-[18px] py-[9px] text-center text-xl leading-6 font-extrabold text-balance text-[#441400] duration-200 fade-in zoom-in-[0.86] motion-reduce:animate-none dark:bg-[#fcf5eb]"
           style={{ filter: "drop-shadow(0 2px 6px rgb(0 0 0 / 0.13))" }}>
           {says}
           <svg viewBox="-11 0 22 12" aria-hidden className="absolute top-[calc(100%-1px)] left-1/2 h-3 w-[22px] -translate-x-1/2 fill-white dark:fill-[#fcf5eb]"><path d="M-11 0L0 12L11 0Z" /></svg>
