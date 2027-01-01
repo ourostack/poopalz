@@ -20,7 +20,7 @@ function slice(width: number) {
 
 /** `App.Wheel` in pages/parts/parts.json, as Poopalz/Features/Wheel/PooWheel.swift turns and draws it. */
 export function Wheel({ node, emit }: OuroScreenPartProps) {
-  const { label, options, names, marks, tags, fills, chosen, action } = node.props as Record<"options" | "names" | "marks" | "tags" | "fills", string[]> & Record<"label" | "chosen" | "action", string>;
+  const { label, options, names, marks, tags, fills, chosen, action, prompt } = node.props as Record<"options" | "names" | "marks" | "tags" | "fills", string[]> & Record<"label" | "chosen" | "action", string> & { prompt?: string };
   const count = options.length;
   const [rotation, setRotation] = useState(() => stopFor(Math.max(0, options.indexOf(chosen)), 0, count));
   /** Where it's settling, which is already the one that's picked. */
@@ -56,15 +56,14 @@ export function Wheel({ node, emit }: OuroScreenPartProps) {
     frame.current = requestAnimationFrame(draw);
   }
 
-  function settle(to: number, tells = true) {
+  /** `means` it: the person chose this one, so with a prompt it's a pick even where the wheel already was. */
+  function settle(to: number, { tells = true, means = false } = {}) {
     halt();
     const from = at.current, reduced = still();
     setRest(to);
     const option = options[onTop(to, count)]!;
-    if (tells && option !== picked.current) {
-      told.current.push(option);
-      emit("pick", { option });
-    }
+    if (tells && option !== picked.current) told.current.push(option);
+    if (tells && (option !== picked.current || (means && prompt))) emit("pick", { option });
     picked.current = option;
     run(reduced ? TURN.reducedFor : 1, (time) => from + (to - from) * (reduced ? 1 - (1 - time / TURN.reducedFor) ** 2 : spring(time)), () => turn(to));
   }
@@ -78,7 +77,7 @@ export function Wheel({ node, emit }: OuroScreenPartProps) {
     const index = options.indexOf(chosen);
     // The finger on it wins, and the app hears where it ends up.
     if (finger.current) return void (picked.current = chosen);
-    if (index >= 0 && chosen !== picked.current) settle(stopFor(index, at.current, count), false);
+    if (index >= 0 && chosen !== picked.current) settle(stopFor(index, at.current, count), { tells: false });
   }, [chosen]);
   useEffect(() => halt, []);
 
@@ -117,12 +116,13 @@ export function Wheel({ node, emit }: OuroScreenPartProps) {
     if (held.moved < TURN.tapWithin) {
       // The gap round the middle is nobody's, and the nearest kind to it is anybody's guess.
       const { width, x, y } = event.currentTarget.getBoundingClientRect(), away = Math.hypot(event.clientX - x - width / 2, event.clientY - y - width / 2);
-      return settle(away * 400 > inner * width ? stopFor(under(angle(event), at.current, count), at.current, count) : nearestStop(at.current, count));
+      if (away * 400 <= inner * width) return settle(nearestStop(at.current, count));
+      return settle(stopFor(under(angle(event), at.current, count), at.current, count), { means: true });
     }
     const { rest, coastFor } = release(held.turning, event.timeStamp / 1000, count, still());
-    if (!coastFor) return settle(rest);
+    if (!coastFor) return settle(rest, { means: true });
     coasting.current = true;
-    run(coastFor, (time) => coast(held.turning, time), () => settle(rest));
+    run(coastFor, (time) => coast(held.turning, time), () => settle(rest, { means: true }));
   }
 
   function lose(event: PointerEvent) {
@@ -132,10 +132,11 @@ export function Wheel({ node, emit }: OuroScreenPartProps) {
   }
 
   function key(event: KeyboardEvent) {
-    const to = { ArrowRight: top + 1, ArrowUp: top + 1, ArrowLeft: top - 1, ArrowDown: top - 1, Home: 0, End: count - 1 }[event.key];
+    const here = prompt ? top : undefined;
+    const to = { Enter: here, " ": here, ArrowRight: top + 1, ArrowUp: top + 1, ArrowLeft: top - 1, ArrowDown: top - 1, Home: 0, End: count - 1 }[event.key];
     if (to === undefined || finger.current || event.altKey || event.ctrlKey || event.metaKey) return;
     event.preventDefault();
-    settle(stopFor((to + count) % count, rest ?? at.current, count));
+    settle(stopFor((to + count) % count, rest ?? at.current, count), { means: true });
   }
 
   /** Whether it was still going round. */
@@ -169,7 +170,7 @@ export function Wheel({ node, emit }: OuroScreenPartProps) {
   const order = options.map((_, index) => index).sort((a, b) => Number(a === top) - Number(b === top));
   return (
     <div className="relative mx-auto aspect-square w-full select-none" style={{ maxWidth: "min(25rem, 50svh)" }}>
-      <div role="slider" tabIndex={0} data-ouro-screen-node={node.id} aria-label={label} aria-valuemin={1} aria-valuemax={count} aria-valuenow={top + 1} aria-valuetext={names[top]}
+      <div role="slider" tabIndex={0} data-ouro-screen-node={node.id} aria-label={label} aria-valuemin={1} aria-valuemax={count} aria-valuenow={top + 1} aria-valuetext={names[top]} aria-description={prompt && `Press Enter to pick ${names[top]}`}
         className="size-full touch-none cursor-grab rounded-full outline-none focus-visible:ring-4 focus-visible:ring-ring active:cursor-grabbing"
         onPointerDown={land} onPointerMove={move} onPointerUp={lift} onPointerCancel={lose} onLostPointerCapture={lose} onKeyDown={key}>
         <svg viewBox="-200 -200 400 400" aria-hidden className="size-full overflow-visible">
@@ -185,15 +186,19 @@ export function Wheel({ node, emit }: OuroScreenPartProps) {
           })}
         </svg>
       </div>
-      <button type="button" aria-label={`${action}, with ${tags[top]}`} onPointerDown={down} onPointerMove={slide} onClick={press}
+      <button type="button" disabled={!!prompt} aria-label={prompt ?? `${action}, with ${tags[top]}`} onPointerDown={down} onPointerMove={slide} onClick={press}
         onKeyDown={(event) => { if (!event.repeat && (event.key === "Enter" || event.key === " ")) keyStopped.current = stop(); }}
-        className="absolute inset-[24%] cursor-pointer touch-manipulation rounded-full outline-none transition-transform duration-150 focus-visible:ring-4 focus-visible:ring-ring active:scale-[0.97] motion-reduce:transition-none">
+        className="absolute inset-[24%] cursor-pointer touch-manipulation rounded-full outline-none transition-transform duration-150 focus-visible:ring-4 focus-visible:ring-ring active:scale-[0.97] disabled:cursor-default disabled:active:scale-100 motion-reduce:transition-none">
         <svg viewBox="-104 -104 208 208" aria-hidden className="pointer-events-none size-full overflow-visible" textAnchor="middle">
           <path d={teardrop} fill={teal} stroke={cream} strokeWidth={6} strokeLinejoin="round" style={{ filter: "drop-shadow(0 3px 6px rgb(0 0 0 / 0.18))" }} />
-          <text y={-32} fontSize={48} dominantBaseline="central">{marks[top]}</text>
-          <text y={14} fontSize={26} fontWeight={600} fill={brown} dominantBaseline="central">{tags[top]}</text>
-          <rect x={-action.length * 7 - 16} y={37} width={action.length * 14 + 32} height={32} rx={16} fill={cream} />
-          <text y={53.5} fontSize={18} fontWeight={800} letterSpacing={1} fill={brown} dominantBaseline="central">{action.toUpperCase()}</text>
+          <text y={prompt ? 0 : 14} fontSize={26} fontWeight={600} fill={brown} dominantBaseline="central">{prompt ?? tags[top]}</text>
+          {!prompt && (
+            <>
+              <text y={-32} fontSize={48} dominantBaseline="central">{marks[top]}</text>
+              <rect x={-action.length * 7 - 16} y={37} width={action.length * 14 + 32} height={32} rx={16} fill={cream} />
+              <text y={53.5} fontSize={18} fontWeight={800} letterSpacing={1} fill={brown} dominantBaseline="central">{action.toUpperCase()}</text>
+            </>
+          )}
         </svg>
       </button>
     </div>

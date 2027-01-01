@@ -10,10 +10,11 @@
       "tags": { "description": "What the middle says for each, such as #stanky.", "required": true, "type": { "kind": "strings" } },
       "fills": { "description": "The colour of each slice, such as #4eac63.", "required": true, "type": { "kind": "strings" } },
       "chosen": { "description": "The kind at the top.", "required": true, "type": { "kind": "string" } },
-      "action": { "description": "What pressing the middle does, such as Send.", "required": true, "type": { "kind": "string" } }
+      "action": { "description": "What pressing the middle does, such as Send.", "required": true, "type": { "kind": "string" } },
+      "prompt": { "description": "What the middle says until one is picked, such as Pick one. While it's there, the middle does nothing.", "type": { "kind": "string" } }
     },
     "events": {
-      "pick": { "description": "It's coming to rest on another kind.", "value": { "option": { "description": "Which one.", "type": "string", "names": "options" } } },
+      "pick": { "description": "It's coming to rest on another kind, or on any kind while there's a prompt.", "value": { "option": { "description": "Which one.", "type": "string", "names": "options" } } },
       "send": { "description": "The middle was pressed while it stood still." }
     }
   }
