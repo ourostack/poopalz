@@ -40,7 +40,7 @@ import bot.ouro.ui.hx.OuroScreenPart
 
 private class Person(val seat: String, val name: String, val initials: String, val hue: Int, val mark: String, val asleep: Boolean)
 
-/** `App.Faces` in pages/parts/parts.json, as Poopalz/Features/Play/WhosHere.swift draws it. */
+/** `App.Faces` in pages/parts/App.Faces.json, as Poopalz/Features/Play/WhosHere.swift draws it. */
 @Composable
 internal fun OuroScreenPart.FacesPart() {
     val (names, initials, hues, marks, asleep) = listOf("names", "initials", "hues", "marks", "asleep").map { list(it) }

@@ -4,7 +4,7 @@ import type { OuroScreenPartProps } from "@/components/ouro/ouro-screen/ouro-scr
 
 const gap = 6;
 
-/** `App.Faces` in pages/parts/parts.json, as Poopalz/Features/Play/WhosHere.swift draws it. */
+/** `App.Faces` in pages/parts/App.Faces.json, as Poopalz/Features/Play/WhosHere.swift draws it. */
 export function Faces({ node }: OuroScreenPartProps) {
   const { label, seats, names, initials, hues, marks, asleep } = node.props as { label: string } & Record<"seats" | "names" | "initials" | "hues" | "marks" | "asleep", string[]>;
   const row = useRef<HTMLDivElement>(null);

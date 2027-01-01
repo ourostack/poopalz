@@ -2,7 +2,7 @@ import OuroA2UI
 import OuroHX
 import SwiftUI
 
-/// `App.Faces` in pages/parts/parts.json, as Poopalz/Features/Play/WhosHere.swift draws it.
+/// `App.Faces` in pages/parts/App.Faces.json, as Poopalz/Features/Play/WhosHere.swift draws it.
 struct FacesPart: View {
     let part: OuroScreenPartContent
 

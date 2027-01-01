@@ -1,4 +1,8 @@
+#if canImport(FoundationEssentials)
+import FoundationEssentials
+#else
 import Foundation
+#endif
 
 // The log read, merged and written a few entries at a time, so a tap can be answered in between. What was deleted, and
 // a log too unusual to read here, go in one piece.
@@ -12,7 +16,7 @@ public protocol InPieces {
 }
 
 extension UUID {
-    func comesBefore(_ other: UUID) -> Bool {
+    package func comesBefore(_ other: UUID) -> Bool {
         withUnsafeBytes(of: uuid) { a in withUnsafeBytes(of: other.uuid) { b in
             for i in 0..<16 where a[i] != b[i] { return a[i] < b[i] }
             return false
@@ -21,18 +25,18 @@ extension UUID {
 }
 
 /// Dates as the log writes them: UTC, with three decimals.
-enum QuickDate {
-    static func days(_ y: Int, _ m: Int, _ d: Int) -> Int {
+package enum QuickDate {
+    package static func days(_ y: Int, _ m: Int, _ d: Int) -> Int {
         let y = m <= 2 ? y - 1 : y, era = y / 400, yoe = y - era * 400
         let doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1
         return era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468
     }
-    static func date(seconds: Int64, ms: Int) -> Date {
+    package static func date(seconds: Int64, ms: Int) -> Date {
         // The same two steps as Foundation's own parser, so both give exactly the same Date.
         Date(timeIntervalSinceReferenceDate: Double(seconds - 978_307_200) + Double(ms) / 1000)
     }
     /// 1900 to 2199. Nil for the rest.
-    static func parts(_ date: Date) -> (y: Int, m: Int, d: Int, s: Int, ms: Int)? {
+    package static func parts(_ date: Date) -> (y: Int, m: Int, d: Int, s: Int, ms: Int)? {
         let t = date.timeIntervalSinceReferenceDate + 0.000_01 + 978_307_200
         guard t > -2_208_988_800, t < 7_258_118_400 else { return nil }
         let whole = t.rounded(.down), ms = Int(((t - whole) * 1000).rounded(.down))
