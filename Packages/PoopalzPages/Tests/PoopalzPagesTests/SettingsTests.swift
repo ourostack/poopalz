@@ -23,6 +23,24 @@ import Testing
         #expect(again?.work == .ask(kind: "App.Pooping", input: .fields(["do": "look"])))
     }
 
+    @Test func pingsTurnedOnInPoopingArentOfferedWhenYouComeBack() throws {
+        struct Reply: Decodable { struct Job: Decodable { var id: String }; var jobs: [Job]? }
+        var brain = Brain()
+        func reply(_ message: String) throws -> Data { try brain.reply(to: Data(#"{"now":1800000000000,\#(message)}"#.utf8)) }
+        func job(_ data: Data) throws -> String {
+            let jobs = try JSONDecoder().decode(Reply.self, from: data).jobs
+            return try #require(jobs?.last?.id)
+        }
+        func answer(_ id: String, _ dropDown: String) throws -> String {
+            String(decoding: try reply(#""type":"answer","id":"\#(id)","result":{"value":{"dropDown":"\#(dropDown)","readyMade":true}}"#), as: UTF8.self)
+        }
+        let look = try job(reply(#""type":"start","link":"poopalz-pages://open/settings""#))
+        #expect(try answer(look, "neverAsked").contains("Turn on pings"))
+        _ = try reply(#""type":"event","id":"settings-pooping","event":"press""#)
+        let again = try job(reply(#""type":"event","id":"back","event":"press""#))
+        #expect(try !answer(again, "shows").contains("Turn on pings"))
+    }
+
     @Test(arguments: [("backup", "stopBackup", "backup"), ("where", "forgetWhere", "places")])
     func turningOffWhatLosesSomethingAsksFirst(id: String, question: String, what: String) {
         var page = Settings(given: .nothing, now: now)
@@ -63,10 +81,10 @@ import Testing
     }
 
     @Test(arguments: ["signOut", "deleteAccount"])
-    func leavingGoesToTheFirstPage(question: String) {
+    func leavingGoesToFirstRunWithNoWayBack(question: String) {
         var page = Settings(given: .nothing, now: now)
         returned(&page, agreed(to: question))
-        #expect(page.takeGo() == .to("hello"))
+        #expect(page.takeGo() == .start("hello"))
     }
 
     @Test func theSourcesAreAllThere() {

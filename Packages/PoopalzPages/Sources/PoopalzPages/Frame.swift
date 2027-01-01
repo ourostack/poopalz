@@ -79,7 +79,7 @@ struct Frame: Page {
             guard let next = Tab(page: name) else { return }
             go = nil
             choose(next, given: given, now: now)
-        case .back, nil: break
+        case .start, .back, nil: break
         }
     }
 
