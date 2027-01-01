@@ -24,8 +24,7 @@ public class LooTest {
     private void press(String label) {
         int edge = phone.getDisplayWidth() / 40, high = phone.getDisplayHeight() * 2 / 5, low = phone.getDisplayHeight() * 3 / 5;
         for (int tries = 0; tries < 6 && !phone.hasObject(By.text(label)); tries++) phone.swipe(edge, low, edge, high, 20);
-        see(label);
-        phone.findObject(By.text(label)).click();
+        Press.on(phone, By.text(label), () -> see(label));
     }
 
     /** What TalkBack gets, which UiAutomator's own objects leave half of out. */

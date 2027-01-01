@@ -98,7 +98,8 @@ export async function openBrain(link: string): Promise<Brain> {
     if (count < 0) throw new Error("The Swift brain couldn't read a message.");
     const answer = unframed(new Uint8Array(door.memory.buffer, door.pages_reply(), count));
     reply = JSON.parse(answer.json) as Reply;
-    for (const job of reply.jobs ?? []) void perform(job, answer).then(({ result, bytes }) => tell({ type: "answer", id: job.id, result }, bytes));
+    // Each answer has a turn of its own. One that came before the screen had drawn what this returns would be drawn over by it.
+    for (const job of reply.jobs ?? []) void perform(job, answer).then(({ result, bytes }) => setTimeout(() => tell({ type: "answer", id: job.id, result }, bytes)));
     clearTimeout(waking);
     // What's due within a minute comes on time. `look` finds the rest.
     const due = reply.wakeAt === undefined ? Infinity : reply.wakeAt - Date.now();
