@@ -13,13 +13,17 @@ import UIKit
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
 
-        stack.navigationBar.overrideUserInterfaceStyle = .light
         try await Task.sleep(for: .seconds(1))
-        #expect(stack.navigationBar.traitCollection.userInterfaceStyle == .light)
+
+        // Light and dark again with nothing else running in between: given a moment, SwiftUI turns the bar dark itself.
+        let bar = stack.navigationBar
+        bar.overrideUserInterfaceStyle = .light
+        bar.updateTraitsIfNeeded()
+        try #require(bar.traitCollection.userInterfaceStyle == .light)
         let before = stack.looks
 
-        stack.navigationBar.overrideUserInterfaceStyle = .dark
-        for _ in 0..<150 where stack.looks == before { try await Task.sleep(for: .milliseconds(20)) }
+        bar.overrideUserInterfaceStyle = .dark
+        bar.updateTraitsIfNeeded()
         #expect(stack.looks > before, "the bar turned dark and nobody had iOS look at the clock again")
     }
 
