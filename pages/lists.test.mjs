@@ -40,6 +40,7 @@ test("each part and job is listed by the name of its file", () => {
   assert.match(web, /"App\.ReviewCards": ReviewCards, "App\.Wheel": Wheel /);
   assert.match(web, /"App\.ShareSheet": shareSheet /);
   const iphone = lists("iphone", "pages/iphone/Sources/Lists.swift");
+  assert.match(iphone, /^import OuroA2UI$/m);
   assert.match(iphone, /"App\.ReviewCards": OuroScreenComponent \{ ReviewCardsPart\(part: \$0\) \},/);
   assert.match(iphone, /"App\.ShareSheet": ShareSheet\.self,/);
   const android = lists("android", `${kotlin}/Lists.kt`);

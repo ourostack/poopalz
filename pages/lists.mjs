@@ -48,7 +48,7 @@ const platforms = {
     const list = (lines) => (lines.length ? ["[", ...lines.map((line) => `    ${line},`), "]"] : ["[:]"]).join("\n");
     write("iphone/Sources/Lists.swift", [
       made,
-      "import OuroHX",
+      "import OuroA2UI",
       "",
       `@MainActor let ownParts: [String: OuroScreenComponent] = ${list(parts.map((name) => `"App.${name}": OuroScreenComponent { ${name}Part(part: $0) }`))}`,
       "",
