@@ -86,6 +86,12 @@ struct FakeHost {
 
     mutating func fail(_ error: String) throws { try tell(["type": "answer", "id": try #require(job).id, "result": ["ok": false, "error": error]]) }
 
+    /// Whether it deletes a setting, once the page has nothing more to ask.
+    mutating func forgets() throws -> Bool {
+        while let asked = job, asked.kind != "setting-delete" { try fail("missing") }
+        return job != nil
+    }
+
     func sent() throws -> [String: Value] { try JSONDecoder().decode([String: Value].self, from: try #require(job?.body)) }
 
     var focus: String? { last["focus"] as? String }

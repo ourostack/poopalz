@@ -8,6 +8,9 @@ import Foundation
 /// whoever names a tab's page, such as `/pals`, gets this with that tab chosen. So does `frame?tab=pals`.
 ///
 /// A page stays as you left it while another tab shows. It hears `shown` each time its tab comes up, not only the first.
+///
+/// First run's "pooping?" comes before the tabs until it's answered, also when the app was closed meanwhile. Until the phone has
+/// said whether it still waits, nothing shows, or the wheel would flash by. Whatever takes you to a tab, such as a link, ends it.
 struct Frame: Page {
     enum Tab: String, CaseIterable {
         case drop, feed, pals, me
@@ -33,6 +36,16 @@ struct Frame: Page {
     private var go: Go?
     /// The tab that's showing has come up and hasn't heard `shown`. `Brain` then has the frame hear it.
     private(set) var isUntold = false
+    private enum Offer {
+        /// The phone hasn't said whether it still waits for an answer.
+        case unknown, asking
+        /// It shows over this.
+        case showing
+        /// Not to be shown again, which the phone has yet to hear.
+        case ended
+        case gone
+    }
+    private var offer: Offer
     private var latest: Date
     private let find: @Sendable (String, Value, Date) -> (any Page)?
 
@@ -40,8 +53,9 @@ struct Frame: Page {
 
     /// With pages of its own, for a test.
     init(given: Value, now: Date, find: @escaping @Sendable (String, Value, Date) -> (any Page)?) {
-        (self.find, latest) = (find, now)
-        if let asked = given["tab"]?.text.flatMap(Tab.init(rawValue:)) { tab = asked }
+        let asked = given["tab"]?.text.flatMap(Tab.init(rawValue:))
+        (self.find, latest, offer) = (find, now, asked == nil ? .unknown : .ended)
+        if let asked { tab = asked }
         open(tab, now: now)
     }
 
@@ -60,14 +74,26 @@ struct Frame: Page {
             return show(pressed, now: now)
         }
         if event.name == "shown" {
+            if event.value["tab"] == nil {
+                switch offer {
+                case .unknown:
+                    offer = .asking
+                    return Job(id: Self.offerJob, work: .ask(kind: "setting-read", input: .fields(["key": .text(PoopingAsk.offerKey)])))
+                case .asking: return nil
+                case .showing, .ended, .gone: break
+                }
+            }
             return show(event.value["tab"]?.text.flatMap(Tab.init(rawValue:)) ?? tab, saying: event.value, now: now)
         }
+        // The phone's own back.
+        if event.name == "returned", offer == .showing { return show(tab, now: now) }
         return ours(pages[tab]?.hear(event, now: now), for: tab)
     }
 
     /// Goes to a tab. Its page stays as you left it, unless there's something new it needs to know.
     mutating func choose(_ next: Tab, given: Value = .nothing, now: Date) {
         (tab, isUntold) = (next, true)
+        endOffer()
         if pages[next] == nil || given != .nothing { open(next, given: given, now: now) }
     }
 
@@ -85,9 +111,21 @@ struct Frame: Page {
 
     private mutating func show(_ next: Tab, saying value: Value = .nothing, now: Date) -> Job? {
         (tab, isUntold) = (next, false)
+        endOffer()
         if pages[next] == nil { open(next, now: now) }
-        return ours(pages[next]?.hear(Event(id: next.page, name: "shown", value: value), now: now), for: next)
+        return ours(pages[next]?.hear(Event(id: next.page, name: "shown", value: value), now: now), for: next) ?? forgetOffer()
     }
+
+    private mutating func endOffer() { if offer != .gone { offer = .ended } }
+
+    /// One job goes out at a time, so this waits until the tab's page has no more of its own.
+    private mutating func forgetOffer() -> Job? {
+        guard offer == .ended else { return nil }
+        offer = .gone
+        return Job(id: Self.offerJob, work: .ask(kind: "setting-delete", input: .fields(["key": .text(PoopingAsk.offerKey)])))
+    }
+
+    private static let offerJob = "frame-offer"
 
     /// Two tabs may call their jobs the same, so each goes out with its tab's name and number before it.
     private func ours(_ job: Job?, for tab: Tab) -> Job? { job.map { Job(id: "\(tab.rawValue)/\(numbers[tab] ?? 0)/\($0.id)", work: $0.work) } }
@@ -95,9 +133,20 @@ struct Frame: Page {
     /// The tab that asked may not be the one showing by now.
     mutating func answer(_ id: String, _ outcome: Outcome, now: Date) -> Job? {
         latest = now
+        if id == Self.offerJob {
+            guard offer == .asking else { return nil }
+            if case .value(let saved, _) = outcome, let saved = saved.text {
+                offer = .showing
+                go = .open("pooping", given: .fields(["firstRun": .flag(true), "offer": .text(saved)]))
+                return nil
+            }
+            // Not shown now is never shown, so it can't turn up over the tabs some other day.
+            offer = outcome == .failed("missing") ? .gone : .ended
+            return show(tab, now: now)
+        }
         let parts = id.split(separator: "/", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
         guard parts.count == 3, let asked = Tab(rawValue: parts[0]), Int(parts[1]) == numbers[asked] else { return nil }
-        return ours(pages[asked]?.answer(parts[2], outcome, now: now), for: asked)
+        return ours(pages[asked]?.answer(parts[2], outcome, now: now), for: asked) ?? forgetOffer()
     }
 
     /// Only the one that's showing sends you anywhere. Another's waits until you're back on its tab.
@@ -124,6 +173,7 @@ struct Frame: Page {
 
     /// The tabs are buttons until every kit draws `Screen.TabView`.
     func page(now: Date) -> Node {
+        if offer == .unknown || offer == .asking || offer == .showing { return Node("Stack", "frame") }
         let tabs = Tab.allCases.map { one in
             Node("Screen.Button", one.id, ["label": .text(one.label), "size": "sm", "variant": one == tab ? "solid" : "plain"]
                 .merging(one == tab ? ["@label": .text("\(one.label), showing")] : [:]) { $1 })

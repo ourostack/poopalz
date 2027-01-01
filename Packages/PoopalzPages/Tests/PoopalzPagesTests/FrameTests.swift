@@ -5,8 +5,13 @@ import Testing
 struct FrameTests {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
-    private func frame(_ given: Value = .nothing) -> Frame {
-        Frame(given: given, now: now) { name, given, _ in Spy(name: name, given: given.text ?? "") }
+    /// Nothing is kept from first run, unless a test says so.
+    private func frame(_ given: Value = .nothing, offer: Outcome? = .failed("missing")) -> Frame {
+        var frame = Frame(given: given, now: now) { name, given, _ in Spy(name: name, given: given.text ?? "") }
+        guard given == .nothing else { return frame }
+        let asked = frame.hear(Event(id: "frame", name: "shown"), now: now)
+        if let offer { _ = frame.answer(asked?.id ?? "", offer, now: now) }
+        return frame
     }
 
     private func press(_ id: String) -> Event { Event(id: id, name: "press") }
@@ -19,7 +24,7 @@ struct FrameTests {
 
     @Test func aTabStaysAsYouLeftItAndHearsEachTimeItShows() {
         var frame = frame()
-        #expect(heard(frame) == "drop:")
+        #expect(heard(frame) == "drop: shown")
         _ = frame.hear(press("one"), now: now)
         _ = frame.hear(press("frame-pals"), now: now)
         #expect(heard(frame) == "pals: shown")
@@ -29,7 +34,7 @@ struct FrameTests {
         #expect(frame.hear(press("frame-pals"), now: now) == nil)
         #expect(heard(frame) == "pals: shown")
         _ = frame.hear(press("frame-drop"), now: now)
-        #expect(heard(frame) == "drop: one shown")
+        #expect(heard(frame) == "drop: shown one shown")
     }
 
     @Test func whatHappensGoesToTheTabThatsShowing() {
@@ -51,7 +56,7 @@ struct FrameTests {
         #expect(frame.answer("drop/1/1/2", .failed("offline"), now: now) == nil)
         #expect(heard(frame) == "me: shown")
         _ = frame.hear(press("frame-drop"), now: now)
-        #expect(heard(frame) == "drop: ask answer-1/2 shown")
+        #expect(heard(frame) == "drop: shown ask answer-1/2 shown")
     }
 
     @Test func aLinkPicksATab() {
@@ -95,6 +100,7 @@ struct FrameTests {
     @Test func aLinkToATabKeepsWhatYouDidThereAndClosesWhatsOver() throws {
         var app = App()
         _ = try app.tell(#"{"type":"start","now":0}"#)
+        _ = try app.tell(#"{"type":"answer","now":0,"id":"job-1","result":{"ok":false,"error":"missing"}}"#)
         _ = try app.press("one")
         _ = try app.press("open")
         #expect(try app.tell(#"{"type":"device","now":0,"change":"link","value":"poopalz-pages://open/drop?kind=stanky"}"#) == "drop: shown one open shown+stanky")
@@ -122,6 +128,39 @@ struct FrameTests {
         _ = frame.hear(Event(id: "frame", name: "shown"), now: now)
         _ = frame.answer(asked?.id ?? "", .failed("offline"), now: now)
         #expect(heard(frame) == "pals+felix: shown")
+    }
+
+    @Test func poopingComesBeforeTheTabsUntilItsAnswered() throws {
+        for way in ["press", "back", "link"] {
+            var app = try FakeHost("")
+            #expect(app.job?.kind == "setting-read" && app.words.isEmpty)
+            try app.tell(["type": "answer", "id": try #require(app.job).id, "result": ["ok": true, "value": "beenToShortcuts"]])
+            #expect(app.words.contains("Now let it run") && !app.words.contains("Feed"))
+            switch way {
+            case "press": try app.press("pooping-not-now")
+            case "back": try app.tell(["type": "device", "change": "back"])
+            default: try app.open("toilet")
+            }
+            #expect(app.words.contains("Feed") && app.last["canBack"] as? Bool == false)
+            #expect(try app.forgets(), "after a \(way)")
+        }
+    }
+
+    /// It can't turn up over the tabs some other day.
+    @Test func poopingIsForgottenWhenSomethingElseShowsFirst() throws {
+        var link = try FakeHost("pals"), unread = try FakeHost("")
+        #expect(link.words.contains("Feed"))
+        #expect(try link.forgets())
+        try unread.fail("timed-out")
+        #expect(unread.words.contains("Feed"))
+        #expect(try unread.forgets())
+    }
+
+    @Test func nobodyWithoutItIsAskedToForgetIt() throws {
+        var app = try FakeHost("")
+        try app.fail("missing")
+        #expect(app.words.contains("Feed"))
+        #expect(try !app.forgets())
     }
 
     /// The whole app, with a `Spy` for every page but the frame. Each message answers with what the tab that's showing has
