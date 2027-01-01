@@ -30,11 +30,20 @@ import Testing
         #expect(texts(page, at: midnight.addingTimeInterval(24.5 * 3600)).contains("Yesterday"))
     }
 
-    @Test func aDateBeyondAnyCalendarIsNoCrash() throws {
-        let log = Value.fields(["entries": .list([.fields(["id": .text(UUID().uuidString), "type": "goodOl", "at": .number(1e300), "notices": .list([])])])])
+    @Test func aLogLeftOpenForDaysHasItRightToo() throws {
+        // Friday 5 November 2027, noon. The clocks go back on Sunday, which has an hour more.
+        let opened = Date(timeIntervalSince1970: 1_825_441_200), sunday = opened.addingTimeInterval(36 * 3600)
+        var page = LogBook(given: try given(GutLog(entries: [GutLogEntry(type: .goodOl, at: opened)])), now: opened)
+        show(&page, at: opened, ahead: california)
+        #expect(page.nextChange(after: sunday) == sunday.addingTimeInterval(25 * 3600))
+    }
+
+    @Test(arguments: [1e300, -1e306]) func aDateBeyondAnyCalendarIsNoCrash(at: Double) throws {
+        let log = Value.fields(["entries": .list([.fields(["id": .text(UUID().uuidString), "type": "goodOl", "at": .number(at), "notices": .list([])])])])
         var page = LogBook(given: .fields(["log": log]), now: now)
         try #require(page.log?.entries.count == 1)
-        show(&page) { _ in 0 }
+        // A browser's calendar ends at 8.64e15 milliseconds.
+        show(&page) { #expect(abs($0.timeIntervalSince1970) < 8.64e12); return 0 }
         #expect(texts(page).contains("💩 Good ol'"))
     }
 
@@ -126,6 +135,28 @@ import Testing
         let job = page.hear(Event(id: "earlier-day-back", name: "press"), now: later)
         answer(&page, job, at: later, ahead: california)
         #expect(page.takeSay() == before)
+    }
+
+    @Test func aDayAfterIsNeverTheSameDay() {
+        // Saturday 4 September 2027, 12:30 AM in Santiago. Sunday has no 12:30 AM: the clocks go from midnight to 1 AM.
+        let at = Date(timeIntervalSince1970: 1_820_032_200), later = at.addingTimeInterval(3 * 86_400)
+        var page = EarlierPoo(given: .nothing, now: at.addingTimeInterval(3600))
+        let santiago = { (date: Date) in Double(TimeZone(identifier: "America/Santiago")!.secondsFromGMT(for: date)) / 60 }
+        show(&page, at: later, ahead: santiago)
+        let job = page.hear(Event(id: "earlier-day-on", name: "press"), now: later)
+        answer(&page, job, at: later, ahead: santiago)
+        #expect(page.takeSay() == "Sunday, Sep 5, 1:30 AM")
+    }
+
+    @Test func tapsFasterThanTheAnswersKeepTheTime() {
+        // Monday 15 March 2027, noon, the day after the clocks went forward.
+        let at = Date(timeIntervalSince1970: 1_805_137_200), later = at.addingTimeInterval(3600)
+        var page = EarlierPoo(given: .nothing, now: later)
+        show(&page, at: later, ahead: california)
+        _ = page.hear(Event(id: "earlier-day-back", name: "press"), now: later)
+        let job = page.hear(Event(id: "earlier-day-back", name: "press"), now: later)
+        answer(&page, job, at: later, ahead: california)
+        #expect(page.takeSay() == "Saturday, Mar 13, 12:00 PM")
     }
 
     @Test func itIsNeverLaterThanNow() {

@@ -29,7 +29,7 @@ struct LogBook: Page {
 
     mutating func hear(_ event: Event, now: Date) -> Job? {
         switch (event.name, event.id) {
-        case ("shown", _): if let log { return clock.ask(about: log.entries.map(\.at) + DeviceClock.dayAhead(of: now)) }
+        case ("shown", _): if let log { return clock.ask(about: log.entries.map(\.at) + DeviceClock.weekAhead(of: now)) }
         case ("returned", "earlier"): add(event.value, now: now)
         case ("returned", "how"):
             guard let id = opened else { break }
@@ -205,9 +205,10 @@ struct EarlierPoo: Page {
 
     private func after(_ minutes: Double) -> Date { abs(minutes) == 1440 ? clock.days(minutes / 1440, from: at) : at.addingTimeInterval(minutes * 60) }
 
-    /// It asks about where each button would go too, as a day is longer or shorter when the clocks change.
+    /// It asks about where each button would go too, as a day is longer or shorter when the clocks change. Three days each way, for
+    /// taps that come faster than the answers.
     private mutating func ask(now: Date) -> Job {
-        clock.ask(about: [at] + Self.steps.map { at.addingTimeInterval($0.minutes * 60) } + DeviceClock.dayAhead(of: now))
+        clock.ask(about: (-3...3).flatMap { day in [-60, -5, 0, 5, 60].map { at.addingTimeInterval(Double(day * 1440 + $0) * 60) } } + DeviceClock.weekAhead(of: now))
     }
 
     mutating func answer(_ id: String, _ outcome: Outcome, now: Date) -> Job? {

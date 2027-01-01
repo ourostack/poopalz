@@ -19,7 +19,7 @@ struct DeviceClock {
         count += 1
         let id = "clock-\(count)"
         asked[id] = dates
-        return Job(id: id, work: .ask(kind: "App.Export", input: .fields(["do": "times", "at": .list(dates.map { .number(($0.timeIntervalSince1970 * 1000).rounded()) })])))
+        return Job(id: id, work: .ask(kind: "App.Export", input: .fields(["do": "times", "at": .list(dates.map { .number((Self.seconds($0) * 1000).rounded()) })])))
     }
 
     mutating func answer(_ id: String, _ outcome: Outcome) {
@@ -43,13 +43,16 @@ struct DeviceClock {
         minutes[date] ?? (minutes.filter { $0.key < date }.max { $0.key < $1.key } ?? minutes.min { $0.key < $1.key })?.value ?? 0
     }
 
-    /// Kept within some 30,000 years, as a log may hold any number for a date.
-    private func local(_ date: Date) -> Double { min(max(date.timeIntervalSince1970 + minutes(at: date) * 60, -1e12), 1e12) }
+    /// Kept within some 30,000 years, as a log may hold any number for a date, and a browser that's asked about one beyond its
+    /// calendar answers about none.
+    private static func seconds(_ date: Date) -> Double { min(max(date.timeIntervalSince1970, -1e12), 1e12) }
 
-    /// Each half hour of the next day, so a page that stays open has the time right on the night the clocks change.
-    static func dayAhead(of now: Date) -> [Date] {
+    private func local(_ date: Date) -> Double { Self.seconds(date) + minutes(at: date) * 60 }
+
+    /// Each half hour of the next week, so a page that stays open has the time right on the night the clocks change.
+    static func weekAhead(of now: Date) -> [Date] {
         let half = (now.timeIntervalSince1970 / 1800).rounded(.down)
-        return [now] + (1...50).map { Date(timeIntervalSince1970: (half + Double($0)) * 1800) }
+        return [now] + (1...336).map { Date(timeIntervalSince1970: (half + Double($0)) * 1800) }
     }
 
     /// The day it was, counted from 1 January 1970.
@@ -62,10 +65,12 @@ struct DeviceClock {
         return changed > date ? changed : asItIs
     }
 
-    /// The same time on another day, when the clocks may have changed in between.
+    /// The same time on another day, when the clocks may have changed in between. If they skipped that time, it's as long after the
+    /// skip, which is never the day before.
     func days(_ count: Double, from date: Date) -> Date {
         let same = date.addingTimeInterval(count * 86_400)
-        return same.addingTimeInterval((minutes(at: date) - minutes(at: same)) * 60)
+        let changed = same.addingTimeInterval((minutes(at: date) - minutes(at: same)) * 60)
+        return local(changed) == local(date) + count * 86_400 ? changed : max(same, changed)
     }
 
     /// Such as "6:25 AM", or "06:25" on a clock without them.
