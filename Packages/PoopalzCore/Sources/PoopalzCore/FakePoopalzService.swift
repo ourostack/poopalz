@@ -182,6 +182,17 @@ public actor FakePoopalzService: PoopalzService {
     /// From now on nothing more is held. What already is stays held.
     public func holdNoMoreAnswers() { holding = false }
 
+    private var holdingDeletion = false
+    private var heldDeletion: CheckedContinuation<Void, Never>?
+    public var isDeleting: Bool { heldDeletion != nil }
+    /// The next account to be deleted isn't until ``letDeletionGo()``.
+    public func holdDeletion() { holdingDeletion = true }
+    public func letDeletionGo() {
+        holdingDeletion = false
+        heldDeletion?.resume()
+        heldDeletion = nil
+    }
+
     private var holdingBackups = false
     private var heldBackups: [CheckedContinuation<Void, Never>] = []
     public var heldBackupCount: Int { heldBackups.count }
@@ -396,7 +407,9 @@ public actor FakePoopalzService: PoopalzService {
 
     public func deleteMe() async throws {
         try check()
-        deleteElsewhere(account!.id)
+        let id = account!.id
+        if holdingDeletion { await withCheckedContinuation { heldDeletion = $0 } }
+        deleteElsewhere(id)
         palList = []
         items = []
     }
