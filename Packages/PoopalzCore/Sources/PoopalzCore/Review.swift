@@ -14,6 +14,12 @@ public struct Review: Equatable, Sendable {
         }
     }
 
+    public struct InSync: Equatable, Sendable {
+        public let palID: String
+        public let name: String
+        public let count: Int
+    }
+
     /// "2026", or "January".
     public let name: String
     public let count: Int
@@ -26,25 +32,37 @@ public struct Review: Equatable, Sendable {
     /// Most used first. Only from people who turned it on. Home and work in one city are one place: two poos that close
     /// sit on top of each other on the map.
     public let spots: [Spot]
+    public let inSync: InSync?
 
     /// Fewer than this says nothing.
     static let fewest = 5
 
+    /// The year or month covered by a review, when one is due.
+    public static func period(asOf now: Date, calendar: Calendar = .current) -> DateInterval? {
+        let today = calendar.dateComponents([.month, .day], from: now)
+        guard let month = today.month, let day = today.day else { return nil }
+        let isYear = month == 1 || (month == 12 && day >= 15)
+        guard isYear || day <= 10 else { return nil }
+        let within = isYear && month == 12 ? now : calendar.date(byAdding: isYear ? .year : .month, value: -1, to: now)!
+        return calendar.dateInterval(of: isYear ? .year : .month, for: within)
+    }
+
     /// The one to show now: this year's from the middle of December, last year's all January, and otherwise last month's
     /// for its first ten days.
-    public static func due(_ log: GutLog, asOf now: Date, calendar: Calendar = .current) -> Review? {
+    public static func due(_ log: GutLog, pals: [Pal] = [], feed: [FeedItem] = [], asOf now: Date, calendar: Calendar = .current) -> Review? {
         let today = calendar.dateComponents([.month, .day], from: now)
-        let isYear = today.month == 1 || (today.month == 12 && today.day! >= 15)
-        guard isYear || today.day! <= 10 else { return nil }
-        let within = isYear && today.month == 12 ? now : calendar.date(byAdding: isYear ? .year : .month, value: -1, to: now)!
-        guard let span = calendar.dateInterval(of: isYear ? .year : .month, for: within) else { return nil }
+        guard let month = today.month, let day = today.day else { return nil }
+        let isYear = month == 1 || (month == 12 && day >= 15)
+        guard let span = period(asOf: now, calendar: calendar) else { return nil }
+        let within = isYear && month == 12 ? now : calendar.date(byAdding: isYear ? .year : .month, value: -1, to: now)!
         var style = isYear ? Date.FormatStyle.dateTime.year() : Date.FormatStyle.dateTime.month(.wide)
         (style.calendar, style.timeZone) = (calendar, calendar.timeZone)
         if let locale = calendar.locale { style.locale = locale }
-        return Review(log.entries.filter { $0.type != .warning && $0.at >= span.start && $0.at < span.end }, name: within.formatted(style), calendar: calendar)
+        return Review(log.entries.filter { $0.type != .warning && $0.at >= span.start && $0.at < span.end },
+                      name: within.formatted(style), pals: pals, feed: feed, calendar: calendar)
     }
 
-    init?(_ entries: [GutLogEntry], name: String, calendar: Calendar) {
+    init?(_ entries: [GutLogEntry], name: String, pals: [Pal] = [], feed: [FeedItem] = [], calendar: Calendar) {
         guard entries.count >= Self.fewest else { return nil }
         self.name = name
         count = entries.count
@@ -63,6 +81,33 @@ public struct Review: Equatable, Sendable {
         run = longest
         spots = Self.places(Dictionary(grouping: entries.compactMap(\.spot).filter { $0.count == 2 }) { $0 }.map { Spot(latitude: $0[0], longitude: $0[1], count: $1.count) }
             .sorted { ($0.count, $0.id) > ($1.count, $1.id) })
+        inSync = Self.mostInSync(entries: entries, pals: pals, feed: feed)
+    }
+
+    private static func mostInSync(entries: [GutLogEntry], pals: [Pal], feed: [FeedItem]) -> InSync? {
+        let names = Dictionary(pals.map { ($0.id, $0.name) }, uniquingKeysWith: { _, last in last })
+        let drops = Dictionary(grouping: feed.filter { !$0.mine && $0.type != .warning && names[$0.from.id] != nil }, by: \.from.id)
+        guard !drops.isEmpty else { return nil }
+        var counts: [String: Int] = [:], latest: [String: Date] = [:]
+        for entry in entries {
+            var matches: [String: Date] = [:]
+            for (id, items) in drops {
+                for item in items where abs(entry.at.timeIntervalSince(item.at)) <= 600 {
+                    let at = max(entry.at, item.at)
+                    matches[id] = max(matches[id] ?? .distantPast, at)
+                }
+            }
+            for (id, at) in matches {
+                counts[id, default: 0] += 1
+                latest[id] = max(latest[id] ?? .distantPast, at)
+            }
+        }
+        guard let winner = counts.keys.max(by: { left, right in
+            if counts[left] != counts[right] { return counts[left, default: 0] < counts[right, default: 0] }
+            if latest[left] != latest[right] { return latest[left, default: .distantPast] < latest[right, default: .distantPast] }
+            return left > right
+        }), let name = names[winner] else { return nil }
+        return InSync(palID: winner, name: name, count: counts[winner, default: 0])
     }
 
     /// Each place is where you went most, and everywhere within 10 kilometres of it.

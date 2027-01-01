@@ -9,6 +9,7 @@ struct MeView: View {
     @OuroKeptState private var editing: Int? = nil
     @OuroKeptState private var showingSources: Int? = nil
     @OuroKeptState private var reviewing: Int? = nil
+    @OuroKeptState private var reviewingAtSync = false
     @OuroKeptState private var inSettings: Int? = nil
     @OuroKeptState private var inIdeas: Int? = nil
     @State private var asking: SettingsQuestion?
@@ -24,7 +25,7 @@ struct MeView: View {
             ScrollView {
                 VStack(spacing: 16) {
                     profile
-                    if let review = model.review { ReviewCard(review: review) { reviewing = model.visit } }
+                    if let review = model.review { ReviewCard(review: review) { reviewingAtSync = false; reviewing = model.visit } }
                     stats
                     if model.log.count > 0, !besideTheLog { logLink }
                     if model.isSignedIn, let id = model.account?.id, let trouble = model.backup.trouble(accountID: id) { backupTrouble(trouble) }
@@ -72,6 +73,18 @@ struct MeView: View {
         }
         .settingsQuestions($asking)
         .onChange(of: model.visit) { asking = nil }
+        .onChange(of: model.reviewRequest) { _, request in
+            Task {
+                await model.loadReviewFeed()
+                guard model.reviewRequest == request, model.tab == .me, model.review?.inSync != nil else { return }
+                reviewingAtSync = true
+                reviewing = model.visit
+            }
+        }
+        .task(id: "\(model.tab == .me && model.isInFront)-\(model.review?.name ?? "")-\(model.reviewFeedRevision)") {
+            guard model.tab == .me, model.isInFront, model.review != nil else { return }
+            await model.loadReviewFeed()
+        }
         .ouroFoldSheet(isPresented: model.sheet($exporting), surface: Palette.cream) {
             ExportSheet(log: model.log, name: model.displayName ?? "Me")
                 .presentationDetents([.medium])
@@ -82,7 +95,7 @@ struct MeView: View {
         }
         .ouroFoldSheet(isPresented: model.sheet($reviewing), surface: Palette.cream, closeLabel: nil) {
             if let review = model.review {
-                ReviewSheet(review: review)
+                ReviewSheet(review: review, opensAtSync: reviewingAtSync)
                     .presentationDetents([.large])
                     .presentationBackground(Palette.cream)
             } else {
