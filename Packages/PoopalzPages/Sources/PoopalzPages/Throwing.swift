@@ -101,6 +101,8 @@ public struct Throwing {
         public var buzz: Buzz?
         public var news: [News] = []
 
+        public init() {}
+
         private enum CodingKeys: String, CodingKey { case emoji, size, tag, isMoving, value, buzz, news }
 
         /// For a door: everything but the sprites, and then those as nine 32-bit floats each, in the order they're declared.
