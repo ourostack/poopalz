@@ -17,8 +17,8 @@ import json, os, re, subprocess, sys
 NOT_THE_APP = re.compile(r"^(pages/|Packages/Poopalz(Pages|Log)/|sites/|api/(?!experiments/)|brand/|docs/|scripts/|\.github/|ouro-check\.json$|.*\.md$)")
 # Nor can a change here alter what a tour sees.
 NOT_ON_SCREEN = re.compile(NOT_THE_APP.pattern + r"|^(PoopalzTests/|distribution/|\.gitignore$)")
-# After a failure, only a change here is sure not to be the fix, so anything else gets the phones, or the tour, again.
-NOT_A_FIX = re.compile(r"^(docs/|.*\.md$)")
+# After a failure, only a change here is sure not to be the fix, so anything else gets the phones, or the tour, again. KeptOnThePhoneTests reads on-the-phone.md.
+NOT_A_FIX = re.compile(r"^(docs/|(?!pages/on-the-phone\.md$).*\.md$)")
 NOT_A_TOUR_FIX = re.compile(NOT_A_FIX.pattern + r"|^(pages/|Packages/Poopalz(Pages|Log)/|sites/|api/|brand/|PoopalzTests/|distribution/|\.gitignore$)")
 
 # Tests never ship. A commit's own run still decides for it, so a new test that fails holds its commit back.
