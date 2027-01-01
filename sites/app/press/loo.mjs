@@ -2,6 +2,7 @@ export default async function ({ page, see, picture }) {
   await page.clock.install({ time: 0 });
   await page.clock.pauseAt(1000);
   await page.goto("/loo");
+  await page.getByRole("heading", { name: "Your loo", exact: true, level: 1 }).waitFor();
   await see("TRIPLE POOP!");
   await see("Maya and 2 others are in here with you");
   await see("☕️ Maya");
@@ -30,4 +31,9 @@ export default async function ({ page, see, picture }) {
   await picture("flushed");
   await page.clock.runFor("00:02");
   await see("To all 2 pals");
+  // Nobody else in, as in today's picture.
+  await page.goto("/loo?kind=goodOl");
+  await see("Dropped! 💩");
+  await page.clock.runFor("00:04");
+  await picture("alone");
 }
