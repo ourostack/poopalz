@@ -5,6 +5,7 @@ import { PageSection, PageShell } from "@/components/ouro/page-shell/page-shell"
 import { screenCatalog, type ComposedNode } from "@/lib/ouro/a2ui-core";
 import { openBrain, type Brain } from "./brain";
 import { IdeaBoard } from "./idea-board";
+import { ReviewCards } from "./review-cards";
 import { PlayContext, Throwing } from "./throwing";
 import { Wheel } from "./wheel";
 import parts from "../../../pages/parts/parts.json";
@@ -13,6 +14,7 @@ import "./index.css";
 const catalog = screenCatalog(parts as unknown as Parameters<typeof screenCatalog>[0]);
 const components = {
   "App.IdeaBoard": IdeaBoard,
+  "App.ReviewCards": ReviewCards,
   "App.Throwing": Throwing,
   "App.Wheel": Wheel,
 };

@@ -14,7 +14,7 @@ on:
       pictures: { description: "Screens to keep as small pictures, by the start of their names, like picture|review", type: string, default: "" }
 
 # GitHub hands out Macs per repository and label, roughly oldest first, so main has macos-26 to itself and every other run asks for
-# macos-latest, the same image: main then doesn't wait behind pull requests.
+# macos-latest, the same image: main then doesn't wait behind pull requests. A pull request that fixes a red main asks for main's.
 
 permissions:
   contents: read
@@ -29,17 +29,30 @@ jobs:
   # If this fails, everything runs.
   untested:
     name: Is this app untested?
-    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions: { contents: read, actions: read }
+    permissions: { contents: read, actions: read, issues: read, pull-requests: read }
     outputs:
+      mac-line: ${{ steps.line.outputs.mac }}
       phones: ${{ steps.ask.outputs.phones }}
       tour: ${{ steps.ask.outputs.tour }}
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
+      - id: line
+        # A fix for a red main gets its Mac from main's line. Whatever goes wrong here, it just waits in the usual one.
+        # https://github.com/ourostack/.github/tree/main/tools/mac-line
+        name: Is this a fix for a red main?
+        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -H 'Accept: application/vnd.github.raw' repos/ourostack/.github/contents/tools/mac-line/mac-line.mjs > "$RUNNER_TEMP/mac-line.mjs"
+          echo "mac=$(node "$RUNNER_TEMP/mac-line.mjs" macos-26)" >> "$GITHUB_OUTPUT"
       - id: ask
+        if: github.event_name != 'workflow_dispatch' # A run by hand does everything.
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -56,7 +69,7 @@ jobs:
     name: PoopalzCore
     needs: untested
     if: ${{ !cancelled() && needs.untested.outputs.phones != 'no' }}
-    runs-on: ${{ github.ref == 'refs/heads/main' && 'macos-26' || 'macos-latest' }}
+    runs-on: ${{ github.ref == 'refs/heads/main' && 'macos-26' || needs.untested.outputs.mac-line || 'macos-latest' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -69,7 +82,7 @@ jobs:
     name: App tests (simulator)
     needs: untested
     if: ${{ !cancelled() && needs.untested.outputs.phones != 'no' }}
-    runs-on: ${{ github.ref == 'refs/heads/main' && 'macos-26' || 'macos-latest' }}
+    runs-on: ${{ github.ref == 'refs/heads/main' && 'macos-26' || needs.untested.outputs.mac-line || 'macos-latest' }}
     timeout-minutes: 130 # The tests take 50 to 60, and what hasn't passed gets a second go when the simulator fails.
     steps:
       - uses: actions/checkout@v4
@@ -188,6 +201,7 @@ jobs:
     uses: ourostack/ouro-ui-apple/.github/workflows/feel-phones.yml@main
     with:
       name: Poopalz
+      runner: ${{ needs.untested.outputs.mac-line }}
       project: Poopalz.xcodeproj
       scheme: Poopalz
       only-testing: PoopalzUITests/FeelUITests PoopalzUITests/DuoUITests/testAddAPalCoversNothing

@@ -9,6 +9,8 @@ import PoopalzRules
 /// The messages are in ouro-ui-core's docs/decisions/2026-12-29-app-host.md.
 public struct Brain {
     private struct Message: Decodable {
+        /// The version of these shapes. 3 adds the device's time-zone rules and first day of the week.
+        var v: Int?
         var type: String
         /// Milliseconds since 1970.
         var now: Double
@@ -30,7 +32,7 @@ public struct Brain {
     }
 
     private struct Reply: Encodable {
-        var v = 2
+        var v: Int
         var tree: Node
         var jobs: [Job.Written]?
         var wakeAt: Int64?
@@ -125,7 +127,8 @@ public struct Brain {
         }
         let focus = open[open.count - 1].page.takeFocus(), say = open[open.count - 1].page.takeSay()
         let wakeAt = open.compactMap { $0.page.nextChange(after: now) }.min().map(Self.milliseconds)
-        return try Packet(json: JSONEncoder().encode(Reply(tree: tree(now: now), jobs: written.isEmpty ? nil : written, wakeAt: wakeAt, focus: focus, say: say, canBack: open.count > 1)), bytes: bytes)
+        // A host takes only its own version, and Apple's is at 3 before Android's and the web's. No page reads what 3 adds.
+        return try Packet(json: JSONEncoder().encode(Reply(v: message.v == 3 ? 3 : 2, tree: tree(now: now), jobs: written.isEmpty ? nil : written, wakeAt: wakeAt, focus: focus, say: say, canBack: open.count > 1)), bytes: bytes)
     }
 
     /// Hands the host what a page asks for, and goes where it sends the person.

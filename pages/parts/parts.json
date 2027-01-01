@@ -34,6 +34,26 @@
       "open": { "description": "A finished idea is to be shown where it is.", "value": { "place": { "description": "Where.", "type": "string", "names": "places" } } }
     }
   },
+  "App.ReviewCards": {
+    "description": "A review's cards, one at a time: swiped through, with a button that shares a picture of the one that's showing. The last says where you went, and nobody can share it.",
+    "namedBy": "label",
+    "props": {
+      "label": { "description": "What a screen reader calls them.", "required": true, "type": { "kind": "string" } },
+      "marks": { "description": "The big emoji on each card.", "required": true, "type": { "kind": "strings" } },
+      "titles": { "description": "What each says, big.", "required": true, "type": { "kind": "strings" } },
+      "words": { "description": "And under that.", "required": true, "type": { "kind": "strings" } },
+      "fills": { "description": "The colour of each, such as #4eac63.", "required": true, "type": { "kind": "strings" } },
+      "footer": { "description": "The small words at the foot of every card.", "required": true, "type": { "kind": "string" } },
+      "share": { "description": "What the share button says.", "required": true, "type": { "kind": "string" } },
+      "picture": { "description": "What the shared picture is called.", "required": true, "type": { "kind": "string" } },
+      "places": { "description": "The title of the card of where you went. Without it there's no such card.", "type": { "kind": "string" } },
+      "private": { "description": "What that card says in place of the share button.", "type": { "kind": "string" } },
+      "spots": { "description": "Where each place is, such as 51.51,-0.13. Only for a map the phone itself draws.", "type": { "kind": "strings" } },
+      "spotTags": { "description": "What the map writes under each, which can be nothing.", "type": { "kind": "strings" } },
+      "spotNames": { "description": "What a screen reader says for each on the map.", "type": { "kind": "strings" } },
+      "spotWords": { "description": "Each place in words, for where there's no map.", "type": { "kind": "strings" } }
+    }
+  },
   "App.Throwing": {
     "description": "Where things fly in the loo: tap to chuck one, hold to pour them, grab one to fling it in the 🚽.",
     "namedBy": "label",

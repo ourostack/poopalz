@@ -13,6 +13,17 @@ import Testing
         if let next = page.nextChange(after: now) { #expect(next > now) }
     }
 
+    /// A host opens no page whose answer isn't in its own version, and the three kits move up at different times.
+    @Test(arguments: [(2, #""Europe/Oslo""#), (3, #"{"name":"Europe/Oslo","from":0,"until":1,"offsetSeconds":3600,"transitions":[]}"#)])
+    func aHostIsAnsweredInItsOwnVersion(version: Int, zone: String) throws {
+        struct Reply: Decodable { var v: Int }
+        var brain = Brain()
+        for message in [#""type":"start","device":{"timeZone":\#(zone)}"#, #""type":"device","change":"timeZone","value":\#(zone)"#] {
+            let reply = try brain.reply(to: Data(#"{"v":\#(version),"now":0,\#(message)}"#.utf8))
+            #expect(try JSONDecoder().decode(Reply.self, from: reply).v == version)
+        }
+    }
+
     @Test func aLinkOpensAPageWheneverItComes() throws {
         #expect(try drawn(start(at: "https://app.poopalz.com/signin")) == ["signin"])
         #expect(try drawn(start(), later("poopalz-pages://open/signin"), wake) == ["frame", "signin", "signin"])
