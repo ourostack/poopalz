@@ -163,12 +163,13 @@ extension Show {
                 func round(_ length: Double) -> Double { let u = t / length; return u - u.rounded(.down) }
                 switch moves {
                 case .bob: at = .move(0, -6 * Self.sway(t, 2.4))
-                case .rise: (at, seen) = (.move(0, 8 - 20 * round(2)), opacity * (1 - round(2)))
-                case .rain: (at, seen) = (.move(4 - 8 * round(0.9), -14 + 28 * round(0.9)), opacity + (0.1 - opacity) * round(0.9))
+                case .rise: (at, seen) = (.move(0, 8 - 20 * round(2)), opacity * min(1, 5 * round(2)) * (1 - round(2)) * 1.2)
+                case .rain: (at, seen) = (.move(4 - 8 * round(0.9), -14 + 28 * round(0.9)), opacity * min(1, 5 * round(0.9), 4 * (1 - round(0.9))))
                 case .flick: at = .move(0, 12) * .scale(1 + 0.08 * Self.sway(t, 0.35), 1 + 0.18 * Self.sway(t, 0.35)) * .move(0, -12)
                 case .turn: at = .turn(360 * round(30))
                 case .boom: at = .scale(1 + 0.08 * Self.sway(t, 0.5), 1 + 0.08 * Self.sway(t, 0.5))
-                case .wave: at = .move(28 * round(2.6), 0)
+                // A whole wave along, so it comes round to where it began.
+                case .wave: at = .move(56 * round(5.2) - 28, 0)
                 }
             }
             let transform = outer * place * at

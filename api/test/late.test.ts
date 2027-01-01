@@ -291,6 +291,22 @@ describe("going back in", () => {
     const one = await enter(riley, drop, BACK);
     expect(one.hi.loo).toBe(again.hi.loo);
     expect(await inWords(riley)).toEqual(["Jordan: 🌹"]);
+    expect((await waiting(riley))[0].here).toBe(true);
+    await leave(again);
+    await soon(async () => expect((await waiting(riley))[0].here).toBe(false));
+  });
+
+  it("doesn't say they're there once they're on a poo they left them out of", async () => {
+    const [riley, jordan, lee] = await pals("Riley", "Jordan", "Lee");
+    const drop = await went(riley);
+    const two = await enter(jordan, drop);
+    two.chuck({ emoji: "🌹" });
+    await soon(async () => expect(await inWords(riley)).toEqual(["Jordan: 🌹"]));
+    await enter(riley, drop, BACK);
+    expect((await waiting(riley))[0].here).toBe(true);
+    await send(jordan, { to: [lee.id], with: drop });
+    await soon(() => expect(two.here.some((one) => one.poo)).toBe(true));
+    expect((await waiting(riley))[0].here).toBe(false);
   });
 
   it("counts a visit that left nothing as seen once they're in there together", async () => {
@@ -385,7 +401,21 @@ describe("going back in", () => {
     await saw(riley, shown);
     await saw(sam, await waiting(riley));
     expect(await inWords(riley)).toEqual(["Jordan: 🌹 🍕"]);
-    expect((await call("/v1/waiting/seen", { token: riley.token, body: { visits: [{}] } })).status).toBe(400);
+    // Saying which ones were shown leaves only the rest.
+    const [{ dropId, from, left, things }] = shown;
+    const say = (these: unknown, who = riley) => call("/v1/waiting/seen", { token: who.token, body: { visits: [{ dropId, from: from.id, left, things: these }] } });
+    expect((await say(things, sam)).status).toBe(200);
+    expect(await inWords(riley)).toEqual(["Jordan: 🌹 🍕"]);
+    // Another thing with the same ID isn't the one that was shown.
+    expect((await say([{ ...things[0], emoji: "🦄" }])).status).toBe(200);
+    expect(await inWords(riley)).toEqual(["Jordan: 🌹 🍕"]);
+    expect((await say(things)).status).toBe(200);
+    expect(await inWords(riley)).toEqual(["Jordan: 🍕"]);
+    await saw(riley, await waiting(riley));
+    expect(await waiting(riley)).toEqual([]);
+    for (const bad of [{}, { dropId, from: from.id, left, things: "all" }, { dropId, from: from.id, left, things: [null] }, { dropId, from: from.id, left, things: ["0a1b2c3d"] }]) {
+      expect((await call("/v1/waiting/seen", { token: riley.token, body: { visits: [bad] } })).status).toBe(400);
+    }
   });
 });
 
@@ -463,9 +493,10 @@ describe("the ping", () => {
     await enter(sam, drop, NEW, pushEnv);
     expect(heard).toHaveLength(2);
     expect(heard[0]).toMatchObject({ kind: "late", dropId: drop });
-    expect(heard[0].aps.alert.body).toMatch(/Jordan.*Tap to go back in/s);
+    expect(heard[0].aps.alert.title).toMatch(/Jordan.*your loo/);
+    expect(heard[0].aps.alert.body).toContain("Tap to see if they're still in there");
     expect(Math.abs(heard[0].until - Date.now() - 60 * MINUTE)).toBeLessThan(MINUTE);
-    expect(heard[1].aps.alert.body).toContain("Sam and Jordan");
+    expect(heard[1].aps.alert.title).toContain("Sam and Jordan");
     expect(heard[1].replaces).toBe(heard[0].replaces);
     expect(await counted("pushed_late")).toBeGreaterThanOrEqual(2);
   });
@@ -522,8 +553,8 @@ describe("the ping", () => {
     await env.DB.prepare("INSERT INTO blocks (account_id, blocked_id, created_at) VALUES (?1, ?2, ?3)").bind(riley.id, jordan.id, new Date().toISOString()).run();
     await enter(sam, drop, NEW, pushEnv);
     expect(heard).toHaveLength(2);
-    expect(heard[1].aps.alert.body).toContain("Sam");
-    expect(heard[1].aps.alert.body).not.toContain("Jordan");
+    expect(heard[1].aps.alert.title).toContain("Sam");
+    expect(heard[1].aps.alert.title).not.toContain("Jordan");
     expect(await inWords(riley)).toEqual(["Sam: "]);
   });
 });

@@ -1,5 +1,6 @@
 ---
 import Site from "@/layouts/Site.astro";
+import { strangersCan, strangersCant } from "@/strangers";
 import { Button } from "@/components/ouro/button/button";
 import "../styles/site.css";
 ---
@@ -15,14 +16,14 @@ import "../styles/site.css";
   <div class="ouro-page words">
     <h1 id="hero-h">Tell your pals you're pooping.</h1>
     <p class="tag">Because sharing is caring.</p>
-    <p class="ouro-lede">Poopalz is a poop tracker you share with friends. Pick your poo, tap Send, and your pals' phones light up. They send back a&nbsp;high-five.</p>
+    <p class="ouro-lede">Poopalz is a poop tracker you share with friends. Pick your poo, tap Send, and your pals' phones light up. They send back a high-five.</p>
     <div class="get on-phone">
       <Button size="lg" href="/get?go=1">Get Poopalz</Button>
-      <p>Free<span data-ouro-until="google-play">, for iPhone</span>.<span data-ouro-until="app-store"> It installs through TestFlight, Apple's app for trying new apps.</span></p>
+      <p>Free<span data-ouro-until="google-play">, for iPhone</span>.<span data-ouro-until="app-store"> iPhones get it through TestFlight, Apple's app for trying new apps.</span></p>
     </div>
     <div class="get scan on-desk">
       <img class="qr" src="/img/qr-get.svg" alt="QR code for poopalz.com/get" width="240" height="240">
-      <p><strong>Point your phone's camera here to get Poopalz.</strong> Free<span data-ouro-until="google-play">, for iPhone</span>.<span data-ouro-until="app-store"> It installs through TestFlight, Apple's app for trying new apps.</span></p>
+      <p><strong>Point your phone's camera here to get Poopalz.</strong> Free<span data-ouro-until="google-play">, for iPhone</span>.<span data-ouro-until="app-store"> iPhones get it through TestFlight, Apple's app for trying new apps.</span></p>
     </div>
     <p data-ouro-until="google-play">On Android? <a href="/android">Hear when it's ready</a>.</p>
   </div>
@@ -35,17 +36,19 @@ import "../styles/site.css";
 <section class="how" id="how" aria-labelledby="how-h">
   <div class="ouro-page split">
     <div class="wheel-side">
-      <h2 id="how-h">Turn the wheel. Tap&nbsp;Send.</h2>
+      <h2 id="how-h">Turn the wheel. Tap Send.</h2>
       <p id="try">Go on, it works here too. Nobody gets told.</p>
       <div class="wheel" data-wheel>
         <div class="dial" data-wheel-dial tabindex="0" role="slider" aria-label="What kind of poo are you taking?" aria-valuemin="1" aria-valuemax="13"></div>
-        <button class="send" type="button" data-ouro-allow="overlap" data-ouro-allow-why="The Send button is the wheel's center: its words sit on the drawn dial on purpose."><svg class="drop" viewBox="-100 -125 200 225" aria-hidden="true"><path d="M58.78 -80.9 A100 100 0 1 1 -58.78 -80.9 C-29.39 -102.25 -11.2 -109 0 -125 C11.2 -109 29.39 -102.25 58.78 -80.9 Z"/></svg><span class="pick emoji" data-wheel-emoji>💩</span><span data-wheel-tag>#good'ol</span><span class="go">Send</span></button>
+        <button class="send" type="button" data-ouro-allow="overlap" data-ouro-allow-why="The Send button is the wheel's center, as in the app: it sits on the drawn dial on purpose."><svg class="drop" viewBox="-100 -100 200 200" aria-hidden="true"><defs><radialGradient id="shine" gradientUnits="userSpaceOnUse" cx="0" cy="-20" r="110"><stop stop-color="#fff" stop-opacity=".22"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs><path class="edge" d="M50 -86.6C89.2 -63.97 108.31 -17.84 96.59 25.88C84.88 69.6 45.26 100 0 100C-45.26 100 -84.88 69.6 -96.59 25.88C-108.31 -17.84 -89.2 -63.97 -50 -86.6C-25 -101.04 -10 -113 0 -127C10 -113 25 -101.04 50 -86.6Z"/><path fill="url(#shine)" d="M50 -86.6C89.2 -63.97 108.31 -17.84 96.59 25.88C84.88 69.6 45.26 100 0 100C-45.26 100 -84.88 69.6 -96.59 25.88C-108.31 -17.84 -89.2 -63.97 -50 -86.6C-25 -101.04 -10 -113 0 -127C10 -113 25 -101.04 50 -86.6Z"/></svg><img class="poo" src="/img/pose-wave.svg" alt="" width="348" height="300"><img class="poo hooray" src="/img/pose-cheer.svg" alt="" width="348" height="300"><span class="go"><b>Send</b> <span data-wheel-tag>#good'ol</span></span></button>
       </div>
     </div>
     <div class="lock" role="group" aria-label="A pal's phone">
       <p class="clock">9:41</p>
       <ol data-lock aria-live="polite">
         <li><div class="notice"><img src="/img/app-icon.webp" alt="" width="144" height="144"><b>Poopalz <small>now</small></b><span>💩 Oren dropped a good ol' poo. A classic. 💩</span></div></li>
+        <li><div class="notice"><img src="/img/app-icon.webp" alt="" width="144" height="144"><b>Poopalz <small>20m ago</small></b><span>☕️ The coffee kicked in. David has taken the throne. 💩</span></div></li>
+        <li><div class="notice"><img src="/img/app-icon.webp" alt="" width="144" height="144"><b>Poopalz <small>1h ago</small></b><span>👌 Chef's kiss! Josh just landed the perfect poo. 💩</span></div></li>
       </ol>
     </div>
   </div>
@@ -54,29 +57,30 @@ import "../styles/site.css";
 <section aria-labelledby="toilet-h">
   <div class="ouro-page split">
     <div>
-      <h2 id="toilet-h">Then everybody meets in The&nbsp;Toilet</h2>
+      <h2 id="toilet-h">Then everybody meets in The Toilet</h2>
       <p class="ouro-lede">That's the feed. See who's gone, what they dropped and what they had to say about it, and send a high-five back.</p>
       <p>Nobody in there yet? Send a pal your invite link from the app, and they join you once they have it too. One of them goes a lot? Mute them, and they won't know.</p>
     </div>
-    <ul class="shots">
-  <li><picture><source srcset="/img/app-dropped-night.webp" media="(prefers-color-scheme: dark)"><img class="shot" src="/img/app-dropped.webp" alt="The app saying Dropped! and that three pals have been told" width="750" height="1631"></picture><p>Dropped. Your pals know.</p></li>
-  <li><picture><source srcset="/img/app-toilet-night.webp" media="(prefers-color-scheme: dark)"><img class="shot" src="/img/app-toilet.webp" alt="The Toilet, the app's feed, with drops from three pals" width="750" height="1631"></picture><p>The Toilet, with everybody in it.</p></li>
+    <ul class="shots" tabindex="0" aria-label="Pictures of the app">
+  <li><picture><source srcset="/img/app/dropped-night.webp" media="(prefers-color-scheme: dark)"><img class="shot" src="/img/app/dropped.webp" alt="The app saying Dropped! and that three pals have been told" width="750" height="1631"></picture><p>Dropped. Your pals know.</p></li>
+  <li><picture><source srcset="/img/app/toilet-night.webp" media="(prefers-color-scheme: dark)"><img class="shot" src="/img/app/toilet.webp" alt="The Toilet, the app's feed, with drops from three pals" width="750" height="1631"></picture><p>The Toilet, with everybody in it.</p></li>
 </ul>
   </div>
 </section>
 
 <section aria-labelledby="private-h">
-  <div class="ouro-page split">
-    <ul class="shots">
-  <li><picture><source srcset="/img/app-details-night.webp" media="(prefers-color-scheme: dark)"><img class="shot" src="/img/app-details.webp" alt="A poo in the private log: its shape, anything you noticed and what you had the day before" width="750" height="1631"></picture><p>Say how it went.</p></li>
-  <li><picture><source srcset="/img/app-log-night.webp" media="(prefers-color-scheme: dark)"><img class="shot" src="/img/app-log.webp" alt="Your log: a week of poos, with the shape beside two of them" width="750" height="1631"></picture><p>Look back whenever you like.</p></li>
-</ul>
+  <div class="ouro-page split pictures-first">
     <div>
-      <h2 id="private-h">Some of it's just between you and your&nbsp;bowels</h2>
+      <h2 id="private-h">Some of it's just between you and your bowels</h2>
       <p class="ouro-lede">Keep a private log: the shape, the color, whether it hurt. Good to have if you ever need to show a doctor.</p>
-      <p>Your phone locks those details before backing them up, and we never get the key. What you send to pals is different: they can see it, and so can we. <a href="https://poopalz.org/privacy">Here's all of it, in plain words</a>, including <a href="https://poopalz.org/privacy#strangers">what strangers on the loo can see</a>.</p>
+      <p>Your phone locks those details before backing them up, and we never get the key, so we can't read them.</p>
+      <p>What you send your pals isn't locked, so we can see it too. And when you're on the loo in the app, strangers can turn up. They can't see {strangersCant}. They can see {strangersCan}. <a href="https://poopalz.org/privacy">The rest of it, in plain words</a>.</p>
       <p>Wondering whether yours looks right? <a href="https://poopalz.org/">See what's normal</a>.</p>
     </div>
+    <ul class="shots" tabindex="0" aria-label="Pictures of the app">
+  <li><picture><source srcset="/img/app/details-night.webp" media="(prefers-color-scheme: dark)"><img class="shot" src="/img/app/details.webp" alt="A poo in the private log: its shape, anything you noticed and what you had the day before" width="750" height="1631"></picture><p>Say how it went.</p></li>
+  <li><picture><source srcset="/img/app/log-night.webp" media="(prefers-color-scheme: dark)"><img class="shot" src="/img/app/log.webp" alt="Your log: a week of poos, with the shape beside two of them" width="750" height="1631"></picture><p>Look back whenever you like.</p></li>
+</ul>
   </div>
 </section>
 
@@ -87,8 +91,8 @@ import "../styles/site.css";
         <h2 id="get-h">Take a seat</h2>
         <p class="ouro-lede">Poopalz is free<span data-ouro-until="google-play">, for iPhone</span>.</p>
         <p class="on-phone"><Button size="lg" href="/get?go=1">Get Poopalz</Button></p>
-        <div class="scan on-desk"><img class="qr" src="/img/qr-get.svg" alt="QR code for poopalz.com/get" width="240" height="240"><p>Point your phone's camera at&nbsp;the&nbsp;code, or <a href="/beta">get it by email</a>.</p></div>
-        <p data-ouro-until="app-store">For now it installs through TestFlight, Apple's free app for trying new apps. Your phone walks you through it.</p>
+        <div class="scan on-desk"><img class="qr" src="/img/qr-get.svg" alt="QR code for poopalz.com/get" width="240" height="240"><p>Point your phone's camera at the code, or <a href="/beta">get it by email</a>.</p></div>
+        <p data-ouro-until="app-store">On iPhone, for now, it installs through TestFlight, Apple's free app for trying new apps. Your phone walks you through it.</p>
         <p data-ouro-until="google-play">On Android? There's no app yet. <a href="/android">Hear when there is</a>.</p>
       </div>
       <button class="highfive" type="button"><svg role="img" aria-labelledby="hf-title" xmlns="http://www.w3.org/2000/svg" viewBox="-4 -4 480 272" width="480" height="272">

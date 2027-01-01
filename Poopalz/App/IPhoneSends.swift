@@ -9,6 +9,9 @@ import UIKit
 @MainActor final class IPhoneSends: NSObject {
     /// How long the app's own try gets first.
     static let headStart: TimeInterval = 20
+    /// iOS keeps the copies under this, so it stays the same from one build to the next.
+    static let name = "com.poopalz.app.drops"
+    static let iOSWakesUs: @MainActor () -> Bool = { UIApplication.shared.backgroundRefreshStatus == .available }
 
     private struct Copy {
         var drop: OutboxDrop
@@ -20,16 +23,16 @@ import UIKit
     private let answered: @MainActor (String, Data?) async -> Void
     /// Whether iOS wakes the app once it has sent one.
     private let wakes: @MainActor () -> Bool
-    private var given: [OutboxDrop] = []
+    private var given: [OutboxDrop]?
     private var answers: [Int: Data] = [:]
-    private var session: URLSession!
+    private(set) var session: URLSession!
     private var wanted: [String: Copy]?
     private var matching: Task<Void, Never>?
     private var hearing: Task<Void, Never>?
     /// iOS woke the app for this, and wants to know when it's done.
     var woken: (() -> Void)?
 
-    init(name: String = "com.poopalz.app.drops", request: @escaping @MainActor (OutboxDrop) throws -> URLRequest, wakes: @escaping @MainActor () -> Bool = { UIApplication.shared.backgroundRefreshStatus == .available }, answered: @escaping @MainActor (String, Data?) async -> Void) {
+    init(name: String = IPhoneSends.name, request: @escaping @MainActor (OutboxDrop) throws -> URLRequest, wakes: @escaping @MainActor () -> Bool = IPhoneSends.iOSWakesUs, answered: @escaping @MainActor (String, Data?) async -> Void) {
         (self.request, self.wakes, self.answered) = (request, wakes, answered)
         super.init()
         let how = URLSessionConfiguration.background(withIdentifier: name)
@@ -39,7 +42,7 @@ import UIKit
         NotificationCenter.default.addObserver(self, selector: #selector(wakingChanged), name: UIApplication.backgroundRefreshStatusDidChangeNotification, object: nil)
     }
 
-    @objc private func wakingChanged() { keep(given) }
+    @objc private func wakingChanged() { if let given { keep(given) } }
 
     /// Makes iOS's copies the same as what it should send: adds what's new, and takes back what has gone or changed.
     /// Only the first if it can be, as iOS sends several in any order, and a 🚨 would reach your pals before the poo that came before it.

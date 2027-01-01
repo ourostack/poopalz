@@ -31,10 +31,11 @@ struct DetailsSheet: View {
     @Environment(AppModel.self) private var model
     // Not `dismiss`: on a book's page the sheet is not a presentation of its own.
     @Environment(\.ouroFoldSheetClose) private var close
-    @Environment(\.ouroToast) private var toast
     @State private var isPicking = false
     @State private var isDeletingPicture = false
-    @State private var isDeleting = false
+    @State private var deleting = DeletePooQuestion()
+    /// When it was, as you pick it. Saved a moment after you stop.
+    @State private var at: Date?
     /// What you had, as you type it. Saved when you stop.
     @State private var ateNote = ""
     @FocusState private var isTyping: Bool
@@ -55,6 +56,14 @@ struct DetailsSheet: View {
                 VStack(alignment: .leading, spacing: 18) {
                     if model.logUnsaved {
                         OuroBanner("Not saved", description: AppModel.unsavedWords, tone: .warning) { EmptyView() }
+                    }
+                    if !asking, let entry {
+                        WhenField(at: Binding(get: { at ?? entry.at }, set: { at = $0 }), id: "details.when",
+                                  note: entry.dropID != nil && !model.pals.isEmpty ? "Change it and your pals see the new time. Nobody gets a ping." : nil)
+                            .task(id: at) {
+                                guard at != nil, (try? await Task.sleep(for: .seconds(1))) != nil else { return }
+                                saveTime()
+                            }
                     }
                     if asking, let earned = entry?.earned, !earned.isEmpty { NewBadges(badges: earned) }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: tile), spacing: 4)], spacing: 8) {
@@ -103,7 +112,7 @@ struct DetailsSheet: View {
                             .foregroundStyle(Palette.muted)
                         SourceLink(source: .bristol)
                     }
-                    OuroButton("Delete this poo", systemImage: "trash", tone: .destructive, variant: .plain, size: .sm) { isDeleting = true }
+                    OuroButton("Delete this poo", systemImage: "trash", tone: .destructive, variant: .plain, size: .sm) { deleting.ask(aboutEntry: id, in: model) }
                         .accessibilityIdentifier("details.delete")
                 }
                 .padding(20)
@@ -114,7 +123,10 @@ struct DetailsSheet: View {
                 ateNote = entry?.ateNote ?? ""
                 old = (GutNotice.allCases.filter { notices.contains($0) && !GutNotice.asked.contains($0) }, (entry?.foods ?? []).filter { !Food.asked.contains($0) })
             }
-            .onDisappear(perform: saveNote)
+            .onDisappear {
+                saveNote()
+                saveTime()
+            }
             .navigationDestination(isPresented: $isPicking) {
                 if let entry { PushedPage { InnerBowlPicker(entry: entry, isUp: $isPicking) } }
             }
@@ -125,6 +137,7 @@ struct DetailsSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") {
                         saveNote()
+                        saveTime()
                         close()
                     }
                         .accessibilityIdentifier("details.done")
@@ -133,20 +146,9 @@ struct DetailsSheet: View {
         }
         .ouroConfirmDialog("Delete this picture?", isPresented: $isDeletingPicture, description: "Poopalz can't get it back.",
                            confirmLabel: "Delete picture", tone: .destructive) { model.privatePictures.delete([id]) }
-        .ouroConfirmDialog("Delete this poo?", isPresented: $isDeleting, description: whatGoes, confirmLabel: "Delete poo", tone: .destructive) {
-            model.deletePoo(id)
-            if model.logUnsaved { toast(AppModel.unsavedWords, tone: .destructive) }
-            close()
-        }
-    }
-
-    private var whatGoes: String {
-        let sent = entry?.dropID != nil
-        return [
-            sent ? "It goes from your log and your pals' feeds, reactions and all." : "It goes from your log, on all your phones.",
-            entry?.earned.isEmpty == false ? "The badge it earned goes too." : nil,
-            sent ? "A notification they already got stays on their phone." : nil,
-        ].compactMap(\.self).joined(separator: " ")
+        .deletePooDialog($deleting)
+        // Deleted here, from The Toilet beside it on an open Duo, or on another phone.
+        .onChange(of: entry == nil) { _, isGone in if isGone { close() } }
     }
 
     private var sources: [HealthSource] {
@@ -200,6 +202,12 @@ struct DetailsSheet: View {
         let words = ateNote.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let entry, words != entry.ateNote ?? "" else { return }
         model.changeDetails(of: id) { $0.ateNote = words }
+    }
+
+    private func saveTime() {
+        guard let at else { return }
+        self.at = nil
+        model.changeTime(of: id, to: at)
     }
 
     private func noticeChip(_ notice: GutNotice) -> some View {

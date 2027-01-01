@@ -166,3 +166,15 @@ test("worker serves the app-site-association file at both paths, as JSON, withou
     }
   }
 });
+
+test("worker serves assetlinks.json as JSON, without redirecting, for the app Android is sent to", async () => {
+  const res = await worker.fetch(new Request("https://poopalz.com/.well-known/assetlinks.json"), {});
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("content-type"), "application/json");
+  const [{ relation, target }] = await res.json();
+  assert.deepEqual(relation, ["delegate_permission/common.handle_all_urls"]);
+  assert.equal(target.namespace, "android_app");
+  assert.equal(target.package_name, "com.poopalz.app");
+  assert.ok(target.sha256_cert_fingerprints.length > 0);
+  for (const print of target.sha256_cert_fingerprints) assert.match(print, /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/);
+});

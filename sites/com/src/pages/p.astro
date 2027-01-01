@@ -1,5 +1,6 @@
 ---
 import Site from "@/layouts/Site.astro";
+import { strangersCan, strangersCant } from "@/strangers";
 import { Button } from "@/components/ouro/button/button";
 import "../styles/site.css";
 ---
@@ -20,12 +21,13 @@ import "../styles/site.css";
         <p><strong>Already have Poopalz?</strong> Tap that link in the message and it opens the app. Your pal's code is <strong data-invite-code></strong>.</p>
         <p>Pals see what you send, and so can we. Your phone locks your private log before backing it up, and we can't read it. <a href="https://poopalz.org/privacy">Privacy, in plain words</a>.</p>
         <p data-ouro-until="google-play">On Android? There's no app yet. <a href="/android" data-android>Hear when there is</a>.</p>
-        <p data-ouro-until="app-store">For now it installs through TestFlight, Apple's free app for trying new apps. Your phone walks you through it.</p>
+        <p data-ouro-until="app-store">On iPhone, for now, it installs through TestFlight, Apple's free app for trying new apps. Your phone walks you through it.</p>
       </div>
       <div data-invite-dead hidden>
-        <p>No need to hold it. Poopalz is free<span data-ouro-until="google-play">, for iPhone</span>: get it now, and tap your pal's new link once it's in.</p>
+        <p>No need to hold it. Poopalz is free<span data-ouro-until="google-play">, for iPhone</span>: get it now, and tap your pal's new link on your phone once it's in.</p>
         <p><Button size="lg" href="/#get">Get Poopalz</Button></p>
-        <p data-ouro-until="app-store">For now it installs through TestFlight, Apple's free app for trying new apps. Your phone walks you through it.</p>
+        <p class="on-desk">It goes on your phone, so the button takes you to a code to scan with it.</p>
+        <p data-ouro-until="app-store">On iPhone, for now, it installs through TestFlight, Apple's free app for trying new apps. Your phone walks you through it.</p>
         <p data-ouro-until="google-play">On Android? There's no app yet. <a href="/android">Hear when there is</a>.</p>
       </div>
     </div>
@@ -38,15 +40,15 @@ import "../styles/site.css";
   <section class="split" aria-labelledby="what-h">
     <div>
       <h2 id="what-h">Tell your pals you're pooping</h2>
-      <p class="ouro-lede">Pick your poo on the wheel and tap Send. Your pals hear about it and send back a&nbsp;high-five.</p>
+      <p class="ouro-lede">Pick your poo on the wheel and tap Send. Your pals hear about it and send back a high-five.</p>
       <h3>What do pals see?</h3>
       <p>Your name, your handle, which poo you dropped and when, and any words or pictures you send with it.</p>
       <h3>What do strangers see?</h3>
-      <p>While you're on the loo in the app, people you don't know can turn up on the same screen. They can't see your name, words or pictures, but they can see you come and go, and might guess it's you. <a href="https://poopalz.org/privacy#strangers">All of what they see</a>.</p>
+      <p>While you're on the loo in the app, people you don't know can turn up on the same screen. They can't see {strangersCant}. They can see {strangersCan}, so they might guess it's you. <a href="https://poopalz.org/privacy#strangers">More about strangers</a>.</p>
     </div>
-    <ul class="shots">
-  <li><picture><source srcset="/img/app-wheel-night.webp" media="(prefers-color-scheme: dark)"><img class="shot" src="/img/app-wheel.webp" alt="The app's wheel, asking you to pick your poo" width="750" height="1631"></picture><p>Pick your poo.</p></li>
-  <li><picture><source srcset="/img/app-toilet-night.webp" media="(prefers-color-scheme: dark)"><img class="shot" src="/img/app-toilet.webp" alt="The Toilet, the app's feed, with drops from three pals" width="750" height="1631"></picture><p>See who else has gone.</p></li>
+    <ul class="shots" tabindex="0" aria-label="Pictures of the app">
+  <li><picture><source srcset="/img/app/wheel-night.webp" media="(prefers-color-scheme: dark)"><img class="shot" src="/img/app/wheel.webp" alt="The app's wheel, with the poo waiting in the middle and a Send button that goes to all three pals" width="750" height="1631"></picture><p>Pick your poo.</p></li>
+  <li><picture><source srcset="/img/app/toilet-night.webp" media="(prefers-color-scheme: dark)"><img class="shot" src="/img/app/toilet.webp" alt="The Toilet, the app's feed, with drops from three pals" width="750" height="1631"></picture><p>See who else has gone.</p></li>
 </ul>
   </section>
 </Site>

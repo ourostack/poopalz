@@ -1,0 +1,16 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:label="Poopalz pages" android:theme="@style/Pages" android:name=".PagesApp">
+        <activity android:name=".PagesActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- poopalz-pages://open/toilet opens The Toilet. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="poopalz-pages" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

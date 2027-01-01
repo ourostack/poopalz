@@ -34,7 +34,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         UNUserNotificationCenter.current().setNotificationCategories([UNNotificationCategory(identifier: "drop", actions: few, intentIdentifiers: [])])
         let model = model
         AppDependencyManager.shared.add(dependency: model)
-        OpenWheelIntent.open = { [model] in model.tab = .wheel }
+        OpenWheelIntent.open = { [model] in model.openWheel() }
         return true
     }
 
@@ -42,19 +42,25 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                             withCompletionHandler completionHandler: @escaping @Sendable (UNNotificationPresentationOptions) -> Void) {
         completionHandler([.banner, .list])
+        guard notification.request.identifier != PoopingQuestion.id else { return }
         Task { @MainActor in
             await self.model.refreshPals()
             await self.model.refreshFeed()
         }
     }
 
-    /// A tapped notification opens its drop in the feed. One of the reactions under it just goes.
+    /// A tapped notification opens its drop in the feed, or the wheel for "pooping?". One of the reactions under it just goes.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                             withCompletionHandler completionHandler: @escaping @Sendable () -> Void) {
+        let isPooping = response.notification.request.identifier == PoopingQuestion.id
         let route = PushRoute(userInfo: response.notification.request.content.userInfo)
+        let line = response.notification.request.content.userInfo[PoopingQuestion.line] as? String
         let picked = ReactionEmoji(rawValue: response.actionIdentifier)
         Task { @MainActor in
-            if let picked, let drop = route?.dropID {
+            if isPooping {
+                self.model.tappedPooping(line)
+                self.model.open(QuickDrop.url())
+            } else if let picked, let drop = route?.dropID {
                 await self.model.react(toPushed: drop, with: picked)
             } else if let route { self.model.open(push: route) }
             completionHandler()

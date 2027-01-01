@@ -6,16 +6,18 @@ extension XCTestCase {
     var patience: TimeInterval { 180 }
 
     /// Waits until something has stayed in one place for half a second. A snapshot that can't be read counts as moving.
-    func waitUntilStill(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+    @discardableResult
+    func waitUntilStill(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) -> CGRect {
         let end = Date(timeIntervalSinceNow: patience)
         var last: CGRect?
         repeat {
             let now = MainActor.assumeIsolated { (try? element.snapshot())?.frame }
-            if let now, !now.isEmpty, now == last { return }
+            if let now, !now.isEmpty, now == last { return now }
             last = now
             usleep(500_000)
         } while Date() < end
         XCTFail("\(element) never stopped moving", file: file, line: line)
+        return last ?? .zero
     }
 
     /// Presses Send once it's in its place.
@@ -37,6 +39,15 @@ extension XCTestCase {
         }
         waitUntilStill(send, file: file, line: line)
         return send
+    }
+
+    /// From Me, scrolling to the row if it's further down.
+    @MainActor func openTheIdeaBoard(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let row = app.buttons["me.ideas"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: patience), "Me has no \"Got an idea?\"", file: file, line: line)
+        for _ in 0..<4 where !row.isHittable { app.swipeUp() }
+        waitUntilStill(row, file: file, line: line)
+        row.tap()
     }
 
     /// Types, then waits for the field to have it: on a slow runner the next tap can beat the last letters, or all of them.

@@ -18,13 +18,13 @@ packages:
   # Ouro HX for Apple (tokens, theme, motion, haptics, components) and Ouro Feel for the UI tests.
   OuroUIApple:
     url: https://github.com/ourostack/ouro-ui-apple
-    exactVersion: 1.27.0
+    exactVersion: 1.28.0
   PoopalzCore:
     path: Packages/PoopalzCore
   # Sign-in, crash reports and showing the API it's the real app. The API can be on a newer version (api/package.json) when only the server half changed.
   AppServices:
     url: https://github.com/ourostack/app-services
-    exactVersion: 0.1.0
+    exactVersion: 0.4.0
 targets:
   Poopalz:
     type: application
@@ -32,12 +32,15 @@ targets:
     sources:
       - path: Poopalz
         excludes: ["**/.DS_Store"]
+      # The server reads it too.
+      - path: api/experiments/pooping-lines.json
+        buildPhase: resources
     dependencies:
       - package: PoopalzCore
       - package: AppServices
-        products: [AccountKit, AppProofKit, DiagnosticsKit]
+        products: [AccountKit, AppProofKit, DiagnosticsKit, ExperimentKit]
       - package: OuroUIApple
-        product: OuroHX
+        products: [OuroHX, OuroIdeas, OuroIdeasService]
       - target: PoopalzWidgets
     settings:
       base:
@@ -93,7 +96,7 @@ targets:
   PoopalzUITests:
     type: bundle.ui-testing
     platform: iOS
-    sources: [PoopalzUITests, PoopalzTwoPhones/ShareSheet.swift]
+    sources: [PoopalzUITests, PoopalzTwoPhones/ShareSheet.swift, PoopalzTwoPhones/DeleteRow.swift, PoopalzTwoPhones/PickWhen.swift]
     dependencies:
       - target: Poopalz
       # Ouro Feel checks every main screen, and that nothing crosses the iPhone Duo's fold; OuroHXTesting folds the

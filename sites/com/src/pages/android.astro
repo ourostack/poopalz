@@ -13,7 +13,7 @@ import "../styles/site.css";
   <script slot="head" is:inline src="/app.js" defer></script>
 <div class="beta" data-beta id="beta">
   <div>
-    <h1>No Android yet. Hold it!</h1>
+    <h1 data-android-title>No Android yet. Hold it!</h1>
     <p data-android-words>Poopalz is only on iPhone so far. Want to know when you can sit down?</p>
     <form action="/api/waitlist" method="post" novalidate>
       <label for="android-contact">Your phone or email</label>
@@ -21,7 +21,7 @@ import "../styles/site.css";
         <input id="android-contact" name="contact" type="text" autocomplete="email" autocapitalize="none" spellcheck="false" required aria-describedby="android-status">
         <Button size="lg" type="submit">Tell me when</Button>
       </div>
-      <p class="after">We send you one message when it's ready, then delete this. If you came from a pal's invite link, their invite comes with it.</p>
+      <p class="after">We send you one message when it's ready, then delete this. We can only text US and Canadian numbers so far, so anywhere else, use your email.<span data-invite> If you came from a pal's invite link, their invite comes with it.</span></p>
       <p class="small" id="android-from" data-from-invite hidden>This came with your invite. Not yours? Change it. We only get it if you tap the button.</p>
       <div class="hp" aria-hidden="true"><label for="android-website">Leave this empty</label><input id="android-website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
       <input type="hidden" name="invite">
@@ -40,18 +40,18 @@ import "../styles/site.css";
   <section class="split" aria-labelledby="what-h">
     <div>
       <h2 id="what-h">What you're holding it for</h2>
-      <p class="ouro-lede">Pick your poo on the wheel and tap Send. Your pals hear about it and send back a&nbsp;high-five.</p>
+      <p class="ouro-lede">Pick your poo on the wheel and tap Send. Your pals hear about it and send back a high-five.</p>
     </div>
-    <ul class="shots">
-  <li><picture><source srcset="/img/app-wheel-night.webp" media="(prefers-color-scheme: dark)"><img class="shot" src="/img/app-wheel.webp" alt="The app's wheel, asking you to pick your poo" width="750" height="1631"></picture><p>Pick your poo.</p></li>
-  <li><picture><source srcset="/img/app-toilet-night.webp" media="(prefers-color-scheme: dark)"><img class="shot" src="/img/app-toilet.webp" alt="The Toilet, the app's feed, with drops from three pals" width="750" height="1631"></picture><p>See who else has gone.</p></li>
+    <ul class="shots" tabindex="0" aria-label="Pictures of the app">
+  <li><picture><source srcset="/img/app/wheel-night.webp" media="(prefers-color-scheme: dark)"><img class="shot" src="/img/app/wheel.webp" alt="The app's wheel, with the poo waiting in the middle and a Send button that goes to all three pals" width="750" height="1631"></picture><p>Pick your poo.</p></li>
+  <li><picture><source srcset="/img/app/toilet-night.webp" media="(prefers-color-scheme: dark)"><img class="shot" src="/img/app/toilet.webp" alt="The Toilet, the app's feed, with drops from three pals" width="750" height="1631"></picture><p>See who else has gone.</p></li>
 </ul>
   </section>
 
   <dl class="faq">
-    <div><dt>What do you do with it?</dt>
+    <div><dt>What do you do with my number or email?</dt>
       <dd>We keep it until Poopalz is on Android, send you one message, then delete it. No ads, no newsletter. The full story is in our <a href="https://poopalz.org/privacy">privacy policy</a>.</dd></div>
-    <div><dt>A pal invited me. Do I lose it?</dt>
+    <div data-invite><dt>A pal invited me. Do I lose it?</dt>
       <dd>No. If you came from their link, we keep their invite, and it's in the message we send you.</dd></div>
   </dl>
 </Site>

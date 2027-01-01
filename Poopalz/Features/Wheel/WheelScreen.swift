@@ -27,6 +27,9 @@ struct WheelScreen: View {
     @State private var underHeight: CGFloat = 0
     /// This page is in front.
     @State private var isInFront = false
+    /// You came to the wheel with an idea to see there. One that arrives while you're on it waits for your next visit, or the
+    /// wheel would change size under your finger.
+    @State private var showsIdea = false
     // Kept too: folding mid-send must not offer Send again, or lose the celebration that follows.
     @OuroKeptState private var sending = false
     /// It's a 🚨 that's going, not what the wheel is turned to.
@@ -69,7 +72,7 @@ struct WheelScreen: View {
     /// The loo that's up is another place, and this says which.
     private var whose: String? {
         guard celebration == nil else { return "Your loo" }
-        return model.visiting.map { room in room.host.map { "\($0)'s loo" } ?? (room.isPooping ? "Your loo" : "The loo") }
+        return model.visiting.map { room in room.host.map { "\($0)'s loo" } ?? (room.isPooping || room.isBack ? "Your loo" : "The loo") }
     }
 
     /// How the page is laid out.
@@ -99,6 +102,9 @@ struct WheelScreen: View {
     static let besideWidth: CGFloat = 260
     /// The narrowest the wheel gets to keep the page from scrolling.
     static let smallestWheel: CGFloat = 208
+
+    /// A page of a Duo open wide is shorter, and has room only for the words.
+    static let roomForAFrame: CGFloat = 520
 
     /// The space above and below it all: less on a page that isn't tall, where every point goes to the wheel.
     static func margin(pageHeight: CGFloat) -> CGFloat { pageHeight < 640 ? 6 : 12 }
@@ -160,8 +166,10 @@ struct WheelScreen: View {
             if isLarge { row }
             SendCard { choosing = model.visit }
             if !isLarge { row }
-            // One thing at a time after that, so a shut Duo has room for it: the question, the newest drop, or how yours was.
-            if model.pushAsk != nil {
+            // One thing at a time after that, so a shut Duo has room for it: an idea that's in, the question, the newest drop, or how yours was.
+            if isShowingIdea {
+                IdeaCaption(place: .wheel, isFramed: page.height >= Self.roomForAFrame)
+            } else if isAsking {
                 PushAskCard(isSmall: true)
             } else if case .closed = posture, model.unasked == nil || model.feed.first?.mine != true {
                 CoverStrip()
@@ -181,8 +189,8 @@ struct WheelScreen: View {
                 .accessibilityIdentifier("wheel.howWasIt")
                 .transition(.identity)
             }
-            if !model.outbox.isEmpty {
-                Label(model.outbox.count == 1 ? "1 drop waiting to tell your pals" : "\(model.outbox.count) drops waiting to tell your pals",
+            if model.waitingToTell > 0 {
+                Label(model.waitingToTell == 1 ? "1 drop waiting to tell your pals" : "\(model.waitingToTell) drops waiting to tell your pals",
                       systemImage: "tray.and.arrow.up")
                     .font(.poopalz(.footnote, weight: .semibold))
                     .foregroundStyle(Palette.muted)
@@ -251,6 +259,7 @@ struct WheelScreen: View {
                 .id(celebration.id)
                 .onAppear { celebration.room.appeared(on: id) }
                 .onDisappear { celebration.room.disappeared(from: id) }
+                .onChange(of: isUnderSheet, initial: true) { _, under in celebration.room.isUnderSheet = under }
                 // Or what's drawn afresh each frame is there before the rest has slid in.
                 .geometryGroup()
                 .transition(slide)
@@ -274,6 +283,7 @@ struct WheelScreen: View {
                 .id(room.id)
                 .onAppear { room.appeared(on: id) }
                 .onDisappear { room.disappeared(from: id) { model.wandered(from: room) } }
+                .onChange(of: isUnderSheet, initial: true) { _, under in room.isUnderSheet = under }
                 // Or what's drawn afresh each frame is there before the rest has slid in.
                 .geometryGroup()
                 .transition(slide)
@@ -285,18 +295,20 @@ struct WheelScreen: View {
         // back. This screen is told.
         .onAppear {
             isInFront = true
+            meetIdea()
             watch()
             celebration?.room.appeared(on: id)
             model.visiting?.appeared(on: id)
         }
         .onDisappear {
             isInFront = false
+            meetIdea()
             // As it goes, what it has just been told may not have reached it.
             show.seen(on: id, false, isBehind: isCovered, kind: pick.type, isStill: reduceMotion) { opening }
             celebration?.room.disappeared(from: id)
             if let room = model.visiting { room.disappeared(from: id) { model.wandered(from: room) } }
         }
-        .task { await model.refreshPals() }
+        .task { if model.isInFront { await model.refreshPals() } }
         // One loo at a time.
         .onChange(of: model.visiting?.id) {
             told = nil
@@ -314,11 +326,15 @@ struct WheelScreen: View {
         }
         // Taps meant for the loo mustn't land on Send as it goes.
         .onChange(of: celebration == nil && model.visiting == nil) { back = .now }
-        .onChange(of: model.quickPick, initial: true) { _, kind in
-            guard let kind else { return }
+        .onChange(of: model.clearsWheel, initial: true) { _, clears in
+            guard clears else { return }
             if let celebration { finish(celebration) }
             model.leaveVisit()
-            (detailsFor, choosing) = (nil, nil)
+            (detailsFor, choosing, pickingToo) = (nil, nil, nil)
+            model.clearsWheel = false
+        }
+        .onChange(of: model.quickPick, initial: true) { _, kind in
+            guard let kind else { return }
             if PooType.onTheWheel.contains(kind) { pick.type = kind }
             model.quickPick = nil
         }
@@ -363,6 +379,15 @@ struct WheelScreen: View {
 
     /// A loo is over the wheel.
     private var isCovered: Bool { celebration != nil || model.visiting != nil }
+    /// One of this page's own sheets is up, over the wheel or a loo.
+    private var isUnderSheet: Bool {
+        pickingToo == model.visit || choosing == model.visit || detailsFor?.visit == model.visit || (!texter.picked.isEmpty && texter.visit == model.visit)
+    }
+    /// It's there once you are, and goes as you do.
+    private func meetIdea() { showsIdea = isInFront && !isCovered && model.hasIdea(at: .wheel) }
+    private var isShowingIdea: Bool { showsIdea && model.hasIdea(at: .wheel) }
+    /// The question about pings is on the page. It waits while an idea has its place.
+    private var isAsking: Bool { model.pushAsk != nil && !isShowingIdea }
     private var isWatched: Bool { isInFront && scenePhase == .active && !isCovered }
 
     /// He only gets on with it while you can see him.
@@ -378,6 +403,7 @@ struct WheelScreen: View {
             .onChange(of: scenePhase) { watch() }
             .onChange(of: reduceMotion) { watch() }
             .onChange(of: isCovered) { _, isCovered in
+                meetIdea()
                 guard isCovered else { return watch() }
                 // Not before the loo has slid all the way over him.
                 Task {
@@ -387,8 +413,8 @@ struct WheelScreen: View {
             }
             .onChange(of: model.feed.first?.id) { if isWatched { show.expect(show.news(in: model.feed)) } }
             .onChange(of: memory.lid.shutAt) { lidDown() }
-            .onChange(of: model.pushAsk != nil) { _, asks in
-                if asks { show.ask(Self.question) } else { show.answer("Lovely. Where were we?") }
+            .onChange(of: isAsking) { _, asks in
+                if asks { show.ask(Self.question) } else { show.answer(model.pushAsk == nil ? "Lovely. Where were we?" : "Where were we?") }
             }
             .onChange(of: pick.isWriting) { _, isWriting in
                 // Sent as it was, and he's off.
@@ -404,7 +430,7 @@ struct WheelScreen: View {
         var opening = Show.Opening(name: ShowStage.short(model.displayName ?? "pal"), hour: show.isPosing ? 12 : calendar.component(.hour, from: now),
                                    day: show.isPosing ? 0 : calendar.dateComponents([.day], from: calendar.startOfDay(for: .distantPast), to: now).day ?? 0)
         (opening.isFirst, opening.isAlone, opening.isOffline) = (model.log.count == 0, model.isAlone, model.offline)
-        if model.pushAsk != nil { opening.asks = Self.question }
+        if isAsking { opening.asks = Self.question }
         if posture == .closed, !memory.lid.opened { opening.adds = "Lift the lid. The feed’s in there." }
         // Only when he'll get to them, as he tells you about each once.
         if opening.asks == nil, !opening.isFirst, !opening.isOffline { opening.visitors = show.news(in: model.feed) }

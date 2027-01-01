@@ -1,0 +1,1 @@
+Nobody needs telling: it's a second random address for your account, so the idea board can say there's news without knowing whose phone it is. Nothing new is kept about you, and nobody new gets anything.

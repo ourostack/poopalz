@@ -2,10 +2,12 @@ import AccountKit
 import AppProofKit
 import Foundation
 import Observation
+import OuroIdeas
 import PoopalzCore
 import SwiftUI
 import UIKit
 import UserNotifications
+import notify
 
 extension AppProof: @retroactive RequestProver {}
 
@@ -40,10 +42,23 @@ final class AppModel {
     var step: OnboardingStep = .hello
     /// Who sent the invite waiting in `pendingInvite`.
     private(set) var inviter: Inviter?
+    /// The invite you opened is old or was changed. The page says so until you close it, also after iOS closed the app before you saw it.
+    private(set) var inviteIsDead = false { didSet { defaults.set(inviteIsDead, forKey: Keys.inviteIsDead) } }
+    /// Counts dead invites, so the page comes back to the note when another one is opened.
+    private(set) var deadInvites = 0
+    /// The latest time an invite was asked about, while its offer still waits a moment for the answer: a dead one never shows it.
+    private var asking: Int?
+    private var asks = 0
+    /// How long the offer waits.
+    var answerPatience: Duration = .seconds(1)
+    /// Whether to ask if you want the pal behind `pendingInvite`.
+    var offersInvite: Bool { pendingInvite != nil && asking == nil }
     /// Why the last sign-in or invite link didn't work, for the step you're on.
     private(set) var stepError: String?
     /// Proves who you are while you pick a name and handle.
     private var proof: String?
+    /// Handles you've asked to join with that the server hasn't refused. One may be yours by now, so "taken" isn't said about it.
+    private var unansweredHandles: Set<String> = []
     /// What a pal could find you by once you've joined.
     private(set) var foundBy: [String] = []
     /// The first name Apple gave when you signed in, to fill in for you. Apple only ever says it once.
@@ -126,7 +141,13 @@ final class AppModel {
     /// True when the last call couldn't reach the API.
     private(set) var offline = false
 
-    var tab: Tab = .wheel { didSet { if tab != oldValue { visit += 1 } } }
+    var tab: Tab = .wheel {
+        didSet {
+            guard tab != oldValue else { return }
+            visit += 1
+            ideasAsked = false
+        }
+    }
     /// Counts page turns. A sheet belongs to the visit it was opened on; see `sheet(_:)`.
     private(set) var visit = 0
     /// An invite code from a link the app was opened with, waiting for the person to confirm.
@@ -141,10 +162,16 @@ final class AppModel {
 
     let api: any PoopalzService
     let telemetry: Telemetry
+    private let poopingLines: PoopingLines
     let pictures: Pictures
     let backup: LogBackup
     let bowl: InnerBowl
     let privatePictures: PrivatePictures
+    /// Your idea board. Nil while nobody's signed in, or our server hasn't said which one is yours.
+    private(set) var ideas: Ideas?
+    /// A tap on its news. Me opens it once it's there, unless you've turned to another page or left by then.
+    var ideasAsked = false
+    private let ideaBoards: IdeaBoards?
     private var showing: Task<Void, Never>?
     private var backingUp: Task<Void, Never>?
     private let tokens: any TokenStore
@@ -154,19 +181,30 @@ final class AppModel {
     private let logFile: GutLogFile
     /// Whose `log` is: whoever is signed in, or the last person here. Nil until someone signs in.
     private var logID: String? { didSet { defaults.set(logID ?? "", forKey: Keys.lastHere) } }
-    /// Whether `log` has something in it that its file doesn't, as when the phone is full.
+    /// Whether `log` has something in it that its file couldn't take, as when the phone is full.
     private(set) var logUnsaved = false
-    /// The same for people who have signed out since, by account.
-    private var unsaved: [String: GutLog] = [:]
+    /// What saves `log`. Every change goes through it: see `changeLog`.
+    @ObservationIgnored private var saver: SavedLog!
+    /// That one, and any other with something left to do, such as a log whose person has signed out since. By file.
+    @ObservationIgnored private var savers: [URL: SavedLog] = [:]
+    /// Whether any of them has something to save or delete now.
+    var isSaving: Bool { savers.values.contains(where: \.busy) }
+    /// Held while one has.
+    @ObservationIgnored private(set) var savingTime: ExtraTime?
+    private let beforeLogFile: @MainActor () async -> Void
     private let outboxFile: OutboxFile
     private let defaults: UserDefaults
     private let now: () -> Date
+    /// Whether this iOS takes the ready-made "pooping?" shortcut, automation and all.
+    let hasReadyMade: Bool
+    static var systemHasReadyMade: Bool { if #available(iOS 27, *) { true } else { false } }
 
     /// Shows the API this is the real app. Nil when the API is a fake.
     @ObservationIgnored var realApp: RealApp?
 
-    init(api: any PoopalzService, tokens: any TokenStore, logFile: GutLogFile, defaults: UserDefaults, logKeys: any LogKeyStore = MemoryLogKeyStore(), permission: PushPermission = .system, whereabouts: @escaping @MainActor (_ asking: Bool) async -> Whereabouts = Whereabouts.now(asking:), now: @escaping () -> Date = Date.init) {
+    init(api: any PoopalzService, tokens: any TokenStore, logFile: GutLogFile, defaults: UserDefaults, logKeys: any LogKeyStore = MemoryLogKeyStore(), ideaBoards: IdeaBoards? = nil, permission: PushPermission = .system, whereabouts: @escaping @MainActor (_ asking: Bool) async -> Whereabouts = Whereabouts.now(asking:), hasReadyMade: Bool = AppModel.systemHasReadyMade, now: @escaping () -> Date = Date.init, beforeLogFile: @escaping @MainActor () async -> Void = {}) {
         self.api = api
+        self.hasReadyMade = hasReadyMade
         self.tokens = tokens
         self.permission = permission
         self.whereabouts = whereabouts
@@ -177,22 +215,31 @@ final class AppModel {
         outboxFile = OutboxFile(url: logFile.url.deletingLastPathComponent().appendingPathComponent("outbox.json"))
         self.defaults = defaults
         self.now = now
+        self.beforeLogFile = beforeLogFile
+        self.ideaBoards = ideaBoards
         backup = LogBackup(api: api, keys: logKeys, defaults: defaults, now: now)
         privatePictures = PrivatePictures(beside: logFile.url)
         bowl = InnerBowl(keys: logKeys, defaults: defaults)
         telemetry = Telemetry(api: api, defaults: defaults, folder: logFile.url.deletingLastPathComponent())
+        poopingLines = PoopingLines(defaults: defaults, telemetry: telemetry)
         pictures = Pictures(api: api)
         lastLines = defaults.dictionary(forKey: Keys.lastLines) as? [String: Int] ?? [:]
         displayName = defaults.string(forKey: Keys.name)
         pendingInvite = defaults.string(forKey: Keys.pendingInvite)
+        inviteIsDead = defaults.bool(forKey: Keys.inviteIsDead)
         if let data = defaults.data(forKey: Keys.account) { account = try? JSONDecoder.poopalz.decode(Account.self, from: data) }
         if let data = defaults.data(forKey: Keys.pals), let saved = try? JSONDecoder.poopalz.decode([Pal].self, from: data) { (pals, knowsPals) = (saved, true) }
         logID = defaults.string(forKey: Keys.lastHere).map { $0.isEmpty ? nil : $0 } ?? defaults.string(forKey: Keys.logOwner)
         if logID != nil, isSignedIn { logID = account?.id }
-        log = (try? file(of: logID).load()) ?? GutLog()
+        if !logFile.loose.exists { defaults.removeObject(forKey: Keys.looseOwner) }
+        use(file(of: logID))
+        // The app closed before all of theirs was in one file. Whoever hasn't claimed theirs yet waits for `syncLog`.
+        if logID != nil { claimLog() }
         loadWaiting()
+        openIdeas()
         isOnboarded = account?.signIns?.isEmpty == false && defaults.bool(forKey: Keys.onboarded)
         if account != nil, !isOnboarded { step = isSignedIn ? .duo : .signIn }
+        poopingOffer = defaults.string(forKey: Keys.poopingOffer).flatMap(PoopingOffer.init)
         pictures.drew = { [weak self] in
             self?.telemetry.used(.drawing)
             self?.earn(.poocasso)
@@ -215,6 +262,8 @@ final class AppModel {
         static let logOwner = "poopalz.logOwner"
         /// Whose log was open last, or "" for nobody's.
         static let lastHere = "poopalz.lastHere"
+        /// Who the loose log is going to, from when they sign in until it's all in theirs.
+        static let looseOwner = "poopalz.looseOwner"
         static let pushAsked = "poopalz.pushAsked"
         static let pushAskedAtDrop = "poopalz.pushAskedAtDrop"
         static let onboarded = "poopalz.onboarded"
@@ -228,7 +277,16 @@ final class AppModel {
         /// Each account's own is this with its id on the end.
         static let tooOld = "poopalz.tooOld"
         static let toDelete = "poopalz.toDelete"
+        /// Each account's own is this with its id on the end.
+        static let findableToSend = "poopalz.findableToSend"
+        /// Followed by the account id: log entries whose drops the server still has at an old time.
+        static let toMove = "poopalz.toMove"
         static let pendingInvite = "poopalz.pendingInvite"
+        static let inviteIsDead = "poopalz.inviteIsDead"
+        static let poopingOffer = "poopalz.poopingOffer"
+        static let askedPooping = "poopalz.askedPooping"
+        static let ranPooping = "poopalz.ranPooping"
+        static let zones = "poopalz.zones"
         static let usedAnotherAPI = "poopalz.usedAnotherAPI"
     }
 
@@ -267,13 +325,27 @@ final class AppModel {
             }
             // Opened again, the phone still has its account, so the fake must know it too. Otherwise its first answer signs you out.
             let saved = defaults.data(forKey: Keys.account).flatMap { try? JSONDecoder.poopalz.decode(Account.self, from: $0) }
-            let fake = FakePoopalzService(seed: seed, account: saved)
-            let pretendPings = UserDefaults.standard.string(forKey: "PoopalzPings").flatMap(Pings.init) ?? (config.skipOnboarding ? .on : nil)
-            let model = AppModel(api: fake, tokens: MemoryTokenStore("fake-token"), logFile: GutLogFile(url: dir.appendingPathComponent("gut-log.json")), defaults: defaults, permission: pretendPings.map { .pretend($0) } ?? .system, now: fakeNow())
+            let fake = FakePoopalzService(seed: seed, account: saved, holdingReads: config.holdAnswers)
+            if config.holdAnswers {
+                var token: Int32 = 0
+                notify_register_dispatch(AppConfig.letAnswersGo, &token, .main) { _ in
+                    Task { if await fake.letReadsGo() > 0 { notify_post(AppConfig.answersWent) } }
+                }
+            }
+            // `-PoopalzPings real` asks the simulator itself, so a notification can really show.
+            let askedPings = UserDefaults.standard.string(forKey: "PoopalzPings")
+            let pretendPings = askedPings.flatMap(Pings.init) ?? (config.skipOnboarding && askedPings != "real" ? .on : nil)
+            let model = AppModel(api: fake, tokens: MemoryTokenStore("fake-token"), logFile: GutLogFile(url: dir.appendingPathComponent("gut-log.json")), defaults: defaults,
+                                 ideaBoards: config.ideasBoard.map { .service($0, at: config.ideasBase) } ?? .pretend(offline: UserDefaults.standard.bool(forKey: "PoopalzIdeasOffline"), finished: UserDefaults.standard.string(forKey: "PoopalzIdeaIsIn")), permission: pretendPings.map { .pretend($0) } ?? .system,
+                                 hasReadyMade: UserDefaults.standard.object(forKey: "PoopalzReadyMade") == nil ? systemHasReadyMade : UserDefaults.standard.bool(forKey: "PoopalzReadyMade"), now: fakeNow())
+            // As if Shortcuts had just run it, which no test here can make it do.
+            if UserDefaults.standard.bool(forKey: "PoopalzRanPooping") { defaults.set(try? JSONEncoder().encode(PoopingAskRun(at: .now, showed: true, before: nil)), forKey: Keys.ranPooping) }
             // The new fake has no backup, which would look like another phone turning it off.
             if let id = saved?.id, !model.backup.isOff(accountID: id) { model.backup.forget(accountID: id) }
             let crowd = UserDefaults.standard.integer(forKey: "PoopalzCrowd")
             if crowd > 1 { Task { await fake.setCrowd(crowd, watching: UserDefaults.standard.bool(forKey: "PoopalzWatching")) } }
+            let findableFails = UserDefaults.standard.integer(forKey: "PoopalzFindableFails")
+            if findableFails > 0 { Task { await fake.setFailNextFindable(findableFails) } }
             if let elsewhere = UserDefaults.standard.string(forKey: "PoopalzElsewhere").flatMap(FakePoopalzService.Elsewhere.init) { Task { await fake.setElsewhere(elsewhere) } }
             if UserDefaults.standard.bool(forKey: "PoopalzPicture"), let png = UIImage(named: PalPose.highFive.rawValue).flatMap(Pictures.small) {
                 Task {
@@ -306,12 +378,19 @@ final class AppModel {
                         defaults.set(true, forKey: Keys.pushAskedAtDrop)
                     }
                     model.proof = "fake-proof"
-                    try? await model.createAccount(name: "Ari", handle: "poopalz_ari")
+                    let joining = Task { try? await model.createAccount(name: "Ari", handle: "poopalz_ari") }
+                    // Joining waits for your pals, so with answers held it goes on to the app as soon as they've been asked for.
+                    if config.holdAnswers { await fake.untilReadHeld() } else { await joining.value }
                     if config.seedInvites {
                         model.step = .duo
                         for (code, name) in ["invitekim": "Kim", "invitesam": "Sam", "invitenoa": "Noa"] { model.invited[code] = Invitee(name: name, contact: "+15550100") }
                     }
-                    if config.skipOnboarding { model.finishOnboarding() }
+                    if config.skipOnboarding {
+                        model.poopingOffer = nil
+                        model.finishOnboarding()
+                    }
+                    // As if they'd joined before PostHog got any totals.
+                    if UserDefaults.standard.bool(forKey: "PoopalzUntold") { model.telemetry.forgetTold() }
                     if pretendPings == .broken { await model.noteRegistered(false) }
                 }
             }
@@ -322,15 +401,12 @@ final class AppModel {
         let proof = AppProof(base: config.apiBase)
         let api = HTTPPoopalzService(base: config.apiBase, tokens: tokens, prover: proof)
         let file = (try? GutLogFile.standard()) ?? GutLogFile(url: FileManager.default.temporaryDirectory.appendingPathComponent("gut-log.json"))
-        let model = AppModel(api: api, tokens: tokens, logFile: file, defaults: .standard, logKeys: KeychainLogKeyStore())
+        let model = AppModel(api: api, tokens: tokens, logFile: file, defaults: .standard, logKeys: KeychainLogKeyStore(), ideaBoards: .service(config.ideasBoard ?? "poopalz", at: config.ideasBase))
         model.noteAPI(config.apiBase)
         model.realApp = RealApp(proof)
         if config.reset { model.wipeLocal() }
-        // Whoever is signed in needs it only to look for pals, and that gets it ready itself.
-        if tokens.token() == nil { model.realApp?.prepare() }
         model.watchNetwork()
         model.sendAsleep(with: api)
-        Task { await model.resumeInvite() }
         if let tab = config.tab.flatMap(Tab.init(rawValue:)) { model.tab = tab }
         return model
     }
@@ -341,6 +417,7 @@ final class AppModel {
     func signIn(_ signIn: SignIn, name: String? = nil) async throws {
         let result = try await api.signIn(signIn)
         stepError = nil
+        unansweredHandles = []
         switch result {
         case .signedIn(let account):
             // The server folds an account from before sign-in into the one you sign in to, so what it had waiting goes along.
@@ -392,47 +469,86 @@ final class AppModel {
     /// Makes your account once you've signed in, then adds the pal whose invite brought you here.
     func createAccount(name: String, handle: String, findable: Bool = true) async throws {
         guard let proof else { step = .signIn; return }
+        unansweredHandles.insert(handle)
         do {
             let created = try await api.createAccount(name: name, handle: handle, proof: proof, findable: findable)
             var saved = created
             saved.token = nil
             session += 1
             setAccount(saved)
+            // The account can be made and this not. Then it's asked for until it's on, as the switch said it is.
+            if findable, saved.findable == false { findableToSend = true }
+            poopingOffer = hasReadyMade ? .new : nil
         } catch let error as PoopalzServiceError where error.isProofExpired {
             self.proof = nil
             stepError = error.localizedDescription
             step = .signIn
             throw error
+        } catch let error as PoopalzServiceError where error.isAboutHandle {
+            unansweredHandles.remove(handle)
+            throw error
         }
         self.proof = nil
         setName(name)
         offline = false
+        telemetry.wasTold()
         telemetry.count(.signupDone)
         await acceptInvite()
-        // The account can be made and this not. Then it's asked for again, as the switch said it's on.
-        if findable, account?.findable == false { try? await setFindable(true) }
         await refreshPals()
         Task { await flushOutbox(force: true) }
+        // Usually known before first run ends, so its last page is there at once. iOS can take minutes over it on a new phone, so
+        // nobody waits for it here.
+        Task { _ = await learnPings() }
         step = .duo
+        Task { await resumeInvite() }
+    }
+
+    /// Whether a handle is free, or nil when that can't be said and saving has to ask. The server can't know who's asking here,
+    /// so one that's yours is "taken" too, and the phone may not have heard yet that it's yours.
+    func checkHandle(_ handle: String) async -> HandleCheck? {
+        guard let answer = try? await api.checkHandle(handle) else { return nil }
+        guard !answer.available else { return answer }
+        guard account != nil else { return unansweredHandles.contains(handle) ? nil : answer }
+        guard let me = try? await api.me() else { return nil }
+        _ = refresh(me)
+        return me.handle == handle ? nil : answer
     }
 
     /// Someone who came from an invite said yes by joining. If it can't be added yet, Pals asks again later.
-    private func acceptInvite() async {
-        guard let code = pendingInvite else { return }
+    /// False when no answer came, so it's worth another try.
+    @discardableResult private func acceptInvite() async -> Bool {
+        guard let code = pendingInvite else { return true }
         do {
             _ = try await addPal(code: code)
-            pendingInvite = nil
+            // Another link may have come while it was asking.
+            if pendingInvite == code { (pendingInvite, stepError) = (nil, nil) }
+        } catch PoopalzServiceError.unreachable {
+            if pendingInvite == code { stepError = PoopalzServiceError.unreachable.localizedDescription }
+            return false
+        } catch let error as PoopalzServiceError where error.isUnknownInvite {
+            // If you've moved on while it was asking, the note waits on My Pals. Turning the page would close what you've opened.
+            inviteDied(code)
         } catch {
             stepError = error.localizedDescription
-            if Outbox.disposition(for: error) == .drop { pendingInvite = nil }
+            if Outbox.disposition(for: error) == .drop, pendingInvite == code { pendingInvite = nil }
         }
+        return true
     }
 
     func finishOnboarding() {
         defaults.set(true, forKey: Keys.onboarded)
         isOnboarded = true
+        // The duo page has just said so.
+        if step == .duo { justJoined = nil }
+        settlePoopingOffer()
+        limitPoopingCheck()
         if pushAsk != nil { pushAsk = .pals }
         opened()
+        // One that couldn't be added in first run is asked about again, so a dead one isn't offered.
+        if pendingInvite != nil, inviter == nil {
+            askWhoInvited()
+            Task { await resumeInvite() }
+        }
         Task { await registerForPushIfAllowed() }
         // So pals can show you theirs, and whatever you took back while signed out goes.
         Task { await syncBowl() }
@@ -444,6 +560,8 @@ final class AppModel {
         realApp?.startOver()
         UIApplication.shared.unregisterForRemoteNotifications()
         forgetAccount()
+        // Whoever signs in next didn't tap it. Signing up forgets an account too, and there it's still you who did.
+        closeDeadInvite()
         tokens.setToken(nil)
         // What iOS holds could still go as you.
         await iPhoneSends?.settled()
@@ -464,7 +582,11 @@ final class AppModel {
         feed = []
         feedLoaded = false
         leaveVisit()
-        (landed, tappedDrop, joinedIn, pushAsk, pings, registered) = (nil, nil, [], nil, nil, nil)
+        (landed, tappedDrop, joinedIn, pushAsk, pings, dropDown, registered) = (nil, nil, [], nil, nil, nil, nil)
+        defaults.removeObject(forKey: Keys.ranPooping)
+        poopingLines.startOver()
+        telemetry.forgetTold()
+        poopingOffer = nil
         LogDocuments.forget()
         pictures.forget()
         step = .signIn
@@ -478,8 +600,13 @@ final class AppModel {
 
     private func setAccount(_ account: Account?) {
         let someoneElse = account?.id != self.account?.id
+        let otherIdeas = someoneElse || account?.ideasCode != self.account?.ideasCode || isSignedIn != (account?.signIns?.isEmpty == false)
         self.account = account
-        if let account, let data = try? JSONEncoder.poopalz.encode(account) {
+        if otherIdeas { openIdeas() }
+        // The code that says which ideas are yours stays out of the file, and out of the phone's backup.
+        var saved = account
+        saved?.ideasCode = nil
+        if let saved, let data = try? JSONEncoder.poopalz.encode(saved) {
             defaults.set(data, forKey: Keys.account)
         } else {
             defaults.removeObject(forKey: Keys.account)
@@ -488,6 +615,8 @@ final class AppModel {
             loadWaiting()
             scheduleRetry()
         }
+        // It's on, from here or another phone, so there's nothing left to ask for.
+        if findableToSend == true, account?.findable == true { findableToSend = nil }
         claimLog()
     }
 
@@ -517,6 +646,7 @@ final class AppModel {
         invited = [:]
         queue = account.map { outboxFile.shelf(for: $0.id).load() } ?? Outbox()
         tooOld = account.map { defaults.integer(forKey: "\(Keys.tooOld).\($0.id)") } ?? 0
+        findableToSend = account.flatMap { defaults.object(forKey: findableToSendKey($0.id)) as? Bool }
         guard let id = account?.id else { return }
         invited = savedInvited(of: id)
     }
@@ -528,9 +658,21 @@ final class AppModel {
     }
 
     private func moveWaiting(from old: String, to new: String) {
+        movedTo[old] = new
+        // The next one still waits for one that's on its way.
+        firstTries[new] = firstTries[new] ?? firstTries[old]
         guard (try? addToOutbox(outboxFile.shelf(for: old).load().items, of: new)) != nil else { return }
         for (id, person) in savedInvited(of: old) { changeInvited(of: new) { $0[id] = person } }
         forgetWaiting(of: old)
+    }
+
+    /// Accounts from before sign-in that became one their owner already had, since the app opened.
+    @ObservationIgnored private var movedTo: [String: String] = [:]
+
+    /// Whether whoever sent something is the one signed in now, even if their account has moved since.
+    private func isHere(_ sender: String?) -> Bool {
+        guard let id = account?.id, let sender else { return false }
+        return id == movedTo[sender] ?? sender
     }
 
     private func forgetWaiting(of id: String) {
@@ -551,37 +693,102 @@ final class AppModel {
     func forgetDeletedAccounts() async {
         guard !defaults.bool(forKey: Keys.usedAnotherAPI) else { return }
         let names = defaults.dictionaryRepresentation().keys.filter { $0.hasPrefix(invitedKey("")) }.map { String($0.dropFirst(invitedKey("").count)) }
-        let owners = [defaults.string(forKey: Keys.logOwner), logID].compactMap(\.self)
+        let owners = [defaults.string(forKey: Keys.logOwner), defaults.string(forKey: Keys.looseOwner), logID].compactMap(\.self)
         for id in Set(names + outboxFile.shelved + logFile.shelved + backup.remembered + owners) where id != account?.id {
             guard (try? await api.accountExists(id: id)) == false, id != account?.id else { continue }
             // Builds up to 1.0 left an export behind on signing out.
             if logID == id { LogDocuments.forget() }
-            forgetKept(for: id)
+            await forgetKept(for: id).value
         }
     }
 
-    /// Erases everything kept under a deleted account's id.
-    private func forgetKept(for id: String) {
+    /// Erases everything kept under a deleted account's id. It's out of sight at once, and the files are gone when this has ended.
+    @discardableResult private func forgetKept(for id: String) -> Task<Void, Never> {
         deleted.insert(id)
         backup.forget(accountID: id)
         bowl.forget(accountID: id)
         rememberingWhere[id] = nil
         defaults.removeObject(forKey: toShowKey(id))
         defaults.removeObject(forKey: toDeleteKey(id))
-        eraseLog(of: id)
+        defaults.removeObject(forKey: findableToSendKey(id))
+        defaults.removeObject(forKey: toMoveKey(id))
+        defaults.removeObject(forKey: zonesKey(id))
         forgetWaiting(of: id)
+        return eraseLog(of: id)
     }
 
-    private func eraseLog(of id: String?) {
-        let theirs = logID == id ? log : (try? file(of: id).load()) ?? GutLog()
-        privatePictures.delete(theirs.entries.map(\.id))
-        if logID == id { (log, logUnsaved) = (GutLog(), false) }
-        if let id { unsaved[id] = nil }
-        let main = defaults.string(forKey: Keys.logOwner) == id
-        // If it can't be deleted it keeps its owner, so it's tried again later and never becomes the next person's.
-        if (try? file(of: id).delete()) != nil, main { defaults.removeObject(forKey: Keys.logOwner) }
-        if let id { try? logFile.shelf(for: id).delete() }
-        if logID == id { logID = nil }
+    /// Everybody gets their own board, so a half-written idea never shows to whoever signs in next.
+    private func openIdeas() {
+        guard isSignedIn, let ideaBoards, let id = account?.id, let code = account?.ideasCode else { return ideas = nil }
+        ideas = Ideas(words: IdeaBoards.words, store: ideaBoards.store(code).openingWhereItCan().asking { [weak self] in try await self?.stillHere(id) }) { [weak self] spot in
+            if let place = IdeaPlace(rawValue: spot) { self?.show(place) }
+        }
+    }
+
+    /// Takes you to a finished idea. You pressed "Show me", the row that says it's in, or its ping.
+    private func show(_ place: IdeaPlace) {
+        switch place {
+        case .wheel: openWheel()
+        }
+    }
+
+    /// Whether there's something to say under the thing at `place`: that it was your idea, or once that it's new.
+    func hasIdea(at place: IdeaPlace) -> Bool { ideas?.landing?.spot == place.rawValue || ideas?.page?.new?.spot == place.rawValue }
+
+    /// How many places say "Your idea". Folding puts the new page up before the old one goes, and that isn't leaving.
+    @ObservationIgnored private var captions = 0
+    func captionAppeared() { captions += 1 }
+    func captionDisappeared(from place: IdeaPlace) {
+        captions -= 1
+        let ideas = ideas
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            if captions == 0 { ideas?.left(place.rawValue) }
+        }
+    }
+
+    /// The idea board can't know an account is gone, so another phone of yours could still put something up that nobody would
+    /// ever take down. Our server knows, so it's asked first.
+    private func stillHere(_ id: String) async throws {
+        let session = session
+        do {
+            guard try await api.me().id == id, account?.id == id else { throw URLError(.userAuthenticationRequired) }
+        } catch {
+            noteFailure(error, for: id, in: session)
+            throw error
+        }
+    }
+
+    /// The code isn't kept on the phone, so it's asked for as the app opens.
+    func findIdeas() async {
+        guard isSignedIn, let id = account?.id, account?.ideasCode == nil else { return }
+        let session = session
+        do {
+            let me = try await api.me()
+            if account?.id == id, self.session == session { refresh(me) }
+        } catch { noteFailure(error, for: id, in: session) }
+    }
+
+    private func eraseLog(of id: String?) -> Task<Void, Never> {
+        // For nobody, that's both of the files they could have used, unless someone has them.
+        let files = [defaults.string(forKey: Keys.logOwner) == id ? logFile : nil, id.map(logFile.shelf),
+                     defaults.string(forKey: Keys.looseOwner) == id ? logFile.loose : nil].compactMap(\.self)
+        let theirs = files.map(saver(of:))
+        for one in theirs {
+            privatePictures.delete(one.log.entries.map(\.id))
+            erase(one)
+        }
+        if logID == id {
+            logID = nil
+            use(file(of: nil))
+        }
+        return Task {
+            var gone = true
+            for one in theirs where await !one.saved() { gone = false }
+            // What can't be deleted keeps its owner, so it's tried again later and never becomes the next person's.
+            guard gone, let id, logID != id, defaults.string(forKey: Keys.logOwner) == id else { return }
+            defaults.removeObject(forKey: Keys.logOwner)
+        }
     }
 
     /// Changes who someone has invited, whether or not they're still the one signed in.
@@ -607,49 +814,104 @@ final class AppModel {
     /// Where someone's log is saved. The main file is for whoever signed in first, and everyone else has a shelf. Neither
     /// ever moves when someone else signs in, so a full phone can't leave one person's log in another's hands.
     private func file(of id: String?) -> GutLogFile {
-        if id == defaults.string(forKey: Keys.logOwner) { return logFile }
-        return id.map(logFile.shelf) ?? logFile.loose
+        let owner = defaults.string(forKey: Keys.logOwner)
+        if let id { return id == owner ? logFile : logFile.shelf(for: id) }
+        // Nobody's stays in the loose one if it began there, even once the main file has no owner.
+        return owner == nil && (logFile.exists || !logFile.loose.exists) ? logFile : logFile.loose
+    }
+
+    /// The one that saves this file. There's never a second.
+    private func saver(of file: GutLogFile) -> SavedLog {
+        if let open = savers[file.url] { return open }
+        let new = SavedLog(file, beforeFile: beforeLogFile) { [weak self] in self?.heard(from: $0) }
+        savers[file.url] = new
+        return new
+    }
+
+    /// Once the loose log is gone, the next one is nobody's yet.
+    private func erase(_ one: SavedLog) {
+        guard one.file.url == logFile.loose.url else { return one.erase() }
+        one.erase { [weak self] in
+            self?.defaults.removeObject(forKey: Keys.looseOwner)
+            self?.showLog()
+        }
+    }
+
+    private func heard(from one: SavedLog) {
+        if one === saver { showLog() }
+        if isSaving {
+            savingTime = savingTime ?? ExtraTime()
+        } else {
+            savingTime?.end()
+            savingTime = nil
+        }
+        letGo(of: one)
+    }
+
+    /// Nobody else's log stays open once there's nothing left to do for it.
+    private func letGo(of one: SavedLog) {
+        if one !== saver, !one.busy, !one.failed { savers[one.file.url] = nil }
+    }
+
+    /// Only what's new, as every screen that shows the log is drawn again for it.
+    private func showLog() {
+        // Nobody is here, and the loose log is already someone's.
+        let hidden = logID == nil && saver.file.url == logFile.loose.url && defaults.string(forKey: Keys.looseOwner) != nil
+        let new = hidden ? GutLog() : saver.log
+        if log != new { log = new }
+        if logUnsaved != saver.failed { logUnsaved = saver.failed }
+    }
+
+    /// Opens the log in `file`. The one that was open is still saved, in its own file.
+    private func use(_ file: GutLogFile) {
+        let before = saver
+        saver = saver(of: file)
+        showLog()
+        if let before { letGo(of: before) }
     }
 
     /// Opens the log of whoever has signed in. One from before anyone had signed in goes to the first who does.
     private func claimLog() {
         guard let id = account?.id, isSignedIn else { return }
-        let (isNew, shelf) = (logID != id, logFile.shelf(for: id))
-        // Builds up to 27 could leave a log on its shelf and call the main file its owner's.
-        guard isNew || (file(of: id).url == logFile.url && shelf.exists) else { return }
-        var others = [shelf]
-        if let logID, isNew {
-            if logUnsaved { unsaved[logID] = log }
-            log = GutLog()
-        } else if logID == nil {
+        let isNew = logID != id
+        if logID == nil {
             if defaults.string(forKey: Keys.logOwner) == nil { defaults.set(id, forKey: Keys.logOwner) }
-            others.append(logFile.loose)
+            // Said before anything moves, so if the app closes halfway the rest still goes to them, and to nobody else.
+            if defaults.string(forKey: Keys.looseOwner) == nil, isHere(logFile.loose) { defaults.set(id, forKey: Keys.looseOwner) }
         }
-        if isNew { logUnsaved = false }
         logID = id
         let own = file(of: id)
-        let saved = (try? own.load()) ?? GutLog()
-        log = GutLog.merging(phone: log, server: saved)
-        if let mine = unsaved.removeValue(forKey: id) { log = GutLog.merging(phone: mine, server: log) }
-        others = others.filter { other in
-            guard other.url != own.url, other.exists, let found = try? other.load() else { return false }
-            log = GutLog.merging(phone: log, server: found)
-            return true
-        }
-        // The others go only once what they held is safely in this one.
-        if log == saved || writeLog() { for other in others { try? other.delete() } }
+        if isNew { use(own) }
+        // Builds up to 27 could leave a log on its shelf and call the main file its owner's.
+        let others = [logFile.shelf(for: id), defaults.string(forKey: Keys.looseOwner) == id ? logFile.loose : nil].compactMap(\.self)
+        for file in others where file.url != own.url && isHere(file) { fold(file, into: saver) }
         if isNew { backUpLog() }
     }
 
-    /// Saves `log` in its own file. What can't be saved stays here, and is tried again whenever the app comes back.
-    @discardableResult private func writeLog() -> Bool {
-        do {
-            let saved = try file(of: logID).add(log)
-            if saved != log { log = saved }
-            logUnsaved = false
-        } catch { logUnsaved = true }
-        return !logUnsaved
+    /// Whether there's a file, or something that couldn't be saved to it yet.
+    private func isHere(_ file: GutLogFile) -> Bool {
+        if let open = savers[file.url], open.busy || open.failed { return true }
+        return file.exists
     }
+
+    /// Adds what's in another file of theirs to their log. The file goes only once all it held is safely in `mine`, and one
+    /// that can't be read yet waits for the next time.
+    private func fold(_ file: GutLogFile, into mine: SavedLog) {
+        let other = saver(of: file)
+        let (found, readable) = (other.log, !other.unread)
+        letGo(of: other)
+        guard readable else { return }
+        if GutLog.merging(phone: mine.log, server: found) != mine.log { mine.change { $0 = GutLog.merging(phone: $0, server: found) } }
+        Task {
+            guard await mine.saved() else { return }
+            let other = saver(of: file)
+            guard !other.unread, other.log == found else { return letGo(of: other) }
+            erase(other)
+        }
+    }
+
+    /// Waits until the log is in its file, or couldn't be. Then `logUnsaved` says which.
+    func logSaved() async { await saver.saved() }
 
     func updateProfile(name: String, handle: String) async throws {
         let updated = try await api.updateMe(name: name, handle: handle)
@@ -667,16 +929,16 @@ final class AppModel {
             }
         }
         // If someone else has signed in meanwhile, the rest of this phone is theirs.
-        if account == nil || account?.id == id { wipeLocal() }
-        if let id { forgetKept(for: id) }
+        let erasing = [account == nil || account?.id == id ? wipeLocal() : nil, id.map { forgetKept(for: $0) }]
+        for files in erasing { await files?.value }
     }
 
     /// Deletes every entry in the private log, here and on your other phones.
     func deleteLog() {
         privatePictures.delete(log.entries.map(\.id))
         showAgain(log.entries.filter { $0.shown?.isEmpty == false }.compactMap(\.dropID))
-        log.removeAll(now: now())
-        saveLog()
+        let now = now()
+        changeLog { $0.removeAll(now: now) }
     }
 
     /// Deletes one poo from your log, on all your phones, and from your pals' feeds if they were told.
@@ -684,12 +946,21 @@ final class AppModel {
         guard let entry = log.entries.first(where: { $0.id == id }) else { return }
         privatePictures.delete([id])
         neverGot[id] = nil
-        log.remove(id, now: now())
-        saveLog()
+        let now = now()
+        changeLog { $0.remove(id, now: now) }
         // Its details go from the server with it.
         for drop in entry.drops { toShow.remove(drop) }
         deleteDrops(entry.drops + stopSending([id]))
     }
+
+    /// The same, for one picked in the feed. It leaves everybody's feed even when it isn't in your log.
+    func deletePoo(drop: String) {
+        if let entry = logEntry(ofDrop: drop) { return deletePoo(entry.id) }
+        toShow.remove(drop)
+        deleteDrops([drop])
+    }
+
+    func logEntry(ofDrop id: String) -> GutLogEntry? { log.entries.first { $0.drops.contains(id) } }
 
     /// Takes what's still to be sent about these out of the outbox. Returns the keys, as a try may have got there unheard.
     private func stopSending(_ entries: Set<UUID>) -> [String] {
@@ -747,18 +1018,89 @@ final class AppModel {
         }
     }
 
-    func wipeLocal() {
+    // MARK: When it was
+
+    /// Logs one you'd forgotten, at the time it was. Your pals see it in The Toilet, and nobody is pinged.
+    func addEarlier(_ type: PooType, at: Date, showing audience: Audience) {
+        let entry = GutLogEntry(type: type, at: min(at, now()))
+        changeLog { $0.add(entry) }
+        guard audience != .pals([]) else { return }
+        changeOutbox(of: owner) { $0.add(OutboxDrop(type: type, audience: audience, at: entry.at, logEntry: entry.id, earlier: true)) }
+        Task { await flushOutbox(force: true) }
+    }
+
+    /// Changes when one was, on all your phones and in your pals' feeds. Nobody is pinged.
+    func changeTime(of id: UUID, to at: Date) {
+        guard let before = log.entries.first(where: { $0.id == id })?.at else { return }
+        let now = now(), time = min(at, now)
+        changeLog { $0.move(id, to: time, now: now) }
+        guard let entry = log.entries.first(where: { $0.id == id }), entry.at != before else { return }
+        changeOutbox(of: owner) { $0.move(id, to: entry.at) }
+        toMove.insert(id.uuidString)
+        for index in feed.indices where entry.drops.contains(feed[index].id) { feed[index].at = entry.at }
+        feed.sort { $0.at > $1.at }
+        Task { await sendMoves() }
+    }
+
+    /// The entries whose drops the server may have at another time than the saved log, by id, kept until they agree.
+    private var toMove: Set<String> {
+        get { Set(defaults.stringArray(forKey: toMoveKey(owner)) ?? []) }
+        set { defaults.set(newValue.isEmpty ? nil : Array(newValue), forKey: toMoveKey(owner)) }
+    }
+    private func toMoveKey(_ owner: String?) -> String { "\(Keys.toMove).\(owner ?? "")" }
+    /// One at a time, so an older time never lands on a newer one.
+    @ObservationIgnored private var isMoving = false
+    /// Asked again while one was at it, such as when a drop got there meanwhile.
+    @ObservationIgnored private var movesAgain = false
+
+    private func sendMoves() async {
+        guard !isMoving else { return movesAgain = true }
+        guard !toMove.isEmpty, let id = account?.id else { return }
+        let session = session
+        (isMoving, movesAgain) = (true, false)
+        defer {
+            isMoving = false
+            if movesAgain { Task { await sendMoves() } }
+        }
+        var stillToGo: Set<String> = []
+        while let key = toMove.subtracting(stillToGo).first {
+            let entry = { self.log.entries.first { $0.id.uuidString == key } }
+            guard let sent = entry() else { toMove.remove(key); continue }
+            for drop in sent.drops {
+                do {
+                    try await api.moveDrop(id: drop, to: sent.at)
+                } catch {
+                    guard account?.id == id, self.session == session else { return }
+                    noteFailure(error, for: id, in: session)
+                    // It's kept, and tried again when the app opens or the network comes back. A drop that's gone needs nothing.
+                    if Outbox.disposition(for: error) == .retry { return }
+                }
+                guard account?.id == id, self.session == session else { return }
+            }
+            // Kept until the log has it too. If it never does, the old time goes back to the server.
+            await logSaved()
+            guard account?.id == id, self.session == session, !logUnsaved else { return }
+            // Changed again meanwhile, or it went with the old time.
+            guard let latest = entry(), latest.at == sent.at, latest.drops == sent.drops else { continue }
+            // One that hasn't gone yet may be on its way with the old time.
+            if queue.items.contains(where: { $0.logEntry?.uuidString == key }) { stillToGo.insert(key) } else { toMove.remove(key) }
+        }
+    }
+
+    /// Everything is out of sight at once, and the log's file is gone when this has ended.
+    @discardableResult func wipeLocal() -> Task<Void, Never> {
         realApp?.startOver()
         forgetAccount()
         tokens.setToken(nil)
         displayName = nil
-        (pendingInvite, inviter) = (nil, nil)
+        (pendingInvite, inviter, inviteIsDead) = (nil, nil, false)
         defaults.removeObject(forKey: Keys.name)
         defaults.removeObject(forKey: Keys.pushAsked)
         defaults.removeObject(forKey: Keys.pushAskedAtDrop)
-        eraseLog(of: logID)
+        defaults.removeObject(forKey: Keys.askedPooping)
         try? outboxFile.delete()
         step = .hello
+        return eraseLog(of: logID)
     }
 
     // MARK: Drops
@@ -783,7 +1125,7 @@ final class AppModel {
     /// health details.
     private var queue = Outbox() { didSet { if queue != oldValue { handOver?(queue.items) } } }
     /// Told what's waiting whenever that changes, for iOS to send if the app can't.
-    @ObservationIgnored var handOver: (([OutboxDrop]) -> Void)? { didSet { handOver?(queue.items) } }
+    @ObservationIgnored var handOver: (([OutboxDrop]) -> Void)?
     /// Sends what's waiting while the app is asleep. None in a fake run.
     @ObservationIgnored private(set) var iPhoneSends: IPhoneSends?
     /// Drops on their way for the first time. They're saved in case the app closes, but they aren't waiting.
@@ -792,6 +1134,8 @@ final class AppModel {
     private var sentByIPhone: [String: Drop] = [:]
     /// Drops waiting to be sent.
     var outbox: Outbox { Outbox(items: queue.items.filter { !sending.contains($0.id) }) }
+    /// How many of those your pals will be told about.
+    var waitingToTell: Int { outbox.items.filter { $0.earlier != true }.count }
     /// Whose waiting drops are being sent. One person's slow send doesn't hold up the next one's. The task says whether the
     /// server could be reached.
     private var flushing: (owner: String, session: Int, run: Task<Bool, Never>)?
@@ -819,17 +1163,48 @@ final class AppModel {
         await flushOutbox(force: true)
     }
 
-    /// What tells the loo you're still in that yours isn't waiting any more, for each that is, by its log entry.
-    @ObservationIgnored private var stillSaysWaiting: [UUID: (DropOutcome) -> Void] = [:]
+    /// The loos that say a poo of yours is waiting. A 🚨 and what it became can each have one.
+    @ObservationIgnored private var stillSaysWaiting: [Waiting] = []
+
+    /// How it ended for each that stopped waiting, for whatever comes up later to say so.
+    @ObservationIgnored private var stopped: [UUID: DropOutcome] = [:]
+
+    @MainActor private final class Waiting {
+        let entry: UUID
+        weak var room: PlayRoom?
+        let words: (DropOutcome) -> String
+        init(_ entry: UUID, in room: PlayRoom, words: @escaping (DropOutcome) -> String) { (self.entry, self.room, self.words) = (entry, room, words) }
+    }
 
     private func sayWhenItStopsWaiting(_ result: (entry: UUID, outcome: DropOutcome, dropID: String?), in room: PlayRoom, _ words: @escaping (DropOutcome) -> String) {
         guard result.outcome == .queued else { return }
-        stillSaysWaiting[result.entry] = { [weak room] in room?.stoppedWaiting(saying: words($0)) }
+        saysItself(result.entry, in: room)
+        stillSaysWaiting.append(Waiting(result.entry, in: room, words: words))
+        if let outcome = stopped[result.entry] { stopWaiting(result.entry, outcome) }
+    }
+
+    /// This loo needn't hear about that one. Those that have closed needn't either.
+    private func saysItself(_ entry: UUID, in room: PlayRoom) {
+        stillSaysWaiting.removeAll { $0.room == nil || $0.room === room && $0.entry == entry }
     }
 
     private func stopWaiting(_ item: OutboxDrop, _ outcome: DropOutcome) {
-        guard let entry = item.logEntry else { return }
-        stillSaysWaiting.removeValue(forKey: entry)?(outcome)
+        // How a 🚨 went says nothing of what it became meanwhile.
+        if let entry = item.logEntry, !hasTurned(item) { stopWaiting(entry, outcome) }
+    }
+
+    private func stopWaiting(_ entry: UUID, _ outcome: DropOutcome) {
+        stopped[entry] = outcome
+        let waiting = stillSaysWaiting.filter { $0.entry == entry }
+        guard !waiting.isEmpty, let mine = saver else { return }
+        // The words say if the log couldn't be saved. By then a loo may have something newer to say.
+        Task {
+            await mine.saved()
+            for one in waiting where stillSaysWaiting.contains(where: { $0 === one }) {
+                stillSaysWaiting.removeAll { $0 === one }
+                one.room?.stoppedWaiting(saying: one.words(outcome))
+            }
+        }
     }
 
     /// Asks iOS not to put the app to sleep halfway, when you lock the phone right after tapping.
@@ -842,6 +1217,8 @@ final class AppModel {
     /// Watches for the network coming back, then sends the outbox and backs up the log.
     func watchNetwork() {
         network = NetworkWatcher { [weak self] in
+            // Asleep, iOS has its own copy of anything waiting.
+            guard self?.isInFront == true else { return }
             Task { await self?.flushOutbox(force: true) }
             Task { await self?.syncBowl() }
             Task { await self?.syncLog() }
@@ -849,10 +1226,18 @@ final class AppModel {
     }
 
     /// Logs the drop privately first, then tells your pals. If that can't happen now, it waits in the outbox.
-    /// Returns the log entry, so details can be added, and the drop's id once it's sent. `live` is the drop whose live
+    /// Returns once it's saved, with the log entry, so details can be added, and the drop's id once it's sent. `live` is the drop whose live
     /// screen it was sent from. If you've had one brewing 🚨, that one becomes this. `brewed` says which, from its screen.
     func drop(_ type: PooType, to audience: Audience, live: String? = nil, too: String? = nil, says: Says = Says(), brewed: String? = nil) async -> (entry: UUID, outcome: DropOutcome, dropID: String?) {
-        await stayingAwake { await log(type, andTell: audience, live: live, too: too, says: says, brewed: brewed) }
+        await stayingAwake {
+            let mine: SavedLog = saver
+            let result = await log(type, andTell: audience, live: live, too: too, says: says, brewed: brewed)
+            await mine.saved()
+            // It may have gone, or been refused, while the log was being saved.
+            guard let outcome = stopped[result.entry], result.outcome == .queued else { return result }
+            guard case .sent = outcome else { return (result.entry, outcome, nil) }
+            return (result.entry, outcome, log.entries.first { $0.id == result.entry }?.dropID)
+        }
     }
 
     private func log(_ type: PooType, andTell audience: Audience, live: String?, too: String?, says: Says, brewed: String?) async -> (entry: UUID, outcome: DropOutcome, dropID: String?) {
@@ -865,19 +1250,11 @@ final class AppModel {
         if pals.contains(where: { ($0.streak ?? 0) >= 7 }) { earn(.regulars) }
         var queued = OutboxDrop(type: type, audience: audience, at: entry.at, logEntry: entry.id, too: live ?? too, says: says, brewed: isLanding ? entry.dropID : brewed)
         if !isLanding { telemetry.count(.dropLogged) }
+        if type != .warning, audience != .pals([]) { poopingLines.went(at: entry.at) }
         let (owner, session) = (owner, session)
-        if isLanding, let waiting = outbox.items.first(where: { $0.logEntry == entry.id }) {
-            // The 🚨 never went, or not that we heard. The same key tells the API which it was.
-            changeOutbox(of: owner) { $0.remove(waiting.id) }
-            queued.id = waiting.id
-            if audience == .pals([]) {
-                queued.audience = waiting.audience
-                // A line of ours was about the 🚨. Your own words still hold.
-                if says.words == nil, let before = waiting.says, before.words != nil { says = before }
-            }
-        } else if audience == .pals([]), queued.brewed == nil, !(isLanding && queue.items.contains { $0.logEntry == entry.id }) {
-            return (entry.id, .loggedOnly("Logged privately."), nil)
-        }
+        // The 🚨 never went, or not that we've heard. While it's on its way for the first time only a 🚨 counts: what it became goes by its drop.
+        let warning = isLanding ? savedOutbox(of: owner).items.first { $0.logEntry == entry.id && ($0.type == .warning || !sending.contains($0.id)) } : nil
+        if warning == nil, audience == .pals([]), queued.brewed == nil { return (entry.id, .loggedOnly("Logged privately."), nil) }
         // Siri and "Me too!" pick none.
         if says.words == nil {
             let line = says.line ?? Says.any(for: type, after: lastLines[type.rawValue])
@@ -886,61 +1263,90 @@ final class AppModel {
             defaults.set(lastLines, forKey: Keys.lastLines)
         }
         queued.says = says
+        let picked = queued
+        if let warning {
+            // One is saved, not two, or your pals would hear of both if the app closed now. The 🚨's key tells the API which it was.
+            queued.id = warning.id
+            if audience == .pals([]) {
+                queued.audience = warning.audience
+                // A line of ours was about the 🚨. Your own words still hold.
+                if says.words == nil, let before = warning.says, before.words != nil { queued.says = before }
+            }
+        }
+        let onItsWay = warning.map { sending.contains($0.id) } ?? false
+        if onItsWay { turned.insert(queued.id) }
         // A goodbye that's still trying would flush the loo this lands in.
         if let landing = queued.brewed { PlayRoom.goodbyes.removeValue(forKey: landing)?.cancel() }
         guard let person = owner, account != nil else {
-            changeOutbox(of: owner) { $0.add(queued); $0.failed(queued.id, now: now()) }
+            // Nothing here tries it, so it isn't on its way any more.
+            sending.remove(queued.id)
+            changeOutbox(of: owner) { $0.replace(queued.id, with: queued); $0.failed(queued.id, now: now()) }
+            stopped[entry.id] = nil
             return (entry.id, .queued, nil)
         }
         // Saved first, so a drop the app closes on is sent when it opens again. Its key keeps that from making a second one.
         sending.insert(queued.id)
-        changeOutbox(of: owner) { $0.add(queued) }
-        let before = firstTries[person]
+        changeOutbox(of: owner) { $0.replace(queued.id, with: queued) }
+        let (before, savedAt) = (firstTries[person], now())
         let run = Task { [queued] in
-            _ = await before?.value
-            let next = isLanding && self.session == session ? asItsWarning(queued, for: person) : queued
+            let earlier = await before?.value
+            var next = queued
+            if onItsWay {
+                let refused = if earlier?.entry == entry.id, case .loggedOnly? = earlier?.outcome { true } else { false }
+                next = afterItsWarning(queued, picked: picked, savedAt: savedAt, refused: refused)
+            }
             return await tryFirst(next, entry: entry.id, live: live, too: too, for: person, in: session)
         }
         firstTries[person] = run
         return await run.value
     }
 
-    /// The 🚨 this came from may have been waiting its turn too. By now it has gone, or failed and is waiting. This must
-    /// turn that one into something, or your pals would hear of two.
-    private func asItsWarning(_ landing: OutboxDrop, for owner: String) -> OutboxDrop {
-        guard landing.brewed == nil else { return landing }
-        var landing = landing
-        let old = landing.id
-        if let waiting = outbox.items.first(where: { $0.logEntry == landing.logEntry }) {
-            landing.id = waiting.id
-            if landing.audience == .pals([]) {
-                landing.audience = waiting.audience
-                if landing.says?.words == nil, waiting.says?.words != nil { landing.says = waiting.says }
-            }
-        } else if let sent = log.entries.first(where: { $0.id == landing.logEntry })?.dropID {
-            landing.brewed = sent
-        }
-        guard landing.id != old || landing.brewed != nil else { return landing }
-        sending.remove(old)
-        sending.insert(landing.id)
-        changeOutbox(of: owner) { $0.remove(old); $0.remove(landing.id); $0.add(landing) }
-        return landing
+    /// The 🚨 this came from was on its way when this was saved in its place, and now that's over. If it got there, this goes
+    /// to whoever you picked this time, even if they heard the 🚨. The API tells nobody twice who's sent two with one key, so
+    /// that takes a key of its own. You may have signed out since, so it looks wherever this is saved.
+    private func afterItsWarning(_ saved: OutboxDrop, picked: OutboxDrop, savedAt: Date, refused: Bool) -> OutboxDrop {
+        // iOS may have sent its copy by now, and then a second key would make a second poo.
+        guard sentByIPhone[saved.id] == nil, now().timeIntervalSince(savedAt) < IPhoneSends.headStart, let entry = saved.logEntry else { return saved }
+        var own = picked
+        own.brewed = logHolding(entry)?.log.entries.first { $0.id == entry }?.dropID
+        guard own.brewed != nil || refused else { return saved }
+        let holders = [account?.id].compactMap(\.self) + outboxFile.shelved
+        // Deleted meanwhile, it's in none.
+        guard let holder = holders.first(where: { savedOutbox(of: $0).items.contains { $0.id == saved.id } }) else { return saved }
+        sending.remove(saved.id)
+        sending.insert(own.id)
+        changeOutbox(of: holder) { $0.replace(saved.id, with: own) }
+        return own
     }
+
+    /// A try that starts this long after the poo happened says when that was. A prompt one leaves it to the server, whose
+    /// clock is right even when the phone's isn't. So does a 🚨 that took over a day, which the server would refuse.
+    private static let slowStart: TimeInterval = 10
+
+    /// Keys of 🚨s that became something while on their way. What each became is saved under that key now, so how the 🚨's
+    /// own try went changes nothing there.
+    @ObservationIgnored private var turned: Set<String> = []
+    private func hasTurned(_ drop: OutboxDrop) -> Bool { drop.type == .warning && turned.contains(drop.id) }
 
     private func tryFirst(_ queued: OutboxDrop, entry: UUID, live: String?, too: String?, for owner: String?, in session: Int) async -> (entry: UUID, outcome: DropOutcome, dropID: String?) {
         let says = queued.says ?? Says()
-        defer { sentByIPhone[queued.id] = nil }
+        defer { if !hasTurned(queued) { sentByIPhone[queued.id] = nil } }
         do {
             // Whoever is signed in now may not be whose drop this is.
             guard await waitingWent(for: owner), self.session == session else { throw PoopalzServiceError.unreachable }
             if unsendable.contains(entry) { throw PoopalzServiceError.api(status: 410, code: "drop_deleted", message: "") }
             if let drop = sentByIPhone[queued.id] { return sentAlready(drop, queued, entry: entry, for: owner) }
-            let drop = try await api.sendDrop(type: queued.type, to: queued.audience, clientID: queued.id, at: nil, live: live, too: too, loo: .anyone, says: says, brewed: queued.brewed)
+            let at = (Self.slowStart..<Outbox.maxAge).contains(now().timeIntervalSince(queued.at)) ? queued.at : nil
+            let drop = try await api.sendDrop(type: queued.type, to: queued.audience, clientID: queued.id, at: at, live: live, too: too, loo: .anyone, says: says, brewed: queued.brewed)
             settle(queued, for: owner) { $0.remove(queued.id) }
-            if account?.id == owner { delivered(drop, logEntry: entry) }
+            if isHere(owner) {
+                delivered(drop, logEntry: entry)
+                noteWords(says.words, wentWith: drop)
+            } else {
+                link(drop, to: entry)
+            }
             offline = false
             stopWaiting(queued, .sent(recipients: drop.recipientCount))
-            noteWords(says.words, wentWith: drop)
             return (entry, .sent(recipients: drop.recipientCount), drop.id)
         } catch {
             noteFailure(error, for: owner, in: session)
@@ -949,7 +1355,9 @@ final class AppModel {
             case .retry:
                 // Finding out here that you're signed out, it waits until you're back.
                 settle(queued, for: owner) { $0.failed(queued.id, now: now()) }
-                if let words = says.words, account?.id == owner { remember(words) }
+                if let words = says.words, isHere(owner) { remember(words) }
+                // That was about the 🚨 this came from.
+                stopped[entry] = nil
                 return (entry, .queued, nil)
             case .drop:
                 settle(queued, for: owner) { $0.remove(queued.id) }
@@ -963,7 +1371,7 @@ final class AppModel {
     /// iOS got there first.
     private func sentAlready(_ drop: Drop, _ queued: OutboxDrop, entry: UUID, for owner: String?) -> (entry: UUID, outcome: DropOutcome, dropID: String?) {
         settle(queued, for: owner) { $0.remove(queued.id) }
-        if account?.id == owner { noteWords(queued.says?.words, wentWith: drop) }
+        if isHere(owner) { noteWords(queued.says?.words, wentWith: drop) }
         return (entry, .sent(recipients: drop.recipientCount), drop.id)
     }
 
@@ -992,7 +1400,7 @@ final class AppModel {
     /// "It's happening!", from the loo you were waiting in. Your pals hear if they answered the 🚨, and see it land if they're there.
     func land(_ type: PooType, in room: PlayRoom) async {
         // This says how it went itself.
-        if let mine = brewing(room.dropID) { stillSaysWaiting[mine.id] = nil }
+        if let mine = brewing(room.dropID) { saysItself(mine.id, in: room) }
         let result = await drop(type, to: .pals([]), brewed: room.dropID)
         let words = { [weak self] (outcome: DropOutcome) -> String in
             if case .sent(let recipients) = outcome, recipients != 0 { return "Your pals can see how it ended." }
@@ -1031,8 +1439,8 @@ final class AppModel {
     /// Stops, and forgets where all the others were, on all your phones.
     func forgetWhere() {
         rememberingWhere[logID ?? ""] = nil
-        log.forgetSpots(now: now())
-        saveLog()
+        let now = now()
+        changeLog { $0.forgetSpots(now: now) }
     }
 
     private func noteWhere(_ entry: UUID) {
@@ -1042,8 +1450,7 @@ final class AppModel {
             // Turned off in the iPhone's Settings, or "Allow Once" ran out, so the switch says so too.
             if found == .notAllowed, rememberingWhere[id] != nil { (rememberingWhere[id], whereStopped[id]) = (nil, now()) }
             guard case .here(let spot) = found, remembersWhere, log.entries.contains(where: { $0.id == entry }) else { return }
-            log.setSpot(spot, on: entry)
-            saveLog()
+            changeLog { $0.setSpot(spot, on: entry) }
         }
     }
 
@@ -1053,14 +1460,14 @@ final class AppModel {
     /// Adds a drop to the log and tells nobody. One you had brewing becomes this one.
     @discardableResult func logPrivately(_ type: PooType, brewed: String? = nil) -> GutLogEntry {
         if type != .warning, var landing = brewing(brewed) {
-            log.edit(landing.id, now: now()) { $0.type = type }
-            saveLog()
+            let (id, now) = (landing.id, now())
+            changeLog { $0.edit(id, now: now) { $0.type = type } }
             landing.type = type
             return landing
         }
+        noteZone()
         let entry = GutLogEntry(type: type, at: now())
-        log.add(entry)
-        saveLog()
+        changeLog { $0.add(entry) }
         noteWhere(entry.id)
         return entry
     }
@@ -1087,27 +1494,65 @@ final class AppModel {
         if let logEntry {
             // A 🚨 may have become another drop, or gone to more pals.
             let before = log.entries.first { $0.id == logEntry }
-            log.setDropID(drop.id, on: logEntry)
+            // Late word of a 🚨 that iOS has since landed.
+            if drop.type == .warning, let before, before.type != .warning, before.dropID == drop.id { return }
+            changeLog { $0.setDropID(drop.id, on: logEntry) }
             // Whoever missed it may have it now. Showing them is still yours to do.
             neverGot[logEntry] = nil
             if before?.shown != nil { showAgain([before?.dropID, drop.id].compactMap(\.self)) }
-            saveLog()
         }
         let me = account.map { PersonRef(id: $0.id, name: $0.name, handle: $0.handle) } ?? PersonRef(id: "me", name: displayName ?? "You")
         if let index = feed.firstIndex(where: { $0.id == drop.id }) {
             (feed[index].type, feed[index].words, feed[index].ourLine) = (drop.type, drop.words, drop.ourLine)
-        } else {
+        } else if feedExhausted || drop.at >= feed.last?.at ?? .distantPast {
+            // Older than what's loaded, it comes with its page.
             feed.insert(FeedItem(id: drop.id, from: me, type: drop.type, at: drop.at, mine: true, words: drop.words, ourLine: drop.ourLine), at: 0)
             feed.sort { $0.at > $1.at }
         }
+        // Its time was changed while it was on its way.
+        if let logEntry, toMove.contains(logEntry.uuidString) { Task { await sendMoves() } }
     }
 
-    /// The first try is over. The drop may have moved meanwhile, if its owner signed in to an account they already had.
+    /// Its owner has signed out, so there's no feed of theirs to put it in, but their log still has to know it was sent.
+    private func link(_ drop: Drop, to entry: UUID) {
+        guard let (id, theirs) = logHolding(entry) else { return }
+        let before = theirs.entries.first { $0.id == entry }
+        neverGot[entry] = nil
+        if before?.shown != nil {
+            let waiting = Set(defaults.stringArray(forKey: toShowKey(id)) ?? [])
+            defaults.set(Array(waiting.union([before?.dropID, drop.id].compactMap(\.self))), forKey: toShowKey(id))
+        }
+        if id == logID {
+            changeLog { $0.setDropID(drop.id, on: entry) }
+        } else {
+            saver(of: file(of: id)).change { $0.setDropID(drop.id, on: entry) }
+        }
+    }
+
+    /// The log an entry is in, and whose it is. It moves along when they sign in to an account they already had.
+    private func logHolding(_ entry: UUID) -> (id: String?, log: GutLog)? {
+        func has(_ log: GutLog) -> Bool { log.entries.contains { $0.id == entry } }
+        if has(log) { return (logID, log) }
+        // One that couldn't be saved yet may have no file.
+        let others = Set(logFile.shelved + (savers.values.map(\.file.shelfOwner) + [defaults.string(forKey: Keys.logOwner)]).compactMap(\.self))
+        for id in others where id != logID && !deleted.contains(id) {
+            let one = saver(of: file(of: id))
+            defer { letGo(of: one) }
+            if has(one.log) { return (id, one.log) }
+        }
+        return nil
+    }
+
+    /// The first try is over. The drop may have moved meanwhile, if its owner signed in to an account they already had, and
+    /// they may have signed out of that one since.
     private func settle(_ drop: OutboxDrop, for owner: String?, _ change: (inout Outbox) -> Void) {
+        if hasTurned(drop) { return }
         sending.remove(drop.id)
-        for id in Set([owner, account?.id].compactMap(\.self)) { changeOutbox(of: id, change) }
+        for id in Set([owner, account?.id].compactMap(\.self) + outboxFile.shelved) { changeOutbox(of: id, change) }
         scheduleRetry()
     }
+
+    private func savedOutbox(of id: String?) -> Outbox { id != nil && id == account?.id ? queue : (id.map(outboxFile.shelf) ?? outboxFile).load() }
 
     /// Changes someone's saved drops, whether or not they're still the one signed in.
     private func changeOutbox(of owner: String?, _ change: (inout Outbox) -> Void) {
@@ -1132,6 +1577,8 @@ final class AppModel {
         await stayingAwake {
             if force { await sendDeletes() }
             await sendWaiting(force: force)
+            await sendMoves()
+            if force { await sendFindable() }
         }
     }
 
@@ -1159,7 +1606,11 @@ final class AppModel {
             // Deleted since, or a 🚨 that turned into something.
             guard queue.items.contains(item) else { continue }
             do {
-                let drop = try await api.sendDrop(type: item.type, to: item.audience, clientID: item.id, at: item.at, live: nil, too: item.too, loo: nil, says: item.says ?? Says(), brewed: item.brewed)
+                let drop = if item.earlier == true {
+                    try await api.sendEarlier(type: item.type, to: item.audience, clientID: item.id, at: item.at, says: item.says ?? Says())
+                } else {
+                    try await api.sendDrop(type: item.type, to: item.audience, clientID: item.id, at: item.at, live: nil, too: item.too, loo: nil, says: item.says ?? Says(), brewed: item.brewed)
+                }
                 // Signed out meanwhile: it's still in their own outbox, and sending it again makes no second drop.
                 guard account?.id == id else { return false }
                 offline = false
@@ -1263,11 +1714,11 @@ final class AppModel {
     }
 
     /// The pals who can see it see the change too.
-    func changeDetails(of id: UUID, _ change: (inout GutLogEntry) -> Void) {
-        log.edit(id, now: now(), change)
+    func changeDetails(of id: UUID, _ change: @escaping (inout GutLogEntry) -> Void) {
+        let now = now()
+        changeLog { $0.edit(id, now: now, change) }
         guard let entry = log.entries.first(where: { $0.id == id }) else { return }
         if entry.shown?.isEmpty == false { showAgain([entry.dropID].compactMap(\.self)) }
-        saveLog()
     }
 
     // MARK: The inner bowl
@@ -1280,11 +1731,13 @@ final class AppModel {
 
     /// Shows one of your drops to exactly these pals, now or next week. Each of them hears once that you did, never what.
     func show(_ id: UUID, to ids: Set<String>) {
-        if !ids.isEmpty, log.bowl?.pals != ids { log.setBowl(ids, now: now()) }
+        let (isNewBowl, now) = (!ids.isEmpty && log.bowl?.pals != ids, now())
         neverGot[id] = nil
-        log.show(id, to: ids, now: now())
+        changeLog {
+            if isNewBowl { $0.setBowl(ids, now: now) }
+            $0.show(id, to: ids, now: now)
+        }
         showAgain(log.entries.filter { $0.id == id }.compactMap(\.dropID))
-        saveLog()
     }
 
     /// The drops whose pals haven't got the newest details yet, kept until they have.
@@ -1348,8 +1801,8 @@ final class AppModel {
                 let left = Set(locked.keys).subtracting(seen)
                 if let entry, !left.isEmpty {
                     neverGot[entry.id] = left
-                    log.show(entry.id, to: (entry.shown ?? []).subtracting(left), now: now())
-                    saveLog()
+                    let now = now()
+                    changeLog { $0.show(entry.id, to: (entry.shown ?? []).subtracting(left), now: now) }
                 }
             }
         } catch {
@@ -1359,13 +1812,15 @@ final class AppModel {
 
     /// On the poo you're having, so a badge goes wherever your log does.
     private func earn(_ badge: Badge) {
-        guard let last = log.entries.last, now().timeIntervalSince(last.at) < 7200, log.earn(badge, on: last.id) else { return }
+        guard let last = log.entries.last, now().timeIntervalSince(last.at) < 7200, !log.badges.contains(badge) else { return }
         telemetry.count(.badgeEarned)
-        saveLog()
+        changeLog { _ = $0.earn(badge, on: last.id) }
     }
 
-    private func saveLog() {
-        writeLog()
+    /// The change is in `log` at once, and is saved and backed up from there. `how` can run twice, the second time on a log
+    /// that holds more, so it finds entries by id. Make new ids and read the clock before this.
+    private func changeLog(_ how: @escaping (inout GutLog) -> Void) {
+        saver.change(how)
         backUpLog(after: .seconds(3))
     }
 
@@ -1383,8 +1838,8 @@ final class AppModel {
     func syncLog() async {
         // Someone who updated while signed in hasn't claimed theirs yet.
         claimLog()
-        if logUnsaved { writeLog() }
-        for (id, log) in unsaved where (try? file(of: id).add(log)) != nil { unsaved[id] = nil }
+        for one in savers.values { one.retry() }
+        for one in savers.values { await one.saved() }
         guard let id = account?.id, isSignedIn, logID == id else { return }
         let session = session
         await backup.sync(accountID: id, log: { self.session == session && self.account?.id == id ? self.log : nil }) { merged in
@@ -1397,8 +1852,8 @@ final class AppModel {
             // Another phone of yours changed or deleted one that pals see, and may not have known that they do.
             let now = Dictionary(merged.entries.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
             let changed = self.log.entries.filter { old in (old.shown ?? now[old.id]?.shown) != nil && now[old.id] != old }
-            self.log = merged
-            self.writeLog()
+            // Merged, as this can run again after you've logged another.
+            self.saver.change { $0 = GutLog.merging(phone: $0, server: merged) }
             self.showAgain(changed.flatMap { [$0.dropID, now[$0.id]?.dropID].compactMap(\.self) }.filter { !self.gone.contains($0) })
         }
     }
@@ -1406,10 +1861,40 @@ final class AppModel {
     /// Deletes your backup and stops making one.
     func turnOffBackup() async throws { try await changeBackup { try await backup.turnOff(accountID: $0) } }
 
-    /// Backs up again. `droppingBackup` first deletes one this phone can't open.
-    func turnOnBackup(droppingBackup: Bool = false) async throws {
-        try await changeBackup { try await backup.turnOn(accountID: $0, droppingBackup: droppingBackup) }
+    func turnOnBackup() async {
+        if let id = account?.id { backup.turnOn(accountID: id) }
         await syncLog()
+    }
+
+    /// Backs up this phone's log instead of a backup it can't open. `version` is the one you agreed to lose.
+    func startBackupOver(losing version: Int) async throws {
+        let session = session
+        do {
+            try await changeBackup { id in
+                try await backup.startOver(accountID: id, losing: version) { self.session == session && self.account?.id == id ? self.log : nil }
+            }
+        } catch {
+            // It may have landed all the same, which a sync finds out.
+            Task { await syncLog() }
+            throw error
+        }
+        await syncLog()
+    }
+
+    enum PastedKey { case taken, notAKey, forAnotherLog }
+
+    /// Keeps a backup key copied from your other phone, then tries it. Nothing is said once you've signed out.
+    func pasteBackupKey(_ key: String) -> Task<PastedKey, Never> {
+        let (id, session) = (account?.id, session)
+        let isKey = id.map { (try? backup.paste(key, accountID: $0)) == true }
+        return Task {
+            guard let isKey else { return .taken }
+            guard isKey else { return .notAKey }
+            await syncLog()
+            // Signing out stops the sync before it tries the key.
+            guard self.session == session, account?.id == id else { return .taken }
+            return backup.status == .needsKey ? .forAnotherLog : .taken
+        }
     }
 
     /// If it fails once you've signed out, whoever is here now isn't told: it wasn't theirs.
@@ -1528,7 +2013,46 @@ final class AppModel {
 
     private func forget(_ code: String) { changeInvited(of: account?.id) { $0[code] = nil } }
 
-    func setFindable(_ on: Bool) async throws { refresh(try await api.setFindable(on)) }
+    func setFindable(_ on: Bool) async throws {
+        // Off is kept until it works, so nothing older can turn it back on. A try at on that fails leaves what you left on.
+        if !on { findableToSend = false } else if findableToSend == false { findableToSend = nil }
+        let (id, session) = (account?.id, session)
+        // One on its way goes first, so what you chose last is what stays. Someone else may have signed in by then.
+        await sendingFindable?.value
+        guard account?.id == id, self.session == session else { return }
+        tookFindable(on, try await api.setFindable(on), for: id, in: session)
+    }
+
+    /// What you chose for "Let pals find me" that the server hasn't taken yet: on, from joining, or off.
+    private(set) var findableToSend: Bool? {
+        didSet { if let id = account?.id { defaults.set(findableToSend, forKey: findableToSendKey(id)) } }
+    }
+    private func findableToSendKey(_ id: String) -> String { "\(Keys.findableToSend).\(id)" }
+
+    /// The switch says on until the server has said it's off.
+    var showsFindable: Bool { account?.findable == true || findableToSend != nil }
+
+    @ObservationIgnored private var sendingFindable: Task<Void, Never>?
+
+    /// Any failure is tried again when the app opens or the network comes back.
+    private func sendFindable() async {
+        while let sendingFindable { await sendingFindable.value }
+        guard let on = findableToSend, let id = account?.id else { return }
+        let session = session
+        let run = Task {
+            defer { sendingFindable = nil }
+            do {
+                tookFindable(on, try await api.setFindable(on), for: id, in: session)
+            } catch { noteFailure(error, for: id, in: session) }
+        }
+        sendingFindable = run
+        await run.value
+    }
+
+    private func tookFindable(_ on: Bool, _ answer: Account, for id: String?, in session: Int) {
+        refresh(answer)
+        if account?.id == id, self.session == session, findableToSend == on { findableToSend = nil }
+    }
 
     func hide(_ suggestion: Suggestion) async throws {
         try await api.hideSuggestion(id: suggestion.id)
@@ -1612,44 +2136,101 @@ final class AppModel {
         if let data = try? JSONEncoder.poopalz.encode(pals) { defaults.set(data, forKey: Keys.pals) }
     }
 
-    /// Handles a link the app was opened with. A pal invite waits for a yes: here, or by finishing first run.
     /// A kind picked on the widget, for the wheel to turn to. Sending it is still up to you.
     var quickPick: PooType?
+    /// Somebody asked for the wheel itself, so whatever is over it goes.
+    var clearsWheel = false
 
+    /// Asked for from Control Center or Siri, or to see an idea that's there.
+    func openWheel() {
+        leavePoopingOffer()
+        tab = .wheel
+    }
+
+    /// Handles a link the app was opened with. A pal invite waits for a yes: here, or by finishing first run.
     func open(_ url: URL) {
         if QuickDrop.matches(url) {
-            tab = .wheel
+            leavePoopingOffer()
+            // Already on the wheel, this still closes a sheet that's up there. See `sheet(_:)`.
+            if tab == .wheel { visit += 1 } else { tab = .wheel }
+            clearsWheel = true
+            InviteTexter.putAway()
             quickPick = QuickDrop.kind(in: url)
+            return
+        }
+        if url.scheme == "poopalz", url.host() == "pooping" {
+            let worked = url.lastPathComponent == "worked"
+            Task { await poopingRan(worked) }
             return
         }
         if let link = AccountEmailLink.token(in: url, hosts: [InviteLink.host, "www.\(InviteLink.host)"]) {
             Task { await openSignInLink(link) }
             return
         }
-        guard let code = InviteLink.code(from: url) else { return }
-        if code == account?.inviteCode { return }
-        pendingInvite = code
-        inviter = nil
-        if isOnboarded { tab = .pals }
+        guard InviteLink.isInvite(url) else { return }
+        let code = InviteLink.code(from: url)
+        if let code, code == account?.inviteCode { return }
+        (pendingInvite, inviter, inviteIsDead) = (code, nil, false)
+        InviteTexter.putAway()
+        // In first run or already on My Pals, this still closes a sheet that's up there. See `sheet(_:)`.
+        if isOnboarded, tab != .pals { tab = .pals } else { visit += 1 }
+        leavePoopingOffer()
+        // No code could look like that.
+        if code == nil { return sayInviteIsDead() }
+        askWhoInvited()
         Task { await resumeInvite() }
     }
+
+    private func askWhoInvited() {
+        asks += 1
+        let ask = asks
+        asking = ask
+        let patience = answerPatience
+        Task {
+            try? await Task.sleep(for: patience)
+            if asking == ask { asking = nil }
+        }
+    }
+
+    /// Takes the offer away and says the invite is dead, unless another one has come since.
+    func inviteDied(_ code: String) {
+        guard pendingInvite == code else { return }
+        (pendingInvite, inviter) = (nil, nil)
+        sayInviteIsDead()
+    }
+
+    private func sayInviteIsDead() {
+        inviteIsDead = true
+        deadInvites += 1
+        // Once you've joined, it's about an invite too, and an earlier one.
+        if account != nil { stepError = nil }
+    }
+
+    func closeDeadInvite() { inviteIsDead = false }
 
     /// Picks up the invite you came with, also after the phone closed the app halfway through signing up.
     func resumeInvite() async {
         guard let code = pendingInvite else { return }
+        // On a poor connection it keeps asking, so the answer comes when the network does.
+        var pause = 1
         if account != nil, !isOnboarded {
-            await acceptInvite()
+            while pendingInvite == code, !isOnboarded, !(await acceptInvite()) {
+                guard (try? await Task.sleep(for: .seconds(pause))) != nil else { return }
+                pause = min(pause * 2, 30)
+            }
             return
         }
-        // On a poor connection it keeps asking, so the name shows up when the network does.
-        var pause = 1
+        guard inviter == nil else { return }
+        if asking == nil { askWhoInvited() }
         while pendingInvite == code, inviter == nil {
             do {
                 let from = try await api.inviter(code: code)
-                if pendingInvite == code { inviter = from }
+                if pendingInvite == code { (inviter, asking) = (from, nil) }
             } catch PoopalzServiceError.unreachable {
                 guard (try? await Task.sleep(for: .seconds(pause))) != nil else { return }
                 pause = min(pause * 2, 30)
+            } catch let error as PoopalzServiceError where error.isUnknownInvite {
+                inviteDied(code)
             } catch { return }
         }
     }
@@ -1657,7 +2238,7 @@ final class AppModel {
     /// An invite pasted on first run, before there's an account. False when no pal is behind it.
     func claimInvite(_ pasted: String) async -> Bool {
         guard let code = InviteLink.code(fromInput: pasted), let from = try? await api.inviter(code: code) else { return false }
-        (pendingInvite, inviter) = (code, from)
+        (pendingInvite, inviter, inviteIsDead, asking) = (code, from, false, nil)
         return true
     }
 
@@ -1787,7 +2368,7 @@ final class AppModel {
 
     /// Since when the app has been away, or nil while it's up.
     private var away: Date? = .distantPast
-    func wentAway() { away = now() }
+    func wentAway() { (away, isInFront, ideasAsked) = (now(), false, false) }
 
     /// The app came to the front. A quick look at something else in between isn't another visit.
     func opened() {
@@ -1799,8 +2380,8 @@ final class AppModel {
     }
 
     /// The way into a loo. It says what people do in there, and never who.
-    private func room(_ dropID: String?, _ kind: PooType = .goodOl, isPooping: Bool) -> PlayRoom {
-        PlayRoom(api: api, dropID: dropID, kind: kind, isPooping: isPooping, pictures: pictures, earn: { [weak self] in self?.earn($0) }) { [telemetry] event in
+    private func room(_ dropID: String?, _ kind: PooType = .goodOl, isPooping: Bool, returning: Bool = false) -> PlayRoom {
+        PlayRoom(api: api, dropID: dropID, kind: kind, isPooping: isPooping, returning: returning, pictures: pictures, earn: { [weak self] in self?.earn($0) }) { [telemetry] event in
             telemetry.count(event)
             if event == .hadCompany { telemetry.used(.loo) }
         }
@@ -1808,18 +2389,27 @@ final class AppModel {
 
     /// A notification was tapped: show its drop in the feed, or who opened your invite in My Pals.
     func open(push route: PushRoute) {
+        leavePoopingOffer()
         knocking?.cancel()
+        if route.kind == .ideas {
+            guard isOnboarded else { return }
+            tab = .me
+            ideasAsked = true
+            return resumeLoo()
+        }
         tab = route.invite == nil ? .feed : .pals
         focusedDrop = route.dropID
         Task { if route.invite == nil { await refreshFeed() } else { await refreshPals() } }
-        guard route.kind == .drop, let dropID = route.dropID else {
+        guard [.drop, .late].contains(route.kind), let dropID = route.dropID else {
             resumeLoo()
             return
         }
         telemetry.count(.pushTapped)
         tappedDrop = dropID
-        // The pal who sent it. If they've gone, `liveDropID` is somebody else in the loo they were in. The feed is already
-        // there, so if nobody is there's nothing to wait for or explain.
+        // A pal came after you'd flushed. Whether or not they're still there, you're back in your own loo.
+        if route.kind == .late { return goIn(on: dropID, counting: nil) }
+        // The pal who sent it. If they've gone, `liveDropID` is somebody else in the loo they were in. If nobody is, you're in
+        // theirs late. The feed is already there, so if that's shut too there's nothing to wait for or explain.
         goIn(on: dropID, or: route.liveDropID, counting: .cameIn)
     }
 
@@ -1830,19 +2420,30 @@ final class AppModel {
         goIn(on: dropID, counting: .bargedIn, missed: missed)
     }
 
-    /// From the feed to a pal's loo. Stays there if they've gone, and says `missed`.
-    private func goIn(on dropID: String, or other: String? = nil, counting event: ProductEvent, missed: @escaping () -> Void = {}) {
+    /// From the feed to a pal's loo. Stays there if they've gone, and says `missed`. With no `event` it's back to your
+    /// own, which the API counts.
+    private func goIn(on dropID: String, or other: String? = nil, counting event: ProductEvent?, missed: @escaping () -> Void = {}) {
         knocking?.cancel()
         // You may well be in the same loo, so this isn't goodbye. If it's another one, the API takes you out of this one.
         visiting?.hangUp()
         let session = session
         knocking = Task {
-            var room = room(dropID, isPooping: false)
-            room.host = feed.first { $0.id == dropID }?.from.name
-            var knock = await room.knock()
-            if knock != .isIn, let other, other != dropID {
+            @MainActor func own() -> PlayRoom {
+                let room = self.room(dropID, isPooping: false, returning: event == nil)
+                if event != nil { room.host = feed.first { $0.id == dropID }?.from.name }
+                return room
+            }
+            var room = own()
+            let other = other == dropID ? nil : other
+            var knock = await room.knock(late: other == nil)
+            // Somebody may still be in the loo they were in, which beats having theirs to yourself.
+            if knock != .isIn, let other {
                 room = self.room(other, isPooping: false)
-                knock = await room.knock()
+                knock = await room.knock(late: false)
+                if knock != .isIn {
+                    room = own()
+                    knock = await room.knock()
+                }
             }
             guard !Task.isCancelled else { return room.quit() }
             if event == .cameIn, knock != .isIn { telemetry.count(knock == .gone ? .cameTooLate : .couldntComeIn) }
@@ -1855,7 +2456,7 @@ final class AppModel {
             visiting?.quit()
             visiting = room
             tappedDrop = dropID
-            telemetry.count(event)
+            if let event { telemetry.count(event) }
             tab = .wheel
         }
     }
@@ -1926,6 +2527,18 @@ final class AppModel {
         guard UserDefaults.standard.bool(forKey: "PoopalzTapNewest"), let newest = feed.first(where: { !$0.mine }), newest.id != tappedDrop else { return }
         open(push: PushRoute(kind: .drop, dropID: newest.id))
     }
+
+    /// Kim, invited by `-PoopalzSeedInvites`, joins while you're looking at another app.
+    private func joinedWhileAway() async {
+        guard UserDefaults.standard.bool(forKey: "PoopalzJoinsAway"), isOnboarded, !pals.contains(where: { $0.id == "pal-kim" }) else { return }
+        await (api as? FakePoopalzService)?.palJoins(Pal(id: "pal-kim", name: "Kim", handle: "kim"))
+    }
+
+    /// The same for the ping about a pal who came after you'd flushed.
+    func tapLatePing() async {
+        guard UserDefaults.standard.bool(forKey: "PoopalzTapLate"), let visit = try? await api.waiting().last, visit.dropID != tappedDrop else { return }
+        open(push: PushRoute(kind: .late, dropID: visit.dropID))
+    }
     #endif
 
     // MARK: Push
@@ -1981,18 +2594,31 @@ final class AppModel {
 
     /// `answered`: a try to register has just ended. Only then is it counted as working or not, so an old failure isn't counted again.
     private func checkPings(answered: Bool = false) async {
-        let session = session
-        let status = await permission.status()
-        guard account != nil, self.session == session else { return }
+        guard await learnPings(), let pings, pings == .neverAsked || pings == .off || answered else { return }
+        if let event = pings.event(environment: AppConfig.apnsEnvironment) { telemetry.countOnceADay(event, at: now()) }
+    }
+
+    /// Asks the phone how pings are. It can take minutes to say, so an answer can come after one to a later question. The later
+    /// one stays: it knows what they've since told iOS. False when the account it was for has gone.
+    private func learnPings() async -> Bool {
+        pingQuestions.asked += 1
+        let (session, question) = (session, pingQuestions.asked)
+        let (status, dropDown) = (await permission.status(), await permission.dropDown())
+        guard account != nil, self.session == session else { return false }
+        guard question > pingQuestions.answered else { return true }
+        pingQuestions.answered = question
+        self.dropDown = dropDown
+        if dropDown != .shows { poopingLines.turnedOff() }
+        settlePoopingOffer()
         pings = switch status {
         case .neverAsked: .neverAsked
         case .off: .off
         case .on: registered == false ? .broken : .on
         }
-        if let pings, status != .on || answered, let event = pings.event(environment: AppConfig.apnsEnvironment) {
-            telemetry.countOnceADay(event, at: now())
-        }
+        return true
     }
+
+    private var pingQuestions = (asked: 0, answered: 0)
 
     func noteRegistered(_ worked: Bool) async {
         registered = worked
@@ -2020,6 +2646,199 @@ final class AppModel {
         } catch {
             // No signal, or signed out: it goes when you're back.
         }
+    }
+
+    // MARK: "pooping?"
+
+    /// The last page of first run, which offers to set it up. Saved until it's answered, so it's still there if iOS closes Poopalz
+    /// while they're in Shortcuts. It outlives `isOnboarded` turning true, because "Run it once" only works after that.
+    enum PoopingOffer: String {
+        /// Not shown yet.
+        case new
+        /// Asking for pings, or saying how to add it.
+        case pings, add
+        /// Back to let it run, or it has.
+        case beenToShortcuts, worked
+    }
+    private(set) var poopingOffer: PoopingOffer? { didSet { defaults.set(poopingOffer?.rawValue, forKey: Keys.poopingOffer) } }
+
+    /// Whether that page is what shows now.
+    var offersPooping: Bool {
+        guard isOnboarded, let poopingDropDown else { return false }
+        return PoopingAsk.offersSetUp(isNew: poopingOffer != nil, hasReadyMade: hasReadyMade, dropDown: poopingDropDown)
+    }
+
+    /// Whether pings show, as that page goes by it. After a restart it's what the page went by before, until the phone says, so
+    /// they're back where they were however long that takes.
+    var poopingDropDown: PushPermission.DropDown? {
+        if let dropDown { return dropDown }
+        return switch poopingOffer {
+        case .new, nil: nil
+        case .pings: .neverAsked
+        case .add, .beenToShortcuts, .worked: .shows
+        }
+    }
+
+    /// The page hasn't shown yet, and the phone hasn't said whether pings do. It mostly takes no time, but without this the
+    /// wheel or the wrong card would flash by.
+    var isCheckingPoopingOffer: Bool { isOnboarded && poopingOffer != nil && poopingDropDown == nil }
+
+    /// Nothing shows meanwhile, so it can't take long. The wheel comes instead, and the set-up is still in Settings.
+    private func limitPoopingCheck() {
+        guard isCheckingPoopingOffer else { return }
+        let session = session
+        Task {
+            try? await Task.sleep(for: .seconds(3))
+            if self.session == session, isCheckingPoopingOffer { poopingOffer = nil }
+        }
+    }
+
+    func wentToAddPooping() { if poopingOffer != nil { poopingOffer = .beenToShortcuts } }
+
+    /// Set up or not now: either way, on to the wheel.
+    func answerPoopingOffer() { poopingOffer = nil }
+
+    /// Not offered now is never offered, so it can't turn up over the app the day they turn pings on.
+    private func settlePoopingOffer() {
+        guard isOnboarded, let offer = poopingOffer, let dropDown else { return }
+        guard offersPooping else { return poopingOffer = nil }
+        let card: PoopingOffer = dropDown == .shows ? .add : .pings
+        if offer != card, offer != .beenToShortcuts, offer != .worked { poopingOffer = card }
+    }
+
+    /// They tapped something that shows elsewhere, such as a pal's notification or the "pooping?" they've just tried. That's
+    /// what they want to see, and the set-up is still in Settings. Before first run ends there's nothing to leave.
+    private func leavePoopingOffer() { if isOnboarded { poopingOffer = nil } }
+
+    /// Whether the question would drop down here, once that's known.
+    private(set) var dropDown: PushPermission.DropDown?
+
+    /// A chosen app was opened, and Shortcuts said so but not which. Nothing leaves the phone now. Once somebody opens Poopalz,
+    /// how the line went joins the day's totals, never when it was asked.
+    func askIfPooping() async {
+        guard isOnboarded else { return }
+        noteZone()
+        guard await permission.dropDown() == .shows, isOnboarded else { return defaults.removeObject(forKey: Keys.ranPooping) }
+        let last = defaults.object(forKey: Keys.askedPooping) as? Date
+        var showed = PoopingAsk.shouldAsk(at: now(), log: log.entries, lastAsked: last, zones: zones)
+        if showed {
+            // Before it shows, so two apps opened together ask once.
+            defaults.set(now(), forKey: Keys.askedPooping)
+            poopingLines.settle(at: now())
+            let line = poopingLines.next()
+            showed = await permission.showPooping(line)
+            if showed { poopingLines.showed(line, at: now()) } else { defaults.set(last, forKey: Keys.askedPooping) }
+        }
+        defaults.set(try? JSONEncoder().encode(PoopingAskRun(at: now(), showed: showed, before: last)), forKey: Keys.ranPooping)
+    }
+
+    /// The last time the shortcut ran, and which ask came before it. Saved, because iOS can close Poopalz while Shortcuts
+    /// asks whether to allow it.
+    private struct PoopingAskRun: Codable {
+        let at: Date
+        let showed: Bool
+        let before: Date?
+    }
+
+    /// iOS asks once. After that, only its Settings can let it drop down.
+    func letPoopingDropDown() async {
+        if poopingDropDown == .neverAsked { await enableNotifications() } else { await permission.openSettings() }
+    }
+
+    /// Shows it once so they can see it. Today's ask is still to come.
+    func tryPooping() async { _ = await permission.showPooping(.classic) }
+
+    func tappedPooping(_ line: String?) { poopingLines.tapped(line) }
+
+    func tryPoopingShortcut() { poopingRun = nil }
+
+    /// How "Run it once" went. `quiet`: the shortcut ran, but no question showed.
+    enum PoopingRun { case worked, quiet, failed }
+    private(set) var poopingRun: PoopingRun?
+    /// Its page says how it went. With that gone, as when iOS closed Poopalz meanwhile, a toast does.
+    @ObservationIgnored var poopingPageIsUp = false { didSet { if !poopingPageIsUp { poopingRun = nil } } }
+    func saidPoopingRun() { poopingRun = nil }
+
+    /// Shortcuts comes back as soon as "Run it once" is over, so the last run is that one. iOS doesn't say whether somebody or an
+    /// automation started a run, so it went by the usual rules. Where they kept it quiet it shows now, and where it showed,
+    /// today's ask is given back.
+    private func poopingRan(_ worked: Bool) async {
+        guard isOnboarded else { return }
+        let ran = defaults.data(forKey: Keys.ranPooping).flatMap { try? JSONDecoder().decode(PoopingAskRun.self, from: $0) }
+        defaults.removeObject(forKey: Keys.ranPooping)
+        guard worked else { return poopingRun = .failed }
+        guard let ran, abs(now().timeIntervalSince(ran.at)) < 5 * 60 else { return poopingRun = .quiet }
+        if ran.showed {
+            defaults.set(ran.before, forKey: Keys.askedPooping)
+            poopingLines.takeBack()
+            poopingRun = .worked
+        } else {
+            let showed = await permission.showPooping(.classic)
+            guard isOnboarded else { return }
+            poopingRun = showed ? .worked : .quiet
+        }
+        if poopingRun == .worked, poopingOffer != nil { poopingOffer = .worked }
+    }
+
+    /// Which time zones this phone has been in lately, to know what time of day a poo was. Kept here and sent nowhere.
+    /// They're under whoever was here, so signing back in finds them and the next person doesn't.
+    private var zones: [ZoneStay] { account.flatMap { defaults.data(forKey: zonesKey($0.id)) }.flatMap { try? JSONDecoder().decode([ZoneStay].self, from: $0) } ?? [] }
+    private func zonesKey(_ id: String) -> String { "\(Keys.zones).\(id)" }
+
+    private func noteZone() {
+        guard let account else { return }
+        let (known, noted) = (zones, ZoneStay.noting(TimeZone.current.identifier, at: now(), in: zones))
+        if noted != known { defaults.set(try? JSONEncoder().encode(noted), forKey: zonesKey(account.id)) }
+    }
+
+    // MARK: Opening
+
+    /// True from when the app comes to the front until it goes to the background. Shortcuts, Siri and a reaction under a
+    /// notification start it without anybody opening it, and until somebody does it has nothing to fetch or register.
+    private(set) var isInFront = false
+    private var hasBeenInFront = false
+
+    /// Somebody opened the app, or came back to it.
+    func cameToFront() async {
+        isInFront = true
+        #if DEBUG
+        if hasBeenInFront { await joinedWhileAway() }
+        #endif
+        if !hasBeenInFront {
+            hasBeenInFront = true
+            telemetry.start()
+            // Whoever is signed in needs it only to look for pals, and that gets it ready itself.
+            if tokens.token() == nil { realApp?.prepare() }
+            // iOS kept its copies, unless the app was swiped away.
+            handOver?(queue.items)
+            Task { await resumeInvite() }
+        }
+        opened()
+        Task { await forgetDeletedAccounts() }
+        // They may have changed it in the iPhone's Settings, also before first run ends.
+        limitPoopingCheck()
+        if poopingOffer != nil { _ = await learnPings() }
+        guard isOnboarded else { return }
+        noteZone()
+        poopingLines.settle(at: now())
+        telemetry.sendKept()
+        Task {
+            await findIdeas()
+            // Something new that's on the wheel now has been seen, so another look would take it down in front of you.
+            if ideas?.page?.new == nil { await ideas?.refresh() }
+        }
+        await registerForPushIfAllowed()
+        // Pings may have just turned out to be off.
+        telemetry.sendKept()
+        await flushOutbox(force: true)
+        await refreshFeed()
+        #if DEBUG
+        tapNewestDrop()
+        await tapLatePing()
+        #endif
+        await refreshPals()
+        await syncLog()
+        await syncBowl()
     }
 
     // MARK: Errors
@@ -2056,15 +2875,16 @@ final class AppModel {
         guard log.entries.isEmpty else { return }
         let types: [PooType] = [.goodOl, .perfect, .coffee, .goodOl, .pizza, .giant, .goodOl, .beer, .perfect, .spicy, .goodOl, .gassy]
         let start = now()
+        var demo = GutLog()
         for day in 1..<30 {
             let type = types[day % types.count]
             let bristol: BristolType? = day % 3 == 0 ? (day % 2 == 0 ? .four : .three) : nil
-            log.add(GutLogEntry(type: type, at: start.addingTimeInterval(-Double(day) * 86_400 + 3600), bristol: bristol))
+            demo.add(GutLogEntry(type: type, at: start.addingTimeInterval(-Double(day) * 86_400 + 3600), bristol: bristol))
         }
         // London, mostly, and a trip to Paris.
-        for (index, entry) in log.entries.enumerated() { log.setSpot(index % 6 == 0 ? [48.86, 2.35] : index % 3 == 0 ? [51.45, -0.10] : [51.51, -0.13], on: entry.id) }
-        log.add(GutLogEntry(type: .watery, at: start.addingTimeInterval(-3 * 3600), bristol: .six))
-        saveLog()
+        for (index, entry) in demo.entries.enumerated() { demo.setSpot(index % 6 == 0 ? [48.86, 2.35] : index % 3 == 0 ? [51.45, -0.10] : [51.51, -0.13], on: entry.id) }
+        demo.add(GutLogEntry(type: .watery, at: start.addingTimeInterval(-3 * 3600), bristol: .six))
+        changeLog { [demo] log in demo.entries.forEach { log.add($0) } }
     }
 }
 

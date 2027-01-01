@@ -9,6 +9,12 @@ name: Two phones
 on:
   pull_request:
   workflow_dispatch:
+    inputs:
+      walk:
+        description: Which walk. api/README.md, "Two phones", says what each is for.
+        type: choice
+        options: [testInviter testJoiner, testForgetful testPalOfForgetful, testNoSignal testGetsItAnyway, testComesBack testLatePal, testSender testPingsOff, testFinder testFound]
+        default: testInviter testJoiner
 
 permissions:
   contents: read
@@ -36,14 +42,14 @@ jobs:
   walk:
     needs: ask
     if: ${{ !cancelled() && needs.ask.outputs.walk != 'no' }}
-    uses: ourostack/ouro-ui-apple/.github/workflows/two-phones.yml@2a48dde7d4c14207924e9087853a34640d2f0c01 # v1.18.0, and a second go when only the runner failed
+    uses: ourostack/ouro-ui-apple/.github/workflows/two-phones.yml@7f85e188b1555ffd5a668b601ce5c9d9f7d80148 # v1.27.0
     with:
-      tooling-ref: 2a48dde7d4c14207924e9087853a34640d2f0c01
+      tooling-ref: 7f85e188b1555ffd5a668b601ce5c9d9f7d80148
       name: Poopalz
       project: Poopalz.xcodeproj
       scheme: TwoPhones
-      phone-a: PoopalzTwoPhones/TwoPhones/testInviter
-      phone-b: PoopalzTwoPhones/TwoPhones/testJoiner
+      phone-a: PoopalzTwoPhones/TwoPhones/${{ fromJSON('{"testForgetful testPalOfForgetful":"testForgetful","testNoSignal testGetsItAnyway":"testNoSignal","testComesBack testLatePal":"testComesBack","testSender testPingsOff":"testSender","testFinder testFound":"testFinder"}')[inputs.walk] || 'testInviter' }}
+      phone-b: PoopalzTwoPhones/TwoPhones/${{ fromJSON('{"testForgetful testPalOfForgetful":"testPalOfForgetful","testNoSignal testGetsItAnyway":"testGetsItAnyway","testComesBack testLatePal":"testLatePal","testSender testPingsOff":"testPingsOff","testFinder testFound":"testFound"}')[inputs.walk] || 'testJoiner' }}
       prepare: |
         xcodegen generate
         # No install scripts: esbuild's swaps its launcher for the program itself, only to start faster, and on GitHub's
@@ -52,3 +58,26 @@ jobs:
       # The films of both phones on the live screen end up in the run's artifact, two-phones-Poopalz, in films/.
       backend: WALK_FILMS="$RUNNER_TEMP/two-phones/films" node scripts/walk-api.mjs
       backend-url: http://127.0.0.1:$OURO_BACKEND_PORT/ready
+
+  # A change to only the server can merge hours before this walk gets a Mac, and nobody looks at a merged pull request again.
+  tell:
+    name: Open an issue if it failed after the merge
+    needs: walk
+    # A walk that ran out of time counts as cancelled. A newer push cancels the whole run, so this doesn't start then.
+    if: ${{ !cancelled() && contains(fromJSON('["failure", "cancelled"]'), needs.walk.result) && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: { issues: write, pull-requests: read }
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          [ "$(gh pr view "$PR" --json state --jq .state)" = MERGED ] || { echo "#$PR isn't merged, so it shows there."; exit 0; }
+          title="The two-phone walk failed after #$PR merged"
+          said=$(gh issue list --state open --limit 200 --json title --jq '.[].title')
+          ! grep -qxF "$title" <<<"$said" || exit 0
+          printf '%s\n' "#$PR merged before [its two-phone walk]($RUN) finished, and then the walk failed or ran out of time. If the change is to blame, people have it already." "" "**Done when** the cause is known and the walk passes on \`main\`: \`gh workflow run two-phones.yml\` starts one." | gh issue create --title "$title" --label bug --body-file -

@@ -6,8 +6,11 @@ found a fault, five unexplained tries in a row, or app tests that failed twice, 
 somebody hears. None of it happens once a newer commit is getting a run of its own.
 
     again.py <owner/repo> <run id> <attempt>    needs main's history and tags: actions/checkout with fetch-depth: 0
+    again.py <owner/repo> out                   closes that issue once a build has every commit it names
+    again.py <owner/repo> ahead                 stops a run that has failed and only waits for Macs, when a newer commit waits behind it
 """
-import re, subprocess, sys
+import pathlib, re, subprocess, sys
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # python3 -I leaves this folder out.
 import pick, untested
 
 STUCK, UNEXPLAINED = "App changes are waiting for TestFlight", "Tests on main that failed and nobody knows why"
@@ -17,6 +20,8 @@ MACHINE = re.compile(r"##\[error\](.*?)\.? The runner failed, not the app")
 FAILED = re.compile(r": error: -\[([^\]]+)\] : (.*)")
 # Device Hub presses the hinge's buttons from outside the app.
 HINGE = re.compile(r'The posture driver (did not answer|could not do) "[^"]+"')
+# main()'s words for the commit that a stuck build stopped on.
+STOPPED_ON = re.compile(r"^(?:The Duo tour has failed \d+ times?|CI failed again) on ([0-9a-f]{7})\b", re.M)
 QUERY = "Timed out while evaluating UI query"
 
 
@@ -66,11 +71,18 @@ def tour_tries(repo, id, upto):
     return tries
 
 
+def open_issue(repo, title):
+    """Our open issue with this title and all we said in it, or (None, "")."""
+    said = next((i for i in pick.api(f"repos/{repo}/issues?state=open&creator=github-actions[bot]&per_page=100") if i["title"] == title), None)
+    if not said: return None, ""
+    comments = pick.api(f"repos/{repo}/issues/{said['number']}/comments?per_page=100")
+    return said, "\n".join([said["body"], *(c["body"] for c in comments if c["user"]["login"] == "github-actions[bot]")])
+
+
 def tell(repo, title, body, once):
     """Adds to this repository's open issue with this title, or opens one. once: words that are in it only if this was said already."""
-    said = next((i for i in pick.api(f"repos/{repo}/issues?state=open&creator=github-actions[bot]&per_page=100") if i["title"] == title), None)
+    said, all_of_it = open_issue(repo, title)
     if not said: print(gh("issue", "create", "-R", repo, "--title", title, "--body-file", "-", text=body)); return
-    all_of_it = said["body"] + "".join(c["body"] for c in pick.api(f"repos/{repo}/issues/{said['number']}/comments?per_page=100"))
     if once not in all_of_it: print(gh("issue", "comment", str(said["number"]), "-R", repo, "--body-file", "-", text=body))
 
 
@@ -85,6 +97,17 @@ def waiting(sha):
     return "\n".join(rows)
 
 
+def out(repo):
+    """Closes the issue about a stuck build once builds have every commit it names. Left open, the next one would only be a comment on it."""
+    said, all_of_it = open_issue(repo, STUCK)
+    if not said: return
+    builds = [subprocess.run(["git", "tag", "--list", "testflight/*", "--contains", sha, "--sort=v:refname"], capture_output=True, text=True).stdout.split()
+              for sha in set(STOPPED_ON.findall(all_of_it))]
+    if not builds or not all(builds): print(f"#{said['number']} still waits for a build."); return
+    first = max((b[0] for b in builds), key=lambda tag: int(tag.split("/")[1]))
+    print(gh("issue", "close", str(said["number"]), "-R", repo, "--comment", f"These changes are out: `{first}` was the first build with all of them."))
+
+
 def newer(repo, sha, half):
     """Does the newest commit on main get this half of CI for itself, now that it hasn't passed on sha?"""
     subprocess.run(["git", "fetch", "-q", "origin", "main"], check=True)
@@ -93,7 +116,31 @@ def newer(repo, sha, half):
     return bool(runs) and untested.needed([{"sha": sha, "passed": False, "again": False, "url": ""}], changed, half)[0] == "yes"
 
 
+def holds_up(jobs, newer):
+    """Can this unfinished run no longer lead to a build, while a newer commit waits for it to end? newer(half): does that
+    commit get this half of CI for itself? A tour that passed here still counts once the run is stopped (pick.halves)."""
+    if any(j["status"] == "in_progress" for j in jobs) or all(j["status"] == "completed" for j in jobs): return False
+    if not any(j["name"] == pick.PHONE and j["conclusion"] != "skipped" for j in jobs): return False
+    if not any(j["conclusion"] in ("failure", "timed_out") for j in jobs if not pick.is_tour(j) and j["name"] != pick.ASKS): return False
+    toured = any(pick.is_tour(j) and j["conclusion"] != "skipped" for j in jobs)
+    return newer(untested.PHONES) and (not toured or pick.verdict(jobs, True) == "passed" or newer(untested.TOUR))
+
+
+def ahead(repo):
+    """main's runs go one at a time, so one that failed early kept the next waiting for hours, for Macs it had no use for (#568)."""
+    runs = pick.runs_on_main(repo, "ci.yml", set(pick.git("rev-list", "origin/main")))
+    # A run that goes again queues apart, so it holds nothing up. One started by hand is for its pictures.
+    for r in runs[1:] if runs and runs[0]["status"] == "pending" else []:
+        if r["status"] not in ("queued", "in_progress") or r["run_attempt"] > 1 or r["event"] != "push": continue
+        jobs = pick.api(f"repos/{repo}/actions/runs/{r['id']}/jobs?per_page=100")["jobs"]
+        if holds_up(jobs, lambda half: newer(repo, r["head_sha"], half)):
+            print(gh("run", "cancel", str(r["id"]), "-R", repo) or f"Stopped {r['html_url']}: it had failed, and {runs[0]['head_sha'][:7]} was waiting for it."); return
+    print("No failed run holds up a newer one.")
+
+
 def main():
+    if sys.argv[2:] == ["out"]: out(sys.argv[1]); return
+    if sys.argv[2:] == ["ahead"]: ahead(sys.argv[1]); return
     repo, id, n = sys.argv[1], sys.argv[2], int(sys.argv[3])
     run = pick.api(f"repos/{repo}/actions/runs/{id}/attempts/{n}")
     sha, url = run["head_sha"], run["html_url"].split("/attempts/")[0]

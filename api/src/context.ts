@@ -1,5 +1,6 @@
 import type { Env } from "./env";
 import { ApiError, nowIso, sha256Hex } from "./http";
+import { ideasIds } from "./ideas";
 import { addOne } from "./telemetry";
 import { again, buildReactionPush, inTime, NEWS, patience, pauses, pushConfigured, sendPush, type Answer, type Device, type News, type PushMessage } from "./push";
 
@@ -39,7 +40,7 @@ export async function authenticate(c: Ctx): Promise<Account> {
 }
 
 const MISSED_FOR_MS = 2 * 86_400_000;
-/** "Tap to go back in" is no use to them long after the pal has left. */
+/** "See if they're still in there" is no use to them long after the pal has left. */
 const LATE_NEWS_FOR_MS = 3_600_000;
 
 /** Something `from` did, and who still has to hear. It's plain data, so `Unsent` can keep it while the database is down. */
@@ -102,7 +103,7 @@ export async function tell(c: Pick<Ctx, "env"> & Later, note: Note, late = false
   const until = patience();
   const { from, news, at } = note;
   const to = JSON.stringify(note.to);
-  const lookUp = (also = "") => `SELECT t.value AS account_id, d.apns_token, d.environment${also} FROM json_each(?1) t LEFT JOIN devices d ON d.account_id = t.value
+  const lookUp = (also = "") => `SELECT t.value AS account_id, d.apns_token, d.environment, d.keys${also} FROM json_each(?1) t LEFT JOIN devices d ON d.account_id = t.value
     WHERE t.value NOT IN (SELECT account_id FROM pals WHERE pal_id = ?2 AND muted = 1)`;
   const { dropId = null, type = null, invite = null } = note.messages[0].payload;
   const { results } = await inTime(until, () => again(async () => {
@@ -176,7 +177,7 @@ export async function tell(c: Pick<Ctx, "env"> & Later, note: Note, late = false
   return [...shownAgain, ...left.flat()];
 }
 
-interface Phone { account_id: string; apns_token: string | null; environment: Device["environment"] }
+interface Phone extends Pick<Device, "environment" | "keys"> { account_id: string; apns_token: string | null }
 /** How things are now: the words their poo has, and what they react with. */
 interface Since { words: string | null; emoji: string | null; picture: string | null; name: string }
 
@@ -310,5 +311,6 @@ export async function me(c: Ctx, account: Account) {
     findable: account.findable === 1,
     byPhone: !!kept && kept === signIns.filter((kind) => kind === "email" || kind === "phone").length,
     signIns,
+    ...await ideasIds(db, account.id),
   };
 }

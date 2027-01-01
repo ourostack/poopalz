@@ -1,12 +1,14 @@
 import OuroFeel
+import OuroFeelCore
 import XCTest
+import notify
 
 /// Ouro Feel on every main screen, on every pull request that changes the app, so before every TestFlight build. Each
 /// test runs one check on every screen; to add a screen, add it to `screens`.
 @MainActor
 final class FeelUITests: XCTestCase {
     /// What `-PoopalzTab` opens, and what shows once it has.
-    private static let screens = [("wheel", "wheel.drop"), ("dropped", "celebration.done"), ("feed", "feed.react"), ("pals", "pals.addButton"), ("me", "me.count"), ("settings", "me.telemetry")]
+    private static let screens = [("wheel", "wheel.drop"), ("dropped", "celebration.done"), ("feed", "feed.react"), ("pals", "pals.addButton"), ("me", "me.count"), ("settings", "me.telemetry"), ("pooping", "pooping.try"), ("ideas", "Your idea")]
 
     private func onEveryScreen(except skipped: Set<String> = [], adding arguments: [String] = [], picture: Bool = false, _ check: (OuroFeel) -> Void) {
         continueAfterFailure = true
@@ -14,7 +16,7 @@ final class FeelUITests: XCTestCase {
             XCTContext.runActivity(named: tab) { _ in
                 let app = XCUIApplication()
                 app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES",
-                                       "-PoopalzSeedPals", "YES", "-PoopalzSeedLog", "YES", "-PoopalzTab", ["dropped": "wheel", "settings": "me"][tab] ?? tab] + arguments
+                                       "-PoopalzSeedPals", "YES", "-PoopalzSeedLog", "YES", "-PoopalzTab", ["dropped": "wheel", "settings": "me", "pooping": "me", "ideas": "me"][tab] ?? tab] + arguments
                 app.launch()
                 // The loo, which covers the wheel once you've dropped.
                 if tab == "dropped" {
@@ -30,6 +32,14 @@ final class FeelUITests: XCTestCase {
                     guard app.descendants(matching: .any)[landmark].firstMatch.waitForExistence(timeout: patience) else { return XCTFail("Settings didn't open in \(Int(patience)) s") }
                     XCTAssertLessThan(Date().timeIntervalSince(tapped), 15, "Settings froze as it opened")
                 }
+                if tab == "pooping" {
+                    XCTAssertTrue(app.buttons["me.settings"].waitForExistence(timeout: patience), "Me didn't open")
+                    app.buttons["me.settings"].tap()
+                    XCTAssertTrue(app.buttons["settings.pooping"].waitForExistence(timeout: patience), "Settings has no row for it")
+                    waitUntilStill(app.buttons["settings.pooping"])
+                    app.buttons["settings.pooping"].tap()
+                }
+                if tab == "ideas" { openTheIdeaBoard(in: app) }
                 XCTAssertTrue(app.descendants(matching: .any)[landmark].firstMatch.waitForExistence(timeout: patience), "\(tab) didn't open")
                 // By name alone: on the iPhone Duo's cover the tabs are plain buttons, with no tab bar around them.
                 XCTAssertTrue(app.buttons["Me"].firstMatch.waitForExistence(timeout: 10), "\(tab) has no tabs")
@@ -97,6 +107,24 @@ final class FeelUITests: XCTestCase {
         sleep(1)
         XCTAssertLessThan(title.frame.minY, half - 100, "the sources weren't pulled up")
         look(app, at: title, "sources")
+    }
+    /// The note about PostHog, which only somebody who joined before it sees. Once answered, it's gone.
+    func testTheNoteAboutPostHogReadsWell() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", "feed", "-PoopalzUntold", "YES"]
+        app.launch()
+        let fine = app.buttons["feed.postHog.ok"]
+        XCTAssertTrue(fine.waitForExistence(timeout: patience), "no note")
+        waitUntilStill(fine)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "note-posthog"
+        shot.lifetime = .keepAlways
+        add(shot)
+        let feel = OuroFeel(app)
+        feel.expect(feel.look())
+        fine.tap()
+        XCTAssertTrue(fine.waitForNonExistence(timeout: patience), "still there once answered")
     }
     /// The same before you're signed in, up to a sign-in that fails: an error is where a program's own words get out.
     func testFirstRunReadsWell() {
@@ -300,6 +328,32 @@ final class FeelUITests: XCTestCase {
             feel.expect(feel.nothingOpensUnasked())
         }
     }
+    /// Before the server has answered, on a first launch and on one that remembers the last.
+    func testItSaysOnlyWhatItKnows() {
+        continueAfterFailure = true
+        for (tab, answer) in [("feed", "feed.react"), ("pals", "pals.more"), ("wheel", "")] {
+            for (when, kept) in [("a first launch", ["-PoopalzReset", "YES"]), ("a remembered launch", [])] {
+                XCTContext.runActivity(named: "\(tab), \(when)") { _ in
+                    let app = XCUIApplication()
+                    app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", tab, "-PoopalzHoldAnswers", "YES"] + kept
+                    app.launch()
+                    XCTAssertTrue(app.buttons["Me"].firstMatch.waitForExistence(timeout: patience), "\(tab) didn't open")
+                    XCTAssertFalse(app.staticTexts["Pooping is better with pals"].exists, "it says you have no pals before it knows")
+                    let feel = OuroFeel(app)
+                    let known = feel.record(feel.saysOnlyWhatItKnows(when: "\(tab), \(when)") {
+                        // A remembered launch draws its saved pals before any answer, so the app says when it let them go.
+                        let went = XCTDarwinNotificationExpectation(notificationName: "com.poopalz.answersWent")
+                        notify_post("com.poopalz.letAnswersGo")
+                        guard XCTWaiter().wait(for: [went], timeout: patience) == .completed else { return false }
+                        return answer.isEmpty || app.descendants(matching: .any)[answer].firstMatch.waitForExistence(timeout: patience)
+                    }, name: "says only what it knows, \(tab), \(when)")
+                    // Whoever reads the report judges what it finds, but it has to have looked.
+                    XCTAssertFalse(known.findings.contains(where: \.unchecked), known.text)
+                    print("FEEL: \(tab), \(when), says only what it knows: \(known.text)")
+                }
+            }
+        }
+    }
     /// Changing your mind halfway never makes anything jump: the reactions put away as they fan out go back from where they
     /// are, and a loo flushed as it slides in still slides in.
     func testMovementsCarryOn() {
@@ -318,6 +372,27 @@ final class FeelUITests: XCTestCase {
                 _ = app.descendants(matching: .any)[thing].firstMatch.waitForNonExistence(timeout: patience)
                 start.tap()
             })
+        }
+    }
+    /// The wheel's poo moves from one kind to the next (Ari's phone, 2026-12-29: he was one kind in this frame and another in the
+    /// next). The other tabs have no picture that becomes another.
+    func testOnePictureMovesOnToTheNext() {
+        continueAfterFailure = true
+        let app = XCUIApplication()
+        app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", "wheel"]
+        app.launchEnvironment = OuroFeel.injectedRecorderEnvironment ?? [:]
+        app.launch()
+        let feel = OuroFeel(app), wheel = app.otherElements["wheel"].firstMatch
+        guard app.buttons["wheel.drop"].waitForExistence(timeout: patience) else { return XCTFail("the wheel didn't open, so it wasn't checked") }
+        sleep(3)
+        XCTContext.runActivity(named: "turned by itself") { _ in feel.expect(feel.picturesMoveOn()) }
+        for side in [0.11, 0.89] {
+            XCTContext.runActivity(named: "turned by a tap, \(side)") { _ in
+                // He fidgets, so the film alone can't say that the wheel turned.
+                let kind = wheel.value as? String
+                feel.expect(feel.picturesMoveOn(takes: 3) { wheel.coordinate(withNormalizedOffset: CGVector(dx: side, dy: 0.5)).tap() })
+                XCTAssertNotEqual(wheel.value as? String, kind, "the tap didn't turn the wheel, so nothing was checked")
+            }
         }
     }
     /// Watches once the app has finished fading in from launch, which a slow simulator can stretch (CI run 51278071219). A

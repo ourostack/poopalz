@@ -92,6 +92,7 @@ const EVENTS: Array<{ what: string; route: string; before?: (ari: TestAccount, s
 
 /** Routes that change something but tell nobody, each on purpose. */
 const QUIET = [
+  "POST /v1/ideas/news", // the idea board's own news, in ideas.test.ts
   "POST /v1/app/challenge", "POST /v1/app/keys", // showing it's the real app
   "POST /v1/signin", "POST /v1/signin/code", "POST /v1/signin/email", "DELETE /v1/session", "POST /v1/accounts", "PATCH /v1/me", "DELETE /v1/me", "PUT /v1/log", "DELETE /v1/log",
   "POST /v1/devices", "DELETE /v1/devices/:id", "POST /v1/invites", "POST /v1/invites/:id/sent", "DELETE /v1/invites/:id", "POST /v1/me/invite-code",
@@ -100,6 +101,7 @@ const QUIET = [
   "PATCH /v1/pals/:id", "DELETE /v1/pals/:id", "POST /v1/blocks", // muting, removing and blocking
   "POST /v1/events", "POST /v1/diagnostics", "DELETE /v1/drops/:id/reactions", "DELETE /v1/drops/:id/play",
   "DELETE /v1/drops/:id", // taking one back
+  "PATCH /v1/drops/:id", // correcting when one was
   "PUT /v1/bowl/key", // a key for pals to lock things with
   "POST /v1/waiting/seen", // you've seen what they left while you were gone
   "POST /v1/drops/:id/pictures", // the reaction it goes on is what they hear about
@@ -401,6 +403,21 @@ describe("what a phone missed", () => {
     await allowPushes(ari);
     expect(sent).toHaveLength(1);
     expect(await waiting(ari)).toBe(0);
+  });
+
+  it("how a 🚨 ended takes its place, though the phone says when the 🚨 was", async () => {
+    const [ari, sam] = [await account("Ari"), await account("Sam")];
+    await palUp(ari, sam);
+    await allowPushes(ari);
+    const at = new Date(Date.now() - 1000).toISOString();
+    await unheard(ari, async () => {
+      const brewing = await drop(sam, "warning", "all", pushEnv);
+      await post(ari, `/v1/drops/${brewing.id}/reactions`, { emoji: "🙌" });
+      await post(sam, "/v1/drops", { type: "stanky", to: [], line: 0, brewed: brewing.id, at, loo: "anyone" });
+    });
+    sent = [];
+    await allowPushes(ari);
+    expect(sent).toEqual([expect.stringContaining("Sam has cleared the room")]);
   });
 
   it.each([["nobody has answered", 1], ["they said yes", 0], ["they said no", 0]])("about somebody they invited signing up, when %s", async (when, times) => {
