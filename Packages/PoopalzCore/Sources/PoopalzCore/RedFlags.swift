@@ -41,3 +41,14 @@ public enum RedFlag: Equatable, Sendable, Hashable {
         return nil
     }
 }
+
+extension RedFlag {
+    /// The source behind the nudge.
+    public var source: HealthSource {
+        switch self {
+        case .noticed(.pale): .paleStool
+        case .noticed: .bleeding
+        case .persistentChange: .warningSigns
+        }
+    }
+}
