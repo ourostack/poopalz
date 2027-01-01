@@ -4,6 +4,8 @@ import Darwin
 import Android
 #elseif canImport(Glibc)
 import Glibc
+#elseif canImport(WASILibc)
+import WASILibc
 #endif
 
 /// How one kind becomes the next. Whatever changes on stage sets off from what's on screen at that moment, so nothing cuts, even

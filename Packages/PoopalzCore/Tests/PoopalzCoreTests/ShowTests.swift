@@ -1,5 +1,5 @@
 import Testing
-@testable import PoopalzCore
+@testable import PoopalzRules
 
 /// The show, played without drawing it.
 struct ShowTests {
