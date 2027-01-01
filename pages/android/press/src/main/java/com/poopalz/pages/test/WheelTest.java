@@ -60,6 +60,13 @@ public class WheelTest {
             phone.executeShellCommand("am start -W -a android.intent.action.VIEW -d poopalz-pages://open/drop com.poopalz.pages");
             see("To all 2 pals");
             picture(look);
+            // He wakes, moves and says things, and is still there after a poke and a pull.
+            phone.wait(Until.hasObject(By.descStartsWith("Your poo")), 10_000);
+            Rect him = phone.findObject(By.descStartsWith("Your poo")).getVisibleBounds();
+            phone.click(him.centerX(), him.centerY());
+            picture(look + "-poked");
+            phone.swipe(him.centerX(), him.centerY(), him.centerX() + him.width() / 4, him.centerY(), 30);
+            assertTrue("he left", phone.wait(Until.hasObject(By.descStartsWith("Your poo")), 10_000));
             // By its inner edge, where a square middle would reach.
             Point inner = at(-5, 0.33);
             phone.click(inner.x, inner.y);
@@ -83,6 +90,21 @@ public class WheelTest {
             phone.findObject(By.desc("Send, with #stanky")).click();
             see("Flush 🚽");
             // The app counts a start soon after the last as a bad one, and won't open after two, so the next is a new install.
+            phone.executeShellCommand("pm clear com.poopalz.pages");
+        }
+    }
+
+    @Test
+    public void standingStill() throws Exception {
+        phone.executeShellCommand("settings put global animator_duration_scale 0");
+        try {
+            phone.executeShellCommand("cmd uimode night no");
+            phone.executeShellCommand("am start -W -a android.intent.action.VIEW -d poopalz-pages://open/drop com.poopalz.pages");
+            see("To all 2 pals");
+            assertTrue("he isn't there", phone.wait(Until.hasObject(By.descStartsWith("Your poo")), 10_000));
+            picture("still-light");
+        } finally {
+            phone.executeShellCommand("settings put global animator_duration_scale 1");
             phone.executeShellCommand("pm clear com.poopalz.pages");
         }
     }

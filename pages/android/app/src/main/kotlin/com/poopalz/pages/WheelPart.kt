@@ -12,6 +12,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -71,6 +72,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.min
@@ -81,6 +83,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.max
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -97,7 +100,7 @@ fun appParts(context: Context): Map<String, OuroAppPart> {
         fun words(name: String) = props[name] as? String ?: ""
         fun list(name: String) = (props[name] as? List<*>).orEmpty().filterIsInstance<String>()
         Wheel(
-            words("label"), list("options"), list("names"), list("marks"), list("tags"), list("fills"), words("chosen"), words("action"), props["prompt"] as? String, Modifier.focusRequester(focus),
+            words("label"), list("options"), list("names"), list("marks"), list("tags"), list("fills"), words("chosen"), words("action"), props["prompt"] as? String, props["poo"] as? String, props["alone"] == true, Modifier.focusRequester(focus),
             onPick = { send("pick", mapOf("option" to it)) }, onSend = { send("send") },
         )
     })
@@ -114,6 +117,7 @@ private fun plain(value: Any): Any = when (value) {
 private val cream = Color(0xFFFCF5EB)
 private val teal = Color(0xFF61AFAE)
 private val brown = Color(0xFF71421D)
+private val tan = Color(0xFFD9A272)
 
 /** The ring's edges and the middle's, of the 200 from the centre that the wheel has. */
 private const val OUTER = 188f
@@ -136,11 +140,16 @@ private class Turner(private val options: List<String>, chosen: String, private 
     /** The middle waits for a pick, so choosing the one it's on is one too. */
     var waits = false
     var onPick: (String) -> Unit = {}
+    /** Who's in the middle and sees it turn. */
+    var poo: OnStage? = null
     private var moving: Job? = null
     private var picked = chosen
 
     /** What the app has been told and hasn't said back. */
     private val told = mutableListOf<String>()
+
+    /** The kind a ring turned this far is on. */
+    fun kind(at: Double = rotation) = options[OuroTurn.onTop(at, count)]
 
     fun hear(chosen: String) {
         // An answer to an earlier turn doesn't turn it back.
@@ -157,12 +166,17 @@ private class Turner(private val options: List<String>, chosen: String, private 
 
     fun land(angle: Double, at: Double) {
         halt()
+        poo?.tell("touch")
         rest = null
         held = OuroTurn.grab(rotation, angle, at)
     }
 
     fun follow(angle: Double, at: Double) {
-        held = held?.let { OuroTurn.follow(it, angle, at) }?.also { rotation = it.rotation }
+        val turning = OuroTurn.follow(held ?: return, angle, at)
+        val by = turning.rotation - rotation
+        held = turning
+        rotation = turning.rotation
+        poo?.turn(kind(), by, turning.speed)
     }
 
     fun tap(angle: Double) {
@@ -176,7 +190,12 @@ private class Turner(private val options: List<String>, chosen: String, private 
         val end = OuroTurn.release(turning, at, count, reduced)
         if (end.coastFor == 0.0) return settle(end.rest, means = true)
         isCoasting = true
-        run(end.coastFor, { OuroTurn.coast(turning, it) }) { settle(end.rest, means = true) }
+        val rules = OuroTurn.defaults
+        val speed = turning.speed.coerceIn(-rules.fastest, rules.fastest)
+        val coast = { time: Double ->
+            OuroTurn.coast(turning, time).also { poo?.turn(kind(it), it - rotation, speed * rules.friction.pow(time)) }
+        }
+        run(end.coastFor, coast) { settle(end.rest, means = true) }
     }
 
     fun stop() {
@@ -185,6 +204,12 @@ private class Turner(private val options: List<String>, chosen: String, private 
     }
 
     fun go(index: Int) = settle(OuroTurn.stopFor(Math.floorMod(index, count), rest ?: rotation, count), means = true)
+
+    /** By a key or a screen reader, with no finger on it. */
+    fun move(index: Int) {
+        poo?.tell("touch")
+        go(index)
+    }
 
     private fun halt() {
         moving?.cancel()
@@ -197,7 +222,8 @@ private class Turner(private val options: List<String>, chosen: String, private 
         val from = rotation
         val eases = reduced
         rest = to
-        val option = options[OuroTurn.onTop(to, count)]
+        val option = kind(to)
+        poo?.settle(option)
         if (tells && option != picked) told += option
         if (tells && (option != picked || means && waits)) onPick(option)
         picked = option
@@ -231,13 +257,15 @@ private class Turner(private val options: List<String>, chosen: String, private 
 @Composable
 private fun Wheel(
     label: String, options: List<String>, names: List<String>, marks: List<String>, tags: List<String>, fills: List<String>, chosen: String, action: String, prompt: String?,
-    modifier: Modifier, onPick: (String) -> Unit, onSend: () -> Unit,
+    poo: String?, alone: Boolean, modifier: Modifier, onPick: (String) -> Unit, onSend: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val turner = remember(options) { Turner(options, chosen, scope) }
     turner.reduced = Ouro.look.reduceMotion
     turner.waits = prompt != null
     turner.onPick = onPick
+    val stage = if (poo == null) null else rememberPoo(poo, alone) { turner.kind() }
+    turner.poo = stage
     val send by rememberUpdatedState(onSend)
     LaunchedEffect(turner, chosen) { turner.hear(chosen) }
     val top = turner.top
@@ -255,82 +283,86 @@ private fun Wheel(
     }
 
     val room = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } / 2
-    BoxWithConstraints(Modifier.fillMaxWidth(), Alignment.Center) {
-        val side = min(maxWidth, min(400.dp, room))
-        val unit = side / 400
-        Box(Modifier.size(side), Alignment.Center) {
-            val interaction = remember { MutableInteractionSource() }
-            val focused by interaction.collectIsFocusedAsState()
-            Box(
-                modifier
-                    .size(side)
-                    .onKeyEvent { event ->
-                        if (event.type != KeyEventType.KeyDown || turner.held != null) return@onKeyEvent false
-                        when (event.key) {
-                            Key.DirectionRight, Key.DirectionUp -> turner.go(top + 1)
-                            Key.DirectionLeft, Key.DirectionDown -> turner.go(top - 1)
-                            Key.Enter, Key.Spacebar, Key.DirectionCenter -> if (prompt != null) turner.go(top) else return@onKeyEvent false
-                            else -> return@onKeyEvent false
-                        }
-                        true
-                    }
-                    .focusable(interactionSource = interaction)
-                    .clearAndSetSemantics {
-                        contentDescription = label
-                        stateDescription = names[top]
-                        // One past each end, so TalkBack offers both ways from every kind: a wheel goes round.
-                        progressBarRangeInfo = ProgressBarRangeInfo(top.toFloat(), -1f..options.size.toFloat(), options.size)
-                        setProgress { to ->
-                            if (to.isNaN() || turner.held != null) return@setProgress false
-                            turner.go(to.roundToInt())
+    Column {
+        if (stage != null) Bubble(stage)
+        BoxWithConstraints(Modifier.fillMaxWidth(), Alignment.Center) {
+            val side = min(maxWidth, min(400.dp, room))
+            val unit = side / 400
+            Box(Modifier.size(side), Alignment.Center) {
+                val interaction = remember { MutableInteractionSource() }
+                val focused by interaction.collectIsFocusedAsState()
+                Box(
+                    modifier
+                        .size(side)
+                        .onKeyEvent { event ->
+                            if (event.type != KeyEventType.KeyDown || turner.held != null) return@onKeyEvent false
+                            when (event.key) {
+                                Key.DirectionRight, Key.DirectionUp -> turner.move(top + 1)
+                                Key.DirectionLeft, Key.DirectionDown -> turner.move(top - 1)
+                                Key.Enter, Key.Spacebar, Key.DirectionCenter -> if (prompt != null) turner.go(top) else return@onKeyEvent false
+                                else -> return@onKeyEvent false
+                            }
                             true
                         }
-                        if (prompt != null) onClick("Pick ${names[top]}") { turner.go(top); true }
-                    }
-                    .pointerInput(turner) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown()
-                            val centre = Offset(size.width / 2f, size.height / 2f)
-                            fun angle(at: Offset) = OuroTurn.angleOf((at.x - centre.x).toDouble(), (at.y - centre.y).toDouble())
-                            if ((down.position - centre).getDistance() > centre.x) return@awaitEachGesture
-                            down.consume()
-                            turner.land(angle(down.position), down.uptimeMillis / 1000.0)
-                            var was = down.position
-                            var moved = 0f
-                            var over = false
-                            try {
-                                while (!over) {
-                                    val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
-                                    if (change == null || change.isConsumed) break
-                                    change.consume()
-                                    val at = change.uptimeMillis / 1000.0
-                                    if (!change.pressed) {
-                                        over = true
-                                        when {
-                                            moved / density >= OuroTurn.defaults.tapWithin -> turner.lift(at)
-                                            // The gap round the middle is nobody's, and the nearest kind to it is anybody's guess.
-                                            (change.position - centre).getDistance() < centre.x * INNER / 200 -> turner.stop()
-                                            else -> turner.tap(angle(change.position))
-                                        }
-                                    } else if (change.position != was) {
-                                        // Another finger's report says nothing of this one, and would make a held finger look like a flick.
-                                        was = change.position
-                                        moved = max(moved, (was - down.position).getDistance())
-                                        turner.follow(angle(was), at)
-                                    }
-                                }
-                            } finally {
-                                if (!over) turner.stop()
+                        .focusable(interactionSource = interaction)
+                        .clearAndSetSemantics {
+                            contentDescription = label
+                            stateDescription = names[top]
+                            // One past each end, so TalkBack offers both ways from every kind: a wheel goes round.
+                            progressBarRangeInfo = ProgressBarRangeInfo(top.toFloat(), -1f..options.size.toFloat(), options.size)
+                            setProgress { to ->
+                                if (to.isNaN() || turner.held != null) return@setProgress false
+                                turner.move(to.roundToInt())
+                                true
                             }
+                            if (prompt != null) onClick("Pick ${names[top]}") { turner.go(top); true }
                         }
-                    },
-                Alignment.Center,
-            ) {
-                Box(Modifier.size(unit * 384).shadow(8.dp, CircleShape, ambientColor = brown, spotColor = brown).background(cream, CircleShape))
-                if (focused) Box(Modifier.size(side).border(3.dp, Ouro.look.colors.foreground, CircleShape))
-                Ring(turner, marks, fills, top, side)
+                        .pointerInput(turner) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown()
+                                val centre = Offset(size.width / 2f, size.height / 2f)
+                                fun angle(at: Offset) = OuroTurn.angleOf((at.x - centre.x).toDouble(), (at.y - centre.y).toDouble())
+                                if ((down.position - centre).getDistance() > centre.x) return@awaitEachGesture
+                                down.consume()
+                                turner.land(angle(down.position), down.uptimeMillis / 1000.0)
+                                var was = down.position
+                                var moved = 0f
+                                var over = false
+                                try {
+                                    while (!over) {
+                                        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
+                                        if (change == null || change.isConsumed) break
+                                        change.consume()
+                                        val at = change.uptimeMillis / 1000.0
+                                        if (!change.pressed) {
+                                            over = true
+                                            when {
+                                                moved / density >= OuroTurn.defaults.tapWithin -> turner.lift(at)
+                                                // The gap round the middle is nobody's, and the nearest kind to it is anybody's guess.
+                                                (change.position - centre).getDistance() < centre.x * INNER / 200 -> turner.stop()
+                                                else -> turner.tap(angle(change.position))
+                                            }
+                                        } else if (change.position != was) {
+                                            // Another finger's report says nothing of this one, and would make a held finger look like a flick.
+                                            was = change.position
+                                            moved = max(moved, (was - down.position).getDistance())
+                                            turner.follow(angle(was), at)
+                                        }
+                                    }
+                                } finally {
+                                    if (!over) turner.stop()
+                                }
+                            }
+                        },
+                    Alignment.Center,
+                ) {
+                    Box(Modifier.size(unit * 384).shadow(8.dp, CircleShape, ambientColor = brown, spotColor = brown).background(cream, CircleShape))
+                    if (focused) Box(Modifier.size(side).border(3.dp, Ouro.look.colors.foreground, CircleShape))
+                    Ring(turner, marks, fills, top, side)
+                }
+                if (stage != null) PooWindow(stage, unit)
+                Middle(marks[top], tags[top], action, prompt, stage != null, unit, ::land) { if (turner.held == null) send() }
             }
-            Middle(marks[top], tags[top], action, prompt, unit, ::land) { if (turner.held == null) send() }
         }
     }
 }
@@ -380,7 +412,7 @@ private fun Mark(words: String, size: Dp, modifier: Modifier = Modifier, style: 
     BasicText(words, modifier, style.copy(fontSize = with(LocalDensity.current) { size.toSp() }), maxLines = 1, softWrap = false)
 
 @Composable
-private fun Middle(mark: String, tag: String, action: String, prompt: String?, unit: Dp, onLand: () -> Boolean, onPress: () -> Unit) {
+private fun Middle(mark: String, tag: String, action: String, prompt: String?, isPill: Boolean, unit: Dp, onLand: () -> Boolean, onPress: () -> Unit) {
     val land by rememberUpdatedState(onLand)
     val press by rememberUpdatedState { if (prompt == null) onPress() }
     // What the key that's down did when it went down.
@@ -391,11 +423,13 @@ private fun Middle(mark: String, tag: String, action: String, prompt: String?, u
     val ring = Ouro.look.colors.foreground
     // For the size of text somebody chose. Any bigger and they spill out of the disc.
     val grows = LocalDensity.current.fontScale.coerceIn(1f, 1.5f)
+    val dark = isSystemInDarkTheme()
+    val high = (unit * 57).coerceIn(44.dp, 50.dp)
     Box(
-        Modifier
-            .size(unit * (2 * MIDDLE))
+        // Across the bottom of his window, so the rest of it is his to be poked in.
+        (if (isPill) Modifier.offset(y = unit * 123 - high / 2).size(unit * 168, high) else Modifier.size(unit * (2 * MIDDLE)))
             .graphicsLayer { scaleX = if (isDown && prompt == null) 0.97f else 1f; scaleY = scaleX }
-            .drawBehind {
+            .then(if (isPill) Modifier.shadow(3.dp, CircleShape).background(if (dark) tan else brown) else Modifier.drawBehind {
                 val one = size.width / (2 * MIDDLE)
                 fun x(at: Float) = center.x + at * one
                 fun y(at: Float) = center.y + at * one
@@ -408,7 +442,7 @@ private fun Middle(mark: String, tag: String, action: String, prompt: String?, u
                 }
                 drawPath(drop, teal)
                 drawPath(drop, if (focused) ring else cream, style = Stroke(6 * one, join = StrokeJoin.Round))
-            }
+            })
             // Round to a finger too, so the ring gets the taps at its corners.
             .clip(CircleShape)
             .onKeyEvent { event ->
@@ -420,6 +454,7 @@ private fun Middle(mark: String, tag: String, action: String, prompt: String?, u
                 }
                 presses
             }
+            .then(if (isPill && focused) Modifier.border(3.dp, ring, CircleShape) else Modifier)
             .focusable(interactionSource = interaction)
             .clearAndSetSemantics {
                 contentDescription = prompt ?: "$action, with $tag"
@@ -452,6 +487,11 @@ private fun Middle(mark: String, tag: String, action: String, prompt: String?, u
             },
         Alignment.Center,
     ) {
+        if (isPill) return@Box Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            val ink = if (dark) Color(0xFF1E140E) else cream
+            Mark(action, (unit * 21).coerceIn(14.dp, 17.dp), style = TextStyle(color = ink, fontWeight = FontWeight.ExtraBold))
+            Mark(tag, (unit * 16).coerceIn(11.dp, 13.dp), style = TextStyle(color = ink, fontWeight = FontWeight.Bold))
+        }
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(unit * 2)) {
             val says = prompt ?: tag
             if (prompt == null) Mark(mark, unit * 48)
