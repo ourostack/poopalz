@@ -26,7 +26,8 @@ import UserNotifications
             if await center.notificationSettings().authorizationStatus == .notDetermined {
                 _ = try? await center.requestAuthorization(options: [.alert, .badge, .sound])
             } else { try await open(UIApplication.openNotificationSettingsURLString) }
-        case "try": guard await ask() else { throw OuroAppFailure.refused }
+        // If pings went off meanwhile, the answer says so.
+        case "try": _ = await ask()
         case "add": try await open(readyMade)
         case "run": try await open(run)
         case "shortcuts": try await open("shortcuts://")
@@ -74,14 +75,18 @@ import UserNotifications
         center.delegate = taps
     }
 
-    private final class Taps: NSObject, UNUserNotificationCenterDelegate {
-        @MainActor var open: (URL) -> Void = { _ in }
+    /// The forms with handlers, because the async ones call UIKit's off the main thread, and it crashes.
+    @MainActor private final class Taps: NSObject, UNUserNotificationCenterDelegate {
+        var open: (URL) -> Void = { _ in }
 
         // It drops down over Poopalz too, for "Try it now".
-        func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions { [.banner, .list] }
+        nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler done: @escaping @Sendable (UNNotificationPresentationOptions) -> Void) { done([.banner, .list]) }
 
-        func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-            await MainActor.run { open(URL(string: "poopalz-pages://open/drop")!) }
+        nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler done: @escaping @Sendable () -> Void) {
+            Task { @MainActor in
+                open(URL(string: "poopalz-pages://open/drop")!)
+                done()
+            }
         }
     }
 }

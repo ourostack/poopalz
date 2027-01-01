@@ -89,12 +89,14 @@ struct PoopingAsk: Page {
         case .failed:
             if what == "add" { adding = false }
             if what == "ran" { run = .quiet }
-            stuck = ["add", "run", "shortcuts", "pings", "try"].contains(what)
+            stuck = ["add", "run", "shortcuts", "pings"].contains(what)
         case .bytes, .response: break
         }
         // First run has nothing to offer here, or not any more.
         let offers = dropDown?.offersPooping(isNew: true, hasReadyMade: hasReadyMade) ?? true
         if isFirstRun, isElsewhere || !offers { next = .back() }
+        // They may have left with iOS's question up, and then this answer is older than what the page heard on coming back.
+        if what == "pings", case .value = outcome { return ask("look") }
         return nil
     }
 

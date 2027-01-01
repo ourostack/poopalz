@@ -25,6 +25,7 @@ import XCTest
         question.tap()
         // Its page is the wheel's, whoever has drawn it by now.
         XCTAssertTrue(app.staticTexts["A nudge while you scroll"].waitForNonExistence(timeout: 30), "the tap stayed on the page")
+        XCTAssertEqual(app.state, .runningForeground, "the tap closed the app")
     }
 
     private func see(_ element: XCUIElement) {

@@ -55,6 +55,17 @@ import Testing
         #expect(buttons(page).contains("Try it now"))
     }
 
+    @Test func itLooksAgainOnceTheyveAnsweredThePhonesQuestion() {
+        var page = opened()
+        answer(&page, .neverAsked)
+        let pings = press(&page, "pooping-pings"), back = shown(&page)
+        answer(&page, .neverAsked, job: back)
+        let look = answer(&page, .shows, job: pings)
+        #expect(does(look) == "look")
+        answer(&page, .shows, job: look)
+        #expect(buttons(page).contains("Try it now"))
+    }
+
     @Test func itSaysSoWhenShortcutsDoesntOpen() {
         var page = opened()
         answer(&page, .shows)
@@ -119,10 +130,10 @@ import Testing
 
     private func press(_ page: inout PoopingAsk, _ id: String) -> Job? { page.hear(Event(id: id, name: "press"), now: now) }
 
-    private func answer(_ page: inout PoopingAsk, _ dropDown: PingsDropDown, readyMade: Bool = true, job: Job? = nil, showed: Bool? = nil) {
+    @discardableResult private func answer(_ page: inout PoopingAsk, _ dropDown: PingsDropDown, readyMade: Bool = true, job: Job? = nil, showed: Bool? = nil) -> Job? {
         var said: [String: Value] = ["dropDown": .text(dropDown.rawValue), "readyMade": .flag(readyMade)]
         if let showed { said["showed"] = .flag(showed) }
-        _ = page.answer(job?.id ?? "1 look", .value(.fields(said), bytes: []), now: now)
+        return page.answer(job?.id ?? "1 look", .value(.fields(said), bytes: []), now: now)
     }
 
     private func does(_ job: Job?) -> String? { if case .ask("App.Pooping", let input, _)? = job?.work { input["do"]?.text } else { nil } }
