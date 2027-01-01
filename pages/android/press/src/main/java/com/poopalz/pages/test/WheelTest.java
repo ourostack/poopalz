@@ -13,6 +13,8 @@ import androidx.test.uiautomator.Until;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
+import java.util.regex.Pattern;
+
 @RunWith(AndroidJUnit4.class)
 public class WheelTest {
     private final UiDevice phone = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation());
@@ -89,13 +91,23 @@ public class WheelTest {
             for (int tries = 0; tries < 6 && !phone.hasObject(By.desc("Send, with #stanky")); tries++) phone.swipe(20, phone.getDisplayHeight() * 2 / 5, 20, phone.getDisplayHeight() * 3 / 5, 20);
             sees("Send, with #stanky");
             phone.findObject(By.desc("Send, with #stanky")).click();
-            see("Flush 🚽");
+            press("Flush 🚽");
+            see("Want to know when your pals poo?");
+            see("Not now");
+            picture(look + "-pings");
+            press("Yes, ping me");
+            assertTrue("Android never asked", phone.wait(Until.hasObject(By.res(Pattern.compile(".*:id/permission_allow_button"))), 30_000));
+            phone.findObject(By.res(Pattern.compile(".*:id/permission_allow_button"))).click();
+            assertTrue("the question stayed", phone.wait(Until.gone(By.text("Want to know when your pals poo?")), 30_000));
+            assertTrue("never asked how it was", phone.wait(Until.hasObject(By.textStartsWith("How was the one")), 30_000));
             // Opened again by a link that names a kind, it still knows the last line sent.
             Thread.sleep(1000);
             phone.executeShellCommand("am force-stop com.poopalz.pages");
-            phone.executeShellCommand("am start -W -a android.intent.action.VIEW -d poopalz-pages://open/drop?kind=stanky com.poopalz.pages");
+            phone.executeShellCommand("am start -W -a android.intent.action.VIEW -d poopalz-pages://open/drop?kind=stanky&idea=yours com.poopalz.pages");
             sees("Send, with #stanky");
             see("“🦨 A skunk just complimented Sam.\u00a0😷”");
+            see("Your idea: a poo with a little hat");
+            picture(look + "-idea");
             // The app counts a start soon after the last as a bad one, and won't open after two, so the next is a new install.
             phone.executeShellCommand("pm clear com.poopalz.pages");
         }
