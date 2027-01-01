@@ -8,6 +8,7 @@ import Foundation
 /// one changes only its own file.
 enum Pages {
     private static let all: [String: @Sendable (Value, Date) -> any Page] = [
+        "bowl": InnerBowlPicker.init(given:now:),
         "drawing": Drawing.init(given:now:),
         "drop": Wheel.init(given:now:),
         "export": Export.init(given:now:),

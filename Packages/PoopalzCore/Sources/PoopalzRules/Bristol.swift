@@ -1,5 +1,3 @@
-import Foundation
-
 /// The Bristol Stool Form Scale, types 1 (hard lumps) to 7 (watery) (Lewis & Heaton 1997).
 /// The words are our own plain descriptions; the app draws each type as a simple original shape.
 public enum BristolType: Int, CaseIterable, Codable, Sendable, Identifiable, Comparable {
@@ -57,7 +55,7 @@ public enum GutNotice: String, CaseIterable, Codable, Sendable, Identifiable {
 
     public static let asked: [GutNotice] = [.strained, .rushed, .bloating, .unfinished, .cramps, .blood, .black, .pale]
     /// An app from before these can't read a log with one in `notices`, so they're kept by name in `noticed`.
-    static let newer: Set<GutNotice> = [.strained, .rushed, .unfinished]
+    package static let newer: Set<GutNotice> = [.strained, .rushed, .unfinished]
 
     public var id: String { rawValue }
 

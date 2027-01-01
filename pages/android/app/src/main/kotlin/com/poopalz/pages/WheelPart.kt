@@ -93,7 +93,10 @@ import org.json.JSONObject
 /** The parts only Poopalz has, which the host checks each page against. */
 fun appParts(context: Context): Map<String, OuroAppPart> {
     val parts = JSONObject(context.assets.open("parts.json").bufferedReader().use { it.readText() })
-    return mapOf("App.Wheel" to OuroAppPart(plain(parts.getJSONObject("App.Wheel"))) {
+    return mapOf("App.Shapes" to OuroAppPart(plain(parts.getJSONObject("App.Shapes"))) {
+        fun list(name: String) = (props[name] as? List<*>).orEmpty().filterIsInstance<String>()
+        Shapes(props["label"] as? String ?: "", list("options"), list("names"), list("drawings"), props["chosen"] as? String, Modifier.focusRequester(focus)) { send("pick", mapOf("option" to it)) }
+    }, "App.Wheel" to OuroAppPart(plain(parts.getJSONObject("App.Wheel"))) {
         fun words(name: String) = props[name] as? String ?: ""
         fun list(name: String) = (props[name] as? List<*>).orEmpty().filterIsInstance<String>()
         Wheel(

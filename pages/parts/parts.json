@@ -1,4 +1,18 @@
 {
+  "App.Shapes": {
+    "description": "A few choices in a row, each a drawing over its own short word. They wrap when the text is large. Tapping the chosen one says so too, so the app can take it off.",
+    "namedBy": "label",
+    "props": {
+      "label": { "description": "What a screen reader calls the row.", "required": true, "type": { "kind": "string" } },
+      "options": { "description": "What is under each drawing, such as 4. The other lists are in the same order.", "required": true, "type": { "kind": "strings" } },
+      "names": { "description": "What a screen reader calls each.", "required": true, "type": { "kind": "strings" } },
+      "drawings": { "description": "Each one's outline, filled with the theme's colour: an SVG path of M, L, C and Z, in capitals, in a box 42 wide and 32 high. Where it goes round the other way it's a hole.", "required": true, "type": { "kind": "strings" } },
+      "chosen": { "description": "The one that's picked, if any.", "type": { "kind": "string" } }
+    },
+    "events": {
+      "pick": { "description": "One was tapped.", "value": { "option": { "description": "Which one.", "type": "string", "names": "options" } } }
+    }
+  },
   "App.Wheel": {
     "description": "The wheel of kinds: turned or tapped until one is at the top. Its middle is the button that sends it.",
     "namedBy": "label",
