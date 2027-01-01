@@ -4,6 +4,8 @@ import Darwin
 import Android
 #elseif canImport(Glibc)
 import Glibc
+#elseif canImport(WASILibc)
+import WASILibc
 #endif
 
 /// What a frame of the little show is made of: paths, emoji and words, back to front. Plain numbers only, so an iPhone, an

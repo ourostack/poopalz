@@ -4,6 +4,8 @@ import Darwin
 import Android
 #elseif canImport(Glibc)
 import Glibc
+#elseif canImport(WASILibc)
+import WASILibc
 #endif
 
 /// What anybody on stage can do. Each is a pose for how long they've been at it, and none of them changes anything.
