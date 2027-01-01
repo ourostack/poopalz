@@ -2,6 +2,7 @@
 // takes this file's place.
 import { ConsoleStdout, File, OpenFile, WASI } from "@bjorn3/browser_wasi_shim";
 import type { ComposedNode } from "@/lib/ouro/a2ui-core";
+import { exporting, type Export } from "./exporting";
 import { framed, unframed, type Packet } from "./packet";
 import code from "./PagesWeb.wasm?url";
 
@@ -18,6 +19,7 @@ interface Door {
 type Job =
   | { id: string; kind: "random"; input: { count: number } }
   | { id: string; kind: "request"; input: { url: string; method: string; headers: Record<string, string>; body?: number } }
+  | { id: string; kind: "App.Export"; input: Export }
   | { id: string; kind: "App.Pings"; input: { do: "look" | "ask" } };
 
 export interface Page {
@@ -118,10 +120,11 @@ export async function openBrain(link: string): Promise<Brain> {
   };
 }
 
-type Ended = { result: { value: unknown } | { error: "offline" | "timed-out" | "unsupported" }; bytes?: Uint8Array[] };
+type Ended = { result: { value: unknown } | { error: "cancelled" | "offline" | "refused" | "timed-out" | "unsupported" }; bytes?: Uint8Array[] };
 
 async function perform(job: Job, { bytes }: Packet): Promise<Ended> {
   if (job.kind === "random") return { result: { value: 0 }, bytes: [crypto.getRandomValues(new Uint8Array(job.input.count))] };
+  if (job.kind === "App.Export") return { result: await exporting(job.input) };
   // Before anything here waits, because a browser only asks while it's still the press that wanted it. A tab on an iPhone has none.
   if (job.kind === "App.Pings" && "Notification" in window) {
     const said = job.input.do === "ask" ? await Notification.requestPermission() : Notification.permission;

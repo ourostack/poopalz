@@ -1,5 +1,3 @@
-import Foundation
-
 extension PooType {
     /// What this kind of poo quietly suggests about the gut, from health-research.md §1 "The bridge".
     /// A hint, never a measurement: the person's own Bristol pick, when they make one, always wins.

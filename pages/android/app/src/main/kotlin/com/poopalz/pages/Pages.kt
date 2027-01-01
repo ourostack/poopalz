@@ -15,12 +15,24 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 class PagesApp : Application() {
-    val pages by lazy { OuroApp(this, parts = appParts(this), jobs = mapOf("App.Pings" to pingsJob(this)), onProblem = { Log.e("PAGES", "problem $it") }) { SwiftBrain() } }
+    val pages by lazy {
+        OuroApp(
+            this,
+            parts = appParts(this),
+            jobs = mapOf(
+                "App.Export" to { input -> Exporting.answer(this@PagesApp, input) },
+                "App.Pings" to pingsJob(this),
+            ),
+            onProblem = { Log.e("PAGES", "problem $it") },
+        ) { SwiftBrain() }
+    }
 }
 
 class PagesActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Not as the process starts, because one may start only to let another app read the file.
+        if (savedInstanceState == null) Exporting.forget(this)
         enableEdgeToEdge()
         setContent {
             OuroTheme(AppLook) {
