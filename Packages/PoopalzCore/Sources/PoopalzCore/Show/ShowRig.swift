@@ -94,10 +94,10 @@ extension Show {
         let him = stage * .move(f.x, f.y) * .turn(f.spin, about: 0, -f.h / 2) * .turn(f.nod) * .skewX(f.skew) * .scale(f.sx, f.sy) * .move(-feet.x, -feet.y) * body(f.pose)
         var items: [Item] = []
         func add(_ part: String, _ path: Path, fill: Paint? = nil, stroke: Stroke? = nil, _ at: Transform = Transform(), opacity: Double = 1, clip: Path? = nil) {
-            items.append(.shape(Shape(id: f.who.rawValue + part, path: path, fill: fill, stroke: stroke, transform: him * at, opacity: f.opacity * opacity, clip: clip)))
+            items.append(.shape(Shape(id: f.who.rawValue + f.layer + part, path: path, fill: fill, stroke: stroke, transform: him * at, opacity: f.opacity * opacity, clip: clip)))
         }
         func wear(_ part: String, _ pieces: [Piece]) {
-            for (i, piece) in pieces.enumerated() { items.append(piece.item("\(f.who.rawValue)\(part)\(i)", in: him, at: t, still: still, opacity: f.opacity)) }
+            for (i, piece) in pieces.enumerated() { items.append(piece.item("\(f.who.rawValue)\(f.layer)\(part)\(i)", in: him, at: t, still: still, opacity: f.opacity)) }
         }
         wear(".back", Art.back[outfit] ?? [])
         for (i, path) in legPaths.enumerated() { add(".leg\(i)", path, fill: .flat(ink), .turn(i == 0 ? f.pose.legL : -f.pose.legR, about: hips[i].x, hips[i].y)) }

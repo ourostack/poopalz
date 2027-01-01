@@ -11,14 +11,17 @@ public struct Node: Encodable, Sendable, Equatable {
     }
 }
 
-public enum Prop: Encodable, Sendable, Equatable, ExpressibleByStringInterpolation, ExpressibleByIntegerLiteral, ExpressibleByBooleanLiteral {
+public enum Prop: Encodable, Sendable, Equatable, ExpressibleByStringInterpolation, ExpressibleByIntegerLiteral, ExpressibleByBooleanLiteral, ExpressibleByArrayLiteral {
     case text(String)
     case number(Int)
     case flag(Bool)
+    /// Such as the ids of the children that go in one of a part's places.
+    case list([String])
 
     public init(stringLiteral text: String) { self = .text(text) }
     public init(integerLiteral number: Int) { self = .number(number) }
     public init(booleanLiteral flag: Bool) { self = .flag(flag) }
+    public init(arrayLiteral list: String...) { self = .list(list) }
 
     public func encode(to encoder: any Encoder) throws {
         var value = encoder.singleValueContainer()
@@ -26,6 +29,7 @@ public enum Prop: Encodable, Sendable, Equatable, ExpressibleByStringInterpolati
         case .text(let text): try value.encode(text)
         case .number(let number): try value.encode(number)
         case .flag(let flag): try value.encode(flag)
+        case .list(let list): try value.encode(list)
         }
     }
 }

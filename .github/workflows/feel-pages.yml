@@ -17,9 +17,9 @@ concurrency:
 
 jobs:
   pages:
-    uses: ourostack/ouro-ui/.github/workflows/feel-pages.yml@0ab6dad69671d30dab1b783eb3873724d5c6e350
+    uses: ourostack/ouro-ui/.github/workflows/feel-pages.yml@beceda916f013ea5ad293215f464215164a716d4
     with:
-      tools_ref: 0ab6dad69671d30dab1b783eb3873724d5c6e350
+      tools_ref: beceda916f013ea5ad293215f464215164a716d4
       # As the sites' own checks serve them (server-and-sites.yml), both at once.
       serve: |
         (cd sites && npm ci --no-audit --no-fund && npm run build:com && npm run build:org)

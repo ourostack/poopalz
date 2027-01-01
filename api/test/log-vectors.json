@@ -7,6 +7,30 @@
     "plaintext": "{\"deleted\":{\"00000000-0000-4000-8000-000000000009\":\"2026-12-22T03:00:00.000Z\"},\"entries\":[{\"at\":\"2026-12-22T08:00:00.000Z\",\"id\":\"00000000-0000-4000-8000-000000000001\",\"notices\":[\"bloating\",\"pain\"],\"type\":\"perfect\",\"bristol\":4,\"editedAt\":\"2026-12-22T09:00:00.000Z\"},{\"at\":\"2026-12-22T10:00:00.000Z\",\"id\":\"00000000-0000-4000-8000-000000000002\",\"notices\":[],\"type\":\"goodOl\",\"dropID\":\"d-1\"}]}",
     "blob": "AWRlZmdoaWprbG1ub9WUH2y72VoY4Ue4vQBfDhYPMuTDAEuW9cp8DxghcUBq9wYu3F_PJ4zc9-rA2rv4Ty2VODaATKFbSlhIGb09f7NC3Pu3CnoanB8IUxaN2V-u3riHtVZdIS-erDFsCnZgb0NoykSRhvU_7eUOc3FT0LSK-nqRZ8gPKhh1Y6_XWYLh79MTjF37tDPV4cqVPSWjdP1fjw-uxq1qTikMzBu3TrhAFmD-3v3_71-J7Te0-azsGvydwYZunUNzec30g6Q2"
   },
+  "bowl": {
+    "key": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA",
+    "from": "ari",
+    "to": "sam",
+    "drop": "d1",
+    "plaintext": "{\"ate\":[\"spicy\"],\"bristol\":6,\"notices\":[\"bloating\"]}"
+  },
+  "locked": [
+    {
+      "by": "linux",
+      "log": "AUJLzq9FQYRavP1j7gSHUId46S0k-TroeghbPjnk5yCL80yjSWv4fv03uAlJbYek8di53oKVB9XpqjTqtoP4lQeCvwSsc-F5k4_gPqBt2itWljUck17k7TBM8gxC5lBKn51uSOz0AFEsSYy6ZtR4wkolwoKWNoENM5C2QxCrumnaNrYNry0Gse_JHHgiMHIytIHL-Q8zg3Ha7LGwWhy1k4LfkmSlqx7t6D25eY_jQFBZ2bTAX7w-YmNY4TJmtTUE_XUiM3fEsD--DGto",
+      "bowl": "M-NKOt5FzPhJ3YZvbi4RQkLEX8NNEyAr5gYf8BaS4Xbu4eIs6uuFNsUNMY68ICUc3eb01P3dC-Fzieu3TfPh6d46Q-hgCxvIRR3hs2JvT05_RwMGy7-LHLvHUkK5eo0V7zVEPCdjqda271l71KXWL06KVWPN4nbsxfZ-4BJsSIc4-p8B7B6HXGka8WDcISX5nm2T4irYuc4ePVt-inGY8I1g9ljGxIe4kdQH3R_voFkn12JdC8hxksBl3bfn92HkKZXRCycMRHl8MhhwOkA0jH_h3_mfJvey1yqhLMNsFn4PP2tnLCBEAR3enZuziKY5NwkXTiQT-e4KqxVyPcUR750yf674OGRN9--5_kFX4dy13Y3uvK4kB176LMpW_4tpnBkWlBKJXWa8h8ER_t9KWYLknP9jfvlJ9uLWzA1Gy--caHbiq3GwG_e6YKoRV6ycvb7W7MfoYfg84pqTCGI7U7mtb0JTGmRkljVdWV6LxdCBZzyK8CpCqo56gobGLZYN6dZqD60pJXXYZRXtrpqqQQgavGA_aWVLz8r2_bWJOKERiYVhihxpZgJqUwGwXuc1R0Qdo6jcOIxP_LPbdADwise4nUctAgqnu1PerRiRaAaOzsRz4IJNdNw-0cghprTTF0PM2pglJt4oaUkysuHIkb-8reOrVACt4fCCCeWadMjmuUtx_k5LT5fBxVeIWY_fhIzAGEqgHDCxTFykqpzwXK3_vl8y_vDmG_Flb8Ri3U4"
+    },
+    {
+      "by": "web",
+      "log": "Ac9phVaM7OB4pTi5F4ywauBp8o1rqIKJpw1CHH0wvskvRD0O_tNR42xS9X1nTnoOXVNYJ2t6NfWBbYrfJutACXqi1zhC127FkKPrK4DvbtDe5zmhrphAjP6kAbRqgFQOvt5nYNlNGTgOexrqfA-FYtZjEtcbwujc_7iImEh7ku09e7tFDslz4m51D5x27XgxEzIIV6ogZE5n_N9gaQCBXbTT1L1rZG7pC5QQi8e9Dh4JQOFsAS1yyMUgf4H2jUssCXnzMq3cc4tpKFIT",
+      "bowl": "tP4vDfYxGWHAWhSvgj27UfMu55SlsKFoVYklZE2w0W14yOqLdHt6ZVmnPrUzUzTlMsj7I8BpY4b3zaZYZznJe1AMy3xp5XPszuRAH45GRIVV3_17KFQRb1lSCu36I2AeMp5QXxFj550BbHPil7FobmlH5XdRje3oAzgTGo97AivKlVdbghnrucRQpUzix8zvp6pZOaYaSsaSTIyJsdN51Vnn_wO7Un1iYvUJs6aP5UlfYbY5mWL99ydjZ1hbppm38x8HtPsbDhXnD7go-zexlfBtjUK8XlMLIMIG_ZTFgB2FohiRPW_404q_7XFSt0eubqe8NfHCX6Eld2GR5OCXD3oDCGk94IUY6WJFU6wqEglav6XvZeieHUZ_gcrKFST5rdJ-RqaMEHVSjejS_mS2pL_j090ZnXqAikRh_b1H-kxU_r4a310Z2a4zYQbfkJWwzmp5QxqUUEN0I-Ut5rL3_IkYxhqbcolCEH-t6gNs2CAJa_CVWvUxOwZAlzEX5WQs7EDqduwCYV8pxHg_ms8cdMj_q1DMihXuRXNcniEIjb-KGvVH4-RLAOZ9XvGgNehGEsz8KisVBgzcV8qMdqtM3D6bjsoMUfB90WpfyrKOfkI6q1I8-40qXgOLUtS8id8yAFezjAtDJqhHV6_A0qwDJiA3eZnUBhhdZ_Q5qO1Hr1EuyW9d2QtrTUrRmKJnu47ZJM4H0HKG_uCRhWWCGkdKmTTaZFWP9rAermJ8zFQ5Xf4"
+    },
+    {
+      "by": "android",
+      "log": "ATjooshOm4c4WCpMyM9Guh1jIIlBVswCpBxC243SbRsJcShV6DNv02eVDAgZdZaHVETWfM1KuWLePoYQeMtn864ToW5tP2Q2vXdnxFVsJ-885HjSETg6cmhydBU-HhzBsJn5SJmrHVcc_WGh73NKVRLJ5g3oa-n4QYMEuMvnu0mR7fyxuLkAuNMKQokv9ZpCy3AaALnO2wj6AzK5D3iGQsLf9rbkOe0-VhNLMilvIHkvsU92yz0mS6doXUMGKWuEiquIafi1K-x7QnK0",
+      "bowl": "Rg6__syptMJUMo22XA1zqsGwHvS-CDlZRK9e1o_5eQp5h4JMK12GqRVuYcdZhnOqOXoszXXCSfMQkJjAqTKgFE9gwP_4Ljgh0CxbSLa-CEd2bmldlTA4_iHF_vOXlxmO8cwAxcQ-xfwyGW2XPvfOFWMbtTCJD08A9jKdbC22tVQrBuY2BQ_91KXZydrp74jPE5yt8tNVoo_4L2HLNh_KGKzl7bw9sF3Hu50iTw1BE906ABAx7_pA2_lnTENXY57ytDHRCzh7XkdUfX8CcuUd3XABQcEpaZ71W2YqJN1wrHKv2xmfZ1qz3jzg9pGvvi5RdjN8JmrH4cbtai78KoaWjPNCDdgro-O5_666bFRhX-X4YFeKfxfPmKQ4R3aPDUYN94y-YXpVZHwr5lUhPF0JaEzr16hAkTbIZ3fADhbLwP_h3ZrWXTrLIjvenzQqYz4act2V6q3v-sIoxY2X9n0rIPZaVXQI65kdm2SWFpBfbwE32dKXmcVwzQ-HhqTaiScin0sTw4guWt1w4XX-DGDs9Zwtz5KXqfBt6Z7LHPXwATMYP_iQX683qJ785y6bCB1kA9i5N0qqXRSPVBpd_VdJFIjgTJLM6DY0i-GLg-27NacKiv-TmbpSPIBae85F5hQcgT8Lbx2LmUwow79vKGZq8gUm_F_g-ey4ip--eNwwGYGdk8kLBd2wgXRu7wlM3Z68lhjgezXZKGdb1CD8ff6fbPIBVmIreAQej4XjirLyaNQ"
+    }
+  ],
   "merges": [
     {
       "name": "entries from both, by time",
