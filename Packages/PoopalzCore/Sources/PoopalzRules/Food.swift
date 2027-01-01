@@ -1,5 +1,3 @@
-import Foundation
-
 /// "What've you had since yesterday?", as food often takes a day or more to come through (Gut 2021, PMC8349893). They're
 /// what the NHS's IBS page and NIDDK's on diarrhea name. Kept in the log by name, so one from a newer app can't stop an older one reading it.
 public enum Food: String, CaseIterable, Sendable, Identifiable {
