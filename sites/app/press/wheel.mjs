@@ -45,6 +45,7 @@ export default async function ({ page, see, picture }) {
   await press("Pick who gets it");
   await press("Maya");
   await see("To Maya");
+  await page.waitForTimeout(1200);
   await picture("picking");
   await press("Done");
   await press("Send, with #stanky");
