@@ -293,7 +293,7 @@ private struct Teardrop: Shape {
     }
 }
 
-private extension Color {
+extension Color {
     /// Such as "#4eac63".
     init(hex: String) {
         let color = UInt32(hex.dropFirst(), radix: 16) ?? 0

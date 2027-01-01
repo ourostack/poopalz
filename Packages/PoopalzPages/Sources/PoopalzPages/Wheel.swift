@@ -312,7 +312,7 @@ private func names(_ people: [PersonRef]) -> String {
 }
 
 /// Such as "#0a14ff". A page on the web has no `String(format:)`.
-private func hex(_ color: UInt32) -> String {
+func hex(_ color: UInt32) -> String {
     let digits = String(color, radix: 16)
     return "#" + String(repeating: "0", count: 6 - digits.count) + digits
 }
