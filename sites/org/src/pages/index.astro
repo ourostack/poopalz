@@ -1,7 +1,7 @@
 ---
 import Site from "@/layouts/Site.astro";
 import { Button } from "@/components/ouro/button/button";
-import { helpNow } from "@/urgent";
+import { call911, helpNow } from "@/urgent";
 import "../styles/site.css";
 ---
 <Site
@@ -40,7 +40,7 @@ import "../styles/site.css";
 <section aria-labelledby="doctor-h">
   <h2 id="doctor-h">When to see a doctor</h2>
   <div class="urgent" role="note">
-    <p><strong>Get medical help right away</strong> if you have {helpNow}.<sup><a href="#s5" aria-label="Source 5">5</a></sup> In an emergency, call 911 or your local emergency number.</p>
+    <p><strong>Get medical help right away</strong> if you have {helpNow}. Call 911 or your local emergency number if {call911}.<sup><a href="#s5" aria-label="Source 5">5</a></sup></p>
   </div>
   <p>The cards above are about an everyday bout of constipation or diarrhea. These are the signs the American Cancer Society says can mean colorectal cancer, so see a doctor if you notice any of them:<sup><a href="#s6" aria-label="Source 6">6</a></sup></p>
   <ul>

@@ -39,6 +39,7 @@ test("what needs medical help right away is written once, and every page that li
   const pages = execFileSync("git", ["ls-files", "sites/*.astro"], { cwd: root, encoding: "utf8" }).split("\n").filter(Boolean).map((file) => [file, readFileSync(new URL(file, root), "utf8")]);
   const signs = pages.filter(([, page]) => page.includes("Losing weight without trying"));
   assert.ok(signs.length >= 2, "the home page and the checkup page list them");
-  for (const [file, page] of signs) assert.ok(page.includes("{helpNow}"), `${file} says what can't wait`);
-  assert.deepEqual(pages.filter(([, page]) => /coffee grounds/.test(page)).map(([file]) => file), []);
+  for (const [file, page] of signs) for (const words of ["{helpNow}", "{call911}"]) assert.ok(page.includes(words), `${file} says ${words}`);
+  const own = /coffee grounds|signs of shock|medical help right away(?!<\/strong> if you have \{helpNow\})|call 911(?! or your local emergency number if \{call911\})/i;
+  assert.deepEqual(pages.filter(([, page]) => own.test(page)).map(([file]) => file), []);
 });

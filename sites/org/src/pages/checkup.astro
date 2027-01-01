@@ -1,6 +1,6 @@
 ---
 import Site from "@/layouts/Site.astro";
-import { helpNow } from "@/urgent";
+import { call911, helpNow } from "@/urgent";
 import "../styles/site.css";
 ---
 <Site
@@ -13,7 +13,7 @@ import "../styles/site.css";
 <p class="ouro-lede">A change can have an ordinary cause, like an infection or hemorrhoids. Some signs need checking. This page can't tell you what's going on; a doctor can.</p>
 
 <div class="urgent" role="note">
-  <p><strong>Get medical help right away</strong> if you have {helpNow}.<sup><a href="#s2" aria-label="Source 2">2</a></sup> In an emergency, call 911 or your local emergency number.</p>
+  <p><strong>Get medical help right away</strong> if you have {helpNow}. Call 911 or your local emergency number if {call911}.<sup><a href="#s2" aria-label="Source 2">2</a></sup></p>
 </div>
 
 <h2 id="blood">Red or black stool</h2>
