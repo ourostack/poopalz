@@ -18,12 +18,20 @@ struct WheelPart: View {
     /// iOS ends this one even when it takes the touch away, and then says nothing else.
     @GestureState private var isTouching = false
     @State private var coasting: Task<Void, Never>?
-    /// The finger on the middle slid, as if to turn it.
-    @State private var slid = false
+    /// The finger on the middle, or the last one that was.
+    @State private var press: Press?
     @State private var picked = ""
     /// What the app has been told and hasn't said back.
     @State private var told: [String] = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// What today's wheel grows its words by, for the size of text somebody chose. Any bigger and they spill out of the disc.
+    @ScaledMetric(relativeTo: .title3) private var textSize = 1.0
+    private var grows: CGFloat { min(max(1, textSize), 1.5) }
+
+    private struct Press {
+        var start: CGPoint, stopped: Bool, moved: CGFloat = 0, ended: Date?
+    }
 
     private struct Held {
         var angle: Double, speed = 0.0, at: Date, moved = 0.0
@@ -83,6 +91,8 @@ struct WheelPart: View {
         .onChange(of: words("chosen")) { _, chosen in
             // An answer to an earlier turn doesn't turn it back.
             if let answered = told.firstIndex(of: chosen) { return told.removeFirst(answered + 1) }
+            // The finger on it wins, and the app hears where it ends up.
+            if held != nil { return picked = chosen }
             if chosen != picked, let index = options.firstIndex(of: chosen) { turn(to: index, tells: false) }
         }
         .onChange(of: isTouching) {
@@ -124,15 +134,14 @@ struct WheelPart: View {
 
     private func button(_ unit: CGFloat) -> some View {
         let tag = list("tags")[top]
-        return Button(action: press) {
+        return Button(action: send) {
             VStack(spacing: 4 * unit) {
                 Text(list("marks")[top]).font(.system(size: 48 * unit))
                 Text(tag)
-                    .font(.system(size: 26 * unit, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .shadow(color: .black.opacity(0.18), radius: 1, y: 1)
+                    .font(.system(size: 26 * grows * unit, weight: .semibold))
+                    .foregroundStyle(Self.brown)
                 Text(words("action"))
-                    .font(.system(size: 18 * unit, weight: .heavy))
+                    .font(.system(size: 18 * grows * unit, weight: .heavy))
                     .textCase(.uppercase)
                     .kerning(1)
                     .foregroundStyle(Self.brown)
@@ -152,15 +161,26 @@ struct WheelPart: View {
             .contentShape(.circle)
         }
         .buttonStyle(.ouroPress)
-        .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { slid = hypot($0.translation.width, $0.translation.height) > 20 })
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { value in
+                    if press?.start != value.startLocation || press?.ended != nil {
+                        press = Press(start: value.startLocation, stopped: coasting != nil)
+                        if coasting != nil { settle(to: rotation) }
+                    }
+                    press?.moved = max(press?.moved ?? 0, hypot(value.translation.width, value.translation.height))
+                }
+                .onEnded { _ in press?.ended = Date() }
+        )
         .accessibilityLabel("\(words("action")), with \(tag)")
     }
 
-    /// There's no untelling them, so a finger that slid across it doesn't count, and a tap while it's still going round only stops it.
-    private func press() {
+    /// There's no untelling them, so a finger that slid across it doesn't count, and a press that began while it was going round only stopped it.
+    private func send() {
         guard held == nil else { return }
         guard coasting == nil else { return settle(to: rotation) }
-        guard !slid else { return slid = false }
+        // VoiceOver presses without a finger, so an older one says nothing of this press.
+        if let press, press.stopped || press.moved > 20, press.ended.map({ Date().timeIntervalSince($0) < 0.3 }) ?? true { return }
         part.emit("send")
     }
 

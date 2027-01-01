@@ -29,7 +29,8 @@ export function Wheel({ node, emit }: OuroScreenPartProps) {
   const frame = useRef(0);
   const coasting = useRef(false);
   const finger = useRef<{ id: number; turning: Turning; x: number; y: number; moved: number } | null>(null);
-  const pressed = useRef({ x: 0, y: 0 });
+  const pressed = useRef({ x: 0, y: 0, moved: 0, stopped: false });
+  const keyStopped = useRef(false);
   const picked = useRef(chosen);
   /** What the app has been told and hasn't said back. */
   const told = useRef<string[]>([]);
@@ -75,6 +76,8 @@ export function Wheel({ node, emit }: OuroScreenPartProps) {
     // An answer to an earlier turn doesn't turn it back.
     if (answered >= 0) return void told.current.splice(0, answered + 1);
     const index = options.indexOf(chosen);
+    // The finger on it wins, and the app hears where it ends up.
+    if (finger.current) return void (picked.current = chosen);
     if (index >= 0 && chosen !== picked.current) settle(stopFor(index, at.current, count), false);
   }, [chosen]);
   useEffect(() => halt, []);
@@ -135,11 +138,30 @@ export function Wheel({ node, emit }: OuroScreenPartProps) {
     settle(stopFor((to + count) % count, rest ?? at.current, count));
   }
 
-  /** There's no untelling them, so a finger that slid across it doesn't count, and a tap while it's still going round only stops it. */
-  function press(event: { clientX: number; clientY: number; detail: number }) {
-    if (finger.current) return;
-    if (coasting.current) return settle(nearestStop(at.current, count));
-    if (event.detail && Math.hypot(event.clientX - pressed.current.x, event.clientY - pressed.current.y) > 20) return;
+  /** Whether it was still going round. */
+  function stop() {
+    if (!coasting.current) return false;
+    settle(nearestStop(at.current, count));
+    return true;
+  }
+
+  function down(event: PointerEvent) {
+    if (!event.isPrimary) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    pressed.current = { x: event.clientX, y: event.clientY, moved: 0, stopped: stop() };
+  }
+
+  function slide(event: PointerEvent) {
+    if (!event.isPrimary) return;
+    const from = pressed.current;
+    from.moved = Math.max(from.moved, Math.hypot(event.clientX - from.x, event.clientY - from.y));
+  }
+
+  /** There's no untelling them, so a finger that slid across it doesn't count, and a press that began while it was going round only stopped it. */
+  function press(event: { detail: number }) {
+    const stopped = event.detail ? pressed.current.stopped || pressed.current.moved > 20 : keyStopped.current;
+    keyStopped.current = false;
+    if (finger.current || stopped || stop()) return;
     emit("send");
   }
 
@@ -163,12 +185,13 @@ export function Wheel({ node, emit }: OuroScreenPartProps) {
           })}
         </svg>
       </div>
-      <button type="button" aria-label={`${action}, with ${tags[top]}`} onPointerDown={(event) => (pressed.current = { x: event.clientX, y: event.clientY })} onClick={press}
+      <button type="button" aria-label={`${action}, with ${tags[top]}`} onPointerDown={down} onPointerMove={slide} onClick={press}
+        onKeyDown={(event) => { if (!event.repeat && (event.key === "Enter" || event.key === " ")) keyStopped.current = stop(); }}
         className="absolute inset-[24%] cursor-pointer touch-manipulation rounded-full outline-none transition-transform duration-150 focus-visible:ring-4 focus-visible:ring-ring active:scale-[0.97] motion-reduce:transition-none">
-        <svg viewBox="-104 -104 208 208" aria-hidden className="size-full overflow-visible" textAnchor="middle">
+        <svg viewBox="-104 -104 208 208" aria-hidden className="pointer-events-none size-full overflow-visible" textAnchor="middle">
           <path d={teardrop} fill={teal} stroke={cream} strokeWidth={6} strokeLinejoin="round" style={{ filter: "drop-shadow(0 3px 6px rgb(0 0 0 / 0.18))" }} />
           <text y={-32} fontSize={48} dominantBaseline="central">{marks[top]}</text>
-          <text y={14} fontSize={26} fontWeight={600} fill="white" dominantBaseline="central" style={{ textShadow: "0 1px 1px rgb(0 0 0 / 0.18)" }}>{tags[top]}</text>
+          <text y={14} fontSize={26} fontWeight={600} fill={brown} dominantBaseline="central">{tags[top]}</text>
           <rect x={-action.length * 7 - 16} y={37} width={action.length * 14 + 32} height={32} rx={16} fill={cream} />
           <text y={53.5} fontSize={18} fontWeight={800} letterSpacing={1} fill={brown} dominantBaseline="central">{action.toUpperCase()}</text>
         </svg>

@@ -39,10 +39,12 @@ public class WheelTest {
     }
 
     /** A place on the ring, in slices from the top. */
-    private Point at(int slices) {
+    private Point at(int slices) { return at(slices, 0.39); }
+
+    private Point at(int slices, double out) {
         Rect wheel = phone.findObject(By.desc("Poo wheel")).getVisibleBounds();
         double angle = slices * 2 * Math.PI / 13;
-        return new Point((int) (wheel.exactCenterX() + 0.39 * wheel.width() * Math.sin(angle)), (int) (wheel.exactCenterY() - 0.39 * wheel.width() * Math.cos(angle)));
+        return new Point((int) (wheel.exactCenterX() + out * wheel.width() * Math.sin(angle)), (int) (wheel.exactCenterY() - out * wheel.width() * Math.cos(angle)));
     }
 
     private void picture(String name) throws Exception {
@@ -58,8 +60,12 @@ public class WheelTest {
             phone.executeShellCommand("am start -W -a android.intent.action.VIEW -d poopalz-pages://open/drop com.poopalz.pages");
             see("To all 2 pals");
             picture(look);
-            phone.click(at(-5).x, at(-5).y);
+            // By its inner edge, where a square middle would reach.
+            Point inner = at(-5, 0.33);
+            phone.click(inner.x, inner.y);
             sees("Send, with #stanky");
+            // Its name shows before it has come to rest.
+            Thread.sleep(1200);
             // The last two stand still, because a finger that lifts as it moves is a flick.
             phone.swipe(new Point[] {at(0), at(-2), at(-2), at(-2)}, 40);
             sees("Send, with #splash");

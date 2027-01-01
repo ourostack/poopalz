@@ -19,6 +19,8 @@ import XCTest
         }
         at(-5).tap()
         see(app.buttons["Send, with #stanky"])
+        // Its name shows before it has come to rest.
+        Thread.sleep(forTimeInterval: 1.2)
         at(0).press(forDuration: 0.05, thenDragTo: at(-2), withVelocity: .slow, thenHoldForDuration: 0.3)
         see(app.buttons["Send, with #splash"])
         at(-2).tap()

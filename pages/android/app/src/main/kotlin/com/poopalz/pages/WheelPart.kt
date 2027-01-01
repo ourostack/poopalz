@@ -34,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.focusRequester
@@ -143,6 +144,11 @@ private class Turner(private val options: List<String>, chosen: String, private 
         val answered = told.indexOf(chosen)
         if (answered >= 0) return told.subList(0, answered + 1).clear()
         val index = options.indexOf(chosen)
+        // The finger on it wins, and the app hears where it ends up.
+        if (held != null) {
+            picked = chosen
+            return
+        }
         if (index >= 0 && chosen != picked) settle(OuroTurn.stopFor(index, rotation, count), tells = false)
     }
 
@@ -239,10 +245,10 @@ private fun Wheel(
         passed[0] = top
     }
 
-    /** There's no untelling them, so a tap while it's still going round only stops it. */
-    fun press() {
-        if (turner.held != null) return
-        if (turner.isCoasting) turner.stop() else send()
+    /** There's no untelling them, so a press that begins while it's going round only stops it. Says whether it did. */
+    fun land(): Boolean {
+        if (turner.isCoasting) turner.stop() else return turner.held != null
+        return true
     }
 
     val room = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } / 2
@@ -319,7 +325,7 @@ private fun Wheel(
                 if (focused) Box(Modifier.size(side).border(3.dp, Ouro.look.colors.foreground, CircleShape))
                 Ring(turner, marks, fills, top, side)
             }
-            Middle(marks[top], tags[top], action, unit, ::press)
+            Middle(marks[top], tags[top], action, unit, ::land) { if (turner.held == null) send() }
         }
     }
 }
@@ -363,18 +369,23 @@ private fun Ring(turner: Turner, marks: List<String>, fills: List<String>, top: 
     }
 }
 
-/** Sized by the wheel, so the size of text a person chose can't spill it. */
+/** Sized by the wheel. */
 @Composable
 private fun Mark(words: String, size: Dp, modifier: Modifier = Modifier, style: TextStyle = TextStyle()) =
     BasicText(words, modifier, style.copy(fontSize = with(LocalDensity.current) { size.toSp() }), maxLines = 1, softWrap = false)
 
 @Composable
-private fun Middle(mark: String, tag: String, action: String, unit: Dp, onPress: () -> Unit) {
+private fun Middle(mark: String, tag: String, action: String, unit: Dp, onLand: () -> Boolean, onPress: () -> Unit) {
+    val land by rememberUpdatedState(onLand)
     val press by rememberUpdatedState(onPress)
+    // What the key that's down did when it went down.
+    val key = remember { arrayOf<Boolean?>(null) }
     var isDown by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val ring = Ouro.look.colors.foreground
+    // For the size of text somebody chose. Any bigger and they spill out of the disc.
+    val grows = LocalDensity.current.fontScale.coerceIn(1f, 1.5f)
     Box(
         Modifier
             .size(unit * (2 * MIDDLE))
@@ -393,22 +404,29 @@ private fun Middle(mark: String, tag: String, action: String, unit: Dp, onPress:
                 drawPath(drop, teal)
                 drawPath(drop, if (focused) ring else cream, style = Stroke(6 * one, join = StrokeJoin.Round))
             }
+            // Round to a finger too, so the ring gets the taps at its corners.
+            .clip(CircleShape)
             .onKeyEvent { event ->
                 val presses = event.key == Key.Enter || event.key == Key.Spacebar || event.key == Key.DirectionCenter
-                if (presses && event.type == KeyEventType.KeyUp) press()
+                if (presses && event.type == KeyEventType.KeyDown && key[0] == null) key[0] = land()
+                if (presses && event.type == KeyEventType.KeyUp) {
+                    if (key[0] == false) press()
+                    key[0] = null
+                }
                 presses
             }
             .focusable(interactionSource = interaction)
             .clearAndSetSemantics {
                 contentDescription = "$action, with $tag"
                 role = Role.Button
-                onClick { press(); true }
+                onClick { if (!land()) press(); true }
             }
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     down.consume()
                     isDown = true
+                    val stopped = land()
                     var slid = false
                     try {
                         while (true) {
@@ -418,7 +436,7 @@ private fun Middle(mark: String, tag: String, action: String, unit: Dp, onPress:
                             // A finger that slid across it, as if to turn it, doesn't count.
                             if ((change.position - down.position).getDistance() > 20 * density) slid = true
                             if (!change.pressed) {
-                                if (!slid) press()
+                                if (!slid && !stopped) press()
                                 break
                             }
                         }
@@ -431,9 +449,9 @@ private fun Middle(mark: String, tag: String, action: String, unit: Dp, onPress:
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(unit * 2)) {
             Mark(mark, unit * 48)
-            Mark(tag, unit * 26, style = TextStyle(color = Color.White, fontWeight = FontWeight.SemiBold))
+            Mark(tag, unit * minOf(26 * grows, 170 / (0.62f * tag.length)), style = TextStyle(color = brown, fontWeight = FontWeight.SemiBold))
             Mark(
-                action.uppercase(), unit * 18, Modifier.background(cream, CircleShape).padding(horizontal = unit * 16, vertical = unit * 4),
+                action.uppercase(), unit * (18 * grows), Modifier.background(cream, CircleShape).padding(horizontal = unit * 16, vertical = unit * 4),
                 TextStyle(color = brown, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.05.em),
             )
         }
