@@ -87,6 +87,9 @@ targets:
       # Ouro Feel reads the shapes the app draws.
       - package: OuroUIApple
         product: OuroFeelCore
+      # What keeps things on the phone for the shared pages. The tests open today's saved files with it.
+      - package: OuroUIApple
+        product: OuroApp
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.poopalz.app.tests

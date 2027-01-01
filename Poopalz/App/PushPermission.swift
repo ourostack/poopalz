@@ -5,7 +5,7 @@ import UserNotifications
 /// iOS's side of notifications, swapped out in tests.
 struct PushPermission {
     enum Status { case neverAsked, off, on }
-    typealias DropDown = PoopingAsk.DropDown
+    typealias DropDown = PingsDropDown
 
     /// What this phone says now. iOS's own question can only be asked while it's `neverAsked`.
     var status: @MainActor () async -> Status

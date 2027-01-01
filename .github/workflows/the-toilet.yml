@@ -137,6 +137,8 @@ jobs:
       - uses: ./.github/actions/select-xcode
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
+      - name: Lock and open the log, and let today's app open it
+        run: swift test --package-path Packages/PoopalzLog
       - name: Install XcodeGen
         run: |
           curl -fsSL --retry 5 -o "$RUNNER_TEMP/install-xcodegen.sh" \
