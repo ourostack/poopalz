@@ -39,6 +39,7 @@ private struct Page: View {
         ScrollView {
             OuroAppParts(screen, components: ownParts).padding(16)
         }
+        .scrollDismissesKeyboard(.interactively)
         .background(colors.background.ignoresSafeArea())
     }
 }

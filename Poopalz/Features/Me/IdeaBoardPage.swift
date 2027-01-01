@@ -1,5 +1,6 @@
 import OuroHX
 import OuroIdeas
+import PoopalzCore
 import SwiftUI
 
 /// The page behind "Got an idea?". Everything on it is Ouro UI's; Poopalz gives it his top bar and type.
