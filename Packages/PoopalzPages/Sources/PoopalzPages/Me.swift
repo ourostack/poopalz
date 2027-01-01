@@ -3,12 +3,268 @@ import FoundationEssentials
 #else
 import Foundation
 #endif
+import PoopalzRules
 
-/// Me: your profile, your counts and your badges. Nobody has described it yet.
+/// Me: your profile, your counts, your private Gut Report and your badges. Everything else opens from here.
+///
+/// It's for a made-up person until pages keep a real log and account. `me?show=empty` is somebody who hasn't dropped one yet.
 struct Me: Page {
-    init(given: Value, now: Date) {}
+    private var name = "Sam"
+    private var handle = "turd_ferguson"
+    private var log: GutLog
+    /// Nothing until the phone has said, and where it has no answer.
+    private var dropDown: PingsDropDown?
+    private var asked = 0
+    private var next: Go?
 
-    mutating func hear(_ event: Event, now: Date) -> Job? { nil }
+    init(given: Value, now: Date) {
+        log = given["show"] == "empty" ? GutLog() : Self.madeUp(now: now)
+    }
 
-    func page(now: Date) -> Node { unmade("Me", "me") }
+    // MARK: What happens
+
+    mutating func hear(_ event: Event, now: Date) -> Job? {
+        switch (event.name, event.id) {
+        case ("shown", _):
+            if event.value["show"] == "empty" { log = GutLog() }
+            return ask("look")
+        case ("returned", _):
+            if event.id == "editprofile", let name = event.value["name"]?.text, let handle = event.value["handle"]?.text { (self.name, self.handle) = (name, handle) }
+            // They may have turned pings on there.
+            return ask("look")
+        case ("press", "me-pings"): return ask("pings")
+        case ("press", "me-edit"): next = .open("editprofile", given: .fields(["name": .text(name), "handle": .text(handle)]))
+        case ("press", "me-settings"): next = .open("settings")
+        case ("press", "me-review"): next = .open("review")
+        case ("press", "me-log"): next = .open("log")
+        case ("press", "me-ideas"): next = .open("ideas")
+        case ("press", "me-sources"): next = .open("settings", given: .fields(["show": "sources"]))
+        case ("press", "me-export"): next = export
+        default: break
+        }
+        return nil
+    }
+
+    private var export: Go? {
+        guard log.count > 0, let data = try? JSONEncoder.poopalz.encode(log), let log = try? JSONDecoder().decode(Value.self, from: data) else { return nil }
+        return .open("export", given: .fields(["name": .text(name), "log": log]))
+    }
+
+    /// The job is described in `PoopingAsk.swift`.
+    private mutating func ask(_ what: String) -> Job {
+        asked += 1
+        return Job(id: "\(asked) \(what)", work: .ask(kind: "App.Pooping", input: .fields(["do": .text(what)])))
+    }
+
+    mutating func answer(_ id: String, _ outcome: Outcome, now: Date) -> Job? {
+        guard case .value(let said, _) = outcome else { return nil }
+        // Only the newest knows what they've since told the phone.
+        if id.hasPrefix("\(asked) ") { dropDown = said["dropDown"]?.text.flatMap(PingsDropDown.init(rawValue:)) }
+        // They may have answered the phone's question after this was written.
+        return id.hasSuffix(" pings") ? ask("look") : nil
+    }
+
+    mutating func takeGo() -> Go? {
+        defer { next = nil }
+        return next
+    }
+
+    // MARK: What it shows
+
+    func page(now: Date) -> Node {
+        let hasLog = log.count > 0
+        return Node("Stack", "me", ["gap": "medium"], [heading("title", "Me", level: 1), profile]
+            + (hasLog ? [review] : [])
+            + [stats(now: now)]
+            + (hasLog ? [button("log", log.count == 1 ? "See your 1 drop" : "See all \(log.count) drops", "soft")] : [])
+            + pings
+            + [button("ideas", "Got an idea?", "soft")]
+            + worthChecking(now: now)
+            + [
+                report(now: now),
+                words("not-a-doctor", "Poopalz helps you notice and nudges you to check. It doesn't diagnose anything."),
+                button("sources", "Where our health facts come from", "plain"),
+                card("doctor", [
+                    heading("doctor-title", "For your doctor", level: 2),
+                    words("doctor-why", "Export your log as a PDF or a spreadsheet and share it only if you choose to."),
+                    button("export", "Export my log", "soft", disabled: !hasLog),
+                ]),
+            ]
+            + badges
+            + [card("club", [
+                heading("club-title", "The 45 Club", level: 2),
+                text("club-why", "Colorectal cancer screening starts at 45, and an at-home stool test counts. Bring a pal."),
+                source("club", .screening),
+            ])])
+    }
+
+    private var profile: Node {
+        card("profile", [
+            heading("name", name, level: 2),
+            words("handle", "@\(handle)"),
+            // "Edit profile" (`me-edit`) goes beside it once the kits draw `Screen.TextField`. Until then its page wouldn't show.
+            button("settings", "Settings", "soft"),
+        ])
+    }
+
+    private var review: Node {
+        card("review-card", [heading("review-title", "Your 2026", level: 2), words("review-why", "In poo."), button("review", "See your 2026", "soft")])
+    }
+
+    private func stats(now: Date) -> Node {
+        func stat(_ id: String, _ value: String, _ label: String) -> Node { card(id, [heading("\(id)-value", value, level: 2), words("\(id)-label", label)]) }
+        return Node("Stack", "me-stats", ["direction": "horizontal", "gap": "medium"], [
+            stat("count", "💩 \(log.count)", "Poo Count"), stat("streak", "🔥 \(log.streak(asOf: now, calendar: Self.calendar))", "day streak"),
+        ])
+    }
+
+    private var pings: [Node] {
+        guard dropDown == .off || dropDown == .neverAsked else { return [] }
+        return [card("pings-card", [
+            heading("pings-title", "Pings are off", level: 2),
+            words("pings-why", "Turn them on to hear when a pal drops one."),
+            button("pings", "Turn on pings", "soft"),
+        ])]
+    }
+
+    private func worthChecking(now: Date) -> [Node] {
+        let flags = RedFlag.check(log, asOf: now, calendar: Self.calendar)
+        guard !flags.isEmpty else { return [] }
+        return [card("flags", [heading("flags-title", "Worth getting checked", level: 2)]
+            + flags.enumerated().flatMap { [text("flag-\($0)", $1.words), source("flag-\($0)", $1.source)] }
+            + [words("flags-why", "Most of the time it's something harmless, but a doctor should be the one to say so.")])]
+    }
+
+    private func report(now: Date) -> Node {
+        let report = GutReport(log: log, asOf: now)
+        guard log.count > 0 else {
+            return card("report", [
+                heading("report-title", "Gut Report", level: 2),
+                words("report-empty", "Drop your first one and your report starts here. It's private, and Poopalz can't read it."),
+            ])
+        }
+        func mix(_ id: String, _ title: String, _ mix: FormMix) -> Node {
+            words(id, "\(title): \(mix.hard) hard, \(mix.middle) middle, \(mix.loose) loose")
+        }
+        let hasMix = report.weekMix.total > 0
+        return card("report", [heading("report-title", "Gut Report", level: 2)]
+            + report.lines.enumerated().map { text("report-\($0)", $1) }
+            + (hasMix ? [mix("mix-week", "This week", report.weekMix)] : [])
+            + (hasMix && report.baselineMix.total >= 3 ? [mix("mix-usual", "Your usual", report.baselineMix)] : []))
+    }
+
+    private var badges: [Node] {
+        let got = Badge.allCases.filter(log.badges.contains)
+        guard !got.isEmpty else { return [] }
+        return [card("badges", [heading("badges-title", "Badges", level: 2)] + got.flatMap {
+            [heading("badge-\($0.rawValue)", "\($0.emoji) \($0.name)", level: 3), words("badge-\($0.rawValue)-how", $0.how)]
+        })]
+    }
+
+    // MARK: Its parts
+
+    private func card(_ id: String, _ parts: [Node]) -> Node {
+        Node("Card", "me-\(id)", [:], [Node("Stack", "me-\(id)-parts", ["gap": "small"], parts)])
+    }
+
+    private func heading(_ id: String, _ text: String, level: Int) -> Node { Node("Heading", "me-\(id)", ["text": .text(text), "level": .number(level)]) }
+    private func text(_ id: String, _ text: String) -> Node { Node("Text", "me-\(id)", ["text": .text(text)]) }
+    private func words(_ id: String, _ text: String) -> Node { Node("Text", "me-\(id)", ["text": .text(text), "tone": "muted"]) }
+    /// Its title alone, until core has links (ourostack/ouro-ui-core#453).
+    private func source(_ id: String, _ source: HealthSource) -> Node { words("\(id)-source", "Source: \(source.title)") }
+    private func button(_ id: String, _ label: String, _ variant: Prop, disabled: Bool = false) -> Node {
+        Node("Screen.Button", "me-\(id)", ["label": .text(label), "variant": variant, "disabled": .flag(disabled)])
+    }
+
+    /// The host sends the time zone's name, and Swift has no zone tables here, so days turn over in UTC for now.
+    private static let calendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        return calendar
+    }()
+
+    /// Nobody's. This week is off their usual, so that what the page says then is there to see.
+    private static func madeUp(now: Date) -> GutLog {
+        func entry(_ day: Int, _ type: PooType, _ bristol: BristolType, _ notices: Set<GutNotice> = []) -> GutLogEntry {
+            GutLogEntry(type: type, at: now.addingTimeInterval(-3600 - Double(day) * 86_400), bristol: bristol, notices: notices)
+        }
+        let week = [entry(0, .spicy, .six), entry(1, .spicy, .seven, [.blood]), entry(2, .coffee, .six, [.rushed]), entry(3, .spicy, .six), entry(4, .goodOl, .four)]
+        var log = GutLog(entries: week + stride(from: 8, through: 28, by: 2).map { entry($0, .goodOl, .four) })
+        _ = log.earn(.hatTrick, on: week[4].id)
+        _ = log.earn(.calledIt, on: week[2].id)
+        return log
+    }
+}
+
+/// "Your profile": the name and handle your pals see. Given yours, it goes back saying the new ones in `name` and `handle`.
+/// Whether a handle is free is for the server to say, once there's an account.
+struct EditProfile: Page {
+    private static let longestName = 24
+    /// How long they've stopped typing before it says what's wrong, so it doesn't find fault with half a handle.
+    private static let pause: TimeInterval = 0.7
+
+    private let oldHandle: String
+    private var name = Typed(), handle = Typed()
+    private var handleTypedAt: Date?
+    private var focus: String?
+    private var next: Go?
+
+    init(given: Value, now: Date) {
+        oldHandle = given["handle"]?.text ?? "turd_ferguson"
+        name.put(given["name"]?.text ?? "Sam")
+        handle.put(oldHandle)
+    }
+
+    mutating func hear(_ event: Event, now: Date) -> Job? {
+        switch (event.name, event.id) {
+        case ("change", "editprofile-name"): if let text = event.text, let edit = event.edit { _ = name.take(text, edit) }
+        case ("change", "editprofile-handle"): if let text = event.text, let edit = event.edit, handle.take(text, edit) { handleTypedAt = now }
+        case ("submit", "editprofile-name"): focus = "editprofile-handle"
+        case ("press", "editprofile-save"), ("submit", "editprofile-handle"):
+            if isReady { next = .back(said: .fields(["name": .text(name.trimmed), "handle": .text(Handle.clean(handle.text))])) }
+        default: break
+        }
+        return nil
+    }
+
+    mutating func takeGo() -> Go? {
+        defer { next = nil }
+        return next
+    }
+
+    mutating func takeFocus() -> String? {
+        defer { focus = nil }
+        return focus
+    }
+
+    private var isReady: Bool { !name.trimmed.isEmpty && name.trimmed.count <= Self.longestName && Handle.problem(Handle.clean(handle.text)) == nil }
+
+    private func handleProblem(now: Date) -> String? {
+        let clean = Handle.clean(handle.text)
+        guard !clean.isEmpty, clean != oldHandle, nextChange(after: now) == nil else { return nil }
+        return Handle.problem(clean)
+    }
+
+    func nextChange(after now: Date) -> Date? {
+        guard let due = handleTypedAt?.addingTimeInterval(Self.pause), due > now else { return nil }
+        return due
+    }
+
+    func page(now: Date) -> Node {
+        Node("Stack", "editprofile", ["gap": "medium"], [
+            Node("Heading", "editprofile-title", ["text": "Your profile", "level": 1]),
+            field("editprofile-name", name, error: name.trimmed.count > Self.longestName ? "Keep it to \(Self.longestName) characters." : nil,
+                  ["label": "Name", "placeholder": "What your pals call you"]),
+            field("editprofile-handle", handle, error: handleProblem(now: now),
+                  ["label": "Handle", "placeholder": "Like turd_ferguson", "description": "How pals know it's you. Change it any time."]),
+            Node("Screen.Button", "editprofile-save", ["label": "Save", "disabled": .flag(!isReady)]),
+            Node("Screen.Button", "back", ["label": "Cancel", "variant": "plain"]),
+        ])
+    }
+
+    private func field(_ id: String, _ typed: Typed, error: String?, _ props: [String: Prop]) -> Node {
+        var all = typed.props.merging(props) { $1 }
+        if let error { all["error"] = .text(error) }
+        return Node("Screen.TextField", id, all)
+    }
 }

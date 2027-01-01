@@ -546,7 +546,7 @@ private actor CountingProver: RequestProver {
 }
 
 @Suite struct Handles {
-    @Test(arguments: [("@Turd_Ferguson ", "turd_ferguson"), ("ARI", "ari"), ("ari-7k2", "ari-7k2")])
+    @Test(arguments: [("@Turd_Ferguson ", "turd_ferguson"), ("ARI", "ari"), ("\u{200B}ari\n", "ari"), ("ari-7k2", "ari-7k2")])
     func cleanedAsStored(input: String, handle: String) {
         #expect(Handle.clean(input) == handle)
         #expect(Handle.problem(handle) == nil)

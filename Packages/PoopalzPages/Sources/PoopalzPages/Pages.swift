@@ -11,6 +11,7 @@ enum Pages {
         "addpal": AddPal.init(given:now:),
         "drawing": Drawing.init(given:now:),
         "drop": Wheel.init(given:now:),
+        "editprofile": EditProfile.init(given:now:),
         "export": Export.init(given:now:),
         "frame": Frame.init(given:now:),
         "hello": FirstRun.init(given:now:),

@@ -1,4 +1,8 @@
+#if canImport(FoundationEssentials)
+import FoundationEssentials
+#else
 import Foundation
+#endif
 
 /// Silly things to have done, each earned once. Never for how often you go.
 public enum Badge: String, CaseIterable, Sendable, Identifiable {
