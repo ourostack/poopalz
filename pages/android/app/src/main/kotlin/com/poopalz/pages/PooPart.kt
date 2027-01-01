@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -71,6 +72,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -315,8 +317,6 @@ internal fun Bubble(stage: OnStage) {
                 BasicText(
                     stage.says,
                     Modifier
-                        // A screen reader hears it from him.
-                        .clearAndSetSemantics {}
                         .graphicsLayer { scaleX = grown.value; scaleY = grown.value; transformOrigin = TransformOrigin(0.5f, 1f) }
                         .drawBehind {
                             drawRoundRect(Color.Black.copy(alpha = 0.06f), Offset(-1.dp.toPx(), 1.dp.toPx()), size.copy(width = size.width + 2.dp.toPx(), height = size.height + 2.dp.toPx()), CornerRadius(23.dp.toPx()))
@@ -329,8 +329,10 @@ internal fun Bubble(stage: OnStage) {
                             }, fill)
                         }
                         .padding(18.dp, 9.dp),
-                    TextStyle(Color(0xFF441400), 20.sp, FontWeight.Black, textAlign = TextAlign.Center, lineHeight = 24.sp, lineBreak = LineBreak.Heading),
+                    TextStyle(Color(0xFF441400), 20.sp, FontWeight.Black, textAlign = TextAlign.Center, lineHeight = 1.2.em, lineBreak = LineBreak.Heading),
                     maxLines = 2,
+                    // His longest lines shrink, as they do on iPhone, so the end of a joke is never cut off.
+                    autoSize = TextAutoSize.StepBased(12.sp, 20.sp, 1.sp),
                 )
             }
         }

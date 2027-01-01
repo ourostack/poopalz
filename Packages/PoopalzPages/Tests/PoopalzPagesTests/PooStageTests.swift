@@ -47,6 +47,24 @@ import Testing
         #expect(!watch(&stage, start + 700, start + 708).isEmpty)
     }
 
+    /// A screen dates a frame by when it's shown, which can be before the poke that asked for it.
+    @Test func aFrameFromJustBeforeKeepsHisAnswer() {
+        var stage = PooStage()
+        stage.hear(.show(sam), now: start)
+        watch(&stage, start, start + 20)
+        var now = start + 20
+        let sayings = stage.state.sayings
+        while stage.state.sayings == sayings, now < start + 120 { now += 1; stage.hear(.poke(x: 0, y: 20), now: now) }
+        let says = stage.state.says
+        #expect(stage.state.sayings > sayings && says != "")
+        _ = stage.frame(now: now - 0.02, points: 1)
+        _ = stage.frame(now: now + 0.1, points: 1)
+        #expect(stage.state.says == says)
+        // And a clock that's set back doesn't stop him.
+        _ = stage.frame(now: now - 3600, points: 1)
+        #expect(!watch(&stage, now - 3600, now - 3480).isEmpty)
+    }
+
     @Test func thePhoneRestsOnceHesFastAsleep() {
         var stage = PooStage()
         stage.hear(.show(sam), now: start)

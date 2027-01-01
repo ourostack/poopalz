@@ -69,6 +69,7 @@ public struct PooStage: Sendable {
     /// Since when he's been on the screen, and how long he had been by then. His time stops while nobody can see him.
     private var since: Double?
     private var ran = 0.0
+    private var latest = 0.0
     private var left: Double?
     private var turned: Double?
     private var saidAt = -1.0
@@ -76,7 +77,15 @@ public struct PooStage: Sendable {
 
     public init() {}
 
-    private func time(_ now: Double) -> Double { ran + max(0, since.map { now - $0 } ?? 0) }
+    /// Never goes back. A screen's date for a frame can be just before a poke it already heard, and going back would take away what he answered.
+    private mutating func time(_ now: Double) -> Double {
+        guard let since else { return ran }
+        let t = ran + now - since
+        // Somebody set the clock back, so he goes on from here.
+        if t < latest - 1 { (self.since, ran) = (now, latest) }
+        latest = max(latest, t)
+        return latest
+    }
 
     /// `now` is in seconds since 1970.
     public mutating func hear(_ happened: Happened, now: Double) {

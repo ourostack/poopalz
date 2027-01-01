@@ -124,6 +124,8 @@ export function usePoo(owner: string | undefined, isAlone: boolean, kind: () => 
 /** The window in the middle of the wheel, with him in it. Poke somebody, or pull them about. */
 export function PooWindow({ poo }: { poo: OnStage }) {
   const finger = useRef<{ id: number; x: number; y: number; isPulling: boolean } | null>(null);
+  // In very large text the page scrolls, and a swipe that starts on him has to scroll it. So he's poked, not pulled.
+  const scrolls = parseFloat(getComputedStyle(document.documentElement).fontSize) > 24;
 
   /** Where a finger is, in hundredths of the window's radius from its middle. */
   function inside(event: PointerEvent) {
@@ -144,7 +146,7 @@ export function PooWindow({ poo }: { poo: OnStage }) {
     if (held?.id !== event.pointerId) return;
     const { x, y, each } = inside(event), by = { x: x - held.x, y: y - held.y };
     if (!held.isPulling) {
-      if (Math.hypot(by.x, by.y) * each <= 9) return;
+      if (Math.hypot(by.x, by.y) * each <= 9 || scrolls) return;
       held.isPulling = true;
       poo.tell({ type: "grab", x: held.x, y: held.y });
     }
@@ -164,8 +166,8 @@ export function PooWindow({ poo }: { poo: OnStage }) {
     <>
       <canvas ref={poo.canvas} aria-hidden className="pointer-events-none absolute top-1/2 left-1/2 aspect-square -translate-1/2" style={{ width: `${(room * radius) / 400}%` }} />
       <button type="button" aria-label={poo.spoken} aria-description="Poke"
-        className="absolute cursor-pointer touch-none rounded-full outline-none focus-visible:ring-4 focus-visible:ring-ring"
-        style={{ inset: `${(200 - radius) / 4}%` }}
+        className="absolute cursor-pointer rounded-full outline-none focus-visible:ring-4 focus-visible:ring-ring"
+        style={{ inset: `${(200 - radius) / 4}%`, touchAction: scrolls ? "pan-y" : "none" }}
         onPointerDown={down} onPointerMove={move} onPointerUp={lift} onPointerCancel={(event) => lift(event, true)} onLostPointerCapture={(event) => lift(event, true)}
         // A finger's poke is told as it lifts, and this is a key's or a screen reader's.
         onClick={(event) => { if (event.detail === 0) poo.tell({ type: "poke", x: 0, y: 20 }); }} />
