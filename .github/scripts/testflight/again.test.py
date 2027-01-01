@@ -131,7 +131,8 @@ for path in ("api/src/index.ts", "scripts/walk-api.mjs", ".github/workflows/two-
     check(f"one that changes {path} gets only the walk", ("no", "yes"), pr("api/README.md", path))
 for what, path in {"the app": "Poopalz/A.swift", "a test": "PoopalzTwoPhones/T.swift", "a folder nobody listed": "New/a", "the workflow they run in": ".github/workflows/ci.yml",
                    "an action they use": ".github/actions/select-xcode/select.sh",
-                   "the log vectors PoopalzCore's tests read": "api/test/log-vectors.json"}.items():
+                   "the log vectors PoopalzCore's tests read": "api/test/log-vectors.json",
+                   "what a released app kept on a phone": "pages/saved/86/long-log/there.json"}.items():
     check(f"one that changes {what} gets both", ("yes", "yes"), pr("README.md", path))
 check("one whose change can't be read gets both", ("yes", "yes"), pr())
 

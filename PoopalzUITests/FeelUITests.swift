@@ -365,6 +365,27 @@ final class FeelUITests: XCTestCase {
         let feel = OuroFeel(app)
         feel.expect(feel.keepsMoving("react.Raised hands", whenPressing: "Close reactions") { react.tap() })
     }
+    /// The wheel's poo moves from one kind to the next (Ari's phone, 2026-12-29: he was one kind in this frame and another in the
+    /// next). The other tabs have no picture that becomes another.
+    func testOnePictureMovesOnToTheNext() {
+        continueAfterFailure = true
+        let app = XCUIApplication()
+        app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", "wheel"]
+        app.launchEnvironment = OuroFeel.injectedRecorderEnvironment ?? [:]
+        app.launch()
+        let feel = OuroFeel(app), wheel = app.otherElements["wheel"].firstMatch
+        guard app.buttons["wheel.drop"].waitForExistence(timeout: patience) else { return XCTFail("the wheel didn't open, so it wasn't checked") }
+        sleep(3)
+        XCTContext.runActivity(named: "turned by itself") { _ in feel.expect(feel.picturesMoveOn()) }
+        for side in [0.11, 0.89] {
+            XCTContext.runActivity(named: "turned by a tap, \(side)") { _ in
+                // He fidgets, so the film alone can't say that the wheel turned.
+                let kind = wheel.value as? String
+                feel.expect(feel.picturesMoveOn(takes: 3) { wheel.coordinate(withNormalizedOffset: CGVector(dx: side, dy: 0.5)).tap() })
+                XCTAssertNotEqual(wheel.value as? String, kind, "the tap didn't turn the wheel, so nothing was checked")
+            }
+        }
+    }
     /// Watches once the app has finished fading in from launch, which a slow simulator can stretch (CI run 51278071219). A
     /// screen that never settles is watched all the same, and fails.
     ///

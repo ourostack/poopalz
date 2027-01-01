@@ -27,15 +27,48 @@ struct ShowMovesTests {
         return all
     }
 
+    /// What this is a part of, wherever he's standing.
+    private static func part(_ id: String) -> String {
+        guard let from = id.firstIndex(of: "~") else { return id }
+        return String(id[..<from] + id[id.index(after: from)...].drop { $0.isNumber })
+    }
+
     private static func channels(_ color: Show.Color) -> [Double] { [16, 8, 0].map { Double(color.hex >> $0 & 255) } }
 
     private struct Watcher {
         var last: Show.Frame? = nil, name: String, isStill: Bool, worst = 0.0
-        mutating func look(_ show: Show, _ t: Double) {
+        mutating func look(_ show: Show, _ t: Double, names: Bool = true) {
             let frame = show.frame(at: t)
             defer { last = frame }
             guard let last else { return }
-            let old = ShowMovesTests.seen(last), new = ShowMovesTests.seen(frame)
+            let old = ShowMovesTests.seen(last).filter { names || !$0.key.hasPrefix("tag") }, new = ShowMovesTests.seen(frame).filter { names || !$0.key.hasPrefix("tag") }
+            if isStill { places(old, new, t) } else { moves(old, new, t) }
+            let shade = zip(ShowMovesTests.channels(last.background), ShowMovesTests.channels(frame.background)).map { abs($0 - $1) }.max()!
+            #expect(shade < 20, "\(name): the colour jumped \(shade) at \(t)")
+        }
+
+        /// With Reduce Motion he can be in two places as one gives way to the other. What counts is how much of him there is at each.
+        private mutating func places(_ old: [String: Seen], _ new: [String: Seen], _ t: Double) {
+            func byPart(_ all: [String: Seen]) -> [String: [Seen]] { Dictionary(grouping: all) { ShowMovesTests.part($0.key) }.mapValues { $0.map(\.value) } }
+            // The further off, the less it counts, so nothing is there one frame and not the next for having swayed a little.
+            func at(_ place: [Show.Point], _ all: [Seen]) -> Double {
+                all.reduce(0) { sum, one in
+                    let far = zip(one.points, place).map { max(abs($0.x - $1.x), abs($0.y - $1.y)) }.max() ?? 0
+                    return sum + one.opacity * min(max((50 - far) / 40, 0), 1)
+                }
+            }
+            let (old, new) = (byPart(old), byPart(new))
+            for id in Set(old.keys).union(new.keys) {
+                let (a, b) = (old[id] ?? [], new[id] ?? [])
+                for one in a + b {
+                    let cut = abs(at(one.points, a) - at(one.points, b))
+                    worst = max(worst, cut)
+                    #expect(cut < 0.2, "\(name): \(id) cut by \(cut) at \(t)")
+                }
+            }
+        }
+
+        private mutating func moves(_ old: [String: Seen], _ new: [String: Seen], _ t: Double) {
             for id in Set(old.keys).union(new.keys) {
                 let (a, b) = (old[id], new[id]), most = max(a?.opacity ?? 0, b?.opacity ?? 0), blink = abs((a?.opacity ?? 0) - (b?.opacity ?? 0))
                 worst = max(worst, blink)
@@ -47,8 +80,6 @@ struct ShowMovesTests {
                 worst = max(worst, far)
                 #expect(far < 17, "\(name): \(id) jumped \(far) at \(t)")
             }
-            let shade = zip(ShowMovesTests.channels(last.background), ShowMovesTests.channels(frame.background)).map { abs($0 - $1) }.max()!
-            #expect(shade < 20, "\(name): the colour jumped \(shade) at \(t)")
         }
     }
 
@@ -175,6 +206,129 @@ struct ShowMovesTests {
             }
             #expect(goings == 1 && last > 0.99, "\(kind) to \(to), poked \(isPoked)")
         } }
+    }
+
+    /// Spun fast and let go, he's dizzy, he laughs and he settles down, and with Reduce Motion he and his pal are there all the while.
+    @Test(arguments: ShowTests.kinds, [true, false]) func theCalmWayNobodyBlinksOutOnceItStops(kind: PooType, isAlone: Bool) {
+        let kinds = ShowTests.kinds, first = kinds.firstIndex(of: kind)!
+        var show = Show(seed: 4, isStill: true), watcher = Watcher(name: "\(kind)\(isAlone ? "" : " with Felix")", isStill: true), acts: [Show.Act] = [], most = ["me": 0.0, "guest": 0]
+        show.enter(at: 0, saying: "Hi")
+        if !isAlone { show.visit(at: 2, [.init(name: "Felix", kind: .goodOl, when: "a while ago", brief: "6m ago")]) }
+        for i in 960..<2400 {
+            let t = Double(i) / 120, n = i - 960
+            show.tick(at: t)
+            if n % 6 == 0, n < 120 { show.turn(at: t, to: kinds[(first + 20 - n / 6) % kinds.count], speed: 900, clockwise: true, by: 30) }
+            if n == 120 {
+                show.turn(at: t, to: kind, speed: 0, clockwise: true)
+                show.land(at: t)
+            }
+            if acts.last != show.me.doing.act { acts.append(show.me.doing.act) }
+            watcher.look(show, t)
+            let seen = Self.seen(show.frame(at: t))
+            // Becoming the one it stopped on is the one time he's gone. From then on there's only ever more of him.
+            for who in ["me", "guest"] where n > 170 && (who == "me" || !isAlone) {
+                let there = seen.reduce(0) { $0 + (Self.part($1.key) == who + ".body" ? $1.value.opacity : 0) }
+                #expect(there > (n > 200 ? 0.97 : most[who]! - 0.001), "\(who) was only \(there) there at \(t), with yours at \(show.me.doing.act)")
+                most[who] = min(there, 0.97)
+            }
+            let isNamed = seen.contains { $0.key.hasPrefix("tag") && $0.value.opacity > 0 }
+            #expect(!isNamed || !show.frame(at: t).items.contains { if case .text(let text) = $0 { text.id.hasPrefix("noise.guest") && text.opacity > 0 } else { false } }, "he shouts over his name at \(t)")
+        }
+        #expect(acts.contains(.dizzy) && acts.contains(.home) && (isAlone || acts.contains(.poke)))
+    }
+
+    /// Taps come while he's still changing how he stands. Nobody cuts, he's never in two places for long, and his pal is never hidden
+    /// by an enormous one on his way out.
+    @Test(arguments: ShowTests.kinds) func theCalmWayTakesAnyTap(kind: PooType) {
+        var show = Show(seed: 4, isStill: true), watcher = Watcher(name: "\(kind) tapped", isStill: true), doubled = 0
+        show.enter(at: 0, saying: "Hi")
+        show.turn(at: 1, to: kind, speed: 0, clockwise: true)
+        show.land(at: 1)
+        show.visit(at: 2, [.init(name: "Bartholomew", kind: .goodOl, when: "a while ago", brief: "6m ago")])
+        let taps: [Int: Double] = [720: 40, 744: -56, 834: -56, 1000: -56, 1012: 40, 1560: 40, 1584: 40, 1800: -56, 1812: -56]
+        for i in 600..<2400 {
+            let t = Double(i) / 120
+            show.tick(at: t)
+            if i == 1012 { #expect(show.who(at: t, -56, 40) == .guest, "he's still to be seen there") }
+            if let x = taps[i] { show.poke(at: t, x, 40) }
+            if i == 1300 { show.write(at: t, true) }
+            if i == 1420 { show.write(at: t, false) }
+            // From when he puts his pen down, his arm swings through the name, and that goes in a frame or two (#645).
+            watcher.look(show, t, names: i < 1420)
+            let mine = show.figures(show.me, t), ids = show.frame(at: t).items.map { if case .shape(let shape) = $0 { shape.id } else { "" } }
+            let there = mine.reduce(0) { $0 + $1.opacity }
+            #expect(there > 0.97 && there < 1.03, "only \(there) of him at \(t), at \(show.me.doing.act)")
+            doubled = mine.count { $0.opacity > 0.1 } > 1 ? doubled + 1 : 0
+            #expect(doubled < 72, "in two places for \(doubled) frames at \(t)")
+            if let pal = ids.firstIndex(of: "guest.body") {
+                for one in mine where one.h > 150 { #expect(ids.firstIndex(of: "me\(one.layer).body")! < pal, "he's over his pal at \(t)") }
+            }
+        }
+    }
+
+    /// Whatever comes while he's becoming another kind, he's back when he would have been, and in one place.
+    @Test(arguments: ShowTests.kinds, [0.05, 0.1, 0.16, 0.25, 0.35]) func theCalmWayWaitsForNothingHalfGone(kind: PooType, after: Double) {
+        for comes in [false, true] {
+            var show = Show(seed: 4, isStill: true), away = 0, doubled = 0
+            show.enter(at: 0, saying: "Hi")
+            show.turn(at: 0.1, to: kind == .coffee ? .beer : .coffee, speed: 0, clockwise: true)
+            show.land(at: 1)
+            let pal = Show.Visitor(name: "Felix", kind: .goodOl, when: "a while ago", brief: "6m ago")
+            if !comes { show.visit(at: 2, [pal]) }
+            show.tick(at: 9)
+            show.turn(at: 9, to: kind, speed: 40, clockwise: true, by: 30)
+            for i in 0..<240 {
+                let t = 9 + Double(i) / 120
+                show.tick(at: t)
+                if i == Int(after * 120) {
+                    if comes {
+                        show.visit(at: t, [pal])
+                    } else {
+                        let his = show.stance(show.guest!, t)
+                        show.poke(at: t, his.x, his.y - his.h / 2)
+                        #expect(show.guest!.pokes == 1, "the tap missed his visitor")
+                    }
+                }
+                let mine = show.figures(show.me, t)
+                if mine.reduce(0, { $0 + $1.opacity }) < 0.6 { away += 1 }
+                doubled = mine.count { $0.opacity > 0.1 } > 1 ? doubled + 1 : 0
+                #expect(doubled < 72, "\(kind) in two places for \(doubled) frames at \(t)")
+            }
+            #expect(away < 36, "\(kind) \(comes ? "visited" : "tapped") after \(after) was gone for \(away) frames")
+        }
+    }
+
+    /// Tapped, and then spun while he's still shouting about it.
+    @Test(arguments: [false, true], [0.7, 0.8, 0.9, 1.0]) func hisNameStaysAwayUntilTheLastNoise(isStill: Bool, after: Double) {
+        var show = Show(seed: 4, isStill: isStill), last = 0.0
+        show.enter(at: 0, saying: "Hi")
+        show.visit(at: 2, [.init(name: "Felix", kind: .goodOl, when: "a while ago", brief: "6m ago")])
+        for i in 720..<1080 {
+            let t = Double(i) / 120
+            show.tick(at: t)
+            if i == 840 { show.poke(at: t, -56, 40) }
+            if i == 840 + Int(after * 120) { show.turn(at: t, to: show.kind, speed: 900, clockwise: true, by: 30) }
+            let hush = show.hush(show.guest!, t)
+            #expect(i == 720 || abs(hush - last) < 0.2, "from \(last) to \(hush) at \(t)")
+            last = hush
+        }
+    }
+
+    /// The word is there the moment their hands meet, with no name up to wait for.
+    @Test(arguments: [false, true]) func theSmackIsHeardAsTheyMeet(isStill: Bool) {
+        var show = Show(seed: 4, isStill: isStill), smacks = false
+        show.enter(at: 0, saying: "Hi")
+        show.visit(at: 2, [.init(name: "Felix", kind: .goodOl, when: "a while ago", brief: "6m ago")])
+        show.tick(at: 9)
+        show.send(at: 9, saying: "Gone.")
+        for i in 1080..<1320 {
+            let t = Double(i) / 120
+            show.tick(at: t)
+            guard let sound = show.heardNow.first(where: { $0.text == "SMACK!" && t >= $0.at && t < $0.at + 0.5 }) else { continue }
+            smacks = true
+            #expect(show.frame(at: t).items.contains { if case .text(let text) = $0 { text.text == "SMACK!" && text.opacity > 0.9 } else { false } }, "nothing to see \(t - sound.at) in")
+        }
+        #expect(smacks)
     }
 
     /// A fast spin that stops soon leaves him dizzy, on another kind or not, and with Reduce Motion too.
