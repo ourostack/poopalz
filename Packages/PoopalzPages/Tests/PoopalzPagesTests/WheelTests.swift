@@ -14,7 +14,7 @@ import Testing
         #expect(said("drop-kind", wheel) == "\(PooType.stanky.emoji) \(PooType.stanky.hashtag)")
         #expect(said("drop-line", wheel) == "“Bada-Bing, Bada-Boom, Sam has cleared the room 😷💩”")
         press("drop-send", &wheel)
-        #expect(wheel.takeGo() == .open("loo", given: .fields(["type": .text("stanky")])))
+        #expect(wheel.takeGo() == .open("loo", given: .fields(["kind": .text("stanky"), "pals": .number(5)])))
     }
 
     @Test func itOffersEveryKindOnTheWheelAndNoOther() {
@@ -114,7 +114,7 @@ import Testing
         press("drop-send", &wheel)
         let line = said("drop-line", wheel)
         press("drop-brewing", &wheel)
-        #expect(wheel.takeGo() == .open("loo", given: .fields(["type": .text("warning")])))
+        #expect(wheel.takeGo() == .open("loo", given: .fields(["kind": .text("warning"), "pals": .number(5)])))
         #expect(said("drop-how", wheel) == nil && said("drop-line", wheel) == line)
         press("drop-send", &wheel)
         #expect(said("drop-how", wheel) != nil)
@@ -145,11 +145,59 @@ import Testing
         #expect(said("drop-brewing", wheel) == "One brewing? Warn \(short)\u{00A0}🚨" && said("drop-who", wheel) == "To \(name)")
     }
 
+    @Test func yourOwnWordsGoInPlaceOfOurs() {
+        var wheel = Wheel(name: "Sam", pals: five)
+        let ours = said("drop-line", wheel)
+        press("drop-write", &wheel)
+        #expect(wheel.takeFocus() == "drop-own" && wheel.takeFocus() == nil && said("drop-line", wheel) == nil)
+        write("  Worth the wait 🎉 ", 1, &wheel)
+        _ = wheel.hear(Event(id: "drop-own", name: "submit"), now: now)
+        #expect(said("drop-line", wheel) == "“Worth the wait\u{00A0}🎉”")
+        press("drop-another", &wheel)
+        #expect(said("drop-line", wheel)?.contains("Worth") == false && said("drop-line", wheel) != ours)
+    }
+
+    @Test func itOffersTheLastThreeYouSentAndStartsAgainWithOurs() {
+        var wheel = Wheel(name: "Sam", pals: five)
+        for (edit, words) in ["One", "Two", "Three", "Four", "Two"].enumerated() {
+            press("drop-write", &wheel)
+            write(words, edit + 1, &wheel)
+            press("drop-send", &wheel)
+            #expect(said("drop-own", wheel) == nil && said("drop-line", wheel)?.contains(words) == false)
+        }
+        press("drop-write", &wheel)
+        let offered = nodes(wheel.page(now: now)).filter { $0.id.hasPrefix("drop-said-") }
+        #expect(offered.map(\.props["label"]) == ["Two", "Four", "Three"])
+        press(offered[1].id, &wheel)
+        #expect(said("drop-line", wheel) == "“Four”")
+    }
+
+    @Test func wordsStopAtWhatTheServerTakesAndNeverInHalfAnEmoji() {
+        var wheel = Wheel(name: "Sam", pals: five)
+        press("drop-write", &wheel)
+        write(String(repeating: "a", count: Says.longest - 1) + "👨‍👩‍👧", 1, &wheel)
+        #expect(said("drop-own", wheel, "text") == String(repeating: "a", count: Says.longest - 1))
+    }
+
+    @Test func aWarningTakesYourWordsToo() {
+        var wheel = Wheel(name: "Sam", pals: five)
+        press("drop-write", &wheel)
+        write("Clear the hall", 1, &wheel)
+        press("drop-brewing", &wheel)
+        #expect(said("drop-line", wheel)?.contains("hall") == false)
+        press("drop-write", &wheel)
+        #expect(nodes(wheel.page(now: now)).contains { $0.props["label"] == "Clear the hall" })
+    }
+
+    private func write(_ words: String, _ edit: Int, _ wheel: inout Wheel) {
+        _ = wheel.hear(Event(id: "drop-own", name: "change", value: .fields(["text": .text(words), "edit": .number(Double(edit))])), now: now)
+    }
+
     private func press(_ id: String, _ wheel: inout Wheel) { _ = wheel.hear(Event(id: id, name: "press", value: .nothing), now: now) }
 
-    private func said(_ id: String, _ wheel: Wheel, after seconds: TimeInterval = 0) -> String? {
+    private func said(_ id: String, _ wheel: Wheel, _ prop: String? = nil, after seconds: TimeInterval = 0) -> String? {
         let props = nodes(wheel.page(now: now.addingTimeInterval(seconds))).first { $0.id == id }?.props
-        guard case .text(let words)? = props?["text"] ?? props?["label"] else { return nil }
+        guard case .text(let words)? = prop.map({ props?[$0] }) ?? props?["text"] ?? props?["label"] else { return nil }
         return words
     }
 

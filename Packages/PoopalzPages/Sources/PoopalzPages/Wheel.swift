@@ -19,6 +19,13 @@ struct Wheel: Page {
     /// Which line you last sent for each kind, so the next one starts at another.
     private var last: [PooType: Int] = [:]
     private var isChoosing = false
+    /// Your own words, in place of one of our lines.
+    private var words = Typed()
+    private var isWriting = false
+    /// The last three you wrote, newest first.
+    private var ownWords: [Said] = []
+    private struct Said { var id: String, words: String }
+    private var focus: String?
     /// When your last one went, until you've been asked how it was. A 🚨 hasn't gone anywhere yet.
     private var unasked: Date?
     private var go: Go?
@@ -34,14 +41,18 @@ struct Wheel: Page {
 
     mutating func hear(_ event: Event, now: Date) -> Job? {
         switch (event.name, event.id) {
+        case ("change", "drop-own"): if let text = event.text, let edit = event.edit { _ = words.take(fitting(text), edit) }
+        case ("submit", "drop-own"), ("press", "drop-written"): isWriting = false
+        case ("press", "drop-write"): (isWriting, focus) = (true, "drop-own")
         case ("returned", "how"): unasked = nil
         case ("press", "drop-choose"): isChoosing.toggle()
         case ("press", "drop-pal-all"): chosen = []
-        case ("press", "drop-another"): rolls += 1
+        case ("press", "drop-another"): (rolls, isWriting) = (rolls + 1, false); words.clear()
         case ("press", "drop-send"): send(type, now: now)
         case ("press", "drop-brewing"): send(.warning, now: now)
         case ("press", "drop-how"): go = .open("how")
         case ("press", let id):
+            if let said = ownWords.first(where: { $0.id == id }) { words.put(said.words); isWriting = false }
             if let kind = PooType.onTheWheel.first(where: { Self.id($0) == id }) { type = kind }
             if let pal = pals.first(where: { Self.id($0) == id }) { chosen = Set(told(of: chosen)).symmetricDifference([pal.id]) }
         default: break
@@ -51,11 +62,22 @@ struct Wheel: Page {
 
     /// It opens your loo, with the next one back at all your pals.
     private mutating func send(_ kind: PooType, now: Date) {
-        // A 🚨 has lines of its own, so the one on the page hasn't gone.
-        if kind != .warning { last[kind] = line }
+        let own = words.trimmed
+        if !told.isEmpty, !own.isEmpty {
+            ownWords = Array(([Said(id: "drop-said-\(words.edit)", words: own)] + ownWords.filter { $0.words != own }).prefix(3))
+        } else if kind != .warning {
+            // A 🚨 has lines of its own, so the one on the page hasn't gone.
+            last[kind] = line
+        }
         unasked = kind == .warning ? nil : now
-        (chosen, rolls, isChoosing) = ([], 0, false)
-        go = .open("loo", given: .fields(["type": .text(kind.rawValue)]))
+        go = .open("loo", given: .fields(["kind": .text(kind.rawValue), "pals": .number(Double(told.count))]))
+        (chosen, rolls, isChoosing, isWriting) = ([], 0, false, false)
+        words.clear()
+    }
+
+    mutating func takeFocus() -> String? {
+        defer { focus = nil }
+        return focus
     }
 
     mutating func takeGo() -> Go? {
@@ -124,9 +146,18 @@ struct Wheel: Page {
 
     private var says: [Node] {
         guard !told.isEmpty else { return [] }
+        let another = button("drop-another", "🎲 Another line", ["variant": "soft", "size": "sm"])
+        if isWriting {
+            let field = words.props.merging(["label": "Your own words", "placeholder": "Your plumbing, in your words", "clearable": true]) { $1 }
+            return [Node("Screen.TextField", "drop-own", field)]
+                + ownWords.filter { $0.words != words.trimmed }.map { button($0.id, $0.words, ["variant": "soft", "size": "sm"]) }
+                + [button("drop-written", "Done writing", ["variant": "outline", "size": "sm"]), another]
+        }
+        let own = words.trimmed
         return [
-            Node("Text", "drop-line", ["text": "“\(kept(Says.line(line, for: type, name: name)))”"]),
-            button("drop-another", "🎲 Another line", ["variant": "soft", "size": "sm"]),
+            Node("Text", "drop-line", ["text": "“\(kept(own.isEmpty ? Says.line(line, for: type, name: name) : own))”"]),
+            another,
+            button("drop-write", own.isEmpty ? "Write your own" : "Change your words", ["variant": "plain", "size": "sm"]),
         ]
     }
 
@@ -147,6 +178,13 @@ struct Wheel: Page {
 private func names(_ people: [PersonRef]) -> String {
     let all = people.count > 3 ? people.prefix(2).map(\.name) + ["\(people.count - 2) more"] : people.map(\.name)
     return all.count < 3 ? all.joined(separator: " and ") : "\(all.dropLast().joined(separator: ", ")), and \(all[all.count - 1])"
+}
+
+/// As much of it as the API takes, and never half an emoji.
+private func fitting(_ words: String) -> String {
+    var words = words
+    while words.unicodeScalars.count > Says.longest { words.removeLast() }
+    return words
 }
 
 /// A name over 12 characters is its first word, as there's only a button's width for it.

@@ -14,6 +14,12 @@ import XCTest
         see(app.staticTexts["“Bada-Bing, Bada-Boom, Sam has cleared the room 😷💩”"])
         press("🎲 Another line")
         see(app.staticTexts["“🕯️ Sam needs a candle. Maybe two.\u{00A0}😷”"])
+        press("Write your own")
+        let field = app.textFields["Your own words"]
+        see(field)
+        field.tap()
+        field.typeText("Worth the wait\n")
+        see(app.staticTexts["“Worth the wait”"])
         press("Pick who gets it")
         press("Maya")
         see(app.staticTexts["To Maya"])
