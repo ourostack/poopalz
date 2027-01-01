@@ -59,6 +59,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/select-xcode
       - run: swift test --package-path Packages/PoopalzCore
+      # Its tests have the app open what the shared code locked. the-toilet.yml runs them when only the shared code changed.
+      - run: swift test --package-path Packages/PoopalzLog
 
   app:
     name: App tests (simulator)
