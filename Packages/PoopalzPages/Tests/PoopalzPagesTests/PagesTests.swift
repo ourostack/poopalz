@@ -15,9 +15,9 @@ import Testing
 
     @Test func aLinkOpensAPageWheneverItComes() throws {
         #expect(try drawn(start(at: "https://app.poopalz.com/signin")) == ["signin"])
-        #expect(try drawn(start(), later("poopalz-pages://open/signin"), wake) == ["toilet", "signin", "signin"])
-        #expect(try drawn(start(at: "https://app.poopalz.com/nowhere")) == ["toilet"])
-        #expect(try drawn(start(), #"{"type":"device","now":0,"change":"textScale","value":1.5}"#) == ["toilet", "toilet"])
+        #expect(try drawn(start(), later("poopalz-pages://open/signin"), wake) == ["frame", "signin", "signin"])
+        #expect(try drawn(start(at: "https://app.poopalz.com/nowhere")) == ["frame"])
+        #expect(try drawn(start(), #"{"type":"device","now":0,"change":"textScale","value":1.5}"#) == ["frame", "frame"])
     }
 
     @Test(arguments: ["https://app.poopalz.com/signin", "https://app.poopalz.com/nowhere", "https://app.poopalz.com/"])
@@ -41,7 +41,7 @@ import Testing
 
     @Test func aPageALinkOpenedGoesBackToTheFirst() throws {
         let press = #"{"type":"event","now":0,"event":"press","id":"back"}"#, back = #"{"type":"device","now":0,"change":"back"}"#
-        #expect(try drawn(start(at: "poopalz-pages://open/settings"), back, press, press) == ["settings", "settings", "toilet", "toilet"])
+        #expect(try drawn(start(at: "poopalz-pages://open/settings"), back, press, press) == ["settings", "settings", "frame", "frame"])
     }
 
     /// The loo says it aloud and closes by itself, whether the host wakes it in time or something else comes first.
@@ -54,7 +54,7 @@ import Testing
         #expect(try tell(wake).say == nil)
         let flushed = try tell(#"{"type":"event","now":5000,"event":"press","id":"loo-flush"}"#)
         #expect(flushed.tree.id == "loo" && flushed.say == "Flushed!" && flushed.wakeAt == 6400)
-        #expect(try tell(next).tree.id == "toilet")
+        #expect(try tell(next).tree.id == "frame")
     }
 
     /// A host does a job's id only once, so signing in again after leaving halfway has to use new ones.
@@ -68,7 +68,7 @@ import Testing
         }
         _ = try jobs(start(at: "https://app.poopalz.com/signin"))
         let first = try send()
-        _ = try jobs(later("https://app.poopalz.com/toilet"))
+        _ = try jobs(later("https://app.poopalz.com/me"))
         _ = try jobs(later("https://app.poopalz.com/signin"))
         let again = try send()
         #expect(first.count == 1 && again.count == 1 && first != again)

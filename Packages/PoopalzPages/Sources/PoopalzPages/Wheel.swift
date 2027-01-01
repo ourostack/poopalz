@@ -214,18 +214,18 @@ struct Wheel: Page {
 
     private var says: [Node] {
         guard !told.isEmpty else { return [] }
+        func row(_ buttons: [Node]) -> Node { Node("Stack", "drop-words", ["direction": "horizontal", "gap": "small"], buttons) }
         let another = button("drop-another", "🎲 Another line", ["variant": "soft", "size": "sm"])
         if isWriting {
             let field = words.props.merging(["label": "Your own words", "placeholder": "Your plumbing, in your words", "clearable": true]) { $1 }
             return [Node("Screen.TextField", "drop-own", field)]
                 + ownWords.filter { $0.words != words.trimmed }.map { button($0.id, $0.words, ["variant": "soft", "size": "sm"]) }
-                + [button("drop-written", "Done writing", ["variant": "outline", "size": "sm"]), another]
+                + [row([button("drop-written", "Done writing", ["variant": "outline", "size": "sm"]), another])]
         }
         let own = words.trimmed
         return [
             Node("Text", "drop-line", ["text": "“\(kept(own.isEmpty ? Says.line(line, for: type, name: name) : own))”"]),
-            another,
-            button("drop-write", own.isEmpty ? "Write your own" : "Change your words", ["variant": "plain", "size": "sm"]),
+            row([another, button("drop-write", own.isEmpty ? "Write your own" : "Change your words", ["variant": "plain", "size": "sm"])]),
         ]
     }
 
