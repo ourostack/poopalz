@@ -19,9 +19,11 @@ struct FakeHost {
     var job: Asked?
     /// The phone's settings, and its `pings`. `says` is what somebody answers to its own question; without it, the question stays up.
     var phone: [String: Value] = [:]
+    /// Without this, the test answers for the phone too.
+    private let phoneAnswers: Bool
 
-    init(_ path: String = "signin", phone: [String: Value] = [:]) throws {
-        self.phone = phone
+    init(_ path: String = "signin", phone: [String: Value] = [:], phoneAnswers: Bool = true) throws {
+        (self.phone, self.phoneAnswers) = (phone, phoneAnswers)
         try tell(["type": "start", "link": "https://app.poopalz.com/\(path)"])
     }
 
@@ -71,7 +73,7 @@ struct FakeHost {
         job = nil
         for asked in jobs {
             let input = try #require(asked["input"] as? [String: Any]), id = try #require(asked["id"] as? String), kind = try #require(asked["kind"] as? String)
-            if let said = phoneSays(kind, input) {
+            if phoneAnswers, let said = phoneSays(kind, input) {
                 try tell(["type": "answer", "id": id, "result": said])
             } else if job == nil {
                 job = Asked(id: id, kind: kind, url: input["url"] as? String, body: (input["body"] as? Int).map { reply.bytes[$0] })
@@ -79,7 +81,7 @@ struct FakeHost {
         }
     }
 
-    /// Settings and pings are answered at once, as a phone does. The rest is for the test to answer.
+    /// Settings and pings are answered at once, as a phone does, unless `phoneAnswers` is off. The rest is for the test to answer.
     private mutating func phoneSays(_ kind: String, _ input: [String: Any]) -> [String: Any]? {
         switch (kind, input["key"] as? String) {
         case ("setting-read", let key?): return phone[key]?.flag.map { ["ok": true, "value": $0] } ?? ["ok": false, "error": "missing"]
