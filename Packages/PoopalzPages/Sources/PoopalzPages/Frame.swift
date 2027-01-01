@@ -4,11 +4,114 @@ import FoundationEssentials
 import Foundation
 #endif
 
-/// Poopalz: the tabs, and the page each one shows. Nobody has described it yet.
+/// Poopalz: Drop, Feed, Pals and Me, and the page of the one that's showing, each from its own file. `frame?tab=pals` opens on
+/// Pals.
+///
+/// A page stays as you left it while another tab shows. It hears `shown` each time its tab comes up, not only the first.
 struct Frame: Page {
-    init(given: Value, now: Date) {}
+    enum Tab: String, CaseIterable {
+        case drop, feed, pals, me
 
-    mutating func hear(_ event: Event, now: Date) -> Job? { nil }
+        /// Its name in `Pages`.
+        var page: String { self == .feed ? "toilet" : rawValue }
+        var label: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+        var id: String { "frame-\(rawValue)" }
+    }
 
-    func page(now: Date) -> Node { unmade("Poopalz", "frame") }
+    private(set) var tab = Tab.drop
+    /// The ones that have been opened.
+    private var pages: [Tab: any Page] = [:]
+    private var say: String?
+    private var go: Go?
+    /// The tab that's showing came up while another's job was going out, so it hasn't heard `shown` yet.
+    private var isUntold = false
+    private var latest: Date
+    private let find: @Sendable (String, Value, Date) -> (any Page)?
+
+    init(given: Value, now: Date) { self.init(given: given, now: now) { Pages.open($0, given: $1, now: $2) } }
+
+    /// With pages of its own, for a test.
+    init(given: Value, now: Date, find: @escaping @Sendable (String, Value, Date) -> (any Page)?) {
+        (self.find, latest) = (find, now)
+        if let asked = given["tab"]?.text.flatMap(Tab.init(rawValue:)) { tab = asked }
+        pages[tab] = find(tab.page, .nothing, now)
+    }
+
+    // MARK: What happens
+
+    mutating func hear(_ event: Event, now: Date) -> Job? {
+        latest = now
+        if event.name == "press", let pressed = Tab.allCases.first(where: { $0.id == event.id }) {
+            guard pressed != tab else { return nil }
+            say = pressed.label
+            return show(pressed, now: now)
+        }
+        if event.name == "shown" {
+            return show(event.value["tab"]?.text.flatMap(Tab.init(rawValue:)) ?? tab, saying: event.value, now: now)
+        }
+        return next(ours(pages[tab]?.hear(event, now: now), for: tab), now: now)
+    }
+
+    /// One reply has one job. With none of the page's own there's room for the job of a tab it sends you to.
+    private mutating func next(_ job: Job?, now: Date) -> Job? {
+        guard job == nil else { return job }
+        follow(now: now)
+        return isUntold ? show(tab, now: now) : nil
+    }
+
+    /// A tab's page that sends you to another tab's page chooses that tab. Anything else is for whoever holds the frame.
+    private mutating func follow(now: Date) {
+        go = pages[tab]?.takeGo() ?? go
+        guard case .to(let name, let given)? = go, let next = Tab.allCases.first(where: { $0.page == name }) else { return }
+        (go, tab, isUntold) = (nil, next, true)
+        if pages[next] == nil || given != .nothing { pages[next] = find(next.page, given, now) }
+    }
+
+    private mutating func show(_ next: Tab, saying value: Value = .nothing, now: Date) -> Job? {
+        (tab, isUntold) = (next, false)
+        if pages[next] == nil { pages[next] = find(next.page, .nothing, now) }
+        return ours(pages[next]?.hear(Event(id: next.page, name: "shown", value: value), now: now), for: next)
+    }
+
+    /// Two tabs may call their jobs the same, so each goes out with its tab's name before it.
+    private func ours(_ job: Job?, for tab: Tab) -> Job? { job.map { Job(id: "\(tab.rawValue)/\($0.id)", work: $0.work) } }
+
+    /// The tab that asked may not be the one showing by now.
+    mutating func answer(_ id: String, _ outcome: Outcome, now: Date) -> Job? {
+        latest = now
+        guard let slash = id.firstIndex(of: "/"), let asked = Tab(rawValue: String(id[..<slash])) else { return nil }
+        return next(ours(pages[asked]?.answer(String(id[id.index(after: slash)...]), outcome, now: now), for: asked), now: now)
+    }
+
+    /// Only the one that's showing sends you anywhere. Another's waits until you're back on its tab.
+    mutating func takeGo() -> Go? {
+        follow(now: latest)
+        defer { go = nil }
+        return go
+    }
+
+    mutating func takeFocus() -> String? { pages[tab]?.takeFocus() }
+
+    mutating func takeSay() -> String? {
+        defer { say = nil }
+        return pages[tab]?.takeSay() ?? say
+    }
+
+    func nextChange(after now: Date) -> Date? { pages[tab]?.nextChange(after: now) }
+    mutating func passed(now: Date) {
+        latest = now
+        pages[tab]?.passed(now: now)
+    }
+
+    // MARK: The page
+
+    /// The tabs are buttons until every kit draws `Screen.TabView`.
+    func page(now: Date) -> Node {
+        let tabs = Tab.allCases.map { one in
+            Node("Screen.Button", one.id, ["label": .text(one.label), "size": "sm", "variant": one == tab ? "solid" : "plain"]
+                .merging(one == tab ? ["@label": .text("\(one.label), showing")] : [:]) { $1 })
+        }
+        return Node("Stack", "frame", ["gap": "medium"], [Node("Stack", "frame-tabs", ["direction": "horizontal", "gap": "small"], tabs)]
+            + (pages[tab].map { [$0.page(now: now)] } ?? []))
+    }
 }
