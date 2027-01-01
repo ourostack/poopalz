@@ -7,11 +7,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.uiautomator.By;
 import androidx.test.uiautomator.BySelector;
-import androidx.test.uiautomator.StaleObjectException;
 import androidx.test.uiautomator.UiDevice;
-import androidx.test.uiautomator.UiObject2;
 import androidx.test.uiautomator.Until;
-import java.util.Objects;
 import org.junit.After;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -35,27 +32,11 @@ public class PalListTest {
         find(By.text(words));
     }
 
-    /** Where it is once the page has stopped moving, or nothing if it has moved off the screen. */
-    private Point settled(BySelector what) throws Exception {
-        Point was = null;
-        for (int tries = 0; tries < 20; tries++) {
-            Point now = null;
-            try {
-                UiObject2 found = phone.findObject(what);
-                if (found != null) now = found.getVisibleCenter();
-            } catch (StaleObjectException drawnAgain) { }
-            if (tries > 0 && Objects.equals(now, was)) return now;
-            was = now;
-            Thread.sleep(250);
-        }
-        throw new AssertionError(what + " never stopped moving");
-    }
-
     private void press(BySelector what) throws Exception {
         int across = phone.getDisplayWidth() / 2, high = phone.getDisplayHeight();
         for (int tries = 0; tries < 6; tries++) {
             find(what);
-            Point at = settled(what);
+            Point at = Still.wait(phone, what);
             if (at == null) continue;
             // The page goes on under the phone's own buttons at the bottom, and a press there is theirs.
             if (at.y < high * 9 / 10) {
