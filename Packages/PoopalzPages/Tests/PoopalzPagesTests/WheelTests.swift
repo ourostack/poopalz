@@ -172,6 +172,35 @@ import Testing
         #expect(said("drop-line", wheel) == "“Four”")
     }
 
+    @Test func usingWordsAgainNeverMixesThemUpWithOthers() {
+        var wheel = Wheel(name: "Sam", pals: five)
+        for (edit, words) in ["One", "Two"].enumerated() {
+            press("drop-write", &wheel)
+            write(words, edit + 1, &wheel)
+            press("drop-send", &wheel)
+        }
+        func offered() -> [Node] { nodes(wheel.page(now: now)).filter { $0.id.hasPrefix("drop-said-") } }
+        press("drop-write", &wheel)
+        press(offered()[1].id, &wheel)
+        press("drop-send", &wheel)
+        press("drop-write", &wheel)
+        #expect(offered().map(\.props["label"]) == ["One", "Two"])
+        #expect(Set(offered().map(\.id)).count == 2)
+        press(offered()[1].id, &wheel)
+        #expect(said("drop-line", wheel) == "“Two”")
+    }
+
+    @Test func aTapMeantForTheLooSendsNothingAsItGoes() {
+        var wheel = Wheel(name: "Sam", pals: five)
+        _ = wheel.hear(Event(id: "loo", name: "returned"), now: now)
+        for id in ["drop-send", "drop-brewing"] {
+            _ = wheel.hear(Event(id: id, name: "press"), now: now.addingTimeInterval(0.5))
+            #expect(wheel.takeGo() == nil)
+        }
+        _ = wheel.hear(Event(id: "drop-send", name: "press"), now: now.addingTimeInterval(1))
+        #expect(wheel.takeGo() != nil)
+    }
+
     @Test func wordsStopAtWhatTheServerTakesAndNeverInHalfAnEmoji() {
         var wheel = Wheel(name: "Sam", pals: five)
         press("drop-write", &wheel)

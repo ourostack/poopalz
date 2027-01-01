@@ -24,11 +24,14 @@ struct Wheel: Page {
     private var isWriting = false
     /// The last three you wrote, newest first.
     private var ownWords: [Said] = []
+    private var saidSoFar = 0
     private struct Said { var id: String, words: String }
     private var focus: String?
     /// When your last one went, until you've been asked how it was. A 🚨 hasn't gone anywhere yet.
     private var unasked: Date?
     private var go: Go?
+    /// When you came back from the loo. Taps meant for it mustn't send another as it goes.
+    private var back: Date?
 
     init(name: String, pals: [PersonRef]) { (self.name, self.pals) = (name, pals) }
 
@@ -45,11 +48,13 @@ struct Wheel: Page {
         case ("submit", "drop-own"), ("press", "drop-written"): isWriting = false
         case ("press", "drop-write"): (isWriting, focus) = (true, "drop-own")
         case ("returned", "how"): unasked = nil
+        case ("returned", "loo"): back = now
         case ("press", "drop-choose"): isChoosing.toggle()
         case ("press", "drop-pal-all"): chosen = []
         case ("press", "drop-another"): (rolls, isWriting) = (rolls + 1, false); words.clear()
-        case ("press", "drop-send"): send(type, now: now)
-        case ("press", "drop-brewing"): send(.warning, now: now)
+        case ("press", "drop-send"), ("press", "drop-brewing"):
+            guard back.map({ now.timeIntervalSince($0) > 0.8 }) ?? true else { break }
+            send(event.id == "drop-send" ? type : .warning, now: now)
         case ("press", "drop-how"): go = .open("how")
         case ("press", let id):
             if let said = ownWords.first(where: { $0.id == id }) { words.put(said.words); isWriting = false }
@@ -64,7 +69,8 @@ struct Wheel: Page {
     private mutating func send(_ kind: PooType, now: Date) {
         let own = words.trimmed
         if !told.isEmpty, !own.isEmpty {
-            ownWords = Array(([Said(id: "drop-said-\(words.edit)", words: own)] + ownWords.filter { $0.words != own }).prefix(3))
+            saidSoFar += 1
+            ownWords = Array(([Said(id: "drop-said-\(saidSoFar)", words: own)] + ownWords.filter { $0.words != own }).prefix(3))
         } else if kind != .warning {
             // A 🚨 has lines of its own, so the one on the page hasn't gone.
             last[kind] = line
