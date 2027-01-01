@@ -26,6 +26,8 @@ enum Go: Equatable {
     case to(String, given: Value = .nothing)
     /// To a page or a sheet over this one, which stays as it is underneath.
     case open(String, given: Value = .nothing)
+    /// To a page with nothing under it, for when there's no way back to what was open, such as after signing out.
+    case start(String, given: Value = .nothing)
     /// Back to what is under this one, which hears an event called `returned` with this page's name for its id and `said`.
     /// With nothing under it, to the page the app starts with.
     case back(said: Value = .nothing)
