@@ -220,7 +220,9 @@
       }
     });
 
-    const say = (msg, bad = false) => { status.textContent = msg; status.classList.toggle("bad", bad); };
+    /** The page's own words have printed apostrophes (shared/curly.mjs), so these do too. */
+    const curly = (words) => words.replaceAll("'", "’");
+    const say = (msg, bad = false) => { status.textContent = curly(msg); status.classList.toggle("bad", bad); };
     const setArt = (key) => { if (art) art.src = ART[key] || restArt; };
 
     form.addEventListener("submit", async (e) => {
@@ -250,8 +252,8 @@
       setArt(data.status);
       if (data.status === "invited" || data.status === "already") {
         box.classList.add("is-done");
-        done.querySelector("[data-done-title]").textContent = data.title ?? (data.status === "invited" ? "Invite sent! 🎉" : "You're already in 🙌");
-        done.querySelector("[data-done-body]").textContent = data.message;
+        done.querySelector("[data-done-title]").textContent = curly(data.title ?? (data.status === "invited" ? "Invite sent! 🎉" : "You're already in 🙌"));
+        done.querySelector("[data-done-body]").textContent = curly(data.message ?? "");
         say("");
         done.querySelector("[data-done-title]").focus();
         return;

@@ -39,9 +39,22 @@ import Testing
         #expect(over.children[1].children[0].children.map(\.id) == ["words", "sheet"])
     }
 
-    @Test func anUnmadePageGoesBackToNothing() throws {
+    @Test func aPageALinkOpenedGoesBackToTheFirst() throws {
         let press = #"{"type":"event","now":0,"event":"press","id":"back"}"#, back = #"{"type":"device","now":0,"change":"back"}"#
-        #expect(try drawn(start(at: "poopalz-pages://open/settings"), press, back) == ["settings", "settings", "settings"])
+        #expect(try drawn(start(at: "poopalz-pages://open/settings"), back, press, press) == ["settings", "settings", "toilet", "toilet"])
+    }
+
+    /// The loo says it aloud and closes by itself, whether the host wakes it in time or something else comes first.
+    @Test(arguments: [#"{"type":"wake","now":6500}"#, #"{"type":"device","now":9000,"change":"textScale","value":1.5}"#])
+    func aPageSpeaksAndActsWhenItsTimeComes(next: String) throws {
+        struct Reply: Decodable { struct Tree: Decodable { var id: String }; var tree: Tree; var say: String?; var wakeAt: Int? }
+        var brain = Brain()
+        func tell(_ message: String) throws -> Reply { try JSONDecoder().decode(Reply.self, from: brain.reply(to: Data(message.utf8))) }
+        #expect(try tell(start(at: "https://app.poopalz.com/loo")).say == "Dropped. Sent to 2 pals.")
+        #expect(try tell(wake).say == nil)
+        let flushed = try tell(#"{"type":"event","now":5000,"event":"press","id":"loo-flush"}"#)
+        #expect(flushed.tree.id == "loo" && flushed.say == "Flushed!" && flushed.wakeAt == 6400)
+        #expect(try tell(next).tree.id == "toilet")
     }
 
     /// A host does a job's id only once, so signing in again after leaving halfway has to use new ones.
@@ -61,6 +74,51 @@ import Testing
         #expect(first.count == 1 && again.count == 1 && first != again)
     }
 
+    /// What a page hears as it's shown goes to the right one, each time. `Spy` writes down what it heard.
+    @Test func aPageHearsWhenItsShown() throws {
+        var brain = Brain { name, given, _ in Spy(name: name, given: given) }
+        func heard(_ message: String) throws -> [String] {
+            struct Reply: Decodable { struct Job: Decodable { var kind: String }; var jobs: [Job]? }
+            return try JSONDecoder().decode(Reply.self, from: brain.reply(to: Data(message.utf8))).jobs?.map(\.kind) ?? []
+        }
+        #expect(try heard(start(at: "poopalz-pages://open/a?ran=worked&x=%26")) == ["a shown ran=worked x=&"])
+        #expect(try heard(wake) == [])
+        #expect(try heard(#"{"type":"life","now":0,"state":"foreground"}"#) == ["a shown"])
+        #expect(try heard(#"{"type":"life","now":0,"state":"background"}"#) == [])
+        #expect(try heard(later("poopalz-pages://open/a?ran=failed")) == ["a shown ran=failed"])
+        #expect(try heard(later("poopalz-pages://open/b?c=1")) == ["b shown c=1"])
+        // The page that was pressed asks first, then the one it opens, and that one only hears of its own coming.
+        #expect(try heard(#"{"type":"event","now":0,"event":"open","id":"c"}"#) == ["b open", "c shown"])
+        #expect(try heard(#"{"type":"event","now":0,"event":"press","id":"back"}"#) == [])
+        // Under a sheet a page is still on the screen.
+        #expect(try heard(#"{"type":"event","now":0,"event":"open","id":"sheet"}"#) == ["b open", "sheet shown"])
+        #expect(try heard(#"{"type":"life","now":0,"state":"foreground"}"#) == ["b shown", "sheet shown"])
+        #expect(try heard(later("poopalz-pages://open/nowhere?c=1")) == [])
+    }
+
+    private struct Spy: Page {
+        var name: String
+        var go: Go?
+
+        init?(name: String, given: Value) {
+            if name == "nowhere" { return nil }
+            self.name = name
+        }
+
+        mutating func hear(_ event: Event, now: Date) -> Job? {
+            if event.name == "open" { go = .open(event.id) }
+            let said = if case .fields(let fields) = event.value { fields.sorted { $0.key < $1.key }.map { " \($0.key)=\($0.value.text ?? "")" }.joined() } else { "" }
+            return Job(id: "1", work: .ask(kind: "\(name) \(event.name)\(said)", input: .nothing))
+        }
+
+        mutating func takeGo() -> Go? {
+            defer { go = nil }
+            return go
+        }
+
+        func page(now: Date) -> Node { Node(name == "sheet" ? "Screen.Sheet" : "Stack", name) }
+    }
+
     @Test func whatAPartSaysReachesThePageWhole() throws {
         let value = try JSONDecoder().decode(Value.self, from: Data(#"{"tab":"me","order":["b","a"],"on":true,"count":2,"none":null}"#.utf8))
         #expect(value["tab"]?.text == "me" && value["on"]?.flag == true && value["count"]?.number == 2 && value["none"] == .nothing)
@@ -78,6 +136,10 @@ import Testing
         var bytes: [Data] = []
         let written = job.written(bytes: &bytes)
         #expect(written.kind == "save" && written.input["file"]?.text == "log" && bytes == [Data([7])])
+        // The next ones in the same reply name theirs after it.
+        #expect(job.written(bytes: &bytes).input["bytes"]?.number == 1)
+        #expect(Job(id: "2", work: .post(path: "/", body: Data([8]))).written(bytes: &bytes).input["body"]?.number == 2)
+        #expect(bytes == [Data([7]), Data([7]), Data([8])])
     }
 
     private let wake = #"{"type":"wake","now":0}"#

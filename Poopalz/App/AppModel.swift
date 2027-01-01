@@ -2873,7 +2873,7 @@ final class AppModel {
     /// A few weeks of drops, for screenshots.
     func seedDemoLog() {
         guard log.entries.isEmpty else { return }
-        let types: [PooType] = [.goodOl, .perfect, .coffee, .goodOl, .pizza, .giant, .goodOl, .beer, .perfect, .spicy, .goodOl, .gassy]
+        let types: [PooType] = [.goodOl, .perfect, .coffee, .goodOl, .stanky, .giant, .goodOl, .beer, .perfect, .spicy, .goodOl, .gassy]
         let start = now()
         var demo = GutLog()
         for day in 1..<30 {
@@ -2883,7 +2883,7 @@ final class AppModel {
         }
         // London, mostly, and a trip to Paris.
         for (index, entry) in demo.entries.enumerated() { demo.setSpot(index % 6 == 0 ? [48.86, 2.35] : index % 3 == 0 ? [51.45, -0.10] : [51.51, -0.13], on: entry.id) }
-        demo.add(GutLogEntry(type: .watery, at: start.addingTimeInterval(-3 * 3600), bristol: .six))
+        demo.add(GutLogEntry(type: .watery, at: start.addingTimeInterval(-3 * 3600), bristol: .seven))
         changeLog { [demo] log in demo.entries.forEach { log.add($0) } }
     }
 }

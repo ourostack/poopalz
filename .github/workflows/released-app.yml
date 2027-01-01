@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: read
+  deployments: read
 
 concurrency:
   group: released-app-${{ github.event.pull_request.number || github.ref }}
@@ -29,16 +30,15 @@ jobs:
       - uses: actions/checkout@v4
         with: { fetch-depth: 2 }
       - id: ask
-        env: { EVENT: "${{ github.event_name }}" }
+        env: { EVENT: "${{ github.event_name }}", GH_TOKEN: "${{ github.token }}" }
         run: |
           set -euo pipefail
           changed=$([ "$EVENT" != pull_request ] || git diff --name-only --no-renames HEAD^1 HEAD)
-          if [ "$EVENT" = pull_request ] && ! grep -qE '^(api/|Packages/PoopalzCore/Sources/|scripts/(released-app/|walk-api\.mjs)|\.github/workflows/released-app\.yml)' <<<"$changed"; then
+          if [ "$EVENT" = pull_request ] && ! grep -qE '^(api/|Packages/PoopalzCore/Sources/|scripts/(released-app/|walk-api\.mjs)|\.github/(workflows/released-app\.yml|scripts/testflight/tags\.py))' <<<"$changed"; then
             echo "Neither the server nor the client changed." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          tag=$(git ls-remote --tags origin 'testflight/*' | sed -nE 's,.*refs/tags/(testflight/[0-9]+)$,\1,p' | sort -t/ -k2n | tail -1)
-          git fetch -q --depth 1 origin "refs/tags/$tag:refs/tags/$tag"
+          tag=$(python3 -I .github/scripts/testflight/tags.py "$GITHUB_REPOSITORY" newest)
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
         if: steps.ask.outputs.tag

@@ -35,6 +35,7 @@ public class ToiletTest {
             phone.executeShellCommand("cmd uimode night " + (look.equals("dark") ? "yes" : "no"));
             phone.executeShellCommand("am start -W -n com.poopalz.pages/.PagesActivity");
             see("dropped a stanky one · 6 minutes ago");
+            see("“Open a window. Open them all.”");
             see("🙌 Maya");
             picture(look);
             press("React 🙌");
@@ -42,7 +43,8 @@ public class ToiletTest {
             picture(look + "-reacted");
             press("Take back 🙌");
             see("🙌 Maya");
-            phone.executeShellCommand("am force-stop com.poopalz.pages");
+            // The app counts a start soon after the last as a bad one, and won't open after two, so the next is a new install.
+            phone.executeShellCommand("pm clear com.poopalz.pages");
         }
     }
 }

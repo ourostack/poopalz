@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useSyncExternalStore } from "react";
+import { StrictMode, useEffect, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { OuroScreen, type OuroScreenProps } from "@/components/ouro/ouro-screen/ouro-screen";
 import { PageSection, PageShell } from "@/components/ouro/page-shell/page-shell";
@@ -28,7 +28,18 @@ function Pages({ brain }: { brain: Brain }) {
     // A code is six boxes, and typing starts in the one Tab would reach.
     (part?.querySelector<HTMLElement>('[tabindex="0"]') ?? part)?.focus();
   }, [page]);
-  return <Screen tree={page.tree} onEvent={({ id, event, value }) => brain.tell({ type: "event", id, event, value }).tree} />;
+  const [said, setSaid] = useState("");
+  useEffect(() => {
+    const { say } = page;
+    // The same words again are only read out if they've changed.
+    if (say) setSaid((was) => (was === say ? `${say}\u00a0` : say));
+  }, [page]);
+  return (
+    <>
+      <Screen tree={page.tree} onEvent={({ id, event, value }) => brain.tell({ type: "event", id, event, value }).tree} />
+      <p role="status" className="sr-only">{said}</p>
+    </>
+  );
 }
 
 /** What to show when the pages themselves can't run. */
