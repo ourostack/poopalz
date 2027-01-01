@@ -69,17 +69,14 @@ import Testing
         #expect(page.takeGo() == .to("hello"))
     }
 
-    @Test func aLinkOrMeOpensTheSources() {
-        var linked = Settings(given: .nothing, now: now)
-        #expect(linked.hear(Event(id: "settings", name: "shown", value: .fields(["show": "sources"])), now: now) == nil)
-        for page in [linked, Settings(given: .fields(["show": "sources"]), now: now)] {
-            guard case .list(let titles)? = find("settings-sources", in: page.page(now: now))?.props["items"] else { Issue.record("no sources"); continue }
-            #expect(titles.count == 7)
-        }
+    @Test func theSourcesAreAllThere() {
+        let page = Settings(given: .fields(["show": "sources"]), now: now).page(now: now)
+        guard case .list(let titles)? = find("settings-sources", in: page)?.props["items"] else { Issue.record("no sources"); return }
+        #expect(titles.count == 7)
     }
 
-    /// Through the brain, because a question is this page again, over itself.
-    @Test func cancelAndYesComeBackToTheSamePage() throws {
+    /// Through the brain, because a question and the sources are this page again, over itself.
+    @Test func whatItOpensComesBackToTheSamePage() throws {
         var brain = Brain()
         func reply(_ message: String) throws -> String {
             String(decoding: try brain.reply(to: Data(#"{"now":1800000000000,\#(message)}"#.utf8)), as: UTF8.self)
@@ -90,6 +87,8 @@ import Testing
         #expect(try press("back").contains("Turn off backup"))
         _ = try press("settings-backup")
         #expect(try press("settings-yes").contains("Turn on backup"))
+        #expect(try reply(#""type":"device","change":"link","value":"poopalz-pages://open/settings?show=sources""#).contains("Where our health facts come from"))
+        #expect(try press("back").contains("Turn on backup"))
         _ = try press("settings-delete-log")
         #expect(try press("settings-yes").contains(#""say":"Your log is gone. Fresh start!""#))
     }

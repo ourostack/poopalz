@@ -38,9 +38,9 @@ struct Settings: Page {
     mutating func hear(_ event: Event, now: Date) -> Job? {
         switch (event.name, event.id) {
         case ("shown", _):
-            // A link can open the sources too.
-            if event.value["show"] == "sources" { shown = .sources }
             guard case .settings = shown else { return nil }
+            // A link can open the sources too.
+            if event.value["show"] == "sources" { next = .open("settings", given: .fields(["show": "sources"])) }
             return ask("look")
         case ("returned", "settings"):
             if let yes = event.value["yes"]?.text.flatMap(Question.init(rawValue:)) { agreed(to: yes) }

@@ -14,7 +14,8 @@ export default async function ({ page, see, picture }) {
   await page.getByRole("button", { name: "Turn on backup" }).waitFor();
   await press("Delete all log data");
   await press("Delete log");
-  await see("Your log is gone. Fresh start!");
+  // It is on the page, and said to a screen reader too.
+  await page.getByText("Your log is gone. Fresh start!").first().waitFor();
   await press("Set up “pooping?”");
   await see("Only on iPhone");
   await press("Back");
