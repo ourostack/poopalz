@@ -34,7 +34,9 @@ private struct Page: View {
     var body: some View {
         ScrollView {
             OuroAppParts(screen, components: [
-                "App.Shapes": OuroScreenComponent { ShapesPart(part: $0) }, "App.Wheel": OuroScreenComponent { WheelPart(part: $0) },
+                "App.Shapes": OuroScreenComponent { ShapesPart(part: $0) },
+                "App.Throwing": OuroScreenComponent { ThrowingPart(part: $0) },
+                "App.Wheel": OuroScreenComponent { WheelPart(part: $0) },
             ]).padding(16)
         }
         .background(colors.background.ignoresSafeArea())
