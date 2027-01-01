@@ -20,6 +20,8 @@ public struct Brain {
         var change: String?
         /// How a job ended. Bytes are places in the packet's list, and only the job says which kind of value this is.
         var result: Result?
+        /// What the app does now, in a `life` message.
+        var state: String?
 
         struct Result: Decodable {
             var value: Value?
@@ -52,7 +54,12 @@ public struct Brain {
     private var working: [String: (job: Job, page: Int)] = [:]
     private var jobs = 0
 
-    public init() {}
+    private let find: @Sendable (String, Value, Date) -> (any Page)?
+
+    public init() { self.init { Pages.open($0, given: $1, now: $2) } }
+
+    /// With pages of its own, for a test.
+    init(find: @escaping @Sendable (String, Value, Date) -> (any Page)?) { self.find = find }
 
     /// For a page that asks the host for nothing.
     public mutating func reply(to message: Data) throws -> Data { try reply(to: Packet(json: message)).json }
@@ -60,11 +67,12 @@ public struct Brain {
     public mutating func reply(to packet: Packet) throws -> Packet {
         let message = try JSONDecoder().decode(Message.self, from: packet.json)
         let now = Date(timeIntervalSince1970: message.now / 1000)
+        let newest = opened
         if message.type == "start" { (open, working) = ([], [:]) }
         // A link's path names the page it opens, whether it started the app or came later. One that is open already stays as
         // it is, with what was typed in it.
-        let link = message.type == "device" && message.change == "link" ? message.value?.text : message.link
-        if let name = link.flatMap({ URL(string: $0) })?.path.dropFirst(), name != open.last?.name ?? "" { start(String(name), now: now) }
+        let link = (message.type == "device" && message.change == "link" ? message.value?.text : message.link).flatMap { URL(string: $0) }
+        if let name = link?.path.dropFirst(), name != open.last?.name ?? "" { start(String(name), now: now) }
         if open.isEmpty { start(Pages.first, now: now) }
 
         var job: Job?
@@ -85,19 +93,45 @@ public struct Brain {
         }
 
         var bytes: [Data] = []
-        var written: [Job.Written]?
-        if at < open.count {
-            if let job {
-                jobs += 1
-                let id = "job-\(jobs)"
-                working[id] = (job, open[at].number)
-                written = [Job(id: id, work: job.work).written(bytes: &bytes)]
-            }
-            if let go = open[at].page.takeGo() { self.go(go, from: at, now: now) }
+        var written: [Job.Written] = []
+        if at < open.count { settle(job, at, &written, &bytes, now: now) }
+        // A link that named no page leaves the one that's open as it was.
+        let reached = link.map { $0.path.dropFirst() == open[open.count - 1].name } ?? false
+        var shown = newest, said = reached ? Self.said(by: link) : .nothing
+        if message.state == "foreground" || reached { shown = min(shown, open[open.count - 1].number - 1) }
+        while let top = open.last, top.number > shown {
+            shown = top.number
+            at = open.count - 1
+            settle(open[at].page.hear(Event(id: top.name, name: "shown", value: said), now: now), at, &written, &bytes, now: now)
+            said = .nothing
         }
         let focus = open[open.count - 1].page.takeFocus()
         let wakeAt = open.compactMap { $0.page.nextChange(after: now) }.min().map(Self.milliseconds)
-        return try Packet(json: JSONEncoder().encode(Reply(tree: tree(now: now), jobs: written, wakeAt: wakeAt, focus: focus, canBack: open.count > 1)), bytes: bytes)
+        return try Packet(json: JSONEncoder().encode(Reply(tree: tree(now: now), jobs: written.isEmpty ? nil : written, wakeAt: wakeAt, focus: focus, canBack: open.count > 1)), bytes: bytes)
+    }
+
+    /// Hands the host what a page asks for, and goes where it sends the person.
+    private mutating func settle(_ job: Job?, _ place: Int, _ written: inout [Job.Written], _ bytes: inout [Data], now: Date) {
+        if let job {
+            var its: [Data] = []
+            let id = "job-\(jobs + 1)", job = (asked: job, written: Job(id: id, work: job.work).written(bytes: &its))
+            // A job names its bytes by their place, so only one in a reply can bring any.
+            if its.isEmpty || bytes.isEmpty {
+                jobs += 1
+                working[id] = (job.asked, open[place].number)
+                written.append(job.written)
+                bytes += its
+            } else {
+                _ = open[place].page.answer(job.asked.id, .failed("refused"), now: now)
+            }
+        }
+        if let go = open[place].page.takeGo() { self.go(go, from: place, now: now) }
+    }
+
+    /// What a link says after its `?`, each by its name.
+    private static func said(by link: URL?) -> Value {
+        let items = link.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }?.queryItems ?? []
+        return items.isEmpty ? .nothing : .fields(Dictionary(items.map { ($0.name, .text($0.value ?? "")) }) { $1 })
     }
 
     /// Opens a page with nothing under it. A name that is no page's changes nothing.
@@ -106,7 +140,7 @@ public struct Brain {
     }
 
     private mutating func page(_ name: String, _ given: Value, _ now: Date) -> Opened? {
-        guard let page = Pages.open(name, given: given, now: now) else { return nil }
+        guard let page = find(name, given, now) else { return nil }
         opened += 1
         return Opened(number: opened, name: name, page: page)
     }

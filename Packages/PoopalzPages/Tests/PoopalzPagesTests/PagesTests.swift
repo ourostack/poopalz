@@ -61,6 +61,48 @@ import Testing
         #expect(first.count == 1 && again.count == 1 && first != again)
     }
 
+    /// What a page hears as it's shown goes to the right one, each time. `Spy` writes down what it heard.
+    @Test func aPageHearsWhenItsShown() throws {
+        var brain = Brain { name, given, _ in Spy(name: name, given: given) }
+        func heard(_ message: String) throws -> [String] {
+            struct Reply: Decodable { struct Job: Decodable { var kind: String }; var jobs: [Job]? }
+            return try JSONDecoder().decode(Reply.self, from: brain.reply(to: Data(message.utf8))).jobs?.map(\.kind) ?? []
+        }
+        #expect(try heard(start(at: "poopalz-pages://open/a?ran=worked&x=%26")) == ["a shown ran=worked x=&"])
+        #expect(try heard(wake) == [])
+        #expect(try heard(#"{"type":"life","now":0,"state":"foreground"}"#) == ["a shown"])
+        #expect(try heard(#"{"type":"life","now":0,"state":"background"}"#) == [])
+        #expect(try heard(later("poopalz-pages://open/a?ran=failed")) == ["a shown ran=failed"])
+        #expect(try heard(later("poopalz-pages://open/b?c=1")) == ["b shown c=1"])
+        // The page that was pressed asks first, then the one it opens, and that one only hears of its own coming.
+        #expect(try heard(#"{"type":"event","now":0,"event":"open","id":"c"}"#) == ["b open", "c shown"])
+        #expect(try heard(#"{"type":"event","now":0,"event":"press","id":"back"}"#) == [])
+        #expect(try heard(later("poopalz-pages://open/nowhere?c=1")) == [])
+    }
+
+    private struct Spy: Page {
+        var name: String
+        var go: Go?
+
+        init?(name: String, given: Value) {
+            if name == "nowhere" { return nil }
+            self.name = name
+        }
+
+        mutating func hear(_ event: Event, now: Date) -> Job? {
+            if event.name == "open" { go = .open(event.id) }
+            let said = if case .fields(let fields) = event.value { fields.sorted { $0.key < $1.key }.map { " \($0.key)=\($0.value.text ?? "")" }.joined() } else { "" }
+            return Job(id: "1", work: .ask(kind: "\(name) \(event.name)\(said)", input: .nothing))
+        }
+
+        mutating func takeGo() -> Go? {
+            defer { go = nil }
+            return go
+        }
+
+        func page(now: Date) -> Node { Node("Stack", name) }
+    }
+
     @Test func whatAPartSaysReachesThePageWhole() throws {
         let value = try JSONDecoder().decode(Value.self, from: Data(#"{"tab":"me","order":["b","a"],"on":true,"count":2,"none":null}"#.utf8))
         #expect(value["tab"]?.text == "me" && value["on"]?.flag == true && value["count"]?.number == 2 && value["none"] == .nothing)
